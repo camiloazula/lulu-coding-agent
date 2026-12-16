@@ -12,11 +12,11 @@ fn a_count_outside_the_range_is_refused_not_corrected() {
     assert_eq!(check_results(1, 20), Ok(1));
     assert_eq!(check_results(20, 20), Ok(20));
     assert_eq!(
-        check_results(0, 20).unwrap_err(),
+        check_results(0, 20).unwrap_err().to_string(),
         "max_results must be between 1 and 20 (got 0)"
     );
     assert_eq!(
-        check_results(21, 20).unwrap_err(),
+        check_results(21, 20).unwrap_err().to_string(),
         "max_results must be between 1 and 20 (got 21)"
     );
 }
@@ -71,7 +71,7 @@ fn the_closed_list_parses_its_names_only() {
 fn the_golden_of_the_web_search_contract_matches() {
     let def = WEB_SEARCH.tool_def();
     let tool = WEB_SEARCH.conform(Tool::<()>::from_def(def.clone(), |(), _| async {
-        Ok(String::new())
+        Ok::<_, String>(String::new())
     }));
     let contract = json!({
         "name": def.name,
@@ -139,17 +139,19 @@ fn a_call_is_read_coerced_and_checked_and_keeps_only_what_was_sent() {
     assert_eq!(
         CanonicalTool::WebSearch
             .read_call(json!({"query": "rust", "max_results": 21}))
-            .unwrap_err(),
+            .unwrap_err()
+            .to_string(),
         "max_results must be between 1 and 20 (got 21)"
     );
     assert!(CanonicalTool::WebSearch
         .read_call(json!({"max_results": 2}))
         .unwrap_err()
+        .to_string()
         .contains("query"));
 }
 
 fn alias(entry: &Value) -> Result<ToolAlias, String> {
-    ToolAlias::check("web_search", entry)
+    ToolAlias::check("web_search", entry).map_err(|error| error.to_string())
 }
 
 #[test]
@@ -183,6 +185,7 @@ fn an_alias_renames_by_its_map_and_adds_nothing() {
 fn each_rule_refuses_the_entry_and_says_why() {
     assert!(ToolAlias::check("web_fetch", &json!({}))
         .unwrap_err()
+        .to_string()
         .contains("not a canonical tool"));
     for (bad, says) in [
         (json!("exa"), "invalid type"),
@@ -227,14 +230,14 @@ fn each_rule_refuses_the_entry_and_says_why() {
     }
 }
 
-fn claimant(plugin: &str, on: bool, trusted: bool, entry: Result<(), String>) -> Claimant {
+fn claimant(plugin: &str, on: bool, trusted: bool, refused: Option<String>) -> Claimant {
     Claimant {
         tool: CanonicalTool::WebSearch,
         plugin: plugin.to_owned(),
         description: String::new(),
         on,
         trusted,
-        entry,
+        refused,
         keys: None,
     }
 }
@@ -242,11 +245,11 @@ fn claimant(plugin: &str, on: bool, trusted: bool, entry: Result<(), String>) ->
 #[test]
 fn the_first_on_valid_claimant_owns_and_the_next_is_shadowed() {
     let claims = decide_claims([
-        claimant("refused", true, true, Err("bad".to_owned())),
-        claimant("off", false, true, Ok(())),
-        claimant("first", true, true, Ok(())),
-        claimant("second", true, true, Ok(())),
-        claimant("project", true, false, Ok(())),
+        claimant("refused", true, true, Some("bad".to_owned())),
+        claimant("off", false, true, None),
+        claimant("first", true, true, None),
+        claimant("second", true, true, None),
+        claimant("project", true, false, None),
     ]);
     let states: Vec<&ClaimState> = claims.iter().map(|claim| &claim.state).collect();
     assert_eq!(

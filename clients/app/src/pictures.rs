@@ -176,7 +176,7 @@ impl Cache {
         &mut self,
         hash: u64,
         size: PictureSize,
-        outcome: Result<Decoded, String>,
+        outcome: Result<Decoded, PictureError>,
     ) -> Vec<Arc<RenderImage>> {
         let key = (hash, size);
         let mut gone = Vec::new();
@@ -194,7 +194,8 @@ impl Cache {
                 self.order.push_back(key);
             }
             Err(why) => {
-                self.slots.insert(key, CachedPicture::Failed(why));
+                self.slots
+                    .insert(key, CachedPicture::Failed(why.to_string()));
             }
         }
         while self.bytes > KEEP_BYTES && self.order.len() > 1 {
@@ -230,16 +231,27 @@ impl Cache {
     }
 }
 
+/// Why a picture could not be decoded.
+#[derive(Debug, thiserror::Error)]
+pub enum PictureError {
+    /// The image part is not base64.
+    #[error("the image is not valid base64")]
+    NotBase64,
+    /// Its bytes are not an image, in the decoder's words.
+    #[error(transparent)]
+    NotImage(image::ImageError),
+}
+
 /// Decode `picture` and cut it down to fit `size`: the work the window does
 /// off its thread.
 ///
 /// # Errors
 /// The image part is not base64, or its bytes are not an image.
-pub fn decode(picture: &Picture, size: PictureSize) -> Result<Decoded, String> {
+pub fn decode(picture: &Picture, size: PictureSize) -> Result<Decoded, PictureError> {
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(picture.data.as_bytes())
-        .map_err(|_| "the image is not valid base64".to_string())?;
-    let whole = image::load_from_memory(&bytes).map_err(|why| why.to_string())?;
+        .map_err(|_| PictureError::NotBase64)?;
+    let whole = image::load_from_memory(&bytes).map_err(PictureError::NotImage)?;
     let (width, height) = (whole.width(), whole.height());
     let side = size.side();
     let shown = if width > side || height > side {

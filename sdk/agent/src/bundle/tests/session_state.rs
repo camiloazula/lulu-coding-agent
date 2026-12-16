@@ -50,8 +50,8 @@ fn the_sdk_declares_effort_for_the_models_provider() {
         crate::effort_key(&model::ProviderName::anthropic())
     );
     assert_eq!(
-        bundle.set_session_setting("s", "effort", "HIGH"),
-        Ok("high")
+        bundle.set_session_setting("s", "effort", "HIGH").unwrap(),
+        "high"
     );
     assert_eq!(bundle.session_setting("s", "effort"), Some("high"));
     assert_eq!(bundle.session_setting("other", "effort"), Some("max"));
@@ -60,10 +60,14 @@ fn the_sdk_declares_effort_for_the_models_provider() {
     assert!(bundle.set_session_setting("s", "effort", "off").is_err());
     let refused = bundle
         .set_session_setting("s", "thinking", "off")
-        .expect_err("no off switch is recorded for this engine");
+        .expect_err("no off switch is recorded for this engine")
+        .to_string();
     assert!(refused.contains("off switch"), "{refused}");
     assert_eq!(bundle.session_setting("s", "thinking"), Some("on"));
-    assert_eq!(bundle.set_session_setting("s", "thinking", "on"), Ok("on"));
+    assert_eq!(
+        bundle.set_session_setting("s", "thinking", "on").unwrap(),
+        "on"
+    );
     assert_eq!(
         bundle.status_rows(&bundle.session_context("s")),
         vec![
@@ -139,8 +143,10 @@ fn the_sdk_declares_the_profile_and_each_session_keeps_its_own() {
     assert_eq!(settings.len(), 1, "the capability's `profile` is ignored");
     assert_eq!(settings[0].default, "claude");
     assert_eq!(
-        bundle.set_session_setting("a", "profile", "AGENTS"),
-        Ok("agents")
+        bundle
+            .set_session_setting("a", "profile", "AGENTS")
+            .unwrap(),
+        "agents"
     );
     assert!(bundle.set_session_setting("a", "profile", "x").is_err());
     assert_eq!(bundle.session_setting("a", "profile"), Some("agents"));

@@ -112,14 +112,14 @@ fn a_secret_that_breaks_a_rule_is_a_problem() {
     assert!(read_mcp_user_server(&entry(good.clone(), json!({}))).is_ok());
     assert!(
         read_mcp_user_server(&entry(good, json!({"TAVILY_API_KEY": "x"})))
-            .is_err_and(|why| why.contains("also set in env"))
+            .is_err_and(|why| why.to_string().contains("also set in env"))
     );
     let twice = json!([
         {"env": "A_KEY", "label": "A"},
         {"env": "A_KEY", "label": "A"}
     ]);
     assert!(read_mcp_user_server(&entry(twice, json!({})))
-        .is_err_and(|why| why.contains("declared twice")));
+        .is_err_and(|why| why.to_string().contains("declared twice")));
     let shaped = json!([{"env": "lower", "label": "A"}]);
     assert!(read_mcp_user_server(&entry(shaped, json!({}))).is_err());
 }

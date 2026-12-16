@@ -107,7 +107,7 @@ pub enum BundleBuildError {
     #[error(transparent)]
     AgentConstruction(#[from] crate::run::RunnerBuildError),
     #[error("invalid tool metadata: {0}")]
-    InvalidToolMetadata(String),
+    InvalidToolMetadata(capabilities_core::ToolMetadataError),
     #[error(
         "provider \"{name}\" has no `protocol`; set `protocol: openai-compatible` or \
          `anthropic-compatible` (only the names `anthropic` and `openai` may leave it out)"

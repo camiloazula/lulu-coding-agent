@@ -460,10 +460,7 @@ fn a_write_that_lands_after_its_flush_gave_up_settles_nothing() {
         .unwrap();
     lock.lock().unwrap();
     writer.save(doc.clone());
-    assert!(matches!(
-        writer.flush_checked(),
-        Err(FlushError::TimedOut(_))
-    ));
+    assert!(matches!(writer.flush(), Err(FlushError::TimedOut { .. })));
     let (mut stale_global, mut stale_runtime) = (Arc::new(doc.clone()), Arc::new(doc.clone()));
     writer.abandon_claims(&mut stale_global, &mut stale_runtime);
 

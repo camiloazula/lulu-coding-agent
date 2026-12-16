@@ -501,3 +501,32 @@ fn the_folder_forms_save_or_refuse_in_words() {
         "{words}"
     );
 }
+
+/// A plugin's folder is not the person's to add or remove: both forms say
+/// the one sentence.
+#[test]
+fn a_plugins_folder_is_neither_added_nor_removed() {
+    let workspace = tempfile::tempdir().unwrap();
+    let dirs = [workspace.path().to_path_buf()];
+    let plugin = PluginSkillRoot {
+        plugin: "notes".to_string(),
+        plugin_dir: crate::tests::scratch_home().join("plugins/ops-plugin-folder"),
+    };
+    let roots = std::slice::from_ref(&plugin);
+    let cfg = Config::default();
+    let folder = plugin
+        .plugin_dir
+        .join(crate::discovery::PLUGIN_SKILLS_RELATIVE)
+        .display()
+        .to_string();
+    for command in [
+        Command::FolderAdd(folder.clone()),
+        Command::FolderRemove(folder.clone()),
+    ] {
+        let words = refused(run(command, &place_with(&cfg, &dirs, roots)));
+        assert_eq!(
+            words,
+            format!("{folder} is a plugin's folder; /plugins manages it.")
+        );
+    }
+}

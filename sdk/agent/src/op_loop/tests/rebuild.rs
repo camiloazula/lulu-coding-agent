@@ -98,7 +98,8 @@ async fn a_swap_to_an_unconfigured_provider_is_refused_naming_the_configured_one
     let error = reply_rx
         .await
         .expect("a reply arrives")
-        .expect_err("an unknown provider is refused");
+        .expect_err("an unknown provider is refused")
+        .to_string();
     assert!(error.contains("no provider named \"opneai\""), "{error}");
     assert!(
         error.contains("openai"),
@@ -341,7 +342,8 @@ async fn rebuild_distinguishes_unexpected_capability_panics() {
     let error = agent
         .rebuild_and_adopt(options, "failed to apply config change", "")
         .await
-        .expect_err("capability panic must fail the rebuild task");
+        .expect_err("capability panic must fail the rebuild task")
+        .to_string();
 
     assert!(error.starts_with("agent build task failed unexpectedly: "));
     assert!(!error.starts_with("failed to apply config change: "));

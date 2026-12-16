@@ -58,8 +58,8 @@ fn the_forms_are_parsed_and_anything_else_says_the_usage() {
     );
     for bad in ["add", "remove", "new", "frob x", "show x"] {
         assert_eq!(
-            ProjectRequest::parse(bad),
-            Err(present::PROJECT_USAGE),
+            ProjectRequest::parse(bad).unwrap_err().to_string(),
+            present::PROJECT_USAGE,
             "{bad}"
         );
     }

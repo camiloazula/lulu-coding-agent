@@ -3,6 +3,7 @@ use std::io::Read as _;
 use serde::{Deserialize, Serialize};
 use tool_macro::{ToolArgs, ToolResult};
 
+use crate::error::UseSkillError;
 use crate::skill::MAX_SKILL_BODY_BYTES;
 
 const FILE_TRUNCATED_MARKER: &str = "\n[truncated: skill file exceeds 64KiB]";
@@ -17,12 +18,12 @@ pub(crate) fn first_chars(text: &str, max: usize) -> String {
     )
 }
 
-pub(crate) fn read_utf8_capped(mut file: std::fs::File) -> Result<(String, bool), String> {
+pub(crate) fn read_utf8_capped(mut file: std::fs::File) -> Result<(String, bool), UseSkillError> {
     let mut bytes = Vec::new();
     file.by_ref()
         .take((MAX_SKILL_BODY_BYTES + 1) as u64)
         .read_to_end(&mut bytes)
-        .map_err(|error| format!("Could not read skill file: {error}"))?;
+        .map_err(|error| UseSkillError::Unreadable { error })?;
     let truncated = bytes.len() > MAX_SKILL_BODY_BYTES;
     if truncated {
         bytes.truncate(MAX_SKILL_BODY_BYTES.saturating_sub(FILE_TRUNCATED_MARKER.len()));
@@ -37,9 +38,7 @@ pub(crate) fn read_utf8_capped(mut file: std::fs::File) -> Result<(String, bool)
             bytes.pop();
         }
     }
-    let mut content = String::from_utf8(bytes).map_err(|_| {
-        "Skill support file is not valid UTF-8; use workspace tools for binary files inside the workspace.".to_string()
-    })?;
+    let mut content = String::from_utf8(bytes).map_err(|_| UseSkillError::NotUtf8)?;
     if truncated {
         content.push_str(FILE_TRUNCATED_MARKER);
     }

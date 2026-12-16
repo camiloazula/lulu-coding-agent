@@ -7,6 +7,7 @@
 use tool_types::{sanitize_text, server_name_problem, ToolArgs, ToolIdentity};
 
 mod canonical_tool;
+mod error;
 mod mcp_server_status;
 mod mcp_user_server;
 mod plugin_mcp_servers;
@@ -20,6 +21,10 @@ pub use canonical_tool::{
     switch_off_claims, CanonicalTool, ClaimState, Claimant, ResultRange, ToolAlias,
     ToolAliasDeclaration, ToolClaim, ToolClaims, ToolContract, WebSearchArgs, MAX_ALIAS_NAME,
     MAX_RESULTS_ARG, WEB_SEARCH, WEB_SEARCH_RESULTS,
+};
+pub use error::{
+    McpUserServerError, ReadCallError, ResultsLimitError, SecretSpecError, SpawnError,
+    ToolAliasError,
 };
 pub use mcp_server_status::McpServerStatus;
 pub use mcp_user_server::{

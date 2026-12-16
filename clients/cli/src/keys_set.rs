@@ -27,11 +27,33 @@ use agent::credentials::{
 
 use crate::keys_forget::{say, shown};
 
+/// Why no secret was kept: the account is not a server secret's, or the
+/// value could not be read.
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum KeySetError {
+    /// The account names a provider's key, which the Model settings set.
+    #[error(
+        "`{account}` is a provider's key: set it in the Model settings (`/model`), which bind it to the provider's address"
+    )]
+    ProviderAccount { account: String },
+    /// The account is not `mcp:<server>:<VARIABLE>`.
+    #[error(
+        "`{account}` is not a server secret's account: it is `mcp:<server>:<VARIABLE>`, as `lulu plugin list` and `/status` name it"
+    )]
+    NotServerAccount { account: String },
+    /// The terminal or the pipe could not be read.
+    #[error("Cannot read the secret: {error}")]
+    Unreadable { error: std::io::Error },
+    /// `esc` or `ctrl+c` at the prompt.
+    #[error("Given up: nothing was kept.")]
+    GivenUp,
+}
+
 /// Run the command against the real process: the home's keyring, stdin,
 /// stdout.
 pub(crate) fn run(account: &str) -> ExitCode {
-    if let Err(message) = check_account(account) {
-        eprintln!("lulu: {}", shown(&message));
+    if let Err(error) = check_account(account) {
+        eprintln!("lulu: {}", shown(&error.to_string()));
         return ExitCode::from(2);
     }
     let source = crate::key_source::from_env();
@@ -56,8 +78,8 @@ pub(crate) fn run(account: &str) -> ExitCode {
     };
     let code = match value {
         Ok(value) => keep(account, store.as_ref(), &value, &mut std::io::stdout()),
-        Err(message) => {
-            say(&mut std::io::stdout(), &shown(&message));
+        Err(error) => {
+            say(&mut std::io::stdout(), &shown(&error.to_string()));
             1
         }
     };
@@ -109,17 +131,17 @@ pub(crate) fn refusal(source: &KeySource, account: &str, env: &SecretEnv) -> Opt
 }
 
 /// `Ok` when `account` names a server's secret.
-pub(crate) fn check_account(account: &str) -> Result<(), String> {
+pub(crate) fn check_account(account: &str) -> Result<(), KeySetError> {
     if account.starts_with("provider:") {
-        return Err(format!(
-            "`{account}` is a provider's key: set it in the Model settings (`/model`), which bind it to the provider's address"
-        ));
+        return Err(KeySetError::ProviderAccount {
+            account: account.to_string(),
+        });
     }
     match parse_mcp_server_account(account) {
         Some(_) => Ok(()),
-        None => Err(format!(
-            "`{account}` is not a server secret's account: it is `mcp:<server>:<VARIABLE>`, as `lulu plugin list` and `/status` name it"
-        )),
+        None => Err(KeySetError::NotServerAccount {
+            account: account.to_string(),
+        }),
     }
 }
 
@@ -161,11 +183,11 @@ pub(crate) fn keep(
 }
 
 /// The first line of `input`, without its line break and surrounding spaces.
-pub(crate) fn read_line(input: &mut dyn BufRead) -> Result<SecretString, String> {
+pub(crate) fn read_line(input: &mut dyn BufRead) -> Result<SecretString, KeySetError> {
     let mut line = String::new();
     input
         .read_line(&mut line)
-        .map_err(|error| format!("Cannot read the secret: {error}"))?;
+        .map_err(|error| KeySetError::Unreadable { error })?;
     let value = SecretString::from(line.trim().to_owned());
     // The buffer held the value: overwrite it before it is dropped.
     line.clear();
@@ -176,7 +198,7 @@ pub(crate) fn read_line(input: &mut dyn BufRead) -> Result<SecretString, String>
 /// Ask with `prompt` and read one line at the terminal with echo off: the
 /// keys typed (or pasted) are not shown. `enter` ends it, `esc` or `ctrl+c`
 /// gives up.
-fn read_hidden(prompt: &str) -> Result<SecretString, String> {
+fn read_hidden(prompt: &str) -> Result<SecretString, KeySetError> {
     use crossterm::event::{read, Event, KeyCode, KeyEventKind, KeyModifiers};
 
     /// Leaves raw mode however the read ends.
@@ -190,17 +212,16 @@ fn read_hidden(prompt: &str) -> Result<SecretString, String> {
     let mut out = std::io::stdout();
     let _ = write!(out, "{prompt}");
     let _ = out.flush();
-    crossterm::terminal::enable_raw_mode()
-        .map_err(|error| format!("Cannot read the secret: {error}"))?;
+    crossterm::terminal::enable_raw_mode().map_err(|error| KeySetError::Unreadable { error })?;
     let raw = Raw;
     let mut typed = String::new();
     let result = loop {
         match read() {
             Ok(Event::Key(key)) if key.kind != KeyEventKind::Release => match key.code {
                 KeyCode::Enter => break Ok(()),
-                KeyCode::Esc => break Err("Given up: nothing was kept.".to_owned()),
+                KeyCode::Esc => break Err(KeySetError::GivenUp),
                 KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-                    break Err("Given up: nothing was kept.".to_owned());
+                    break Err(KeySetError::GivenUp);
                 }
                 KeyCode::Backspace => {
                     typed.pop();
@@ -212,7 +233,7 @@ fn read_hidden(prompt: &str) -> Result<SecretString, String> {
                 _ => {}
             },
             Ok(_) => {}
-            Err(error) => break Err(format!("Cannot read the secret: {error}")),
+            Err(error) => break Err(KeySetError::Unreadable { error }),
         }
     };
     drop(raw);

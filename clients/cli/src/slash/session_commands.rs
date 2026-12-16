@@ -74,7 +74,7 @@ pub(crate) async fn title(app: &mut App, arg: &str) {
     let session_id = app.session_id.clone();
     match agent::title::set(memory.as_ref(), session_id.as_deref(), arg).await {
         Ok(said) => sys_msg(app, said),
-        Err(why) => error_msg(app, why),
+        Err(why) => error_msg(app, why.to_string()),
     }
 }
 
@@ -133,7 +133,7 @@ pub(crate) fn copy(app: &mut App, arg: &str) {
     match plan::copy(arg, &app.conversation.transcript) {
         plan::CopyAsk::Text { text, copied } => match copy_to_clipboard(&text) {
             Ok(()) => sys_msg(app, copied),
-            Err(error) => error_msg(app, agent::present::copy_failed(&error)),
+            Err(error) => error_msg(app, agent::present::copy_failed(&error.to_string())),
         },
         plan::CopyAsk::Notice(words) => sys_msg(app, words),
         plan::CopyAsk::Usage(words) => error_msg(app, words),
@@ -312,13 +312,13 @@ fn say_worktree(app: &mut App, outcome: &agent::worktree::LeaveOutcome) {
     }
 }
 
-pub(crate) fn copy_to_clipboard(text: &str) -> Result<(), String> {
+pub(crate) fn copy_to_clipboard(text: &str) -> Result<(), arboard::Error> {
     // Verify the clipboard is reachable on the calling thread so /copy
     // can report an error synchronously, then hand off ownership to a
     // detached thread. On X11, dropping the Clipboard releases the
     // selection — `SetExtLinux::wait()` keeps the holder alive until
     // another app (or the clipboard manager) takes the selection.
-    arboard::Clipboard::new().map_err(|error| error.to_string())?;
+    arboard::Clipboard::new()?;
 
     let text = text.to_owned();
     std::thread::spawn(move || {

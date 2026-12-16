@@ -147,7 +147,7 @@ where
     }
     let parsed = serde_json::from_slice::<TurnRequest>(&request.body)
         .map_err(|error| error.to_string())
-        .and_then(|turn| turn.into_parts().map_err(str::to_string));
+        .and_then(|turn| turn.into_parts().map_err(|error| error.to_string()));
     let (history, input) = match parsed {
         Ok(parts) => parts,
         Err(detail) => return http::write_status(stream, Status::BadRequest, &detail).await,

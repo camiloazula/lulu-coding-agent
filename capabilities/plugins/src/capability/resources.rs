@@ -174,7 +174,8 @@ fn spawn_sandbox(
         network: true,
     };
     capabilities_core::SpawnSandbox::new(key, move |command, args| {
-        let launch = capability_io::sandbox::Launch::program(command, args, &access, &settings)?;
+        let launch = capability_io::sandbox::Launch::program(command, args, &access, &settings)
+            .map_err(capabilities_core::SpawnError::new)?;
         Ok(launch.map(|launch| capabilities_core::SandboxedSpawn {
             program: launch.launcher().to_path_buf(),
             env: launch.env(),

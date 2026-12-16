@@ -49,6 +49,14 @@ const AIM_SLACK: f32 = 6.;
 /// A switch's change to the config, whichever capability made it.
 type ConfigChange = Box<dyn Fn(&mut agent::Config)>;
 
+/// What a switch in a submenu came to: a change to save, the capability's
+/// refusal in its words (said in the tray unless empty), or nothing.
+enum Switched {
+    Save(ConfigChange),
+    Refused(String),
+    Nothing,
+}
+
 /// What the Add menu opens beside itself.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Submenu {
@@ -505,7 +513,7 @@ impl SessionView {
     fn switch(&mut self, kind: Submenu, name: String, on: bool, cx: &mut Context<Self>) {
         let config = self.switches_config();
         let at = self.skills_at();
-        let saved: Result<ConfigChange, String> = match kind {
+        let switched = match kind {
             Submenu::Plugins => {
                 let step = plugins::ops::run(
                     plugins::ops::Command::Switch { name, on },
@@ -517,12 +525,14 @@ impl SessionView {
                     },
                 );
                 match step {
-                    plugins::ops::PluginFormNext::Save(saved) => Ok(Box::new(move |cfg| {
-                        saved.changes.iter().for_each(|change| change.apply(cfg));
-                    })),
-                    plugins::ops::PluginFormNext::Refuse(words) => Err(words),
+                    plugins::ops::PluginFormNext::Save(saved) => {
+                        Switched::Save(Box::new(move |cfg| {
+                            saved.changes.iter().for_each(|change| change.apply(cfg));
+                        }))
+                    }
+                    plugins::ops::PluginFormNext::Refuse(words) => Switched::Refused(words),
                     plugins::ops::PluginFormNext::Open(_)
-                    | plugins::ops::PluginFormNext::Ask(_) => Err(String::new()),
+                    | plugins::ops::PluginFormNext::Ask(_) => Switched::Nothing,
                 }
             }
             Submenu::Skills => {
@@ -538,20 +548,22 @@ impl SessionView {
                 );
                 match step {
                     capability_skills::ops::SkillFormNext::Save(saved) => {
-                        Ok(Box::new(move |cfg| {
+                        Switched::Save(Box::new(move |cfg| {
                             saved.changes.iter().for_each(|change| change.apply(cfg));
                         }))
                     }
-                    capability_skills::ops::SkillFormNext::Refuse(words) => Err(words),
+                    capability_skills::ops::SkillFormNext::Refuse(words) => {
+                        Switched::Refused(words)
+                    }
                     capability_skills::ops::SkillFormNext::Open(_)
-                    | capability_skills::ops::SkillFormNext::Ask(_) => Err(String::new()),
+                    | capability_skills::ops::SkillFormNext::Ask(_) => Switched::Nothing,
                 }
             }
         };
-        match saved {
-            Ok(change) => self.save_switch(change, cx),
-            Err(words) if !words.is_empty() => self.say(words, cx),
-            Err(_) => {}
+        match switched {
+            Switched::Save(change) => self.save_switch(change, cx),
+            Switched::Refused(words) if !words.is_empty() => self.say(words, cx),
+            Switched::Refused(_) | Switched::Nothing => {}
         }
         let (sheet, names) = self.submenu_sheet(kind);
         if let Some(sub) = self
@@ -590,7 +602,7 @@ impl SessionView {
             };
             let _ = this.update(cx, |session_view, cx| {
                 if let Err(why) = &reloaded.flushed {
-                    session_view.say(agent::present::config_not_saved(why), cx);
+                    session_view.say(agent::present::config_not_saved(&why.to_string()), cx);
                 }
                 match reloaded.agent {
                     Some(Ok(model)) => {

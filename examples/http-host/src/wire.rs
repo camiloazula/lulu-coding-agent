@@ -35,18 +35,27 @@ pub enum Input {
     Decisions(Vec<CallDecision>),
 }
 
+/// Why a request carries no one input: its words are the `400`'s body.
+#[derive(Debug, thiserror::Error)]
+pub enum InputError {
+    #[error("send either `message` or `decisions`, not both")]
+    Both,
+    #[error("send `message` to start a run or `decisions` to resume one")]
+    Neither,
+}
+
 impl TurnRequest {
     /// The history and the one input the request carries.
     ///
     /// # Errors
     ///
     /// When the request carries both a message and decisions, or neither.
-    pub fn into_parts(self) -> Result<(Vec<Message>, Input), &'static str> {
+    pub fn into_parts(self) -> Result<(Vec<Message>, Input), InputError> {
         match (self.message, self.decisions) {
             (Some(message), None) => Ok((self.history, Input::Message(message))),
             (None, Some(decisions)) => Ok((self.history, Input::Decisions(decisions))),
-            (Some(_), Some(_)) => Err("send either `message` or `decisions`, not both"),
-            (None, None) => Err("send `message` to start a run or `decisions` to resume one"),
+            (Some(_), Some(_)) => Err(InputError::Both),
+            (None, None) => Err(InputError::Neither),
         }
     }
 }

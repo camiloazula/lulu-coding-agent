@@ -36,7 +36,7 @@ impl Tally {
         description = "Add an amount to the running tally and return the new total.",
         read_only
     )]
-    async fn add(&self, args: AddArgs) -> Result<Total, String> {
+    async fn add(&self, args: AddArgs) -> Result<Total, ToolFault> {
         let mut total = self.0.lock().await;
         *total += args.amount;
         Ok(Total { total: *total })

@@ -137,7 +137,8 @@ fn handler_deps<D: Deps>(
     (adapter.with_tool_call)(enriched, id, decision, progress)
 }
 
-/// Find and run a tool by name. Returns `Ok(result_string)` or `Err(error_string)`.
+/// Find and run a tool by name. Returns `Ok(result_string)`, or the fault
+/// whose words the model reads.
 ///
 /// The handler runs inside `catch_unwind`: a panic in one tool would
 /// otherwise unwind out of the spawned run-loop task, drop the run's
@@ -150,7 +151,7 @@ async fn call_tool<D: Deps>(
     name: &str,
     args: &serde_json::Value,
     advertised: &Advertised,
-) -> Result<String, String> {
+) -> Result<String, model::ToolFault> {
     // Resolve a hallucinated tool name to a real one (a weak model often
     // emits a name from its training priors — `str_replace_editor` instead of
     // `edit`, `grep` instead of `text_search`). Only remaps to a tool that
@@ -161,10 +162,10 @@ async fn call_tool<D: Deps>(
             let future = (tool.handler)(deps, args.clone());
             return match crate::panics::catch_async(future).await {
                 Ok(result) => result,
-                Err(payload) => Err(format!(
-                    "tool '{name}' panicked: {}",
-                    panic_message(&*payload)
-                )),
+                Err(payload) => Err(model::ToolFault::Panicked {
+                    name: name.to_string(),
+                    message: panic_message(&*payload),
+                }),
             };
         }
     }
@@ -173,7 +174,7 @@ async fn call_tool<D: Deps>(
     // unactionable error. The list is what the request it is answering
     // advertised, not every registered tool: it is told to call only
     // what it can see.
-    Err(advertised.unknown_tool(name))
+    Err(model::ToolFault::Unknown(advertised.unknown_tool(name)))
 }
 
 /// Dispatch one tool call end-to-end and return what became of it: how it
@@ -305,10 +306,11 @@ pub(super) async fn dispatch_tool_call<D: Deps>(
             }
             let result = match outcome {
                 Ok(output) => output,
-                Err(error) => {
+                Err(fault) => {
                     // A tool that failed — mark the span errored
                     // so the trace shows it, then feed the error
                     // back to the model as JSON so it can adapt.
+                    let error = fault.to_string();
                     tracing::Span::current().set_status(Status::error(error.clone()));
                     error_result(error)
                 }

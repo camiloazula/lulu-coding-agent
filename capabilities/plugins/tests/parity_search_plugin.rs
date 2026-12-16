@@ -281,7 +281,8 @@ async fn a_search_plugin_serves_the_contract_and_without_one_there_is_none() {
         json!({"query": "rust async", "max_results": 3}),
     )
     .await
-    .unwrap_err();
+    .unwrap_err()
+    .to_string();
     assert!(
         refused.contains(&format!("{label} is not set")),
         "{refused}"

@@ -319,7 +319,7 @@ impl SettingsSheet {
                         Ok((before, after)) => {
                             settings.say(Tone::Muted, agent::present::compacted(before, after), cx);
                         }
-                        Err(why) => settings.say(Tone::Err, why, cx),
+                        Err(why) => settings.say(Tone::Err, why.to_string(), cx),
                     }
                 });
             });

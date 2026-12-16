@@ -32,7 +32,7 @@ use super::{global_of, Shell};
 use crate::directory;
 use crate::icons::Chrome;
 use crate::project_dialog::Draft;
-use crate::settings::ProjectSave;
+use crate::settings::{ProjectSave, SaveError};
 use crate::theme::{mono, space, tokens, TextRole, Tokens, Type as _};
 use crate::views::popover::{overlay, shell as panel, PanelAnchor};
 use crate::views::sidebar::corner_button;
@@ -443,8 +443,8 @@ impl Shell {
         cx.spawn_in(window, async move |this, cx| {
             let saved = match job.await {
                 Ok(Ok(saved)) => saved,
-                Ok(Err(failed)) => Err(ProjectSave::NotWritten(failed.to_string())),
-                Err(failed) => Err(ProjectSave::NotWritten(failed.to_string())),
+                Ok(Err(failed)) => Err(ProjectSave::NotWritten(SaveError::Wait(failed))),
+                Err(failed) => Err(ProjectSave::NotWritten(SaveError::Bridge(failed))),
             };
             let _ = this.update_in(cx, |shell, window, cx| {
                 shell.project_saved(generation, &record, (changed, opens), saved, window, cx);

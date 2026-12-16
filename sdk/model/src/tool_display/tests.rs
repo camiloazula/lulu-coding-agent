@@ -104,7 +104,7 @@ fn a_template_fills_its_holes_and_drops_empty_optional_parts() {
         "Run grep -rn x src"
     );
     assert_eq!(label(&shell, &json!({})), "Run");
-    assert_eq!(shell.argument_keys(), Ok(vec!["command"]));
+    assert_eq!(shell.argument_keys().ok(), Some(vec!["command"]));
     let fixed = ToolDisplay::new("Detect", ToolTarget::Text("languages"));
     assert_eq!(label(&fixed, &json!({})), "Detect languages");
     assert_eq!(
@@ -116,15 +116,30 @@ fn a_template_fills_its_holes_and_drops_empty_optional_parts() {
 #[test]
 fn a_templates_keys_are_its_holes() {
     let keys = |template| ToolDisplay::new("X", ToolTarget::Text(template)).argument_keys();
-    assert_eq!(keys("web: {query}"), Ok(vec!["query"]));
-    assert_eq!(keys("{uri}[ on {server}]"), Ok(vec!["uri", "server"]));
-    assert_eq!(keys("languages"), Ok(vec![]));
-    assert!(keys("web: {query").is_err());
-    assert!(keys("tools[ on {server}").is_err());
-    assert!(keys("tools] on").is_err());
+    assert_eq!(keys("web: {query}").ok(), Some(vec!["query"]));
     assert_eq!(
-        ToolDisplay::new("Read", ToolTarget::Path("path")).argument_keys(),
-        Ok(vec!["path"])
+        keys("{uri}[ on {server}]").ok(),
+        Some(vec!["uri", "server"])
+    );
+    assert_eq!(keys("languages").ok(), Some(vec![]));
+    let refused = |template| keys(template).map_err(|error| error.to_string()).err();
+    assert_eq!(
+        refused("web: {query").as_deref(),
+        Some("unclosed `{` in `web: {query`")
+    );
+    assert_eq!(
+        refused("tools[ on {server}").as_deref(),
+        Some("unclosed `[` in `tools[ on {server}`")
+    );
+    assert_eq!(
+        refused("tools] on").as_deref(),
+        Some("unbalanced `[` or `]` in `tools] on`")
+    );
+    assert_eq!(
+        ToolDisplay::new("Read", ToolTarget::Path("path"))
+            .argument_keys()
+            .ok(),
+        Some(vec!["path"])
     );
 }
 

@@ -527,8 +527,8 @@ impl Drop for Rechecking {
     }
 }
 
-/// The line a tool call of a server with a missing key gets instead of the
-/// server's answer: which key, and where to set it. `plugin` is the plugin
+/// Why a tool call of a server with a missing key gets this line instead of
+/// the server's answer: which key, and where to set it. `plugin` is the plugin
 /// that declared the server, `None` for one the user configured. The server
 /// is told by its `name`; the command to set the key keeps its `id`, which the
 /// account is made of. Where the OS keyring is off by the person's choice
@@ -536,68 +536,91 @@ impl Drop for Rechecking {
 /// line names the variable to export (`mapped`: what the user's config maps
 /// each secret to) and says it is read when the server starts, instead of
 /// sending them to a form and a command that both fail.
-#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
-pub(super) fn refusal(
-    id: &str,
-    name: &str,
-    plugin: Option<&str>,
-    tool: &str,
-    missing: &[SecretFromStore],
-    off: Option<&str>,
-    mapped: &ServerEnv,
-) -> String {
-    let labels: Vec<&str> = missing.iter().map(|secret| secret.label.as_str()).collect();
-    let is = if labels.len() == 1 { "is" } else { "are" };
-    if let Some(why) = off {
-        let mut variables = Vec::new();
-        let mut awaiting = Vec::new();
-        let mut problems = Vec::new();
-        for secret in missing {
-            match mapped.source_of(secret) {
-                EnvSource::Variable(variable) => variables.push(variable),
-                EnvSource::NotAllowed(variable) => awaiting.push(variable),
-                EnvSource::Unusable(problem) => problems.push(problem),
+#[derive(Debug, Clone)]
+pub struct SecretRefusal {
+    pub(super) id: String,
+    pub(super) name: String,
+    pub(super) plugin: Option<String>,
+    /// The request refused: a tool's name, `read_resource` or `get_prompt`.
+    pub(super) tool: String,
+    pub(super) missing: Vec<SecretFromStore>,
+    pub(super) off: Option<String>,
+    pub(super) mapped: ServerEnv,
+}
+
+impl SecretRefusal {
+    /// The line the request gets: which key, and where to set it.
+    pub(crate) fn words(&self) -> String {
+        let Self {
+            id,
+            name,
+            plugin,
+            tool,
+            missing,
+            off,
+            mapped,
+        } = self;
+        let labels: Vec<&str> = missing.iter().map(|secret| secret.label.as_str()).collect();
+        let is = if labels.len() == 1 { "is" } else { "are" };
+        if let Some(why) = off {
+            let mut variables = Vec::new();
+            let mut awaiting = Vec::new();
+            let mut problems = Vec::new();
+            for secret in missing {
+                match mapped.source_of(secret) {
+                    EnvSource::Variable(variable) => variables.push(variable),
+                    EnvSource::NotAllowed(variable) => awaiting.push(variable),
+                    EnvSource::Unusable(problem) => problems.push(problem),
+                }
             }
+            let mut line = format!(
+                "{} {is} not set, so lulu did not call `{tool}` on the MCP server `{name}`: with \
+                 {why}, a server's key is read from lulu's own environment",
+                labels.join(" and "),
+            );
+            if !variables.is_empty() {
+                let _ = write!(line, "; {}", capabilities_core::export_words(&variables));
+            }
+            if !awaiting.is_empty() {
+                let _ = write!(line, "; {}", capabilities_core::allow_words(&awaiting));
+            }
+            for secret in missing {
+                if let Some(url) = &secret.url {
+                    let _ = write!(line, " (get the {} at {url})", secret.label);
+                }
+            }
+            line.push('.');
+            for problem in problems {
+                let _ = write!(line, " {problem}.");
+            }
+            return line;
         }
+        let commands: Vec<String> = missing
+            .iter()
+            .map(|secret| format!("`lulu keys set \"{}\"`", secret.account(id)))
+            .collect();
         let mut line = format!(
-            "{} {is} not set, so lulu did not call `{tool}` on the MCP server `{name}`: with \
-             {why}, a server's key is read from lulu's own environment",
+            "{} {} not set, so lulu did not call `{tool}` on the MCP server `{name}`: set {} in Settings › Integrations › {}, or run {}",
             labels.join(" and "),
+            if labels.len() == 1 { "is" } else { "are" },
+            if labels.len() == 1 { "it" } else { "them" },
+            plugin.as_deref().unwrap_or(id),
+            commands.join(" and "),
         );
-        if !variables.is_empty() {
-            let _ = write!(line, "; {}", capabilities_core::export_words(&variables));
-        }
-        if !awaiting.is_empty() {
-            let _ = write!(line, "; {}", capabilities_core::allow_words(&awaiting));
-        }
         for secret in missing {
             if let Some(url) = &secret.url {
                 let _ = write!(line, " (get the {} at {url})", secret.label);
             }
         }
         line.push('.');
-        for problem in problems {
-            let _ = write!(line, " {problem}.");
-        }
-        return line;
+        line
     }
-    let commands: Vec<String> = missing
-        .iter()
-        .map(|secret| format!("`lulu keys set \"{}\"`", secret.account(id)))
-        .collect();
-    let mut line = format!(
-        "{} {} not set, so lulu did not call `{tool}` on the MCP server `{name}`: set {} in Settings › Integrations › {}, or run {}",
-        labels.join(" and "),
-        if labels.len() == 1 { "is" } else { "are" },
-        if labels.len() == 1 { "it" } else { "them" },
-        plugin.unwrap_or(id),
-        commands.join(" and "),
-    );
-    for secret in missing {
-        if let Some(url) = &secret.url {
-            let _ = write!(line, " (get the {} at {url})", secret.label);
-        }
-    }
-    line.push('.');
-    line
 }
+
+impl std::fmt::Display for SecretRefusal {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.words())
+    }
+}
+
+impl std::error::Error for SecretRefusal {}

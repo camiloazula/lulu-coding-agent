@@ -34,7 +34,7 @@
 //!
 //! impl Megaphone {
 //!     #[tool(name = "shout", description = "Upper-case some text.", verb = "Shout", target = "{text}", read_only)]
-//!     async fn shout(&self, args: Shout) -> Result<Shouted, String> {
+//!     async fn shout(&self, args: Shout) -> Result<Shouted, ToolFault> {
 //!         Ok(Shouted { text: args.text.to_uppercase() })
 //!     }
 //! }
@@ -71,7 +71,7 @@ pub use agent::credentials;
 // The caller's own tools: `#[tool]` on an async method (its arguments derive
 // `ToolArgs` and `serde::Deserialize`, its result `ToolResult`), or a `Tool`
 // built by hand.
-pub use agent::{CapabilityContext, Tool, ToolDef};
+pub use agent::{CapabilityContext, Tool, ToolDef, ToolFault};
 pub use schemars::JsonSchema;
 pub use tool_macro::{tool, ToolArgs, ToolResult};
 
@@ -108,7 +108,7 @@ pub mod prelude {
     pub use crate::{
         tool, Agent, AgentBuilder, AgentBundle, BackendProtocol, CapabilityContext, JsonSchema,
         Message, ModelRef, ProviderConfig, ProviderName, RunEnd, RunEvent, RunRequest, StorageDirs,
-        Tool, ToolArgs, ToolDef, ToolResult,
+        Tool, ToolArgs, ToolDef, ToolFault, ToolResult,
     };
 
     #[doc(hidden)]

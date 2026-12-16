@@ -31,6 +31,7 @@ use tracing::warn;
 use crate::commands::context_report::{build_breakdown_from_request, ContextBreakdown};
 use crate::present::text::trim_blank_lines;
 use crate::run::{RunEnd, RunError, RunEvent, RunRequest, TurnIncomplete};
+use crate::sessions::SessionOpError;
 use crate::{AgentBundle, CapabilityContext};
 
 use durable_pair::{durable_pair, filter_text, last_assistant_text};
@@ -191,18 +192,17 @@ impl AgentBundle {
         self.runner.model().limits().window_tokens()
     }
 
-    fn memory(&self) -> Result<Arc<dyn SessionMemory>, String> {
-        self.session_memory()
-            .ok_or_else(|| "session memory is unavailable: no memory capability is loaded".into())
+    fn memory(&self) -> Result<Arc<dyn SessionMemory>, SessionOpError> {
+        self.session_memory().ok_or(SessionOpError::NoMemory)
     }
 
     /// Mint a fresh session id for a conversation in `cwd` and hold its
     /// writer lock, until the agent moves to another session.
-    pub async fn reserve_session_id(&self, cwd: &Path) -> Result<String, String> {
+    pub async fn reserve_session_id(&self, cwd: &Path) -> Result<String, SessionOpError> {
         self.memory()?
             .reserve_session_id(cwd)
             .await
-            .map_err(|error| error.to_string())
+            .map_err(SessionOpError::Reserve)
     }
 
     /// Open the session saved under `session_id`: check that its conversation
@@ -215,16 +215,18 @@ impl AgentBundle {
     /// an archived session and leave it archived while it takes turns. A
     /// restore that fails fails the open. An open that fails leaves the lock
     /// the agent held as it was.
-    pub async fn open_session(&self, session_id: &str) -> Result<Option<String>, String> {
+    pub async fn open_session(&self, session_id: &str) -> Result<Option<String>, SessionOpError> {
         let memory = self.memory()?;
         // Read and restore first: an open that fails lets go of nothing.
         memory
             .load_transcript(session_id)
             .await
-            .map_err(|error| crate::present::memory_failure(&error))?;
+            .map_err(SessionOpError::Open)?;
         let restored = match crate::sessions::restore_if_archived(memory.as_ref(), session_id).await
         {
-            Some(crate::sessions::SessionChange::Failed(words)) => return Err(words),
+            Some(crate::sessions::SessionChange::Failed(words)) => {
+                return Err(SessionOpError::Restore(words))
+            }
             Some(restored) => Some(restored.words().to_string()),
             None => None,
         };
@@ -232,7 +234,7 @@ impl AgentBundle {
         memory
             .hold_session(session_id)
             .await
-            .map_err(|error| crate::present::memory_failure(&error))?;
+            .map_err(SessionOpError::Open)?;
         Ok(restored)
     }
 
@@ -249,7 +251,7 @@ impl AgentBundle {
     /// transcript and the session's workspace state. Nothing to do for an
     /// empty id or without a memory capability; a session that was never
     /// saved is already empty.
-    pub async fn clear_session(&self, session_id: &str) -> Result<(), String> {
+    pub async fn clear_session(&self, session_id: &str) -> Result<(), SessionOpError> {
         if session_id.is_empty() {
             return Ok(());
         }
@@ -261,8 +263,8 @@ impl AgentBundle {
             .await
             .map(|_| ())
             .map_err(|error| match error {
-                MemoryError::Busy(_) => crate::present::session_open_elsewhere().to_string(),
-                error => format!("Could not clear the saved conversation: {error}"),
+                MemoryError::Busy(_) => SessionOpError::ClearBusy,
+                error => SessionOpError::Clear { error },
             })
     }
 
@@ -660,7 +662,9 @@ impl AgentBundle {
         let Some(maintainer) = self.history_maintainer() else {
             return Err(HistoryMaintenanceOutcome::Unavailable);
         };
-        let memory = self.memory().map_err(HistoryMaintenanceOutcome::Failed)?;
+        let memory = self
+            .memory()
+            .map_err(|error| HistoryMaintenanceOutcome::Failed(error.to_string()))?;
         let cwd = self.primary_workspace();
         let ctx = HistoryMaintenanceContext {
             trigger,

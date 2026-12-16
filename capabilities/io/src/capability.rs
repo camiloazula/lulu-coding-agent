@@ -9,13 +9,14 @@ use capabilities_core::{
     AstSearchRequest, Capability, CapabilityContext, CapabilityKind, CodeIntelligence,
     DetectLanguagesRequest, Instruction, Provided, RepoMapRequest, WorkflowStep, WorkspaceDirs,
 };
-use model::Tool;
+use model::{Tool, ToolFault};
 use tool_macro::tool;
 
 use crate::response::{BashData, EditData, ReadData, ToolResponse, WriteData};
 use crate::state::{self, Inner};
 use crate::tools::args::{BashArgs, EditArgs, NoArgs, ReadArgs, TextSearchArgs, WriteArgs};
 use crate::tools::text_search::TextSearchData;
+use crate::tools::tool_errors::WorkerError;
 use crate::{
     changes, format, run_ast_search, run_detect_languages, run_repo_map, sandbox, shell, tools,
     working_set, ID,
@@ -191,10 +192,10 @@ impl Capability for LocalIo {
 
 #[async_trait]
 impl CodeIntelligence for LocalIo {
-    async fn repo_map(&self, request: RepoMapRequest) -> Result<serde_json::Value, String> {
+    async fn repo_map(&self, request: RepoMapRequest) -> Result<serde_json::Value, ToolFault> {
         let span = tracing::Span::current();
         let workspace = self.inner.workspace.clone();
-        tokio::task::spawn_blocking(move || {
+        let encoded = tokio::task::spawn_blocking(move || {
             let _guard = span.entered();
             serde_json::to_value(run_repo_map(
                 &workspace,
@@ -202,31 +203,33 @@ impl CodeIntelligence for LocalIo {
                 Some(request.languages),
                 request.limit_per_pattern,
             ))
-            .map_err(|error| format!("repo_map result encode failed: {error}"))
+            .map_err(|error| WorkerError::RepoMapEncode { error })
         })
         .await
-        .map_err(|error| format!("repo_map worker failed: {error}"))?
+        .map_err(|error| WorkerError::RepoMapWorker { error })?;
+        Ok(encoded?)
     }
 
     async fn detect_languages(
         &self,
         request: DetectLanguagesRequest,
-    ) -> Result<serde_json::Value, String> {
+    ) -> Result<serde_json::Value, ToolFault> {
         let span = tracing::Span::current();
         let workspace = self.inner.workspace.clone();
-        tokio::task::spawn_blocking(move || {
+        let encoded = tokio::task::spawn_blocking(move || {
             let _guard = span.entered();
             serde_json::to_value(run_detect_languages(&workspace, request.path.as_deref()))
-                .map_err(|error| format!("detect_languages result encode failed: {error}"))
+                .map_err(|error| WorkerError::DetectLanguagesEncode { error })
         })
         .await
-        .map_err(|error| format!("detect_languages worker failed: {error}"))?
+        .map_err(|error| WorkerError::DetectLanguagesWorker { error })?;
+        Ok(encoded?)
     }
 
-    async fn ast_search(&self, request: AstSearchRequest) -> Result<serde_json::Value, String> {
+    async fn ast_search(&self, request: AstSearchRequest) -> Result<serde_json::Value, ToolFault> {
         let span = tracing::Span::current();
         let workspace = self.inner.workspace.clone();
-        tokio::task::spawn_blocking(move || {
+        let encoded = tokio::task::spawn_blocking(move || {
             let _guard = span.entered();
             serde_json::to_value(run_ast_search(
                 &workspace,
@@ -235,10 +238,11 @@ impl CodeIntelligence for LocalIo {
                 request.path.as_deref(),
                 request.limit,
             ))
-            .map_err(|error| format!("ast_search result encode failed: {error}"))
+            .map_err(|error| WorkerError::AstSearchEncode { error })
         })
         .await
-        .map_err(|error| format!("ast_search worker failed: {error}"))?
+        .map_err(|error| WorkerError::AstSearchWorker { error })?;
+        Ok(encoded?)
     }
 
     fn project_summary(&self) -> Option<String> {
@@ -287,7 +291,7 @@ impl LocalIo {
         &self,
         ctx: CapabilityContext,
         args: ReadArgs,
-    ) -> Result<ToolResponse<ReadData>, String> {
+    ) -> Result<ToolResponse<ReadData>, ToolFault> {
         let record = changes::ChangeRecord::of(&ctx, &self.inner.workspace).await;
         let on_disk = self
             .inner
@@ -339,7 +343,7 @@ impl LocalIo {
         &self,
         ctx: CapabilityContext,
         args: WriteArgs,
-    ) -> Result<ToolResponse<WriteData>, String> {
+    ) -> Result<ToolResponse<WriteData>, ToolFault> {
         let record = changes::ChangeRecord::of(&ctx, &self.inner.workspace).await;
         Ok(tools::write::run_write(&self.inner, &record, args.path, args.content).await)
     }
@@ -357,7 +361,7 @@ impl LocalIo {
         &self,
         ctx: CapabilityContext,
         args: EditArgs,
-    ) -> Result<ToolResponse<EditData>, String> {
+    ) -> Result<ToolResponse<EditData>, ToolFault> {
         let record = changes::ChangeRecord::of(&ctx, &self.inner.workspace).await;
         Ok(
             tools::edit::run_edit(&self.inner, &record, args.path, args.old_str, args.new_str)
@@ -380,7 +384,7 @@ impl LocalIo {
         &self,
         ctx: CapabilityContext,
         args: BashArgs,
-    ) -> Result<ToolResponse<BashData>, String> {
+    ) -> Result<ToolResponse<BashData>, ToolFault> {
         let mode = tools::bash::BashCaller::Model {
             background: args.background.unwrap_or(false),
         };
@@ -401,7 +405,7 @@ impl LocalIo {
         &self,
         ctx: CapabilityContext,
         args: NoArgs,
-    ) -> Result<ToolResponse<BashData>, String> {
+    ) -> Result<ToolResponse<BashData>, ToolFault> {
         let NoArgs {} = args;
         Ok(tools::jobs::run_wait(&self.inner, &ctx).await)
     }
@@ -419,7 +423,7 @@ impl LocalIo {
         &self,
         ctx: CapabilityContext,
         args: NoArgs,
-    ) -> Result<ToolResponse<BashData>, String> {
+    ) -> Result<ToolResponse<BashData>, ToolFault> {
         let NoArgs {} = args;
         Ok(tools::jobs::run_stop(&self.inner, &ctx).await)
     }
@@ -435,7 +439,7 @@ impl LocalIo {
     async fn text_search(
         &self,
         args: TextSearchArgs,
-    ) -> Result<ToolResponse<TextSearchData>, String> {
+    ) -> Result<ToolResponse<TextSearchData>, ToolFault> {
         // ripgrep's engine walks + reads files synchronously (blocking std::fs).
         // Off-load it to the blocking pool so a big-workspace search can't stall
         // an async worker; keep the tool span attached across the thread hop.
@@ -459,7 +463,7 @@ impl LocalIo {
             )
         })
         .await
-        .map_err(|error| format!("text_search worker failed: {error}"))
+        .map_err(|error| WorkerError::TextSearchWorker { error }.into())
     }
 }
 

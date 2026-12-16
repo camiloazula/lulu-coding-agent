@@ -163,7 +163,7 @@ pub async fn probe_models(
     let secrets = secrets_in(&target);
     if let Some(base_url) = target.base_url {
         check_base_url_transport(target.provider, base_url, target.allow_insecure_http)
-            .map_err(|words| ProbeError::NotSent(scrubbed(&words, &secrets)))?;
+            .map_err(|error| ProbeError::NotSent(scrubbed(&error.to_string(), &secrets)))?;
     } else if target.api_key.is_none() {
         return Err(ProbeError::NoKey);
     }
@@ -194,9 +194,7 @@ pub(crate) fn classified(error: &ModelError, key_sent: bool, secrets: &[String])
             status: *status,
             key_sent,
         },
-        ModelError::Request { message } if message.contains("decoding response body") => {
-            ProbeError::NotAModelList
-        }
+        ModelError::Decode { .. } => ProbeError::NotAModelList,
         ModelError::Request { message } if message == crate::http::REDIRECT_REFUSED => {
             ProbeError::Redirected
         }

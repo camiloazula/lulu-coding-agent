@@ -25,6 +25,7 @@ pub mod probe;
 mod project_request_wire_tests;
 #[cfg(test)]
 mod reasoning_wire_tests;
+mod resolve_error;
 pub mod resolver;
 #[cfg(test)]
 mod test_log;
@@ -39,6 +40,7 @@ pub use http::{raw_stream_capture_on, set_raw_stream_sink, RawStreamSink};
 pub use instrumented::{set_trace_payloads, trace_payloads_enabled, InstrumentedModel};
 pub use openai::OpenAIProvider;
 pub use probe::{probe_models, ProbeError, ProbeTarget};
+pub use resolve_error::ResolveError;
 pub use resolver::{
     check_model_engine, detect_model_engine, model_limits, preload_model_metadata,
     read_model_engine_limits, resolve_model, strict_tools_default, sweep_model_efforts,

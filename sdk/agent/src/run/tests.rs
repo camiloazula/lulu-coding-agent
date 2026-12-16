@@ -786,6 +786,7 @@ mod strict_server;
 mod structured_output;
 mod thinking_cutoff;
 mod thinking_repeat;
+mod tool_failures;
 mod tool_progress;
 mod tool_search_note;
 mod tool_spans;

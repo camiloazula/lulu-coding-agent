@@ -16,6 +16,8 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::error::SecretSpecError;
+
 /// The longest `label`, in characters.
 pub const MAX_SECRET_LABEL: usize = 60;
 
@@ -184,7 +186,7 @@ impl SecretFromStore {
     /// # Errors
     ///
     /// Why it cannot, in words for the row that shows it.
-    pub fn check(&self) -> Result<(), String> {
+    pub fn check(&self) -> Result<(), SecretSpecError> {
         let env = self.env.as_str();
         let shaped = env
             .chars()
@@ -194,37 +196,35 @@ impl SecretFromStore {
                 .chars()
                 .all(|ch| ch.is_ascii_uppercase() || ch.is_ascii_digit() || ch == '_');
         if !shaped {
-            return Err(
-                "env must be a variable name of capital letters, digits and _ (TAVILY_API_KEY)"
-                    .to_owned(),
-            );
+            return Err(SecretSpecError::EnvShape);
         }
         if let Some(why) = reserved_problem(env) {
-            return Err(format!("env names {env}: {why}"));
+            return Err(SecretSpecError::EnvReserved {
+                env: env.to_owned(),
+                why,
+            });
         }
         let label = self.label.trim();
         if label.is_empty() {
-            return Err("label is empty".to_owned());
+            return Err(SecretSpecError::LabelEmpty);
         }
         if self.label.chars().count() > MAX_SECRET_LABEL {
-            return Err(format!(
-                "label is longer than {MAX_SECRET_LABEL} characters"
-            ));
+            return Err(SecretSpecError::LabelTooLong);
         }
         if self.label.chars().any(char::is_control) {
-            return Err("label must be one line".to_owned());
+            return Err(SecretSpecError::LabelLines);
         }
         if let Some(address) = &self.url {
-            let parsed = url::Url::parse(address)
-                .map_err(|error| format!("url is not an address: {error}"))?;
+            let parsed =
+                url::Url::parse(address).map_err(|error| SecretSpecError::UrlUnparsed { error })?;
             if parsed.scheme() != "https" {
-                return Err("url must be an https address".to_owned());
+                return Err(SecretSpecError::UrlNotHttps);
             }
             if !parsed.username().is_empty() || parsed.password().is_some() {
-                return Err("url holds a user name or password".to_owned());
+                return Err(SecretSpecError::UrlCredentials);
             }
             if parsed.host().is_none() {
-                return Err("url has no host".to_owned());
+                return Err(SecretSpecError::UrlNoHost);
             }
         }
         Ok(())

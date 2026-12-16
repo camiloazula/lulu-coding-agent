@@ -22,6 +22,7 @@ mod input;
 mod panel;
 mod paste;
 mod permission;
+pub(crate) use permission::SaveWaits;
 mod profile;
 mod session_id;
 #[cfg(test)]

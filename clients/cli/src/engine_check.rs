@@ -40,7 +40,7 @@ pub(crate) async fn run(
         agent::boot_keys::HEADLESS_WAIT,
     )
     .await
-    .map_err(|error| anyhow!(error))?;
+    .map_err(|error| anyhow!(error.to_string()))?;
     let reference = model.or_else(|| cfg.model.clone()).ok_or_else(|| {
         anyhow!("no model to check: pass -m provider:model or set `model` in config")
     })?;
@@ -64,14 +64,14 @@ pub(crate) async fn run(
         .map_or("unknown", |protocol| protocol.as_str());
     let report = agent::providers::check_model_engine(&reference, &cfg)
         .await
-        .map_err(|error| anyhow!(error))?;
+        .map_err(|error| anyhow!("{error}"))?;
     let mut out = report_lines(&reference, protocol, &endpoint, &report);
     // Seven requests that spend tokens: only when asked.
     let sweep = if efforts {
         Some(
             agent::providers::sweep_model_efforts(&reference, &cfg, &report)
                 .await
-                .map_err(|error| anyhow!(error))?,
+                .map_err(|error| anyhow!("{error}"))?,
         )
     } else {
         None

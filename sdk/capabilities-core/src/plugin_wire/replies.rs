@@ -34,20 +34,22 @@ pub enum BeforeTurnReply {
 }
 
 impl BeforeTurnReply {
-    /// The in-tree hook's result: `Ok(())` or `Err(reason)`.
-    pub fn into_result(self) -> Result<(), String> {
+    /// Why the turn ends, when the hook ends it; `None` lets it run.
+    #[must_use]
+    pub fn abort_reason(self) -> Option<String> {
         match self {
-            Self::Ok { .. } => Ok(()),
-            Self::Abort { reason, .. } => Err(reason),
+            Self::Ok { .. } => None,
+            Self::Abort { reason, .. } => Some(reason),
         }
     }
-}
 
-impl From<Result<(), String>> for BeforeTurnReply {
-    fn from(result: Result<(), String>) -> Self {
-        match result {
-            Ok(()) => Self::Ok { protocol: Protocol },
-            Err(reason) => Self::Abort {
+    /// The reply that ends the turn for `reason`, or lets it run on `None`:
+    /// the other way of [`Self::abort_reason`].
+    #[must_use]
+    pub fn from_abort_reason(reason: Option<String>) -> Self {
+        match reason {
+            None => Self::Ok { protocol: Protocol },
+            Some(reason) => Self::Abort {
                 protocol: Protocol,
                 reason,
             },

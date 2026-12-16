@@ -325,7 +325,7 @@ fn a_matcher_table_pins_the_three_forms() {
         assert_eq!(matcher.matches(tool), expected, "{source:?} on {tool:?}");
         assert_eq!(matcher.source(), source);
     }
-    let error = Matcher::compile("(write").unwrap_err();
+    let error = Matcher::compile("(write").unwrap_err().to_string();
     assert!(error.contains("not a pattern"), "{error}");
     assert!(Matcher::compile("a{9999999999}").is_err());
 }

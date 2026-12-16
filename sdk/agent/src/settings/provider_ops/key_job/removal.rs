@@ -130,7 +130,7 @@ pub(super) fn after_removal(
     match commit_deletion(&provider, cfg, global_cfg, writer) {
         // The write may still land, so the entry is not put back: a deletion that
         // lands would otherwise leave it behind for a provider that is gone.
-        Err(error @ FlushError::TimedOut(_)) => refused(format!(
+        Err(error @ FlushError::TimedOut { .. }) => refused(format!(
             "The save of the deletion of {provider} did not finish ({error}). It may or may \
              not have been deleted;{}",
             if let Some(remain) = &may_remain {
@@ -243,7 +243,7 @@ pub(crate) fn commit_deletion(
     };
     forget(&mut new_global);
     writer.save_removing(new_global.clone(), removal);
-    writer.flush_checked()?;
+    writer.flush()?;
     let cleared_model = cfg
         .model
         .as_ref()

@@ -21,7 +21,7 @@ mod turn_markers;
 pub use code_fence::CodeFence;
 pub use external_content::{mark_external_content, EXTERNAL_CONTENT_NOTICE};
 pub use plain_text::{is_hostile, mark_hostile, sanitize_text};
-pub use tool_golden::{check as check_golden, model_schema, render as render_golden};
+pub use tool_golden::{check as check_golden, model_schema, render as render_golden, GoldenError};
 pub use tool_identity::{
     fetches_url, job_label, mcp_addresses, mcp_commands, mcp_paths, mcp_server_name, mcp_texts,
     server_name_problem, split_job_label, tool_label, tool_name_part, ToolIdentity, CONTENT_ARG,

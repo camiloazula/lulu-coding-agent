@@ -21,6 +21,19 @@ use super::index::setting_element;
 use super::kit::{self, ButtonPurpose, Tone};
 use super::{SettingsSheet, Show};
 use crate::icons::Glyph;
+use crate::settings::SaveError;
+
+/// Why the servers were not read again after their config was saved: the
+/// file was not written, or the reload failed.
+#[derive(Debug, thiserror::Error)]
+enum ServersSaveError {
+    /// The config file was not written.
+    #[error(transparent)]
+    Save(#[from] SaveError),
+    /// The servers could not be read again.
+    #[error(transparent)]
+    Reload(#[from] capability_mcp::McpError),
+}
 use crate::nav_sections::NavSection;
 use crate::theme::{TextRole, Tokens, Type as _};
 
@@ -138,7 +151,7 @@ impl SettingsSheet {
                     self.mcp_changed(saved.message, cx);
                 }
                 Ok(None) => {}
-                Err(words) => self.say(Tone::Err, words, cx),
+                Err(refusal) => self.say(Tone::Err, refusal.to_string(), cx),
             }
         }
     }
@@ -158,16 +171,20 @@ impl SettingsSheet {
                 let saver = saver.clone();
                 tokio::task::spawn_blocking(move || saver.flush().map(|()| saver.config()))
                     .await
-                    .map_err(|failed| failed.to_string())
-                    .and_then(|flushed| flushed)?
+                    .map_err(SaveError::from)
+                    .and_then(|flushed| flushed.map_err(SaveError::from))?
             };
-            integ.mcp.reload_global(config).await
+            integ
+                .mcp
+                .reload_global(config)
+                .await
+                .map_err(ServersSaveError::from)
         });
         cx.spawn(async move |this, cx| {
             let outcome = work.await;
             let _ = this.update(cx, |settings, cx| match outcome {
                 Ok(Ok(_)) => settings.say(Tone::Muted, message, cx),
-                Ok(Err(why)) => settings.say(Tone::Err, why, cx),
+                Ok(Err(why)) => settings.say(Tone::Err, why.to_string(), cx),
                 Err(failed) => settings.say(Tone::Err, failed.to_string(), cx),
             });
         })
@@ -660,7 +677,7 @@ impl SettingsSheet {
                         report.tools,
                         report.implementation.as_deref(),
                     )),
-                    Ok(Err(why)) => ServerTestStanding::Failed(why),
+                    Ok(Err(why)) => ServerTestStanding::Failed(why.to_string()),
                     Err(failed) => ServerTestStanding::Failed(failed.to_string()),
                 };
                 if was_failing && matches!(standing, ServerTestStanding::Passed(_)) {
@@ -717,7 +734,11 @@ impl SettingsSheet {
             let outcome = work.await;
             let _ = this.update(cx, |settings, cx| match outcome {
                 Ok(Ok(())) => settings.say(Tone::Muted, mcp_config::DISCONNECTED, cx),
-                Ok(Err(why)) => settings.say(Tone::Err, mcp_config::disconnect_failed(&why), cx),
+                Ok(Err(why)) => settings.say(
+                    Tone::Err,
+                    mcp_config::disconnect_failed(&why.to_string()),
+                    cx,
+                ),
                 Err(failed) => settings.say(Tone::Err, failed.to_string(), cx),
             });
         })

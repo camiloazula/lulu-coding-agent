@@ -11,7 +11,7 @@
 
 use std::future::Future;
 
-use agent::AgentOp;
+use agent::{AgentOp, CompactError};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
     anchored, deferred, div, point, px, relative, AnyElement, App, BoxShadow, Context,
@@ -21,6 +21,7 @@ use gpui_kit::{
 
 use super::popover::Side;
 use super::{settings, Link, SessionView};
+use crate::bridge::AskError;
 use crate::icons::Chrome;
 use crate::nav_sections::NavSection;
 use crate::request_parts::Card;
@@ -46,23 +47,36 @@ const BAR: f32 = 4.;
 /// What the card's bar and its segments are named by (`{BAR_ID}-0`).
 const BAR_ID: &str = "meter-card-bar";
 
+/// Why a compaction the window asked for did not happen. Its `Display` is
+/// the sentence the caller shows.
+#[derive(Debug, thiserror::Error)]
+pub enum CompactRefusal {
+    /// No agent is behind the window.
+    #[error("{}", agent::present::COMPACT_UNAVAILABLE)]
+    Unavailable,
+    /// The agent refused, in its words made a sentence.
+    #[error("{}", agent::present::sentence(&.0.to_string()))]
+    Refused(CompactError),
+    /// The agent could not be asked, in the words of why, made a sentence.
+    #[error("{}", agent::present::sentence(&.0.to_string()))]
+    Unasked(AskError),
+}
+
 /// Send the op `make` builds with a reply channel, and wait for the reply.
 fn ask<T: Send + 'static>(
     link: &Link,
     make: impl FnOnce(tokio::sync::oneshot::Sender<T>) -> AgentOp + Send + 'static,
-) -> impl Future<Output = Result<T, String>> + Send + 'static {
+) -> impl Future<Output = Result<T, AskError>> + Send + 'static {
     let op_tx = link.op_tx.clone();
     let asked = link.bridge.run(async move {
         let (reply, answer) = tokio::sync::oneshot::channel();
         op_tx
             .send(make(reply))
             .await
-            .map_err(|_| "the agent stopped".to_string())?;
-        answer
-            .await
-            .map_err(|_| "the agent dropped the reply".to_string())
+            .map_err(|_| AskError::Stopped)?;
+        answer.await.map_err(|_| AskError::ReplyDropped)
     });
-    async move { asked.await.map_err(|failed| failed.to_string())? }
+    async move { asked.await.map_err(AskError::Bridge)? }
 }
 
 impl SessionView {
@@ -146,7 +160,9 @@ impl SessionView {
         let this = cx.weak_entity();
         self.compact_then(cx, move |outcome, app| {
             if let Err(why) = outcome {
-                let _ = this.update(app, |session_view, cx| session_view.notice(why, cx));
+                let _ = this.update(app, |session_view, cx| {
+                    session_view.notice(why.to_string(), cx);
+                });
             }
         });
     }
@@ -160,11 +176,10 @@ impl SessionView {
     pub fn compact_then(
         &mut self,
         cx: &mut Context<Self>,
-        done: impl FnOnce(Result<(usize, usize), String>, &mut App) + 'static,
+        done: impl FnOnce(Result<(usize, usize), CompactRefusal>, &mut App) + 'static,
     ) {
         let Some(link) = self.link.clone() else {
-            let why = agent::present::COMPACT_UNAVAILABLE.to_string();
-            cx.defer(move |app| done(Err(why), app));
+            cx.defer(move |app| done(Err(CompactRefusal::Unavailable), app));
             return;
         };
         let session_id = self.current.clone().unwrap_or_default();
@@ -172,7 +187,8 @@ impl SessionView {
         cx.spawn(async move |_, cx| {
             let outcome = match asked.await {
                 Ok(Ok(sizes)) => Ok(sizes),
-                Ok(Err(why)) | Err(why) => Err(agent::present::sentence(&why)),
+                Ok(Err(error)) => Err(CompactRefusal::Refused(error)),
+                Err(why) => Err(CompactRefusal::Unasked(why)),
             };
             cx.update(|app| done(outcome, app));
         })

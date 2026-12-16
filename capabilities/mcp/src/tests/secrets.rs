@@ -9,8 +9,8 @@ use config::credentials::{CredentialStore, MemoryStore, SecretString};
 use serde_json::{json, Value};
 
 use super::{fixture_config, scratch_folder, wait_for_refresh, FIXTURE_TOOL};
+use crate::refresh::configure_mcp_state;
 use crate::server_config::parse_server_configs;
-use crate::servers::configure_mcp_state;
 use crate::McpCapability;
 
 pub(super) const ACCOUNT: &str = "mcp:fixture:FIXTURE_TOKEN";
@@ -73,6 +73,7 @@ pub(super) async fn echo(capability: &McpCapability, message: &str) -> Result<St
         json!({"server": "fixture", "tool": FIXTURE_TOOL, "arguments": {"message": message}}),
     )
     .await
+    .map_err(|fault| fault.to_string())
 }
 
 /// The value kept under `mcp:fixture:FIXTURE_TOKEN` reaches the server in
@@ -191,7 +192,8 @@ async fn a_server_whose_key_is_missing_gets_no_resource_read_or_prompt() {
         };
         let refused = (found.handler)(CapabilityContext::detached(), args)
             .await
-            .unwrap_err();
+            .unwrap_err()
+            .to_string();
         assert!(
             refused.contains("Fixture token is not set"),
             "{tool}: {refused}"

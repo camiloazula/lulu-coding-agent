@@ -24,7 +24,9 @@ tracing-opentelemetry = { workspace = true }
 opentelemetry = { workspace = true }
 opentelemetry_sdk = { workspace = true }
 opentelemetry-otlp = { workspace = true }
-anyhow = { workspace = true }
+thiserror = { workspace = true }
 
 [dev-dependencies]
+# The pins print init's failure as a printer of the chain does.
+anyhow = { workspace = true }
 tempfile = "3"

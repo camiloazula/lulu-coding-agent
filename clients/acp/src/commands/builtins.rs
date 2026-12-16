@@ -154,7 +154,7 @@ impl AcpState {
                     .await
                 {
                     Ok(said) => said,
-                    Err(why) => command_failure(why),
+                    Err(why) => command_failure(why.to_string()),
                 };
                 self.emit_agent_text(cx, session_id, text)?;
                 return Ok(StopReason::EndTurn);
@@ -249,7 +249,7 @@ impl AcpState {
         let outcome = match rx.await {
             Ok(Ok(outcome)) => outcome,
             Ok(Err(error)) => {
-                self.emit_agent_text(cx, session_id, command_failure(error))?;
+                self.emit_agent_text(cx, session_id, command_failure(error.to_string()))?;
                 return Ok(StopReason::EndTurn);
             }
             Err(_) => return self.agent_gone_turn(cx, session_id),
@@ -399,7 +399,7 @@ impl AcpState {
                 "{}\n\n{answer}",
                 present::notice(&present::aside_notice(question))
             ),
-            Err(reason) => command_failure(reason),
+            Err(reason) => command_failure(reason.to_string()),
         })
     }
 

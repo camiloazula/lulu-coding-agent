@@ -202,7 +202,7 @@ pub(crate) fn run_text_search_in(
     // With no `path`, every folder of the project: the workspace root first.
     let roots = match crate::tools::search_roots(workspace, args.path_arg) {
         Ok(roots) => roots,
-        Err(error) => return ToolResponse::error("text_search path error", error),
+        Err(error) => return ToolResponse::error("text_search path error", error.to_string()),
     };
     let limit = args.limit.unwrap_or(DEFAULT_HITS).min(MAX_HITS);
     let mut options = TextSearchOptions {

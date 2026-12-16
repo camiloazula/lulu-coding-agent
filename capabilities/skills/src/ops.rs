@@ -25,6 +25,7 @@ use config::{Config, Profile, StorageDirs};
 use crate::discovery::{
     folders_for_profile, LULU_GLOBAL_RELATIVE, LULU_PROJECT_RELATIVE, MAX_SKILLS,
 };
+use crate::error::SkillOpError;
 use crate::folders::FolderPath;
 use crate::sheet::{entries, find, folder_label, folder_rows, Change, Entry, FolderRow};
 use crate::skill::{sha256_hex, Folder, SkillRoot};
@@ -206,17 +207,17 @@ impl Removal {
     ///
     /// # Errors
     ///
-    /// The skill is not in one of lulu's folders; in words to show.
-    pub fn of(entry: &Entry) -> Result<Self, String> {
+    /// The skill is not in one of lulu's folders; its `Display` is words to
+    /// show.
+    pub fn of(entry: &Entry) -> Result<Self, SkillOpError> {
         if !entry.removable() {
-            return Err(format!(
-                "{} is in {}, {}; lulu removes only the skills in its own folders.",
-                entry.skill.name,
-                entry.folder_label(),
-                entry
+            return Err(SkillOpError::NotLulus {
+                name: entry.skill.name.clone(),
+                folder: entry.folder_label(),
+                managed: entry
                     .managed_by()
-                    .unwrap_or_else(|| "not lulu's".to_string())
-            ));
+                    .unwrap_or_else(|| "not lulu's".to_string()),
+            });
         }
         Ok(Self {
             name: entry.skill.name.clone(),
@@ -246,7 +247,7 @@ impl Removal {
                 changes: removed.changes,
                 created: None,
             }),
-            Err(words) => SkillFormNext::Refuse(words),
+            Err(error) => SkillFormNext::Refuse(error.to_string()),
         }
     }
 }
@@ -256,13 +257,13 @@ impl Removal {
 #[must_use]
 pub fn run(command: Command, place: &Place<'_>) -> SkillFormNext {
     let found = || place.entries();
-    let saved = |result: Result<(Change, String), String>| match result {
+    let saved = |result: Result<(Change, String), SkillOpError>| match result {
         Ok((change, words)) => SkillFormNext::Save(Saved {
             changes: vec![change],
             words,
             created: None,
         }),
-        Err(words) => SkillFormNext::Refuse(words),
+        Err(error) => SkillFormNext::Refuse(error.to_string()),
     };
     match command {
         Command::Open(text) => SkillFormNext::Open(text),
@@ -273,13 +274,13 @@ pub fn run(command: Command, place: &Place<'_>) -> SkillFormNext {
                 created: Some(created.skill_md),
                 changes: created.changes,
             }),
-            Err(words) => SkillFormNext::Refuse(words),
+            Err(error) => SkillFormNext::Refuse(error.to_string()),
         },
         Command::Remove(name) => match find(&found(), &name) {
             None => SkillFormNext::Refuse(unknown(&name)),
             Some(entry) => match Removal::of(entry) {
                 Ok(removal) => SkillFormNext::Ask(removal),
-                Err(words) => SkillFormNext::Refuse(words),
+                Err(error) => SkillFormNext::Refuse(error.to_string()),
             },
         },
         Command::Trust { name, trust: on } => saved(trust(&name, on, &found())),
@@ -306,13 +307,13 @@ pub fn run(command: Command, place: &Place<'_>) -> SkillFormNext {
 pub fn pick(path: &Path, place: &Place<'_>) -> SkillFormNext {
     let spelled = match picked_spelling(path, place) {
         Ok(spelled) => spelled,
-        Err(words) => return SkillFormNext::Refuse(words),
+        Err(error) => return SkillFormNext::Refuse(error.to_string()),
     };
     let rows = place.folder_rows();
     let listed = listed_folder(&spelled, &rows)
         .map(|(folder, listed)| listed.or_else(|| located_row(&folder, place, &rows)));
     match listed {
-        Err(words) => SkillFormNext::Refuse(words),
+        Err(error) => SkillFormNext::Refuse(error.to_string()),
         Ok(None) => run(Command::FolderAdd(spelled), place),
         Ok(Some(row)) => match (&row.folder, row.on) {
             (Folder::Convention | Folder::Added, false) => run(
@@ -354,7 +355,7 @@ pub fn pick(path: &Path, place: &Place<'_>) -> SkillFormNext {
 /// The folder is the workspace itself, which holds the project and is no
 /// skills folder; it is in another workspace folder; or its spelling names
 /// another folder, or none; in words to show.
-fn picked_spelling(path: &Path, place: &Place<'_>) -> Result<String, String> {
+fn picked_spelling(path: &Path, place: &Place<'_>) -> Result<String, SkillOpError> {
     let workspace = place.workspace_dirs.first();
     let inside = workspace.and_then(|workspace| within(path, workspace));
     if let (None, Some(first)) = (&inside, workspace) {
@@ -362,20 +363,18 @@ fn picked_spelling(path: &Path, place: &Place<'_>) -> Result<String, String> {
             .iter()
             .find(|other| within(path, other).is_some())
         {
-            return Err(format!(
-                "{} is in {}, another folder of this project; lulu reads project skills only in {}.",
-                path.display(),
-                other.display(),
-                first.display()
-            ));
+            return Err(SkillOpError::OtherWorkspaceFolder {
+                path: path.to_path_buf(),
+                other: other.clone(),
+                first: first.clone(),
+            });
         }
     }
     let (spelled, kind, at) = match (inside, workspace) {
         (Some(relative), _) if relative.as_os_str().is_empty() => {
-            return Err(format!(
-                "{} is the project itself; choose a folder inside it, or one outside.",
-                path.display()
-            ));
+            return Err(SkillOpError::TheProject {
+                path: path.to_path_buf(),
+            });
         }
         (Some(relative), Some(workspace)) => (
             relative.display().to_string(),
@@ -397,10 +396,9 @@ fn picked_spelling(path: &Path, place: &Place<'_>) -> Result<String, String> {
             )
             .is_some_and(|(base, relative)| base.join(relative) == at);
     if !names_it {
-        return Err(format!(
-            "{} has a name lulu cannot keep as a skills folder; choose another folder.",
-            path.display()
-        ));
+        return Err(SkillOpError::NameNotKept {
+            path: path.to_path_buf(),
+        });
     }
     Ok(spelled)
 }
@@ -423,7 +421,7 @@ fn within(path: &Path, dir: &Path) -> Option<PathBuf> {
 fn listed_folder<'a>(
     path: &str,
     rows: &'a [FolderRow],
-) -> Result<(FolderPath, Option<&'a FolderRow>), String> {
+) -> Result<(FolderPath, Option<&'a FolderRow>), SkillOpError> {
     let spelled = FolderPath::parse(path)?;
     let row = rows.iter().find(|row| row.label == spelled.spelled());
     Ok((spelled, row))
@@ -460,28 +458,21 @@ fn located_row<'a>(
 ///
 /// The path is no folder a skill can be read from, or it is listed already,
 /// by this spelling or another; in words to show.
-pub(crate) fn folder_add(path: &str, place: &Place<'_>) -> Result<(Change, String), String> {
+pub(crate) fn folder_add(path: &str, place: &Place<'_>) -> Result<(Change, String), SkillOpError> {
     let rows = place.folder_rows();
     let (folder, listed) = listed_folder(path, &rows)?;
     let spelled = folder.spelled();
     if let Some(row) = listed.or_else(|| located_row(&folder, place, &rows)) {
-        let label = &row.label;
+        let label = row.label.clone();
+        let spelled = spelled.to_string();
         return Err(match (&row.folder, row.on) {
-            (Folder::Convention, false) => format!(
-                "{spelled} is a folder lulu already lists; turn it on with /skills folder on {label}."
-            ),
-            (Folder::Lulu, _) => {
-                format!("{spelled} is lulu's own folder; lulu always reads it.")
-            }
-            (Folder::Plugin(_), _) => {
-                format!("{spelled} is a plugin's folder; /plugins manages it.")
-            }
+            (Folder::Convention, false) => SkillOpError::ListedOff { spelled, label },
+            (Folder::Lulu, _) => SkillOpError::LulusOwn { spelled },
+            (Folder::Plugin(_), _) => SkillOpError::PluginsFolder { spelled },
             (Folder::Convention | Folder::Added, _) if label == spelled => {
-                format!("{spelled} is listed already.")
+                SkillOpError::Listed { spelled }
             }
-            (Folder::Convention | Folder::Added, _) => {
-                format!("{spelled} is listed already, as {label}.")
-            }
+            (Folder::Convention | Folder::Added, _) => SkillOpError::ListedAs { spelled, label },
         });
     }
     let words = match folder.kind() {
@@ -508,21 +499,21 @@ pub(crate) fn folder_add(path: &str, place: &Place<'_>) -> Result<(Change, Strin
 /// The path is no folder, is not listed, or is not one the user added (a
 /// convention's folder is turned off, lulu's own and a plugin's are not
 /// theirs to remove); in words to show.
-pub(crate) fn folder_remove(path: &str, rows: &[FolderRow]) -> Result<(Change, String), String> {
+pub(crate) fn folder_remove(
+    path: &str,
+    rows: &[FolderRow],
+) -> Result<(Change, String), SkillOpError> {
     let (folder, listed) = listed_folder(path, rows)?;
     let spelled = folder.spelled();
     let Some(row) = listed else {
-        return Err(not_listed(spelled));
+        return Err(SkillOpError::not_listed(spelled));
     };
     let Some(change) = row.remove() else {
+        let spelled = spelled.to_string();
         return Err(match &row.folder {
-            Folder::Lulu => {
-                format!("{spelled} is lulu's own folder; lulu always reads it and cannot remove it.")
-            }
-            Folder::Plugin(_) => format!("{spelled} is a plugin's folder; /plugins manages it."),
-            Folder::Convention | Folder::Added => format!(
-                "{spelled} is a folder lulu lists and cannot remove; turn it off with /skills folder off {spelled}."
-            ),
+            Folder::Lulu => SkillOpError::LulusOwnKept { spelled },
+            Folder::Plugin(_) => SkillOpError::PluginsFolder { spelled },
+            Folder::Convention | Folder::Added => SkillOpError::ListedKept { spelled },
         });
     };
     Ok((
@@ -542,18 +533,17 @@ pub(crate) fn folder_switch(
     path: &str,
     on: bool,
     rows: &[FolderRow],
-) -> Result<(Change, String), String> {
+) -> Result<(Change, String), SkillOpError> {
     let (folder, listed) = listed_folder(path, rows)?;
     let spelled = folder.spelled();
     let Some(row) = listed else {
-        return Err(not_listed(spelled));
+        return Err(SkillOpError::not_listed(spelled));
     };
     let Some(Change::Folder { path: key, .. }) = row.switch() else {
+        let spelled = spelled.to_string();
         return Err(match &row.folder {
-            Folder::Plugin(_) => {
-                format!("{spelled} is a plugin's folder; switch the plugin in /plugins.")
-            }
-            _ => format!("{spelled} is lulu's own folder: lulu always reads its own folders."),
+            Folder::Plugin(_) => SkillOpError::PluginSwitch { spelled },
+            _ => SkillOpError::LulusOwnSwitch { spelled },
         });
     };
     let words = if on {
@@ -562,11 +552,6 @@ pub(crate) fn folder_switch(
         format!("Skills folder {spelled} is off: its skills are not read.")
     };
     Ok((Change::Folder { path: key, on }, words))
-}
-
-/// The words for a folder no row lists.
-fn not_listed(spelled: &str) -> String {
-    format!("{spelled} is not a listed skills folder; add it with /skills folder add {spelled}.")
 }
 
 /// A skill lulu wrote.
@@ -613,10 +598,14 @@ fn template(name: &str) -> String {
 /// workspace for a project skill; lulu's folder is a link, or holds as many
 /// skills as lulu reads; or the file could not be written. Each in words to
 /// show.
-pub(crate) fn create(name: &str, project: bool, place: &Place<'_>) -> Result<Created, String> {
-    validate_name(name).map_err(|error| format!("Not created: {error}."))?;
+pub(crate) fn create(
+    name: &str,
+    project: bool,
+    place: &Place<'_>,
+) -> Result<Created, SkillOpError> {
+    validate_name(name).map_err(|error| SkillOpError::BadName { error })?;
     if let Some(entry) = find(&place.entries(), name) {
-        return Err(taken(name, &entry.folder_label()));
+        return Err(SkillOpError::taken(name, &entry.folder_label()));
     }
     let kind = if project {
         SkillRoot::Project
@@ -627,14 +616,14 @@ pub(crate) fn create(name: &str, project: bool, place: &Place<'_>) -> Result<Cre
     // would hide one in any of them once it is on.
     for folder in folders_for_profile(place.config, place.profile, place.workspace_dirs, &[]) {
         if folder.kind == kind && std::fs::symlink_metadata(folder.path.join(name)).is_ok() {
-            return Err(taken(name, &folder.label));
+            return Err(SkillOpError::taken(name, &folder.label));
         }
     }
     let (base, relative) = if project {
         let workspace = place
             .workspace_dirs
             .first()
-            .ok_or("No project to put a project skill in.")?;
+            .ok_or(SkillOpError::NoProject)?;
         (workspace.clone(), LULU_PROJECT_RELATIVE)
     } else {
         (
@@ -645,17 +634,16 @@ pub(crate) fn create(name: &str, project: bool, place: &Place<'_>) -> Result<Cre
     let root = real_folder(&base, relative)?;
     let held = std::fs::read_dir(&root).map_or(0, |entries| entries.flatten().count());
     if held >= MAX_SKILLS {
-        return Err(format!(
-            "{} holds {MAX_SKILLS} skills, the most lulu reads; remove one first.",
-            folder_label(&root, project.then_some(base.as_path()), &Folder::Lulu)
-        ));
+        return Err(SkillOpError::Full {
+            folder: folder_label(&root, project.then_some(base.as_path()), &Folder::Lulu),
+        });
     }
     let dir = root.join(name);
     let text = template(name);
     let skill_md = dir.join("SKILL.md");
     secure_storage::ensure_private_dir(&dir)
         .and_then(|()| secure_storage::write_private_atomic(&skill_md, text.as_bytes()))
-        .map_err(|error| format!("Not created: {error}."))?;
+        .map_err(|error| SkillOpError::NotWritten { error })?;
     let mut changes = vec![Change::On {
         key: switch_key_for_dir(&dir),
     }];
@@ -673,23 +661,15 @@ pub(crate) fn create(name: &str, project: bool, place: &Place<'_>) -> Result<Cre
     })
 }
 
-/// The words for a name a folder holds already.
-fn taken(name: &str, folder: &str) -> String {
-    format!("A skill named {name} is already in {folder}; pick another name.")
-}
-
 /// `base`'s `relative` folder, made when it is missing: never through a link,
 /// since discovery reads no folder that is one and a skill written there
 /// would never be listed.
-fn real_folder(base: &Path, relative: &str) -> Result<PathBuf, String> {
+fn real_folder(base: &Path, relative: &str) -> Result<PathBuf, SkillOpError> {
     let mut at = base.to_path_buf();
     for part in Path::new(relative).components() {
         at.push(part);
         if std::fs::symlink_metadata(&at).is_ok_and(|meta| meta.file_type().is_symlink()) {
-            return Err(format!(
-                "{} is a link; lulu writes skills only in a real folder.",
-                at.display()
-            ));
+            return Err(SkillOpError::Link { at });
         }
     }
     Ok(at)
@@ -737,16 +717,13 @@ pub fn unknown(name: &str) -> String {
 ///
 /// It is in another agent's folder, or the folder could not be deleted; each
 /// in words to show.
-pub(crate) fn remove_entry(entry: &Entry) -> Result<Removed, String> {
+pub(crate) fn remove_entry(entry: &Entry) -> Result<Removed, SkillOpError> {
     let removal = Removal::of(entry)?;
     let real_dir = std::fs::symlink_metadata(&removal.dir).is_ok_and(|meta| meta.is_dir());
     if !real_dir {
-        return Err(format!(
-            "{} is not a folder lulu can remove.",
-            removal.dir.display()
-        ));
+        return Err(SkillOpError::NotRemovable { dir: removal.dir });
     }
-    std::fs::remove_dir_all(&removal.dir).map_err(|error| format!("Not removed: {error}."))?;
+    std::fs::remove_dir_all(&removal.dir).map_err(|error| SkillOpError::NotRemoved { error })?;
     let mut changes = vec![Change::On {
         key: switch_key(&entry.skill),
     }];
@@ -765,14 +742,22 @@ pub(crate) fn remove_entry(entry: &Entry) -> Result<Removed, String> {
 ///
 /// No listed skill has the name, or its trust is no choice (a global skill,
 /// or a project skill with no workspace to key a pin by).
-pub(crate) fn trust(name: &str, trust: bool, found: &[Entry]) -> Result<(Change, String), String> {
-    let entry = find(found, name).ok_or_else(|| unknown(name))?;
+pub(crate) fn trust(
+    name: &str,
+    trust: bool,
+    found: &[Entry],
+) -> Result<(Change, String), SkillOpError> {
+    let entry = find(found, name).ok_or_else(|| SkillOpError::unknown(name))?;
     if entry.skill.root == SkillRoot::Global {
-        return Err(format!("{name} is a global skill: it is always trusted."));
+        return Err(SkillOpError::AlwaysTrusted {
+            name: name.to_string(),
+        });
     }
     let change = entry
         .trust_change(trust)
-        .ok_or_else(|| format!("{name} has no project to keep its trust in."))?;
+        .ok_or_else(|| SkillOpError::NoTrustProject {
+            name: name.to_string(),
+        })?;
     let words = if trust {
         format!("Trusted skill {name}: it loads without asking.")
     } else {
@@ -786,8 +771,12 @@ pub(crate) fn trust(name: &str, trust: bool, found: &[Entry]) -> Result<(Change,
 /// # Errors
 ///
 /// No listed skill has the name.
-pub(crate) fn switch(name: &str, on: bool, found: &[Entry]) -> Result<(Change, String), String> {
-    let entry = find(found, name).ok_or_else(|| unknown(name))?;
+pub(crate) fn switch(
+    name: &str,
+    on: bool,
+    found: &[Entry],
+) -> Result<(Change, String), SkillOpError> {
+    let entry = find(found, name).ok_or_else(|| SkillOpError::unknown(name))?;
     let key = switch_key(&entry.skill);
     Ok(if on {
         (Change::On { key }, format!("Skill {name} is on."))

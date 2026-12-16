@@ -9,7 +9,7 @@ use crate::app::{App, PendingAgentReplyKind, QueuedReload};
 use crate::events::{agent_reply, session_user_prompts};
 use crate::slash::{error_msg, sys_msg};
 
-use super::{ConfigCommit, PendingReplyEvent, PendingReplyPayload, PendingReplySender};
+use super::{ConfigCommit, PendingReplyEvent, PendingReplyPayload, PendingReplySender, ReplyLost};
 
 fn busy(app: &mut App, kind: PendingAgentReplyKind) -> bool {
     if let Some(label) = app.pending_agent_reply_label() {
@@ -233,7 +233,7 @@ pub(crate) async fn start_session_load(
                 }
                 Err(refusal) => {
                     let _ = app.finish_agent_reply(generation, PendingAgentReplyKind::SessionLoad);
-                    error_msg(app, refusal);
+                    error_msg(app, refusal.to_string());
                     return;
                 }
             }
@@ -295,7 +295,7 @@ pub(crate) async fn start_compact(
     }
     let pending_tx = pending_tx.clone();
     tokio::spawn(async move {
-        let result = rx.await.map_err(|_| "aborted");
+        let result = rx.await.map_err(|_| ReplyLost);
         let _ = pending_tx.send(PendingReplyEvent::new(
             generation,
             PendingReplyPayload::Compact { result },

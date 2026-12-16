@@ -18,4 +18,5 @@ shell-syntax = { path = "../shell-syntax" }
 schemars     = { workspace = true }
 serde        = { workspace = true }
 serde_json   = { workspace = true, features = ["preserve_order"] } # model_body keeps an envelope's key order
+thiserror    = { workspace = true }
 tokio        = { workspace = true }

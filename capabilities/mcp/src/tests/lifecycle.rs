@@ -123,9 +123,7 @@ async fn reload_epoch_cannot_cross_shutdown_and_reenable() {
         reload_capability
             .reload_global_with(config::Config::default(), move || {
                 let _ = load_started_tx.send(());
-                resume_load_rx
-                    .recv()
-                    .map_err(|error| format!("reload test gate failed: {error}"))?;
+                resume_load_rx.recv().expect("reload test gate failed");
                 Ok(fixture_config())
             })
             .await
@@ -215,8 +213,23 @@ async fn tool_server_snapshot_must_match_its_reserved_generation() {
 
     let error = (list_tools.handler)(CapabilityContext::detached(), json!({"server": "fixture"}))
         .await
-        .unwrap_err();
+        .unwrap_err()
+        .to_string();
 
+    assert_eq!(error, "MCP operation superseded by lifecycle change");
+    // A tool of one named server reads its config by the same check.
+    let read_resource = capability
+        .tools()
+        .into_iter()
+        .find(|tool| tool.def.name == "mcp_read_resource")
+        .unwrap();
+    let error = (read_resource.handler)(
+        CapabilityContext::detached(),
+        json!({"server": "fixture", "uri": "file:///fixture"}),
+    )
+    .await
+    .unwrap_err()
+    .to_string();
     assert_eq!(error, "MCP operation superseded by lifecycle change");
     assert!(capability.manager.connection_snapshot().is_empty());
     capability
@@ -232,7 +245,7 @@ async fn caller_cancellation_aborts_a_direct_operation() {
     let (started_tx, started_rx) = tokio::sync::oneshot::channel();
     let caller = tokio::spawn(run_mcp_on_manager(manager, move |_, _| async move {
         let _ = started_tx.send(());
-        std::future::pending::<Result<(), String>>().await
+        std::future::pending::<Result<(), crate::error::McpError>>().await
     }));
     started_rx.await.unwrap();
     assert!(capability.manager.has_active_operations());
@@ -264,7 +277,7 @@ async fn shutdown_cancels_and_joins_an_active_direct_operation() {
     let (started_tx, started_rx) = tokio::sync::oneshot::channel();
     let caller = tokio::spawn(run_mcp_on_manager(manager, move |_, _| async move {
         let _ = started_tx.send(());
-        std::future::pending::<Result<(), String>>().await
+        std::future::pending::<Result<(), crate::error::McpError>>().await
     }));
     started_rx.await.unwrap();
 
@@ -277,7 +290,7 @@ async fn shutdown_cancels_and_joins_an_active_direct_operation() {
     let result = caller.await.unwrap();
 
     assert_eq!(
-        result.unwrap_err(),
+        result.unwrap_err().to_string(),
         "MCP operation cancelled by lifecycle change"
     );
     assert!(!capability.manager.has_active_operations());
@@ -326,7 +339,7 @@ async fn disconnect_does_not_close_a_client_adopted_by_the_new_generation() {
             let _ = client_ready_tx.send(());
             inspect_client_rx
                 .await
-                .map_err(|_| "successor inspection cancelled".to_string())?;
+                .expect("successor inspection cancelled");
             Ok(!peer.is_transport_closed())
         },
     ));
@@ -379,4 +392,95 @@ fn client_roots_are_scoped_to_the_owning_manager() {
     assert_eq!(first_roots[0].name.as_deref(), Some("first"));
     assert_eq!(second_roots.len(), 1);
     assert_eq!(second_roots[0].name.as_deref(), Some("second"));
+}
+
+/// The words of an operation a shut-down manager refuses, of one whose
+/// worker panicked, and of a request that ran out of time, as the caller
+/// reads them. Pinned as text, whatever type carries them.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_lifecycle_failure_says_what_happened() {
+    let capability = McpCapability::default();
+    enable_empty(&capability);
+
+    let panicked = words(
+        run_mcp_on_manager::<_, _, ()>(
+            capability.manager.clone(),
+            |_, _| async move { panic!("boom") },
+        )
+        .await
+        .unwrap_err(),
+    );
+    assert!(
+        panicked.starts_with("MCP worker failed: task ")
+            && panicked.ends_with(" panicked with message \"boom\""),
+        "{panicked}"
+    );
+
+    capability
+        .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
+        .await;
+    let refused = words(
+        run_mcp_on_manager(capability.manager.clone(), |_, _| async move {
+            Ok::<(), crate::error::McpError>(())
+        })
+        .await
+        .unwrap_err(),
+    );
+    assert_eq!(refused, "MCP capability is shut down");
+
+    let late = words(
+        crate::transport::timeout_call(
+            Duration::ZERO,
+            std::future::pending::<Result<(), rmcp::ServiceError>>(),
+        )
+        .await
+        .unwrap_err(),
+    );
+    assert_eq!(late, "MCP request timed out after 0s");
+    // The server's own words, in rmcp's error, are passed on whole.
+    let answered = || {
+        rmcp::ServiceError::McpError(rmcp::model::ErrorData::internal_error(
+            "the server's own words",
+            None,
+        ))
+    };
+    let said = words(
+        crate::transport::timeout_call(Duration::from_secs(5), async { Err::<(), _>(answered()) })
+            .await
+            .unwrap_err(),
+    );
+    assert_eq!(said, answered().to_string());
+    assert!(said.contains("the server's own words"), "{said}");
+}
+
+/// A connection asked for under a generation a newer configuration replaced
+/// is refused before anything connects, in the words a tool's own check of
+/// the generation gives.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_connection_for_a_replaced_generation_is_superseded() {
+    let capability = McpCapability::default();
+    enable_empty(&capability);
+    let server_cfg = parse_server_configs(&fixture_config())
+        .remove("fixture")
+        .expect("fixture server config");
+    let stale = capability.state.read().recover_poisoned().generation + 1;
+
+    let refused = words(
+        capability
+            .manager
+            .peer_for_generation("fixture", &server_cfg, stale)
+            .await
+            .unwrap_err(),
+    );
+
+    assert_eq!(refused, "MCP operation superseded by lifecycle change");
+    assert!(capability.manager.connection_snapshot().is_empty());
+    capability
+        .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
+        .await;
+}
+
+/// What a reader of `error` reads.
+fn words(error: impl std::fmt::Display) -> String {
+    error.to_string()
 }

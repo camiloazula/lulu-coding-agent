@@ -297,7 +297,7 @@ async fn a_panicking_hooks_is_each_hooks_panic_and_not_the_runs() {
     assert!(set.slash_commands(&ctx).is_empty());
     let handled = set.run_slash("ex", "arg", &ctx).await;
     assert!(
-        matches!(&handled, Err(text) if text == "Unknown command: /ex"),
+        matches!(&handled, Err(error) if error.to_string() == "Unknown command: /ex"),
         "a listing that panics owns no verb: {handled:?}"
     );
     set.reset_session(SessionSource::New).await;

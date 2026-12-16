@@ -22,6 +22,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use tool_macro::ToolArgs;
 
+use crate::error::{ReadCallError, ResultsLimitError, ToolAliasError};
 use crate::ToolIdentity;
 
 // The derives of `tool-macro` name the tool types by `capabilities_core::`, as
@@ -77,13 +78,11 @@ pub const WEB_SEARCH: ToolContract<WebSearchArgs> = ToolContract {
 ///
 /// # Errors
 /// The message names the accepted range and the value received.
-pub fn check_results(requested: u64, max: u64) -> Result<u64, String> {
+pub fn check_results(requested: u64, max: u64) -> Result<u64, ResultsLimitError> {
     if (1..=max).contains(&requested) {
         Ok(requested)
     } else {
-        Err(format!(
-            "{MAX_RESULTS_ARG} must be between 1 and {max} (got {requested})"
-        ))
+        Err(ResultsLimitError { requested, max })
     }
 }
 
@@ -199,7 +198,7 @@ impl CanonicalTool {
     ///
     /// # Errors
     /// What is wrong with the call, in words for the model.
-    pub fn read_call(self, args: Value) -> Result<Map<String, Value>, String> {
+    pub fn read_call(self, args: Value) -> Result<Map<String, Value>, ReadCallError> {
         match self {
             Self::WebSearch => WEB_SEARCH.read_call(args),
         }
@@ -285,7 +284,7 @@ impl<A: crate::ToolArgs> ToolContract<A> {
     ///
     /// # Errors
     /// What is wrong with the call, in words for the model.
-    pub fn read_call(&self, args: Value) -> Result<Map<String, Value>, String> {
+    pub fn read_call(&self, args: Value) -> Result<Map<String, Value>, ReadCallError> {
         let def = self.tool_def();
         let args = match args {
             Value::Null => Value::Object(Map::new()),
@@ -293,13 +292,13 @@ impl<A: crate::ToolArgs> ToolContract<A> {
         };
         let args = model::coerce_loose_args(args, &def.parameters);
         serde_json::from_value::<A>(args.clone())
-            .map_err(|error| format!("tool argument decode failed: {error}"))?;
+            .map_err(|error| ReadCallError::Arguments { error })?;
         let Value::Object(sent) = args else {
-            return Err("tool arguments must be a JSON object".to_owned());
+            return Err(ReadCallError::NotAnObject);
         };
         if let (Some(range), Some(count)) = (self.result_range, sent.get(MAX_RESULTS_ARG)) {
             if let Some(count) = count.as_u64() {
-                check_results(count, range.max)?;
+                check_results(count, range.max).map_err(ReadCallError::Results)?;
             }
         }
         let known: Vec<String> = self.arguments().into_iter().map(|(name, _)| name).collect();
@@ -367,7 +366,7 @@ impl ToolAlias {
     /// lulu does not know, a value that is not a plain name, an argument the
     /// contract does not have, a required one left unmapped, or two mapped to
     /// one server argument.
-    pub fn check(name: &str, entry: &Value) -> Result<Self, String> {
+    pub fn check(name: &str, entry: &Value) -> Result<Self, ToolAliasError> {
         let Some(canonical) = CanonicalTool::parse(name) else {
             let known: Vec<&str> = CanonicalTool::ALL
                 .iter()
@@ -375,46 +374,48 @@ impl ToolAlias {
                 .collect();
             // The name is from a file: quoted, and cut to a name's length.
             let shown: String = name.chars().take(MAX_ALIAS_NAME).collect();
-            return Err(format!(
-                "{shown:?} is not a canonical tool lulu knows (it knows {})",
-                known.join(", ")
-            ));
+            return Err(ToolAliasError::UnknownTool {
+                shown,
+                known: known.join(", "),
+            });
         };
         let declared: ToolAliasDeclaration =
-            serde_json::from_value(entry.clone()).map_err(|error| error.to_string())?;
+            serde_json::from_value(entry.clone()).map_err(ToolAliasError::Declaration)?;
         for (what, value) in [("server", &declared.server), ("tool", &declared.tool)] {
             if !is_plain_name(value) {
-                return Err(format!("{what} {value:?} is not a plain name"));
+                return Err(ToolAliasError::NotPlainName {
+                    what,
+                    value: value.clone(),
+                });
             }
         }
         let arguments = canonical.arguments();
         let mut seen = BTreeSet::new();
         for (from, to) in &declared.args {
             if !arguments.iter().any(|(known, _)| known == from) {
-                return Err(format!(
-                    "args maps {from:?}, which {} does not take",
-                    canonical.as_str()
-                ));
+                return Err(ToolAliasError::UnknownArgument {
+                    from: from.clone(),
+                    tool: canonical.as_str(),
+                });
             }
             if !is_plain_name(to) {
-                return Err(format!(
-                    "args maps {from:?} to {to:?}, which is not a plain name"
-                ));
+                return Err(ToolAliasError::ArgumentNotPlain {
+                    from: from.clone(),
+                    to: to.clone(),
+                });
             }
             if !seen.insert(to.as_str()) {
-                return Err(format!(
-                    "args maps two arguments to {to:?}; each needs its own"
-                ));
+                return Err(ToolAliasError::SharedArgument { to: to.clone() });
             }
         }
         if let Some((missing, _)) = arguments
             .iter()
             .find(|(name, required)| *required && !declared.args.contains_key(name))
         {
-            return Err(format!(
-                "args does not map {missing:?}, which {} requires",
-                canonical.as_str()
-            ));
+            return Err(ToolAliasError::Unmapped {
+                missing: missing.clone(),
+                tool: canonical.as_str(),
+            });
         }
         Ok(Self {
             canonical,
@@ -514,7 +515,7 @@ pub fn owner_of(claims: &[ToolClaim], tool: CanonicalTool) -> Option<&str> {
 
 /// Decide each claim's state from the claimants in plugin order: `on` says a
 /// plugin is switched on and trusted, `trusted` that it is trusted (a global
-/// plugin always is), `entry` its checked alias. The first on, valid
+/// plugin always is), `refused` why its alias cannot be used. The first on, valid
 /// claimant of a name owns it and every later one is shadowed by it.
 #[must_use]
 pub fn decide_claims(claimants: impl IntoIterator<Item = Claimant>) -> Vec<ToolClaim> {
@@ -522,11 +523,11 @@ pub fn decide_claims(claimants: impl IntoIterator<Item = Claimant>) -> Vec<ToolC
     claimants
         .into_iter()
         .map(|claimant| {
-            let state = match (&claimant.entry, claimant.on, claimant.trusted) {
-                (Err(why), _, _) => ClaimState::Refused(why.clone()),
-                (Ok(()), _, false) => ClaimState::Untrusted,
-                (Ok(()), false, true) => ClaimState::Off,
-                (Ok(()), true, true) => {
+            let state = match (&claimant.refused, claimant.on, claimant.trusted) {
+                (Some(why), _, _) => ClaimState::Refused(why.clone()),
+                (None, _, false) => ClaimState::Untrusted,
+                (None, false, true) => ClaimState::Off,
+                (None, true, true) => {
                     if let Some(by) = owners.get(&claimant.tool) {
                         ClaimState::Shadowed { by: by.clone() }
                     } else {
@@ -574,8 +575,9 @@ pub struct Claimant {
     pub on: bool,
     /// Trusted: global, or a project plugin pinned to its content.
     pub trusted: bool,
-    /// The entry checked, or why it cannot be used.
-    pub entry: Result<(), String>,
+    /// Why its entry cannot be used, in the words of its row (the plugin
+    /// keeps them, cleaned, from [`ToolAlias::check`]); `None` when it can.
+    pub refused: Option<String>,
     /// The keys the alias server is owed from the credential store.
     pub keys: Option<crate::ServerSecrets>,
 }

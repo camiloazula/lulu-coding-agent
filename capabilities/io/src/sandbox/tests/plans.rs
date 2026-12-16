@@ -433,11 +433,26 @@ fn a_read_folder_removed_since_the_plan_is_left_out() {
 #[test]
 fn only_a_nested_seatbelt_refusal_inside_a_lulu_sandbox_runs_under_the_outer_one() {
     use super::super::platform::nested_refusal;
-    let refused = "Sandbox initialization failed: Operation not permitted";
-    assert_eq!(nested_refusal(refused, true), cfg!(target_os = "macos"));
-    assert!(!nested_refusal(refused, false), "outside a lulu sandbox");
+    use super::super::LaunchError;
+    let init = |words: &str| LaunchError::Nono(nono::NonoError::SandboxInit(words.to_string()));
+    let refused = init("Operation not permitted");
+    assert_eq!(
+        refused.to_string(),
+        "Sandbox initialization failed: Operation not permitted"
+    );
+    assert_eq!(nested_refusal(&refused, true), cfg!(target_os = "macos"));
+    assert!(!nested_refusal(&refused, false), "outside a lulu sandbox");
     assert!(
-        !nested_refusal("invalid profile: unbalanced parentheses", true),
+        !nested_refusal(&init("invalid profile: unbalanced parentheses"), true),
         "a refusal of another kind"
+    );
+    assert!(
+        !nested_refusal(
+            &LaunchError::Nono(nono::NonoError::UnsupportedPlatform(
+                "Operation not permitted".to_string()
+            )),
+            true
+        ),
+        "another of nono's errors, whatever its words"
     );
 }

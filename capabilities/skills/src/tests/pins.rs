@@ -24,7 +24,8 @@ async fn project_skill_never_mode_denies() {
             },
         )
         .await
-        .unwrap_err();
+        .unwrap_err()
+        .to_string();
     assert!(
         error.contains("is not trusted by the user") && error.contains("trust it in /skills"),
         "{error}"
@@ -171,7 +172,8 @@ async fn session_grant_is_bound_to_current_hash() {
             },
         )
         .await
-        .unwrap_err();
+        .unwrap_err()
+        .to_string();
 
     assert_eq!(error, "changed");
     assert_eq!(calls.load(Ordering::SeqCst), 2);
@@ -209,7 +211,8 @@ async fn stale_pin_re_prompts_and_denies() {
             },
         )
         .await
-        .unwrap_err();
+        .unwrap_err()
+        .to_string();
     assert_eq!(error, "nope");
     assert_eq!(
         calls.load(Ordering::SeqCst),
@@ -246,7 +249,8 @@ async fn an_untrusted_skill_is_refused_when_the_channel_can_only_defer() {
             },
         )
         .await
-        .unwrap_err();
+        .unwrap_err()
+        .to_string();
     assert!(
         error.contains("needs the user's approval") && error.contains("nobody to ask"),
         "{error}"
@@ -290,7 +294,8 @@ async fn a_caller_decision_for_the_call_answers_the_trust_check() {
             args(),
         )
         .await
-        .unwrap_err();
+        .unwrap_err()
+        .to_string();
     assert_eq!(error, "not this skill");
 
     capability

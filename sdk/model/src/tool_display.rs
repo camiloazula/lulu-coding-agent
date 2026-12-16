@@ -11,6 +11,8 @@ use std::borrow::Cow;
 
 use serde_json::Value;
 
+use crate::error::TemplateError;
+
 mod command;
 
 pub use command::{command_headline, command_label, strip_banners, Headline};
@@ -143,7 +145,7 @@ impl ToolDisplay {
     /// # Errors
     ///
     /// When a [`ToolTarget::Text`] template has an unclosed `{` or `[`.
-    pub fn argument_keys(&self) -> Result<Vec<&'static str>, String> {
+    pub fn argument_keys(&self) -> Result<Vec<&'static str>, TemplateError> {
         match &self.target {
             ToolTarget::None | ToolTarget::Remote(_) => Ok(Vec::new()),
             ToolTarget::Path(key) | ToolTarget::Folder(key) | ToolTarget::Command(key) => {
@@ -306,7 +308,7 @@ fn fill_holes(part: &str, args: &Value) -> Option<String> {
 }
 
 /// The keys of `template`'s holes, in order.
-fn template_keys(template: &'static str) -> Result<Vec<&'static str>, String> {
+fn template_keys(template: &'static str) -> Result<Vec<&'static str>, TemplateError> {
     let mut keys = Vec::new();
     let mut rest = template;
     let mut in_group = false;
@@ -317,17 +319,17 @@ fn template_keys(template: &'static str) -> Result<Vec<&'static str>, String> {
             b'{' => {
                 let end = rest[at..]
                     .find('}')
-                    .ok_or_else(|| format!("unclosed `{{` in `{template}`"))?;
+                    .ok_or(TemplateError::UnclosedHole { template })?;
                 keys.push(&rest[at + 1..at + end]);
                 rest = &rest[at + end + 1..];
                 continue;
             }
-            _ => return Err(format!("unbalanced `[` or `]` in `{template}`")),
+            _ => return Err(TemplateError::Unbalanced { template }),
         }
         rest = &rest[at + 1..];
     }
     if in_group {
-        return Err(format!("unclosed `[` in `{template}`"));
+        return Err(TemplateError::UnclosedGroup { template });
     }
     Ok(keys)
 }

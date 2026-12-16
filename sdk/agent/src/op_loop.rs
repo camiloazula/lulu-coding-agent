@@ -16,6 +16,7 @@ use model::ModelRef;
 use tokio::sync::{mpsc, watch};
 use tracing::{debug, warn};
 
+use crate::sessions::SessionOpError;
 use crate::{AgentBundle, BundleOptions, ShutdownBoundary};
 use approval::ApprovalSenders;
 use recorder::{EventOut, EventSink};
@@ -30,6 +31,7 @@ mod interruption;
 mod kept;
 mod limits_reading;
 mod ops;
+mod rebuild_error;
 mod recorder;
 mod revert;
 mod serving;
@@ -42,6 +44,7 @@ pub(crate) use turn_task::forward_agent_events;
 
 pub use events::{AgentErrorSource, AgentEvent};
 pub use ops::{AgentOp, ApprovalAnswer};
+pub use rebuild_error::RebuildError;
 pub use task::AgentTask;
 
 use build_thread::{spawn_agent_build, AgentBuildReceiver, AgentBuildThreadResult};
@@ -258,18 +261,21 @@ impl Agent {
         options: BundleOptions,
         err_label: &str,
         session_id: &str,
-    ) -> Result<Option<ModelRef>, String> {
+    ) -> Result<Option<ModelRef>, RebuildError> {
         let label = err_label.to_string();
         debug_assert!(self.pending_build.is_none());
         // The defaults before: a session that never chose keeps them.
         let before = self.bundle.live_settings();
-        self.pending_build = Some(
-            spawn_agent_build(options)
-                .map_err(|error| format!("{label}: failed to start build thread: {error}"))?,
-        );
+        self.pending_build =
+            Some(
+                spawn_agent_build(options).map_err(|error| RebuildError::StartThread {
+                    label: label.clone(),
+                    error,
+                })?,
+            );
         let result = match self.pending_build.as_mut() {
             Some(build) => build.await,
-            None => return Err(format!("{label}: internal build tracking failed")),
+            None => return Err(RebuildError::BuildTracking { label }),
         };
         // The completed JoinHandle yielded its output above and no longer owns
         // it. Clear the slot before adopting or reporting that result.
@@ -277,10 +283,11 @@ impl Agent {
         match result {
             Ok(AgentBuildThreadResult::Finished(Ok(new_bundle))) => {
                 self.pending_candidate = Some(new_bundle);
-                let candidate = self
-                    .pending_candidate
-                    .as_ref()
-                    .ok_or_else(|| format!("{label}: candidate tracking failed"))?;
+                let candidate = self.pending_candidate.as_ref().ok_or_else(|| {
+                    RebuildError::CandidateTracking {
+                        label: label.clone(),
+                    }
+                })?;
                 let resolved = candidate.model.clone();
                 self.bundle
                     .shutdown_retired(candidate, ShutdownBoundary::BundleRebuild)
@@ -288,10 +295,12 @@ impl Agent {
                 // The compactor is taken from the bundle's capabilities on
                 // demand and the model is passed per call, so a model swap
                 // needs no compactor rebuild here.
-                let candidate = self
-                    .pending_candidate
-                    .take()
-                    .ok_or_else(|| format!("{label}: candidate disappeared before adoption"))?;
+                let candidate =
+                    self.pending_candidate
+                        .take()
+                        .ok_or_else(|| RebuildError::CandidateGone {
+                            label: label.clone(),
+                        })?;
                 // Another model, or the same one with other settings: what the
                 // server can hold may have changed, so a limit learned from its
                 // refusal goes, the replaced model's and the new one's. A
@@ -327,11 +336,13 @@ impl Agent {
                 self.schedule_model_metadata_preload(session_id).await;
                 Ok(resolved)
             }
-            Ok(AgentBuildThreadResult::Finished(Err(error))) => Err(format!("{label}: {error}")),
-            Ok(AgentBuildThreadResult::Panicked(error)) => {
-                Err(format!("agent build task failed unexpectedly: {error}"))
+            Ok(AgentBuildThreadResult::Finished(Err(error))) => {
+                Err(RebuildError::Build { label, error })
             }
-            Err(error) => Err(format!("agent build task stopped unexpectedly: {error}")),
+            Ok(AgentBuildThreadResult::Panicked(message)) => {
+                Err(RebuildError::Panicked { message })
+            }
+            Err(error) => Err(RebuildError::Stopped { error }),
         }
     }
 
@@ -388,7 +399,7 @@ impl Agent {
         cfg: config::Config,
         renames: &[(model::ProviderName, model::ProviderName)],
         session_id: &str,
-    ) -> Result<Option<ModelRef>, String> {
+    ) -> Result<Option<ModelRef>, RebuildError> {
         // The selection survives a reload, unless its provider was configured
         // and no longer is (the user deleted it): then it goes, and the rebuild
         // lands on the same "no model configured" a fresh install starts in,
@@ -513,7 +524,7 @@ impl Agent {
     async fn reserve_session_id(
         &mut self,
         cwd: &str,
-        reply: tokio::sync::oneshot::Sender<Result<String, String>>,
+        reply: tokio::sync::oneshot::Sender<Result<String, SessionOpError>>,
     ) {
         // Minting and the writer lock belong to session memory; the
         // caller names the id on every later op.
@@ -528,7 +539,7 @@ impl Agent {
     async fn load_session(
         &mut self,
         session_id: &str,
-        reply: tokio::sync::oneshot::Sender<Result<Option<String>, String>>,
+        reply: tokio::sync::oneshot::Sender<Result<Option<String>, SessionOpError>>,
         event_tx: &EventSink,
     ) {
         // Loading validates that the session exists and reads,
@@ -582,7 +593,7 @@ impl Agent {
         model: ModelRef,
         cfg: Option<config::Config>,
         session_id: &str,
-        reply: tokio::sync::oneshot::Sender<Result<Option<ModelRef>, String>>,
+        reply: tokio::sync::oneshot::Sender<Result<Option<ModelRef>, RebuildError>>,
         event_tx: &EventSink,
     ) {
         // `ModelRef` is only the SHAPE of a selection: any valid name
@@ -600,7 +611,7 @@ impl Agent {
         // delivered between turns.
         let mut cfg = cfg.unwrap_or_else(|| (*self.bundle.config).clone());
         if let Err(error) = providers::resolver::protocol_for(&model.provider, &cfg) {
-            let _ = reply.send(Err(error));
+            let _ = reply.send(Err(RebuildError::Resolve(error)));
             return;
         }
         cfg.model = Some(model.clone());
@@ -630,7 +641,7 @@ impl Agent {
         cfg: config::Config,
         renames: &[(model::ProviderName, model::ProviderName)],
         session_id: &str,
-        reply: tokio::sync::oneshot::Sender<Result<Option<ModelRef>, String>>,
+        reply: tokio::sync::oneshot::Sender<Result<Option<ModelRef>, RebuildError>>,
         event_tx: &EventSink,
     ) {
         // Pick up a freshly-edited config (api_key, base_url,

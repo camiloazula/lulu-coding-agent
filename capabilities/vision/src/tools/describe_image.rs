@@ -122,7 +122,7 @@ pub(crate) async fn run_describe_image(
                 ToolResponse::ok(summary, data)
             }
         }
-        Err(error) => ToolResponse::error("image analysis failed", error),
+        Err(error) => ToolResponse::error("image analysis failed", error.to_string()),
     }
 }
 

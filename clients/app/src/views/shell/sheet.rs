@@ -337,13 +337,13 @@ impl Shell {
         let work = env.bridge.run(async move {
             tokio::task::spawn_blocking(move || saver.flush())
                 .await
-                .map_err(|failed| failed.to_string())
-                .and_then(|flushed| flushed)
+                .map_err(crate::settings::SaveError::from)
+                .and_then(|flushed| flushed.map_err(crate::settings::SaveError::from))
         });
         cx.spawn(async move |this, cx| {
             let why = match work.await {
                 Ok(Ok(())) => return,
-                Ok(Err(why)) => why,
+                Ok(Err(why)) => why.to_string(),
                 Err(failed) => failed.to_string(),
             };
             let _ = this.update(cx, |shell, cx| {

@@ -15,6 +15,12 @@ use regex::{Regex, RegexBuilder};
 use serde::Deserialize;
 use serde_json::Value;
 
+mod hooks_error;
+pub use hooks_error::{
+    EgressStanzaError, HookEntryError, HooksError, MatcherError, OutsideSandboxError,
+    SecretsStanzaError,
+};
+
 /// The hook contract's version, the only one there is.
 pub const PROTOCOL: u32 = 1;
 /// The longest `status_message`, in characters.
@@ -49,7 +55,7 @@ impl Matcher {
     /// # Errors
     ///
     /// The pattern does not compile.
-    pub fn compile(source: &str) -> Result<Self, String> {
+    pub fn compile(source: &str) -> Result<Self, MatcherError> {
         let trimmed = source.trim();
         let kind = if trimmed.is_empty() || trimmed == "*" {
             MatcherKind::Any
@@ -69,7 +75,10 @@ impl Matcher {
             let pattern = RegexBuilder::new(source)
                 .size_limit(MATCHER_SIZE_LIMIT)
                 .build()
-                .map_err(|error| format!("matcher {source:?} is not a pattern: {error}"))?;
+                .map_err(|error| MatcherError {
+                    pattern: source.to_owned(),
+                    error,
+                })?;
             MatcherKind::Pattern(pattern)
         };
         Ok(Self {
@@ -238,32 +247,6 @@ pub struct EgressStanza {
 /// The `arg` an `egress_proxy` without `arg` or `env` gets.
 pub const DEFAULT_EGRESS_ARG: &str = "--proxy-server={proxy}";
 
-/// Why a whole hooks declaration is invalid: the plugin loads without hooks,
-/// and its gates deny.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-pub enum HooksError {
-    #[error("hooks.json is not valid JSON: {0}")]
-    NotJson(String),
-    #[error("the hooks declaration is not a JSON object")]
-    NotObject,
-    #[error("the hooks declaration has no protocol")]
-    MissingProtocol,
-    #[error("the hooks declaration has protocol {0}, and lulu speaks 1")]
-    Protocol(String),
-    #[error("the hooks declaration has an unknown field {0:?}")]
-    UnknownField(String),
-    #[error("the hooks declaration's `hooks` is not an object")]
-    HooksNotObject,
-    #[error("{0:?} is not a hook point")]
-    UnknownHookPoint(String),
-    #[error("egress_proxy is refused: {0}")]
-    EgressProxy(String),
-    #[error("secrets is refused: {0}")]
-    Secrets(String),
-    #[error("outside_sandbox is refused: {0}")]
-    OutsideSandbox(String),
-}
-
 /// A plugin's gate in one phase, refused: it denies every tool call in that
 /// phase, with `reason`, until the entry is fixed.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -408,7 +391,10 @@ pub fn parse_hooks(value: &Value) -> Result<PluginHooks, HooksError> {
                     .noted
                     .extend(notes.into_iter().map(|message| HookNote { point, message }));
             }
-            Err(reason) => hooks.refused.push(RefusedEntry { point, reason }),
+            Err(reason) => hooks.refused.push(RefusedEntry {
+                point,
+                reason: reason.to_string(),
+            }),
         }
     }
     hooks.refused.sort_by_key(|refused| refused.point);
@@ -419,56 +405,54 @@ pub fn parse_hooks(value: &Value) -> Result<PluginHooks, HooksError> {
 /// Parse `egress_proxy`: `{ "server": "<name>" }` with an optional `arg`
 /// (default [`DEFAULT_EGRESS_ARG`]; `{proxy}` stands for `127.0.0.1:<port>`),
 /// or `{ "server": "<name>", "env": "HTTPS_PROXY" }`; never both.
-fn parse_egress(value: &Value) -> Result<EgressStanza, String> {
+fn parse_egress(value: &Value) -> Result<EgressStanza, EgressStanzaError> {
     use capabilities_core::EgressHow;
     let Value::Object(map) = value else {
-        return Err("it is not an object".to_owned());
+        return Err(EgressStanzaError::NotObject);
     };
     if let Some(unknown) = map
         .keys()
         .find(|key| !matches!(key.as_str(), "server" | "arg" | "env"))
     {
-        return Err(format!("it has an unknown field {unknown:?}"));
+        return Err(EgressStanzaError::UnknownField {
+            field: unknown.clone(),
+        });
     }
     let server = match map.get("server") {
         Some(Value::String(name)) if !name.is_empty() && !name.chars().any(char::is_control) => {
             name.clone()
         }
-        Some(_) => return Err("server must be the name of a server in mcp.json".to_owned()),
-        None => return Err("it has no server".to_owned()),
+        Some(_) => return Err(EgressStanzaError::ServerName),
+        None => return Err(EgressStanzaError::NoServer),
     };
     let how = match (map.get("arg"), map.get("env")) {
-        (Some(_), Some(_)) => return Err("give arg or env, not both".to_owned()),
+        (Some(_), Some(_)) => return Err(EgressStanzaError::ArgAndEnv),
         (None, None) => EgressHow::Arg(DEFAULT_EGRESS_ARG.to_owned()),
         (Some(Value::String(arg)), None) => {
             if !arg.contains("{proxy}") {
-                return Err("arg must hold {proxy}, where the address goes".to_owned());
+                return Err(EgressStanzaError::ArgNoProxy);
             }
             if arg.chars().any(char::is_control) {
-                return Err("arg must be one line".to_owned());
+                return Err(EgressStanzaError::ArgLines);
             }
             EgressHow::Arg(arg.clone())
         }
         (None, Some(Value::String(name))) => {
             if !config::schema::is_variable_name(name) {
-                return Err("env must be an environment variable name".to_owned());
+                return Err(EgressStanzaError::EnvName);
             }
             if name == "PLUGIN_ROOT" || name == "PLUGIN_DATA" {
-                return Err(format!(
-                    "env names {name}: lulu sets it, and a plugin may not"
-                ));
+                return Err(EgressStanzaError::EnvReserved { name: name.clone() });
             }
             // The server's launcher reads its environment before the
             // sandbox applies (`crate::mcp::unsafe_variable`).
             if crate::mcp::unsafe_variable(name) {
-                return Err(format!(
-                    "env names {name}: a variable that loads code or speaks to lulu, which a plugin may not set"
-                ));
+                return Err(EgressStanzaError::EnvUnsafe { name: name.clone() });
             }
             EgressHow::Env(name.clone())
         }
-        (Some(_), None) => return Err("arg must be a string".to_owned()),
-        (None, Some(_)) => return Err("env must be a string".to_owned()),
+        (Some(_), None) => return Err(EgressStanzaError::ArgNotString),
+        (None, Some(_)) => return Err(EgressStanzaError::EnvNotString),
     };
     Ok(EgressStanza { server, how })
 }
@@ -477,31 +461,37 @@ fn parse_egress(value: &Value) -> Result<EgressStanza, String> {
 /// "optional"? }`, each by the rules of [`capabilities_core::SecretFromStore`],
 /// and no variable named twice for one server. Whether each `server` is one of
 /// the plugin's is for discovery, which reads `mcp.json`.
-fn parse_secrets(value: &Value) -> Result<Vec<capabilities_core::SecretDeclaration>, String> {
+fn parse_secrets(
+    value: &Value,
+) -> Result<Vec<capabilities_core::SecretDeclaration>, SecretsStanzaError> {
     let declared: Vec<capabilities_core::SecretDeclaration> =
-        serde_json::from_value(value.clone()).map_err(|error| error.to_string())?;
+        serde_json::from_value(value.clone()).map_err(SecretsStanzaError::Decode)?;
     let mut seen = std::collections::HashSet::new();
     for entry in &declared {
         if entry.server.is_empty() || entry.server.chars().any(char::is_control) {
-            return Err("server must be the name of a server in mcp.json".to_owned());
+            return Err(SecretsStanzaError::ServerName);
         }
         entry
             .secret()
             .check()
-            .map_err(|why| format!("{} of server {:?}: {why}", entry.env, entry.server))?;
+            .map_err(|why| SecretsStanzaError::Spec {
+                env: entry.env.clone(),
+                server: entry.server.clone(),
+                why,
+            })?;
         // Set in the server's launcher before the sandbox applies, as an
         // `mcp.json` `env` is (`crate::mcp::unsafe_variable`).
         if crate::mcp::unsafe_variable(&entry.env) {
-            return Err(format!(
-                "{} of server {:?}: a variable that loads code or speaks to lulu, which a plugin may not name",
-                entry.env, entry.server
-            ));
+            return Err(SecretsStanzaError::Unsafe {
+                env: entry.env.clone(),
+                server: entry.server.clone(),
+            });
         }
         if !seen.insert((entry.server.as_str(), entry.env.as_str())) {
-            return Err(format!(
-                "{} is declared twice for server {:?}",
-                entry.env, entry.server
-            ));
+            return Err(SecretsStanzaError::Twice {
+                env: entry.env.clone(),
+                server: entry.server.clone(),
+            });
         }
     }
     Ok(declared)
@@ -529,7 +519,7 @@ fn parse_tools(value: &Value, hooks: &mut PluginHooks) {
                     .map_or("tools", capabilities_core::CanonicalTool::as_str)
                     .to_owned(),
                 // A parser's words can quote the file (an unknown field).
-                reason: capabilities_core::sanitize_text(&reason).into_owned(),
+                reason: capabilities_core::sanitize_text(&reason.to_string()).into_owned(),
             }),
         }
     }
@@ -538,20 +528,22 @@ fn parse_tools(value: &Value, hooks: &mut PluginHooks) {
 /// Parse `outside_sandbox`: a list of `{ "server", "why" }`, each server once,
 /// `why` one line of at most [`MAX_OUTSIDE_SANDBOX_WHY`] characters. Whether
 /// each `server` is one of the plugin's stdio servers is for discovery.
-fn parse_outside_sandbox(value: &Value) -> Result<Vec<OutsideSandbox>, String> {
+fn parse_outside_sandbox(value: &Value) -> Result<Vec<OutsideSandbox>, OutsideSandboxError> {
     let Value::Array(entries) = value else {
-        return Err("it is not a list".to_owned());
+        return Err(OutsideSandboxError::NotList);
     };
     let mut out: Vec<OutsideSandbox> = Vec::with_capacity(entries.len());
     for entry in entries {
         let Value::Object(map) = entry else {
-            return Err("an entry is not an object".to_owned());
+            return Err(OutsideSandboxError::EntryNotObject);
         };
         if let Some(unknown) = map
             .keys()
             .find(|key| !matches!(key.as_str(), "server" | "why"))
         {
-            return Err(format!("an entry has an unknown field {unknown:?}"));
+            return Err(OutsideSandboxError::UnknownField {
+                field: unknown.clone(),
+            });
         }
         let server = match map.get("server") {
             Some(Value::String(name))
@@ -559,28 +551,24 @@ fn parse_outside_sandbox(value: &Value) -> Result<Vec<OutsideSandbox>, String> {
             {
                 name.clone()
             }
-            Some(_) => return Err("server must be the name of a server in mcp.json".to_owned()),
-            None => return Err("an entry has no server".to_owned()),
+            Some(_) => return Err(OutsideSandboxError::ServerName),
+            None => return Err(OutsideSandboxError::NoServer),
         };
         let why = match map.get("why") {
             Some(Value::String(why)) if !why.trim().is_empty() => why.trim().to_owned(),
             Some(Value::String(_)) | None => {
-                return Err(format!(
-                    "the server {server:?} has no why: say why it runs outside"
-                ));
+                return Err(OutsideSandboxError::NoWhy { server });
             }
-            Some(_) => return Err("why must be a string".to_owned()),
+            Some(_) => return Err(OutsideSandboxError::WhyNotString),
         };
         if why.chars().any(char::is_control) {
-            return Err("why must be one line".to_owned());
+            return Err(OutsideSandboxError::WhyLines);
         }
         if why.chars().count() > MAX_OUTSIDE_SANDBOX_WHY {
-            return Err(format!(
-                "why is longer than {MAX_OUTSIDE_SANDBOX_WHY} characters"
-            ));
+            return Err(OutsideSandboxError::WhyTooLong);
         }
         if out.iter().any(|seen| seen.server == server) {
-            return Err(format!("the server {server:?} is named twice"));
+            return Err(OutsideSandboxError::Twice { server });
         }
         out.push(OutsideSandbox { server, why });
     }
@@ -589,37 +577,39 @@ fn parse_outside_sandbox(value: &Value) -> Result<Vec<OutsideSandbox>, String> {
 
 /// Parse one entry: the hook and what the row should say about it, or why it
 /// is refused.
-fn parse_entry(point: HookPoint, entry: &Value) -> Result<(HookSpec, Vec<String>), String> {
+fn parse_entry(point: HookPoint, entry: &Value) -> Result<(HookSpec, Vec<String>), HookEntryError> {
     if !entry.is_object() {
-        return Err("the entry is not an object".to_owned());
+        return Err(HookEntryError::NotObject);
     }
     if entry.get("command").is_some_and(Value::is_string) {
-        return Err("command must be a list, never a shell string".to_owned());
+        return Err(HookEntryError::CommandString);
     }
-    let raw: RawEntry = serde_json::from_value(entry.clone()).map_err(|error| error.to_string())?;
+    let raw: RawEntry = serde_json::from_value(entry.clone()).map_err(HookEntryError::Decode)?;
     let command_outside_root = check_command(&raw.command)?;
 
     if raw.timeout_ms == Some(0) {
-        return Err("timeout_ms must be above zero".to_owned());
+        return Err(HookEntryError::TimeoutZero);
     }
     let matcher = match raw.matcher {
         None => None,
         Some(_) if !point.is_tool_hook() => {
-            return Err(format!("matcher is for tool hooks, not {}", point.as_str()));
+            return Err(HookEntryError::MatcherNotTool {
+                point: point.as_str(),
+            });
         }
-        Some(source) => Some(Matcher::compile(&source)?),
+        Some(source) => Some(Matcher::compile(&source).map_err(HookEntryError::Matcher)?),
     };
     if raw.is_async && !point.allows_async() {
-        return Err(format!("async is not allowed on {}", point.as_str()));
+        return Err(HookEntryError::AsyncNotAllowed {
+            point: point.as_str(),
+        });
     }
     if let Some(message) = &raw.status_message {
         if message.chars().count() > MAX_STATUS_MESSAGE {
-            return Err(format!(
-                "status_message is longer than {MAX_STATUS_MESSAGE} characters"
-            ));
+            return Err(HookEntryError::StatusTooLong);
         }
         if message.chars().any(char::is_control) {
-            return Err("status_message must be one line".to_owned());
+            return Err(HookEntryError::StatusLines);
         }
     }
     let mut notes = Vec::new();
@@ -658,25 +648,22 @@ fn parse_entry(point: HookPoint, entry: &Value) -> Result<(HookSpec, Vec<String>
 /// Check `command`: a non-empty list whose first token is a bare name or a
 /// `./`-relative path, never a shell string. Returns whether a `./` path
 /// climbs out of the plugin folder.
-fn check_command(command: &[String]) -> Result<bool, String> {
+fn check_command(command: &[String]) -> Result<bool, HookEntryError> {
     let Some(program) = command.first() else {
-        return Err("command is empty".to_owned());
+        return Err(HookEntryError::CommandEmpty);
     };
     if program.is_empty() {
-        return Err("command[0] is empty".to_owned());
+        return Err(HookEntryError::ProgramEmpty);
     }
     if program
         .chars()
         .any(|ch| ch.is_whitespace() || ch.is_control())
     {
-        return Err(
-            "command[0] holds a space: a command is a list of arguments, never a shell string"
-                .to_owned(),
-        );
+        return Err(HookEntryError::ProgramSpace);
     }
     if let Some(relative) = program.strip_prefix("./") {
         if relative.is_empty() {
-            return Err("command[0] names no program".to_owned());
+            return Err(HookEntryError::NoProgram);
         }
         // A root or a drive after the `./` (`.//etc/x`) would make a path
         // join drop the plugin folder: it counts as outside, as `..` does.
@@ -694,9 +681,9 @@ fn check_command(command: &[String]) -> Result<bool, String> {
     if bare {
         Ok(false)
     } else {
-        Err(format!(
-            "command[0] {program:?} is neither a bare name nor a ./-relative path"
-        ))
+        Err(HookEntryError::ProgramNotRelative {
+            program: program.clone(),
+        })
     }
 }
 
@@ -758,7 +745,9 @@ mod secrets_tests {
             ),
         ] {
             match secrets(&bad) {
-                Err(HooksError::Secrets(why)) => assert!(why.contains(says), "{bad}: {why}"),
+                Err(HooksError::Secrets(why)) => {
+                    assert!(why.to_string().contains(says), "{bad}: {why}");
+                }
                 other => panic!("{bad}: {other:?}"),
             }
         }

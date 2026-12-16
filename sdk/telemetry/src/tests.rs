@@ -246,6 +246,36 @@ fn log_dir_is_created_owner_only() {
     }
 }
 
+/// A log folder that cannot be made fails `init` before anything is
+/// installed, and reads the same three ways it is printed: `{}` (a notice),
+/// and, once it is a program's `anyhow::Error`, `{:#}` (`lulu-app`'s start)
+/// and `{:?}` (the cli's `main`), the last without the backtrace an
+/// environment may ask for.
+#[test]
+fn a_log_folder_that_cannot_be_made_reads_the_same_three_ways() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let blocker = root.path().join("a-file");
+    std::fs::write(&blocker, "not a folder").expect("write the file");
+    let dir = blocker.join("logs");
+    let cause = std::fs::create_dir_all(&dir)
+        .expect_err("a folder under a file")
+        .to_string();
+    let Err(error) = init(&Config::default(), &dir) else {
+        panic!("a log folder under a file cannot be made");
+    };
+    let head = format!("creating log dir {}", dir.display());
+    assert_eq!(format!("{error}"), head);
+    assert_eq!(error.with_causes(), format!("{head}: {cause}"));
+    let error = anyhow::Error::from(error);
+    assert_eq!(format!("{error:#}"), format!("{head}: {cause}"));
+    let debug = format!("{error:?}");
+    let debug = debug
+        .split("\n\nStack backtrace:")
+        .next()
+        .unwrap_or_default();
+    assert_eq!(debug, format!("{head}\n\nCaused by:\n    {cause}"));
+}
+
 #[test]
 fn logger_filter_bad_level_falls_back() {
     let settings = LoggerSettings {

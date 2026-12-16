@@ -435,7 +435,7 @@ impl SessionView {
             };
             let _ = this.update(cx, |session_view, cx| {
                 let named = said.is_ok();
-                session_view.notice(said.unwrap_or_else(|why| why), cx);
+                session_view.notice(said.unwrap_or_else(|why| why.to_string()), cx);
                 if named {
                     // The sidebar lists the session again, under its name.
                     session_view.listed.saved_again();
@@ -510,10 +510,11 @@ impl SessionView {
                     reply,
                 })
                 .await
-                .map_err(|_| "the agent stopped".to_string())?;
+                .map_err(|_| crate::bridge::AskError::Stopped)?;
             answer
                 .await
-                .map_err(|_| "the agent dropped the reply".to_string())?
+                .map_err(|_| crate::bridge::AskError::ReplyDropped)?
+                .map_err(crate::bridge::AskError::Op)
         });
         cx.spawn(async move |this, cx| {
             let outcome = outcome.await;
@@ -523,7 +524,7 @@ impl SessionView {
                 Ok(Ok(SlashOutcome::Unhandled)) => {
                     session_view.notice(format!("unknown command /{asked}"), cx);
                 }
-                Ok(Err(why)) => session_view.notice(why, cx),
+                Ok(Err(why)) => session_view.notice(why.to_string(), cx),
                 Err(failed) => session_view.notice(failed.to_string(), cx),
             });
         })

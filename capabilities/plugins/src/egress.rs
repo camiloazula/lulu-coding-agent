@@ -40,8 +40,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use capabilities_core::guard_paths::{describe_findings, judge_address, workspace_guard_paths};
-use capabilities_core::EgressProxyHost;
 use capabilities_core::RecoverPoisonedLock;
+use capabilities_core::{EgressProxyHost, SpawnError};
 use milo_guards::Paths;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::{TcpListener, TcpStream};
@@ -125,20 +125,22 @@ impl Drop for EgressHub {
 
 #[async_trait::async_trait]
 impl EgressProxyHost for EgressHub {
-    async fn address(&self) -> Result<String, String> {
+    async fn address(&self) -> Result<String, SpawnError> {
         let mut running = self.running.lock().await;
         if self.closed.load(Ordering::SeqCst) {
-            return Err("the plugins capability is shut down".to_owned());
+            return Err(SpawnError::new("the plugins capability is shut down"));
         }
         if let Some(found) = running.as_ref() {
             return Ok(found.address.to_string());
         }
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
             .await
-            .map_err(|error| format!("cannot listen on the loopback interface: {error}"))?;
-        let address = listener
-            .local_addr()
-            .map_err(|error| format!("cannot read the proxy's address: {error}"))?;
+            .map_err(|error| {
+                SpawnError::new(format!("cannot listen on the loopback interface: {error}"))
+            })?;
+        let address = listener.local_addr().map_err(|error| {
+            SpawnError::new(format!("cannot read the proxy's address: {error}"))
+        })?;
         let paths = Arc::new(workspace_guard_paths(&[]));
         let (stop, stopped) = oneshot::channel();
         let task = tokio::spawn(serve(listener, address, paths, stopped));
@@ -588,7 +590,8 @@ async fn judged(
     }
     // The spelling first: a name or a literal address the rules refuse is
     // never looked up.
-    refuse_findings(scheme, host, port, paths).map_err(Denied::Rule)?;
+    refuse_findings(scheme, host, port, paths)
+        .map_err(|findings| Denied::Rule(findings.to_string()))?;
     let candidates: Vec<SocketAddr> = match host.parse::<IpAddr>() {
         Ok(ip) => vec![SocketAddr::new(ip, port)],
         Err(_) => tokio::time::timeout(CONNECT_TIMEOUT, tokio::net::lookup_host((host, port)))
@@ -617,7 +620,7 @@ fn judge_resolved(
     for candidate in candidates {
         refuse_findings(scheme, &candidate.ip().to_string(), port, paths).map_err(|why| {
             Denied::Rule(if host.parse::<IpAddr>().is_ok() {
-                why
+                why.to_string()
             } else {
                 format!("the name resolves to {}: {why}", candidate.ip())
             })
@@ -638,8 +641,8 @@ fn unless_self(candidates: Vec<SocketAddr>, own: SocketAddr) -> Result<Vec<Socke
     Ok(candidates)
 }
 
-/// Err with the rules' reason when they find something in the address.
-fn refuse_findings(scheme: &str, host: &str, port: u16, paths: &Paths) -> Result<(), String> {
+/// Err with what the rules find in the address, when they find something.
+fn refuse_findings(scheme: &str, host: &str, port: u16, paths: &Paths) -> Result<(), RuleFindings> {
     let shown = if host.contains(':') {
         format!("[{host}]")
     } else {
@@ -649,8 +652,16 @@ fn refuse_findings(scheme: &str, host: &str, port: u16, paths: &Paths) -> Result
     if findings.is_empty() {
         Ok(())
     } else {
-        Err(describe_findings(&findings))
+        Err(RuleFindings { findings })
     }
+}
+
+/// What the URL rules found in an address the proxy refuses, shown as the
+/// guard describes them.
+#[derive(Debug, thiserror::Error)]
+#[error("{}", describe_findings(.findings))]
+struct RuleFindings {
+    findings: Vec<milo_guards::Finding<milo_guards::url::Rule>>,
 }
 
 /// Where `host` is spelled as a place on this machine, the loopback addresses

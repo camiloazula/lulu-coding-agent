@@ -98,7 +98,7 @@ async fn budget_shed_during_run_preserves_caller_prefix() {
                     .get("n")
                     .and_then(serde_json::Value::as_u64)
                     .unwrap_or(0);
-                Ok(format!("tail-result-{n}-{}", "x".repeat(880)))
+                Ok::<_, String>(format!("tail-result-{n}-{}", "x".repeat(880)))
             })
         },
     )
@@ -436,7 +436,7 @@ async fn real_tool_then_return_output_completes_normally() {
         |deps: Arc<AtomicU32>, _args| {
             Box::pin(async move {
                 deps.fetch_add(1, Ordering::SeqCst);
-                Ok("ok".to_string())
+                Ok::<_, String>("ok".to_string())
             })
         },
     )

@@ -1,7 +1,15 @@
-//! What the management tools share: the texts they answer with, their
-//! argument and result types, and how a name given resolves.
+//! The management tools: what each answers (one file a tool), and what they
+//! share: the texts they answer with, their argument and result types, and
+//! how a name given resolves.
 
 mod args;
+pub(crate) mod call_tool;
+pub(crate) mod get_prompt;
+pub(crate) mod list_prompts;
+pub(crate) mod list_resources;
+pub(crate) mod list_servers;
+pub(crate) mod list_tools;
+pub(crate) mod read_resource;
 mod resolve;
 mod texts;
 

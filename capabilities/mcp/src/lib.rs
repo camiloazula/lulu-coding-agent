@@ -10,11 +10,15 @@ use std::sync::Arc;
 
 mod capability;
 mod dynamic_tools;
+mod error;
 #[cfg(test)]
 mod golden_schemas;
 mod images;
 mod inventory;
+mod invoke;
+mod lifecycle;
 mod names;
+mod refresh;
 mod secrets;
 mod server_config;
 mod servers;
@@ -25,6 +29,7 @@ mod transport;
 
 pub use capabilities_core::McpServerStatus;
 pub use capability::McpCapability;
+pub use error::McpError;
 pub use servers::McpTestReport;
 
 /// The name this capability registers under: what its

@@ -192,14 +192,12 @@ impl Removal {
     ///
     /// # Errors
     ///
-    /// The folder is not a real folder directly under a plugin root; in words
-    /// to show.
-    pub fn of(found: &Found, roots: &Roots) -> Result<Self, String> {
+    /// The folder is not a real folder directly under a plugin root.
+    pub fn of(found: &Found, roots: &Roots) -> Result<Self, PluginOpError> {
         if !is_plugin_folder(&found.dir, &found.name, roots) {
-            return Err(format!(
-                "{} is not a folder lulu can remove: it removes only a plugin folder in a plugin root.",
-                found.dir.display()
-            ));
+            return Err(PluginOpError::NotRemovable {
+                path: found.dir.clone(),
+            });
         }
         Ok(Self {
             name: found.name.clone(),
@@ -224,8 +222,8 @@ impl Removal {
             ));
         };
         let roots = place.roots();
-        if let Err(words) = Self::of(entry, &roots) {
-            return PluginFormNext::Refuse(words);
+        if let Err(error) = Self::of(entry, &roots) {
+            return PluginFormNext::Refuse(error.to_string());
         }
         let skills_before = place.skill_names(place.config);
         if let Err(error) = std::fs::remove_dir_all(&self.dir) {
@@ -262,7 +260,10 @@ pub fn remove_question(name: &str) -> String {
 /// The words for a name no listed plugin has.
 #[must_use]
 pub fn unknown(name: &str) -> String {
-    format!("No plugin named {name}; /plugins lists them.")
+    PluginOpError::Unknown {
+        name: name.to_owned(),
+    }
+    .to_string()
 }
 
 /// Carry out `command` against `place`: what each form does and says, the same
@@ -277,7 +278,7 @@ pub fn run(command: Command, place: &Place<'_>) -> PluginFormNext {
             None => PluginFormNext::Refuse(unknown(&name)),
             Some(found) => match Removal::of(found, &place.roots()) {
                 Ok(removal) => PluginFormNext::Ask(removal),
-                Err(words) => PluginFormNext::Refuse(words),
+                Err(error) => PluginFormNext::Refuse(error.to_string()),
             },
         },
         Command::Trust { name, trust: on } => saved(trust(&name, on, place)),
@@ -285,10 +286,10 @@ pub fn run(command: Command, place: &Place<'_>) -> PluginFormNext {
     }
 }
 
-fn saved(result: Result<Saved, String>) -> PluginFormNext {
+fn saved(result: Result<Saved, PluginOpError>) -> PluginFormNext {
     match result {
         Ok(saved) => PluginFormNext::Save(saved),
-        Err(words) => PluginFormNext::Refuse(words),
+        Err(error) => PluginFormNext::Refuse(error.to_string()),
     }
 }
 
@@ -390,33 +391,40 @@ fn reload(place: &Place<'_>) -> Saved {
 ///
 /// No listed plugin has the name, it is a global plugin (always trusted, never
 /// untrusted), shadowed or rejected, or its folder cannot be hashed.
-pub(crate) fn trust(name: &str, trust: bool, place: &Place<'_>) -> Result<Saved, String> {
+pub(crate) fn trust(name: &str, trust: bool, place: &Place<'_>) -> Result<Saved, PluginOpError> {
     let found = place.found();
-    let entry = find(&found, name).ok_or_else(|| unknown(name))?;
+    let entry = find(&found, name).ok_or_else(|| PluginOpError::Unknown {
+        name: name.to_owned(),
+    })?;
     match &entry.discovered {
-        Discovered::Shadowed => return Err(shadowed(name)),
+        Discovered::Shadowed => {
+            return Err(PluginOpError::Shadowed {
+                name: name.to_owned(),
+            })
+        }
         Discovered::Rejected(rejection) => {
-            return Err(format!(
-                "{name} was rejected ({}); it cannot be trusted.",
-                rejection.reason
-            ));
+            return Err(PluginOpError::TrustRejected {
+                name: name.to_owned(),
+                reason: rejection.reason.clone(),
+            });
         }
         Discovered::Loaded(_) => {}
     }
     let key = match entry.trust_key() {
         Some(key) if entry.scope == Scope::Project => key,
         _ => {
+            let name = name.to_owned();
             return Err(if trust {
-                format!("{name} is a global plugin: it is always trusted.")
+                PluginOpError::GlobalTrusted { name }
             } else {
-                format!("{name} is a global plugin: it is always trusted and cannot be untrusted.")
+                PluginOpError::GlobalUntrusted { name }
             });
         }
     };
     let skills_before = place.skill_names(place.config);
     let change = if trust {
-        let hash = content_hash(&entry.dir).ok_or_else(|| {
-            format!("{name}'s folder cannot be hashed (it is too large or unreadable); it cannot be trusted.")
+        let hash = content_hash(&entry.dir).ok_or_else(|| PluginOpError::Unhashable {
+            name: name.to_owned(),
         })?;
         Change::Pin { key, hash }
     } else {
@@ -437,9 +445,11 @@ pub(crate) fn trust(name: &str, trust: bool, place: &Place<'_>) -> Result<Saved,
 /// # Errors
 ///
 /// No listed plugin has the name, or [`switch_found`] refuses it.
-pub(crate) fn switch(name: &str, on: bool, place: &Place<'_>) -> Result<Saved, String> {
+pub(crate) fn switch(name: &str, on: bool, place: &Place<'_>) -> Result<Saved, PluginOpError> {
     let found = place.found();
-    let entry = find(&found, name).ok_or_else(|| unknown(name))?;
+    let entry = find(&found, name).ok_or_else(|| PluginOpError::Unknown {
+        name: name.to_owned(),
+    })?;
     let change = switch_found(entry, on)?;
     let skills_before = place.skill_names(place.config);
     let changes = vec![change];
@@ -466,13 +476,15 @@ pub(crate) fn switch(name: &str, on: bool, place: &Place<'_>) -> Result<Saved, S
 /// # Errors
 ///
 /// A shadowed plugin does nothing, and a rejected one has nothing to switch.
-pub fn switch_found(entry: &Found, on: bool) -> Result<Change, String> {
+pub fn switch_found(entry: &Found, on: bool) -> Result<Change, PluginOpError> {
     match &entry.discovered {
-        Discovered::Shadowed => Err(shadowed(&entry.name)),
-        Discovered::Rejected(rejection) => Err(format!(
-            "{} was rejected ({}); there is nothing to switch.",
-            entry.name, rejection.reason
-        )),
+        Discovered::Shadowed => Err(PluginOpError::Shadowed {
+            name: entry.name.clone(),
+        }),
+        Discovered::Rejected(rejection) => Err(PluginOpError::SwitchRejected {
+            name: entry.name.clone(),
+            reason: rejection.reason.clone(),
+        }),
         Discovered::Loaded(_) => {
             let key = entry.switch_key();
             Ok(if on {
@@ -484,6 +496,34 @@ pub fn switch_found(entry: &Found, on: bool) -> Result<Change, String> {
     }
 }
 
-fn shadowed(name: &str) -> String {
-    format!("{name} is shadowed by a global plugin of the same name; it does nothing and cannot be changed.")
+/// Why a `/plugins` form did nothing: what the person reads is its
+/// `Display`, which the form hands on as [`PluginFormNext::Refuse`].
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum PluginOpError {
+    #[error("No plugin named {name}; /plugins lists them.")]
+    Unknown { name: String },
+    #[error(
+        "{name} is shadowed by a global plugin of the same name; it does nothing and cannot be changed."
+    )]
+    Shadowed { name: String },
+    /// `reason` is the loader's, as the plugin's row shows it.
+    #[error("{name} was rejected ({reason}); it cannot be trusted.")]
+    TrustRejected { name: String, reason: String },
+    #[error("{name} is a global plugin: it is always trusted.")]
+    GlobalTrusted { name: String },
+    #[error("{name} is a global plugin: it is always trusted and cannot be untrusted.")]
+    GlobalUntrusted { name: String },
+    #[error(
+        "{name}'s folder cannot be hashed (it is too large or unreadable); it cannot be trusted."
+    )]
+    Unhashable { name: String },
+    /// `reason` is the loader's, as the plugin's row shows it.
+    #[error("{name} was rejected ({reason}); there is nothing to switch.")]
+    SwitchRejected { name: String, reason: String },
+    #[error(
+        "{} is not a folder lulu can remove: it removes only a plugin folder in a plugin root.",
+        .path.display()
+    )]
+    NotRemovable { path: PathBuf },
 }

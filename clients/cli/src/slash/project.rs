@@ -20,7 +20,7 @@ pub(crate) fn project(app: &mut App, arg: &str) {
     let request = match ProjectRequest::parse(arg) {
         Ok(request) => with_home(request, std::env::home_dir().as_deref()),
         Err(usage) => {
-            error_msg(app, usage);
+            error_msg(app, usage.to_string());
             return;
         }
     };

@@ -13,6 +13,50 @@ pub(crate) type Files = BTreeMap<(String, String), Vec<String>>;
 /// The environment variable that, set to `1`, rewrites the baseline.
 pub(crate) const BLESS: &str = "UPDATE_CODE_STANDARD";
 
+/// The rules held at zero: no code is left that breaks them, so the baseline
+/// keeps no row of theirs, and neither a bless nor a hand can add one back.
+pub(crate) const LIMITS: &[&str] = &[
+    "audit-tag",
+    "duplicate-file-name",
+    "duplicate-type-name",
+    "expect-fn_params_excessive_bools",
+    "expect-many_single_char_names",
+    "expect-min_ident_chars",
+    "expect-wildcard_imports",
+    "glossary-type",
+    "inline-tests",
+    "param-name",
+    "rule-number",
+    "short-name",
+    "sibling-names",
+    "string-error",
+    "ticket-number",
+];
+
+/// What to tell a contributor when `rows` (observed, or a baseline) holds a
+/// row of a rule in [`LIMITS`], or `None` when it holds none.
+pub(crate) fn over_limits(rows: &Rows) -> Option<String> {
+    let mut over: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+    for ((rule, key), count) in rows {
+        if LIMITS.contains(&rule.as_str()) {
+            over.entry(rule)
+                .or_default()
+                .push(format!("{key}\t{count}"));
+        }
+    }
+    if over.is_empty() {
+        return None;
+    }
+    let mut message = String::new();
+    section(
+        &mut message,
+        "This rule has no rows: fix the code. The baseline cannot take a row of it \
+         (`ratchet::LIMITS`).",
+        &over,
+    );
+    Some(message)
+}
+
 /// The rows of a baseline file, or the line that is not a row.
 pub(crate) fn parse(text: &str) -> Result<Rows, String> {
     let mut rows = Rows::new();

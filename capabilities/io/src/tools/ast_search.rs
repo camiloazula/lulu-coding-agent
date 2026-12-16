@@ -131,7 +131,7 @@ pub fn run_ast_search(
     // With no `path`, every folder of the project, the workspace root first.
     let roots = match crate::tools::search_roots(workspace, path_arg) {
         Ok(roots) => roots,
-        Err(error) => return ToolResponse::error("ast_search path error", error),
+        Err(error) => return ToolResponse::error("ast_search path error", error.to_string()),
     };
     // The schema's range is 1 to `MAX_HITS`; a `limit` of 0 would return
     // nothing from a search that has matches.

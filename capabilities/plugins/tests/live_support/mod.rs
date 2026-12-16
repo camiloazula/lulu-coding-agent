@@ -112,7 +112,7 @@ pub(crate) async fn call(mcp: &Arc<McpCapability>, name: String, args: Value) ->
         .unwrap_or_else(|| panic!("no tool {name}"));
     match (tool.handler)(CapabilityContext::detached(), args).await {
         Ok(reply) => texts(&reply),
-        Err(error) => error,
+        Err(error) => error.to_string(),
     }
 }
 

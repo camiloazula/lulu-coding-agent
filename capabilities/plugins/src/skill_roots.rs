@@ -8,7 +8,9 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use capabilities_core::{PluginMcpServer, PluginMcpTransport, PluginSkillRoot, SpawnGuard};
+use capabilities_core::{
+    PluginMcpServer, PluginMcpTransport, PluginSkillRoot, SpawnError, SpawnGuard,
+};
 
 use crate::config_access::{PluginsConfigExt as _, CAPABILITY_ID};
 use crate::discovery::{discover, Roots};
@@ -102,7 +104,9 @@ fn guarded(mut plugin: Plugin) -> Plugin {
     for server in &mut plugin.mcp_servers {
         if let PluginMcpTransport::Stdio { guard, .. } = &mut server.transport {
             let (key, watch) = (watch.pin().to_owned(), Arc::clone(&watch));
-            *guard = Some(SpawnGuard::new(key, move || watch.spawn_check()));
+            *guard = Some(SpawnGuard::new(key, move || {
+                watch.spawn_check().map_err(SpawnError::new)
+            }));
         }
     }
     plugin

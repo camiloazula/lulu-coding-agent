@@ -45,7 +45,7 @@ impl Agent {
         session_id: &str,
         name: &str,
         value: &str,
-        reply: oneshot::Sender<Result<String, String>>,
+        reply: oneshot::Sender<Result<String, crate::SessionSettingError>>,
         event_tx: &impl EventOut,
     ) {
         // What it ran at before, for a reader of the change.

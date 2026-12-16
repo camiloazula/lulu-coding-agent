@@ -53,7 +53,7 @@ use gpui_kit::{
     ParentElement as _, Pixels, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _,
     Window,
 };
-use lulu_sdk::capabilities::plugins::install::{self, AddReport};
+use lulu_sdk::capabilities::plugins::install::{self, AddReport, InstallError};
 use lulu_sdk::capabilities::plugins::ops::{self, Command, Place, PluginFormNext, Removal};
 use lulu_sdk::capabilities::plugins::registry::{self, Index};
 use lulu_sdk::capabilities::plugins::sheet::{
@@ -114,14 +114,14 @@ pub const ROW_GAP: f32 = space::SMALL;
 pub enum RegistryFeed {
     /// Clone the registry the config names (the default one when it names none).
     Network,
-    /// This answer, at once.
-    Fixed(Arc<Result<Index, String>>),
+    /// This answer, at once: an index, or a failure a test chose.
+    Fixed(Arc<Result<Index, Box<dyn std::error::Error + Send + Sync>>>),
 }
 
 impl RegistryFeed {
     /// A feed that always answers `answer`.
     #[must_use]
-    pub fn fixed(answer: Result<Index, String>) -> Self {
+    pub fn fixed(answer: Result<Index, Box<dyn std::error::Error + Send + Sync>>) -> Self {
         Self::Fixed(Arc::new(answer))
     }
 }
@@ -140,10 +140,10 @@ enum RegistryIndex {
 }
 
 impl RegistryIndex {
-    fn of(answer: Result<Index, String>) -> Self {
+    fn of<E: std::fmt::Display>(answer: Result<Index, E>) -> Self {
         match answer {
             Ok(index) => Self::Ready(Rc::new(index)),
-            Err(why) => Self::Failed(why),
+            Err(why) => Self::Failed(why.to_string()),
         }
     }
 }
@@ -292,7 +292,7 @@ impl SettingsSheet {
         let epoch = self.plugins.epoch;
         match feed {
             RegistryFeed::Fixed(answer) => {
-                self.plugins.registry = RegistryIndex::of((*answer).clone());
+                self.plugins.registry = RegistryIndex::of((*answer).as_ref().map(Index::clone));
             }
             RegistryFeed::Network => {
                 self.plugins.registry = RegistryIndex::Loading;
@@ -470,7 +470,7 @@ impl SettingsSheet {
                 self.plugins_install(Install::Typed, source, scope, cx);
             }
             Err(why) => {
-                self.plugins.report = Some(Report::Refused(why));
+                self.plugins.report = Some(Report::Refused(why.to_string()));
                 cx.notify();
             }
         }
@@ -490,7 +490,7 @@ impl SettingsSheet {
                 self.plugins_install(Install::Offered(name.to_owned()), source, Scope::Global, cx);
             }
             Err(why) => {
-                self.plugins.report = Some(Report::Refused(why));
+                self.plugins.report = Some(Report::Refused(why.to_string()));
                 cx.notify();
             }
         }
@@ -543,7 +543,7 @@ impl SettingsSheet {
     /// folders again and rebuild the agent.
     fn plugins_installed(
         &mut self,
-        outcome: Result<Result<AddReport, String>, crate::bridge::Failed>,
+        outcome: Result<Result<AddReport, InstallError>, crate::bridge::Failed>,
         cx: &mut Context<Self>,
     ) {
         let typed = self.plugins.installing.take() == Some(Install::Typed);
@@ -558,7 +558,7 @@ impl SettingsSheet {
                 });
                 self.plugins_run(Command::Reload, cx);
             }
-            Ok(Err(why)) => self.plugins.report = Some(Report::Refused(why)),
+            Ok(Err(why)) => self.plugins.report = Some(Report::Refused(why.to_string())),
             Err(failed) => self.plugins.report = Some(Report::Refused(failed.to_string())),
         }
         self.plugins.forget();
@@ -591,7 +591,7 @@ impl SettingsSheet {
                     cx,
                 );
             }
-            Err(why) => self.say(Tone::Err, why, cx),
+            Err(why) => self.say(Tone::Err, why.to_string(), cx),
         }
     }
 
@@ -600,7 +600,7 @@ impl SettingsSheet {
         let roots = Roots::lulu(&self.skills_at(cx).folders);
         match install::plugins_folder(&roots, Scope::Global) {
             Ok(dir) => self.reveal(&dir, "the plugins folder", cx),
-            Err(why) => self.say(Tone::Err, why, cx),
+            Err(why) => self.say(Tone::Err, why.to_string(), cx),
         }
     }
 

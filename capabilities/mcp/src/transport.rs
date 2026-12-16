@@ -1,6 +1,5 @@
 use std::collections::{BTreeMap, HashMap};
 use std::future::Future;
-use std::path::Path;
 use std::process::Stdio;
 use std::sync::Arc;
 use std::time::Duration;
@@ -13,6 +12,7 @@ use rmcp::transport::{
 use rmcp::ServiceExt;
 
 use super::dynamic_tools::{dedupe_exposed_tool_names, discovered_tool};
+use super::error::McpError;
 use super::inventory::{DiscoveredTool, Inventory, PublishedAlias};
 use super::names::ServerNames;
 use super::secrets::{Held, Keyed, ServerKeys, Spawn};
@@ -67,7 +67,7 @@ pub(super) async fn connect_client(
     handler: WorkspaceRoots,
     keys: &ServerKeys,
     record: bool,
-) -> Result<(McpClient, Keyed), String> {
+) -> Result<(McpClient, Keyed), McpError> {
     match cfg {
         ServerConfig::Stdio {
             command,
@@ -91,10 +91,11 @@ pub(super) async fn connect_client(
                     .await
                     .is_ok_and(|found| found.is_dir())
                 {
+                    let (command, folder) = (command.clone(), folder.clone());
                     return Err(if cwd.is_some() {
-                        server_folder_gone(command, folder)
+                        McpError::ServerFolderGone { command, folder }
                     } else {
-                        workspace_folder_gone(command, folder)
+                        McpError::WorkspaceFolderGone { command, folder }
                     });
                 }
             }
@@ -106,8 +107,9 @@ pub(super) async fn connect_client(
             // only, so no config ever holds the port.
             let (mut args, mut env) = (args.clone(), env.clone());
             if let Some(egress) = egress {
-                let address = egress.address().await.map_err(|why| {
-                    format!("MCP stdio server `{command}` was not started: the egress proxy cannot run: {why}")
+                let address = egress.address().await.map_err(|why| McpError::Egress {
+                    command: command.clone(),
+                    why: Arc::new(why),
                 })?;
                 egress.apply(&address, &mut args, &mut env);
             }
@@ -115,9 +117,14 @@ pub(super) async fn connect_client(
             // line it starts with (the proxy's argument included). A sandbox
             // that cannot be applied starts nothing.
             let launched = match sandbox {
-                Some(sandbox) => sandbox.start(command, &args).map_err(|why| {
-                    format!("MCP stdio server `{command}` was not started: the sandbox could not be applied ({why})")
-                })?,
+                Some(sandbox) => {
+                    sandbox
+                        .start(command, &args)
+                        .map_err(|why| McpError::Sandbox {
+                            command: command.clone(),
+                            why: Arc::new(why),
+                        })?
+                }
                 None => None,
             };
             // The secrets the server is owed, from the credential store: set
@@ -196,8 +203,9 @@ pub(super) async fn connect_client(
             let (transport, stderr) = TokioChildProcess::builder(process)
                 .stderr(Stdio::piped())
                 .spawn()
-                .map_err(|error| {
-                    format!("failed to start MCP stdio server `{command}`: {error}")
+                .map_err(|error| McpError::Spawn {
+                    command: command.clone(),
+                    error: Arc::new(error),
                 })?;
             drop(stored);
             drop(entered);
@@ -223,9 +231,10 @@ pub(super) async fn connect_client(
                     }
                     let refused = refusal.lock().recover_poisoned().take();
                     Err(refused.map_or_else(
-                        || error.to_string(),
-                        |why| {
-                            format!("MCP stdio server `{command}` did not start: the sandbox could not be applied ({why})")
+                        || McpError::Initialize(Arc::new(error)),
+                        |why| McpError::LauncherRefused {
+                            command: command.clone(),
+                            why,
                         },
                     ))
                 }
@@ -269,7 +278,7 @@ pub(super) async fn connect_client(
             let client = handler
                 .serve(transport)
                 .await
-                .map_err(|error| error.to_string())?;
+                .map_err(|error| McpError::Initialize(Arc::new(error)))?;
             Ok((
                 client,
                 Keyed {
@@ -279,35 +288,7 @@ pub(super) async fn connect_client(
                 },
             ))
         }
-        ServerConfig::Refused { reason, .. } => Err(reason.clone()),
-    }
-}
-
-/// A stdio server was to start in the folder of its workspace, and it is gone.
-fn workspace_folder_gone(command: &str, folder: &Path) -> String {
-    format!(
-        "the folder of this project is gone ({}); MCP stdio server `{command}` was not started",
-        folder.display()
-    )
-}
-
-/// A stdio server was to start in the folder its config names, and it is gone.
-fn server_folder_gone(command: &str, folder: &Path) -> String {
-    format!(
-        "the working folder of MCP stdio server `{command}` is gone ({}); it was not started",
-        folder.display()
-    )
-}
-
-/// What a variable that is not set is said to be: its name when it is a
-/// variable name, nothing of it when it is not. A config saved before the
-/// editor refused them can hold a pasted token there, and a status reaches
-/// the screen, the log and the model.
-fn unset(what: &str, name: &str, hint: &str) -> String {
-    if is_variable_name(name) {
-        format!("{what} `{name}` is not set")
-    } else {
-        format!("{what} is not an environment variable name{hint}")
+        ServerConfig::Refused { reason, .. } => Err(McpError::Refused(reason.clone())),
     }
 }
 
@@ -323,33 +304,38 @@ pub(super) fn http_transport_config(
     headers: &BTreeMap<String, String>,
     headers_from: &BTreeMap<String, String>,
     lookup: impl Fn(&str) -> Option<String>,
-) -> Result<StreamableHttpClientTransportConfig, String> {
+) -> Result<StreamableHttpClientTransportConfig, McpError> {
+    let header_name = |key: &String, error: &dyn std::fmt::Display| McpError::HeaderName {
+        key: key.clone(),
+        error: error.to_string(),
+    };
+    let header_value = |key: &String, error: &dyn std::fmt::Display| McpError::HeaderValue {
+        key: key.clone(),
+        error: error.to_string(),
+    };
+    let header_value_from = |key: &String, variable: &String, error: &dyn std::fmt::Display| {
+        McpError::HeaderValueFrom {
+            key: key.clone(),
+            variable: variable.clone(),
+            error: error.to_string(),
+        }
+    };
     let mut custom_headers = HashMap::new();
     for (key, value) in headers {
-        let name = key
-            .parse()
-            .map_err(|error| format!("invalid MCP HTTP header name `{key}`: {error}"))?;
-        let value = value
-            .parse()
-            .map_err(|error| format!("invalid MCP HTTP header value for `{key}`: {error}"))?;
+        let name = key.parse().map_err(|error| header_name(key, &error))?;
+        let value = value.parse().map_err(|error| header_value(key, &error))?;
         custom_headers.insert(name, value);
     }
     for (key, source) in headers_from {
-        let value =
-            lookup(source).ok_or_else(|| unset(&format!("header `{key}` env"), source, ""))?;
-        let name = key
-            .parse()
-            .map_err(|error| format!("invalid MCP HTTP header name `{key}`: {error}"))?;
-        let value = value.parse().map_err(|error| {
-            format!(
-                "invalid MCP HTTP header value for `{key}`, read from {}: {error}",
-                if is_variable_name(source) {
-                    format!("`{source}`")
-                } else {
-                    "its variable".to_string()
-                }
-            )
+        let value = lookup(source).ok_or_else(|| McpError::Unset {
+            what: format!("header `{key}` env"),
+            name: source.clone(),
+            hint: "",
         })?;
+        let name = key.parse().map_err(|error| header_name(key, &error))?;
+        let value = value
+            .parse()
+            .map_err(|error| header_value_from(key, source, &error))?;
         custom_headers.insert(name, value);
     }
     let mut config = StreamableHttpClientTransportConfig::with_uri(url.to_string())
@@ -359,12 +345,10 @@ pub(super) fn http_transport_config(
         bearer_token_env,
     ) {
         (Some(token), _) => Some(token.to_string()),
-        (None, Some(source)) => Some(lookup(source).ok_or_else(|| {
-            unset(
-                "bearer token env",
-                source,
-                "; put the token in Bearer token",
-            )
+        (None, Some(source)) => Some(lookup(source).ok_or_else(|| McpError::Unset {
+            what: "bearer token env".to_string(),
+            name: source.to_string(),
+            hint: "; put the token in Bearer token",
         })?),
         (None, None) => None,
     };
@@ -405,23 +389,26 @@ async fn drain_child_stderr(
     }
 }
 
+/// `future`, failed as a [`McpError::TimedOut`] past `timeout`.
 pub(super) async fn timeout_call<T>(
     timeout: Duration,
-    future: impl Future<Output = Result<T, impl std::fmt::Display>>,
-) -> Result<T, String> {
+    future: impl Future<Output = Result<T, impl Into<McpError>>>,
+) -> Result<T, McpError> {
     tokio::time::timeout(timeout, future)
         .await
-        .map_err(|_| format!("MCP request timed out after {}s", timeout.as_secs()))?
-        .map_err(|error| error.to_string())
+        .map_err(|_| McpError::TimedOut {
+            seconds: timeout.as_secs(),
+        })?
+        .map_err(Into::into)
 }
 
 pub(super) async fn run_mcp_on_manager<F, Fut, T>(
     manager: Arc<McpServers>,
     operation: F,
-) -> Result<T, String>
+) -> Result<T, McpError>
 where
     F: FnOnce(Arc<McpServers>, u64) -> Fut + Send + 'static,
-    Fut: Future<Output = Result<T, String>> + Send + 'static,
+    Fut: Future<Output = Result<T, McpError>> + Send + 'static,
     T: Send + 'static,
 {
     manager.run_tracked(operation).await
@@ -482,9 +469,10 @@ pub(super) async fn refresh_inventory(
                             inventory.alias_notes.insert(server, found.notes);
                         }
                     }
-                    Some(Ok((server, Err(mut error)))) => {
+                    Some(Ok((server, Err(error)))) => {
                         // What a server answered can quote its key; the
                         // status row and `mcp_list_servers` show this text.
+                        let mut error = error.to_string();
                         redaction::scrub_text(&mut error);
                         inventory.errors.insert(server, error);
                     }
@@ -535,10 +523,10 @@ async fn discover_server_tools(
     server: &str,
     cfg: &ServerConfig,
     generation: u64,
-) -> Result<ServerInventory, String> {
+) -> Result<ServerInventory, McpError> {
     // A server that is not used has no tools: its status says why.
     if let Some(reason) = cfg.refusal() {
-        return Err(reason.to_owned());
+        return Err(McpError::Refused(reason.clone()));
     }
     let trusted = cfg.trusted();
     let timeout = cfg.startup_timeout();
@@ -548,9 +536,7 @@ async fn discover_server_tools(
         timeout,
         Box::pin(async {
             let peer = manager.discovery_peer(server, cfg, generation).await?;
-            peer.list_all_tools()
-                .await
-                .map_err(|error| error.to_string())
+            peer.list_all_tools().await.map_err(McpError::from)
         }),
     )
     .await?;

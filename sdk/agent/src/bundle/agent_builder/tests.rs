@@ -112,7 +112,7 @@ fn own_tool(name: &str, ran: Arc<AtomicBool>) -> Tool<CapabilityContext> {
             let ran = ran.clone();
             async move {
                 ran.store(true, Ordering::SeqCst);
-                Ok("pong".to_string())
+                Ok::<_, String>("pong".to_string())
             }
         },
     )

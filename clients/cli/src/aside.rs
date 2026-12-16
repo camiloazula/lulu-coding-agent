@@ -23,7 +23,7 @@ pub(crate) async fn ask(
     memory: Arc<dyn SessionMemory>,
     session_id: String,
     question: String,
-) -> Result<String, String> {
+) -> Result<String, agent::aside::AsideError> {
     agent::aside::ask(side_agent(&cfg), model, memory, &session_id, &question).await
 }
 

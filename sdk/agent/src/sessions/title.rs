@@ -8,10 +8,10 @@ use std::path::Path;
 
 use capabilities_core::{tidy_title, MemoryError, SessionMemory};
 
-use crate::{present, sessions::worktree};
+use crate::{present, sessions::worktree, sessions::TitleError};
 
 /// Name the session `session_id` what `words` say. `Ok` is the notice to
-/// show; `Err` the reason it could not be done, also a notice.
+/// show; `Err` the reason it could not be done, whose words are a notice too.
 ///
 /// No words, or words with nothing in them, are a usage line and change
 /// nothing; `--clear` takes the name back
@@ -19,26 +19,26 @@ use crate::{present, sessions::worktree};
 /// passes `None` and is told to send a message first.
 ///
 /// # Errors
-/// The words of [`present::TITLE_USAGE`], [`present::TITLE_NOTHING_SAVED`] or
-/// [`present::title_failed`].
+/// [`TitleError`], in the words of [`present::TITLE_USAGE`],
+/// [`present::TITLE_NOTHING_SAVED`] or [`present::title_failed`].
 pub async fn set(
     memory: &dyn SessionMemory,
     session_id: Option<&str>,
     words: &str,
-) -> Result<String, String> {
+) -> Result<String, TitleError> {
     let clearing = words.trim().eq_ignore_ascii_case(present::TITLE_CLEAR_FLAG);
     let title = tidy_title(words);
     if title.is_none() {
-        return Err(present::TITLE_USAGE.to_string());
+        return Err(TitleError::Usage);
     }
     let Some(session_id) = session_id else {
-        return Err(present::TITLE_NOTHING_SAVED.to_string());
+        return Err(TitleError::NothingSaved);
     };
     if clearing {
         return match memory.set_title(session_id, "").await {
             Ok(()) => Ok(present::TITLE_CLEARED.to_string()),
-            Err(MemoryError::NotFound(_)) => Err(present::TITLE_NOTHING_SAVED.to_string()),
-            Err(error) => Err(present::title_failed(&error.to_string())),
+            Err(MemoryError::NotFound(_)) => Err(TitleError::NothingSaved),
+            Err(error) => Err(TitleError::Failed { error }),
         };
     }
     let title = title.unwrap_or_default();
@@ -47,8 +47,8 @@ pub async fn set(
             name_branch(memory, session_id, &title).await;
             Ok(present::title_set(&title))
         }
-        Err(MemoryError::NotFound(_)) => Err(present::TITLE_NOTHING_SAVED.to_string()),
-        Err(error) => Err(present::title_failed(&error.to_string())),
+        Err(MemoryError::NotFound(_)) => Err(TitleError::NothingSaved),
+        Err(error) => Err(TitleError::Failed { error }),
     }
 }
 

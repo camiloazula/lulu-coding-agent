@@ -71,7 +71,10 @@ async fn effort(op_tx: &mpsc::Sender<AgentOp>, session_id: &str, level: &str) {
         })
         .await
         .unwrap();
-    assert_eq!(answer.await.unwrap(), Ok(level.to_string()));
+    assert_eq!(
+        answer.await.unwrap().map_err(|error| error.to_string()),
+        Ok(level.to_string())
+    );
 }
 
 /// A `ReloadConfig` of `cfg` naming `renames`, answered.
@@ -93,7 +96,7 @@ async fn reload_with(
         })
         .await
         .unwrap();
-    answer.await.unwrap()
+    answer.await.unwrap().map_err(|error| error.to_string())
 }
 
 /// One turn of `session_id`, until it is idle.

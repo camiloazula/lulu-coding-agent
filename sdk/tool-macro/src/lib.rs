@@ -5,7 +5,7 @@
 //! impl MyCap {
 //!     #[tool(name = "my_tool", description = "What it does, shown to the model.", read_only)]
 //!     #[tracing::instrument(name = "tool.my", skip_all, fields(x = %args.x))]
-//!     async fn my_tool(&self, args: MyArgs) -> Result<MyOut, String> { ... }
+//!     async fn my_tool(&self, args: MyArgs) -> Result<MyOut, ToolFault> { ... }
 //! }
 //! ```
 //!
@@ -14,7 +14,11 @@
 //! supplies the JSON schema via `#[derive(ToolArgs)]`, whose `#[field(description)]`
 //! attributes are the schema descriptions (doc comments are not sent to the model);
 //! `MyOut` is a `ToolResult`. The framework decodes the model's JSON arguments into
-//! `MyArgs` and re-serializes the result — see `model::Tool::typed`.
+//! `MyArgs` and re-serializes the result — see `model::Tool::typed`. The error is
+//! any `E: Into<model::ToolFault>`, whose `Display` the model reads: the
+//! capability's own error type with `impl From<MyError> for ToolFault`, or
+//! `ToolFault::failed(error)`; words written for the model are
+//! `ToolFault::Words`, which a `String` becomes.
 //!
 //! `MyArgs` and the result payload carry their model-facing schema as attributes:
 //! `#[derive(ToolArgs)]` (arguments) and `#[derive(ToolResult)]` (a payload

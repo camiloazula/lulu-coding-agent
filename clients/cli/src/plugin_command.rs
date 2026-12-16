@@ -214,7 +214,7 @@ async fn add(
     let source = match Source::parse(source) {
         Ok(source) => source,
         Err(message) => {
-            say(err, &format!("lulu: {}", shown(&message)));
+            say(err, &format!("lulu: {}", shown(&message.to_string())));
             return 2;
         }
     };
@@ -236,7 +236,7 @@ async fn add(
             }
             u8::from(report.failed())
         }
-        Err(message) => refuse(err, &message),
+        Err(message) => refuse(err, &message.to_string()),
     }
 }
 
@@ -317,7 +317,7 @@ fn search(words: &[String], env: &Env, out: &mut dyn Write, err: &mut dyn Write)
             }
             0
         }
-        Err(message) => refuse(err, &message),
+        Err(message) => refuse(err, &message.to_string()),
     }
 }
 
@@ -344,7 +344,7 @@ fn new(name: &str, project: bool, env: &Env, out: &mut dyn Write, err: &mut dyn 
             }
             0
         }
-        Err(message) => refuse(err, &message),
+        Err(message) => refuse(err, &message.to_string()),
     }
 }
 
@@ -366,7 +366,7 @@ fn remove(
     };
     let pending = match Pending::of(name, &place) {
         Ok(pending) => pending,
-        Err(message) => return refuse(err, &message),
+        Err(message) => return refuse(err, &message.to_string()),
     };
     let question = pending.question(data);
     if !yes && !env.interactive {
@@ -396,24 +396,26 @@ fn remove(
     }
     let removed = match pending.confirm(&place, &env.roots, data) {
         Ok(removed) => removed,
-        Err(message) => return refuse(err, &message),
+        Err(message) => return refuse(err, &message.to_string()),
     };
     // The switch and the pin go from the user-global config; a plugin never
     // switched off or pinned leaves the file alone. The folder is gone, so
     // this runs even when its data could not go.
     let mut global = agent::config::load_global_config();
-    let saved = install::apply_removal_changes(&removed.changes, &mut global, |config| {
-        agent::config::save_user_config(config).map_err(|error| error.to_string())
-    });
+    let saved = install::apply_removal_changes(
+        &removed.changes,
+        &mut global,
+        agent::config::save_user_config,
+    );
     say(out, &shown(&removed.words));
     let mut code = 0;
     if let Some(message) = &removed.data_error {
         code = refuse(err, &format!("the folder is gone, but {message}"));
     }
-    if let Err(message) = saved {
+    if let Err(error) = saved {
         code = refuse(
             err,
-            &format!("the folder is gone but the config could not be updated: {message}"),
+            &format!("the folder is gone but the config could not be updated: {error}"),
         );
     }
     code

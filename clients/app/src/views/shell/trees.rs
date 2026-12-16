@@ -23,6 +23,22 @@ use super::closing::{Ask, Closing};
 use super::Shell;
 use crate::fleet::{Fleet, Started};
 
+/// Why a session's agent did not start: its worktree could not be made, or
+/// the agent could not be built.
+#[derive(Debug, thiserror::Error)]
+pub(super) enum LaunchError {
+    /// The thread that made the worktree did not finish.
+    #[error("{}", agent::present::worktree_failed(&.0.to_string()))]
+    Worktree(tokio::task::JoinError),
+    /// The SDK would not make the worktree, in its words.
+    #[error(transparent)]
+    Refused(agent::worktree::WorktreeRefusal),
+    /// The agent did not start, in the fleet's words (its sentence alone,
+    /// as `anyhow` writes it with `{}`).
+    #[error(transparent)]
+    Start(anyhow::Error),
+}
+
 /// Where an agent starts for a session of a workspace.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum StartFolder {
@@ -44,7 +60,7 @@ pub(super) async fn launch(
     fleet: Fleet,
     workspace: PathBuf,
     place: StartFolder,
-) -> Result<(Started, Option<String>), String> {
+) -> Result<(Started, Option<String>), LaunchError> {
     let (folder, note, made) = match place {
         StartFolder::Folder => (workspace, None, None),
         StartFolder::Tree(folder) => {
@@ -64,8 +80,8 @@ pub(super) async fn launch(
                 agent::worktree::add(&wanted, &agent::worktree::fresh_name())
             })
             .await
-            .map_err(|failed| agent::present::worktree_failed(&failed.to_string()))?
-            .map_err(|refusal| refusal.words())?;
+            .map_err(LaunchError::Worktree)?
+            .map_err(LaunchError::Refused)?;
             (made.folder.clone(), None, Some((workspace, made)))
         }
     };
@@ -81,7 +97,7 @@ pub(super) async fn launch(
                 })
                 .await;
             }
-            Err(error.to_string())
+            Err(LaunchError::Start(error))
         }
     }
 }

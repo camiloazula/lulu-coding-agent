@@ -251,8 +251,9 @@ async fn a_tool_declared_through_the_prelude_joins_the_default_capabilities() {
         CapabilityContext::detached(),
         serde_json::json!({"text": "hi"}),
     )
-    .await;
-    assert_eq!(reply.as_deref(), Ok("{\n  \"text\": \"hi\"\n}"));
+    .await
+    .expect("the tool answers");
+    assert_eq!(reply, "{\n  \"text\": \"hi\"\n}");
 
     let storage = tempfile::TempDir::new().expect("a storage directory");
     let bundle = crate::builder()

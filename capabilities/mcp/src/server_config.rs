@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 use capabilities_core::{
@@ -7,6 +8,8 @@ use capabilities_core::{
     DEFAULT_MCP_TOOL_TIMEOUT_SECS as DEFAULT_TOOL_TIMEOUT_SECS,
 };
 use serde_json::Value;
+
+use crate::error::McpError;
 
 pub(crate) const CONFIG_SERVERS: &str = "servers";
 
@@ -45,13 +48,19 @@ pub(super) fn parse_server_configs(cfg: &config::Config) -> BTreeMap<String, Ser
                             .chars()
                             .take(capabilities_core::MAX_SERVER_NAME)
                             .collect();
-                        tracing::warn!(mcp.server = shown.as_str(), why, "refusing an MCP server name");
+                        tracing::warn!(
+                            mcp.server = shown.as_str(),
+                            why,
+                            "refusing an MCP server name"
+                        );
                         return Some((
                             id.clone(),
                             ServerConfig::refused(
-                                format!(
-                                    "MCP server {shown:?} is not used: {why}; rename it in Settings › MCP servers"
-                                ),
+                                NameRefusal {
+                                    shown,
+                                    why,
+                                    keeps: Vec::new(),
+                                },
                                 value,
                             ),
                         ));
@@ -79,6 +88,39 @@ pub(super) fn parse_server_configs(cfg: &config::Config) -> BTreeMap<String, Ser
                 .collect()
         })
         .unwrap_or_default()
+}
+
+/// Why a server the user configured is not used: its name cannot be a part of
+/// a tool's name. `keeps` are the plugin servers (name, plugin) with the same
+/// key, which it keeps from starting too.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error(
+    "MCP server {shown:?} is not used: {why}; rename it in Settings › MCP servers{}",
+    kept_words(.keeps)
+)]
+pub struct NameRefusal {
+    shown: String,
+    why: &'static str,
+    keeps: Vec<(String, String)>,
+}
+
+impl NameRefusal {
+    /// It also keeps the server `name` of the plugin `plugin` from starting.
+    pub(super) fn also_keeps(&mut self, name: String, plugin: String) {
+        self.keeps.push((name, plugin));
+    }
+}
+
+fn kept_words(keeps: &[(String, String)]) -> String {
+    use std::fmt::Write as _;
+    let mut words = String::new();
+    for (name, plugin) in keeps {
+        let _ = write!(
+            words,
+            "; it also keeps the server {name:?} of the plugin {plugin:?} from starting"
+        );
+    }
+    words
 }
 
 /// `Debug` hides the values a person puts in an entry's own fields (a bearer
@@ -161,7 +203,7 @@ pub(super) enum ServerConfig {
     /// tool's name: never started, listed with its reason as its status. Never
     /// read from a config file.
     Refused {
-        reason: String,
+        reason: NameRefusal,
         /// The transport (whether it was `http`) and trust the entry gave, for
         /// its row.
         http: bool,
@@ -241,7 +283,7 @@ impl std::fmt::Debug for ServerConfig {
                 trusted,
             } => formatter
                 .debug_struct("Refused")
-                .field("reason", reason)
+                .field("reason", &reason.to_string())
                 .field("http", http)
                 .field("trusted", trusted)
                 .finish(),
@@ -308,7 +350,7 @@ impl ServerConfig {
 impl ServerConfig {
     /// A server that is not used, and why. `entry` is what the config gave:
     /// its transport and trust are kept for the row.
-    pub(super) fn refused(reason: String, entry: &Value) -> Self {
+    pub(super) fn refused(reason: NameRefusal, entry: &Value) -> Self {
         Self::Refused {
             reason,
             http: entry.get("transport").and_then(Value::as_str) == Some("http"),
@@ -317,7 +359,7 @@ impl ServerConfig {
     }
 
     /// Why the server is not used; `None` for one that runs.
-    pub(super) fn refusal(&self) -> Option<&str> {
+    pub(super) fn refusal(&self) -> Option<&NameRefusal> {
         match self {
             Self::Refused { reason, .. } => Some(reason),
             Self::Stdio { .. } | Self::Http { .. } => None,
@@ -587,43 +629,50 @@ impl PluginFolders {
     /// `Ok` when `command` and `cwd` stay where they belong, and the data
     /// folder exists (§9.1: it exists before the server spawns); else what
     /// the server's status says.
-    pub(super) async fn check(&self, command: &str, cwd: Option<&Path>) -> Result<(), String> {
+    pub(super) async fn check(&self, command: &str, cwd: Option<&Path>) -> Result<(), McpError> {
         if let Some(guard) = self.guard.clone() {
             // A look at the folder, and a hash when it differs: off the
             // runtime's workers.
             tokio::task::spawn_blocking(move || guard.check())
                 .await
-                .map_err(|error| format!("the plugin's trust check failed: {error}"))??;
+                .map_err(|error| McpError::TrustCheck {
+                    error: Arc::new(error),
+                })?
+                .map_err(|refusal| McpError::Distrusted(Arc::new(refusal)))?;
         }
         let resolve = |path: PathBuf, what: &'static str| async move {
-            tokio::fs::canonicalize(&path).await.map_err(|error| {
-                format!(
-                    "{what} of MCP stdio server `{command}` cannot be found ({}): {error}; it was not started",
-                    path.display()
-                )
-            })
+            match tokio::fs::canonicalize(&path).await {
+                Ok(resolved) => Ok(resolved),
+                Err(error) => Err(McpError::NotFound {
+                    what,
+                    command: command.to_string(),
+                    path,
+                    error: Arc::new(error),
+                }),
+            }
         };
+        let command_of = || command.to_string();
         let root = resolve(self.root.clone(), "the plugin folder").await?;
         let data = resolve(self.data.clone(), "the plugin data folder").await?;
         if root != self.loaded_root || data != self.loaded_data {
-            return Err(format!(
-                "the plugin folder of MCP stdio server `{command}` is no longer the folder that was loaded; it was not started"
-            ));
+            return Err(McpError::PluginFolderChanged {
+                command: command_of(),
+            });
         }
         if Path::new(command).is_absolute() {
             let program = resolve(PathBuf::from(command), "the program").await?;
             if !program.starts_with(&root) {
-                return Err(format!(
-                    "the program of MCP stdio server `{command}` resolves outside its plugin; it was not started"
-                ));
+                return Err(McpError::ProgramOutside {
+                    command: command_of(),
+                });
             }
         }
         if let Some(cwd) = cwd {
             let folder = resolve(cwd.to_path_buf(), "the working folder").await?;
             if !folder.starts_with(&root) && !folder.starts_with(&data) {
-                return Err(format!(
-                    "the working folder of MCP stdio server `{command}` resolves outside its plugin; it was not started"
-                ));
+                return Err(McpError::FolderOutside {
+                    command: command_of(),
+                });
             }
         }
         Ok(())

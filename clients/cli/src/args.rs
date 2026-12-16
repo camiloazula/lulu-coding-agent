@@ -253,23 +253,33 @@ impl Cli {
 /// Parse `-m/--model`. A shell argument is a string, so this is one of the few
 /// places a `provider:id` rendering is parsed — strictly, once, into the typed
 /// selection everything downstream uses.
-fn parse_model_id(value: &str) -> Result<agent::ModelRef, String> {
-    value
-        .parse()
-        .map_err(|error: agent::model::ModelRefParseError| error.to_string())
+fn parse_model_id(value: &str) -> Result<agent::ModelRef, agent::model::ModelRefParseError> {
+    value.parse()
+}
+
+/// A `--permission-mode` the permission capability has no mode for. clap
+/// prints it after the flag's name.
+#[derive(Debug, thiserror::Error)]
+#[error("unknown permission mode `{value}`; use one of: {}", mode_names())]
+struct UnknownPermissionMode {
+    value: String,
+}
+
+/// The permission capability's modes, as `--permission-mode` takes them.
+fn mode_names() -> String {
+    let modes: Vec<&str> = capability_permission::Mode::ALL
+        .iter()
+        .map(|mode| mode.as_str())
+        .collect();
+    modes.join(", ")
 }
 
 /// Parse `--permission-mode` against the permission capability's own modes.
-fn parse_permission_mode(value: &str) -> Result<capability_permission::Mode, String> {
-    capability_permission::Mode::parse(value).ok_or_else(|| {
-        let modes: Vec<&str> = capability_permission::Mode::ALL
-            .iter()
-            .map(|mode| mode.as_str())
-            .collect();
-        format!(
-            "unknown permission mode `{value}`; use one of: {}",
-            modes.join(", ")
-        )
+fn parse_permission_mode(
+    value: &str,
+) -> Result<capability_permission::Mode, UnknownPermissionMode> {
+    capability_permission::Mode::parse(value).ok_or_else(|| UnknownPermissionMode {
+        value: value.to_string(),
     })
 }
 

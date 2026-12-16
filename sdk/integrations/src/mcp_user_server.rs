@@ -16,6 +16,7 @@ use std::path::PathBuf;
 use serde::Deserialize;
 use serde_json::Value;
 
+use crate::error::McpUserServerError;
 use crate::{server_name_problem, SecretFromStore};
 
 /// Seconds a user's server has to start when its entry gives none.
@@ -164,8 +165,8 @@ impl std::fmt::Debug for McpUserServer {
 /// # Errors
 /// The entry has no readable `transport`, a field is missing or of the wrong
 /// type, or the `secrets` break a rule.
-pub fn read_mcp_user_server(entry: &Value) -> Result<McpUserServer, String> {
-    let server = McpUserServer::deserialize(entry).map_err(|error| error.to_string())?;
+pub fn read_mcp_user_server(entry: &Value) -> Result<McpUserServer, McpUserServerError> {
+    let server = McpUserServer::deserialize(entry).map_err(McpUserServerError::Entry)?;
     if let McpUserServer::Stdio { secrets, env, .. } = &server {
         if let Some(problem) = secrets_problem(secrets, env) {
             return Err(problem);
@@ -177,20 +178,26 @@ pub fn read_mcp_user_server(entry: &Value) -> Result<McpUserServer, String> {
 /// Why the secrets a server the user configured declares cannot be used: one
 /// breaks a rule of [`SecretFromStore::check`], names a variable the server's
 /// literal `env` sets, or is named twice.
-fn secrets_problem(secrets: &[SecretFromStore], env: &BTreeMap<String, String>) -> Option<String> {
+fn secrets_problem(
+    secrets: &[SecretFromStore],
+    env: &BTreeMap<String, String>,
+) -> Option<McpUserServerError> {
     let mut seen = HashSet::new();
     secrets.iter().find_map(|secret| {
-        if let Err(why) = secret.check() {
-            return Some(format!("secret {}: {why}", secret.env));
+        if let Err(error) = secret.check() {
+            return Some(McpUserServerError::Secret {
+                env: secret.env.clone(),
+                error,
+            });
         }
         if env.contains_key(&secret.env) {
-            return Some(format!(
-                "secret {} is also set in env, so it cannot come from the credential store",
-                secret.env
-            ));
+            return Some(McpUserServerError::SetInEnv {
+                env: secret.env.clone(),
+            });
         }
-        (!seen.insert(secret.env.as_str()))
-            .then(|| format!("secret {} is declared twice", secret.env))
+        (!seen.insert(secret.env.as_str())).then(|| McpUserServerError::DeclaredTwice {
+            env: secret.env.clone(),
+        })
     })
 }
 

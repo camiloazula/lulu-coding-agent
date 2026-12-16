@@ -329,7 +329,7 @@ fn series_of_both(tokens: &[Option<u64>], chars: &[usize]) -> Vec<EffortProbe> {
 /// and the recording names each answer with a `live` sidecar.
 #[tokio::test]
 async fn the_sweep_sends_every_level_and_keeps_what_each_answered() {
-    use crate::engine::check::{CountCheck, EngineFound, OverflowCheck};
+    use crate::engine::check::{CountCheck, EngineFound, NoOverflow, OverflowCheck};
     let ok = |reasoning: u64| {
         (
             200,
@@ -368,7 +368,7 @@ async fn the_sweep_sends_every_level_and_keeps_what_each_answered() {
         version: Some("0.31.0".into()),
         limits: None,
         count: CountCheck::NoEndpoint,
-        overflow: OverflowCheck::Skipped("test"),
+        overflow: OverflowCheck::Skipped(NoOverflow::NotLocal),
         recorded: Vec::new(),
     };
     let sweep = sweep_effort_levels(

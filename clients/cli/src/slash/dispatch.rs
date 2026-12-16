@@ -78,7 +78,7 @@ pub(super) async fn run_agent_slash(
             refresh_agent_commands(app, op_tx).await;
             apply_outcome(app, op_tx, verb, outcome).await;
         }
-        Ok(Err(error)) => error_msg(app, error),
+        Ok(Err(error)) => error_msg(app, error.to_string()),
         Err(_) => error_msg(app, "Command failed because the agent stopped responding."),
     }
 }

@@ -32,7 +32,7 @@ pub use engine::{Engine, EngineChoice, EngineParseError};
 pub use engine_profile::{
     Enforcement, EngineProfile, Fact, FactSource, SilentCut, ThinkingControl, TokenCost,
 };
-pub use error::{ModelError, StreamErrorKind};
+pub use error::{ModelError, StreamErrorKind, TemplateError, ToolFault};
 pub use history::{normalize_messages_default, MAX_ASSISTANT_TEXT_BYTES};
 pub use inference::{
     BoxStream, CompletionRequest, CompletionResponse, EffortStep, Model, Reasoning, StopReason,

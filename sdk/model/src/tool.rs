@@ -3,6 +3,7 @@ use std::{future::Future, pin::Pin, sync::Arc};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 
+use crate::error::ToolFault;
 use crate::tool_display::{ToolDisplay, ToolLabel};
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -260,11 +261,11 @@ impl ToolDef {
 pub(crate) type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send>>;
 
 pub type ToolFn<D> =
-    Arc<dyn Fn(D, serde_json::Value) -> BoxFuture<Result<String, String>> + Send + Sync>;
+    Arc<dyn Fn(D, serde_json::Value) -> BoxFuture<Result<String, ToolFault>> + Send + Sync>;
 
 /// Whether a tool's arguments decode into its argument type: `Err` is the
-/// message the tool's own handler gives for them.
-type ArgsCheck = Arc<dyn Fn(&serde_json::Value) -> Result<(), String> + Send + Sync>;
+/// fault the tool's own handler gives for them.
+type ArgsCheck = Arc<dyn Fn(&serde_json::Value) -> Result<(), ToolFault> + Send + Sync>;
 
 pub struct Tool<D> {
     pub def: ToolDef,
@@ -312,15 +313,21 @@ impl<D> Clone for Tool<D> {
 impl<D: Clone + Send + 'static> Tool<D> {
     /// Build a tool from an existing [`ToolDef`], attaching a handler. The
     /// definition is the single source of name, description, and schema —
-    /// callers never re-declare that metadata.
-    pub fn from_def<F, Fut>(def: ToolDef, run_tool: F) -> Self
+    /// callers never re-declare that metadata. The handler's error is
+    /// anything that becomes a [`ToolFault`]: a `String` is words for the
+    /// model ([`ToolFault::Words`]).
+    pub fn from_def<F, Fut, E>(def: ToolDef, run_tool: F) -> Self
     where
         F: Fn(D, serde_json::Value) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = Result<String, String>> + Send + 'static,
+        Fut: Future<Output = Result<String, E>> + Send + 'static,
+        E: Into<ToolFault> + 'static,
     {
         Self {
             def,
-            handler: Arc::new(move |deps, args| Box::pin(run_tool(deps, args))),
+            handler: Arc::new(move |deps, args| {
+                let future = run_tool(deps, args);
+                Box::pin(async move { future.await.map_err(Into::into) })
+            }),
             args_check: None,
             read_only: false,
             external_content: false,
@@ -333,17 +340,19 @@ impl<D: Clone + Send + 'static> Tool<D> {
     /// channel (pretty-printed, matching the hand-written `to_json()` path so
     /// the wire form is unchanged). This removes all `serde_json::Value`
     /// plumbing from tool authors — they write `async fn(&self, A) -> Result<R,
-    /// String>` and the `#[tool]` macro wires the rest.
+    /// E>`, with `E` anything that becomes a [`ToolFault`], and the `#[tool]`
+    /// macro wires the rest.
     ///
     /// A decode failure (the model sent arguments that don't fit `A`) and an
     /// encode failure (an unserializable `R`) both surface as ordinary tool
     /// errors rather than panicking the run loop.
-    pub fn typed<A, R, F, Fut>(def: ToolDef, run_tool: F) -> Self
+    pub fn typed<A, R, F, Fut, E>(def: ToolDef, run_tool: F) -> Self
     where
         A: DeserializeOwned + Send + 'static,
         R: Serialize + Send + 'static,
         F: Fn(D, A) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = Result<R, String>> + Send + 'static,
+        Fut: Future<Output = Result<R, E>> + Send + 'static,
+        E: Into<ToolFault> + 'static,
     {
         let run_tool = Arc::new(run_tool);
         // Capture the parameter schema so the decoder can coerce loose,
@@ -353,11 +362,11 @@ impl<D: Clone + Send + 'static> Tool<D> {
         let check_schema = Arc::clone(&schema);
         let mut tool = Self::from_def(def, move |deps, args| {
             let run_tool = run_tool.clone();
-            let future: BoxFuture<Result<String, String>> = match decode_args::<A>(args, &schema) {
+            let future: BoxFuture<Result<String, ToolFault>> = match decode_args::<A>(args, &schema)
+            {
                 Ok(parsed) => Box::pin(async move {
-                    let out = (run_tool)(deps, parsed).await?;
-                    serde_json::to_string_pretty(&out)
-                        .map_err(|error| format!("tool result encode failed: {error}"))
+                    let out = (run_tool)(deps, parsed).await.map_err(Into::into)?;
+                    serde_json::to_string_pretty(&out).map_err(ToolFault::Encode)
                 }),
                 Err(err) => Box::pin(async move { Err(err) }),
             };
@@ -378,9 +387,8 @@ impl<D: Clone + Send + 'static> Tool<D> {
 fn decode_args<A: DeserializeOwned>(
     args: serde_json::Value,
     schema: &serde_json::Value,
-) -> Result<A, String> {
-    serde_json::from_value::<A>(coerce_loose_args(args, schema))
-        .map_err(|error| format!("tool argument decode failed: {error}"))
+) -> Result<A, ToolFault> {
+    serde_json::from_value::<A>(coerce_loose_args(args, schema)).map_err(ToolFault::Arguments)
 }
 
 /// Drop from a generated JSON schema what a model never reads, and what only
@@ -637,7 +645,7 @@ fn parse_loose_bool(text: &str) -> Option<bool> {
 
 impl<D> Tool<D> {
     /// Whether `args` decode into this tool's argument type, as its handler
-    /// would decode them: `Err` carries the handler's own message. Only a
+    /// would decode them: `Err` carries the handler's own fault. Only a
     /// typed tool ([`Tool::typed`], so every `#[tool]`) can say; a tool built
     /// with [`Tool::from_def`] decodes its own arguments inside its handler and
     /// answers `Ok` here. This never runs the tool: a call that fails it
@@ -646,7 +654,7 @@ impl<D> Tool<D> {
     ///
     /// # Errors
     /// The decode error, when the arguments do not fit.
-    pub fn check_args(&self, args: &serde_json::Value) -> Result<(), String> {
+    pub fn check_args(&self, args: &serde_json::Value) -> Result<(), ToolFault> {
         self.args_check.as_ref().map_or(Ok(()), |check| check(args))
     }
 

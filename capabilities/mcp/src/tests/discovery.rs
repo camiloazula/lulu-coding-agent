@@ -25,14 +25,17 @@ capabilities:
 async fn reload_global_propagates_config_load_errors() {
     let capability = McpCapability::default();
     enable_empty(&capability);
+    let unreadable = || config::ConfigError::Io {
+        path: "config.yaml".into(),
+        source: std::io::Error::other("invalid global config"),
+    };
     let error = capability
-        .reload_global_with(config::Config::default(), || {
-            Err("invalid global config".to_string())
-        })
+        .reload_global_with(config::Config::default(), move || Err(unreadable()))
         .await
         .unwrap_err();
 
-    assert_eq!(error, "invalid global config");
+    assert_eq!(error.to_string(), unreadable().to_string());
+    assert_eq!(error.to_string(), "config.yaml: invalid global config");
 }
 
 /// With no server configured the seven `mcp_*` management tools can only say
@@ -298,7 +301,8 @@ async fn testing_a_server_that_cannot_start_gives_the_error() {
     let error = capability
         .test_server(&fixture_config(), "fixture")
         .await
-        .unwrap_err();
+        .unwrap_err()
+        .to_string();
     assert!(
         error.starts_with("the folder of this project is gone"),
         "{error}"
@@ -307,7 +311,8 @@ async fn testing_a_server_that_cannot_start_gives_the_error() {
     let missing = capability
         .test_server(&fixture_config(), "nope")
         .await
-        .unwrap_err();
+        .unwrap_err()
+        .to_string();
     assert_eq!(
         missing,
         "MCP server `nope` is not in the config, or MCP is turned off"
@@ -355,7 +360,7 @@ capabilities:
     assert!(!publish_refresh_result(
         &state,
         &stale_job,
-        Err("stale failure".to_string())
+        Err(crate::error::McpError::Superseded)
     ));
     {
         let current = state.read().recover_poisoned();

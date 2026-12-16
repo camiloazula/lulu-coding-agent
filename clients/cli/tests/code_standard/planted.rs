@@ -262,15 +262,21 @@ fn finds_audit_tags_and_rule_numbers_but_not_a_local_name() {
 }
 
 #[test]
-fn finds_a_visible_signature_failing_with_a_string() {
+fn finds_an_error_written_as_text_in_every_position() {
     let source = "pub fn a() -> Result<(), String> { Ok(()) }\n\
                   pub(crate) fn b() -> Result<(), String> { Ok(()) }\n\
                   fn private() -> Result<(), String> { Ok(()) }\n\
-                  pub fn c() -> Result<(), Error> { Ok(()) }\n\
-                  pub fn d() -> Result<String, u8> { Ok(String::new()) }\n\
+                  fn word() -> Result<(), &'static str> { Ok(()) }\n\
                   pub(super) fn g(run: impl FnOnce(u8) -> Result<(), String>) {}\n\
                   pub fn h<F>(run: F) where F: Fn() -> Option<Result<u8, String>> {}\n\
-                  pub struct S;\n\
+                  fn closure() { let f = || -> Result<(), String> { Ok(()) }; }\n\
+                  fn turbofish() { let v = it.collect::<Result<Vec<u8>, String>>(); }\n\
+                  fn variant() { let v = run().map(|x| Ok::<_, String>(x)); }\n\
+                  fn qualified() { let v = std::result::Result::<u8, &str>::Err(\"x\"); }\n\
+                  pub struct S { done: Option<Result<(), String>>, fine: u8 }\n\
+                  enum Reply { Done(Result<u8, String>), Named { result: Result<(), String> } }\n\
+                  type Answer = Result<u8, String>;\n\
+                  type Words = String;\n\
                   impl S { pub fn e(&self) -> std::result::Result<u8, std::string::String> { Ok(1) } }\n\
                   impl Check for S { fn check(&self) -> Result<(), String> { Ok(()) } }\n\
                   pub trait Check { fn check(&self) -> Result<(), String>; fn fine(&self); }\n\
@@ -278,9 +284,105 @@ fn finds_a_visible_signature_failing_with_a_string() {
                   #[cfg(test)] mod tests { pub fn f() -> Result<(), String> { Ok(()) } }\n";
     assert_eq!(
         found("string-error", &[("p/src/a.rs", source)]),
+        one("p/src/a.rs", 19)
+    );
+    // A signature counts once however many of its parameters hold one, and
+    // a body once however many of its types do.
+    let boxed = "fn boxed(x: Result<u8, Box<str>>, y: Result<u8, Cow<'_, str>>) {}";
+    let body = "fn body() { let x: Result<u8, String> = Ok(1); let y: Result<u8, String> = x; }";
+    assert_eq!(
+        found("string-error", &[("p/src/a.rs", boxed)]),
+        one("p/src/a.rs", 1)
+    );
+    assert_eq!(
+        found("string-error", &[("p/src/a.rs", body)]),
+        one("p/src/a.rs", 1)
+    );
+    let typed = "pub fn c() -> Result<(), Error> { Ok(()) }\n\
+                 pub fn d() -> Result<String, u8> { Ok(String::new()) }\n\
+                 fn i() -> io::Result<String> { Ok(String::new()) }\n\
+                 fn j() -> Result<&'static str, Box<dyn Error>> { Ok(\"\") }\n\
+                 fn k() { let x: Result<String, Error> = Ok(String::new()); }\n\
+                 fn l() { let x = Ok::<String, Error>(String::new()); let y = Err::<_, u8>(1); }\n\
+                 type Label = &'static str;\n\
+                 struct T { name: String, done: Result<(), Error> }\n";
+    assert!(found("string-error", &[("p/src/a.rs", typed)]).is_empty());
+    assert!(found("string-error", &[("p/src/tests.rs", source)]).is_empty());
+}
+
+#[test]
+fn finds_an_error_variant_that_only_carries_words() {
+    let source = "#[derive(Debug, thiserror::Error)]\n\
+                  pub enum E {\n\
+                      #[error(\"{0}\")] Words(String),\n\
+                      #[error(\"{0}\")] Fixed(&'static str),\n\
+                      #[error(\"{reason}\")] Named { reason: String },\n\
+                      #[error(\"{}\", .0)] Shown(String),\n\
+                      #[error(\"{}\", .reason)] ShownNamed { reason: String },\n\
+                      #[error(\"{}\", .0.trim())] Trimmed(String),\n\
+                      #[error(\"{}\", .why)] Other { reason: String },\n\
+                      #[error(\"model: {0}\")] Model(String),\n\
+                      #[error(\"{0}\")] Typed(std::io::Error),\n\
+                      #[error(\"{0}: {1}\")] Two(String, String),\n\
+                      #[error(transparent)] Inner(Box<str>),\n\
+                      #[error(\"done\")] Done,\n\
+                  }\n\
+                  #[derive(Debug, Error)] #[error(\"{0}\")] pub struct Said(pub String);\n\
+                  #[derive(Debug, Error)] #[error(\"said: {0}\")] pub struct Told(pub String);\n\
+                  #[derive(Debug)] pub enum Plain { Words(String) }\n\
+                  #[cfg(test)] #[derive(Debug, Error)] enum T { #[error(\"{0}\")] W(String) }\n";
+    assert_eq!(
+        found("opaque-error", &[("p/src/a.rs", source)]),
         one("p/src/a.rs", 6)
     );
-    assert!(found("string-error", &[("p/src/tests.rs", source)]).is_empty());
+    assert!(found("opaque-error", &[("p/src/tests.rs", source)]).is_empty());
+}
+
+#[test]
+fn finds_code_that_branches_on_words_written_for_a_reader() {
+    let source = "fn f(error: &str, words: String, envelope: Envelope) -> bool {\n\
+                  let a = error.starts_with(\"Sandbox initialization failed\");\n\
+                  let b = (*error).contains(\"Operation not permitted\");\n\
+                  let c = envelope.summary.eq_ignore_ascii_case(\"file not found\");\n\
+                  let d = words.find(\"no close name. \");\n\
+                  let e = envelope.reason == \"denied\" || \"gone\" != message;\n\
+                  let g = list.iter().any(|summary| summary.starts_with(\"DIR \"));\n\
+                  let h = error.to_string().starts_with(\"Sandbox\");\n\
+                  let i = envelope.message.as_str().to_lowercase() == \"denied\";\n\
+                  let seen = stderr.to_lowercase().contains(\"denied\") || error.len() == 0;\n\
+                  let fine = stderr.contains(\"denied\") || text.contains(\"x\") || line == \"y\";\n\
+                  let typed = error.contains(needle) || error == other;\n\
+                  let quiet = format!(\"{}\", error.contains(\"hidden in a macro\"));\n\
+                  a\n\
+                  }\n\
+                  #[cfg(test)] mod tests { fn t(error: &str) -> bool { error.contains(\"x\") } }\n";
+    assert_eq!(
+        found("prose-match", &[("p/src/a.rs", source)]),
+        one("p/src/a.rs", 9)
+    );
+    assert!(found("prose-match", &[("p/src/tests.rs", source)]).is_empty());
+}
+
+#[test]
+fn finds_an_error_made_text_on_its_way_up() {
+    let source = "fn f(path: &Path) -> Result<u8, Error> {\n\
+                  let a = read(path).map_err(|error| error.to_string());\n\
+                  let b = read(path).map_err(|error| format!(\"{}: {error}\", path.display()));\n\
+                  let c = read(path).map_err(|_| { std::format!(\"unreadable\") });\n\
+                  let d = read(path).map_err(ToString::to_string);\n\
+                  let e = read(path).map_err(|error| { error.to_string() });\n\
+                  let typed = read(path).map_err(Error::Read);\n\
+                  let wrapped = read(path).map_err(|error| Error::Read(error.to_string()));\n\
+                  let more = read(path).map_err(|error| { log(&error); error.to_string() });\n\
+                  let quiet = vec![read(path).map_err(|error| error.to_string())];\n\
+                  Ok(1)\n\
+                  }\n\
+                  #[cfg(test)] mod tests { fn t() { read(p).map_err(|e| e.to_string()); } }\n";
+    assert_eq!(
+        found("stringified-error", &[("p/src/a.rs", source)]),
+        one("p/src/a.rs", 5)
+    );
+    assert!(found("stringified-error", &[("p/src/tests.rs", source)]).is_empty());
 }
 
 #[test]
@@ -512,4 +614,19 @@ fn the_ratchet_names_what_grew_with_its_files_and_what_shrank() {
     assert!(shrank.contains("b.rs\t0\t(baseline 1: remove the row)") && shrank.contains(BLESS));
     assert_eq!(ratchet::parse(&ratchet::render(&observed)), Ok(observed));
     assert!(ratchet::parse("long-file\ta.rs\n").is_err());
+}
+
+#[test]
+fn a_rule_held_at_zero_takes_no_row() {
+    let row = |rule: &str, key: &str, count: usize| ((rule.to_string(), key.to_string()), count);
+    let clean: Rows = BTreeMap::from([row("long-file", "a.rs", 1)]);
+    assert!(ratchet::over_limits(&clean).is_none());
+    let over: Rows = BTreeMap::from([
+        row("long-file", "a.rs", 1),
+        row("string-error", "p/src/a.rs", 2),
+    ]);
+    let message = ratchet::over_limits(&over).expect("a row of a limit");
+    assert!(message.contains("This rule has no rows: fix the code."));
+    assert!(message.contains("string-error:\n    p/src/a.rs\t2"));
+    assert!(!message.contains("a.rs\t1"));
 }

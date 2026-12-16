@@ -422,7 +422,7 @@ async fn one_proxy_serves_every_asker_and_shutdown_closes_it() {
         TcpStream::connect(&first).await.is_err(),
         "the port is still open"
     );
-    let again = hub.address().await.unwrap_err();
+    let again = hub.address().await.unwrap_err().to_string();
     assert!(again.contains("shut down"), "{again}");
     // Called again, it does nothing.
     hub.shutdown().await;

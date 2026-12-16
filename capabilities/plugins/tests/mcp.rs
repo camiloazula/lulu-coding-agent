@@ -237,7 +237,9 @@ impl Fx {
             .into_iter()
             .find(|candidate| candidate.def.name == tool)
             .unwrap_or_else(|| panic!("no tool {tool}"));
-        (tool.handler)(CapabilityContext::detached(), args).await
+        (tool.handler)(CapabilityContext::detached(), args)
+            .await
+            .map_err(|fault| fault.to_string())
     }
 }
 

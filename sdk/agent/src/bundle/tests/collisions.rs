@@ -31,19 +31,25 @@ struct CollisionCodeIntelligence;
 
 #[async_trait::async_trait]
 impl CodeIntelligence for CollisionCodeIntelligence {
-    async fn repo_map(&self, _request: RepoMapRequest) -> Result<serde_json::Value, String> {
-        Err("unused in singleton collision test".to_string())
+    async fn repo_map(
+        &self,
+        _request: RepoMapRequest,
+    ) -> Result<serde_json::Value, model::ToolFault> {
+        Err("unused in singleton collision test".into())
     }
 
     async fn detect_languages(
         &self,
         _request: DetectLanguagesRequest,
-    ) -> Result<serde_json::Value, String> {
-        Err("unused in singleton collision test".to_string())
+    ) -> Result<serde_json::Value, model::ToolFault> {
+        Err("unused in singleton collision test".into())
     }
 
-    async fn ast_search(&self, _request: AstSearchRequest) -> Result<serde_json::Value, String> {
-        Err("unused in singleton collision test".to_string())
+    async fn ast_search(
+        &self,
+        _request: AstSearchRequest,
+    ) -> Result<serde_json::Value, model::ToolFault> {
+        Err("unused in singleton collision test".into())
     }
 }
 
@@ -363,13 +369,14 @@ fn invalid_tool_metadata_is_a_typed_build_error() {
             "",
             serde_json::json!({"type": "object", "properties": {}}),
         ),
-        |_ctx: CapabilityContext, _args| async { Ok("{}".to_string()) },
+        |_ctx: CapabilityContext, _args| async { Ok::<_, String>("{}".to_string()) },
     );
 
     let error = ensure_tool_metadata(&[invalid]).expect_err("empty description must fail");
     assert!(matches!(
         error,
-        BundleBuildError::InvalidToolMetadata(message)
-            if message.contains("bad_tool") && message.contains("empty description")
+        BundleBuildError::InvalidToolMetadata(problem)
+            if problem.to_string().contains("bad_tool")
+                && problem.to_string().contains("empty description")
     ));
 }

@@ -16,6 +16,7 @@ use tokio::sync::mpsc;
 
 use super::{events::AgentEvent, ops::AgentOp};
 use crate::commands::Builtin;
+use crate::SlashError;
 
 use super::{
     interruption::{CompactionEnd, Interrupted},
@@ -75,7 +76,7 @@ impl Agent {
     }
 
     /// Execute a slash command headlessly in `session_id`, returning display
-    /// text (`Ok`) or an error message (`Err`). Built-in verbs run against
+    /// text (`Ok`) or why it did not run (`Err`). Built-in verbs run against
     /// that session; anything else goes to its one owning capability through
     /// the bundle, with the session's context.
     pub(super) async fn run_slash(
@@ -85,7 +86,7 @@ impl Agent {
         arg: &str,
         op_rx: &mut mpsc::Receiver<AgentOp>,
         event_tx: &impl EventOut,
-    ) -> Result<SlashOutcome, String> {
+    ) -> Result<SlashOutcome, SlashError> {
         let verb = verb.trim().trim_start_matches('/').to_lowercase();
         let canonical = BUILTINS
             .iter()
@@ -105,15 +106,12 @@ impl Agent {
                     crate::present::compacted(before, after)
                 }
                 Ok(CompactionEnd::Unchanged) => "Already compact — nothing to do.".to_string(),
-                Ok(CompactionEnd::Unavailable) => {
-                    return Err(
-                        "Compaction is unavailable (no compaction capability is loaded)."
-                            .to_string(),
-                    )
+                Ok(CompactionEnd::Unavailable) => return Err(SlashError::CompactionUnavailable),
+                Ok(CompactionEnd::Failed { reason }) => {
+                    return Err(SlashError::CompactionFailed { reason })
                 }
-                Ok(CompactionEnd::Failed { reason }) => return Err(reason),
                 Err(Interrupted::Cancelled | Interrupted::Shutdown) => {
-                    return Err("Compaction was interrupted.".to_string());
+                    return Err(SlashError::CompactionInterrupted);
                 }
             },
             "context" => self
@@ -128,7 +126,10 @@ impl Agent {
                 // workspace state (spills, task journal), or the next turn
                 // would reload and recall the pre-clear conversation. Then
                 // that session's boundary; other sessions keep their state.
-                self.bundle.clear_session(session_id).await?;
+                self.bundle
+                    .clear_session(session_id)
+                    .await
+                    .map_err(SlashError::Clear)?;
                 self.bundle
                     .reset_session_of(session_id, SessionSource::New)
                     .await;

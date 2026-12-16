@@ -15,10 +15,11 @@ use rmcp::ClientHandler;
 
 use capabilities_core::PluginMcpServers;
 
-use super::inventory::{DiscoveredTool, Inventory, PublishedAlias};
-use super::secrets::{Held, Keyed, Recheck, ServerKeys};
+use super::error::McpError;
+use super::inventory::{DiscoveredTool, PublishedAlias};
+use super::secrets::{Held, Keyed, Recheck, SecretRefusal, ServerKeys};
 use super::server_config::{file_uri, parse_server_configs, ServerConfig};
-use super::transport::{connect_client, refresh_inventory, timeout_call};
+use super::transport::{connect_client, timeout_call};
 
 #[derive(Default, Clone)]
 pub(super) struct McpState {
@@ -138,12 +139,12 @@ impl Drop for OperationCompletion {
 
 #[derive(Clone)]
 pub(super) struct RefreshJob {
-    generation: u64,
-    servers: BTreeMap<String, ServerConfig>,
+    pub(super) generation: u64,
+    pub(super) servers: BTreeMap<String, ServerConfig>,
 }
 
 pub(super) struct McpServers {
-    runtime: OnceLock<Result<tokio::runtime::Runtime, String>>,
+    runtime: OnceLock<Result<tokio::runtime::Runtime, McpError>>,
     clients: Mutex<BTreeMap<String, ClientEntry>>,
     workspace_dirs: Arc<RwLock<Arc<[PathBuf]>>>,
     /// The servers plugins add, when the plugins capability is loaded.
@@ -210,10 +211,7 @@ impl McpServers {
                 // A user entry that is not used says it keeps the plugin's
                 // server from starting too.
                 if let ServerConfig::Refused { reason, .. } = existing {
-                    *reason = format!(
-                        "{reason}; it also keeps the server {:?} of the plugin {:?} from starting",
-                        server.name, server.plugin
-                    );
+                    reason.also_keeps(server.name.clone(), server.plugin.clone());
                 }
                 tracing::warn!(
                     mcp.server = id.as_str(),
@@ -238,29 +236,31 @@ impl McpServers {
         }
     }
 
-    pub(super) fn block_on<Fut, T>(&self, future: Fut) -> Result<T, String>
+    pub(super) fn block_on<Fut, T>(&self, future: Fut) -> Result<T, McpError>
     where
-        Fut: Future<Output = Result<T, String>>,
+        Fut: Future<Output = Result<T, McpError>>,
     {
         self.runtime()?.block_on(future)
     }
 
-    fn spawn_background(
+    pub(super) fn spawn_background(
         &self,
         future: impl Future<Output = ()> + Send + 'static,
-    ) -> Result<(), String> {
+    ) -> Result<(), McpError> {
         let task = self.runtime()?.spawn(future);
         drop(task);
         Ok(())
     }
 
-    fn runtime(&self) -> Result<&tokio::runtime::Runtime, String> {
+    fn runtime(&self) -> Result<&tokio::runtime::Runtime, McpError> {
         match self.runtime.get_or_init(|| {
             tokio::runtime::Builder::new_multi_thread()
                 .enable_all()
                 .thread_name("lulu-mcp")
                 .build()
-                .map_err(|error| format!("failed to initialize MCP runtime: {error}"))
+                .map_err(|error| McpError::Runtime {
+                    error: Arc::new(error),
+                })
         }) {
             Ok(runtime) => Ok(runtime),
             Err(error) => Err(error.clone()),
@@ -294,7 +294,7 @@ impl McpServers {
         ))
     }
 
-    fn begin_reload(
+    pub(super) fn begin_reload(
         &self,
         state_store: &RwLock<McpState>,
         servers: BTreeMap<String, ServerConfig>,
@@ -342,7 +342,7 @@ impl McpServers {
         }
     }
 
-    fn register_background(
+    pub(super) fn register_background(
         &self,
         generation: u64,
         cancel: tokio::sync::oneshot::Sender<()>,
@@ -387,10 +387,10 @@ impl McpServers {
         }
     }
 
-    fn reserve_operation(&self) -> Result<(u64, u64), String> {
+    fn reserve_operation(&self) -> Result<(u64, u64), McpError> {
         let mut refresh = self.refresh.lock().recover_poisoned();
         if !refresh.accepting_work {
-            return Err("MCP capability is shut down".to_string());
+            return Err(McpError::ShutDown);
         }
         refresh.next_operation_id = refresh.next_operation_id.wrapping_add(1).max(1);
         Ok((refresh.generation, refresh.next_operation_id))
@@ -423,10 +423,10 @@ impl McpServers {
         Self::reap_retired(&mut refresh);
     }
 
-    pub(super) async fn run_tracked<F, Fut, T>(self: Arc<Self>, operation: F) -> Result<T, String>
+    pub(super) async fn run_tracked<F, Fut, T>(self: Arc<Self>, operation: F) -> Result<T, McpError>
     where
         F: FnOnce(Arc<McpServers>, u64) -> Fut + Send + 'static,
-        Fut: Future<Output = Result<T, String>> + Send + 'static,
+        Fut: Future<Output = Result<T, McpError>> + Send + 'static,
         T: Send + 'static,
     {
         let (generation, operation_id) = self.reserve_operation()?;
@@ -442,9 +442,7 @@ impl McpServers {
             // Constructed before spawn, this guard is dropped even if lifecycle
             // cancellation aborts the task before its first poll.
             let _completion = completion;
-            start_rx
-                .await
-                .map_err(|_| "MCP operation cancelled before start".to_string())?;
+            start_rx.await.map_err(|_| McpError::CancelledBeforeStart)?;
             operation(worker_manager, generation).await
         });
         // Tokio detaches a task when its JoinHandle is dropped. A turn-level
@@ -466,14 +464,14 @@ impl McpServers {
         abort_on_drop.disarm();
         match result {
             Ok(result) => result,
-            Err(error) if error.is_cancelled() => {
-                Err("MCP operation cancelled by lifecycle change".to_string())
-            }
-            Err(error) => Err(format!("MCP worker failed: {error}")),
+            Err(error) if error.is_cancelled() => Err(McpError::Cancelled),
+            Err(error) => Err(McpError::Worker {
+                error: Arc::new(error),
+            }),
         }
     }
 
-    fn finish_background(&self, generation: u64) {
+    pub(super) fn finish_background(&self, generation: u64) {
         let mut refresh = self.refresh.lock().recover_poisoned();
         if refresh.generation == generation {
             refresh.background = None;
@@ -546,7 +544,7 @@ impl McpServers {
         server: &str,
         cfg: &ServerConfig,
         generation: u64,
-    ) -> Result<Peer<RoleClient>, String> {
+    ) -> Result<Peer<RoleClient>, McpError> {
         self.peer_for_generation(server, cfg, generation).await
     }
 
@@ -555,7 +553,7 @@ impl McpServers {
         server: &str,
         cfg: &ServerConfig,
         generation: u64,
-    ) -> Result<Peer<RoleClient>, String> {
+    ) -> Result<Peer<RoleClient>, McpError> {
         self.connection(server, cfg, generation)
             .await
             .map(|connection| connection.peer)
@@ -570,7 +568,7 @@ impl McpServers {
         server: &str,
         cfg: &ServerConfig,
         generation: u64,
-    ) -> Result<Connection, String> {
+    ) -> Result<Connection, McpError> {
         if let Some(cached) = self.cached_connection(server, cfg, generation)? {
             return Ok(cached);
         }
@@ -625,7 +623,7 @@ impl McpServers {
         server: &str,
         cfg: &ServerConfig,
         generation: u64,
-    ) -> Result<Connection, String> {
+    ) -> Result<Connection, McpError> {
         // Bound the connect + MCP initialize handshake by the server's startup
         // timeout. Without this a server that spawns but never completes
         // initialize (a hung stdio child, a stalled HTTP endpoint) blocks
@@ -677,7 +675,7 @@ impl McpServers {
                 .close_with_timeout(Duration::from_secs(2))
                 .await;
         }
-        selected.ok_or_else(|| "MCP operation superseded by lifecycle change".to_string())
+        selected.ok_or(McpError::Superseded)
     }
 
     /// The peer of `server` for a request `what` (a tool call, a resource
@@ -698,7 +696,7 @@ impl McpServers {
         cfg: &ServerConfig,
         generation: u64,
         what: &str,
-    ) -> Result<Peer<RoleClient>, String> {
+    ) -> Result<Peer<RoleClient>, McpError> {
         let mut connection = self.connection(server, cfg, generation).await?;
         if let Recheck::Changed(now) = self.keys.recheck(server, &connection.keyed.held).await {
             connection = self
@@ -709,15 +707,15 @@ impl McpServers {
         if missing.is_empty() {
             Ok(connection.peer)
         } else {
-            Err(crate::secrets::refusal(
-                server,
-                name,
-                cfg.plugin(),
-                what,
-                &missing,
-                self.keys.off_because().as_deref(),
-                &cfg.secret_env(server),
-            ))
+            Err(McpError::SecretMissing(Box::new(SecretRefusal {
+                id: server.to_owned(),
+                name: name.to_owned(),
+                plugin: cfg.plugin().map(str::to_owned),
+                tool: what.to_owned(),
+                missing,
+                off: self.keys.off_because(),
+                mapped: cfg.secret_env(server),
+            })))
         }
     }
 
@@ -735,7 +733,7 @@ impl McpServers {
         generation: u64,
         stale: u64,
         now: &Held,
-    ) -> Result<Connection, String> {
+    ) -> Result<Connection, McpError> {
         let lock = self.connect_lock(server);
         let _connecting = lock.lock().await;
         if let Some(running) = self.cached_connection(server, cfg, generation)? {
@@ -809,10 +807,10 @@ impl McpServers {
         server: &str,
         cfg: &ServerConfig,
         generation: u64,
-    ) -> Result<Option<Connection>, String> {
+    ) -> Result<Option<Connection>, McpError> {
         let refresh = self.refresh.lock().recover_poisoned();
         if !refresh.accepting_work || refresh.generation != generation {
-            return Err("MCP operation superseded by lifecycle change".to_string());
+            return Err(McpError::Superseded);
         }
         let clients = self.clients.lock().recover_poisoned();
         let Some(entry) = clients.get(server) else {
@@ -903,173 +901,6 @@ pub struct McpTestReport {
     pub tools: usize,
     /// The server's own name and version, when it gave them.
     pub implementation: Option<String>,
-}
-
-#[cfg(test)]
-pub(super) fn configure_mcp_state(
-    cfg: &config::Config,
-    manager: Arc<McpServers>,
-    state_store: Arc<RwLock<McpState>>,
-    force: bool,
-) {
-    configure_mcp_state_applying(cfg, cfg, manager, state_store, force);
-}
-
-/// [`configure_mcp_state`] for servers written in `user` and plugins' servers
-/// decided by `applied_cfg`, the config the rebuild applies.
-pub(super) fn configure_mcp_state_applying(
-    applied_cfg: &config::Config,
-    cfg: &config::Config,
-    manager: Arc<McpServers>,
-    state_store: Arc<RwLock<McpState>>,
-    force: bool,
-) {
-    if cfg.capability_enabled(crate::ID) {
-        let servers = manager.server_configs(cfg, applied_cfg);
-        schedule_refresh(manager, state_store, servers, true, force);
-    } else {
-        schedule_refresh(manager, state_store, BTreeMap::new(), false, force);
-    }
-}
-
-fn schedule_refresh(
-    manager: Arc<McpServers>,
-    state_store: Arc<RwLock<McpState>>,
-    servers: BTreeMap<String, ServerConfig>,
-    enabled: bool,
-    force: bool,
-) {
-    // Skip re-discovery on config-unchanged rebuilds. `Capability::configure`
-    // runs on every bundle rebuild (model switch, thinking change, ...); without
-    // this guard each one would restart background discovery. Explicit test and
-    // maintenance paths may pass `force`; `/mcp` reload uses the awaited path
-    // below so its subsequent bundle rebuild receives the completed inventory.
-    let Some(job) = manager.begin_configure(&state_store, servers, enabled, force) else {
-        return;
-    };
-    if let Ok(completed) = spawn_refresh_job(manager, state_store, job) {
-        // Configure is deliberately detached. The manager retains the
-        // cancellation handle; dropping only this observer leaves the refresh
-        // running.
-        drop(completed);
-    }
-}
-
-fn spawn_refresh_job(
-    manager: Arc<McpServers>,
-    state_store: Arc<RwLock<McpState>>,
-    job: RefreshJob,
-) -> Result<tokio::sync::oneshot::Receiver<bool>, String> {
-    let generation = job.generation;
-    let worker_manager = manager.clone();
-    let worker_state = state_store.clone();
-    let worker_job = job.clone();
-    // The start gate prevents a fast refresh (for example an invalid command)
-    // from completing before its cancellation handle has been registered. Without
-    // this ordering, completion could clear an empty slot and registration
-    // would then leave a finished task recorded as active.
-    let (start_tx, start_rx) = tokio::sync::oneshot::channel();
-    let (cancel_tx, cancel_rx) = tokio::sync::oneshot::channel();
-    let (done_tx, done_rx) = tokio::sync::oneshot::channel();
-    let (published_tx, published_rx) = tokio::sync::oneshot::channel();
-    let spawn_result = manager.spawn_background(async move {
-        // The receiver treats both send and sender-drop as completion. Keeping
-        // this sender in the task means aborting the task is also observable by
-        // an awaited shutdown, even if cancellation happens before first poll.
-        let _completion = done_tx;
-        if start_rx.await.is_err() {
-            return;
-        }
-        let result = refresh_inventory(
-            worker_manager.clone(),
-            worker_job.servers.clone(),
-            worker_job.generation,
-            cancel_rx,
-        )
-        .await;
-        let published = result
-            .is_some_and(|result| publish_refresh_result(&worker_state, &worker_job, Ok(result)));
-        // Clear the registered task before waking an explicit reload waiter.
-        // Sending first lets that waiter rebuild its wrapper snapshot while
-        // this completed generation is still recorded as active.
-        worker_manager.finish_background(worker_job.generation);
-        let _ = published_tx.send(published);
-    });
-    match spawn_result {
-        Ok(()) => {
-            if manager.register_background(generation, cancel_tx, done_rx) {
-                let _ = start_tx.send(());
-            }
-            Ok(published_rx)
-        }
-        Err(error) => {
-            manager.finish_background(generation);
-            publish_refresh_result(&state_store, &job, Err(error.clone()));
-            Err(error)
-        }
-    }
-}
-
-pub(super) async fn refresh_mcp_state(
-    servers: BTreeMap<String, ServerConfig>,
-    manager: Arc<McpServers>,
-    state_store: Arc<RwLock<McpState>>,
-    lifecycle_epoch: u64,
-) {
-    let Some(job) = manager.begin_reload(&state_store, servers, lifecycle_epoch) else {
-        tracing::debug!("ignoring MCP reload after capability shutdown");
-        return;
-    };
-    if let Ok(completed) = spawn_refresh_job(manager, state_store, job) {
-        // A shutdown/configure cancellation drops the sender. Either outcome
-        // means this reload no longer owns publishable inventory.
-        let _ = completed.await;
-    }
-}
-
-pub(super) fn publish_refresh_result(
-    state_store: &RwLock<McpState>,
-    job: &RefreshJob,
-    result: Result<Inventory, String>,
-) -> bool {
-    let mut state = state_store.write().recover_poisoned();
-    if state.generation != job.generation || state.servers != job.servers {
-        tracing::debug!(
-            mcp.generation = job.generation,
-            "discarding stale MCP discovery result"
-        );
-        return false;
-    }
-    match result {
-        Ok(inventory) => {
-            // Said here, once the result is known to be current: a discovery
-            // that a newer configuration replaced says nothing of a server
-            // that may be up. A server that is not used (its config is refused)
-            // is the config's own finding, said where it is read.
-            let names = super::names::ServerNames::of(&job.servers);
-            for (id, error) in &inventory.errors {
-                if let Some(cfg) = job.servers.get(id).filter(|cfg| cfg.refusal().is_none()) {
-                    super::transport::warn_unavailable(
-                        names.name_of(id),
-                        &cfg.address(),
-                        &cfg.with_address_shown(error),
-                    );
-                }
-            }
-            state.tools = inventory.tools;
-            state.aliases = inventory.aliases;
-            state.alias_notes = inventory.alias_notes;
-            state.errors = inventory.errors;
-        }
-        Err(error) => {
-            state.tools.clear();
-            state.aliases.clear();
-            state.alias_notes.clear();
-            state.errors = BTreeMap::from([("*".to_string(), error)]);
-        }
-    }
-    state.refreshing = false;
-    true
 }
 
 #[derive(Default, Clone)]

@@ -17,7 +17,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use model::{CompletionRequest, Message, Model, Part, StopReason, ToolChoice};
+use model::{CompletionRequest, Message, Model, ModelError, Part, StopReason, ToolChoice};
 
 /// Ceiling on one vision call. Deliberately far longer than the auto-mode
 /// classifier's 20s: that prompt is a few hundred tokens, while this one ships
@@ -45,12 +45,26 @@ pub(crate) struct Description {
     pub truncated: bool,
 }
 
+/// Why the model gave no description: its words are what the model reads.
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum VisionError {
+    /// The provider's own error.
+    #[error("vision request failed: {error}")]
+    Request { error: ModelError },
+    /// No answer within `after`.
+    #[error("vision request timed out after {}s", .after.as_secs())]
+    TimedOut { after: Duration },
+    /// The reply had no text.
+    #[error("the model returned no description")]
+    NoDescription,
+}
+
 /// Ask `model` about `image`. `Err` carries the model-facing failure detail.
 pub(crate) async fn describe(
     model: &Arc<dyn Model>,
     image: Part,
     question: &str,
-) -> Result<Description, String> {
+) -> Result<Description, VisionError> {
     let request = CompletionRequest {
         messages: vec![Message::user_with_images(
             instructions(question),
@@ -67,12 +81,11 @@ pub(crate) async fn describe(
         // The provider's own error is the most useful thing to report: a model
         // that simply cannot see images answers with an InvalidRequest naming
         // that, which is exactly what the agent needs in order to stop trying.
-        Ok(Err(error)) => return Err(format!("vision request failed: {error}")),
+        Ok(Err(error)) => return Err(VisionError::Request { error }),
         Err(_) => {
-            return Err(format!(
-                "vision request timed out after {}s",
-                VISION_TIMEOUT.as_secs()
-            ))
+            return Err(VisionError::TimedOut {
+                after: VISION_TIMEOUT,
+            })
         }
     };
 
@@ -82,7 +95,7 @@ pub(crate) async fn describe(
         // produced nothing (a thinking-only turn, a refusal, a text-only model
         // that ignored the image part). Reporting it as a successful empty
         // description would be a claim the agent could act on.
-        return Err("the model returned no description".to_string());
+        return Err(VisionError::NoDescription);
     }
     Ok(Description {
         text,

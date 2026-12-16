@@ -385,7 +385,7 @@ fn chip_ids(text: &str) -> Vec<usize> {
 async fn apply_mcp_discovery(
     app: &mut App,
     generation: u64,
-    result: Result<usize, String>,
+    result: Result<usize, capability_mcp::McpError>,
     op_tx: &mpsc::Sender<AgentOp>,
     pending_tx: &PendingReplySender,
 ) {

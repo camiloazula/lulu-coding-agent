@@ -9,7 +9,9 @@ use std::sync::OnceLock;
 
 use nono::{AccessMode, CapabilitySet, ProcessInfoMode, Sandbox, SignalMode};
 
-use super::{failure_mark, Plan, Support, FAILURE_EXIT, INSIDE_VAR, PLAN_VAR, PLAN_VERSION};
+use super::{
+    failure_mark, LaunchError, Plan, Support, FAILURE_EXIT, INSIDE_VAR, PLAN_VAR, PLAN_VERSION,
+};
 
 /// This program, once [`enter`] recorded it as the launcher.
 static LAUNCHER: OnceLock<PathBuf> = OnceLock::new();
@@ -77,8 +79,11 @@ pub(super) fn enter() {
     }
 }
 
-pub(super) fn launch(process: &mut tokio::process::Command, plan: &Plan) -> Result<(), String> {
-    let json = serde_json::to_string(plan).map_err(|error| error.to_string())?;
+pub(super) fn launch(
+    process: &mut tokio::process::Command,
+    plan: &Plan,
+) -> Result<(), LaunchError> {
+    let json = serde_json::to_string(plan)?;
     process.env(PLAN_VAR, json);
     Ok(())
 }
@@ -128,7 +133,7 @@ fn apply_and_exec(plan: &Plan) -> String {
         if !(nested_refusal(&error, std::env::var_os(INSIDE_VAR).is_some())
             && already_confined(plan))
         {
-            return error;
+            return error.to_string();
         }
     }
     let mechanism = match support() {
@@ -155,7 +160,7 @@ const CONFINE_TRIES: u32 = 8;
 /// before every path is open, so when a read path the set held is gone the
 /// set is built again, which leaves it out. A write grant gone is still a
 /// refusal: building the set again fails on it.
-fn confine(plan: &Plan) -> Result<(), String> {
+fn confine(plan: &Plan) -> Result<(), LaunchError> {
     let mut tries = 0;
     loop {
         tries += 1;
@@ -178,10 +183,10 @@ fn present_reads(plan: &Plan) -> Vec<&PathBuf> {
         .collect()
 }
 
-fn apply(capabilities: &CapabilitySet) -> Result<(), String> {
+fn apply(capabilities: &CapabilitySet) -> Result<(), LaunchError> {
     Sandbox::apply_auto(capabilities)
         .map(|_fallback| ())
-        .map_err(|error| error.to_string())
+        .map_err(LaunchError::Nono)
 }
 
 /// Run `work` with stderr pointed at `/dev/null`, then put it back. macOS's
@@ -203,13 +208,14 @@ fn quietly<T>(work: impl FnOnce() -> T) -> T {
 }
 
 /// Whether a refused sandbox is macOS refusing to nest one in a lulu sandbox
-/// this launcher already runs in: `apply`'s own refusal (not a path nono could
-/// not read), inside a command a lulu launcher started (`LULU_SANDBOXED`).
-pub(super) fn nested_refusal(error: &str, inside_lulu_sandbox: bool) -> bool {
-    inside_lulu_sandbox
-        && cfg!(target_os = "macos")
-        && error.starts_with("Sandbox initialization failed")
-        && error.contains("Operation not permitted")
+/// this launcher already runs in: `apply`'s own refusal (nono's
+/// `SandboxInit`, not a path nono could not read), inside a command a lulu
+/// launcher started (`LULU_SANDBOXED`). The OS's words in it are not typed.
+pub(super) fn nested_refusal(error: &LaunchError, inside_lulu_sandbox: bool) -> bool {
+    let LaunchError::Nono(nono::NonoError::SandboxInit(words)) = error else {
+        return false;
+    };
+    inside_lulu_sandbox && cfg!(target_os = "macos") && words.contains("Operation not permitted")
 }
 
 /// Whether this process is in a sandbox already, proven by a write it must
@@ -244,8 +250,8 @@ const LAUNCHING_SERVICES: &[&str] = &[
 ];
 
 /// nono's capability set for `plan`.
-pub(super) fn capability_set(plan: &Plan) -> Result<CapabilitySet, String> {
-    let fail = |error: nono::NonoError| error.to_string();
+pub(super) fn capability_set(plan: &Plan) -> Result<CapabilitySet, LaunchError> {
+    let fail = LaunchError::Nono;
     let mut capabilities = CapabilitySet::new();
     // A folder or file gone since the plan was made (or a link to nothing)
     // is not read; nono grants only existing paths. On Linux the reads list
@@ -381,12 +387,14 @@ pub(super) fn capability_set(plan: &Plan) -> Result<CapabilitySet, String> {
 
 /// A path as Seatbelt's string syntax quotes it.
 #[cfg(target_os = "macos")]
-fn quoted(path: &Path) -> Result<String, String> {
-    let text = path
-        .to_str()
-        .ok_or_else(|| format!("{} is not UTF-8", path.display()))?;
+fn quoted(path: &Path) -> Result<String, LaunchError> {
+    let text = path.to_str().ok_or_else(|| LaunchError::NotUtf8 {
+        path: path.to_path_buf(),
+    })?;
     if text.chars().any(char::is_control) {
-        return Err(format!("{text:?} holds a control character"));
+        return Err(LaunchError::ControlCharacter {
+            text: text.to_owned(),
+        });
     }
     Ok(text.replace('\\', "\\\\").replace('"', "\\\""))
 }
@@ -409,7 +417,7 @@ fn spellings(path: &Path) -> Vec<PathBuf> {
 
 /// `(deny <operations> (subpath "<path>") …)` for each spelling of `path`.
 #[cfg(target_os = "macos")]
-fn seatbelt_deny(operations: &str, path: &Path) -> Result<String, String> {
+fn seatbelt_deny(operations: &str, path: &Path) -> Result<String, LaunchError> {
     let filters = spellings(path)
         .iter()
         .map(|spelling| quoted(spelling).map(|text| format!("(subpath \"{text}\")")))
@@ -419,7 +427,7 @@ fn seatbelt_deny(operations: &str, path: &Path) -> Result<String, String> {
 
 /// `(allow <operations> (subpath "<path>") …)` for each spelling of `path`.
 #[cfg(target_os = "macos")]
-fn seatbelt_allow(operations: &str, path: &Path) -> Result<String, String> {
+fn seatbelt_allow(operations: &str, path: &Path) -> Result<String, LaunchError> {
     let filters = spellings(path)
         .iter()
         .map(|spelling| quoted(spelling).map(|text| format!("(subpath \"{text}\")")))
@@ -430,7 +438,7 @@ fn seatbelt_allow(operations: &str, path: &Path) -> Result<String, String> {
 /// `(deny file-write* (regex …))` of every `.lulu` at any depth under
 /// `source`, and every path below one.
 #[cfg(target_os = "macos")]
-fn seatbelt_deny_lulu_below(source: &Path) -> Result<String, String> {
+fn seatbelt_deny_lulu_below(source: &Path) -> Result<String, LaunchError> {
     let filters = spellings(source)
         .iter()
         .map(|spelling| {

@@ -449,7 +449,10 @@ async fn the_request_after_a_revert_carries_a_note_once() {
         })
         .await
         .unwrap();
-    assert_eq!(folded.await.unwrap(), Ok((4, 2)));
+    assert_eq!(
+        folded.await.unwrap().map_err(|error| error.to_string()),
+        Ok((4, 2))
+    );
     chat(&op_tx, &mut events, "try again").await;
     chat(&op_tx, &mut events, "and again").await;
     task.request_shutdown();

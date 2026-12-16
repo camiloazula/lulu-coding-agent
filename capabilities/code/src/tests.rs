@@ -79,7 +79,10 @@ struct RecordingBackend {
 
 #[async_trait::async_trait]
 impl CodeIntelligence for RecordingBackend {
-    async fn repo_map(&self, request: RepoMapRequest) -> Result<serde_json::Value, String> {
+    async fn repo_map(
+        &self,
+        request: RepoMapRequest,
+    ) -> Result<serde_json::Value, model::ToolFault> {
         *self.repo_map_request.lock().recover_poisoned() = Some(request);
         Ok(serde_json::json!({"backend": "recording"}))
     }
@@ -87,12 +90,15 @@ impl CodeIntelligence for RecordingBackend {
     async fn detect_languages(
         &self,
         _request: DetectLanguagesRequest,
-    ) -> Result<serde_json::Value, String> {
-        Err("unused in code adapter test".to_string())
+    ) -> Result<serde_json::Value, model::ToolFault> {
+        Err("unused in code adapter test".into())
     }
 
-    async fn ast_search(&self, _request: AstSearchRequest) -> Result<serde_json::Value, String> {
-        Err("unused in code adapter test".to_string())
+    async fn ast_search(
+        &self,
+        _request: AstSearchRequest,
+    ) -> Result<serde_json::Value, model::ToolFault> {
+        Err("unused in code adapter test".into())
     }
 }
 
@@ -342,7 +348,8 @@ async fn code_tools_fail_cleanly_without_an_io_service() {
 
     let error = (tool.handler)(CapabilityContext::detached(), serde_json::json!({}))
         .await
-        .expect_err("an unbound capability cannot inspect a workspace");
+        .expect_err("an unbound capability cannot inspect a workspace")
+        .to_string();
 
     assert!(error.contains("no active I/O backend"));
 }

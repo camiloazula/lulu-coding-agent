@@ -62,7 +62,7 @@ fn adds(secret: bool) -> Arc<dyn Capability> {
 fn noop() -> Tool<CapabilityContext> {
     Tool::from_def(
         ToolDef::new("noop", "test tool", serde_json::json!({"type": "object"})),
-        |_ctx: CapabilityContext, _args| Box::pin(async { Ok("ok".to_string()) }),
+        |_ctx: CapabilityContext, _args| Box::pin(async { Ok::<_, String>("ok".to_string()) }),
     )
     .read_only()
 }

@@ -11,14 +11,17 @@
 //! reaching the model as the TUI's chips do ([`crate::composer_draft::ComposerHeld`]).
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use agent::capabilities_core::RecoverPoisonedLock;
 use agent::config::Profile;
 use agent::model_ops::ModelList;
+use agent::op_loop::RebuildError;
 use agent::present::ActionWords;
+use agent::sessions::SessionOpError;
 use agent::typed::{Look, QUEUE_CAP};
-use agent::AgentOp;
+use agent::{AgentOp, SessionSettingError};
 use capability_permission::{Mode, PermissionConfigExt as _};
 use gpui_kit::component::input::{
     Editor, EditorState, Enter, Escape, IndentInline, InputEvent, MoveDown, MoveUp, OutdentInline,
@@ -40,6 +43,7 @@ use super::add_menu::Submenu;
 use super::column::{self, COLUMN_MARGIN};
 use super::outbox::Outbox;
 use super::{popover, settings, tray, Link, SessionView};
+use crate::bridge::{AskError, ChangeError};
 use crate::composer_draft::{self, Attached, Carried, ComposerHeld, HeldPaste, Submission};
 use crate::icons::{self, Chrome};
 use crate::keymap::COMPOSER;
@@ -49,8 +53,9 @@ use crate::theme::{sans, tokens, TextRole, TextSize, Tokens, Type as _, STRONG};
 use crate::tray_popovers;
 
 /// The reservation of the window's session id, shared by whoever needs it first.
-pub(super) type Reserved =
-    futures::future::Shared<futures::future::BoxFuture<'static, Result<String, String>>>;
+pub(super) type Reserved = futures::future::Shared<
+    futures::future::BoxFuture<'static, Result<String, Arc<AskError<SessionOpError>>>>,
+>;
 
 /// How long the first `esc` stays armed (tui.md §6.2).
 const ESC_WINDOW: Duration = Duration::from_secs(2);
@@ -596,8 +601,8 @@ impl SessionView {
         } = sent;
         images.extend(shell);
         cx.spawn(async move |this, cx| {
-            let outcome: Result<(), String> = async {
-                let session_id = session.await?;
+            let outcome: Result<(), AskError> = async {
+                let session_id = session.await.map_err(AskError::Session)?;
                 link.bridge
                     .run(async move {
                         op_tx
@@ -607,15 +612,17 @@ impl SessionView {
                                 images,
                             })
                             .await
-                            .map_err(|_| "the agent stopped".to_string())
+                            .map_err(|_| AskError::Stopped)
                     })
                     .await
                     // A panic says so, with its message (the bridge logged it).
-                    .map_err(|failed| failed.to_string())?
+                    .map_err(AskError::Bridge)?
             }
             .await;
             if let Err(why) = outcome {
-                let _ = this.update(cx, |session_view, cx| session_view.not_sent(why, cx));
+                let _ = this.update(cx, |session_view, cx| {
+                    session_view.not_sent(why.to_string(), cx);
+                });
             }
         })
         .detach();
@@ -638,8 +645,8 @@ impl SessionView {
             .run(async move { super::reserve_session_id(&op_tx, cwd).await });
         let reserved = async move {
             match asked.await {
-                Ok(reserved) => reserved,
-                Err(failed) => Err(failed.to_string()),
+                Ok(reserved) => reserved.map_err(Arc::new),
+                Err(failed) => Err(Arc::new(AskError::Bridge(failed))),
             }
         }
         .boxed();
@@ -1376,8 +1383,8 @@ impl SessionView {
         let op_tx = link.op_tx.clone();
         let value = value.to_string();
         cx.spawn(async move |this, cx| {
-            let outcome: Result<String, String> = async {
-                let session_id = session.await?;
+            let outcome: Result<String, ChangeError<SessionSettingError>> = async {
+                let session_id = session.await.map_err(ChangeError::Session)?;
                 link.bridge
                     .run(async move {
                         let (reply, answer) = tokio::sync::oneshot::channel();
@@ -1389,13 +1396,14 @@ impl SessionView {
                                 reply,
                             })
                             .await
-                            .map_err(|_| "the agent is not running".to_string())?;
+                            .map_err(|_| ChangeError::NotRunning)?;
                         answer
                             .await
-                            .map_err(|_| "the agent did not answer".to_string())?
+                            .map_err(|_| ChangeError::NoAnswer)?
+                            .map_err(ChangeError::Op)
                     })
                     .await
-                    .map_err(|failed| failed.to_string())?
+                    .map_err(ChangeError::Bridge)?
             }
             .await;
             let _ = this.update(cx, |session_view, cx| match outcome {
@@ -1403,7 +1411,7 @@ impl SessionView {
                     session_view.facts.setting_changed(name, &canonical);
                     cx.notify();
                 }
-                Err(why) => session_view.setting_refused(name, previous, why, cx),
+                Err(why) => session_view.setting_refused(name, previous, why.to_string(), cx),
             });
         })
         .detach();
@@ -1469,13 +1477,14 @@ impl SessionView {
             }
             tokio::task::spawn_blocking(move || saver.flush())
                 .await
-                .map_err(|failed| failed.to_string())?
+                .map_err(crate::settings::SaveError::from)?
+                .map_err(crate::settings::SaveError::from)
         });
         cx.spawn(async move |this, cx| {
             let outcome = written.await;
             let failure = match outcome {
                 Ok(Ok(())) => return,
-                Ok(Err(why)) => why,
+                Ok(Err(why)) => why.to_string(),
                 Err(failed) => failed.to_string(),
             };
             let _ = this.update(cx, |session_view, cx| {
@@ -1511,10 +1520,11 @@ impl SessionView {
                         reply,
                     })
                     .await
-                    .map_err(|_| "the agent is not running".to_string())?;
+                    .map_err(|_| ChangeError::NotRunning)?;
                 answer
                     .await
-                    .map_err(|_| "the agent did not answer".to_string())?
+                    .map_err(|_| ChangeError::NoAnswer)?
+                    .map_err(ChangeError::<RebuildError>::Op)
             }
         });
         cx.spawn(async move |this, cx| {

@@ -5,6 +5,7 @@ use std::ops::ControlFlow;
 use tokio::sync::mpsc;
 
 use super::{events::AgentEvent, ops::AgentOp};
+use crate::CompactError;
 
 use super::{
     interruption::{CompactionEnd, Interrupted, Shutdown},
@@ -111,15 +112,13 @@ impl Agent {
                 let _ = reply.send(Ok((n, n)));
             }
             Err(Interrupted::Cancelled) => {
-                let _ = reply.send(Err("compaction cancelled".into()));
+                let _ = reply.send(Err(CompactError::Cancelled));
             }
             Ok(CompactionEnd::Unavailable) => {
-                let _ = reply.send(Err(
-                    "compaction is unavailable: no compaction capability is loaded".into(),
-                ));
+                let _ = reply.send(Err(CompactError::Unavailable));
             }
             Ok(CompactionEnd::Failed { reason }) => {
-                let _ = reply.send(Err(reason));
+                let _ = reply.send(Err(CompactError::Failed { reason }));
             }
             Err(Interrupted::Shutdown) => return ControlFlow::Break(Shutdown),
         }

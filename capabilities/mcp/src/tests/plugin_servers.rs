@@ -268,19 +268,34 @@ async fn a_plugin_server_is_kept_in_its_folders_each_time_it_spawns() {
     let folders = PluginFolders::new(root.clone(), data.clone(), None);
     let program = |name: &str| root.join(name).display().to_string();
 
-    assert_eq!(folders.check(&program("server"), Some(&root)).await, Ok(()));
     assert_eq!(
-        folders.check("node", Some(&data.join("work"))).await,
+        folders
+            .check(&program("server"), Some(&root))
+            .await
+            .map_err(|error| error.to_string()),
         Ok(())
     );
-    let escaped = folders.check(&program("linked"), Some(&root)).await;
+    assert_eq!(
+        folders
+            .check("node", Some(&data.join("work")))
+            .await
+            .map_err(|error| error.to_string()),
+        Ok(())
+    );
+    let escaped = folders
+        .check(&program("linked"), Some(&root))
+        .await
+        .map_err(|error| error.to_string());
     assert!(
         escaped
             .as_ref()
             .is_err_and(|error| error.contains("resolves outside its plugin")),
         "{escaped:?}"
     );
-    let escaped = folders.check("node", Some(&root.join("away"))).await;
+    let escaped = folders
+        .check("node", Some(&root.join("away")))
+        .await
+        .map_err(|error| error.to_string());
     assert!(
         escaped
             .as_ref()
@@ -292,7 +307,10 @@ async fn a_plugin_server_is_kept_in_its_folders_each_time_it_spawns() {
     // The start refuses it before anything spawns: here the data folder is
     // gone, and the program is the fixture server, which would answer.
     std::fs::remove_dir_all(&data).unwrap();
-    let missing = folders.check(&program("server"), Some(&root)).await;
+    let missing = folders
+        .check(&program("server"), Some(&root))
+        .await
+        .map_err(|error| error.to_string());
     assert!(
         missing
             .as_ref()
@@ -334,7 +352,7 @@ async fn a_plugin_server_is_kept_in_its_folders_each_time_it_spawns() {
         false,
     )
     .await;
-    let error = started.err().expect("the start is refused");
+    let error = started.err().expect("the start is refused").to_string();
     assert!(error.contains("data folder"), "{error}");
     std::fs::remove_dir_all(&base).unwrap();
 }
@@ -357,11 +375,20 @@ async fn a_plugin_folder_swapped_for_a_link_is_not_the_boundary() {
     std::fs::write(elsewhere.join("server"), "x").unwrap();
     let folders = PluginFolders::new(root.clone(), data.clone(), None);
     let program = root.join("server").display().to_string();
-    assert_eq!(folders.check(&program, Some(&root)).await, Ok(()));
+    assert_eq!(
+        folders
+            .check(&program, Some(&root))
+            .await
+            .map_err(|error| error.to_string()),
+        Ok(())
+    );
 
     std::fs::rename(&root, base.join("loaded")).unwrap();
     symlink(&elsewhere, &root).unwrap();
-    let swapped = folders.check(&program, Some(&root)).await;
+    let swapped = folders
+        .check(&program, Some(&root))
+        .await
+        .map_err(|error| error.to_string());
     assert!(
         swapped
             .as_ref()
@@ -392,15 +419,26 @@ async fn a_plugin_servers_guard_is_asked_before_each_spawn() {
         data,
         Some(SpawnGuard::new("pin", move || {
             if seen.load(Ordering::SeqCst) {
-                Err("the p plugin changed since it was trusted".to_owned())
+                Err(capabilities_core::SpawnError::new(
+                    "the p plugin changed since it was trusted",
+                ))
             } else {
                 Ok(())
             }
         })),
     );
-    assert_eq!(folders.check("node", Some(&root)).await, Ok(()));
+    assert_eq!(
+        folders
+            .check("node", Some(&root))
+            .await
+            .map_err(|error| error.to_string()),
+        Ok(())
+    );
     changed.store(true, Ordering::SeqCst);
-    let refused = folders.check("node", Some(&root)).await;
+    let refused = folders
+        .check("node", Some(&root))
+        .await
+        .map_err(|error| error.to_string());
     assert_eq!(
         refused,
         Err("the p plugin changed since it was trusted".to_owned())

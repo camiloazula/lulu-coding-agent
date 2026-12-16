@@ -108,7 +108,11 @@ async fn a_rename_whose_reload_fails_moves_nothing() {
     let Ok(AgentOp::ReloadConfig { reply, .. }) = op_rx.try_recv() else {
         panic!("the rename reloads the agent");
     };
-    reply.send(Err("boom".to_string())).unwrap();
+    reply
+        .send(Err(agent::op_loop::RebuildError::BuildTracking {
+            label: "boom".to_string(),
+        }))
+        .unwrap();
     let event = pending_rx.recv().await.unwrap();
     pending_reply::settle_pending_reply(&mut app, event, &op_tx, &pending_tx).await;
 
@@ -131,7 +135,7 @@ async fn hold_the_slot(
     op_tx: &mpsc::Sender<AgentOp>,
     op_rx: &mut mpsc::Receiver<AgentOp>,
     pending_tx: &PendingReplySender,
-) -> tokio::sync::oneshot::Sender<Result<Option<agent::ModelRef>, String>> {
+) -> tokio::sync::oneshot::Sender<Result<Option<agent::ModelRef>, agent::op_loop::RebuildError>> {
     pending_reply::start_model_change(app, op_tx, pending_tx, "Work:m".parse().unwrap()).await;
     let Ok(AgentOp::SetModel { reply, .. }) = op_rx.try_recv() else {
         panic!("the model change reaches the agent");
@@ -293,7 +297,11 @@ async fn a_deleted_provider_leaves_its_effort_when_the_agent_has_rebuilt() {
         panic!("the deletion reloads the agent");
     };
     assert!(app.settings.session_effort.contains_key(&work), "not yet");
-    reply.send(Err("boom".to_string())).unwrap();
+    reply
+        .send(Err(agent::op_loop::RebuildError::BuildTracking {
+            label: "boom".to_string(),
+        }))
+        .unwrap();
     let event = pending_rx.recv().await.unwrap();
     pending_reply::settle_pending_reply(&mut app, event, &op_tx, &pending_tx).await;
     assert!(app.settings.session_effort.contains_key(&work));

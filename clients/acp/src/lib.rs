@@ -12,6 +12,7 @@
 //! `session/cancel` stops the thread it names, never another's.
 
 mod commands;
+mod error;
 mod history;
 mod message;
 mod presentation;
@@ -26,6 +27,7 @@ mod turn;
 #[cfg(test)]
 use commands::Resume;
 use commands::{available_commands, command_parts, format_command_help, merge_command_lists};
+use error::{AskError, SettingsError};
 use presentation::{format_profiles_markdown, markdown_table};
 use server::text_chunk;
 use terminal::bang_shell_command;

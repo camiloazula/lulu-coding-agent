@@ -13,8 +13,9 @@ use super::{
     StubPlugins,
 };
 use crate::names::ServerNames;
+use crate::refresh::configure_mcp_state;
 use crate::server_config::{parse_server_configs, ServerConfig};
-use crate::servers::{configure_mcp_state, McpServers};
+use crate::servers::McpServers;
 use crate::McpCapability;
 
 pub(super) fn names(entries: &[(&'static str, Option<&'static str>)]) -> ServerNames {
@@ -274,15 +275,15 @@ fn a_configured_server_with_a_bad_name_is_refused_with_its_reason() {
         (long.as_str(), "longer than 64"),
     ] {
         let reason = parsed[bad].refusal().unwrap_or_else(|| panic!("{bad}"));
-        assert!(reason.contains(why), "{bad}: {reason}");
-        assert!(reason.contains("rename it"), "{reason}");
+        assert!(reason.to_string().contains(why), "{bad}: {reason}");
+        assert!(reason.to_string().contains("rename it"), "{reason}");
         // What the row shows of it.
         assert_eq!(parsed[bad].transport_name(), "http");
         assert!(parsed[bad].trusted());
     }
     // A name of 65 characters is shown cut to 64, never whole.
     let reason = parsed[long.as_str()].refusal().unwrap();
-    assert!(!reason.contains(&long), "{reason}");
+    assert!(!reason.to_string().contains(&long), "{reason}");
 
     // Names are made of what is used only.
     let names = ServerNames::of(&parsed);
@@ -307,7 +308,7 @@ fn a_refused_entry_keeps_its_key_and_the_plugins_server_is_not_started() {
     assert_eq!(servers["acme/search"].plugin(), None);
     assert!(servers["acme/search"]
         .refusal()
-        .is_some_and(|reason| reason.contains("rename it")),);
+        .is_some_and(|reason| reason.to_string().contains("rename it")),);
 }
 
 /// A server that is not used has a row that says why, never connects, and
@@ -369,7 +370,8 @@ async fn a_refused_server_has_a_row_with_its_reason_and_the_others_work() {
         json!({"server": "notes__local", "tool": "x"}),
     )
     .await
-    .unwrap_err();
+    .unwrap_err()
+    .to_string();
     assert!(said.contains("is not used"), "{said}");
     let ok = run_json(
         &call,
@@ -417,7 +419,7 @@ fn the_model_resolves_a_plugins_server_by_name_or_id() {
     }
     let resolved = capability.resolve("acme/docs").unwrap();
     assert_eq!(resolved.name, "acme/docs");
-    let error = capability.resolve("docs").err().unwrap();
+    let error = capability.resolve("docs").err().unwrap().to_string();
     assert_eq!(error, "No MCP server \"docs\". Pass server \"acme/docs\".");
 }
 

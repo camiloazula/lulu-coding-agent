@@ -46,7 +46,8 @@ async fn each_session_reads_its_own_profiles_skills() {
         let error = capability
             .use_skill(ctx.clone(), args(other))
             .await
-            .unwrap_err();
+            .unwrap_err()
+            .to_string();
         assert!(
             error.contains(&format!("The skills are: {own}.")),
             "{error}"
@@ -286,7 +287,8 @@ async fn an_off_skill_is_in_no_index_command_or_tool() {
             },
         )
         .await
-        .unwrap_err();
+        .unwrap_err()
+        .to_string();
     assert_eq!(
         refused,
         "The `quiet` skill is switched off, so it did not load. Do the task without it, and say in your answer that the skill is off."

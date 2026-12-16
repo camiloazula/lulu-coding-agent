@@ -34,6 +34,7 @@ mod working_set;
 
 pub use capability::{
     check_tool_display, check_tool_metadata, Capability, CapabilityGroup, CapabilityKind,
+    ToolMetadataError,
 };
 pub use code_intelligence::{
     AstSearchRequest, CodeIntelligence, DetectLanguagesRequest, RepoMapRequest,
@@ -65,11 +66,12 @@ pub use integrations::{
     from_env_words, is_plain_name, is_plugin_server, mcp_user_server_usable, not_allowed_words,
     owner_of, read_mcp_user_server, skill_md, switch_off_claims, use_words, CanonicalTool,
     ClaimState, Claimant, EgressHow, EgressProxy, EgressProxyHost, EnvSource, KeysOnly,
-    McpServerStatus, McpUserServer, PluginMcpServer, PluginMcpServers, PluginMcpTransport,
-    PluginSkillRoot, PluginSkillRoots, ResultRange, SandboxedSpawn, SecretDeclaration, SecretEnv,
-    SecretFromStore, ServerEnv, ServerSecrets, SpawnGuard, SpawnSandbox, ToolAlias,
-    ToolAliasDeclaration, ToolClaim, ToolClaims, ToolContract, WebSearchArgs, WithheldReason,
-    WithheldTool, CONFIG_SECRET_ENV, DEFAULT_MCP_STARTUP_TIMEOUT_SECS,
+    McpServerStatus, McpUserServer, McpUserServerError, PluginMcpServer, PluginMcpServers,
+    PluginMcpTransport, PluginSkillRoot, PluginSkillRoots, ReadCallError, ResultRange,
+    ResultsLimitError, SandboxedSpawn, SecretDeclaration, SecretEnv, SecretFromStore,
+    SecretSpecError, ServerEnv, ServerSecrets, SpawnError, SpawnGuard, SpawnSandbox, ToolAlias,
+    ToolAliasDeclaration, ToolAliasError, ToolClaim, ToolClaims, ToolContract, WebSearchArgs,
+    WithheldReason, WithheldTool, CONFIG_SECRET_ENV, DEFAULT_MCP_STARTUP_TIMEOUT_SECS,
     DEFAULT_MCP_TOOL_TIMEOUT_SECS, MAX_ALIAS_NAME, MAX_RESULTS_ARG, MAX_SECRET_LABEL, WEB_SEARCH,
     WEB_SEARCH_RESULTS,
 };
@@ -106,11 +108,12 @@ pub use tool_types::{
     mcp_addresses, mcp_commands, mcp_paths, mcp_server_name, mcp_texts, model_body, model_schema,
     render_golden, result_summary_line, sanitize_text, sealed, server_name_problem, spill_body,
     split_job_label, tool_label, tool_name_part, unchanged_summary, with_note, CodeFence,
-    ProgressChunk, RawEnvelope, ToolArgs, ToolCode, ToolIdentity, ToolProgress, ToolResponse,
-    ToolResult, CONTENT_ARG, EXTERNAL_CONTENT_NOTICE, MAX_ERROR_BYTES, MAX_NEXT_BYTES,
-    MAX_SERVER_NAME, MAX_SUMMARY_BYTES, MAX_TOOL_NAME_LEN, MAX_TOOL_NAME_PART, MCP_ADDRESS_KEYS,
-    MCP_ADDRESS_SCHEMES, MCP_CALL_TOOL, MCP_COMMAND_KEYS, MCP_GET_PROMPT, MCP_PATH_KEYS,
-    MCP_TOOL_PREFIX, NOTICE_TAG, PATH_ARG, REPLACEMENT_ARG, TURN_MARKER_TAGS, URL_ARG,
+    GoldenError, ProgressChunk, RawEnvelope, ToolArgs, ToolCode, ToolIdentity, ToolProgress,
+    ToolResponse, ToolResult, CONTENT_ARG, EXTERNAL_CONTENT_NOTICE, MAX_ERROR_BYTES,
+    MAX_NEXT_BYTES, MAX_SERVER_NAME, MAX_SUMMARY_BYTES, MAX_TOOL_NAME_LEN, MAX_TOOL_NAME_PART,
+    MCP_ADDRESS_KEYS, MCP_ADDRESS_SCHEMES, MCP_CALL_TOOL, MCP_COMMAND_KEYS, MCP_GET_PROMPT,
+    MCP_PATH_KEYS, MCP_TOOL_PREFIX, NOTICE_TAG, PATH_ARG, REPLACEMENT_ARG, TURN_MARKER_TAGS,
+    URL_ARG,
 };
 pub use turn_frozen::TurnFrozen;
 pub use working_set::{

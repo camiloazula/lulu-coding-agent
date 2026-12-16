@@ -13,15 +13,8 @@ use std::path::{Component, Path, PathBuf};
 use config::{Config, Profile};
 
 use crate::config_access::SkillsConfigExt as _;
+use crate::error::FolderPathError;
 use crate::skill::SkillRoot;
-
-/// What a person is told when a typed folder cannot be one.
-const SPELLING_WORDS: &str = "write a folder for every project as ~/… or an absolute path, \
-     or a folder inside the workspace such as .claude/skills; `..` is not allowed";
-
-/// What a person is told when a typed folder is the home directory itself.
-const HOME_ITSELF: &str =
-    "~ is the home directory itself; name a folder in it, such as ~/.claude/skills.";
 
 /// A skills folder, spelled canonically.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -39,29 +32,30 @@ impl FolderPath {
     /// # Errors
     ///
     /// The text names no folder, the home directory or the root itself, or a
-    /// path that leaves its base (`..`); in words to show.
-    pub fn parse(text: &str) -> Result<Self, String> {
+    /// path that leaves its base (`..`); its `Display` is words to show.
+    pub fn parse(text: &str) -> Result<Self, FolderPathError> {
         Self::parse_in(std::env::home_dir().as_deref(), text)
     }
 
     /// [`Self::parse`] with `home` as the home directory, which an absolute
     /// path under it is spelled from.
-    pub(crate) fn parse_in(home: Option<&Path>, text: &str) -> Result<Self, String> {
+    pub(crate) fn parse_in(home: Option<&Path>, text: &str) -> Result<Self, FolderPathError> {
         let mut rest = text.trim();
         while let Some(next) = rest.strip_prefix("./") {
             rest = next;
         }
         if !rest.is_empty() && rest.chars().all(|char| char == '/') {
-            return Err("The root folder is not a skills folder; name a folder in it.".to_string());
+            return Err(FolderPathError::Root);
         }
         let rest = rest.trim_end_matches('/');
         if rest.is_empty() {
-            return Err("Name a folder to read skills from.".to_string());
+            return Err(FolderPathError::Empty);
         }
-        let not_a_folder =
-            || format!("{rest} is not a folder skills can be read from: {SPELLING_WORDS}.");
+        let not_a_folder = || FolderPathError::NotAFolder {
+            text: rest.to_owned(),
+        };
         if rest == "~" {
-            return Err(HOME_ITSELF.to_string());
+            return Err(FolderPathError::HomeItself);
         }
         if let Some(inner) = rest.strip_prefix("~/") {
             let parts = normal_parts(Path::new(inner)).ok_or_else(not_a_folder)?;
@@ -82,7 +76,7 @@ impl FolderPath {
                 }
             }
             if let Some(under) = home.and_then(|home| whole.strip_prefix(home).ok()) {
-                let parts = normal_parts(under).ok_or_else(|| HOME_ITSELF.to_string())?;
+                let parts = normal_parts(under).ok_or(FolderPathError::HomeItself)?;
                 return Ok(Self {
                     kind: SkillRoot::Global,
                     spelled: format!("~/{}", parts.join("/")),
