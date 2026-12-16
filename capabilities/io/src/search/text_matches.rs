@@ -128,7 +128,6 @@ impl Default for TextSearchOptions {
 
 /// Search every text file under `root` for `pattern`, using ripgrep's
 /// engine. `root` may be a directory (walked) or a single file.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) fn text_search(
     pattern: &str,
     root: &Path,
@@ -144,7 +143,7 @@ pub(crate) fn text_search(
         .case_insensitive(options.case_insensitive)
         .word(options.whole_word)
         .build(&needle)
-        .map_err(|e| TextSearchError::Regex(e.to_string()))?;
+        .map_err(|error| TextSearchError::Regex(error.to_string()))?;
 
     let mut searcher = SearcherBuilder::new()
         .line_number(true)

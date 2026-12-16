@@ -72,10 +72,9 @@ pub(crate) fn fold_passing_tests(
 /// Whether `command` runs a test suite: a test runner's own command, or the
 /// `test` target of a package manager or task runner. Judged per word, so a
 /// runner behind `cd dir &&`, an environment assignment or a pipe still counts.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) fn runs_tests(command: &str) -> bool {
     let words: Vec<&str> = command
-        .split(|c: char| c.is_whitespace() || matches!(c, ';' | '&' | '|' | '(' | ')'))
+        .split(|ch: char| ch.is_whitespace() || matches!(ch, ';' | '&' | '|' | '(' | ')'))
         .filter(|word| !word.is_empty())
         .collect();
     words.iter().enumerate().any(|(i, word)| {

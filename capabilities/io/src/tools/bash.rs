@@ -42,7 +42,6 @@ fn shell_limit(timeout_secs: u32) -> Duration {
 }
 
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) async fn run_bash(
     inner: &Arc<Inner>,
     ctx: &CapabilityContext,
@@ -111,7 +110,7 @@ pub(crate) async fn run_bash(
         Err(SandboxError::SandboxUnavailable(refusal)) => {
             return sandbox_unavailable(&refusal, matches!(mode, BashCaller::Shell { .. }))
         }
-        Err(e) => return ToolResponse::error("shell error", e.to_string()),
+        Err(error) => return ToolResponse::error("shell error", error.to_string()),
     };
     let raw = if output.stderr.is_empty() {
         output.stdout.clone()

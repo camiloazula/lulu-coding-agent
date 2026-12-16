@@ -192,7 +192,6 @@ pub(crate) struct TextSearchArgsRef<'a> {
     pub(crate) limit: Option<usize>,
 }
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) fn run_text_search_in(
     workspace: &[std::path::PathBuf],
     args: TextSearchArgsRef<'_>,
@@ -202,8 +201,8 @@ pub(crate) fn run_text_search_in(
     }
     // With no `path`, every folder of the project: the workspace root first.
     let roots = match crate::tools::search_roots(workspace, args.path_arg) {
-        Ok(r) => r,
-        Err(e) => return ToolResponse::error("text_search path error", e),
+        Ok(roots) => roots,
+        Err(error) => return ToolResponse::error("text_search path error", error),
     };
     let limit = args.limit.unwrap_or(DEFAULT_HITS).min(MAX_HITS);
     let mut options = TextSearchOptions {
@@ -230,10 +229,10 @@ pub(crate) fn run_text_search_in(
                 paths: ResultPaths::new(workspace, root),
                 outcome,
             }),
-            Err(e) => {
+            Err(error) => {
                 return ToolResponse::error(
                     "text_search failed",
-                    format!("text_search failed: {e}"),
+                    format!("text_search failed: {error}"),
                 )
             }
         }
@@ -293,7 +292,6 @@ fn format_text_search_folders(
 /// says of one, with the lines of each folder after the last, its matches
 /// counted as the folders' sum, `folders` giving each folder's own count, and
 /// a capped result's `next` naming the folders to narrow to.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn format_across_folders(
     searched: &[Searched],
     options: &TextSearchOptions,
@@ -302,8 +300,8 @@ fn format_across_folders(
 ) -> ToolResponse<TextSearchData> {
     let with_context = searched
         .iter()
-        .flat_map(|s| &s.outcome.hits)
-        .any(|h| !h.before.is_empty() || !h.after.is_empty());
+        .flat_map(|folder| &folder.outcome.hits)
+        .any(|hit| !hit.before.is_empty() || !hit.after.is_empty());
     let mut cfg_test_cache: std::collections::HashMap<String, Option<usize>> =
         std::collections::HashMap::new();
     let mut lines: Vec<String> = Vec::new();
@@ -316,13 +314,19 @@ fn format_across_folders(
             &mut lines,
         );
     }
-    let count: usize = searched.iter().map(|s| s.outcome.hits.len()).sum();
+    let count: usize = searched
+        .iter()
+        .map(|folder| folder.outcome.hits.len())
+        .sum();
     let total: usize = searched
         .iter()
-        .map(|s| s.outcome.matches.max(s.outcome.hits.len()))
+        .map(|folder| folder.outcome.matches.max(folder.outcome.hits.len()))
         .sum();
     let truncated = total > count;
-    let files_scanned: usize = searched.iter().map(|s| s.outcome.files_scanned).sum();
+    let files_scanned: usize = searched
+        .iter()
+        .map(|folder| folder.outcome.files_scanned)
+        .sum();
     let named = |folder: &Searched| folder.paths.root().to_string_lossy().into_owned();
     let folders: Vec<String> = searched
         .iter()
@@ -405,7 +409,6 @@ fn narrow_next_folders(count: usize, total: usize, searched: &[Searched]) -> Str
 
 /// The lines of `outcome`'s hits, written as `file:line: text` after those in
 /// `lines`: a rule between hits when there is context around them.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn push_hit_lines(
     outcome: &TextSearchOutcome,
     paths: &ResultPaths,
@@ -413,16 +416,18 @@ fn push_hit_lines(
     cfg_test_cache: &mut std::collections::HashMap<String, Option<usize>>,
     lines: &mut Vec<String>,
 ) {
-    for h in &outcome.hits {
+    for hit in &outcome.hits {
         if with_context && !lines.is_empty() {
             lines.push("--".to_string());
         }
-        let file = paths.name(&h.file);
-        let context = |c: &crate::search::ContextLine| format!("{file}-{}- {}", c.line, c.text);
-        lines.extend(h.before.iter().map(context));
+        let file = paths.name(&hit.file);
+        let context = |context_line: &crate::search::ContextLine| {
+            format!("{file}-{}- {}", context_line.line, context_line.text)
+        };
+        lines.extend(hit.before.iter().map(context));
         // Inline the test/production fact so the model needn't infer it. The
         // file is opened from where the engine found it.
-        let marker = if paths.is_test_context(&h.file, h.line, cfg_test_cache) {
+        let marker = if paths.is_test_context(&hit.file, hit.line, cfg_test_cache) {
             " [test]"
         } else {
             ""
@@ -430,12 +435,12 @@ fn push_hit_lines(
         // A hit on its own needs no indentation; around context it shows
         // where the match sits.
         let text = if with_context {
-            h.text.as_str()
+            hit.text.as_str()
         } else {
-            h.text.trim_start()
+            hit.text.trim_start()
         };
-        lines.push(format!("{file}:{}{marker}: {text}", h.line));
-        lines.extend(h.after.iter().map(context));
+        lines.push(format!("{file}:{}{marker}: {text}", hit.line));
+        lines.extend(hit.after.iter().map(context));
     }
 }
 
@@ -447,7 +452,6 @@ fn push_hit_lines(
 /// sub-path, or gitignore. Every file the result names is written as the path
 /// the file tools take ([`ResultPaths`]); `sub_path` is whether the call gave
 /// a `path`.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn format_text_search_hits(
     outcome: &TextSearchOutcome,
     paths: &ResultPaths,
@@ -462,7 +466,7 @@ fn format_text_search_hits(
         std::collections::HashMap::new();
     let with_context = hits
         .iter()
-        .any(|h| !h.before.is_empty() || !h.after.is_empty());
+        .any(|hit| !hit.before.is_empty() || !hit.after.is_empty());
     let mut lines: Vec<String> = Vec::new();
     push_hit_lines(
         outcome,
@@ -580,7 +584,6 @@ fn narrow_next(
 /// (or files) one level under the deepest directory that holds every match,
 /// so that each is a narrower `path` than the one searched. Fewer than two
 /// places means one file holds every match.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn narrow_places(by_file: &[(String, usize)]) -> Vec<(String, usize)> {
     let parts: Vec<Vec<&str>> = by_file
         .iter()
@@ -599,7 +602,7 @@ fn narrow_places(by_file: &[(String, usize)]) -> Vec<(String, usize)> {
         let same = first
             .iter()
             .zip(file.iter())
-            .take_while(|(a, b)| a == b)
+            .take_while(|(first, second)| first == second)
             .count();
         shared = shared.min(same).min(file.len().saturating_sub(1));
     }

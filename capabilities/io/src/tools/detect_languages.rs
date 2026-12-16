@@ -86,23 +86,22 @@ impl LanguagesData {
     /// fit, then `and N more` for the rest (or, when not even one fits, how
     /// many there are). `ecosystems` keeps every one.
     #[must_use]
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn summary_line(&self) -> String {
         let langs = self
             .languages
             .iter()
             .take(6)
-            .map(|l| format!("{} {}%", l.language, l.percent))
+            .map(|stat| format!("{} {}%", stat.language, stat.percent))
             .collect::<Vec<_>>()
             .join(", ");
         let named: Vec<String> = self
             .ecosystems
             .iter()
-            .map(|e| {
-                if e.location == "." {
-                    e.ecosystem.clone()
+            .map(|marker| {
+                if marker.location == "." {
+                    marker.ecosystem.clone()
                 } else {
-                    format!("{} @ {}", e.ecosystem, e.location)
+                    format!("{} @ {}", marker.ecosystem, marker.location)
                 }
             })
             .collect();
@@ -134,7 +133,6 @@ impl LanguagesData {
 }
 
 /// Map a manifest filename to its ecosystem label, or `None` if not a manifest.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn ecosystem_for_manifest(filename: &str) -> Option<&'static str> {
     let eco = match filename {
         "Cargo.toml" => "Rust (Cargo)",
@@ -152,7 +150,7 @@ fn ecosystem_for_manifest(filename: &str) -> Option<&'static str> {
         _ => {
             let ext = std::path::Path::new(filename)
                 .extension()
-                .and_then(|e| e.to_str())
+                .and_then(|extension| extension.to_str())
                 .unwrap_or_default();
             if ext.eq_ignore_ascii_case("csproj") || ext.eq_ignore_ascii_case("sln") {
                 "C# (.NET)"
@@ -186,15 +184,14 @@ pub fn run_detect_languages(
 /// entries) gives a rough picture cheaply, as `repo_map`'s rows for a
 /// project's other folders want.
 #[must_use]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) fn run_detect_languages_with(
     workspace: &[std::path::PathBuf],
     path_arg: Option<&str>,
     options: &WalkOptions,
 ) -> ToolResponse<LanguagesData> {
     let root = match crate::tools::resolve_path_in(workspace, path_arg) {
-        Ok(r) => r,
-        Err(e) => return ToolResponse::error("detect_languages path error", e),
+        Ok(root) => root,
+        Err(error) => return ToolResponse::error("detect_languages path error", error),
     };
 
     let mut lang_counts: BTreeMap<String, usize> = BTreeMap::new();
@@ -219,15 +216,15 @@ pub(crate) fn run_detect_languages_with(
             if let Some(eco) = ecosystem_for_manifest(name) {
                 let rel_dir = path
                     .parent()
-                    .and_then(|d| d.strip_prefix(&root).ok())
+                    .and_then(|dir| dir.strip_prefix(&root).ok())
                     .map_or_else(
                         || ".".to_string(),
-                        |d| {
-                            let s = d.to_string_lossy();
-                            if s.is_empty() {
+                        |dir| {
+                            let text = dir.to_string_lossy();
+                            if text.is_empty() {
                                 ".".to_string()
                             } else {
-                                s.into_owned()
+                                text.into_owned()
                             }
                         },
                     );
@@ -262,7 +259,12 @@ pub(crate) fn run_detect_languages_with(
             }
         })
         .collect();
-    languages.sort_by(|a, b| b.files.cmp(&a.files).then(a.language.cmp(&b.language)));
+    languages.sort_by(|first, second| {
+        second
+            .files
+            .cmp(&first.files)
+            .then(first.language.cmp(&second.language))
+    });
 
     // The shallowest manifest was found by its place under the scanned root;
     // the result names it as the file tools take it.
@@ -277,10 +279,11 @@ pub(crate) fn run_detect_languages_with(
             },
         )
         .collect();
-    ecosystems.sort_by(|a, b| {
-        b.manifests
-            .cmp(&a.manifests)
-            .then(a.ecosystem.cmp(&b.ecosystem))
+    ecosystems.sort_by(|first, second| {
+        second
+            .manifests
+            .cmp(&first.manifests)
+            .then(first.ecosystem.cmp(&second.ecosystem))
     });
 
     let data = LanguagesData {
