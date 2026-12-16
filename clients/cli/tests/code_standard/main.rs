@@ -53,7 +53,9 @@
 //! its headwords out of order.
 //!
 //! `UPDATE_CODE_STANDARD=1 cargo test -p lulu --test code_standard` rewrites
-//! the baseline from the code.
+//! the baseline from the code. A rule with no row left is a limit
+//! (`ratchet::LIMITS`): the test fails on any count of it, before a bless
+//! writes one, and on a row of it in the baseline.
 
 #![expect(
     clippy::expect_used,
@@ -630,12 +632,20 @@ fn the_code_keeps_to_its_ratchet() {
         .rows
         .extend(glossary::rows(&entries, &observed.types));
     let path = root.join(BASELINE);
+    if let Some(message) = ratchet::over_limits(&observed.rows) {
+        panic!(
+            "the code breaks a rule held at zero (GUIDELINES.md, \"Code standard\"):\n{message}"
+        );
+    }
     if std::env::var(BLESS).is_ok_and(|value| value == "1") {
         fs::write(&path, ratchet::render(&observed.rows)).expect("the baseline is written");
         return;
     }
     let text = fs::read_to_string(&path).expect("the baseline");
     let baseline = ratchet::parse(&text).unwrap_or_else(|why| panic!("{BASELINE}: {why}"));
+    if let Some(message) = ratchet::over_limits(&baseline) {
+        panic!("{BASELINE} holds a row of a rule held at zero:\n{message}");
+    }
     assert_eq!(
         ratchet::render(&baseline),
         text,
