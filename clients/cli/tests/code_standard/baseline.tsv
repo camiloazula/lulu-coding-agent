@@ -342,7 +342,7 @@ string-error	capabilities/plugins/src/bin/test_browser_server.rs	1
 string-error	capabilities/plugins/src/discovery.rs	2
 string-error	capabilities/plugins/src/egress.rs	1
 string-error	capabilities/plugins/src/hooks.rs	6
-string-error	capabilities/plugins/src/install.rs	19
+string-error	capabilities/plugins/src/install.rs	10
 string-error	capabilities/plugins/src/mcp.rs	10
 string-error	capabilities/plugins/src/ops.rs	5
 string-error	capabilities/plugins/src/runner.rs	1
