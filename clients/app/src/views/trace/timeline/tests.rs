@@ -12,14 +12,14 @@ fn a_turn_is_its_share_of_the_time_with_floors() {
         400.,
     );
     assert_eq!(laid.len(), 4);
-    assert_eq!(laid[0].w, SAVED_W, "saved: no clock");
-    assert_eq!(laid[1].w, LEAST_W, "a short turn keeps the least");
-    let ratio = laid[2].w / laid[3].w;
+    assert_eq!(laid[0].width, SAVED_W, "saved: no clock");
+    assert_eq!(laid[1].width, LEAST_W, "a short turn keeps the least");
+    let ratio = laid[2].width / laid[3].width;
     assert!((ratio - 48. / 15.).abs() < 0.01, "{ratio}");
     for pair in laid.windows(2) {
-        assert!((pair[1].x - (pair[0].x + pair[0].w) - GAP).abs() < 0.01);
+        assert!((pair[1].x - (pair[0].x + pair[0].width) - GAP).abs() < 0.01);
     }
-    let end = laid[3].x + laid[3].w;
+    let end = laid[3].x + laid[3].width;
     assert!((end - 400.).abs() < 0.5, "{end}");
 }
 
@@ -29,11 +29,11 @@ fn a_long_session_fits() {
     let turns: Vec<(u64, bool)> = (0..300).map(|at| (1_000 + at, at % 7 == 0)).collect();
     let laid = blocks(&turns, 500.);
     let last = laid.last().unwrap();
-    assert!(last.x + last.w <= 500.5, "{}", last.x + last.w);
-    assert!(laid.iter().all(|block| block.w > 0.));
+    assert!(last.x + last.width <= 500.5, "{}", last.x + last.width);
+    assert!(laid.iter().all(|block| block.width > 0.));
     assert!(laid
         .windows(2)
-        .all(|pair| pair[1].x >= pair[0].x + pair[0].w));
+        .all(|pair| pair[1].x >= pair[0].x + pair[0].width));
 }
 
 /// Down the plane and along the strip are read from each other on the
@@ -60,7 +60,13 @@ fn the_map_reads_both_ways() {
 /// the first, its start; past the last, its end.
 #[test]
 fn a_place_on_the_track_is_a_moment() {
-    let laid = [Block { x: 0., w: 100. }, Block { x: 106., w: 50. }];
+    let laid = [
+        Block { x: 0., width: 100. },
+        Block {
+            x: 106.,
+            width: 50.,
+        },
+    ];
     let at = |x| point_at(&laid, x).unwrap();
     assert_eq!(
         at(25.),
@@ -195,10 +201,13 @@ fn the_window_and_the_pan_agree() {
     let map = Map {
         points: vec![(0., 0.), (2_000., 400.)],
     };
-    let view = geometry::Viewport { w: 800., h: 600. };
+    let view = geometry::Viewport {
+        width: 800.,
+        height: 600.,
+    };
     let pan = Pan { x: 0., y: -500. };
     let window = window(&map, pan, view, &m, 400.);
     let back = pan_for(&map, window.x, pan, &m);
     assert!((back.y - pan.y).abs() < 1., "{back:?}");
-    assert!(window.w > WINDOW_LEAST);
+    assert!(window.width > WINDOW_LEAST);
 }

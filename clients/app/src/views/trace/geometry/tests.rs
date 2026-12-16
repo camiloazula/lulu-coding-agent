@@ -98,7 +98,7 @@ fn the_spine_runs_down_the_middle() {
     let (you, model, end) = (at(&plane, 1), at(&plane, 2), at(&plane, 3));
     for card in [you, model, end] {
         assert!((card.centre_x()).abs() < 1., "on the spine: {card:?}");
-        assert_eq!((card.w, card.h), (m.node_w, m.node_h));
+        assert_eq!((card.width, card.height), (m.node_w, m.node_h));
     }
     assert_eq!(
         model.y - you.bottom(),
@@ -339,7 +339,7 @@ fn frames_stack_down_the_plane_with_the_saved_row_over_the_first_saved() {
     assert_eq!(plane.bounds.y, notice.y);
     assert_eq!(plane.bounds.bottom(), frames[2].bottom());
     // A turn of one card is one row tall.
-    assert_eq!(frames[2].h, m.frame_top + m.node_h + m.frame_pad);
+    assert_eq!(frames[2].height, m.frame_top + m.node_h + m.frame_pad);
     assert!(lay_out(&of(vec![turn(vec![], &[])]), &m).notices.is_empty());
     // A saved turn after a recorded one opens a run of its own.
     let live = turn(vec![node(98, NodeKind::You, 0, Lane::Spine)], &[]);
@@ -397,25 +397,35 @@ fn a_pan_never_loses_the_session() {
     let bounds = Rect {
         x: -150.,
         y: 0.,
-        w: 300.,
-        h: 2_000.,
+        width: 300.,
+        height: 2_000.,
     };
-    let view = Viewport { w: 800., h: 600. };
+    let view = Viewport {
+        width: 800.,
+        height: 600.,
+    };
     let kept = clamp(Pan { x: 20., y: -400. }, bounds, view);
     assert_eq!(kept, Pan { x: 20., y: -400. });
     let up = clamp(Pan { x: 0., y: -10_000. }, bounds, view);
     assert_eq!(up.y, KEEP - bounds.bottom(), "the foot stays in view");
     let down = clamp(Pan { x: 0., y: 10_000. }, bounds, view);
-    assert_eq!(down.y, view.h - KEEP - bounds.y, "the top stays in view");
+    assert_eq!(
+        down.y,
+        view.height - KEEP - bounds.y,
+        "the top stays in view"
+    );
     let left = clamp(Pan { x: -10_000., y: 0. }, bounds, view);
-    assert_eq!(left.x, -view.w / 2. + KEEP - bounds.right());
+    assert_eq!(left.x, -view.width / 2. + KEEP - bounds.right());
     let right = clamp(Pan { x: 10_000., y: 0. }, bounds, view);
-    assert_eq!(right.x, view.w / 2. - KEEP - bounds.x);
+    assert_eq!(right.x, view.width / 2. - KEEP - bounds.x);
     // On a tiny view the room shrinks with it and still holds.
     let tiny = clamp(
         Pan { x: 0., y: 10_000. },
         bounds,
-        Viewport { w: 100., h: 100. },
+        Viewport {
+            width: 100.,
+            height: 100.,
+        },
     );
     assert_eq!(tiny.y, 75.);
 }
@@ -437,7 +447,10 @@ fn the_plane_opens_on_the_last_turn_and_follows_its_foot() {
     let m = m();
     let plane = lay_out(&of(vec![long(1, 2), long(2, 3)]), &m);
     let last = plane.frames[1].rect;
-    let short = Viewport { w: 800., h: 300. };
+    let short = Viewport {
+        width: 800.,
+        height: 300.,
+    };
     let open = opening(&plane, &m, short);
     assert_eq!(open.x, 0.);
     assert_eq!(
@@ -445,7 +458,10 @@ fn the_plane_opens_on_the_last_turn_and_follows_its_foot() {
         Safe::of(&m, false).top,
         "its top in view, under the controls"
     );
-    let tall = Viewport { w: 800., h: 2_000. };
+    let tall = Viewport {
+        width: 800.,
+        height: 2_000.,
+    };
     assert_eq!(
         opening(&plane, &m, tall).y,
         Safe::of(&m, false).top,
@@ -459,7 +475,7 @@ fn the_plane_opens_on_the_last_turn_and_follows_its_foot() {
     assert_eq!(moved.x, open.x);
     assert_eq!(
         last.bottom() + moved.y,
-        short.h - m.frame_pad,
+        short.height - m.frame_pad,
         "its foot at the view's foot"
     );
     assert_eq!(follow(moved, &plane, &m, short), moved, "and stays there");
@@ -468,8 +484,8 @@ fn the_plane_opens_on_the_last_turn_and_follows_its_foot() {
     // title) clear of the controls; the frame's own room at its foot
     // goes past the view's foot.
     let snug = Viewport {
-        w: 800.,
-        h: Safe::of(&m, false).top + last.h,
+        width: 800.,
+        height: Safe::of(&m, false).top + last.height,
     };
     let open = Pan {
         x: 0.,
@@ -478,7 +494,7 @@ fn the_plane_opens_on_the_last_turn_and_follows_its_foot() {
     let kept = follow(open, &plane, &m, snug);
     assert_eq!(last.y + kept.y, Safe::of(&m, false).top, "its top in view");
     assert!(
-        last.bottom() - m.frame_pad + kept.y <= snug.h,
+        last.bottom() - m.frame_pad + kept.y <= snug.height,
         "its newest card whole"
     );
 }

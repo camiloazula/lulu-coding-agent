@@ -106,7 +106,7 @@ pub(super) fn caption(
         }
     };
     let on_screen = Rect {
-        x: view.w / 2. + rect.x + pan.x,
+        x: view.width / 2. + rect.x + pan.x,
         y: rect.y + pan.y,
         ..rect
     };
@@ -115,8 +115,8 @@ pub(super) fn caption(
     if !on_screen.meets(&Rect {
         x: 0.,
         y: 0.,
-        w: view.w,
-        h: view.h,
+        width: view.width,
+        height: view.height,
     }) {
         return None;
     }

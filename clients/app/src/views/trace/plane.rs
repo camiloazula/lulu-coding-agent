@@ -125,8 +125,8 @@ fn plane(
     let metrics = drawn.metrics;
     let marked = session_view.trace.marked_turn();
     let look = node::PlaneLook {
-        t: theme,
-        m: metrics,
+        tokens: theme,
+        metrics,
         pan,
         tick: session_view.ticker().tick(),
         chosen: session_view.trace.chosen(),
@@ -139,8 +139,8 @@ fn plane(
     let ground = ground::Ground {
         plane: plane.clone(),
         shown: shown.clone(),
-        t: theme,
-        m: metrics,
+        tokens: theme,
+        metrics,
         pan,
         tick: session_view.ticker().tick(),
         chosen: session_view.trace.chosen(),
@@ -203,7 +203,7 @@ fn cards(
     let frames = shown.frames.iter().map(|at| {
         let frame = &plane.frames[*at];
         let turn = &turns[frame.turn];
-        if look.m.zoom.draws_nodes() {
+        if look.metrics.zoom.draws_nodes() {
             node::frame(look, turn, frame)
         } else {
             lanes::frame(look, turn, frame, marked == Some(frame.turn))

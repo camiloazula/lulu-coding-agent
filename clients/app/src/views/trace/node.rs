@@ -28,10 +28,9 @@ const CHIP_RADIUS: f32 = 8.;
 const EDGE: f32 = 2.;
 
 /// What every element of the plane is drawn with, taken once per frame.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) struct PlaneLook {
-    pub t: Tokens,
-    pub m: TraceMetrics,
+    pub tokens: Tokens,
+    pub metrics: TraceMetrics,
     pub pan: Pan,
     /// The window's 80 ms tick: what turns the ring of a running node.
     pub tick: u32,
@@ -48,8 +47,8 @@ impl PlaneLook {
             .absolute()
             .left(px(rect.x + self.pan.x))
             .top(px(rect.y + self.pan.y))
-            .w(px(rect.w))
-            .h(px(rect.h))
+            .w(px(rect.width))
+            .h(px(rect.height))
     }
 
     /// A press that begins on a node (or a block at Far): held by the plane,
@@ -122,7 +121,7 @@ fn status_edge(status: NodeStatus, t: &Tokens) -> Option<Colour> {
 /// over its children, so nothing of the frame crosses the words).
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn frame(look: &PlaneLook, turn: &TraceTurn, placed: &FramePlace) -> AnyElement {
-    let t = &look.t;
+    let t = &look.tokens;
     let title = turn.title();
     look.placed(div(), placed.rect)
         .id(("trace-frame", placed.turn))
@@ -137,7 +136,7 @@ pub(super) fn frame(look: &PlaneLook, turn: &TraceTurn, placed: &FramePlace) -> 
                 .absolute()
                 .top(px(space::S))
                 .left(px(space::M))
-                .max_w(px((placed.rect.w - 2. * space::M).max(0.)))
+                .max_w(px((placed.rect.width - 2. * space::M).max(0.)))
                 .slot(TextRole::Meta, t)
                 .text_color(t.muted)
                 .truncate()
@@ -161,7 +160,7 @@ fn path_words(path: &str, workspace: &std::path::Path) -> String {
 /// time. The end has neither: its tile says how the turn ended.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn right_end(look: &PlaneLook, node: &TraceNode, took: Option<String>) -> Option<AnyElement> {
-    let t = &look.t;
+    let t = &look.tokens;
     if matches!(node.kind, NodeKind::End(_)) {
         return None;
     }
@@ -244,7 +243,7 @@ pub(in crate::views) fn tile(kind: TraceNodeKind, size: f32, t: &Tokens) -> AnyE
 /// its title and status. Chosen, its border is its kind's colour.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn chip(look: &PlaneLook, turn: &TraceTurn, node: &TraceNode, placed: &NodePlace) -> AnyElement {
-    let (t, m) = (&look.t, &look.m);
+    let (t, m) = (&look.tokens, &look.metrics);
     let kind = TraceNodeKind::of(&node.kind);
     let paint = kind.paint(t);
     let words = turn.words(node);
@@ -315,10 +314,10 @@ pub(super) fn card(
     node: &TraceNode,
     placed: &NodePlace,
 ) -> AnyElement {
-    if look.m.zoom == Zoom::Mid {
+    if look.metrics.zoom == Zoom::Mid {
         return chip(look, turn, node, placed);
     }
-    let (t, m) = (&look.t, &look.m);
+    let (t, m) = (&look.tokens, &look.metrics);
     let kind = TraceNodeKind::of(&node.kind);
     let paint = kind.paint(t);
     let words = turn.words(node);
@@ -436,7 +435,7 @@ pub(super) fn card(
 /// (`6 waits · 12.4s`). A click chooses the first and opens the call it held.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn wait(look: &PlaneLook, turn: &TraceTurn, placed: &ChipPlace) -> AnyElement {
-    let t = &look.t;
+    let t = &look.tokens;
     let first = &turn.nodes[placed.nodes[0]];
     let words = turn.words(first);
     let total: u64 = placed
@@ -448,7 +447,7 @@ pub(super) fn wait(look: &PlaneLook, turn: &TraceTurn, placed: &ChipPlace) -> An
     let chosen = look.chosen.is_some_and(|id| placed.ids.contains(&id));
     let warn = t.warn;
     // At Mid the glyph alone: a wait is a stop on the way, not words.
-    let words_shown = look.m.zoom != Zoom::Mid;
+    let words_shown = look.metrics.zoom != Zoom::Mid;
     let chip = h_flex()
         .id(("trace-wait", key(first.id)))
         .test_support()
@@ -458,10 +457,10 @@ pub(super) fn wait(look: &PlaneLook, turn: &TraceTurn, placed: &ChipPlace) -> An
         )))
         .aria_value(SharedString::from(said.clone()))
         .aria_selected(chosen)
-        .h(px(look.m.chip_h))
+        .h(px(look.metrics.chip_h))
         .when(words_shown, |chip| chip.px(px(space::S)))
         .when(!words_shown, |chip| {
-            chip.w(px(look.m.chip_h)).justify_center()
+            chip.w(px(look.metrics.chip_h)).justify_center()
         })
         .gap(px(space::XS))
         .items_center()
@@ -505,12 +504,12 @@ pub(super) fn aside(
     node: &TraceNode,
     placed: &ChipPlace,
 ) -> AnyElement {
-    let t = &look.t;
+    let t = &look.tokens;
     let words = turn.words(node);
     // At Mid the icon alone.
     let chosen = look.chosen == Some(node.id);
     let hint = t.hint;
-    let words_shown = look.m.zoom != Zoom::Mid;
+    let words_shown = look.metrics.zoom != Zoom::Mid;
     look.placed(h_flex(), placed.rect)
         .id(("trace-aside", key(node.id)))
         .test_support()
@@ -557,7 +556,7 @@ pub(super) fn aside(
 /// messages and the answers, and says so as the transcript does.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn saved_notice(look: &PlaneLook, rect: Rect) -> AnyElement {
-    let t = &look.t;
+    let t = &look.tokens;
     look.placed(h_flex(), rect)
         .id("trace-saved")
         .test_support()

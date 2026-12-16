@@ -70,7 +70,7 @@ pub fn painting_order(bars: &[Bar], track: Track) -> Vec<&Bar> {
 /// One lane: its name, then its track with its bars.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn lane(track: Track, lanes: &Lanes, look: &PlaneLook) -> AnyElement {
-    let (t, m) = (&look.t, &look.m);
+    let (t, m) = (&look.tokens, &look.metrics);
     let track_w = m.track_w();
     let bars = painting_order(&lanes.bars, track).into_iter().map(|bar| {
         let (x, w) = bar_span(track_w, lanes.share(bar));
@@ -119,7 +119,7 @@ pub(super) fn frame(
     placed: &FramePlace,
     marked: bool,
 ) -> AnyElement {
-    let (t, m) = (&look.t, &look.m);
+    let (t, m) = (&look.tokens, &look.metrics);
     let title = turn.title();
     let lanes = turn.lanes();
     let hint = t.hint;
@@ -151,7 +151,7 @@ pub(super) fn frame(
                 .absolute()
                 .top(px(space::S))
                 .left(px(space::M))
-                .max_w(px((placed.rect.w - 2. * space::M).max(0.)))
+                .max_w(px((placed.rect.width - 2. * space::M).max(0.)))
                 .slot(TextRole::Meta, t)
                 .text_color(t.muted)
                 .truncate()
