@@ -109,7 +109,7 @@ pub(super) fn after_removal(
     writer: &ConfigWriter,
 ) -> Finished {
     let refused = |words: String| Finished {
-        settled: KeyJobEnd::new(provider.clone(), false, false),
+        settled: KeyJobEnd::nothing_saved(provider.clone()),
         next: Next::Refused(words),
     };
     let (entry, remains) = match answer {
@@ -143,7 +143,7 @@ pub(super) fn after_removal(
         Ok(cleared_model) => Finished {
             settled: KeyJobEnd {
                 deleted: true,
-                ..KeyJobEnd::new(provider.clone(), false, false)
+                ..KeyJobEnd::nothing_saved(provider.clone())
             },
             next: Next::Reload(Some(deleted_words(
                 &provider,
@@ -188,7 +188,7 @@ pub(super) fn after_removal(
             match restore {
                 None => refused(done),
                 Some(op) => Finished {
-                    settled: KeyJobEnd::new(provider.clone(), false, false),
+                    settled: KeyJobEnd::nothing_saved(provider.clone()),
                     next: Next::Step(KeyJob {
                         provider: provider.clone(),
                         op,

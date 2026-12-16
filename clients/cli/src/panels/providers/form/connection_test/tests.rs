@@ -555,7 +555,7 @@ async fn a_key_written_for_the_provider_drops_an_answer_given_for_the_old_one() 
     );
     let mut harness = Harness::over(cfg, |cfg| ProviderForm::edit(name.clone(), cfg));
     assert_eq!(harness.tested().await.detail, "reachable · 2 models");
-    harness.form.settle(&KeyJobEnd::new(name, true, false));
+    harness.form.settle(&KeyJobEnd::key_saved(name));
     harness.form.refresh(&harness.cfg);
     assert!(harness.row().detail.starts_with("Asks the server"));
 }

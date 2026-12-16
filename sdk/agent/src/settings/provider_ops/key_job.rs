@@ -220,15 +220,32 @@ pub struct KeyJobEnd {
 }
 
 impl KeyJobEnd {
-    /// A job that ended with `saved` and `created`, and changed no name.
-    pub fn new(provider: ProviderName, saved: bool, created: bool) -> Self {
+    /// A job that saved no key and changed no name.
+    pub fn nothing_saved(provider: ProviderName) -> Self {
         Self {
             provider,
-            saved,
-            created,
+            saved: false,
+            created: false,
             renamed_to: None,
             deleted: false,
             step_left: false,
+        }
+    }
+
+    /// A job that saved the key of a provider that was there before it.
+    pub fn key_saved(provider: ProviderName) -> Self {
+        Self {
+            saved: true,
+            ..Self::nothing_saved(provider)
+        }
+    }
+
+    /// A job that created the provider and saved its key.
+    pub fn provider_created(provider: ProviderName) -> Self {
+        Self {
+            saved: true,
+            created: true,
+            ..Self::nothing_saved(provider)
         }
     }
 }
@@ -367,7 +384,7 @@ impl KeyJob {
                 // Taken back, or not: the words say which.
                 let undone = !matches!(result, Err(_) | Ok(KeyAnswer::Dropped(Dropped::KeyLost)));
                 Finished {
-                    settled: KeyJobEnd::new(provider, false, false),
+                    settled: KeyJobEnd::nothing_saved(provider),
                     next: Next::Refused(if undone { done } else { failed }),
                 }
             }

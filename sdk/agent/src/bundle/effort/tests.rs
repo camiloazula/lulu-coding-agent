@@ -418,33 +418,29 @@ fn the_effort_is_sent_only_while_thinking_is_on_and_the_toggle_keeps_it() {
     let provider = ProviderName::openai();
     let (effort, thinking) = (setting(&cfg, &provider), thinking(&cfg, &provider));
     let state = SessionState::new();
-    let reasoning = |off_switch, retry: bool| {
+    let reasoning = |off_switch, ceiling| {
         request_reasoning(
             Some(&effort),
             Some(&thinking),
             off_switch,
             None,
             &state,
-            if retry {
-                Ceiling::Off
-            } else {
-                Ceiling::Unlowered
-            },
+            ceiling,
         )
     };
     assert_eq!(
-        reasoning(true, false),
+        reasoning(true, Ceiling::Unlowered),
         Some(Reasoning::Effort("low".into()))
     );
     effort.set(&state, "none");
     assert_eq!(
-        reasoning(true, false),
+        reasoning(true, Ceiling::Unlowered),
         Some(Reasoning::Effort("none".into())),
         "OpenAI's own `none` is a level and is sent"
     );
     effort.set(&state, "high");
     thinking.set(&state, "off");
-    assert_eq!(reasoning(true, false), Some(Reasoning::Off));
+    assert_eq!(reasoning(true, Ceiling::Unlowered), Some(Reasoning::Off));
     assert_eq!(
         effort.current(&state),
         "high",
@@ -452,20 +448,20 @@ fn the_effort_is_sent_only_while_thinking_is_on_and_the_toggle_keeps_it() {
     );
     // An engine with no off switch cannot be told: the level is sent.
     assert_eq!(
-        reasoning(false, false),
+        reasoning(false, Ceiling::Unlowered),
         Some(Reasoning::Effort("high".into()))
     );
     // `/effort` while thinking is off is stored and applies when it is on.
     effort.set(&state, "medium");
-    assert_eq!(reasoning(true, false), Some(Reasoning::Off));
+    assert_eq!(reasoning(true, Ceiling::Unlowered), Some(Reasoning::Off));
     thinking.set(&state, "on");
     assert_eq!(
-        reasoning(true, false),
+        reasoning(true, Ceiling::Unlowered),
         Some(Reasoning::Effort("medium".into())),
         "turning thinking on restores the level"
     );
     // The retry after a reasoning-only reply is off at any state.
-    assert_eq!(reasoning(false, true), Some(Reasoning::Off));
+    assert_eq!(reasoning(false, Ceiling::Off), Some(Reasoning::Off));
 }
 
 /// With no effort setting there is no instruction, except `Off` from the
@@ -475,20 +471,15 @@ fn without_an_effort_setting_only_off_gives_an_instruction() {
     let cfg = Config::default();
     let thinking = thinking(&cfg, &ProviderName::openai());
     let state = SessionState::new();
-    let reasoning = |thinking, off_switch, retry: bool| {
-        let ceiling = if retry {
-            Ceiling::Off
-        } else {
-            Ceiling::Unlowered
-        };
+    let reasoning = |thinking, off_switch, ceiling| {
         request_reasoning(None, thinking, off_switch, None, &state, ceiling)
     };
-    assert_eq!(reasoning(None, false, false), None);
-    assert_eq!(reasoning(None, false, true), Some(Reasoning::Off));
-    assert_eq!(reasoning(Some(&thinking), true, false), None);
+    assert_eq!(reasoning(None, false, Ceiling::Unlowered), None);
+    assert_eq!(reasoning(None, false, Ceiling::Off), Some(Reasoning::Off));
+    assert_eq!(reasoning(Some(&thinking), true, Ceiling::Unlowered), None);
     thinking.set(&state, "off");
     assert_eq!(
-        reasoning(Some(&thinking), true, false),
+        reasoning(Some(&thinking), true, Ceiling::Unlowered),
         Some(Reasoning::Off)
     );
 }

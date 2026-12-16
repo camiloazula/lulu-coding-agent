@@ -37,7 +37,7 @@ pub(crate) fn start_key_write(app: &mut App, pending_tx: &PendingReplySender, jo
             app,
             format!("Still waiting for {label}; {}", job.not_started()),
         );
-        let settled = KeyJobEnd::new(job.provider().clone(), false, false);
+        let settled = KeyJobEnd::nothing_saved(job.provider().clone());
         app.panel.key_write_settled(&settled, &app.settings.config);
         return;
     };

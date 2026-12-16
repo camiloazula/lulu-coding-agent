@@ -28,9 +28,8 @@ pub(super) fn finish(
         KeyringAction::Write(Some(bound)) => Some(copy(bound.key())),
         _ => None,
     };
-    let settled = |saved: bool, created: bool| KeyJobEnd::new(provider.clone(), saved, created);
     let refused = |words: String| Finished {
-        settled: settled(false, false),
+        settled: KeyJobEnd::nothing_saved(provider.clone()),
         next: Next::Refused(words),
     };
     match (then, result) {
@@ -75,14 +74,14 @@ pub(super) fn finish(
                 })
                 .flatten();
             Finished {
-                settled: settled(true, false),
+                settled: KeyJobEnd::key_saved(provider.clone()),
                 next: Next::Reload(notice),
             }
         }
         (Then::Repoint { edit, from, to }, Ok(())) => {
             match commit_repoint(&edit, cfg, global_cfg, writer) {
                 Ok(()) => Finished {
-                    settled: settled(true, false),
+                    settled: KeyJobEnd::key_saved(provider.clone()),
                     next: Next::Reload(None),
                 },
                 // The save may still land: the entry is left as it is, at
@@ -98,7 +97,7 @@ pub(super) fn finish(
                         "Could not save the change to {provider}: {error}. It was not made."
                     );
                     Finished {
-                        settled: settled(false, false),
+                        settled: KeyJobEnd::nothing_saved(provider.clone()),
                         next: Next::Step(KeyJob {
                             op: KeyringAction::Rebind { from: to, to: from },
                             then: Then::Undo(
@@ -117,7 +116,7 @@ pub(super) fn finish(
         (Then::Create(section), Ok(())) => {
             match commit_creation(&provider, &section, key.as_ref(), cfg, global_cfg, writer) {
                 Ok(()) => Finished {
-                    settled: settled(true, true),
+                    settled: KeyJobEnd::provider_created(provider.clone()),
                     next: Next::Reload(Some(format!("Created provider {provider}."))),
                 },
                 // The file does not have the provider: its key must not
@@ -125,7 +124,7 @@ pub(super) fn finish(
                 Err(error) => {
                     let done = format!("Could not save {provider}: {error}. Nothing was created.");
                     Finished {
-                        settled: settled(false, false),
+                        settled: KeyJobEnd::nothing_saved(provider.clone()),
                         next: Next::Step(KeyJob {
                             op: KeyringAction::Write(None),
                             then: Then::Undo(

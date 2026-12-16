@@ -27,13 +27,33 @@ fn skill(name: &str, root: SkillRoot, folder: Folder, dir: &str) -> Entry {
     }
 }
 
-fn folder(label: &str, folder: Folder, count: usize, on: bool, exists: bool) -> FolderRow {
+/// Whether the session reads a skills folder.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Reading {
+    On,
+    Off,
+}
+
+/// Whether a skills folder is on the disk.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum OnDisk {
+    Present,
+    Missing,
+}
+
+fn folder(
+    label: &str,
+    folder: Folder,
+    count: usize,
+    reading: Reading,
+    on_disk: OnDisk,
+) -> FolderRow {
     let key = matches!(folder, Folder::Convention | Folder::Added).then(|| label.to_string());
     FolderRow {
         label: label.to_string(),
         count,
-        exists,
-        on,
+        exists: on_disk == OnDisk::Present,
+        on: reading == Reading::On,
         folder,
         key,
     }
@@ -43,6 +63,9 @@ fn folder(label: &str, folder: Folder, count: usize, on: bool, exists: bool) -> 
 /// on, the other conventions' off, a global folder and a project one the
 /// user added, a plugin's, and lulu's own.
 pub(crate) fn listing() -> SkillsSheet {
+    use OnDisk::{Missing, Present};
+    use Reading::{Off, On};
+
     let found = vec![
         skill(
             "lint",
@@ -64,23 +87,23 @@ pub(crate) fn listing() -> SkillsSheet {
         ),
     ];
     let folders = vec![
-        folder("~/.lulu/skills", Folder::Lulu, 1, true, true),
-        folder("~/.agents/skills", Folder::Convention, 0, true, false),
-        folder("~/.claude/skills", Folder::Convention, 4, false, true),
-        folder("~/.codex/skills", Folder::Convention, 0, false, false),
-        folder("~/shared-skills", Folder::Added, 3, true, true),
+        folder("~/.lulu/skills", Folder::Lulu, 1, On, Present),
+        folder("~/.agents/skills", Folder::Convention, 0, On, Missing),
+        folder("~/.claude/skills", Folder::Convention, 4, Off, Present),
+        folder("~/.codex/skills", Folder::Convention, 0, Off, Missing),
+        folder("~/shared-skills", Folder::Added, 3, On, Present),
         folder(
             "~/.lulu/plugins/notes/skills",
             Folder::Plugin("notes".to_string()),
             2,
-            true,
-            true,
+            On,
+            Present,
         ),
-        folder(".lulu/skills", Folder::Lulu, 0, true, true),
-        folder(".agents/skills", Folder::Convention, 1, true, true),
-        folder(".claude/skills", Folder::Convention, 0, false, false),
-        folder(".codex/skills", Folder::Convention, 0, false, false),
-        folder(".github/skills", Folder::Added, 1, true, true),
+        folder(".lulu/skills", Folder::Lulu, 0, On, Present),
+        folder(".agents/skills", Folder::Convention, 1, On, Present),
+        folder(".claude/skills", Folder::Convention, 0, Off, Missing),
+        folder(".codex/skills", Folder::Convention, 0, Off, Missing),
+        folder(".github/skills", Folder::Added, 1, On, Present),
     ];
     let sheet = Sheet::new("Skills", Scope::Saved, rows(&found, &folders))
         .with_note(sheet::NOTE)

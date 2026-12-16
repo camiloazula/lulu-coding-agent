@@ -173,7 +173,7 @@ pub(super) fn after_copy(
     writer: &ConfigWriter,
 ) -> Finished {
     let refused = |words: String| Finished {
-        settled: KeyJobEnd::new(old_provider.clone(), false, false),
+        settled: KeyJobEnd::nothing_saved(old_provider.clone()),
         next: Next::Refused(words),
     };
     let moved = match answer {
@@ -206,7 +206,7 @@ pub(super) fn after_copy(
         (Err(error), Some(key)) => {
             let done = failed_words(&old_provider, &error);
             Finished {
-                settled: KeyJobEnd::new(old_provider.clone(), false, false),
+                settled: KeyJobEnd::nothing_saved(old_provider.clone()),
                 next: Next::Step(KeyJob {
                     provider: old_provider.clone(),
                     op: KeyringAction::Drop {
@@ -225,7 +225,7 @@ pub(super) fn after_copy(
             settled: KeyJobEnd {
                 renamed_to: Some(new_provider.clone()),
                 step_left: true,
-                ..KeyJobEnd::new(old_provider.clone(), false, false)
+                ..KeyJobEnd::nothing_saved(old_provider.clone())
             },
             next: Next::Step(KeyJob {
                 provider: new_provider.clone(),
@@ -240,7 +240,7 @@ pub(super) fn after_copy(
         (Ok(()), None) => Finished {
             settled: KeyJobEnd {
                 renamed_to: Some(new_provider.clone()),
-                ..KeyJobEnd::new(old_provider.clone(), false, false)
+                ..KeyJobEnd::nothing_saved(old_provider.clone())
             },
             next: Next::Renamed {
                 message: renamed_words(&old_provider, &new_provider),
@@ -266,7 +266,7 @@ pub(super) fn after_cleanup(
     Finished {
         settled: KeyJobEnd {
             renamed_to: Some(to_provider.clone()),
-            ..KeyJobEnd::new(from_provider.clone(), false, false)
+            ..KeyJobEnd::nothing_saved(from_provider.clone())
         },
         next: Next::Renamed {
             from: from_provider,
