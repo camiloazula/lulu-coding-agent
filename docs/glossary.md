@@ -117,6 +117,13 @@ Also used for: a plugin's hook, a program run at those points, `HookSpec`,
 which a plugin declares in its `PluginHooks`
 (`capabilities/plugins/src/hooks.rs`).
 
+**iteration**: one request of the run loop and what its reply leads to (a
+tool batch, a finish call, a text answer, a retry): `iteration_stages`
+(`sdk/agent/src/run/driver.rs`) runs its stages in order, and each goes on or
+leaves the loop with a `LoopNext` (`sdk/agent/src/run/close.rs`). The config's
+`max_iterations` bounds a run, and a hook reads which iteration it is in from
+`RunScope` (`sdk/capabilities-core/src/context.rs`).
+
 **job**: a shell command that outlives its call, kept on the session's
 `JobBoard` (`sdk/shell-jobs/src/jobs.rs`); a step names its job with
 `JobLink` (`sdk/agent/src/turn/job.rs`).

@@ -11,8 +11,11 @@ folders:
 - `clients/`: the frontends. `cli` is the `lulu` terminal UI, `acp` serves
   editors over the Agent Client Protocol, and `app` is the desktop window.
 - `sdk/`: what a client builds on. `model` is the model interface,
-  `providers` the HTTP backends, `agent` drives turns, and `capabilities-core`
-  is the contract every capability implements. It is built on seven crates it
+  `providers` the HTTP backends, and `agent` drives turns: its `op_loop/`
+  serves a frontend's ops one at a time, `run/` drives one run of the model
+  through tools, and the rest of its root groups what every frontend shares
+  (`turn/`, `input/`, `commands/`, `settings/`, `present/`).
+  `capabilities-core` is the contract every capability implements. It is built on seven crates it
   re-exports (`shell-syntax`, `tool-types`, `session-state`,
   `workspace-files`, `shell-jobs`, `context-store`, `integrations`); `sessions`
   is memory's file store, and `lulu-sdk` the umbrella a client builds on.
