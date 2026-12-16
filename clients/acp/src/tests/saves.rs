@@ -70,12 +70,12 @@ async fn a_mode_change_is_saved_as_the_default_for_new_threads() {
     // A boundary for another session leaves it; its own returns it to the
     // configured default.
     state
-        .session_boundary("thread-a", async { Ok(()) })
+        .session_boundary("thread-a", async { Ok::<(), std::convert::Infallible>(()) })
         .await
         .unwrap();
     assert_eq!(state.session_mode("thread-c"), Mode::Auto);
     state
-        .session_boundary("thread-c", async { Ok(()) })
+        .session_boundary("thread-c", async { Ok::<(), std::convert::Infallible>(()) })
         .await
         .unwrap();
     assert_eq!(state.session_mode("thread-c"), Mode::Bypass);

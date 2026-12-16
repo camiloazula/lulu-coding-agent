@@ -4,8 +4,10 @@ use std::sync::atomic::Ordering;
 
 use agent::commands::Builtin;
 
+use agent::sessions::SessionOpError;
+
 use super::super::{
-    oneshot, AcpState, ActiveSession, AgentOp, AvailableCommand, AvailableCommandInput,
+    oneshot, AcpState, ActiveSession, AgentOp, AskError, AvailableCommand, AvailableCommandInput,
     AvailableCommandsUpdate, Client, ConnectionTo, Result, SessionId, SessionUpdate,
     SlashCommandSpec, UnstructuredCommandInput,
 };
@@ -46,7 +48,10 @@ impl AcpState {
         }
     }
 
-    async fn reserve_session_id(&self, cwd: &std::path::Path) -> Result<String, String> {
+    async fn reserve_session_id(
+        &self,
+        cwd: &std::path::Path,
+    ) -> Result<String, AskError<SessionOpError>> {
         let (tx, rx) = oneshot::channel();
         self.op_tx
             .send(AgentOp::ReserveSessionId {
@@ -54,17 +59,17 @@ impl AcpState {
                 reply: tx,
             })
             .await
-            .map_err(|_| "agent channel closed".to_string())?;
+            .map_err(|_| AskError::ChannelClosed)?;
         rx.await
-            .map_err(|_| "agent dropped the reply".to_string())?
-            .map_err(|error| error.to_string())
+            .map_err(|_| AskError::ReplyDropped)?
+            .map_err(AskError::Op)
     }
 
     /// Run the agent's session boundary for `conversation` alone (fresh
     /// capability state, settings back at their defaults) without loading
     /// anything: a thread reopened under an id the store never saved starts
     /// empty, and its turns save under that id. Other threads keep theirs.
-    pub(crate) async fn reset_agent_session(&self, conversation: &str) -> Result<(), String> {
+    pub(crate) async fn reset_agent_session(&self, conversation: &str) -> Result<(), AskError> {
         self.session_boundary(conversation, async {
             let (tx, rx) = oneshot::channel();
             self.op_tx
@@ -73,8 +78,8 @@ impl AcpState {
                     reply: tx,
                 })
                 .await
-                .map_err(|_| "agent channel closed".to_string())?;
-            rx.await.map_err(|_| "agent dropped the reply".to_string())
+                .map_err(|_| AskError::ChannelClosed)?;
+            rx.await.map_err(|_| AskError::ReplyDropped)
         })
         .await
     }
@@ -87,7 +92,7 @@ impl AcpState {
     pub(crate) async fn load_agent_session(
         &self,
         session_id: &str,
-    ) -> Result<Option<String>, String> {
+    ) -> Result<Option<String>, AskError<SessionOpError>> {
         self.session_boundary(session_id, async {
             let (tx, rx) = oneshot::channel();
             self.op_tx
@@ -96,10 +101,10 @@ impl AcpState {
                     reply: tx,
                 })
                 .await
-                .map_err(|_| "agent channel closed".to_string())?;
+                .map_err(|_| AskError::ChannelClosed)?;
             rx.await
-                .map_err(|_| "agent dropped the reply".to_string())?
-                .map_err(|error| error.to_string())
+                .map_err(|_| AskError::ReplyDropped)?
+                .map_err(AskError::Op)
         })
         .await
     }
