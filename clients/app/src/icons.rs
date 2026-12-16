@@ -150,25 +150,22 @@ impl Glyph {
     /// The colour this meaning is painted in: what a line of words beside it
     /// takes too.
     #[must_use]
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    pub fn paint(self, t: &Tokens) -> Colour {
-        t.of(self.role())
+    pub fn paint(self, tokens: &Tokens) -> Colour {
+        tokens.of(self.role())
     }
 
     /// The icon, 14 px, painted in its token.
     #[must_use]
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    pub fn icon(self, t: &Tokens) -> Icon {
+    pub fn icon(self, tokens: &Tokens) -> Icon {
         Icon::new(self.shape())
             .with_size(px(SIZE))
-            .text_color(self.paint(t))
+            .text_color(self.paint(tokens))
     }
 
     /// [`Self::icon`] as an element.
     #[must_use]
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    pub fn element(self, t: &Tokens) -> AnyElement {
-        self.icon(t).into_any_element()
+    pub fn element(self, tokens: &Tokens) -> AnyElement {
+        self.icon(tokens).into_any_element()
     }
 }
 
@@ -432,25 +429,24 @@ impl PageIcon {
 
     /// The shape of this section's icon.
     #[must_use]
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn shape(self) -> IconName {
-        use nav_sections::NavSection as S;
+        use nav_sections::NavSection;
         match self {
-            Self::Settings(S::Providers) => IconName::Server,
-            Self::Settings(S::Defaults) => IconName::Cpu,
-            Self::Settings(S::Effort) => IconName::Gauge,
-            Self::Settings(S::Context) => IconName::ChartPie,
-            Self::Settings(S::Permissions) => IconName::Lock,
-            Self::Settings(S::Security) => IconName::Shield,
-            Self::Settings(S::Profiles) => IconName::UserRound,
-            Self::Settings(S::Capabilities) => IconName::Blocks,
-            Self::Settings(S::Skills) => IconName::ScrollText,
-            Self::Settings(S::Plugins) => IconName::Puzzle,
-            Self::Settings(S::Mcp) => IconName::Plug,
-            Self::Settings(S::WebSearch) => IconName::Globe,
-            Self::Settings(S::Editor) => IconName::Bell,
-            Self::Settings(S::Appearance) => IconName::Palette,
-            Self::Settings(S::Logs) => IconName::Logs,
+            Self::Settings(NavSection::Providers) => IconName::Server,
+            Self::Settings(NavSection::Defaults) => IconName::Cpu,
+            Self::Settings(NavSection::Effort) => IconName::Gauge,
+            Self::Settings(NavSection::Context) => IconName::ChartPie,
+            Self::Settings(NavSection::Permissions) => IconName::Lock,
+            Self::Settings(NavSection::Security) => IconName::Shield,
+            Self::Settings(NavSection::Profiles) => IconName::UserRound,
+            Self::Settings(NavSection::Capabilities) => IconName::Blocks,
+            Self::Settings(NavSection::Skills) => IconName::ScrollText,
+            Self::Settings(NavSection::Plugins) => IconName::Puzzle,
+            Self::Settings(NavSection::Mcp) => IconName::Plug,
+            Self::Settings(NavSection::WebSearch) => IconName::Globe,
+            Self::Settings(NavSection::Editor) => IconName::Bell,
+            Self::Settings(NavSection::Appearance) => IconName::Palette,
+            Self::Settings(NavSection::Logs) => IconName::Logs,
             Self::Help(help_sections::HelpSection::Keys) => IconName::Keyboard,
             Self::Help(help_sections::HelpSection::Commands) => IconName::SquareSlash,
             Self::Help(help_sections::HelpSection::Tools) => IconName::Wrench,
@@ -608,16 +604,15 @@ impl TraceNodeKind {
     /// The glyph or the section whose shape this kind takes, the same
     /// meaning: `None` for a shape of the kind's own.
     #[must_use]
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub const fn owner(self) -> Option<Owner> {
-        use nav_sections::NavSection as S;
+        use nav_sections::NavSection;
         match self {
-            Self::Request => Some(Owner::Page(PageIcon::Settings(S::Defaults))),
+            Self::Request => Some(Owner::Page(PageIcon::Settings(NavSection::Defaults))),
             Self::Thinking => Some(Owner::Glyph(Glyph::Reasoning)),
             Self::Draft => Some(Owner::Glyph(Glyph::Retried)),
-            Self::Web => Some(Owner::Page(PageIcon::Settings(S::WebSearch))),
-            Self::Mcp => Some(Owner::Page(PageIcon::Settings(S::Mcp))),
-            Self::Skill => Some(Owner::Page(PageIcon::Settings(S::Skills))),
+            Self::Web => Some(Owner::Page(PageIcon::Settings(NavSection::WebSearch))),
+            Self::Mcp => Some(Owner::Page(PageIcon::Settings(NavSection::Mcp))),
+            Self::Skill => Some(Owner::Page(PageIcon::Settings(NavSection::Skills))),
             Self::Tool => Some(Owner::Page(PageIcon::Help(
                 help_sections::HelpSection::Tools,
             ))),
@@ -699,29 +694,26 @@ impl TraceNodeKind {
 
     /// The colour the kind is painted in.
     #[must_use]
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    pub fn paint(self, t: &Tokens) -> Colour {
-        t.of(self.role())
+    pub fn paint(self, tokens: &Tokens) -> Colour {
+        tokens.of(self.role())
     }
 
     /// The fill of the kind's tile: its colour at a tile's tint, and your
     /// message's neutral `raised`.
     #[must_use]
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    pub fn tile(self, t: &Tokens) -> Colour {
+    pub fn tile(self, tokens: &Tokens) -> Colour {
         match self {
-            Self::You => t.raised,
-            _ => t.tile_fill(self.paint(t)),
+            Self::You => tokens.raised,
+            _ => tokens.tile_fill(self.paint(tokens)),
         }
     }
 
     /// The icon, 14 px, painted in the kind's colour.
     #[must_use]
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    pub fn icon(self, t: &Tokens) -> Icon {
+    pub fn icon(self, tokens: &Tokens) -> Icon {
         Icon::new(self.shape())
             .with_size(px(SIZE))
-            .text_color(self.paint(t))
+            .text_color(self.paint(tokens))
     }
 }
 
@@ -742,10 +734,9 @@ pub const RING_TICKS: u32 = 8;
 /// It turns with that tick, not with a frame callback of its own: that would
 /// draw the whole window at the display's rate for as long as the turn runs.
 #[must_use]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub fn ring(t: &Tokens, tick: u32) -> AnyElement {
+pub fn ring(tokens: &Tokens, tick: u32) -> AnyElement {
     Glyph::Running
-        .icon(t)
+        .icon(tokens)
         .transform(Transformation::rotate(percentage(
             (tick % RING_TICKS) as f32 / RING_TICKS as f32,
         )))
@@ -767,10 +758,9 @@ pub const fn git_role(standing: WorktreeStanding) -> Role {
 /// The git icon of a session's row: the branch shape, painted by where the
 /// folder stands ([`git_role`]).
 #[must_use]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub fn git(standing: WorktreeStanding, t: &Tokens) -> AnyElement {
+pub fn git(standing: WorktreeStanding, tokens: &Tokens) -> AnyElement {
     Chrome::Branch
-        .painted(t.of(git_role(standing)))
+        .painted(tokens.of(git_role(standing)))
         .into_any_element()
 }
 
@@ -816,10 +806,9 @@ pub fn ring_arc(fraction: f32, centre: Point<Pixels>, radius: f32) -> Vec<Point<
 /// The meter's ring: a thin `hint` track, and `fraction` of it filled from
 /// the top, clockwise, `accent` or `warn` past the mark ([`meter_role`]).
 #[must_use]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub fn meter(t: &Tokens, fraction: f32, near_full: bool) -> AnyElement {
-    let track = t.of(Role::Hint);
-    let fill = t.of(meter_role(near_full));
+pub fn meter(tokens: &Tokens, fraction: f32, near_full: bool) -> AnyElement {
+    let track = tokens.of(Role::Hint);
+    let fill = tokens.of(meter_role(near_full));
     div()
         .id("meter-ring")
         .test_support()

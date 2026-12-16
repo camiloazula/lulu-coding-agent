@@ -43,7 +43,6 @@ pub(super) struct Scroll {
 /// The list `id` over the composer, holding `rows`, scrolled to `focus`
 /// when it moved; none before the composer was drawn.
 #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn over_composer(
     session_view: &SessionView,
     id: &'static str,
@@ -51,7 +50,7 @@ pub(super) fn over_composer(
     focus: usize,
     rows: Vec<AnyElement>,
     window: &Window,
-    t: &Tokens,
+    tokens: &Tokens,
 ) -> Option<AnyElement> {
     let composer = session_view
         .composer
@@ -90,13 +89,13 @@ pub(super) fn over_composer(
         .py(px(4.))
         .overflow_y_scroll()
         .track_scroll(&scroll.handle)
-        .bg(t.surface)
+        .bg(tokens.surface)
         .border_1()
-        .border_color(t.line)
+        .border_color(tokens.line)
         .rounded(px(10.))
-        .shadow(drop_shadow(t))
+        .shadow(drop_shadow(tokens))
         .occlude()
-        .slot(TextRole::Ui, t)
+        .slot(TextRole::Ui, tokens)
         .children(rows);
     Some(
         deferred(
@@ -111,11 +110,10 @@ pub(super) fn over_composer(
 }
 
 /// A row of a list, `id`: inset, rounded, `raised` when focused or hovered.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn row(
     id: SharedString,
     focused: bool,
-    t: &Tokens,
+    tokens: &Tokens,
 ) -> impl StatefulInteractiveElement + ParentElement + IntoElement {
     h_flex()
         .id(id)
@@ -127,6 +125,6 @@ pub(super) fn row(
         .items_center()
         .rounded(px(6.))
         .cursor_pointer()
-        .hover(|style| style.bg(t.raised))
-        .when(focused, |element| element.bg(t.raised))
+        .hover(|style| style.bg(tokens.raised))
+        .when(focused, |element| element.bg(tokens.raised))
 }

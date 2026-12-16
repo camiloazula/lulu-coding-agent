@@ -48,7 +48,6 @@ impl Catalog {
     /// The skills among `commands` (the ones that are not builtins, and not
     /// the terminal's alone) and the tools `defs` describe, by name.
     #[must_use]
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn new(commands: Vec<SlashCommandSpec>, defs: Vec<ToolDef>) -> Self {
         let skills = commands
             .into_iter()
@@ -68,7 +67,7 @@ impl Catalog {
                 description: def.description,
             })
             .collect();
-        tools.sort_by(|a, b| a.name.cmp(&b.name));
+        tools.sort_by(|first, second| first.name.cmp(&second.name));
         Self { skills, tools }
     }
 }

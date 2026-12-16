@@ -247,7 +247,6 @@ impl Terminal {
     /// What the shell's thread said: a program asking the terminal a
     /// question is answered, the shell ending is noted, and the grid is drawn
     /// again.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn hear(&mut self, events: Vec<Event>, cx: &mut Context<Self>) {
         for event in events {
             match event {
@@ -262,8 +261,15 @@ impl Terminal {
                         258 => ansi.cursor,
                         _ => ansi.foreground,
                     };
-                    let [r, g, b] = Ansi::bytes(colour);
-                    self.write(answer(Rgb { r, g, b }).into_bytes());
+                    let [red, green, blue] = Ansi::bytes(colour);
+                    self.write(
+                        answer(Rgb {
+                            r: red,
+                            g: green,
+                            b: blue,
+                        })
+                        .into_bytes(),
+                    );
                 }
                 Event::TextAreaSizeRequest(answer) => {
                     if let Some((size, cell)) = self.fitted {
@@ -570,22 +576,28 @@ impl EntityInputHandler for Terminal {
 
 /// Whether `keystroke` is a paste: `⌘V` on a Mac, `Ctrl+Shift+V` and
 /// `Shift+Insert` elsewhere (`Ctrl+V` is the shell's).
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn is_paste(keystroke: &gpui_kit::Keystroke) -> bool {
-    let m = keystroke.modifiers;
+    let modifiers = keystroke.modifiers;
     match keystroke.key.as_str() {
-        "v" if cfg!(target_os = "macos") => m.platform && !m.control && !m.alt && !m.shift,
-        "v" => m.control && m.shift && !m.alt,
-        "insert" => !cfg!(target_os = "macos") && m.shift && !m.control && !m.alt,
+        "v" if cfg!(target_os = "macos") => {
+            modifiers.platform && !modifiers.control && !modifiers.alt && !modifiers.shift
+        }
+        "v" => modifiers.control && modifiers.shift && !modifiers.alt,
+        "insert" => {
+            !cfg!(target_os = "macos") && modifiers.shift && !modifiers.control && !modifiers.alt
+        }
         _ => false,
     }
 }
 
 /// `Ctrl+Shift+C`, off a Mac, the key that copies in a terminal.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn is_copy(keystroke: &gpui_kit::Keystroke) -> bool {
-    let m = keystroke.modifiers;
-    !cfg!(target_os = "macos") && m.control && m.shift && !m.alt && keystroke.key == "c"
+    let modifiers = keystroke.modifiers;
+    !cfg!(target_os = "macos")
+        && modifiers.control
+        && modifiers.shift
+        && !modifiers.alt
+        && keystroke.key == "c"
 }
 
 /// What the grid's canvas hands from measuring to painting.
@@ -600,10 +612,9 @@ struct Painted {
 }
 
 impl Render for Terminal {
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let t = *tokens(cx);
-        let ansi = Ansi::of(&t);
+        let tokens = *tokens(cx);
+        let ansi = Ansi::of(&tokens);
         let this = cx.entity();
         let focused = self.focus.is_focused(window);
         let blinks = self.blinks(focused);
@@ -616,9 +627,13 @@ impl Render for Terminal {
                     Some(0) | None => "[process exited]".to_string(),
                     Some(code) => format!("[process exited with code {code}]"),
                 };
-                Some(ended(words, &t, cx))
+                Some(ended(words, &tokens, cx))
             }
-            Phase::Failed(why) => Some(ended(format!("Could not start the shell: {why}"), &t, cx)),
+            Phase::Failed(why) => Some(ended(
+                format!("Could not start the shell: {why}"),
+                &tokens,
+                cx,
+            )),
         };
         v_flex()
             .id("pane-terminal")
@@ -653,9 +668,8 @@ impl Render for Terminal {
 
 /// The line under the grid when the shell is gone: what happened, and a way
 /// to start another.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn ended(words: String, t: &crate::theme::Tokens, cx: &mut Context<Terminal>) -> AnyElement {
-    let t = *t;
+fn ended(words: String, tokens: &crate::theme::Tokens, cx: &mut Context<Terminal>) -> AnyElement {
+    let tokens = *tokens;
     h_flex()
         .id("pane-terminal-ended")
         .test_support()
@@ -665,17 +679,17 @@ fn ended(words: String, t: &crate::theme::Tokens, cx: &mut Context<Terminal>) ->
         .px(px(space::L))
         .py(px(space::S))
         .border_t_1()
-        .border_color(t.line)
-        .bg(t.surface)
-        .slot(TextRole::Ui, &t)
-        .text_color(t.muted)
+        .border_color(tokens.line)
+        .bg(tokens.surface)
+        .slot(TextRole::Ui, &tokens)
+        .text_color(tokens.muted)
         .child(div().flex_1().min_w_0().child(SharedString::from(words)))
         .child(widgets::button(
             "pane-terminal-restart",
             "Restart",
             widgets::ButtonLook::Plain,
             true,
-            &t,
+            &tokens,
             cx.listener(|terminal, _, window, cx| terminal.restart(window, cx)),
         ))
         .into_any_element()
@@ -684,7 +698,6 @@ fn ended(words: String, t: &crate::theme::Tokens, cx: &mut Context<Terminal>) ->
 /// The grid: measures a cell in the mono face, fits the shell's window to
 /// its box, reads the frame and paints it. The palette is read from the
 /// theme as it paints, so a change of theme is the next frame.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn grid(
     terminal: Entity<Terminal>,
     focus: FocusHandle,
@@ -694,9 +707,9 @@ fn grid(
     let typing = terminal.clone();
     canvas(
         move |bounds, window, cx| {
-            let t = *tokens(cx);
-            let ansi = Ansi::of(&t);
-            let metrics = TerminalMetrics::at(t.size);
+            let tokens = *tokens(cx);
+            let ansi = Ansi::of(&tokens);
+            let metrics = TerminalMetrics::at(tokens.size);
             let regular = face(false, false, cx);
             let text = window.text_system();
             let advance = text
@@ -732,7 +745,6 @@ fn grid(
 
 /// A row as a shaped line, its cells held to the grid; `None` for a row with
 /// nothing to draw.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn shape(
     row: &grid::GridRow,
     font: f32,
@@ -740,7 +752,7 @@ fn shape(
     window: &mut Window,
     cx: &mut App,
 ) -> Option<gpui_kit::ShapedLine> {
-    let blank = row.text.chars().all(|c| c == ' ')
+    let blank = row.text.chars().all(|ch| ch == ' ')
         && row
             .spans
             .iter()

@@ -79,47 +79,47 @@ fn the_primaries_sit_where_the_strip_puts_them() {
         (0xff_00ff, 5. / 6.),
     ] {
         let at = Hsv::of(hex(rgb));
-        assert!((at.h - h).abs() < 1e-6, "{rgb:06x}: {}", at.h);
-        assert_eq!((at.s, at.v), (1., 1.));
+        assert!((at.hue - h).abs() < 1e-6, "{rgb:06x}: {}", at.hue);
+        assert_eq!((at.saturation, at.value), (1., 1.));
     }
 }
 
 #[test]
 fn a_grey_and_a_black_have_no_hue_or_saturation_to_give() {
-    assert_eq!(Hsv::of(hex(0x80_8080)).s, 0.);
-    assert_eq!(Hsv::of(hex(0x00_0000)).s, 0.);
-    assert_eq!(Hsv::of(hex(0x00_0000)).v, 0.);
-    assert_eq!(Hsv::of(hex(0xff_ffff)).v, 1.);
+    assert_eq!(Hsv::of(hex(0x80_8080)).saturation, 0.);
+    assert_eq!(Hsv::of(hex(0x00_0000)).saturation, 0.);
+    assert_eq!(Hsv::of(hex(0x00_0000)).value, 0.);
+    assert_eq!(Hsv::of(hex(0xff_ffff)).value, 1.);
 }
 
 #[test]
 fn the_square_has_white_the_hue_and_black_in_its_corners() {
     let at = Hsv {
-        h: 0.6,
-        s: 0.3,
-        v: 0.3,
+        hue: 0.6,
+        saturation: 0.3,
+        value: 0.3,
     };
     assert_eq!(at.at_square(0., 0.).hex(), hex(0xff_ffff));
     assert_eq!(
         at.at_square(1., 0.).hex(),
         Hsv {
-            h: 0.6,
-            s: 1.,
-            v: 1.
+            hue: 0.6,
+            saturation: 1.,
+            value: 1.
         }
         .hex()
     );
     assert_eq!(at.at_square(0., 1.).hex(), hex(0));
     assert_eq!(at.at_square(1., 1.).hex(), hex(0));
-    assert_eq!(at.at_square(0.4, 0.7).h, 0.6, "the hue stays");
+    assert_eq!(at.at_square(0.4, 0.7).hue, 0.6, "the hue stays");
 }
 
 #[test]
 fn a_place_off_the_square_is_the_nearest_edge() {
     let at = Hsv {
-        h: 0.1,
-        s: 0.5,
-        v: 0.5,
+        hue: 0.1,
+        saturation: 0.5,
+        value: 0.5,
     };
     assert_eq!(at.at_square(-3., 9.), at.at_square(0., 1.));
     assert_eq!(at.at_square(9., -3.), at.at_square(1., 0.));
@@ -132,14 +132,14 @@ fn a_place_off_the_square_is_the_nearest_edge() {
 #[test]
 fn the_strip_moves_the_hue_and_nothing_else() {
     let at = Hsv {
-        h: 0.1,
-        s: 0.5,
-        v: 0.25,
+        hue: 0.1,
+        saturation: 0.5,
+        value: 0.25,
     };
     let to = at.at_strip(0.75);
-    assert_eq!((to.h, to.s, to.v), (0.75, 0.5, 0.25));
-    assert_eq!(at.at_strip(-1.).h, 0.);
-    assert_eq!(at.at_strip(2.).h, 1.);
+    assert_eq!((to.hue, to.saturation, to.value), (0.75, 0.5, 0.25));
+    assert_eq!(at.at_strip(-1.).hue, 0.);
+    assert_eq!(at.at_strip(2.).hue, 1.);
     assert_eq!(
         at.at_strip(1.).hex(),
         at.at_strip(0.).hex(),
@@ -156,9 +156,9 @@ fn the_strip_stops_are_the_pure_colours() {
     .enumerate()
     {
         let at = Hsv {
-            h: k as f32 / 6.,
-            s: 1.,
-            v: 1.,
+            hue: k as f32 / 6.,
+            saturation: 1.,
+            value: 1.,
         };
         assert_eq!(at.hex(), hex(rgb), "stop {k}");
     }
@@ -167,21 +167,21 @@ fn the_strip_stops_are_the_pure_colours() {
 #[test]
 fn following_the_colour_it_is_keeps_every_part() {
     let at = Hsv {
-        h: 0.42,
-        s: 0.0,
-        v: 0.5,
+        hue: 0.42,
+        saturation: 0.0,
+        value: 0.5,
     };
     assert_eq!(at.following(at.hex()), at, "a grey keeps its hue");
     let black = Hsv {
-        h: 0.42,
-        s: 0.7,
-        v: 0.,
+        hue: 0.42,
+        saturation: 0.7,
+        value: 0.,
     };
     assert_eq!(black.following(hex(0)), black, "a black keeps both");
     let colour = Hsv {
-        h: 0.42,
-        s: 0.7,
-        v: 0.9,
+        hue: 0.42,
+        saturation: 0.7,
+        value: 0.9,
     };
     assert_eq!(colour.following(colour.hex()), colour);
 }
@@ -189,49 +189,53 @@ fn following_the_colour_it_is_keeps_every_part() {
 #[test]
 fn following_another_colour_moves_to_it_and_keeps_what_it_cannot_say() {
     let at = Hsv {
-        h: 0.42,
-        s: 0.7,
-        v: 0.9,
+        hue: 0.42,
+        saturation: 0.7,
+        value: 0.9,
     };
     let grey = at.following(hex(0x80_8080));
-    assert_eq!((grey.h, grey.s), (0.42, 0.), "a grey keeps the hue");
+    assert_eq!(
+        (grey.hue, grey.saturation),
+        (0.42, 0.),
+        "a grey keeps the hue"
+    );
     assert_eq!(grey.hex(), hex(0x80_8080));
     let black = at.following(hex(0));
     assert_eq!(
-        (black.h, black.s, black.v),
+        (black.hue, black.saturation, black.value),
         (0.42, 0.7, 0.),
         "a black keeps both"
     );
     let red = at.following(hex(0xff_0000));
     assert_eq!(red.hex(), hex(0xff_0000));
-    assert!(red.h.abs() < 1e-6);
+    assert!(red.hue.abs() < 1e-6);
 }
 
 #[test]
 fn nudging_moves_each_part_and_stops_at_its_ends() {
     let at = Hsv {
-        h: 0.5,
-        s: 0.5,
-        v: 0.5,
+        hue: 0.5,
+        saturation: 0.5,
+        value: 0.5,
     };
     let moved = at.nudged(0.1, -0.1, 0.25);
-    assert!((moved.s - 0.6).abs() < 1e-6);
-    assert!((moved.v - 0.4).abs() < 1e-6);
-    assert!((moved.h - 0.75).abs() < 1e-6);
+    assert!((moved.saturation - 0.6).abs() < 1e-6);
+    assert!((moved.value - 0.4).abs() < 1e-6);
+    assert!((moved.hue - 0.75).abs() < 1e-6);
     let top = Hsv {
-        h: 1.,
-        s: 1.,
-        v: 1.,
+        hue: 1.,
+        saturation: 1.,
+        value: 1.,
     }
     .nudged(0.5, 0.5, 0.5);
-    assert_eq!((top.h, top.s, top.v), (1., 1., 1.));
+    assert_eq!((top.hue, top.saturation, top.value), (1., 1., 1.));
     let bottom = Hsv {
-        h: 0.,
-        s: 0.,
-        v: 0.,
+        hue: 0.,
+        saturation: 0.,
+        value: 0.,
     }
     .nudged(-0.5, -0.5, -0.5);
-    assert_eq!((bottom.h, bottom.s, bottom.v), (0., 0., 0.));
+    assert_eq!((bottom.hue, bottom.saturation, bottom.value), (0., 0., 0.));
 }
 
 /// Every point of a grid over the hue strip and the square.
@@ -239,9 +243,9 @@ fn grid() -> impl Iterator<Item = Hsv> {
     (0..=24).flat_map(|h| {
         (0..=20).flat_map(move |s| {
             (0..=20).map(move |v| Hsv {
-                h: h as f32 / 24.,
-                s: s as f32 / 20.,
-                v: v as f32 / 20.,
+                hue: h as f32 / 24.,
+                saturation: s as f32 / 20.,
+                value: v as f32 / 20.,
             })
         })
     })
@@ -254,7 +258,7 @@ fn a_served_point_is_served_whatever_it_started_as() {
         for at in grid() {
             let out = at.served(dark);
             assert!(serves(out.hex(), dark), "{at:?} dark {dark} gave {out:?}");
-            assert_eq!(out.h, at.h, "the hue stays: {at:?}");
+            assert_eq!(out.hue, at.hue, "the hue stays: {at:?}");
             if serves(at.hex(), dark) {
                 assert_eq!(out, at, "a served point stays: dark {dark}");
             } else {
@@ -273,23 +277,26 @@ fn a_refused_point_moves_to_the_nearest_served_one_along_its_way() {
             let out = at.served(dark);
             // One step back towards where it started: refused again.
             let back = if dark {
-                assert_eq!(out.s, at.s, "dark moves straight down: {at:?}");
-                assert!(out.v < at.v);
+                assert_eq!(
+                    out.saturation, at.saturation,
+                    "dark moves straight down: {at:?}"
+                );
+                assert!(out.value < at.value);
                 Hsv {
-                    v: out.v + step,
+                    value: out.value + step,
                     ..out
                 }
-            } else if (out.s - at.s).abs() < 1e-6 {
-                assert!(out.v > at.v, "light moves up first: {at:?}");
+            } else if (out.saturation - at.saturation).abs() < 1e-6 {
+                assert!(out.value > at.value, "light moves up first: {at:?}");
                 Hsv {
-                    v: out.v - step,
+                    value: out.value - step,
                     ..out
                 }
             } else {
-                assert_eq!(out.v, 1., "then left along the top: {at:?}");
-                assert!(!serves(Hsv { v: 1., ..at }.hex(), false));
+                assert_eq!(out.value, 1., "then left along the top: {at:?}");
+                assert!(!serves(Hsv { value: 1., ..at }.hex(), false));
                 Hsv {
-                    s: out.s + step,
+                    saturation: out.saturation + step,
                     ..out
                 }
             };
@@ -304,16 +311,16 @@ fn a_refused_point_moves_to_the_nearest_served_one_along_its_way() {
 #[test]
 fn the_greys_stop_where_each_mode_stops_serving() {
     let white = Hsv {
-        h: 0.3,
-        s: 0.,
-        v: 1.,
+        hue: 0.3,
+        saturation: 0.,
+        value: 1.,
     };
     assert_eq!(white.served(true).hex(), hex(0x59_5959));
     assert_eq!(white.served(false), white);
     let black = Hsv {
-        h: 0.3,
-        s: 0.,
-        v: 0.,
+        hue: 0.3,
+        saturation: 0.,
+        value: 0.,
     };
     assert_eq!(black.served(false).hex(), hex(0x95_9595));
     assert_eq!(black.served(true), black);
@@ -322,13 +329,13 @@ fn the_greys_stop_where_each_mode_stops_serving() {
 #[test]
 fn a_light_blue_too_dark_to_serve_loses_its_saturation_not_its_brightness() {
     let blue = Hsv {
-        h: 4. / 6.,
-        s: 1.,
-        v: 1.,
+        hue: 4. / 6.,
+        saturation: 1.,
+        value: 1.,
     };
     let out = blue.served(false);
-    assert_eq!(out.v, 1.);
-    assert!(out.s < 1. && out.s > 0., "{out:?}");
+    assert_eq!(out.value, 1.);
+    assert!(out.saturation < 1. && out.saturation > 0., "{out:?}");
     assert!(serves(out.hex(), false));
 }
 
@@ -365,9 +372,9 @@ fn the_strip_is_six_ramps_that_meet_end_to_end() {
         assert_eq!(ramp.angle, 90.);
         let stop = |at: usize| {
             Hsv {
-                h: at as f32 / 6.,
-                s: 1.,
-                v: 1.,
+                hue: at as f32 / 6.,
+                saturation: 1.,
+                value: 1.,
             }
             .hex()
             .colour()

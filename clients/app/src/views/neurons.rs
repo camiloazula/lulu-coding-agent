@@ -116,9 +116,8 @@ enum PaintOp {
 type Drift = [At; 3];
 
 /// Each depth's drift from `field`, to the nearest [`DRIFT_STEP`].
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn drift_of(field: &NeuronField) -> Drift {
-    let near = |v: f32| (v / DRIFT_STEP).round() * DRIFT_STEP;
+    let near = |offset: f32| (offset / DRIFT_STEP).round() * DRIFT_STEP;
     std::array::from_fn(|depth| {
         let [x, y] = field.drift(depth);
         [near(x), near(y)]
@@ -163,7 +162,6 @@ impl Resting {
     /// What to paint in `bounds`: the ground, then each depth's cells moved
     /// by its drift. The cells are built for the size rounded up to [`STEP`],
     /// from the same field the light runs on.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn scene(&mut self, bounds: Bounds<Pixels>, look: NeuronColours) -> Vec<PaintOp> {
         let built = (
             stepped(bounds.size.width.as_f32()),
@@ -175,7 +173,9 @@ impl Resting {
             .is_none_or(|(was, size, _)| *was != look || *size != built)
         {
             let field = NeuronField::new(built.0, built.1);
-            let layers = (0..DEPTHS.len()).map(|d| layer(&field, d, look)).collect();
+            let layers = (0..DEPTHS.len())
+                .map(|depth| layer(&field, depth, look))
+                .collect();
             self.layers = Some((look, built, layers));
             self.builds += 1;
         }
@@ -491,36 +491,35 @@ impl Render for Neurons {
 }
 
 /// Depth `depth`'s resting cells in `look`.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn layer(field: &NeuronField, depth: usize, look: NeuronColours) -> CellLayer {
-    let d = DEPTHS[depth];
-    let strength = d.alpha * PRESENCE;
+    let style = DEPTHS[depth];
+    let strength = style.alpha * PRESENCE;
     let neurons = field.neurons.iter().filter(|n| n.depth == depth);
-    let fibres = field.fibres.iter().filter(|f| f.depth == depth);
+    let fibres = field.fibres.iter().filter(|fibre| fibre.depth == depth);
     let rim = shape(
         fibres.clone().map(|fibre| fibre.triangles(0.)),
         neurons.clone().map(|n| body(n.at, n.radius, n.turn, 0.)),
     );
-    let body_shape = if d.edge > 0. {
+    let body_shape = if style.edge > 0. {
         shape(
             // Inside the fibres only for the near cells: on the others it would
             // not show, and would double what a frame draws.
             fibres
                 .filter(|fibre| !fibre.is_axon() && depth + 1 == DEPTHS.len())
-                .map(|fibre| fibre.triangles(d.edge)),
+                .map(|fibre| fibre.triangles(style.edge)),
             neurons
                 .clone()
-                .map(|n| body(n.at, n.radius, n.turn, d.edge)),
+                .map(|n| body(n.at, n.radius, n.turn, style.edge)),
         )
     } else {
         Vec::new()
     };
     let mut marks = Vec::new();
-    if d.edge > 0. {
+    if style.edge > 0. {
         let nucleus = look.nucleus((if look.dark { 0.3 } else { 0.23 }) * strength);
         let shine = look.shine((if look.dark { 0.28 } else { 0.6 }) * strength);
         for n in neurons {
-            let inner = n.radius - d.edge;
+            let inner = n.radius - style.edge;
             marks.push(CellMark {
                 at: [n.at[0] - inner * 0.3, n.at[1] - inner * 0.35],
                 radius: inner * 1.1,
@@ -540,9 +539,9 @@ fn layer(field: &NeuronField, depth: usize, look: NeuronColours) -> CellLayer {
     }
     CellLayer {
         rim,
-        rim_colour: look.cells(d.rim * strength),
+        rim_colour: look.cells(style.rim * strength),
         body: body_shape,
-        body_colour: look.cells(d.body * strength),
+        body_colour: look.cells(style.body * strength),
         marks,
     }
 }
@@ -568,7 +567,6 @@ fn body(at: At, radius: f32, turn: f32, inset: f32) -> Vec<At> {
 /// Fibres as triangles and bodies as convex polygons, as one solid shape:
 /// its triangles are drawn as they are, with no tessellation, and where they
 /// overlap it does not show, since the colour is solid. Empty, no shape.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn shape(
     fibres: impl Iterator<Item = Vec<[At; 3]>>,
     bodies: impl Iterator<Item = Vec<At>>,
@@ -580,11 +578,18 @@ fn shape(
     let Some(first) = triangles.first() else {
         return Vec::new();
     };
-    let p = |a: At| point(px(a[0]), px(a[1]));
+    let to_point = |spot: At| point(px(spot[0]), px(spot[1]));
     let solid = point(0., 1.);
-    let mut path = Path::new(p(first[0]));
-    for [a, b, c] in triangles {
-        path.push_triangle((p(a), p(b), p(c)), (solid, solid, solid));
+    let mut path = Path::new(to_point(first[0]));
+    for [first_corner, second_corner, third_corner] in triangles {
+        path.push_triangle(
+            (
+                to_point(first_corner),
+                to_point(second_corner),
+                to_point(third_corner),
+            ),
+            (solid, solid, solid),
+        );
     }
     vec![path]
 }
@@ -604,9 +609,8 @@ fn moved(path: &Path<Pixels>, by: Point<Pixels>) -> Path<Pixels> {
     path
 }
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn at(p: At, by: Point<Pixels>) -> Point<Pixels> {
-    by + point(px(p[0]), px(p[1]))
+fn at(spot: At, by: Point<Pixels>) -> Point<Pixels> {
+    by + point(px(spot[0]), px(spot[1]))
 }
 
 /// One depth's resting cells, moved by `by`.
@@ -630,7 +634,6 @@ fn paint_layer(ops: &mut Vec<PaintOp>, layer: &CellLayer, by: Point<Pixels>) {
 /// One depth's light, moved by `by`: the fibres a signal crossed, the
 /// signals with their streaks, the flashes at dendrites' ends, and the
 /// bodies that fired.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn paint_light(
     ops: &mut Vec<PaintOp>,
     field: &NeuronField,
@@ -638,22 +641,22 @@ fn paint_light(
     by: Point<Pixels>,
     look: NeuronColours,
 ) {
-    let d = DEPTHS[depth];
+    let style = DEPTHS[depth];
     let glow = glow(look, depth);
     let hot = if look.dark { 0.4 } else { 0.75 };
     for fibre in field
         .fibres
         .iter()
-        .filter(|f| f.depth == depth && f.heat > 0.03)
+        .filter(|fibre| fibre.depth == depth && fibre.heat > 0.03)
     {
-        let mut line = PathBuilder::stroke(px(d.line));
+        let mut line = PathBuilder::stroke(px(style.line));
         let mut points = fibre.points.iter();
         let Some(first) = points.next() else {
             continue;
         };
         line.move_to(at(*first, by));
-        for p in points {
-            line.line_to(at(*p, by));
+        for point in points {
+            line.line_to(at(*point, by));
         }
         if let Ok(line) = line.build() {
             ops.push(PaintOp::Shape(line, look.halo(fibre.heat * hot * glow)));
@@ -663,36 +666,48 @@ fn paint_light(
     for pulse in field
         .pulses
         .iter()
-        .filter(|p| field.fibres[p.fibre].depth == depth)
+        .filter(|pulse| field.fibres[pulse.fibre].depth == depth)
     {
         let fibre = &field.fibres[pulse.fibre];
-        let s = pulse.strength;
+        let strength = pulse.strength;
         for step in 1..=8 {
-            let back = pulse.at - step as f32 * d.bead * 2.5;
+            let back = pulse.at - step as f32 * style.bead * 2.5;
             if back < 0. {
                 break;
             }
             let fade = 1. - step as f32 / 9.;
             ops.push(PaintOp::Dot(
                 at(fibre.point_at(back), by),
-                f32::midpoint(d.bead * 1.7 * fade, 0.4),
-                look.halo(fade * fade * s * glow * trail),
+                f32::midpoint(style.bead * 1.7 * fade, 0.4),
+                look.halo(fade * fade * strength * glow * trail),
             ));
         }
         let centre = at(fibre.point_at(pulse.at), by);
-        ops.push(PaintOp::Glow(centre, d.halo, look.halo(head * s * glow)));
-        ops.push(PaintOp::Dot(centre, d.bead, look.core(s * 1.2 * glow)));
-    }
-    let flash = if look.dark { 0.7 } else { 0.85 };
-    for spark in field.sparks.iter().filter(|s| s.depth == depth) {
-        let centre = at(spark.at, by);
-        let s = spark.strength;
         ops.push(PaintOp::Glow(
             centre,
-            d.halo * (0.7 + s),
-            look.halo(flash * s * glow),
+            style.halo,
+            look.halo(head * strength * glow),
         ));
-        ops.push(PaintOp::Dot(centre, d.bead * 0.9, look.core(s * glow)));
+        ops.push(PaintOp::Dot(
+            centre,
+            style.bead,
+            look.core(strength * 1.2 * glow),
+        ));
+    }
+    let flash = if look.dark { 0.7 } else { 0.85 };
+    for spark in field.sparks.iter().filter(|spark| spark.depth == depth) {
+        let centre = at(spark.at, by);
+        let strength = spark.strength;
+        ops.push(PaintOp::Glow(
+            centre,
+            style.halo * (0.7 + strength),
+            look.halo(flash * strength * glow),
+        ));
+        ops.push(PaintOp::Dot(
+            centre,
+            style.bead * 0.9,
+            look.core(strength * glow),
+        ));
     }
     let (halo, core) = if look.dark { (0.55, 0.85) } else { (0.7, 0.7) };
     for n in field
@@ -703,7 +718,7 @@ fn paint_light(
         let centre = at(n.at, by);
         ops.push(PaintOp::Glow(
             centre,
-            n.radius * 2.4 + d.halo * n.lit,
+            n.radius * 2.4 + style.halo * n.lit,
             look.halo(n.lit * halo * glow),
         ));
         ops.push(PaintOp::Glow(

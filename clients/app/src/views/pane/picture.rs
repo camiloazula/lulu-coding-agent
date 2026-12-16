@@ -16,14 +16,13 @@ use crate::theme::{self, Tokens, Type as _};
 use crate::views::SessionView;
 
 /// The tab's body while an image is open.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn tab(
     session_view: &mut SessionView,
     picture: &Picture,
-    t: &Tokens,
+    tokens: &Tokens,
     cx: &mut Context<SessionView>,
 ) -> AnyElement {
-    let t = *t;
+    let tokens = *tokens;
     let slot = session_view
         .transcript
         .pictures()
@@ -43,14 +42,14 @@ pub(super) fn tab(
         CachedPicture::Decoding => (
             "decoding".to_string(),
             div()
-                .text_color(t.muted)
+                .text_color(tokens.muted)
                 .child("Decoding…")
                 .into_any_element(),
         ),
         CachedPicture::Failed(why) => (
             why.clone(),
             div()
-                .text_color(t.err)
+                .text_color(tokens.err)
                 .child(format!("This image can't be shown: {why}"))
                 .into_any_element(),
         ),
@@ -76,15 +75,21 @@ pub(super) fn tab(
                 .px(px(16.))
                 .py(px(12.))
                 .border_b_1()
-                .border_color(t.line)
-                .slot(theme::TextRole::Ui, &t)
-                .child(div().flex_none().strong().text_color(t.text).child("Image"))
+                .border_color(tokens.line)
+                .slot(theme::TextRole::Ui, &tokens)
+                .child(
+                    div()
+                        .flex_none()
+                        .strong()
+                        .text_color(tokens.text)
+                        .child("Image"),
+                )
                 .child(
                     div()
                         .flex_1()
                         .min_w_0()
                         .truncate()
-                        .text_color(t.hint)
+                        .text_color(tokens.hint)
                         .child(meta),
                 ),
         )
@@ -96,9 +101,9 @@ pub(super) fn tab(
                     .aria_value(state)
                     .size_full()
                     .overflow_y_scroll()
-                    .bg(t.bg)
+                    .bg(tokens.bg)
                     .border_1()
-                    .border_color(t.line)
+                    .border_color(tokens.line)
                     .rounded(px(4.))
                     .p(px(8.))
                     .child(shown),

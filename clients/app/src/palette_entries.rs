@@ -129,7 +129,6 @@ pub struct PaletteRow {
 impl PaletteEntry {
     /// A command's row.
     #[must_use]
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn command(builtin: Builtin) -> Self {
         Self {
             group: PaletteGroup::Commands,
@@ -137,7 +136,11 @@ impl PaletteEntry {
             label: menus::command_name(builtin),
             key: keymap::command_key(builtin),
             description: builtin.description().to_string(),
-            aliases: builtin.aliases().iter().map(|a| (*a).to_string()).collect(),
+            aliases: builtin
+                .aliases()
+                .iter()
+                .map(|alias| (*alias).to_string())
+                .collect(),
             value: String::new(),
             words: format!("{} {}", builtin.description(), builtin.keywords().join(" ")),
             archived: false,
@@ -224,11 +227,14 @@ impl PaletteEntry {
                 .any(|name| bare(name) == query)
     }
 
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn row(&self, hits: Vec<usize>, quote: Option<String>) -> PaletteRow {
         let mut description = self.description.clone();
         if !self.aliases.is_empty() && matches!(self.target, PaletteTarget::Command(_)) {
-            let aliases: Vec<String> = self.aliases.iter().map(|a| format!("/{a}")).collect();
+            let aliases: Vec<String> = self
+                .aliases
+                .iter()
+                .map(|alias| format!("/{alias}"))
+                .collect();
             let _ = write!(description, "{FACT_SEPARATOR}alias: {}", aliases.join(", "));
         }
         if let Some(quote) = quote {

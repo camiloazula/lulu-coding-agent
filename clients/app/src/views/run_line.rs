@@ -190,13 +190,12 @@ impl Default for RunLine {
 }
 
 impl Render for RunLine {
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.renders += 1;
-        let t = *tokens(cx);
+        let tokens = *tokens(cx);
         let Some(front) = self.front.as_ref().and_then(WeakEntity::upgrade) else {
             self.shown = RunLineLook::Nothing;
-            return line(RunLineLook::Nothing, 0, &t);
+            return line(RunLineLook::Nothing, 0, &tokens);
         };
         let (signal, moving, elapsed, still, goes_out) = {
             let session_view = front.read(cx);
@@ -231,32 +230,30 @@ impl Render for RunLine {
             // session's: the line is mounted cached beside it.
             window.request_animation_frame();
         }
-        line(look, elapsed, &t)
+        line(look, elapsed, &tokens)
     }
 }
 
 /// The line, named for a test that reads where it is.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn line(look: RunLineLook, elapsed: u64, t: &Tokens) -> gpui_kit::AnyElement {
+fn line(look: RunLineLook, elapsed: u64, tokens: &Tokens) -> gpui_kit::AnyElement {
     div()
         .id("run-line")
         .test_support()
         .size_full()
-        .child(paint(look, elapsed, t))
+        .child(paint(look, elapsed, tokens))
         .into_any_element()
 }
 
 /// The line as drawn: nothing, a full-width colour, or the band at `elapsed`.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn paint(look: RunLineLook, elapsed: u64, t: &Tokens) -> gpui_kit::AnyElement {
+fn paint(look: RunLineLook, elapsed: u64, tokens: &Tokens) -> gpui_kit::AnyElement {
     let full = |colour| div().size_full().bg(colour).into_any_element();
     match look {
         RunLineLook::Nothing => div().size_full().into_any_element(),
-        RunLineLook::Still => full(t.still_line()),
-        RunLineLook::Waiting => full(t.warn),
-        RunLineLook::Failed => full(t.err),
+        RunLineLook::Still => full(tokens.still_line()),
+        RunLineLook::Waiting => full(tokens.warn),
+        RunLineLook::Failed => full(tokens.err),
         RunLineLook::Band => {
-            let pieces = t.running_band();
+            let pieces = tokens.running_band();
             canvas(
                 |_, _, _| {},
                 move |bounds, (), window, _| {

@@ -1015,7 +1015,6 @@ impl SessionView {
 }
 
 /// The pane, drawn: `beside` the transcript at 480 px, or in its place.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn render(
     session_view: &mut SessionView,
     window: &mut Window,
@@ -1023,7 +1022,7 @@ pub(super) fn render(
     beside: bool,
 ) -> impl IntoElement {
     super::transcript::keep_current(session_view, cx);
-    let t = *tokens(cx);
+    let tokens = *tokens(cx);
     let running = session_view.conversation.running_calls();
     let tick = session_view.ticker().tick();
     let on_steps = session_view.pane.tab == Tab::Steps;
@@ -1032,15 +1031,15 @@ pub(super) fn render(
 
     let body: AnyElement =
         if let Some(shown) = session_view.pane.picture.clone().filter(|_| on_steps) {
-            picture::tab(session_view, &shown, &t, cx)
+            picture::tab(session_view, &shown, &tokens, cx)
         } else if session_view.pane.tab == Tab::Terminal {
             terminal::tab(session_view.pane.terminal.as_ref())
         } else if session_view.pane.tab == Tab::Files {
-            file::tab(session_view, window, &t, cx)
+            file::tab(session_view, window, &tokens, cx)
         } else if on_steps {
-            steps::tab(session_view, &running, tick, &t, window, cx)
+            steps::tab(session_view, &running, tick, &tokens, window, cx)
         } else {
-            changes::tab(session_view, window, &t, cx)
+            changes::tab(session_view, window, &tokens, cx)
         };
     if on_steps && !session_view.pane.opened() {
         session_view.pane.ensure_find(window, cx);
@@ -1060,7 +1059,7 @@ pub(super) fn render(
             let (before, after) = session_view.neighbours(&shown);
             (before.is_some(), after.is_some())
         });
-    let toolbar = tabs::toolbar(session_view, around, &t, cx);
+    let toolbar = tabs::toolbar(session_view, around, &tokens, cx);
 
     v_flex()
         .id("pane")
@@ -1090,9 +1089,9 @@ pub(super) fn render(
         })
         .when(!beside, |pane| pane.flex_1().min_w_0())
         .h_full()
-        .bg(t.sunk)
-        .when(beside, |pane| pane.border_l_1().border_color(t.line))
-        .slot(TextRole::Ui, &t)
+        .bg(tokens.sunk)
+        .when(beside, |pane| pane.border_l_1().border_color(tokens.line))
+        .slot(TextRole::Ui, &tokens)
         .children(beside.then(|| {
             // The edge: held and dragged, it sets the pane's width; a double
             // click puts it back to its own, as the sidebar's edge does.
@@ -1121,7 +1120,7 @@ pub(super) fn render(
             session_view.pane.tab,
             [step_count, change_count, session_view.pane.files.len()],
             session_view.pane_room(window) - if beside { 1. } else { 0. },
-            &t,
+            &tokens,
             window,
             cx,
         ))
@@ -1130,14 +1129,13 @@ pub(super) fn render(
 }
 
 /// A line of muted words in the pane's body: an empty tab says why.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(super) fn empty(words: impl Into<SharedString>, t: &Tokens) -> AnyElement {
+pub(super) fn empty(words: impl Into<SharedString>, tokens: &Tokens) -> AnyElement {
     div()
         .id("pane-empty")
         .test_support()
         .px(px(16.))
         .py(px(16.))
-        .text_color(t.muted)
+        .text_color(tokens.muted)
         .child(words.into())
         .into_any_element()
 }

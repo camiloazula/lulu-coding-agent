@@ -160,15 +160,14 @@ impl Rng {
     }
 
     /// A number in `0..1`.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn unit(&mut self) -> f32 {
         // SplitMix64.
         self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
-        let mut z = self.0;
-        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-        z ^= z >> 31;
-        (z >> 40) as f32 / (1_u64 << 24) as f32
+        let mut mixed = self.0;
+        mixed = (mixed ^ (mixed >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        mixed = (mixed ^ (mixed >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        mixed ^= mixed >> 31;
+        (mixed >> 40) as f32 / (1_u64 << 24) as f32
     }
 
     /// A number in `0..n`.
@@ -243,7 +242,6 @@ impl Fibre {
 
     /// Where it is `distance` along.
     #[must_use]
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn point_at(&self, distance: f32) -> At {
         let Some(&first) = self.points.first() else {
             return [0., 0.];
@@ -262,8 +260,11 @@ impl Fibre {
         } else {
             0.
         };
-        let (a, b) = (self.points[at - 1], self.points[at]);
-        [a[0] + (b[0] - a[0]) * share, a[1] + (b[1] - a[1]) * share]
+        let (before, after) = (self.points[at - 1], self.points[at]);
+        [
+            before[0] + (after[0] - before[0]) * share,
+            before[1] + (after[1] - before[1]) * share,
+        ]
     }
 
     /// Its outline, as a closed polygon, `inset` in from its edge on every
@@ -272,7 +273,6 @@ impl Fibre {
     /// same way, so overlapping outlines fill as one. Where it is thinner
     /// than twice the inset it stops; one with nothing left is empty.
     #[must_use]
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn outline(&self, inset: f32) -> Vec<At> {
         let half: Vec<f32> = self
             .widths
@@ -286,9 +286,9 @@ impl Fibre {
         }
         let points = &self.points[..count];
         let normal = |at: usize| {
-            let a = points[at.saturating_sub(1)];
-            let b = points[(at + 1).min(count - 1)];
-            let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+            let before = points[at.saturating_sub(1)];
+            let after = points[(at + 1).min(count - 1)];
+            let (dx, dy) = (after[0] - before[0], after[1] - before[1]);
             let norm = dx.hypot(dy).max(1e-4);
             [-dy / norm, dx / norm]
         };
@@ -354,10 +354,9 @@ fn ribbon(outline: &[At], end_points: usize) -> Vec<[At; 3]> {
 }
 
 /// A convex polygon as triangles from its first point.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn fan(triangles: &mut Vec<[At; 3]>, polygon: &[At]) {
-    for k in 1..polygon.len().saturating_sub(1) {
-        triangles.push([polygon[0], polygon[k], polygon[k + 1]]);
+    for corner in 1..polygon.len().saturating_sub(1) {
+        triangles.push([polygon[0], polygon[corner], polygon[corner + 1]]);
     }
 }
 
@@ -479,7 +478,6 @@ impl NeuronField {
 
     /// Each cell's dendrites: wide where they leave the body, then wandering,
     /// thinning and forking.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn grow_dendrites(&mut self) {
         for at in 0..self.neurons.len() {
             let (depth, centre, radius, turn) = {
@@ -488,9 +486,10 @@ impl NeuronField {
             };
             let mut rng = Rng::new(self.neurons[at].seed ^ 0xD3D7_17E5);
             let count = 3 + depth + rng.below(3);
-            for k in 0..count {
+            for branch in 0..count {
                 let angle = turn
-                    + (k as f32 + (rng.unit() - 0.5) * 0.6) * std::f32::consts::TAU / count as f32;
+                    + (branch as f32 + (rng.unit() - 0.5) * 0.6) * std::f32::consts::TAU
+                        / count as f32;
                 let length = radius
                     * if depth == 2 {
                         5. + rng.unit() * 4.5
@@ -567,7 +566,6 @@ impl NeuronField {
 
     /// Each cell's axons: a thin, winding fibre to one or two of the nearest
     /// cells at its depth.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn grow_axons(&mut self) {
         for from in 0..self.neurons.len() {
             let (depth, centre, radius) = {
@@ -582,7 +580,7 @@ impl NeuronField {
                 .filter(|(to, n)| *to != from && n.depth == depth)
                 .map(|(to, n)| ((n.at[0] - centre[0]).hypot(n.at[1] - centre[1]), to))
                 .collect();
-            near.sort_by(|a, b| a.0.total_cmp(&b.0));
+            near.sort_by(|first, second| first.0.total_cmp(&second.0));
             let count = (1 + usize::from(rng.unit() < 0.5)).min(near.len());
             let axon = DEPTHS[depth].axon;
             for &(distance, to) in &near[..count] {
@@ -679,7 +677,6 @@ impl NeuronField {
 
     /// The cell whose body is nearest `point`, if one is within `reach` of it.
     #[must_use]
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn nearest(&self, point: At, reach: f32) -> Option<usize> {
         self.neurons
             .iter()
@@ -691,7 +688,7 @@ impl NeuronField {
                 )
             })
             .filter(|(_, gap)| *gap < reach)
-            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .min_by(|first, second| first.1.total_cmp(&second.1))
             .map(|(at, _)| at)
     }
 
@@ -741,13 +738,12 @@ impl NeuronField {
 
     /// How far depth `depth` has drifted from its place now.
     #[must_use]
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn drift(&self, depth: usize) -> At {
         let reach = DEPTHS[depth].drift;
-        let d = depth as f32;
+        let depth_f = depth as f32;
         [
-            (self.clock * 0.07 + d * 2.1).sin() * reach,
-            (self.clock * 0.055 + d * 1.3).cos() * reach,
+            (self.clock * 0.07 + depth_f * 2.1).sin() * reach,
+            (self.clock * 0.055 + depth_f * 1.3).cos() * reach,
         ]
     }
 

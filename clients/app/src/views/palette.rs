@@ -212,8 +212,7 @@ impl Palette {
 
 /// `text` with the characters at `hits` (indices of characters) in `accent`
 /// and bold.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(in crate::views) fn marked(text: &str, hits: &[usize], t: &Tokens) -> StyledText {
+pub(in crate::views) fn marked(text: &str, hits: &[usize], tokens: &Tokens) -> StyledText {
     let starts: Vec<usize> = text.char_indices().map(|(at, _)| at).collect();
     let mut ranges: Vec<Range<usize>> = Vec::new();
     for hit in hits {
@@ -230,7 +229,7 @@ pub(in crate::views) fn marked(text: &str, hits: &[usize], t: &Tokens) -> Styled
         (
             range,
             HighlightStyle {
-                color: Some(t.accent),
+                color: Some(tokens.accent),
                 font_weight: Some(STRONG),
                 ..HighlightStyle::default()
             },
@@ -239,65 +238,62 @@ pub(in crate::views) fn marked(text: &str, hits: &[usize], t: &Tokens) -> Styled
 }
 
 /// One row of the list: the name with its key, the description, the value.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn row_content(row: &PaletteRow, t: &Tokens) -> impl IntoElement {
+fn row_content(row: &PaletteRow, tokens: &Tokens) -> impl IntoElement {
     h_flex()
         .flex_1()
         .min_w_0()
         .gap(px(10.))
-        .slot(TextRole::Ui, t)
+        .slot(TextRole::Ui, tokens)
         .child(
             h_flex()
                 .flex_none()
                 .min_w(px(180.))
                 .gap(px(8.))
                 .strong()
-                .text_color(t.text)
-                .child(marked(&row.label, &row.hits, t))
-                .children(row.key.clone().map(|key| keycap(key, t, false))),
+                .text_color(tokens.text)
+                .child(marked(&row.label, &row.hits, tokens))
+                .children(row.key.clone().map(|key| keycap(key, tokens, false))),
         )
         .child(
             div()
                 .flex_1()
                 .min_w_0()
                 .line_clamp(2)
-                .text_color(t.muted)
+                .text_color(tokens.muted)
                 .child(row.description.clone()),
         )
         .child(
             div()
                 .flex_none()
-                .slot(TextRole::Meta, t)
-                .text_color(t.hint)
+                .slot(TextRole::Meta, tokens)
+                .text_color(tokens.hint)
                 .child(row.value.clone()),
         )
 }
 
 /// The filter above the list: a search icon in `hint`, then the text at
 /// [`FILTER_SIZE`] and the placeholder in `hint` after the caret.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn filter_row(input: &Entity<InputState>, t: &Tokens) -> impl IntoElement {
+fn filter_row(input: &Entity<InputState>, tokens: &Tokens) -> impl IntoElement {
     h_flex()
         .id("palette-filter")
         .test_support()
         .flex_none()
-        .h(px(filter_height(t.size)))
+        .h(px(filter_height(tokens.size)))
         .px(px(14.))
         .border_b_1()
-        .border_color(t.line)
+        .border_color(tokens.line)
         .child(
             Input::new(input)
-                .prefix(Chrome::Search.painted(t.hint))
+                .prefix(Chrome::Search.painted(tokens.hint))
                 .appearance(false)
                 .bordered(false)
                 .p_0()
-                .slot(TextRole::Filter, t),
+                .slot(TextRole::Filter, tokens),
         )
 }
 
 /// The keys row under the list: the palette's own keys, from the keymap.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn keys_row(t: &Tokens) -> impl IntoElement {
+fn keys_row(tokens: &Tokens) -> impl IntoElement {
     h_flex()
         .id("palette-keys")
         .test_support()
@@ -306,9 +302,9 @@ fn keys_row(t: &Tokens) -> impl IntoElement {
         .px(px(14.))
         .gap(px(18.))
         .border_t_1()
-        .border_color(t.line)
-        .slot(TextRole::Meta, t)
-        .text_color(t.hint)
+        .border_color(tokens.line)
+        .slot(TextRole::Meta, tokens)
+        .text_color(tokens.hint)
         .children(
             BINDINGS
                 .iter()
@@ -319,8 +315,8 @@ fn keys_row(t: &Tokens) -> impl IntoElement {
                         .child(
                             div()
                                 .strong()
-                                .slot(TextRole::Meta, t)
-                                .text_color(t.text)
+                                .slot(TextRole::Meta, tokens)
+                                .text_color(tokens.text)
                                 .child(binding.label()),
                         )
                         .child(binding.word().to_lowercase())
@@ -329,9 +325,8 @@ fn keys_row(t: &Tokens) -> impl IntoElement {
 }
 
 impl Render for Palette {
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let t = *tokens(cx);
+        let tokens = *tokens(cx);
         let whens = &self.whens;
         let (rows, focus) = matching(
             &self.entries,
@@ -353,9 +348,9 @@ impl Render for Palette {
                 items.push(CommandItem::new().disabled(true).child(move |_, _| {
                     div()
                         .pt(px(4.))
-                        .slot(TextRole::Meta, &t)
+                        .slot(TextRole::Meta, &tokens)
                         .strong()
-                        .text_color(t.hint)
+                        .text_color(tokens.hint)
                         .child(heading)
                 }));
                 item_rows.push(None);
@@ -364,7 +359,7 @@ impl Render for Palette {
                 focus_item = items.len();
             }
             let row = row.clone();
-            items.push(CommandItem::new().child(move |_, _| row_content(&row, &t)));
+            items.push(CommandItem::new().child(move |_, _| row_content(&row, &tokens)));
             item_rows.push(Some(at));
         }
         self.shown = rows;
@@ -422,23 +417,23 @@ impl Render for Palette {
         };
         let input = self.input.clone();
         let close = cx.listener(|_, _, _, cx| cx.emit(PaletteEvent::Close));
-        let panel = shell("palette-panel", WIDTH, &t).test_support().child(
+        let panel = shell("palette-panel", WIDTH, &tokens).test_support().child(
             Command::new(&self.state)
                 .filterable(false)
                 .searchable(false)
                 .bordered(false)
-                .header(move |_, _, _| filter_row(&input, &t))
+                .header(move |_, _, _| filter_row(&input, &tokens))
                 .max_h(px(LIST_HEIGHT))
                 .items(items)
                 .on_confirm(on_confirm)
                 .on_cancel(on_cancel)
-                .footer(move |_, _, _| keys_row(&t)),
+                .footer(move |_, _, _| keys_row(&tokens)),
         );
         overlay(
             "palette",
-            PanelAnchor::Steady(tallest(t.size)),
+            PanelAnchor::Steady(tallest(tokens.size)),
             panel,
-            &t,
+            &tokens,
             window,
             close,
         )

@@ -21,11 +21,10 @@ const SEARCH: u32 = 24;
 /// turn round the strip (0 and 1 are both red), saturation runs left to right
 /// and value bottom to top on the square.
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub struct Hsv {
-    pub h: f32,
-    pub s: f32,
-    pub v: f32,
+    pub hue: f32,
+    pub saturation: f32,
+    pub value: f32,
 }
 
 impl Hsv {
@@ -49,9 +48,9 @@ impl Hsv {
         };
         let top = f32::from(top);
         Self {
-            h: sector / 6.,
-            s: if top == 0. { 0. } else { spread / top },
-            v: top / 255.,
+            hue: sector / 6.,
+            saturation: if top == 0. { 0. } else { spread / top },
+            value: top / 255.,
         }
     }
 
@@ -59,9 +58,9 @@ impl Hsv {
     #[must_use]
     pub fn hex(self) -> Hex {
         let Self {
-            h: hue,
-            s: saturation,
-            v: value,
+            hue,
+            saturation,
+            value,
         } = self;
         let at = |channel: f32| {
             let place = (channel + hue.rem_euclid(1.) * 6.) % 6.;
@@ -81,13 +80,17 @@ impl Hsv {
         }
         let to = Self::of(hex);
         Self {
-            h: if to.s == 0. || to.v == 0. {
-                self.h
+            hue: if to.saturation == 0. || to.value == 0. {
+                self.hue
             } else {
-                to.h
+                to.hue
             },
-            s: if to.v == 0. { self.s } else { to.s },
-            v: to.v,
+            saturation: if to.value == 0. {
+                self.saturation
+            } else {
+                to.saturation
+            },
+            value: to.value,
         }
     }
 
@@ -97,8 +100,8 @@ impl Hsv {
     #[must_use]
     pub fn at_square(self, x: f32, y: f32) -> Self {
         Self {
-            s: x.clamp(0., 1.),
-            v: 1. - y.clamp(0., 1.),
+            saturation: x.clamp(0., 1.),
+            value: 1. - y.clamp(0., 1.),
             ..self
         }
     }
@@ -108,7 +111,7 @@ impl Hsv {
     #[must_use]
     pub fn at_strip(self, x: f32) -> Self {
         Self {
-            h: x.clamp(0., 1.),
+            hue: x.clamp(0., 1.),
             ..self
         }
     }
@@ -118,9 +121,9 @@ impl Hsv {
     #[must_use]
     pub fn nudged(self, ds: f32, dv: f32, dh: f32) -> Self {
         Self {
-            h: (self.h + dh).clamp(0., 1.),
-            s: (self.s + ds).clamp(0., 1.),
-            v: (self.v + dv).clamp(0., 1.),
+            hue: (self.hue + dh).clamp(0., 1.),
+            saturation: (self.saturation + ds).clamp(0., 1.),
+            value: (self.value + dv).clamp(0., 1.),
         }
     }
 
@@ -131,7 +134,6 @@ impl Hsv {
     /// edge towards white, which always serves. The hue stays. What comes out
     /// serves as the `#rrggbb` it draws as.
     #[must_use]
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn served(self, dark: bool) -> Self {
         let fits = |at: Self| serves(at.hex(), dark);
         if fits(self) {
@@ -151,14 +153,18 @@ impl Hsv {
             }
             line(good)
         };
-        let up = |v: f32| Self { v, ..self };
-        let left = |s: f32| Self { s, v: 1., ..self };
+        let up = |value: f32| Self { value, ..self };
+        let left = |saturation: f32| Self {
+            saturation,
+            value: 1.,
+            ..self
+        };
         if dark {
-            nearest(&up, self.v, 0.)
+            nearest(&up, self.value, 0.)
         } else if fits(up(1.)) {
-            nearest(&up, self.v, 1.)
+            nearest(&up, self.value, 1.)
         } else {
-            nearest(&left, self.s, 0.)
+            nearest(&left, self.saturation, 0.)
         }
     }
 }
@@ -235,9 +241,9 @@ pub fn strip() -> [Background; 6] {
 #[must_use]
 pub fn pure(hue: f32) -> Colour {
     Hsv {
-        h: hue,
-        s: 1.,
-        v: 1.,
+        hue,
+        saturation: 1.,
+        value: 1.,
     }
     .hex()
     .colour()

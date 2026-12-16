@@ -53,12 +53,11 @@ pub(super) enum PanelAnchor {
 /// is never taller than the window less a margin, and its list is the part
 /// that scrolls. The scrim blocks what is under it, and a press on it is
 /// `close`. The caller adds the panel's key context, its focus and its rows.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn overlay(
     id: &'static str,
     place: PanelAnchor,
     panel: impl IntoElement,
-    t: &Tokens,
+    tokens: &Tokens,
     window: &Window,
     close: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
@@ -83,7 +82,7 @@ pub(super) fn overlay(
                 .test_support()
                 .absolute()
                 .inset_0()
-                .bg(t.scrim)
+                .bg(tokens.scrim)
                 // Nothing under the scrim is pressed through it: a press on
                 // the tray where a fact is closes the overlay and goes no
                 // further.
@@ -99,28 +98,30 @@ pub(super) fn overlay(
 
 /// The panel of an overlay: a column `width` wide that gives way, list
 /// first, when the workspace is shorter than its rows.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(super) fn shell(id: &'static str, width: f32, t: &Tokens) -> gpui_kit::Stateful<gpui_kit::Div> {
+pub(super) fn shell(
+    id: &'static str,
+    width: f32,
+    tokens: &Tokens,
+) -> gpui_kit::Stateful<gpui_kit::Div> {
     v_flex()
         .id(id)
         .w(px(width))
         .max_h_full()
-        .bg(t.surface)
+        .bg(tokens.surface)
         .border_1()
-        .border_color(t.hint)
+        .border_color(tokens.hint)
         .rounded(px(10.))
-        .shadow(drop_shadow(t))
+        .shadow(drop_shadow(tokens))
         .overflow_hidden()
         .occlude()
-        .slot(TextRole::Ui, t)
+        .slot(TextRole::Ui, tokens)
 }
 
 /// The shadow every overlay's panel casts, the sheet of Settings and Help
 /// too.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(super) fn drop_shadow(t: &Tokens) -> Vec<BoxShadow> {
+pub(super) fn drop_shadow(tokens: &Tokens) -> Vec<BoxShadow> {
     vec![BoxShadow {
-        color: t.shadow(),
+        color: tokens.shadow(),
         offset: point(px(0.), px(20.)),
         blur_radius: px(60.),
         spread_radius: px(0.),
@@ -129,23 +130,22 @@ pub(super) fn drop_shadow(t: &Tokens) -> Vec<BoxShadow> {
 }
 
 /// The popover over the session, if one is open.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn render(
     session_view: &SessionView,
     window: &Window,
     cx: &mut Context<SessionView>,
 ) -> Option<AnyElement> {
     let open = session_view.composer.open.as_ref()?;
-    let t = *tokens(cx);
+    let tokens = *tokens(cx);
     if let Some(facts) = menu_fact(open.which) {
         // The first of its facts the tray drew.
         let drawn = session_view.composer.fact_bounds.borrow();
         let fact = facts.iter().find(|id| drawn.contains_key(*id)).copied();
         drop(drawn);
-        return Some(menu(session_view, open, fact, window, &t, cx));
+        return Some(menu(session_view, open, fact, window, &tokens, cx));
     }
     let sheet = &open.sheet;
-    let panel = shell("popover", WIDTH, &t)
+    let panel = shell("popover", WIDTH, &tokens)
         .test_support()
         .key_context("Popover")
         .track_focus(&open.focus)
@@ -154,21 +154,24 @@ pub(super) fn render(
                 session_view.popover_key(event, window, cx);
             }),
         )
-        .child(title_row(sheet, &t, cx))
-        .child(list(open, &t, cx))
-        .child(foot(sheet, &t));
+        .child(title_row(sheet, &tokens, cx))
+        .child(list(open, &tokens, cx))
+        .child(foot(sheet, &tokens));
     Some(overlay(
         "popover",
         PanelAnchor::Centre,
         panel,
-        &t,
+        &tokens,
         window,
         cx.listener(|session_view, _, window, cx| session_view.close_popover(window, cx)),
     ))
 }
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn title_row(sheet: &PopoverSheet, t: &Tokens, cx: &mut Context<SessionView>) -> impl IntoElement {
+fn title_row(
+    sheet: &PopoverSheet,
+    tokens: &Tokens,
+    cx: &mut Context<SessionView>,
+) -> impl IntoElement {
     h_flex()
         .id("popover-title")
         .flex_none()
@@ -176,24 +179,24 @@ fn title_row(sheet: &PopoverSheet, t: &Tokens, cx: &mut Context<SessionView>) ->
         .py(px(10.))
         .gap(px(10.))
         .border_b_1()
-        .border_color(t.line)
+        .border_color(tokens.line)
         .child(div().strong().child(sheet.title.clone()))
         .child(
             h_flex()
                 .flex_1()
                 .gap(px(4.))
-                .slot(TextRole::Meta, t)
-                .text_color(t.hint)
+                .slot(TextRole::Meta, tokens)
+                .text_color(tokens.hint)
                 .child(sheet.scope.words()),
         )
         .when_some(sheet.corner.clone(), |element, (label, id)| {
             element.child(
                 div()
                     .id("popover-corner")
-                    .slot(TextRole::Meta, t)
-                    .text_color(t.hint)
+                    .slot(TextRole::Meta, tokens)
+                    .text_color(tokens.hint)
                     .cursor_pointer()
-                    .hover(|style| style.text_color(t.text))
+                    .hover(|style| style.text_color(tokens.text))
                     .on_click(cx.listener(move |session_view, _, window, cx| {
                         session_view.answer_popover(Answer::Follow(id.clone()), window, cx);
                     }))
@@ -202,8 +205,7 @@ fn title_row(sheet: &PopoverSheet, t: &Tokens, cx: &mut Context<SessionView>) ->
         })
 }
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn list(open: &OpenPopover, t: &Tokens, cx: &mut Context<SessionView>) -> impl IntoElement {
+fn list(open: &OpenPopover, tokens: &Tokens, cx: &mut Context<SessionView>) -> impl IntoElement {
     let sheet = &open.sheet;
     let focused = sheet.focused().map(|row| row.id.clone());
     let mut children: Vec<AnyElement> = Vec::new();
@@ -216,9 +218,9 @@ fn list(open: &OpenPopover, t: &Tokens, cx: &mut Context<SessionView>) -> impl I
                     div()
                         .pt(px(10.))
                         .pb(px(4.))
-                        .slot(TextRole::Meta, t)
+                        .slot(TextRole::Meta, tokens)
                         .strong()
-                        .text_color(t.hint)
+                        .text_color(tokens.hint)
                         .child(heading.to_string())
                         .into_any_element(),
                 );
@@ -229,13 +231,13 @@ fn list(open: &OpenPopover, t: &Tokens, cx: &mut Context<SessionView>) -> impl I
         if is_focus {
             open.scroll.scroll_to_item(at);
         }
-        children.push(item(row, is_focus, t, cx));
+        children.push(item(row, is_focus, tokens, cx));
     }
     if children.is_empty() {
         children.push(
             div()
                 .py(px(10.))
-                .text_color(t.muted)
+                .text_color(tokens.muted)
                 .child(sheet.empty.clone())
                 .into_any_element(),
         );
@@ -254,8 +256,12 @@ fn list(open: &OpenPopover, t: &Tokens, cx: &mut Context<SessionView>) -> impl I
         .children(children)
 }
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn item(row: &PopoverRow, focused: bool, t: &Tokens, cx: &mut Context<SessionView>) -> AnyElement {
+fn item(
+    row: &PopoverRow,
+    focused: bool,
+    tokens: &Tokens,
+    cx: &mut Context<SessionView>,
+) -> AnyElement {
     let id = row.id.clone();
     let actionable = row.actionable();
     let chosen = matches!(
@@ -270,19 +276,19 @@ fn item(row: &PopoverRow, focused: bool, t: &Tokens, cx: &mut Context<SessionVie
         row.value.clone()
     };
     let value_colour = if row.failing {
-        t.err
+        tokens.err
     } else if chosen {
-        t.ok
+        tokens.ok
     } else {
-        t.hint
+        tokens.hint
     };
     // A fact's value is what you came to read.
     let described = if row.failing {
-        t.err
+        tokens.err
     } else if fact {
-        t.text
+        tokens.text
     } else {
-        t.muted
+        tokens.muted
     };
     h_flex()
         .id(SharedString::from(format!("popover-row-{}", row.id)))
@@ -292,11 +298,11 @@ fn item(row: &PopoverRow, focused: bool, t: &Tokens, cx: &mut Context<SessionVie
         .py(px(6.))
         .gap(px(10.))
         .rounded(px(4.))
-        .when(focused, |element| element.bg(t.raised))
+        .when(focused, |element| element.bg(tokens.raised))
         .when(actionable, |element| {
             element
                 .cursor_pointer()
-                .hover(|style| style.bg(t.raised))
+                .hover(|style| style.bg(tokens.raised))
                 .on_click(cx.listener(move |session_view, _, window, cx| {
                     session_view.click_popover_row(&id, window, cx);
                 }))
@@ -307,7 +313,7 @@ fn item(row: &PopoverRow, focused: bool, t: &Tokens, cx: &mut Context<SessionVie
                 .flex_none()
                 .truncate()
                 .strong()
-                .text_color(if locked { t.muted } else { t.text })
+                .text_color(if locked { tokens.muted } else { tokens.text })
                 .child(row.label.clone()),
         )
         .child(
@@ -323,7 +329,7 @@ fn item(row: &PopoverRow, focused: bool, t: &Tokens, cx: &mut Context<SessionVie
         .child(
             div()
                 .flex_none()
-                .slot(TextRole::Meta, t)
+                .slot(TextRole::Meta, tokens)
                 .text_color(value_colour)
                 .when(locked, gpui_kit::Styled::italic)
                 .child(value),
@@ -331,8 +337,7 @@ fn item(row: &PopoverRow, focused: bool, t: &Tokens, cx: &mut Context<SessionVie
         .into_any_element()
 }
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn foot(sheet: &PopoverSheet, t: &Tokens) -> impl IntoElement {
+fn foot(sheet: &PopoverSheet, tokens: &Tokens) -> impl IntoElement {
     v_flex()
         .id("popover-foot")
         .test_support()
@@ -341,12 +346,12 @@ fn foot(sheet: &PopoverSheet, t: &Tokens) -> impl IntoElement {
         .py(px(8.))
         .gap(px(6.))
         .border_t_1()
-        .border_color(t.line)
-        .slot(TextRole::Meta, t)
-        .text_color(t.hint)
+        .border_color(tokens.line)
+        .slot(TextRole::Meta, tokens)
+        .text_color(tokens.hint)
         .child(
             div()
-                .h(px(TextRole::Meta.line_at(t.size)))
+                .h(px(TextRole::Meta.line_at(tokens.size)))
                 .truncate()
                 .child(sheet.detail().map(ToString::to_string).unwrap_or_default()),
         )
@@ -360,7 +365,12 @@ fn foot(sheet: &PopoverSheet, t: &Tokens) -> impl IntoElement {
                     .map(|binding| {
                         h_flex()
                             .gap(px(4.))
-                            .child(div().strong().text_color(t.text).child(binding.label()))
+                            .child(
+                                div()
+                                    .strong()
+                                    .text_color(tokens.text)
+                                    .child(binding.label()),
+                            )
                             .child(binding.word().to_lowercase())
                     }),
             ),
@@ -463,16 +473,15 @@ impl List {
 /// (`↑↓`, `⏎`, `esc`, and letters that search the model list or jump
 /// elsewhere); a press outside closes it.
 /// The Add menu's Plugins submenu is drawn beside its row.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn menu(
     session_view: &SessionView,
     open: &OpenPopover,
     fact: Option<&'static str>,
     window: &Window,
-    t: &Tokens,
+    tokens: &Tokens,
     cx: &mut Context<SessionView>,
 ) -> AnyElement {
-    let t = *t;
+    let tokens = *tokens;
     let sheet = &open.sheet;
     let which = open.which;
     let children = rows(
@@ -481,12 +490,12 @@ fn menu(
         &open.scroll,
         open.sub.as_ref().map(|sub| sub.kind),
         &session_view.composer.fact_bounds,
-        &t,
+        &tokens,
         cx,
     );
-    let hang = hang(session_view, open, fact, window, &t);
+    let hang = hang(session_view, open, fact, window, &tokens);
     let (at, side, room) = (hang.at, hang.side, hang.room);
-    let sheet_el = panel("popover", menu_width(which), &t)
+    let sheet_el = panel("popover", menu_width(which), &tokens)
         .test_support()
         .track_focus(&open.focus)
         .on_key_down(
@@ -495,7 +504,7 @@ fn menu(
             }),
         )
         .when(sheet.filterable(), |element| {
-            element.child(search_field(sheet, &t))
+            element.child(search_field(sheet, &tokens))
         })
         // The pointer over the Add menu moves its one highlight and opens or
         // keeps its submenu.
@@ -554,7 +563,7 @@ fn menu(
             sub,
             side,
             window.viewport_size().height.as_f32(),
-            &t,
+            &tokens,
             cx,
         )
     });
@@ -610,14 +619,13 @@ struct Hang {
 /// The height the menu's rows come to when whole, to the cap: a list whose
 /// length is not known yet (the model list, still loading) is taken as tall as
 /// it gets, so the menu does not change sides as it fills.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn natural_height(sheet: &PopoverSheet, t: &Tokens) -> f32 {
+fn natural_height(sheet: &PopoverSheet, tokens: &Tokens) -> f32 {
     if sheet.filterable() {
         return MENU_LIST_HEIGHT;
     }
     let rows = sheet.visible();
     let headed = rows.iter().all(|row| row.group.is_some());
-    let row = space::row(t.size) + 1.;
+    let row = space::row(tokens.size) + 1.;
     let mut total = 0.;
     let mut group = None;
     for one in &rows {
@@ -641,13 +649,12 @@ fn natural_height(sheet: &PopoverSheet, t: &Tokens) -> f32 {
 /// and never covers its edge. It opens above unless that would cut it and
 /// there is more room below: the composer is not always at the bottom of the
 /// window (`app.md` §9.16).
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn hang(
     session_view: &SessionView,
     open: &OpenPopover,
     fact: Option<&'static str>,
     window: &Window,
-    t: &Tokens,
+    tokens: &Tokens,
 ) -> Hang {
     let drawn = session_view.composer.fact_bounds.borrow();
     let over = match open.which {
@@ -667,13 +674,13 @@ fn hang(
     // The list scrolls where the window is shorter than it: the search field
     // and the menu's padding come off the room.
     let search = if open.sheet.filterable() {
-        space::row(t.size) + 10.
+        space::row(tokens.size) + 10.
     } else {
         0.
     };
     let above = top - MENU_GAP - MARGIN - search - 10.;
     let below = height - bottom - MENU_GAP - MARGIN - search - 10.;
-    let side = Side::of(above, below, natural_height(&open.sheet, t));
+    let side = Side::of(above, below, natural_height(&open.sheet, tokens));
     let (y, room) = match side {
         Side::Above => (top - MENU_GAP, above),
         Side::Below => (bottom + MENU_GAP, below),
@@ -681,14 +688,13 @@ fn hang(
     Hang {
         at: point(left, px(y)),
         side,
-        room: room.max(space::row(t.size)),
+        room: room.max(space::row(tokens.size)),
     }
 }
 
 /// A menu's sheet: `surface`, a `line` border, 8 px radius and a shadow, the
 /// keyboard's key context; it occludes what is under it.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn panel(id: &'static str, width: f32, t: &Tokens) -> gpui_kit::Stateful<gpui_kit::Div> {
+fn panel(id: &'static str, width: f32, tokens: &Tokens) -> gpui_kit::Stateful<gpui_kit::Div> {
     v_flex()
         .id(id)
         .key_context("Popover")
@@ -696,30 +702,29 @@ fn panel(id: &'static str, width: f32, t: &Tokens) -> gpui_kit::Stateful<gpui_ki
         .p(px(MENU_INSET - 1.))
         .rounded(px(8.))
         .border_1()
-        .border_color(t.line)
-        .bg(t.surface)
+        .border_color(tokens.line)
+        .bg(tokens.surface)
         .shadow(vec![BoxShadow {
-            color: t.shadow,
+            color: tokens.shadow,
             offset: point(px(0.), px(10.)),
             blur_radius: px(30.),
             spread_radius: px(0.),
             inset: false,
         }])
         .occlude()
-        .slot(TextRole::Ui, t)
+        .slot(TextRole::Ui, tokens)
 }
 
 /// The rows of a menu's list: a rule between groups, a group's name over
 /// its rows where every row has one, the focused row kept in view.
 #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn rows(
     list: List,
     sheet: &PopoverSheet,
     scroll: &gpui_kit::ScrollHandle,
     sub_open: Option<Submenu>,
     bounds: &FactBounds,
-    t: &Tokens,
+    tokens: &Tokens,
     cx: &mut Context<SessionView>,
 ) -> Vec<AnyElement> {
     let focused = sheet.shown_focus().map(|row| row.id.clone());
@@ -738,7 +743,7 @@ fn rows(
                         .h(px(1.))
                         .mx(px(4.))
                         .my(px(4.))
-                        .bg(t.line)
+                        .bg(tokens.line)
                         .into_any_element(),
                 );
             }
@@ -758,9 +763,9 @@ fn rows(
                         .px(px(10.))
                         .pt(px(4.))
                         .pb(px(2.))
-                        .slot(TextRole::Meta, t)
+                        .slot(TextRole::Meta, tokens)
                         .strong()
-                        .text_color(t.hint)
+                        .text_color(tokens.hint)
                         .child(heading.to_string())
                         .into_any_element(),
                 );
@@ -770,14 +775,14 @@ fn rows(
         if is_focus {
             scroll.scroll_to_item(children.len());
         }
-        children.push(menu_item(list, row, is_focus, sub_open, bounds, t, cx));
+        children.push(menu_item(list, row, is_focus, sub_open, bounds, tokens, cx));
     }
     if children.is_empty() {
         children.push(
             div()
                 .px(px(10.))
                 .py(px(8.))
-                .text_color(t.muted)
+                .text_color(tokens.muted)
                 .child(sheet.empty.clone())
                 .into_any_element(),
         );
@@ -791,13 +796,12 @@ fn rows(
 /// plugin, then `Manage…` behind the gear under a rule. It has the keyboard
 /// when `enter`, `→` or a press opened it (`←` and `esc` give it back), not
 /// when the pointer did.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn submenu(
     session_view: &SessionView,
     sub: &add_menu::Sub,
     side: Side,
     window_height: f32,
-    t: &Tokens,
+    tokens: &Tokens,
     cx: &mut Context<SessionView>,
 ) -> Option<AnyElement> {
     let row = session_view
@@ -819,18 +823,18 @@ fn submenu(
             (at, window_height - at.y.as_f32() - MARGIN - 10.)
         }
     };
-    let room = room.max(space::row(t.size));
+    let room = room.max(space::row(tokens.size));
     let children = rows(
         List::Sub(sub.kind),
         &sub.sheet,
         &sub.scroll,
         None,
         &session_view.composer.fact_bounds,
-        t,
+        tokens,
         cx,
     );
     let bounds = session_view.composer.fact_bounds.clone();
-    let element = panel(sub.kind.element(), SUBMENU_WIDTH, t)
+    let element = panel(sub.kind.element(), SUBMENU_WIDTH, tokens)
         .test_support()
         .relative()
         .track_focus(&sub.focus)
@@ -874,32 +878,31 @@ fn submenu(
 /// The search field over the model list: the magnifier in `hint`, what is
 /// typed (or `Search models` in `hint`) and a 2 px `accent` caret, over a
 /// `line` rule. The menu has the keyboard, so letters land here.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn search_field(sheet: &PopoverSheet, t: &Tokens) -> impl IntoElement {
+fn search_field(sheet: &PopoverSheet, tokens: &Tokens) -> impl IntoElement {
     let typed = sheet.filter().to_string();
-    let caret = div().flex_none().w(px(2.)).h(px(16.)).bg(t.accent);
+    let caret = div().flex_none().w(px(2.)).h(px(16.)).bg(tokens.accent);
     h_flex()
         .id("popover-filter")
         .test_support()
         .flex_none()
-        .h(px(space::row(t.size) + 6.))
+        .h(px(space::row(tokens.size) + 6.))
         .px(px(10.))
         .mb(px(4.))
         .gap(px(8.))
         .items_center()
         .border_b_1()
-        .border_color(t.line)
-        .child(crate::icons::Chrome::Search.painted(t.hint))
+        .border_color(tokens.line)
+        .child(crate::icons::Chrome::Search.painted(tokens.hint))
         .child(if typed.is_empty() {
             h_flex()
                 .items_center()
                 .child(caret)
-                .child(div().text_color(t.hint).child("Search models"))
+                .child(div().text_color(tokens.hint).child("Search models"))
                 .into_any_element()
         } else {
             h_flex()
                 .items_center()
-                .child(div().text_color(t.text).child(typed))
+                .child(div().text_color(tokens.text).child(typed))
                 .child(caret)
                 .into_any_element()
         })
@@ -926,8 +929,7 @@ fn add_icon(id: &str, paint: crate::theme::Colour) -> Option<gpui_kit::component
 /// when on, `hint` when off, so it shows on a `raised` row too, its thumb
 /// the background's colour) but answering nothing itself: a press on its
 /// row flips it, so the menu keeps the keyboard.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn switch_look(on: bool, t: &Tokens) -> impl IntoElement {
+fn switch_look(on: bool, tokens: &Tokens) -> impl IntoElement {
     div()
         .flex()
         .flex_none()
@@ -936,9 +938,9 @@ fn switch_look(on: bool, t: &Tokens) -> impl IntoElement {
         .h(px(16.))
         .p(px(2.))
         .rounded_full()
-        .bg(if on { t.ok } else { t.hint })
+        .bg(if on { tokens.ok } else { tokens.hint })
         .when(on, gpui_kit::Styled::justify_end)
-        .child(div().size(px(12.)).rounded_full().bg(t.bg))
+        .child(div().size(px(12.)).rounded_full().bg(tokens.bg))
 }
 
 /// One row of the menu: the choice's icon where it has one, its name, and
@@ -953,17 +955,16 @@ fn switch_look(on: bool, t: &Tokens) -> impl IntoElement {
 /// a switch, its link the gear.
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn menu_item(
     list: List,
     row: &PopoverRow,
     focused: bool,
     sub_open: Option<Submenu>,
     bounds: &FactBounds,
-    t: &Tokens,
+    tokens: &Tokens,
     cx: &mut Context<SessionView>,
 ) -> AnyElement {
-    let t = *t;
+    let tokens = *tokens;
     let id = row.id.clone();
     let which = match list {
         List::Menu(which) => Some(which),
@@ -983,11 +984,11 @@ fn menu_item(
     let locked = matches!(row.kind, PopoverRowKind::Locked);
     let link = matches!(row.kind, PopoverRowKind::Link);
     let paint = if row.failing {
-        t.err
+        tokens.err
     } else if locked || link {
-        t.hint
+        tokens.hint
     } else {
-        t.text
+        tokens.text
     };
     // The model list's reason row shows its reason; the provider menu's link
     // shows its name.
@@ -999,13 +1000,15 @@ fn menu_item(
     };
     let icon = match which {
         Some(TrayFact::Mode) => capability_permission::Mode::parse(&row.id)
-            .map(|mode| crate::icons::Glyph::Mode(mode).icon(&t)),
-        Some(TrayFact::Provider) if link => Some(crate::icons::Chrome::Settings.painted(t.hint)),
+            .map(|mode| crate::icons::Glyph::Mode(mode).icon(&tokens)),
+        Some(TrayFact::Provider) if link => {
+            Some(crate::icons::Chrome::Settings.painted(tokens.hint))
+        }
         Some(TrayFact::Model) if reason && row.failing => {
-            Some(crate::icons::Glyph::Faulty.icon(&t))
+            Some(crate::icons::Glyph::Faulty.icon(&tokens))
         }
         Some(TrayFact::Add) => add_icon(&row.id, paint),
-        None if link => Some(crate::icons::Chrome::Settings.painted(t.hint)),
+        None if link => Some(crate::icons::Chrome::Settings.painted(tokens.hint)),
         _ => None,
     };
     let tip: SharedString =
@@ -1020,7 +1023,7 @@ fn menu_item(
         } else {
             row.describe.clone().into()
         };
-    let raised = t.raised;
+    let raised = tokens.raised;
     // A row of the Add menu that opens a submenu, and whether that one is up.
     let opens = add.then(|| Submenu::of_row(&row.id)).flatten();
     let expanded = opens.is_some() && opens == sub_open;
@@ -1037,14 +1040,14 @@ fn menu_item(
         .flex_none()
         .aria_label(SharedString::from(row.label.clone()))
         .aria_expanded(chosen || expanded)
-        .min_h(px(space::row(t.size)))
+        .min_h(px(space::row(tokens.size)))
         .when(reason, |element| element.py(px(6.)))
         .px(px(10.))
         .gap(px(8.))
         .items_center()
         .rounded(px(5.))
         .text_color(paint)
-        .when(focused || expanded, |element| element.bg(t.raised))
+        .when(focused || expanded, |element| element.bg(tokens.raised))
         .when(!tip.is_empty(), |element| {
             element.tooltip(move |window, cx| {
                 gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
@@ -1104,7 +1107,7 @@ fn menu_item(
                                 .id(SharedString::from(format!("popover-alert-{}", row.id)))
                                 .test_support()
                                 .flex()
-                                .child(crate::icons::Glyph::Faulty.icon(&t).text_color(paint)),
+                                .child(crate::icons::Glyph::Faulty.icon(&tokens).text_color(paint)),
                         )
                     },
                 ),
@@ -1116,8 +1119,10 @@ fn menu_item(
             element.child(
                 div()
                     .flex_none()
-                    .when(branch, |element| element.code(TextRole::Meta, &t, mono(cx)))
-                    .text_color(t.hint)
+                    .when(branch, |element| {
+                        element.code(TextRole::Meta, &tokens, mono(cx))
+                    })
+                    .text_color(tokens.hint)
                     .child(row.value.clone()),
             )
         })
@@ -1125,19 +1130,21 @@ fn menu_item(
             element.child(div().flex_none().w(px(14.)).h(px(14.)))
         })
         .when(chosen && !toggle, |element| {
-            element.child(crate::icons::Chrome::Checked.painted(t.accent))
+            element.child(crate::icons::Chrome::Checked.painted(tokens.accent))
         })
-        .when(toggle, |element| element.child(switch_look(chosen, &t)))
+        .when(toggle, |element| {
+            element.child(switch_look(chosen, &tokens))
+        })
         .when(add && !row.value.is_empty(), |element| {
             element.child(
                 div()
                     .flex_none()
-                    .text_color(t.hint)
+                    .text_color(tokens.hint)
                     .child(row.value.clone()),
             )
         })
         .when(opens.is_some(), |element| {
-            element.child(crate::icons::Glyph::Folded.icon(&t))
+            element.child(crate::icons::Glyph::Folded.icon(&tokens))
         })
         .into_any_element()
 }

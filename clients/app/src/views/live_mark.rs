@@ -222,7 +222,6 @@ fn snapped(length: f32, scale: f32) -> f32 {
 /// `pose` in the slot the session reported, if it did: each layer's polygons,
 /// moved by its place, filled together in its colour and opacity, clipped to
 /// the stage so that a carton dropped from above comes in at its top.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn paint(window: &mut Window, slot: &MarkBox, pose: &Pose, cast: &Cast) {
     let Some(slot) = slot.get() else {
         return;
@@ -235,10 +234,10 @@ fn paint(window: &mut Window, slot: &MarkBox, pose: &Pose, cast: &Cast) {
     let per_unit = scene::px_per_unit();
     let (width, height) = scene::stage_px();
     let stage = Bounds::new(origin, size(px(width), px(height)));
-    let at = |p: [f32; 2]| {
+    let at = |spot: [f32; 2]| {
         point(
-            origin.x + px((p[0] - STAGE[0]) * per_unit),
-            origin.y + px((p[1] - STAGE[1]) * per_unit),
+            origin.x + px((spot[0] - STAGE[0]) * per_unit),
+            origin.y + px((spot[1] - STAGE[1]) * per_unit),
         )
     };
     window.with_content_mask(Some(ContentMask { bounds: stage }), |window| {
@@ -247,7 +246,7 @@ fn paint(window: &mut Window, slot: &MarkBox, pose: &Pose, cast: &Cast) {
                 FillOptions::default().with_fill_rule(FillRule::NonZero),
             ));
             for poly in scene::polygons(layer).iter() {
-                let mut corners = poly.iter().map(|&p| at(layer.at.apply(p)));
+                let mut corners = poly.iter().map(|&corner| at(layer.at.apply(corner)));
                 let Some(first) = corners.next() else {
                     continue;
                 };

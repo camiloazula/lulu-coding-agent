@@ -95,12 +95,11 @@ impl Platform {
     /// unquoted, so the comma and the quote are percent-encoded there: it is
     /// the same address, and nothing in it can read as a switch.
     #[must_use]
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn open_url(self, url: &str) -> Option<Launch> {
         if !(url.starts_with("https://") || url.starts_with("http://")) {
             return None;
         }
-        if url.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        if url.chars().any(|ch| ch.is_whitespace() || ch.is_control()) {
             return None;
         }
         if self == Self::Windows {

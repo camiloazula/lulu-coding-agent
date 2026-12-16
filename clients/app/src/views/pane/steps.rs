@@ -44,17 +44,16 @@ const TAB: usize = 4;
 
 /// The tab's body: the title rule, the facts of the step, the content, and
 /// the lower rule; a page of the Trace view in place of a step.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn tab(
     session_view: &mut SessionView,
     running: &[(String, u64)],
     tick: u32,
-    t: &Tokens,
+    tokens: &Tokens,
     window: &Window,
     cx: &mut Context<SessionView>,
 ) -> AnyElement {
     if let Some(key) = session_view.pane.shown.clone().filter(StepKey::is_page) {
-        return super::page::tab(session_view, &key, t, window, cx);
+        return super::page::tab(session_view, &key, tokens, window, cx);
     }
     // The facts of the step shown (the last when none is), from its turn's
     // trace, whichever way it was opened.
@@ -81,7 +80,7 @@ pub(super) fn tab(
             &facts.word,
             &facts.facts,
             width,
-            t,
+            tokens,
             window,
             cx,
         )
@@ -109,7 +108,7 @@ pub(super) fn tab(
     let Some(at) = at else {
         return super::empty(
             "No step yet. The steps of the conversation open here as they happen.",
-            t,
+            tokens,
         );
     };
     let (key, block) = (&steps[at].0, steps[at].1);
@@ -122,26 +121,35 @@ pub(super) fn tab(
     };
     let linked = link
         .as_ref()
-        .and_then(|link| job_links(link, &steps, t, cx));
+        .and_then(|link| job_links(link, &steps, tokens, cx));
     // A running command that printed more while the reader was at the end of
     // what it had printed: the tab goes on showing the end.
-    let following = block.is_running_step() && at_end(&pane.scroll, t.size);
+    let following = block.is_running_step() && at_end(&pane.scroll, tokens.size);
     // A turn read back from its record says what the record did not keep.
     let not_kept = key
         .step_ref()
         .and_then(|step| conversation.transcript().not_kept(&step).cloned());
-    if refresh(pane, key, block, link.as_ref(), not_kept.as_ref(), t, cx) && following {
+    if refresh(
+        pane,
+        key,
+        block,
+        link.as_ref(),
+        not_kept.as_ref(),
+        tokens,
+        cx,
+    ) && following
+    {
         pane.scroll.scroll_to_bottom();
     }
     if pane.drawn.is_none() {
         return div().into_any_element();
     }
-    let body = content(pane, t, cx);
-    let lower = notice(pane, t);
+    let body = content(pane, tokens, cx);
+    let lower = notice(pane, tokens);
     v_flex()
         .flex_1()
         .min_h_0()
-        .child(head(block, &place, running, tick, t))
+        .child(head(block, &place, running, tick, tokens))
         .children(linked)
         .children(upper)
         .child(body)
@@ -153,8 +161,11 @@ pub(super) fn tab(
 /// transcript's diff block, else its lines in their tones, the search's
 /// matches marked in either, in a scrolled box.
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(super) fn content(pane: &mut Pane, t: &Tokens, cx: &mut Context<SessionView>) -> AnyElement {
+pub(super) fn content(
+    pane: &mut Pane,
+    tokens: &Tokens,
+    cx: &mut Context<SessionView>,
+) -> AnyElement {
     let Some(drawn) = pane.drawn.as_ref() else {
         return div().into_any_element();
     };
@@ -174,7 +185,7 @@ pub(super) fn content(pane: &mut Pane, t: &Tokens, cx: &mut Context<SessionView>
     if let Some(row) = pane.reveal.take() {
         if diff.is_some() {
             pane.scroll
-                .set_offset(point(px(0.), px(-(row as f32) * row_height(t.size))));
+                .set_offset(point(px(0.), px(-(row as f32) * row_height(tokens.size))));
         } else {
             pane.scroll.scroll_to_item(row);
         }
@@ -182,7 +193,7 @@ pub(super) fn content(pane: &mut Pane, t: &Tokens, cx: &mut Context<SessionView>
     let mono = mono(cx);
     let content: AnyElement = if let Some(diff) = diff {
         // The matches of a search lie over the code, as in the other content.
-        let marks = diff_marks(&lines, &diff, &found, current, query_len, t);
+        let marks = diff_marks(&lines, &diff, &found, current, query_len, tokens);
         let shown = if marks.is_empty() {
             diff
         } else {
@@ -191,7 +202,13 @@ pub(super) fn content(pane: &mut Pane, t: &Tokens, cx: &mut Context<SessionView>
         div()
             .id("pane-content")
             .test_support()
-            .child(render_diff("pane-diff", &shown, t, &mono, |_, _, _| {}))
+            .child(render_diff(
+                "pane-diff",
+                &shown,
+                tokens,
+                &mono,
+                |_, _, _| {},
+            ))
             .into_any_element()
     } else {
         let folds = drawn.folds.clone();
@@ -212,7 +229,7 @@ pub(super) fn content(pane: &mut Pane, t: &Tokens, cx: &mut Context<SessionView>
         });
         let mut rows = Vec::with_capacity(lines.len());
         for (row_index, row) in lines.iter().enumerate() {
-            let marks = marks_in(&row.text, row_index, &found, current, query_len, t);
+            let marks = marks_in(&row.text, row_index, &found, current, query_len, tokens);
             let fold = folds.as_ref().and_then(|read| {
                 read.fold_of(row_index)
                     .map(|at| (at, read.folds[at].clone()))
@@ -239,7 +256,7 @@ pub(super) fn content(pane: &mut Pane, t: &Tokens, cx: &mut Context<SessionView>
                     marks,
                     open.contains(&at),
                     &fold.summary,
-                    t,
+                    tokens,
                     cx,
                 ),
                 (_, Some(group)) => {
@@ -250,20 +267,20 @@ pub(super) fn content(pane: &mut Pane, t: &Tokens, cx: &mut Context<SessionView>
                             .collect()
                     });
                     let all_open = group.folds.clone().all(|at| open.contains(&at));
-                    group_head(row_index, row, names, all_open, t, cx)
+                    group_head(row_index, row, names, all_open, tokens, cx)
                 }
                 _ => {
                     let colour = match row.tone {
-                        PieceTone::Text | PieceTone::Strong => t.text,
-                        PieceTone::Muted => t.muted,
-                        PieceTone::Hint => t.hint,
-                        PieceTone::Err => t.err,
+                        PieceTone::Text | PieceTone::Strong => tokens.text,
+                        PieceTone::Muted => tokens.muted,
+                        PieceTone::Hint => tokens.hint,
+                        PieceTone::Err => tokens.err,
                     };
                     div()
                         .id(("pane-row", row_index))
                         .test_support()
                         .aria_label(row.text.clone())
-                        .min_h(px(row_height(t.size)))
+                        .min_h(px(row_height(tokens.size)))
                         .text_color(colour)
                         .when(row.tone == PieceTone::Strong, Type::strong)
                         .child(StyledText::new(row.text.clone()).with_highlights(marks))
@@ -279,7 +296,7 @@ pub(super) fn content(pane: &mut Pane, t: &Tokens, cx: &mut Context<SessionView>
     };
 
     let holds = !lines.is_empty();
-    let (raised, muted, text) = (t.raised, t.muted, t.text);
+    let (raised, muted, text) = (tokens.raised, tokens.muted, tokens.text);
     div()
         .flex_1()
         .min_h_0()
@@ -293,9 +310,9 @@ pub(super) fn content(pane: &mut Pane, t: &Tokens, cx: &mut Context<SessionView>
                 .relative()
                 .size_full()
                 .overflow_hidden()
-                .bg(t.bg)
+                .bg(tokens.bg)
                 .border_1()
-                .border_color(t.line)
+                .border_color(tokens.line)
                 .rounded(px(4.))
                 .child(
                     div()
@@ -304,7 +321,7 @@ pub(super) fn content(pane: &mut Pane, t: &Tokens, cx: &mut Context<SessionView>
                         .size_full()
                         .overflow_y_scroll()
                         .track_scroll(&pane.scroll)
-                        .code(TextRole::Ui, t, mono)
+                        .code(TextRole::Ui, tokens, mono)
                         .pl(px(12.))
                         .pr(px(12. + COPY_ROOM))
                         .py(px(10.))
@@ -324,9 +341,9 @@ pub(super) fn content(pane: &mut Pane, t: &Tokens, cx: &mut Context<SessionView>
                             .justify_center()
                             .size(px(COPY_BUTTON))
                             .rounded(px(4.))
-                            .bg(t.bg)
+                            .bg(tokens.bg)
                             .border_1()
-                            .border_color(t.line)
+                            .border_color(tokens.line)
                             .text_color(muted)
                             .cursor_pointer()
                             .hover(move |button| button.bg(raised).text_color(text))
@@ -359,25 +376,24 @@ const COPY_ROOM: f32 = 20.;
 /// line of its description); a press opens it or folds it, and the pane
 /// keeps that for the tool on the next Prompt node.
 #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn fold_head(
     row_index: usize,
     row: &detail::DetailRow,
     marks: Vec<(Range<usize>, HighlightStyle)>,
     open: bool,
     summary: &str,
-    t: &Tokens,
+    tokens: &Tokens,
     cx: &mut Context<SessionView>,
 ) -> AnyElement {
     let name = row.text.clone();
-    let raised = t.raised;
+    let raised = tokens.raised;
     h_flex()
         .id(("pane-row", row_index))
         .test_support()
         .aria_label(row.text.clone())
         .aria_expanded(open)
         .min_w_0()
-        .min_h(px(row_height(t.size)))
+        .min_h(px(row_height(tokens.size)))
         .gap(px(space::S))
         .items_center()
         .mx(px(-space::XS))
@@ -392,14 +408,14 @@ fn fold_head(
             cx.notify();
         }))
         .child(if open {
-            Glyph::Unfolded.element(t)
+            Glyph::Unfolded.element(tokens)
         } else {
-            Glyph::Folded.element(t)
+            Glyph::Folded.element(tokens)
         })
         .child(
             div()
                 .flex_none()
-                .text_color(t.text)
+                .text_color(tokens.text)
                 .strong()
                 .child(StyledText::new(row.text.clone()).with_highlights(marks)),
         )
@@ -408,7 +424,7 @@ fn fold_head(
                 div()
                     .min_w_0()
                     .truncate()
-                    .text_color(t.muted)
+                    .text_color(tokens.muted)
                     .child(SharedString::from(summary.to_string())),
             )
         })
@@ -418,22 +434,21 @@ fn fold_head(
 /// The row that heads a group of folds (a server's tools, `pane-row-N`):
 /// its words in `muted`, and at its end `Expand all`, or `Fold all` once
 /// every one of them is open.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn group_head(
     row_index: usize,
     row: &detail::DetailRow,
     names: Vec<String>,
     all_open: bool,
-    t: &Tokens,
+    tokens: &Tokens,
     cx: &mut Context<SessionView>,
 ) -> AnyElement {
-    let raised = t.raised;
+    let raised = tokens.raised;
     let words = if all_open { "Fold all" } else { "Expand all" };
     h_flex()
         .id(("pane-row", row_index))
         .test_support()
         .aria_label(row.text.clone())
-        .min_h(px(row_height(t.size)))
+        .min_h(px(row_height(tokens.size)))
         .items_center()
         .when(row_index > 0, |head| head.mt(px(space::S)))
         .child(
@@ -441,7 +456,7 @@ fn group_head(
                 .flex_1()
                 .min_w_0()
                 .truncate()
-                .text_color(t.muted)
+                .text_color(tokens.muted)
                 .strong()
                 .child(row.text.clone()),
         )
@@ -454,7 +469,7 @@ fn group_head(
                 .px(px(space::XS))
                 .rounded(px(4.))
                 .cursor_pointer()
-                .text_color(t.accent)
+                .text_color(tokens.accent)
                 .hover(move |button| button.bg(raised))
                 .on_click(cx.listener(move |session_view, _, _, cx| {
                     for name in &names {
@@ -473,15 +488,14 @@ fn group_head(
 
 /// Under the content, only a notice (`Copied the content`): the search field
 /// is the toolbar's, over it.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(super) fn notice(pane: &Pane, t: &Tokens) -> Option<AnyElement> {
+pub(super) fn notice(pane: &Pane, tokens: &Tokens) -> Option<AnyElement> {
     pane.notice.as_ref().map(|(words, failed)| {
         let glyph = if *failed {
             Glyph::Failed
         } else {
             Glyph::Notice
         };
-        let colour = glyph.paint(t);
+        let colour = glyph.paint(tokens);
         h_flex()
             .id("pane-notice")
             .test_support()
@@ -490,9 +504,9 @@ pub(super) fn notice(pane: &Pane, t: &Tokens) -> Option<AnyElement> {
             .px(px(16.))
             .py(px(8.))
             .border_t_1()
-            .border_color(t.line)
+            .border_color(tokens.line)
             .text_color(colour)
-            .child(glyph.icon(t))
+            .child(glyph.icon(tokens))
             .child(words.clone())
             .into_any_element()
     })
@@ -507,11 +521,10 @@ const WAITS_LISTED: usize = 3;
 /// (`Started by`), a `bash` step the `wait` and `stop` steps about its job
 /// (`Waited on by`). Each is a row that opens its step. Nothing when the other
 /// steps are not in the conversation.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn job_links(
     link: &JobLink,
     steps: &[(StepKey, &Block)],
-    t: &Tokens,
+    tokens: &Tokens,
     cx: &mut Context<SessionView>,
 ) -> Option<AnyElement> {
     let row = |call: &agent::turn::trace::CallRef| -> Option<CallRow> {
@@ -565,22 +578,22 @@ fn job_links(
             .child(
                 div()
                     .px(px(space::S))
-                    .slot(TextRole::Meta, t)
+                    .slot(TextRole::Meta, tokens)
                     .strong()
-                    .text_color(t.muted)
+                    .text_color(tokens.muted)
                     .child(title),
             )
             .children(
                 rows.into_iter()
                     .enumerate()
-                    .map(|(at, row)| call_row(at, row, t, cx)),
+                    .map(|(at, row)| call_row(at, row, tokens, cx)),
             )
             .when(more > 0, |section| {
                 section.child(
                     div()
                         .px(px(space::S))
-                        .slot(TextRole::Meta, t)
-                        .text_color(t.hint)
+                        .slot(TextRole::Meta, tokens)
+                        .text_color(tokens.hint)
                         .child(format!("+{more} more")),
                 )
             })
@@ -613,14 +626,13 @@ fn printed(block: &Block) -> Option<(bool, usize, bool)> {
 /// step that settled or printed more, a theme that changed. Says whether it
 /// did.
 #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn refresh(
     pane: &mut Pane,
     key: &StepKey,
     block: &Block,
     link: Option<&JobLink>,
     not_kept: Option<&agent::turn::trace::NotKept>,
-    t: &Tokens,
+    tokens: &Tokens,
     cx: &App,
 ) -> bool {
     let id = std::ptr::from_ref(block).addr();
@@ -630,7 +642,7 @@ fn refresh(
             && drawn.block == id
             && drawn.progress == progress
             && drawn.link.as_ref() == link
-            && drawn.dark == t.dark
+            && drawn.dark == tokens.dark
     });
     if same {
         return false;
@@ -641,7 +653,7 @@ fn refresh(
             change,
             Extent::Whole,
             &highlight_theme(cx),
-            t,
+            tokens,
         ))),
         _ => None,
     };
@@ -650,7 +662,7 @@ fn refresh(
         block: id,
         progress,
         link: link.cloned(),
-        dark: t.dark,
+        dark: tokens.dark,
         lines: Rc::new(kept_lines(content.lines(), not_kept)),
         diff,
         tab: None,
@@ -660,13 +672,12 @@ fn refresh(
 }
 
 /// The title rule: the step's row, where it is in the walk at its end.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn head(
     block: &Block,
     place: &str,
     running: &[(String, u64)],
     tick: u32,
-    t: &Tokens,
+    tokens: &Tokens,
 ) -> AnyElement {
     let (icon, verb, target, meta): (AnyElement, String, String, String) = match block {
         Block::ToolCall {
@@ -678,10 +689,10 @@ fn head(
             ..
         } => {
             let icon = match status {
-                ToolStatus::Running => icons::ring(t, tick),
-                ToolStatus::Done => Glyph::Done.element(t),
-                ToolStatus::Error => Glyph::Failed.element(t),
-                ToolStatus::Held(_) => Glyph::Notice.element(t),
+                ToolStatus::Running => icons::ring(tokens, tick),
+                ToolStatus::Done => Glyph::Done.element(tokens),
+                ToolStatus::Error => Glyph::Failed.element(tokens),
+                ToolStatus::Held(_) => Glyph::Notice.element(tokens),
             };
             let meta = running
                 .iter()
@@ -700,7 +711,7 @@ fn head(
             (icon, verb, target, meta)
         }
         Block::Thinking { elapsed_ms, .. } => (
-            Glyph::Reasoning.element(t),
+            Glyph::Reasoning.element(tokens),
             elapsed_ms.map_or_else(
                 || "Thinking…".to_string(),
                 |ms| format!("Thought for {}", present::duration(ms)),
@@ -711,7 +722,7 @@ fn head(
         Block::RejectedDraft {
             capability, reason, ..
         } => (
-            Glyph::Retried.element(t),
+            Glyph::Retried.element(tokens),
             format!("{capability} rejected this draft"),
             agent::first_line(reason).to_string(),
             String::new(),
@@ -733,26 +744,32 @@ fn head(
         .px(px(16.))
         .py(px(12.))
         .border_b_1()
-        .border_color(t.line)
-        .slot(TextRole::Ui, t)
+        .border_color(tokens.line)
+        .slot(TextRole::Ui, tokens)
         .child(div().w(px(14.)).flex_none().child(icon))
-        .child(div().flex_none().strong().text_color(t.text).child(verb))
+        .child(
+            div()
+                .flex_none()
+                .strong()
+                .text_color(tokens.text)
+                .child(verb),
+        )
         .child(
             div()
                 .flex_1()
                 .min_w_0()
                 .truncate()
-                .text_color(t.muted)
+                .text_color(tokens.muted)
                 .child(target),
         )
-        .child(div().flex_none().text_color(t.hint).child(meta))
+        .child(div().flex_none().text_color(tokens.hint).child(meta))
         .child(
             div()
                 .id("pane-counter")
                 .test_support()
                 .flex_none()
-                .slot(TextRole::Meta, t)
-                .text_color(t.hint)
+                .slot(TextRole::Meta, tokens)
+                .text_color(tokens.hint)
                 .child(SharedString::from(place.to_string())),
         )
         .into_any_element()
@@ -761,14 +778,13 @@ fn head(
 /// The matches of a search in a diff, by row of the block. A row of the
 /// content is `<sign> <code>` (`agent::turn::detail`), so a match in the code
 /// starts two chars in; a tab in it is the four spaces the block draws.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn diff_marks(
     lines: &[detail::DetailRow],
     block: &DiffBlock,
     found: &[(usize, usize)],
     current: Option<usize>,
     query_len: usize,
-    t: &Tokens,
+    tokens: &Tokens,
 ) -> Marks {
     let mut marks = Marks::new();
     for (nth, (row, from)) in found.iter().enumerate() {
@@ -797,7 +813,7 @@ fn diff_marks(
         };
         let range = byte(drawn_chars(start))..byte(drawn_chars(end));
         let style = HighlightStyle {
-            background_color: Some(t.accent_soft),
+            background_color: Some(tokens.accent_soft),
             font_weight: (current == Some(nth)).then_some(STRONG),
             ..HighlightStyle::default()
         };
@@ -808,14 +824,13 @@ fn diff_marks(
 
 /// The matches in line `row` as highlight ranges (bytes): on `accent_soft`,
 /// the current one bold.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn marks_in(
     text: &str,
     row: usize,
     found: &[(usize, usize)],
     current: Option<usize>,
     query_len: usize,
-    t: &Tokens,
+    tokens: &Tokens,
 ) -> Vec<(Range<usize>, HighlightStyle)> {
     found
         .iter()
@@ -825,13 +840,13 @@ fn marks_in(
             let start = text
                 .char_indices()
                 .nth(*from)
-                .map_or(text.len(), |(b, _)| b);
+                .map_or(text.len(), |(byte, _)| byte);
             let end = text
                 .char_indices()
                 .nth(from + query_len)
-                .map_or(text.len(), |(b, _)| b);
+                .map_or(text.len(), |(byte, _)| byte);
             let style = HighlightStyle {
-                background_color: Some(t.accent_soft),
+                background_color: Some(tokens.accent_soft),
                 font_weight: (current == Some(nth)).then_some(STRONG),
                 ..HighlightStyle::default()
             };

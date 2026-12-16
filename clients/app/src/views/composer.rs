@@ -385,10 +385,9 @@ impl SessionView {
 
     /// Put the TUI's colours on the typed text (`agent::typed`), in this
     /// theme's tokens.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn restyle(&mut self, cx: &mut Context<Self>) {
-        let t = *tokens(cx);
-        self.composer.dark = t.dark;
+        let tokens = *tokens(cx);
+        self.composer.dark = tokens.dark;
         let text = self.composer.text(cx);
         let looks = self.composer.held.looks(&text);
         let bytes: Vec<usize> = text
@@ -399,7 +398,7 @@ impl SessionView {
         let decorations = agent::typed::runs(&looks)
             .into_iter()
             .filter_map(|(range, look)| {
-                let style = look_style(look, &t)?;
+                let style = look_style(look, &tokens)?;
                 Some(TextDecoration::new(
                     bytes[range.start]..bytes[range.end],
                     style,
@@ -1538,8 +1537,7 @@ impl SessionView {
 
 /// How a look is drawn in the input (`agent::typed::Look`): the TUI's colours
 /// as this theme's tokens.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn look_style(look: Look, t: &Tokens) -> Option<HighlightStyle> {
+fn look_style(look: Look, tokens: &Tokens) -> Option<HighlightStyle> {
     let coloured = |color| HighlightStyle {
         color: Some(color),
         ..HighlightStyle::default()
@@ -1550,12 +1548,12 @@ fn look_style(look: Look, t: &Tokens) -> Option<HighlightStyle> {
     };
     match look {
         Look::Plain => None,
-        Look::Verb => Some(bold(t.accent)),
-        Look::Shell => Some(coloured(t.err)),
-        Look::ShellWord => Some(bold(t.err)),
-        Look::Path => Some(coloured(t.tag_path)),
-        Look::ImageChip => Some(coloured(t.chip_image)),
-        Look::PasteChip => Some(coloured(t.chip_paste)),
+        Look::Verb => Some(bold(tokens.accent)),
+        Look::Shell => Some(coloured(tokens.err)),
+        Look::ShellWord => Some(bold(tokens.err)),
+        Look::Path => Some(coloured(tokens.tag_path)),
+        Look::ImageChip => Some(coloured(tokens.chip_image)),
+        Look::PasteChip => Some(coloured(tokens.chip_paste)),
     }
 }
 
@@ -1595,15 +1593,14 @@ fn rows_for(text: &str, columns: usize) -> usize {
 }
 
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn render(
     session_view: &mut SessionView,
     window: &mut Window,
     cx: &mut Context<SessionView>,
 ) -> impl IntoElement {
-    let t = *tokens(cx);
+    let tokens = *tokens(cx);
     // A theme switch repaints the colours the text was given.
-    if session_view.composer.dark != t.dark {
+    if session_view.composer.dark != tokens.dark {
         session_view.restyle(cx);
     }
     let focused = session_view
@@ -1627,8 +1624,8 @@ pub(super) fn render(
     let column = session_view.column_width(window.viewport_size().width.as_f32());
     // The box is held to the measure, in the welcome and under the transcript.
     let column = column.min(column::MEASURE + 2. * COLUMN_MARGIN);
-    let columns = ((column - CHROME) / char_width(t.size)) as usize;
-    let height = rows_for(&text, columns) as f32 * row(t.size) + 2. + 2. * EDITOR_PAD.1;
+    let columns = ((column - CHROME) / char_width(tokens.size)) as usize;
+    let height = rows_for(&text, columns) as f32 * row(tokens.size) + 2. + 2. * EDITOR_PAD.1;
     let images: Vec<Attached> = session_view
         .composer
         .held
@@ -1658,23 +1655,23 @@ pub(super) fn render(
                     .absolute()
                     .inset_0(),
                 )
-                .bg(t.surface)
+                .bg(tokens.surface)
                 .rounded(px(10.))
                 .border_1()
                 // The one box that has the keyboard draws its border in `hint`.
                 .border_color(if focused || session_view.composer.open.is_some() {
-                    t.hint
+                    tokens.hint
                 } else {
-                    t.line
+                    tokens.line
                 })
-                .drag_over::<ExternalPaths>(move |style, _, _, _| style.border_color(t.hint))
+                .drag_over::<ExternalPaths>(move |style, _, _, _| style.border_color(tokens.hint))
                 .on_drop(
                     cx.listener(|session_view, paths: &ExternalPaths, window, cx| {
                         session_view.attach_paths(paths.paths(), window, cx);
                     }),
                 )
                 .when(!images.is_empty() || !pastes.is_empty(), |element| {
-                    element.child(attachments(&images, &pastes, &t, cx))
+                    element.child(attachments(&images, &pastes, &tokens, cx))
                 })
                 .child(
                     h_flex()
@@ -1682,14 +1679,14 @@ pub(super) fn render(
                         .gap(px(10.))
                         .px(px(10.))
                         .py(px(10.))
-                        .child(super::add_menu::button(session_view, &t, cx))
+                        .child(super::add_menu::button(session_view, &tokens, cx))
                         .child(
                             div()
                                 // The composer's key context (Help's Composer keys).
                                 .key_context(COMPOSER)
                                 .flex_1()
                                 .min_w_0()
-                                .slot(TextRole::Body, &t)
+                                .slot(TextRole::Body, &tokens)
                                 .mx(px(-EDITOR_PAD.0))
                                 .my(px(-EDITOR_PAD.1))
                                 // The keys the composer owns, ahead of the editor's.
@@ -1806,7 +1803,7 @@ pub(super) fn render(
                                     Editor::new(&session_view.composer.editor)
                                         // The editor sets the code face for source; what you type is
                                         // prose, in the body slot (§9.1).
-                                        .sans(TextRole::Body, &t, sans(cx))
+                                        .sans(TextRole::Body, &tokens, sans(cx))
                                         .appearance(false)
                                         .bordered(false)
                                         .disabled(waiting)
@@ -1814,9 +1811,9 @@ pub(super) fn render(
                                         .aria_label("Message"),
                                 ),
                         )
-                        .child(send_button(&t, running, waiting && !pane_waits, cx)),
+                        .child(send_button(&tokens, running, waiting && !pane_waits, cx)),
                 )
-                .child(div().h(px(1.)).bg(t.line))
+                .child(div().h(px(1.)).bg(tokens.line))
                 .child(tray::render(session_view, window, cx)),
         ),
     )
@@ -1846,11 +1843,10 @@ fn sync_editor(
 
 /// The row above the text: a thumbnail for each image and a card for each
 /// long paste, each with a remove (§9.1).
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn attachments(
     images: &[Attached],
     pastes: &[HeldPaste],
-    t: &Tokens,
+    tokens: &Tokens,
     cx: &mut Context<SessionView>,
 ) -> impl IntoElement {
     let card = |id: SharedString| {
@@ -1863,11 +1859,11 @@ fn attachments(
             .py(px(4.))
             .items_center()
             .border_1()
-            .border_color(t.line)
+            .border_color(tokens.line)
             .rounded(px(4.))
-            .bg(t.bg)
-            .slot(TextRole::Meta, t)
-            .text_color(t.muted)
+            .bg(tokens.bg)
+            .slot(TextRole::Meta, tokens)
+            .text_color(tokens.muted)
     };
     let remove = |chip: String, cx: &mut Context<SessionView>| {
         div()
@@ -1875,8 +1871,8 @@ fn attachments(
             .test_support()
             .ml(px(4.))
             .cursor_pointer()
-            .text_color(t.hint)
-            .hover(|style| style.text_color(t.text))
+            .text_color(tokens.hint)
+            .hover(|style| style.text_color(tokens.text))
             .tooltip(|window, cx| {
                 gpui_kit::component::tooltip::Tooltip::new("Remove").build(window, cx)
             })
@@ -1894,7 +1890,7 @@ fn attachments(
         cards.push(
             card(SharedString::from(format!("attached-{}", attached.id)))
                 .cursor_pointer()
-                .hover(|style| style.border_color(t.hint))
+                .hover(|style| style.border_color(tokens.hint))
                 .aria_label("Open image")
                 .on_click(cx.listener(move |session_view, _, window, cx| {
                     session_view.open_lightbox(&opened, window, cx);
@@ -1908,11 +1904,11 @@ fn attachments(
                 )
                 .child(
                     v_flex()
-                        .child(div().text_color(t.chip_image).child(chip.clone()))
+                        .child(div().text_color(tokens.chip_image).child(chip.clone()))
                         .child(
                             div()
-                                .slot(TextRole::Meta, t)
-                                .text_color(t.hint)
+                                .slot(TextRole::Meta, tokens)
+                                .text_color(tokens.hint)
                                 .child(format!(
                                     "{} · {}",
                                     attached.name,
@@ -1935,21 +1931,21 @@ fn attachments(
                         .items_center()
                         .justify_center()
                         .rounded(px(3.))
-                        .bg(t.accent_soft)
-                        .text_color(t.chip_paste)
+                        .bg(tokens.accent_soft)
+                        .text_color(tokens.chip_paste)
                         .child(Chrome::File.icon()),
                 )
                 .child(
                     v_flex()
                         .child(
                             div()
-                                .text_color(t.chip_paste)
+                                .text_color(tokens.chip_paste)
                                 .child(format!("Pasted text #{}", paste.id)),
                         )
                         .child(
                             div()
-                                .slot(TextRole::Meta, t)
-                                .text_color(t.hint)
+                                .slot(TextRole::Meta, tokens)
+                                .text_color(tokens.hint)
                                 .child(format!("{} · {}", paste.size, paste.first_line)),
                         ),
                 )
@@ -1969,15 +1965,14 @@ fn attachments(
 
 /// The round `accent` send button with an up arrow; a square Stop while a
 /// turn runs; grey under a question (§5).
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn send_button(
-    t: &Tokens,
+    tokens: &Tokens,
     running: bool,
     waiting: bool,
     cx: &mut Context<SessionView>,
 ) -> impl IntoElement {
     let (chrome, role, label) = icons::send_look(running, waiting);
-    let fill = t.of(role);
+    let fill = tokens.of(role);
     div()
         .id("send")
         .test_support()
@@ -1988,7 +1983,7 @@ fn send_button(
         .flex()
         .items_center()
         .justify_center()
-        .child(chrome.painted(t.bg))
+        .child(chrome.painted(tokens.bg))
         // Under a question the button is grey and does nothing: the question
         // is answered on its card, and Stop is not how it ends.
         .when(!waiting, |button| {

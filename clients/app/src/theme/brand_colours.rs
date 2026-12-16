@@ -45,14 +45,13 @@ pub struct BrandColours {
 }
 
 impl BrandColours {
-    /// The outlined mark on `ground` in the set `t`: in a dark set an orange
+    /// The outlined mark on `ground` in the set `tokens`: in a dark set an orange
     /// outline and eyes round a body of the orange mixed 85 % towards the
     /// ground (the icon's brown on its tile); in a light set orange all
     /// through with the eyes in the ink, the logo's orange variant.
     #[must_use]
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    pub fn outlined(ground: Colour, t: &Tokens) -> Self {
-        Self::outlined_in(ground, t.dark)
+    pub fn outlined(ground: Colour, tokens: &Tokens) -> Self {
+        Self::outlined_in(ground, tokens.dark)
     }
 
     /// The outlined mark as the app icon draws it: a dark set's colours on
@@ -95,15 +94,14 @@ pub struct Cast {
 }
 
 impl Cast {
-    /// The scene's colours on the line's ground in `t`.
+    /// The scene's colours on the line's ground in `tokens`.
     #[must_use]
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    pub fn on(t: &Tokens) -> Self {
+    pub fn on(tokens: &Tokens) -> Self {
         Self {
             orange: orange(),
-            ground: t.bg,
-            text: t.text,
-            muted: t.muted,
+            ground: tokens.bg,
+            text: tokens.text,
+            muted: tokens.muted,
         }
     }
 
