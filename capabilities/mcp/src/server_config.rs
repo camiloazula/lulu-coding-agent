@@ -98,7 +98,7 @@ pub(super) fn parse_server_configs(cfg: &config::Config) -> BTreeMap<String, Ser
     "MCP server {shown:?} is not used: {why}; rename it in Settings › MCP servers{}",
     kept_words(.keeps)
 )]
-pub(crate) struct NameRefusal {
+pub struct NameRefusal {
     shown: String,
     why: &'static str,
     keeps: Vec<(String, String)>,

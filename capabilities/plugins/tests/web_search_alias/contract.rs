@@ -273,7 +273,7 @@ async fn of_two_claimants_the_first_owns_and_the_second_is_shadowed() {
         json!({"server": "beta-search/local", "tool": "search_fixture", "arguments": {"q": "x"}}),
     )
     .await;
-    let said = format!("{refused:?}");
+    let said = refused.expect_err("refused before the call").to_string();
     assert!(
         said.contains("web_search is served by alpha-search"),
         "{said}"

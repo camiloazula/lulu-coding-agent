@@ -366,7 +366,7 @@ pub(super) async fn dispatch_panel_action(
                     .disconnect_all()
                     .await
                     .map(|()| agent::mcp_config::DISCONNECTED.to_string())
-                    .map_err(|error| agent::mcp_config::disconnect_failed(&error));
+                    .map_err(|error| agent::mcp_config::disconnect_failed(&error.to_string()));
                 let _ = notice_tx.send(result);
             });
             sys_msg(app, "MCP disconnect requested.");

@@ -418,7 +418,7 @@ fn the_model_resolves_a_plugins_server_by_name_or_id() {
     }
     let resolved = capability.resolve("acme/docs").unwrap();
     assert_eq!(resolved.name, "acme/docs");
-    let error = capability.resolve("docs").err().unwrap();
+    let error = capability.resolve("docs").err().unwrap().to_string();
     assert_eq!(error, "No MCP server \"docs\". Pass server \"acme/docs\".");
 }
 

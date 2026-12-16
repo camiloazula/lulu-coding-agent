@@ -224,7 +224,6 @@ async fn a_dropped_connection_is_said_once_when_the_next_request_connects_again(
                         .peer_for_generation("fixture", &server_cfg, generation)
                         .await
                         .map(|_| ())
-                        .map_err(|error| error.to_string())
                 },
             ),
         )

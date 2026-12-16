@@ -537,7 +537,7 @@ impl Drop for Rechecking {
 /// each secret to) and says it is read when the server starts, instead of
 /// sending them to a form and a command that both fail.
 #[derive(Debug, Clone)]
-pub(crate) struct SecretRefusal {
+pub struct SecretRefusal {
     pub(super) id: String,
     pub(super) name: String,
     pub(super) plugin: Option<String>,

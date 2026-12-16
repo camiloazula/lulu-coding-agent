@@ -190,7 +190,7 @@ async fn a_project_that_forbids_web_search_gets_none_from_any_plugin() {
         json!({"server": "finder/local", "tool": "search_fixture", "arguments": {"q": "x"}}),
     )
     .await;
-    let said = format!("{refused:?}");
+    let said = refused.expect_err("refused before the call").to_string();
     assert!(said.contains("switches off here"), "{said}");
     assert!(
         fixture.args_seen("finder").is_empty(),
@@ -212,7 +212,7 @@ async fn a_project_that_forbids_web_search_gets_none_from_any_plugin() {
             json!({"server": "finder/local", "tool": padded, "arguments": {"q": "x"}}),
         )
         .await;
-        let said = format!("{refused:?}");
+        let said = refused.expect_err("refused before the call").to_string();
         assert!(said.contains("switches off here"), "{padded:?}: {said}");
         assert!(
             fixture.args_seen("finder").is_empty(),

@@ -22,6 +22,7 @@ use rmcp::model::{
 use serde_json::{json, Value};
 use tool_macro::tool;
 
+use crate::error::{McpError, UnknownServer};
 use crate::images::{self, save_images, DEFAULT_MAX_IMAGE_BYTES};
 use crate::inventory::{DiscoveredTool, PublishedAlias};
 use crate::names::ServerNames;
@@ -36,10 +37,9 @@ use crate::tool_listing::{
 };
 use crate::tools::{
     clean_name_wanted, clip, is_error_reply, refusal, rejection, reserved_in, reserved_tool,
-    unknown_server, unknown_tool, CallToolArgs, EmptyArgs, GetPromptArgs, ListServerItemsArgs,
-    ListToolsArgs, McpCallResult, NamedTool, PromptRender, PromptsByServer, ReadResourceArgs,
-    Resolved, ResourceRead, ResourcesByServer, ServerList, ServerSummary, ToolsByServer,
-    SUMMARY_NAME_BYTES,
+    unknown_tool, CallToolArgs, EmptyArgs, GetPromptArgs, ListServerItemsArgs, ListToolsArgs,
+    McpCallResult, NamedTool, PromptRender, PromptsByServer, ReadResourceArgs, Resolved,
+    ResourceRead, ResourcesByServer, ServerList, ServerSummary, ToolsByServer, SUMMARY_NAME_BYTES,
 };
 use crate::transport::{connect_client, run_mcp_on_manager, timeout_call};
 
@@ -297,7 +297,7 @@ impl McpCapability {
         read_only
     )]
     #[tracing::instrument(name = "tool.mcp_list_servers", skip_all)]
-    async fn list_servers(&self, args: EmptyArgs) -> Result<ToolResponse<ServerList>, String> {
+    async fn list_servers(&self, args: EmptyArgs) -> Result<ToolResponse<ServerList>, ToolFault> {
         // The tool takes no arguments; destructure the empty payload so the
         // macro-bound parameter is consumed (no underscore-prefixed binding).
         let EmptyArgs {} = args;
@@ -355,7 +355,7 @@ impl McpCapability {
         &self,
         ctx: CapabilityContext,
         args: ListToolsArgs,
-    ) -> Result<ToolResponse<ToolsByServer>, String> {
+    ) -> Result<ToolResponse<ToolsByServer>, ToolFault> {
         let capability = self.clone();
         // A tool may be named by the `mcp__` name the model was shown, which
         // also says its server, or by a line it copied.
@@ -413,8 +413,7 @@ impl McpCapability {
                         let peer = manager.peer_for_generation(&id, &cfg, generation).await?;
                         timeout_call(timeout, peer.list_all_tools()).await
                     }
-                    .await
-                    .map_err(|error| error.to_string());
+                    .await;
                     match answered {
                         Ok(mut tools) => {
                             // A reserved tool is listed as its canonical name,
@@ -435,7 +434,7 @@ impl McpCapability {
                         // must not hide the rest.
                         Err(error) if one_server => return Err(error),
                         Err(error) => {
-                            failed.insert(server_names.name_of(&id).to_owned(), error);
+                            failed.insert(server_names.name_of(&id).to_owned(), error.to_string());
                         }
                     }
                 }
@@ -577,7 +576,7 @@ impl McpCapability {
         &self,
         ctx: CapabilityContext,
         args: CallToolArgs,
-    ) -> Result<ToolResponse<McpCallResult>, String> {
+    ) -> Result<ToolResponse<McpCallResult>, ToolFault> {
         // The approval was drawn from `tool` as the model wrote it, so it is
         // sent as written: an `mcp__` name of this server is resolved, and
         // nothing else is cleaned up. A line of a listing, or a quoted name,
@@ -591,7 +590,8 @@ impl McpCapability {
         if let Some(alias) = self.reserved_tool(&id, &args.tool, false) {
             return Ok(ToolResponse::error(
                 format!("did not call a tool on {name}"),
-                self.reserved_refusal(&id, &name, &args.tool, &alias),
+                self.reserved_refusal(&id, &name, &args.tool, &alias)
+                    .to_string(),
             ));
         }
         let tool = self.called_tool(&id, &args.tool);
@@ -606,7 +606,8 @@ impl McpCapability {
         let summary = format!("called {tool} on {name}");
         let data = match self.invoke(&ctx, &id, &tool, args.arguments, true).await? {
             Invoked::Replied(data) => data,
-            Invoked::Rejected(said) => {
+            Invoked::Rejected(refused) => {
+                let said = refused.to_string();
                 // JSON-RPC invalid params is how a server refuses bad
                 // arguments and also how many refuse a tool they do not have:
                 // the server's own list tells them apart.
@@ -641,7 +642,7 @@ impl McpCapability {
     async fn list_resources(
         &self,
         args: ListServerItemsArgs,
-    ) -> Result<ToolResponse<ResourcesByServer>, String> {
+    ) -> Result<ToolResponse<ResourcesByServer>, ToolFault> {
         let capability = self.clone();
         let given = args
             .server
@@ -656,16 +657,10 @@ impl McpCapability {
                 let mut out = BTreeMap::new();
                 for (id, cfg) in servers {
                     let timeout = cfg.startup_timeout();
-                    let peer = manager
-                        .peer_for_generation(&id, &cfg, generation)
-                        .await
-                        .map_err(|error| error.to_string())?;
-                    let resources = timeout_call(timeout, peer.list_all_resources())
-                        .await
-                        .map_err(|error| error.to_string())?;
-                    let templates = timeout_call(timeout, peer.list_all_resource_templates())
-                        .await
-                        .map_err(|error| error.to_string())?;
+                    let peer = manager.peer_for_generation(&id, &cfg, generation).await?;
+                    let resources = timeout_call(timeout, peer.list_all_resources()).await?;
+                    let templates =
+                        timeout_call(timeout, peer.list_all_resource_templates()).await?;
                     let resources = json!({
                         "resources": resources,
                         "templates": templates,
@@ -693,7 +688,7 @@ impl McpCapability {
     async fn read_resource(
         &self,
         args: ReadResourceArgs,
-    ) -> Result<ToolResponse<ResourceRead>, String> {
+    ) -> Result<ToolResponse<ResourceRead>, ToolFault> {
         let capability = self.clone();
         let Resolved {
             id: target,
@@ -710,14 +705,12 @@ impl McpCapability {
                 // A read may reach the vendor as a call does: gated alike.
                 let peer = manager
                     .keyed_peer(&target, &name, &cfg, generation, "read_resource")
-                    .await
-                    .map_err(|error| error.to_string())?;
+                    .await?;
                 let result = timeout_call(
                     timeout,
                     peer.read_resource(ReadResourceRequestParams::new(uri)),
                 )
-                .await
-                .map_err(|error| error.to_string())?;
+                .await?;
                 Ok(result.contents.iter().map(summarize_resource).collect())
             },
         )
@@ -736,7 +729,7 @@ impl McpCapability {
     async fn list_prompts(
         &self,
         args: ListServerItemsArgs,
-    ) -> Result<ToolResponse<PromptsByServer>, String> {
+    ) -> Result<ToolResponse<PromptsByServer>, ToolFault> {
         let capability = self.clone();
         let given = args
             .server
@@ -751,16 +744,11 @@ impl McpCapability {
                 let mut out = BTreeMap::new();
                 for (id, cfg) in servers {
                     let timeout = cfg.startup_timeout();
-                    let peer = manager
-                        .peer_for_generation(&id, &cfg, generation)
-                        .await
-                        .map_err(|error| error.to_string())?;
-                    let prompts = timeout_call(timeout, peer.list_all_prompts())
-                        .await
-                        .map_err(|error| error.to_string())?;
+                    let peer = manager.peer_for_generation(&id, &cfg, generation).await?;
+                    let prompts = timeout_call(timeout, peer.list_all_prompts()).await?;
                     out.insert(
                         names.name_of(&id).to_owned(),
-                        serde_json::to_value(prompts).map_err(|error| error.to_string())?,
+                        serde_json::to_value(prompts)?,
                     );
                 }
                 Ok(out)
@@ -781,7 +769,10 @@ impl McpCapability {
         read_only
     )]
     #[tracing::instrument(name = "tool.mcp_get_prompt", skip_all, fields(mcp.server = %args.server, mcp.prompt = %args.prompt))]
-    async fn get_prompt(&self, args: GetPromptArgs) -> Result<ToolResponse<PromptRender>, String> {
+    async fn get_prompt(
+        &self,
+        args: GetPromptArgs,
+    ) -> Result<ToolResponse<PromptRender>, ToolFault> {
         let capability = self.clone();
         let Resolved {
             id: target,
@@ -799,13 +790,10 @@ impl McpCapability {
                 // A prompt may reach the vendor as a call does: gated alike.
                 let peer = manager
                     .keyed_peer(&target, &name, &cfg, generation, "get_prompt")
-                    .await
-                    .map_err(|error| error.to_string())?;
+                    .await?;
                 let request = GetPromptRequestParams::new(prompt).with_arguments(arguments);
-                let result = timeout_call(timeout, peer.get_prompt(request))
-                    .await
-                    .map_err(|error| error.to_string())?;
-                serde_json::to_value(result).map_err(|error| error.to_string())
+                let result = timeout_call(timeout, peer.get_prompt(request)).await?;
+                serde_json::to_value(result).map_err(McpError::from)
             },
         )
         .await?;
@@ -849,17 +837,11 @@ impl McpCapability {
                 let args = match args {
                     Value::Object(obj) => obj,
                     Value::Null => JsonObject::new(),
-                    other => {
-                        return Err(format!(
-                            "MCP dynamic tool arguments must be a JSON object, got {other}"
-                        ));
-                    }
+                    other => return Err(McpError::ArgumentsNotObject { got: other }),
                 };
                 this.invoke_tool(&ctx, &server, &tool_name, args, true)
                     .await
-                    .and_then(|value| {
-                        serde_json::to_string_pretty(&value).map_err(|error| error.to_string())
-                    })
+                    .and_then(|value| serde_json::to_string_pretty(&value).map_err(McpError::from))
             }
         });
         if discovered.read_only {
@@ -933,7 +915,7 @@ impl McpCapability {
         tool: &str,
         arguments: JsonObject,
         raw: bool,
-    ) -> Result<McpCallResult, String> {
+    ) -> Result<McpCallResult, McpError> {
         self.invoke(ctx, server, tool, arguments, raw)
             .await?
             .replied()
@@ -953,7 +935,7 @@ impl McpCapability {
         tool: &str,
         arguments: JsonObject,
         raw: bool,
-    ) -> Result<Invoked, String> {
+    ) -> Result<Invoked, McpError> {
         let capability = self.clone();
         let server = server.to_string();
         let tool = tool.to_string();
@@ -968,16 +950,16 @@ impl McpCapability {
                 // model's `mcp_call_tool` included.
                 if let Some(reason) = cfg.withheld(&tool) {
                     return Err(match reason {
-                        capabilities_core::WithheldReason::SwitchedOff => format!(
-                            "lulu did not call `{tool}` on the MCP server `{name}`: it serves a \
-                             tool the config switches off here"
-                        ),
+                        capabilities_core::WithheldReason::SwitchedOff => {
+                            McpError::SwitchedOff { tool, name }
+                        }
                         capabilities_core::WithheldReason::ServedBy { canonical, plugin } => {
-                            let served = canonical.as_str();
-                            format!(
-                                "lulu did not call `{tool}` on the MCP server `{name}`: \
-                                 {served} is served by {plugin}. Next: call {served}."
-                            )
+                            McpError::ServedBy {
+                                tool,
+                                name,
+                                canonical: *canonical,
+                                plugin: plugin.clone(),
+                            }
                         }
                     });
                 }
@@ -989,16 +971,17 @@ impl McpCapability {
                 // reads where to set the key, not a vendor's 401.
                 let peer = manager
                     .keyed_peer(&server, &name, &cfg, generation, &tool)
-                    .await
-                    .map_err(|error| error.to_string())?;
+                    .await?;
                 let request =
                     CallToolRequestParams::new(Cow::Owned(tool.clone())).with_arguments(arguments);
                 let called = tokio::time::timeout(timeout, peer.call_tool(request))
                     .await
-                    .map_err(|_| format!("MCP request timed out after {}s", timeout.as_secs()))?;
+                    .map_err(|_| McpError::TimedOut {
+                        seconds: timeout.as_secs(),
+                    })?;
                 let result = match called {
                     Ok(result) => result,
-                    Err(error) => return refused_or_failed(&error),
+                    Err(error) => return refused_or_failed(error),
                 };
                 let images = save_images(&ctx, &tool, &result, max_image_bytes).await;
                 Ok(Invoked::Replied(McpCallResult {
@@ -1109,9 +1092,13 @@ impl McpCapability {
         name: &str,
         tool: &str,
         alias: &capabilities_core::ToolAlias,
-    ) -> String {
-        let available = self.serves(id, alias);
-        reserved_tool(name, tool, alias.canonical, available)
+    ) -> McpError {
+        McpError::Reserved {
+            server: name.to_owned(),
+            tool: tool.to_owned(),
+            canonical: alias.canonical,
+            available: self.serves(id, alias),
+        }
     }
 
     /// Whether `alias` is served by server `id` as far as is known: discovery
@@ -1179,11 +1166,8 @@ impl McpCapability {
                 let cfg = capability.server_config(&server, generation)?;
                 let peer = manager
                     .peer_for_generation(&server, &cfg, generation)
-                    .await
-                    .map_err(|error| error.to_string())?;
-                let listed = timeout_call(cfg.startup_timeout(), peer.list_all_tools())
-                    .await
-                    .map_err(|error| error.to_string())?;
+                    .await?;
+                let listed = timeout_call(cfg.startup_timeout(), peer.list_all_tools()).await?;
                 Ok(listed
                     .iter()
                     .filter(|tool| {
@@ -1227,7 +1211,7 @@ impl McpCapability {
     /// The server `given` names: the name the model was shown, or the id. A
     /// server that is configured but not used says why; one that is not
     /// configured says which it may have meant.
-    pub(super) fn resolve(&self, given: &str) -> Result<Resolved, String> {
+    pub(super) fn resolve(&self, given: &str) -> Result<Resolved, McpError> {
         let state = self.state.read().recover_poisoned();
         let names = ServerNames::of(&state.servers);
         if let Some(id) = names.resolve(given) {
@@ -1238,8 +1222,8 @@ impl McpCapability {
         }
         Err(
             match state.servers.get(given).and_then(ServerConfig::refusal) {
-                Some(reason) => reason.to_string(),
-                None => unknown_server(given, &names),
+                Some(reason) => McpError::Refused(reason.clone()),
+                None => McpError::UnknownServer(UnknownServer::new(given, names)),
             },
         )
     }
@@ -1249,10 +1233,10 @@ impl McpCapability {
         &self,
         server: Option<String>,
         generation: u64,
-    ) -> Result<BTreeMap<String, ServerConfig>, String> {
+    ) -> Result<BTreeMap<String, ServerConfig>, McpError> {
         let state = self.state.read().recover_poisoned();
         if state.generation != generation {
-            return Err("MCP operation superseded by lifecycle change".to_string());
+            return Err(McpError::Superseded);
         }
         if let Some(server) = server {
             let cfg = state
@@ -1260,7 +1244,12 @@ impl McpCapability {
                 .get(&server)
                 .filter(|cfg| cfg.refusal().is_none())
                 .cloned()
-                .ok_or_else(|| unknown_server(&server, &ServerNames::of(&state.servers)))?;
+                .ok_or_else(|| {
+                    McpError::UnknownServer(UnknownServer::new(
+                        &server,
+                        ServerNames::of(&state.servers),
+                    ))
+                })?;
             Ok(BTreeMap::from([(server, cfg)]))
         } else {
             Ok(state
@@ -1272,17 +1261,19 @@ impl McpCapability {
         }
     }
 
-    fn server_config(&self, server: &str, generation: u64) -> Result<ServerConfig, String> {
+    fn server_config(&self, server: &str, generation: u64) -> Result<ServerConfig, McpError> {
         let state = self.state.read().recover_poisoned();
         if state.generation != generation {
-            return Err("MCP operation superseded by lifecycle change".to_string());
+            return Err(McpError::Superseded);
         }
         state
             .servers
             .get(server)
             .filter(|cfg| cfg.refusal().is_none())
             .cloned()
-            .ok_or_else(|| unknown_server(server, &ServerNames::of(&state.servers)))
+            .ok_or_else(|| {
+                McpError::UnknownServer(UnknownServer::new(server, ServerNames::of(&state.servers)))
+            })
     }
 }
 
@@ -1296,14 +1287,12 @@ impl McpCapability {
         &self,
         cfg: &config::Config,
         id: &str,
-    ) -> Result<McpTestReport, String> {
+    ) -> Result<McpTestReport, McpError> {
         let server = self
             .manager
             .server_configs(cfg, cfg)
             .remove(id)
-            .ok_or_else(|| {
-                format!("MCP server `{id}` is not in the config, or MCP is turned off")
-            })?;
+            .ok_or_else(|| McpError::NotConfigured { id: id.to_owned() })?;
         let id = id.to_owned();
         run_mcp_on_manager(
             self.manager.clone(),
@@ -1314,14 +1303,11 @@ impl McpCapability {
                     server.startup_timeout(),
                     connect_client(&id, &server, manager.client_handler(), &manager.keys, false),
                 )
-                .await
-                .map_err(|error| error.to_string())?;
+                .await?;
                 let peer = client.peer().clone();
                 let implementation =
                     ConnectedServer::from(peer.peer_info().as_deref()).implementation;
-                let listed = timeout_call(server.startup_timeout(), peer.list_all_tools())
-                    .await
-                    .map_err(|error| error.to_string());
+                let listed = timeout_call(server.startup_timeout(), peer.list_all_tools()).await;
                 let _ = client.close_with_timeout(Duration::from_secs(2)).await;
                 Ok(McpTestReport {
                     tools: listed?.len(),
@@ -1373,18 +1359,19 @@ impl McpCapability {
             .collect()
     }
 
-    pub async fn reload_global(&self, cfg: config::Config) -> Result<Vec<McpServerStatus>, String> {
-        self.reload_global_with(cfg, || {
-            config::try_load_global_config().map_err(|error| error.to_string())
-        })
-        .await
+    pub async fn reload_global(
+        &self,
+        cfg: config::Config,
+    ) -> Result<Vec<McpServerStatus>, McpError> {
+        self.reload_global_with(cfg, config::try_load_global_config)
+            .await
     }
 
     pub(super) async fn reload_global_with(
         &self,
         cfg: config::Config,
-        load_global: impl FnOnce() -> Result<config::Config, String> + Send + 'static,
-    ) -> Result<Vec<McpServerStatus>, String> {
+        load_global: impl FnOnce() -> Result<config::Config, config::ConfigError> + Send + 'static,
+    ) -> Result<Vec<McpServerStatus>, McpError> {
         let Some(lifecycle_epoch) = self.manager.work_ticket() else {
             return Ok(self.server_statuses());
         };
@@ -1397,7 +1384,10 @@ impl McpCapability {
                 load_global().map(|global| manager.server_configs(&global, &cfg))
             })
             .await
-            .map_err(|error| format!("MCP config reload worker failed: {error}"))??
+            .map_err(|error| McpError::ReloadWorker {
+                error: Arc::new(error),
+            })?
+            .map_err(|error| McpError::Config(Arc::new(error)))?
         } else {
             BTreeMap::new()
         };
@@ -1411,15 +1401,15 @@ impl McpCapability {
         Ok(self.server_statuses())
     }
 
-    pub async fn disconnect_all(&self) -> Result<(), String> {
+    pub async fn disconnect_all(&self) -> Result<(), McpError> {
         self.disconnect_clients(false).await
     }
 
-    pub(super) async fn shutdown_all(&self) -> Result<(), String> {
+    pub(super) async fn shutdown_all(&self) -> Result<(), McpError> {
         self.disconnect_clients(true).await
     }
 
-    async fn disconnect_clients(&self, clear_state: bool) -> Result<(), String> {
+    async fn disconnect_clients(&self, clear_state: bool) -> Result<(), McpError> {
         let (completions, clients) = self.manager.cancel_refresh(&self.state, clear_state);
         // Cancellation is not, by itself, a join. Drain the current refresh
         // and every superseded generation before taking the client map,
@@ -1438,7 +1428,9 @@ impl McpCapability {
             })
         })
         .await
-        .map_err(|error| format!("MCP disconnect worker failed: {error}"))?
+        .map_err(|error| McpError::DisconnectWorker {
+            error: Arc::new(error),
+        })?
     }
 }
 
@@ -1446,27 +1438,27 @@ impl McpCapability {
 enum Invoked {
     /// The server answered, though the answer may say the tool failed.
     Replied(McpCallResult),
-    /// The server refused the arguments (JSON-RPC invalid params); this is its
-    /// error as rmcp words it.
-    Rejected(String),
+    /// The server refused the arguments (JSON-RPC invalid params): its error,
+    /// as rmcp has it.
+    Rejected(rmcp::ServiceError),
 }
 
 impl Invoked {
     /// The server's answer; a refusal of the arguments is a failed call.
-    fn replied(self) -> Result<McpCallResult, String> {
+    fn replied(self) -> Result<McpCallResult, McpError> {
         match self {
             Self::Replied(reply) => Ok(reply),
-            Self::Rejected(error) => Err(error),
+            Self::Rejected(error) => Err(error.into()),
         }
     }
 }
 
 /// A failed `tools/call` request: a refusal of the arguments, or a failure.
-fn refused_or_failed(error: &rmcp::ServiceError) -> Result<Invoked, String> {
-    match error {
+fn refused_or_failed(error: rmcp::ServiceError) -> Result<Invoked, McpError> {
+    match &error {
         rmcp::ServiceError::McpError(data) if data.code == ErrorCode::INVALID_PARAMS => {
-            Ok(Invoked::Rejected(error.to_string()))
+            Ok(Invoked::Rejected(error))
         }
-        _ => Err(error.to_string()),
+        _ => Err(error.into()),
     }
 }

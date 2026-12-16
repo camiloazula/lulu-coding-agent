@@ -405,10 +405,10 @@ pub(super) async fn timeout_call<T>(
 pub(super) async fn run_mcp_on_manager<F, Fut, T>(
     manager: Arc<McpServers>,
     operation: F,
-) -> Result<T, String>
+) -> Result<T, McpError>
 where
     F: FnOnce(Arc<McpServers>, u64) -> Fut + Send + 'static,
-    Fut: Future<Output = Result<T, String>> + Send + 'static,
+    Fut: Future<Output = Result<T, McpError>> + Send + 'static,
     T: Send + 'static,
 {
     manager.run_tracked(operation).await

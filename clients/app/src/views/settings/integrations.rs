@@ -161,7 +161,11 @@ impl SettingsSheet {
                     .map_err(|failed| failed.to_string())
                     .and_then(|flushed| flushed)?
             };
-            integ.mcp.reload_global(config).await
+            integ
+                .mcp
+                .reload_global(config)
+                .await
+                .map_err(|error| error.to_string())
         });
         cx.spawn(async move |this, cx| {
             let outcome = work.await;
@@ -660,7 +664,7 @@ impl SettingsSheet {
                         report.tools,
                         report.implementation.as_deref(),
                     )),
-                    Ok(Err(why)) => ServerTestStanding::Failed(why),
+                    Ok(Err(why)) => ServerTestStanding::Failed(why.to_string()),
                     Err(failed) => ServerTestStanding::Failed(failed.to_string()),
                 };
                 if was_failing && matches!(standing, ServerTestStanding::Passed(_)) {
@@ -717,7 +721,11 @@ impl SettingsSheet {
             let outcome = work.await;
             let _ = this.update(cx, |settings, cx| match outcome {
                 Ok(Ok(())) => settings.say(Tone::Muted, mcp_config::DISCONNECTED, cx),
-                Ok(Err(why)) => settings.say(Tone::Err, mcp_config::disconnect_failed(&why), cx),
+                Ok(Err(why)) => settings.say(
+                    Tone::Err,
+                    mcp_config::disconnect_failed(&why.to_string()),
+                    cx,
+                ),
                 Err(failed) => settings.say(Tone::Err, failed.to_string(), cx),
             });
         })

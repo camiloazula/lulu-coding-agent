@@ -311,7 +311,6 @@ async fn a_restart_never_closes_a_connection_another_request_made() {
                 )
                 .await
                 .map(|_| ())
-                .map_err(|error| error.to_string())
         },
     );
     tokio::time::timeout(std::time::Duration::from_secs(10), late)

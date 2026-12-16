@@ -5,14 +5,22 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use capabilities_core::SpawnError;
+use capabilities_core::{CanonicalTool, SpawnError};
 use config::schema::is_variable_name;
+use model::ToolFault;
+use serde_json::Value;
 
+use crate::names::ServerNames;
 use crate::secrets::SecretRefusal;
 use crate::server_config::NameRefusal;
+use crate::tools::{reserved_tool, unknown_server};
 
+/// Why mcp could not do what it was asked: connect to a server, run a
+/// request on it, reload its config or close its connections. What a person
+/// or the model reads is its `Display`.
 #[derive(Debug, Clone, thiserror::Error)]
-pub(crate) enum McpError {
+#[non_exhaustive]
+pub enum McpError {
     /// The folder of the workspace, where a stdio server was to start, is gone.
     #[error(
         "the folder of this project is gone ({}); MCP stdio server `{command}` was not started",
@@ -124,6 +132,96 @@ pub(crate) enum McpError {
     /// never reached the server.
     #[error(transparent)]
     SecretMissing(Box<SecretRefusal>),
+    /// The operation was cancelled before it started.
+    #[error("MCP operation cancelled before start")]
+    CancelledBeforeStart,
+    /// A shutdown or a new configuration cancelled the running operation.
+    #[error("MCP operation cancelled by lifecycle change")]
+    Cancelled,
+    /// The task that ran the operation failed (it panicked).
+    #[error("MCP worker failed: {error}")]
+    Worker { error: Arc<tokio::task::JoinError> },
+    /// The task that read the config files for a reload failed.
+    #[error("MCP config reload worker failed: {error}")]
+    ReloadWorker { error: Arc<tokio::task::JoinError> },
+    /// The task that closed the connections failed.
+    #[error("MCP disconnect worker failed: {error}")]
+    DisconnectWorker { error: Arc<tokio::task::JoinError> },
+    /// The global config could not be read, in the config's own words.
+    #[error(transparent)]
+    Config(Arc<config::ConfigError>),
+    /// A server's answer did not encode as JSON.
+    #[error(transparent)]
+    Json(Arc<serde_json::Error>),
+    /// The server to test is not one the config runs.
+    #[error("MCP server `{id}` is not in the config, or MCP is turned off")]
+    NotConfigured { id: String },
+    /// No server is configured under the name the model gave.
+    #[error(transparent)]
+    UnknownServer(UnknownServer),
+    /// The model called a server's tool with arguments that are not an
+    /// object.
+    #[error("MCP dynamic tool arguments must be a JSON object, got {got}")]
+    ArgumentsNotObject { got: Value },
+    /// The config switches off the canonical name the tool's alias names.
+    #[error(
+        "lulu did not call `{tool}` on the MCP server `{name}`: it serves a \
+         tool the config switches off here"
+    )]
+    SwitchedOff { tool: String, name: String },
+    /// Another plugin's server serves the canonical name the tool's alias
+    /// names.
+    #[error(
+        "lulu did not call `{tool}` on the MCP server `{name}`: \
+         {} is served by {plugin}. Next: call {}.",
+        .canonical.as_str(),
+        .canonical.as_str()
+    )]
+    ServedBy {
+        tool: String,
+        name: String,
+        canonical: CanonicalTool,
+        plugin: String,
+    },
+    /// The tool of `server` (by the name the model is shown) is reserved
+    /// for `canonical`; `available` says whether that is published.
+    #[error("{}", reserved_tool(.server, .tool, *.canonical, *.available))]
+    Reserved {
+        server: String,
+        tool: String,
+        canonical: CanonicalTool,
+        available: bool,
+    },
+}
+
+impl From<McpError> for ToolFault {
+    fn from(error: McpError) -> Self {
+        Self::failed(error)
+    }
+}
+
+impl From<serde_json::Error> for McpError {
+    fn from(error: serde_json::Error) -> Self {
+        Self::Json(Arc::new(error))
+    }
+}
+
+/// A server the model named that is not configured: the words say which
+/// one it may have meant, or send it to the list.
+#[derive(Debug, Clone, thiserror::Error)]
+#[error("{}", unknown_server(.given, .names))]
+pub struct UnknownServer {
+    given: String,
+    names: ServerNames,
+}
+
+impl UnknownServer {
+    pub(crate) fn new(given: &str, names: ServerNames) -> Self {
+        Self {
+            given: given.to_owned(),
+            names,
+        }
+    }
 }
 
 impl From<rmcp::ServiceError> for McpError {

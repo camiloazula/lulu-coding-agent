@@ -236,13 +236,11 @@ impl McpServers {
         }
     }
 
-    pub(super) fn block_on<Fut, T>(&self, future: Fut) -> Result<T, String>
+    pub(super) fn block_on<Fut, T>(&self, future: Fut) -> Result<T, McpError>
     where
-        Fut: Future<Output = Result<T, String>>,
+        Fut: Future<Output = Result<T, McpError>>,
     {
-        self.runtime()
-            .map_err(|error| error.to_string())?
-            .block_on(future)
+        self.runtime()?.block_on(future)
     }
 
     fn spawn_background(
@@ -425,15 +423,13 @@ impl McpServers {
         Self::reap_retired(&mut refresh);
     }
 
-    pub(super) async fn run_tracked<F, Fut, T>(self: Arc<Self>, operation: F) -> Result<T, String>
+    pub(super) async fn run_tracked<F, Fut, T>(self: Arc<Self>, operation: F) -> Result<T, McpError>
     where
         F: FnOnce(Arc<McpServers>, u64) -> Fut + Send + 'static,
-        Fut: Future<Output = Result<T, String>> + Send + 'static,
+        Fut: Future<Output = Result<T, McpError>> + Send + 'static,
         T: Send + 'static,
     {
-        let (generation, operation_id) = self
-            .reserve_operation()
-            .map_err(|error| error.to_string())?;
+        let (generation, operation_id) = self.reserve_operation()?;
         let (start_tx, start_rx) = tokio::sync::oneshot::channel();
         let (done_tx, done_rx) = tokio::sync::oneshot::channel();
         let completion = OperationCompletion {
@@ -442,14 +438,11 @@ impl McpServers {
             done: Some(done_tx),
         };
         let worker_manager = self.clone();
-        let runtime = self.runtime().map_err(|error| error.to_string())?;
-        let task = runtime.spawn(async move {
+        let task = self.runtime()?.spawn(async move {
             // Constructed before spawn, this guard is dropped even if lifecycle
             // cancellation aborts the task before its first poll.
             let _completion = completion;
-            start_rx
-                .await
-                .map_err(|_| "MCP operation cancelled before start".to_string())?;
+            start_rx.await.map_err(|_| McpError::CancelledBeforeStart)?;
             operation(worker_manager, generation).await
         });
         // Tokio detaches a task when its JoinHandle is dropped. A turn-level
@@ -471,10 +464,10 @@ impl McpServers {
         abort_on_drop.disarm();
         match result {
             Ok(result) => result,
-            Err(error) if error.is_cancelled() => {
-                Err("MCP operation cancelled by lifecycle change".to_string())
-            }
-            Err(error) => Err(format!("MCP worker failed: {error}")),
+            Err(error) if error.is_cancelled() => Err(McpError::Cancelled),
+            Err(error) => Err(McpError::Worker {
+                error: Arc::new(error),
+            }),
         }
     }
 

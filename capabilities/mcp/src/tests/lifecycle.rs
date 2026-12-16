@@ -123,9 +123,7 @@ async fn reload_epoch_cannot_cross_shutdown_and_reenable() {
         reload_capability
             .reload_global_with(config::Config::default(), move || {
                 let _ = load_started_tx.send(());
-                resume_load_rx
-                    .recv()
-                    .map_err(|error| format!("reload test gate failed: {error}"))?;
+                resume_load_rx.recv().expect("reload test gate failed");
                 Ok(fixture_config())
             })
             .await
@@ -219,6 +217,20 @@ async fn tool_server_snapshot_must_match_its_reserved_generation() {
         .to_string();
 
     assert_eq!(error, "MCP operation superseded by lifecycle change");
+    // A tool of one named server reads its config by the same check.
+    let read_resource = capability
+        .tools()
+        .into_iter()
+        .find(|tool| tool.def.name == "mcp_read_resource")
+        .unwrap();
+    let error = (read_resource.handler)(
+        CapabilityContext::detached(),
+        json!({"server": "fixture", "uri": "file:///fixture"}),
+    )
+    .await
+    .unwrap_err()
+    .to_string();
+    assert_eq!(error, "MCP operation superseded by lifecycle change");
     assert!(capability.manager.connection_snapshot().is_empty());
     capability
         .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
@@ -233,7 +245,7 @@ async fn caller_cancellation_aborts_a_direct_operation() {
     let (started_tx, started_rx) = tokio::sync::oneshot::channel();
     let caller = tokio::spawn(run_mcp_on_manager(manager, move |_, _| async move {
         let _ = started_tx.send(());
-        std::future::pending::<Result<(), String>>().await
+        std::future::pending::<Result<(), crate::error::McpError>>().await
     }));
     started_rx.await.unwrap();
     assert!(capability.manager.has_active_operations());
@@ -265,7 +277,7 @@ async fn shutdown_cancels_and_joins_an_active_direct_operation() {
     let (started_tx, started_rx) = tokio::sync::oneshot::channel();
     let caller = tokio::spawn(run_mcp_on_manager(manager, move |_, _| async move {
         let _ = started_tx.send(());
-        std::future::pending::<Result<(), String>>().await
+        std::future::pending::<Result<(), crate::error::McpError>>().await
     }));
     started_rx.await.unwrap();
 
@@ -278,7 +290,7 @@ async fn shutdown_cancels_and_joins_an_active_direct_operation() {
     let result = caller.await.unwrap();
 
     assert_eq!(
-        result.unwrap_err(),
+        result.unwrap_err().to_string(),
         "MCP operation cancelled by lifecycle change"
     );
     assert!(!capability.manager.has_active_operations());
@@ -323,12 +335,11 @@ async fn disconnect_does_not_close_a_client_adopted_by_the_new_generation() {
         move |manager, generation| async move {
             let peer = manager
                 .peer_for_generation("fixture", &server_cfg, generation)
-                .await
-                .map_err(|error| error.to_string())?;
+                .await?;
             let _ = client_ready_tx.send(());
             inspect_client_rx
                 .await
-                .map_err(|_| "successor inspection cancelled".to_string())?;
+                .expect("successor inspection cancelled");
             Ok(!peer.is_transport_closed())
         },
     ));
@@ -410,7 +421,7 @@ async fn a_lifecycle_failure_says_what_happened() {
         .await;
     let refused = words(
         run_mcp_on_manager(capability.manager.clone(), |_, _| async move {
-            Ok::<(), String>(())
+            Ok::<(), crate::error::McpError>(())
         })
         .await
         .unwrap_err(),

@@ -26,6 +26,7 @@ mod transport;
 
 pub use capabilities_core::McpServerStatus;
 pub use capability::McpCapability;
+pub use error::McpError;
 pub use servers::McpTestReport;
 
 /// The name this capability registers under: what its

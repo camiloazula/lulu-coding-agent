@@ -200,7 +200,11 @@ pub(crate) fn start_mcp_reload(app: &mut App, pending_tx: &PendingReplySender) -
     let mcp = app.settings.capabilities.mcp.clone();
     let pending_tx = pending_tx.clone();
     tokio::spawn(async move {
-        let result = mcp.reload_global(cfg).await.map(|statuses| statuses.len());
+        let result = mcp
+            .reload_global(cfg)
+            .await
+            .map(|statuses| statuses.len())
+            .map_err(|error| error.to_string());
         let _ = pending_tx.send(PendingReplyEvent::new(
             generation,
             PendingReplyPayload::McpDiscovery { result },
