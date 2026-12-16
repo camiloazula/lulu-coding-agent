@@ -1,0 +1,306 @@
+//! One turn as a frontend lists it ([`TurnView`]): its blocks, what its
+//! work came to, where its work ends and its answer begins, and the words
+//! that sum it up.
+
+use std::collections::HashMap;
+
+use capabilities_core::ToolIdentity;
+
+use super::{Block, ToolStatus};
+use crate::present::{self, TurnProblem};
+
+/// One turn, as the app lists it.
+#[derive(Debug)]
+pub struct TurnView<'a> {
+    /// What the person said to begin it; `None` for a turn nobody asked
+    /// for (a `/retry`, a compaction).
+    pub message: Option<&'a str>,
+    /// Everything the turn holds, in order, the person's message first.
+    pub blocks: Vec<&'a Block>,
+    /// The turn has ended (`finish`). The last turn of a running
+    /// conversation is not.
+    pub done: bool,
+    /// How many of `blocks` are the turn's own: all of them while it runs,
+    /// and once it has ended the ones it held then. What follows (your
+    /// `!cmd`, printed once the turn is over) is kept with the turn but is
+    /// not part of it: it bounds the work ([`Self::work_blocks`]) and its facts.
+    pub body: usize,
+    /// How many steps its work ran, those folded into one block included.
+    pub steps: usize,
+    /// The lines its work's edits and new files added and removed.
+    pub added: usize,
+    pub removed: usize,
+    /// How long it took, once it is done.
+    pub elapsed_ms: Option<u64>,
+    /// The problem it ended on: a stop, an early end, a failure.
+    pub problem: Option<&'a Block>,
+    /// It was replayed from a saved session, which keeps your message and the
+    /// answer only: no steps, no lines, no time.
+    pub saved: bool,
+    /// What a turn that ended says in a line: the answer's first sentence, or
+    /// the problem's title when it ended in one. A frontend that has no list
+    /// of folded turns still words a notification with it.
+    pub summary: String,
+}
+
+impl TurnView<'_> {
+    /// What its work came to, in the words every frontend says it with
+    /// (`3 steps · +4 −2 · 8.1s`). A turn replayed from a saved session did
+    /// not keep its steps, lines or time and has none: it says nothing
+    /// rather than a count of nothing.
+    #[must_use]
+    pub fn work_facts(&self) -> present::WorkFacts {
+        if self.saved {
+            return present::WorkFacts::default();
+        }
+        present::WorkFacts::new(self.steps, self.added, self.removed, self.elapsed_ms)
+    }
+
+    /// The turn's answer, as a copy takes it: what the model wrote after its
+    /// work, each text block apart by a blank line. Narration before a step
+    /// is not the answer, and a thought after the last step is no text. A
+    /// turn that stopped short ([`Block::Incomplete`]) has none: what it
+    /// wrote last was the model saying what it would do, its narration
+    /// (frontends spec). A turn that failed, was stopped or lost its agent
+    /// keeps what it had written after its last step: the start of an
+    /// answer, as the person read it stream.
+    #[must_use]
+    pub fn answer(&self) -> String {
+        if matches!(self.problem, Some(Block::Incomplete { .. })) {
+            return String::new();
+        }
+        self.after_work()
+            .iter()
+            .filter_map(|block| match block {
+                Block::Text { text } if !text.trim().is_empty() => Some(text.trim_end()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join("\n\n")
+    }
+
+    /// The turn's work: everything between your message and its answer, the
+    /// thoughts, steps and narration, a thought after the last step included
+    /// (design spec §15, Folding). Empty for a turn that ran no step: its
+    /// thoughts and text are what it says, not work.
+    #[must_use]
+    pub fn work_blocks(&self) -> &[&Block] {
+        let end = self.work_end();
+        &self.blocks[work_start(&self.blocks).min(end)..end]
+    }
+
+    /// What follows the work: the answer, the problem and the footer. The
+    /// whole turn after your message when it ran no step.
+    #[must_use]
+    pub fn after_work(&self) -> &[&Block] {
+        &self.blocks[self.work_end().max(work_start(&self.blocks))..]
+    }
+
+    /// Where the work ends in `blocks`: [`work_end`] over the turn's own.
+    fn work_end(&self) -> usize {
+        work_end(&self.blocks[..self.body.min(self.blocks.len())])
+    }
+}
+
+/// A turn's work folds to one row only if it is this many rows or more
+/// (design spec §15, Folding): fewer are left as they are, since a row that
+/// stands for one or two rows hides nothing worth its click.
+pub const WORK_FOLDS_AT: usize = 3;
+
+/// Whether a turn's work folds to one row (design spec §15, Folding): the
+/// turn is `done`, and its work is [`WORK_FOLDS_AT`] rows or more as the
+/// frontend draws it (`rows`: each frontend counts its own, since how many
+/// rows a block takes is how it draws). A turn still running (a question or
+/// an approval it waits on is part of that) is drawn open, and so is the
+/// `last` turn while it ended in a `problem` (a stop, an early end, a
+/// failure, the agent gone): what went wrong is read from its steps. Once
+/// another turn begins, a turn that ended in a problem folds like any
+/// other, and keeps its problem block in view.
+#[must_use]
+pub const fn folds_work(done: bool, problem: bool, last: bool, rows: usize) -> bool {
+    done && !(problem && last) && rows >= WORK_FOLDS_AT
+}
+
+/// Where a turn's work starts in `blocks`: after your message, which opens
+/// the turn.
+#[must_use]
+pub fn work_start(blocks: &[&Block]) -> usize {
+    usize::from(matches!(blocks.first(), Some(Block::UserBar { .. })))
+}
+
+/// Where a turn's work ends in `blocks`, and its answer begins: the work
+/// covers everything between your message and the answer, so it runs from
+/// the last step (a call, or a fold of reads) the turn ran through the
+/// thoughts, blank text and rejected drafts that directly follow it, and
+/// stops at the first text with something in it (the answer) or at the end
+/// of the turn. A turn that ran no step has no work: [`work_start`]. Blocks
+/// past it are never work, so a frontend that folds the work leaves the
+/// answer, the problem and the footer in view. A step kept with the turn
+/// after its end (your `!cmd`, printed once the turn is over) is not its
+/// work: it would take the answer and the footer into the work with it.
+#[must_use]
+pub fn work_end(blocks: &[&Block]) -> usize {
+    let ended = blocks
+        .iter()
+        .position(|block| {
+            matches!(
+                block,
+                Block::Stats { .. }
+                    | Block::Incomplete { .. }
+                    | Block::Failed { .. }
+                    | Block::Cancelled { .. }
+                    | Block::AgentGone
+            )
+        })
+        .unwrap_or(blocks.len());
+    let Some(last_step) = blocks[..ended]
+        .iter()
+        .rposition(|block| matches!(block, Block::ToolCall { .. } | Block::Steps { .. }))
+    else {
+        return work_start(blocks);
+    };
+    let after_step = blocks[last_step + 1..ended]
+        .iter()
+        .take_while(|block| match block {
+            Block::Thinking { .. } | Block::RejectedDraft { .. } => true,
+            Block::Text { text } => text.trim().is_empty(),
+            _ => false,
+        })
+        .count();
+    last_step + 1 + after_step
+}
+
+#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
+pub(super) fn view<'a>(
+    turn: usize,
+    message: Option<&'a str>,
+    blocks: Vec<&'a Block>,
+    body: usize,
+    took: Option<u64>,
+    saved: bool,
+    counts: &super::transcript::LineCounts,
+) -> TurnView<'a> {
+    let mut steps = 0;
+    let (mut added, mut removed) = (0, 0);
+    // The facts are the work's: a `!cmd` kept with the turn after it ended
+    // is not a step it ran.
+    let work_end = work_end(&blocks[..body.min(blocks.len())]);
+    let work_blocks = &blocks[work_start(&blocks).min(work_end)..work_end];
+    // How many calls of the turn had each id so far: an id given again is
+    // another call ([`super::trace::CallRef`]).
+    let mut seen: HashMap<&str, usize> = HashMap::new();
+    let mut count = |step: &'a Block| {
+        if let Block::ToolCall {
+            call_id,
+            name,
+            status,
+            result,
+            ..
+        } = step
+        {
+            steps += 1;
+            let nth = seen.entry(call_id.as_str()).or_default();
+            let key = super::trace::CallRef {
+                turn,
+                id: call_id.clone(),
+                nth: *nth,
+            };
+            *nth += 1;
+            if *status != ToolStatus::Done {
+                return;
+            }
+            let Some((tool, result)) = ToolIdentity::parse(name).zip(result.as_deref()) else {
+                return;
+            };
+            // A settled step never changes: read its file once.
+            let known = counts
+                .lock()
+                .ok()
+                .and_then(|counts| counts.get(&key).copied());
+            let lines = known.unwrap_or_else(|| {
+                let lines = present::file_change(tool, result).map(|change| change.line_changes());
+                if let Ok(mut counts) = counts.lock() {
+                    counts.insert(key, lines);
+                }
+                lines
+            });
+            if let Some((added_lines, removed_lines)) = lines {
+                added += added_lines;
+                removed += removed_lines;
+            }
+        }
+    };
+    for block in work_blocks.iter().copied() {
+        match block {
+            Block::Steps { steps } => steps.iter().for_each(&mut count),
+            other => count(other),
+        }
+    }
+    let problem = blocks.iter().copied().find(|block| {
+        matches!(
+            block,
+            Block::Incomplete { .. }
+                | Block::Failed { .. }
+                | Block::Cancelled { .. }
+                | Block::AgentGone
+        )
+    });
+    let summary = problem.map_or_else(|| answer_summary(&blocks), problem_title);
+    TurnView {
+        message,
+        blocks,
+        done: took.is_some(),
+        body,
+        steps,
+        added,
+        removed,
+        elapsed_ms: took,
+        problem,
+        saved,
+        summary,
+    }
+}
+
+/// The title of the problem a turn ended on (§9.10).
+pub(super) fn problem_title(block: &Block) -> String {
+    match block {
+        Block::Incomplete { ending } => TurnProblem::incomplete(ending).title().to_string(),
+        Block::Failed { failure, .. } => TurnProblem::of_failure(*failure).title().to_string(),
+        Block::Cancelled { .. } => present::STOPPED_BY_YOU.to_string(),
+        _ => TurnProblem::AgentGone.title().to_string(),
+    }
+}
+
+/// The first sentence of the turn's answer: the last text block that is
+/// not a draft or narration.
+fn answer_summary(blocks: &[&Block]) -> String {
+    blocks
+        .iter()
+        .rev()
+        .find_map(|block| match block {
+            Block::Text { text } if !text.trim().is_empty() => Some(first_sentence(text)),
+            _ => None,
+        })
+        .unwrap_or_default()
+}
+
+/// `text` up to the end of its first sentence: its first paragraph, its
+/// whitespace folded, cut after the first `.`, `!` or `?` that ends a word.
+#[must_use]
+pub fn first_sentence(text: &str) -> String {
+    let paragraph = text
+        .split("\n\n")
+        .map(str::trim)
+        .find(|paragraph| !paragraph.is_empty())
+        .unwrap_or("");
+    let folded = paragraph.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut end = folded.len();
+    let chars: Vec<(usize, char)> = folded.char_indices().collect();
+    for (at, (index, ch)) in chars.iter().enumerate() {
+        if matches!(ch, '.' | '!' | '?') && chars.get(at + 1).is_none_or(|(_, next)| *next == ' ') {
+            end = index + ch.len_utf8();
+            break;
+        }
+    }
+    folded[..end].to_string()
+}
