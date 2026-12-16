@@ -30,6 +30,7 @@ mod interruption;
 mod kept;
 mod limits_reading;
 mod ops;
+mod rebuild_error;
 mod recorder;
 mod revert;
 mod serving;
@@ -42,6 +43,7 @@ pub(crate) use turn_task::forward_agent_events;
 
 pub use events::{AgentErrorSource, AgentEvent};
 pub use ops::{AgentOp, ApprovalAnswer};
+pub use rebuild_error::RebuildError;
 pub use task::AgentTask;
 
 use build_thread::{spawn_agent_build, AgentBuildReceiver, AgentBuildThreadResult};
@@ -258,18 +260,21 @@ impl Agent {
         options: BundleOptions,
         err_label: &str,
         session_id: &str,
-    ) -> Result<Option<ModelRef>, String> {
+    ) -> Result<Option<ModelRef>, RebuildError> {
         let label = err_label.to_string();
         debug_assert!(self.pending_build.is_none());
         // The defaults before: a session that never chose keeps them.
         let before = self.bundle.live_settings();
-        self.pending_build = Some(
-            spawn_agent_build(options)
-                .map_err(|error| format!("{label}: failed to start build thread: {error}"))?,
-        );
+        self.pending_build =
+            Some(
+                spawn_agent_build(options).map_err(|error| RebuildError::StartThread {
+                    label: label.clone(),
+                    error,
+                })?,
+            );
         let result = match self.pending_build.as_mut() {
             Some(build) => build.await,
-            None => return Err(format!("{label}: internal build tracking failed")),
+            None => return Err(RebuildError::BuildTracking { label }),
         };
         // The completed JoinHandle yielded its output above and no longer owns
         // it. Clear the slot before adopting or reporting that result.
@@ -277,10 +282,11 @@ impl Agent {
         match result {
             Ok(AgentBuildThreadResult::Finished(Ok(new_bundle))) => {
                 self.pending_candidate = Some(new_bundle);
-                let candidate = self
-                    .pending_candidate
-                    .as_ref()
-                    .ok_or_else(|| format!("{label}: candidate tracking failed"))?;
+                let candidate = self.pending_candidate.as_ref().ok_or_else(|| {
+                    RebuildError::CandidateTracking {
+                        label: label.clone(),
+                    }
+                })?;
                 let resolved = candidate.model.clone();
                 self.bundle
                     .shutdown_retired(candidate, ShutdownBoundary::BundleRebuild)
@@ -288,10 +294,12 @@ impl Agent {
                 // The compactor is taken from the bundle's capabilities on
                 // demand and the model is passed per call, so a model swap
                 // needs no compactor rebuild here.
-                let candidate = self
-                    .pending_candidate
-                    .take()
-                    .ok_or_else(|| format!("{label}: candidate disappeared before adoption"))?;
+                let candidate =
+                    self.pending_candidate
+                        .take()
+                        .ok_or_else(|| RebuildError::CandidateGone {
+                            label: label.clone(),
+                        })?;
                 // Another model, or the same one with other settings: what the
                 // server can hold may have changed, so a limit learned from its
                 // refusal goes, the replaced model's and the new one's. A
@@ -327,11 +335,13 @@ impl Agent {
                 self.schedule_model_metadata_preload(session_id).await;
                 Ok(resolved)
             }
-            Ok(AgentBuildThreadResult::Finished(Err(error))) => Err(format!("{label}: {error}")),
-            Ok(AgentBuildThreadResult::Panicked(error)) => {
-                Err(format!("agent build task failed unexpectedly: {error}"))
+            Ok(AgentBuildThreadResult::Finished(Err(error))) => {
+                Err(RebuildError::Build { label, error })
             }
-            Err(error) => Err(format!("agent build task stopped unexpectedly: {error}")),
+            Ok(AgentBuildThreadResult::Panicked(message)) => {
+                Err(RebuildError::Panicked { message })
+            }
+            Err(error) => Err(RebuildError::Stopped { error }),
         }
     }
 
@@ -388,7 +398,7 @@ impl Agent {
         cfg: config::Config,
         renames: &[(model::ProviderName, model::ProviderName)],
         session_id: &str,
-    ) -> Result<Option<ModelRef>, String> {
+    ) -> Result<Option<ModelRef>, RebuildError> {
         // The selection survives a reload, unless its provider was configured
         // and no longer is (the user deleted it): then it goes, and the rebuild
         // lands on the same "no model configured" a fresh install starts in,
@@ -611,7 +621,8 @@ impl Agent {
         let options = build_main_agent_options(Some(model), cfg, Some(&self.bundle));
         let result = self
             .rebuild_and_adopt(options, "failed to build agent for that model", session_id)
-            .await;
+            .await
+            .map_err(|error| error.to_string());
         self.emit_after_rebuild(event_tx).await;
         if result.is_ok() {
             crate::bundle::effort::forget_session_reasoning(&self.bundle.session_states(), &gone);
@@ -637,7 +648,10 @@ impl Agent {
         // Pick up a freshly-edited config (api_key, base_url,
         // capability slots, per-model context_window, …) without a
         // restart.
-        let result = self.reload_from_config(cfg, renames, session_id).await;
+        let result = self
+            .reload_from_config(cfg, renames, session_id)
+            .await
+            .map_err(|error| error.to_string());
         self.emit_after_rebuild(event_tx).await;
         // Re-emit usage so the gauge re-renders against the new
         // window immediately (e.g. after a /model settings
