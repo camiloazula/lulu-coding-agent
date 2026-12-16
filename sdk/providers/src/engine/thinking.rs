@@ -264,7 +264,7 @@ fn anthropic_model(
                 names: &["thinking"],
             }
         }
-        Reasoning::Capped { tokens, .. } if profile.thinking.cap.value() == Some(true) => {
+        Reasoning::Capped { tokens, .. } if profile.thinking.token_limit.value() == Some(true) => {
             // The API takes no budget under its minimum or at `max_tokens`,
             // nor with a setting it rejects beside `enabled` thinking: the
             // request is then today's, rather than a 400 and a retry on
@@ -438,7 +438,7 @@ fn llama_cpp(
     body: &mut Value,
 ) -> Written {
     let can_turn_off = profile.thinking.off.value() == Some(true);
-    let can_cap = profile.thinking.cap.value() == Some(true);
+    let can_cap = profile.thinking.token_limit.value() == Some(true);
     let own_budget = body.get("thinking_budget_tokens").is_some()
         || body.get("reasoning_budget_tokens").is_some();
     match (protocol, reasoning) {
@@ -515,7 +515,7 @@ fn omlx(
     body: &mut Value,
 ) -> Written {
     let can_turn_off = profile.thinking.off.value() == Some(true);
-    let can_cap = profile.thinking.cap.value() == Some(true);
+    let can_cap = profile.thinking.token_limit.value() == Some(true);
     match (protocol, reasoning) {
         (BackendProtocol::OpenAi, Reasoning::Off) if can_turn_off => write_template_flag(body),
         (BackendProtocol::OpenAi, Reasoning::Capped { tokens, .. })
@@ -577,7 +577,7 @@ fn vllm(
     body: &mut Value,
 ) -> Written {
     let can_turn_off = profile.thinking.off.value() == Some(true);
-    let can_cap = profile.thinking.cap.value() == Some(true);
+    let can_cap = profile.thinking.token_limit.value() == Some(true);
     match (protocol, reasoning) {
         (BackendProtocol::OpenAi, Reasoning::Off) if can_turn_off => {
             effort_none(profile, protocol, reasoning, body)

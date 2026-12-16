@@ -82,8 +82,8 @@ fn colon_assignments(text: &str) -> Vec<Span> {
         ))
     });
     re.captures_iter(text)
-        .filter_map(|caps| {
-            let value = caps.get(1)?;
+        .filter_map(|captures| {
+            let value = captures.get(1)?;
             is_secret_value(value.as_str()).then(|| Span {
                 rule: Rule::GenericSecret,
                 start: value.start(),

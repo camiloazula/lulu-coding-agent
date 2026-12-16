@@ -67,7 +67,7 @@ pub enum CapabilityRow {
     },
     Capability {
         level: usize,
-        cap: CapabilityNode,
+        capability: CapabilityNode,
     },
 }
 
@@ -108,7 +108,10 @@ pub fn build_rows(cfg: &Config, registry: &Registry) -> Vec<CapabilityRow> {
                 rows.extend(
                     children
                         .into_iter()
-                        .map(|cap| CapabilityRow::Capability { level: 1, cap }),
+                        .map(|capability| CapabilityRow::Capability {
+                            level: 1,
+                            capability,
+                        }),
                 );
                 entries.push((node.group, rows));
             }
@@ -116,7 +119,7 @@ pub fn build_rows(cfg: &Config, registry: &Registry) -> Vec<CapabilityRow> {
                 node.group,
                 vec![CapabilityRow::Capability {
                     level: 0,
-                    cap: node.clone(),
+                    capability: node.clone(),
                 }],
             )),
         }
@@ -137,25 +140,29 @@ pub fn slot_label(slot: &str) -> String {
     slot.replace(['-', '_'], " ")
 }
 
-fn build_node(cfg: &Config, cap: &dyn Capability, status: &CapabilityStatus) -> CapabilityNode {
-    let slot = match cap.kind() {
+fn build_node(
+    cfg: &Config,
+    capability: &dyn Capability,
+    status: &CapabilityStatus,
+) -> CapabilityNode {
+    let slot = match capability.kind() {
         CapabilityKind::Slot(slot) => Some(slot),
         CapabilityKind::Mandatory | CapabilityKind::Open => None,
     };
     CapabilityNode {
         slot,
-        id: cap.name().to_string(),
-        name: cap.display_name().to_string(),
-        description: cap.description().to_string(),
-        group: cap.group(),
+        id: capability.name().to_string(),
+        name: capability.display_name().to_string(),
+        description: capability.description().to_string(),
+        group: capability.group(),
         selected: status.selected(),
         enabled: status.enabled(),
-        locked: cap.locked(),
-        settings: cap.settings(),
-        values: cap
+        locked: capability.locked(),
+        settings: capability.settings(),
+        values: capability
             .settings()
             .iter()
-            .map(|setting| stored_value(cfg, cap.name(), *setting))
+            .map(|setting| stored_value(cfg, capability.name(), *setting))
             .collect(),
     }
 }
@@ -177,15 +184,18 @@ fn stored_value(cfg: &Config, id: &str, setting: CapabilitySetting) -> Option<St
     })
 }
 
-fn group_state(caps: &[CapabilityNode]) -> GroupState {
-    let mut unlocked = caps.iter().filter(|cap| !cap.locked).peekable();
+fn group_state(capabilities: &[CapabilityNode]) -> GroupState {
+    let mut unlocked = capabilities
+        .iter()
+        .filter(|capability| !capability.locked)
+        .peekable();
     if unlocked.peek().is_none() {
         return GroupState::Locked;
     }
     let mut any_enabled = false;
     let mut any_disabled = false;
-    for cap in unlocked {
-        if cap.enabled {
+    for capability in unlocked {
+        if capability.enabled {
             any_enabled = true;
         } else {
             any_disabled = true;
@@ -203,7 +213,7 @@ fn group_state(caps: &[CapabilityNode]) -> GroupState {
 #[must_use]
 pub fn find_capability<'a>(nodes: &'a [CapabilityRow], id: &str) -> Option<&'a CapabilityNode> {
     nodes.iter().find_map(|node| match node {
-        CapabilityRow::Capability { cap, .. } if cap.id == id => Some(cap),
+        CapabilityRow::Capability { capability, .. } if capability.id == id => Some(capability),
         _ => None,
     })
 }
@@ -211,7 +221,7 @@ pub fn find_capability<'a>(nodes: &'a [CapabilityRow], id: &str) -> Option<&'a C
 /// Whether a slot is on: one of its members holds it.
 #[must_use]
 pub fn slot_on(members: &[CapabilityNode]) -> bool {
-    members.iter().any(|cap| cap.selected)
+    members.iter().any(|capability| capability.selected)
 }
 
 /// A choice of the web search chooser: an installed plugin that declares a
@@ -260,10 +270,13 @@ pub fn members_of(nodes: &[CapabilityRow], slot: &str) -> Vec<CapabilityNode> {
         .iter()
         .flat_map(|node| match node {
             CapabilityRow::Group { children, .. } => children.clone(),
-            CapabilityRow::Capability { level: 0, cap } => vec![cap.clone()],
+            CapabilityRow::Capability {
+                level: 0,
+                capability,
+            } => vec![capability.clone()],
             CapabilityRow::Capability { .. } => Vec::new(),
         })
-        .filter(|cap| cap.slot == Some(slot))
+        .filter(|capability| capability.slot == Some(slot))
         .collect()
 }
 
@@ -341,10 +354,11 @@ pub enum SettingFieldKind {
 /// A capability's settings under its name: a value, a secret (never held
 /// here, only whether it is set), or a boolean toggle.
 #[must_use]
-pub fn setting_fields(cap: &CapabilityNode) -> Vec<SettingField> {
-    cap.settings
+pub fn setting_fields(capability: &CapabilityNode) -> Vec<SettingField> {
+    capability
+        .settings
         .iter()
-        .zip(&cap.values)
+        .zip(&capability.values)
         .map(|(setting, stored)| {
             let kind = if setting.kind() == CapabilitySettingKind::Boolean {
                 SettingFieldKind::Boolean {
@@ -364,7 +378,7 @@ pub fn setting_fields(cap: &CapabilityNode) -> Vec<SettingField> {
                 }
             };
             SettingField {
-                id: setting_id(&cap.id, setting.key()),
+                id: setting_id(&capability.id, setting.key()),
                 key: setting.key(),
                 label: crate::present::text::label(setting.label()),
                 kind,
@@ -373,7 +387,7 @@ pub fn setting_fields(cap: &CapabilityNode) -> Vec<SettingField> {
         .collect()
 }
 
-/// The fields Settings › Capabilities lists under `cap`, and the line that
+/// The fields Settings › Capabilities lists under `capability`, and the line that
 /// points elsewhere for the rest: the io capability's sandbox settings are on
 /// Security ([`crate::commands::security`]), so its row lists the foreground
 /// budget only and says so ([`SANDBOX_POINTER`]). The pointer is there only
@@ -381,9 +395,11 @@ pub fn setting_fields(cap: &CapabilityNode) -> Vec<SettingField> {
 ///
 /// [`SANDBOX_POINTER`]: crate::commands::security::SANDBOX_POINTER
 #[must_use]
-pub fn capability_page_fields(cap: &CapabilityNode) -> (Vec<SettingField>, Option<&'static str>) {
-    let mut fields = setting_fields(cap);
-    if cap.id != capabilities_core::sandbox::CAPABILITY {
+pub fn capability_page_fields(
+    capability: &CapabilityNode,
+) -> (Vec<SettingField>, Option<&'static str>) {
+    let mut fields = setting_fields(capability);
+    if capability.id != capabilities_core::sandbox::CAPABILITY {
         return (fields, None);
     }
     let before = fields.len();
@@ -403,17 +419,21 @@ pub fn toggle_capability(
     global_cfg: &mut Arc<Config>,
     writer: &ConfigWriter,
 ) -> bool {
-    let Some(cap) = find_capability(nodes, id).filter(|cap| !cap.locked) else {
+    let Some(capability) = find_capability(nodes, id).filter(|capability| !capability.locked)
+    else {
         return false;
     };
     apply_config_change(cfg, global_cfg, writer, |c| {
-        let enabled = !cap.enabled;
-        if enabled || cap.selected {
-            if let Some(slot) = cap.slot {
-                c.set_capability_slot(slot.to_string(), cap.id.clone());
+        let enabled = !capability.enabled;
+        if enabled || capability.selected {
+            if let Some(slot) = capability.slot {
+                c.set_capability_slot(slot.to_string(), capability.id.clone());
             }
         }
-        c.capabilities.entry(cap.id.clone()).or_default().enabled = enabled;
+        c.capabilities
+            .entry(capability.id.clone())
+            .or_default()
+            .enabled = enabled;
     });
     true
 }
@@ -445,8 +465,11 @@ pub fn toggle_slot(
     }
     let enable = !slot_on(children);
     apply_config_change(cfg, global_cfg, writer, |c| {
-        for cap in children.iter().filter(|cap| !cap.locked) {
-            c.capabilities.entry(cap.id.clone()).or_default().enabled = enable;
+        for capability in children.iter().filter(|capability| !capability.locked) {
+            c.capabilities
+                .entry(capability.id.clone())
+                .or_default()
+                .enabled = enable;
         }
     });
     true
@@ -492,7 +515,12 @@ pub fn set_setting(
         return SettingChange::NotFound;
     };
     let Some(setting) = find_capability(nodes, id)
-        .and_then(|cap| cap.settings.iter().find(|setting| setting.key() == key))
+        .and_then(|capability| {
+            capability
+                .settings
+                .iter()
+                .find(|setting| setting.key() == key)
+        })
         .copied()
     else {
         return SettingChange::NotFound;

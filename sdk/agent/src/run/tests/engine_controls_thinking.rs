@@ -62,7 +62,7 @@ fn capped_profile() -> EngineProfile {
         thinking: ThinkingControl {
             toggle: Fact::Documented(true),
             off: Fact::Documented(true),
-            cap: Fact::Documented(true),
+            token_limit: Fact::Documented(true),
             ..ThinkingControl::UNKNOWN
         },
         ..EngineProfile::UNKNOWN

@@ -196,7 +196,9 @@ fn mandatory_capabilities_render_as_locked_capabilities_not_group() {
     let names: Vec<(usize, &str, bool)> = nodes
         .iter()
         .filter_map(|node| match node {
-            Node::Capability { level, cap } => Some((*level, cap.name.as_str(), cap.locked)),
+            Node::Capability { level, capability } => {
+                Some((*level, capability.name.as_str(), capability.locked))
+            }
             Node::Group { .. } => None,
         })
         .collect();

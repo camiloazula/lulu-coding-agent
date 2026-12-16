@@ -203,12 +203,12 @@ pub(crate) async fn run_wait(
     ctx: &CapabilityContext,
 ) -> ToolResponse<BashData> {
     let board = JobBoard::of(&ctx.session.state);
-    let cap = inner.timing().soft;
+    let wait_limit = inner.timing().soft;
     if let Some((job, run)) = board.current() {
         board.note_waited(&ctx.run.id);
         let began = std::time::Instant::now();
         let attached = Attached::new(&run, &board, ctx);
-        let phase = run.finished(cap).await;
+        let phase = run.finished(wait_limit).await;
         // The lines it wrote while this call waited are reported by now.
         drop(attached);
         // The result of the job waited on, not the oldest one nobody has been
@@ -230,7 +230,7 @@ pub(crate) async fn run_wait(
             format!(
                 "Still running after {}s of waiting. `wait` again, or `stop` it if it should \
                  not run this long.",
-                cap.as_secs().max(1)
+                wait_limit.as_secs().max(1)
             ),
         );
         if let Some(data) = response.data.as_mut() {

@@ -54,12 +54,12 @@ fn cut_note(kept: usize, total: usize) -> String {
 fn normalize_part(part: Part, role: &Role) -> Option<Part> {
     match part {
         Part::Text { content } => {
-            let cap = match role {
+            let limit = match role {
                 Role::System => MAX_SYSTEM_PROMPT_CHARS,
                 Role::User => MAX_USER_PROMPT_CHARS,
                 Role::Assistant => MAX_ASSISTANT_TEXT_BYTES,
             };
-            let truncated = truncate(&content, cap);
+            let truncated = truncate(&content, limit);
             if truncated.is_empty() {
                 None
             } else {

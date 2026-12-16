@@ -376,7 +376,8 @@ fn discover_root(base: &Path, relative: &Path, root_kind: SkillRoot) -> Vec<Skil
         tracing::warn!(
             base = %base.display(),
             count = dirs.len(),
-            cap = MAX_SKILLS,
+            // The log field stays `cap`: a log label is read outside the code.
+            "cap" = MAX_SKILLS,
             "skill root exceeds cap; ignoring remaining entries"
         );
         dirs.truncate(MAX_SKILLS);

@@ -37,13 +37,13 @@ pub const CAPABILITY_LIFECYCLE_TIMEOUT: Duration = Duration::from_secs(20);
 /// per hook. Cloning shares the same allocation.
 #[derive(Clone, Default)]
 pub struct CapabilitySet {
-    caps: Arc<[Arc<dyn Capability>]>,
+    capabilities: Arc<[Arc<dyn Capability>]>,
 }
 
 impl From<Vec<Arc<dyn Capability>>> for CapabilitySet {
-    fn from(caps: Vec<Arc<dyn Capability>>) -> Self {
+    fn from(capabilities: Vec<Arc<dyn Capability>>) -> Self {
         Self {
-            caps: Arc::from(caps.into_boxed_slice()),
+            capabilities: Arc::from(capabilities.into_boxed_slice()),
         }
     }
 }
@@ -51,7 +51,7 @@ impl From<Vec<Arc<dyn Capability>>> for CapabilitySet {
 impl fmt::Debug for CapabilitySet {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_list()
-            .entries(self.caps.iter().map(|cap| cap.name()))
+            .entries(self.capabilities.iter().map(|capability| capability.name()))
             .finish()
     }
 }
@@ -126,14 +126,14 @@ impl fmt::Debug for SlashTarget {
     }
 }
 
-/// The combined [`Capability::tools_generation`] of `caps`, in order; `None`
+/// The combined [`Capability::tools_generation`] of `capabilities`, in order; `None`
 /// if a capability's call panics ([`hook_guard::tools_generation`]).
-pub(crate) fn tools_generation_of(caps: &[Arc<dyn Capability>]) -> Option<u64> {
+pub(crate) fn tools_generation_of(capabilities: &[Arc<dyn Capability>]) -> Option<u64> {
     use std::hash::{Hash, Hasher};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    for cap in caps {
-        cap.name().hash(&mut hasher);
-        hook_guard::tools_generation(cap.as_ref())?.hash(&mut hasher);
+    for capability in capabilities {
+        capability.name().hash(&mut hasher);
+        hook_guard::tools_generation(capability.as_ref())?.hash(&mut hasher);
     }
     Some(hasher.finish())
 }
@@ -141,19 +141,19 @@ pub(crate) fn tools_generation_of(caps: &[Arc<dyn Capability>]) -> Option<u64> {
 impl CapabilitySet {
     #[must_use]
     pub fn len(&self) -> usize {
-        self.caps.len()
+        self.capabilities.len()
     }
 
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.caps.is_empty()
+        self.capabilities.is_empty()
     }
 
     /// Raw view for bundle assembly (singleton-resource checks and
     /// discovery reuse) inside this crate. Hook dispatch must go through the
     /// methods on this type, never through this slice.
     pub(crate) fn as_slice(&self) -> &[Arc<dyn Capability>] {
-        &self.caps
+        &self.capabilities
     }
 
     /// One value for the whole set's tools: it differs whenever any
@@ -161,7 +161,7 @@ impl CapabilitySet {
     /// tools are collected, it tells later whether the collection is stale.
     /// `None` when a capability's call panics.
     pub(crate) fn tools_generation(&self) -> Option<u64> {
-        tools_generation_of(&self.caps)
+        tools_generation_of(&self.capabilities)
     }
 
     /// [`TurnHooks::before_turn`](capabilities_core::TurnHooks::before_turn) in
@@ -169,14 +169,14 @@ impl CapabilitySet {
     /// capabilities are not started and the turn aborts. Teardown of every
     /// capability still happens via `after_turn`.
     pub(crate) async fn before_turn(&self, ctx: &CapabilityContext) -> Result<(), BeforeTurnAbort> {
-        for cap in self.caps.iter() {
-            let reason = match hook_guard::before_turn(cap.as_ref(), ctx).await {
+        for capability in self.capabilities.iter() {
+            let reason = match hook_guard::before_turn(capability.as_ref(), ctx).await {
                 Some(Ok(())) => continue,
                 Some(Err(abort)) => abort.reason,
                 None => "hook panicked".to_string(),
             };
             return Err(BeforeTurnAbort {
-                capability: cap.name().to_string(),
+                capability: capability.name().to_string(),
                 reason,
             });
         }
@@ -197,10 +197,10 @@ impl CapabilitySet {
         edit: &mut RequestEdit<'_>,
         added: &mut super::request::sent_parts::Added,
     ) {
-        for cap in self.caps.iter() {
+        for capability in self.capabilities.iter() {
             let before = super::request::sent_parts::RequestMark::of(edit);
-            hook_guard::before_request(cap.as_ref(), ctx, edit).await;
-            added.note(cap.name(), &before, edit);
+            hook_guard::before_request(capability.as_ref(), ctx, edit).await;
+            added.note(capability.name(), &before, edit);
         }
     }
 
@@ -337,21 +337,27 @@ impl CapabilitySet {
             }
         }
 
-        for cap in self.caps.iter() {
-            let gate =
-                hook_guard::before_tool_interactive(cap.as_ref(), ctx, name, read_only, args)
-                    .await
-                    .unwrap_or_else(|| gate_failed(cap.name(), "before_tool_interactive"));
+        for capability in self.capabilities.iter() {
+            let gate = hook_guard::before_tool_interactive(
+                capability.as_ref(),
+                ctx,
+                name,
+                read_only,
+                args,
+            )
+            .await
+            .unwrap_or_else(|| gate_failed(capability.name(), "before_tool_interactive"));
             if let Some(stop) = apply_verdict(gate, &mut authorized) {
                 return stop;
             }
         }
 
         if read_only || authorized {
-            for cap in self.caps.iter() {
-                let gate = hook_guard::before_tool_egress(cap.as_ref(), ctx, name, read_only, args)
-                    .await
-                    .unwrap_or_else(|| gate_failed(cap.name(), "before_tool_egress"));
+            for capability in self.capabilities.iter() {
+                let gate =
+                    hook_guard::before_tool_egress(capability.as_ref(), ctx, name, read_only, args)
+                        .await
+                        .unwrap_or_else(|| gate_failed(capability.name(), "before_tool_egress"));
                 if let Some(stop) = apply_verdict(gate, &mut authorized) {
                     return stop;
                 }
@@ -391,10 +397,10 @@ impl CapabilitySet {
         authorized: &mut bool,
     ) -> Option<GateOutcome> {
         let mut owed: Option<(String, Vec<model::RiskFinding>, crate::Held)> = None;
-        for cap in self.caps.iter() {
-            let gate = hook_guard::before_tool(cap.as_ref(), ctx, name, read_only, args)
+        for capability in self.capabilities.iter() {
+            let gate = hook_guard::before_tool(capability.as_ref(), ctx, name, read_only, args)
                 .await
-                .unwrap_or_else(|| gate_failed(cap.name(), "before_tool"));
+                .unwrap_or_else(|| gate_failed(capability.name(), "before_tool"));
             if let Some((reason, risks, held)) = owed.as_mut() {
                 match gate {
                     ToolGate::Deny {
@@ -448,8 +454,8 @@ impl CapabilitySet {
         args: &serde_json::Value,
         result: &mut String,
     ) {
-        for cap in self.caps.iter() {
-            hook_guard::after_tool(cap.as_ref(), ctx, name, args, result).await;
+        for capability in self.capabilities.iter() {
+            hook_guard::after_tool(capability.as_ref(), ctx, name, args, result).await;
         }
     }
 
@@ -462,13 +468,13 @@ impl CapabilitySet {
         ctx: &CapabilityContext,
         output: &str,
     ) -> Option<FinishVeto> {
-        for cap in self.caps.iter() {
-            let verdict = hook_guard::before_finish(cap.as_ref(), ctx, output)
+        for capability in self.capabilities.iter() {
+            let verdict = hook_guard::before_finish(capability.as_ref(), ctx, output)
                 .await
                 .unwrap_or(OutputVerdict::Accept);
             if let OutputVerdict::Retry(feedback) = verdict {
                 return Some(FinishVeto {
-                    capability: cap.name().to_string(),
+                    capability: capability.name().to_string(),
                     feedback,
                 });
             }
@@ -486,8 +492,8 @@ impl CapabilitySet {
         from: &str,
         to: &str,
     ) -> bool {
-        for cap in self.caps.iter() {
-            if hook_guard::tool_hooks_skip(cap.as_ref(), ctx, from, to)
+        for capability in self.capabilities.iter() {
+            if hook_guard::tool_hooks_skip(capability.as_ref(), ctx, from, to)
                 .await
                 .unwrap_or(true)
             {
@@ -501,8 +507,8 @@ impl CapabilitySet {
     /// in registration order; each capability sees the answer as the previous
     /// one left it. A panic is a no-op.
     pub(crate) async fn after_finish(&self, ctx: &CapabilityContext, answer: &mut String) {
-        for cap in self.caps.iter() {
-            hook_guard::after_finish(cap.as_ref(), ctx, answer).await;
+        for capability in self.capabilities.iter() {
+            hook_guard::after_finish(capability.as_ref(), ctx, answer).await;
         }
     }
 
@@ -512,8 +518,10 @@ impl CapabilitySet {
     /// panic is no note.
     pub(crate) async fn finish_notes(&self, ctx: &CapabilityContext, answer: &str) -> Vec<String> {
         let mut notes = Vec::new();
-        for cap in self.caps.iter() {
-            if let Some(Some(note)) = hook_guard::finish_note(cap.as_ref(), ctx, answer).await {
+        for capability in self.capabilities.iter() {
+            if let Some(Some(note)) =
+                hook_guard::finish_note(capability.as_ref(), ctx, answer).await
+            {
                 if !note.trim().is_empty() {
                     notes.push(note);
                 }
@@ -527,8 +535,8 @@ impl CapabilitySet {
     /// capability runs even if a later one panicked. Exactly-once delivery is
     /// the caller's job (`AfterTurnGuard`).
     pub(crate) async fn after_turn(&self, ctx: &CapabilityContext, label: &'static str) {
-        for cap in self.caps.iter().rev() {
-            hook_guard::after_turn(cap.as_ref(), ctx, label).await;
+        for capability in self.capabilities.iter().rev() {
+            hook_guard::after_turn(capability.as_ref(), ctx, label).await;
         }
     }
 
@@ -547,24 +555,31 @@ impl CapabilitySet {
         source: SessionSource,
         timeout: Duration,
     ) {
-        futures::future::join_all(self.caps.iter().cloned().map(|capability| async move {
-            let name = capability.name();
-            let reset =
-                crate::panics::catch_async(hook_guard::reset_session(capability.as_ref(), source));
-            match tokio::time::timeout(timeout, reset).await {
-                Err(_) => tracing::warn!(
-                    capability = name,
-                    timeout_seconds = timeout.as_secs(),
-                    "capability session reset timed out"
-                ),
-                Ok(Err(payload)) => tracing::warn!(
-                    capability = name,
-                    panic = %panic_message(payload.as_ref()),
-                    "capability session reset panicked"
-                ),
-                Ok(Ok(())) => {}
-            }
-        }))
+        futures::future::join_all(
+            self.capabilities
+                .iter()
+                .cloned()
+                .map(|capability| async move {
+                    let name = capability.name();
+                    let reset = crate::panics::catch_async(hook_guard::reset_session(
+                        capability.as_ref(),
+                        source,
+                    ));
+                    match tokio::time::timeout(timeout, reset).await {
+                        Err(_) => tracing::warn!(
+                            capability = name,
+                            timeout_seconds = timeout.as_secs(),
+                            "capability session reset timed out"
+                        ),
+                        Ok(Err(payload)) => tracing::warn!(
+                            capability = name,
+                            panic = %panic_message(payload.as_ref()),
+                            "capability session reset panicked"
+                        ),
+                        Ok(Ok(())) => {}
+                    }
+                }),
+        )
         .await;
     }
 
@@ -583,16 +598,16 @@ impl CapabilitySet {
         boundary: ShutdownBoundary,
         timeout: Duration,
     ) {
-        shutdown_all(self.caps.iter().cloned(), boundary, timeout).await;
+        shutdown_all(self.capabilities.iter().cloned(), boundary, timeout).await;
     }
 
     /// [`Self::shutdown`] for only the capabilities that `successor` does not
     /// share (by `Arc` identity): the ones a rebuild is retiring. A capability
     /// reused by the successor keeps running.
     pub async fn shutdown_retired(&self, successor: &Self, boundary: ShutdownBoundary) {
-        let retired = self.caps.iter().filter(|capability| {
+        let retired = self.capabilities.iter().filter(|capability| {
             !successor
-                .caps
+                .capabilities
                 .iter()
                 .any(|next| Arc::ptr_eq(next, capability))
         });
@@ -604,7 +619,7 @@ impl CapabilitySet {
     /// panics before one offers it ([`hook_guard::first_provided`]).
     #[must_use]
     pub fn working_set(&self) -> Option<Arc<dyn WorkingSet>> {
-        hook_guard::first_provided::<dyn WorkingSet>(&self.caps)
+        hook_guard::first_provided::<dyn WorkingSet>(&self.capabilities)
     }
 
     /// The shell the first loaded capability offers: the shell a frontend
@@ -612,19 +627,19 @@ impl CapabilitySet {
     /// before one offers it.
     #[must_use]
     pub fn shell(&self) -> Option<Arc<dyn Shell>> {
-        hook_guard::first_provided::<dyn Shell>(&self.caps)
+        hook_guard::first_provided::<dyn Shell>(&self.capabilities)
     }
 
     /// [`Capability::status_rows`] in registration order, concatenated. A
     /// panicking capability is logged and contributes no rows.
     #[must_use]
     pub fn status_rows(&self, ctx: &CapabilityContext) -> Vec<StatusRow> {
-        self.caps
+        self.capabilities
             .iter()
-            .flat_map(|cap| {
-                crate::panics::catch(|| cap.status_rows(ctx)).unwrap_or_else(|payload| {
+            .flat_map(|capability| {
+                crate::panics::catch(|| capability.status_rows(ctx)).unwrap_or_else(|payload| {
                     tracing::warn!(
-                        capability = cap.name(),
+                        capability = capability.name(),
                         hook = "status_rows",
                         panic = %panic_message(payload.as_ref()),
                         "capability status hook panicked; dropping its rows"
@@ -641,20 +656,21 @@ impl CapabilitySet {
     #[must_use]
     pub fn live_settings(&self) -> Vec<LiveSetting> {
         let mut out: Vec<LiveSetting> = Vec::new();
-        for cap in self.caps.iter() {
-            let declared = crate::panics::catch(|| cap.live_settings()).unwrap_or_else(|payload| {
-                tracing::warn!(
-                    capability = cap.name(),
-                    hook = "live_settings",
-                    panic = %panic_message(payload.as_ref()),
-                    "capability live-settings listing panicked; dropping its settings"
-                );
-                Vec::new()
-            });
+        for capability in self.capabilities.iter() {
+            let declared =
+                crate::panics::catch(|| capability.live_settings()).unwrap_or_else(|payload| {
+                    tracing::warn!(
+                        capability = capability.name(),
+                        hook = "live_settings",
+                        panic = %panic_message(payload.as_ref()),
+                        "capability live-settings listing panicked; dropping its settings"
+                    );
+                    Vec::new()
+                });
             for setting in declared {
                 if out.iter().any(|known| known.name == setting.name) {
                     tracing::warn!(
-                        capability = cap.name(),
+                        capability = capability.name(),
                         setting = setting.name,
                         "live setting already declared by an earlier capability; ignoring"
                     );
@@ -709,18 +725,18 @@ impl CapabilitySet {
     #[must_use]
     pub fn slash_commands(&self, ctx: &CapabilityContext) -> Vec<SlashCommandSpec> {
         let mut out: Vec<SlashCommandSpec> = self
-            .caps
+            .capabilities
             .iter()
-            .flat_map(|cap| {
-                static_slash_commands(cap.as_ref())
+            .flat_map(|capability| {
+                static_slash_commands(capability.as_ref())
                     .iter()
                     .map(SlashCommandSpec::from)
             })
             .collect();
         out.extend(
-            self.caps
+            self.capabilities
                 .iter()
-                .flat_map(|cap| dynamic_slash_commands(cap.as_ref(), ctx)),
+                .flat_map(|capability| dynamic_slash_commands(capability.as_ref(), ctx)),
         );
         out
     }
@@ -732,22 +748,22 @@ impl CapabilitySet {
     /// listing owns nothing, as in [`Self::slash_commands`].
     #[must_use]
     pub(crate) fn resolve_slash(&self, verb: &str, ctx: &CapabilityContext) -> Option<SlashTarget> {
-        let static_hit = self.caps.iter().find_map(|cap| {
-            static_slash_commands(cap.as_ref())
+        let static_hit = self.capabilities.iter().find_map(|capability| {
+            static_slash_commands(capability.as_ref())
                 .iter()
                 .find(|command| command.matches(verb))
                 .map(|command| SlashTarget {
-                    capability: Arc::clone(cap),
+                    capability: Arc::clone(capability),
                     name: command.name.to_string(),
                 })
         });
         static_hit.or_else(|| {
-            self.caps.iter().find_map(|cap| {
-                dynamic_slash_commands(cap.as_ref(), ctx)
+            self.capabilities.iter().find_map(|capability| {
+                dynamic_slash_commands(capability.as_ref(), ctx)
                     .into_iter()
                     .find(|command| command.matches(verb))
                     .map(|command| SlashTarget {
-                        capability: Arc::clone(cap),
+                        capability: Arc::clone(capability),
                         name: command.name,
                     })
             })

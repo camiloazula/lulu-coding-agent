@@ -29,8 +29,8 @@ pub(in crate::run) struct AfterTurnGuard {
 }
 
 impl AfterTurnGuard {
-    pub(in crate::run) fn new(caps: CapabilitySet, ctx: CapabilityContext) -> Self {
-        let state = (!caps.is_empty()).then(|| Box::new((caps, ctx)));
+    pub(in crate::run) fn new(capabilities: CapabilitySet, ctx: CapabilityContext) -> Self {
+        let state = (!capabilities.is_empty()).then(|| Box::new((capabilities, ctx)));
         Self { state }
     }
 
@@ -44,10 +44,10 @@ impl AfterTurnGuard {
     /// one bad capability can't unwind the run-loop task.
     pub(in crate::run) async fn run(&mut self) {
         if let Some(state) = self.state.take() {
-            let (caps, ctx) = *state;
+            let (capabilities, ctx) = *state;
             let tracker = ctx.cleanup_tracker();
             tracker.spawn(async move {
-                caps.after_turn(&ctx, "after_turn").await;
+                capabilities.after_turn(&ctx, "after_turn").await;
             });
             // Register before awaiting, so cancellation of this method leaves
             // an agent-visible completion rather than dropping the remaining
@@ -63,7 +63,7 @@ impl Drop for AfterTurnGuard {
         // which disarms). `Drop` can't await, so register the future with the
         // tracker the agent retains across task cancellation.
         if let Some(state) = self.state.take() {
-            let (caps, ctx) = *state;
+            let (capabilities, ctx) = *state;
             // Stop means stop: the job this run started, or one a run of the
             // unfinished turn it resumes started (they are one user turn),
             // is killed now, with its whole process group, before the event
@@ -95,7 +95,7 @@ impl Drop for AfterTurnGuard {
                     job.gone().await;
                 }
                 append_history_event(&ctx, event).await;
-                caps.after_turn(&ctx, "after_turn (cancel)").await;
+                capabilities.after_turn(&ctx, "after_turn (cancel)").await;
             });
         }
     }
@@ -132,17 +132,17 @@ pub(in crate::run) fn truncate_for_history(text: &str, max: usize) -> String {
 }
 
 /// Concurrent, bounded, panic-isolated
-/// [`Lifecycle::shutdown`](capabilities_core::Lifecycle::shutdown) over `caps`.
+/// [`Lifecycle::shutdown`](capabilities_core::Lifecycle::shutdown) over `capabilities`.
 /// The one implementation of the shutdown policy; every shutdown entry point
 /// on [`CapabilitySet`] funnels here.
 pub(super) async fn shutdown_all(
-    caps: impl Iterator<Item = Arc<dyn Capability>>,
+    capabilities: impl Iterator<Item = Arc<dyn Capability>>,
     boundary: ShutdownBoundary,
     timeout: std::time::Duration,
 ) {
     let reason = boundary.reason();
     let boundary = boundary.as_str();
-    futures::future::join_all(caps.map(|capability| async move {
+    futures::future::join_all(capabilities.map(|capability| async move {
         let name = capability.name();
         let shutdown =
             crate::panics::catch_async(hook_guard::shutdown(capability.as_ref(), reason));

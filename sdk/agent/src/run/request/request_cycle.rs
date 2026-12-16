@@ -49,7 +49,7 @@ fn reasoning_for<D: Deps>(
         Some(max) => plan.reasoning_allowance.min(plan.thinking_room(max)),
         None => plan.reasoning_allowance,
     };
-    let cap = (profile.thinking.cap.value() == Some(true) && allowance > 0).then_some(
+    let limit = (profile.thinking.token_limit.value() == Some(true) && allowance > 0).then_some(
         crate::bundle::effort::Cap {
             tokens: allowance,
             with_level: profile.thinking.effort.value() == Some(true),
@@ -59,7 +59,7 @@ fn reasoning_for<D: Deps>(
         runner.effort.as_ref(),
         runner.thinking.as_ref(),
         profile.thinking.has_off_switch(),
-        cap,
+        limit,
         state,
         ceiling,
     )

@@ -133,7 +133,7 @@ async fn anthropic_writes_the_field_only_for_a_model_that_lists_the_capability()
     let haiku = model(HAIKU);
     let profile = haiku.engine_profile();
     assert!(profile.thinking.has_off_switch());
-    assert_eq!(profile.thinking.cap.value(), Some(true));
+    assert_eq!(profile.thinking.token_limit.value(), Some(true));
     assert_eq!(
         profile.thinking.off.source(),
         model::FactSource::Documented,
@@ -183,7 +183,7 @@ async fn anthropic_writes_the_field_only_for_a_model_that_lists_the_capability()
         .expect("listed");
     let profile = sonnet.engine_profile();
     assert!(profile.thinking.has_off_switch());
-    assert_eq!(profile.thinking.cap.value(), Some(false));
+    assert_eq!(profile.thinking.token_limit.value(), Some(false));
     let off = sent(&sonnet, &requests, "/v1/messages", Some(Reasoning::Off)).await;
     assert_eq!(off["thinking"], json!({"type": "disabled"}));
     let baseline = sent(&sonnet, &requests, "/v1/messages", None).await;
@@ -208,7 +208,7 @@ async fn anthropic_writes_the_field_only_for_a_model_that_lists_the_capability()
     let opus = model(OPUS);
     let profile = opus.engine_profile();
     assert!(!profile.thinking.has_off_switch());
-    assert_eq!(profile.thinking.cap.value(), Some(false));
+    assert_eq!(profile.thinking.token_limit.value(), Some(false));
     let baseline = sent(&opus, &requests, "/v1/messages", None).await;
     for reasoning in [Reasoning::Off, Reasoning::capped(4_096)] {
         let body = sent(&opus, &requests, "/v1/messages", Some(reasoning.clone())).await;

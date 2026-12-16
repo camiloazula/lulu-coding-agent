@@ -184,9 +184,15 @@ const LLAMA_CPP_PROBED_LEVELS: [&str; 6] = ["minimal", "low", "medium", "high", 
 /// A list that contradicts its flag (levels without support, or support
 /// without levels) is no answer either.
 pub(crate) fn llama_cpp_effort_levels(props: &Value) -> Option<Vec<&'static str>> {
-    let caps = props.get("chat_template_caps")?;
-    let supported = caps.get("supports_reasoning_effort")?.as_bool()?;
-    let published = strings(caps.get("reasoning_effort_levels")?.as_array()?);
+    let template_capabilities = props.get("chat_template_caps")?;
+    let supported = template_capabilities
+        .get("supports_reasoning_effort")?
+        .as_bool()?;
+    let published = strings(
+        template_capabilities
+            .get("reasoning_effort_levels")?
+            .as_array()?,
+    );
     if supported == published.is_empty() {
         return None;
     }

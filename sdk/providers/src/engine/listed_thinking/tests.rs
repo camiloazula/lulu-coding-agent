@@ -38,7 +38,7 @@ fn anthropic_lists_thinking_per_model() {
         anthropic_thinking(entry(&list, "claude-opus-5-5")),
         Some(ThinkingControl {
             off: D(false),
-            cap: D(false),
+            token_limit: D(false),
             effort: D(true),
             toggle: D(false),
         })
@@ -50,7 +50,7 @@ fn anthropic_lists_thinking_per_model() {
         sonnet,
         ThinkingControl {
             off: D(true),
-            cap: D(false),
+            token_limit: D(false),
             effort: D(true),
             toggle: D(true),
         }
@@ -60,7 +60,7 @@ fn anthropic_lists_thinking_per_model() {
         haiku,
         ThinkingControl {
             off: D(true),
-            cap: D(true),
+            token_limit: D(true),
             effort: D(false),
             toggle: D(true),
         }
@@ -88,7 +88,7 @@ fn an_anthropic_entry_that_lists_nothing_is_unknown() {
         "capabilities": { "thinking": { "supported": false } }
     });
     let control = anthropic_thinking(&none).expect("a thinking object");
-    assert_eq!((control.off, control.cap), (D(false), D(false)));
+    assert_eq!((control.off, control.token_limit), (D(false), D(false)));
     assert!(!control.has_off_switch());
 }
 
@@ -104,7 +104,7 @@ fn openrouter_lists_reasoning_per_model() {
         optional,
         ThinkingControl {
             off: D(true),
-            cap: U,
+            token_limit: U,
             effort: D(true),
             toggle: D(true),
         }
@@ -123,7 +123,7 @@ fn openrouter_lists_reasoning_per_model() {
 fn ollama_lists_thinking_per_model() {
     let control = |off, effort| ThinkingControl {
         off: D(off),
-        cap: U,
+        token_limit: U,
         effort: D(effort),
         toggle: D(off),
     };
@@ -144,7 +144,7 @@ fn ollama_lists_thinking_per_model() {
         read("api-show-thinking-capability-only"),
         Some(ThinkingControl {
             off: D(true),
-            cap: U,
+            token_limit: U,
             effort: D(true),
             toggle: D(true),
         })

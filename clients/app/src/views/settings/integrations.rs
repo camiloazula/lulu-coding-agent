@@ -215,13 +215,13 @@ impl SettingsSheet {
     #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn setting_rows(
         &mut self,
-        cap: &CapabilityNode,
+        capability: &CapabilityNode,
         t: &Tokens,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         let mut rows = Vec::new();
-        let (fields, pointer) = capability_page_fields(cap);
+        let (fields, pointer) = capability_page_fields(capability);
         for field in fields {
             let input_id = format!("i.{}", field.id);
             let label = field.label.clone();
@@ -286,18 +286,27 @@ impl SettingsSheet {
         if let Some(words) = pointer {
             rows.push(
                 h_flex()
-                    .id((ElementId::from("capability-security"), cap.id.clone()))
+                    .id((
+                        ElementId::from("capability-security"),
+                        capability.id.clone(),
+                    ))
                     .items_center()
                     .justify_between()
                     .gap(px(16.))
                     .child(kit::note(
-                        (ElementId::from("capability-security-note"), cap.id.clone()),
+                        (
+                            ElementId::from("capability-security-note"),
+                            capability.id.clone(),
+                        ),
                         words,
                         Tone::Muted,
                         t,
                     ))
                     .child(kit::button(
-                        (ElementId::from("capability-security-open"), cap.id.clone()),
+                        (
+                            ElementId::from("capability-security-open"),
+                            capability.id.clone(),
+                        ),
                         "Open Security",
                         ButtonPurpose::Plain,
                         t,
@@ -409,15 +418,18 @@ impl SettingsSheet {
                         ),
                     )
                 }
-                CapabilityRow::Capability { level: 0, cap } => {
-                    let control = if cap.locked {
+                CapabilityRow::Capability {
+                    level: 0,
+                    capability,
+                } => {
+                    let control = if capability.locked {
                         kit::locked_word(t)
                     } else {
-                        let id = cap.id.clone();
+                        let id = capability.id.clone();
                         kit::switch(
                             ("capability-switch", at),
-                            cap.enabled,
-                            &cap.name,
+                            capability.enabled,
+                            &capability.name,
                             t,
                             SettingsSheet::on_switch(cx, move |settings, _, cx| {
                                 settings.toggle_cap(&id, cx);
@@ -425,12 +437,12 @@ impl SettingsSheet {
                         )
                     };
                     (
-                        cap.group,
+                        capability.group,
                         kit::row(
                             ("capability", at),
-                            &cap.name,
+                            &capability.name,
                             control,
-                            Some(&cap.description),
+                            Some(&capability.description),
                             t,
                         ),
                     )
@@ -446,12 +458,17 @@ impl SettingsSheet {
                 body.push(kit::heading(this_group.as_str(), t).into_any_element());
             }
             let mut entry = vec![element];
-            if let CapabilityRow::Capability { level: 0, cap } = node {
+            if let CapabilityRow::Capability {
+                level: 0,
+                capability,
+            } = node
+            {
                 // A locked capability's settings are still the user's (io's
                 // sandbox switches): only its own switch is locked.
-                if !cap.settings.is_empty() {
-                    let open = self.integrations.expanded.as_deref() == Some(cap.id.as_str());
-                    let id = cap.id.clone();
+                if !capability.settings.is_empty() {
+                    let open =
+                        self.integrations.expanded.as_deref() == Some(capability.id.as_str());
+                    let id = capability.id.clone();
                     entry.push(
                         div()
                             .child(kit::button(
@@ -469,7 +486,7 @@ impl SettingsSheet {
                             .into_any_element(),
                     );
                     if open {
-                        let rows = self.setting_rows(cap, t, window, cx);
+                        let rows = self.setting_rows(capability, t, window, cx);
                         entry.push(kit::rows(rows, t));
                     }
                 }

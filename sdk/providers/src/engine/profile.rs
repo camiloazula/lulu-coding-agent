@@ -52,7 +52,7 @@ const fn omlx() -> EngineProfile {
         },
         thinking: ThinkingControl {
             off: Fact::Measured(true),
-            cap: Fact::Measured(true),
+            token_limit: Fact::Measured(true),
             effort: Fact::Measured(false),
             toggle: Fact::Measured(true),
         },
@@ -119,7 +119,7 @@ const fn llamacpp() -> EngineProfile {
         },
         thinking: ThinkingControl {
             off: Fact::Measured(true),
-            cap: Fact::Measured(true),
+            token_limit: Fact::Measured(true),
             effort: Fact::Measured(true),
             toggle: Fact::Measured(true),
         },
@@ -148,7 +148,7 @@ const fn mlx_lm() -> EngineProfile {
         },
         thinking: ThinkingControl {
             off: Fact::Measured(true),
-            cap: Fact::Measured(false),
+            token_limit: Fact::Measured(false),
             effort: Fact::Measured(false),
             toggle: Fact::Measured(true),
         },
@@ -177,7 +177,7 @@ const fn vllm() -> EngineProfile {
         },
         thinking: ThinkingControl {
             off: Fact::Measured(true),
-            cap: Fact::Measured(true),
+            token_limit: Fact::Measured(true),
             effort: Fact::Measured(true),
             toggle: Fact::Measured(true),
         },
@@ -208,7 +208,7 @@ const fn sglang() -> EngineProfile {
         cost: TokenCost::UNKNOWN,
         thinking: ThinkingControl {
             off: Fact::Documented(true),
-            cap: Fact::Documented(false),
+            token_limit: Fact::Documented(false),
             effort: Fact::Documented(true),
             toggle: Fact::Documented(true),
         },
@@ -233,7 +233,7 @@ const fn splash() -> EngineProfile {
         cost: TokenCost::UNKNOWN,
         thinking: ThinkingControl {
             off: Fact::Documented(true),
-            cap: Fact::Documented(true),
+            token_limit: Fact::Documented(true),
             effort: Fact::Documented(true),
             toggle: Fact::Documented(true),
         },

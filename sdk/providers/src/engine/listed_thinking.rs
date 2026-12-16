@@ -102,13 +102,13 @@ pub(crate) fn anthropic_thinking(item: &Value) -> Option<ThinkingControl> {
     // recorded for it would add a fixed thinking budget (`thinking: {type:
     // enabled}`) to its `output_config.effort`. The cap is recorded only
     // where the model has no effort control to give up.
-    let cap = match (takes_enabled, effort) {
+    let takes_limit = match (takes_enabled, effort) {
         (Some(true), Some(true)) => Some(false),
         (taken, _) => taken,
     };
     Some(ThinkingControl {
         off: documented(takes_enabled),
-        cap: documented(cap),
+        token_limit: documented(takes_limit),
         effort: documented(effort),
         toggle: documented(takes_enabled),
     })
@@ -138,7 +138,7 @@ pub(crate) fn openrouter_thinking(item: &Value) -> Option<ThinkingControl> {
     let documented = |value: Option<bool>| value.map_or(Fact::Unknown, Fact::Documented);
     Some(ThinkingControl {
         off: documented(can_turn_off),
-        cap: Fact::Unknown,
+        token_limit: Fact::Unknown,
         effort: documented(efforts),
         toggle: documented(can_turn_off),
     })
@@ -209,7 +209,7 @@ fn object_thinking(show: &Value) -> Option<ThinkingControl> {
     let can_turn_off = has_false && (has_true || has_levels);
     Some(ThinkingControl {
         off: Fact::Documented(can_turn_off),
-        cap: Fact::Unknown,
+        token_limit: Fact::Unknown,
         effort: Fact::Documented(has_levels),
         toggle: Fact::Documented(can_turn_off),
     })
@@ -248,7 +248,7 @@ fn lists_thinking_capability(show: &Value) -> bool {
 fn capability_only_thinking() -> ThinkingControl {
     ThinkingControl {
         off: Fact::Documented(true),
-        cap: Fact::Unknown,
+        token_limit: Fact::Unknown,
         effort: super::profile::engine_profile(model::Engine::Ollama)
             .thinking
             .effort,

@@ -79,7 +79,7 @@ fn read_counts(command: &str, output: &str, clamped: bool) -> Option<Vec<(String
     }
     let mut search: Option<Search> = None;
     let mut banners: Vec<String> = Vec::new();
-    let mut cap: Option<usize> = None;
+    let mut limit: Option<usize> = None;
     let mut cut_unknown = false;
     let mut counts_lines = false;
     // A program that is no prelude has run: the search must be the first.
@@ -96,7 +96,7 @@ fn read_counts(command: &str, output: &str, clamped: bool) -> Option<Vec<(String
             ),
             "head" | "tail" => {
                 match count_of(program, &args) {
-                    Some(n) => cap = Some(cap.map_or(n, |c| c.min(n))),
+                    Some(n) => limit = Some(limit.map_or(n, |c| c.min(n))),
                     None => cut_unknown = true,
                 }
                 // Cut before the search, or with no search to cut.
@@ -117,7 +117,7 @@ fn read_counts(command: &str, output: &str, clamped: bool) -> Option<Vec<(String
     let search = search?;
     let pattern = search.pattern.as_deref().filter(|p| !p.is_empty())?;
     let output = stdout_lines(output, &banners);
-    let hit_cap = |shown: usize| cap.is_some_and(|c| shown >= c);
+    let hit_cap = |shown: usize| limit.is_some_and(|c| shown >= c);
     let floor = clamped || cut_unknown || search.capped;
     let literals = literals(pattern, search.fixed, search.ere)?;
 

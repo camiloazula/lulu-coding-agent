@@ -517,19 +517,22 @@ impl SettingsSheet {
         let found = build_rows(config, &integ.registry)
             .into_iter()
             .find_map(|node| match node {
-                CapabilityRow::Capability { level: 0, cap } if cap.id == COMPACTION => Some(cap),
+                CapabilityRow::Capability {
+                    level: 0,
+                    capability,
+                } if capability.id == COMPACTION => Some(capability),
                 _ => None,
             });
-        let Some(cap) = found else {
+        let Some(capability) = found else {
             return Vec::new();
         };
-        let control = if cap.locked {
+        let control = if capability.locked {
             kit::locked_word(t)
         } else {
             kit::switch(
                 "context-compaction-switch",
-                cap.enabled,
-                &cap.name,
+                capability.enabled,
+                &capability.name,
                 t,
                 SettingsSheet::on_switch(cx, |settings, _, cx| {
                     settings.toggle_cap(COMPACTION, cx);
@@ -541,9 +544,9 @@ impl SettingsSheet {
             kit::rows(
                 vec![kit::row(
                     COMPACTION_ID,
-                    &cap.name,
+                    &capability.name,
                     control,
-                    Some(&cap.description),
+                    Some(&capability.description),
                     t,
                 )],
                 t,

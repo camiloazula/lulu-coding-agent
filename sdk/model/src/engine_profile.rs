@@ -119,7 +119,7 @@ pub struct ThinkingControl {
     /// A request can turn thinking off.
     pub off: Fact<bool>,
     /// A request can cap the tokens thinking may use.
-    pub cap: Fact<bool>,
+    pub token_limit: Fact<bool>,
     /// The engine honours a reasoning-effort hint.
     pub effort: Fact<bool>,
     /// Thinking can be turned off without touching the effort level the
@@ -133,7 +133,7 @@ impl ThinkingControl {
     /// Nothing recorded.
     pub const UNKNOWN: Self = Self {
         off: Fact::Unknown,
-        cap: Fact::Unknown,
+        token_limit: Fact::Unknown,
         effort: Fact::Unknown,
         toggle: Fact::Unknown,
     };
@@ -215,7 +215,7 @@ impl EngineProfile {
             thinking:
                 ThinkingControl {
                     off,
-                    cap,
+                    token_limit,
                     effort,
                     toggle,
                 },
@@ -228,7 +228,7 @@ impl EngineProfile {
             reports_cached_tokens.source(),
             prompt_count_includes_cache.source(),
             off.source(),
-            cap.source(),
+            token_limit.source(),
             effort.source(),
             toggle.source(),
         ]

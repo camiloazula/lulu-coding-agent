@@ -103,7 +103,7 @@ pub enum ThinkingRecovery {
 /// engine kept to its cap is not cut by a count that ran high.
 fn thinking_limit(reasoning: Option<&model::Reasoning>, allowance: usize) -> Option<usize> {
     match reasoning? {
-        model::Reasoning::Capped { tokens: cap, .. } => Some(cap.saturating_add(cap / 2)),
+        model::Reasoning::Capped { tokens: limit, .. } => Some(limit.saturating_add(limit / 2)),
         reasoning if reasoning.is_on() => Some(allowance),
         _ => None,
     }
@@ -158,7 +158,9 @@ pub(in crate::run) fn thinking_guard(
     max_tokens: Option<u32>,
 ) -> (Option<usize>, ThinkingRecovery) {
     let slack = match reasoning {
-        Some(model::Reasoning::Capped { tokens: cap, .. }) => Some(cap.saturating_add(cap / 2)),
+        Some(model::Reasoning::Capped { tokens: limit, .. }) => {
+            Some(limit.saturating_add(limit / 2))
+        }
         _ => None,
     };
     let backstop = max_tokens
