@@ -615,3 +615,18 @@ fn the_ratchet_names_what_grew_with_its_files_and_what_shrank() {
     assert_eq!(ratchet::parse(&ratchet::render(&observed)), Ok(observed));
     assert!(ratchet::parse("long-file\ta.rs\n").is_err());
 }
+
+#[test]
+fn a_rule_held_at_zero_takes_no_row() {
+    let row = |rule: &str, key: &str, count: usize| ((rule.to_string(), key.to_string()), count);
+    let clean: Rows = BTreeMap::from([row("long-file", "a.rs", 1)]);
+    assert!(ratchet::over_limits(&clean).is_none());
+    let over: Rows = BTreeMap::from([
+        row("long-file", "a.rs", 1),
+        row("string-error", "p/src/a.rs", 2),
+    ]);
+    let message = ratchet::over_limits(&over).expect("a row of a limit");
+    assert!(message.contains("This rule has no rows: fix the code."));
+    assert!(message.contains("string-error:\n    p/src/a.rs\t2"));
+    assert!(!message.contains("a.rs\t1"));
+}
