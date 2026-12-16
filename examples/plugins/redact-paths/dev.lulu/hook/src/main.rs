@@ -88,7 +88,26 @@ fn answer_line(line: &[u8], home: Option<&str>) -> Value {
     };
     match result {
         Ok(result) => json!({ "jsonrpc": "2.0", "id": id, "result": result }),
-        Err(message) => failure(&id, INVALID_PARAMS, message),
+        Err(missing) => failure(&id, INVALID_PARAMS, missing.message()),
+    }
+}
+
+/// What a hook's params lack: lulu sent something this program cannot read.
+#[derive(Debug)]
+enum MissingParam {
+    /// `before_tool` without the call's arguments.
+    Args,
+    /// `after_tool` without the result as a string.
+    Result,
+}
+
+impl MissingParam {
+    /// The JSON-RPC error's message.
+    fn message(&self) -> &'static str {
+        match self {
+            Self::Args => "before_tool params need an args object",
+            Self::Result => "after_tool params need a result string",
+        }
     }
 }
 
@@ -101,11 +120,11 @@ fn failure(id: &Value, code: i64, message: &str) -> Value {
 }
 
 /// `before_tool`: deny `rm -rf`, let everything else go.
-fn gate(params: &Value) -> Result<Value, &'static str> {
+fn gate(params: &Value) -> Result<Value, MissingParam> {
     let args = params
         .get("args")
         .and_then(Value::as_object)
-        .ok_or("before_tool params need an args object")?;
+        .ok_or(MissingParam::Args)?;
     let command = args.get("command").and_then(Value::as_str);
     Ok(if command.is_some_and(runs_rm_recursive_force) {
         json!({
@@ -121,11 +140,11 @@ fn gate(params: &Value) -> Result<Value, &'static str> {
 
 /// `after_tool`: write the home folder as `~`. The result is only sent back
 /// when it changed.
-fn redact(params: &Value, home: Option<&str>) -> Result<Value, &'static str> {
+fn redact(params: &Value, home: Option<&str>) -> Result<Value, MissingParam> {
     let result = params
         .get("result")
         .and_then(Value::as_str)
-        .ok_or("after_tool params need a result string")?;
+        .ok_or(MissingParam::Result)?;
     let redacted = home.map_or_else(|| result.to_owned(), |home| redact_home(result, home));
     Ok(if redacted == result {
         json!({ "protocol": PROTOCOL })

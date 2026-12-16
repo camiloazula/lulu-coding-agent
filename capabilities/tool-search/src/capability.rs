@@ -6,7 +6,7 @@ use capabilities_core::RecoverPoisonedLock;
 use capabilities_core::{
     Capability, CapabilityContext, Hooks, RequestEdit, RequestHooks, ToolResponse, ToolResultHooks,
 };
-use model::Tool;
+use model::{Tool, ToolFault};
 use tool_macro::tool;
 
 use crate::state::{active_set, catalog, CatalogEntry};
@@ -126,7 +126,7 @@ impl ToolSearchCapability {
         &self,
         ctx: CapabilityContext,
         args: SearchToolsArgs,
-    ) -> Result<ToolResponse<SearchToolsData>, String> {
+    ) -> Result<ToolResponse<SearchToolsData>, ToolFault> {
         let cat = catalog(&ctx).read().recover_poisoned().clone();
         if cat.is_empty() {
             return Ok(ToolResponse::ok(

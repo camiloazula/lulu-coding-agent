@@ -56,7 +56,8 @@ async fn an_empty_reply_is_an_error_not_an_empty_description() {
         let model: Arc<dyn Model> = Scripted::new(reply, StopReason::EndTurn);
         let err = describe(&model, image(), DEFAULT_QUESTION)
             .await
-            .unwrap_err();
+            .unwrap_err()
+            .to_string();
         assert!(err.contains("no description"), "{err}");
     }
 }
@@ -87,7 +88,8 @@ async fn a_provider_error_is_reported() {
     let model: Arc<dyn Model> = Arc::new(Failing);
     let err = describe(&model, image(), DEFAULT_QUESTION)
         .await
-        .unwrap_err();
+        .unwrap_err()
+        .to_string();
     assert!(err.contains("does not support image input"), "{err}");
 }
 
@@ -113,6 +115,7 @@ async fn a_stalled_endpoint_times_out() {
     let model: Arc<dyn Model> = Arc::new(Hangs);
     let err = describe(&model, image(), DEFAULT_QUESTION)
         .await
-        .unwrap_err();
+        .unwrap_err()
+        .to_string();
     assert!(err.contains("timed out"), "{err}");
 }

@@ -1,7 +1,7 @@
 //! The web-fetch capability: its type, `impl Capability`, and the `web_fetch` tool.
 
 use capabilities_core::{Capability, CapabilityContext, CapabilityKind, ToolResponse};
-use model::Tool;
+use model::{Tool, ToolFault};
 use serde::{Deserialize, Serialize};
 use tool_macro::{tool, ToolResult};
 
@@ -88,7 +88,7 @@ impl DirectWebFetch {
         &self,
         ctx: CapabilityContext,
         args: WebFetchArgs,
-    ) -> Result<ToolResponse<WebFetchData>, String> {
+    ) -> Result<ToolResponse<WebFetchData>, ToolFault> {
         // Both arms return the shared envelope: a successful fetch as a typed
         // `WebFetchData`, a failure as `ToolResponse::error`.
         let envelope = match fetch(&args.url, &ctx.session.workspace_dirs).await {

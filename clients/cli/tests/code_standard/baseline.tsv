@@ -363,10 +363,6 @@ string-error	capabilities/skills/src/capability.rs	2
 string-error	capabilities/skills/src/folders.rs	2
 string-error	capabilities/skills/src/ops.rs	12
 string-error	capabilities/skills/src/tools/use_skill.rs	1
-string-error	capabilities/tool-search/src/capability.rs	1
-string-error	capabilities/vision/src/analyze.rs	1
-string-error	capabilities/vision/src/capability.rs	1
-string-error	capabilities/web-fetch/src/capability.rs	1
 string-error	clients/acp/src/commands/catalog.rs	3
 string-error	clients/acp/src/settings.rs	8
 string-error	clients/app/src/pictures.rs	2
@@ -395,9 +391,6 @@ string-error	clients/cli/src/keys_set.rs	3
 string-error	clients/cli/src/slash/session_commands.rs	1
 string-error	clients/cli/src/startup/saved_session.rs	1
 string-error	clients/cli/src/worktree.rs	2
-string-error	examples/http-host/src/wire.rs	1
-string-error	examples/plugins/redact-paths/dev.lulu/hook/src/main.rs	2
-string-error	examples/sdk-agent/src/main.rs	1
 string-error	sdk/agent/src/bundle.rs	2
 string-error	sdk/agent/src/bundle/boot_keys.rs	2
 string-error	sdk/agent/src/commands/aside.rs	3

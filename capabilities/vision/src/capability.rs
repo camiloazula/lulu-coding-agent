@@ -2,7 +2,7 @@
 //! `#[tool]` wrapper.
 
 use capabilities_core::{Capability, CapabilityContext, ToolResponse};
-use model::Tool;
+use model::{Tool, ToolFault};
 use tool_macro::tool;
 
 use crate::tools::describe_image::{run_describe_image, DescribeImageArgs, VisionData};
@@ -51,7 +51,7 @@ impl VisionCapability {
         &self,
         ctx: CapabilityContext,
         args: DescribeImageArgs,
-    ) -> Result<ToolResponse<VisionData>, String> {
+    ) -> Result<ToolResponse<VisionData>, ToolFault> {
         Ok(run_describe_image(&ctx, &args).await)
     }
 }

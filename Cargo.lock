@@ -1542,6 +1542,7 @@ dependencies = [
  "schemars 1.2.2",
  "serde",
  "serde_json",
+ "thiserror 2.0.21",
  "tokio",
  "tool-macro",
  "tracing",
@@ -4661,6 +4662,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "thiserror 2.0.21",
  "tokio",
 ]
 
