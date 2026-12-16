@@ -119,7 +119,6 @@ impl Place {
 }
 
 /// Every problem of the answer and of the prose of `input`.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn run(input: &PassInput) -> Vec<Issue> {
     let mut issues = Vec::new();
     let mut resolver = Resolver::new(&input.shown, &input.roots);
@@ -156,7 +155,10 @@ pub(super) fn run(input: &PassInput) -> Vec<Issue> {
         if cited.is_empty() {
             continue;
         }
-        let resolved: Vec<Resolved> = cited.iter().map(|c| resolver.resolve(&c.path)).collect();
+        let resolved: Vec<Resolved> = cited
+            .iter()
+            .map(|citation| resolver.resolve(&citation.path))
+            .collect();
         for (citation, resolved) in cited.iter().zip(&resolved) {
             citation_issue(&mut issues, &resolver, input, place, citation, resolved);
         }

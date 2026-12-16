@@ -6,7 +6,6 @@ use super::rules::unread_spill::{MAX_QUOTED_SPANS, MIN_QUOTED_SPAN_CHARS};
 /// matters when the char clamp starts its tail in the middle of a huge line)
 /// plus a line-number-free reconstruction for matching normal multi-line code.
 /// An empty vector means the read returned metadata only.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn read_excerpt_evidence(result: &str) -> Option<Vec<String>> {
     let value: Value = serde_json::from_str(result).ok()?;
     let excerpt = value.get("data")?.get("excerpt")?.as_str()?;
@@ -18,7 +17,7 @@ pub(super) fn read_excerpt_evidence(result: &str) -> Option<Vec<String>> {
         .filter_map(|line| {
             let (number, content) = line.split_once(": ")?;
             let number = number.trim();
-            (!number.is_empty() && number.chars().all(|c| c.is_ascii_digit())).then_some(content)
+            (!number.is_empty() && number.chars().all(|ch| ch.is_ascii_digit())).then_some(content)
         })
         .collect::<Vec<_>>()
         .join("\n");
@@ -74,7 +73,6 @@ fn strip_line_number(line: &str) -> &str {
 /// [`MIN_QUOTED_SPAN_CHARS`] chars, first [`MAX_QUOTED_SPANS`] in order of
 /// appearance. Only quote-shaped text is checked — plain prose is never
 /// treated as a verbatim citation.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn verbatim_spans(text: &str) -> Vec<&str> {
     let mut spans = Vec::new();
     let mut outside_fences = Vec::new();
@@ -90,7 +88,10 @@ pub(super) fn verbatim_spans(text: &str) -> Vec<&str> {
             break; // unclosed fence — ignore the remainder
         };
         let block = &after[..end];
-        let body = block.split_once('\n').map_or(block, |(_, b)| b).trim();
+        let body = block
+            .split_once('\n')
+            .map_or(block, |(_, code)| code)
+            .trim();
         if body.chars().count() >= MIN_QUOTED_SPAN_CHARS {
             spans.push(body);
         }

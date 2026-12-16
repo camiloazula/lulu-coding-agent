@@ -292,11 +292,13 @@ impl Reads {
     /// What every `read` of this turn and of the last one that read anything
     /// returned of each file, oldest first: a file read in both turns is the
     /// lines of the two together.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(crate) fn read_spans(&self, session: &SessionState) -> Vec<ReadSpan> {
         let mut spans = carried_spans(session);
         for span in &self.read_spans {
-            match spans.iter_mut().find(|s| s.normalized == span.normalized) {
+            match spans
+                .iter_mut()
+                .find(|carried| carried.normalized == span.normalized)
+            {
                 Some(earlier) => {
                     earlier.shown.clone_from(&span.shown);
                     earlier.coverage.add(&span.coverage);

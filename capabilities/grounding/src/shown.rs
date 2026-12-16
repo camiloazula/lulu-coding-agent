@@ -405,7 +405,6 @@ fn bridged(ranges: &[(usize, usize)]) -> Vec<(usize, usize)> {
 /// a path with a `.` or a `/`, a `:`, and a line number (`src/a.rs:12:5:`,
 /// `--> src/a.rs:3:5`, `a.rs:7`). What a `grep -n`, a search and a
 /// compiler print.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn places(text: &str) -> Vec<(String, usize)> {
     let mut found = Vec::new();
     for line in text.lines() {
@@ -421,7 +420,7 @@ pub(super) fn places(text: &str) -> Vec<(String, usize)> {
                 continue;
             };
             let after = rest[digits.len()..].chars().next();
-            if !after.is_none_or(|c| matches!(c, ':' | '-' | ')' | ']' | ',' | '`')) {
+            if !after.is_none_or(|ch| matches!(ch, ':' | '-' | ')' | ']' | ',' | '`')) {
                 continue;
             }
             if path.contains(['.', '/']) && path.chars().any(char::is_alphabetic) {

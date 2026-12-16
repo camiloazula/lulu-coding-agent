@@ -65,18 +65,17 @@ pub(crate) fn read_path(result: &str) -> Option<String> {
 }
 
 /// The Debug-quoted strings of `text` (`"a.rs", "b/"`), in order, unescaped.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn debug_strings(text: &str) -> Vec<String> {
     let mut strings = Vec::new();
     let mut chars = text.chars();
-    while let Some(c) = chars.next() {
-        if c != '"' {
+    while let Some(ch) = chars.next() {
+        if ch != '"' {
             continue;
         }
         let mut current = String::new();
         let mut closed = false;
-        while let Some(c) = chars.next() {
-            match c {
+        while let Some(quoted) = chars.next() {
+            match quoted {
                 '"' => {
                     closed = true;
                     break;
@@ -150,12 +149,11 @@ const CREATION_PHRASES: [&str; 4] = ["new file", "should be added", "to be added
 /// Whether `sentence` proposes making the file (`create src/views.rs`, `add a
 /// new file`, `it would go in src/views.rs`): a file that is not there yet is
 /// no claim that it is.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn proposes_creation(sentence: &str) -> bool {
     let lower = sentence.to_lowercase();
     CREATION_PHRASES.iter().any(|phrase| lower.contains(phrase))
         || lower
-            .split(|c: char| !c.is_alphanumeric())
+            .split(|ch: char| !ch.is_alphanumeric())
             .any(|word| word.starts_with("creat") || CREATION_WORDS.contains(&word))
 }
 
@@ -182,20 +180,19 @@ fn has_content_verb(words: &[&str]) -> bool {
 
 /// The sentences of `text`: cut at a line break, a `;`, and a `.` `!` or `?`
 /// followed by a space or the end, so a dot inside a file name never cuts.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn sentences(text: &str) -> Vec<&str> {
     let mut parts = Vec::new();
     let mut start = 0;
     let mut chars = text.char_indices().peekable();
-    while let Some((at, c)) = chars.next() {
-        let ends = match c {
+    while let Some((at, ch)) = chars.next() {
+        let ends = match ch {
             '\n' | ';' => true,
             '.' | '!' | '?' => chars.peek().is_none_or(|(_, next)| next.is_whitespace()),
             _ => false,
         };
         if ends {
             parts.push(&text[start..at]);
-            start = at + c.len_utf8();
+            start = at + ch.len_utf8();
         }
     }
     parts.push(&text[start..]);
@@ -215,14 +212,13 @@ struct Mention<'a> {
 impl Mention<'_> {
     /// Whether the mention presents the file as there with content: it cites a
     /// line, or reads `in <path>, ...` or `<path> is where ...`.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn presents_content(&self) -> bool {
         let quotes = ['`', '\'', '"', ')'];
         let after = self.after.trim_start_matches(quotes);
         let in_path = self
             .before
             .to_lowercase()
-            .split(|c: char| !c.is_alphanumeric())
+            .split(|ch: char| !ch.is_alphanumeric())
             .rfind(|word| !word.is_empty())
             == Some("in");
         self.line
@@ -234,13 +230,12 @@ impl Mention<'_> {
 /// The places `sentence` names the file at `normalized` (absolute, as the
 /// ledger keys it): a word of it is a path that lands there, spelled relative
 /// to `workspace` or absolute, with or without a `:line` after it.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn mentions<'a>(sentence: &'a str, normalized: &str, workspace: &Path) -> Vec<Mention<'a>> {
-    let is_break = |c: char| c.is_whitespace() || "`'\"()[]{}<>,;*".contains(c);
+    let is_break = |ch: char| ch.is_whitespace() || "`'\"()[]{}<>,;*".contains(ch);
     let mut spans = Vec::new();
     let mut start = None;
-    for (at, c) in sentence.char_indices() {
-        if is_break(c) {
+    for (at, ch) in sentence.char_indices() {
+        if is_break(ch) {
             spans.extend(start.take().map(|start| (start, at)));
         } else if start.is_none() {
             start = Some(at);
@@ -267,7 +262,6 @@ fn mentions<'a>(sentence: &'a str, normalized: &str, workspace: &Path) -> Vec<Me
 /// `<path> is where ...`, or a content verb ([`CONTENT_VERBS`], `has a`)).
 /// `There is no src/views.rs` and `Create src/views.rs` do not; `src/views.rs
 /// defines render` does.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) fn describes(sentence: &str, normalized: &str, workspace: &Path) -> bool {
     let mentions = mentions(sentence, normalized, workspace);
     if mentions.is_empty() || says_missing(sentence) || proposes_creation(sentence) {
@@ -275,7 +269,7 @@ pub(crate) fn describes(sentence: &str, normalized: &str, workspace: &Path) -> b
     }
     let lower = sentence.to_lowercase();
     let words: Vec<&str> = lower
-        .split(|c: char| !c.is_alphanumeric())
+        .split(|ch: char| !ch.is_alphanumeric())
         .filter(|word| !word.is_empty())
         .collect();
     has_content_verb(&words) || mentions.iter().any(Mention::presents_content)
@@ -304,7 +298,6 @@ pub(crate) struct Listed {
 /// (or `cwd` without any; `fd` takes its pattern first). A line this
 /// tokenizer does not model lists nothing, and after a `cd` only an absolute
 /// operand counts: a relative one is no longer relative to `cwd`.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) fn listed_folders(command: &str, cwd: &Path) -> Vec<Listed> {
     let line = ShellLine::parse(command);
     if line.unmodelled {
@@ -325,7 +318,7 @@ pub(crate) fn listed_folders(command: &str, cwd: &Path) -> Vec<Listed> {
                 .iter()
                 .map(String::as_str)
                 .filter(|arg| !arg.starts_with('-'))
-                .filter(|arg| program != "tree" || !arg.bytes().all(|b| b.is_ascii_digit()))
+                .filter(|arg| program != "tree" || !arg.bytes().all(|byte| byte.is_ascii_digit()))
                 .skip(usize::from(program == "fd"))
                 .collect(),
             _ => continue,

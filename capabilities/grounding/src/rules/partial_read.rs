@@ -269,13 +269,12 @@ fn mentions(sentence: &str, span: &ReadSpan) -> bool {
 }
 
 /// Whether `needle` occurs in `haystack` not inside a longer word.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn names_word(haystack: &str, needle: &str) -> bool {
     haystack.match_indices(needle).any(|(at, _)| {
         let before = haystack[..at].chars().next_back();
         let after = haystack[at + needle.len()..].chars().next();
-        let inside = |c: Option<char>, extra: &[char]| {
-            c.is_some_and(|c| c.is_alphanumeric() || c == '_' || extra.contains(&c))
+        let inside = |neighbour: Option<char>, extra: &[char]| {
+            neighbour.is_some_and(|ch| ch.is_alphanumeric() || ch == '_' || extra.contains(&ch))
         };
         !inside(before, &['-']) && !inside(after, &['-'])
     })

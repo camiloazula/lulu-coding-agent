@@ -240,12 +240,15 @@ impl Ledger {
     /// Note a successful search: with `path` as its folder (`None` for the
     /// workspace) and listing `hit_files`. It looked into every miss whose
     /// folder holds the searched folder or one of the files it hit.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn note_search(&mut self, path: Option<&str>, hit_files: &[String]) {
         let searched = path.map(|path| self.normalize(path));
         let hit: Vec<String> = hit_files.iter().map(|file| self.normalize(file)).collect();
         for miss in &mut self.reads.misses {
-            let under = |path: &str| miss.folders.iter().any(|f| Path::new(path).starts_with(f));
+            let under = |path: &str| {
+                miss.folders
+                    .iter()
+                    .any(|folder| Path::new(path).starts_with(folder))
+            };
             if searched.as_deref().is_some_and(under) || hit.iter().any(|file| under(file)) {
                 miss.looked = true;
             }
@@ -259,11 +262,11 @@ impl Ledger {
 
     /// Whether any `write`/`edit` succeeded this run — the "you actually changed
     /// something" signal the fabricated-change rule checks claims against.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn wrote_anything(&self) -> bool {
-        self.observations.iter().any(|o| {
-            o.ok && !o.unchanged
-                && ToolIdentity::parse(&o.tool).is_some_and(ToolIdentity::writes_file)
+        self.observations.iter().any(|observation| {
+            observation.ok
+                && !observation.unchanged
+                && ToolIdentity::parse(&observation.tool).is_some_and(ToolIdentity::writes_file)
         })
     }
 
@@ -277,16 +280,20 @@ impl Ledger {
     /// incrementally maintained like `last_verify`): searches are rare per
     /// turn, so there's no hot-path cost to justify the extra bookkeeping the
     /// bash-exit fields carry.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn searches(&self) -> impl Iterator<Item = (&str, SearchHits, bool)> {
-        let structured = self.observations.iter().filter_map(|o| {
-            if !ToolIdentity::parse(&o.tool).is_some_and(ToolIdentity::is_search) {
+        let structured = self.observations.iter().filter_map(|observation| {
+            if !ToolIdentity::parse(&observation.tool).is_some_and(ToolIdentity::is_search) {
                 return None;
             }
-            Some((o.target.as_deref().unwrap_or(""), o.hits?, false))
+            Some((
+                observation.target.as_deref().unwrap_or(""),
+                observation.hits?,
+                false,
+            ))
         });
-        let shell = self.observations.iter().flat_map(|o| {
-            o.shell_hits
+        let shell = self.observations.iter().flat_map(|observation| {
+            observation
+                .shell_hits
                 .iter()
                 .map(|(pattern, hits)| (pattern.as_str(), *hits, true))
         });
