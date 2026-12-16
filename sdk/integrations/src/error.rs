@@ -3,7 +3,7 @@
 
 use thiserror::Error;
 
-use crate::MAX_RESULTS_ARG;
+use crate::{MAX_RESULTS_ARG, MAX_SECRET_LABEL};
 
 /// A requested result count outside `1..=max`.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -47,4 +47,47 @@ pub enum ToolAliasError {
     SharedArgument { to: String },
     #[error("args does not map {missing:?}, which {tool} requires")]
     Unmapped { missing: String, tool: &'static str },
+}
+
+/// Why a secret's declaration cannot be used, in words for the row that
+/// shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+#[non_exhaustive]
+pub enum SecretSpecError {
+    #[error("env must be a variable name of capital letters, digits and _ (TAVILY_API_KEY)")]
+    EnvShape,
+    /// `why` is the reserved name's own reason (lulu sets it, or a process
+    /// needs it).
+    #[error("env names {env}: {why}")]
+    EnvReserved { env: String, why: String },
+    #[error("label is empty")]
+    LabelEmpty,
+    #[error("label is longer than {} characters", MAX_SECRET_LABEL)]
+    LabelTooLong,
+    #[error("label must be one line")]
+    LabelLines,
+    #[error("url is not an address: {error}")]
+    UrlUnparsed { error: url::ParseError },
+    #[error("url must be an https address")]
+    UrlNotHttps,
+    #[error("url holds a user name or password")]
+    UrlCredentials,
+    #[error("url has no host")]
+    UrlNoHost,
+}
+
+/// Why the entry of a server the user configured cannot be used.
+#[derive(Debug, Error)]
+#[non_exhaustive]
+pub enum McpUserServerError {
+    /// The entry has no readable `transport`, or a field is missing or of
+    /// the wrong type.
+    #[error(transparent)]
+    Entry(serde_json::Error),
+    #[error("secret {env}: {error}")]
+    Secret { env: String, error: SecretSpecError },
+    #[error("secret {env} is also set in env, so it cannot come from the credential store")]
+    SetInEnv { env: String },
+    #[error("secret {env} is declared twice")]
+    DeclaredTwice { env: String },
 }

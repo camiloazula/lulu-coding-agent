@@ -409,9 +409,7 @@ string-error	sdk/agent/src/settings/mcp_config.rs	2
 string-error	sdk/agent/src/settings/provider_ops.rs	3
 string-error	sdk/agent/src/settings/provider_ops/connection_test.rs	2
 string-error	sdk/agent/src/settings/provider_ops/key_job/write.rs	1
-string-error	sdk/integrations/src/mcp_user_server.rs	1
 string-error	sdk/integrations/src/plugin_mcp_servers.rs	8
-string-error	sdk/integrations/src/secret_from_store.rs	1
 string-error	sdk/providers/src/engine/check.rs	1
 string-error	sdk/providers/src/resolver.rs	5
 vague-name	sdk/agent/src/run/api.rs	2

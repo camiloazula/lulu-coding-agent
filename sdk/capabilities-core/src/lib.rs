@@ -66,13 +66,14 @@ pub use integrations::{
     from_env_words, is_plain_name, is_plugin_server, mcp_user_server_usable, not_allowed_words,
     owner_of, read_mcp_user_server, skill_md, switch_off_claims, use_words, CanonicalTool,
     ClaimState, Claimant, EgressHow, EgressProxy, EgressProxyHost, EnvSource, KeysOnly,
-    McpServerStatus, McpUserServer, PluginMcpServer, PluginMcpServers, PluginMcpTransport,
-    PluginSkillRoot, PluginSkillRoots, ReadCallError, ResultRange, ResultsLimitError,
-    SandboxedSpawn, SecretDeclaration, SecretEnv, SecretFromStore, ServerEnv, ServerSecrets,
-    SpawnGuard, SpawnSandbox, ToolAlias, ToolAliasDeclaration, ToolAliasError, ToolClaim,
-    ToolClaims, ToolContract, WebSearchArgs, WithheldReason, WithheldTool, CONFIG_SECRET_ENV,
-    DEFAULT_MCP_STARTUP_TIMEOUT_SECS, DEFAULT_MCP_TOOL_TIMEOUT_SECS, MAX_ALIAS_NAME,
-    MAX_RESULTS_ARG, MAX_SECRET_LABEL, WEB_SEARCH, WEB_SEARCH_RESULTS,
+    McpServerStatus, McpUserServer, McpUserServerError, PluginMcpServer, PluginMcpServers,
+    PluginMcpTransport, PluginSkillRoot, PluginSkillRoots, ReadCallError, ResultRange,
+    ResultsLimitError, SandboxedSpawn, SecretDeclaration, SecretEnv, SecretFromStore,
+    SecretSpecError, ServerEnv, ServerSecrets, SpawnGuard, SpawnSandbox, ToolAlias,
+    ToolAliasDeclaration, ToolAliasError, ToolClaim, ToolClaims, ToolContract, WebSearchArgs,
+    WithheldReason, WithheldTool, CONFIG_SECRET_ENV, DEFAULT_MCP_STARTUP_TIMEOUT_SECS,
+    DEFAULT_MCP_TOOL_TIMEOUT_SECS, MAX_ALIAS_NAME, MAX_RESULTS_ARG, MAX_SECRET_LABEL, WEB_SEARCH,
+    WEB_SEARCH_RESULTS,
 };
 pub use lifecycle::{Lifecycle, SessionEndReason, SessionSource};
 pub use permission_facts::{

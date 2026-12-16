@@ -53,7 +53,7 @@ fn each_rule_refuses_what_it_names() {
             "password",
         ),
     ] {
-        let error = bad.check().unwrap_err();
+        let error = bad.check().unwrap_err().to_string();
         assert!(error.contains(says), "{bad:?}: {error}");
     }
 }
