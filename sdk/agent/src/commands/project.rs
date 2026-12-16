@@ -242,10 +242,14 @@ pub fn hidden_command_notice(commands: &[capabilities_core::SlashCommandSpec]) -
         .then(|| present::PROJECT_COMMAND_HIDDEN.to_string())
 }
 
-/// Why [`set`] or [`remove`] changed nothing. The words are
-/// [`unusable`]'s ([`present`]).
+/// Why [`set`] or [`remove`] changed nothing, or a `/project` line asked
+/// for nothing ([`Self::Usage`]). The words are [`unusable`]'s
+/// ([`present`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ProjectError {
+    /// A `/project` line that is none of its forms: the usage is the answer
+    /// ([`command::ProjectRequest::parse`]).
+    Usage,
     /// The name is empty (or only spaces).
     NoName,
     /// No folder is listed.
@@ -277,6 +281,7 @@ impl ProjectError {
     /// [`Self::NotFound`], which no entry can be, its sentence).
     fn why(&self) -> String {
         match self {
+            Self::Usage => present::PROJECT_USAGE.to_string(),
             Self::NoName => present::PROJECT_NO_NAME.to_string(),
             Self::NoFolders => present::PROJECT_NO_FOLDERS.to_string(),
             Self::RelativeFolder(folder) => {
@@ -313,7 +318,7 @@ impl std::fmt::Display for ProjectError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             // Nothing to save: the sentence is whole.
-            Self::NotFound(_) => formatter.write_str(&self.why()),
+            Self::Usage | Self::NotFound(_) => formatter.write_str(&self.why()),
             // A folder not there today (a disk not mounted) is refused here
             // but kept in the file: say where it can be written.
             Self::NotAFolder(_) => write!(
