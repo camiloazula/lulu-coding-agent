@@ -75,7 +75,6 @@ pub(super) struct Citation {
 }
 
 /// The citations of `text`.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn citations(text: &str) -> Vec<Citation> {
     let bytes = text.as_bytes();
     let mut found = Vec::new();
@@ -84,7 +83,7 @@ pub(super) fn citations(text: &str) -> Vec<Citation> {
         let colon = at + offset;
         at = colon + 1;
         let start = text[..colon]
-            .rfind(|c: char| !(c.is_alphanumeric() || matches!(c, '_' | '-' | '.' | '/')))
+            .rfind(|ch: char| !(ch.is_alphanumeric() || matches!(ch, '_' | '-' | '.' | '/')))
             .map_or(0, |before| before + 1);
         let path = &text[start..colon];
         let Some((first, mut end)) = range_at(text, colon + 1) else {
@@ -98,7 +97,7 @@ pub(super) fn citations(text: &str) -> Vec<Citation> {
         while text[end..].starts_with(", ") {
             match range_at(text, end + 2) {
                 Some((range, next))
-                    if !text[next..].starts_with(|c: char| c.is_alphanumeric() || c == '.') =>
+                    if !text[next..].starts_with(|ch: char| ch.is_alphanumeric() || ch == '.') =>
                 {
                     ranges.push(range);
                     end = next;
@@ -117,7 +116,6 @@ pub(super) fn citations(text: &str) -> Vec<Citation> {
 }
 
 /// The `N` or `a-b` at `at`, and where it ends.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn range_at(text: &str, at: usize) -> Option<((usize, usize), usize)> {
     let digits = |from: usize| {
         let length = text[from..].bytes().take_while(u8::is_ascii_digit).count();
@@ -133,7 +131,7 @@ fn range_at(text: &str, at: usize) -> Option<((usize, usize), usize)> {
     let dash = text[end..]
         .chars()
         .next()
-        .filter(|c| matches!(c, '-' | '–' | '—'));
+        .filter(|ch| matches!(ch, '-' | '–' | '—'));
     if let Some(dash) = dash {
         if let Some((to, after)) = digits(end + dash.len_utf8()) {
             if to >= from {
@@ -286,20 +284,19 @@ impl<'a> Resolver<'a> {
     /// A file whose path has a folder or name that is the cited file's stem:
     /// `secure-storage.rs` is `sdk/secure-storage/src/lib.rs`. A file the
     /// tools showed is preferred.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn nearest(&mut self, path: &str) -> Option<String> {
         let file = path.rsplit('/').next().unwrap_or(path);
         let stem = file.rsplit_once('.').map_or(file, |(stem, _)| stem);
         let has_stem = |candidate: &str| {
-            candidate
-                .split('/')
-                .any(|part| part == stem || part.rsplit_once('.').is_some_and(|(s, _)| s == stem))
+            candidate.split('/').any(|part| {
+                part == stem || part.rsplit_once('.').is_some_and(|(base, _)| base == stem)
+            })
         };
         let mut shown: Vec<String> = self
             .shown
             .paths()
-            .map(|p| self.relative(p))
-            .filter(|p| has_stem(p))
+            .map(|shown_path| self.relative(shown_path))
+            .filter(|relative| has_stem(relative))
             .collect();
         shown.sort_unstable();
         if let Some(best) = shown.into_iter().next() {
@@ -398,7 +395,6 @@ pub(super) fn file_lines(path: &str) -> Option<Vec<String>> {
 /// The calls a sentence quotes in backticks: `unwrap()`, `Foo::bar(`,
 /// `pattern.is_match(tool)`. Each is the name called last in it (`unwrap`
 /// for `ProviderName::new(...).unwrap()`).
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn quoted_calls(sentence: &str) -> Vec<(String, String)> {
     sentence
         .split('`')
@@ -411,10 +407,10 @@ pub(super) fn quoted_calls(sentence: &str) -> Vec<(String, String)> {
                 .filter_map(|(at, _)| {
                     let before = &span[..at];
                     let start = before
-                        .rfind(|c: char| !(c.is_alphanumeric() || c == '_'))
-                        .map_or(0, |b| b + 1);
+                        .rfind(|ch: char| !(ch.is_alphanumeric() || ch == '_'))
+                        .map_or(0, |boundary| boundary + 1);
                     let name = &before[start..];
-                    (name.chars().count() >= 3 && name.starts_with(|c: char| !c.is_ascii_digit()))
+                    (name.chars().count() >= 3 && name.starts_with(|ch: char| !ch.is_ascii_digit()))
                         .then_some(name)
                 })
                 .next_back()?;
@@ -425,14 +421,13 @@ pub(super) fn quoted_calls(sentence: &str) -> Vec<(String, String)> {
 
 /// Whether `line` calls `name`: `name(` with no letter, digit or `_` before
 /// it.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn calls(line: &str, name: &str) -> bool {
     line.match_indices(name).any(|(at, _)| {
         line[at + name.len()..].starts_with('(')
             && !line[..at]
                 .chars()
                 .next_back()
-                .is_some_and(|c| c.is_alphanumeric() || c == '_')
+                .is_some_and(|ch| ch.is_alphanumeric() || ch == '_')
     })
 }
 
@@ -453,7 +448,6 @@ pub(super) fn quote_windows(ranges: &[(usize, usize)], total: usize) -> Vec<(usi
 }
 
 /// The line numbers a sentence names in words: "at line 87", "lines 12-14".
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn named_lines(sentence: &str) -> Vec<(usize, usize)> {
     let mut found = Vec::new();
     for marker in ["line ", "lines "] {
@@ -464,7 +458,7 @@ pub(super) fn named_lines(sentence: &str) -> Vec<(usize, usize)> {
             let boundary = sentence[..at - marker.len()]
                 .chars()
                 .next_back()
-                .is_none_or(|c| !c.is_alphanumeric());
+                .is_none_or(|ch| !ch.is_alphanumeric());
             if let (true, Some((range, _))) = (boundary, range_at(sentence, start)) {
                 found.push(range);
             }

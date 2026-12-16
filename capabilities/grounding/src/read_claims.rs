@@ -345,7 +345,6 @@ pub(crate) fn restricts_to_what_was_read(tokens: &[String]) -> bool {
 /// `/` or `_` in it, or in backticks) is one [`FILE_TOKEN`], whatever it holds
 /// (`run_state.rs` is not the word "run"), so that it is one noun of a clause
 /// and one step of a verb's reach, however long its path.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) fn tokens(text: &str) -> Vec<String> {
     let mut found = Vec::new();
     for piece in text.split_whitespace() {
@@ -355,7 +354,7 @@ pub(crate) fn tokens(text: &str) -> Vec<String> {
         }
         found.extend(
             piece
-                .split(|c: char| !(c.is_alphanumeric() || c == '\'' || c == '-'))
+                .split(|ch: char| !(ch.is_alphanumeric() || ch == '\'' || ch == '-'))
                 .map(|word| word.replace('\'', "").trim_matches('-').to_string())
                 .filter(|word| !word.is_empty()),
         );
@@ -365,9 +364,8 @@ pub(crate) fn tokens(text: &str) -> Vec<String> {
 
 /// Whether the whitespace-separated `piece` names a file: a `.`, `/` or `_`
 /// inside letters, or backticks around anything but a verb of reading.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn names_a_file(piece: &str) -> bool {
-    let core = piece.trim_matches(|c: char| !c.is_alphanumeric());
+    let core = piece.trim_matches(|ch: char| !ch.is_alphanumeric());
     if piece.contains('`') {
         return !(READ_VERBS.contains(&core) || NOT_READING.contains(&core));
     }
@@ -467,7 +465,6 @@ fn is_generic_noun(tokens: &[String], at: usize) -> bool {
 /// another verb ("applied", "explained"), a word that starts a clause about
 /// something else ("is", "which", "that"), or a joiner ("and", "then") that is
 /// followed by anything but a noun or another reading ("and tested it").
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn ends_clause(tokens: &[String], at: usize) -> bool {
     let word = tokens[at].as_str();
     if NOT_READING.contains(&word) {
@@ -484,7 +481,7 @@ fn ends_clause(tokens: &[String], at: usize) -> bool {
                 !(NOUN_STARTS.contains(&next.as_str())
                     || is_file_noun(tokens, at + 1)
                     || is_reading(tokens, at + 1)
-                    || next.starts_with(|c: char| c.is_ascii_digit()))
+                    || next.starts_with(|ch: char| ch.is_ascii_digit()))
             }
         };
     }
@@ -604,11 +601,10 @@ pub(crate) fn claims_depth(tokens: &[String]) -> bool {
 /// clause ("read lines 270-340", "read Cargo.toml in full, lines 1-100 and
 /// 214-263"). A line cited for another reason ("the bug is at line 88") is no
 /// disclosure.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) fn names_lines(tokens: &[String]) -> bool {
     tokens.windows(2).enumerate().any(|(at, pair)| {
         matches!(pair[0].as_str(), "line" | "lines")
-            && pair[1].starts_with(|c: char| c.is_ascii_digit())
+            && pair[1].starts_with(|ch: char| ch.is_ascii_digit())
             && (at.saturating_sub(PHRASE_REACH)..at)
                 .rev()
                 .find(|&before| is_reading(tokens, before))
@@ -647,9 +643,8 @@ pub(crate) fn sentences(text: &str) -> Vec<(String, bool)> {
 
 /// The words of lowercase `text`: runs of letters, digits and `'`, the `'`
 /// dropped (`didn't` is `didnt`).
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) fn words(text: &str) -> Vec<String> {
-    text.split(|c: char| !(c.is_alphanumeric() || c == '\''))
+    text.split(|ch: char| !(ch.is_alphanumeric() || ch == '\''))
         .map(|word| word.replace('\'', ""))
         .filter(|word| !word.is_empty())
         .collect()

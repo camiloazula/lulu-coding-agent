@@ -138,13 +138,14 @@ fn is_index_flag(word: &str) -> bool {
 /// `name==1.0`) whose name holds `INDEX`, `REGISTRY` or `FIND_LINKS` in any
 /// letter case (`PIP_INDEX_URL=…`, `npm_config_registry=…`, as a command's
 /// prefix or after `export`).
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn assigns_an_index(word: &str) -> bool {
     let Some((name, value)) = word.split_once('=') else {
         return false;
     };
-    let identifier = name.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
-        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+    let identifier = name.starts_with(|ch: char| ch.is_ascii_alphabetic() || ch == '_')
+        && name
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_');
     identifier && !value.starts_with('=') && names_an_index(name)
 }
 
@@ -235,7 +236,6 @@ pub(super) fn parse_install_packages(command: &str) -> Vec<(Ecosystem, String)> 
 /// program (after `-m pip` for `python -m pip`, after `pip` for `uv pip`), so
 /// `uv run git add main.py`, `cargo run --bin cli add thing`, `git add
 /// install.py`, `npm run install-hooks` and `pip show add` are no install.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn detect_install(tokens: &[&str]) -> Option<(Ecosystem, usize)> {
     let prog = tokens.first()?;
     let base = prog.rsplit('/').next().unwrap_or(prog); // strip any path prefix
@@ -252,8 +252,8 @@ fn detect_install(tokens: &[&str]) -> Option<(Ecosystem, usize)> {
     match base {
         "pip" | "pip3" | "pipx" => after(1, &["install"], Ecosystem::Pypi),
         "python" | "python3" => {
-            let m = tokens.windows(2).position(|pair| pair == ["-m", "pip"])?;
-            after(m + 2, &["install"], Ecosystem::Pypi)
+            let module_at = tokens.windows(2).position(|pair| pair == ["-m", "pip"])?;
+            after(module_at + 2, &["install"], Ecosystem::Pypi)
         }
         "uv" => {
             let (verb, at) = subcommand(1)?;
@@ -300,26 +300,26 @@ const MARKER_NAMES: [&str; 12] = [
 /// Whether `word` names somewhere to install from rather than a registry
 /// package: a path (relative, absolute or home), a wheel or an archive, a URL
 /// or a version-control reference.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn is_location(word: &str) -> bool {
     let lower = word.to_ascii_lowercase();
     word.starts_with(['.', '/', '~'])
         || word.contains("://")
         || word.contains('\\')
-        || LOCATION_PREFIXES.iter().any(|p| lower.starts_with(p))
-        || ARCHIVE_ENDINGS.iter().any(|e| lower.ends_with(e))
+        || LOCATION_PREFIXES
+            .iter()
+            .any(|prefix| lower.starts_with(prefix))
+        || ARCHIVE_ENDINGS.iter().any(|ending| lower.ends_with(ending))
 }
 
 /// Whether `name` can be a package name: letters, digits, `.`, `_` and `-`,
 /// starting with a letter or a digit, and not only digits and dots (`2`, a
 /// version, a number a flag took).
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn is_plain_name(name: &str) -> bool {
-    name.starts_with(|c: char| c.is_ascii_alphanumeric())
+    name.starts_with(|ch: char| ch.is_ascii_alphanumeric())
         && name
             .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
-        && !name.chars().all(|c| c.is_ascii_digit() || c == '.')
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '-'))
+        && !name.chars().all(|ch| ch.is_ascii_digit() || ch == '.')
 }
 
 /// Extract a bare package name from an install word, stripping version specs

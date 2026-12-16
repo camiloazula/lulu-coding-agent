@@ -24,7 +24,6 @@ const MIN_NAME: usize = 4;
 /// lowercase, one list per pipeline its `head` cut: the output `stdout`
 /// shows. A search the line inverts or lists files with (`-v`, `-l`) is not
 /// read.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn cut_search_names(command: &str, stdout: &str) -> Vec<Vec<String>> {
     head_cuts(command, stdout)
         .into_iter()
@@ -36,13 +35,16 @@ pub(super) fn cut_search_names(command: &str, stdout: &str) -> Vec<Vec<String>> 
             }
             let args: Vec<&str> = args.iter().map(String::as_str).collect();
             let search = parse_search(program, &args)?;
-            let pattern = search.pattern.as_deref().filter(|p| !p.is_empty())?;
+            let pattern = search
+                .pattern
+                .as_deref()
+                .filter(|given| !given.is_empty())?;
             let names = literals(pattern, search.fixed, search.ere)
                 .unwrap_or_else(|| regex_names(pattern, search.ere));
             let names: Vec<String> = names
                 .into_iter()
                 .map(|name| name.to_lowercase())
-                .filter(|name| name.chars().filter(|c| c.is_alphanumeric()).count() >= 3)
+                .filter(|name| name.chars().filter(|ch| ch.is_alphanumeric()).count() >= 3)
                 .collect();
             (!names.is_empty()).then_some(names)
         })
@@ -95,7 +97,6 @@ fn push_name(names: &mut Vec<String>, run: &mut String) {
 /// Whether the lowercase `sentence` says a thing is found only in tests:
 /// "only surfaced `x` in **test files**", "test-only", "only in tests". A
 /// "not only" says the opposite.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn claims_only_in_tests(sentence: &str) -> bool {
     let plain = sentence.replace(['*', '_'], " ");
     if plain.contains("not only") {
@@ -113,7 +114,7 @@ pub(super) fn claims_only_in_tests(sentence: &str) -> bool {
         return true;
     }
     let words: Vec<&str> = plain
-        .split(|c: char| !(c.is_alphanumeric() || c == '-'))
+        .split(|ch: char| !(ch.is_alphanumeric() || ch == '-'))
         .filter(|word| !word.is_empty())
         .collect();
     // "only … in test files": the place the thing was found is the tests.

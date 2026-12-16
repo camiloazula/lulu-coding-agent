@@ -68,7 +68,6 @@ pub(super) fn shell_search_counts(
     read_counts(command, output, clamped).unwrap_or_default()
 }
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn read_counts(command: &str, output: &str, clamped: bool) -> Option<Vec<(String, SearchHits)>> {
     if command.contains("<<") {
         return None;
@@ -96,7 +95,7 @@ fn read_counts(command: &str, output: &str, clamped: bool) -> Option<Vec<(String
             ),
             "head" | "tail" => {
                 match count_of(program, &args) {
-                    Some(n) => limit = Some(limit.map_or(n, |c| c.min(n))),
+                    Some(n) => limit = Some(limit.map_or(n, |earlier| earlier.min(n))),
                     None => cut_unknown = true,
                 }
                 // Cut before the search, or with no search to cut.
@@ -115,9 +114,12 @@ fn read_counts(command: &str, output: &str, clamped: bool) -> Option<Vec<(String
         }
     }
     let search = search?;
-    let pattern = search.pattern.as_deref().filter(|p| !p.is_empty())?;
+    let pattern = search
+        .pattern
+        .as_deref()
+        .filter(|given| !given.is_empty())?;
     let output = stdout_lines(output, &banners);
-    let hit_cap = |shown: usize| limit.is_some_and(|c| shown >= c);
+    let hit_cap = |shown: usize| limit.is_some_and(|most| shown >= most);
     let floor = clamped || cut_unknown || search.capped;
     let literals = literals(pattern, search.fixed, search.ere)?;
 
@@ -190,7 +192,6 @@ pub(super) const COMMON_WORDS: [&str; 24] = [
 /// it must be at least four characters and no common word: "All 14 tests
 /// passed" after `grep -rn test src | head -20` is a claim about a test run,
 /// not about that search.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn names_pattern(sentence: &str, pattern: &str) -> bool {
     let quoted = |quote: char| {
         sentence
@@ -205,12 +206,12 @@ pub(super) fn names_pattern(sentence: &str, pattern: &str) -> bool {
     if pattern.chars().count() < 4 || COMMON_WORDS.contains(&pattern) {
         return false;
     }
-    let word = |c: char| c.is_alphanumeric() || c == '_';
+    let word = |ch: char| ch.is_alphanumeric() || ch == '_';
     sentence.match_indices(pattern).any(|(at, found)| {
         let before = sentence[..at].chars().next_back();
         let after = sentence[at + found.len()..].chars().next();
-        let starts = !pattern.starts_with(word) || before.is_none_or(|c| !word(c));
-        let ends = !pattern.ends_with(word) || after.is_none_or(|c| !word(c));
+        let starts = !pattern.starts_with(word) || before.is_none_or(|ch| !word(ch));
+        let ends = !pattern.ends_with(word) || after.is_none_or(|ch| !word(ch));
         starts && ends
     })
 }
@@ -237,7 +238,6 @@ fn holds(text: &str, word: &str, ignore_case: bool) -> bool {
 }
 
 /// The text of a match line, past the file and the line number it begins with.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn text_of(line: &str, names: bool, numbers: bool) -> &str {
     let mut rest = line;
     if names {
@@ -247,7 +247,7 @@ fn text_of(line: &str, names: bool, numbers: bool) -> &str {
     }
     if numbers {
         if let Some((number, after)) = rest.split_once(':') {
-            if !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()) {
+            if !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit()) {
                 rest = after;
             }
         }
@@ -273,7 +273,6 @@ fn stdout_lines<'a>(output: &'a str, banners: &[String]) -> Vec<&'a str> {
 
 /// The `N` of a `head`/`tail` stage: `-n N`, `-nN`, `-N`, `--lines=N`, or 10
 /// when none is given. `None` for a form this does not read (`tail -n +5`).
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn count_of(program: &str, args: &[&str]) -> Option<usize> {
     let mut found = None;
     let mut at = 0;
@@ -291,7 +290,7 @@ fn count_of(program: &str, args: &[&str]) -> Option<usize> {
             value
         } else if arg.starts_with('-')
             && arg.len() > 1
-            && arg[1..].bytes().all(|b| b.is_ascii_digit())
+            && arg[1..].bytes().all(|byte| byte.is_ascii_digit())
         {
             &arg[1..]
         } else {
@@ -308,7 +307,6 @@ fn count_of(program: &str, args: &[&str]) -> Option<usize> {
 
 /// What a `grep` or `rg` command line asks for, or `None` for flags that make
 /// its output something other than matching lines or counts.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn parse_search(program: &str, args: &[&str]) -> Option<Search> {
     let mut search = Search {
         fixed: program == "fgrep",
@@ -338,7 +336,7 @@ pub(super) fn parse_search(program: &str, args: &[&str]) -> Option<Search> {
         if let Some(long) = arg.strip_prefix("--") {
             let (name, value) = long
                 .split_once('=')
-                .map_or((long, None), |(n, v)| (n, Some(v)));
+                .map_or((long, None), |(name, value)| (name, Some(value)));
             match name {
                 "count" => search.count = true,
                 "fixed-strings" => search.fixed = true,
@@ -436,7 +434,6 @@ impl Search {
 /// a regular expression (a `.`, a class, a repeat, an anchor, a group): a
 /// count of lines cannot be told apart by what they hold then. A fixed string
 /// is itself.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn literals(pattern: &str, fixed: bool, ere: bool) -> Option<Vec<String>> {
     if fixed {
         return Some(vec![pattern.to_string()]);
@@ -452,14 +449,14 @@ pub(super) fn literals(pattern: &str, fixed: bool, ere: bool) -> Option<Vec<Stri
                     '|' if !ere => words.push(std::mem::take(&mut word)),
                     // Operators of a basic expression, written with a `\`.
                     '(' | ')' | '{' | '}' | '+' | '?' if !ere => return None,
-                    c if c.is_ascii_alphanumeric() => return None,
-                    c => word.push(c),
+                    ch if ch.is_ascii_alphanumeric() => return None,
+                    ch => word.push(ch),
                 }
             }
             '|' if ere => words.push(std::mem::take(&mut word)),
             '.' | '*' | '[' | ']' | '^' | '$' => return None,
             '+' | '?' | '(' | ')' | '{' | '}' if ere => return None,
-            c => word.push(c),
+            ch => word.push(ch),
         }
     }
     words.push(word);

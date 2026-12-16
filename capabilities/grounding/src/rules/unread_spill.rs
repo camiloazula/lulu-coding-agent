@@ -73,7 +73,6 @@ pub(crate) struct TurnEvidence<'a> {
 /// (the unread-spill rule's unseen-quote part — content the model cannot have
 /// seen). A span that matches nothing abstains: we can't enumerate every
 /// legitimate source the model may be quoting.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) async fn unread_spill_feedback(
     output: &str,
     evidence: &TurnEvidence<'_>,
@@ -92,13 +91,13 @@ pub(crate) async fn unread_spill_feedback(
     let entries = spill::parse_manifest(&raw);
     let current: Vec<&spill::SpillEntry> = entries
         .iter()
-        .filter(|e| layout.is_spill_path(&e.path))
-        .filter(|e| e.session_id == layout.session_id)
-        .filter(|e| {
-            if e.run_id.is_empty() {
-                !evidence.baseline.contains(&manifest_entry_key(e))
+        .filter(|entry| layout.is_spill_path(&entry.path))
+        .filter(|entry| entry.session_id == layout.session_id)
+        .filter(|entry| {
+            if entry.run_id.is_empty() {
+                !evidence.baseline.contains(&manifest_entry_key(entry))
             } else {
-                e.run_id == run_id && !evidence.baseline.contains(&manifest_entry_key(e))
+                entry.run_id == run_id && !evidence.baseline.contains(&manifest_entry_key(entry))
             }
         })
         .collect();
@@ -108,13 +107,17 @@ pub(crate) async fn unread_spill_feedback(
 
     // The unread-spill rule's named-spill part — the answer names a spill file
     // it never read.
-    for e in &current {
-        if !evidence.read_norm.contains(&norm_at(&e.path, workspace)) && output.contains(&e.path) {
+    for entry in &current {
+        if !evidence
+            .read_norm
+            .contains(&norm_at(&entry.path, workspace))
+            && output.contains(&entry.path)
+        {
             return Some(format!(
                 "Your answer names `{path}`, a saved output you did not read: only its start \
                  and end were shown to you. `read` the part you need and check it before you \
                  finish.",
-                path = e.path
+                path = entry.path
             ));
         }
     }
@@ -129,10 +132,10 @@ pub(crate) async fn unread_spill_feedback(
     // The manifest is append-ordered, so inspect the newest spills first.
     // Final answers overwhelmingly rely on the most recent observations; taking
     // from the front silently skipped them once a run produced more than the cap.
-    for e in current.iter().rev().take(MAX_SPILL_FILES) {
+    for entry in current.iter().rev().take(MAX_SPILL_FILES) {
         let spill_workspace = workspace.to_path_buf();
         let spill_layout = layout.clone();
-        let spill_path = e.path.clone();
+        let spill_path = entry.path.clone();
         let Ok(Ok(len)) = tokio::task::spawn_blocking(move || {
             spill::spill_file_len_nofollow(&spill_workspace, &spill_layout, &spill_path)
         })
@@ -145,7 +148,7 @@ pub(crate) async fn unread_spill_feedback(
         }
         let spill_workspace = workspace.to_path_buf();
         let spill_layout = layout.clone();
-        let spill_path = e.path.clone();
+        let spill_path = entry.path.clone();
         let Ok(Ok(content)) = tokio::task::spawn_blocking(move || {
             spill::read_spill_nofollow(&spill_workspace, &spill_layout, &spill_path)
         })
@@ -154,10 +157,10 @@ pub(crate) async fn unread_spill_feedback(
             continue;
         };
         // The visible excerpts, by the char offsets the manifest recorded.
-        let head: String = content.chars().take(e.head_chars).collect();
-        let tail_start = content.chars().count().saturating_sub(e.tail_chars);
+        let head: String = content.chars().take(entry.head_chars).collect();
+        let tail_start = content.chars().count().saturating_sub(entry.tail_chars);
         let tail: String = content.chars().skip(tail_start).collect();
-        let normalized = norm_at(&e.path, workspace);
+        let normalized = norm_at(&entry.path, workspace);
         let mut observed = evidence
             .read_excerpts
             .get(&normalized)
@@ -167,10 +170,10 @@ pub(crate) async fn unread_spill_feedback(
             evidence
                 .shell_views
                 .iter()
-                .filter(|view| names_spill(&view.command, &e.path, &normalized))
+                .filter(|view| names_spill(&view.command, &entry.path, &normalized))
                 .flat_map(|view| view.evidence.iter().cloned()),
         );
-        scanned.push((e.path.as_str(), content, head, tail, observed));
+        scanned.push((entry.path.as_str(), content, head, tail, observed));
     }
     for span in &spans {
         if names_workspace_path(span, evidence.read_norm, workspace).await {
@@ -255,13 +258,12 @@ async fn names_workspace_path(
 }
 
 /// `path:12` and `path:12:5` → `path`; anything else is returned unchanged.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) fn strip_line_suffix(span: &str) -> &str {
     let mut rest = span;
     for _ in 0..2 {
         match rest.rsplit_once(':') {
             Some((head, number))
-                if !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()) =>
+                if !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit()) =>
             {
                 rest = head;
             }
@@ -273,13 +275,12 @@ pub(crate) fn strip_line_suffix(span: &str) -> &str {
 
 /// Lexically resolve `path` to an absolute, `.`/`..`-folded string against the
 /// workspace root (no filesystem access, so it works for not-yet-created files).
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) fn norm_at(path: &str, workspace: &Path) -> String {
-    let p = Path::new(path);
-    let joined = if p.is_absolute() {
-        p.to_path_buf()
+    let file = Path::new(path);
+    let joined = if file.is_absolute() {
+        file.to_path_buf()
     } else {
-        workspace.join(p)
+        workspace.join(file)
     };
     let mut out = PathBuf::new();
     for comp in joined.components() {
