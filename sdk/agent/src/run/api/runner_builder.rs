@@ -25,27 +25,23 @@ impl<D: Deps, O: TypedOutput> RunnerBuilder<D, O> {
         }
     }
 
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    pub fn model(mut self, m: impl Model) -> Self {
-        self.model = Some(Arc::new(m));
+    pub fn model(mut self, model: impl Model) -> Self {
+        self.model = Some(Arc::new(model));
         self
     }
 
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    pub fn model_arc(mut self, m: Arc<dyn Model>) -> Self {
-        self.model = Some(m);
+    pub fn model_arc(mut self, model: Arc<dyn Model>) -> Self {
+        self.model = Some(model);
         self
     }
 
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    pub fn system_prompt(mut self, s: impl Into<String>) -> Self {
-        self.system_prompt = s.into();
+    pub fn system_prompt(mut self, prompt: impl Into<String>) -> Self {
+        self.system_prompt = prompt.into();
         self
     }
 
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    pub fn tool(mut self, t: Tool<D>) -> Self {
-        self.tools.push(t);
+    pub fn tool(mut self, tool: Tool<D>) -> Self {
+        self.tools.push(tool);
         self
     }
 

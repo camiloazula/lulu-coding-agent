@@ -35,7 +35,6 @@ impl WorkLedger {
     /// `_return_output` (never a gather action). Re-recording the same
     /// normalized (name, digest) key is a no-op, so repeated/near-repeated
     /// calls don't grow the ledger.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(in crate::run) fn record(&mut self, name: &str, args_digest: &str, result: &str) {
         // The structured-output finish tool is terminal (handled before tool
         // dispatch), so it never reaches here in practice; skip defensively.
@@ -48,7 +47,7 @@ impl WorkLedger {
         };
         let (signature, digest) = canonical_args(args_digest);
         let key = format!("{name}\u{0}{signature}");
-        if self.entries.iter().any(|(k, _)| k == &key) {
+        if self.entries.iter().any(|(entry_key, _)| entry_key == &key) {
             return;
         }
         let mut line = if digest.is_empty() {
@@ -76,10 +75,9 @@ impl WorkLedger {
     /// result was shed from the request, so it is no longer something the
     /// model has, and the line must not say a repeat returns it. Keyed like
     /// [`Self::record`].
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(in crate::run) fn remove(&mut self, name: &str, args_digest: &str) {
         let key = format!("{name}\u{0}{}", canonical_args(args_digest).0);
-        self.entries.retain(|(k, _)| k != &key);
+        self.entries.retain(|(entry_key, _)| entry_key != &key);
     }
 
     /// Render the ledger as a transient context fragment, or `None` when
@@ -224,18 +222,17 @@ pub(in crate::run) fn normalize_arg_digest(args: &str) -> String {
 /// Returns `None` for error envelopes (an `error` field present, or no
 /// `summary`/`code` at all) so failed or non-envelope calls aren't logged as
 /// completed work.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn envelope_summary(result: &str) -> Option<String> {
-    let v: serde_json::Value = serde_json::from_str(result).ok()?;
-    if v.get("error").is_some() {
+    let parsed: serde_json::Value = serde_json::from_str(result).ok()?;
+    if parsed.get("error").is_some() {
         return None;
     }
-    if let Some(s) = v.get("summary").and_then(|s| s.as_str()) {
-        return Some(s.to_string());
+    if let Some(summary) = parsed.get("summary").and_then(|summary| summary.as_str()) {
+        return Some(summary.to_string());
     }
     // No `summary` but a non-error envelope (e.g. a bare code/ok): record a
     // minimal marker so the action still shows as done.
-    if v.get("code").is_some() {
+    if parsed.get("code").is_some() {
         return Some("ok".to_string());
     }
     None

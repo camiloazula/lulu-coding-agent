@@ -84,16 +84,15 @@ pub(super) fn pairs(rows: &[HunkRow], range: Range<usize>) -> Vec<(usize, usize)
     out
 }
 
-/// The first `n` lines of `s` (all of it when it has fewer), so syntax
+/// The first `n` lines of `text` (all of it when it has fewer), so syntax
 /// highlighting stops at the last line drawn.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub fn first_n_lines(s: &str, n: usize) -> &str {
+pub fn first_n_lines(text: &str, n: usize) -> &str {
     if n == 0 {
         return "";
     }
-    match s.match_indices('\n').nth(n - 1) {
-        Some((at, _)) => &s[..=at],
-        None => s,
+    match text.match_indices('\n').nth(n - 1) {
+        Some((at, _)) => &text[..=at],
+        None => text,
     }
 }
 

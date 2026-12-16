@@ -171,7 +171,6 @@ impl Agent {
     /// On `Cancel` / `Shutdown` the task is aborted — dropping its future tree,
     /// which propagates through the agent's `AbortOnDrop` down to the live model
     /// stream, so the current call is dropped AND no further steps run.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     async fn drive_turn(
         &mut self,
         turn: TurnTask,
@@ -201,7 +200,7 @@ impl Agent {
             // outcome or the turn errored. A JoinError here (panic) is
             // distinct from the deliberate abort below.
             Ok(Ok(Ok(settled))) => Ok(TurnTaskEnd::Settled(settled)),
-            Ok(Ok(Err(e))) => Ok(TurnTaskEnd::Failed(e)),
+            Ok(Ok(Err(error))) => Ok(TurnTaskEnd::Failed(error)),
             Ok(Err(join_err)) if join_err.is_cancelled() => Err(Interrupted::Cancelled),
             Ok(Err(join_err)) => Ok(TurnTaskEnd::Panicked(join_err)),
             // User pressed Esc (or a `Cancel` op arrived). Abort the task so the

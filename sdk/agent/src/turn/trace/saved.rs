@@ -103,10 +103,9 @@ fn broken_blocks(blocks: &[&Block], log: &TraceLog) -> HashSet<usize> {
 
 /// The path a spilled result names, when it does: a word of it the session
 /// layout says is one of its spills (`is_spill`).
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn spill_of(result: &str, is_spill: &dyn Fn(&str) -> bool) -> Option<String> {
     result
-        .split(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '`' | '(' | ')' | ','))
+        .split(|ch: char| ch.is_whitespace() || matches!(ch, '"' | '\'' | '`' | '(' | ')' | ','))
         .map(|token| token.trim_end_matches(['.', ';', ':']))
         .find(|token| is_spill(token))
         .map(str::to_string)
@@ -141,7 +140,6 @@ impl Transcript {
     /// ended. A turn whose line would be past [`TURN_MAX_BYTES`] keeps less
     /// ([`TurnBody::shrink`]), and its pages say what was not kept.
     #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(crate) fn record_turn(
         &self,
         turn: usize,
@@ -293,7 +291,7 @@ impl Transcript {
                     .collect()
             })
             .unwrap_or_default();
-        counts.sort_by(|a, b| (&a.call, a.nth).cmp(&(&b.call, b.nth)));
+        counts.sort_by(|first, second| (&first.call, first.nth).cmp(&(&second.call, second.nth)));
         // A turn that failed, was cancelled or ended incomplete has no `Done`,
         // so no footer and no totals: its requests' tokens are what it spent,
         // and the record says so (a failed turn can be the one that spent
@@ -463,7 +461,6 @@ impl Transcript {
     /// `run`: the caller replays it as your message and the answer
     /// ([`Self::replay_saved`]).
     #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn replay_recorded(
         &mut self,
         message: String,
@@ -622,30 +619,30 @@ impl Transcript {
                     text: answer.take().unwrap_or_default(),
                 },
                 BlockRec::Text {
-                    text: t,
-                    cut: c,
+                    text: block_text,
+                    cut: block_cut,
                     tail,
                 } => Block::Text {
-                    text: text(t, tail, c, at, &mut cut),
+                    text: text(block_text, tail, block_cut, at, &mut cut),
                 },
                 BlockRec::Thinking {
-                    text: t,
-                    cut: c,
+                    text: block_text,
+                    cut: block_cut,
                     tail,
                     elapsed_ms,
                 } => Block::Thinking {
-                    text: text(t, tail, c, at, &mut cut),
+                    text: text(block_text, tail, block_cut, at, &mut cut),
                     elapsed_ms,
                 },
                 BlockRec::Draft {
-                    text: t,
-                    cut: c,
+                    text: block_text,
+                    cut: block_cut,
                     tail,
                     capability,
                     reason,
                     continues,
                 } => Block::RejectedDraft {
-                    text: text(t, tail, c, at, &mut cut),
+                    text: text(block_text, tail, block_cut, at, &mut cut),
                     capability,
                     reason,
                     continues,

@@ -104,7 +104,6 @@ fn polled_in_shell(call: Call<'_>, job_command: &str) -> Option<String> {
 /// The file `program` reads from its `operands`: the last that is not a
 /// flag, a number (`tail -n 20`, `head -5`) or `+N`. `grep` has a pattern
 /// first, so it reads a file only when it has a second operand.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn read_path<'a>(program: &str, operands: &[&'a str]) -> Option<&'a str> {
     let mut words: Vec<&str> = Vec::new();
     let mut flags_over = false;
@@ -115,7 +114,7 @@ fn read_path<'a>(program: &str, operands: &[&'a str]) -> Option<&'a str> {
             && !operand
                 .trim_start_matches('+')
                 .bytes()
-                .all(|b| b.is_ascii_digit())
+                .all(|byte| byte.is_ascii_digit())
         {
             words.push(operand);
         }
