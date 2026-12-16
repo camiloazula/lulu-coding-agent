@@ -7,6 +7,7 @@
 //! macro's body is not read. The token rules read macro bodies too.
 
 use std::collections::BTreeSet;
+use std::sync::OnceLock;
 
 use proc_macro2::{Delimiter, TokenStream, TokenTree};
 use syn::ext::IdentExt;
@@ -55,14 +56,30 @@ const VAGUE_FUNCTION_STARTS: &[&str] = &["handle_", "do_", "run_with_"];
 const VAGUE_FUNCTION_ENDS: &[&str] = &["_inner", "_impl", "_helper", "_2"];
 
 /// Short forms a name does not use, in production code or tests: the full
-/// word is written. Commit 63 of phase 8 moves the list to `clippy.toml`'s
-/// `disallowed-names`, which this rule then reads, so there is one list.
-const SHORT_FORMS: &[&str] = &[
-    "ws", "fx", "ev", "evt", "tc", "sid", "req", "resp", "res", "cap", "caps", "msg", "msgs",
-    "cmd", "opt", "opts", "idx", "ix", "el", "elem", "fut", "tok", "toks", "desc", "val", "acc",
-    "dt", "ts", "cur", "curr", "prev", "ret", "pos", "dst", "cb", "st", "conf", "win", "btn",
-    "lbl", "cnt", "mgr", "svc", "sess", "conv", "perm", "perms", "num",
-];
+/// word is written. They are `clippy.toml`'s `disallowed-names`, which clippy
+/// reads for a binding and this rule for every use, so there is one list.
+fn short_forms() -> &'static [String] {
+    static FORMS: OnceLock<Vec<String>> = OnceLock::new();
+    FORMS.get_or_init(|| {
+        let path = super::repository_root().join("clippy.toml");
+        let toml = std::fs::read_to_string(&path).expect("the repository's clippy.toml");
+        disallowed_names(&toml)
+    })
+}
+
+/// The names of `toml`'s `disallowed-names` list: each one quoted, the list
+/// a key of its own line that ends at its first `]`.
+fn disallowed_names(toml: &str) -> Vec<String> {
+    let (_, rest) = toml
+        .split_once("\ndisallowed-names = [")
+        .expect("clippy.toml's disallowed-names");
+    let (list, _) = rest.split_once(']').expect("the end of disallowed-names");
+    list.split('"')
+        .skip(1)
+        .step_by(2)
+        .map(str::to_string)
+        .collect()
+}
 
 /// The one word a parameter of each type is called, or ends in after `_`.
 const PARAM_WORDS: &[(&str, &str)] = &[
@@ -454,7 +471,7 @@ fn word_of(segment: &syn::PathSegment, aliases: &[(String, &'static str)]) -> Op
         })
 }
 
-/// The identifiers of `stream` that are one of [`SHORT_FORMS`], at every
+/// The identifiers of `stream` that are one of [`short_forms`], at every
 /// nesting level, a raw one (`r#ws`) too, but a field or method after `.`
 /// and a name after `::` (another crate's, or a path's).
 fn short_names(stream: TokenStream) -> usize {
@@ -469,7 +486,7 @@ fn short_names(stream: TokenStream) -> usize {
                 let after_dot = before(1).is_some_and(|tree| is_punct(tree, '.'));
                 let after_path = before(1).is_some_and(|tree| is_punct(tree, ':'))
                     && before(2).is_some_and(|tree| is_punct(tree, ':'));
-                if SHORT_FORMS.contains(&name.as_str()) && !after_dot && !after_path {
+                if short_forms().contains(&name) && !after_dot && !after_path {
                     count += 1;
                 }
             }
