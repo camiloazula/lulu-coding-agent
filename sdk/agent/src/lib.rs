@@ -140,8 +140,8 @@ pub use bundle::agent_builder as builder;
 // `run` and `op_loop` by the names they had before, kept for one release.
 pub use bundle::{
     build_bundle, detect_model_engine, preload_model_metadata, read_model_engine_limits,
-    AgentBundle, BundleBuildError, BundleOptions, RereadWhy, RevertError, SessionSettingError,
-    ShellError, SlashError,
+    AgentBundle, BundleBuildError, BundleOptions, CompactError, RereadWhy, RevertError,
+    SessionSettingError, ShellError, SlashError,
 };
 #[doc(hidden)]
 pub use op_loop as session;

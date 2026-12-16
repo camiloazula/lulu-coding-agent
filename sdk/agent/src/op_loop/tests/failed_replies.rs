@@ -4,14 +4,15 @@
 
 use super::*;
 
-/// What `op` built around a fresh reply sends back.
-async fn ask<T>(
+/// What `op` built around a fresh reply sends back, its error as the words a
+/// frontend shows.
+async fn ask<T, E: std::fmt::Display>(
     op_tx: &mpsc::Sender<AgentOp>,
-    op: impl FnOnce(tokio::sync::oneshot::Sender<T>) -> AgentOp,
-) -> T {
+    op: impl FnOnce(tokio::sync::oneshot::Sender<Result<T, E>>) -> AgentOp,
+) -> Result<T, String> {
     let (reply, answer) = tokio::sync::oneshot::channel();
     op_tx.send(op(reply)).await.unwrap();
-    answer.await.unwrap()
+    answer.await.unwrap().map_err(|error| error.to_string())
 }
 
 #[tokio::test]

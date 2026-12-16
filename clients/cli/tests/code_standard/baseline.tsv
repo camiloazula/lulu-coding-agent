@@ -305,7 +305,7 @@ mutable-draw	clients/app/src/views/transcript.rs	1
 opaque-error	capabilities/plugins/src/install/error.rs	1
 opaque-error	capabilities/plugins/src/mcp.rs	1
 opaque-error	capabilities/skills/src/error.rs	1
-opaque-error	sdk/agent/src/bundle/errors.rs	1
+opaque-error	sdk/agent/src/bundle/errors.rs	2
 opaque-error	sdk/agent/src/run/error.rs	4
 opaque-error	sdk/agent/src/sessions/session_errors.rs	1
 opaque-error	sdk/model/src/error.rs	2
@@ -370,9 +370,6 @@ string-error	clients/cli/src/keys_set.rs	3
 string-error	clients/cli/src/slash/session_commands.rs	1
 string-error	clients/cli/src/startup/saved_session.rs	1
 string-error	clients/cli/src/worktree.rs	2
-string-error	sdk/agent/src/op_loop.rs	4
-string-error	sdk/agent/src/op_loop/ops.rs	7
-string-error	sdk/agent/src/op_loop/serving.rs	1
 vague-name	sdk/agent/src/run/api.rs	2
 wide-module	capabilities/plugins/src/lib.rs	21
 wide-module	clients/app/src/lib.rs	36

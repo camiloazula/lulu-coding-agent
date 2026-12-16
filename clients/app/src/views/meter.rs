@@ -172,7 +172,8 @@ impl SessionView {
         cx.spawn(async move |_, cx| {
             let outcome = match asked.await {
                 Ok(Ok(sizes)) => Ok(sizes),
-                Ok(Err(why)) | Err(why) => Err(agent::present::sentence(&why)),
+                Ok(Err(error)) => Err(agent::present::sentence(&error.to_string())),
+                Err(why) => Err(agent::present::sentence(&why)),
             };
             cx.update(|app| done(outcome, app));
         })

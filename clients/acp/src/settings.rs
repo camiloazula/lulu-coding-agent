@@ -530,7 +530,8 @@ impl AcpState {
             .map_err(|_| "agent channel closed".to_string())?;
         answer
             .await
-            .map_err(|_| "agent dropped the reply".to_string())??;
+            .map_err(|_| "agent dropped the reply".to_string())?
+            .map_err(|error| error.to_string())?;
         self.session_settings
             .profile_answered(conversation, profile);
         Ok(())
@@ -557,7 +558,8 @@ impl AcpState {
         // asked for if it reported none.
         let resolved = rx
             .await
-            .map_err(|_| "agent dropped the reply".to_string())??
+            .map_err(|_| "agent dropped the reply".to_string())?
+            .map_err(|error| error.to_string())?
             .unwrap_or_else(|| requested_model.clone());
 
         // Store what the agent ADOPTED, not what we asked for. Storing
@@ -722,7 +724,7 @@ impl AcpState {
             Ok(()) => answer
                 .await
                 .map_err(|_| "agent dropped the reply".to_string())
-                .and_then(|answer| answer),
+                .and_then(|answer| answer.map_err(|error| error.to_string())),
             Err(_) => Err("agent channel closed".to_string()),
         };
         self.session_settings.answered(
@@ -796,7 +798,7 @@ impl AcpState {
         let level = answer
             .await
             .map_err(|_| EffortRefusal::Agent("agent dropped the reply".to_string()))?
-            .map_err(EffortRefusal::Agent)?;
+            .map_err(|error| EffortRefusal::Agent(error.to_string()))?;
         self.session_settings
             .effort_answered(conversation, &provider, &level);
         drop(in_order);
@@ -893,7 +895,7 @@ impl AcpState {
         let state = answer
             .await
             .map_err(|_| ThinkingRefusal::Agent("agent dropped the reply".to_string()))?
-            .map_err(ThinkingRefusal::Agent)?;
+            .map_err(|error| ThinkingRefusal::Agent(error.to_string()))?;
         self.session_settings
             .thinking_answered(conversation, &provider, &state);
         drop(in_order);

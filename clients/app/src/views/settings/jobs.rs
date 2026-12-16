@@ -85,7 +85,7 @@ pub async fn reload_agent(
                             op_tx: other.op_tx,
                             config: cfg,
                             renames,
-                            answer,
+                            answer: answer.map_err(|error| error.to_string()),
                         });
                     }
                 });
@@ -101,7 +101,7 @@ pub async fn reload_agent(
                 .await;
             Some(match sent {
                 Ok(()) => match answer.await {
-                    Ok(answered) => answered,
+                    Ok(answered) => answered.map_err(|error| error.to_string()),
                     Err(_) => Err("the agent did not answer".to_string()),
                 },
                 Err(_) => Err("the agent is not running".to_string()),

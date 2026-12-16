@@ -33,7 +33,11 @@ async fn a_rejected_one_shot_permission_mode_fails_the_run() {
     let (op_tx, mut op_rx) = mpsc::channel(4);
     tokio::spawn(async move {
         if let Some(AgentOp::SetSessionSetting { reply, .. }) = op_rx.recv().await {
-            let _ = reply.send(Err("no permission capability is loaded".to_string()));
+            // What the agent says when no permission capability is loaded.
+            let _ = reply.send(Err(agent::SessionSettingError::Unknown {
+                name: capability_permission::MODE_SETTING.to_string(),
+                known: Vec::new(),
+            }));
         }
     });
 
@@ -44,7 +48,7 @@ async fn a_rejected_one_shot_permission_mode_fails_the_run() {
     let message = error.to_string();
     assert!(message.contains("`bypass` was not applied"), "{message}");
     assert!(
-        message.contains("no permission capability is loaded"),
+        message.contains("unknown setting `mode`; known settings: none"),
         "{message}"
     );
 

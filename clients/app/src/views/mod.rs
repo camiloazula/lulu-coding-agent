@@ -634,6 +634,7 @@ impl SessionView {
                 answer
                     .await
                     .map_err(|_| "the agent dropped the reply".to_string())?
+                    .map_err(|error| error.to_string())
             });
             cx.spawn(async move |this, cx| {
                 let why = match loaded.await {
@@ -687,6 +688,7 @@ async fn reserve_session_id(
     answer
         .await
         .map_err(|_| "the agent dropped the reply".to_string())?
+        .map_err(|error| error.to_string())
 }
 
 impl Render for SessionView {

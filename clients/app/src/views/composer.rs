@@ -1393,6 +1393,7 @@ impl SessionView {
                         answer
                             .await
                             .map_err(|_| "the agent did not answer".to_string())?
+                            .map_err(|error| error.to_string())
                     })
                     .await
                     .map_err(|failed| failed.to_string())?
@@ -1515,6 +1516,7 @@ impl SessionView {
                 answer
                     .await
                     .map_err(|_| "the agent did not answer".to_string())?
+                    .map_err(|error| error.to_string())
             }
         });
         cx.spawn(async move |this, cx| {

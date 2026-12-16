@@ -343,7 +343,10 @@ async fn load_session_resets_capability_session_state() {
         })
         .await
         .unwrap();
-    assert_eq!(reply_rx.await.unwrap(), Ok(None));
+    assert_eq!(
+        reply_rx.await.unwrap().map_err(|error| error.to_string()),
+        Ok(None)
+    );
     op_tx.send(AgentOp::Shutdown).await.unwrap();
     handle.await.unwrap();
 
@@ -487,7 +490,10 @@ async fn load_session_publishes_the_loaded_conversations_gauge() {
         })
         .await
         .unwrap();
-    assert_eq!(reply_rx.await.unwrap(), Ok(None));
+    assert_eq!(
+        reply_rx.await.unwrap().map_err(|error| error.to_string()),
+        Ok(None)
+    );
     let loaded = tokio::time::timeout(std::time::Duration::from_secs(5), async {
         loop {
             if let Some(AgentEvent::ContextUsage { used_tokens, .. }) = event_rx.recv().await {
@@ -529,7 +535,7 @@ async fn load_session_restores_an_archived_session_and_says_so() {
             })
             .await
             .unwrap();
-        reply_rx.await.unwrap()
+        reply_rx.await.unwrap().map_err(|error| error.to_string())
     };
     assert_eq!(load(&op_tx).await, Ok(None));
 
@@ -592,6 +598,7 @@ async fn without_a_memory_capability_turns_run_but_nothing_is_saved() {
         .await
         .unwrap()
         .unwrap_err()
+        .to_string()
         .contains("no memory capability"));
     agent_task.request_shutdown();
     agent_task.await.unwrap();
@@ -729,5 +736,5 @@ async fn load(op_tx: &mpsc::Sender<AgentOp>, session_id: &str) -> Result<Option<
         })
         .await
         .unwrap();
-    answer.await.unwrap()
+    answer.await.unwrap().map_err(|error| error.to_string())
 }

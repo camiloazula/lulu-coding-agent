@@ -1,5 +1,7 @@
 //! [`RebuildError`]: why the agent did not adopt a rebuilt bundle.
 
+use providers::ResolveError;
+
 use crate::BundleBuildError;
 
 /// Why a rebuild (a model change, a config reload) did not adopt a new
@@ -7,6 +9,10 @@ use crate::BundleBuildError;
 /// rebuild was for, as the words a frontend shows begin.
 #[derive(Debug, thiserror::Error)]
 pub enum RebuildError {
+    /// A model change named a provider the config does not answer to: refused
+    /// before anything was rebuilt, in the resolver's words.
+    #[error(transparent)]
+    Resolve(ResolveError),
     /// The OS would not start the build's thread.
     #[error("{label}: failed to start build thread: {error}")]
     StartThread {

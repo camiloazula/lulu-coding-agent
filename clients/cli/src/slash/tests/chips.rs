@@ -34,7 +34,11 @@ async fn an_agent_command_gets_its_arguments_expanded() {
         match op_rx.recv().await.unwrap() {
             AgentOp::Slash { arg, reply, .. } => {
                 assert_eq!(arg, expected.trim_end());
-                reply.send(Err("no".to_string())).unwrap();
+                reply
+                    .send(Err(agent::SlashError::Unknown {
+                        verb: "follow".to_string(),
+                    }))
+                    .unwrap();
             }
             other => panic!("expected agent slash dispatch, got {other:?}"),
         }

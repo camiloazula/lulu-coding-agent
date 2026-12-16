@@ -51,7 +51,7 @@ pub(super) fn project(mut cx: HeadlessAppContext) {
 /// what the SDK says. A turn that runs refuses it, and with nothing saved yet
 /// it says to send a message first.
 pub(super) fn archive(mut cx: HeadlessAppContext) {
-    let (link, log, _dir) = stand_in(true, Ok(None));
+    let (link, log, _dir) = stand_in(true, None);
     let memory = Arc::clone(&link.memory);
     let (handle, session_view) = window_with(&mut cx, PathBuf::from("/Users/you/lulu"), Some(link));
     for (n, route) in ROUTES.into_iter().enumerate() {
@@ -127,7 +127,7 @@ pub(super) fn archive(mut cx: HeadlessAppContext) {
     });
 
     // Nothing saved yet: no id to put away.
-    let (link, _log, _dir) = stand_in(true, Ok(None));
+    let (link, _log, _dir) = stand_in(true, None);
     let (handle, session_view) = window_with(&mut cx, PathBuf::from("/Users/you/lulu"), Some(link));
     ask(
         &mut cx,

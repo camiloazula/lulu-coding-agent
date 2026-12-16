@@ -98,7 +98,8 @@ async fn a_swap_to_an_unconfigured_provider_is_refused_naming_the_configured_one
     let error = reply_rx
         .await
         .expect("a reply arrives")
-        .expect_err("an unknown provider is refused");
+        .expect_err("an unknown provider is refused")
+        .to_string();
     assert!(error.contains("no provider named \"opneai\""), "{error}");
     assert!(
         error.contains("openai"),

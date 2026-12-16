@@ -4,7 +4,12 @@ use tokio::sync::oneshot;
 
 use capabilities_core::{ChangedFile, FileSides, WorkingSetError};
 
-use crate::{ContextBreakdown, RevertError, ShellError, SlashCommandSpec, StatusReport};
+use super::RebuildError;
+use crate::sessions::SessionOpError;
+use crate::{
+    CompactError, ContextBreakdown, RevertError, SessionSettingError, ShellError, SlashCommandSpec,
+    SlashError, StatusReport,
+};
 
 /// An operation for the agent.
 ///
@@ -50,7 +55,7 @@ pub enum AgentOp {
     /// `session/load` after a restart).
     ReserveSessionId {
         cwd: String,
-        reply: oneshot::Sender<Result<String, String>>,
+        reply: oneshot::Sender<Result<String, SessionOpError>>,
     },
     /// Switch to a saved session: check its transcript can be read, run the
     /// session boundary for `session_id` alone (its capability state is
@@ -61,7 +66,7 @@ pub enum AgentOp {
     /// for the frontend to say.
     LoadSession {
         session_id: String,
-        reply: oneshot::Sender<Result<Option<String>, String>>,
+        reply: oneshot::Sender<Result<Option<String>, SessionOpError>>,
     },
     /// Session boundary for `session_id` alone, with nothing to load: its
     /// capability state is dropped and every other session keeps its own.
@@ -101,7 +106,7 @@ pub enum AgentOp {
         model: ModelRef,
         cfg: Option<Config>,
         session_id: String,
-        reply: oneshot::Sender<Result<Option<ModelRef>, String>>,
+        reply: oneshot::Sender<Result<Option<ModelRef>, RebuildError>>,
     },
     /// Apply a fresh config to the running agent — rebuilds the agent
     /// bundle so `api_key`, `base_url`, capability slots, etc. take
@@ -123,7 +128,7 @@ pub enum AgentOp {
         cfg: Config,
         renames: Vec<(ProviderName, ProviderName)>,
         session_id: String,
-        reply: oneshot::Sender<Result<Option<ModelRef>, String>>,
+        reply: oneshot::Sender<Result<Option<ModelRef>, RebuildError>>,
     },
     /// Like `ReloadConfig`, but fire-and-forget and *deferred* (not refused)
     /// when a turn is in flight. Used by the capabilities panel: toggling a
@@ -140,7 +145,7 @@ pub enum AgentOp {
     /// (`before_count`, `after_count`).
     Compact {
         session_id: String,
-        reply: oneshot::Sender<Result<(usize, usize), String>>,
+        reply: oneshot::Sender<Result<(usize, usize), CompactError>>,
     },
     /// Compute a context-window breakdown (messages + tool schemas + system
     /// prompt vs. window) of the next request in `session_id` for the
@@ -246,7 +251,7 @@ pub enum AgentOp {
         session_id: String,
         verb: String,
         arg: String,
-        reply: oneshot::Sender<Result<capabilities_core::SlashOutcome, String>>,
+        reply: oneshot::Sender<Result<capabilities_core::SlashOutcome, SlashError>>,
     },
     /// Answer to an in-flight `AgentEvent::ApprovalRequest`. Identified by
     /// the matching `approval_id`. The CLI sends one of these for every
@@ -269,7 +274,7 @@ pub enum AgentOp {
         session_id: String,
         name: String,
         value: String,
-        reply: oneshot::Sender<Result<String, String>>,
+        reply: oneshot::Sender<Result<String, SessionSettingError>>,
     },
     /// Internal completion signal for optional model-metadata discovery. A
     /// generation prevents an older endpoint/model probe from refreshing the

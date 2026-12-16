@@ -184,11 +184,11 @@ enum Seen {
 }
 
 /// A link to a stand-in agent that writes down what it is asked, reserves
-/// `s-new` for a session and answers a config reload with `reload`. With
+/// `s-new` for a session and answers a config reload with `reloaded_model`. With
 /// `running` false the agent has stopped: its end of the channel is dropped.
 fn stand_in(
     running: bool,
-    reload: Result<Option<agent::ModelRef>, String>,
+    reloaded_model: Option<agent::ModelRef>,
 ) -> (Link, Arc<Mutex<Vec<Seen>>>, tempfile::TempDir) {
     use agent::AgentOp;
     let bridge = lulu_app::bridge::Bridge::new().unwrap();
@@ -217,7 +217,7 @@ fn stand_in(
                     }),
                     AgentOp::ReloadConfig { reply, .. } => {
                         log.lock().unwrap().push(Seen::Reload);
-                        let _ = reply.send(reload.clone());
+                        let _ = reply.send(Ok(reloaded_model.clone()));
                     }
                     _ => {}
                 }
