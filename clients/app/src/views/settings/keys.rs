@@ -155,47 +155,44 @@ impl SettingsSheet {
     /// The fields of `rows`, one after the other: each key's label over its
     /// masked box, the key's state and the address to get it at under the
     /// box, and, for a key that is kept, **Forget** beside it.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn key_fields(
         &mut self,
         rows: &[KeyRow],
-        t: &crate::theme::Tokens,
+        tokens: &crate::theme::Tokens,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         rows.iter()
-            .map(|row| self.key_field(row, true, t, window, cx))
+            .map(|row| self.key_field(row, true, tokens, window, cx))
             .collect()
     }
 
     /// [`Self::key_fields`] with no label over each box, for a place that
     /// labels them itself (a plugin's opened row): the empty box names its
     /// key instead.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn key_boxes(
         &mut self,
         rows: &[KeyRow],
-        t: &crate::theme::Tokens,
+        tokens: &crate::theme::Tokens,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         rows.iter()
-            .map(|row| self.key_field(row, false, t, window, cx))
+            .map(|row| self.key_field(row, false, tokens, window, cx))
             .collect()
     }
 
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn key_field(
         &mut self,
         row: &KeyRow,
         labelled: bool,
-        t: &crate::theme::Tokens,
+        tokens: &crate::theme::Tokens,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let id = row.id();
         if row.read_only() {
-            return self.key_line(row, labelled, t, cx);
+            return self.key_line(row, labelled, tokens, cx);
         }
         // The empty box says what to do with it under a label that names the
         // key, and names the key where no label does. It never says the key's
@@ -212,7 +209,7 @@ impl SettingsSheet {
                 (ElementId::from("server-key-forget"), id.clone()),
                 "Forget",
                 ButtonPurpose::Plain,
-                t,
+                tokens,
                 cx.listener(move |settings, _, _, cx| settings.forget_server_key(&forget, cx)),
             )
         });
@@ -224,7 +221,7 @@ impl SettingsSheet {
                 row.label().to_string(),
                 row.label().to_string(),
                 self.reach_of(&format!("i.{id}")),
-                t,
+                tokens,
                 cx,
             )))
             .children(forget);
@@ -241,7 +238,7 @@ impl SettingsSheet {
         };
         let field: ElementId = (ElementId::from("server-key"), id).into();
         if labelled {
-            return kit::field(field, row.label(), control, Some((words, tone)), t);
+            return kit::field(field, row.label(), control, Some((words, tone)), tokens);
         }
         v_flex()
             .id(field.clone())
@@ -253,8 +250,8 @@ impl SettingsSheet {
                     .id((field, "note"))
                     .test_support()
                     .aria_label(words.clone())
-                    .slot(TextRole::Meta, t)
-                    .text_color(tone.colour(t))
+                    .slot(TextRole::Meta, tokens)
+                    .text_color(tone.colour(tokens))
                     .child(words),
             )
             .into_any_element()
@@ -266,12 +263,11 @@ impl SettingsSheet {
     /// from and whether it is set, in `err` while the server cannot be called
     /// for want of it, and the address to get it at under the line. Nothing to
     /// type, show or forget.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn key_line(
         &self,
         row: &KeyRow,
         labelled: bool,
-        t: &crate::theme::Tokens,
+        tokens: &crate::theme::Tokens,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let id = row.id();
@@ -295,7 +291,7 @@ impl SettingsSheet {
                     (ElementId::from("server-key-use"), id.clone()),
                     &label,
                     ButtonPurpose::Plain,
-                    t,
+                    tokens,
                     cx.listener(move |settings, _, _, cx| {
                         settings.use_server_key(&row_id, allow, cx);
                     }),
@@ -306,8 +302,8 @@ impl SettingsSheet {
             .id((field.clone(), "line"))
             .test_support()
             .aria_label(words.clone())
-            .slot(TextRole::Ui, t)
-            .text_color(tone.colour(t))
+            .slot(TextRole::Ui, tokens)
+            .text_color(tone.colour(tokens))
             .child(words);
         let line = h_flex()
             .items_center()
@@ -321,7 +317,7 @@ impl SettingsSheet {
                 row.label(),
                 line,
                 hint.map(|hint| (hint, Tone::Hint)),
-                t,
+                tokens,
             );
         }
         v_flex()
@@ -329,7 +325,7 @@ impl SettingsSheet {
             .test_support()
             .gap(px(6.))
             .child(line)
-            .children(hint.map(|hint| kit::note((field, "hint"), hint, Tone::Hint, t)))
+            .children(hint.map(|hint| kit::note((field, "hint"), hint, Tone::Hint, tokens)))
             .into_any_element()
     }
 }

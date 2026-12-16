@@ -353,10 +353,9 @@ impl SettingsSheet {
         }
     }
 
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn skills_page(
         &mut self,
-        t: &Tokens,
+        tokens: &Tokens,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -365,7 +364,7 @@ impl SettingsSheet {
             "skills-note",
             "Changes apply from the next turn.",
             Tone::Muted,
-            t,
+            tokens,
         )];
         for (group, (heading, root, empty)) in [
             (
@@ -382,27 +381,27 @@ impl SettingsSheet {
         .into_iter()
         .enumerate()
         {
-            body.push(kit::heading(heading, t).into_any_element());
+            body.push(kit::heading(heading, tokens).into_any_element());
             let listed: Vec<AnyElement> = found
                 .skills
                 .iter()
                 .enumerate()
                 .filter(|(_, entry)| entry.skill.root == root)
-                .map(|(at, entry)| self.skill_entry(at, entry, t, cx))
+                .map(|(at, entry)| self.skill_entry(at, entry, tokens, cx))
                 .collect();
             body.push(if listed.is_empty() {
-                kit::note(("skills-none", group), empty, Tone::Hint, t)
+                kit::note(("skills-none", group), empty, Tone::Hint, tokens)
             } else {
-                kit::rows(listed, t)
+                kit::rows(listed, tokens)
             });
         }
 
-        body.push(kit::heading(FOLDERS, t).into_any_element());
+        body.push(kit::heading(FOLDERS, tokens).into_any_element());
         let mut folders: Vec<AnyElement> = found
             .folders
             .iter()
             .enumerate()
-            .map(|(row, folder)| self.folder_entry(row, folder, t, cx))
+            .map(|(row, folder)| self.folder_entry(row, folder, tokens, cx))
             .collect();
         folders.push(kit::row(
             ADD_FOLDER_ID,
@@ -411,11 +410,11 @@ impl SettingsSheet {
                 ADD_FOLDER_BUTTON_ID,
                 ADD_FOLDER_BUTTON,
                 ButtonPurpose::Plain,
-                t,
+                tokens,
                 cx.listener(|settings, _, window, cx| settings.choose_skills_folder(window, cx)),
             ),
             Some(ADD_FOLDER_DESCRIPTION),
-            t,
+            tokens,
         ));
         folders.push(kit::row(
             RELOAD_ID,
@@ -424,7 +423,7 @@ impl SettingsSheet {
                 "skills-reload",
                 sheet::RELOAD_LABEL,
                 ButtonPurpose::Plain,
-                t,
+                tokens,
                 cx.listener(|settings, _, _, cx| {
                     if !settings.refuse_while_busy(cx) {
                         settings.skills_change(&[], sheet::REFRESHED.to_string(), cx);
@@ -432,18 +431,18 @@ impl SettingsSheet {
                 }),
             ),
             Some(sheet::RELOAD_DESCRIPTION),
-            t,
+            tokens,
         ));
-        body.push(kit::rows(folders, t));
+        body.push(kit::rows(folders, tokens));
 
-        body.push(kit::heading(ADD, t).into_any_element());
+        body.push(kit::heading(ADD, tokens).into_any_element());
         let name = self.field(NAME_KEY, "", "review-pr", false, window, cx);
         body.push(kit::field(
             NAME_ID,
             NAME,
-            kit::input_box(&name, NAME_ID, t),
+            kit::input_box(&name, NAME_ID, tokens),
             Some((NAME_NOTE.to_string(), Tone::Hint)),
-            t,
+            tokens,
         ));
         for (at, (label, description)) in WHERE.iter().enumerate() {
             let project = at == 1;
@@ -452,7 +451,7 @@ impl SettingsSheet {
                 label,
                 description,
                 self.skills.project == project,
-                t,
+                tokens,
                 cx.listener(move |settings, _, _, cx| {
                     settings.skills.project = project;
                     cx.notify();
@@ -465,13 +464,18 @@ impl SettingsSheet {
                     "skill-create",
                     "Create skill",
                     ButtonPurpose::Primary,
-                    t,
+                    tokens,
                     cx.listener(|settings, _, _, cx| settings.create_named(cx)),
                 ))
                 .into_any_element(),
         );
-        body.push(kit::note("skills-trust-note", sheet::NOTE, Tone::Hint, t));
-        kit::page(&self.scroll, "skills", "Skills", body, t)
+        body.push(kit::note(
+            "skills-trust-note",
+            sheet::NOTE,
+            Tone::Hint,
+            tokens,
+        ));
+        kit::page(&self.scroll, "skills", "Skills", body, tokens)
     }
 
     /// A folder's row. One with a switch (a convention's, or one the user
@@ -479,12 +483,11 @@ impl SettingsSheet {
     /// when the user added it: nothing is asked, no file is touched and the
     /// folder can be added back. Lulu's own folders and a plugin's have their
     /// words alone.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn folder_entry(
         &self,
         row: usize,
         folder: &FolderRow,
-        t: &Tokens,
+        tokens: &Tokens,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let Some(key) = folder.key.clone() else {
@@ -496,9 +499,9 @@ impl SettingsSheet {
             return kit::row(
                 (FOLDER_ID, row),
                 &folder.label,
-                kit::note((FOLDER_ID, row + 1000), folder.words(), tone, t),
+                kit::note((FOLDER_ID, row + 1000), folder.words(), tone, tokens),
                 None,
-                t,
+                tokens,
             );
         };
         let switch = {
@@ -507,7 +510,7 @@ impl SettingsSheet {
                 (FOLDER_SWITCH_ID, row),
                 folder.on,
                 &folder.label,
-                t,
+                tokens,
                 SettingsSheet::on_switch(cx, move |settings, on, cx| {
                     settings.skills_command(
                         ops::Command::FolderSwitch {
@@ -525,7 +528,7 @@ impl SettingsSheet {
                 (FOLDER_REMOVE_ID, row),
                 "Remove",
                 ButtonPurpose::Plain,
-                t,
+                tokens,
                 cx.listener(move |settings, _, _, cx| {
                     settings.skills_command(ops::Command::FolderRemove(key.clone()), cx);
                 }),
@@ -536,19 +539,18 @@ impl SettingsSheet {
             &folder.label,
             control.child(switch),
             Some(&folder.words()),
-            t,
+            tokens,
         )
     }
 
     /// A skill's row, its note with what can be done to it, and the removal's
     /// question under it while one is asked.
     #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn skill_entry(
         &self,
         at: usize,
         entry: &Entry,
-        t: &Tokens,
+        tokens: &Tokens,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let name = entry.skill.name.clone();
@@ -558,7 +560,7 @@ impl SettingsSheet {
                 ("skill-switch", at),
                 entry.on,
                 &entry.skill.name,
-                t,
+                tokens,
                 SettingsSheet::on_switch(cx, move |settings, on, cx| {
                     settings.skills_command(
                         ops::Command::Switch {
@@ -575,7 +577,7 @@ impl SettingsSheet {
             &entry.skill.name,
             switch,
             Some(&entry.skill.description),
-            t,
+            tokens,
         );
         let mut actions = h_flex()
             .gap(px(8.))
@@ -585,7 +587,7 @@ impl SettingsSheet {
                 ("skill-detail", at),
                 entry.detail(),
                 Tone::Hint,
-                t,
+                tokens,
             ));
         if entry.can_trust() {
             let trust = !entry.pinned();
@@ -594,7 +596,7 @@ impl SettingsSheet {
                 ("skill-trust", at),
                 label,
                 ButtonPurpose::Plain,
-                t,
+                tokens,
                 cx.listener(move |settings, _, _, cx| {
                     settings.skills_command(
                         ops::Command::Trust {
@@ -611,7 +613,7 @@ impl SettingsSheet {
             ("skill-open", at),
             "Open in editor",
             ButtonPurpose::Plain,
-            t,
+            tokens,
             cx.listener(move |settings, _, _, cx| settings.open_in_editor(&skill_md, cx)),
         ));
         let folder = entry.skill.dir.clone();
@@ -619,7 +621,7 @@ impl SettingsSheet {
             ("skill-reveal", at),
             "Reveal",
             ButtonPurpose::Plain,
-            t,
+            tokens,
             cx.listener(move |settings, _, _, cx| {
                 let shown = run(
                     "the skill's folder",
@@ -639,7 +641,7 @@ impl SettingsSheet {
                 ("skill-remove", at),
                 "Remove…",
                 ButtonPurpose::Danger,
-                t,
+                tokens,
                 cx.listener(move |settings, _, _, cx| {
                     settings.skills.removing = Some(removal.clone());
                     cx.notify();
@@ -660,20 +662,20 @@ impl SettingsSheet {
                     ("skill-asking", at),
                     removal.question.clone(),
                     Tone::Err,
-                    t,
+                    tokens,
                 ))
                 .child(kit::button(
                     ("skill-remove-yes", at),
                     "Remove",
                     ButtonPurpose::Danger,
-                    t,
+                    tokens,
                     cx.listener(|settings, _, _, cx| settings.confirm_removal(cx)),
                 ))
                 .child(kit::button(
                     ("skill-remove-keep", at),
                     "Keep",
                     ButtonPurpose::Plain,
-                    t,
+                    tokens,
                     cx.listener(move |settings, _, _, cx| {
                         if settings
                             .skills

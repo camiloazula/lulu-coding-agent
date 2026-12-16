@@ -405,12 +405,11 @@ impl AppearancePageState {
 
 // -- the art ----------------------------------------------------------------
 
-/// The art of a picture: the room of a window in `t`, drawn small. A sidebar
+/// The art of a picture: the room of a window in `tokens`, drawn small. A sidebar
 /// strip in `sunk` with two `line` bars, the room in `bg` with a `muted` and
 /// two `line` bars, and a `surface` box with a `line` border and an `accent`
 /// dot.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn room(t: &Tokens) -> Div {
+fn room(tokens: &Tokens) -> Div {
     let bar = |colour: Colour, width: f32| {
         div()
             .h(px(3.))
@@ -423,17 +422,17 @@ fn room(t: &Tokens) -> Div {
         .w(px(ART.0))
         .h(px(ART.1))
         .flex_none()
-        .bg(t.bg)
+        .bg(tokens.bg)
         .child(
             v_flex()
                 .flex_none()
                 .w(px(20.))
                 .h_full()
-                .bg(t.sunk)
+                .bg(tokens.sunk)
                 .p(px(4.))
                 .gap(px(3.))
-                .child(bar(t.line, 12.))
-                .child(bar(t.line, 9.)),
+                .child(bar(tokens.line, 12.))
+                .child(bar(tokens.line, 9.)),
         )
         .child(
             v_flex()
@@ -444,9 +443,9 @@ fn room(t: &Tokens) -> Div {
                 .child(
                     v_flex()
                         .gap(px(4.))
-                        .child(bar(t.muted, 24.))
-                        .child(bar(t.line, 40.))
-                        .child(bar(t.line, 32.)),
+                        .child(bar(tokens.muted, 24.))
+                        .child(bar(tokens.line, 40.))
+                        .child(bar(tokens.line, 32.)),
                 )
                 .child(
                     h_flex()
@@ -455,9 +454,9 @@ fn room(t: &Tokens) -> Div {
                         .items_center()
                         .rounded(px(3.))
                         .border_1()
-                        .border_color(t.line)
-                        .bg(t.surface)
-                        .child(div().size(px(6.)).rounded_full().bg(t.accent)),
+                        .border_color(tokens.line)
+                        .bg(tokens.surface)
+                        .child(div().size(px(6.)).rounded_full().bg(tokens.accent)),
                 ),
         )
 }
@@ -503,37 +502,36 @@ impl AppearancePageState {
 impl SettingsSheet {
     /// The Theme select, made the first time and moved to the look's preset
     /// after, its items redrawn when the mode or the page's `line` changed.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn preset_select(
         &mut self,
         look: &AppearanceLook,
-        t: &Tokens,
+        tokens: &Tokens,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Entity<SelectState<Presets>> {
-        let items = |t: &Tokens| -> Presets {
+        let items = |tokens: &Tokens| -> Presets {
             ThemePreset::ALL
                 .into_iter()
                 .map(|preset| PresetItem {
                     preset,
-                    swatch: presets::swatch(preset, t.dark),
-                    line: t.line,
+                    swatch: presets::swatch(preset, tokens.dark),
+                    line: tokens.line,
                 })
                 .collect()
         };
         let want = look.preset();
         if let Some((state, _)) = &self.appearance.preset {
             let state = state.clone();
-            if self.appearance.preset_for != Some((t.dark, t.line)) {
-                state.update(cx, |state, cx| state.set_items(items(t), window, cx));
-                self.appearance.preset_for = Some((t.dark, t.line));
+            if self.appearance.preset_for != Some((tokens.dark, tokens.line)) {
+                state.update(cx, |state, cx| state.set_items(items(tokens), window, cx));
+                self.appearance.preset_for = Some((tokens.dark, tokens.line));
             }
             if state.read(cx).selected_value() != Some(&want) {
                 state.update(cx, |state, cx| state.set_selected_value(&want, window, cx));
             }
             return state;
         }
-        let items = items(t);
+        let items = items(tokens);
         let at = items.iter().position(|item| item.preset == want);
         let state = cx.new(|cx| SelectState::new(items, at.map(IndexPath::new), window, cx));
         let subscription = cx.subscribe_in(
@@ -545,36 +543,42 @@ impl SettingsSheet {
                 }
             },
         );
-        self.appearance.preset_for = Some((t.dark, t.line));
+        self.appearance.preset_for = Some((tokens.dark, tokens.line));
         self.appearance.preset = Some((state.clone(), subscription));
         state
     }
 
     /// The Accent select: the preset's accents and `Custom`.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn accent_select(
         &mut self,
         look: &AppearanceLook,
-        t: &Tokens,
+        tokens: &Tokens,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Entity<SelectState<Accents>> {
-        let items = |preset: ThemePreset, t: &Tokens| -> Accents {
+        let items = |preset: ThemePreset, tokens: &Tokens| -> Accents {
             let mut items: Accents = presets::accents(preset)
                 .iter()
                 .enumerate()
                 .map(|(at, accent)| AccentItem {
                     which: Accented::Named(at),
                     name: accent.name,
-                    dot: Some(if t.dark { accent.dark } else { accent.light }.colour()),
-                    ring: t.line,
+                    dot: Some(
+                        if tokens.dark {
+                            accent.dark
+                        } else {
+                            accent.light
+                        }
+                        .colour(),
+                    ),
+                    ring: tokens.line,
                 })
                 .collect();
             items.push(AccentItem {
                 which: Accented::Custom,
                 name: "Custom",
                 dot: None,
-                ring: t.hint,
+                ring: tokens.hint,
             });
             items
         };
@@ -583,7 +587,7 @@ impl SettingsSheet {
         } else {
             named_accent(look)
         };
-        let key = (look.preset(), t.dark, t.line);
+        let key = (look.preset(), tokens.dark, tokens.line);
         if let Some((state, _)) = &self.appearance.accent {
             let state = state.clone();
             // `set_items` keeps the selected *index*, and the shown title is
@@ -592,7 +596,7 @@ impl SettingsSheet {
             let renewed = self.appearance.accent_for != Some(key);
             if renewed {
                 state.update(cx, |state, cx| {
-                    state.set_items(items(look.preset(), t), window, cx);
+                    state.set_items(items(look.preset(), tokens), window, cx);
                 });
                 self.appearance.accent_for = Some(key);
             }
@@ -601,7 +605,7 @@ impl SettingsSheet {
             }
             return state;
         }
-        let items = items(look.preset(), t);
+        let items = items(look.preset(), tokens);
         let at = items.iter().position(|item| item.which == want);
         let state = cx.new(|cx| SelectState::new(items, at.map(IndexPath::new), window, cx));
         let subscription = cx.subscribe_in(
@@ -740,15 +744,14 @@ impl SettingsSheet {
     }
 
     #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn appearance_page(
         &mut self,
-        t: &Tokens,
+        tokens: &Tokens,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let look = theme::look(cx).clone();
-        let dark = t.dark;
+        let dark = tokens.dark;
         self.keep_picker(dark, window, cx);
         let drawn = look.drawn(dark);
         let (light_room, dark_room) = (look.tokens(false), look.tokens(true));
@@ -773,7 +776,7 @@ impl SettingsSheet {
                 label,
                 chosen == choice,
                 art,
-                t,
+                tokens,
                 cx.listener(move |settings, _, window, cx| {
                     settings
                         .backend
@@ -791,25 +794,25 @@ impl SettingsSheet {
             "Colour mode",
             h_flex().gap(px(8.)).children(pictures),
             Some(MODE_DESCRIPTION),
-            t,
+            tokens,
         );
 
         // The theme: a preset, and what is done with a look as a whole.
-        let preset = self.preset_select(&look, t, window, cx);
+        let preset = self.preset_select(&look, tokens, window, cx);
         let name = presets::name(look.preset());
         let mut buttons = vec![
             kit::icon_button(
                 "appearance-import",
                 Chrome::Import,
                 "Import a theme from the clipboard",
-                t,
+                tokens,
                 cx.listener(|settings, _, window, cx| settings.import_theme(window, cx)),
             ),
             kit::icon_button(
                 "appearance-copy",
                 Chrome::Copy,
                 "Copy this theme",
-                t,
+                tokens,
                 cx.listener(|settings, _, _, cx| settings.copy_theme(cx)),
             ),
         ];
@@ -818,7 +821,7 @@ impl SettingsSheet {
                 "appearance-reset",
                 Chrome::Revert,
                 format!("Put {name}'s colours back"),
-                t,
+                tokens,
                 cx.listener(|settings, _, window, cx| settings.reset_theme(window, cx)),
             ));
         }
@@ -836,7 +839,7 @@ impl SettingsSheet {
                 )
                 .children(buttons),
             Some(THEME_DESCRIPTION),
-            t,
+            tokens,
         );
 
         let (this, other) = if dark {
@@ -850,7 +853,7 @@ impl SettingsSheet {
                 "Accent, background and foreground are {this} mode's here; {other} mode keeps its own."
             ),
             Tone::Hint,
-            t,
+            tokens,
         );
 
         // The three colours, each a box for the mode on show.
@@ -866,7 +869,7 @@ impl SettingsSheet {
             AdjustedColour::Background => drawn.background,
             AdjustedColour::Foreground => drawn.foreground,
         };
-        let accent = self.accent_select(&look, t, window, cx);
+        let accent = self.accent_select(&look, tokens, window, cx);
         let dots = self.appearance.dots.clone();
         let pills = self.appearance.pills.clone();
         let mut panels = [
@@ -874,7 +877,7 @@ impl SettingsSheet {
             AdjustedColour::Background,
             AdjustedColour::Foreground,
         ]
-        .map(|which| self.picker_panel(which, t, window, cx));
+        .map(|which| self.picker_panel(which, tokens, window, cx));
         let mut colour_row = |which: AdjustedColour,
                               state: &Entity<InputState>,
                               words: &str,
@@ -901,12 +904,12 @@ impl SettingsSheet {
                             })),
                         },
                         panels[which.index()].take(),
-                        t,
+                        tokens,
                         window,
                         cx,
                     )),
                 Some(words),
-                t,
+                tokens,
             )
         };
         let accent_row = colour_row(
@@ -944,7 +947,7 @@ impl SettingsSheet {
                 .search_placeholder("Find a font")
                 .w(px(FONT_WIDTH)),
             Some(FONT_DESCRIPTION),
-            t,
+            tokens,
         );
 
         let size = self.size_select(&look, window, cx);
@@ -956,12 +959,12 @@ impl SettingsSheet {
                 .accessibility_label("Font size")
                 .w(px(SIZE_WIDTH)),
             Some(FONT_SIZE_DESCRIPTION),
-            t,
+            tokens,
         );
 
         let body = vec![
-            kit::heading(VISUAL_STYLE, t).into_any_element(),
-            kit::rows(vec![mode, theme_row], t),
+            kit::heading(VISUAL_STYLE, tokens).into_any_element(),
+            kit::rows(vec![mode, theme_row], tokens),
             note,
             kit::rows(
                 vec![
@@ -971,7 +974,7 @@ impl SettingsSheet {
                     font_row,
                     size_row,
                 ],
-                t,
+                tokens,
             ),
         ];
         kit::page(
@@ -979,7 +982,7 @@ impl SettingsSheet {
             "appearance",
             NavSection::Appearance.name(),
             body,
-            t,
+            tokens,
         )
     }
 

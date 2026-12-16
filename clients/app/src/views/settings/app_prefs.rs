@@ -157,10 +157,9 @@ impl SettingsSheet {
         }
     }
 
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn editor_page(
         &mut self,
-        t: &Tokens,
+        tokens: &Tokens,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -179,17 +178,17 @@ impl SettingsSheet {
                 "editor-note",
                 "Where a path in the transcript opens, and what the system is told while the window is not in front.",
                 Tone::Muted,
-                t,
+                tokens,
             ),
             kit::field(
                 "editor-editor",
                 "Editor",
-                kit::input_box(&editor, "Editor", t),
+                kit::input_box(&editor, "Editor", tokens),
                 Some((
                     Platform::current().editor_words().to_string(),
                     Tone::Hint,
                 )),
-                t,
+                tokens,
             ),
             kit::rows(
                 vec![
@@ -200,7 +199,7 @@ impl SettingsSheet {
                             "editor-notifications-switch",
                             app.notifications(),
                             "Notifications",
-                            t,
+                            tokens,
                             SettingsSheet::on_switch(cx, |settings, on, cx| {
                                 settings.backend.saver.change(move |cfg| cfg.app.notifications = Some(on));
                                 settings.written(None, cx);
@@ -212,7 +211,7 @@ impl SettingsSheet {
                             }),
                         ),
                         Some(NOTIFICATIONS_DESCRIPTION),
-                        t,
+                        tokens,
                     ),
                     kit::field(
                         "editor-macos",
@@ -220,9 +219,9 @@ impl SettingsSheet {
                         h_flex()
                             .gap(px(10.))
                             .items_center()
-                            .child(kit::note("editor-macos-words", macos.words, macos.tone, t))
+                            .child(kit::note("editor-macos-words", macos.words, macos.tone, tokens))
                             .children(macos.buttons.iter().copied().map(|button| {
-                                kit::button(button.id(), button.label(), ButtonPurpose::Plain, t, move |_, _, cx| {
+                                kit::button(button.id(), button.label(), ButtonPurpose::Plain, tokens, move |_, _, cx| {
                                     match button {
                                         Button::Ask => authorization::refresh(cx),
                                         Button::OpenSystemSettings => authorization::open_system_settings(),
@@ -230,7 +229,7 @@ impl SettingsSheet {
                                 })
                             })),
                         None,
-                        t,
+                        tokens,
                     ),
                     kit::row(
                         "editor-sound",
@@ -239,17 +238,17 @@ impl SettingsSheet {
                             "editor-sound-switch",
                             app.sound(),
                             "Sound",
-                            t,
+                            tokens,
                             SettingsSheet::on_switch(cx, |settings, on, cx| {
                                 settings.backend.saver.change(move |cfg| cfg.app.sound = Some(on));
                                 settings.written(None, cx);
                             }),
                         ),
                         Some(SOUND_DESCRIPTION),
-                        t,
+                        tokens,
                     ),
                 ],
-                t,
+                tokens,
             ),
         ];
         kit::page(
@@ -257,7 +256,7 @@ impl SettingsSheet {
             "editor",
             crate::nav_sections::NavSection::Editor.name(),
             body,
-            t,
+            tokens,
         )
     }
 
@@ -302,10 +301,9 @@ impl SettingsSheet {
     }
 
     #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn logs_page(
         &mut self,
-        t: &Tokens,
+        tokens: &Tokens,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -337,7 +335,7 @@ impl SettingsSheet {
         let folder = agent::StorageDirs::lulu_home().logs();
         let shown = format!("{}/logs", self.backend.home);
         let mut body = vec![
-            kit::note("logs-note", logs::NOTE, Tone::Muted, t),
+            kit::note("logs-note", logs::NOTE, Tone::Muted, tokens),
             kit::rows(
                 vec![
                     kit::row(
@@ -347,7 +345,7 @@ impl SettingsSheet {
                             "logs-logging-switch",
                             config.logger.enabled(),
                             logs::LOGGING.label,
-                            t,
+                            tokens,
                             SettingsSheet::on_switch(cx, |settings, _, cx| {
                                 settings.backend.saver.with_docs(|cfg, global, writer| {
                                     logs::toggle_logging(cfg, global, writer);
@@ -356,7 +354,7 @@ impl SettingsSheet {
                             }),
                         ),
                         Some(&logs::logging_description(&self.backend.home)),
-                        t,
+                        tokens,
                     ),
                     kit::row(
                         "log-level",
@@ -366,7 +364,7 @@ impl SettingsSheet {
                             .accessibility_label(logs::LEVEL_GROUP)
                             .w(px(LEVEL_WIDTH)),
                         Some(chosen.description),
-                        t,
+                        tokens,
                     ),
                     kit::row(
                         "logs-folder",
@@ -375,7 +373,7 @@ impl SettingsSheet {
                             "logs-reveal",
                             Chrome::Folder,
                             format!("Show in {}", Platform::current().file_manager()),
-                            t,
+                            tokens,
                             move |_, _, _| {
                                 run(
                                     "the logs folder",
@@ -384,18 +382,18 @@ impl SettingsSheet {
                             },
                         ),
                         Some(&shown),
-                        t,
+                        tokens,
                     ),
                 ],
-                t,
+                tokens,
             ),
         ];
-        body.push(kit::heading(logs::TELEMETRY_GROUP, t).into_any_element());
+        body.push(kit::heading(logs::TELEMETRY_GROUP, tokens).into_any_element());
         body.push(kit::note(
             "telemetry-note",
             logs::TELEMETRY_NOTE,
             Tone::Muted,
-            t,
+            tokens,
         ));
         body.push(kit::rows(
             vec![
@@ -406,7 +404,7 @@ impl SettingsSheet {
                         "telemetry-enabled-switch",
                         telemetry.enabled,
                         logs::TELEMETRY_ENABLED.label,
-                        t,
+                        tokens,
                         SettingsSheet::on_switch(cx, |settings, _, cx| {
                             settings.backend.saver.with_docs(|cfg, global, writer| {
                                 logs::toggle_telemetry_enabled(cfg, global, writer);
@@ -415,7 +413,7 @@ impl SettingsSheet {
                         }),
                     ),
                     None,
-                    t,
+                    tokens,
                 ),
                 kit::row(
                     "telemetry-payloads",
@@ -424,7 +422,7 @@ impl SettingsSheet {
                         "telemetry-payloads-switch",
                         telemetry.capture_payloads,
                         logs::TELEMETRY_PAYLOADS.label,
-                        t,
+                        tokens,
                         SettingsSheet::on_switch(cx, |settings, _, cx| {
                             settings.backend.saver.with_docs(|cfg, global, writer| {
                                 logs::toggle_capture_payloads(cfg, global, writer);
@@ -433,31 +431,31 @@ impl SettingsSheet {
                         }),
                     ),
                     Some(logs::PAYLOADS_DESCRIPTION),
-                    t,
+                    tokens,
                 ),
             ],
-            t,
+            tokens,
         ));
         body.push(kit::field(
             "telemetry-endpoint",
             logs::TELEMETRY_ENDPOINT.label,
-            kit::input_box(&endpoint, "Endpoint", t),
+            kit::input_box(&endpoint, "Endpoint", tokens),
             None,
-            t,
+            tokens,
         ));
         body.push(kit::field(
             "telemetry-experiment",
             logs::TELEMETRY_EXPERIMENT.label,
-            kit::input_box(&experiment, "Experiment ID", t),
+            kit::input_box(&experiment, "Experiment ID", tokens),
             Some((logs::EXPERIMENT_NOTE.to_string(), Tone::Hint)),
-            t,
+            tokens,
         ));
         kit::page(
             &self.scroll,
             "logs",
             crate::nav_sections::NavSection::Logs.name(),
             body,
-            t,
+            tokens,
         )
     }
 }

@@ -308,10 +308,9 @@ impl SettingsSheet {
 
     // -- drawing --------------------------------------------------------
 
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn providers_page(
         &mut self,
-        t: &Tokens,
+        tokens: &Tokens,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -342,15 +341,15 @@ impl SettingsSheet {
                     .py(px(6.))
                     .rounded(px(4.))
                     .cursor_pointer()
-                    .hover(|item| item.bg(t.raised))
-                    .when(here, |item| item.bg(t.raised))
+                    .hover(|item| item.bg(tokens.raised))
+                    .when(here, |item| item.bg(tokens.raised))
                     .aria_label(provider.name.to_string())
                     .aria_value(provider.key_words())
                     .child(
                         div()
                             .w(px(12.))
                             .flex_none()
-                            .text_color(t.accent)
+                            .text_color(tokens.accent)
                             .child(if here { "›" } else { "" }),
                     )
                     .child(
@@ -360,8 +359,8 @@ impl SettingsSheet {
                             .child(div().strong().child(provider.name.to_string()))
                             .child(
                                 div()
-                                    .slot(TextRole::Meta, t)
-                                    .text_color(tone.colour(t))
+                                    .slot(TextRole::Meta, tokens)
+                                    .text_color(tone.colour(tokens))
                                     .child(provider.key_words()),
                             ),
                     )
@@ -381,25 +380,25 @@ impl SettingsSheet {
             .py(px(10.))
             .gap(px(2.))
             .border_r_1()
-            .border_color(t.line)
+            .border_color(tokens.line)
             .children(items)
             .child(div().mt(px(8.)).px(px(6.)).child(kit::button(
                 "providers-add",
                 "+ Add provider",
                 ButtonPurpose::Plain,
-                t,
+                tokens,
                 cx.listener(|settings, _, _, cx| settings.add_provider(cx)),
             )))
             .child(
                 div()
                     .px(px(14.))
                     .pt(px(12.))
-                    .slot(TextRole::Meta, t)
-                    .text_color(t.hint)
+                    .slot(TextRole::Meta, tokens)
+                    .text_color(tokens.hint)
                     .child(agent::present::saved_scope(&home, true)),
             );
         let form = if self.providers.form.is_some() {
-            self.provider_form(&config, t, window, cx)
+            self.provider_form(&config, tokens, window, cx)
         } else {
             v_flex()
                 .p(px(28.))
@@ -407,7 +406,7 @@ impl SettingsSheet {
                     "providers-empty",
                     "No providers yet. Add one to get started.",
                     Tone::Muted,
-                    t,
+                    tokens,
                 ))
                 .into_any_element()
         };
@@ -422,11 +421,10 @@ impl SettingsSheet {
     }
 
     #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn provider_form(
         &mut self,
         cfg: &agent::Config,
-        t: &Tokens,
+        tokens: &Tokens,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -476,20 +474,20 @@ impl SettingsSheet {
             h_flex()
                 .id(id)
                 .test_support()
-                .h(px(space::control(t.size)))
+                .h(px(space::control(tokens.size)))
                 .px(px(10.))
                 .items_center()
                 .justify_between()
                 .rounded(px(4.))
                 .border_1()
-                .border_color(t.line)
-                .bg(t.surface)
-                .code(TextRole::Ui, t, mono.clone())
+                .border_color(tokens.line)
+                .bg(tokens.surface)
+                .code(TextRole::Ui, tokens, mono.clone())
                 .cursor_pointer()
                 .aria_label(id)
                 .aria_value(words.clone())
                 .child(words)
-                .child(div().text_color(t.hint).child("▾"))
+                .child(div().text_color(tokens.hint).child("▾"))
                 .on_click(cx.listener(move |settings, _, _, cx| {
                     settings.providers.menu = if settings.providers.menu == Some(open) {
                         None
@@ -513,7 +511,7 @@ impl SettingsSheet {
                         option.config_str(),
                         protocol_detail(option),
                         protocol == Some(option),
-                        t,
+                        tokens,
                         cx.listener(move |settings, _, _, cx| settings.choose_protocol(option, cx)),
                     )
                 }))
@@ -541,7 +539,7 @@ impl SettingsSheet {
                                 &label,
                                 &option.detail,
                                 option.chosen,
-                                t,
+                                tokens,
                                 cx.listener(move |settings, _, _, cx| {
                                     settings.choose_engine(choice, cx);
                                 }),
@@ -569,23 +567,23 @@ impl SettingsSheet {
             .child(kit::field(
                 "provider-name",
                 "Name",
-                kit::input_box(&name_input, "Name", t),
+                kit::input_box(&name_input, "Name", tokens),
                 creating.then(|| (NAME_DETAIL_NEW.to_string(), Tone::Hint)),
-                t,
+                tokens,
             ))
             .child(kit::field(
                 "provider-protocol-field",
                 "Protocol",
                 protocol_select,
                 None,
-                t,
+                tokens,
             ))
             .child(kit::field(
                 "provider-url",
                 "Base URL",
-                kit::input_box(&url_input, "Base URL", t),
+                kit::input_box(&url_input, "Base URL", tokens),
                 None,
-                t,
+                tokens,
             ))
             .child(kit::field(
                 "provider-key",
@@ -595,16 +593,16 @@ impl SettingsSheet {
                     "API key",
                     "API key",
                     self.reach_of("p.key"),
-                    t,
+                    tokens,
                     cx,
                 ),
                 Some((key.detail, key_tone)),
-                t,
+                tokens,
             ))
             .child(kit::field(
                 "provider-env",
                 "API key variable",
-                kit::input_box(&env_input, "API key variable", t),
+                kit::input_box(&env_input, "API key variable", tokens),
                 Some((
                     variable.detail.clone(),
                     if variable.failing {
@@ -613,7 +611,7 @@ impl SettingsSheet {
                         Tone::Hint
                     },
                 )),
-                t,
+                tokens,
             ))
             .when(is_openai, |column| {
                 column.child(kit::rows(
@@ -624,15 +622,15 @@ impl SettingsSheet {
                             "provider-strict-switch",
                             strict,
                             "Strict tool calls",
-                            t,
+                            tokens,
                             SettingsSheet::on_switch(cx, |settings, _, cx| {
                                 settings.flip_strict(cx);
                             }),
                         ),
                         Some(STRICT_DETAIL),
-                        t,
+                        tokens,
                     )],
-                    t,
+                    tokens,
                 ))
             })
             .child(kit::field(
@@ -643,7 +641,7 @@ impl SettingsSheet {
                     engine_detail,
                     if engine_fails { Tone::Err } else { Tone::Hint },
                 )),
-                t,
+                tokens,
             ));
 
         let bar = if asking {
@@ -652,14 +650,14 @@ impl SettingsSheet {
                 .test_support()
                 .gap(px(10.))
                 .items_center()
-                .child(div().text_color(t.err).child(format!(
+                .child(div().text_color(tokens.err).child(format!(
                     "Delete {}?",
                     named.as_ref().map_or_else(String::new, ToString::to_string)
                 )))
                 .child(
                     div()
-                        .text_color(t.muted)
-                        .slot(TextRole::Meta, t)
+                        .text_color(tokens.muted)
+                        .slot(TextRole::Meta, tokens)
                         .child(consequence),
                 )
                 .child(div().flex_1())
@@ -667,14 +665,14 @@ impl SettingsSheet {
                     "provider-delete-confirm",
                     "Delete",
                     ButtonPurpose::Danger,
-                    t,
+                    tokens,
                     cx.listener(|settings, _, _, cx| settings.delete_provider(cx)),
                 ))
                 .child(kit::button(
                     "provider-delete-keep",
                     "Keep",
                     ButtonPurpose::Plain,
-                    t,
+                    tokens,
                     cx.listener(|settings, _, _, cx| {
                         settings.providers.asking_delete = false;
                         cx.notify();
@@ -690,15 +688,15 @@ impl SettingsSheet {
                     "provider-test",
                     "Test connection",
                     ButtonPurpose::Plain,
-                    t,
+                    tokens,
                     cx.listener(|settings, _, _, cx| settings.test_connection(cx)),
                 ))
                 .children(test_words.map(|(tone, words)| {
                     div()
                         .id("provider-test-answer")
                         .test_support()
-                        .slot(TextRole::Meta, t)
-                        .text_color(tone.colour(t))
+                        .slot(TextRole::Meta, tokens)
+                        .text_color(tone.colour(tokens))
                         .child(words)
                 }))
                 .child(div().flex_1())
@@ -707,7 +705,7 @@ impl SettingsSheet {
                         "provider-create",
                         "Create provider",
                         ButtonPurpose::Primary,
-                        t,
+                        tokens,
                         cx.listener(|settings, _, _, cx| settings.create_provider(cx)),
                     )
                 } else {
@@ -715,7 +713,7 @@ impl SettingsSheet {
                         "provider-delete",
                         "Delete provider…",
                         ButtonPurpose::Danger,
-                        t,
+                        tokens,
                         cx.listener(|settings, _, _, cx| settings.ask_delete(cx)),
                     )
                 })
@@ -731,7 +729,7 @@ impl SettingsSheet {
             .gap(px(16.))
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
-            .child(kit::title(title, t))
+            .child(kit::title(title, tokens))
             .child(fields)
             .child(bar)
             .children(test_problem.map(|problem| {
@@ -743,8 +741,8 @@ impl SettingsSheet {
                             "provider-test-problem",
                             problem.summary,
                             open,
-                            t.err,
-                            t,
+                            tokens.err,
+                            tokens,
                             cx.listener(|settings, _, _, cx| {
                                 settings.providers.test_details_open =
                                     !settings.providers.test_details_open;
@@ -753,7 +751,7 @@ impl SettingsSheet {
                         )),
                     )
                     .children(problem.detail.filter(|_| details_open).map(|words| {
-                        kit::problem_details("provider-test-details", &words, mono.clone(), t)
+                        kit::problem_details("provider-test-details", &words, mono.clone(), tokens)
                     }))
             }))
             .child(kit::note(
@@ -764,7 +762,7 @@ impl SettingsSheet {
                     "Each field saves when you leave it. A change to the address moves the saved key with it."
                 },
                 Tone::Hint,
-                t,
+                tokens,
             ))
             .into_any_element()
     }

@@ -787,12 +787,11 @@ impl SettingsSheet {
 
     /// The left column: the search field over the section list, which gives
     /// way to the rows the search found while the field holds text.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    fn nav(&self, t: &Tokens, cx: &mut Context<Self>) -> AnyElement {
+    fn nav(&self, tokens: &Tokens, cx: &mut Context<Self>) -> AnyElement {
         let list = if self.searching() {
-            self.found_list(t, cx)
+            self.found_list(tokens, cx)
         } else {
-            self.section_list(t, cx)
+            self.section_list(tokens, cx)
         };
         v_flex()
             .id("settings-sections")
@@ -800,9 +799,9 @@ impl SettingsSheet {
             .w(px(SECTIONS_WIDTH))
             .flex_none()
             .h_full()
-            .bg(t.sunk)
+            .bg(tokens.sunk)
             .border_r_1()
-            .border_color(t.line)
+            .border_color(tokens.line)
             // `↑ ↓` walk the rows found; a single-line field has no use for
             // them.
             .capture_action(cx.listener(|settings, _: &MoveUp, _, cx| {
@@ -818,7 +817,7 @@ impl SettingsSheet {
             .child(shell::search_field(
                 "settings-search",
                 &self.search.input,
-                t,
+                tokens,
             ))
             .child(
                 v_flex()
@@ -835,8 +834,7 @@ impl SettingsSheet {
     }
 
     /// The sections in their four groups.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    fn section_list(&self, t: &Tokens, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    fn section_list(&self, tokens: &Tokens, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let current = self.section;
         NavGroup::ALL
             .into_iter()
@@ -847,26 +845,26 @@ impl SettingsSheet {
                             .px(px(20.))
                             .pt(px(space::L))
                             .pb(px(space::S))
-                            .slot(TextRole::Meta, t)
+                            .slot(TextRole::Meta, tokens)
                             .strong()
-                            .text_color(t.hint)
+                            .text_color(tokens.hint)
                             .child(group.name()),
                     )
                     .children(group.sections().map(|section| {
                         let here = section == current;
-                        let paint = if here { t.text } else { t.muted };
+                        let paint = if here { tokens.text } else { tokens.muted };
                         h_flex()
                             .id(("settings-section", section as usize))
                             .test_support()
                             .gap(px(10.))
                             .items_center()
                             .px(px(space::L + space::XS))
-                            .h(px(space::row(t.size)))
+                            .h(px(space::row(tokens.size)))
                             .cursor_pointer()
                             .text_color(paint)
                             .border_l_2()
-                            .border_color(if here { t.accent } else { t.clear() })
-                            .when(here, |item| item.bg(t.raised))
+                            .border_color(if here { tokens.accent } else { tokens.clear() })
+                            .when(here, |item| item.bg(tokens.raised))
                             .aria_label(section.name())
                             .child(PageIcon::Settings(section).painted(paint).flex_none())
                             .child(
@@ -887,8 +885,7 @@ impl SettingsSheet {
     }
 
     /// The words under the content: the last thing said.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    fn status_line(&self, t: &Tokens) -> Option<AnyElement> {
+    fn status_line(&self, tokens: &Tokens) -> Option<AnyElement> {
         let (tone, words) = self.status.as_ref()?;
         Some(
             div()
@@ -898,9 +895,9 @@ impl SettingsSheet {
                 .px(px(28.))
                 .py(px(8.))
                 .border_t_1()
-                .border_color(t.line)
-                .slot(TextRole::Meta, t)
-                .text_color(tone.colour(t))
+                .border_color(tokens.line)
+                .slot(TextRole::Meta, tokens)
+                .text_color(tone.colour(tokens))
                 .child(words.clone())
                 .into_any_element(),
         )
@@ -908,9 +905,8 @@ impl SettingsSheet {
 }
 
 impl Render for SettingsSheet {
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let t = *tokens(cx);
+        let tokens = *tokens(cx);
         self.drawn.clear();
         // What Settings › Skills lists and the search finds, read again only
         // when it went stale or the session in front changed.
@@ -924,26 +920,26 @@ impl Render for SettingsSheet {
             aim.forget();
         }
         let content = kit::aiming(aim.as_ref(), || match self.section {
-            NavSection::Providers => self.providers_page(&t, window, cx),
-            NavSection::Defaults => self.defaults_page(&t, window, cx),
-            NavSection::Effort => self.effort_page(&t, window, cx),
-            NavSection::Context => self.context_page(&t, window, cx),
-            NavSection::Permissions => self.permissions_page(&t, cx),
-            NavSection::Security => self.security_page(&t, window, cx),
-            NavSection::Profiles => self.profiles_page(&t, cx),
-            NavSection::Capabilities => self.capabilities_page(&t, window, cx),
-            NavSection::Skills => self.skills_page(&t, window, cx),
-            NavSection::Plugins => self.plugins_page(&t, window, cx),
-            NavSection::Mcp => self.mcp_page(&t, window, cx),
-            NavSection::WebSearch => self.web_search_page(&t, window, cx),
-            NavSection::Editor => self.editor_page(&t, window, cx),
-            NavSection::Appearance => self.appearance_page(&t, window, cx),
-            NavSection::Logs => self.logs_page(&t, window, cx),
+            NavSection::Providers => self.providers_page(&tokens, window, cx),
+            NavSection::Defaults => self.defaults_page(&tokens, window, cx),
+            NavSection::Effort => self.effort_page(&tokens, window, cx),
+            NavSection::Context => self.context_page(&tokens, window, cx),
+            NavSection::Permissions => self.permissions_page(&tokens, cx),
+            NavSection::Security => self.security_page(&tokens, window, cx),
+            NavSection::Profiles => self.profiles_page(&tokens, cx),
+            NavSection::Capabilities => self.capabilities_page(&tokens, window, cx),
+            NavSection::Skills => self.skills_page(&tokens, window, cx),
+            NavSection::Plugins => self.plugins_page(&tokens, window, cx),
+            NavSection::Mcp => self.mcp_page(&tokens, window, cx),
+            NavSection::WebSearch => self.web_search_page(&tokens, window, cx),
+            NavSection::Editor => self.editor_page(&tokens, window, cx),
+            NavSection::Appearance => self.appearance_page(&tokens, window, cx),
+            NavSection::Logs => self.logs_page(&tokens, window, cx),
         });
         self.release_gone_fields(window, cx);
         self.arrive(window, cx);
-        let nav = self.nav(&t, cx);
-        let status = self.status_line(&t);
+        let nav = self.nav(&tokens, cx);
+        let status = self.status_line(&tokens);
         // The sheet around it keeps the key context and the keys that close
         // it (`shell`'s `sheet`).
         h_flex()
@@ -956,8 +952,8 @@ impl Render for SettingsSheet {
                 },
             ))
             .size_full()
-            .text_color(t.text)
-            .slot(TextRole::Ui, &t)
+            .text_color(tokens.text)
+            .slot(TextRole::Ui, &tokens)
             .child(nav)
             .child(
                 v_flex()

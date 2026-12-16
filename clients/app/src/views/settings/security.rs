@@ -35,13 +35,12 @@ use crate::theme::{dimmed, TextRole, Tokens, Type as _};
 
 /// A fact the page states: its name and what it is on the left, its value on
 /// the right. Plain, not a row the search names: it has no switch to find.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn fact(
     id: impl Into<ElementId>,
     label: &str,
     value: &str,
     description: &str,
-    t: &Tokens,
+    tokens: &Tokens,
 ) -> AnyElement {
     h_flex()
         .id(id)
@@ -54,11 +53,16 @@ fn fact(
                 .flex_1()
                 .min_w_0()
                 .gap(px(2.))
-                .child(div().text_color(t.text).strong().child(label.to_string()))
+                .child(
+                    div()
+                        .text_color(tokens.text)
+                        .strong()
+                        .child(label.to_string()),
+                )
                 .children((!description.is_empty()).then(|| {
                     div()
-                        .slot(TextRole::Meta, t)
-                        .text_color(t.muted)
+                        .slot(TextRole::Meta, tokens)
+                        .text_color(tokens.muted)
                         .child(description.to_string())
                 })),
         )
@@ -66,7 +70,7 @@ fn fact(
             div()
                 .flex_none()
                 .max_w(px(380.))
-                .text_color(t.muted)
+                .text_color(tokens.muted)
                 .child(value.to_string()),
         )
         .into_any_element()
@@ -132,7 +136,6 @@ impl SettingsSheet {
     /// changed (the config, the registry, the session's mode or folder, or a
     /// save forgot it) and kept until then: building it reads the disk (the
     /// protected places are resolved through the file system).
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn security_built(&mut self, cx: &gpui_kit::App) -> Rc<Page> {
         let shared = self.backend.saver.config_shared();
         let registry = self
@@ -143,7 +146,7 @@ impl SettingsSheet {
         let at = self.security_at(&shared, cx);
         if let Some((built, page)) = &self.security.page {
             let same_registry = match (&built.registry, &registry) {
-                (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+                (Some(was), Some(now)) => Arc::ptr_eq(was, now),
                 (None, None) => true,
                 _ => false,
             };
@@ -218,10 +221,9 @@ impl SettingsSheet {
     }
 
     #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn security_page(
         &mut self,
-        t: &Tokens,
+        tokens: &Tokens,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -232,16 +234,16 @@ impl SettingsSheet {
             // The sandbox's and the mode's rows are what the search finds, so
             // their headings are not; the other three are.
             body.push(if matches!(group.title, SANDBOX_GROUP | MODE_GROUP) {
-                kit::heading_plain(group.title, t)
+                kit::heading_plain(group.title, tokens)
             } else {
-                kit::heading(group.title, t).into_any_element()
+                kit::heading(group.title, tokens).into_any_element()
             });
             if let Some(note) = &group.note {
                 body.push(kit::note(
                     ("security-note", at),
                     note.clone(),
                     Tone::Muted,
-                    t,
+                    tokens,
                 ));
             }
             let mut listed = Vec::new();
@@ -260,10 +262,10 @@ impl SettingsSheet {
                                         (ElementId::from("setting-switch"), row.id.clone()),
                                         *on,
                                         &row.label,
-                                        t,
+                                        tokens,
                                     ),
                                     Some(&row.description),
-                                    t,
+                                    tokens,
                                 ))
                                 .into_any_element(),
                         );
@@ -277,13 +279,13 @@ impl SettingsSheet {
                                 (ElementId::from("setting-switch"), row.id.clone()),
                                 *on,
                                 &row.label,
-                                t,
+                                tokens,
                                 SettingsSheet::on_switch(cx, move |settings, _, cx| {
                                     settings.flip_setting(&id, cx);
                                 }),
                             ),
                             Some(&row.description),
-                            t,
+                            tokens,
                         ));
                     }
                     RowKind::Setting(SettingFieldKind::Text { stored, default }) => {
@@ -308,10 +310,10 @@ impl SettingsSheet {
                                             &state,
                                             input_id,
                                             row.label.clone(),
-                                            t,
+                                            tokens,
                                         ),
                                         hint,
-                                        t,
+                                        tokens,
                                     ))
                                     .into_any_element(),
                             );
@@ -320,9 +322,9 @@ impl SettingsSheet {
                         listed.push(kit::field(
                             ElementId::from(row.id.clone()),
                             &row.label,
-                            kit::input_box_keyed(&state, input_id, row.label.clone(), t),
+                            kit::input_box_keyed(&state, input_id, row.label.clone(), tokens),
                             hint,
-                            t,
+                            tokens,
                         ));
                     }
                     // No sandbox setting is a secret.
@@ -337,7 +339,7 @@ impl SettingsSheet {
                             &row.label,
                             &row.description,
                             *chosen,
-                            t,
+                            tokens,
                             cx.listener(move |settings, _, _, cx| {
                                 settings.choose_key_store(store, cx);
                             }),
@@ -353,7 +355,7 @@ impl SettingsSheet {
                             &row.label,
                             &row.description,
                             *chosen,
-                            t,
+                            tokens,
                             cx.listener(move |settings, _, _, cx| {
                                 settings.choose_mode(choice, cx);
                             }),
@@ -365,13 +367,13 @@ impl SettingsSheet {
                             &row.label,
                             value,
                             &row.description,
-                            t,
+                            tokens,
                         ));
                     }
                 }
             }
             if !listed.is_empty() {
-                body.push(kit::rows(listed, t));
+                body.push(kit::rows(listed, tokens));
             }
             // What the dimmed rows above wait for (`DORMANT_NOTE`).
             if let Some(footnote) = group.footnote {
@@ -379,10 +381,10 @@ impl SettingsSheet {
                     ("security-footnote", at),
                     footnote,
                     Tone::Muted,
-                    t,
+                    tokens,
                 ));
             }
         }
-        kit::page(&self.scroll, "security", "Security", body, t)
+        kit::page(&self.scroll, "security", "Security", body, tokens)
     }
 }

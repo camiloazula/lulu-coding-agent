@@ -331,10 +331,9 @@ impl SettingsSheet {
         }
     }
 
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn context_page(
         &mut self,
-        t: &Tokens,
+        tokens: &Tokens,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -343,30 +342,29 @@ impl SettingsSheet {
         let mut body = Vec::new();
         if let Some(front) = &front {
             let report = self.context_report(front, cx);
-            body.extend(self.this_session(front, report.as_ref(), &config, t, cx));
+            body.extend(self.this_session(front, report.as_ref(), &config, tokens, cx));
         }
         let session_model = front.as_ref().and_then(|front| front.model.clone());
         let from_session = session_model.is_some();
         let model = session_model.or_else(|| config.model.clone());
-        body.extend(self.limits(model.as_ref(), from_session, &config, t, window, cx));
-        body.extend(self.compaction_row(&config, t, cx));
-        kit::page(&self.scroll, "context", "Context", body, t)
+        body.extend(self.limits(model.as_ref(), from_session, &config, tokens, window, cx));
+        body.extend(self.compaction_row(&config, tokens, cx));
+        kit::page(&self.scroll, "context", "Context", body, tokens)
     }
 
     /// The first block: the headline, the bar, the parts, the plan and what
     /// compacting does.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn this_session(
         &mut self,
         front: &FrontContext,
         report: Option<&ContextBreakdown>,
         cfg: &Config,
-        t: &Tokens,
+        tokens: &Tokens,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         let mut out = vec![
-            group(agent::present::CONTEXT_THIS_SESSION, t),
-            headline(&front.card, t),
+            group(agent::present::CONTEXT_THIS_SESSION, tokens),
+            headline(&front.card, tokens),
         ];
         if let Some(model) = &front.model {
             let facts = agent::model_facts::ModelFacts::for_model(model, cfg);
@@ -374,10 +372,10 @@ impl SettingsSheet {
                 "context-window-known",
                 agent::present::window_line(facts.limits.window),
                 Tone::Muted,
-                t,
+                tokens,
             ));
         }
-        out.push(crate::views::meter::bar(&front.card, t, "context-bar").into_any_element());
+        out.push(crate::views::meter::bar(&front.card, tokens, "context-bar").into_any_element());
         let parts = front.card.parts.iter().enumerate().map(|(at, part)| {
             let note = report.and_then(|report| match at {
                 0 => (report.detail.workspace_tokens > 0)
@@ -387,25 +385,34 @@ impl SettingsSheet {
             });
             fact(
                 ("context-part", at),
-                Some(t.of(part.role)),
+                Some(tokens.of(part.role)),
                 part.label,
                 part.tokens.clone(),
                 note,
-                t,
+                tokens,
             )
         });
-        out.push(kit::rows(parts.collect(), t));
+        out.push(kit::rows(parts.collect(), tokens));
         if let Some(report) = report {
             let plan = agent::present::plan_rows(&report.plan)
                 .into_iter()
                 .enumerate()
-                .map(|(at, row)| fact(("context-plan", at), None, &row.field, row.value, None, t));
-            out.push(kit::rows(plan.collect(), t));
+                .map(|(at, row)| {
+                    fact(
+                        ("context-plan", at),
+                        None,
+                        &row.field,
+                        row.value,
+                        None,
+                        tokens,
+                    )
+                });
+            out.push(kit::rows(plan.collect(), tokens));
             out.push(line(
                 "context-trigger",
                 agent::present::compaction_trigger(&report.plan),
                 Tone::Muted,
-                t,
+                tokens,
             ));
         }
         // The row is drawn as soon as a session is in front; it says it is
@@ -417,7 +424,7 @@ impl SettingsSheet {
                     "context-compacting",
                     agent::present::COMPACTING_NOW,
                     Tone::Hint,
-                    t,
+                    tokens,
                 ),
             ),
             None => (
@@ -430,7 +437,7 @@ impl SettingsSheet {
                     "context-compact-button",
                     agent::present::COMPACT_NOW,
                     ButtonPurpose::Plain,
-                    t,
+                    tokens,
                     cx.listener(|settings, _, _, cx| settings.compact(cx)),
                 ),
             ),
@@ -445,32 +452,31 @@ impl SettingsSheet {
                 COMPACT_LABEL,
                 control,
                 Some(&words),
-                t,
+                tokens,
             )],
-            t,
+            tokens,
         ));
         out
     }
 
     /// The second block: the three limits of `model` as boxes.
     #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn limits(
         &mut self,
         model: Option<&ModelRef>,
         from_session: bool,
         cfg: &Config,
-        t: &Tokens,
+        tokens: &Tokens,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
-        let mut out = vec![group(agent::present::CONTEXT_LIMITS, t)];
+        let mut out = vec![group(agent::present::CONTEXT_LIMITS, tokens)];
         let Some(model) = model else {
             out.push(line(
                 "context-no-model",
                 agent::present::NO_MODEL_YET,
                 Tone::Hint,
-                t,
+                tokens,
             ));
             return out;
         };
@@ -478,7 +484,7 @@ impl SettingsSheet {
             "context-limits-note",
             agent::present::limits_note(&model.to_string(), from_session),
             Tone::Muted,
-            t,
+            tokens,
         ));
         let stored = cfg.model_settings(model);
         for limit in LIMITS {
@@ -491,12 +497,12 @@ impl SettingsSheet {
             out.push(kit::field(
                 limit.id,
                 title,
-                kit::input_box_keyed(&state, limit.key, title, t),
+                kit::input_box_keyed(&state, limit.key, title, tokens),
                 Some((
                     agent::present::limit_hint(limit.field, &automatic),
                     Tone::Hint,
                 )),
-                t,
+                tokens,
             ));
         }
         out
@@ -504,11 +510,10 @@ impl SettingsSheet {
 
     /// The third block: the compaction capability's switch, the Capabilities
     /// page's row and the same save. Nothing without the agent's registry.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn compaction_row(
         &mut self,
         cfg: &Config,
-        t: &Tokens,
+        tokens: &Tokens,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         let Some(integ) = self.backend.integrations.clone() else {
@@ -527,29 +532,29 @@ impl SettingsSheet {
             return Vec::new();
         };
         let control = if capability.locked {
-            kit::locked_word(t)
+            kit::locked_word(tokens)
         } else {
             kit::switch(
                 "context-compaction-switch",
                 capability.enabled,
                 &capability.name,
-                t,
+                tokens,
                 SettingsSheet::on_switch(cx, |settings, _, cx| {
                     settings.toggle_cap(COMPACTION, cx);
                 }),
             )
         };
         vec![
-            group(agent::present::CONTEXT_COMPACTION, t),
+            group(agent::present::CONTEXT_COMPACTION, tokens),
             kit::rows(
                 vec![kit::row(
                     COMPACTION_ID,
                     &capability.name,
                     control,
                     Some(&capability.description),
-                    t,
+                    tokens,
                 )],
-                t,
+                tokens,
             ),
         ]
     }
@@ -557,38 +562,35 @@ impl SettingsSheet {
 
 /// A line of small words that says what it holds to a test or a screen
 /// reader.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn line(id: &'static str, words: impl Into<String>, tone: Tone, t: &Tokens) -> AnyElement {
+fn line(id: &'static str, words: impl Into<String>, tone: Tone, tokens: &Tokens) -> AnyElement {
     let words: String = words.into();
     div()
         .id(id)
         .test_support()
         .aria_label(words.clone())
-        .slot(TextRole::Meta, t)
-        .text_color(tone.colour(t))
+        .slot(TextRole::Meta, tokens)
+        .text_color(tone.colour(tokens))
         .child(words)
         .into_any_element()
 }
 
 /// A block's heading: the page's heading style, but not a row a search takes
 /// you to (the rows under it are).
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn group(text: &str, t: &Tokens) -> AnyElement {
+fn group(text: &str, tokens: &Tokens) -> AnyElement {
     div()
         .id((ElementId::from("context-group"), text.to_string()))
         .test_support()
         .pt(px(6.))
-        .slot(TextRole::Meta, t)
+        .slot(TextRole::Meta, tokens)
         .strong()
-        .text_color(t.hint)
+        .text_color(tokens.hint)
         .child(text.to_string())
         .into_any_element()
 }
 
 /// `14% used` and `~39.1K / 262K`: the percent strong, as the card's head. An
 /// unknown window has no percent: the count takes its place.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn headline(card: &Card, t: &Tokens) -> AnyElement {
+fn headline(card: &Card, tokens: &Tokens) -> AnyElement {
     let (figure, right) = match card.percent {
         Some(percent) => (format!("{percent}%"), card.used.clone()),
         None => (card.used.clone(), String::new()),
@@ -609,14 +611,14 @@ fn headline(card: &Card, t: &Tokens) -> AnyElement {
                         .id("context-percent")
                         .test_support()
                         .aria_label(figure.clone())
-                        .slot(TextRole::Heading, t)
+                        .slot(TextRole::Heading, tokens)
                         .strong()
-                        .text_color(if card.warn { t.warn } else { t.text })
+                        .text_color(if card.warn { tokens.warn } else { tokens.text })
                         .child(figure),
                 )
                 .children(card.percent.map(|_| {
                     div()
-                        .text_color(t.muted)
+                        .text_color(tokens.muted)
                         .child(agent::present::PERCENT_USED)
                 })),
         )
@@ -626,7 +628,7 @@ fn headline(card: &Card, t: &Tokens) -> AnyElement {
                 .test_support()
                 .aria_label(right.clone())
                 .flex_none()
-                .text_color(t.text)
+                .text_color(tokens.text)
                 .child(right),
         )
         .into_any_element()
@@ -634,14 +636,13 @@ fn headline(card: &Card, t: &Tokens) -> AnyElement {
 
 /// A read-only row: its name (behind a swatch where it is a part of the
 /// request) and the note under it on the left, its value on the right.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn fact(
     id: impl Into<ElementId>,
     swatch: Option<Hsla>,
     label: &str,
     value: String,
     note: Option<String>,
-    t: &Tokens,
+    tokens: &Tokens,
 ) -> AnyElement {
     h_flex()
         .id(id)
@@ -661,12 +662,17 @@ fn fact(
                         .children(swatch.map(|colour| {
                             div().flex_none().size(px(10.)).rounded(px(2.)).bg(colour)
                         }))
-                        .child(div().text_color(t.text).strong().child(label.to_string())),
+                        .child(
+                            div()
+                                .text_color(tokens.text)
+                                .strong()
+                                .child(label.to_string()),
+                        ),
                 )
                 .children(note.map(|words| {
                     div()
-                        .slot(TextRole::Meta, t)
-                        .text_color(t.muted)
+                        .slot(TextRole::Meta, tokens)
+                        .text_color(tokens.muted)
                         .child(words)
                 })),
         )
@@ -675,7 +681,7 @@ fn fact(
                 .flex_none()
                 .max_w(px(360.))
                 .text_right()
-                .text_color(t.text)
+                .text_color(tokens.text)
                 .child(value),
         )
         .into_any_element()
