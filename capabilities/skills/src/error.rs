@@ -1,7 +1,13 @@
 //! How the skills capability fails: a folder a person typed that cannot be
-//! one, and a skill `use_skill` could not load.
+//! one, a skill `use_skill` could not load, and a `/skills` form that did
+//! nothing.
 
+use std::path::PathBuf;
+
+use capabilities_core::skill_md::SkillMdError;
 use model::ToolFault;
+
+use crate::discovery::MAX_SKILLS;
 
 /// What a person is told when a typed folder cannot be one.
 const SPELLING_WORDS: &str = "write a folder for every project as ~/… or an absolute path, \
@@ -50,5 +56,105 @@ pub(crate) enum UseSkillError {
 impl From<UseSkillError> for ToolFault {
     fn from(error: UseSkillError) -> Self {
         Self::failed(error)
+    }
+}
+
+/// Why a `/skills` form did nothing: what the person reads, as a refusal.
+#[derive(Debug, thiserror::Error)]
+pub enum SkillOpError {
+    #[error("{name} is in {folder}, {managed}; lulu removes only the skills in its own folders.")]
+    NotLulus {
+        name: String,
+        folder: String,
+        managed: String,
+    },
+    #[error("{}", crate::ops::unknown(.name))]
+    Unknown { name: String },
+    #[error(
+        "{} is in {}, another folder of this project; lulu reads project skills only in {}.",
+        .path.display(),
+        .other.display(),
+        .first.display()
+    )]
+    OtherWorkspaceFolder {
+        path: PathBuf,
+        other: PathBuf,
+        first: PathBuf,
+    },
+    #[error("{} is the project itself; choose a folder inside it, or one outside.", .path.display())]
+    TheProject { path: PathBuf },
+    #[error(transparent)]
+    Folder(#[from] FolderPathError),
+    #[error("{} has a name lulu cannot keep as a skills folder; choose another folder.", .path.display())]
+    NameNotKept { path: PathBuf },
+    #[error(
+        "{spelled} is a folder lulu already lists; turn it on with /skills folder on {label}."
+    )]
+    ListedOff { spelled: String, label: String },
+    #[error("{spelled} is lulu's own folder; lulu always reads it.")]
+    LulusOwn { spelled: String },
+    /// A plugin's folder cannot be added or removed here.
+    #[error("{spelled} is a plugin's folder; /plugins manages it.")]
+    PluginsFolder { spelled: String },
+    #[error("{spelled} is listed already.")]
+    Listed { spelled: String },
+    #[error("{spelled} is listed already, as {label}.")]
+    ListedAs { spelled: String, label: String },
+    #[error("{spelled} is not a listed skills folder; add it with /skills folder add {spelled}.")]
+    NotListed { spelled: String },
+    #[error("{spelled} is lulu's own folder; lulu always reads it and cannot remove it.")]
+    LulusOwnKept { spelled: String },
+    #[error("{spelled} is a folder lulu lists and cannot remove; turn it off with /skills folder off {spelled}.")]
+    ListedKept { spelled: String },
+    #[error("{spelled} is a plugin's folder; switch the plugin in /plugins.")]
+    PluginSwitch { spelled: String },
+    #[error("{spelled} is lulu's own folder: lulu always reads its own folders.")]
+    LulusOwnSwitch { spelled: String },
+    #[error("Not created: {error}.")]
+    BadName { error: SkillMdError },
+    #[error("A skill named {name} is already in {folder}; pick another name.")]
+    Taken { name: String, folder: String },
+    #[error("No project to put a project skill in.")]
+    NoProject,
+    #[error(
+        "{folder} holds {} skills, the most lulu reads; remove one first.",
+        MAX_SKILLS
+    )]
+    Full { folder: String },
+    #[error("Not created: {error}.")]
+    NotWritten { error: std::io::Error },
+    #[error("{} is a link; lulu writes skills only in a real folder.", .at.display())]
+    Link { at: PathBuf },
+    #[error("{} is not a folder lulu can remove.", .dir.display())]
+    NotRemovable { dir: PathBuf },
+    #[error("Not removed: {error}.")]
+    NotRemoved { error: std::io::Error },
+    #[error("{name} is a global skill: it is always trusted.")]
+    AlwaysTrusted { name: String },
+    #[error("{name} has no project to keep its trust in.")]
+    NoTrustProject { name: String },
+}
+
+impl SkillOpError {
+    /// A name no listed skill has: [`crate::ops::unknown`]'s words.
+    pub(crate) fn unknown(name: &str) -> Self {
+        Self::Unknown {
+            name: name.to_string(),
+        }
+    }
+
+    /// A name a folder holds already.
+    pub(crate) fn taken(name: &str, folder: &str) -> Self {
+        Self::Taken {
+            name: name.to_string(),
+            folder: folder.to_string(),
+        }
+    }
+
+    /// A folder no row lists.
+    pub(crate) fn not_listed(spelled: &str) -> Self {
+        Self::NotListed {
+            spelled: spelled.to_string(),
+        }
     }
 }

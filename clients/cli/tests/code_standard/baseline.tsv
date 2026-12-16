@@ -240,7 +240,6 @@ long-file	capabilities/permission/src/policy/scripts/justfile.rs	1
 long-file	capabilities/plugins/src/hooks.rs	1
 long-file	capabilities/plugins/src/install.rs	1
 long-file	capabilities/plugins/src/sheet.rs	1
-long-file	capabilities/skills/src/ops.rs	1
 long-file	clients/acp/src/commands/builtins.rs	1
 long-file	clients/acp/src/settings.rs	1
 long-file	clients/acp/src/turn.rs	1
@@ -355,7 +354,6 @@ string-error	capabilities/plugins/src/registry.rs	3
 string-error	capabilities/plugins/src/runner.rs	1
 string-error	capabilities/plugins/src/source.rs	5
 string-error	capabilities/plugins/src/trust.rs	1
-string-error	capabilities/skills/src/ops.rs	12
 string-error	clients/acp/src/commands/catalog.rs	3
 string-error	clients/acp/src/settings.rs	8
 string-error	clients/app/src/pictures.rs	2

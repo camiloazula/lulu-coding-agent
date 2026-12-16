@@ -125,7 +125,7 @@ impl SkillsSheet {
         let step = if let Some(entry) = self.found.iter().find(|found| found.id() == id) {
             match Removal::of(entry) {
                 Ok(removal) => removal.confirm(&place),
-                Err(words) => SkillFormNext::Refuse(words),
+                Err(error) => SkillFormNext::Refuse(error.to_string()),
             }
         } else if let Some(folder) = self.folders.iter().find(|folder| folder.id() == id) {
             // The folder's own words, as `/skills folder remove` says them.
