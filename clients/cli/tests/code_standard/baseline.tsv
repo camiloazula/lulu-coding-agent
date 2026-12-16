@@ -374,7 +374,6 @@ string-error	sdk/agent/src/commands/project/command.rs	1
 string-error	sdk/agent/src/op_loop.rs	6
 string-error	sdk/agent/src/op_loop/ops.rs	7
 string-error	sdk/agent/src/op_loop/serving.rs	1
-string-error	sdk/agent/src/run/request.rs	1
 vague-name	sdk/agent/src/run/api.rs	2
 wide-module	capabilities/plugins/src/lib.rs	21
 wide-module	clients/app/src/lib.rs	36

@@ -161,11 +161,25 @@ impl RequestRepair {
     }
 }
 
+/// Why the working copy the `before_request` hooks left cannot be sent,
+/// even repaired. The words go into the run's error.
+#[derive(Debug, thiserror::Error)]
+pub(super) enum RequestRepairError {
+    #[error("before_request hooks removed every request message")]
+    NoMessages,
+    #[error("duplicate ToolCall id `{id}`")]
+    DuplicateCall { id: String },
+    #[error("Thinking part appeared outside an assistant message")]
+    StrayThinking,
+    #[error("before_request hooks left no serializable request messages")]
+    NothingLeft,
+}
+
 pub(super) fn validate_and_repair_request_working_copy(
     messages: &mut Vec<Message>,
-) -> Result<RequestRepair, String> {
+) -> Result<RequestRepair, RequestRepairError> {
     if messages.is_empty() {
-        return Err("before_request hooks removed every request message".to_string());
+        return Err(RequestRepairError::NoMessages);
     }
 
     let mut repair = RequestRepair::default();
@@ -188,7 +202,7 @@ pub(super) fn validate_and_repair_request_working_copy(
                         .insert(id.clone(), (message_index, part_index))
                         .is_some()
                     {
-                        return Err(format!("duplicate ToolCall id `{id}`"));
+                        return Err(RequestRepairError::DuplicateCall { id: id.clone() });
                     }
                 }
                 Part::ToolResult { call_id, .. } => {
@@ -203,7 +217,7 @@ pub(super) fn validate_and_repair_request_working_copy(
                     }
                 }
                 Part::Thinking { .. } if message.role != Role::Assistant => {
-                    return Err("Thinking part appeared outside an assistant message".to_string());
+                    return Err(RequestRepairError::StrayThinking);
                 }
                 _ => {}
             }
@@ -232,7 +246,7 @@ pub(super) fn validate_and_repair_request_working_copy(
     repair.dropped_empty_messages = before_len.saturating_sub(messages.len());
 
     if messages.is_empty() {
-        return Err("before_request hooks left no serializable request messages".to_string());
+        return Err(RequestRepairError::NothingLeft);
     }
 
     Ok(repair)
