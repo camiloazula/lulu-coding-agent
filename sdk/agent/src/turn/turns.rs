@@ -15,7 +15,7 @@ use std::time::{Instant, SystemTime};
 use capabilities_core::ToolIdentity;
 
 use super::trace::TraceLog;
-use super::{Block, ToolStatus, Transcript};
+use super::{Block, Phase, Tally, ToolStatus, Transcript, TurnStop, UnfinishedStep, UserMessage};
 use crate::present::{self, TurnProblem};
 
 /// Where a turn sits in the stream, and when it began and ended.
@@ -77,6 +77,178 @@ pub struct TurnView<'a> {
 }
 
 impl Transcript {
+    // ------------------------------------------------------------------
+    // The turn's edges.
+
+    /// A turn begins, opened by `message` when the person said one: the
+    /// request is on its way and the engine reads it first. The turn is what
+    /// [`Transcript::turns`] groups from here to [`Transcript::finish`].
+    pub fn begin(&mut self, message: Option<UserMessage>) {
+        self.begin_at(message, Instant::now());
+    }
+
+    /// [`Self::begin`] at `now`.
+    pub fn begin_at(&mut self, message: Option<UserMessage>, now: Instant) {
+        self.active_block = None;
+        self.book.active_part = None;
+        // A turn left unfinished ends where this one begins.
+        self.close_turn(now);
+        let mut log = TraceLog::new(&mut self.book.node_ids);
+        // What happened before the first turn sits above its message.
+        if self.marks.is_empty() {
+            if let Some(early) = self.early.take() {
+                log.take_early(early);
+            }
+        }
+        let wall = self.clock.wall_at(now);
+        let start = self.stream_len();
+        let text = message.as_ref().map(|message| message.text.clone());
+        if let Some(UserMessage { text, verb_len }) = message {
+            self.pending_blocks.push(Block::UserBar { text, verb_len });
+        }
+        self.marks.push(TurnMark {
+            start,
+            message: text,
+            began: now,
+            ended: None,
+            closed_at: None,
+            saved: false,
+            wall,
+            log,
+            not_kept: HashMap::new(),
+        });
+        self.live.streaming = true;
+        self.live.began = Some(now);
+        self.live.out_tokens = 0;
+        self.live.work = Tally::default();
+        self.live.phase = Phase::Reading;
+        self.live.phase_at = now;
+        self.live.started.clear();
+        self.live.announced.clear();
+        self.live.settled.clear();
+        self.live.models_own.clear();
+        self.narration_solid = 0;
+        // What `/copy` carried on belonged to the last turn.
+        self.copy_continues = false;
+        // A new turn answers the last one's problem, whatever it was.
+        self.live.redo = None;
+        self.live.stopped = None;
+    }
+
+    /// Put one turn of a saved session that has no record of what it did
+    /// into the conversation, settled: your message and its answer, nothing
+    /// between (`docs/design/sessions.md`). The turn has no steps, no lines
+    /// and no time: it is marked ([`TurnView::saved`]) instead of showing a
+    /// count of nothing, and the frontend that opens it says so once over
+    /// such turns (`present::UNRECORDED`). A turn with a record is read back
+    /// by [`Self::replay_recorded`].
+    ///
+    /// A saved session's turns open a session that starts over (the run
+    /// loads it with nothing sent): the next request is the session's first.
+    /// What earlier requests were sent is kept, for the pages of the turns
+    /// read back.
+    pub fn replay_saved(&mut self, message: String, answer: String) {
+        self.sent.start_over();
+        let now = self.clock.now();
+        self.begin_at(
+            Some(UserMessage {
+                text: message,
+                verb_len: None,
+            }),
+            now,
+        );
+        if !answer.trim().is_empty() {
+            self.push(Block::Text { text: answer });
+        }
+        self.finish();
+        if let Some(mark) = self.marks.last_mut() {
+            mark.saved = true;
+        }
+    }
+
+    /// The turn is over: steps still running (the turn ended before their
+    /// end came) settle as stopped, so none is ever left running, and the
+    /// live state is at rest.
+    pub fn finish(&mut self) {
+        self.settle_running_steps(UnfinishedStep::Stopped);
+        let now = self.clock.now();
+        self.book.active_part = None;
+        self.close_turn(now);
+        self.live.streaming = false;
+        self.live.phase = Phase::default();
+        self.live.started.clear();
+        self.live.announced.clear();
+        self.live.settled.clear();
+        self.live.models_own.clear();
+        self.live.began = None;
+    }
+
+    /// The last turn, if it still runs, ends at `now`, and so does what the
+    /// stream holds of it.
+    fn close_turn(&mut self, now: Instant) {
+        let at = self.stream_len();
+        if let Some(mark) = self.marks.last_mut().filter(|mark| mark.ended.is_none()) {
+            mark.log.close(now);
+            mark.ended = Some(now);
+            mark.closed_at = Some(at);
+        }
+    }
+
+    /// The agent task exited without a terminal event: the steps still running
+    /// stop, and the agent being gone is the turn's last block. A frontend
+    /// shows one typed failure instead of an endless wait.
+    pub fn agent_gone(&mut self) {
+        self.settle_running_steps(UnfinishedStep::Stopped);
+        self.flush_active();
+        self.live.redo = None;
+        self.pending_blocks.push(Block::AgentGone);
+        self.finish();
+        self.live.stopped = Some(TurnStop::Failed);
+    }
+
+    /// The agent went away and the consumer holds the answer back until it is
+    /// judged (ACP, one-shot): the steps stop, and they are all the turn
+    /// leaves to say. Text that may yet have been a rejected draft, and the
+    /// thoughts and notices behind it, are never sent: the agent will not
+    /// judge them. (A frontend that already shows its text calls
+    /// [`Self::agent_gone`] and keeps it.)
+    pub fn abandon(&mut self) -> Vec<Block> {
+        self.settle_running_steps(UnfinishedStep::Stopped);
+        self.finish();
+        let steps = self.take_steps();
+        self.active_block = None;
+        self.pending_blocks.clear();
+        steps
+    }
+
+    /// Forget the whole conversation: a new session. What its requests were
+    /// sent goes too: the run starts the new session with nothing sent
+    /// either, so its first request is the conversation's first again.
+    pub fn clear(&mut self) {
+        self.dropped = 0;
+        // The session followed stays: a `/clear` keeps its id, and a
+        // frontend that starts another says so ([`Self::follow`]).
+        self.early = None;
+        self.book.window_runs.clear();
+        self.book.window_marked.clear();
+        self.restored.clear();
+        self.sent = super::trace::SentLedger::default();
+        self.marks.clear();
+        self.pending_blocks.clear();
+        self.transcript_cells.clear();
+        self.active_block = None;
+        self.held_steps.clear();
+        self.running_steps.clear();
+        self.live.redo = None;
+        self.live.thinking_began = None;
+        self.live.stopped = None;
+        self.book.active_part = None;
+        if let Ok(mut counts) = self.line_counts.lock() {
+            counts.clear();
+        }
+        self.clear_reply();
+    }
+
     /// The index in the stream of the next block to arrive: blocks taken and
     /// dropped past the cap, kept, held, waiting, running and streaming.
     pub(super) fn stream_len(&self) -> usize {
