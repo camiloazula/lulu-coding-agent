@@ -1,15 +1,16 @@
 //! The rules read from a file's items, parsed with `syn`: struct sizes, the
-//! types a file declares and the inherent `impl`s it writes, the signatures
-//! that fail with a `String`, the views it draws, the drawing functions and
+//! types a file declares and the inherent `impl`s it writes, the places that
+//! write an error as text, the views it draws, the drawing functions and
 //! methods that take a `&mut`, its type aliases, its inline modules, and which
 //! of its modules are test code.
 
 use syn::punctuated::Punctuated;
 use syn::{
-    Attribute, Block, Expr, Fields, FnArg, GenericArgument, GenericParam, ImplItem, Item, ItemImpl,
-    Lit, Meta, PathArguments, ReturnType, Signature, Stmt, Token, TraitItem, Type, TypeParamBound,
-    Visibility, WherePredicate,
+    Attribute, Block, Expr, Fields, FnArg, GenericArgument, ImplItem, Item, ItemImpl, Lit, Meta,
+    PathArguments, ReturnType, Signature, Stmt, Token, TraitItem, Type, TypeParamBound,
 };
+
+use super::errors;
 
 /// A struct may have at most this many named fields.
 pub(crate) const MAX_FIELDS: usize = 20;
@@ -31,8 +32,8 @@ pub(crate) struct ItemFacts {
     /// `(struct, the types of its named fields)` for each production struct,
     /// each type by its last name ([`held_type`]).
     pub(crate) held: Vec<(String, Vec<String>)>,
-    /// Production functions, visible beyond their module, with
-    /// `Result<_, String>` in their signature.
+    /// The places production code writes an error as text
+    /// ([`errors::text_errors`]).
     pub(crate) string_errors: usize,
     /// The types production code writes `impl Render for`.
     pub(crate) renders: Vec<String>,
@@ -87,6 +88,9 @@ pub(crate) fn facts(file: &syn::File, test_file: bool) -> ItemFacts {
 fn walk(items: &[Item], within: &[String], in_test: bool, facts: &mut ItemFacts) {
     for item in items {
         bodies(item, within, in_test, facts);
+        if !in_test {
+            facts.string_errors += errors::text_errors(item);
+        }
         match item {
             Item::Struct(item) => {
                 let test = in_test || is_cfg_test(&item.attrs);
@@ -124,23 +128,9 @@ fn walk(items: &[Item], within: &[String], in_test: bool, facts: &mut ItemFacts)
                         }
                     }
                 }
-                if !test && is_visible(&item.vis) {
-                    facts.string_errors += item
-                        .items
-                        .iter()
-                        .filter(|member| {
-                            matches!(member, TraitItem::Fn(method)
-                                if !is_cfg_test(&method.attrs) && has_string_error(&method.sig))
-                        })
-                        .count();
-                }
             }
             Item::Fn(item) => {
-                let production = !in_test && !is_cfg_test(&item.attrs);
-                if production && is_visible(&item.vis) && has_string_error(&item.sig) {
-                    facts.string_errors += 1;
-                }
-                if production {
+                if !in_test && !is_cfg_test(&item.attrs) {
                     draw(facts, &item.sig, None);
                 }
             }
@@ -161,16 +151,6 @@ fn walk(items: &[Item], within: &[String], in_test: bool, facts: &mut ItemFacts)
                     }
                 }
                 impl_draws(item, facts);
-                facts.string_errors += item
-                    .items
-                    .iter()
-                    .filter(|member| {
-                        matches!(member, ImplItem::Fn(method)
-                            if !is_cfg_test(&method.attrs)
-                                && is_visible(&method.vis)
-                                && has_string_error(&method.sig))
-                    })
-                    .count();
             }
             Item::Impl(item) => {
                 if in_test || is_cfg_test(&item.attrs) {
@@ -311,12 +291,6 @@ fn declare(facts: &mut ItemFacts, in_test: bool, name: &syn::Ident) {
     }
 }
 
-/// Visible beyond its module: `pub`, `pub(crate)`, `pub(super)` or
-/// `pub(in …)`.
-fn is_visible(visibility: &Visibility) -> bool {
-    !matches!(visibility, Visibility::Inherited)
-}
-
 /// Whether `attributes` hold `#[cfg(test)]` (or `#![cfg(test)]`), also
 /// within an `all` or an `any`: `#[cfg(all(test, unix))]`.
 pub(crate) fn is_cfg_test(attributes: &[Attribute]) -> bool {
@@ -355,110 +329,6 @@ fn path_attribute(attributes: &[Attribute]) -> Option<String> {
             },
             _ => None,
         })
-}
-
-/// `Result<_, String>` anywhere in a signature: its result, a parameter
-/// (`impl FnOnce() -> Result<(), String>`), or a generic bound.
-fn has_string_error(signature: &Signature) -> bool {
-    returns_string_error(&signature.output)
-        || signature.inputs.iter().any(|input| match input {
-            FnArg::Typed(typed) => holds(&typed.ty),
-            FnArg::Receiver(_) => false,
-        })
-        || signature
-            .generics
-            .params
-            .iter()
-            .any(|parameter| match parameter {
-                GenericParam::Type(parameter) => parameter.bounds.iter().any(bound_holds),
-                _ => false,
-            })
-        || signature
-            .generics
-            .where_clause
-            .iter()
-            .flat_map(|clause| &clause.predicates)
-            .any(|predicate| match predicate {
-                WherePredicate::Type(predicate) => {
-                    holds(&predicate.bounded_ty) || predicate.bounds.iter().any(bound_holds)
-                }
-                _ => false,
-            })
-}
-
-fn returns_string_error(output: &ReturnType) -> bool {
-    match output {
-        ReturnType::Type(_, returned) => holds(returned),
-        ReturnType::Default => false,
-    }
-}
-
-/// Whether `written` is or contains `Result<_, String>`.
-fn holds(written: &Type) -> bool {
-    match written {
-        Type::Path(path) => path_holds(&path.path),
-        Type::Reference(reference) => holds(&reference.elem),
-        Type::Ptr(pointer) => holds(&pointer.elem),
-        Type::Slice(slice) => holds(&slice.elem),
-        Type::Array(array) => holds(&array.elem),
-        Type::Paren(inner) => holds(&inner.elem),
-        Type::Group(inner) => holds(&inner.elem),
-        Type::Tuple(tuple) => tuple.elems.iter().any(holds),
-        Type::ImplTrait(bounds) => bounds.bounds.iter().any(bound_holds),
-        Type::TraitObject(bounds) => bounds.bounds.iter().any(bound_holds),
-        Type::BareFn(function) => {
-            function.inputs.iter().any(|input| holds(&input.ty))
-                || returns_string_error(&function.output)
-        }
-        _ => false,
-    }
-}
-
-fn bound_holds(bound: &TypeParamBound) -> bool {
-    matches!(bound, TypeParamBound::Trait(bound) if path_holds(&bound.path))
-}
-
-fn path_holds(path: &syn::Path) -> bool {
-    is_string_result(path)
-        || path
-            .segments
-            .iter()
-            .any(|segment| match &segment.arguments {
-                PathArguments::AngleBracketed(arguments) => {
-                    arguments.args.iter().any(|argument| match argument {
-                        GenericArgument::Type(written) => holds(written),
-                        GenericArgument::AssocType(associated) => holds(&associated.ty),
-                        _ => false,
-                    })
-                }
-                PathArguments::Parenthesized(arguments) => {
-                    arguments.inputs.iter().any(holds) || returns_string_error(&arguments.output)
-                }
-                PathArguments::None => false,
-            })
-}
-
-/// `Result<_, String>` itself.
-fn is_string_result(path: &syn::Path) -> bool {
-    let Some(result) = path.segments.last() else {
-        return false;
-    };
-    let PathArguments::AngleBracketed(arguments) = &result.arguments else {
-        return false;
-    };
-    let types: Vec<&Type> = arguments
-        .args
-        .iter()
-        .filter_map(|argument| match argument {
-            GenericArgument::Type(written) => Some(written),
-            _ => None,
-        })
-        .collect();
-    result.ident == "Result"
-        && types.len() == 2
-        && matches!(types[1], Type::Path(error) if error.path.segments.last().is_some_and(
-            |last| last.ident == "String" && last.arguments.is_none()
-        ))
 }
 
 /// The types an element is drawn as: a function returning one of them, also

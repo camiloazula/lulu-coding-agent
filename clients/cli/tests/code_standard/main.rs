@@ -16,7 +16,7 @@
 //! | `audit-tag`: an audit tag, `C`, `H`, `M` or `L` and a number in brackets, or `Fix`, a space and a capital letter in brackets | file | tags |
 //! | `rule-number`: a rule number in a name (`r11_feedback`, `mod r12`, `r11.rs`), or `R` and one or two digits as a word in a comment | file | names |
 //! | `ticket-number`: `#` and two to four digits in a comment or a doc comment, the number ending there, not in a code span closed on its line; a file whose comment or string the lexer cannot close fails the scan | file | numbers |
-//! | `string-error`: a function visible beyond its module (or a method of a visible trait) with `Result<_, String>` in its signature | file | functions |
+//! | `string-error`: an error written as text, `Result<_, E>` with `E` `String`, `&str` (any lifetime), `Box<str>` or `Cow<str>`, anywhere in production code: a function's signature (any visibility, a trait's and an `impl`'s methods too) and its body (a `let`'s annotation, a closure's result, a turbofish), each once; a field of a struct, a union or a variant; a `type` alias, and an alias of `String` itself | file | places |
 //! | `raw-key`: a key matched outside `clients/app/src/keymap.rs` | file | reads |
 //! | `mutable-draw`: a function or method of `clients/app` that returns an element (`IntoElement`, `Element`, `AnyElement`, `AnyView`, `Div`, `Stateful`, also in an `Option` or a `Vec`) and takes `&mut` (`&mut self` too) a type the package writes `impl Render for`, or an alias of one; but the `render` of `impl Render` and `impl RenderOnce` | file | functions |
 //! | `poison-recovery`: a poisoned lock taken back by hand | file | sites |
@@ -56,6 +56,7 @@
     reason = "test harness: an unreadable file or a broken baseline should fail the test loudly"
 )]
 
+mod errors;
 mod glossary;
 mod items;
 mod modules;

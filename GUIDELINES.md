@@ -275,9 +275,9 @@ Eight rules, one line each; the limits a machine holds are spelled out under
   guards against, and the history is `git log`'s *(ratchet: `audit-tag`,
   `rule-number`, `ticket-number`)*. A doc's section number (`§9.12`) points
   into the repository and stays.
-- **No `Result<_, String>` in a signature visible beyond its module** (`pub`,
-  `pub(crate)`, `pub(super)`, a visible trait's methods), whether returned or
-  in a parameter: callers match an error's variants, not its prose
+- **An error is never text**: no `Result<_, String>` or `Result<_, &str>`
+  (nor `Box<str>`, `Cow<str>`) in production code, in a signature, a field,
+  an alias or a body: callers match an error's variants, not its prose
   *(ratchet: `string-error`, production code)*.
 - **The app matches keys only in its keymap** (`clients/app/src/keymap.rs`):
   no `.key.as_str()`, `.key == "…"` or `.key_char` elsewhere *(ratchet:

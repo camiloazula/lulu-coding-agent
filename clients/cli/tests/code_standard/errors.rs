@@ -1,0 +1,245 @@
+//! The error rules, read from a file's items with `syn`: an error written as
+//! text (`string-error`). The caller hands over production items only, and
+//! walks a module's items itself.
+
+use syn::visit::{self, Visit};
+use syn::{
+    Block, Fields, FnArg, GenericArgument, GenericParam, ImplItem, Item, PathArguments, ReturnType,
+    Signature, TraitItem, Type, TypeParamBound, WherePredicate,
+};
+
+use super::items::is_cfg_test;
+
+/// The places in `item`, a production item, where an error is written as
+/// text: a function's signature and its body (each counts once), a field of a
+/// struct, a union or a variant, and a `type` alias, of a trait's or an
+/// `impl`'s too. An alias of `String` itself is counted, so that the error
+/// cannot hide behind a name.
+pub(crate) fn text_errors(item: &Item) -> usize {
+    match item {
+        Item::Fn(function) if !is_cfg_test(&function.attrs) => {
+            function_errors(&function.sig, Some(&function.block))
+        }
+        Item::Trait(declared) if !is_cfg_test(&declared.attrs) => declared
+            .items
+            .iter()
+            .map(|member| match member {
+                TraitItem::Fn(method) if !is_cfg_test(&method.attrs) => {
+                    function_errors(&method.sig, method.default.as_ref())
+                }
+                TraitItem::Type(associated) if !is_cfg_test(&associated.attrs) => associated
+                    .default
+                    .as_ref()
+                    .map_or(0, |(_, written)| usize::from(holds(written))),
+                _ => 0,
+            })
+            .sum(),
+        Item::Impl(implementation) if !is_cfg_test(&implementation.attrs) => implementation
+            .items
+            .iter()
+            .map(|member| match member {
+                ImplItem::Fn(method) if !is_cfg_test(&method.attrs) => {
+                    function_errors(&method.sig, Some(&method.block))
+                }
+                ImplItem::Type(associated) if !is_cfg_test(&associated.attrs) => {
+                    usize::from(holds(&associated.ty))
+                }
+                _ => 0,
+            })
+            .sum(),
+        Item::Struct(declared) if !is_cfg_test(&declared.attrs) => field_errors(&declared.fields),
+        Item::Enum(declared) if !is_cfg_test(&declared.attrs) => declared
+            .variants
+            .iter()
+            .filter(|variant| !is_cfg_test(&variant.attrs))
+            .map(|variant| field_errors(&variant.fields))
+            .sum(),
+        Item::Union(declared) if !is_cfg_test(&declared.attrs) => declared
+            .fields
+            .named
+            .iter()
+            .filter(|field| !is_cfg_test(&field.attrs) && holds(&field.ty))
+            .count(),
+        Item::Type(alias) if !is_cfg_test(&alias.attrs) => {
+            usize::from(holds(&alias.ty) || is_named(&alias.ty, "String"))
+        }
+        _ => 0,
+    }
+}
+
+/// A signature with a text error counts once, and so does a body that writes
+/// one (a `let`'s annotation, a closure's result, a turbofish).
+fn function_errors(signature: &Signature, body: Option<&Block>) -> usize {
+    usize::from(has_string_error(signature)) + usize::from(body.is_some_and(body_holds))
+}
+
+fn field_errors(fields: &Fields) -> usize {
+    fields
+        .iter()
+        .filter(|field| !is_cfg_test(&field.attrs) && holds(&field.ty))
+        .count()
+}
+
+/// Whether a type written in `block` holds a text error; a test module or a
+/// test function declared in it is not read.
+fn body_holds(block: &Block) -> bool {
+    let mut body = Body { found: false };
+    body.visit_block(block);
+    body.found
+}
+
+struct Body {
+    found: bool,
+}
+
+impl<'ast> Visit<'ast> for Body {
+    fn visit_type(&mut self, written: &'ast Type) {
+        if holds(written) {
+            self.found = true;
+        } else {
+            visit::visit_type(self, written);
+        }
+    }
+
+    fn visit_item_mod(&mut self, module: &'ast syn::ItemMod) {
+        if !is_cfg_test(&module.attrs) {
+            visit::visit_item_mod(self, module);
+        }
+    }
+
+    fn visit_item_fn(&mut self, function: &'ast syn::ItemFn) {
+        if !is_cfg_test(&function.attrs) {
+            visit::visit_item_fn(self, function);
+        }
+    }
+}
+
+/// A text error anywhere in a signature: its result, a parameter
+/// (`impl FnOnce() -> Result<(), String>`), or a generic bound.
+fn has_string_error(signature: &Signature) -> bool {
+    returns_string_error(&signature.output)
+        || signature.inputs.iter().any(|input| match input {
+            FnArg::Typed(typed) => holds(&typed.ty),
+            FnArg::Receiver(_) => false,
+        })
+        || signature
+            .generics
+            .params
+            .iter()
+            .any(|parameter| match parameter {
+                GenericParam::Type(parameter) => parameter.bounds.iter().any(bound_holds),
+                _ => false,
+            })
+        || signature
+            .generics
+            .where_clause
+            .iter()
+            .flat_map(|clause| &clause.predicates)
+            .any(|predicate| match predicate {
+                WherePredicate::Type(predicate) => {
+                    holds(&predicate.bounded_ty) || predicate.bounds.iter().any(bound_holds)
+                }
+                _ => false,
+            })
+}
+
+fn returns_string_error(output: &ReturnType) -> bool {
+    match output {
+        ReturnType::Type(_, returned) => holds(returned),
+        ReturnType::Default => false,
+    }
+}
+
+/// Whether `written` is or contains a `Result` whose error is text.
+fn holds(written: &Type) -> bool {
+    match written {
+        Type::Path(path) => path_holds(&path.path),
+        Type::Reference(reference) => holds(&reference.elem),
+        Type::Ptr(pointer) => holds(&pointer.elem),
+        Type::Slice(slice) => holds(&slice.elem),
+        Type::Array(array) => holds(&array.elem),
+        Type::Paren(inner) => holds(&inner.elem),
+        Type::Group(inner) => holds(&inner.elem),
+        Type::Tuple(tuple) => tuple.elems.iter().any(holds),
+        Type::ImplTrait(bounds) => bounds.bounds.iter().any(bound_holds),
+        Type::TraitObject(bounds) => bounds.bounds.iter().any(bound_holds),
+        Type::BareFn(function) => {
+            function.inputs.iter().any(|input| holds(&input.ty))
+                || returns_string_error(&function.output)
+        }
+        _ => false,
+    }
+}
+
+fn bound_holds(bound: &TypeParamBound) -> bool {
+    matches!(bound, TypeParamBound::Trait(bound) if path_holds(&bound.path))
+}
+
+fn path_holds(path: &syn::Path) -> bool {
+    is_string_result(path)
+        || path
+            .segments
+            .iter()
+            .any(|segment| match &segment.arguments {
+                PathArguments::AngleBracketed(arguments) => {
+                    arguments.args.iter().any(|argument| match argument {
+                        GenericArgument::Type(written) => holds(written),
+                        GenericArgument::AssocType(associated) => holds(&associated.ty),
+                        _ => false,
+                    })
+                }
+                PathArguments::Parenthesized(arguments) => {
+                    arguments.inputs.iter().any(holds) || returns_string_error(&arguments.output)
+                }
+                PathArguments::None => false,
+            })
+}
+
+/// `Result<_, E>` itself, with `E` text ([`is_text`]).
+fn is_string_result(path: &syn::Path) -> bool {
+    let Some(result) = path.segments.last() else {
+        return false;
+    };
+    let PathArguments::AngleBracketed(arguments) = &result.arguments else {
+        return false;
+    };
+    let types: Vec<&Type> = arguments
+        .args
+        .iter()
+        .filter_map(|argument| match argument {
+            GenericArgument::Type(written) => Some(written),
+            _ => None,
+        })
+        .collect();
+    result.ident == "Result" && types.len() == 2 && is_text(types[1])
+}
+
+/// Text: `String`, `&str` with any lifetime, `Box<str>` or `Cow<str>`.
+fn is_text(written: &Type) -> bool {
+    match written {
+        Type::Reference(reference) => is_named(&reference.elem, "str"),
+        Type::Paren(inner) => is_text(&inner.elem),
+        Type::Group(inner) => is_text(&inner.elem),
+        Type::Path(path) => path.path.segments.last().is_some_and(|last| {
+            match &last.arguments {
+                PathArguments::None => last.ident == "String",
+                PathArguments::AngleBracketed(arguments)
+                    if last.ident == "Box" || last.ident == "Cow" =>
+                {
+                    arguments.args.iter().any(|argument| {
+                        matches!(argument, GenericArgument::Type(inner) if is_named(inner, "str"))
+                    })
+                }
+                _ => false,
+            }
+        }),
+        _ => false,
+    }
+}
+
+/// Whether `written` is the plain path whose last name is `name`.
+fn is_named(written: &Type, name: &str) -> bool {
+    matches!(written, Type::Path(path) if path.qself.is_none() && path.path.segments.last().is_some_and(
+        |last| last.ident == name && last.arguments.is_none()
+    ))
+}

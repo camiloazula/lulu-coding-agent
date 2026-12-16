@@ -262,15 +262,21 @@ fn finds_audit_tags_and_rule_numbers_but_not_a_local_name() {
 }
 
 #[test]
-fn finds_a_visible_signature_failing_with_a_string() {
+fn finds_an_error_written_as_text_in_every_position() {
     let source = "pub fn a() -> Result<(), String> { Ok(()) }\n\
                   pub(crate) fn b() -> Result<(), String> { Ok(()) }\n\
                   fn private() -> Result<(), String> { Ok(()) }\n\
-                  pub fn c() -> Result<(), Error> { Ok(()) }\n\
-                  pub fn d() -> Result<String, u8> { Ok(String::new()) }\n\
+                  fn word() -> Result<(), &'static str> { Ok(()) }\n\
+                  fn boxed(x: Result<u8, Box<str>>, y: Result<u8, Cow<'_, str>>) {}\n\
                   pub(super) fn g(run: impl FnOnce(u8) -> Result<(), String>) {}\n\
                   pub fn h<F>(run: F) where F: Fn() -> Option<Result<u8, String>> {}\n\
-                  pub struct S;\n\
+                  fn body() { let x: Result<u8, String> = Ok(1); let y: Result<u8, String> = x; }\n\
+                  fn closure() { let f = || -> Result<(), String> { Ok(()) }; }\n\
+                  fn turbofish() { let v = it.collect::<Result<Vec<u8>, String>>(); }\n\
+                  pub struct S { done: Option<Result<(), String>>, fine: u8 }\n\
+                  enum Reply { Done(Result<u8, String>), Named { result: Result<(), String> } }\n\
+                  type Answer = Result<u8, String>;\n\
+                  type Words = String;\n\
                   impl S { pub fn e(&self) -> std::result::Result<u8, std::string::String> { Ok(1) } }\n\
                   impl Check for S { fn check(&self) -> Result<(), String> { Ok(()) } }\n\
                   pub trait Check { fn check(&self) -> Result<(), String>; fn fine(&self); }\n\
@@ -278,8 +284,16 @@ fn finds_a_visible_signature_failing_with_a_string() {
                   #[cfg(test)] mod tests { pub fn f() -> Result<(), String> { Ok(()) } }\n";
     assert_eq!(
         found("string-error", &[("p/src/a.rs", source)]),
-        one("p/src/a.rs", 6)
+        one("p/src/a.rs", 19)
     );
+    let typed = "pub fn c() -> Result<(), Error> { Ok(()) }\n\
+                 pub fn d() -> Result<String, u8> { Ok(String::new()) }\n\
+                 fn i() -> io::Result<String> { Ok(String::new()) }\n\
+                 fn j() -> Result<&'static str, Box<dyn Error>> { Ok(\"\") }\n\
+                 fn k() { let x: Result<String, Error> = Ok(String::new()); }\n\
+                 type Label = &'static str;\n\
+                 struct T { name: String, done: Result<(), Error> }\n";
+    assert!(found("string-error", &[("p/src/a.rs", typed)]).is_empty());
     assert!(found("string-error", &[("p/src/tests.rs", source)]).is_empty());
 }
 
