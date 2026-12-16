@@ -22,6 +22,33 @@ fn press_key(cx: &mut HeadlessAppContext, handle: gpui_kit::AnyWindowHandle, key
     .unwrap();
 }
 
+/// Tells the tray how the provider in use, ollama, last answered: `problem`
+/// when it failed.
+fn ollama_answered(
+    cx: &mut HeadlessAppContext,
+    session_view: &Entity<SessionView>,
+    problem: Option<&str>,
+) {
+    cx.update(|cx| {
+        session_view.update(cx, |session_view, cx| {
+            session_view.facts.heard_from(
+                ProviderName::new("ollama").unwrap(),
+                problem.map(Into::into),
+            );
+            cx.notify();
+        });
+    });
+}
+
+/// Whether the tray marks the provider in use as failing.
+fn provider_marked(cx: &mut HeadlessAppContext, handle: gpui_kit::AnyWindowHandle) -> bool {
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.try_find("fact-provider-alert").is_some()
+    })
+    .unwrap()
+}
+
 /// The switchers by hand: the model list searched and a model chosen from
 /// it, a provider chosen opening its models, a provider that fails marked
 /// in the tray and the model list saying why, and a level chosen on the
@@ -117,31 +144,13 @@ pub(super) fn the_switchers_search_choose_and_mark(mut cx: HeadlessAppContext) {
 
     // The provider in use stops answering: the tray marks it once a list
     // says so, and clears it when one answers again.
-    cx.update(|cx| {
-        ws.update(cx, |ws, cx| {
-            ws.facts.heard_from(
-                ProviderName::new("ollama").unwrap(),
-                Some("connection refused".into()),
-            );
-            cx.notify();
-        });
-    });
-    let marked = |cx: &mut HeadlessAppContext| {
-        cx.update_window(handle, |_, window, cx| {
-            window.render_frame(cx);
-            window.try_find("fact-provider-alert").is_some()
-        })
-        .unwrap()
-    };
-    assert!(marked(&mut cx), "a provider that fails is marked");
-    cx.update(|cx| {
-        ws.update(cx, |ws, cx| {
-            ws.facts
-                .heard_from(ProviderName::new("ollama").unwrap(), None);
-            cx.notify();
-        });
-    });
-    assert!(!marked(&mut cx), "and not once it answers");
+    ollama_answered(&mut cx, &ws, Some("connection refused"));
+    assert!(
+        provider_marked(&mut cx, handle),
+        "a provider that fails is marked"
+    );
+    ollama_answered(&mut cx, &ws, None);
+    assert!(!provider_marked(&mut cx, handle), "and not once it answers");
 
     // The effort menu: a level chosen moves the tray's words.
     cx.update(|cx| {
