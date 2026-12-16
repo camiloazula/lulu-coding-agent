@@ -77,8 +77,14 @@ fn assert_only_rows(app: &App) {
 fn a_settled_operation_is_a_row_and_no_run_ends() {
     let mut app = app();
     with_a_run_going(&mut app);
-    settle_operation(&mut app, Ok(agent::mcp_config::DISCONNECTED.to_string()));
-    settle_operation(&mut app, Err("MCP reload failed: offline".to_string()));
+    settle_operation(
+        &mut app,
+        OperationNotice::Done(agent::mcp_config::DISCONNECTED.to_string()),
+    );
+    settle_operation(
+        &mut app,
+        OperationNotice::Failed("MCP reload failed: offline".to_string()),
+    );
     assert!(matches!(
         app.conversation.transcript.pending_blocks.as_slice(),
         [TurnBlock::System { text }, TurnBlock::Error { text: error }]
@@ -104,7 +110,7 @@ async fn a_panel_operation_settles_as_a_notice_row() {
             .await
             .expect("the operation settles")
             .expect("its result is sent");
-        assert_eq!(result.as_deref(), Ok(notice));
+        assert_eq!(result, OperationNotice::Done(notice.to_string()));
         settle_operation(&mut app, result);
         assert!(matches!(
             app.conversation.transcript.pending_blocks.last(),

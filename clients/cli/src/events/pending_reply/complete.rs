@@ -385,7 +385,7 @@ fn chip_ids(text: &str) -> Vec<usize> {
 async fn apply_mcp_discovery(
     app: &mut App,
     generation: u64,
-    result: Result<usize, String>,
+    result: Result<usize, capability_mcp::McpError>,
     op_tx: &mpsc::Sender<AgentOp>,
     pending_tx: &PendingReplySender,
 ) {
@@ -429,9 +429,7 @@ async fn apply_mcp_discovery(
     }
     let pending_tx = pending_tx.clone();
     tokio::spawn(async move {
-        let result = agent_reply(rx)
-            .await
-            .map(|answer| answer.map_err(|error| error.to_string()));
+        let result = agent_reply(rx).await;
         let _ = pending_tx.send(PendingReplyEvent::new(
             generation,
             PendingReplyPayload::McpApplied {

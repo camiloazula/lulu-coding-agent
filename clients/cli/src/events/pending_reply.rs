@@ -1,4 +1,7 @@
-use agent::ContextBreakdown;
+use agent::aside::AsideError;
+use agent::op_loop::RebuildError;
+use agent::sessions::SessionOpError;
+use agent::{CompactError, ContextBreakdown};
 use tokio::sync::mpsc;
 
 use crate::app::PendingAgentReplyKind;
@@ -26,21 +29,21 @@ pub(crate) struct PendingReplyEvent {
 #[derive(Debug)]
 pub(super) enum PendingReplyPayload {
     ModelChange {
-        result: ReplyResult<Result<Option<agent::ModelRef>, String>>,
+        result: ReplyResult<Result<Option<agent::ModelRef>, RebuildError>>,
     },
     ConfigReload {
         success_message: Option<String>,
         commit: Option<Box<ConfigCommit>>,
         /// The providers the reload renamed, `(from, to)`.
         renames: Vec<(agent::ProviderName, agent::ProviderName)>,
-        result: ReplyResult<Result<Option<agent::ModelRef>, String>>,
+        result: ReplyResult<Result<Option<agent::ModelRef>, RebuildError>>,
     },
     McpDiscovery {
-        result: Result<usize, String>,
+        result: Result<usize, capability_mcp::McpError>,
     },
     McpApplied {
         server_count: usize,
-        result: ReplyResult<Result<Option<agent::ModelRef>, String>>,
+        result: ReplyResult<Result<Option<agent::ModelRef>, RebuildError>>,
     },
     SessionLoad {
         session_id: String,
@@ -50,10 +53,10 @@ pub(super) enum PendingReplyPayload {
         saved: crate::scrollback::resume::Saved,
         /// The words of taking the session out of the archive, when it was
         /// archived.
-        result: ReplyResult<Result<Option<String>, String>>,
+        result: ReplyResult<Result<Option<String>, SessionOpError>>,
     },
     Compact {
-        result: ReplyResult<Result<(usize, usize), String>>,
+        result: ReplyResult<Result<(usize, usize), CompactError>>,
     },
     ContextReport {
         result: ReplyResult<ContextBreakdown>,
@@ -74,9 +77,7 @@ pub(super) enum PendingReplyPayload {
     },
     /// The answer to an aside (§9.17). It takes no pending slot, so the event
     /// carries the aside's id where the others carry a generation.
-    Aside {
-        result: Result<String, String>,
-    },
+    Aside { result: Result<String, AsideError> },
     /// The credential store answered, or a key an MCP server is owed was
     /// written or forgotten (`agent::server_keys`): the sheets read the new
     /// state from the book; `said` is what to tell the person, when there is
@@ -86,7 +87,14 @@ pub(super) enum PendingReplyPayload {
     },
 }
 
-type ReplyResult<T> = Result<T, &'static str>;
+/// The agent dropped a reply it owed, so the wait ended: "Model change
+/// aborted.".
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("aborted")]
+pub(crate) struct ReplyLost;
+
+/// An agent's reply, or [`ReplyLost`].
+type ReplyResult<T> = Result<T, ReplyLost>;
 
 #[derive(Debug)]
 pub(crate) struct ConfigCommit {

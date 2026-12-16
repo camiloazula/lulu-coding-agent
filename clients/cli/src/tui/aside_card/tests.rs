@@ -142,7 +142,7 @@ fn a_waiting_card_says_it_is_thinking() {
 fn a_failed_card_gives_the_reason_after_the_failure_glyph() {
     let mut app = test_app();
     let id = app.open_aside("why?");
-    app.settle_aside(id, Err("The model gave no answer.".to_string()));
+    app.settle_aside(id, Err(agent::aside::AsideError::NoAnswer));
     let rows = rows(&drawn(&app, 60));
 
     assert!(rows[3].contains("✗ The model gave no answer."), "{rows:#?}");

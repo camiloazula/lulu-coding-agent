@@ -19,7 +19,11 @@ impl App {
 
     /// Record the reply to aside `id`. A reply to a card that is gone (it was
     /// dismissed, or another aside replaced it) is dropped.
-    pub(crate) fn settle_aside(&mut self, id: u64, result: Result<String, String>) {
+    pub(crate) fn settle_aside(
+        &mut self,
+        id: u64,
+        result: Result<String, agent::aside::AsideError>,
+    ) {
         if self.aside.settle(id, result) {
             self.aside_rows.replace(None);
         }

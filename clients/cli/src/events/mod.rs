@@ -28,9 +28,9 @@ pub(crate) mod viewport;
 
 use agent_events::{apply_agent_event, settle_agent_gone};
 use config_reload::maybe_reload_config;
-use key_action::{dispatch_key_action, settle_operation, OperationResult};
+use key_action::{dispatch_key_action, settle_operation, OperationNotice};
 use key_events::press_key;
-use pending_reply::settle_pending_reply;
+use pending_reply::{settle_pending_reply, ReplyLost};
 use submit::submit_input;
 use viewport::{resize_viewport, schedule_reflow_if_needed};
 
@@ -41,10 +41,8 @@ use viewport::{resize_viewport, schedule_reflow_if_needed};
 /// loop itself never blocks here (callers spawn this await), and the user can
 /// abandon the visible wait with Esc while the receiver remains alive to apply
 /// any eventual result.
-pub(crate) async fn agent_reply<T>(
-    rx: tokio::sync::oneshot::Receiver<T>,
-) -> Result<T, &'static str> {
-    rx.await.map_err(|_| "aborted")
+pub(crate) async fn agent_reply<T>(rx: tokio::sync::oneshot::Receiver<T>) -> Result<T, ReplyLost> {
+    rx.await.map_err(|_| ReplyLost)
 }
 
 /// The user's typed prompts, chronological, pulled from a loaded session's
@@ -89,7 +87,7 @@ pub(crate) async fn run_loop(
     let (local_tx, mut local_rx) = mpsc::unbounded_channel::<agent::shell::Ended>();
     // How a panel-started background operation (an MCP reload or
     // disconnect) settled: a notice row, none of the `!cmd` runs'.
-    let (notice_tx, mut notice_rx) = mpsc::unbounded_channel::<OperationResult>();
+    let (notice_tx, mut notice_rx) = mpsc::unbounded_channel::<OperationNotice>();
     let (pending_tx, mut pending_rx) =
         mpsc::unbounded_channel::<pending_reply::PendingReplyEvent>();
     // The keyring answers a read or a write of a server's key on a thread of

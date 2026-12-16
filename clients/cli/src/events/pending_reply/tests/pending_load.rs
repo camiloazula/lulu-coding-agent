@@ -289,7 +289,7 @@ async fn resuming_ends_the_session_left_once_the_load_lands() {
                 session_id: "3fa2c1".to_string(),
                 prompts: Vec::new(),
                 saved: crate::scrollback::resume::Saved::default(),
-                result: Ok(result),
+                result: Ok(result.map_err(SessionOpError::Restore)),
             },
         );
         settle_pending_reply(&mut app, event, &op_tx, &pending_tx).await;
@@ -378,7 +378,7 @@ async fn a_failed_load_says_its_settings_did_not_apply() {
                 session_id: "3fa2c1".to_string(),
                 prompts: Vec::new(),
                 saved: crate::scrollback::resume::Saved::default(),
-                result: Ok(Err("no such session".to_string())),
+                result: Ok(Err(SessionOpError::Restore("no such session".to_string()))),
             },
         ),
     )
