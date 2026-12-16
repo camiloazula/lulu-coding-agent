@@ -38,7 +38,10 @@ use agent::credentials::{
     parse_mcp_server_account, provider_account, service_for_home, CredentialError, CredentialStore,
     SecretString, DEFAULT_SERVICE,
 };
+use agent::model::ProviderNameError;
 use agent::ProviderName;
+
+use crate::home::HomeError;
 
 /// What `lulu keys forget` was asked, as the command line gave it.
 #[derive(Debug, Default)]
@@ -64,6 +67,31 @@ pub(crate) struct Target {
     pub(crate) home: Option<PathBuf>,
 }
 
+/// Why the command cannot tell which keyring service to clean, or which key
+/// source to open.
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum ForgetError {
+    /// `--service` and `--home` were both given.
+    #[error("--service and --home name the same thing twice: use one")]
+    ServiceAndHome,
+    /// `--service` names a service that is not one of lulu's.
+    #[error(
+        "refusing the service `{service}`: lulu only forgets entries under a service \
+         that starts with `{prefix}` and names a Lulu home"
+    )]
+    ForeignService { service: String, prefix: String },
+    /// The home `--home` or `LULU_HOME` names cannot be read as one.
+    #[error(transparent)]
+    Home(#[from] HomeError),
+    /// `LULU_KEYRING` holds a value this build does not know.
+    #[error(
+        "{env}={setting} is not recognised; refusing to touch the OS keyring (use `keyring`, \
+         `memory` or `unavailable`, or unset it)",
+        env = agent::boot_keys::KEYRING_ENV
+    )]
+    UnknownKeyring { setting: String },
+}
+
 /// One name on the command line: a provider, or a server's secret by its
 /// account.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -74,13 +102,11 @@ pub(crate) enum Named {
 }
 
 /// Read a name: an `mcp:<server>:<variable>` account, else a provider name.
-pub(crate) fn parse_named(value: &str) -> Result<Named, String> {
+pub(crate) fn parse_named(value: &str) -> Result<Named, ProviderNameError> {
     if parse_mcp_server_account(value).is_some() {
         return Ok(Named::Account(value.to_owned()));
     }
-    ProviderName::new(value)
-        .map(Named::Provider)
-        .map_err(|error| error.to_string())
+    ProviderName::new(value).map(Named::Provider)
 }
 
 /// The providers and the accounts among `named`, each in order.
@@ -113,8 +139,8 @@ pub(crate) fn run(request: &Forget) -> ExitCode {
         default_home.root(),
     ) {
         Ok(target) => target,
-        Err(message) => {
-            eprintln!("lulu: {}", shown(&message));
+        Err(error) => {
+            eprintln!("lulu: {}", shown(&error.to_string()));
             return ExitCode::from(2);
         }
     };
@@ -129,8 +155,8 @@ pub(crate) fn run(request: &Forget) -> ExitCode {
     };
     let source = match open_source(setting.as_deref(), &target.service) {
         Ok(source) => source,
-        Err(message) => {
-            eprintln!("lulu: {}", shown(&message));
+        Err(error) => {
+            eprintln!("lulu: {}", shown(&error.to_string()));
             return ExitCode::from(2);
         }
     };
@@ -174,7 +200,7 @@ pub(crate) fn run(request: &Forget) -> ExitCode {
 pub(crate) fn open_source(
     setting: Option<&str>,
     service: &str,
-) -> Result<agent::boot_keys::KeySource, String> {
+) -> Result<agent::boot_keys::KeySource, ForgetError> {
     // This command cleans the keyring whatever the saved `key_store` says
     // (`env` leaves keys there, and the person may be removing them for that
     // reason), so only the variable is read.
@@ -184,12 +210,9 @@ pub(crate) fn open_source(
         service.to_string(),
     );
     if !source.warnings().is_empty() {
-        return Err(format!(
-            "{}={} is not recognised; refusing to touch the OS keyring (use `keyring`, `memory` \
-             or `unavailable`, or unset it)",
-            agent::boot_keys::KEYRING_ENV,
-            setting.unwrap_or_default()
-        ));
+        return Err(ForgetError::UnknownKeyring {
+            setting: setting.unwrap_or_default().to_string(),
+        });
     }
     Ok(source)
 }
@@ -206,17 +229,17 @@ pub(crate) fn resolve(
     env_home: Option<OsString>,
     cwd: &Path,
     default_home: &Path,
-) -> Result<Target, String> {
+) -> Result<Target, ForgetError> {
     if let Some(service) = &request.service {
         if request.home.is_some() {
-            return Err("--service and --home name the same thing twice: use one".to_string());
+            return Err(ForgetError::ServiceAndHome);
         }
         let prefix = format!("{DEFAULT_SERVICE}:");
         if service.strip_prefix(&prefix).is_none_or(str::is_empty) {
-            return Err(format!(
-                "refusing the service `{service}`: lulu only forgets entries under a service \
-                 that starts with `{prefix}` and names a Lulu home"
-            ));
+            return Err(ForgetError::ForeignService {
+                service: service.clone(),
+                prefix,
+            });
         }
         return Ok(Target {
             service: service.clone(),

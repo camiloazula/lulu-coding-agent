@@ -49,7 +49,7 @@ async fn main() -> Result<std::process::ExitCode> {
     // The home is chosen before anything reads a location (the config file,
     // the sessions, the logs): the flag, else `LULU_HOME`, else `~/.lulu`.
     if let Err(error) = home::apply(cli.home.as_deref()) {
-        eprintln!("lulu: {}", sanitize::sanitize_text(&error));
+        eprintln!("lulu: {}", sanitize::sanitize_text(&error.to_string()));
         return Ok(std::process::ExitCode::from(2));
     }
     if let Some(code) = startup::early::without_agent(&cli).await {

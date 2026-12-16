@@ -362,9 +362,6 @@ string-error	clients/cli/src/events/key_action.rs	1
 string-error	clients/cli/src/events/mod.rs	1
 string-error	clients/cli/src/events/pending_reply.rs	8
 string-error	clients/cli/src/events/pending_reply/complete.rs	1
-string-error	clients/cli/src/home.rs	3
-string-error	clients/cli/src/keys_forget.rs	3
-string-error	clients/cli/src/keys_set.rs	3
 string-error	clients/cli/src/slash/session_commands.rs	1
 string-error	clients/cli/src/startup/saved_session.rs	1
 string-error	clients/cli/src/worktree.rs	2

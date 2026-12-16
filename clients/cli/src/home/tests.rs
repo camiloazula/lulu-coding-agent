@@ -10,15 +10,18 @@ fn cwd() -> PathBuf {
 fn the_flag_wins_over_the_environment_and_empty_means_unset() {
     let env = || Some(OsString::from("/from/env"));
     assert_eq!(
-        requested(Some(Path::new("/from/flag")), env(), &cwd()),
-        Ok(Some(PathBuf::from("/from/flag")))
+        requested(Some(Path::new("/from/flag")), env(), &cwd()).unwrap(),
+        Some(PathBuf::from("/from/flag"))
     );
     assert_eq!(
-        requested(None, env(), &cwd()),
-        Ok(Some(PathBuf::from("/from/env")))
+        requested(None, env(), &cwd()).unwrap(),
+        Some(PathBuf::from("/from/env"))
     );
-    assert_eq!(requested(None, Some(OsString::new()), &cwd()), Ok(None));
-    assert_eq!(requested(None, None, &cwd()), Ok(None));
+    assert_eq!(
+        requested(None, Some(OsString::new()), &cwd()).unwrap(),
+        None
+    );
+    assert_eq!(requested(None, None, &cwd()).unwrap(), None);
     assert!(requested(Some(Path::new("")), env(), &cwd()).is_err());
 }
 
@@ -27,12 +30,12 @@ fn the_flag_wins_over_the_environment_and_empty_means_unset() {
 #[test]
 fn relative_paths_are_made_absolute_against_the_working_directory() {
     assert_eq!(
-        requested(Some(Path::new("sandbox/./lulu")), None, &cwd()),
-        Ok(Some(PathBuf::from("/work/repo/sandbox/lulu")))
+        requested(Some(Path::new("sandbox/./lulu")), None, &cwd()).unwrap(),
+        Some(PathBuf::from("/work/repo/sandbox/lulu"))
     );
     assert_eq!(
-        requested(None, Some(OsString::from("../elsewhere")), &cwd()),
-        Ok(Some(PathBuf::from("/work/elsewhere")))
+        requested(None, Some(OsString::from("../elsewhere")), &cwd()).unwrap(),
+        Some(PathBuf::from("/work/elsewhere"))
     );
 }
 
@@ -55,7 +58,7 @@ fn the_home_is_created_or_refused_with_a_message() {
     let file = parent.path().join("a-file");
     std::fs::write(&file, "x").unwrap();
     let error = prepare(&file).unwrap_err();
-    assert!(error.contains("is not a directory"), "{error}");
+    assert!(error.to_string().contains("is not a directory"), "{error}");
     let under_file = file.join("home");
     assert!(
         prepare(&under_file).is_err(),
