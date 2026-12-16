@@ -7,12 +7,28 @@
 //! directory, so the session's tools, shell, project config, welcome and saved
 //! `cwd` are all the worktree's.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
+
+/// Why `lulu --worktree` could not start in a worktree of its own.
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum WorktreeError {
+    /// The SDK would not make the worktree, in its words.
+    #[error(transparent)]
+    Refused(agent::worktree::WorktreeRefusal),
+    /// The folder lulu started in cannot be read.
+    #[error("cannot read the working directory: {error}")]
+    WorkingDirectory { error: std::io::Error },
+    /// The worktree was made and the process cannot move into it.
+    #[error("cannot enter {}: {error}", .folder.display())]
+    Enter {
+        folder: PathBuf,
+        error: std::io::Error,
+    },
+}
 
 /// Make a worktree of `workspace` under a fresh name, and say where it is.
-pub(crate) fn make(workspace: &Path) -> Result<agent::worktree::Worktree, String> {
-    agent::worktree::add(workspace, &agent::worktree::fresh_name())
-        .map_err(|refusal| refusal.words())
+pub(crate) fn make(workspace: &Path) -> Result<agent::worktree::Worktree, WorktreeError> {
+    agent::worktree::add(workspace, &agent::worktree::fresh_name()).map_err(WorktreeError::Refused)
 }
 
 /// The line `lulu` prints before the terminal takes over: `worktree
@@ -26,12 +42,13 @@ pub(crate) fn announced(made: &agent::worktree::Worktree) -> String {
 }
 
 /// Make a worktree of the working directory and move the process into it.
-pub(crate) fn enter() -> Result<agent::worktree::Worktree, String> {
-    let cwd = std::env::current_dir()
-        .map_err(|error| format!("cannot read the working directory: {error}"))?;
+pub(crate) fn enter() -> Result<agent::worktree::Worktree, WorktreeError> {
+    let cwd = std::env::current_dir().map_err(|error| WorktreeError::WorkingDirectory { error })?;
     let made = make(&cwd)?;
-    std::env::set_current_dir(&made.folder)
-        .map_err(|error| format!("cannot enter {}: {error}", made.folder.display()))?;
+    std::env::set_current_dir(&made.folder).map_err(|error| WorktreeError::Enter {
+        folder: made.folder.clone(),
+        error,
+    })?;
     Ok(made)
 }
 
