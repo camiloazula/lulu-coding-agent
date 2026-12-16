@@ -1,6 +1,5 @@
 //! Tests of the status line: its facts, the context meter, the key slot, and what each width keeps.
 
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 use crate::keymap::Action;
 
@@ -185,9 +184,13 @@ fn a_provider_that_does_not_work_is_marked() {
         "{}",
         text(&line)
     );
-    let name = line.spans.iter().find(|s| s.content == "openai").unwrap();
+    let name = line
+        .spans
+        .iter()
+        .find(|span| span.content == "openai")
+        .unwrap();
     assert_eq!(name.style.fg, Some(theme().err));
-    let mark = line.spans.iter().find(|s| s.content == " !").unwrap();
+    let mark = line.spans.iter().find(|span| span.content == " !").unwrap();
     assert_eq!(mark.style.fg, Some(theme().err));
 
     let app = test_app(Some("openai:gpt-test".parse().unwrap()));

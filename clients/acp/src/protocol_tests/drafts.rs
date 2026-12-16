@@ -3,7 +3,6 @@
 use super::*;
 
 #[tokio::test]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn text_held_back_before_a_run_error_still_reaches_the_editor() {
     let (stop, harness) = run(
         Script::new().on(
@@ -34,7 +33,7 @@ async fn text_held_back_before_a_run_error_still_reaches_the_editor() {
     let messages: Vec<String> = client
         .updates
         .iter()
-        .filter_map(|u| match u {
+        .filter_map(|update| match update {
             SessionUpdate::AgentMessageChunk(chunk) => match &chunk.content {
                 ContentBlock::Text(text) => Some(text.text.clone()),
                 _ => None,
@@ -59,7 +58,6 @@ async fn text_held_back_before_a_run_error_still_reaches_the_editor() {
 /// message is the shared notice, and a reply cut off at the length limit
 /// ends the prompt `max_tokens`.
 #[tokio::test]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn an_incomplete_turn_shows_the_notice_not_its_narration() {
     for (text, reason, recovery_spent) in [
         ("stall", agent::IncompleteReason::Stalled, false),
@@ -110,7 +108,7 @@ async fn an_incomplete_turn_shows_the_notice_not_its_narration() {
         let messages: Vec<String> = client
             .updates
             .iter()
-            .filter_map(|u| match u {
+            .filter_map(|update| match update {
                 SessionUpdate::AgentMessageChunk(chunk) => text_of(&chunk.content),
                 _ => None,
             })
@@ -144,7 +142,7 @@ async fn an_incomplete_turn_shows_the_notice_not_its_narration() {
         let thoughts: Vec<String> = client
             .updates
             .iter()
-            .filter_map(|u| match u {
+            .filter_map(|update| match update {
                 SessionUpdate::AgentThoughtChunk(chunk) => text_of(&chunk.content),
                 _ => None,
             })

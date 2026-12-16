@@ -44,8 +44,6 @@
     clippy::panic,
     reason = "test harness: a failed step (cargo metadata, a missing module file) should fail the test loudly"
 )]
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -109,7 +107,10 @@ fn every_package_follows_the_folder_rules() {
     let workspace = load_workspace();
     for folder in [Folder::Clients, Folder::Sdk, Folder::Capabilities] {
         assert!(
-            workspace.packages.iter().any(|p| p.folder == Some(folder)),
+            workspace
+                .packages
+                .iter()
+                .any(|package| package.folder == Some(folder)),
             "cargo metadata listed no package under {}",
             folder.label()
         );
@@ -124,7 +125,7 @@ fn the_sdk_example_depends_on_lulu_sdk_alone() {
     let example = workspace
         .packages
         .iter()
-        .find(|p| p.name == SDK_EXAMPLE)
+        .find(|package| package.name == SDK_EXAMPLE)
         .expect("the SDK example is a workspace member");
     assert_eq!(example.folder, Some(Folder::Examples), "{}", example.dir);
     assert_eq!(
@@ -140,7 +141,7 @@ fn the_example_plugins_hook_depends_on_no_crate_of_this_repository() {
     let hook = workspace
         .packages
         .iter()
-        .find(|p| p.name == HOOK_EXAMPLE)
+        .find(|package| package.name == HOOK_EXAMPLE)
         .expect("the example plugin's hook is a workspace member");
     assert_eq!(hook.folder, Some(Folder::Examples), "{}", hook.dir);
     assert!(
@@ -246,7 +247,10 @@ fn a_gate_that_leaves_something_out_is_caught() {
         ),
     ] {
         let found = gate_violations(&planted, &config);
-        assert!(found.iter().any(|v| v.contains(why)), "{why}: {found:?}");
+        assert!(
+            found.iter().any(|violation| violation.contains(why)),
+            "{why}: {found:?}"
+        );
     }
 }
 
@@ -391,7 +395,12 @@ fn parse_workspace(metadata: &Value) -> Workspace {
     // (not the name) keeps a crates.io crate that shares a member's name out.
     let name_at: BTreeMap<PathBuf, &str> = raw
         .iter()
-        .map(|p| (dir_of(p), p["name"].as_str().expect("package has name")))
+        .map(|listed| {
+            (
+                dir_of(listed),
+                listed["name"].as_str().expect("package has name"),
+            )
+        })
         .collect();
     let packages = raw
         .iter()
@@ -401,7 +410,7 @@ fn parse_workspace(metadata: &Value) -> Workspace {
                 .strip_prefix(&root)
                 .expect("a workspace member sits under the workspace root")
                 .components()
-                .map(|c| c.as_os_str().to_string_lossy().into_owned())
+                .map(|component| component.as_os_str().to_string_lossy().into_owned())
                 .collect::<Vec<_>>()
                 .join("/");
             let deps = package["dependencies"]
@@ -452,7 +461,7 @@ fn parse_workspace(metadata: &Value) -> Workspace {
 fn dependency_violations(packages: &[Package], client_edges: &[(&str, &str)]) -> Vec<String> {
     let folder_of: BTreeMap<&str, Option<Folder>> = packages
         .iter()
-        .map(|p| (p.name.as_str(), p.folder))
+        .map(|listed| (listed.name.as_str(), listed.folder))
         .collect();
     let mut violations = Vec::new();
     for package in packages {
@@ -487,7 +496,7 @@ fn dependency_violations(packages: &[Package], client_edges: &[(&str, &str)]) ->
     for (from, to) in client_edges {
         let exists = packages
             .iter()
-            .any(|p| p.name == *from && p.deps.contains(*to));
+            .any(|listed| listed.name == *from && listed.deps.contains(*to));
         if !exists {
             violations.push(format!(
                 "the pinned client edge `{from}` -> `{to}` no longer exists: \
@@ -539,7 +548,7 @@ fn package(name: &str, dir: &str, deps: &[&str]) -> Package {
         name: name.to_owned(),
         folder: Folder::of(dir),
         dir: dir.to_owned(),
-        deps: deps.iter().map(|d| (*d).to_owned()).collect(),
+        deps: deps.iter().map(|dep| (*dep).to_owned()).collect(),
         roots: Vec::new(),
     }
 }

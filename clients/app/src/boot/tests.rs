@@ -50,13 +50,13 @@ fn the_app_honours_key_store() {
     assert_eq!(forced.in_force(), KeysInForce::Keyring);
 }
 
-/// The start's facts for `folder`, with `global` as the user's config and
+/// The start's facts for `folder`, with `global_cfg` as the user's config and
 /// no key notices.
-fn facts(folder: &Path, global: Config, export_notice: Option<&str>) -> StartFacts {
+fn facts(folder: &Path, global_cfg: Config, export_notice: Option<&str>) -> StartFacts {
     StartFacts {
         folder: folder.to_path_buf(),
-        merged: global.clone(),
-        global,
+        merged: global_cfg.clone(),
+        global: global_cfg,
         key_notices: Vec::new(),
         export_notice: export_notice.map(str::to_string),
     }

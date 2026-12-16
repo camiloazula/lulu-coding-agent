@@ -162,11 +162,10 @@ fn code_spans(text: &str) -> impl Iterator<Item = &str> {
 }
 
 /// Whether `word` is a bare lowercase identifier: `[a-z][a-z0-9_]*`.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn is_bare_identifier(word: &str) -> bool {
     let mut chars = word.chars();
     chars.next().is_some_and(|first| first.is_ascii_lowercase())
-        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+        && chars.all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '_')
 }
 
 /// Every piece of model-facing text of a tool, with where it is: the
@@ -183,9 +182,8 @@ fn texts(def: &ToolDef) -> Vec<(String, &str)> {
 
 /// Whether `text` has a line break, a tab, two spaces in a row, or a space at
 /// either end.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn has_stray_whitespace(text: &str) -> bool {
-    text.chars().any(|c| matches!(c, '\n' | '\r' | '\t'))
+    text.chars().any(|ch| matches!(ch, '\n' | '\r' | '\t'))
         || text.contains("  ")
         || text.trim() != text
 }
@@ -193,12 +191,11 @@ fn has_stray_whitespace(text: &str) -> bool {
 /// The words of `text` outside backticks that are written as an identifier
 /// with an underscore (`start_line`): an argument or a tool named outside
 /// backticks is not found by a rename.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn snake_case_outside_backticks(text: &str) -> Vec<&str> {
     text.split('`')
         .step_by(2)
-        .flat_map(|outside| outside.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')))
-        .filter(|word| word.contains('_') && word.chars().any(|c| c.is_ascii_alphabetic()))
+        .flat_map(|outside| outside.split(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_')))
+        .filter(|word| word.contains('_') && word.chars().any(|ch| ch.is_ascii_alphabetic()))
         .collect()
 }
 
@@ -206,7 +203,6 @@ fn snake_case_outside_backticks(text: &str) -> Vec<&str> {
 /// label): `(rule, detail)` for each problem. `knows` says whether a backticked
 /// word names something that exists here; an allow-list entry for `tool`
 /// excuses the rest, and is noted in `used`.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn text_problems(
     place: &str,
     text: &str,
@@ -237,7 +233,10 @@ fn text_problems(
         if knows(word) {
             continue;
         }
-        if let Some(entry) = allowed.iter().find(|a| a.tool == tool && a.word == word) {
+        if let Some(entry) = allowed
+            .iter()
+            .find(|allowed_word| allowed_word.tool == tool && allowed_word.word == word)
+        {
             used.insert((entry.tool, entry.word));
             continue;
         }

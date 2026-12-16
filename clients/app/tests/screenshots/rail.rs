@@ -4,8 +4,6 @@
 //! what a press and a drag do, what it keeps clear of and what its dots say;
 //! and the timeline across the Trace view's top, which takes the rail's
 //! place there, its window and what a press and a drag on it do.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use std::path::Path;
 
 use agent::AgentEvent;
@@ -101,14 +99,18 @@ fn current(cx: &mut HeadlessAppContext, session_view: &Entity<SessionView>) -> u
 
 /// The colour `colour` is, as the bytes a picture holds.
 fn rgb(colour: lulu_app::theme::Colour) -> [u8; 3] {
-    let c = colour.to_rgb();
-    [c.r, c.g, c.b].map(|channel| (channel * 255.).round() as u8)
+    let channels = colour.to_rgb();
+    [channels.r, channels.g, channels.b].map(|channel| (channel * 255.).round() as u8)
 }
 
 /// A dot's colour is `want`, within what the anti-aliased circle's middle and
 /// the rounding move.
 fn assert_within(got: [u8; 3], want: [u8; 3], what: &str) {
-    let off = got.iter().zip(want).map(|(a, b)| a.abs_diff(b)).max();
+    let off = got
+        .iter()
+        .zip(want)
+        .map(|(left, right)| left.abs_diff(right))
+        .max();
     assert!(off <= Some(3), "{what}: drawn {got:?}, want {want:?}");
 }
 

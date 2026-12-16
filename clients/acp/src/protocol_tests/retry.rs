@@ -5,7 +5,6 @@ use super::*;
 /// `/retry` is advertised, and runs the thread's last question again as a
 /// turn the editor sees like any other: never a slash command's text.
 #[tokio::test]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn retry_runs_the_threads_last_question_as_a_turn() {
     let (stop, harness) = run(
         Script::new(),
@@ -33,7 +32,7 @@ async fn retry_runs_the_threads_last_question_as_a_turn() {
     let messages: Vec<String> = client
         .updates
         .iter()
-        .filter_map(|u| match u {
+        .filter_map(|session_update| match session_update {
             SessionUpdate::AgentMessageChunk(chunk) => match &chunk.content {
                 ContentBlock::Text(text) => Some(text.text.clone()),
                 _ => None,
@@ -42,13 +41,16 @@ async fn retry_runs_the_threads_last_question_as_a_turn() {
         })
         .collect();
     assert_eq!(messages, ["Answered on the retry."]);
-    let advertised = client.updates.iter().any(|u| match u {
-        SessionUpdate::AvailableCommandsUpdate(update) => update
-            .available_commands
-            .iter()
-            .any(|command| command.name == "retry"),
-        _ => false,
-    });
+    let advertised = client
+        .updates
+        .iter()
+        .any(|session_update| match session_update {
+            SessionUpdate::AvailableCommandsUpdate(update) => update
+                .available_commands
+                .iter()
+                .any(|command| command.name == "retry"),
+            _ => false,
+        });
     assert!(advertised, "the editor's `/` menu offers /retry");
 }
 
@@ -56,7 +58,6 @@ async fn retry_runs_the_threads_last_question_as_a_turn() {
 /// `/` menu never offers it, though the agent lists it, and a prompt naming
 /// it is not run as a command but goes to the model like any text.
 #[tokio::test]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn a_terminal_only_command_is_never_advertised() {
     let ((), harness) = run(
         Script::new().on("/expand", approval_turn()),
@@ -82,7 +83,7 @@ async fn a_terminal_only_command_is_never_advertised() {
     let menus: Vec<Vec<String>> = client
         .updates
         .iter()
-        .filter_map(|u| match u {
+        .filter_map(|session_update| match session_update {
             SessionUpdate::AvailableCommandsUpdate(update) => Some(
                 update
                     .available_commands
@@ -135,7 +136,6 @@ async fn clear_keeps_the_threads_session_id() {
 }
 
 #[tokio::test]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn deleting_the_threads_conversation_moves_the_thread_to_a_new_one() {
     let ((), harness) = run(
         Script::new().on("hello", approval_turn()),
@@ -152,7 +152,7 @@ async fn deleting_the_threads_conversation_moves_the_thread_to_a_new_one() {
                     &harness.dir.0.to_string_lossy(),
                 )
                 .await
-                .map_err(|e| util::internal_error(e.to_string()))?;
+                .map_err(|error| util::internal_error(error.to_string()))?;
             cx.send_request(PromptRequest::new(
                 session_id.clone(),
                 vec![ContentBlock::Text(TextContent::new(format!(

@@ -192,7 +192,6 @@ fn config(blinking: bool) -> Config {
 
 #[cfg(test)]
 mod tests {
-    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use alacritty_terminal::grid::Dimensions as _;
 
     use super::super::grid::frame;
@@ -212,7 +211,10 @@ mod tests {
         assert_eq!(drawn.rows.len(), 3);
         assert_eq!(drawn.rows[0].text.trim_end(), "$ ls");
         assert_eq!(drawn.rows[1].text.trim_end(), "red");
-        assert_eq!(drawn.cursor.map(|c| (c.row, c.column)), Some((1, 3)));
+        assert_eq!(
+            drawn.cursor.map(|cursor| (cursor.row, cursor.column)),
+            Some((1, 3))
+        );
         // Nothing runs, so nothing ends, and what is typed goes nowhere
         // without the session reading that as a shell that is gone.
         assert!(!session.is_finished());

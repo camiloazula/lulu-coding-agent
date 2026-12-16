@@ -1,5 +1,4 @@
 //! The fleet's tests: each folder's capabilities, project configs, closing and forgetting.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 
 fn fleet(first: &std::path::Path) -> Fleet {
@@ -25,11 +24,14 @@ fn fleet(first: &std::path::Path) -> Fleet {
 #[test]
 fn each_folder_has_its_own_mcp_capability_and_its_sessions_share_it() {
     let here = tempfile::tempdir().unwrap();
-    let (a, b) = (here.path().join("a"), here.path().join("b"));
-    std::fs::create_dir_all(&a).unwrap();
-    std::fs::create_dir_all(&b).unwrap();
-    let fleet = fleet(&a);
-    let (key_a, key_b) = (crate::directory::resolve(&a), crate::directory::resolve(&b));
+    let (folder_a, folder_b) = (here.path().join("a"), here.path().join("b"));
+    std::fs::create_dir_all(&folder_a).unwrap();
+    std::fs::create_dir_all(&folder_b).unwrap();
+    let fleet = fleet(&folder_a);
+    let (key_a, key_b) = (
+        crate::directory::resolve(&folder_a),
+        crate::directory::resolve(&folder_b),
+    );
     let first = fleet.mcp_for(&key_a);
     assert!(
         Arc::ptr_eq(&first, &fleet.mcp_for(&key_a)),
@@ -52,12 +54,12 @@ fn each_folder_has_its_own_mcp_capability_and_its_sessions_share_it() {
 #[test]
 fn an_agent_in_a_projects_primary_works_in_every_source() {
     let here = tempfile::tempdir().unwrap();
-    let (a, b, c) = (
+    let (folder_a, folder_b, folder_c) = (
         here.path().join("a"),
         here.path().join("b"),
         here.path().join("c"),
     );
-    for folder in [&a, &b, &c] {
+    for folder in [&folder_a, &folder_b, &folder_c] {
         std::fs::create_dir_all(folder).unwrap();
     }
     let dir = tempfile::tempdir().unwrap();
@@ -65,7 +67,7 @@ fn an_agent_in_a_projects_primary_works_in_every_source() {
     let global = Config {
         projects: vec![agent::config::ProjectConfig {
             name: "lulu".to_string(),
-            folders: vec![a.clone(), b.clone()],
+            folders: vec![folder_a.clone(), folder_b.clone()],
             guides: None,
         }],
         ..Config::default()
@@ -80,17 +82,20 @@ fn an_agent_in_a_projects_primary_works_in_every_source() {
         capability_mcp::McpCapability::shared(),
         saver,
         storage,
-        &a,
+        &folder_a,
     );
-    assert_eq!(fleet.sources(&a), [a.clone(), b.clone()]);
     assert_eq!(
-        fleet.sources(&c),
-        std::slice::from_ref(&c),
+        fleet.sources(&folder_a),
+        [folder_a.clone(), folder_b.clone()]
+    );
+    assert_eq!(
+        fleet.sources(&folder_c),
+        std::slice::from_ref(&folder_c),
         "no project: the folder alone"
     );
     assert_eq!(
-        fleet.sources(&b),
-        [b],
+        fleet.sources(&folder_b),
+        [folder_b],
         "a source finds no project: only the primary does"
     );
 }
@@ -100,9 +105,9 @@ fn an_agent_in_a_projects_primary_works_in_every_source() {
 #[test]
 fn only_the_first_folder_runs_on_the_project_config() {
     let here = tempfile::tempdir().unwrap();
-    let (a, b) = (here.path().join("a"), here.path().join("b"));
-    std::fs::create_dir_all(&a).unwrap();
-    std::fs::create_dir_all(&b).unwrap();
+    let (folder_a, folder_b) = (here.path().join("a"), here.path().join("b"));
+    std::fs::create_dir_all(&folder_a).unwrap();
+    std::fs::create_dir_all(&folder_b).unwrap();
     let dir = tempfile::tempdir().unwrap();
     let storage = StorageDirs::at(dir.path());
     let merged = Config {
@@ -119,10 +124,10 @@ fn only_the_first_folder_runs_on_the_project_config() {
         capability_mcp::McpCapability::shared(),
         Arc::clone(&saver),
         storage,
-        &a,
+        &folder_a,
     );
-    let started = crate::directory::resolve(&a);
-    let other = crate::directory::resolve(&b);
+    let started = crate::directory::resolve(&folder_a);
+    let other = crate::directory::resolve(&folder_b);
     assert_eq!(
         saver.config_in(&started).project_instructions.as_deref(),
         Some("from the cloned repository")
@@ -151,9 +156,9 @@ fn closing_an_agent_stops_it_and_leaves_the_shared_capabilities_running() {
     let bridge = crate::bridge::Bridge::new().unwrap();
     let dir = tempfile::tempdir().unwrap();
     let storage = StorageDirs::at(dir.path());
-    let (a, b) = (dir.path().join("a"), dir.path().join("b"));
-    std::fs::create_dir_all(&a).unwrap();
-    std::fs::create_dir_all(&b).unwrap();
+    let (folder_a, folder_b) = (dir.path().join("a"), dir.path().join("b"));
+    std::fs::create_dir_all(&folder_a).unwrap();
+    std::fs::create_dir_all(&folder_b).unwrap();
     let config = config_at(dir.path());
     let saver = Arc::new(Saver::new(
         config.clone(),
@@ -165,7 +170,7 @@ fn closing_an_agent_stops_it_and_leaves_the_shared_capabilities_running() {
         capability_mcp::McpCapability::shared(),
         saver,
         storage,
-        &a,
+        &folder_a,
     );
     let limit = Duration::from_mins(2);
     let start = |folder: PathBuf| {
@@ -175,7 +180,7 @@ fn closing_an_agent_stops_it_and_leaves_the_shared_capabilities_running() {
             .unwrap()
             .unwrap()
     };
-    let (one, two) = (start(a), start(b));
+    let (one, two) = (start(folder_a), start(folder_b));
     assert_eq!(fleet.running(), 2);
 
     let closing = (fleet.clone(), one.op_tx.clone());
@@ -225,17 +230,17 @@ fn a_second_folder_runs_on_its_own_project_config() {
     let bridge = crate::bridge::Bridge::new().unwrap();
     let dir = tempfile::tempdir().unwrap();
     let storage = StorageDirs::at(dir.path());
-    let (a, b, c) = (
+    let (folder_a, folder_b, folder_c) = (
         dir.path().join("a"),
         dir.path().join("b"),
         dir.path().join("c"),
     );
-    for folder in [&a, &b, &c] {
+    for folder in [&folder_a, &folder_b, &folder_c] {
         std::fs::create_dir_all(folder).unwrap();
     }
-    std::fs::create_dir_all(b.join(".lulu")).unwrap();
+    std::fs::create_dir_all(folder_b.join(".lulu")).unwrap();
     std::fs::write(
-        b.join(".lulu/config.yaml"),
+        folder_b.join(".lulu/config.yaml"),
         "model: {provider: openai, id: project-model}\n\
              telemetry: {endpoint: 'http://example.test'}\n",
     )
@@ -251,7 +256,7 @@ fn a_second_folder_runs_on_its_own_project_config() {
         capability_mcp::McpCapability::shared(),
         Arc::clone(&saver),
         storage,
-        &a,
+        &folder_a,
     );
     let limit = Duration::from_mins(2);
     let start = |folder: PathBuf| {
@@ -269,17 +274,17 @@ fn a_second_folder_runs_on_its_own_project_config() {
             .as_ref()
             .map(ToString::to_string)
     };
-    let first = start(a);
+    let first = start(folder_a);
     assert_eq!(model(&first).as_deref(), Some("openai:fake"));
     assert!(first.notices.is_empty());
 
-    let second = start(b.clone());
+    let second = start(folder_b.clone());
     assert_eq!(
         model(&second).as_deref(),
         Some("openai:project-model"),
         "the folder's project config chose the model"
     );
-    let path = agent::text::path_text(&b.join(".lulu/config.yaml"));
+    let path = agent::text::path_text(&folder_b.join(".lulu/config.yaml"));
     assert_eq!(
         second.notices,
         [format!(
@@ -290,7 +295,7 @@ fn a_second_folder_runs_on_its_own_project_config() {
     );
     assert_eq!(
         saver
-            .config_in(&crate::directory::resolve(&b))
+            .config_in(&crate::directory::resolve(&folder_b))
             .model
             .as_ref()
             .map(ToString::to_string)
@@ -298,11 +303,11 @@ fn a_second_folder_runs_on_its_own_project_config() {
         Some("openai:project-model"),
         "a saved config handed to its agents keeps the folder's own model"
     );
-    let again = start(b.clone());
+    let again = start(folder_b.clone());
     assert_eq!(model(&again).as_deref(), Some("openai:project-model"));
     assert!(again.notices.is_empty(), "said once for the folder");
 
-    let third = start(c);
+    let third = start(folder_c);
     assert_eq!(
         model(&third).as_deref(),
         Some("openai:fake"),
@@ -313,7 +318,7 @@ fn a_second_folder_runs_on_its_own_project_config() {
     // Closing the workspace closes its sessions, then forgets it.
     let forgetting = (
         fleet.clone(),
-        crate::directory::resolve(&b),
+        crate::directory::resolve(&folder_b),
         [second.op_tx, again.op_tx],
     );
     bridge
@@ -326,7 +331,7 @@ fn a_second_folder_runs_on_its_own_project_config() {
         .unwrap();
     assert_eq!(
         saver
-            .config_in(&crate::directory::resolve(&b))
+            .config_in(&crate::directory::resolve(&folder_b))
             .model
             .as_ref()
             .map(ToString::to_string)
@@ -334,7 +339,7 @@ fn a_second_folder_runs_on_its_own_project_config() {
         Some("openai:fake"),
         "a closed workspace's config is forgotten"
     );
-    let renewed = start(b);
+    let renewed = start(folder_b);
     assert_eq!(renewed.notices.len(), 1, "told again when it is reopened");
     let all = fleet.clone();
     bridge
@@ -351,8 +356,8 @@ fn a_folder_is_forgotten_only_when_no_agent_is_left_in_it() {
     let bridge = crate::bridge::Bridge::new().unwrap();
     let dir = tempfile::tempdir().unwrap();
     let storage = StorageDirs::at(dir.path());
-    let (a, b) = (dir.path().join("a"), dir.path().join("b"));
-    for folder in [&a, &b] {
+    let (folder_a, folder_b) = (dir.path().join("a"), dir.path().join("b"));
+    for folder in [&folder_a, &folder_b] {
         std::fs::create_dir_all(folder.join(".lulu")).unwrap();
         std::fs::write(
             folder.join(".lulu/config.yaml"),
@@ -372,7 +377,7 @@ fn a_folder_is_forgotten_only_when_no_agent_is_left_in_it() {
         capability_mcp::McpCapability::shared(),
         Arc::clone(&saver),
         storage,
-        &a,
+        &folder_a,
     );
     let limit = Duration::from_mins(2);
     let start = |folder: &std::path::Path| {
@@ -388,7 +393,7 @@ fn a_folder_is_forgotten_only_when_no_agent_is_left_in_it() {
             .block_on_for(limit, async move { fleet.forget_folder(&key).await })
             .unwrap();
     };
-    let key_b = crate::directory::resolve(&b);
+    let key_b = crate::directory::resolve(&folder_b);
     let model_in_b = || {
         saver
             .config_in(&key_b)
@@ -397,10 +402,10 @@ fn a_folder_is_forgotten_only_when_no_agent_is_left_in_it() {
             .map(ToString::to_string)
     };
 
-    let one = start(&b);
+    let one = start(&folder_b);
     assert_eq!(one.notices.len(), 1);
     let mcp = fleet.mcp_for(&key_b);
-    forget(&b);
+    forget(&folder_b);
     assert_eq!(
         model_in_b().as_deref(),
         Some("openai:project-model"),
@@ -410,12 +415,12 @@ fn a_folder_is_forgotten_only_when_no_agent_is_left_in_it() {
         Arc::ptr_eq(&mcp, &fleet.mcp_for(&key_b)),
         "and so do its MCP servers"
     );
-    assert!(start(&b).notices.is_empty(), "still told");
+    assert!(start(&folder_b).notices.is_empty(), "still told");
     let closing = (fleet.clone(), one.op_tx);
     bridge
         .block_on_for(limit, async move { closing.0.close(&closing.1).await })
         .unwrap();
-    forget(&b);
+    forget(&folder_b);
     assert_eq!(
         model_in_b().as_deref(),
         Some("openai:project-model"),
@@ -424,15 +429,15 @@ fn a_folder_is_forgotten_only_when_no_agent_is_left_in_it() {
 
     // The launch folder: told at the app's start, told again once its
     // workspace was closed with nothing running in it.
-    let first = start(&a);
+    let first = start(&folder_a);
     assert!(first.notices.is_empty(), "boot gave them");
     let closing = (fleet.clone(), first.op_tx);
     bridge
         .block_on_for(limit, async move { closing.0.close(&closing.1).await })
         .unwrap();
-    forget(&a);
+    forget(&folder_a);
     assert_eq!(
-        start(&a).notices.len(),
+        start(&folder_a).notices.len(),
         1,
         "a reopened launch folder is told"
     );
@@ -450,8 +455,8 @@ fn a_worktrees_folder_is_forgotten_with_its_last_agent() {
     let bridge = crate::bridge::Bridge::new().unwrap();
     let dir = tempfile::tempdir().unwrap();
     let storage = StorageDirs::at(dir.path());
-    let a = dir.path().join("a");
-    let tree = a.join(".lulu/worktrees/ab12cd34");
+    let folder_a = dir.path().join("a");
+    let tree = folder_a.join(".lulu/worktrees/ab12cd34");
     std::fs::create_dir_all(tree.join(".lulu")).unwrap();
     std::fs::write(
         tree.join(".lulu/config.yaml"),
@@ -469,7 +474,7 @@ fn a_worktrees_folder_is_forgotten_with_its_last_agent() {
         capability_mcp::McpCapability::shared(),
         Arc::clone(&saver),
         storage,
-        &a,
+        &folder_a,
     );
     let limit = Duration::from_mins(2);
     let (starter, folder) = (fleet.clone(), tree.clone());

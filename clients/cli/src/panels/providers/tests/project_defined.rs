@@ -41,7 +41,7 @@ fn a_variable_for_a_project_defined_provider_is_withheld_not_dropped() {
         setup
             .cfg
             .key_withheld(&name("Groq"))
-            .map(|w| &w.changed[..]),
+            .map(|warning| &warning.changed[..]),
         Some(&["base_url"][..]),
         "withheld in the merged view, as the loader will at the next start"
     );

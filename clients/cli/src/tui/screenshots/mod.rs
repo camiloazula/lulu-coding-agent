@@ -628,7 +628,6 @@ async fn screenshots_tour_and_stills() {
 
 #[cfg(test)]
 mod tests {
-    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
 
     /// Every symbol the TUI draws has a glyph or a primitive fallback, so a
@@ -662,8 +661,11 @@ mod tests {
         let first = record_tour().await;
         let second = record_tour().await;
         assert_eq!(first.len(), second.len());
-        for (a, b) in first.iter().zip(&second) {
-            assert_eq!(raster.render(a).into_raw(), raster.render(b).into_raw());
+        for (left, right) in first.iter().zip(&second) {
+            assert_eq!(
+                raster.render(left).into_raw(),
+                raster.render(right).into_raw()
+            );
         }
     }
 }

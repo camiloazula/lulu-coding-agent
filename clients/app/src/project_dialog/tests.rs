@@ -1,6 +1,5 @@
 //! The project dialog: creating, editing, the primary folder, refusals, and what it writes.
 
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 
 fn defined(primary: &Path, other: &Path) -> Config {
@@ -43,11 +42,11 @@ fn a_worktree_of_the_primary_is_the_primarys_dialog_even_with_no_record() {
 
 #[test]
 fn a_projects_primary_edits_its_record() {
-    let (a, b) = (Path::new("/work/lulu"), Path::new("/work/guards"));
-    let draft = Draft::of(&defined(a, b), a);
+    let (lulu, guards) = (Path::new("/work/lulu"), Path::new("/work/guards"));
+    let draft = Draft::of(&defined(lulu, guards), lulu);
     assert!(draft.editing);
     assert_eq!(draft.name, "lulu");
-    assert_eq!(draft.folders, [a.to_path_buf(), b.to_path_buf()]);
+    assert_eq!(draft.folders, [lulu.to_path_buf(), guards.to_path_buf()]);
     assert_eq!((draft.title(), draft.confirm()), ("Edit project", "Save"));
 }
 
@@ -70,9 +69,9 @@ fn the_first_folder_added_is_the_primary_and_the_rest_follow_it_once() {
     empty.add(&Config::default(), PathBuf::from("/work/c"));
     assert_eq!(empty.name, "c", "no name typed: the folder's");
 
-    let (a, b) = (Path::new("/work/lulu"), Path::new("/work/guards"));
+    let (lulu, guards) = (Path::new("/work/lulu"), Path::new("/work/guards"));
     let mut found = Draft::default();
-    found.add(&defined(a, b), a.to_path_buf());
+    found.add(&defined(lulu, guards), lulu.to_path_buf());
     assert!(found.editing, "a primary with a record edits it");
     assert_eq!(found.folders.len(), 2);
 }
@@ -108,13 +107,13 @@ fn the_primary_cannot_be_removed_and_the_others_can() {
 
 #[test]
 fn only_a_change_of_folders_changes_what_new_sessions_get() {
-    let (a, b) = (Path::new("/work/lulu"), Path::new("/work/guards"));
-    let mut renamed = Draft::of(&defined(a, b), a);
+    let (lulu, guards) = (Path::new("/work/lulu"), Path::new("/work/guards"));
+    let mut renamed = Draft::of(&defined(lulu, guards), lulu);
     renamed.name = "lulu, renamed".to_string();
     assert!(!renamed.folders_changed(), "a rename alone");
     renamed.remove(1);
     assert!(renamed.folders_changed());
-    let named = Draft::of(&Config::default(), a);
+    let named = Draft::of(&Config::default(), lulu);
     assert!(
         !named.folders_changed(),
         "naming a folder alone gives it no other folder"
@@ -167,12 +166,12 @@ fn open_project_writes_a_record_only_when_something_was_changed() {
 
     // A primary that has a record: filled in, Open's button, and written
     // only for a change.
-    let (a, b) = (Path::new("/work/lulu"), Path::new("/work/guards"));
+    let (lulu, guards) = (Path::new("/work/lulu"), Path::new("/work/guards"));
     let mut found = Draft::opening();
-    found.add(&defined(a, b), a.to_path_buf());
+    found.add(&defined(lulu, guards), lulu.to_path_buf());
     assert!(found.editing && found.opening);
     assert_eq!(found.name, "lulu");
-    assert_eq!(found.folders, [a, b]);
+    assert_eq!(found.folders, [lulu, guards]);
     assert_eq!((found.title(), found.confirm()), ("Open project", "Open"));
     assert!(!found.writes_record());
     found.remove(1);
@@ -180,5 +179,5 @@ fn open_project_writes_a_record_only_when_something_was_changed() {
 
     // Create and Edit always write.
     assert!(Draft::of(&none, Path::new("/work/x")).writes_record());
-    assert!(Draft::of(&defined(a, b), a).writes_record());
+    assert!(Draft::of(&defined(lulu, guards), lulu).writes_record());
 }

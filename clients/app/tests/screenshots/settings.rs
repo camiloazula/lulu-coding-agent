@@ -7,8 +7,6 @@
     clippy::panic,
     reason = "a test that waited in vain says what it waited for"
 )]
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use crate::Settle as _;
 use std::path::Path;
 use std::sync::Arc;

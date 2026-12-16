@@ -877,14 +877,13 @@ fn kept_lines(
 
 #[cfg(test)]
 mod tests {
-    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
 
     /// A match in a diff is marked on its row of the block, after the sign
     /// and through the four spaces a tab is drawn as.
     #[test]
     fn a_match_in_a_diff_is_marked_where_the_code_is_drawn() {
-        let t = Tokens::dark();
+        let tokens = Tokens::dark();
         let change = present::FileChange {
             path: "a.txt".to_string(),
             before: Some("keep\n\told thing\n".to_string()),
@@ -894,12 +893,12 @@ mod tests {
             &change,
             Extent::Whole,
             &gpui_kit::component::highlighter::HighlightTheme::default_dark(),
-            &t,
+            &tokens,
         );
         let lines = Content::Diff(change).lines();
         let found = detail::occurrences(lines.iter().map(|row| row.text.as_str()), "thing");
         assert_eq!(found.len(), 2, "one in the removed line, one in the added");
-        let marks = diff_marks(&lines, &block, &found, Some(1), 5, &t);
+        let marks = diff_marks(&lines, &block, &found, Some(1), 5, &tokens);
         for (row, ranges) in &marks {
             let Some(DiffRow::Line(line)) = block.rows.get(*row) else {
                 panic!("a code row");
@@ -914,18 +913,18 @@ mod tests {
         }
         assert_eq!(marks.len(), 2);
         // A match in the sign cell is not in the code.
-        assert!(diff_marks(&lines, &block, &[(found[0].0, 0)], None, 1, &t).is_empty());
+        assert!(diff_marks(&lines, &block, &[(found[0].0, 0)], None, 1, &tokens).is_empty());
     }
 
     #[test]
     fn a_match_is_marked_by_bytes_not_chars() {
-        let t = Tokens::dark();
-        let marks = marks_in("é timeout", 0, &[(0, 2)], Some(0), 7, &t);
+        let tokens = Tokens::dark();
+        let marks = marks_in("é timeout", 0, &[(0, 2)], Some(0), 7, &tokens);
         assert_eq!(marks.len(), 1);
         assert_eq!(marks[0].0, 3..10, "after the two-byte é and the space");
         assert_eq!(marks[0].1.font_weight, Some(STRONG));
-        let others = marks_in("é timeout", 0, &[(0, 2)], Some(1), 7, &t);
+        let others = marks_in("é timeout", 0, &[(0, 2)], Some(1), 7, &tokens);
         assert_eq!(others[0].1.font_weight, None, "only the current is bold");
-        assert!(marks_in("x", 1, &[(0, 0)], None, 1, &t).is_empty());
+        assert!(marks_in("x", 1, &[(0, 0)], None, 1, &tokens).is_empty());
     }
 }

@@ -773,7 +773,6 @@ fn paint(op: PaintOp, window: &mut Window) {
 
 #[cfg(test)]
 mod tests {
-    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
     use crate::theme::Tokens;
 
@@ -781,7 +780,7 @@ mod tests {
         polygon
             .iter()
             .zip(polygon.iter().cycle().skip(1))
-            .map(|(a, b)| a[0] * b[1] - b[0] * a[1])
+            .map(|(here, next)| here[0] * next[1] - next[0] * here[1])
             .sum::<f32>()
             / 2.
     }
@@ -798,8 +797,8 @@ mod tests {
             let triangles: usize = field
                 .fibres
                 .iter()
-                .filter(|f| f.depth == depth)
-                .map(|f| f.triangles(0.).len())
+                .filter(|fibre| fibre.depth == depth)
+                .map(|fibre| fibre.triangles(0.).len())
                 .sum();
             assert!(
                 built.rim[0].vertices.len() > 3 * triangles,
@@ -814,7 +813,10 @@ mod tests {
         let mut triangles = Vec::new();
         fan(&mut triangles, &body([0., 0.], 10., 0., 0.));
         assert_eq!(triangles.len(), 18);
-        let covered: f32 = triangles.iter().map(|t| signed_area(t).abs()).sum();
+        let covered: f32 = triangles
+            .iter()
+            .map(|triangle| signed_area(triangle).abs())
+            .sum();
         assert!((covered - signed_area(&body([0., 0.], 10., 0., 0.)).abs()).abs() < 0.01);
     }
 

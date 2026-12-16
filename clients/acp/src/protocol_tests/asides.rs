@@ -94,7 +94,6 @@ async fn an_aside_never_reaches_the_sessions_agent() {
 /// A server out of memory reaches the editor as the TUI's problem block
 /// (§9.10): its own title, the server's words, and the way forward.
 #[tokio::test]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn a_server_out_of_memory_reaches_the_editor_as_its_own_problem() {
     let (stop, harness) = run(
         Script::new().on(
@@ -127,7 +126,7 @@ async fn a_server_out_of_memory_reaches_the_editor_as_its_own_problem() {
     let messages: Vec<String> = client
         .updates
         .iter()
-        .filter_map(|u| match u {
+        .filter_map(|update| match update {
             SessionUpdate::AgentMessageChunk(chunk) => match &chunk.content {
                 ContentBlock::Text(text) => Some(text.text.clone()),
                 _ => None,

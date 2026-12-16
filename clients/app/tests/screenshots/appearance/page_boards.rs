@@ -157,7 +157,7 @@ fn assert_within(what: &str, got: [u8; 3], want: [u8; 3], tolerance: u8) {
     let off = got
         .iter()
         .zip(want)
-        .map(|(a, b)| a.abs_diff(b))
+        .map(|(left, right)| left.abs_diff(right))
         .max()
         .unwrap_or(0);
     assert!(

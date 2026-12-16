@@ -1,6 +1,5 @@
 //! The skills sheet: switching skills and folders, removing, reloading, filtering.
 
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use crossterm::event::{KeyCode, KeyEvent};
 
 use capability_skills::SkillsConfigExt as _;
@@ -205,8 +204,8 @@ fn ctrl_d_stops_reading_a_folder_the_user_added_after_its_question() {
     let mut cfg = Arc::new(Config::default());
     let mut global_cfg = Arc::new(Config::default());
     let writer = ConfigWriter::test_sink();
-    agent::config_writer::apply_config_change(&mut cfg, &mut global_cfg, &writer, |c| {
-        c.set_skill_folder("tools", true);
+    agent::config_writer::apply_config_change(&mut cfg, &mut global_cfg, &writer, |change| {
+        change.set_skill_folder("tools", true);
     });
     let mut panel = SkillsSheet::new(&cfg, agent::config::DEFAULT_PROFILE, workspace_dirs);
     let ctrl_d = KeyEvent::new(KeyCode::Char('d'), crossterm::event::KeyModifiers::CONTROL);

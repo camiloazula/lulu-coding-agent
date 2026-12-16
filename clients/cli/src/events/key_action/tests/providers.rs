@@ -403,7 +403,10 @@ fn waiting_renames_compose() {
     let name = |name: &str| agent::ProviderName::new(name).unwrap();
     let wait = |renames: &[(&str, &str)]| crate::app::QueuedReload {
         message: None,
-        renames: renames.iter().map(|(a, b)| (name(a), name(b))).collect(),
+        renames: renames
+            .iter()
+            .map(|(from, to)| (name(from), name(to)))
+            .collect(),
     };
     let chained = wait(&[("a", "b"), ("x", "y")]).then(wait(&[("b", "c")]));
     assert_eq!(

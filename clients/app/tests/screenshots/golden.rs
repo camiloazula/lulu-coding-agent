@@ -8,8 +8,6 @@
 //! `cargo test -p lulu-app --test screenshots -- bless` renders the boards
 //! again and writes every reference that no longer matches; read the diff
 //! before committing it.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -229,7 +227,7 @@ fn differ(actual: &RgbaImage, reference: &RgbaImage) -> Option<Difference> {
             .0
             .iter()
             .zip(other.0)
-            .any(|(a, b)| a.abs_diff(b) > tolerance)
+            .any(|(left, right)| left.abs_diff(right) > tolerance)
         {
             found.pixels += 1;
             found.from = (found.from.0.min(x), found.from.1.min(y));
@@ -249,7 +247,7 @@ fn marked(actual: &RgbaImage, reference: &RgbaImage) -> RgbaImage {
             .0
             .iter()
             .zip(other.0)
-            .any(|(a, b)| a.abs_diff(b) > tolerance)
+            .any(|(left, right)| left.abs_diff(right) > tolerance)
         {
             *pixel = image::Rgba([255, 0, 0, 255]);
         } else {

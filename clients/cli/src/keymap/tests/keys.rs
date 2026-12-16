@@ -101,7 +101,10 @@ fn the_input_prefixes_and_question_mark_act_only_on_an_empty_input() {
         ('!', Action::Shell),
         ('?', Action::Keys),
     ];
-    for state in input_states().into_iter().filter(|s| !s.commands_open) {
+    for state in input_states()
+        .into_iter()
+        .filter(|listed| !listed.commands_open)
+    {
         let keymap = Keymap::input(state);
         for (ch, action) in prefixes {
             let event = KeyEvent::new(KeyCode::Char(ch), KeyModifiers::SHIFT);
@@ -197,8 +200,16 @@ fn ctrl_o_expand_sits_before_the_history_and_the_mode() {
     );
     for state in input_states().into_iter().filter(|state| state.step) {
         let keymap = Keymap::input(state);
-        let actions: Vec<Action> = keymap.bindings().iter().map(|b| b.action).collect();
-        let at = |action| actions.iter().position(|a| *a == action);
+        let actions: Vec<Action> = keymap
+            .bindings()
+            .iter()
+            .map(|binding| binding.action)
+            .collect();
+        let at = |action| {
+            actions
+                .iter()
+                .position(|listed_action| *listed_action == action)
+        };
         let expand = at(Action::Detail).expect("shown");
         assert!(expand < at(Action::CycleMode).expect("mode"), "{state:?}");
         if let Some(history) = at(Action::History) {

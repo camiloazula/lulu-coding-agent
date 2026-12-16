@@ -1,5 +1,4 @@
 //! The neurons' tests: the field and its cells, their fibres, signals, and what wakes them.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 
 fn field() -> NeuronField {
@@ -8,26 +7,26 @@ fn field() -> NeuronField {
 
 #[test]
 fn the_same_size_gives_the_same_field() {
-    let (a, b) = (field(), field());
-    assert_eq!(a.neurons, b.neurons);
-    assert_eq!(a.fibres, b.fibres);
+    let (first, second) = (field(), field());
+    assert_eq!(first.neurons, second.neurons);
+    assert_eq!(first.fibres, second.fibres);
 }
 
 #[test]
 fn there_are_three_depths_with_five_near_cells() {
-    let f = field();
-    let at = |depth| f.neurons.iter().filter(|n| n.depth == depth).count();
+    let net = field();
+    let at = |depth| net.neurons.iter().filter(|n| n.depth == depth).count();
     assert!(at(0) > 2 * at(1), "far {} mid {}", at(0), at(1));
     assert!(at(1) > 10, "mid {}", at(1));
     assert_eq!(at(2), NEAR.len());
     // The near cells are the largest.
-    let largest_far = f
+    let largest_far = net
         .neurons
         .iter()
         .filter(|n| n.depth == 0)
         .map(|n| n.radius)
         .fold(0., f32::max);
-    let smallest_near = f
+    let smallest_near = net
         .neurons
         .iter()
         .filter(|n| n.depth == 2)
@@ -42,19 +41,27 @@ fn a_wider_window_keeps_the_cells_it_had() {
     let large = NeuronField::new(1600., 600.);
     // The far and middle cells come from their own cells of the grid: the
     // same place, the same lean and the same dendrites.
-    let same = |a: At, b: At| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-3);
+    let same = |left: At, right: At| {
+        left.iter()
+            .zip(right)
+            .all(|(left, right)| (left - right).abs() < 1e-3)
+    };
     for n in small.neurons.iter().filter(|n| n.depth < 2) {
-        let m = large
+        let twin = large
             .neurons
             .iter()
-            .find(|m| m.depth == n.depth && same(m.at, n.at))
+            .find(|twin| twin.depth == n.depth && same(twin.at, n.at))
             .unwrap_or_else(|| panic!("{:?} moved", n.at));
-        assert!((m.turn - n.turn).abs() < 1e-6);
-        assert_eq!(m.roots.len(), n.roots.len());
-        for (a, b) in n.roots.iter().zip(&m.roots) {
-            let (a, b) = (&small.fibres[*a], &large.fibres[*b]);
-            assert_eq!(a.points.len(), b.points.len());
-            assert!(a.points.iter().zip(&b.points).all(|(p, q)| same(*p, *q)));
+        assert!((twin.turn - n.turn).abs() < 1e-6);
+        assert_eq!(twin.roots.len(), n.roots.len());
+        for (left, right) in n.roots.iter().zip(&twin.roots) {
+            let (left, right) = (&small.fibres[*left], &large.fibres[*right]);
+            assert_eq!(left.points.len(), right.points.len());
+            assert!(left
+                .points
+                .iter()
+                .zip(&right.points)
+                .all(|(left_point, right_point)| same(*left_point, *right_point)));
         }
     }
 }
@@ -71,30 +78,30 @@ fn a_field_built_again_goes_on_from_the_old_ones_time() {
 
 #[test]
 fn every_cell_has_dendrites_that_thin_out_and_axons_reach_a_cell_of_its_depth() {
-    let f = field();
-    for n in &f.neurons {
+    let net = field();
+    for n in &net.neurons {
         assert!(n.roots.len() >= 3 + n.depth, "{} roots", n.roots.len());
         for &root in &n.roots {
-            let d = &f.fibres[root];
-            assert!(!d.is_axon());
-            assert!(d.widths[0] > *d.widths.last().unwrap());
-            assert!(d
+            let dendrite = &net.fibres[root];
+            assert!(!dendrite.is_axon());
+            assert!(dendrite.widths[0] > *dendrite.widths.last().unwrap());
+            assert!(dendrite
                 .widths
                 .iter()
-                .all(|w| *w >= DEPTHS[n.depth].thinnest - 1e-4));
-            assert_eq!(d.points.len(), d.widths.len());
-            assert_eq!(d.points.len(), d.along.len());
+                .all(|width| *width >= DEPTHS[n.depth].thinnest - 1e-4));
+            assert_eq!(dendrite.points.len(), dendrite.widths.len());
+            assert_eq!(dendrite.points.len(), dendrite.along.len());
         }
         for &axon in &n.axons {
-            let a = &f.fibres[axon];
-            let to = a.to.unwrap();
-            assert_eq!(f.neurons[to].depth, n.depth);
-            assert!(a.length() > n.radius);
+            let axon_fibre = &net.fibres[axon];
+            let to = axon_fibre.to.unwrap();
+            assert_eq!(net.neurons[to].depth, n.depth);
+            assert!(axon_fibre.length() > n.radius);
         }
     }
-    assert!(f.neurons.iter().map(|n| n.axons.len()).sum::<usize>() > f.neurons.len() / 2);
+    assert!(net.neurons.iter().map(|n| n.axons.len()).sum::<usize>() > net.neurons.len() / 2);
     assert!(
-        f.fibres.iter().any(|fibre| !fibre.branches.is_empty()),
+        net.fibres.iter().any(|fibre| !fibre.branches.is_empty()),
         "some dendrites fork"
     );
 }
@@ -116,7 +123,7 @@ fn an_outline_goes_round_the_fibre_and_stops_where_it_is_too_thin() {
     // The first side is the left of the way out (y up the screen is
     // negative), the end cap passes beyond the last point.
     assert_eq!(outline[0], [0., 4.]);
-    assert!(outline[4..7].iter().any(|p| p[0] > 30.5));
+    assert!(outline[4..7].iter().any(|point| point[0] > 30.5));
     assert_eq!(outline[7], [30., -1.]);
     // Inset by 1.5 the last point is too thin and is left out.
     assert_eq!(fibre.outline(1.5).len(), 3 * 2 + 3 * 2);
@@ -127,15 +134,16 @@ fn an_outline_goes_round_the_fibre_and_stops_where_it_is_too_thin() {
     // its two ends).
     let triangles = fibre.triangles(0.);
     assert_eq!(triangles.len(), 3 * 2 + 3 * 2);
-    let area = |p: &[At]| {
-        p.iter()
-            .zip(p.iter().cycle().skip(1))
-            .map(|(a, b)| a[0] * b[1] - b[0] * a[1])
+    let area = |polygon: &[At]| {
+        polygon
+            .iter()
+            .zip(polygon.iter().cycle().skip(1))
+            .map(|(here, next)| here[0] * next[1] - next[0] * here[1])
             .sum::<f32>()
             .abs()
             / 2.
     };
-    let covered: f32 = triangles.iter().map(|t| area(t)).sum();
+    let covered: f32 = triangles.iter().map(|triangle| area(triangle)).sum();
     assert!(
         (covered - area(&fibre.outline(0.))).abs() < 0.01,
         "{covered}"
@@ -145,8 +153,8 @@ fn an_outline_goes_round_the_fibre_and_stops_where_it_is_too_thin() {
 
 #[test]
 fn a_point_along_a_fibre_is_between_its_points() {
-    let f = field();
-    let fibre = f.fibres.iter().find(|fibre| fibre.is_axon()).unwrap();
+    let net = field();
+    let fibre = net.fibres.iter().find(|fibre| fibre.is_axon()).unwrap();
     assert_eq!(fibre.point_at(0.), fibre.points[0]);
     assert_eq!(
         fibre.point_at(fibre.length() + 5.),
@@ -156,107 +164,114 @@ fn a_point_along_a_fibre_is_between_its_points() {
     let near = fibre
         .points
         .iter()
-        .map(|p| (p[0] - half[0]).hypot(p[1] - half[1]))
+        .map(|point| (point[0] - half[0]).hypot(point[1] - half[1]))
         .fold(f32::MAX, f32::min);
     assert!(near < 13., "{near}");
 }
 
 #[test]
 fn a_cell_that_fires_sends_signals_down_its_axons_and_rests() {
-    let mut f = field();
-    let at = f.neurons.iter().position(|n| !n.axons.is_empty()).unwrap();
-    f.fire(at, 1., false);
-    assert!((f.neurons[at].lit - 1.).abs() < 1e-6);
-    assert!(f.neurons[at].rest > 0.);
-    f.step(0.001);
-    assert!(!f.pulses.is_empty());
-    let count = f.pulses.len();
+    let mut net = field();
+    let at = net
+        .neurons
+        .iter()
+        .position(|n| !n.axons.is_empty())
+        .unwrap();
+    net.fire(at, 1., false);
+    assert!((net.neurons[at].lit - 1.).abs() < 1e-6);
+    assert!(net.neurons[at].rest > 0.);
+    net.step(0.001);
+    assert!(!net.pulses.is_empty());
+    let count = net.pulses.len();
     // Resting, it lights again but sends nothing.
-    f.fire(at, 1., false);
-    f.step(0.001);
-    assert!(f.pulses.len() <= count + 1, "only a cell firing on its own");
+    net.fire(at, 1., false);
+    net.step(0.001);
+    assert!(
+        net.pulses.len() <= count + 1,
+        "only a cell firing on its own"
+    );
 }
 
 #[test]
 fn a_weak_signal_lights_a_cell_without_firing_it() {
-    let mut f = field();
-    f.fire(3, THRESHOLD / 2., false);
-    assert!(f.neurons[3].lit > 0.);
-    assert!(f.neurons[3].rest <= 0.);
+    let mut net = field();
+    net.fire(3, THRESHOLD / 2., false);
+    assert!(net.neurons[3].lit > 0.);
+    assert!(net.neurons[3].rest <= 0.);
 }
 
 #[test]
 fn a_signal_down_an_axon_reaches_the_next_cell_and_lights_it() {
-    let mut f = field();
-    let (from, axon) = f
+    let mut net = field();
+    let (from, axon) = net
         .neurons
         .iter()
         .enumerate()
         .find_map(|(at, n)| n.axons.first().map(|&axon| (at, axon)))
         .unwrap();
-    let to = f.fibres[axon].to.unwrap();
+    let to = net.fibres[axon].to.unwrap();
     // No cell fires on its own in this test.
-    f.next = f32::MAX;
-    f.pulses.push(Pulse {
+    net.next = f32::MAX;
+    net.pulses.push(Pulse {
         fibre: axon,
         at: 0.,
         strength: 1.,
-        speed: f.fibres[axon].length() * 10.,
+        speed: net.fibres[axon].length() * 10.,
     });
-    assert!(f.neurons[to].lit < 1e-6 || from == to);
-    f.step(0.11);
-    assert!(f.neurons[to].lit > 0.5, "{}", f.neurons[to].lit);
-    assert!(f.fibres[axon].heat > 0.5);
+    assert!(net.neurons[to].lit < 1e-6 || from == to);
+    net.step(0.11);
+    assert!(net.neurons[to].lit > 0.5, "{}", net.neurons[to].lit);
+    assert!(net.fibres[axon].heat > 0.5);
 }
 
 #[test]
 fn a_signal_at_the_end_of_a_dendrite_flashes_and_fades() {
-    let mut f = field();
-    f.next = f32::MAX;
-    let root = f.neurons[0].roots[0];
-    f.pulses.push(Pulse {
+    let mut net = field();
+    net.next = f32::MAX;
+    let root = net.neurons[0].roots[0];
+    net.pulses.push(Pulse {
         fibre: root,
         at: 0.,
         strength: 1.,
-        speed: f.fibres[root].length() * 10.,
+        speed: net.fibres[root].length() * 10.,
     });
-    f.step(0.11);
-    assert_eq!(f.sparks.len(), 1);
+    net.step(0.11);
+    assert_eq!(net.sparks.len(), 1);
     for _ in 0..200 {
-        f.step(0.05);
+        net.step(0.05);
     }
-    assert!(f.sparks.is_empty());
-    assert!(f.fibres[root].heat < 0.01);
+    assert!(net.sparks.is_empty());
+    assert!(net.fibres[root].heat < 0.01);
 }
 
 #[test]
 fn signals_are_capped() {
-    let mut f = field();
-    f.next = f32::MAX;
-    for at in 0..f.neurons.len() {
-        f.fire(at, 1., false);
+    let mut net = field();
+    net.next = f32::MAX;
+    for at in 0..net.neurons.len() {
+        net.fire(at, 1., false);
     }
-    f.step(0.001);
-    assert!(f.pulses.len() <= BUSY);
+    net.step(0.001);
+    assert!(net.pulses.len() <= BUSY);
 }
 
 #[test]
 fn the_pointer_wakes_the_cell_it_passes_and_only_one_near_it() {
-    let mut f = field();
-    let at = f.neurons[10].at;
-    let woken = f.nearest(at, REACH).unwrap();
-    assert!(f.poke(at));
-    assert!(f.neurons[woken].lit > 0.8);
-    assert!(!f.poke(at), "it rests");
-    assert!(!f.poke([-5_000., -5_000.]), "nothing is near");
+    let mut net = field();
+    let at = net.neurons[10].at;
+    let woken = net.nearest(at, REACH).unwrap();
+    assert!(net.poke(at));
+    assert!(net.neurons[woken].lit > 0.8);
+    assert!(!net.poke(at), "it rests");
+    assert!(!net.poke([-5_000., -5_000.]), "nothing is near");
 }
 
 #[test]
 fn a_key_typed_lights_a_cell_near_a_side_of_the_composer() {
-    let mut f = field();
-    let (middle, half) = ([f.width / 2., f.height / 2. - 48.], 380.);
-    f.typed(middle, half);
-    let lit: Vec<&Neuron> = f.neurons.iter().filter(|n| n.lit > 0.).collect();
+    let mut net = field();
+    let (middle, half) = ([net.width / 2., net.height / 2. - 48.], 380.);
+    net.typed(middle, half);
+    let lit: Vec<&Neuron> = net.neurons.iter().filter(|n| n.lit > 0.).collect();
     assert_eq!(lit.len(), 1);
     // Within reach of the height of the composer, never far above or below.
     assert!(
@@ -265,15 +280,15 @@ fn a_key_typed_lights_a_cell_near_a_side_of_the_composer() {
         lit[0].at
     );
     // Many keys: both sides are used.
-    let mut g = field();
+    let mut other_net = field();
     for _ in 0..60 {
-        g.typed(middle, half);
+        other_net.typed(middle, half);
     }
-    let left = g
+    let left = other_net
         .neurons
         .iter()
         .any(|n| n.lit > 0. && n.at[0] < middle[0] - 100.);
-    let right = g
+    let right = other_net
         .neurons
         .iter()
         .any(|n| n.lit > 0. && n.at[0] > middle[0] + 100.);
@@ -282,28 +297,28 @@ fn a_key_typed_lights_a_cell_near_a_side_of_the_composer() {
 
 #[test]
 fn a_still_field_has_every_sixth_cell_lit() {
-    let mut f = field();
-    f.still();
-    let lit = f.neurons.iter().filter(|n| n.lit > 0.).count();
-    assert_eq!(lit, f.neurons.len().div_ceil(6));
+    let mut net = field();
+    net.still();
+    let lit = net.neurons.iter().filter(|n| n.lit > 0.).count();
+    assert_eq!(lit, net.neurons.len().div_ceil(6));
 }
 
 #[test]
 fn the_depths_drift_by_their_own_amounts() {
-    let mut f = field();
-    f.step(10.);
-    for (depth, d) in DEPTHS.iter().enumerate() {
-        let [x, y] = f.drift(depth);
-        assert!(x.abs() <= d.drift && y.abs() <= d.drift);
+    let mut net = field();
+    net.step(10.);
+    for (depth, limits) in DEPTHS.iter().enumerate() {
+        let [x, y] = net.drift(depth);
+        assert!(x.abs() <= limits.drift && y.abs() <= limits.drift);
     }
-    assert!(f.drift(2)[0].abs() > 0. || f.drift(2)[1].abs() > 0.);
+    assert!(net.drift(2)[0].abs() > 0. || net.drift(2)[1].abs() > 0.);
 }
 
 #[test]
 fn left_alone_cells_fire_on_their_own() {
-    let mut f = field();
+    let mut net = field();
     for _ in 0..60 {
-        f.step(1. / 30.);
+        net.step(1. / 30.);
     }
-    assert!(f.neurons.iter().any(|n| n.lit > 0.));
+    assert!(net.neurons.iter().any(|n| n.lit > 0.));
 }

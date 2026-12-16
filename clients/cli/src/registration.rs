@@ -81,7 +81,6 @@ pub(crate) fn label_of(name: &str, args: &serde_json::Value) -> agent::ToolLabel
 
 #[cfg(test)]
 mod tests {
-    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
 
     /// Every key in `schema` (at any depth) that a model has no use for.
@@ -104,7 +103,7 @@ mod tests {
                         });
                     let optional_union = key == "type"
                         && value.as_array().is_some_and(|types| {
-                            types.len() == 2 && types.iter().any(|t| t == "null")
+                            types.len() == 2 && types.iter().any(|kind| kind == "null")
                         });
                     if numeric_format || optional_union {
                         found.push(here.clone());

@@ -1,5 +1,4 @@
 //! The conversation's tests: streamed answers, steps, questions, saved turns and images.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use agent::turn::ToolStatus;
 use agent::AgentErrorSource;
 
@@ -171,10 +170,10 @@ fn the_trace_draws_this_sessions_settings_only() {
     conversation.apply(&kept("theirs", None));
     assert!(settings_drawn(&conversation).is_empty(), "still not theirs");
 
-    // On a model of provider `a`: a kept effort for `b` is not this
-    // session's, one for `a` is.
-    let a = agent::ProviderName::new("a").expect("a name");
-    conversation.follow(Some("mine"), Some(&a));
+    // On a model of provider `provider_a`: a kept effort for `b` is not this
+    // session's, one for `provider_a` is.
+    let provider_a = agent::ProviderName::new("a").expect("a name");
+    conversation.follow(Some("mine"), Some(&provider_a));
     conversation.apply(&kept("mine", Some("b")));
     conversation.apply(&kept("mine", Some("a")));
     assert_eq!(settings_drawn(&conversation), ["Effort kept"]);
@@ -609,7 +608,10 @@ fn a_question_asked_before_its_step_starts_survives_the_start() {
     conversation.apply(&ask("c", "src/lib.rs"));
     conversation.apply(&step("c"));
     assert_eq!(
-        conversation.question.as_ref().map(|q| q.approval_id),
+        conversation
+            .question
+            .as_ref()
+            .map(|question| question.approval_id),
         Some(1)
     );
     assert_eq!(conversation.waiting.as_deref(), Some("Read src/lib.rs"));

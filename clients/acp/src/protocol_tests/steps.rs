@@ -287,7 +287,6 @@ async fn a_clamped_bash_step_ends_as_a_whole_one_does() {
 /// A replayed step ends as a live one does, with its size and no time: a
 /// read titled `Read a.rs · 3 lines`, an edit with the same diff.
 #[tokio::test]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn a_replayed_step_ends_as_a_live_one() {
     let (cwd, harness) = run(
         Script::new(),
@@ -323,12 +322,12 @@ async fn a_replayed_step_ends_as_a_live_one() {
                 .store
                 .reserve_session_id(&cwd)
                 .await
-                .map_err(|e| util::internal_error(e.to_string()))?;
+                .map_err(|error| util::internal_error(error.to_string()))?;
             harness
                 .store
                 .save_transcript(&id, &messages, "openai:alpha", &cwd.to_string_lossy())
                 .await
-                .map_err(|e| util::internal_error(e.to_string()))?;
+                .map_err(|error| util::internal_error(error.to_string()))?;
             cx.send_request(InitializeRequest::new(ProtocolVersion::LATEST))
                 .block_task()
                 .await?;

@@ -4,8 +4,6 @@
 //! not in front announced, and its Allow once and Deny reaching that session's
 //! agent (a stand-in for it, and then the real one: two sessions in two
 //! workspaces running a turn each at once against a loopback fake model).
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use crate::Settle as _;
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};

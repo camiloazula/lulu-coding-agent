@@ -38,8 +38,6 @@
     clippy::panic,
     reason = "test setup and I/O helpers: a failed step should fail the test loudly"
 )]
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 mod common;
 
 use std::path::Path;
@@ -327,7 +325,7 @@ impl Engine {
         let body = body.to_string();
         let mut socket = tokio::net::TcpStream::connect(&self.authority)
             .await
-            .unwrap_or_else(|e| panic!("connect to {}: {e}", self.authority));
+            .unwrap_or_else(|error| panic!("connect to {}: {error}", self.authority));
         let head = format!(
             "POST {}/{route} HTTP/1.1\r\nhost: {}\r\ncontent-type: application/json\r\n\
              content-length: {}\r\nconnection: close\r\n\r\n",
@@ -347,7 +345,7 @@ impl Engine {
         let (_, answer) = rest.split_once("\r\n\r\n").expect("a body");
         serde_json::from_str(answer.trim())
             .or_else(|_| serde_json::from_str(&dechunk(answer)))
-            .unwrap_or_else(|e| panic!("the answer is JSON ({e}): {answer}"))
+            .unwrap_or_else(|error| panic!("the answer is JSON ({error}): {answer}"))
     }
 }
 

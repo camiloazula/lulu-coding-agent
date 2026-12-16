@@ -27,7 +27,7 @@ pub(crate) fn every_way_in_keeps_one_selection(mut cx: HeadlessAppContext) {
     cx.update(lulu_app::keymap::bind);
     // A page's row, then Changes beside the plane.
     let (handle, session_view) = fan_sized(&mut cx, 1440., 1080.);
-    let (you, first, b) = (
+    let (you, first, node_b) = (
         node_of(&mut cx, &session_view, |node| {
             matches!(node.kind, NodeKind::You)
         }),
@@ -38,7 +38,7 @@ pub(crate) fn every_way_in_keeps_one_selection(mut cx: HeadlessAppContext) {
     click(&mut cx, handle, ("pane-call", 1usize));
     assert_eq!(
         one_selection(&mut cx, &session_view).node,
-        b,
+        node_b,
         "the row's call"
     );
     click(&mut cx, handle, card(you));
@@ -63,7 +63,7 @@ pub(crate) fn every_way_in_keeps_one_selection(mut cx: HeadlessAppContext) {
     );
     // Reopening after the choice was cleared (the middle call: the run is
     // under the pane beside the plane).
-    click(&mut cx, handle, card(b));
+    click(&mut cx, handle, card(node_b));
     press_key(&mut cx, handle, "escape");
     press_key(&mut cx, handle, "escape");
     assert_eq!(chosen(&mut cx, &session_view), None, "the choice cleared");
@@ -71,7 +71,7 @@ pub(crate) fn every_way_in_keeps_one_selection(mut cx: HeadlessAppContext) {
     cx.update(|cx| assert!(session_view.read(cx).pane_open()));
     assert_eq!(
         one_selection(&mut cx, &session_view).node,
-        b,
+        node_b,
         "chosen again"
     );
 
@@ -85,9 +85,9 @@ pub(crate) fn every_way_in_keeps_one_selection(mut cx: HeadlessAppContext) {
         beats.push(Beat::Events(vec![read(id, &format!("src/{id}.rs"))]));
     }
     let (handle, session_view) = trace_of(&mut cx, 1440., "read them all", beats);
-    let a = node_of(&mut cx, &session_view, call("a"));
-    click(&mut cx, handle, card(a));
-    assert_eq!(one_selection(&mut cx, &session_view).node, a);
+    let node_a = node_of(&mut cx, &session_view, call("a"));
+    click(&mut cx, handle, card(node_a));
+    assert_eq!(one_selection(&mut cx, &session_view).node, node_a);
     play(
         &mut cx,
         handle,
@@ -100,7 +100,11 @@ pub(crate) fn every_way_in_keeps_one_selection(mut cx: HeadlessAppContext) {
     });
     assert_eq!(pane_step(&mut cx, &session_view), Some(call_key(0, "a")));
     let stop = one_selection(&mut cx, &session_view);
-    assert_eq!((stop.node, stop.drawn_as), (a, fold), "the fold chosen");
+    assert_eq!(
+        (stop.node, stop.drawn_as),
+        (node_a, fold),
+        "the fold chosen"
+    );
 
     // Far: the arrows show each turn's end, then the running turn's page
     // (no call id said twice: a call is known by its id alone).

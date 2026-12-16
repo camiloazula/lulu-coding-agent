@@ -4,8 +4,6 @@
 //! the window sends it.
 
 #![expect(clippy::unwrap_used, reason = "a test fails by panicking")]
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -195,21 +193,23 @@ impl Window {
 
 #[gpui::test]
 fn the_list_follows_what_the_agent_tells_and_is_asked_for_once(cx: &mut TestAppContext) {
-    let w = open(cx, vec![file("a.rs", 1)], None);
+    let window = open(cx, vec![file("a.rs", 1)], None);
     cx.update(|cx| {
-        w.session_view.update(cx, |session_view, _| {
+        window.session_view.update(cx, |session_view, _| {
             session_view.set_sessions(Vec::new(), Some("s1".into()));
         });
     });
     // Knowing its session, the window watches it and reads the list, once.
-    w.apply(cx, vec![AgentEvent::TurnIdle]);
-    w.settle(cx, "the first read", |w, cx| w.paths(cx) == ["a.rs"]);
-    let asked = &w.asked;
+    window.apply(cx, vec![AgentEvent::TurnIdle]);
+    window.settle(cx, "the first read", |window, cx| {
+        window.paths(cx) == ["a.rs"]
+    });
+    let asked = &window.asked;
     assert_eq!(asked.watches.load(Ordering::SeqCst), 1);
     assert_eq!(asked.working_sets.load(Ordering::SeqCst), 1);
 
     // A turn writes, a revert puts a file back: the rows move on the events.
-    w.apply(
+    window.apply(
         cx,
         vec![
             told("s1", "b.rs", Some(file("b.rs", 4))),
@@ -223,34 +223,34 @@ fn the_list_follows_what_the_agent_tells_and_is_asked_for_once(cx: &mut TestAppC
         ],
     );
     assert_eq!(
-        w.paths(cx),
+        window.paths(cx),
         ["a.rs", "c/d.rs", "c.rs"],
         "the record's order: a folder's files before a file named like it"
     );
     cx.update(|cx| {
-        let session_view = w.session_view.read(cx);
+        let session_view = window.session_view.read(cx);
         assert_eq!(session_view.files_changed, 3, "the footer counts the rows");
         assert_eq!(session_view.change_rows()[0].added, 2, "a row is replaced");
     });
-    w.apply(cx, vec![told("s1", "a.rs", None)]);
-    assert_eq!(w.paths(cx), ["c/d.rs", "c.rs"]);
+    window.apply(cx, vec![told("s1", "a.rs", None)]);
+    assert_eq!(window.paths(cx), ["c/d.rs", "c.rs"]);
 
     // Nothing asked the record again, however many turns and events passed.
-    w.apply(cx, vec![AgentEvent::TurnIdle]);
+    window.apply(cx, vec![AgentEvent::TurnIdle]);
     settle(cx);
     assert_eq!(asked.working_sets.load(Ordering::SeqCst), 1, "no polling");
     assert_eq!(asked.watches.load(Ordering::SeqCst), 1);
 
     // Opening the tab is a cold read (a file may have changed under the
     // editor), and only that.
-    w.open_changes(cx);
-    w.settle(cx, "the cold read", |w, _| {
-        w.asked.working_sets.load(Ordering::SeqCst) == 2
+    window.open_changes(cx);
+    window.settle(cx, "the cold read", |window, _| {
+        window.asked.working_sets.load(Ordering::SeqCst) == 2
     });
-    w.apply(cx, vec![told("s1", "e.rs", Some(file("e.rs", 1)))]);
+    window.apply(cx, vec![told("s1", "e.rs", Some(file("e.rs", 1)))]);
     settle(cx);
     assert_eq!(asked.working_sets.load(Ordering::SeqCst), 2);
-    assert!(w.paths(cx).contains(&"e.rs".to_string()));
+    assert!(window.paths(cx).contains(&"e.rs".to_string()));
 }
 
 /// The read answers as of when it was taken: what was told while it was out
@@ -258,48 +258,53 @@ fn the_list_follows_what_the_agent_tells_and_is_asked_for_once(cx: &mut TestAppC
 #[gpui::test]
 fn a_change_heard_while_the_list_is_being_read_is_not_lost(cx: &mut TestAppContext) {
     let (release, gate) = tokio::sync::oneshot::channel();
-    let w = open(cx, vec![file("a.rs", 1)], Some(gate));
+    let window = open(cx, vec![file("a.rs", 1)], Some(gate));
     cx.update(|cx| {
-        w.session_view.update(cx, |session_view, _| {
+        window.session_view.update(cx, |session_view, _| {
             session_view.set_sessions(Vec::new(), Some("s1".into()));
         });
     });
-    w.apply(cx, vec![AgentEvent::TurnIdle]);
-    w.settle(cx, "the read to be taken", |w, _| {
-        w.asked.working_sets.load(Ordering::SeqCst) == 1
+    window.apply(cx, vec![AgentEvent::TurnIdle]);
+    window.settle(cx, "the read to be taken", |window, _| {
+        window.asked.working_sets.load(Ordering::SeqCst) == 1
     });
     // While the list is out, a write is told.
-    w.apply(cx, vec![told("s1", "b.rs", Some(file("b.rs", 3)))]);
-    assert_eq!(w.paths(cx), ["b.rs"]);
+    window.apply(cx, vec![told("s1", "b.rs", Some(file("b.rs", 3)))]);
+    assert_eq!(window.paths(cx), ["b.rs"]);
     release.send(()).unwrap();
     // The agent answers from its own thread; the test scheduler must not be
     // running when it wakes the window.
     std::thread::sleep(Duration::from_millis(200));
-    w.settle(cx, "the read to be shown", |w, cx| w.paths(cx).len() == 2);
-    assert_eq!(w.paths(cx), ["a.rs", "b.rs"]);
+    window.settle(cx, "the read to be shown", |window, cx| {
+        window.paths(cx).len() == 2
+    });
+    assert_eq!(window.paths(cx), ["a.rs", "b.rs"]);
 }
 
 /// The record hears of its tools' writes, not of what a `bash` run did to a
 /// file: only a turn that ran one is followed by a cold read.
 #[gpui::test]
 fn a_turn_that_ran_bash_is_followed_by_one_cold_read(cx: &mut TestAppContext) {
-    let w = open(cx, vec![file("a.rs", 1)], None);
+    let window = open(cx, vec![file("a.rs", 1)], None);
     cx.update(|cx| {
-        w.session_view.update(cx, |session_view, _| {
+        window.session_view.update(cx, |session_view, _| {
             session_view.set_sessions(Vec::new(), Some("s1".into()));
         });
     });
-    w.apply(cx, vec![AgentEvent::TurnIdle]);
-    w.settle(cx, "the first read", |w, cx| w.paths(cx) == ["a.rs"]);
-    let reads = || w.asked.working_sets.load(Ordering::SeqCst);
+    window.apply(cx, vec![AgentEvent::TurnIdle]);
+    window.settle(cx, "the first read", |window, cx| {
+        window.paths(cx) == ["a.rs"]
+    });
+    let reads = || window.asked.working_sets.load(Ordering::SeqCst);
     assert_eq!(reads(), 1);
 
     let turn = |cx: &mut TestAppContext, tool: &str| {
         cx.update(|cx| {
-            w.session_view
+            window
+                .session_view
                 .update(cx, |session_view, cx| session_view.begin_turn("go", cx));
         });
-        w.apply(
+        window.apply(
             cx,
             vec![
                 AgentEvent::ToolStart {
@@ -329,7 +334,7 @@ fn a_turn_that_ran_bash_is_followed_by_one_cold_read(cx: &mut TestAppContext) {
     assert_eq!(reads(), 1, "a write is heard, not read");
 
     turn(cx, "bash");
-    w.settle(cx, "the cold read", |w, _| {
-        w.asked.working_sets.load(Ordering::SeqCst) == 2
+    window.settle(cx, "the cold read", |window, _| {
+        window.asked.working_sets.load(Ordering::SeqCst) == 2
     });
 }

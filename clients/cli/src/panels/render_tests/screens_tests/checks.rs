@@ -53,11 +53,10 @@ fn blank_solid_cells(screen: Screen, buffer: &Buffer, colour: &Buffer) -> Buffer
 /// with colour: see [`blank_solid_cells`]), it paints only its theme's tokens (nothing
 /// under `NO_COLOR`), and the cursor is where dark left it.
 #[test]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn every_screen_matches_its_golden_in_every_theme() {
     for screen in Screen::ALL {
         let golden = std::fs::read_to_string(screen.golden())
-            .unwrap_or_else(|e| panic!("{}: {e}; bless the goldens", screen.as_str()));
+            .unwrap_or_else(|error| panic!("{}: {error}; bless the goldens", screen.as_str()));
         let (colour, cursor) = with_theme(Theme::default(), || screen.draw());
         for (mode, depth) in [
             (Background::Dark, Depth::TrueColor),
@@ -93,7 +92,6 @@ fn every_screen_matches_its_golden_in_every_theme() {
 /// carry the same modifiers, and the mockup's marked cells are in their
 /// tokens.
 #[test]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn every_screen_draws_the_same_roles_in_dark_and_light() {
     let dark = Theme::default();
     let light = Theme::new(Background::Light, Depth::TrueColor, DiffPalette::Standard);
@@ -101,15 +99,17 @@ fn every_screen_draws_the_same_roles_in_dark_and_light() {
     for screen in Screen::ALL {
         let (dark_buffer, _) = with_theme(dark, || screen.draw());
         let (light_buffer, _) = with_theme(light, || screen.draw());
-        for (at, (d, l)) in dark_buffer
+        for (at, (dark_cell, light_cell)) in dark_buffer
             .content()
             .iter()
             .zip(light_buffer.content())
             .enumerate()
         {
             let case = format!("{} cell {at} {:?}", screen.as_str(), dark_buffer.pos_of(at));
-            assert_eq!(d.modifier, l.modifier, "{case}");
-            for (dark_colour, light_colour) in [(d.fg, l.fg), (d.bg, l.bg)] {
+            assert_eq!(dark_cell.modifier, light_cell.modifier, "{case}");
+            for (dark_colour, light_colour) in
+                [(dark_cell.fg, light_cell.fg), (dark_cell.bg, light_cell.bg)]
+            {
                 let (dark_roles, light_roles) =
                     (roles(&dark, dark_colour), roles(&light, light_colour));
                 let same = if dark_roles.is_empty() {

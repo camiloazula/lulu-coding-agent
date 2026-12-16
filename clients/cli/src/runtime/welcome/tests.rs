@@ -1,6 +1,4 @@
 //! The welcome block's facts and rows (§9.16).
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use std::sync::Arc;
 
 use super::*;
@@ -106,7 +104,7 @@ fn both_neurons() -> [Welcome; 2] {
 /// with its separator, and with none there is no row.
 #[test]
 fn the_facts_row_leaves_out_what_is_missing() {
-    let t = theme();
+    let current_theme = theme();
     let case = |branch: Option<&str>, languages: &[&str], guide: &[&str]| {
         let welcome = Welcome {
             branch: branch.map(str::to_string),
@@ -150,10 +148,10 @@ fn the_facts_row_leaves_out_what_is_missing() {
             .style
             .fg
     };
-    assert_eq!(colour("main"), Some(t.text));
-    assert_eq!(colour("Rust"), Some(t.hint));
-    assert_eq!(colour("CLAUDE.md"), Some(t.hint));
-    assert_eq!(colour("  ·  "), Some(t.hint));
+    assert_eq!(colour("main"), Some(current_theme.text));
+    assert_eq!(colour("Rust"), Some(current_theme.hint));
+    assert_eq!(colour("CLAUDE.md"), Some(current_theme.hint));
+    assert_eq!(colour("  ·  "), Some(current_theme.hint));
 }
 
 /// A facts row too long for the details is cut at its end with `…`, two

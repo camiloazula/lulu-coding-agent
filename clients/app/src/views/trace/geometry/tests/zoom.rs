@@ -84,8 +84,8 @@ fn a_turn_at_far_is_one_block_and_at_mid_a_short_one() {
 #[test]
 fn only_what_meets_the_view_is_shown() {
     let trace = of((1..=10).map(|n| column(n, 6)).collect());
-    let m = m();
-    let plane = lay_out(&trace, &m);
+    let metrics = default_metrics();
+    let plane = lay_out(&trace, &metrics);
     let view = Viewport {
         width: 800.,
         height: 600.,
@@ -93,7 +93,7 @@ fn only_what_meets_the_view_is_shown() {
     let third = plane.frames[3].rect;
     let pan = Pan {
         x: 0.,
-        y: -(third.y + m.frame_top),
+        y: -(third.y + metrics.frame_top),
     };
     let shown = plane.shown(visible(pan, view), 0.);
     assert!(shown.frames.contains(&3), "{shown:?}");
@@ -128,8 +128,8 @@ fn only_what_meets_the_view_is_shown() {
 /// last.
 #[test]
 fn the_frame_at_a_place_is_the_nearest() {
-    let m = m();
-    let plane = lay_out(&of(vec![column(1, 2), column(2, 2)]), &m);
+    let metrics = default_metrics();
+    let plane = lay_out(&of(vec![column(1, 2), column(2, 2)]), &metrics);
     let (first, second) = (plane.frames[0].rect, plane.frames[1].rect);
     assert_eq!(plane.frame_at(first.y + 10.), Some(0));
     assert_eq!(plane.frame_at(first.bottom() + 2.), Some(0));
@@ -239,8 +239,8 @@ fn fit_takes_near_when_the_turn_fits_else_mid() {
 /// out of view either way, and nothing moved when it is in view.
 #[test]
 fn following_now_brings_the_newest_into_view() {
-    let m = m();
-    let plane = lay_out(&of(vec![column(1, 12)]), &m);
+    let metrics = default_metrics();
+    let plane = lay_out(&of(vec![column(1, 12)]), &metrics);
     let view = Viewport {
         width: 800.,
         height: 600.,
@@ -248,18 +248,18 @@ fn following_now_brings_the_newest_into_view() {
     let foot = plane.foot().unwrap();
     let at_top = Pan { x: 40., y: 0. };
     assert!(!newest_in_view(at_top, &plane, view));
-    let now = follow_now(at_top, &plane, &m, view);
+    let now = follow_now(at_top, &plane, &metrics, view);
     assert!(newest_in_view(now, &plane, view));
-    assert_eq!(foot + now.y, view.height - m.frame_pad);
+    assert_eq!(foot + now.y, view.height - metrics.frame_pad);
     assert_eq!(now.x, 0.);
     let past = Pan {
         x: 0.,
         y: -foot - 300.,
     };
     assert!(newest_in_view(
-        follow_now(past, &plane, &m, view),
+        follow_now(past, &plane, &metrics, view),
         &plane,
         view
     ));
-    assert_eq!(follow_now(now, &plane, &m, view), now);
+    assert_eq!(follow_now(now, &plane, &metrics, view), now);
 }

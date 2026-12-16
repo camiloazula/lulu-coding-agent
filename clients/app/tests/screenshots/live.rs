@@ -3,8 +3,6 @@
 //! loopback fake, the window typed into and its send button clicked, and the
 //! streamed answer waited for. Then the render goes to
 //! `target/screenshots/app-live-turn.png`.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use crate::Settle as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -145,7 +143,7 @@ async fn read_request(socket: &mut tokio::net::TcpStream) -> Option<(String, Str
             return None;
         }
         raw.extend_from_slice(&buf[..n]);
-        let Some(end) = raw.windows(4).position(|w| w == b"\r\n\r\n") else {
+        let Some(end) = raw.windows(4).position(|window| window == b"\r\n\r\n") else {
             continue;
         };
         let head = String::from_utf8_lossy(&raw[..end]).into_owned();

@@ -66,14 +66,13 @@ async fn the_editors_session_list_puts_pinned_sessions_first() {
 }
 
 /// A session saved in `cwd`, as the agent saves one.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn saved_in(harness: &Harness, cwd: &Path) -> Result<String> {
-    std::fs::create_dir_all(cwd).map_err(|e| util::internal_error(e.to_string()))?;
+    std::fs::create_dir_all(cwd).map_err(|error| util::internal_error(error.to_string()))?;
     let id = harness
         .store
         .reserve_session_id(cwd)
         .await
-        .map_err(|e| util::internal_error(e.to_string()))?;
+        .map_err(|error| util::internal_error(error.to_string()))?;
     harness
         .store
         .save_transcript(
@@ -83,7 +82,7 @@ async fn saved_in(harness: &Harness, cwd: &Path) -> Result<String> {
             &cwd.to_string_lossy(),
         )
         .await
-        .map_err(|e| util::internal_error(e.to_string()))?;
+        .map_err(|error| util::internal_error(error.to_string()))?;
     Ok(id)
 }
 
@@ -195,7 +194,6 @@ impl Deleted {
 
 /// `/resume delete` of a session saved in a worktree `ab12cd34` of a real
 /// repository, the editor answering with `decision`.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn deleted_in_worktree(decision: &'static str, worktree: Worktree) -> Deleted {
     let (found, harness) = run(
         Script::new(),
@@ -203,7 +201,8 @@ async fn deleted_in_worktree(decision: &'static str, worktree: Worktree) -> Dele
         Some("openai:alpha"),
         async move |cx, harness| {
             let repo = harness.dir.0.join("repo");
-            std::fs::create_dir_all(&repo).map_err(|e| util::internal_error(e.to_string()))?;
+            std::fs::create_dir_all(&repo)
+                .map_err(|error| util::internal_error(error.to_string()))?;
             git(&repo, &["init", "-q", "-b", "main"]);
             std::fs::write(repo.join("a.txt"), "one\n").unwrap();
             git(&repo, &["add", "a.txt"]);
@@ -220,7 +219,7 @@ async fn deleted_in_worktree(decision: &'static str, worktree: Worktree) -> Dele
                         &made.folder.to_string_lossy(),
                     )
                     .await
-                    .map_err(|e| util::internal_error(e.to_string()))?;
+                    .map_err(|error| util::internal_error(error.to_string()))?;
                 RESERVED_ID.to_string()
             } else {
                 saved_in(harness, &made.folder).await?

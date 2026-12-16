@@ -4,8 +4,6 @@
     clippy::unreadable_literal,
     reason = "each colour reads as `app.md` §4 writes it, `#rrggbb`"
 )]
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use agent::config::ThemePreset;
 
 use super::super::presets;
@@ -115,8 +113,8 @@ fn degrees(colour: Hex) -> f32 {
     colour.colour().h * 360.
 }
 
-fn apart(a: f32, b: f32) -> f32 {
-    let gap = (a - b).abs();
+fn apart(first: f32, second: f32) -> f32 {
+    let gap = (first - second).abs();
     gap.min(360. - gap)
 }
 

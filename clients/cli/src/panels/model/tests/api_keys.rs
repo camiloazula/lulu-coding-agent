@@ -13,7 +13,7 @@ async fn a_key_typed_in_the_sheet_goes_to_the_keyring_and_not_the_file() {
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_nanos())
+            .map_or(0, |since_epoch| since_epoch.as_nanos())
     ));
     let writer = ConfigWriter::new(path.clone());
     let mut offline = in_use("anthropic:claude-test");

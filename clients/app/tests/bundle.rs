@@ -13,7 +13,6 @@
     clippy::panic,
     reason = "a test fails by panicking, and the helpers here say what failed"
 )]
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -108,7 +107,7 @@ fn the_bundle_is_a_runnable_app_with_its_icon_licences_and_notices() {
     assert_eq!(text(&plist, "CFBundlePackageType"), "APPL");
     let minimum = text(&plist, "LSMinimumSystemVersion");
     assert!(
-        minimum.chars().all(|c| c.is_ascii_digit() || c == '.') && minimum.contains('.'),
+        minimum.chars().all(|ch| ch.is_ascii_digit() || ch == '.') && minimum.contains('.'),
         "a system version, not a placeholder: {minimum}"
     );
 

@@ -1,8 +1,6 @@
 //! A loopback OpenAI-compatible server and a throwaway `HOME` pointing lulu
 //! at it, for the tests that drive the real binary end to end
 //! (`acp_stdio.rs`, `one_shot_permission_mode.rs`, `named_providers.rs`).
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use std::sync::{Arc, Mutex};
 
 use serde_json::{json, Value};
@@ -146,7 +144,7 @@ async fn read_request(socket: &mut TcpStream) -> Option<(String, Vec<u8>)> {
             return None;
         }
         raw.extend_from_slice(&buf[..n]);
-        let Some(end) = raw.windows(4).position(|w| w == b"\r\n\r\n") else {
+        let Some(end) = raw.windows(4).position(|window| window == b"\r\n\r\n") else {
             continue;
         };
         let head = String::from_utf8_lossy(&raw[..end]).into_owned();
@@ -169,7 +167,7 @@ async fn read_request(socket: &mut TcpStream) -> Option<(String, Vec<u8>)> {
 fn completion(request: &Value, call: &Call) -> (&'static str, String) {
     let has_tool_result = request["messages"]
         .as_array()
-        .is_some_and(|messages| messages.iter().any(|m| m["role"] == "tool"));
+        .is_some_and(|messages| messages.iter().any(|sent| sent["role"] == "tool"));
     let offers_tools = request["tools"]
         .as_array()
         .is_some_and(|tools| !tools.is_empty());

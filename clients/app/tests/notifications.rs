@@ -9,8 +9,6 @@
 //! bundle", has the script a person runs for those).
 
 #![expect(clippy::unwrap_used, reason = "a test fails by panicking")]
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -142,7 +140,11 @@ fn a_notification_button_answers_the_question_it_names_and_no_other(cx: &mut Tes
         notify::tag(2, NoticeReason::Question { approval_id: 5 })
     );
     assert!(shown[0].body.contains("echo bundle-check"), "{shown:?}");
-    let buttons: Vec<_> = shown[0].actions.iter().map(|a| a.id.to_string()).collect();
+    let buttons: Vec<_> = shown[0]
+        .actions
+        .iter()
+        .map(|action| action.id.to_string())
+        .collect();
     assert_eq!(buttons, [Action::AllowOnce.id(), Action::Deny.id()]);
 
     // A press on a banner an earlier launch left (same session, same approval

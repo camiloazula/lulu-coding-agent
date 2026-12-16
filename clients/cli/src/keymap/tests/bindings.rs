@@ -9,7 +9,11 @@ fn every_input_state_is_listed_once() {
     let states = input_states();
     assert_eq!(every.len(), states.len());
     for state in &states {
-        assert_eq!(every.iter().filter(|s| *s == state).count(), 1, "{state:?}");
+        assert_eq!(
+            every.iter().filter(|listed| *listed == state).count(),
+            1,
+            "{state:?}"
+        );
     }
 }
 

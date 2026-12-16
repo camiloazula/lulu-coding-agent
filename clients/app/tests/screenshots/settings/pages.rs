@@ -170,7 +170,7 @@ pub(crate) fn a_secrets_eye_shows_what_was_typed_until_the_box_is_left(mut cx: H
     assert!(focused, "the keyboard stays in the box");
     cx.settle();
     assert!(
-        agent::credentials::read_provider_key(store.as_ref(), &groq).is_ok_and(|e| e.is_none())
+        agent::credentials::read_provider_key(store.as_ref(), &groq).is_ok_and(|key| key.is_none())
             && cx.update(|cx| !settings.read(cx).saving_key()),
         "a press on the eye saves nothing"
     );

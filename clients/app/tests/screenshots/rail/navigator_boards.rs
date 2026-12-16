@@ -175,8 +175,8 @@ pub(crate) fn caption_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) 
     let tokens = cx.update(|cx| *lulu_app::theme::tokens(cx));
     let dot = |turn: usize, cx: &mut HeadlessAppContext| {
         let at = bounds_of(cx, handle, ("rail-tick", turn)).center();
-        let [r, g, b, _] = colour(at.x.as_f32(), at.y.as_f32()).0;
-        [r, g, b]
+        let [red, green, blue, _] = colour(at.x.as_f32(), at.y.as_f32()).0;
+        [red, green, blue]
     };
     assert_within(
         dot(2, &mut cx),

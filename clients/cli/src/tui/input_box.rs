@@ -267,13 +267,16 @@ pub(crate) fn visual_row_count(app: &App, width: u16) -> u16 {
 
 #[cfg(test)]
 mod tests {
-    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::wrap_rows;
 
     fn rows(input: &str, cursor: usize, width: usize) -> (Vec<String>, (usize, usize)) {
-        let r = wrap_rows(input, cursor, width);
-        let strings = r.rows.iter().map(|row| row.iter().collect()).collect();
-        (strings, (r.cursor_row, r.cursor_col))
+        let wrapped = wrap_rows(input, cursor, width);
+        let strings = wrapped
+            .rows
+            .iter()
+            .map(|row| row.iter().collect())
+            .collect();
+        (strings, (wrapped.cursor_row, wrapped.cursor_col))
     }
 
     #[test]

@@ -1,4 +1,3 @@
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use std::sync::Arc;
 
 use super::*;
@@ -134,7 +133,10 @@ fn a_save_keeps_what_another_process_wrote_to_the_projects_meanwhile() {
     let (error, text) = last(&app);
     assert!(!error, "{text}");
     let projects = saved(&app, &file).projects;
-    let names: Vec<&str> = projects.iter().map(|p| p.name.as_str()).collect();
+    let names: Vec<&str> = projects
+        .iter()
+        .map(|listed_project| listed_project.name.as_str())
+        .collect();
     assert_eq!(names.len(), 2, "{names:?}");
     assert!(
         names.contains(&"elsewhere"),
@@ -142,7 +144,7 @@ fn a_save_keeps_what_another_process_wrote_to_the_projects_meanwhile() {
     );
     let mine = projects
         .iter()
-        .find(|p| p.folders[0] == app_dir.path())
+        .find(|listed_project| listed_project.folders[0] == app_dir.path())
         .expect("this folder's record");
     assert_eq!(mine.folders[1], lib.path().canonicalize().unwrap());
 }

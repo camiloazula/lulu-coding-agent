@@ -95,18 +95,17 @@ impl NeuronColours {
 
 #[cfg(test)]
 mod tests {
-    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
 
     #[test]
     fn the_cells_are_solid_and_the_light_is_the_accent_in_a_dark_set() {
-        let t = Tokens::dark();
-        let look = NeuronColours::of(&t);
+        let tokens = Tokens::dark();
+        let look = NeuronColours::of(&tokens);
         assert!((look.cells(0.1).a - 1.).abs() < 1e-6, "solid");
-        assert_eq!(look.cells(0.), t.sunk, "the sidebar's colour");
-        assert_eq!(look.ground(), t.sunk);
-        assert_eq!(look.halo(1.), t.accent);
-        assert_eq!(look.core(2.), t.glint);
+        assert_eq!(look.cells(0.), tokens.sunk, "the sidebar's colour");
+        assert_eq!(look.ground(), tokens.sunk);
+        assert_eq!(look.halo(1.), tokens.accent);
+        assert_eq!(look.core(2.), tokens.glint);
         assert!((look.fog().a - 0.72).abs() < 1e-6);
     }
 }

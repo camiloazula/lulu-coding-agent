@@ -535,7 +535,6 @@ fn triangle(
 
 #[cfg(test)]
 mod tests {
-    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use ratatui::layout::Rect;
 
     use super::super::rasterizer;
@@ -549,7 +548,7 @@ mod tests {
     fn block_elements_fill_exact_halves_of_their_cells() {
         use ratatui::style::{Color, Style};
         let raster = rasterizer();
-        let (w, h) = (raster.cell_w, raster.cell_h);
+        let (cell_width, cell_height) = (raster.cell_w, raster.cell_h);
         // Two rows: `▀▄█` over `█▀▄`, in a colour no theme paints.
         let ink = Color::Rgb(250, 10, 120);
         let mut buffer = Buffer::empty(Rect::new(0, 0, 3, 2));
@@ -560,8 +559,8 @@ mod tests {
             cursor: None,
         });
         let (ink, back) = (Rgb([250, 10, 120]), img.get_pixel(0, 0).to_owned());
-        let origin = |col: u32, row: u32| (PADDING + col * w, PADDING + row * h);
-        let half = block_rows('▀', h).unwrap().1;
+        let origin = |col: u32, row: u32| (PADDING + col * cell_width, PADDING + row * cell_height);
+        let half = block_rows('▀', cell_height).unwrap().1;
         // Every pixel of a cell is the ink or the background, per its glyph:
         // `(upper half, lower half)` filled.
         let cells = [
@@ -574,8 +573,8 @@ mod tests {
         ];
         for ((col, row), (upper, lower)) in cells {
             let (x0, y0) = origin(col, row);
-            for y in 0..h {
-                for x in 0..w {
+            for y in 0..cell_height {
+                for x in 0..cell_width {
                     let filled = if y < half { upper } else { lower };
                     let want = if filled { ink } else { back };
                     assert_eq!(
@@ -592,6 +591,6 @@ mod tests {
             let (offset, lower) = block_rows('▄', height).unwrap();
             assert_eq!((offset, upper + lower), (upper, height));
         }
-        assert_eq!(block_rows('a', h), None);
+        assert_eq!(block_rows('a', cell_height), None);
     }
 }

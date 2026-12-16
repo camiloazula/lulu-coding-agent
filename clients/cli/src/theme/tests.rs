@@ -1,4 +1,3 @@
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use std::path::{Path, PathBuf};
 
 use agent::config::DiffPalette;
@@ -187,19 +186,27 @@ fn each_mode_token_has_its_value_at_every_depth() {
             160,
         ),
     ];
-    for (mode, token, [r, g, b], index) in table {
+    for (mode, token, [red, green, blue], index) in table {
         let name = token.as_str();
         let at = |depth| Theme::new(mode, depth, DiffPalette::Standard).get(token);
-        assert_eq!(at(Depth::TrueColor), Color::Rgb(r, g, b), "{mode:?} {name}");
+        assert_eq!(
+            at(Depth::TrueColor),
+            Color::Rgb(red, green, blue),
+            "{mode:?} {name}"
+        );
         assert_eq!(at(Depth::Ansi256), Color::Indexed(index), "{mode:?} {name}");
         assert_eq!(at(Depth::None), Color::Reset, "{mode:?} {name}");
         assert_eq!(
-            nearest_xterm_256([r, g, b]),
+            nearest_xterm_256([red, green, blue]),
             index,
             "{mode:?} {name}: the nearest 256-colour entry"
         );
         for diffs in [DiffPalette::Standard, DiffPalette::ColourBlindSafe] {
-            assert_eq!(swatch(mode, diffs, token).rgb, [r, g, b], "{mode:?} {name}");
+            assert_eq!(
+                swatch(mode, diffs, token).rgb,
+                [red, green, blue],
+                "{mode:?} {name}"
+            );
         }
     }
     let theme = Theme::default();
@@ -220,14 +227,14 @@ fn nearest_xterm_256(rgb: [u8; 3]) -> u8 {
         (i + 16, [level(i / 36), level(i / 6), level(i)])
     });
     let grey = (0..24u16).map(|i| {
-        let v = u8::try_from(8 + 10 * i).unwrap();
-        (i + 232, [v, v, v])
+        let shade = u8::try_from(8 + 10 * i).unwrap();
+        (i + 232, [shade, shade, shade])
     });
     let distance = |entry: [u8; 3]| -> u32 {
         entry
             .iter()
             .zip(rgb)
-            .map(|(a, b)| u32::from(a.abs_diff(b)).pow(2))
+            .map(|(got, want)| u32::from(got.abs_diff(want)).pow(2))
             .sum()
     };
     let (index, _) = cube
@@ -253,14 +260,18 @@ fn each_chip_token_has_its_value_at_every_depth() {
         (Background::Light, Token::ChipImage, [0x7A, 0x35, 0x14], 94),
         (Background::Light, Token::ChipPaste, [0x14, 0x6E, 0x68], 23),
     ];
-    for (mode, token, [r, g, b], index) in table {
+    for (mode, token, [red, green, blue], index) in table {
         let name = token.as_str();
         let at = |depth| Theme::new(mode, depth, DiffPalette::Standard).get(token);
-        assert_eq!(at(Depth::TrueColor), Color::Rgb(r, g, b), "{mode:?} {name}");
+        assert_eq!(
+            at(Depth::TrueColor),
+            Color::Rgb(red, green, blue),
+            "{mode:?} {name}"
+        );
         assert_eq!(at(Depth::Ansi256), Color::Indexed(index), "{mode:?} {name}");
         assert_eq!(at(Depth::None), Color::Reset, "{mode:?} {name}");
         assert_eq!(
-            nearest_xterm_256([r, g, b]),
+            nearest_xterm_256([red, green, blue]),
             index,
             "{mode:?} {name}: the nearest 256-colour entry"
         );
@@ -294,9 +305,11 @@ fn each_chip_token_has_its_value_at_every_depth() {
 fn the_axon_tokens_fade_the_accent_into_the_background() {
     use ratatui::style::Color;
     let mix = |accent: [u8; 3], bg: [u8; 3], percent: u32| -> [u8; 3] {
-        let channel = |a: u8, b: u8| {
-            u8::try_from((u32::from(a) * percent + u32::from(b) * (100 - percent) + 50) / 100)
-                .unwrap()
+        let channel = |over: u8, under: u8| {
+            u8::try_from(
+                (u32::from(over) * percent + u32::from(under) * (100 - percent) + 50) / 100,
+            )
+            .unwrap()
         };
         [
             channel(accent[0], bg[0]),
@@ -328,25 +341,33 @@ fn the_axon_tokens_fade_the_accent_into_the_background() {
             180,
         ),
     ];
-    for (mode, token, percent, [r, g, b], index) in table {
+    for (mode, token, percent, [red, green, blue], index) in table {
         let name = token.as_str();
         let rgb_of = |token| swatch(mode, DiffPalette::Standard, token).rgb;
         assert_eq!(
             mix(rgb_of(Token::Accent), rgb_of(Token::Bg), percent),
-            [r, g, b],
+            [red, green, blue],
             "{mode:?} {name}: the accent over bg at {percent}%"
         );
         let at = |depth| Theme::new(mode, depth, DiffPalette::Standard).get(token);
-        assert_eq!(at(Depth::TrueColor), Color::Rgb(r, g, b), "{mode:?} {name}");
+        assert_eq!(
+            at(Depth::TrueColor),
+            Color::Rgb(red, green, blue),
+            "{mode:?} {name}"
+        );
         assert_eq!(at(Depth::Ansi256), Color::Indexed(index), "{mode:?} {name}");
         assert_eq!(at(Depth::None), Color::Reset, "{mode:?} {name}");
         assert_eq!(
-            nearest_xterm_256([r, g, b]),
+            nearest_xterm_256([red, green, blue]),
             index,
             "{mode:?} {name}: the nearest 256-colour entry"
         );
         for diffs in [DiffPalette::Standard, DiffPalette::ColourBlindSafe] {
-            assert_eq!(swatch(mode, diffs, token).rgb, [r, g, b], "{mode:?} {name}");
+            assert_eq!(
+                swatch(mode, diffs, token).rgb,
+                [red, green, blue],
+                "{mode:?} {name}"
+            );
         }
     }
     for mode in [Background::Dark, Background::Light] {

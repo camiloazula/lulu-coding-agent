@@ -275,7 +275,6 @@ pub(super) fn picker_app() -> crate::app::App {
 /// ending in `/` with `folder` on the right, the folder a path sits in in
 /// `muted`, the typed part bold, and the picker's keys.
 #[test]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn the_file_picker_is_a_sheet_titled_files() {
     for width in WIDTHS {
         let mut app = picker_app();
@@ -303,13 +302,33 @@ fn the_file_picker_is_a_sheet_titled_files() {
         assert_eq!(inner[5], "", "{width}: {inner:#?}");
         assert_eq!(inner.len(), 7, "{width}: {inner:#?}");
         assert!(inner[inner.len() - 1].trim().ends_with("esc close"));
-        let t = crate::theme::theme();
+        let current_theme = crate::theme::theme();
         let (x, y) = cell_of(&buffer, "clients/cli/src/setup.rs");
-        assert_eq!(look(&buffer, x, y), (Some(t.muted), false), "its folder");
-        assert_eq!(look(&buffer, x + 16, y), (Some(t.text), false), "`se`");
-        assert_eq!(look(&buffer, x + 18, y), (Some(t.text), true), "`tu` typed");
-        assert_eq!(look(&buffer, x + 19, y), (Some(t.text), true), "`tu` typed");
-        assert_eq!(look(&buffer, x + 20, y), (Some(t.text), false), "the rest");
+        assert_eq!(
+            look(&buffer, x, y),
+            (Some(current_theme.muted), false),
+            "its folder"
+        );
+        assert_eq!(
+            look(&buffer, x + 16, y),
+            (Some(current_theme.text), false),
+            "`se`"
+        );
+        assert_eq!(
+            look(&buffer, x + 18, y),
+            (Some(current_theme.text), true),
+            "`tu` typed"
+        );
+        assert_eq!(
+            look(&buffer, x + 19, y),
+            (Some(current_theme.text), true),
+            "`tu` typed"
+        );
+        assert_eq!(
+            look(&buffer, x + 20, y),
+            (Some(current_theme.text), false),
+            "the rest"
+        );
         assert!(!rows(&buffer).iter().any(|row| row.contains("‖ Manual")));
     }
 }

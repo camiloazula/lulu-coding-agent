@@ -1,5 +1,4 @@
 //! The trace plane's geometry tests: the spine, fans, folds, waits, frames and edges.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 
 use agent::turn::trace::{
@@ -10,7 +9,7 @@ use agent::turn::trace::{
 mod walking;
 mod zoom;
 
-fn m() -> TraceMetrics {
+fn default_metrics() -> TraceMetrics {
     TraceMetrics::at(Zoom::Near, TextSize::DEFAULT)
 }
 
@@ -64,12 +63,16 @@ fn at(plane: &Plane, id: u64) -> Rect {
 #[test]
 fn the_cards_follow_the_text_size() {
     let small = TraceMetrics::at(Zoom::Near, TextSize::MIN);
-    let default = m();
+    let default = default_metrics();
     let large = TraceMetrics::at(Zoom::Near, TextSize::MAX);
     assert_eq!(default.node_w, 222.);
-    for (a, b) in [(small, default), (default, large)] {
-        assert!(a.node_w <= b.node_w && a.node_h <= b.node_h && a.tile <= b.tile);
-        assert!(a.chip_h <= b.chip_h && a.aside_w <= b.aside_w);
+    for (smaller, larger) in [(small, default), (default, large)] {
+        assert!(
+            smaller.node_w <= larger.node_w
+                && smaller.node_h <= larger.node_h
+                && smaller.tile <= larger.tile
+        );
+        assert!(smaller.chip_h <= larger.chip_h && smaller.aside_w <= larger.aside_w);
     }
     assert!(large.node_w > default.node_w && large.node_h > default.node_h);
     // The two rows fit the card at every size.
@@ -93,19 +96,19 @@ fn the_spine_runs_down_the_middle() {
         ],
         &[(1, 2), (2, 3)],
     )]);
-    let m = m();
-    let plane = lay_out(&trace, &m);
+    let metrics = default_metrics();
+    let plane = lay_out(&trace, &metrics);
     let (you, model, end) = (at(&plane, 1), at(&plane, 2), at(&plane, 3));
     for card in [you, model, end] {
         assert!((card.centre_x()).abs() < 1., "on the spine: {card:?}");
-        assert_eq!((card.width, card.height), (m.node_w, m.node_h));
+        assert_eq!((card.width, card.height), (metrics.node_w, metrics.node_h));
     }
     assert_eq!(
         model.y - you.bottom(),
-        m.row_gap,
+        metrics.row_gap,
         "a row's room for the edge"
     );
-    assert_eq!(end.y - model.bottom(), m.row_gap);
+    assert_eq!(end.y - model.bottom(), metrics.row_gap);
     assert_eq!(plane.edges.len(), 2);
     assert_eq!(plane.edges[0].start, you.out_port());
     assert_eq!(plane.edges[0].end, model.in_port());
@@ -118,8 +121,8 @@ fn the_spine_runs_down_the_middle() {
     assert_eq!(ports(3), (true, false), "the end, no way out");
     let frame = plane.frames[0].rect;
     assert_eq!(frame.y, 0.);
-    assert_eq!(you.y, m.frame_top);
-    assert_eq!(frame.bottom(), end.bottom() + m.frame_pad);
+    assert_eq!(you.y, metrics.frame_top);
+    assert_eq!(frame.bottom(), end.bottom() + metrics.frame_pad);
     assert!((frame.centre_x()).abs() < 1., "centred on the spine");
 }
 
@@ -137,17 +140,18 @@ fn a_fan_is_centred_on_the_spine() {
         ],
         &[(1, 2), (1, 3), (1, 4)],
     )]);
-    let m = m();
-    let plane = lay_out(&trace, &m);
+    let metrics = default_metrics();
+    let plane = lay_out(&trace, &metrics);
     let (left, middle, right) = (at(&plane, 2), at(&plane, 3), at(&plane, 4));
     assert!(middle.centre_x().abs() < 1.);
     assert_eq!(left.y, middle.y);
     assert_eq!(right.y, middle.y);
-    assert!((middle.x - left.right() - m.col_gap).abs() < 1.);
+    assert!((middle.x - left.right() - metrics.col_gap).abs() < 1.);
     assert!((left.centre_x() + right.centre_x()).abs() < 1., "symmetric");
     let frame = plane.frames[0].rect;
     assert!(
-        frame.x <= left.x - m.frame_pad + 1. && frame.right() >= right.right() + m.frame_pad - 1.
+        frame.x <= left.x - metrics.frame_pad + 1.
+            && frame.right() >= right.right() + metrics.frame_pad - 1.
     );
     // Each call's edge leaves the one port and comes in at its own.
     let ends: Vec<Pt> = plane.edges.iter().map(|edge| edge.end).collect();
@@ -197,7 +201,7 @@ fn a_fold_is_one_card_and_its_calls_are_inside_it() {
     nodes.append(&mut calls);
     nodes.push(wait);
     let trace = of(vec![turn(nodes, &[(1, 9)])]);
-    let plane = lay_out(&trace, &m());
+    let plane = lay_out(&trace, &default_metrics());
     assert_eq!(plane.nodes.len(), 2, "your message and the fold");
     assert!(at(&plane, 9).centre_x().abs() < 1.);
     assert_eq!(plane.waits.len(), 1);
@@ -252,8 +256,8 @@ fn the_waits_on_one_edge_are_one_chip() {
         nodes.push(wait);
     }
     let trace = of(vec![turn(nodes, &[(1, 9)])]);
-    let m = m();
-    let plane = lay_out(&trace, &m);
+    let metrics = default_metrics();
+    let plane = lay_out(&trace, &metrics);
     assert_eq!(plane.waits.len(), 1, "one chip: {:?}", plane.waits);
     let chip = &plane.waits[0];
     assert_eq!(chip.ids, (20..26).map(NodeId).collect::<Vec<_>>());
@@ -288,8 +292,8 @@ fn a_wait_sits_on_the_edge_into_its_call() {
         ],
         &[(1, 2), (1, 3)],
     )]);
-    let m = m();
-    let plane = lay_out(&trace, &m);
+    let metrics = default_metrics();
+    let plane = lay_out(&trace, &metrics);
     let (you, held) = (at(&plane, 1), at(&plane, 3));
     let wait = &plane.waits[0];
     assert_eq!(wait.ids, [NodeId(4)]);
@@ -326,24 +330,29 @@ fn frames_stack_down_the_plane_with_the_saved_row_over_the_first_saved() {
     };
     let live = turn(vec![node(99, NodeKind::You, 0, Lane::Spine)], &[]);
     let trace = of(vec![saved(1), saved(2), live]);
-    let m = m();
-    let plane = lay_out(&trace, &m);
+    let metrics = default_metrics();
+    let plane = lay_out(&trace, &metrics);
     assert_eq!(plane.notices.len(), 1, "one row over a run of saved turns");
     let notice = plane.notices[0];
     let frames: Vec<Rect> = plane.frames.iter().map(|frame| frame.rect).collect();
     assert_eq!(frames.len(), 3);
     assert!(notice.bottom() <= frames[0].y, "over the first saved turn");
     for pair in frames.windows(2) {
-        assert_eq!(pair[1].y - pair[0].bottom(), m.frame_gap);
+        assert_eq!(pair[1].y - pair[0].bottom(), metrics.frame_gap);
     }
     assert_eq!(plane.bounds.y, notice.y);
     assert_eq!(plane.bounds.bottom(), frames[2].bottom());
     // A turn of one card is one row tall.
-    assert_eq!(frames[2].height, m.frame_top + m.node_h + m.frame_pad);
-    assert!(lay_out(&of(vec![turn(vec![], &[])]), &m).notices.is_empty());
+    assert_eq!(
+        frames[2].height,
+        metrics.frame_top + metrics.node_h + metrics.frame_pad
+    );
+    assert!(lay_out(&of(vec![turn(vec![], &[])]), &metrics)
+        .notices
+        .is_empty());
     // A saved turn after a recorded one opens a run of its own.
     let live = turn(vec![node(98, NodeKind::You, 0, Lane::Spine)], &[]);
-    let again = lay_out(&of(vec![saved(1), live, saved(3)]), &m);
+    let again = lay_out(&of(vec![saved(1), live, saved(3)]), &metrics);
     assert_eq!(again.notices.len(), 2);
 }
 
@@ -364,17 +373,17 @@ fn an_aside_stands_right_of_its_row() {
         ],
         &[],
     )]);
-    let m = m();
-    let plane = lay_out(&trace, &m);
+    let metrics = default_metrics();
+    let plane = lay_out(&trace, &metrics);
     let you = at(&plane, 1);
     let (hook, cut) = (plane.asides[0].rect, plane.asides[1].rect);
-    assert!((hook.x - you.right() - m.col_gap).abs() < 1.);
+    assert!((hook.x - you.right() - metrics.col_gap).abs() < 1.);
     assert!(cut.x > hook.right());
     assert!(
         hook.y > you.y && hook.bottom() < you.bottom(),
         "in the row's middle"
     );
-    assert!(plane.frames[0].rect.right() >= cut.right() + m.frame_pad - 1.);
+    assert!(plane.frames[0].rect.right() >= cut.right() + metrics.frame_pad - 1.);
 }
 
 /// The edge into a node that runs is the live one.
@@ -386,7 +395,7 @@ fn the_edge_into_a_running_node_is_live() {
         vec![node(1, NodeKind::You, 0, Lane::Spine), running],
         &[(1, 2)],
     )]);
-    let plane = lay_out(&trace, &m());
+    let plane = lay_out(&trace, &default_metrics());
     assert!(plane.edges[0].live);
 }
 
@@ -444,18 +453,18 @@ fn the_plane_opens_on_the_last_turn_and_follows_its_foot() {
             &[],
         )
     };
-    let m = m();
-    let plane = lay_out(&of(vec![long(1, 2), long(2, 3)]), &m);
+    let metrics = default_metrics();
+    let plane = lay_out(&of(vec![long(1, 2), long(2, 3)]), &metrics);
     let last = plane.frames[1].rect;
     let short = Viewport {
         width: 800.,
         height: 300.,
     };
-    let open = opening(&plane, &m, short);
+    let open = opening(&plane, &metrics, short);
     assert_eq!(open.x, 0.);
     assert_eq!(
         last.y + open.y,
-        Safe::of(&m, false).top,
+        Safe::of(&metrics, false).top,
         "its top in view, under the controls"
     );
     let tall = Viewport {
@@ -463,38 +472,46 @@ fn the_plane_opens_on_the_last_turn_and_follows_its_foot() {
         height: 2_000.,
     };
     assert_eq!(
-        opening(&plane, &m, tall).y,
-        Safe::of(&m, false).top,
+        opening(&plane, &metrics, tall).y,
+        Safe::of(&metrics, false).top,
         "it all fits: the session from its top"
     );
     // Everything in view: following moves nothing.
-    let fits = opening(&plane, &m, tall);
-    assert_eq!(follow(fits, &plane, &m, tall), fits, "it stays put");
+    let fits = opening(&plane, &metrics, tall);
+    assert_eq!(follow(fits, &plane, &metrics, tall), fits, "it stays put");
     // The foot below the view: it comes up just far enough.
-    let moved = follow(open, &plane, &m, short);
+    let moved = follow(open, &plane, &metrics, short);
     assert_eq!(moved.x, open.x);
     assert_eq!(
         last.bottom() + moved.y,
-        short.height - m.frame_pad,
+        short.height - metrics.frame_pad,
         "its foot at the view's foot"
     );
-    assert_eq!(follow(moved, &plane, &m, short), moved, "and stays there");
+    assert_eq!(
+        follow(moved, &plane, &metrics, short),
+        moved,
+        "and stays there"
+    );
     // A turn only a little too tall for the view under the controls:
     // following shows its newest card whole and keeps its top (its
     // title) clear of the controls; the frame's own room at its foot
     // goes past the view's foot.
     let snug = Viewport {
         width: 800.,
-        height: Safe::of(&m, false).top + last.height,
+        height: Safe::of(&metrics, false).top + last.height,
     };
     let open = Pan {
         x: 0.,
-        y: Safe::of(&m, false).top - last.y + 40.,
+        y: Safe::of(&metrics, false).top - last.y + 40.,
     };
-    let kept = follow(open, &plane, &m, snug);
-    assert_eq!(last.y + kept.y, Safe::of(&m, false).top, "its top in view");
+    let kept = follow(open, &plane, &metrics, snug);
+    assert_eq!(
+        last.y + kept.y,
+        Safe::of(&metrics, false).top,
+        "its top in view"
+    );
     assert!(
-        last.bottom() - m.frame_pad + kept.y <= snug.height,
+        last.bottom() - metrics.frame_pad + kept.y <= snug.height,
         "its newest card whole"
     );
 }

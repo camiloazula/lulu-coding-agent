@@ -1,6 +1,4 @@
 //! The palette's groups, match and keys (§9.13).
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use std::sync::Arc;
 
 use agent::Config;
@@ -189,7 +187,10 @@ fn every_group_is_listed_in_order() {
         "Integrations › MCP servers",
         "Logs › Logging",
     ] {
-        assert!(labels.iter().any(|l| l == label), "{label}: {labels:#?}");
+        assert!(
+            labels.iter().any(|listed| listed == label),
+            "{label}: {labels:#?}"
+        );
     }
     let session = rows.last().unwrap();
     assert_eq!(session.label, "Turns end early");

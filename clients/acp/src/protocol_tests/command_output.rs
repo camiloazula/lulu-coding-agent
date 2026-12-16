@@ -41,7 +41,6 @@ async fn effort_and_profile_save_the_default() {
 /// is kept when the editor answers Keep; an unknown form says how to write
 /// one.
 #[tokio::test]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn skills_forms_save_the_switch_and_refuse_another_agents_skill() {
     let (config_file, harness) = run(
         Script::new(),
@@ -49,12 +48,13 @@ async fn skills_forms_save_the_switch_and_refuse_another_agents_skill() {
         Some("openai:alpha"),
         async |cx, harness| {
             let skill = harness.dir.0.join(".agents/skills/theirs");
-            std::fs::create_dir_all(&skill).map_err(|e| util::internal_error(e.to_string()))?;
+            std::fs::create_dir_all(&skill)
+                .map_err(|error| util::internal_error(error.to_string()))?;
             std::fs::write(
                 skill.join("SKILL.md"),
                 "---\nname: theirs\ndescription: Theirs\n---\nBody\n",
             )
-            .map_err(|e| util::internal_error(e.to_string()))?;
+            .map_err(|error| util::internal_error(error.to_string()))?;
             let session_id = initialize_and_open(&cx, &harness.dir.0).await?;
             prompt(&cx, &session_id, "/skills off theirs").await?;
             prompt(&cx, &session_id, "/skills remove theirs").await?;
@@ -99,7 +99,6 @@ async fn skills_forms_save_the_switch_and_refuse_another_agents_skill() {
 /// convention's folder) changes and rebuilds nothing and says why; `folder
 /// off` keeps the folder listed and stops reading it.
 #[tokio::test]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn skills_folder_forms_save_the_folder_and_refuse_in_words() {
     let (config_file, harness) = run(
         Script::new(),
@@ -107,12 +106,13 @@ async fn skills_folder_forms_save_the_folder_and_refuse_in_words() {
         Some("openai:alpha"),
         async |cx, harness| {
             let skill = harness.dir.0.join("tools/one");
-            std::fs::create_dir_all(&skill).map_err(|e| util::internal_error(e.to_string()))?;
+            std::fs::create_dir_all(&skill)
+                .map_err(|error| util::internal_error(error.to_string()))?;
             std::fs::write(
                 skill.join("SKILL.md"),
                 "---\nname: one\ndescription: One\n---\nBody\n",
             )
-            .map_err(|e| util::internal_error(e.to_string()))?;
+            .map_err(|error| util::internal_error(error.to_string()))?;
             let session_id = initialize_and_open(&cx, &harness.dir.0).await?;
             prompt(&cx, &session_id, "/skills folder add ./tools/").await?;
             prompt(&cx, &session_id, "/skills folder add ../outside").await?;
@@ -256,7 +256,6 @@ async fn plugins_remove_deletes_the_folder_once_the_editor_answers_remove() {
 /// `/title <words>` names the thread's saved conversation, in the SDK's
 /// words; before anything is saved it says to send a message first.
 #[tokio::test]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn title_names_the_threads_saved_conversation() {
     let ((), harness) = run(
         Script::new(),
@@ -274,7 +273,7 @@ async fn title_names_the_threads_saved_conversation() {
                     &harness.dir.0.to_string_lossy(),
                 )
                 .await
-                .map_err(|e| util::internal_error(e.to_string()))?;
+                .map_err(|error| util::internal_error(error.to_string()))?;
             prompt(&cx, &session_id, "/title  Bridge   rewrite").await?;
             prompt(&cx, &session_id, "/title").await?;
             Ok(())
@@ -300,7 +299,6 @@ async fn title_names_the_threads_saved_conversation() {
 /// conversation is kept (the next turn does not write over it), and before
 /// anything is saved it says to send a message first.
 #[tokio::test]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn archive_puts_the_threads_conversation_away_and_moves_the_thread_on() {
     let ((), harness) = run(
         Script::new().on("hello", approval_turn()),
@@ -318,7 +316,7 @@ async fn archive_puts_the_threads_conversation_away_and_moves_the_thread_on() {
                     &harness.dir.0.to_string_lossy(),
                 )
                 .await
-                .map_err(|e| util::internal_error(e.to_string()))?;
+                .map_err(|error| util::internal_error(error.to_string()))?;
             prompt(&cx, &session_id, "/archive").await?;
             prompt(&cx, &session_id, "hello").await?;
             Ok(())
@@ -355,14 +353,13 @@ async fn archive_puts_the_threads_conversation_away_and_moves_the_thread_on() {
 /// `/resume list` leaves archived sessions out and `/resume --archived` lists
 /// them alone, marked; loading an archived one restores it and says so.
 #[tokio::test]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn resume_list_leaves_archived_out_and_archived_lists_them_alone() {
     let ((kept, away), harness) = run(
         Script::new(),
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
-            let a = initialize_and_open(&cx, &harness.dir.0).await?;
+            let session_a = initialize_and_open(&cx, &harness.dir.0).await?;
             let kept = saved_session(harness).await?;
             let away = saved_session(harness).await?;
             agent::sessions::archive(harness.store.as_ref(), &away, true, false).await;
@@ -374,9 +371,9 @@ async fn resume_list_leaves_archived_out_and_archived_lists_them_alone() {
                 .unwrap()
                 .restores
                 .insert(away.clone(), "Restored earlier".to_string());
-            prompt(&cx, &a, "/resume list").await?;
-            prompt(&cx, &a, "/resume --archived").await?;
-            prompt(&cx, &a, &format!("/resume load {away}")).await?;
+            prompt(&cx, &session_a, "/resume list").await?;
+            prompt(&cx, &session_a, "/resume --archived").await?;
+            prompt(&cx, &session_a, &format!("/resume load {away}")).await?;
             Ok((kept, away))
         },
     )
@@ -400,19 +397,18 @@ async fn resume_list_leaves_archived_out_and_archived_lists_them_alone() {
 /// `/resume list` puts the pinned sessions first, in pin order, and marks them
 /// `pinned` in a State column; with no pin the table has no State column.
 #[tokio::test]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn resume_list_puts_pinned_sessions_first_and_marks_them() {
     let ((oldest, newest), harness) = run(
         Script::new(),
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
-            let a = initialize_and_open(&cx, &harness.dir.0).await?;
+            let session_a = initialize_and_open(&cx, &harness.dir.0).await?;
             let oldest = saved_session(harness).await?;
             let newest = saved_session(harness).await?;
-            prompt(&cx, &a, "/resume list").await?;
+            prompt(&cx, &session_a, "/resume list").await?;
             agent::sessions::pin(harness.store.as_ref(), &oldest, true).await;
-            prompt(&cx, &a, "/resume list").await?;
+            prompt(&cx, &session_a, "/resume list").await?;
             Ok((oldest, newest))
         },
     )
@@ -440,7 +436,6 @@ async fn resume_list_puts_pinned_sessions_first_and_marks_them() {
 /// `Delete session <id>?` with `Delete` and `Keep`; only `Delete` deletes,
 /// and a question closed unanswered keeps the session, over the wire.
 #[tokio::test]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn resume_delete_asks_and_deletes_only_on_delete() {
     // A question the editor closes unanswered keeps the session too.
     for (answer, deleted) in [("delete", true), ("keep", false), ("cancelled", false)] {
@@ -459,7 +454,7 @@ async fn resume_delete_asks_and_deletes_only_on_delete() {
                         &harness.dir.0.to_string_lossy(),
                     )
                     .await
-                    .map_err(|e| util::internal_error(e.to_string()))?;
+                    .map_err(|error| util::internal_error(error.to_string()))?;
                 prompt(&cx, &session_id, "/resume delete 20250101-000000-old").await?;
                 Ok(())
             },

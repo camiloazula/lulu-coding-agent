@@ -1,4 +1,3 @@
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 use crate::app::Attachment;
 use agent::config::ProviderName;
@@ -32,7 +31,7 @@ fn unique_tmp_path() -> std::path::PathBuf {
     let pid = std::process::id();
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_nanos());
+        .map_or(0, |since_epoch| since_epoch.as_nanos());
     std::env::temp_dir().join(format!("lulu-app-config-{pid}-{nanos}-{n}.yaml"))
 }
 
@@ -78,7 +77,7 @@ fn runtime_save_persists_global_doc_not_project_merged_view() {
             .global_config
             .providers
             .get(&ProviderName::openai())
-            .and_then(|p| p.base_url.as_deref())
+            .and_then(|provider| provider.base_url.as_deref())
             .is_none(),
         "project provider base_url must not leak into global doc"
     );
@@ -230,11 +229,11 @@ fn a_mark_the_writer_dropped_does_not_come_back_with_the_next_save() {
     std::fs::remove_file(path).ok();
 }
 
-fn app_over(path: &std::path::Path, global: agent::Config) -> App {
+fn app_over(path: &std::path::Path, global_cfg: agent::Config) -> App {
     let mut app = App::new(
         None,
-        Arc::new(global.clone()),
-        Arc::new(global),
+        Arc::new(global_cfg.clone()),
+        Arc::new(global_cfg),
         None,
         Vec::new(),
     );

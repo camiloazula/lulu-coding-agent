@@ -114,15 +114,15 @@ pub(crate) fn fan_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
     }
     let (handle, session_view) = fan_session(&mut cx, 1100.);
-    let (a, b, c) = (
+    let (node_a, node_b, node_c) = (
         node_of(&mut cx, &session_view, call("a")),
         node_of(&mut cx, &session_view, call("b")),
         node_of(&mut cx, &session_view, call("c")),
     );
     let (left, middle, right) = (
-        bounds_of(&mut cx, handle, card(a)),
-        bounds_of(&mut cx, handle, card(b)),
-        bounds_of(&mut cx, handle, card(c)),
+        bounds_of(&mut cx, handle, card(node_a)),
+        bounds_of(&mut cx, handle, card(node_b)),
+        bounds_of(&mut cx, handle, card(node_c)),
     );
     assert_eq!(left.top(), middle.top(), "one row");
     assert_eq!(middle.top(), right.top());
@@ -150,7 +150,10 @@ pub(crate) fn fan_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         chip.center().y < right.top() && chip.center().x.as_f32() > spine,
         "on the edge into the run, between the rows"
     );
-    assert_eq!(label_of(&mut cx, handle, card(b)), "Search: \"leave out\"");
+    assert_eq!(
+        label_of(&mut cx, handle, card(node_b)),
+        "Search: \"leave out\""
+    );
     let first = node_of(
         &mut cx,
         &session_view,
@@ -161,18 +164,20 @@ pub(crate) fn fan_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         "Model: Called 3 tools",
         "a request that wrote nothing says what it did"
     );
-    cx.update_window(handle.into(), |_, window, cx| window.click(card(c), cx))
-        .unwrap();
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.click(card(node_c), cx);
+    })
+    .unwrap();
     render(&mut cx, handle);
     cx.update(|cx| {
         let session_view = session_view.read(cx);
-        assert_eq!(session_view.trace_state().chosen(), Some(c));
+        assert_eq!(session_view.trace_state().chosen(), Some(node_c));
         assert!(
             session_view.pane_open(),
             "the click opens the pane beside the plane"
         );
     });
-    assert_eq!(selected(&mut cx, handle, card(c)), Some(true));
+    assert_eq!(selected(&mut cx, handle, card(node_c)), Some(true));
     capture(
         &mut cx,
         handle,

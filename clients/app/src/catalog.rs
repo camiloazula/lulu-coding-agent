@@ -74,7 +74,6 @@ impl Catalog {
 
 #[cfg(test)]
 mod tests {
-    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
 
     #[test]
@@ -94,7 +93,7 @@ mod tests {
             catalog
                 .skills
                 .iter()
-                .map(|s| s.name.as_str())
+                .map(|skill| skill.name.as_str())
                 .collect::<Vec<_>>(),
             ["release-model"]
         );
@@ -102,7 +101,7 @@ mod tests {
             catalog
                 .tools
                 .iter()
-                .map(|t| (t.name.as_str(), t.label.as_str()))
+                .map(|tool| (tool.name.as_str(), tool.label.as_str()))
                 .collect::<Vec<_>>(),
             [("read", "Read"), ("search_files", "Search files")]
         );

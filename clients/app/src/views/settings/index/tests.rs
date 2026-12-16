@@ -242,10 +242,10 @@ fn the_effort_groups_are_listed_only_for_a_model_that_has_them() {
 
 #[test]
 fn the_context_pages_rows_are_listed_only_where_they_are_drawn() {
-    let found = |config: &Config, front: FrontSession| {
+    let found = |cfg: &Config, front: FrontSession| {
         settings(
-            config,
-            config,
+            cfg,
+            cfg,
             None,
             &skills::FoundSkills::default(),
             &plugins::FoundPlugins::default(),

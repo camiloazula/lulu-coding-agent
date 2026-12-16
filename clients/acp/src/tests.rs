@@ -1,4 +1,3 @@
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 
 mod commands;
@@ -40,7 +39,9 @@ fn declared_config() -> Config {
 
 /// A server with no model and no agent behind it, and a prompt of `thread`
 /// running on it, for a test that works below the protocol.
-fn state_running(thread: &SessionId) -> (Arc<AcpState>, turn::Running, mpsc::Receiver<AgentOp>) {
+fn state_running(
+    session_id: &SessionId,
+) -> (Arc<AcpState>, turn::Running, mpsc::Receiver<AgentOp>) {
     let (op_tx, op_rx) = mpsc::channel(4);
     let (_event_tx, event_rx) = mpsc::channel(1);
     let state = AcpState::new(
@@ -52,7 +53,7 @@ fn state_running(thread: &SessionId) -> (Arc<AcpState>, turn::Running, mpsc::Rec
         test_memory(),
         Arc::new(agent::Registry::new()),
     );
-    let running = state.mark_running(thread);
+    let running = state.mark_running(session_id);
     (state, running, op_rx)
 }
 

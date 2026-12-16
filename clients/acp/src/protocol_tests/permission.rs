@@ -3,7 +3,6 @@
 use super::*;
 
 #[tokio::test]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn a_new_session_carries_a_persistent_id_and_the_pickers() {
     let (session, harness) = run(
         Script::new(),
@@ -29,7 +28,7 @@ async fn a_new_session_carries_a_persistent_id_and_the_pickers() {
         .config_options
         .unwrap_or_default()
         .iter()
-        .map(|o| o.id.0.to_string())
+        .map(|option| option.id.0.to_string())
         .collect();
     assert_eq!(ids, ["mode", "model", "effort", "profile"]);
     assert!(response.modes.is_some());
@@ -37,7 +36,6 @@ async fn a_new_session_carries_a_persistent_id_and_the_pickers() {
 }
 
 #[tokio::test]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn the_clients_permission_answer_reaches_the_waiting_request() {
     for (decision, allowed, status) in [
         ("allow", ApprovalAnswer::AllowOnce, "completed"),
@@ -73,7 +71,7 @@ async fn the_clients_permission_answer_reaches_the_waiting_request() {
         let titles: Vec<&str> = client
             .updates
             .iter()
-            .filter_map(|u| match u {
+            .filter_map(|session_update| match session_update {
                 SessionUpdate::ToolCall(call) => Some(call.title.as_str()),
                 _ => None,
             })
@@ -96,10 +94,15 @@ async fn the_clients_permission_answer_reaches_the_waiting_request() {
             "{decision}"
         );
         assert_the_text_reads_as_the_tuis(decision, &client);
-        let last_status = client.updates.iter().rev().find_map(|u| match u {
-            SessionUpdate::ToolCallUpdate(update) => update.fields.status,
-            _ => None,
-        });
+        let last_status =
+            client
+                .updates
+                .iter()
+                .rev()
+                .find_map(|session_update| match session_update {
+                    SessionUpdate::ToolCallUpdate(update) => update.fields.status,
+                    _ => None,
+                });
         assert_eq!(
             serde_json::to_value(last_status).unwrap(),
             json!(status),

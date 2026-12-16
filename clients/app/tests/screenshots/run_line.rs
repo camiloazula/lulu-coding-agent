@@ -3,8 +3,6 @@
 //! waiting with the pane open beside, a failed turn under Trace), where it
 //! lies and how wide it is, and what it costs: it alone asks for frames, and
 //! only while a turn runs in front of the active window on a moving clock.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use std::path::Path;
 use std::time::{Duration, Instant};
 
