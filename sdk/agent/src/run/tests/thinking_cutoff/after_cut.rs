@@ -169,7 +169,7 @@ async fn a_capped_request_is_cut_at_half_as_long_again_and_names_that_limit() {
 }
 
 /// A reply cut at the length limit and continued keeps its first part when
-/// the continuation is stopped for thinking too long (#319): the rejection
+/// the continuation is stopped for thinking too long: the rejection
 /// says the draft is only the stopped stream's own text, so a frontend that
 /// joined the two leaves the first part standing, and the answer the run
 /// records has both.

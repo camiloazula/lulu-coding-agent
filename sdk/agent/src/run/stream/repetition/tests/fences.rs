@@ -256,7 +256,7 @@ fn a_tool_call_written_in_a_fence_is_not_watched() {
     assert!(loops_at(&after, 7).is_some(), "the watch is back");
 }
 
-// The false positives of the review of #337: a cut that is wrong costs a
+// The false positives a review of the rule found: a cut that is wrong costs a
 // legitimate reply (inside a fence, the rest of it), so each is pinned.
 
 /// A fence closes only on a bare marker of its own character and at least

@@ -1,4 +1,4 @@
-//! A reply that was cut while the model was writing a tool call (#889): keep
+//! A reply that was cut while the model was writing a tool call: keep
 //! the calls that arrived whole, never send the cut one again.
 //!
 //! Four things end a reply in the middle of a call, and the run reads them one

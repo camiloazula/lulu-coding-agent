@@ -76,7 +76,7 @@ async fn the_retry_keeps_a_persons_extra_fields_and_logs_one_line() {
     );
 }
 
-/// #356: a model whose list published its effort levels is sent the nearest
+/// A model whose list published its effort levels is sent the nearest
 /// one it takes, and none when it takes none; a model not listed (and nothing
 /// declared) is sent none. On both APIs.
 #[tokio::test]
@@ -170,7 +170,7 @@ async fn declared_body(engine: Engine, protocol: BackendProtocol, reasoning: Rea
 }
 
 /// vLLM and llama.cpp honour an effort level and a thinking budget as two
-/// fields (measured, #223 and #221: gpt-oss over llama.cpp thinks about 74
+/// fields (measured: gpt-oss over llama.cpp thinks about 74
 /// tokens at `low` and 1,507 at `high`), so a cap that carries the person's
 /// level sends both, on both APIs, except llama.cpp over Messages, whose
 /// converter drops the level: the budget goes alone there. A cap too small

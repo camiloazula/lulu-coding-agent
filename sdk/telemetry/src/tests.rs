@@ -453,7 +453,7 @@ fn build_otel_layer_enabled_builds_provider() {
 }
 
 /// An exporter that cannot be built leaves the run without export and
-/// says why (#776): it never fails the run. An endpoint that is not a URI
+/// says why: it never fails the run. An endpoint that is not a URI
 /// stands in for a machine with no certificate store, which fails the
 /// same build.
 #[test]

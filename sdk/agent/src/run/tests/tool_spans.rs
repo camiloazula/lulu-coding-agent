@@ -35,7 +35,7 @@ fn tool_span_payload_is_gated_and_redacted() {
     providers::set_trace_payloads(before);
 }
 
-/// The findings of a refused call follow the payload rule (#758): the rule
+/// The findings of a refused call follow the payload rule: the rule
 /// names are always recorded, the findings whole only with payload capture
 /// on, and then scrubbed. The switch is an argument here, so this test reads
 /// no process-wide flag.

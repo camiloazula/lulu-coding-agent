@@ -40,7 +40,7 @@ async fn omlx_chat_completions_is_told_thinking_is_off_with_the_template_flag() 
     assert!(events.iter().all(Result::is_ok), "{events:?}");
 }
 
-/// oMLX, Chat Completions (measured 2026-10-10, #375): a cap is
+/// oMLX, Chat Completions (measured 2026-10-10): a cap is
 /// `thinking_budget: n` with thinking left on, a person's own
 /// `thinking_budget` is kept, and a server that refuses the field gets the
 /// request once more without it.
@@ -81,8 +81,8 @@ async fn omlx_chat_completions_is_told_how_much_thinking_it_may_use() {
     assert!(events.iter().all(Result::is_ok), "{events:?}");
 }
 
-/// oMLX ignores the effort hint (measured), so an effort level is not sent
-/// (#356), on either API, and no template flag is written; a person's own
+/// oMLX ignores the effort hint (measured), so an effort level is not sent,
+/// on either API, and no template flag is written; a person's own
 /// `reasoning_effort` in `extra_body` is still theirs.
 #[tokio::test]
 async fn omlx_is_sent_no_effort_level() {
@@ -103,7 +103,7 @@ async fn omlx_is_sent_no_effort_level() {
     assert!(bodies[0].get("output_config").is_none(), "{}", bodies[0]);
     assert!(bodies[0].get("thinking").is_none(), "{}", bodies[0]);
     // An engine that reads the hint but whose levels lulu does not know is
-    // sent none either (#356): only a level it can back goes out.
+    // sent none either: only a level it can back goes out.
     let (bodies, _) = openai_run(
         Some(Engine::LlamaCpp),
         ok_openai(),
@@ -195,7 +195,7 @@ async fn a_rejected_thinking_field_is_retried_once_without_it() {
     assert!(events.iter().all(Result::is_ok), "{events:?}");
 }
 
-/// `mlx_lm` (measured, #226): thinking off is the template flag on Chat
+/// `mlx_lm` (measured): thinking off is the template flag on Chat
 /// Completions, joining a person's own kwargs; Messages is today's request.
 #[tokio::test]
 async fn mlx_lm_is_told_thinking_is_off_with_the_template_flag() {
@@ -228,7 +228,7 @@ async fn mlx_lm_is_told_thinking_is_off_with_the_template_flag() {
     }
 }
 
-/// llama.cpp (measured, #221): Chat Completions is told thinking is off with
+/// llama.cpp (measured): Chat Completions is told thinking is off with
 /// `reasoning_effort: "none"` and a reasoning budget of 0, and how much it may
 /// use with that budget; Messages with `thinking: {type: enabled,
 /// budget_tokens}`, 0 for off. The bodies are the ones the live probes sent
@@ -353,7 +353,7 @@ async fn vllm_is_told_thinking_is_off_and_how_much_it_may_use() {
     )
     .await;
     // vLLM reads the hint, but its levels differ by model (a template takes
-    // some), and lulu has none recorded or declared: it sends none (#356).
+    // some), and lulu has none recorded or declared: it sends none.
     assert!(bodies[0].get("reasoning_effort").is_none(), "{}", bodies[0]);
     assert!(bodies[0].get("thinking_token_budget").is_none());
 

@@ -1,5 +1,4 @@
-//! Spotting a reply that has started to repeat itself while it streams (#207,
-//! #321).
+//! Spotting a reply that has started to repeat itself while it streams.
 //!
 //! A weak local model sometimes says one paragraph again and again, word for
 //! word, until the length limit ends it (the 2026-10-04 session). The rule is
@@ -32,7 +31,7 @@
 //!
 //! A fourth shape is not a block coming round but says nothing at all: a run
 //! of [`MAX_BLANK_RUN`] bytes of whitespace back to back, in a fence or out of
-//! one (#780). Nemotron on oMLX once wrote 163,624 newlines and nothing else,
+//! one. Nemotron on oMLX once wrote 163,624 newlines and nothing else,
 //! 40,960 tokens over ten minutes, until the length limit; a line of nothing
 //! but spaces is never searched by the shapes above. The reply is kept up to
 //! where the run began. A tool call written as text is exempt, as it is from
@@ -69,7 +68,7 @@
 //! least [`MIN_LINE_CHARS`] long to count (a heading, a bullet or a label may
 //! repeat) and must come round three times (the first copy is the model saying
 //! it, the second may be it quoting itself, the third is a loop). The
-//! repository's own markdown was run through the rule (and, for #207, the
+//! repository's own markdown was run through the rule (and the
 //! replies kept in a developer's session store) and none trips it; the
 //! markdown is kept as a guard (see the corpus test) so that a change to the rule that makes it
 //! cut real prose fails. A widening that cuts legitimate text is worse than

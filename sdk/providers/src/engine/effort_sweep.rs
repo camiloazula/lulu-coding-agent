@@ -1,4 +1,4 @@
-//! `lulu engine check --efforts`: the effort-level sweep (#356).
+//! `lulu engine check --efforts`: the effort-level sweep.
 //!
 //! One fixed prompt is sent at every level lulu could offer, one request each,
 //! straight to the server (not through the backends, which would move or refuse
@@ -8,7 +8,7 @@
 //! answers are kept as live fixtures, and a hint says whether the reasoning
 //! followed the level, which is how an engine that ignores the hint shows. With
 //! one sample per level a spread is not a response: only a trend or a clear
-//! step through the levels is (`reasoning_reading`, #367).
+//! step through the levels is (`reasoning_reading`).
 //!
 //! This is a measurement of one model with one prompt: an engine-level answer
 //! is recorded only after a second model with another template agrees

@@ -26,7 +26,7 @@ pub struct AnthropicModel {
     /// `max_tokens` wire floor.
     settings: ModelSettings,
     /// The effort levels the person declared for this provider (config's
-    /// `effort_levels`), as for the `OpenAI` backend (#356).
+    /// `effort_levels`), as for the `OpenAI` backend.
     declared_effort_levels: Vec<String>,
 }
 
@@ -99,7 +99,7 @@ impl AnthropicProvider {
         let url = format!("{}/v1/models", self.base_url);
         // Route through the shared retry/backoff wrapper so a transient 429 or
         // 5xx on the model-list endpoint is retried rather than surfaced as an
-        // immediate hard failure (M17).
+        // immediate hard failure.
         let raw = crate::http::send_with_retry(|| {
             crate::engine::adapter::authorize(
                 BackendProtocol::Anthropic,

@@ -54,7 +54,7 @@ async fn run_reasoning(
     run_reasoning_on(ScriptedModel::new(turns)).await
 }
 
-/// A model that says one paragraph again and again (#207) is stopped on the
+/// A model that says one paragraph again and again is stopped on the
 /// third copy: the model is not read to the length limit, the saved answer
 /// holds the paragraph once, and the run goes on as with any finished reply.
 #[tokio::test]
@@ -175,7 +175,7 @@ async fn a_model_whose_thinking_repeats_with_no_off_switch_is_stopped_and_told()
     );
 }
 
-/// A model that thinks without end (#206) is stopped at its allowance and
+/// A model that thinks without end is stopped at its allowance and
 /// asked again without reasoning, for the rest of the turn; the real call it
 /// then makes runs on the real tools, and its answer is the turn's.
 #[tokio::test]
@@ -311,7 +311,7 @@ async fn a_reply_cut_off_twice_ends_incomplete() {
 }
 
 /// A reply that turns into a flood of newlines is stopped as a loop, and the
-/// flood never reaches the conversation (#780): Nemotron on oMLX wrote 163,624
+/// flood never reaches the conversation: Nemotron on oMLX wrote 163,624
 /// newlines over ten minutes until the length limit, and the run kept them as
 /// text the estimate counted at 54k tokens while the server read none, so
 /// every later report looked like a silent cut and shed the tool output.

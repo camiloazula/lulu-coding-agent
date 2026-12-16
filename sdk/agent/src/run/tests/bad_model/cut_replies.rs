@@ -1,5 +1,5 @@
 //! A reply cut while a call was being written keeps the calls that arrived
-//! whole and is never sent again as it was (#889). The real `read` and `bash`
+//! whole and is never sent again as it was. The real `read` and `bash`
 //! run over a workspace; the model's streams are scripted events.
 //!
 //! The request-11 fixture is the 2026-12-08 session's: two whole calls and a

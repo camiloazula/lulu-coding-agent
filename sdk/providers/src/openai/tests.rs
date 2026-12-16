@@ -17,7 +17,7 @@ mod chunk_usage_tests {
     #[test]
     fn explicit_null_usage_yields_no_usage() {
         // NVIDIA NIM / vLLM send `"usage": null` on EVERY content chunk; this
-        // must NOT be mistaken for the end-of-stream usage chunk (H13) — doing
+        // must NOT be mistaken for the end-of-stream usage chunk — doing
         // so dropped the entire answer.
         let chunk = serde_json::json!({"choices":[{"delta":{"content":"hi"}}],"usage":null});
         assert!(chunk_usage(&chunk).is_none());
@@ -220,7 +220,7 @@ mod chunk_usage_tests {
 
     /// No step's thinking is sent, the newest's included: an earlier chain of
     /// thought is stale once its call has a result, and a long turn of a
-    /// reasoning model would otherwise carry every one of them (#675).
+    /// reasoning model would otherwise carry every one of them.
     #[test]
     fn no_assistant_message_sends_its_thinking() {
         let model = OpenAIProvider::with_base_url("http://127.0.0.1:9/v1", "k").model("m");

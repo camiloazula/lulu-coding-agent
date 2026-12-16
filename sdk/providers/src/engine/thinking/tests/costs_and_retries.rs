@@ -17,7 +17,7 @@ fn splash_keeps_its_effort_over_both_protocols() {
     }
 }
 
-/// oMLX reports the cached prefix over Chat Completions only (#366): its
+/// oMLX reports the cached prefix over Chat Completions only: its
 /// cost row is `Measured(true)` there and `Measured(false)` over Messages,
 /// where the prompt count still includes the cache. Every path that
 /// returns a profile for a protocol agrees.
@@ -75,7 +75,7 @@ fn every_other_engines_cost_is_the_same_over_both_apis() {
     }
 }
 
-/// The profile agrees with what the live oMLX replies carry (#366): the
+/// The profile agrees with what the live oMLX replies carry: the
 /// Messages fixture reports `cache_read_input_tokens: 0` although the
 /// cache is hit, and the Chat Completions one reports the cached prefix.
 #[test]

@@ -3,7 +3,7 @@
 use super::*;
 
 /// A weak model reads a tool result as it reads the user, so a web page that
-/// gives orders must reach it marked as evidence (#388), whatever the real
+/// gives orders must reach it marked as evidence, whatever the real
 /// `after_tool` pipeline (sanitizer, grounding) does to the result first.
 #[tokio::test]
 async fn a_web_result_that_gives_orders_reaches_the_model_marked_as_evidence() {
@@ -80,8 +80,8 @@ async fn spilled(
 }
 
 /// A large web result is spilled and paged with `read`: every page after the
-/// first would arrive with no notice, so a `read` of a web spill is marked too
-/// (#388), whether the model names it by its relative or absolute path. A
+/// first would arrive with no notice, so a `read` of a web spill is marked too,
+/// whether the model names it by its relative or absolute path. A
 /// spill of a local tool is read as it is.
 #[tokio::test]
 async fn paging_a_spilled_web_result_keeps_the_notice() {

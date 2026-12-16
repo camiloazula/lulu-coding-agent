@@ -1,4 +1,4 @@
-//! A reply a model really looped on, kept as a fixture (#321), and the repeat
+//! A reply a model really looped on, kept as a fixture, and the repeat
 //! watch's blind spot on it.
 //!
 //! The fixtures are the two streams of one reply, recorded on 2026-10-08 with

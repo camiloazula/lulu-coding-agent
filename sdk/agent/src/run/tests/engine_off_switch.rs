@@ -1,5 +1,5 @@
 //! The retry after a reply that was only reasoning, end to end through a real
-//! provider (#204): every request the retry builds carries the engine's own
+//! provider: every request the retry builds carries the engine's own
 //! off switch where the engine's profile records one (oMLX; the documented
 //! local engines write theirs in `providers`' own tests), and today's request
 //! elsewhere.
@@ -106,7 +106,7 @@ pub(super) fn unique(root: &str) -> String {
 }
 
 /// The levels the person declared for the provider in these tests: lulu sends
-/// an effort only for levels it can back (#356).
+/// an effort only for levels it can back.
 fn declared() -> Vec<String> {
     ["low", "high"].map(String::from).to_vec()
 }
@@ -445,7 +445,7 @@ async fn a_level_the_list_published_is_sent_and_the_thinking_is_not_cut() {
 
 /// A configured `max_tokens` is the whole reply: with no `reasoning_budget`
 /// the plan leaves no allowance, so nothing is capped (no `budget_tokens: 0`)
-/// and, oMLX ignoring the effort hint, no level goes out either (#356); with a
+/// and, oMLX ignoring the effort hint, no level goes out either; with a
 /// budget the allowance comes on top of it.
 #[tokio::test]
 async fn a_configured_max_tokens_is_the_whole_reply_unless_a_budget_comes_on_top() {
@@ -522,7 +522,7 @@ async fn near_the_windows_end_the_cap_stays_under_max_tokens() {
     );
 }
 
-/// #356: an engine whose profile says it ignores the effort hint (`mlx_lm`,
+/// An engine whose profile says it ignores the effort hint (`mlx_lm`,
 /// measured) is sent no level, whatever the session holds; one that reads it
 /// and records no cap (`SGLang`) is sent the level as ever. (One that also
 /// takes a cap, vLLM or llama.cpp, is sent the level beside the cap:
@@ -545,7 +545,7 @@ async fn an_engine_that_ignores_effort_is_sent_no_level() {
 }
 
 /// vLLM, Splash and llama.cpp honour the effort hint and take a thinking cap
-/// (#223, #221; Splash from its source, which reasons at `output_config.effort`
+/// (vLLM and llama.cpp measured; Splash from its source, which reasons at `output_config.effort`
 /// once the cap makes `thinking` `enabled`), so while the plan holds an allowance a request carries both: the
 /// session's level and the allowance as the engine's budget, on both APIs,
 /// except llama.cpp over Messages, which drops the level: the budget alone.

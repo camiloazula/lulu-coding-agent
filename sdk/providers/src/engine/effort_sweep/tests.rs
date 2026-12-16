@@ -183,7 +183,7 @@ fn the_off_switch_shape_is_named_but_not_read_from_one_sweep() {
     assert!(!shows_off_switch_shape(&tie));
 }
 
-/// `SGLang` on one model (#224): `none` gave no reasoning, and the six other
+/// `SGLang` on one model: `none` gave no reasoning, and the six other
 /// levels gave the same 198 tokens each, read from the recorded answers.
 #[test]
 fn the_recorded_sglang_sweep_has_the_off_switch_shape() {
@@ -214,7 +214,7 @@ fn the_recorded_sglang_sweep_has_the_off_switch_shape() {
     ));
 }
 
-/// llama.cpp on two templates (#221): `none` gave no reasoning on the
+/// llama.cpp on two templates: `none` gave no reasoning on the
 /// Qwen-style one, whose template reads `enable_thinking`, and reasoned on
 /// gpt-oss's harmony one, which does not; neither reads as a response to
 /// the level from one sample each. Read from the recorded answers.

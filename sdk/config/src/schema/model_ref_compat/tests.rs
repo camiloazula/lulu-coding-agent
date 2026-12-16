@@ -91,7 +91,7 @@ fn a_custom_provider_prefix_gets_the_exact_replacement() {
 
 /// An invalid provider name fails at LOAD time, naming it, rather than
 /// resolving to some default deep in the runtime. A valid name that has no
-/// entry still loads; using it is the resolver's error (#175).
+/// entry still loads; using it is the resolver's error.
 #[test]
 fn an_invalid_provider_name_fails_at_load_time() {
     let error = serde_yaml::from_str::<Config>("model:\n  provider: a:b\n  id: llama\n")

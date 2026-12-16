@@ -371,7 +371,7 @@ fn the_loaders_honour_the_global_mark_and_ignore_the_projects() {
     hydrate_pair(&mut merged, &mut global, &store);
     assert_eq!(*store.1.lock().unwrap(), ["provider:Groq"]);
     assert!(merged.api_key(&named("Evil")).is_none());
-    // The project moved Groq's address, so Groq's key stays behind (#253); the
+    // The project moved Groq's address, so Groq's key stays behind; the
     // global doc, which only the writer sees, still holds it.
     assert!(merged.api_key(&named("Groq")).is_none());
     assert_eq!(

@@ -474,7 +474,7 @@ async fn a_pure_deny_wins_over_a_later_interactive_defer() {
 
 /// A refusal that came with a guard's findings leaves them on the call's
 /// journal line, beside the summary a reader already knows, scrubbed; a
-/// refusal with none leaves no such field (#758). The model reads the reason
+/// refusal with none leaves no such field. The model reads the reason
 /// alone.
 #[tokio::test]
 async fn a_refused_calls_findings_are_journalled() {

@@ -1,4 +1,4 @@
-//! A reply that repeats itself is stopped early (#207): the stream is dropped
+//! A reply that repeats itself is stopped early: the stream is dropped
 //! once a paragraph has been said a third time, the saved reply ends where the
 //! loop began, and the run says so once. A normal reply is untouched.
 
@@ -177,7 +177,7 @@ async fn text_after_a_tool_call_began_is_not_watched() {
     );
 }
 
-/// The loop fixtures (#321): hand-written to the shapes the ticket names, not
+/// The loop fixtures: hand-written to the shapes the watch reads, not
 /// recorded replies.
 const STRADDLE: &str = include_str!("looping_replies/straddle.txt");
 const UNBROKEN: &str = include_str!("looping_replies/unbroken_line.txt");

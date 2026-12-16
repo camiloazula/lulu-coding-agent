@@ -1,4 +1,4 @@
-//! A tool call whose arguments loop is cut (#889): the stream is dropped within
+//! A tool call whose arguments loop is cut: the stream is dropped within
 //! a few copies of the loop, not read to the length limit. A call that writes a
 //! file, and a shell call with a here-document, may repeat all they like.
 //!

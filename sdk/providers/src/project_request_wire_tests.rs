@@ -1,4 +1,4 @@
-//! A project config cannot change what a provider request says or costs (#284):
+//! A project config cannot change what a provider request says or costs:
 //! a loopback server sees the bodies of the requests a
 //! provider sends when a repository's `.lulu/config.yaml` tries to override
 //! `model`, the output cap, `n`, `store` or `messages` through `extra_body` or a

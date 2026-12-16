@@ -21,7 +21,7 @@ fn write_one(engine: Engine, protocol: BackendProtocol, reasoning: &Reasoning) -
 }
 
 /// oMLX, Chat Completions: off is `chat_template_kwargs.enable_thinking:
-/// false`, alone, and nothing else (#375: it is kept on every model, a
+/// false`, alone, and nothing else (it is kept on every model, a
 /// Nemotron draft cannot be cut from a stream safely); an effort level
 /// leaves the body as it is.
 #[test]
@@ -45,7 +45,7 @@ fn omlx_chat_completions_turns_thinking_off_with_the_template_flag() {
     assert_eq!(body, chat());
 }
 
-/// oMLX, Chat Completions, measured 2026-10-10 (#375): a cap is
+/// oMLX, Chat Completions, measured 2026-10-10: a cap is
 /// `thinking_budget: n` and nothing else (thinking stays on, so no
 /// template flag), and the fail-soft retry takes it if a server refuses
 /// the field.
@@ -181,7 +181,7 @@ fn omlx_messages_turns_thinking_off_and_caps_it() {
     assert_eq!(body, chat());
 }
 
-/// `mlx_lm`, Chat Completions (measured, #226): off is the template flag
+/// `mlx_lm`, Chat Completions (measured): off is the template flag
 /// alone, joining a person's own kwargs; an effort level, a cap (no cap is
 /// measured) and Messages leave the body as it is.
 #[test]
@@ -208,7 +208,7 @@ fn mlx_lm_turns_thinking_off_with_the_template_flag() {
     }
 }
 
-/// llama.cpp (measured, #221): Chat Completions `Off` is `reasoning_effort:
+/// llama.cpp (measured): Chat Completions `Off` is `reasoning_effort:
 /// "none"` with a reasoning budget of 0, and a cap is that budget; Messages
 /// turns thinking off and caps it through `thinking: {type: enabled,
 /// budget_tokens}`, the only form its converter maps. An effort level is

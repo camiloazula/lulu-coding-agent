@@ -46,7 +46,7 @@ fn an_unset_variable_is_not_a_key_source_in_the_summary() {
 }
 
 /// A key that exists and is not used is named in the Providers list, the Model
-/// tab's note and ACP's `/provider` alike (#310), whichever way it came about.
+/// tab's note and ACP's `/provider` alike, whichever way it came about.
 #[test]
 fn a_summary_names_why_a_key_is_not_used() {
     use super::{KeyNotUsed, ProviderKey};

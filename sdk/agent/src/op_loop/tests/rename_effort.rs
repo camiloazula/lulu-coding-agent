@@ -1,4 +1,4 @@
-//! A renamed provider keeps the effort a running session chose for it (#259).
+//! A renamed provider keeps the effort a running session chose for it.
 //! `Config` moves the saved default with the name (`move_effort`); the
 //! session's own level lives in its state under the provider's name, so the
 //! `ReloadConfig` that carries the rename (`renames`) moves it too. Each test
@@ -33,7 +33,7 @@ fn config_with(provider: &str, base_url: &str) -> config::Config {
         config::schema::ProviderConfig {
             protocol: Some(BackendProtocol::OpenAi),
             base_url: Some(base_url.to_string()),
-            // Levels lulu can back: it sends no effort otherwise (#356).
+            // Levels lulu can back: it sends no effort otherwise.
             effort_levels: Some(
                 ["none", "low", "medium", "high", "xhigh"]
                     .map(String::from)
