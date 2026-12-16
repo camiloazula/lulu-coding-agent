@@ -128,3 +128,90 @@ async fn a_session_that_is_gone_or_open_elsewhere_is_not_loaded() {
     agent_task.request_shutdown();
     agent_task.await.unwrap();
 }
+
+/// Keeps history, as a second capability enabled beside it also does: two
+/// owners of one singleton resource fail a build.
+struct HistoryKeeper(&'static str);
+
+impl capabilities_core::Capability for HistoryKeeper {
+    fn name(&self) -> &'static str {
+        self.0
+    }
+
+    fn provide(&self, out: &mut capabilities_core::Provided) {
+        out.provide::<dyn capabilities_core::HistoryMaintainer>(Arc::new(KeepsHistory));
+    }
+}
+
+struct KeepsHistory;
+
+#[async_trait::async_trait]
+impl capabilities_core::HistoryMaintainer for KeepsHistory {
+    async fn maintain(
+        &self,
+        _ctx: &capabilities_core::HistoryMaintenanceContext,
+    ) -> capabilities_core::HistoryMaintenanceOutcome {
+        capabilities_core::HistoryMaintenanceOutcome::Unchanged
+    }
+}
+
+/// A config that enables both keepers (`enabled`) or neither.
+fn keepers(enabled: bool) -> config::Config {
+    let mut cfg = config::Config::default();
+    for name in ["keeper-a", "keeper-b"] {
+        cfg.capabilities
+            .entry(name.to_string())
+            .or_default()
+            .enabled = enabled;
+    }
+    cfg
+}
+
+/// An agent whose registry holds both keepers, built with neither enabled.
+fn agent_with_keepers() -> Agent {
+    let registry = Arc::new(capabilities_core::Registry::new());
+    for name in ["keeper-a", "keeper-b"] {
+        capabilities_core::register_capability(
+            &registry,
+            move |_| -> Arc<dyn capabilities_core::Capability> { Arc::new(HistoryKeeper(name)) },
+        );
+    }
+    let mut options = build_main_agent_options(
+        Some("openai:test-model".parse().unwrap()),
+        keepers(false),
+        None,
+    );
+    options.registry = Some(registry);
+    Agent::new(build_bundle(options).expect("neither keeper is enabled"))
+}
+
+#[tokio::test]
+async fn a_reload_or_a_model_whose_build_fails_says_which_it_was() {
+    let collision = "singleton capability resource 'history_maintainer' is provided by both \
+                     'keeper-a' and 'keeper-b'; make the providers mutually exclusive with a slot";
+    let (op_tx, _event_rx, agent_task) = agent_with_keepers().start();
+    let reloaded = ask(&op_tx, |reply| AgentOp::ReloadConfig {
+        session_id: String::new(),
+        cfg: keepers(true),
+        renames: Vec::new(),
+        reply,
+    })
+    .await;
+    let set = ask(&op_tx, |reply| AgentOp::SetModel {
+        model: "openai:other-model".parse().unwrap(),
+        cfg: Some(keepers(true)),
+        session_id: String::new(),
+        reply,
+    })
+    .await;
+    assert_eq!(
+        reloaded,
+        Err(format!("failed to apply config change: {collision}"))
+    );
+    assert_eq!(
+        set,
+        Err(format!("failed to build agent for that model: {collision}"))
+    );
+    agent_task.request_shutdown();
+    agent_task.await.unwrap();
+}
