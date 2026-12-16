@@ -6,6 +6,7 @@
 pub mod capability_rows;
 pub mod choices;
 pub mod config_writer;
+mod form_errors;
 pub mod mcp_config;
 pub mod model_ops;
 pub mod project_config;

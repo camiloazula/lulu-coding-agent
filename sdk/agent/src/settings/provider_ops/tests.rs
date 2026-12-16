@@ -107,8 +107,11 @@ fn the_cloud_guard_keeps_a_key_from_another_vendors_server() {
 
 #[test]
 fn a_key_variable_is_a_name_or_empty() {
-    assert_eq!(check_key_variable(""), Ok(None));
-    assert_eq!(check_key_variable("MY_KEY"), Ok(Some("MY_KEY".to_string())));
+    assert_eq!(check_key_variable("").unwrap(), None);
+    assert_eq!(
+        check_key_variable("MY_KEY").unwrap(),
+        Some("MY_KEY".to_string())
+    );
     assert!(check_key_variable("PATH").is_err());
     assert!(check_key_variable("1BAD").is_err());
 }

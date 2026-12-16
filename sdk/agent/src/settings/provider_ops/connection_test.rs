@@ -28,7 +28,7 @@ use providers::probe::secrets_of;
 use providers::resolver::endpoint_host;
 use providers::{probe_models, ProbeError, ProbeTarget};
 
-use super::{NewProvider, ProviderProblem};
+use super::{NewProvider, ProviderFormError, ProviderProblem};
 use crate::credentials::{ExposeSecret, SecretString};
 use crate::present::text::truncate_to_width;
 use crate::present::{models, FACT_SEPARATOR};
@@ -236,16 +236,16 @@ pub struct TestRequest {
 impl TestRequest {
     /// Where to ask and with what, for a provider that does not exist yet. A
     /// draft that cannot say yet where to ask says what is missing.
-    pub fn for_draft(draft: &NewProvider, cfg: &Config) -> Result<Self, String> {
+    pub fn for_draft(draft: &NewProvider, cfg: &Config) -> Result<Self, ProviderFormError> {
         let provider = draft
             .name
             .clone()
             .or_else(|| ProviderName::new("new provider").ok())
-            .ok_or_else(|| "Name the provider first.".to_string())?;
+            .ok_or(ProviderFormError::Unnamed)?;
         // The engine's usual address stands in for one not typed.
         let base_url = draft.address();
         if base_url.is_none() && provider.legacy_protocol() != Some(draft.protocol) {
-            return Err("Set a base URL first: there is no server to ask yet.".to_string());
+            return Err(ProviderFormError::NoServerToAsk);
         }
         let typed = draft
             .key
@@ -264,10 +264,12 @@ impl TestRequest {
     }
 
     /// Where to ask and with what, for the configured `provider`.
-    pub fn for_provider(provider: &ProviderName, cfg: &Config) -> Result<Self, String> {
+    pub fn for_provider(provider: &ProviderName, cfg: &Config) -> Result<Self, ProviderFormError> {
         let protocol = cfg
             .protocol_of(provider)
-            .ok_or_else(|| format!("{provider} has no protocol: choose one first."))?;
+            .ok_or_else(|| ProviderFormError::NoProtocol {
+                provider: provider.clone(),
+            })?;
         Ok(Self::keyed(
             provider.clone(),
             protocol,

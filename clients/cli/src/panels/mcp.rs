@@ -263,7 +263,7 @@ impl McpSheet {
             return PanelAction::None;
         };
         match mcp_config::save_field(id, field, text, cfg, global_cfg, writer) {
-            Err(refusal) => PanelAction::Message(refusal),
+            Err(refusal) => PanelAction::Message(refusal.to_string()),
             Ok(None) => PanelAction::None,
             Ok(Some(saved)) => {
                 if let Some(new_id) = &saved.renamed_to {

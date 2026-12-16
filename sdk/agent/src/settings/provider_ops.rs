@@ -38,6 +38,7 @@ mod key_job;
 mod problem;
 mod project_scope;
 
+pub use super::form_errors::ProviderFormError;
 use key_job::{
     commit_creation, commit_deletion, commit_rename, deleted_words, failed_words, renamed_words,
     timed_out_words, RenameError,
@@ -151,14 +152,10 @@ impl NewProvider {
 
     /// The section the provider is created with. The two names with an
     /// official cloud need no address; every other needs one.
-    fn section(&self, provider: &ProviderName) -> Result<ProviderConfig, String> {
+    fn section(&self, provider: &ProviderName) -> Result<ProviderConfig, ProviderFormError> {
         let base_url = self.address();
         if base_url.is_none() && provider.legacy_protocol() != Some(self.protocol) {
-            return Err(
-                "A base URL is needed: the server this provider talks to (or pick an \
-                        engine with a usual address)."
-                    .to_string(),
-            );
+            return Err(ProviderFormError::NoBaseUrl);
         }
         let strict = (self.protocol == BackendProtocol::OpenAi)
             .then_some(self.strict)
@@ -510,7 +507,7 @@ pub fn check_base_url(
     named_provider: Option<&ProviderName>,
     value: &str,
     cfg: &Config,
-) -> Result<(), String> {
+) -> Result<(), ProviderFormError> {
     if value.is_empty() {
         return Ok(());
     }
@@ -520,7 +517,7 @@ pub fn check_base_url(
     };
     let allow = cfg.allow_insecure_http(provider);
     providers::resolver::check_base_url_transport(provider, value, allow)
-        .map_err(|error| error.to_string())
+        .map_err(ProviderFormError::BaseUrl)
 }
 
 /// A base URL (`None`: cleared) saved for the configured `provider`.
@@ -634,13 +631,9 @@ pub fn save_key(
 /// Check the variable a key is read from: a valid name (`Ok(Some)`), or empty
 /// to clear it (`Ok(None)`). Only the name is ever saved; the value is never
 /// read here.
-pub fn check_key_variable(value: &str) -> Result<Option<String>, String> {
+pub fn check_key_variable(value: &str) -> Result<Option<String>, ProviderFormError> {
     if !value.is_empty() && !config::is_key_variable_name(value) {
-        return Err(
-            "API key variable: use letters, digits and `_`, not starting with a digit, and not a \
-             system variable such as PATH or HOME."
-                .to_string(),
-        );
+        return Err(ProviderFormError::KeyVariable);
     }
     Ok((!value.is_empty()).then(|| value.to_string()))
 }
@@ -698,7 +691,7 @@ pub fn create_provider(
     }
     let section = match draft.section(&name) {
         Ok(section) => section,
-        Err(words) => return refuse(&words),
+        Err(error) => return refuse(&error.to_string()),
     };
     // A key typed before the provider existed goes to the keyring first,
     // off the event loop; the file follows when the keyring has taken it
