@@ -23,34 +23,32 @@ pub const MAX_ASSISTANT_TEXT_BYTES: usize = 40_000;
 const MAX_TOOL_CALL_ARG_CHARS: usize = 4_000;
 const MAX_TOOL_RETURN_CHARS: usize = 2_200;
 
-/// Cut `s` to at most `n` bytes, on a character boundary. A cut text ends
+/// Cut `text` to at most `n` bytes, on a character boundary. A cut text ends
 /// with a note that says it and how much was kept (`…[cut: 3998 of 6871 bytes
 /// kept]`), so a reader knows the rest is gone and not merely hidden.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn truncate(s: &str, n: usize) -> String {
+fn truncate(text: &str, n: usize) -> String {
     if n == 0 {
         return String::new();
     }
-    if s.len() <= n {
-        return s.to_string();
+    if text.len() <= n {
+        return text.to_string();
     }
     // The note counts toward `n`: size it for the longest it can be.
-    let room = n.saturating_sub(cut_note(n, s.len()).len());
+    let room = n.saturating_sub(cut_note(n, text.len()).len());
     // Find the largest byte boundary <= room so we never slice through the
     // middle of a multi-byte UTF-8 character (em dashes, emoji, accented
     // letters, …).
     let mut cut = room;
-    while cut > 0 && !s.is_char_boundary(cut) {
+    while cut > 0 && !text.is_char_boundary(cut) {
         cut -= 1;
     }
-    format!("{}{}", &s[..cut], cut_note(cut, s.len()))
+    format!("{}{}", &text[..cut], cut_note(cut, text.len()))
 }
 
 fn cut_note(kept: usize, total: usize) -> String {
     format!("…[cut: {kept} of {total} bytes kept]")
 }
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn normalize_part(part: Part, role: &Role) -> Option<Part> {
     match part {
         Part::Text { content } => {
@@ -77,9 +75,9 @@ fn normalize_part(part: Part, role: &Role) -> Option<Part> {
             // Cap each string-valued arg.
             let args = if let serde_json::Value::Object(mut map) = args {
                 for value in map.values_mut() {
-                    if let serde_json::Value::String(s) = value {
-                        if s.len() > MAX_TOOL_CALL_ARG_CHARS {
-                            *s = truncate(s, MAX_TOOL_CALL_ARG_CHARS);
+                    if let serde_json::Value::String(text) = value {
+                        if text.len() > MAX_TOOL_CALL_ARG_CHARS {
+                            *text = truncate(text, MAX_TOOL_CALL_ARG_CHARS);
                         }
                     }
                 }
@@ -99,7 +97,6 @@ fn normalize_part(part: Part, role: &Role) -> Option<Part> {
 
 /// Normalize a message. Returns `None` if the message becomes empty after
 /// part-level filtering (e.g. a lone thinking block).
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn normalize_message(message: Message) -> Option<Message> {
     let Message {
         role,
@@ -109,7 +106,7 @@ fn normalize_message(message: Message) -> Option<Message> {
     } = message;
     let parts: Vec<Part> = parts
         .into_iter()
-        .filter_map(|p| normalize_part(p, &role))
+        .filter_map(|part| normalize_part(part, &role))
         .collect();
 
     if parts.is_empty() {

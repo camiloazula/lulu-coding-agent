@@ -49,8 +49,8 @@ impl BackendProtocol {
 }
 
 impl fmt::Display for BackendProtocol {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.config_str())
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.config_str())
     }
 }
 
@@ -81,9 +81,9 @@ impl BackendProtocolParseError {
 }
 
 impl fmt::Display for BackendProtocolParseError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
-            f,
+            formatter,
             "unknown protocol `{}`; use `openai-compatible` or `anthropic-compatible`",
             self.value
         )
@@ -173,8 +173,8 @@ impl ModelRef {
 /// carry a string (the `-m` flag, the ACP wire, a persisted session label). It is
 /// a rendering of the typed value, not the storage format.
 impl fmt::Display for ModelRef {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}:{}", self.provider, self.id)
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "{}:{}", self.provider, self.id)
     }
 }
 
@@ -211,18 +211,22 @@ pub enum ModelRefParseError {
 }
 
 impl fmt::Display for ModelRefParseError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::InvalidName => f.write_str("model must be a non-empty name without whitespace"),
+            Self::InvalidName => {
+                formatter.write_str("model must be a non-empty name without whitespace")
+            }
             // The prefix is mandatory precisely because model ids contain colons
             // of their own, so the error has to say so — a bare name is not
             // guessable, and guessing it is the bug this type exists to prevent.
-            Self::MissingProvider => f.write_str(
+            Self::MissingProvider => formatter.write_str(
                 "model must be written `provider:model` (for example `openai:gpt-5`); \
                  a bare name has no provider and is not assumed",
             ),
-            Self::MissingName => f.write_str("model name cannot be empty; write `provider:model`"),
-            Self::InvalidProvider(error) => error.fmt(f),
+            Self::MissingName => {
+                formatter.write_str("model name cannot be empty; write `provider:model`")
+            }
+            Self::InvalidProvider(error) => error.fmt(formatter),
         }
     }
 }

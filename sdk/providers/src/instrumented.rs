@@ -110,13 +110,12 @@ fn role_str(role: &Role) -> &'static str {
 /// to a chat-shaped JSON object. Every `Part` is represented so a
 /// tool-call or tool-result message stays legible instead of
 /// collapsing to empty `content`.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn message_to_json(m: &Message) -> serde_json::Value {
+fn message_to_json(message: &Message) -> serde_json::Value {
     let mut text = String::new();
     let mut thinking = String::new();
     let mut tool_calls: Vec<serde_json::Value> = Vec::new();
     let mut tool_results: Vec<serde_json::Value> = Vec::new();
-    for part in &m.parts {
+    for part in &message.parts {
         match part {
             Part::Text { content } => text.push_str(content),
             Part::Thinking { content, .. } => thinking.push_str(content),
@@ -139,7 +138,7 @@ fn message_to_json(m: &Message) -> serde_json::Value {
     let mut obj = serde_json::Map::new();
     obj.insert(
         "role".into(),
-        serde_json::Value::String(role_str(&m.role).to_string()),
+        serde_json::Value::String(role_str(&message.role).to_string()),
     );
     if !text.trim().is_empty() {
         obj.insert("content".into(), serde_json::Value::String(text));

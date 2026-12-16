@@ -85,8 +85,8 @@ impl Engine {
 }
 
 impl fmt::Display for Engine {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.as_str())
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.as_str())
     }
 }
 
@@ -95,10 +95,10 @@ impl fmt::Display for Engine {
 pub struct EngineParseError(pub String);
 
 impl fmt::Display for EngineParseError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         let names: Vec<&str> = Engine::ALL.iter().map(|engine| engine.as_str()).collect();
         write!(
-            f,
+            formatter,
             "unknown engine `{}`: use auto or one of {}",
             self.0,
             names.join(", ")
@@ -141,10 +141,10 @@ impl EngineChoice {
 }
 
 impl fmt::Display for EngineChoice {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Auto => f.write_str("auto"),
-            Self::Named(engine) => engine.fmt(f),
+            Self::Auto => formatter.write_str("auto"),
+            Self::Named(engine) => engine.fmt(formatter),
         }
     }
 }

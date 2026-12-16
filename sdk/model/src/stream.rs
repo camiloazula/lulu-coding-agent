@@ -69,10 +69,11 @@ impl StreamEvent {
     /// end) and empty fragments are not output. The silent-stream watchdog and
     /// the first-token timer both read the stream through this one test.
     #[must_use]
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn is_output(&self) -> bool {
         match self {
-            Self::TextDelta(s) | Self::ThinkingDelta(s) | Self::SignatureDelta(s) => !s.is_empty(),
+            Self::TextDelta(text) | Self::ThinkingDelta(text) | Self::SignatureDelta(text) => {
+                !text.is_empty()
+            }
             Self::ToolCallArgsDelta { fragment, .. } => !fragment.is_empty(),
             Self::ToolCallStart { .. } => true,
             Self::ToolCallEnd { .. } | Self::UsageUpdate { .. } | Self::Done { .. } => false,

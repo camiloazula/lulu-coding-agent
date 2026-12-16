@@ -153,12 +153,11 @@ impl Message {
         )
     }
 
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn text_content(&self) -> String {
         self.parts
             .iter()
-            .filter_map(|p| {
-                if let Part::Text { content } = p {
+            .filter_map(|part| {
+                if let Part::Text { content } = part {
                     Some(content.as_ref())
                 } else {
                     None
