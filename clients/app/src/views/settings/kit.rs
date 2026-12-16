@@ -151,13 +151,12 @@ pub fn recording<R>(draw: impl FnOnce() -> R) -> (R, Vec<DrawnPart>) {
 /// and, when a search aimed at it, given the sensor and (for a heading, a
 /// field or a row) the mark, a bar of `accent` at its left. A choice is not marked: it is chosen or hovered
 /// already.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn reach(
     element: Stateful<Div>,
     id: &ElementId,
     part: PagePart,
     label: &str,
-    t: &Tokens,
+    tokens: &Tokens,
 ) -> Stateful<Div> {
     let aim = DRAWING.with(|drawing| {
         let mut drawing = drawing.borrow_mut();
@@ -181,7 +180,7 @@ pub(super) fn reach(
     // has: a fill would swallow a switch's off track, which is a dark grey.
     element
         .border_l_2()
-        .border_color(t.accent)
+        .border_color(tokens.accent)
         .ml(px(-MARK_BLEED))
         .pl(px(MARK_BLEED - MARK_BAR))
 }
@@ -203,63 +202,61 @@ pub enum Tone {
 }
 
 impl Tone {
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    pub fn colour(self, t: &Tokens) -> Paint {
+    pub fn colour(self, tokens: &Tokens) -> Paint {
         match self {
-            Self::Text => t.text,
-            Self::Muted => t.muted,
-            Self::Hint => t.hint,
-            Self::Ok => t.ok,
-            Self::Err => t.err,
+            Self::Text => tokens.text,
+            Self::Muted => tokens.muted,
+            Self::Hint => tokens.hint,
+            Self::Ok => tokens.ok,
+            Self::Err => tokens.err,
         }
     }
 }
 
 /// The page's title: the section or the provider being edited.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub fn title(text: impl Into<SharedString>, t: &Tokens) -> impl IntoElement {
-    div().slot(TextRole::Heading, t).strong().child(text.into())
+pub fn title(text: impl Into<SharedString>, tokens: &Tokens) -> impl IntoElement {
+    div()
+        .slot(TextRole::Heading, tokens)
+        .strong()
+        .child(text.into())
 }
 
 /// A group's heading inside a page: `Meta`, medium, in `hint`.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub fn heading(text: &str, t: &Tokens) -> impl IntoElement {
+pub fn heading(text: &str, tokens: &Tokens) -> impl IntoElement {
     let id = heading_id(text);
-    reach(div().id(id.clone()), &id, PagePart::Heading, text, t)
+    reach(div().id(id.clone()), &id, PagePart::Heading, text, tokens)
         .pt(px(6.))
-        .slot(TextRole::Meta, t)
+        .slot(TextRole::Meta, tokens)
         .strong()
-        .text_color(t.hint)
+        .text_color(tokens.hint)
         .child(text.to_string())
 }
 
 /// A group's heading the search does not take you to ([`heading`] without
 /// the id): drawn the same, for a group whose own rows are what the search
 /// finds (Security's sandbox and permission mode).
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub fn heading_plain(text: &str, t: &Tokens) -> AnyElement {
+pub fn heading_plain(text: &str, tokens: &Tokens) -> AnyElement {
     div()
         .pt(px(6.))
-        .slot(TextRole::Meta, t)
+        .slot(TextRole::Meta, tokens)
         .strong()
-        .text_color(t.hint)
+        .text_color(tokens.hint)
         .child(text.to_string())
         .into_any_element()
 }
 
 /// A line of small words: a note under a field, a status, a footer.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn note(
     id: impl Into<ElementId>,
     text: impl Into<SharedString>,
     tone: Tone,
-    t: &Tokens,
+    tokens: &Tokens,
 ) -> AnyElement {
     div()
         .id(id)
         .test_support()
-        .slot(TextRole::Meta, t)
-        .text_color(tone.colour(t))
+        .slot(TextRole::Meta, tokens)
+        .text_color(tone.colour(tokens))
         .child(text.into())
         .into_any_element()
 }
@@ -268,28 +265,27 @@ pub fn note(
 /// it (`hint`, or `err` when the field is a warning). Both are the page's
 /// width less 24 px (`app.md` §9.12), so a long label or note wraps with the
 /// page and not in a column of its own.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn field(
     id: impl Into<ElementId>,
     label: &str,
     control: impl IntoElement,
     detail: Option<(String, Tone)>,
-    t: &Tokens,
+    tokens: &Tokens,
 ) -> AnyElement {
     let id = id.into();
-    reach(v_flex().id(id.clone()), &id, PagePart::Field, label, t)
+    reach(v_flex().id(id.clone()), &id, PagePart::Field, label, tokens)
         .test_support()
         .gap(px(6.))
         .pr(px(24.))
-        .child(div().text_color(t.muted).child(label.to_string()))
+        .child(div().text_color(tokens.muted).child(label.to_string()))
         .child(control)
         .children(detail.map(|(words, tone)| {
             div()
                 .id((id.clone(), "note"))
                 .test_support()
                 .aria_label(words.clone())
-                .slot(TextRole::Meta, t)
-                .text_color(tone.colour(t))
+                .slot(TextRole::Meta, tokens)
+                .text_color(tone.colour(tokens))
                 .child(words)
         }))
         .into_any_element()
@@ -299,16 +295,15 @@ pub fn field(
 /// `muted`, both on the left and wrapping, the control on the right and
 /// centred (`app.md` §9.12). The row's accessibility label is the name; the
 /// rule between rows is [`rows`]'.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn row(
     id: impl Into<ElementId>,
     label: &str,
     control: impl IntoElement,
     description: Option<&str>,
-    t: &Tokens,
+    tokens: &Tokens,
 ) -> AnyElement {
     let id = id.into();
-    reach(h_flex().id(id.clone()), &id, PagePart::Row, label, t)
+    reach(h_flex().id(id.clone()), &id, PagePart::Row, label, tokens)
         .test_support()
         .items_center()
         .gap(px(16.))
@@ -318,11 +313,16 @@ pub fn row(
                 .flex_1()
                 .min_w_0()
                 .gap(px(2.))
-                .child(div().text_color(t.text).strong().child(label.to_string()))
+                .child(
+                    div()
+                        .text_color(tokens.text)
+                        .strong()
+                        .child(label.to_string()),
+                )
                 .children(description.map(|words| {
                     div()
-                        .slot(TextRole::Meta, t)
-                        .text_color(t.muted)
+                        .slot(TextRole::Meta, tokens)
+                        .text_color(tokens.muted)
                         .child(words.to_string())
                 })),
         )
@@ -332,14 +332,15 @@ pub fn row(
 
 /// A run of [`row`]s (or anything else the page lists the same way): padded
 /// alike, with a `line` rule between one and the next and none after the last.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub fn rows(items: Vec<AnyElement>, t: &Tokens) -> AnyElement {
+pub fn rows(items: Vec<AnyElement>, tokens: &Tokens) -> AnyElement {
     let last = items.len().saturating_sub(1);
     v_flex()
         .children(items.into_iter().enumerate().map(|(at, item)| {
             div()
                 .py(px(10.))
-                .when(at < last, |item| item.border_b_1().border_color(t.line))
+                .when(at < last, |item| {
+                    item.border_b_1().border_color(tokens.line)
+                })
                 .child(item)
         }))
         .into_any_element()
@@ -355,20 +356,19 @@ pub enum ButtonPurpose {
 
 /// A 30 px button, 6 px radius: `surface` on a `line` border; the primary one
 /// is `accent`; the one that deletes has its word in `err`.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn button(
     id: impl Into<ElementId>,
     label: &str,
     kind: ButtonPurpose,
-    t: &Tokens,
+    tokens: &Tokens,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
     let (fill, border, word) = match kind {
-        ButtonPurpose::Plain => (t.surface, t.line, t.text),
-        ButtonPurpose::Primary => (t.accent, t.accent, t.bg),
-        ButtonPurpose::Danger => (t.surface, t.line, t.err),
+        ButtonPurpose::Plain => (tokens.surface, tokens.line, tokens.text),
+        ButtonPurpose::Primary => (tokens.accent, tokens.accent, tokens.bg),
+        ButtonPurpose::Danger => (tokens.surface, tokens.line, tokens.err),
     };
-    let raised = t.raised;
+    let raised = tokens.raised;
     h_flex()
         .id(id)
         .test_support()
@@ -376,7 +376,7 @@ pub fn button(
         .items_center()
         .justify_center()
         .gap(px(6.))
-        .h(px(space::control(t.size)))
+        .h(px(space::control(tokens.size)))
         .px(px(12.))
         .rounded(px(6.))
         .border_1()
@@ -424,18 +424,17 @@ where
 /// calls `on_click` (the page opens or closes [`problem_details`]) and its
 /// label says what a press does. A long word is cut short in the pill and
 /// whole in its tooltip.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn problem_pill(
     id: impl Into<ElementId>,
     word: impl Into<SharedString>,
     open: Option<bool>,
     colour: Paint,
-    t: &Tokens,
+    tokens: &Tokens,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
     let word: SharedString = word.into();
     let tip = word.clone();
-    let raised = t.raised;
+    let raised = tokens.raised;
     let pill = h_flex()
         .id(id)
         .test_support()
@@ -444,7 +443,7 @@ pub fn problem_pill(
         .items_center()
         .gap(px(6.))
         .px(px(10.))
-        .h(px(TextRole::Ui.line_at(t.size) + 6.))
+        .h(px(TextRole::Ui.line_at(tokens.size) + 6.))
         .rounded_full()
         .border_1()
         .border_color(colour)
@@ -462,12 +461,11 @@ pub fn problem_pill(
             } else {
                 agent::present::SHOW_ERROR_LABEL
             })
-            .child(
-                div()
-                    .flex_none()
-                    .text_color(t.hint)
-                    .child(if open { "▾" } else { "▸" }),
-            )
+            .child(div().flex_none().text_color(tokens.hint).child(if open {
+                "▾"
+            } else {
+                "▸"
+            }))
             .on_click(on_click)
             .into_any_element(),
         None => pill.aria_label(word).into_any_element(),
@@ -477,12 +475,11 @@ pub fn problem_pill(
 /// The raw words behind a [`problem_pill`], as the server or the transport
 /// said them: in code, in `err`, on a sunk block under the pill. Its label is
 /// the words themselves.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn problem_details(
     id: impl Into<ElementId>,
     words: &str,
     mono: SharedString,
-    t: &Tokens,
+    tokens: &Tokens,
 ) -> AnyElement {
     div()
         .id(id)
@@ -491,27 +488,26 @@ pub fn problem_details(
         .p(px(10.))
         .rounded(px(6.))
         .border_1()
-        .border_color(t.line)
-        .bg(t.sunk)
-        .code(TextRole::Meta, t, mono)
-        .text_color(t.err)
+        .border_color(tokens.line)
+        .bg(tokens.sunk)
+        .code(TextRole::Meta, tokens, mono)
+        .text_color(tokens.err)
         .child(words.to_string())
         .into_any_element()
 }
 
 /// A 30 px square [`button`] that shows `icon` in `muted`; `label` is its
 /// tooltip and its accessibility label, so it carries no word of its own.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn icon_button(
     id: impl Into<ElementId>,
     icon: Chrome,
     label: impl Into<SharedString>,
-    t: &Tokens,
+    tokens: &Tokens,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
     let label = label.into();
     let tip = label.clone();
-    let raised = t.raised;
+    let raised = tokens.raised;
     h_flex()
         .id(id)
         .test_support()
@@ -521,13 +517,13 @@ pub fn icon_button(
         .size(px(30.))
         .rounded(px(6.))
         .border_1()
-        .border_color(t.line)
-        .bg(t.surface)
+        .border_color(tokens.line)
+        .bg(tokens.surface)
         .cursor_pointer()
         .hover(move |button| button.bg(raised))
         .aria_label(label)
         .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-        .child(icon.painted(t.muted))
+        .child(icon.painted(tokens.muted))
         .on_click(on_click)
         .into_any_element()
 }
@@ -535,17 +531,16 @@ pub fn icon_button(
 /// A switch: its colour is the state (`ok` when on, the track when off) and
 /// its accessibility label names the row, so it carries no word of its own.
 /// The control of a [`row`].
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn switch(
     id: impl Into<ElementId>,
     on: bool,
     label: &str,
-    t: &Tokens,
+    tokens: &Tokens,
     on_change: impl Fn(&bool, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
     Switch::new(id)
         .checked(on)
-        .color(t.ok)
+        .color(tokens.ok)
         .accessibility_label(label.to_string())
         .on_change(on_change)
         .into_any_element()
@@ -554,11 +549,15 @@ pub fn switch(
 /// A [`switch`] that cannot be turned: a setting that is saved and has no
 /// effect now (`agent::commands::security::SecurityRow::dormant`). Its state is what
 /// is saved, and a press does nothing.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub fn switch_disabled(id: impl Into<ElementId>, on: bool, label: &str, t: &Tokens) -> AnyElement {
+pub fn switch_disabled(
+    id: impl Into<ElementId>,
+    on: bool,
+    label: &str,
+    tokens: &Tokens,
+) -> AnyElement {
     Switch::new(id)
         .checked(on)
-        .color(t.ok)
+        .color(tokens.ok)
         .accessibility_label(label.to_string())
         .disabled(true)
         .into_any_element()
@@ -566,63 +565,67 @@ pub fn switch_disabled(id: impl Into<ElementId>, on: bool, label: &str, t: &Toke
 
 /// What a [`row`] holds where its switch would be when it cannot be turned
 /// off: `locked` in italic `hint`.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub fn locked_word(t: &Tokens) -> AnyElement {
+pub fn locked_word(tokens: &Tokens) -> AnyElement {
     div()
         .italic()
-        .slot(TextRole::Meta, t)
-        .text_color(t.hint)
+        .slot(TextRole::Meta, tokens)
+        .text_color(tokens.hint)
         .child("locked")
         .into_any_element()
 }
 
 /// A row of a choose-one list: `●` chosen, `○` the others, the label, what it
 /// is in `muted`; the focused one is `raised`.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn choice(
     id: impl Into<ElementId>,
     label: &str,
     description: &str,
     chosen: bool,
-    t: &Tokens,
+    tokens: &Tokens,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
-    let raised = t.raised;
+    let raised = tokens.raised;
     let id = id.into();
-    reach(h_flex().id(id.clone()), &id, PagePart::Choice, label, t)
-        .test_support()
-        .items_baseline()
-        .gap(px(10.))
-        .px(px(10.))
-        .py(px(6.))
-        .rounded(px(4.))
-        .cursor_pointer()
-        .hover(move |row| row.bg(raised))
-        .aria_label(label.to_string())
-        .aria_value(if chosen { "chosen" } else { "not chosen" })
-        .child(
-            div()
-                .w(px(12.))
-                .flex_none()
-                .text_color(if chosen { t.accent } else { t.hint })
-                .child(if chosen { "●" } else { "○" }),
-        )
-        .child(
-            div()
-                .min_w(px(150.))
-                .flex_none()
-                .strong()
-                .child(label.to_string()),
-        )
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .text_color(t.muted)
-                .child(description.to_string()),
-        )
-        .on_click(on_click)
-        .into_any_element()
+    reach(
+        h_flex().id(id.clone()),
+        &id,
+        PagePart::Choice,
+        label,
+        tokens,
+    )
+    .test_support()
+    .items_baseline()
+    .gap(px(10.))
+    .px(px(10.))
+    .py(px(6.))
+    .rounded(px(4.))
+    .cursor_pointer()
+    .hover(move |row| row.bg(raised))
+    .aria_label(label.to_string())
+    .aria_value(if chosen { "chosen" } else { "not chosen" })
+    .child(
+        div()
+            .w(px(12.))
+            .flex_none()
+            .text_color(if chosen { tokens.accent } else { tokens.hint })
+            .child(if chosen { "●" } else { "○" }),
+    )
+    .child(
+        div()
+            .min_w(px(150.))
+            .flex_none()
+            .strong()
+            .child(label.to_string()),
+    )
+    .child(
+        div()
+            .flex_1()
+            .min_w_0()
+            .text_color(tokens.muted)
+            .child(description.to_string()),
+    )
+    .on_click(on_click)
+    .into_any_element()
 }
 
 /// The width of a [`picture`]'s art, and its height.
@@ -640,18 +643,17 @@ const DOT_BUTTON: f32 = 22.;
 /// accessibility label, and it says whether it is chosen. A choice of the
 /// row it sits in, which is what the search finds, so it does not
 /// [`reach`].
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn picture(
     id: impl Into<ElementId>,
     label: &str,
     chosen: bool,
     art: impl IntoElement,
-    t: &Tokens,
+    tokens: &Tokens,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
     let label = SharedString::from(label.to_string());
     let tip = label.clone();
-    let hint = t.hint;
+    let hint = tokens.hint;
     div()
         .id(id)
         .test_support()
@@ -659,7 +661,7 @@ pub fn picture(
         .p(px(2.))
         .rounded(px(9.))
         .border_2()
-        .border_color(if chosen { t.text } else { t.clear() })
+        .border_color(if chosen { tokens.text } else { tokens.clear() })
         .cursor_pointer()
         .when(!chosen, move |picture| {
             picture.hover(move |hovered| hovered.border_color(hint))
@@ -673,7 +675,7 @@ pub fn picture(
                 .h(px(PICTURE_SIZE.1))
                 .rounded(px(6.))
                 .border_1()
-                .border_color(t.line)
+                .border_color(tokens.line)
                 .overflow_hidden()
                 .child(art),
         )
@@ -706,20 +708,19 @@ pub struct Dot {
 /// the box (`{id}-box`). `popover` is placed by its owner against the pill's
 /// bounds, which [`Dot::pill`] holds.
 #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn hex_field(
     state: &Entity<InputState>,
     id: impl Into<SharedString>,
     dot: Dot,
     popover: Option<AnyElement>,
-    t: &Tokens,
+    tokens: &Tokens,
     window: &Window,
     cx: &App,
 ) -> AnyElement {
     let id: SharedString = id.into();
     let focused = Focusable::focus_handle(state, cx).is_focused(window);
-    let height = space::control(t.size);
-    let raised = t.raised;
+    let height = space::control(tokens.size);
+    let raised = tokens.raised;
     let Dot {
         id: dot_id,
         label,
@@ -739,9 +740,9 @@ pub fn hex_field(
         .pl(px(8.))
         .pr(px(12.))
         .rounded_full()
-        .bg(t.surface)
+        .bg(tokens.surface)
         .border_1()
-        .border_color(if focused { t.hint } else { t.line })
+        .border_color(if focused { tokens.hint } else { tokens.line })
         .child(
             div()
                 .id(dot_id)
@@ -763,7 +764,7 @@ pub fn hex_field(
                         .size(px(DOT))
                         .rounded_full()
                         .border_1()
-                        .border_color(t.line)
+                        .border_color(tokens.line)
                         .bg(colour),
                 )
                 .child(
@@ -786,7 +787,7 @@ pub fn hex_field(
                         .appearance(false)
                         .bordered(false)
                         .p_0()
-                        .slot(TextRole::Ui, t),
+                        .slot(TextRole::Ui, tokens),
                 ),
         );
     // The pill's own bounds, border included: the wrapper has no border of
@@ -807,8 +808,12 @@ pub fn hex_field(
 }
 
 /// A row that is there and cannot be changed: `locked` in italic `hint`.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub fn locked(id: impl Into<ElementId>, label: &str, description: &str, t: &Tokens) -> AnyElement {
+pub fn locked(
+    id: impl Into<ElementId>,
+    label: &str,
+    description: &str,
+    tokens: &Tokens,
+) -> AnyElement {
     h_flex()
         .id(id)
         .test_support()
@@ -830,58 +835,55 @@ pub fn locked(id: impl Into<ElementId>, label: &str, description: &str, t: &Toke
             div()
                 .flex_1()
                 .min_w_0()
-                .text_color(t.muted)
+                .text_color(tokens.muted)
                 .child(description.to_string()),
         )
-        .child(locked_word(t))
+        .child(locked_word(tokens))
         .into_any_element()
 }
 
 /// A text box for a field: a control tall, the input's own border. `id` names
 /// the field to a person using it and to a test; the box is `{id}-box`. Two
 /// fields of a page that can share a name are drawn by [`input_box_keyed`].
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn input_box(
     state: &Entity<InputState>,
     id: impl Into<SharedString>,
-    t: &Tokens,
+    tokens: &Tokens,
 ) -> impl IntoElement {
     let id: SharedString = id.into();
-    input_box_keyed(state, id.clone(), id, t)
+    input_box_keyed(state, id.clone(), id, tokens)
 }
 
 /// [`input_box`] for a field whose name is not its own: `key`, which is
 /// unique on the page (the field's id, not its words), is what the box is
 /// `{key}-box` by, and `name` is what the field is called.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn input_box_keyed(
     state: &Entity<InputState>,
     key: impl Into<SharedString>,
     name: impl Into<SharedString>,
-    t: &Tokens,
+    tokens: &Tokens,
 ) -> impl IntoElement {
     let key: SharedString = key.into();
     div()
         .id(SharedString::from(format!("{key}-box")))
         .test_support()
-        .h(px(space::control(t.size)))
+        .h(px(space::control(tokens.size)))
         .child(Input::new(state).accessibility_id(name.into()))
 }
 
 /// [`input_box_keyed`] for a field that cannot be edited: a setting that is
 /// saved and has no effect now. It takes no focus and no text.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn input_box_disabled(
     state: &Entity<InputState>,
     key: impl Into<SharedString>,
     name: impl Into<SharedString>,
-    t: &Tokens,
+    tokens: &Tokens,
 ) -> impl IntoElement {
     let key: SharedString = key.into();
     div()
         .id(SharedString::from(format!("{key}-box")))
         .test_support()
-        .h(px(space::control(t.size)))
+        .h(px(space::control(tokens.size)))
         .child(
             Input::new(state)
                 .accessibility_id(name.into())
@@ -898,13 +900,12 @@ pub type Reach = Rc<Cell<Option<Bounds<Pixels>>>>;
 /// The box never holds a stored secret, so the eye shows only what was typed.
 /// `reach` takes the box's bounds, the eye included, at each draw: a press
 /// there is not a leaving of the field.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn secret_box(
     state: &Entity<InputState>,
     key: impl Into<SharedString>,
     name: impl Into<SharedString>,
     reach: Reach,
-    t: &Tokens,
+    tokens: &Tokens,
     cx: &App,
 ) -> impl IntoElement {
     let key: SharedString = key.into();
@@ -914,7 +915,7 @@ pub fn secret_box(
     } else {
         (Chrome::Conceal, "Hide what was typed")
     };
-    let raised = t.raised;
+    let raised = tokens.raised;
     let flip = state.clone();
     let eye = div()
         .id(SharedString::from(format!("{key}-reveal")))
@@ -930,7 +931,7 @@ pub fn secret_box(
         .aria_label(words)
         .aria_value(if masked { "masked" } else { "shown" })
         .tooltip(move |window, cx| Tooltip::new(words).build(window, cx))
-        .child(icon.painted(t.muted))
+        .child(icon.painted(tokens.muted))
         // The keyboard stays in the box: the press does not take the focus.
         .on_mouse_down(gpui_kit::MouseButton::Left, |_, window, _| {
             window.prevent_default();
@@ -945,7 +946,7 @@ pub fn secret_box(
         .id(SharedString::from(format!("{key}-box")))
         .test_support()
         .relative()
-        .h(px(space::control(t.size)))
+        .h(px(space::control(tokens.size)))
         .child(Input::new(state).accessibility_id(name.into()).suffix(eye))
         .child(
             gpui_kit::canvas(move |at, _, _| reach.set(Some(at)), |_, (), _, _| {})
@@ -958,18 +959,17 @@ pub fn secret_box(
 
 /// A section's page: its title, then what it holds, scrolling with `scroll`,
 /// which a search moves to bring a setting into view.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn page(
     scroll: &ScrollHandle,
     id: &'static str,
     heading_text: &str,
     body: Vec<AnyElement>,
-    t: &Tokens,
+    tokens: &Tokens,
 ) -> AnyElement {
     page_with(
         scroll,
         id,
-        title(heading_text.to_string(), t).into_any_element(),
+        title(heading_text.to_string(), tokens).into_any_element(),
         body,
     )
 }

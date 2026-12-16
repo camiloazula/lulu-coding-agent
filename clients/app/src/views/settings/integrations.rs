@@ -212,11 +212,10 @@ impl SettingsSheet {
     }
 
     /// The fields of a capability's settings, as rows under it.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn setting_rows(
         &mut self,
         capability: &CapabilityNode,
-        t: &Tokens,
+        tokens: &Tokens,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
@@ -236,13 +235,13 @@ impl SettingsSheet {
                             (ElementId::from("setting-switch"), field.id.clone()),
                             on,
                             &label,
-                            t,
+                            tokens,
                             SettingsSheet::on_switch(cx, move |settings, _, cx| {
                                 settings.flip_setting(&row_id, cx);
                             }),
                         ),
                         None,
-                        t,
+                        tokens,
                     ));
                 }
                 SettingFieldKind::Secret { set } => {
@@ -257,9 +256,9 @@ impl SettingsSheet {
                     rows.push(kit::field(
                         element,
                         &label,
-                        kit::secret_box(&state, input_id.clone(), label.clone(), reach, t, cx),
+                        kit::secret_box(&state, input_id.clone(), label.clone(), reach, tokens, cx),
                         None,
-                        t,
+                        tokens,
                     ));
                 }
                 SettingFieldKind::Text { stored, default } => {
@@ -275,9 +274,9 @@ impl SettingsSheet {
                     rows.push(kit::field(
                         element,
                         &label,
-                        kit::input_box_keyed(&state, input_id.clone(), label.clone(), t),
+                        kit::input_box_keyed(&state, input_id.clone(), label.clone(), tokens),
                         None,
-                        t,
+                        tokens,
                     ));
                 }
             }
@@ -300,7 +299,7 @@ impl SettingsSheet {
                         ),
                         words,
                         Tone::Muted,
-                        t,
+                        tokens,
                     ))
                     .child(kit::button(
                         (
@@ -309,7 +308,7 @@ impl SettingsSheet {
                         ),
                         "Open Security",
                         ButtonPurpose::Plain,
-                        t,
+                        tokens,
                         cx.listener(|settings, _, window, cx| {
                             settings.show(&Show::section(NavSection::Security), window, cx);
                         }),
@@ -351,10 +350,9 @@ impl SettingsSheet {
     }
 
     #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn capabilities_page(
         &mut self,
-        t: &Tokens,
+        tokens: &Tokens,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -367,9 +365,9 @@ impl SettingsSheet {
                     "capabilities-none",
                     "No agent is running.",
                     Tone::Hint,
-                    t,
+                    tokens,
                 )],
-                t,
+                tokens,
             );
         };
         let config = self.backend.saver.config();
@@ -378,7 +376,7 @@ impl SettingsSheet {
             "capabilities-note",
             "Changes apply from the next turn.",
             Tone::Muted,
-            t,
+            tokens,
         )];
         // A group's rows, closed into one list (rules between them) when the
         // next group starts or the nodes end.
@@ -394,14 +392,14 @@ impl SettingsSheet {
                     state,
                 } => {
                     let control = if *state == GroupState::Locked {
-                        kit::locked_word(t)
+                        kit::locked_word(tokens)
                     } else {
                         let slot = (*slot).to_string();
                         kit::switch(
                             ("capability-switch", at),
                             slot_on(children),
                             label,
-                            t,
+                            tokens,
                             SettingsSheet::on_switch(cx, move |settings, _, cx| {
                                 settings.toggle_slot_of(&slot, cx);
                             }),
@@ -414,7 +412,7 @@ impl SettingsSheet {
                             label,
                             control,
                             Some(capability_rows::SLOT_DESCRIPTION),
-                            t,
+                            tokens,
                         ),
                     )
                 }
@@ -423,14 +421,14 @@ impl SettingsSheet {
                     capability,
                 } => {
                     let control = if capability.locked {
-                        kit::locked_word(t)
+                        kit::locked_word(tokens)
                     } else {
                         let id = capability.id.clone();
                         kit::switch(
                             ("capability-switch", at),
                             capability.enabled,
                             &capability.name,
-                            t,
+                            tokens,
                             SettingsSheet::on_switch(cx, move |settings, _, cx| {
                                 settings.toggle_cap(&id, cx);
                             }),
@@ -443,7 +441,7 @@ impl SettingsSheet {
                             &capability.name,
                             control,
                             Some(&capability.description),
-                            t,
+                            tokens,
                         ),
                     )
                 }
@@ -452,10 +450,10 @@ impl SettingsSheet {
             };
             if group != Some(this_group) {
                 if !listed.is_empty() {
-                    body.push(kit::rows(std::mem::take(&mut listed), t));
+                    body.push(kit::rows(std::mem::take(&mut listed), tokens));
                 }
                 group = Some(this_group);
-                body.push(kit::heading(this_group.as_str(), t).into_any_element());
+                body.push(kit::heading(this_group.as_str(), tokens).into_any_element());
             }
             let mut entry = vec![element];
             if let CapabilityRow::Capability {
@@ -475,7 +473,7 @@ impl SettingsSheet {
                                 ("capability-settings", at),
                                 if open { "Hide settings" } else { "Settings" },
                                 ButtonPurpose::Plain,
-                                t,
+                                tokens,
                                 cx.listener(move |settings, _, _, cx| {
                                     let open = settings.integrations.expanded.as_deref()
                                         == Some(id.as_str());
@@ -486,8 +484,8 @@ impl SettingsSheet {
                             .into_any_element(),
                     );
                     if open {
-                        let rows = self.setting_rows(capability, t, window, cx);
-                        entry.push(kit::rows(rows, t));
+                        let rows = self.setting_rows(capability, tokens, window, cx);
+                        entry.push(kit::rows(rows, tokens));
                     }
                 }
             }
@@ -496,17 +494,16 @@ impl SettingsSheet {
             listed.push(v_flex().gap(px(10.)).children(entry).into_any_element());
         }
         if !listed.is_empty() {
-            body.push(kit::rows(listed, t));
+            body.push(kit::rows(listed, tokens));
         }
-        kit::page(&self.scroll, "capabilities", "Capabilities", body, t)
+        kit::page(&self.scroll, "capabilities", "Capabilities", body, tokens)
     }
 
     // -- Web search -----------------------------------------------------
 
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn web_search_page(
         &mut self,
-        t: &Tokens,
+        tokens: &Tokens,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -519,9 +516,9 @@ impl SettingsSheet {
                     "web-search-none",
                     "No agent is running.",
                     Tone::Hint,
-                    t,
+                    tokens,
                 )],
-                t,
+                tokens,
             );
         };
         let config = self.backend.saver.config();
@@ -530,10 +527,10 @@ impl SettingsSheet {
         let (members, on) = web_search_members(&config, &integ.registry, &folders);
         let mut body = Vec::new();
         if let Some(words) = web_search_note(on) {
-            body.push(kit::note("web-search-note", words, Tone::Muted, t));
+            body.push(kit::note("web-search-note", words, Tone::Muted, tokens));
         }
         if let Some(words) = capability_rows::web_search_notice(&config, &members) {
-            body.push(kit::note("web-search-no-plugin", words, Tone::Hint, t));
+            body.push(kit::note("web-search-no-plugin", words, Tone::Hint, tokens));
         }
         for (at, member) in members.iter().enumerate() {
             let id = member.id.clone();
@@ -544,7 +541,7 @@ impl SettingsSheet {
                 &member.name,
                 &format!("{}  ·  {}", member.description, member.aside()),
                 member.chosen,
-                t,
+                tokens,
                 cx.listener(move |settings, _, _, cx| {
                     if settings.refuse_while_busy(cx) {
                         return;
@@ -561,7 +558,7 @@ impl SettingsSheet {
             if let Some(keys) = &member.keys {
                 // A plugin's server is owed a key: its box sits under the plugin.
                 let rows = self.keys_of(std::slice::from_ref(keys));
-                let fields = self.key_fields(&rows, t, window, cx);
+                let fields = self.key_fields(&rows, tokens, window, cx);
                 body.push(
                     div()
                         .pl(px(32.))
@@ -570,7 +567,7 @@ impl SettingsSheet {
                 );
             }
         }
-        kit::page(&self.scroll, "web-search", "Web search", body, t)
+        kit::page(&self.scroll, "web-search", "Web search", body, tokens)
     }
 
     // -- MCP servers ----------------------------------------------------
@@ -747,10 +744,9 @@ impl SettingsSheet {
     }
 
     #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn mcp_page(
         &mut self,
-        t: &Tokens,
+        tokens: &Tokens,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -799,14 +795,14 @@ impl SettingsSheet {
                     .py(px(6.))
                     .rounded(px(4.))
                     .cursor_pointer()
-                    .hover(|row| row.bg(t.raised))
-                    .bg(if here { t.raised } else { t.clear() })
+                    .hover(|row| row.bg(tokens.raised))
+                    .bg(if here { tokens.raised } else { tokens.clear() })
                     .aria_label(name.clone())
                     .child(
                         div()
                             .w(px(12.))
                             .flex_none()
-                            .text_color(t.accent)
+                            .text_color(tokens.accent)
                             .child(if here { "›" } else { "" }),
                     )
                     .child(
@@ -820,7 +816,11 @@ impl SettingsSheet {
                                     .child(
                                         div()
                                             .strong()
-                                            .text_color(if state.failed { t.err } else { t.text })
+                                            .text_color(if state.failed {
+                                                tokens.err
+                                            } else {
+                                                tokens.text
+                                            })
                                             .child(name.clone()),
                                     )
                                     // A server that failed is marked by its
@@ -833,16 +833,19 @@ impl SettingsSheet {
                                             .test_support()
                                             .aria_label(format!("{name} failed"))
                                             .flex_none()
-                                            .child(Glyph::Faulty.element(t))
+                                            .child(Glyph::Faulty.element(tokens))
                                     })),
                             )
-                            .child(div().slot(TextRole::Meta, t).text_color(t.hint).child(
-                                if state.failed {
-                                    state.describe()
-                                } else {
-                                    format!("{} · {}", state.describe(), state.state)
-                                },
-                            )),
+                            .child(
+                                div()
+                                    .slot(TextRole::Meta, tokens)
+                                    .text_color(tokens.hint)
+                                    .child(if state.failed {
+                                        state.describe()
+                                    } else {
+                                        format!("{} · {}", state.describe(), state.state)
+                                    }),
+                            ),
                     )
                     .on_click(cx.listener(move |settings, _, _, cx| {
                         settings.open_mcp(target.clone(), cx);
@@ -860,7 +863,7 @@ impl SettingsSheet {
             .py(px(10.))
             .gap(px(2.))
             .border_r_1()
-            .border_color(t.line)
+            .border_color(tokens.line)
             .overflow_y_scroll()
             .children(list)
             .child(
@@ -872,28 +875,28 @@ impl SettingsSheet {
                         "mcp-add-stdio",
                         mcp_config::ADD_STDIO_LABEL,
                         ButtonPurpose::Plain,
-                        t,
+                        tokens,
                         cx.listener(|settings, _, _, cx| settings.add_mcp(mcp_config::STDIO, cx)),
                     ))
                     .child(kit::button(
                         "mcp-add-http",
                         mcp_config::ADD_HTTP_LABEL,
                         ButtonPurpose::Plain,
-                        t,
+                        tokens,
                         cx.listener(|settings, _, _, cx| settings.add_mcp(mcp_config::HTTP, cx)),
                     ))
                     .child(kit::button(
                         "mcp-reload",
                         mcp_config::RELOAD_LABEL,
                         ButtonPurpose::Plain,
-                        t,
+                        tokens,
                         cx.listener(|settings, _, _, cx| settings.mcp_reload(cx)),
                     ))
                     .child(kit::button(
                         "mcp-disconnect",
                         mcp_config::DISCONNECT_LABEL,
                         ButtonPurpose::Plain,
-                        t,
+                        tokens,
                         cx.listener(|settings, _, _, cx| settings.mcp_disconnect(cx)),
                     )),
             )
@@ -901,8 +904,8 @@ impl SettingsSheet {
                 div()
                     .px(px(14.))
                     .pt(px(12.))
-                    .slot(TextRole::Meta, t)
-                    .text_color(t.hint)
+                    .slot(TextRole::Meta, tokens)
+                    .text_color(tokens.hint)
                     .child(mcp_config::LIST_NOTE),
             );
         let keys = self.keys_of(&declared);
@@ -921,7 +924,7 @@ impl SettingsSheet {
                     .filter(|key| key.server == form.id)
                     .cloned()
                     .collect();
-                self.mcp_form(form, state, &mine, t, window, cx)
+                self.mcp_form(form, state, &mine, tokens, window, cx)
             }
             None if open
                 .as_ref()
@@ -948,7 +951,7 @@ impl SettingsSheet {
                     statuses.iter().find(|status| status.id == id),
                     &global,
                 );
-                self.plugin_server_form(&name, state, &mine, t, window, cx)
+                self.plugin_server_form(&name, state, &mine, tokens, window, cx)
             }
             None => v_flex()
                 .p(px(28.))
@@ -961,7 +964,7 @@ impl SettingsSheet {
                         "Choose a server to edit it."
                     },
                     Tone::Muted,
-                    t,
+                    tokens,
                 ))
                 .child(kit::note(
                     "mcp-add-detail",
@@ -971,13 +974,13 @@ impl SettingsSheet {
                         mcp_config::ADD_HTTP_DETAIL
                     ),
                     Tone::Hint,
-                    t,
+                    tokens,
                 ))
                 .child(kit::note(
                     "mcp-disconnect-detail",
                     mcp_config::DISCONNECT_DETAIL,
                     Tone::Hint,
-                    t,
+                    tokens,
                 ))
                 .into_any_element(),
         };
@@ -995,12 +998,11 @@ impl SettingsSheet {
     /// the button that tests it. A server that failed shows `Error`, and
     /// pressing that shows what it failed with, as the server said it. A test
     /// that failed is the newer word, so it stands in for the list's.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn mcp_status(
         &self,
         state: &ServerState,
         mono: gpui_kit::SharedString,
-        t: &Tokens,
+        tokens: &Tokens,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let test = &self.integrations.test;
@@ -1009,9 +1011,9 @@ impl SettingsSheet {
             _ => state.raw_error(),
         };
         let (word, colour) = match (raw, state.state) {
-            (Some(_), _) => (mcp_config::ERROR_WORD, t.err),
-            (None, "connected") => (state.status_word(), t.ok),
-            (None, _) => (state.status_word(), t.hint),
+            (Some(_), _) => (mcp_config::ERROR_WORD, tokens.err),
+            (None, "connected") => (state.status_word(), tokens.ok),
+            (None, _) => (state.status_word(), tokens.hint),
         };
         let testing = *test == ServerTestStanding::Testing;
         let open = self.integrations.raw_open && raw.is_some();
@@ -1021,7 +1023,7 @@ impl SettingsSheet {
                 word,
                 Some(open),
                 colour,
-                t,
+                tokens,
                 cx.listener(|settings, _, _, cx| {
                     settings.integrations.raw_open = !settings.integrations.raw_open;
                     cx.notify();
@@ -1057,8 +1059,8 @@ impl SettingsSheet {
                     .gap(px(12.))
                     .child(
                         div()
-                            .slot(TextRole::Meta, t)
-                            .text_color(t.muted)
+                            .slot(TextRole::Meta, tokens)
+                            .text_color(tokens.muted)
                             .child(mcp_config::STATUS_LABEL),
                     )
                     .child(status)
@@ -1071,14 +1073,14 @@ impl SettingsSheet {
                             mcp_config::TEST_LABEL
                         },
                         ButtonPurpose::Plain,
-                        t,
+                        tokens,
                         cx.listener(|settings, _, _, cx| settings.test_mcp(cx)),
                     )),
             )
-            .children(answer.map(|(tone, words)| kit::note("mcp-test-answer", words, tone, t)))
+            .children(answer.map(|(tone, words)| kit::note("mcp-test-answer", words, tone, tokens)))
             .children(
                 raw.filter(|_| open)
-                    .map(|words| kit::problem_details("mcp-raw-error", words, mono, t)),
+                    .map(|words| kit::problem_details("mcp-raw-error", words, mono, tokens)),
             )
             .into_any_element()
     }
@@ -1088,18 +1090,17 @@ impl SettingsSheet {
     /// status and the keys it is owed. Where to change
     /// the rest is said under them.
     #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn plugin_server_form(
         &mut self,
         name: &str,
         state: ServerState,
         keys: &[agent::server_keys::KeyRow],
-        t: &Tokens,
+        tokens: &Tokens,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let status = self.mcp_status(&state, crate::theme::mono(cx), t, cx);
-        let key_fields = self.key_fields(keys, t, window, cx);
+        let status = self.mcp_status(&state, crate::theme::mono(cx), tokens, cx);
+        let key_fields = self.key_fields(keys, tokens, window, cx);
         v_flex()
             .id("mcp-form")
             .test_support()
@@ -1111,32 +1112,31 @@ impl SettingsSheet {
             .gap(px(14.))
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
-            .child(kit::title(mcp_config::form_title(name), t))
+            .child(kit::title(mcp_config::form_title(name), tokens))
             .child(status)
             .child(v_flex().gap(px(12.)).children(key_fields))
             .child(kit::note(
                 "mcp-plugin-note",
                 "This server comes with a plugin: its command is on the Plugins page.",
                 Tone::Hint,
-                t,
+                tokens,
             ))
             .into_any_element()
     }
 
     #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
     #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn mcp_form(
         &mut self,
         form: mcp_config::ServerForm,
         state: ServerState,
         keys: &[agent::server_keys::KeyRow],
-        t: &Tokens,
+        tokens: &Tokens,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let asking = self.integrations.asking_delete;
-        let status = self.mcp_status(&state, crate::theme::mono(cx), t, cx);
+        let status = self.mcp_status(&state, crate::theme::mono(cx), tokens, cx);
         let mut fields: Vec<AnyElement> = Vec::new();
         let mut delete_words = String::new();
         for (at, field) in form.fields.iter().enumerate() {
@@ -1156,10 +1156,10 @@ impl SettingsSheet {
                     );
                     let control = if *secret {
                         let reach = self.reach_of(&input_id);
-                        kit::secret_box(&state, input_id, field.label.clone(), reach, t, cx)
+                        kit::secret_box(&state, input_id, field.label.clone(), reach, tokens, cx)
                             .into_any_element()
                     } else {
-                        kit::input_box_keyed(&state, input_id, field.label.clone(), t)
+                        kit::input_box_keyed(&state, input_id, field.label.clone(), tokens)
                             .into_any_element()
                     };
                     fields.push(kit::field(
@@ -1167,7 +1167,7 @@ impl SettingsSheet {
                         &field.label,
                         control,
                         (!field.detail.is_empty()).then(|| (field.detail.clone(), Tone::Hint)),
-                        t,
+                        tokens,
                     ));
                 }
                 ServerFormKind::Transport { transport, chosen } => {
@@ -1177,7 +1177,7 @@ impl SettingsSheet {
                         &field.label,
                         &field.detail,
                         *chosen,
-                        t,
+                        tokens,
                         cx.listener(move |settings, _, _, cx| {
                             if settings.refuse_while_busy(cx) {
                                 return;
@@ -1203,7 +1203,7 @@ impl SettingsSheet {
                                 ("mcp-trusted", at),
                                 *on,
                                 &field.label,
-                                t,
+                                tokens,
                                 SettingsSheet::on_switch(cx, move |settings, _, cx| {
                                     if settings.refuse_while_busy(cx) {
                                         return;
@@ -1216,9 +1216,9 @@ impl SettingsSheet {
                                 }),
                             ),
                             Some(&field.detail),
-                            t,
+                            tokens,
                         )],
-                        t,
+                        tokens,
                     ));
                 }
                 ServerFormKind::Seconds {
@@ -1241,34 +1241,38 @@ impl SettingsSheet {
                             &state,
                             format!("i.{}", mcp_key(*typed)),
                             field.label.clone(),
-                            t,
+                            tokens,
                         ),
                         Some((field.detail.clone(), Tone::Hint)),
-                        t,
+                        tokens,
                     ));
                 }
                 ServerFormKind::Delete { asking: words } => delete_words.clone_from(words),
             }
         }
-        let key_fields = self.key_fields(keys, t, window, cx);
+        let key_fields = self.key_fields(keys, tokens, window, cx);
         let bar = if asking {
             h_flex()
                 .gap(px(10.))
                 .items_center()
-                .child(div().text_color(t.err).child(format!("{delete_words}?")))
+                .child(
+                    div()
+                        .text_color(tokens.err)
+                        .child(format!("{delete_words}?")),
+                )
                 .child(div().flex_1())
                 .child(kit::button(
                     "mcp-delete-confirm",
                     "Delete",
                     ButtonPurpose::Danger,
-                    t,
+                    tokens,
                     cx.listener(|settings, _, _, cx| settings.delete_mcp(cx)),
                 ))
                 .child(kit::button(
                     "mcp-delete-keep",
                     "Keep",
                     ButtonPurpose::Plain,
-                    t,
+                    tokens,
                     cx.listener(|settings, _, _, cx| {
                         settings.integrations.asking_delete = false;
                         cx.notify();
@@ -1279,7 +1283,7 @@ impl SettingsSheet {
                 "mcp-delete",
                 "Delete server…",
                 ButtonPurpose::Danger,
-                t,
+                tokens,
                 cx.listener(|settings, _, _, cx| {
                     settings.integrations.asking_delete = true;
                     cx.notify();
@@ -1297,7 +1301,7 @@ impl SettingsSheet {
             .gap(px(14.))
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
-            .child(kit::title(mcp_config::form_title(&form.id), t))
+            .child(kit::title(mcp_config::form_title(&form.id), tokens))
             .child(status)
             .child(v_flex().gap(px(12.)).children(fields))
             .children((!key_fields.is_empty()).then(|| v_flex().gap(px(12.)).children(key_fields)))

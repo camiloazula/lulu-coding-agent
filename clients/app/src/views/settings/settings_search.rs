@@ -184,8 +184,7 @@ impl SettingsSheet {
 
     /// The rows found, grouped by section, in the place of the section list:
     /// the row `enter` opens is marked, and a line says when nothing matches.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    pub(super) fn found_list(&self, t: &Tokens, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    pub(super) fn found_list(&self, tokens: &Tokens, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let found = self.found();
         if found.is_empty() {
             return vec![div()
@@ -193,7 +192,7 @@ impl SettingsSheet {
                 .test_support()
                 .px(px(20.))
                 .py(px(12.))
-                .text_color(t.hint)
+                .text_color(tokens.hint)
                 .child("No setting matches")
                 .into_any_element()];
         }
@@ -210,10 +209,10 @@ impl SettingsSheet {
                         .px(px(20.))
                         .pt(px(12.))
                         .pb(px(4.))
-                        .slot(TextRole::Meta, t)
+                        .slot(TextRole::Meta, tokens)
                         .strong()
-                        .text_color(t.hint)
-                        .child(marked(hit.section.name(), &hit.section_hits, t))
+                        .text_color(tokens.hint)
+                        .child(marked(hit.section.name(), &hit.section_hits, tokens))
                         .into_any_element(),
                 );
             }
@@ -237,17 +236,17 @@ impl SettingsSheet {
                     .py(px(6.))
                     .cursor_pointer()
                     .border_l_2()
-                    .border_color(if here { t.accent } else { t.clear() })
-                    .when(here, |row| row.bg(t.raised))
+                    .border_color(if here { tokens.accent } else { tokens.clear() })
+                    .when(here, |row| row.bg(tokens.raised))
+                    .child(div().text_color(tokens.text).child(marked(
+                        &hit.row,
+                        &hit.row_hits,
+                        tokens,
+                    )))
                     .child(
                         div()
-                            .text_color(t.text)
-                            .child(marked(&hit.row, &hit.row_hits, t)),
-                    )
-                    .child(
-                        div()
-                            .slot(TextRole::Meta, t)
-                            .text_color(t.muted)
+                            .slot(TextRole::Meta, tokens)
+                            .text_color(tokens.muted)
                             .child(hit.description.clone()),
                     )
                     .on_click(cx.listener(move |settings, _, window, cx| {

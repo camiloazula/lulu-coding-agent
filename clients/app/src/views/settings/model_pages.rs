@@ -263,10 +263,9 @@ impl SettingsSheet {
     }
 
     #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn defaults_page(
         &mut self,
-        t: &Tokens,
+        tokens: &Tokens,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -320,11 +319,11 @@ impl SettingsSheet {
             })
             .collect();
         let provider_state =
-            self.provider_select(&names, failing, browsing.as_ref(), t, window, cx);
+            self.provider_select(&names, failing, browsing.as_ref(), tokens, window, cx);
         let model_state =
             self.model_select(browsing.as_ref(), ids, default_id.as_deref(), window, cx);
 
-        let hint = t.hint;
+        let hint = tokens.hint;
         let provider_row = kit::row(
             "defaults-provider",
             "Provider",
@@ -335,7 +334,7 @@ impl SettingsSheet {
                 .disabled(names.is_empty())
                 .w(px(SELECT_WIDTH)),
             None,
-            t,
+            tokens,
         );
         let model_control = Select::new(&model_state)
             .id("defaults-model-select")
@@ -351,27 +350,27 @@ impl SettingsSheet {
                     .child("no models")
             })
             .w(px(SELECT_WIDTH));
-        let model_row = kit::row("defaults-model", "Model", model_control, None, t);
+        let model_row = kit::row("defaults-model", "Model", model_control, None, tokens);
 
         let mut body = vec![
             kit::note(
                 "defaults-note",
                 "The model a new session starts with. The tray's model popover changes the model of the session in front of you.",
                 Tone::Muted,
-                t,
+                tokens,
             ),
-            kit::rows(vec![provider_row, model_row], t),
+            kit::rows(vec![provider_row, model_row], tokens),
         ];
         if names.is_empty() {
             body.push(kit::note(
                 "defaults-empty",
                 "no providers yet: add one in Providers",
                 Tone::Hint,
-                t,
+                tokens,
             ));
         }
         if !needs_fix {
-            return kit::page(&self.scroll, "defaults", "Defaults", body, t);
+            return kit::page(&self.scroll, "defaults", "Defaults", body, tokens);
         }
         let open = problem
             .as_ref()
@@ -383,8 +382,8 @@ impl SettingsSheet {
                 "defaults-problem",
                 problem.summary.clone(),
                 open,
-                t.err,
-                t,
+                tokens.err,
+                tokens,
                 cx.listener(|settings, _, _, cx| {
                     settings.models.details_open = !settings.models.details_open;
                     cx.notify();
@@ -398,7 +397,7 @@ impl SettingsSheet {
                     "default-fix",
                     "Fix in Providers",
                     ButtonPurpose::Plain,
-                    t,
+                    tokens,
                     cx.listener(move |settings, _, window, cx| {
                         settings.open_section(
                             crate::nav_sections::NavSection::Providers,
@@ -421,10 +420,10 @@ impl SettingsSheet {
                 "defaults-problem-details",
                 words,
                 mono(cx),
-                t,
+                tokens,
             ));
         }
-        kit::page(&self.scroll, "defaults", "Defaults", body, t)
+        kit::page(&self.scroll, "defaults", "Defaults", body, tokens)
     }
 
     /// The Provider select for `names`, made the first time and kept after:
@@ -432,13 +431,12 @@ impl SettingsSheet {
     /// colour they fail in changed, and it shows `wanted_provider` (the provider browsed)
     /// whatever it showed.
     #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn provider_select(
         &mut self,
         names: &[ProviderName],
         failing: Vec<bool>,
         wanted_provider: Option<&ProviderName>,
-        t: &Tokens,
+        tokens: &Tokens,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Entity<SelectState<Vec<ProviderItem>>> {
@@ -449,11 +447,11 @@ impl SettingsSheet {
                 .map(|(name, failing)| ProviderItem {
                     name: name.clone(),
                     failing: *failing,
-                    tokens: *t,
+                    tokens: *tokens,
                 })
                 .collect()
         };
-        let made_for = (names.to_vec(), failing.clone(), t.err);
+        let made_for = (names.to_vec(), failing.clone(), tokens.err);
         if let Some(kept) = &mut self.models.provider {
             let state = kept.state.clone();
             // Which providers fail changes on the poll, as a slow server gives
@@ -586,10 +584,9 @@ impl SettingsSheet {
     /// left and its control on the right, as a capability's row: Thinking a
     /// switch, Effort a select of the levels. Either says `locked`, with the
     /// reason as its description, where the engine or model offers none.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn effort_page(
         &mut self,
-        t: &Tokens,
+        tokens: &Tokens,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -601,9 +598,9 @@ impl SettingsSheet {
                 "effort-empty",
                 agent::present::NO_MODEL_YET,
                 Tone::Hint,
-                t,
+                tokens,
             )];
-            return kit::page(&self.scroll, "effort", "Effort and thinking", body, t);
+            return kit::page(&self.scroll, "effort", "Effort and thinking", body, tokens);
         };
         let reasoning = choices::reasoning(
             &facts.effort_levels(),
@@ -617,7 +614,7 @@ impl SettingsSheet {
         let mut rows = Vec::new();
         if let Some(first) = thinking.first() {
             let (control, words) = if let Some(why) = first.locked {
-                (kit::locked_word(t), why)
+                (kit::locked_word(tokens), why)
             } else {
                 let on = thinking
                     .iter()
@@ -627,7 +624,7 @@ impl SettingsSheet {
                     "effort-thinking-switch",
                     on,
                     THINKING_GROUP,
-                    t,
+                    tokens,
                     SettingsSheet::on_switch(cx, move |settings, on, cx| {
                         let state = if on { "on" } else { "off" };
                         settings.save_reasoning(&provider, &format!("{THINKING_ID}{state}"), cx);
@@ -640,13 +637,13 @@ impl SettingsSheet {
                 THINKING_GROUP,
                 control,
                 Some(words),
-                t,
+                tokens,
             ));
         }
         if let Some(first) = effort.first() {
             let (control, words) = if let Some(why) = first.locked {
                 self.models.effort = None;
-                (kit::locked_word(t), why)
+                (kit::locked_word(tokens), why)
             } else {
                 let levels: Vec<&'static str> = facts.effort_levels();
                 let chosen = effort
@@ -667,11 +664,11 @@ impl SettingsSheet {
                 EFFORT_GROUP,
                 control,
                 Some(words),
-                t,
+                tokens,
             ));
         }
-        let body = vec![kit::rows(rows, t)];
-        kit::page(&self.scroll, "effort", "Effort and thinking", body, t)
+        let body = vec![kit::rows(rows, tokens)];
+        kit::page(&self.scroll, "effort", "Effort and thinking", body, tokens)
     }
 
     /// The Effort select for `provider`'s `levels`, made again when either
@@ -747,14 +744,17 @@ impl SettingsSheet {
         }
     }
 
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    pub(super) fn permissions_page(&mut self, t: &Tokens, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn permissions_page(
+        &mut self,
+        tokens: &Tokens,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let current = Facts::new(self.backend.saver.config(), None).mode();
         let mut body = vec![kit::note(
             "permissions-note",
             "What lulu asks before it changes your files or machine, or reads beyond the workspace. ⇧⇥ in the composer cycles the mode for the session in front of you.",
             Tone::Muted,
-            t,
+            tokens,
         )];
         for mode in Mode::ALL {
             body.push(kit::choice(
@@ -762,7 +762,7 @@ impl SettingsSheet {
                 mode.as_str(),
                 mode.blurb(),
                 mode == current,
-                t,
+                tokens,
                 cx.listener(move |settings, _, _, cx| {
                     let message = saved_as_default(SessionSetting::Mode, mode.as_str(), None);
                     settings.save_default(
@@ -773,17 +773,16 @@ impl SettingsSheet {
                 }),
             ));
         }
-        kit::page(&self.scroll, "permissions", "Permissions", body, t)
+        kit::page(&self.scroll, "permissions", "Permissions", body, tokens)
     }
 
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    pub(super) fn profiles_page(&mut self, t: &Tokens, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn profiles_page(&mut self, tokens: &Tokens, cx: &mut Context<Self>) -> AnyElement {
         let current = self.backend.saver.config().profile();
         let mut body = vec![kit::note(
             "profiles-note",
             "Which convention files lulu reads, and the skills it loads.",
             Tone::Muted,
-            t,
+            tokens,
         )];
         for profile in Profile::ALL {
             body.push(kit::choice(
@@ -795,13 +794,13 @@ impl SettingsSheet {
                     choices::profile_reads(profile)
                 ),
                 profile == current,
-                t,
+                tokens,
                 cx.listener(move |settings, _, _, cx| {
                     let message = agent::commands::plan::profile_message(profile);
                     settings.save_default(Some(message), move |cfg| cfg.set_profile(profile), cx);
                 }),
             ));
         }
-        kit::page(&self.scroll, "profiles", "Profiles", body, t)
+        kit::page(&self.scroll, "profiles", "Profiles", body, tokens)
     }
 }

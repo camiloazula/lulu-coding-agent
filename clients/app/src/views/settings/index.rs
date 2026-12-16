@@ -513,7 +513,6 @@ pub fn statics(home: &str) -> Vec<Setting> {
 /// labels and notes are the form's own. A field both forms have under one name
 /// is any server's; one only a transport's form has (Command, Headers) is that
 /// transport's, for its id (`mcp.primary`, `mcp.map`) is the same in both.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn mcp_form_rows() -> Vec<Setting> {
     let servers = serde_json::json!({
         "stdio": { "transport": STDIO },
@@ -558,9 +557,9 @@ fn mcp_form_rows() -> Vec<Setting> {
             .collect()
     };
     let (stdio, http) = (of(STDIO), of(HTTP));
-    let same = |a: &Setting, b: &Setting| match (&a.show.place, &b.show.place) {
-        (SettingsTarget::Row(a_spot), SettingsTarget::Row(b_spot)) => {
-            a_spot.id == b_spot.id && a.name == b.name
+    let same = |first: &Setting, second: &Setting| match (&first.show.place, &second.show.place) {
+        (SettingsTarget::Row(first_spot), SettingsTarget::Row(second_spot)) => {
+            first_spot.id == second_spot.id && first.name == second.name
         }
         _ => false,
     };

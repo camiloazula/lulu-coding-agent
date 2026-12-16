@@ -401,11 +401,10 @@ impl SettingsSheet {
     }
 
     /// The panel for `which`, when the picker is open on it.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn picker_panel(
         &self,
         which: AdjustedColour,
-        t: &Tokens,
+        tokens: &Tokens,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
@@ -416,7 +415,7 @@ impl SettingsSheet {
             .filter(|open| open.which == which)?;
         // The pill was drawn before its dot could be pressed.
         let pill = self.appearance.pill_of(which)?;
-        Some(panel(open, pill, t, window, cx))
+        Some(panel(open, pill, tokens, window, cx))
     }
 }
 
@@ -433,11 +432,10 @@ fn hangs_below(pill: Bounds<Pixels>, view: f32) -> bool {
 /// The panel: a raised, rounded surface with the square, then the strip. Its
 /// right edge is on the pill's, and it hangs 4 px under it, or 4 px over it
 /// where the window has no room under (it never covers the pill).
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn panel(
     open: &OpenPicker,
     pill: Bounds<Pixels>,
-    t: &Tokens,
+    tokens: &Tokens,
     window: &Window,
     cx: &mut Context<SettingsSheet>,
 ) -> AnyElement {
@@ -451,10 +449,10 @@ fn panel(
         .gap(px(GAP))
         .rounded(px(10.))
         .border_1()
-        .border_color(t.hint)
-        .bg(t.surface)
+        .border_color(tokens.hint)
+        .bg(tokens.surface)
         .shadow(vec![BoxShadow {
-            color: t.shadow,
+            color: tokens.shadow,
             offset: point(px(0.), px(10.)),
             blur_radius: px(30.),
             spread_radius: px(0.),
@@ -503,7 +501,6 @@ fn panel(
 
 /// The saturation and value square at the picker's hue, its handle where the
 /// colour is.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn square(
     open: &OpenPicker,
     window: &Window,
@@ -511,8 +508,12 @@ fn square(
     cx: &mut Context<SettingsSheet>,
 ) -> AnyElement {
     let shown = open.shown();
-    let Hsv { h, s, v } = shown;
-    let [under, over] = colour_model::square(h);
+    let Hsv {
+        h: hue,
+        s: saturation,
+        v: value,
+    } = shown;
+    let [under, over] = colour_model::square(hue);
     let size = HANDLE
         + if open.square.is_focused(window) {
             FOCUSED_GROWTH
@@ -539,8 +540,8 @@ fn square(
         .aria_label("Saturation and brightness")
         .aria_value(format!(
             "Saturation {}%, brightness {}%",
-            percent(s),
-            percent(v)
+            percent(saturation),
+            percent(value)
         ))
         .child(div().absolute().size_full().rounded(px(6.)).bg(under))
         .child(div().absolute().size_full().rounded(px(6.)).bg(over))
@@ -550,8 +551,8 @@ fn square(
                 .id("colour-picker-ring")
                 .test_support()
                 .absolute()
-                .left(px(s * SQUARE.0 - size / 2.))
-                .top(px((1. - v) * SQUARE.1 - size / 2.))
+                .left(px(saturation * SQUARE.0 - size / 2.))
+                .top(px((1. - value) * SQUARE.1 - size / 2.))
                 .size(px(size))
                 .rounded_full()
                 .border_2()
@@ -562,21 +563,20 @@ fn square(
 }
 
 /// The hue strip, its handle at the picker's hue, filled with that hue.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn strip(
     open: &OpenPicker,
     window: &Window,
     this: &WeakEntity<SettingsSheet>,
     cx: &mut Context<SettingsSheet>,
 ) -> AnyElement {
-    let h = open.hsv.h;
+    let hue = open.hsv.h;
     let size = HUE_HANDLE
         + if open.hue.is_focused(window) {
             FOCUSED_GROWTH
         } else {
             0.
         };
-    let pure = colour_model::pure(h);
+    let pure = colour_model::pure(hue);
     h_flex()
         .id("colour-picker-hue")
         .test_support()
@@ -594,7 +594,7 @@ fn strip(
         }))
         .role(Role::Slider)
         .aria_label("Hue")
-        .aria_value(format!("{}°", (h * 360.).round()))
+        .aria_value(format!("{}°", (hue * 360.).round()))
         .children(
             colour_model::strip()
                 .into_iter()
@@ -615,7 +615,7 @@ fn strip(
                 .id("colour-picker-hue-handle")
                 .test_support()
                 .absolute()
-                .left(px(h * STRIP.0 - size / 2.))
+                .left(px(hue * STRIP.0 - size / 2.))
                 .top(px((STRIP.1 - size) / 2.))
                 .size(px(size))
                 .rounded_full()
