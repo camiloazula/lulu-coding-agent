@@ -5640,6 +5640,7 @@ dependencies = [
  "syn 2.0.119",
  "tempfile",
  "textwrap",
+ "thiserror 2.0.21",
  "tokio",
  "tracing",
  "unicode-width",

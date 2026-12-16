@@ -112,9 +112,9 @@ fn nothing_is_asked_where_nothing_can_be_kept() {
 
 #[test]
 fn only_a_server_secrets_account_is_taken() {
-    assert_eq!(check_account(ACCOUNT), Ok(()));
-    assert_eq!(check_account("mcp:github:GITHUB_TOKEN"), Ok(()));
-    let provider = check_account("provider:Groq").unwrap_err();
+    assert!(check_account(ACCOUNT).is_ok());
+    assert!(check_account("mcp:github:GITHUB_TOKEN").is_ok());
+    let provider = check_account("provider:Groq").unwrap_err().to_string();
     assert!(provider.contains("Model settings"), "{provider}");
     for bad in ["Groq", "mcp:tavily", "mcp:tavily:lower-case"] {
         assert!(check_account(bad).is_err(), "{bad}");

@@ -126,6 +126,7 @@ fn resolved(request: &Forget, env: Option<&str>) -> Result<Target, String> {
         Path::new("/work"),
         Path::new("/default/.lulu"),
     )
+    .map_err(|error| error.to_string())
 }
 
 /// A service that is not one of lulu's is refused, whatever it looks like: the
@@ -466,7 +467,8 @@ fn an_unrecognised_keyring_setting_is_refused() {
     for typo in ["mem", "1", "off", "memory2"] {
         let error = open_source(Some(typo), "lulu-coding-agent:/x")
             .map(|_| ())
-            .unwrap_err();
+            .unwrap_err()
+            .to_string();
         assert!(
             error.contains(&format!("LULU_KEYRING={typo} is not recognised"))
                 && error.contains("refusing to touch the OS keyring"),
