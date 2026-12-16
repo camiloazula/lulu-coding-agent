@@ -468,8 +468,9 @@ impl Inner {
                 return Err(SandboxError::SandboxUnavailable(refusal));
             }
             let mut process = tokio::process::Command::new(launcher);
-            crate::sandbox::launch(&mut process, &plan)
-                .map_err(|reason| SandboxError::SandboxUnavailable(Refusal::said(reason)))?;
+            crate::sandbox::launch(&mut process, &plan).map_err(|reason| {
+                SandboxError::SandboxUnavailable(Refusal::said(reason.to_string()))
+            })?;
             nonce = Some(plan.nonce);
             process
         } else {

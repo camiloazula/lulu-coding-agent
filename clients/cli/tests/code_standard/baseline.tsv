@@ -339,8 +339,6 @@ raw-key	clients/app/src/views/shell/rows.rs	1
 raw-key	clients/app/src/views/sidebar.rs	9
 raw-key	clients/app/src/views/trace/mod.rs	1
 raw-key	clients/app/src/views/transcript/cards/question.rs	3
-string-error	capabilities/io/src/sandbox.rs	4
-string-error	capabilities/io/src/sandbox/platform.rs	8
 string-error	capabilities/mcp/src/capability.rs	20
 string-error	capabilities/mcp/src/server_config.rs	1
 string-error	capabilities/mcp/src/servers.rs	15

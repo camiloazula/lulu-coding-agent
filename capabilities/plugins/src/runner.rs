@@ -275,7 +275,8 @@ fn prepare(
                 network: false,
                 cache: Some(ctx.data_dir.join(".cache")),
             };
-            Launch::program(program, &args, &access, settings).map_err(NotStarted::Sandbox)?
+            Launch::program(program, &args, &access, settings)
+                .map_err(|error| NotStarted::Sandbox(error.to_string()))?
         }
         None => None,
     };

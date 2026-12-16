@@ -51,6 +51,7 @@ pub use capabilities_core::sandbox::{
     parse_writable, Refusal, Settings, Support, CAPABILITY, FOREGROUND_SECS, NETWORK,
     PLATFORM_HAS_SANDBOX, PROCESSES, SANDBOX, SECRETS, WRITABLE,
 };
+pub use launch_error::LaunchError;
 
 /// Whether the kernel keeps a command's signals in its sandbox when
 /// `sandbox_processes` is off: Seatbelt does; Landlock from ABI 6 (kernel
@@ -350,7 +351,7 @@ impl Plan {
         {
             match reads_without(std::path::Path::new("/"), &hidden, &readable) {
                 Ok((dirs, files)) => (dirs, files, None),
-                Err(reason) => (Vec::new(), Vec::new(), Some(reason)),
+                Err(reason) => (Vec::new(), Vec::new(), Some(reason.to_string())),
             }
         } else {
             (vec![PathBuf::from("/")], Vec::new(), None)
@@ -437,7 +438,7 @@ impl Plan {
         let (read_dirs, read_files, unlistable) = if cfg!(target_os = "linux") {
             match reads_without(std::path::Path::new("/"), &hidden, &readable) {
                 Ok((dirs, files)) => (dirs, files, None),
-                Err(reason) => (Vec::new(), Vec::new(), Some(reason)),
+                Err(reason) => (Vec::new(), Vec::new(), Some(reason.to_string())),
             }
         } else {
             (vec![PathBuf::from("/")], Vec::new(), None)
@@ -855,7 +856,7 @@ pub(crate) fn reads_without(
     root: &std::path::Path,
     hidden: &[PathBuf],
     readable: &[PathBuf],
-) -> Result<(Vec<PathBuf>, Vec<PathBuf>), String> {
+) -> Result<(Vec<PathBuf>, Vec<PathBuf>), LaunchError> {
     let mut dirs = Vec::new();
     let mut files: Vec<PathBuf> = readable.to_vec();
     let mut stack = vec![root.to_path_buf()];
@@ -865,8 +866,10 @@ pub(crate) fn reads_without(
         if !walked.insert(canonical(&dir)) {
             continue;
         }
-        let entries = std::fs::read_dir(&dir)
-            .map_err(|error| format!("the sandbox could not list {} ({error})", dir.display()))?;
+        let entries = std::fs::read_dir(&dir).map_err(|error| LaunchError::Unlistable {
+            dir: dir.clone(),
+            error,
+        })?;
         for entry in entries.flatten() {
             let path = entry.path();
             // Where the entry lands, a link followed: `/bin -> usr/bin`.
@@ -897,11 +900,7 @@ pub(crate) fn reads_without(
                 files.push(path);
             }
             if dirs.len() + files.len() > MAX_READ_RULES {
-                return Err(format!(
-                    "the folders beside your credentials hold more than {MAX_READ_RULES} \
-                     entries, more than a sandbox lists; turn Hide credentials off, or move \
-                     them into a folder"
-                ));
+                return Err(LaunchError::TooManyReads);
             }
         }
     }
@@ -1062,7 +1061,10 @@ pub fn refusal_now(sources: &[PathBuf], settings: &Settings) -> Option<Refusal> 
 }
 
 /// Point `process` at the launcher with `plan`. The caller checked [`blocked`].
-pub(crate) fn launch(process: &mut tokio::process::Command, plan: &Plan) -> Result<(), String> {
+pub(crate) fn launch(
+    process: &mut tokio::process::Command,
+    plan: &Plan,
+) -> Result<(), LaunchError> {
     platform::launch(process, plan)
 }
 
@@ -1134,21 +1136,20 @@ impl Launch {
         args: &[String],
         access: &ProgramAccess,
         settings: &Settings,
-    ) -> Result<Option<Self>, String> {
+    ) -> Result<Option<Self>, LaunchError> {
         if !settings.enabled || !PLATFORM_HAS_SANDBOX {
             return Ok(None);
         }
         if let Some(refusal) = blocked() {
-            return Err(refusal.why);
+            return Err(LaunchError::Refused { refusal });
         }
-        let launcher = platform::launcher()
-            .ok_or_else(|| "this program has no sandbox launcher".to_string())?;
+        let launcher = platform::launcher().ok_or(LaunchError::NoLauncher)?;
         let input = PlanInput::current(&[], settings);
         let plan = Plan::for_program(program.to_string(), args.to_vec(), &input, access);
         if let Some(refusal) = plan.refusal(input.home.as_deref(), &launcher) {
-            return Err(refusal.why);
+            return Err(LaunchError::Refused { refusal });
         }
-        let json = serde_json::to_string(&plan).map_err(|error| error.to_string())?;
+        let json = serde_json::to_string(&plan)?;
         // Only in a folder the plan opened to write, and made now (nono
         // grants what is there); one anywhere else gets no cache variables.
         let cache = access.cache.as_ref().filter(|cache| {
@@ -1159,11 +1160,9 @@ impl Launch {
             })
         });
         if let Some(cache) = cache {
-            std::fs::create_dir_all(cache).map_err(|error| {
-                format!(
-                    "the cache folder {} cannot be made ({error})",
-                    cache.display()
-                )
+            std::fs::create_dir_all(cache).map_err(|error| LaunchError::Cache {
+                cache: cache.clone(),
+                error,
             })?;
         }
         Ok(Some(Self {
@@ -1226,6 +1225,8 @@ impl Launch {
     }
 }
 
+mod launch_error;
+
 #[cfg(all(unix, not(lulu_no_sandbox)))]
 mod platform;
 
@@ -1235,7 +1236,7 @@ mod platform {
     //! caller compiles on both (`just check-windows`).
     use std::path::PathBuf;
 
-    use super::{Plan, Support};
+    use super::{LaunchError, Plan, Support};
 
     pub(super) fn support() -> Support {
         Support::Unavailable {
@@ -1257,8 +1258,11 @@ mod platform {
         None
     }
 
-    pub(super) fn launch(_cmd: &mut tokio::process::Command, _plan: &Plan) -> Result<(), String> {
-        Err(Support::WINDOWS.to_string())
+    pub(super) fn launch(
+        _cmd: &mut tokio::process::Command,
+        _plan: &Plan,
+    ) -> Result<(), LaunchError> {
+        Err(LaunchError::NoBackend)
     }
 }
 
