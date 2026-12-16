@@ -134,7 +134,7 @@ fn every_form_says_the_sandbox_is_unavailable_on_windows() {
     for arg in ["", "off", "network off", "nonsense"] {
         assert_eq!(
             parse(arg, &Config::default()),
-            Ask::Say(UNAVAILABLE.to_string()),
+            SandboxAsk::Say(UNAVAILABLE.to_string()),
             "{arg}"
         );
     }
