@@ -672,11 +672,11 @@ impl AcpState {
     /// at the configured default; every other conversation keeps its mode,
     /// as the agent's sessions do. No mode change for `conversation` can
     /// cross it (see [`crate::session_settings`]).
-    pub(super) async fn session_boundary<T>(
+    pub(super) async fn session_boundary<T, E>(
         &self,
         conversation: &str,
-        boundary: impl std::future::Future<Output = std::result::Result<T, String>>,
-    ) -> std::result::Result<T, String> {
+        boundary: impl std::future::Future<Output = std::result::Result<T, E>>,
+    ) -> std::result::Result<T, E> {
         let order = self.session_settings.order(conversation);
         let _order = order.lock().await;
         let done = boundary.await?;
