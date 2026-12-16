@@ -715,12 +715,20 @@ pub fn create_provider(
             created: None,
         };
     }
-    // A save that timed out is taken for one that failed, though it may
-    // still land: today's behaviour; phase 9b.
-    if let Err(error) = commit_creation(&name, &section, None, cfg, global_cfg, writer) {
-        return refuse(&format!(
-            "Could not save {name}: {error}. Nothing was created."
-        ));
+    match commit_creation(&name, &section, None, cfg, global_cfg, writer) {
+        Ok(()) => {}
+        // The write may still land: the file may name the provider.
+        Err(error @ FlushError::TimedOut { .. }) => {
+            return refuse(&format!(
+                "The save of {name} did not finish ({error}). It may or may not have been \
+                 created."
+            ));
+        }
+        Err(error) => {
+            return refuse(&format!(
+                "Could not save {name}: {error}. Nothing was created."
+            ));
+        }
     }
     Created {
         effect: Effect::ReloadWith(format!("Created provider {name}.")),

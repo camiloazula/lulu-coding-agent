@@ -1153,7 +1153,9 @@ row. A scrolled list never starts on a blank row. Short of rows, §7.
   the same words the form always gave: a saved key marks the provider and the
   agent reloads; a refusal or an unavailable keyring says so and changes
   nothing. `Create provider` with a typed key waits the same way, and puts the
-  key's keyring entry back out if the file cannot be written. Leaving the form
+  key's keyring entry back out if the file cannot be written; a save that does
+  not finish in time keeps the entry (the write may still land) and says the
+  provider may or may not have been created. Leaving the form
   while a write runs changes none of that: it ends, or is undone, whole (quitting
   mid-write or mid-undo can leave the key in the keyring with no mark on the
   provider; entering it again, or `lulu keys forget`, cleans that up).

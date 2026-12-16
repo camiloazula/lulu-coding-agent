@@ -119,10 +119,14 @@ pub(super) fn finish(
                     settled: KeyJobEnd::provider_created(provider.clone()),
                     next: Next::Reload(Some(format!("Created provider {provider}."))),
                 },
+                // The save may still land: the key stays in the keyring, for
+                // the provider the file may yet name.
+                Err(error @ FlushError::TimedOut { .. }) => refused(format!(
+                    "The save of {provider} did not finish ({error}). It may or may not have \
+                     been created; its key stays in the OS keyring."
+                )),
                 // The file does not have the provider: its key must not
-                // stay in the keyring either. A save that timed out is taken
-                // for one that failed too, though it may still land: today's
-                // behaviour; phase 9b.
+                // stay in the keyring either.
                 Err(error) => {
                     let done = format!("Could not save {provider}: {error}. Nothing was created.");
                     Finished {
