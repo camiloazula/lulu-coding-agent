@@ -18,6 +18,9 @@ use crate::manifest::{is_namespace_like, Manifest, LULU_NAMESPACE, MAX_MANIFEST_
 use crate::mcp;
 use crate::plugin::{Component, Discovered, Finding, Found, Plugin, Rejection, Rung, Scope};
 
+mod load_error;
+use load_error::{HooksDeclarationError, ManifestReadError};
+
 /// The most plugins read from one root; the rest are ignored.
 pub const MAX_PLUGINS: usize = 100;
 /// The global plugins folder, relative to the Lulu home.
@@ -179,7 +182,7 @@ fn load(root: &RootSpec, dir: &Path, name: &str, data_root: &Path) -> Discovered
     let manifest_path = Path::new(root.relative).join(name).join("plugin.json");
     let bytes = match read_manifest(&root.base, &manifest_path) {
         Ok(bytes) => bytes,
-        Err(reason) => return reject(reason),
+        Err(reason) => return reject(reason.to_string()),
     };
     let manifest = match Manifest::parse(&bytes, dir, data_root.join(name)) {
         Ok(manifest) => manifest,
@@ -276,36 +279,34 @@ fn load(root: &RootSpec, dir: &Path, name: &str, data_root: &Path) -> Discovered
                 .to_owned(),
         );
     }
-    let parsed: Option<Result<PluginHooks, String>> = if manifest.lulu_extension_ignored {
-        // `extensions` was ignored whole, and it held lulu's own namespace: a
-        // declaration nobody can read may have held gates.
-        Some(Err(
-            "plugin.json extensions is not an object of objects, so extensions[\"dev.lulu\"] cannot be read"
-                .to_owned(),
-        ))
-    } else {
-        match (file, inline) {
-            (HooksFile::Missing, None) => None,
-            (HooksFile::Missing, Some(value)) => {
-                Some(parse_hooks(&value).map_err(|error| error.to_string()))
+    let parsed: Option<Result<PluginHooks, HooksDeclarationError>> =
+        if manifest.lulu_extension_ignored {
+            // `extensions` was ignored whole, and it held lulu's own namespace: a
+            // declaration nobody can read may have held gates.
+            Some(Err(HooksDeclarationError::ExtensionsIgnored))
+        } else {
+            match (file, inline) {
+                (HooksFile::Missing, None) => None,
+                (HooksFile::Missing, Some(value)) => {
+                    Some(parse_hooks(&value).map_err(HooksDeclarationError::Parse))
+                }
+                (HooksFile::File, _) => Some(
+                    match read_component(
+                        base,
+                        &plugin_relative.join(LULU_NAMESPACE).join("hooks.json"),
+                    ) {
+                        Ok(text) => parse_hooks_text(&text).map_err(HooksDeclarationError::Parse),
+                        Err(error) => Err(HooksDeclarationError::Unreadable { error }),
+                    },
+                ),
+                (HooksFile::Invalid(why), _) => Some(Err(why)),
             }
-            (HooksFile::File, _) => Some(
-                match read_component(
-                    base,
-                    &plugin_relative.join(LULU_NAMESPACE).join("hooks.json"),
-                ) {
-                    Ok(text) => parse_hooks_text(&text).map_err(|error| error.to_string()),
-                    Err(error) => Err(format!("hooks.json cannot be read: {error}")),
-                },
-            ),
-            (HooksFile::Invalid(why), _) => Some(Err(why)),
-        }
-    };
+        };
     // A secret that names no stdio server of the plugin cannot be told where
     // it goes: the declaration is refused whole, as one lulu cannot read.
     let parsed = parsed.map(|result| {
         result.and_then(|loaded| match secrets_problem(&loaded, &mcp_servers) {
-            Some(why) => Err(format!("secrets is refused: {why}")),
+            Some(why) => Err(HooksDeclarationError::SecretsUnplaced { why }),
             None => Ok(loaded),
         })
     });
@@ -436,7 +437,7 @@ fn load(root: &RootSpec, dir: &Path, name: &str, data_root: &Path) -> Discovered
             }
         }
         Some(Err(why)) => {
-            findings.push(type_invalid(Component::Hooks, &why));
+            findings.push(type_invalid(Component::Hooks, &why.to_string()));
             // A refused declaration may have held gates nobody can read.
             for phase in GATES {
                 gate_refusals.refuse(
@@ -691,22 +692,20 @@ fn type_invalid(component: Component, message: &str) -> Finding {
 /// Read `plugin.json` without following a link at any component. A manifest
 /// that is a link, or whose folder is, is a manifest resolving outside the
 /// plugin as far as lulu can tell: the plugin is rejected.
-fn read_manifest(base: &Path, relative: &Path) -> Result<Vec<u8>, String> {
+fn read_manifest(base: &Path, relative: &Path) -> Result<Vec<u8>, ManifestReadError> {
     let file = match workspace_fs::open_file_nofollow(base, relative, "plugins") {
         Ok(file) => file,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return Err("no plugin.json".to_owned());
+            return Err(ManifestReadError::Missing);
         }
-        Err(error) => return Err(format!("plugin.json cannot be read: {error}")),
+        Err(error) => return Err(ManifestReadError::Open { error }),
     };
     let mut bytes = Vec::new();
     file.take(MAX_MANIFEST_BYTES + 1)
         .read_to_end(&mut bytes)
-        .map_err(|error| format!("plugin.json cannot be read: {error}"))?;
+        .map_err(|error| ManifestReadError::Read { error })?;
     if bytes.len() as u64 > MAX_MANIFEST_BYTES {
-        return Err(format!(
-            "plugin.json is larger than {MAX_MANIFEST_BYTES} bytes"
-        ));
+        return Err(ManifestReadError::TooLarge);
     }
     Ok(bytes)
 }
@@ -757,7 +756,7 @@ fn locate(path: &Path) -> Location {
 enum HooksFile {
     Missing,
     File,
-    Invalid(String),
+    Invalid(HooksDeclarationError),
 }
 
 /// Where `dev.lulu/hooks.json` stands.
@@ -767,11 +766,13 @@ fn hooks_file(dir: &Path) -> HooksFile {
         Location::Dir(folder) => match locate(&folder.join("hooks.json")) {
             Location::Missing => HooksFile::Missing,
             Location::File(_) => HooksFile::File,
-            Location::Dir(_) => HooksFile::Invalid("dev.lulu/hooks.json is not a file".to_owned()),
-            Location::Invalid(why) => HooksFile::Invalid(format!("dev.lulu/hooks.json {why}")),
+            Location::Dir(_) => HooksFile::Invalid(HooksDeclarationError::FileNotFile),
+            Location::Invalid(why) => {
+                HooksFile::Invalid(HooksDeclarationError::FileInvalid { why })
+            }
         },
-        Location::File(_) => HooksFile::Invalid("dev.lulu is not a folder".to_owned()),
-        Location::Invalid(why) => HooksFile::Invalid(format!("dev.lulu {why}")),
+        Location::File(_) => HooksFile::Invalid(HooksDeclarationError::FolderNotFolder),
+        Location::Invalid(why) => HooksFile::Invalid(HooksDeclarationError::FolderInvalid { why }),
     }
 }
 

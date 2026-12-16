@@ -43,7 +43,10 @@ use tokio::task::JoinHandle;
 use capability_io::sandbox::{is_secret_variable, Launch, ProgramAccess};
 
 use crate::hooks::HookSpec;
+
+mod program_error;
 pub use crate::hooks::MAX_TIMEOUT;
+use program_error::ProgramError;
 
 /// The most characters of a hook's own text (an error's message, a parse
 /// error that quotes the reply) a [`Reason`] keeps.
@@ -195,23 +198,30 @@ where
 
 /// Resolve `command[0]`: a `./`-relative path against the plugin folder, with
 /// links followed, refused when it leaves the folder; a bare name as it is.
-fn resolve_program(spec: &HookSpec, dir: &Path) -> Result<OsString, String> {
-    let program = spec.command.first().ok_or("the command is empty")?;
+fn resolve_program(spec: &HookSpec, dir: &Path) -> Result<OsString, ProgramError> {
+    let program = spec.command.first().ok_or(ProgramError::Empty)?;
     if spec.command_outside_root {
-        return Err(format!("{program} leaves the plugin folder"));
+        return Err(ProgramError::LeavesFolder {
+            program: program.clone(),
+        });
     }
     let Some(relative) = program.strip_prefix("./") else {
         return Ok(OsString::from(program));
     };
     let root = dir
         .canonicalize()
-        .map_err(|error| format!("the plugin folder is unreadable: {error}"))?;
+        .map_err(|error| ProgramError::FolderUnreadable { error })?;
     let path = root.join(relative);
     let resolved = path
         .canonicalize()
-        .map_err(|error| format!("{program} cannot be resolved: {error}"))?;
+        .map_err(|error| ProgramError::Unresolved {
+            program: program.clone(),
+            error,
+        })?;
     if !resolved.starts_with(&root) {
-        return Err(format!("{program} resolves outside the plugin folder"));
+        return Err(ProgramError::ResolvesOutside {
+            program: program.clone(),
+        });
     }
     Ok(resolved.into_os_string())
 }
@@ -227,7 +237,7 @@ struct Prepared {
 /// Why a hook was not started: the program (the detail goes to the debug
 /// log), or the sandbox, which says why at warn.
 enum NotStarted {
-    Program(String),
+    Program(ProgramError),
     Sandbox(String),
 }
 
@@ -259,7 +269,7 @@ fn prepare(
     // Owner-only, as `Plugin::ensure_data_dir` makes it: a plugin may keep
     // its own secrets there.
     secure_storage::ensure_private_dir(&ctx.data_dir)
-        .map_err(|error| NotStarted::Program(format!("the data folder cannot be made: {error}")))?;
+        .map_err(|error| NotStarted::Program(ProgramError::DataFolder { error }))?;
     let program = resolve_program(spec, &ctx.dir).map_err(NotStarted::Program)?;
     let args = expand_args(&spec.command, &ctx.dir, &ctx.data_dir);
     // A hook reads its plugin's folder, writes its data folder, and has no
@@ -267,7 +277,9 @@ fn prepare(
     let launch = match &ctx.sandbox {
         Some(settings) => {
             let program = program.to_str().ok_or_else(|| {
-                NotStarted::Program(format!("{} is not UTF-8", program.to_string_lossy()))
+                NotStarted::Program(ProgramError::NotUtf8 {
+                    program: program.clone(),
+                })
             })?;
             let access = ProgramAccess {
                 reads: vec![ctx.dir.clone()],

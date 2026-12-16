@@ -55,7 +55,7 @@ fn a_watch_drops_for_good_when_the_content_changed() {
     let (dir, watch) = watched(&fixture);
     std::fs::remove_dir_all(dir.join("skills")).unwrap();
     assert!(!watch.holds(), "a removed folder is a change");
-    let refused = watch.spawn_check().unwrap_err();
+    let refused = watch.spawn_check().unwrap_err().to_string();
     assert!(refused.contains("/plugins trust watched"), "{refused}");
     // Put back as it was, the hooks stay dropped (only a scan brings them
     // back), and a server's spawn, which keeps nothing, goes ahead.
@@ -66,7 +66,7 @@ fn a_watch_drops_for_good_when_the_content_changed() {
     );
     assert!(!watch.holds());
     assert!(!watch.holds_this_turn());
-    assert_eq!(watch.spawn_check(), Ok(()));
+    assert!(watch.spawn_check().is_ok());
 }
 
 /// The hooks look at the folder once a turn: the first ask after
