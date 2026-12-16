@@ -341,6 +341,7 @@ raw-key	clients/app/src/views/shell/rows.rs	1
 raw-key	clients/app/src/views/sidebar.rs	9
 raw-key	clients/app/src/views/trace/mod.rs	1
 raw-key	clients/app/src/views/transcript/cards/question.rs	3
+stringified-error	examples/http-host/src/lib.rs	2
 vague-name	sdk/agent/src/run/api.rs	2
 wide-module	capabilities/plugins/src/lib.rs	21
 wide-module	clients/app/src/lib.rs	36

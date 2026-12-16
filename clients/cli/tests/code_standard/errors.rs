@@ -1,8 +1,9 @@
 //! The error rules, read from a file's items with `syn`: an error written as
 //! text (`string-error`), a variant that only carries words
-//! (`opaque-error`), and code that branches on words written for a reader
-//! (`prose-match`). The caller hands over production items only, and walks a
-//! module's items itself.
+//! (`opaque-error`), code that branches on words written for a reader
+//! (`prose-match`), and an error made text on its way up
+//! (`stringified-error`). The caller hands over production items only, and
+//! walks a module's items itself.
 
 use syn::punctuated::Punctuated;
 use syn::visit::{self, Visit};
@@ -176,25 +177,44 @@ const READER_WORDS: &[&str] = &[
 /// one, on a value whose last name is one of [`READER_WORDS`]. A test item in
 /// it is not read; a macro's body is not read.
 pub(crate) fn prose_matches(item: &Item) -> usize {
-    if matches!(item, Item::Mod(_)) {
-        return 0;
+    read_body(item).prose
+}
+
+/// The places in `item`, a production item but a module (the caller walks
+/// those), that make an error text on its way up: a `map_err` whose argument
+/// is a closure that is only a `to_string()` call or a `format!`, or a path
+/// to a `to_string` (`ToString::to_string`). A test item in it is not read; a
+/// macro's body is not read.
+pub(crate) fn stringified_errors(item: &Item) -> usize {
+    read_body(item).stringified
+}
+
+fn read_body(item: &Item) -> Reading {
+    let mut reading = Reading::default();
+    if !matches!(item, Item::Mod(_)) {
+        reading.visit_item(item);
     }
-    let mut prose = Prose { count: 0 };
-    prose.visit_item(item);
-    prose.count
+    reading
 }
 
-struct Prose {
-    count: usize,
+/// What the code of an item counts: [`prose_matches`] and
+/// [`stringified_errors`].
+#[derive(Default)]
+struct Reading {
+    prose: usize,
+    stringified: usize,
 }
 
-impl<'ast> Visit<'ast> for Prose {
+impl<'ast> Visit<'ast> for Reading {
     fn visit_expr_method_call(&mut self, call: &'ast syn::ExprMethodCall) {
         if PROSE_METHODS.contains(&call.method.to_string().as_str())
             && call.args.iter().any(is_str_literal)
             && holds_reader_words(&call.receiver)
         {
-            self.count += 1;
+            self.prose += 1;
+        }
+        if call.method == "map_err" && call.args.iter().any(makes_text) {
+            self.stringified += 1;
         }
         visit::visit_expr_method_call(self, call);
     }
@@ -205,7 +225,7 @@ impl<'ast> Visit<'ast> for Prose {
             && ((is_str_literal(&binary.left) && holds_reader_words(&binary.right))
                 || (is_str_literal(&binary.right) && holds_reader_words(&binary.left)))
         {
-            self.count += 1;
+            self.prose += 1;
         }
         visit::visit_expr_binary(self, binary);
     }
@@ -239,6 +259,45 @@ impl<'ast> Visit<'ast> for Prose {
             visit::visit_trait_item_fn(self, method);
         }
     }
+}
+
+/// Whether `argument`, given to `map_err`, makes the error text: a path to a
+/// `to_string`, or a closure that is only a `to_string()` call or a
+/// `format!`.
+fn makes_text(argument: &Expr) -> bool {
+    match argument {
+        Expr::Path(path) => path
+            .path
+            .segments
+            .last()
+            .is_some_and(|last| last.ident == "to_string"),
+        Expr::Closure(closure) => is_only_text(&closure.body),
+        _ => false,
+    }
+}
+
+/// A `to_string()` call or a `format!`, alone or alone in a block.
+fn is_only_text(body: &Expr) -> bool {
+    match body {
+        Expr::MethodCall(call) => call.method == "to_string" && call.args.is_empty(),
+        Expr::Macro(called) => is_format(&called.mac),
+        Expr::Paren(inner) => is_only_text(&inner.expr),
+        Expr::Group(inner) => is_only_text(&inner.expr),
+        Expr::Block(block) => match &block.block.stmts[..] {
+            [syn::Stmt::Expr(inner, None)] => is_only_text(inner),
+            [syn::Stmt::Macro(called)] => called.semi_token.is_none() && is_format(&called.mac),
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+fn is_format(called: &syn::Macro) -> bool {
+    called
+        .path
+        .segments
+        .last()
+        .is_some_and(|last| last.ident == "format")
 }
 
 fn is_str_literal(expression: &Expr) -> bool {

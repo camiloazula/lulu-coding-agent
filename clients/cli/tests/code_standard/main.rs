@@ -19,6 +19,7 @@
 //! | `string-error`: an error written as text, `Result<_, E>` with `E` `String`, `&str` (any lifetime), `Box<str>` or `Cow<str>`, anywhere in production code: a function's signature (any visibility, a trait's and an `impl`'s methods too) and its body (a `let`'s annotation, a closure's result, a turbofish), each once; a field of a struct, a union or a variant; a `type` alias, and an alias of `String` itself | file | places |
 //! | `opaque-error`: a variant of a production enum that derives `thiserror::Error` with one field of text (`String`, `&str`, `Box<str>`, `Cow<str>`) and the message that field alone (`{0}`, or `{name}`), and a struct that derives it and is only that | file | variants |
 //! | `prose-match`: in production code, a call of `contains`, `starts_with`, `ends_with`, `find`, `strip_prefix`, `strip_suffix` or `eq_ignore_ascii_case` with a string literal, or `==` or `!=` against one, on a value whose last name is `error`, `err`, `message`, `reason`, `refusal`, `failure`, `summary` or `words` (through `&`, `*` and parentheses); not `stderr`, `stdout`, `text` or `line`, nor a macro's body: a net with wide holes | file | places |
+//! | `stringified-error`: in production code, a `map_err` whose argument makes the error text: a closure that is only a `to_string()` call or a `format!` (alone or alone in a block), or a path to a `to_string` (`ToString::to_string`); not in a macro's body | file | calls |
 //! | `raw-key`: a key matched outside `clients/app/src/keymap.rs` | file | reads |
 //! | `mutable-draw`: a function or method of `clients/app` that returns an element (`IntoElement`, `Element`, `AnyElement`, `AnyView`, `Div`, `Stateful`, also in an `Option` or a `Vec`) and takes `&mut` (`&mut self` too) a type the package writes `impl Render for`, or an alias of one; but the `render` of `impl Render` and `impl RenderOnce` | file | functions |
 //! | `poison-recovery`: a poisoned lock taken back by hand | file | sites |
@@ -35,7 +36,8 @@
 //! | `glossary-type`: a production struct, enum, union, trait or type alias named a glossary headword in camel case (`Step`, `OpLoop`), in a file its entry's meaning does not cite | `Name` | declarations |
 //! | `expect-<lint>`: a limit silenced with an `expect` or `allow` (also inside `cfg_attr`) | file | lints |
 //!
-//! `foreign-impl`, `duplicate-*`, `string-error`, `opaque-error`, `prose-match`, `raw-key`,
+//! `foreign-impl`, `duplicate-*`, `string-error`, `opaque-error`, `prose-match`,
+//! `stringified-error`, `raw-key`,
 //! `mutable-draw`, `wide-module`, `sibling-names` and `vague-name` read
 //! production code only: not a test file and not a
 //! `#[cfg(test)]` item (`test` also within a `cfg`'s `all` or `any`);
@@ -119,6 +121,7 @@ const PRODUCTION_RULES: &[&str] = &[
     "string-error",
     "opaque-error",
     "prose-match",
+    "stringified-error",
     "raw-key",
     "inline-tests",
     "wide-module",
@@ -397,6 +400,7 @@ fn file_report(file: &SourceFile) -> Result<FileReport, String> {
     row("string-error", facts.string_errors);
     row("opaque-error", facts.opaque_errors);
     row("prose-match", facts.prose_matches);
+    row("stringified-error", facts.stringified_errors);
     if !test_file {
         let long = modules::long_test_modules(&file.text, &facts.inline_modules)
             .map_err(|error| format!("{}: {error}", file.path))?;

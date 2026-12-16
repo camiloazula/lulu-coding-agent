@@ -287,6 +287,10 @@ Eight rules, one line each; the limits a machine holds are spelled out under
   `starts_with`, `==` and their like) are counted; match a variant instead.
   The net has wide holes, and review holds the rest *(ratchet:
   `prose-match`, production code)*.
+- **An error is not made text on its way up**: a `map_err` that only turns
+  an error into words (`error.to_string()`, a `format!`) is counted; the
+  error keeps its type until the code that shows it *(ratchet:
+  `stringified-error`, production code)*.
 - **`anyhow` is for a program's edge**: only `clients/` and `examples/`
   depend on it, and a library returns an error a caller can match; a test
   enforces it (`clients/cli/tests/architecture/program_edge.rs`).
