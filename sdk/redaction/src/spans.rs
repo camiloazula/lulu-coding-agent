@@ -121,7 +121,6 @@ fn merge(found: Vec<Span>, guessed: Vec<Span>) -> Vec<Span> {
 
 /// Whether `span` is one of the three things the scrub leaves readable, and
 /// nothing else.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn stays_readable(text: &str, span: &Span) -> bool {
     let value = &text[span.start..span.end];
     let exempt = match span.rule {
@@ -140,7 +139,7 @@ fn stays_readable(text: &str, span: &Span) -> bool {
             supplements::is_stand_in(value)
                 && value
                     .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'))
+                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.'))
         }
         Rule::PrivateKey
         | Rule::CloudKey
@@ -166,11 +165,10 @@ pub(super) fn stripe_test_key() -> &'static Regex {
 }
 
 /// The host of the address whose password ends just before `rest` (`@host…`).
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn host_after(rest: &str) -> Option<&str> {
     let host = rest.strip_prefix('@')?;
     let end = host
-        .find(|c: char| c.is_whitespace() || matches!(c, ':' | '/' | '?'))
+        .find(|ch: char| ch.is_whitespace() || matches!(ch, ':' | '/' | '?'))
         .unwrap_or(host.len());
     Some(&host[..end])
 }

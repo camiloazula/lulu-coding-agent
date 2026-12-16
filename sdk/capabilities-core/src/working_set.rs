@@ -143,17 +143,19 @@ pub enum WorkingSetError {
 }
 
 impl fmt::Display for WorkingSetError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::NoRecord => {
-                f.write_str("this agent keeps no record of the files its tools wrote")
+                formatter.write_str("this agent keeps no record of the files its tools wrote")
             }
-            Self::NotTracked(path) => write!(f, "{path} was not written by this session"),
-            Self::Unchanged(path) => write!(f, "{path} is the same as the session first saw it"),
+            Self::NotTracked(path) => write!(formatter, "{path} was not written by this session"),
+            Self::Unchanged(path) => {
+                write!(formatter, "{path} is the same as the session first saw it")
+            }
             Self::BaseUnavailable(path) => {
-                write!(f, "the original of {path} was too large to keep")
+                write!(formatter, "the original of {path} was too large to keep")
             }
-            Self::Io(message) => f.write_str(message),
+            Self::Io(message) => formatter.write_str(message),
         }
     }
 }

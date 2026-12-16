@@ -224,7 +224,6 @@ impl LinkedWorktrees {
     /// hides nothing: no repository, a bare one, or a `worktrees` folder that
     /// cannot be read.
     #[must_use]
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn of(root: &Path) -> Option<Self> {
         let common = common_git_dir(root)?;
         let admins = std::fs::read_dir(common.join("worktrees")).ok()?;
@@ -234,7 +233,12 @@ impl LinkedWorktrees {
             else {
                 continue;
             };
-            let Some(back) = back.lines().next().map(str::trim).filter(|b| !b.is_empty()) else {
+            let Some(back) = back
+                .lines()
+                .next()
+                .map(str::trim)
+                .filter(|line| !line.is_empty())
+            else {
                 continue;
             };
             let Some(dir) = admin.path().join(back).parent().map(fold) else {

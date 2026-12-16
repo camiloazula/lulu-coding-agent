@@ -247,11 +247,15 @@ pub enum SettingInputError {
 }
 
 impl std::fmt::Display for SettingInputError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::PositiveInteger { max: Some(max) } => write!(f, "must be between 1 and {max}"),
-            Self::PositiveInteger { max: None } => f.write_str("must be a whole number from 1"),
-            Self::Boolean => f.write_str("must be true or false"),
+            Self::PositiveInteger { max: Some(max) } => {
+                write!(formatter, "must be between 1 and {max}")
+            }
+            Self::PositiveInteger { max: None } => {
+                formatter.write_str("must be a whole number from 1")
+            }
+            Self::Boolean => formatter.write_str("must be true or false"),
         }
     }
 }

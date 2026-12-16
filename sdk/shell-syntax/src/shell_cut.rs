@@ -64,7 +64,6 @@ pub fn head_cuts(command: &str, stdout: &str) -> Vec<HeadCut> {
     read_cuts(command, stdout).unwrap_or_default()
 }
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn read_cuts(command: &str, stdout: &str) -> Option<Vec<HeadCut>> {
     let line = ShellLine::parse(command);
     let mut parts = Vec::new();
@@ -98,7 +97,10 @@ fn read_cuts(command: &str, stdout: &str) -> Option<Vec<HeadCut>> {
             }
         }
     }
-    let outputs: usize = stretches.iter().map(|s| s.pipelines.len()).sum();
+    let outputs: usize = stretches
+        .iter()
+        .map(|stretch| stretch.pipelines.len())
+        .sum();
     let alone = outputs == 1 && stretches.len() == 1;
     let plain =
         |banner: Option<(usize, &str)>| banner.is_none_or(|(_, text)| !text.trim().is_empty());
@@ -191,7 +193,6 @@ fn banner_of(args: &[String]) -> Option<String> {
 /// `--lines=N`, or none, which is 10) and reads no file of its own. `None`
 /// for any other last command, a `head` that counts bytes (`-c`), and a lone
 /// `head` (which reads a file or the terminal, not a pipe).
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn head_limit(pipeline: &[Vec<String>]) -> Option<usize> {
     let [_, .., last] = pipeline else {
         return None;
@@ -216,7 +217,7 @@ fn head_limit(pipeline: &[Vec<String>]) -> Option<usize> {
             value
         } else if arg.len() > 1
             && arg.starts_with('-')
-            && arg[1..].bytes().all(|b| b.is_ascii_digit())
+            && arg[1..].bytes().all(|byte| byte.is_ascii_digit())
         {
             &arg[1..]
         } else {

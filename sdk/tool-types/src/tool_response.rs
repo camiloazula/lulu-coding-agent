@@ -15,20 +15,19 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Trim `s` to at most `max` bytes, snapping the cut down to a UTF-8 char
+/// Trim `text` to at most `max` bytes, snapping the cut down to a UTF-8 char
 /// boundary so we never slice through a multi-byte codepoint (em dashes,
 /// emoji, accented chars, …). Appends an ellipsis when truncation happens.
 /// Internal helper of the `ToolResponse` constructors below.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn trim(s: &str, max: usize) -> String {
-    if s.len() <= max {
-        return s.to_string();
+fn trim(text: &str, max: usize) -> String {
+    if text.len() <= max {
+        return text.to_string();
     }
     let mut cut = max.saturating_sub(1);
-    while cut > 0 && !s.is_char_boundary(cut) {
+    while cut > 0 && !text.is_char_boundary(cut) {
         cut -= 1;
     }
-    format!("{}…", &s[..cut])
+    format!("{}…", &text[..cut])
 }
 
 /// The most bytes of a capped result's `next`: room for the call to make and
@@ -217,13 +216,12 @@ pub fn error_envelope(why: &str) -> String {
 /// `skip_serializing_if = "Option::is_none"`), and a nested `data.error` stays
 /// under `data`. A non-JSON body (an external plain-text tool) is not a failure.
 #[must_use]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn is_error_result(result: &str) -> bool {
     let Ok(value) = serde_json::from_str::<serde_json::Value>(result) else {
         return false;
     };
     let code = value.get("code").and_then(serde_json::Value::as_str);
-    code == Some("error") || value.get("error").is_some_and(|e| !e.is_null())
+    code == Some("error") || value.get("error").is_some_and(|error| !error.is_null())
 }
 
 /// `result` with `note` added as a top-level `note`, the rest as it was: the

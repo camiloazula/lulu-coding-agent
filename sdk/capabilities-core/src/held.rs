@@ -72,8 +72,8 @@ pub enum Held {
 pub struct GuideFiles(&'static str);
 
 impl std::fmt::Debug for GuideFiles {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        std::fmt::Debug::fmt(self.0, f)
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Debug::fmt(self.0, formatter)
     }
 }
 

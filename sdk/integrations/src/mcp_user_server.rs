@@ -95,15 +95,16 @@ pub enum McpUserServer {
 pub struct KeysOnly<'a>(pub &'a BTreeMap<String, String>);
 
 impl std::fmt::Debug for KeysOnly<'_> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_map()
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_map()
             .entries(self.0.keys().map(|key| (key, "[redacted]")))
             .finish()
     }
 }
 
 impl std::fmt::Debug for McpUserServer {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Stdio {
                 command,
@@ -115,7 +116,7 @@ impl std::fmt::Debug for McpUserServer {
                 trusted,
                 startup_timeout_secs,
                 tool_timeout_secs,
-            } => f
+            } => formatter
                 .debug_struct("Stdio")
                 .field("command", command)
                 .field("args", args)
@@ -136,7 +137,7 @@ impl std::fmt::Debug for McpUserServer {
                 trusted,
                 startup_timeout_secs,
                 tool_timeout_secs,
-            } => f
+            } => formatter
                 .debug_struct("Http")
                 .field("url", url)
                 .field("bearer_token", &bearer_token.as_ref().map(|_| "[redacted]"))
