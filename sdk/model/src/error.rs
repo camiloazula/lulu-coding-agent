@@ -59,6 +59,11 @@ pub enum ModelError {
     /// concrete HTTP error types belong to provider implementations.
     #[error("request: {message}")]
     Request { message: String },
+    /// A response whose body did not decode as the answer it should be. Its
+    /// words read as [`Self::Request`]'s: callers that do not tell the two
+    /// apart treat them the same.
+    #[error("request: {message}")]
+    Decode { message: String },
 }
 
 impl ModelError {

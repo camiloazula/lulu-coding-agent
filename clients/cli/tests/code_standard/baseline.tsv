@@ -324,7 +324,6 @@ prose-match	capabilities/io/src/sandbox/platform.rs	1
 prose-match	capabilities/io/src/tools/bash.rs	1
 prose-match	sdk/agent/src/run/guards/gathering.rs	1
 prose-match	sdk/context-store/src/history.rs	1
-prose-match	sdk/providers/src/probe.rs	1
 raw-key	clients/app/src/views/add_menu.rs	1
 raw-key	clients/app/src/views/commands.rs	1
 raw-key	clients/app/src/views/composer.rs	1

@@ -12,6 +12,11 @@ pub(crate) fn request_error(error: reqwest::Error) -> ModelError {
     if error.is_redirect() {
         return ModelError::request(REDIRECT_REFUSED);
     }
+    if error.is_decode() {
+        return ModelError::Decode {
+            message: error.to_string(),
+        };
+    }
     ModelError::request(error.to_string())
 }
 
