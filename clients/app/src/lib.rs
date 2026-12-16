@@ -138,7 +138,6 @@ fn launch_folder(kept: &WindowState) -> std::path::PathBuf {
 /// app's quit observer: whatever starts the quit (⌘Q, closing the window,
 /// Dock › Quit, logging out), the agents are torn down first, within their
 /// limit, and then the log is flushed.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn run() -> anyhow::Result<()> {
     log_panics();
     boot::apply_home()?;
@@ -252,8 +251,8 @@ pub fn run() -> anyhow::Result<()> {
                     })
                     .detach();
                 }
-                Err(e) => {
-                    tracing::error!("open window: {e}");
+                Err(error) => {
+                    tracing::error!("open window: {error}");
                     cx.quit();
                     return;
                 }

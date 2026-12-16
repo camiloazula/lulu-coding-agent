@@ -113,12 +113,11 @@ pub(super) struct Head<'a> {
 /// `hint` and a copy button at its right end), then `body` unless it is
 /// folded. A press on the header folds it or opens it; the copy button puts
 /// `copy` on the clipboard and says so under the content.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn section(
     session_view: &SessionView,
     head: Head<'_>,
     body: impl FnOnce() -> AnyElement,
-    t: &Tokens,
+    tokens: &Tokens,
     cx: &mut Context<SessionView>,
 ) -> AnyElement {
     let Head {
@@ -129,8 +128,8 @@ pub(super) fn section(
     } = head;
     let folded = session_view.pane.sections.folded(section);
     let id = section.id();
-    let raised = t.raised;
-    let (muted, text) = (t.muted, t.text);
+    let raised = tokens.raised;
+    let (muted, text) = (tokens.muted, tokens.text);
     let copied = SharedString::from(format!("Copied {}", title.to_lowercase()));
     let label = SharedString::from(format!("Copy {}", title.to_lowercase()));
     let header = h_flex()
@@ -150,24 +149,24 @@ pub(super) fn section(
             cx.notify();
         }))
         .child(if folded {
-            Glyph::Folded.element(t)
+            Glyph::Folded.element(tokens)
         } else {
-            Glyph::Unfolded.element(t)
+            Glyph::Unfolded.element(tokens)
         })
         .child(
             div()
                 .flex_none()
-                .slot(TextRole::Meta, t)
+                .slot(TextRole::Meta, tokens)
                 .strong()
-                .text_color(t.muted)
+                .text_color(tokens.muted)
                 .child(SharedString::from(title.to_string())),
         )
         .children(summary.map(|summary| {
             div()
                 .min_w_0()
                 .truncate()
-                .slot(TextRole::Meta, t)
-                .text_color(t.hint)
+                .slot(TextRole::Meta, tokens)
+                .text_color(tokens.hint)
                 .child(SharedString::from(summary))
         }))
         .child(div().flex_1())
@@ -199,7 +198,7 @@ pub(super) fn section(
     v_flex()
         .flex_none()
         .border_b_1()
-        .border_color(t.line)
+        .border_color(tokens.line)
         .child(header)
         .when(!folded, |section| section.child(body()))
         .into_any_element()
@@ -222,11 +221,10 @@ pub(super) fn list_summary(fact: &Fact) -> String {
 /// prefix its items share said once over them (`mcp__lulu-chrome__`, and
 /// how many) and each item after a `…`; the first [`LIST_SHOWN`] until
 /// `Show all` is pressed.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn list(
     session_view: &SessionView,
     fact: &Fact,
-    t: &Tokens,
+    tokens: &Tokens,
     cx: &mut Context<SessionView>,
 ) -> AnyElement {
     let name = fact.name;
@@ -246,7 +244,7 @@ pub(super) fn list(
         .gap(px(2.))
         .px(px(space::L))
         .pb(px(space::M))
-        .slot(TextRole::Meta, t);
+        .slot(TextRole::Meta, tokens);
     for group in &groups {
         if left == 0 {
             break;
@@ -261,14 +259,14 @@ pub(super) fn list(
                         div()
                             .px(px(space::XS + 2.))
                             .rounded(px(4.))
-                            .bg(t.raised)
-                            .text_color(t.muted)
-                            .code(TextRole::Meta, t, mono.clone())
+                            .bg(tokens.raised)
+                            .text_color(tokens.muted)
+                            .code(TextRole::Meta, tokens, mono.clone())
                             .child(SharedString::from(group.prefix.clone())),
                     )
                     .child(
                         div()
-                            .text_color(t.hint)
+                            .text_color(tokens.hint)
                             .child(SharedString::from(group.rests.len().to_string())),
                     ),
             );
@@ -277,10 +275,10 @@ pub(super) fn list(
             body = body.child(
                 h_flex()
                     .min_w_0()
-                    .code(TextRole::Meta, t, mono.clone())
-                    .text_color(t.text)
+                    .code(TextRole::Meta, tokens, mono.clone())
+                    .text_color(tokens.text)
                     .when(!group.prefix.is_empty(), |row| {
-                        row.child(div().flex_none().text_color(t.hint).child("…"))
+                        row.child(div().flex_none().text_color(tokens.hint).child("…"))
                     })
                     .child(
                         div()
@@ -293,7 +291,7 @@ pub(super) fn list(
         left = left.saturating_sub(group.rests.len());
     }
     if !whole && fact.items.len() > LIST_SHOWN {
-        let raised = t.raised;
+        let raised = tokens.raised;
         body = body.child(
             div()
                 .id(SharedString::from(format!(
@@ -306,7 +304,7 @@ pub(super) fn list(
                 .px(px(space::XS))
                 .rounded(px(4.))
                 .cursor_pointer()
-                .text_color(t.accent)
+                .text_color(tokens.accent)
                 .hover(move |row| row.bg(raised))
                 .on_click(cx.listener(move |session_view, _, _, cx| {
                     session_view.pane.sections.whole.insert(name);

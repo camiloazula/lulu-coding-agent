@@ -59,9 +59,8 @@ fn changes_words(files: usize, added: usize, removed: usize) -> String {
 
 /// The strip.
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn render(shell: &Shell, window: &Window, cx: &mut Context<Shell>) -> impl IntoElement {
-    let t = *tokens(cx);
+    let tokens = *tokens(cx);
     // No sidebar beside the session: hidden, or floating in a narrow window.
     // The window controls, the toggle, Back and Forward start the strip.
     let hidden = !shell.dock().docked();
@@ -78,7 +77,7 @@ pub(super) fn render(shell: &Shell, window: &Window, cx: &mut Context<Shell>) ->
     });
     let switch = front
         .as_ref()
-        .map(|session_view| view_switch(session_view, session_view.read(cx).view(), &t));
+        .map(|session_view| view_switch(session_view, session_view.read(cx).view(), &tokens));
     let title = front
         .as_ref()
         .map(|_| {
@@ -113,7 +112,11 @@ pub(super) fn render(shell: &Shell, window: &Window, cx: &mut Context<Shell>) ->
         "Show Side Panel"
     };
     let expand = front.clone().filter(|_| pane_open).map(|session_view| {
-        expand_button(&session_view, session_view.read(cx).pane_expanded(), &t)
+        expand_button(
+            &session_view,
+            session_view.read(cx).pane_expanded(),
+            &tokens,
+        )
     });
     let changes = front.as_ref().map(|session_view| {
         let rows = session_view.read(cx).change_rows();
@@ -124,8 +127,8 @@ pub(super) fn render(shell: &Shell, window: &Window, cx: &mut Context<Shell>) ->
         )
     });
     let title_el: AnyElement = match editing {
-        Some(renaming) => rename_field(renaming, &t, cx).into_any_element(),
-        None => title_button(&title, front.is_some(), shell, &t, cx).into_any_element(),
+        Some(renaming) => rename_field(renaming, &tokens, cx).into_any_element(),
+        None => title_button(&title, front.is_some(), shell, &tokens, cx).into_any_element(),
     };
     let panel_toggle = front.as_ref().map(|_| {
         panel_toggle(
@@ -133,18 +136,18 @@ pub(super) fn render(shell: &Shell, window: &Window, cx: &mut Context<Shell>) ->
             Chrome::PaneToggle,
             pane_label,
             Act::ReviewPane,
-            &t,
+            &tokens,
         )
         .into_any_element()
     });
     let changes = changes
         .filter(|(files, _, _)| *files > 0)
         .map(|(files, added, removed)| {
-            changes_pill(files, added, removed, &t, cx).into_any_element()
+            changes_pill(files, added, removed, &tokens, cx).into_any_element()
         });
     // The window's two doors, then the pane's toggle at the very edge, since
     // it toggles what is to its right.
-    let doors = corner(&t).into_any_element();
+    let doors = corner(&tokens).into_any_element();
     // Over the welcome the strip is on `sunk`, the sidebar's colour and the
     // welcome's ground, so the window reads as one surface; over a session
     // with turns it has no ground of its own (`bg` is the shell's).
@@ -158,8 +161,8 @@ pub(super) fn render(shell: &Shell, window: &Window, cx: &mut Context<Shell>) ->
         .h(TITLE_BAR_HEIGHT)
         .items_center()
         .border_b_1()
-        .border_color(t.line)
-        .when(welcome, |row| row.bg(t.sunk));
+        .border_color(tokens.line)
+        .when(welcome, |row| row.bg(tokens.sunk));
     let strip = TopRow::moves_window(row, cx)
         // After `on_double_click`, which is implemented for `Stateful` only.
         .test_support();
@@ -174,19 +177,21 @@ pub(super) fn render(shell: &Shell, window: &Window, cx: &mut Context<Shell>) ->
             left.child(title_buttons(
                 shell,
                 hidden.then_some(("show-sidebar", true)),
-                &t,
+                &tokens,
             ))
         })
         .child(title_el)
         .children(
             project
                 .filter(|_| roomy && front.is_some())
-                .map(|(name, extra)| project_chip(&name, extra, shell, &t, cx).into_any_element()),
+                .map(|(name, extra)| {
+                    project_chip(&name, extra, shell, &tokens, cx).into_any_element()
+                }),
         )
         .children(
             branch
                 .filter(|_| roomy)
-                .map(|branch| branch_label(&branch, &t, cx).into_any_element()),
+                .map(|branch| branch_label(&branch, &tokens, cx).into_any_element()),
         )
         .test_support();
     // The session's header: where you are at its left, and at its right, at
@@ -228,9 +233,9 @@ pub(super) fn render(shell: &Shell, window: &Window, cx: &mut Context<Shell>) ->
                     .justify_end()
                     .gap(px(8.))
                     .px(px(12.))
-                    .bg(t.sunk)
+                    .bg(tokens.sunk)
                     .border_l_1()
-                    .border_color(t.line)
+                    .border_color(tokens.line)
                     .child(doors)
                     .children(expand)
                     .children(panel_toggle),
@@ -258,11 +263,10 @@ pub(super) fn render(shell: &Shell, window: &Window, cx: &mut Context<Shell>) ->
 /// icon that puts the panel in the session's place, and while it is there
 /// Show session, an icon too, which puts the session back beside it; each
 /// names itself in its tooltip.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn expand_button(
     session_view: &gpui_kit::Entity<super::SessionView>,
     expanded: bool,
-    t: &Tokens,
+    tokens: &Tokens,
 ) -> AnyElement {
     let session_view = session_view.clone();
     let press = move |_: &ClickEvent, window: &mut Window, cx: &mut gpui_kit::App| {
@@ -275,18 +279,17 @@ fn expand_button(
     } else {
         ("pane-expand", Chrome::ExpandPane, "Expand Side Panel")
     };
-    corner_button(id, chrome.icon(), label, label.to_string(), t, press).into_any_element()
+    corner_button(id, chrome.icon(), label, label.to_string(), tokens, press).into_any_element()
 }
 
 /// The view switch (§7, §16): Chat and Trace, two icon buttons of the size of
 /// the strip's others, side by side. The one in use is on `raised` with its
 /// icon in `accent`; the other is `hint`, `text` under the pointer. Each
 /// names itself in its tooltip and its label, never its key.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn view_switch(
     session_view: &gpui_kit::Entity<super::SessionView>,
     current: CentreColumn,
-    t: &Tokens,
+    tokens: &Tokens,
 ) -> AnyElement {
     let part = |view: CentreColumn, chrome: Chrome, id: &'static str| {
         let on = view == current;
@@ -294,13 +297,13 @@ fn view_switch(
         corner_choice(
             id,
             if on {
-                chrome.painted(t.accent)
+                chrome.painted(tokens.accent)
             } else {
                 chrome.icon()
             },
             view.name(),
             on,
-            t,
+            tokens,
             move |_: &ClickEvent, _, cx| {
                 cx.stop_propagation();
                 session_view.update(cx, |session_view, cx| session_view.set_view(view, cx));
@@ -323,14 +326,13 @@ fn view_switch(
 /// asks for what the key, the menu bar and the palette ask for. They are
 /// drawn in every state the strip is. Open workspace is the sidebar's, beside
 /// the list it adds to (its search row, and the rail).
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn corner(t: &Tokens) -> impl IntoElement {
+fn corner(tokens: &Tokens) -> impl IntoElement {
     let help = corner_button(
         "help-button",
         Chrome::Help.icon(),
         HELP,
         HELP.to_string(),
-        t,
+        tokens,
         |_, window, cx| window.dispatch_action(Box::new(Do(Act::Command(Builtin::Keys))), cx),
     );
     h_flex()
@@ -345,7 +347,7 @@ fn corner(t: &Tokens) -> impl IntoElement {
             Chrome::Settings,
             SETTINGS,
             Act::Command(Builtin::Settings),
-            t,
+            tokens,
         ))
         .child(help)
 }
@@ -356,15 +358,14 @@ const SETTINGS: &str = "Settings";
 const HELP: &str = "Help";
 
 /// The session's title, with a chevron: a click opens its menu, hung from it.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn title_button(
     title: &str,
     open: bool,
     shell: &Shell,
-    t: &Tokens,
+    tokens: &Tokens,
     cx: &mut Context<Shell>,
 ) -> impl IntoElement {
-    let (raised, text) = (t.raised, t.text);
+    let (raised, text) = (tokens.raised, tokens.text);
     let bounds = {
         // Where the title is laid out, for the menu to hang from.
         let map = shell.rows().bounds();
@@ -387,10 +388,10 @@ fn title_button(
             .gap(px(6.))
             .items_center()
             .min_w_0()
-            .h(px(space::compact(t.size)))
+            .h(px(space::compact(tokens.size)))
             .px(px(8.))
             .rounded(px(4.))
-            .slot(TextRole::Ui, t)
+            .slot(TextRole::Ui, tokens)
             .strong()
             .text_color(text)
             .when(open, |button| {
@@ -406,7 +407,7 @@ fn title_button(
             .truncate()
             .child(SharedString::from(title.to_string())),
     )
-    .children(open.then(|| Glyph::Unfolded.element(t)))
+    .children(open.then(|| Glyph::Unfolded.element(tokens)))
     .aria_label(SharedString::from(title.to_string()))
     .when(open, |button| {
         button.on_click(cx.listener(|shell, _: &ClickEvent, window, cx| {
@@ -418,26 +419,25 @@ fn title_button(
 }
 
 /// The title as a field, with an `accent` border: `⏎` saves it, `esc` leaves it.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn rename_field(
     renaming: &super::shell::Renaming,
-    t: &Tokens,
+    tokens: &Tokens,
     cx: &mut Context<Shell>,
 ) -> impl IntoElement {
     div()
         .id("strip-rename")
         .test_support()
         .w(px(280.))
-        .h(px(space::compact(t.size)))
+        .h(px(space::compact(tokens.size)))
         .px(px(6.))
         .flex()
         .items_center()
         .border_1()
-        .border_color(t.accent)
+        .border_color(tokens.accent)
         .rounded(px(4.))
-        .bg(t.bg)
-        .slot(TextRole::Ui, t)
-        .text_color(t.text)
+        .bg(tokens.bg)
+        .slot(TextRole::Ui, tokens)
+        .text_color(tokens.text)
         .aria_label("Session title")
         .on_action(cx.listener(|shell, _: &Escape, window, cx| {
             shell.finish_rename(false, window, cx);
@@ -455,15 +455,14 @@ fn rename_field(
 /// The project's name, muted, with how many other folders it has (`lulu +1
 /// folder`) and a chevron: a click opens its menu, hung from it (Switch
 /// project, Edit project…, Reveal folder).
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn project_chip(
     name: &str,
     extra: Option<String>,
     shell: &Shell,
-    t: &Tokens,
+    tokens: &Tokens,
     cx: &mut Context<Shell>,
 ) -> impl IntoElement {
-    let (raised, muted, text) = (t.raised, t.muted, t.text);
+    let (raised, muted, text) = (tokens.raised, tokens.muted, tokens.text);
     let bounds = {
         // Where the chip is laid out, for the menu to hang from.
         let map = shell.rows().bounds();
@@ -488,10 +487,10 @@ fn project_chip(
             .relative()
             .items_center()
             .gap(px(4.))
-            .h(px(space::compact(t.size)))
+            .h(px(space::compact(tokens.size)))
             .px(px(6.))
             .rounded(px(4.))
-            .slot(TextRole::Meta, t)
+            .slot(TextRole::Meta, tokens)
             .text_color(muted)
             .cursor_pointer()
             .hover(move |button| button.bg(raised).text_color(text)),
@@ -503,10 +502,10 @@ fn project_chip(
         div()
             .id("strip-project-extra")
             .test_support()
-            .text_color(t.hint)
+            .text_color(tokens.hint)
             .child(SharedString::from(extra))
     }))
-    .child(Glyph::Unfolded.element(t))
+    .child(Glyph::Unfolded.element(tokens))
     .on_click(cx.listener(|shell, _: &ClickEvent, window, cx| {
         cx.stop_propagation();
         shell.open_project_menu(window, cx);
@@ -515,8 +514,7 @@ fn project_chip(
 }
 
 /// The workspace's branch, in `hint`.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn branch_label(branch: &str, t: &Tokens, cx: &mut Context<Shell>) -> impl IntoElement {
+fn branch_label(branch: &str, tokens: &Tokens, cx: &mut Context<Shell>) -> impl IntoElement {
     h_flex()
         .id("strip-branch")
         .test_support()
@@ -524,10 +522,10 @@ fn branch_label(branch: &str, t: &Tokens, cx: &mut Context<Shell>) -> impl IntoE
         .items_center()
         .flex_none()
         .max_w(px(180.))
-        .code(TextRole::Meta, t, mono(cx))
-        .text_color(t.hint)
+        .code(TextRole::Meta, tokens, mono(cx))
+        .text_color(tokens.hint)
         .aria_label(SharedString::from(branch.to_string()))
-        .child(Chrome::Branch.painted(t.hint))
+        .child(Chrome::Branch.painted(tokens.hint))
         .child(
             div()
                 .truncate()
@@ -536,26 +534,25 @@ fn branch_label(branch: &str, t: &Tokens, cx: &mut Context<Shell>) -> impl IntoE
 }
 
 /// What the session's tools changed: a click opens the pane on Changes.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn changes_pill(
     files: usize,
     added: usize,
     removed: usize,
-    t: &Tokens,
+    tokens: &Tokens,
     cx: &mut Context<Shell>,
 ) -> impl IntoElement {
-    let (raised, muted, text) = (t.raised, t.muted, t.text);
-    let (ok, err) = (t.ok, t.err);
+    let (raised, muted, text) = (tokens.raised, tokens.muted, tokens.text);
+    let (ok, err) = (tokens.ok, tokens.err);
     let noun = if files == 1 { "file" } else { "files" };
     no_drag(
         h_flex()
             .id("strip-changes")
             .gap(px(6.))
             .items_center()
-            .h(px(space::compact(t.size)))
+            .h(px(space::compact(tokens.size)))
             .px(px(8.))
             .rounded(px(4.))
-            .slot(TextRole::Meta, t)
+            .slot(TextRole::Meta, tokens)
             .text_color(muted)
             .cursor_pointer()
             .hover(move |button| button.bg(raised).text_color(text)),

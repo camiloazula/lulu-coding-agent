@@ -8,18 +8,21 @@ use crate::theme::{TextRole, Tokens, Type as _};
 
 /// `label` as a key. `strong` is the key at the head of a Help row, in
 /// `text`; otherwise it is `hint`, a key beside a name.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(super) fn keycap(label: impl Into<SharedString>, t: &Tokens, strong: bool) -> impl IntoElement {
+pub(super) fn keycap(
+    label: impl Into<SharedString>,
+    tokens: &Tokens,
+    strong: bool,
+) -> impl IntoElement {
     div()
         .flex_none()
         .px(px(5.))
         .py(px(2.))
         .border_1()
-        .border_color(t.line)
+        .border_color(tokens.line)
         .rounded(px(3.))
-        .slot(TextRole::Meta, t)
+        .slot(TextRole::Meta, tokens)
         .strong()
-        .text_color(if strong { t.text } else { t.hint })
+        .text_color(if strong { tokens.text } else { tokens.hint })
         .whitespace_nowrap()
         .child(label.into())
 }

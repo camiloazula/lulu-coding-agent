@@ -166,18 +166,17 @@ impl SessionView {
 /// The row, with its controls; none when the window has told the session
 /// nothing of where it is (a window of one scripted session).
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn render(
     session_view: &SessionView,
-    t: &Tokens,
+    tokens: &Tokens,
     cx: &mut Context<SessionView>,
 ) -> Option<AnyElement> {
     let setup = session_view.welcome().setup();
     let folder = setup.folder()?;
-    let t = *t;
+    let tokens = *tokens;
     let open = session_view.composer.open_kind() == Some(TrayFact::Workspace);
     let busy = setup.pending;
-    let raised = t.raised;
+    let raised = tokens.raised;
     let bounds = session_view.composer.fact_bounds.clone();
     let workspace = h_flex()
         .id("setup-workspace")
@@ -217,13 +216,13 @@ pub(super) fn render(
             .absolute()
             .inset_0(),
         )
-        .child(Chrome::FolderOpen.painted(if busy { t.hint } else { t.accent }))
+        .child(Chrome::FolderOpen.painted(if busy { tokens.hint } else { tokens.accent }))
         .child(
             div()
                 .min_w_0()
                 .truncate()
                 .strong()
-                .text_color(if busy { t.hint } else { t.text })
+                .text_color(if busy { tokens.hint } else { tokens.text })
                 .child(SharedString::from(folder.name.clone())),
         )
         .children(folder.extra.clone().map(|extra| {
@@ -231,10 +230,10 @@ pub(super) fn render(
                 .id("setup-workspace-extra")
                 .test_support()
                 .flex_none()
-                .text_color(t.hint)
+                .text_color(tokens.hint)
                 .child(SharedString::from(extra))
         }))
-        .child(Glyph::Unfolded.icon(&t));
+        .child(Glyph::Unfolded.icon(&tokens));
     let branch = setup.branch.clone().map(|branch| {
         h_flex()
             .id("setup-branch")
@@ -242,10 +241,10 @@ pub(super) fn render(
             .gap(px(4.))
             .items_center()
             .min_w_0()
-            .code(TextRole::Ui, &t, mono(cx))
-            .text_color(t.muted)
+            .code(TextRole::Ui, &tokens, mono(cx))
+            .text_color(tokens.muted)
             .aria_label(SharedString::from(branch.clone()))
-            .child(Chrome::Branch.painted(t.muted))
+            .child(Chrome::Branch.painted(tokens.muted))
             .child(div().truncate().child(SharedString::from(branch)))
     });
     let can = setup.repo || setup.tree;
@@ -264,7 +263,7 @@ pub(super) fn render(
         .rounded(px(6.))
         .aria_label("Worktree")
         .aria_selected(checked)
-        .text_color(if enabled { t.muted } else { t.hint })
+        .text_color(if enabled { tokens.muted } else { tokens.hint })
         .when(enabled, |row| {
             row.cursor_pointer()
                 .hover(move |row| row.bg(raised))
@@ -292,14 +291,15 @@ pub(super) fn render(
                 .rounded(px(4.))
                 .border_1()
                 .border_color(if checked {
-                    t.accent
+                    tokens.accent
                 } else if enabled {
-                    t.hint
+                    tokens.hint
                 } else {
-                    t.line
+                    tokens.line
                 })
                 .when(checked, |mark| {
-                    mark.bg(t.accent).child(Chrome::Checked.painted(t.bg))
+                    mark.bg(tokens.accent)
+                        .child(Chrome::Checked.painted(tokens.bg))
                 }),
         )
         .child("Worktree");
@@ -315,8 +315,8 @@ pub(super) fn render(
                     .h(px(HEIGHT))
                     .items_center()
                     .gap(px(14.))
-                    .slot(TextRole::Ui, &t)
-                    .text_color(t.muted)
+                    .slot(TextRole::Ui, &tokens)
+                    .text_color(tokens.muted)
                     .child(workspace)
                     .children(branch)
                     .child(div().flex_1())

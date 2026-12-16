@@ -89,14 +89,13 @@ impl SessionView {
 }
 
 /// The lightbox over the session, if it is open.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn render(
     session_view: &SessionView,
     window: &mut Window,
     cx: &mut Context<SessionView>,
 ) -> Option<AnyElement> {
     let open = session_view.lightbox.as_ref()?;
-    let t = *tokens(cx);
+    let tokens = *tokens(cx);
     let slot = session_view
         .transcript
         .pictures()
@@ -121,9 +120,15 @@ pub(super) fn render(
         .gap(px(10.))
         .px(px(14.))
         .border_b_1()
-        .border_color(t.line)
-        .slot(theme::TextRole::Ui, &t)
-        .child(div().flex_none().strong().text_color(t.text).child("Image"))
+        .border_color(tokens.line)
+        .slot(theme::TextRole::Ui, &tokens)
+        .child(
+            div()
+                .flex_none()
+                .strong()
+                .text_color(tokens.text)
+                .child("Image"),
+        )
         // `w_0`: a long name never widens the panel past its image.
         .child(
             div()
@@ -131,7 +136,7 @@ pub(super) fn render(
                 .w_0()
                 .min_w_0()
                 .truncate()
-                .text_color(t.hint)
+                .text_color(tokens.hint)
                 .child(facts),
         );
     // The room the panel has for the picture box: the window less the
@@ -145,18 +150,22 @@ pub(super) fn render(
             // The bitmap is one point a pixel (`assets`), and it is the cut
             // copy, so its size is what is drawn, not the image's own.
             let bitmap = decoded.image.size(0);
-            let (w, h) = (bitmap.width.0 as f32, bitmap.height.0 as f32);
-            let k = fit(w, h, room_w, room_h);
+            let (width, height) = (bitmap.width.0 as f32, bitmap.height.0 as f32);
+            let scale = fit(width, height, room_w, room_h);
             img(decoded.image)
                 .object_fit(ObjectFit::ScaleDown)
                 .id("lightbox-image")
                 .test_support()
-                .w(px(w * k))
-                .h(px(h * k))
+                .w(px(width * scale))
+                .h(px(height * scale))
                 .into_any_element()
         }
-        CachedPicture::Decoding => note("Decoding…".to_string(), t.muted, &t),
-        CachedPicture::Failed(why) => note(format!("This image can't be shown: {why}"), t.err, &t),
+        CachedPicture::Decoding => note("Decoding…".to_string(), tokens.muted, &tokens),
+        CachedPicture::Failed(why) => note(
+            format!("This image can't be shown: {why}"),
+            tokens.err,
+            &tokens,
+        ),
     };
     let picture = div()
         .id("lightbox-picture")
@@ -170,7 +179,7 @@ pub(super) fn render(
         .px(px(PAD_X))
         .py(px(PAD_Y))
         .child(shown);
-    let panel = shell("lightbox", MIN_WIDTH, &t)
+    let panel = shell("lightbox", MIN_WIDTH, &tokens)
         .test_support()
         .aria_label("Image lightbox")
         // `shell` sets the width; the panel is as wide as its picture, never
@@ -193,25 +202,23 @@ pub(super) fn render(
         "lightbox",
         PanelAnchor::Centre,
         panel,
-        &t,
+        &tokens,
         window,
         cx.listener(|session_view, _, window, cx| session_view.close_lightbox(window, cx)),
     ))
 }
 
-/// The scale that fits a `w`×`h` bitmap in `room_w`×`room_h` points, never
+/// The scale that fits a `width`×`height` bitmap in `room_w`×`room_h` points, never
 /// above 1: a bitmap is drawn at its own size, not enlarged.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn fit(w: f32, h: f32, room_w: f32, room_h: f32) -> f32 {
-    (room_w / w).min(room_h / h).clamp(0., 1.)
+fn fit(width: f32, height: f32, room_w: f32, room_h: f32) -> f32 {
+    (room_w / width).min(room_h / height).clamp(0., 1.)
 }
 
 /// A line of words in the box, in `colour`.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn note(words: String, colour: Hsla, t: &theme::Tokens) -> AnyElement {
+fn note(words: String, colour: Hsla, tokens: &theme::Tokens) -> AnyElement {
     div()
         .py(px(6.))
-        .slot(theme::TextRole::Ui, t)
+        .slot(theme::TextRole::Ui, tokens)
         .text_color(colour)
         .child(words)
         .into_any_element()

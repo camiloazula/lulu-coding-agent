@@ -613,13 +613,13 @@ impl SessionView {
 /// Whether `position` is on the way from `apex` (where the pointer left the
 /// submenu's row) to the submenu `to`: inside the triangle of `apex` and the
 /// submenu's near edge, a little past its corners.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn heading_for(position: Point<Pixels>, apex: Point<Pixels>, to: Bounds<Pixels>) -> bool {
     let slack = px(AIM_SLACK);
     let top = gpui_kit::point(to.left(), to.top() - slack);
     let bottom = gpui_kit::point(to.left(), to.bottom() + slack);
-    let side = |a: Point<Pixels>, b: Point<Pixels>, p: Point<Pixels>| {
-        (b.x - a.x).as_f32() * (p.y - a.y).as_f32() - (b.y - a.y).as_f32() * (p.x - a.x).as_f32()
+    let side = |start: Point<Pixels>, end: Point<Pixels>, point: Point<Pixels>| {
+        (end.x - start.x).as_f32() * (point.y - start.y).as_f32()
+            - (end.y - start.y).as_f32() * (point.x - start.x).as_f32()
     };
     let (one, two, three) = (
         side(apex, top, position),
@@ -635,15 +635,14 @@ fn heading_for(position: Point<Pixels>, apex: Point<Pixels>, to: Bounds<Pixels>)
 /// tooltip `Add files and more` while its menu is closed, `raised` under the
 /// pointer and while its menu is open. A press opens the Add menu over the
 /// composer; a press that closed it does not open it again.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn button(
     session_view: &SessionView,
-    t: &Tokens,
+    tokens: &Tokens,
     cx: &mut Context<SessionView>,
 ) -> impl IntoElement {
     let open = session_view.add_menu_open();
-    let raised = t.raised;
-    let text = t.text;
+    let raised = tokens.raised;
+    let text = tokens.text;
     let bounds: FactBounds = session_view.composer.fact_bounds.clone();
     div()
         .id(BUTTON)
@@ -656,7 +655,7 @@ pub(super) fn button(
         .size(px(SIZE))
         .rounded(px(8.))
         .cursor_pointer()
-        .text_color(if open { t.text } else { t.muted })
+        .text_color(if open { tokens.text } else { tokens.muted })
         .when(open, |button| button.bg(raised))
         .hover(move |button| button.bg(raised).text_color(text))
         .aria_label("Add")

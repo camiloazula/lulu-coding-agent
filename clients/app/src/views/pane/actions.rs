@@ -260,13 +260,13 @@ impl Changes {
 
     /// Make, replace or drop the row `change` is about, in the record's order
     /// (by path, a folder's files together).
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn update_rows(&mut self, change: &ChangeEvent) {
         self.rows.retain(|row| row.path != change.path);
         if let Some(file) = &change.file {
             self.rows.push(ChangeRow::of(file));
-            self.rows
-                .sort_by(|a, b| std::path::Path::new(&a.path).cmp(std::path::Path::new(&b.path)));
+            self.rows.sort_by(|first, second| {
+                std::path::Path::new(&first.path).cmp(std::path::Path::new(&second.path))
+            });
         }
     }
 

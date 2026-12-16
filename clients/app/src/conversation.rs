@@ -443,7 +443,6 @@ impl Conversation {
     }
 
     /// Apply one event of the agent's.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn apply(&mut self, event: &AgentEvent) -> Effect {
         match event {
             AgentEvent::SessionSaved { session_id } => {
@@ -498,10 +497,9 @@ impl Conversation {
             // asks), and the question already names the call by what would
             // run.
             AgentEvent::ToolStart { call_id, .. }
-                if self
-                    .question
-                    .as_ref()
-                    .is_some_and(|q| q.call_id.as_deref() == Some(call_id.as_str())) => {}
+                if self.question.as_ref().is_some_and(|question| {
+                    question.call_id.as_deref() == Some(call_id.as_str())
+                }) => {}
             AgentEvent::ToolStart { .. }
             | AgentEvent::ToolEnd { .. }
             | AgentEvent::TurnIdle

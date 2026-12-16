@@ -201,7 +201,6 @@ fn position_of(done: &Completion) -> Position {
 }
 
 /// The list over the composer, while it is up.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn render(
     session_view: &SessionView,
     window: &Window,
@@ -211,13 +210,13 @@ pub(super) fn render(
         return None;
     }
     let picker = &session_view.composer.files;
-    let t = *tokens(cx);
+    let tokens = *tokens(cx);
     let focus = picker.focus();
     let rows: Vec<AnyElement> = picker
         .rows()
         .iter()
         .enumerate()
-        .map(|(at, pick)| row(pick, at, at == focus, &t, cx))
+        .map(|(at, pick)| row(pick, at, at == focus, &tokens, cx))
         .collect();
     composer_list::over_composer(
         session_view,
@@ -226,18 +225,17 @@ pub(super) fn render(
         focus,
         rows,
         window,
-        &t,
+        &tokens,
     )
 }
 
 /// One row: a folder's or a file's icon, then the path in mono, the folder it
 /// sits in `muted` and the part the mention matched in `accent` bold.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn row(
     pick: &Pick,
     at: usize,
     focused: bool,
-    t: &Tokens,
+    tokens: &Tokens,
     cx: &mut Context<SessionView>,
 ) -> AnyElement {
     let icon = if pick.is_dir {
@@ -248,27 +246,26 @@ fn row(
     composer_list::row(
         SharedString::from(format!("files-row-{}", pick.path)),
         focused,
-        t,
+        tokens,
     )
     .on_click(
         cx.listener(move |session_view, _, window, cx| session_view.click_file(at, window, cx)),
     )
-    .child(div().flex_none().child(icon.painted(t.hint)))
+    .child(div().flex_none().child(icon.painted(tokens.hint)))
     .child(
         div()
             .flex_1()
             .min_w_0()
             .truncate()
-            .code(TextRole::Body, t, mono(cx))
-            .text_color(t.text)
-            .child(marked(pick, t)),
+            .code(TextRole::Body, tokens, mono(cx))
+            .text_color(tokens.text)
+            .child(marked(pick, tokens)),
     )
     .into_any_element()
 }
 
 /// A row's path: the folder it sits in in `muted`, the matched part bold.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn marked(pick: &Pick, t: &Tokens) -> StyledText {
+fn marked(pick: &Pick, tokens: &Tokens) -> StyledText {
     let starts: Vec<usize> = pick
         .label
         .char_indices()
@@ -278,9 +275,9 @@ fn marked(pick: &Pick, t: &Tokens) -> StyledText {
     let styles: Vec<Option<Hsla>> = (0..starts.len() - 1)
         .map(|at| {
             if pick.hits.contains(&at) {
-                Some(t.accent)
+                Some(tokens.accent)
             } else if at < pick.lead {
-                Some(t.muted)
+                Some(tokens.muted)
             } else {
                 None
             }

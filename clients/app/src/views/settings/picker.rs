@@ -509,9 +509,9 @@ fn square(
 ) -> AnyElement {
     let shown = open.shown();
     let Hsv {
-        h: hue,
-        s: saturation,
-        v: value,
+        hue,
+        saturation,
+        value,
     } = shown;
     let [under, over] = colour_model::square(hue);
     let size = HANDLE
@@ -569,7 +569,7 @@ fn strip(
     this: &WeakEntity<SettingsSheet>,
     cx: &mut Context<SettingsSheet>,
 ) -> AnyElement {
-    let hue = open.hsv.h;
+    let hue = open.hsv.hue;
     let size = HUE_HANDLE
         + if open.hue.is_focused(window) {
             FOCUSED_GROWTH

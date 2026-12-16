@@ -228,18 +228,17 @@ impl SessionView {
 /// The welcome: the mark, the setup row, the composer and the chips in one block, in
 /// the middle of the centre column and a little above (`views/mod.rs` builds
 /// the column around it).
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn welcome(
     session_view: &mut SessionView,
     window: &mut Window,
     cx: &mut Context<SessionView>,
 ) -> impl IntoElement {
-    let t = *tokens(cx);
+    let tokens = *tokens(cx);
     let notices: Vec<String> = session_view.notices.clone();
     let chips = session_view.welcome().starters().chips.clone();
     // The chip the keyboard is on, while it holds the keyboard.
     let lit = session_view.welcome().room().focused(window).then_some(0);
-    let setup = setup::render(session_view, &t, cx);
+    let setup = setup::render(session_view, &tokens, cx);
     let composer = composer::render(session_view, window, cx);
     v_flex()
         .id("empty-session")
@@ -263,9 +262,9 @@ pub(super) fn welcome(
                         .children(notices.into_iter().map(|text| {
                             h_flex()
                                 .gap(px(8.))
-                                .slot(TextRole::Ui, &t)
-                                .text_color(t.muted)
-                                .child(Glyph::Notice.icon(&t))
+                                .slot(TextRole::Ui, &tokens)
+                                .text_color(tokens.muted)
+                                .child(Glyph::Notice.icon(&tokens))
                                 .child(text)
                         }))
                 }))
@@ -277,7 +276,7 @@ pub(super) fn welcome(
                         .child(brand::mark(
                             "welcome-mark",
                             MARK_WIDTH,
-                            BrandColours::outlined(t.sunk, &t),
+                            BrandColours::outlined(tokens.sunk, &tokens),
                         )),
                 )
                 .children(setup)
@@ -300,10 +299,10 @@ pub(super) fn welcome(
                         .children(chips.into_iter().enumerate().map(|(at, one)| {
                             chip(
                                 ("starter", at),
-                                Chrome::Begin.painted(t.accent),
+                                Chrome::Begin.painted(tokens.accent),
                                 one.text,
                                 lit == Some(at),
-                                &t,
+                                &tokens,
                             )
                             .on_click(cx.listener(move |session_view, _, window, cx| {
                                 session_view.run_starter(at, window, cx);
@@ -317,15 +316,14 @@ pub(super) fn welcome(
 /// One starter, a chip: content-wide, on `surface` with a `line` border and
 /// `raised` under the pointer; the one the keyboard is on has a `hint`
 /// border (§4's focus).
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn chip(
     id: impl Into<gpui_kit::ElementId>,
     icon: Icon,
     body: impl IntoElement,
     lit: bool,
-    t: &Tokens,
+    tokens: &Tokens,
 ) -> impl gpui_kit::StatefulInteractiveElement + IntoElement {
-    let raised = t.raised;
+    let raised = tokens.raised;
     h_flex()
         .id(id)
         .test_support()
@@ -337,10 +335,10 @@ fn chip(
         .py(px(6.))
         .rounded(px(16.))
         .border_1()
-        .border_color(if lit { t.hint } else { t.line })
-        .bg(if lit { t.raised } else { t.surface })
-        .slot(TextRole::Ui, t)
-        .text_color(t.text)
+        .border_color(if lit { tokens.hint } else { tokens.line })
+        .bg(if lit { tokens.raised } else { tokens.surface })
+        .slot(TextRole::Ui, tokens)
+        .text_color(tokens.text)
         .cursor_pointer()
         .hover(move |chip| chip.bg(raised))
         .child(div().flex_none().child(icon))

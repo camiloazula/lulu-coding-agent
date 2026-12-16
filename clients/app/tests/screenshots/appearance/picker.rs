@@ -66,8 +66,8 @@ pub(crate) fn the_dot_opens_the_picker_on_the_colour_given(mut cx: HeadlessAppCo
     let (ring, _) = centre_of(&mut cx, handle, "colour-picker-ring");
     let (_, square) = centre_of(&mut cx, handle, "colour-picker-square");
     let want = (
-        square.origin.x.as_f32() + at.s * 216.,
-        square.origin.y.as_f32() + (1. - at.v) * 144.,
+        square.origin.x.as_f32() + at.saturation * 216.,
+        square.origin.y.as_f32() + (1. - at.value) * 144.,
     );
     assert!(
         (ring.x.as_f32() - want.0).abs() < 1. && (ring.y.as_f32() - want.1).abs() < 1.,
@@ -76,7 +76,7 @@ pub(crate) fn the_dot_opens_the_picker_on_the_colour_given(mut cx: HeadlessAppCo
     let (handle_at, _) = centre_of(&mut cx, handle, "colour-picker-hue-handle");
     let (_, strip) = centre_of(&mut cx, handle, "colour-picker-hue");
     assert!(
-        (handle_at.x.as_f32() - (strip.origin.x.as_f32() + at.h * 216.)).abs() < 1.,
+        (handle_at.x.as_f32() - (strip.origin.x.as_f32() + at.hue * 216.)).abs() < 1.,
         "the hue handle is at {handle_at:?}"
     );
     assert!(
@@ -424,12 +424,18 @@ pub(crate) fn the_handles_follow_a_colour_typed_in_the_box(mut cx: HeadlessAppCo
     let at = Hsv::of(typed);
     let (ring, _) = centre_of(&mut cx, handle, "colour-picker-ring");
     assert!(
-        (ring.x - on(square, at.s, 1. - at.v).x).as_f32().abs() < 1.
-            && (ring.y - on(square, at.s, 1. - at.v).y).as_f32().abs() < 1.,
+        (ring.x - on(square, at.saturation, 1. - at.value).x)
+            .as_f32()
+            .abs()
+            < 1.
+            && (ring.y - on(square, at.saturation, 1. - at.value).y)
+                .as_f32()
+                .abs()
+                < 1.,
         "the ring follows: {ring:?}"
     );
     let (hue_before, _) = centre_of(&mut cx, handle, "colour-picker-hue-handle");
-    assert!((hue_before.x - on(strip, at.h, 0.).x).as_f32().abs() < 1.);
+    assert!((hue_before.x - on(strip, at.hue, 0.).x).as_f32().abs() < 1.);
 
     // A grey has no hue: the strip's handle stays where it was.
     type_into(&mut cx, handle, &settings, "a.accent", "#808080");

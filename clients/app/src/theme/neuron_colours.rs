@@ -23,17 +23,28 @@ pub struct NeuronColours {
 }
 
 impl NeuronColours {
-    /// The field's colours in `t`.
+    /// The field's colours in `tokens`.
     #[must_use]
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    pub const fn of(t: &Tokens) -> Self {
+    pub const fn of(tokens: &Tokens) -> Self {
         Self {
-            bg: t.sunk,
-            tint: t.muted,
-            shine: if t.dark { t.text } else { t.surface },
-            halo: if t.dark { t.accent } else { t.glint },
-            core: if t.dark { t.glint } else { t.accent },
-            dark: t.dark,
+            bg: tokens.sunk,
+            tint: tokens.muted,
+            shine: if tokens.dark {
+                tokens.text
+            } else {
+                tokens.surface
+            },
+            halo: if tokens.dark {
+                tokens.accent
+            } else {
+                tokens.glint
+            },
+            core: if tokens.dark {
+                tokens.glint
+            } else {
+                tokens.accent
+            },
+            dark: tokens.dark,
         }
     }
 

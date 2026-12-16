@@ -362,17 +362,16 @@ impl Saver {
         Ok(self.global())
     }
 
-    /// Run `f` with both documents and the writer: what the SDK's provider
+    /// Run `edit` with both documents and the writer: what the SDK's provider
     /// operations take (`agent::provider_ops`). The documents are the ones every
-    /// other save builds on, so what `f` changes is saved with the next flush.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
+    /// other save builds on, so what `edit` changes is saved with the next flush.
     pub fn with_docs<R>(
         &self,
-        f: impl FnOnce(&mut Arc<Config>, &mut Arc<Config>, &ConfigWriter) -> R,
+        edit: impl FnOnce(&mut Arc<Config>, &mut Arc<Config>, &ConfigWriter) -> R,
     ) -> R {
         let mut docs = self.docs();
         let Docs { runtime, global } = &mut *docs;
-        f(runtime, global, &self.writer)
+        edit(runtime, global, &self.writer)
     }
 
     /// The user's own file's config, as it stands now.

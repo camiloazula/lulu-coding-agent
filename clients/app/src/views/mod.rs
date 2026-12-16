@@ -690,7 +690,6 @@ async fn reserve_session_id(
 }
 
 impl Render for SessionView {
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.in_window.mark_drawn();
         // The running line, when it is drawn, says where its mark is as it is
@@ -699,7 +698,7 @@ impl Render for SessionView {
         // What the composer, a key or a press changed is seen as it is drawn.
         self.see_activity();
         transcript::sync_cards(self, window, cx);
-        let t = *tokens(cx);
+        let tokens = *tokens(cx);
         let expanded = self.pane_expanded();
         let beside = self.pane_beside();
         let replaces = self.pane_open() && !beside;
@@ -743,8 +742,8 @@ impl Render for SessionView {
             // The empty session draws no ground: the neurons under it are
             // its ground, in the sidebar's colour (`views::neurons`, mounted
             // by the shell); a session with turns is on `bg`.
-            .when(!empty || expanded, |workspace| workspace.bg(t.bg))
-            .text_color(t.text)
+            .when(!empty || expanded, |workspace| workspace.bg(tokens.bg))
+            .text_color(tokens.text)
             .on_action(cx.listener(Self::on_do))
             .capture_key_down(cx.listener(Self::on_key))
             .on_mouse_move(cx.listener(Self::drag_pane_edge))

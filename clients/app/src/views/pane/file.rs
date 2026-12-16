@@ -100,13 +100,12 @@ fn reason(error: &std::io::Error) -> String {
 /// `path:42`: the path a link names and the line after it, if any (counted
 /// from 1). A colon followed by anything but digits is the path's own.
 #[must_use]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn split_line(spelled: &str) -> (&str, Option<usize>) {
     match spelled.rsplit_once(':') {
         Some((path, digits))
             if !path.is_empty()
                 && !digits.is_empty()
-                && digits.chars().all(|c| c.is_ascii_digit()) =>
+                && digits.chars().all(|ch| ch.is_ascii_digit()) =>
         {
             match digits.parse::<usize>() {
                 Ok(line) if line > 0 => (path, Some(line)),
@@ -593,9 +592,8 @@ impl SessionView {
 /// name and a close button, its path in the tooltip; the one shown on
 /// `surface` with a `line` border. A sub-tab keeps its width: a row longer
 /// than the pane scrolls.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn strip(session_view: &SessionView, t: &Tokens, cx: &mut Context<SessionView>) -> AnyElement {
-    let t = *t;
+fn strip(session_view: &SessionView, tokens: &Tokens, cx: &mut Context<SessionView>) -> AnyElement {
+    let tokens = *tokens;
     let files = session_view
         .pane
         .files
@@ -618,29 +616,29 @@ fn strip(session_view: &SessionView, t: &Tokens, cx: &mut Context<SessionView>) 
                 })
                 .items_center()
                 .gap(px(6.))
-                .h(px(space::compact(t.size)))
+                .h(px(space::compact(tokens.size)))
                 .pl(px(8.))
                 .pr(px(2.))
                 .rounded(px(5.))
                 .border_1()
-                .border_color(if active { t.line } else { t.sunk })
-                .when(active, |tab| tab.bg(t.surface))
+                .border_color(if active { tokens.line } else { tokens.sunk })
+                .when(active, |tab| tab.bg(tokens.surface))
                 .cursor_pointer()
-                .slot(TextRole::Ui, &t)
-                .text_color(if active { t.text } else { t.muted })
+                .slot(TextRole::Ui, &tokens)
+                .text_color(if active { tokens.text } else { tokens.muted })
                 .when(!active, |tab| {
-                    tab.hover(move |tab| tab.bg(t.raised).text_color(t.text))
+                    tab.hover(move |tab| tab.bg(tokens.raised).text_color(tokens.text))
                 })
                 .on_click(cx.listener(move |session_view, _, window, cx| {
                     session_view.show_file_tab(at, window, cx);
                 }))
-                .child(Chrome::File.painted(if active { t.muted } else { t.hint }))
+                .child(Chrome::File.painted(if active { tokens.muted } else { tokens.hint }))
                 .child(name)
                 .child(icon_button(
                     ("tab-file-close", at),
                     Chrome::Dismiss.icon(),
                     "Close the file",
-                    &t,
+                    &tokens,
                     cx.listener(move |session_view, _, _, cx| {
                         cx.stop_propagation();
                         session_view.close_file_tab(at, cx);
@@ -657,29 +655,28 @@ fn strip(session_view: &SessionView, t: &Tokens, cx: &mut Context<SessionView>) 
         .px(px(12.))
         .py(px(4.))
         .border_b_1()
-        .border_color(t.line)
+        .border_color(tokens.line)
         .children(files)
         .into_any_element()
 }
 
 /// The Files tab: the row of open files, then the file shown: its path as a
 /// breadcrumb with Open in editor, and the code under it.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn tab(
     session_view: &mut SessionView,
     window: &mut Window,
-    t: &Tokens,
+    tokens: &Tokens,
     cx: &mut Context<SessionView>,
 ) -> AnyElement {
-    let t = *t;
+    let tokens = *tokens;
     let mono = theme::mono(cx);
     if session_view.pane.files.is_empty() {
         return super::empty(
             "No file open yet. A path in the conversation opens here.",
-            &t,
+            &tokens,
         );
     }
-    let strip = strip(session_view, &t, cx);
+    let strip = strip(session_view, &tokens, cx);
     let Some(viewer) = session_view.pane.files.front_file_mut() else {
         return strip;
     };
@@ -700,7 +697,7 @@ pub(super) fn tab(
             crumbs.push(
                 div()
                     .flex_none()
-                    .text_color(t.hint)
+                    .text_color(tokens.hint)
                     .child("/")
                     .into_any_element(),
             );
@@ -709,7 +706,7 @@ pub(super) fn tab(
             div()
                 .when(!last, |crumb| crumb.flex_shrink(1.).min_w_0().truncate())
                 .when(last, gpui_kit::Styled::flex_none)
-                .text_color(if last { t.text } else { t.muted })
+                .text_color(if last { tokens.text } else { tokens.muted })
                 .child(SharedString::from((*part).to_string()))
                 .into_any_element(),
         );
@@ -725,15 +722,15 @@ pub(super) fn tab(
         .px(px(16.))
         .py(px(6.))
         .border_b_1()
-        .border_color(t.line)
-        .slot(TextRole::Ui, &t)
+        .border_color(tokens.line)
+        .slot(TextRole::Ui, &tokens)
         .child(h_flex().flex_1().min_w_0().gap(px(6.)).children(crumbs))
         .when(there, |head| {
             head.child(icon_button(
                 "pane-file-open",
                 Chrome::OpenInEditor.icon(),
                 "Open in editor",
-                &t,
+                &tokens,
                 cx.listener(|session_view, _, _, cx| {
                     cx.stop_propagation();
                     session_view.open_shown_file_in_editor(cx);
@@ -747,14 +744,14 @@ pub(super) fn tab(
             .aria_value(why.clone())
             .px(px(16.))
             .py(px(16.))
-            .text_color(t.muted)
+            .text_color(tokens.muted)
             .child(SharedString::from(format!(
                 "This file can't be shown: {why}"
             )))
             .into_any_element(),
         FileContent::Code { editor, reveal } => {
             if let Some(step) = *reveal {
-                *reveal = reveal_step(editor, step, t.size, cx);
+                *reveal = reveal_step(editor, step, tokens.size, cx);
                 if reveal.is_some() {
                     // A notify during a draw asks for no frame: ask for the
                     // next one, in which the editor has caught up.
@@ -766,7 +763,7 @@ pub(super) fn tab(
                 .test_support()
                 .flex_1()
                 .min_h_0()
-                .bg(t.surface)
+                .bg(tokens.surface)
                 // A press in the code is the editor's (a selection), so the
                 // pane does not take the keyboard back from it.
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -777,7 +774,7 @@ pub(super) fn tab(
                         .bordered(false)
                         .aria_label("File")
                         .h_full()
-                        .code(TextRole::Ui, &t, mono),
+                        .code(TextRole::Ui, &tokens, mono),
                 )
                 .into_any_element()
         }

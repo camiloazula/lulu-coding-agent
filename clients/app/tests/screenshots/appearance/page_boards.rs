@@ -99,7 +99,7 @@ pub(crate) fn picker_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     // The picture is the window at its own size, in pixels per point.
     let scale = image.width() as f32 / lulu_app::WINDOW_SIZE.0;
     assert_eq!(image.height() as f32, lulu_app::WINDOW_SIZE.1 * scale);
-    let hue = Hsv::of(typed).h;
+    let hue = Hsv::of(typed).hue;
     // Two points in from each corner: the square's corner is rounded by 6
     // points, and a point nearer the edge would be outside the square.
     let inset = 2.5;
@@ -116,9 +116,9 @@ pub(crate) fn picker_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
             ((y * scale).floor() + 0.5) / scale,
         );
         rgb(Hsv {
-            h: hue,
-            s: (x - square.origin.x.as_f32()) / square.size.width.as_f32(),
-            v: 1. - (y - square.origin.y.as_f32()) / square.size.height.as_f32(),
+            hue,
+            saturation: (x - square.origin.x.as_f32()) / square.size.width.as_f32(),
+            value: 1. - (y - square.origin.y.as_f32()) / square.size.height.as_f32(),
         }
         .hex())
     };

@@ -38,10 +38,9 @@ pub fn luminance(colour: Colour) -> f32 {
 /// WCAG 2's contrast ratio of two colours, from 1 (the same) to 21 (black on
 /// white), the same whichever is the ground.
 #[must_use]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub fn contrast(a: Colour, b: Colour) -> f32 {
-    let (a, b) = (luminance(a), luminance(b));
-    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+pub fn contrast(first: Colour, second: Colour) -> f32 {
+    let (first, second) = (luminance(first), luminance(second));
+    (first.max(second) + 0.05) / (first.min(second) + 0.05)
 }
 
 /// Whether `background` can be the ground of a mode: in dark mode white text
@@ -53,14 +52,18 @@ pub fn serves(background: Hex, dark: bool) -> bool {
     contrast(background.colour(), ink) >= 7.0
 }
 
-/// `a` mixed towards `b` by `share` (0 is `a`, 1 is `b`), channel by channel
-/// in sRGB, as the nearest `#rrggbb`.
+/// `base` mixed towards `towards` by `share` (0 is `base`, 1 is `towards`),
+/// channel by channel in sRGB, as the nearest `#rrggbb`.
 #[must_use]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub fn mix(a: Colour, b: Colour, share: f32) -> Colour {
-    let (a, b) = (a.to_rgb(), b.to_rgb());
+pub fn mix(base: Colour, towards: Colour, share: f32) -> Colour {
+    let (base, towards) = (base.to_rgb(), towards.to_rgb());
     let at = |from: f32, to: f32| from + (to - from) * share;
-    Hex::of_rgb(at(a.r, b.r), at(a.g, b.g), at(a.b, b.b)).colour()
+    Hex::of_rgb(
+        at(base.r, towards.r),
+        at(base.g, towards.g),
+        at(base.b, towards.b),
+    )
+    .colour()
 }
 
 /// `colour`, or the nearest to it that reaches `floor` contrast on every one
