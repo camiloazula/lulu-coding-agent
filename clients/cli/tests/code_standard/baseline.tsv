@@ -343,7 +343,6 @@ raw-key	clients/app/src/views/transcript/cards/question.rs	3
 string-error	capabilities/plugins/src/bin/test_browser_server.rs	1
 string-error	capabilities/plugins/src/discovery.rs	2
 string-error	capabilities/plugins/src/egress.rs	1
-string-error	capabilities/plugins/src/hooks.rs	6
 string-error	capabilities/plugins/src/ops.rs	5
 string-error	capabilities/plugins/src/runner.rs	1
 string-error	capabilities/plugins/src/trust.rs	1
