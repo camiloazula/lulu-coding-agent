@@ -16,34 +16,53 @@ use crate::manifest::MCP_SCHEMA_ID;
 
 /// Whether `bytes`, the text of an `mcp.json`, is one of this spec version: a
 /// JSON object whose `$schema` is the 1.0.0 MCP schema and whose `mcpServers`
-/// is an object. The text of the error is what the plugin's row says.
-pub(crate) fn check(bytes: &[u8]) -> Result<(), String> {
-    let value: Value = serde_json::from_slice(bytes)
-        .map_err(|error| format!("mcp.json is not valid JSON: {error}"))?;
+/// is an object. The error's `Display` is what the plugin's row says.
+pub(crate) fn check(bytes: &[u8]) -> Result<(), McpFileError> {
+    let value: Value =
+        serde_json::from_slice(bytes).map_err(|error| McpFileError::NotJson { error })?;
     let Value::Object(map) = value else {
-        return Err("mcp.json is not a JSON object".to_owned());
+        return Err(McpFileError::NotObject);
     };
     if let Some(unknown) = map
         .keys()
         .find(|key| *key != "$schema" && *key != "mcpServers")
     {
-        return Err(format!(
-            "mcp.json has a field the 1.0.0 MCP schema does not allow ({unknown}): MCP is off for this plugin"
-        ));
+        return Err(McpFileError::UnknownField {
+            field: unknown.clone(),
+        });
     }
     match map.get("$schema") {
         Some(Value::String(id)) if id == MCP_SCHEMA_ID => {}
-        Some(_) => {
-            return Err(format!(
-                "mcp.json $schema is not the Agent Plugins 1.0.0 MCP schema ({MCP_SCHEMA_ID}): MCP is off for this plugin"
-            ));
-        }
-        None => return Err("mcp.json has no $schema: MCP is off for this plugin".to_owned()),
+        Some(_) => return Err(McpFileError::OtherSchema),
+        None => return Err(McpFileError::NoSchema),
     }
     if !map.get("mcpServers").is_some_and(Value::is_object) {
-        return Err("mcp.json has no mcpServers object".to_owned());
+        return Err(McpFileError::NoServers);
     }
     Ok(())
+}
+
+/// Why an `mcp.json` is not one of this spec version: MCP is off for the
+/// plugin.
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum McpFileError {
+    #[error("mcp.json is not valid JSON: {error}")]
+    NotJson { error: serde_json::Error },
+    #[error("mcp.json is not a JSON object")]
+    NotObject,
+    #[error(
+        "mcp.json has a field the 1.0.0 MCP schema does not allow ({field}): MCP is off for this plugin"
+    )]
+    UnknownField { field: String },
+    #[error(
+        "mcp.json $schema is not the Agent Plugins 1.0.0 MCP schema ({}): MCP is off for this plugin",
+        MCP_SCHEMA_ID
+    )]
+    OtherSchema,
+    #[error("mcp.json has no $schema: MCP is off for this plugin")]
+    NoSchema,
+    #[error("mcp.json has no mcpServers object")]
+    NoServers,
 }
 
 /// What a plugin's `mcp.json` declares, entry by entry.
@@ -98,25 +117,25 @@ fn entry_of(
     entry: &Value,
     root: &Path,
     data: &Path,
-) -> Result<PluginMcpTransport, String> {
+) -> Result<PluginMcpTransport, McpEntryError> {
     if name.is_empty() {
-        return Err("the name is empty".to_owned());
+        return Err(McpEntryError::EmptyName);
     }
     // The name is shown on status rows and in the log as it is written.
     if name.chars().any(char::is_control) {
-        return Err("the name holds a control character".to_owned());
+        return Err(McpEntryError::ControlInName);
     }
     // The name becomes part of its tools' names, which are split at `__`.
     if let Some(why) = server_name_problem(name) {
-        return Err(why.to_owned());
+        return Err(McpEntryError::ServerName { why });
     }
     let Value::Object(map) = entry else {
-        return Err("the entry is not an object".to_owned());
+        return Err(McpEntryError::NotObject);
     };
     let kind = map
         .get("type")
         .and_then(Value::as_str)
-        .ok_or("it has no type (stdio, streamable-http or sse)")?;
+        .ok_or(McpEntryError::NoType)?;
     match kind {
         "stdio" => {
             closed(map, &STDIO_KEYS)?;
@@ -128,45 +147,53 @@ fn entry_of(
         }
         "sse" => {
             closed(map, &REMOTE_KEYS)?;
-            Err("type sse is not supported (lulu runs stdio and streamable-http)".to_owned())
+            Err(McpEntryError::Sse)
         }
-        other => Err(format!(
-            "type {other:?} is not stdio, streamable-http or sse"
-        )),
+        other => Err(McpEntryError::OtherType {
+            kind: other.to_owned(),
+        }),
     }
 }
 
-fn closed(map: &serde_json::Map<String, Value>, allowed: &[&str]) -> Result<(), String> {
+fn closed(map: &serde_json::Map<String, Value>, allowed: &[&str]) -> Result<(), McpEntryError> {
     match map.keys().find(|key| !allowed.contains(&key.as_str())) {
-        Some(unknown) => Err(format!("the field {unknown:?} is not allowed here")),
+        Some(unknown) => Err(McpEntryError::UnknownField {
+            field: unknown.clone(),
+        }),
         None => Ok(()),
     }
 }
 
-fn strings(value: &Value, what: &str) -> Result<Vec<String>, String> {
+fn strings(value: &Value, what: &'static str) -> Result<Vec<String>, McpEntryError> {
     let Value::Array(items) = value else {
-        return Err(format!("{what} is not a list of strings"));
+        return Err(McpEntryError::NotStrings { what });
     };
     items
         .iter()
         .map(|item| {
             item.as_str()
                 .map(str::to_owned)
-                .ok_or_else(|| format!("{what} is not a list of strings"))
+                .ok_or(McpEntryError::NotStrings { what })
         })
         .collect()
 }
 
-fn string_map(value: &Value, what: &str) -> Result<BTreeMap<String, String>, String> {
+fn string_map(
+    value: &Value,
+    what: &'static str,
+) -> Result<BTreeMap<String, String>, McpEntryError> {
     let Value::Object(map) = value else {
-        return Err(format!("{what} is not an object of strings"));
+        return Err(McpEntryError::NotStringMap { what });
     };
     map.iter()
         .map(|(key, value)| {
             value
                 .as_str()
                 .map(|text| (key.clone(), text.to_owned()))
-                .ok_or_else(|| format!("{what} {key:?} is not a string"))
+                .ok_or_else(|| McpEntryError::NotString {
+                    what,
+                    key: key.clone(),
+                })
         })
         .collect()
 }
@@ -175,13 +202,13 @@ fn stdio(
     map: &serde_json::Map<String, Value>,
     root: &Path,
     data: &Path,
-) -> Result<PluginMcpTransport, String> {
+) -> Result<PluginMcpTransport, McpEntryError> {
     let (root_text, data_text) = (root.to_string_lossy(), data.to_string_lossy());
     let command = match map.get("command") {
         Some(Value::String(command)) if !command.is_empty() => command.as_str(),
-        Some(Value::String(_)) => return Err("command is empty".to_owned()),
-        Some(_) => return Err("command is not a string".to_owned()),
-        None => return Err("it has no command".to_owned()),
+        Some(Value::String(_)) => return Err(McpEntryError::CommandEmpty),
+        Some(_) => return Err(McpEntryError::CommandNotString),
+        None => return Err(McpEntryError::NoCommand),
     };
     // §9.2: placeholders are never expanded in `command`.
     let command = command_of(command, root)?;
@@ -196,9 +223,7 @@ fn stdio(
     if let Some(value) = map.get("env") {
         for (key, text) in string_map(value, "env")? {
             if key == "PLUGIN_ROOT" || key == "PLUGIN_DATA" {
-                return Err(format!(
-                    "env names {key}: lulu sets it, and a plugin may not"
-                ));
+                return Err(McpEntryError::EnvReserved { key });
             }
             // The server starts through lulu's launcher, which runs before
             // the sandbox: a variable that loads code into a program
@@ -206,9 +231,7 @@ fn stdio(
             // there, and lulu's own (`LULU_SANDBOXED`) would change what it
             // does. Neither is a plugin's to set.
             if unsafe_variable(&key) {
-                return Err(format!(
-                    "env names {key}: a variable that loads code or speaks to lulu, which a plugin may not set"
-                ));
+                return Err(McpEntryError::EnvUnsafe { key });
             }
             env.insert(key, expand(&text, &root_text, &data_text));
         }
@@ -218,7 +241,7 @@ fn stdio(
     env.insert("PLUGIN_DATA".to_owned(), data_text.clone().into_owned());
     let cwd = match map.get("cwd") {
         Some(Value::String(cwd)) => cwd_of(cwd, root, data)?,
-        Some(_) => return Err("cwd is not a string".to_owned()),
+        Some(_) => return Err(McpEntryError::CwdNotString),
         None => root.to_path_buf(),
     };
     Ok(PluginMcpTransport::Stdio {
@@ -249,25 +272,28 @@ pub(crate) fn unsafe_variable(name: &str) -> bool {
 /// `./`-relative path becomes the path inside the plugin. Anything else, or a
 /// path that leaves the plugin or goes through a link, is the server's own
 /// failure.
-fn command_of(command: &str, root: &Path) -> Result<String, String> {
+fn command_of(command: &str, root: &Path) -> Result<String, McpEntryError> {
     if command
         .chars()
         .any(|ch| ch.is_whitespace() || ch.is_control())
     {
-        return Err("command holds a space: it is one program, never a shell string".to_owned());
+        return Err(McpEntryError::CommandSpace);
     }
     if let Some(relative) = command.strip_prefix("./") {
         if relative.is_empty() {
-            return Err("command names no program".to_owned());
+            return Err(McpEntryError::CommandNoProgram);
         }
         return inside(root, relative)
             .map(|path| path.to_string_lossy().into_owned())
-            .map_err(|why| format!("command {command:?} {why}"));
+            .map_err(|why| McpEntryError::CommandOutside {
+                command: command.to_owned(),
+                why,
+            });
     }
     if command == "." || command == ".." || command.contains(['/', '\\']) {
-        return Err(format!(
-            "command {command:?} is neither a bare name nor a ./-relative path"
-        ));
+        return Err(McpEntryError::CommandNotRelative {
+            command: command.to_owned(),
+        });
     }
     Ok(command.to_owned())
 }
@@ -275,18 +301,21 @@ fn command_of(command: &str, root: &Path) -> Result<String, String> {
 /// The working directory: `./`-relative to the plugin, or rooted at
 /// `${PLUGIN_ROOT}` or `${PLUGIN_DATA}`; nothing else, and nothing that leaves
 /// the folder it is rooted in.
-fn cwd_of(cwd: &str, root: &Path, data: &Path) -> Result<PathBuf, String> {
+fn cwd_of(cwd: &str, root: &Path, data: &Path) -> Result<PathBuf, McpEntryError> {
     let rooted = cwd.strip_prefix("./").is_some()
         || ["${PLUGIN_ROOT}", "${PLUGIN_DATA}"].iter().any(|prefix| {
             cwd.strip_prefix(prefix)
                 .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
         });
     if !rooted {
-        return Err(format!(
-            "cwd {cwd:?} is not ./-relative or rooted at ${{PLUGIN_ROOT}} or ${{PLUGIN_DATA}}"
-        ));
+        return Err(McpEntryError::CwdNotRooted {
+            cwd: cwd.to_owned(),
+        });
     }
-    let leaves = |why: String| format!("cwd {cwd:?} {why}");
+    let leaves = |why: InsideError| McpEntryError::CwdOutside {
+        cwd: cwd.to_owned(),
+        why,
+    };
     if let Some(relative) = cwd.strip_prefix("./") {
         return inside(root, relative).map_err(leaves);
     }
@@ -300,12 +329,12 @@ fn cwd_of(cwd: &str, root: &Path, data: &Path) -> Result<PathBuf, String> {
             return inside(base, &rest.to_string_lossy()).map_err(leaves);
         }
     }
-    Err(leaves("resolves outside the plugin".to_owned()))
+    Err(leaves(InsideError::Outside))
 }
 
 /// `relative` under `base`: refused when it climbs out, names a root, or walks
 /// through a link that exists. The path need not exist yet; starting finds out.
-fn inside(base: &Path, relative: &str) -> Result<PathBuf, String> {
+fn inside(base: &Path, relative: &str) -> Result<PathBuf, InsideError> {
     let mut path = base.to_path_buf();
     let mut depth = 0_usize;
     for part in Path::new(relative).components() {
@@ -316,25 +345,22 @@ fn inside(base: &Path, relative: &str) -> Result<PathBuf, String> {
                 depth += 1;
                 match std::fs::symlink_metadata(&path) {
                     Ok(meta) if meta.file_type().is_symlink() => {
-                        return Err(
-                            "goes through a symbolic link, and lulu follows none in a plugin"
-                                .to_owned(),
-                        );
+                        return Err(InsideError::Link);
                     }
                     Ok(_) => {}
                     Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-                    Err(error) => return Err(format!("cannot be read: {error}")),
+                    Err(error) => return Err(InsideError::Unreadable { error }),
                 }
             }
             Component::ParentDir => {
                 if depth == 0 {
-                    return Err("resolves outside the plugin".to_owned());
+                    return Err(InsideError::Outside);
                 }
                 depth -= 1;
                 path.pop();
             }
             Component::RootDir | Component::Prefix(_) => {
-                return Err("resolves outside the plugin".to_owned());
+                return Err(InsideError::Outside);
             }
         }
     }
@@ -366,31 +392,35 @@ fn expand(text: &str, root: &str, data: &str) -> String {
     out
 }
 
-fn http(map: &serde_json::Map<String, Value>) -> Result<PluginMcpTransport, String> {
+fn http(map: &serde_json::Map<String, Value>) -> Result<PluginMcpTransport, McpEntryError> {
     let url = match map.get("url") {
         Some(Value::String(url)) if !url.is_empty() => url.as_str(),
-        Some(Value::String(_)) => return Err("url is empty".to_owned()),
-        Some(_) => return Err("url is not a string".to_owned()),
-        None => return Err("it has no url".to_owned()),
+        Some(Value::String(_)) => return Err(McpEntryError::UrlEmpty),
+        Some(_) => return Err(McpEntryError::UrlNotString),
+        None => return Err(McpEntryError::NoUrl),
     };
-    let parsed = url::Url::parse(url).map_err(|error| format!("url is not absolute: {error}"))?;
+    let parsed = url::Url::parse(url).map_err(|error| McpEntryError::UrlNotAbsolute { error })?;
     if !parsed.username().is_empty() || parsed.password().is_some() {
-        return Err("url holds a user name or password".to_owned());
+        return Err(McpEntryError::UrlCredentials);
     }
     if parsed.fragment().is_some() {
-        return Err("url holds a fragment".to_owned());
+        return Err(McpEntryError::UrlFragment);
     }
     let loopback = match parsed.host() {
         Some(url::Host::Domain(domain)) => domain.eq_ignore_ascii_case("localhost"),
         Some(url::Host::Ipv4(address)) => address.is_loopback(),
         Some(url::Host::Ipv6(address)) => address.is_loopback(),
-        None => return Err("url has no host".to_owned()),
+        None => return Err(McpEntryError::UrlNoHost),
     };
     match parsed.scheme() {
         "https" => {}
         "http" if loopback => {}
-        "http" => return Err("url is http: only a loopback address may skip https".to_owned()),
-        other => return Err(format!("url scheme {other:?} is not http or https")),
+        "http" => return Err(McpEntryError::UrlHttp),
+        other => {
+            return Err(McpEntryError::UrlScheme {
+                scheme: other.to_owned(),
+            })
+        }
     }
     let headers = match map.get("headers") {
         Some(value) => string_map(value, "headers")?,
@@ -399,13 +429,101 @@ fn http(map: &serde_json::Map<String, Value>) -> Result<PluginMcpTransport, Stri
     let mut seen = std::collections::HashSet::new();
     for name in headers.keys() {
         if !seen.insert(name.to_ascii_lowercase()) {
-            return Err(format!(
-                "header {name:?} is named twice with different case"
-            ));
+            return Err(McpEntryError::HeaderTwice { name: name.clone() });
         }
     }
     Ok(PluginMcpTransport::Http {
         url: url.to_owned(),
         headers,
     })
+}
+
+/// Why one server entry of an `mcp.json` is skipped: the plugin's row says
+/// `server "<name>": ` and then its `Display`.
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum McpEntryError {
+    #[error("the name is empty")]
+    EmptyName,
+    #[error("the name holds a control character")]
+    ControlInName,
+    /// The name cannot be split from its tools' names: `why` is
+    /// [`server_name_problem`]'s words, whole.
+    #[error("{why}")]
+    ServerName { why: &'static str },
+    #[error("the entry is not an object")]
+    NotObject,
+    #[error("it has no type (stdio, streamable-http or sse)")]
+    NoType,
+    #[error("the field {field:?} is not allowed here")]
+    UnknownField { field: String },
+    #[error("type sse is not supported (lulu runs stdio and streamable-http)")]
+    Sse,
+    #[error("type {kind:?} is not stdio, streamable-http or sse")]
+    OtherType { kind: String },
+    /// `what` (`args`) is not a list, or holds something not a string.
+    #[error("{what} is not a list of strings")]
+    NotStrings { what: &'static str },
+    #[error("{what} is not an object of strings")]
+    NotStringMap { what: &'static str },
+    #[error("{what} {key:?} is not a string")]
+    NotString { what: &'static str, key: String },
+    #[error("command is empty")]
+    CommandEmpty,
+    #[error("command is not a string")]
+    CommandNotString,
+    #[error("it has no command")]
+    NoCommand,
+    #[error("command holds a space: it is one program, never a shell string")]
+    CommandSpace,
+    #[error("command names no program")]
+    CommandNoProgram,
+    #[error("command {command:?} {why}")]
+    CommandOutside { command: String, why: InsideError },
+    #[error("command {command:?} is neither a bare name nor a ./-relative path")]
+    CommandNotRelative { command: String },
+    #[error("env names {key}: lulu sets it, and a plugin may not")]
+    EnvReserved { key: String },
+    #[error(
+        "env names {key}: a variable that loads code or speaks to lulu, which a plugin may not set"
+    )]
+    EnvUnsafe { key: String },
+    #[error("cwd is not a string")]
+    CwdNotString,
+    #[error("cwd {cwd:?} is not ./-relative or rooted at ${{PLUGIN_ROOT}} or ${{PLUGIN_DATA}}")]
+    CwdNotRooted { cwd: String },
+    #[error("cwd {cwd:?} {why}")]
+    CwdOutside { cwd: String, why: InsideError },
+    #[error("url is empty")]
+    UrlEmpty,
+    #[error("url is not a string")]
+    UrlNotString,
+    #[error("it has no url")]
+    NoUrl,
+    #[error("url is not absolute: {error}")]
+    UrlNotAbsolute { error: url::ParseError },
+    #[error("url holds a user name or password")]
+    UrlCredentials,
+    #[error("url holds a fragment")]
+    UrlFragment,
+    #[error("url has no host")]
+    UrlNoHost,
+    #[error("url is http: only a loopback address may skip https")]
+    UrlHttp,
+    #[error("url scheme {scheme:?} is not http or https")]
+    UrlScheme { scheme: String },
+    #[error("header {name:?} is named twice with different case")]
+    HeaderTwice { name: String },
+}
+
+/// Why a `./`-relative path, or one rooted at the plugin's folders, is not
+/// inside the folder it is rooted in: what follows the path on the row.
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum InsideError {
+    #[error("goes through a symbolic link, and lulu follows none in a plugin")]
+    Link,
+    #[error("cannot be read: {error}")]
+    Unreadable { error: std::io::Error },
+    /// It climbs out, names a root, or leaves the folder it is rooted in.
+    #[error("resolves outside the plugin")]
+    Outside,
 }
