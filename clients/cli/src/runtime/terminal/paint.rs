@@ -53,16 +53,15 @@ impl DrawCommand {
 /// implementation so this custom renderer inherits upstream width,
 /// [`CellDiffOption`], and wide-cell fixes. We only add a row-level
 /// `ClearToEnd` compression pass for trailing blank runs.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(super) fn diff_buffers(a: &Buffer, b: &Buffer) -> Vec<DrawCommand> {
-    let next_buffer = &b.content;
+pub(super) fn diff_buffers(old: &Buffer, new: &Buffer) -> Vec<DrawCommand> {
+    let next_buffer = &new.content;
 
     let mut updates = vec![];
-    let rows = a.area.height.min(b.area.height);
-    let mut last_nonblank_columns = vec![a.area.x; rows as usize];
+    let rows = old.area.height.min(new.area.height);
+    let mut last_nonblank_columns = vec![old.area.x; rows as usize];
     for y in 0..rows {
-        let row_start = y as usize * a.area.width as usize;
-        let row_end = row_start + a.area.width as usize;
+        let row_start = y as usize * old.area.width as usize;
+        let row_end = row_start + old.area.width as usize;
         let row = &next_buffer[row_start..row_end];
         let bg = row.last().map_or(Color::Reset, |cell| cell.bg);
 
@@ -85,17 +84,17 @@ pub(super) fn diff_buffers(a: &Buffer, b: &Buffer) -> Vec<DrawCommand> {
         // Only a row that changed is cleared: an unchanged one is already
         // on screen, and a frame that changes nothing must write nothing
         // (the clear moves the cursor, which restarts its blink).
-        let changed = a.content[row_start..row_end] != *row;
+        let changed = old.content[row_start..row_end] != *row;
         if changed && last_nonblank_column + 1 < row.len() {
-            let (x, y) = a.pos_of(row_start + last_nonblank_column + 1);
+            let (x, y) = old.pos_of(row_start + last_nonblank_column + 1);
             updates.push(DrawCommand::ClearToEnd { x, y, bg });
         }
 
-        last_nonblank_columns[y as usize] = a.area.x.saturating_add(last_nonblank_column as u16);
+        last_nonblank_columns[y as usize] = old.area.x.saturating_add(last_nonblank_column as u16);
     }
 
-    for (x, y, cell) in a.diff_iter(b) {
-        let row = y.saturating_sub(a.area.y) as usize;
+    for (x, y, cell) in old.diff_iter(new) {
+        let row = y.saturating_sub(old.area.y) as usize;
         if row < last_nonblank_columns.len() && x <= last_nonblank_columns[row] {
             updates.push(DrawCommand::Put {
                 x,
@@ -114,7 +113,6 @@ fn needs_explicit_cell(cell: &Cell, row_clear_bg: Color) -> bool {
         || !matches!(cell.diff_option, CellDiffOption::None)
 }
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn draw<I, W>(writer: &mut W, commands: I) -> io::Result<()>
 where
     I: Iterator<Item = DrawCommand>,
@@ -132,7 +130,7 @@ where
         // Skip the MoveTo when the next cell is directly to the right of the
         // last write — the terminal's natural cursor advance already places us
         // there, and avoiding the explicit move shaves a few bytes per cell.
-        if !matches!(last_pos, Some(p) if x == p.x + 1 && y == p.y) {
+        if !matches!(last_pos, Some(last) if x == last.x + 1 && y == last.y) {
             queue!(writer, MoveTo(x, y))?;
         }
         last_pos = Some(Position { x, y });

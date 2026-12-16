@@ -98,10 +98,9 @@ pub(crate) fn render_status_bar(
 
 /// What a first press armed and the second would do, while it is live:
 /// quit (`ctrl+c`) before clearing the input (`esc`).
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn armed_notice(app: &App) -> Option<Armed> {
     let live = |armed: Option<std::time::Instant>| {
-        armed.is_some_and(|t| t.elapsed() <= crate::app::DOUBLE_PRESS_WINDOW)
+        armed.is_some_and(|pressed| pressed.elapsed() <= crate::app::DOUBLE_PRESS_WINDOW)
     };
     if live(app.turn.ctrl_c_armed_at) {
         Some(Armed::Quit)

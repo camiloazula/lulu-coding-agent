@@ -67,33 +67,31 @@ impl ActivePanel {
         matches!(self, ActivePanel::Settings(settings) if settings.edits_mcp())
     }
 
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn owner(&self) -> Option<&dyn SheetOwner> {
         match self {
             ActivePanel::None => None,
-            ActivePanel::Settings(p) => Some(&**p),
-            ActivePanel::Status(p) => Some(p),
-            ActivePanel::Context(p) => Some(p),
-            ActivePanel::Keys(p) => Some(p),
-            ActivePanel::Session(p) => Some(p),
-            ActivePanel::Skills(p) => Some(p),
-            ActivePanel::Plugins(p) => Some(p),
-            ActivePanel::Palette(p) => Some(p),
+            ActivePanel::Settings(panel) => Some(&**panel),
+            ActivePanel::Status(panel) => Some(panel),
+            ActivePanel::Context(panel) => Some(panel),
+            ActivePanel::Keys(panel) => Some(panel),
+            ActivePanel::Session(panel) => Some(panel),
+            ActivePanel::Skills(panel) => Some(panel),
+            ActivePanel::Plugins(panel) => Some(panel),
+            ActivePanel::Palette(panel) => Some(panel),
         }
     }
 
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn owner_mut(&mut self) -> Option<&mut dyn SheetOwner> {
         match self {
             ActivePanel::None => None,
-            ActivePanel::Settings(p) => Some(&mut **p),
-            ActivePanel::Status(p) => Some(p),
-            ActivePanel::Context(p) => Some(p),
-            ActivePanel::Keys(p) => Some(p),
-            ActivePanel::Session(p) => Some(p),
-            ActivePanel::Skills(p) => Some(p),
-            ActivePanel::Plugins(p) => Some(p),
-            ActivePanel::Palette(p) => Some(p),
+            ActivePanel::Settings(panel) => Some(&mut **panel),
+            ActivePanel::Status(panel) => Some(panel),
+            ActivePanel::Context(panel) => Some(panel),
+            ActivePanel::Keys(panel) => Some(panel),
+            ActivePanel::Session(panel) => Some(panel),
+            ActivePanel::Skills(panel) => Some(panel),
+            ActivePanel::Plugins(panel) => Some(panel),
+            ActivePanel::Palette(panel) => Some(panel),
         }
     }
 
@@ -194,10 +192,9 @@ impl ActivePanel {
     /// through to the chat composer hidden behind the sheet. The caller
     /// forwards a paste here whenever a sheet is open, so it is also the
     /// swallow point.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    pub(crate) fn paste(&mut self, s: &str) {
+    pub(crate) fn paste(&mut self, text: &str) {
         if let Some(owner) = self.owner_mut() {
-            owner.sheet_mut().paste(s);
+            owner.sheet_mut().paste(text);
         }
     }
 }

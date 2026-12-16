@@ -86,9 +86,8 @@ impl App {
     /// Bulk-insert a string at the cursor (used for pasted text). `\r\n`
     /// and lone `\r` are normalised to `\n` so a paste from Windows /
     /// classic-Mac clipboards doesn't leave stray CRs in the buffer.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    pub(crate) fn insert_str(&mut self, s: &str) {
-        let normalised: String = s.replace("\r\n", "\n").replace('\r', "\n");
+    pub(crate) fn insert_str(&mut self, text: &str) {
+        let normalised: String = text.replace("\r\n", "\n").replace('\r', "\n");
         let byte = self
             .composer
             .input_buf
@@ -204,14 +203,13 @@ impl App {
     /// (the user kept the chip), returning their image parts in attachment
     /// order. Attachments whose chip was edited out of the text are dropped.
     /// Clears the attachment list either way — a submit consumes the composer.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(crate) fn take_attachments_for(&mut self, text: &str) -> Vec<Part> {
         let taken = self
             .composer
             .attachments
             .iter()
-            .filter(|a| text.contains(&a.chip()))
-            .map(|a| a.part.clone())
+            .filter(|attachment| text.contains(&attachment.chip()))
+            .map(|attachment| attachment.part.clone())
             .collect();
         self.composer.attachments.clear();
         taken

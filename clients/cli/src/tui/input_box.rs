@@ -112,7 +112,6 @@ struct WrapResult {
     clippy::unwrap_used,
     reason = "`rows` is seeded with one element and only ever pushed to, so `.last()`/`.last_mut()` are infallible"
 )]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn wrap_rows(input: &str, cursor_pos: usize, text_width: usize) -> WrapResult {
     let tw = text_width.max(1);
     let chars: Vec<char> = input.chars().collect();
@@ -141,8 +140,8 @@ fn wrap_rows(input: &str, cursor_pos: usize, text_width: usize) -> WrapResult {
         }
         // Soft-wrap BEFORE placing the char so both the caret's insertion point
         // and the char land on the row the char will actually occupy.
-        let w = UnicodeWidthChar::width(ch).unwrap_or(0);
-        if cur_w + w > tw && !rows.last().unwrap().is_empty() {
+        let char_width = UnicodeWidthChar::width(ch).unwrap_or(0);
+        if cur_w + char_width > tw && !rows.last().unwrap().is_empty() {
             rows.push(Vec::new());
             starts.push(i);
             cur_w = 0;
@@ -153,7 +152,7 @@ fn wrap_rows(input: &str, cursor_pos: usize, text_width: usize) -> WrapResult {
             cursor_set = true;
         }
         rows.last_mut().unwrap().push(ch);
-        cur_w += w;
+        cur_w += char_width;
     }
 
     if !cursor_set {

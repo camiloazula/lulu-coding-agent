@@ -129,12 +129,11 @@ async fn start_new_session(app: &mut App, op_tx: &mpsc::Sender<AgentOp>) -> bool
 /// `/copy` and `/copy N` (§10): the answer `plan::copy` picks, with terminal
 /// controls, bidi overrides and zero-width characters stripped, so a paste
 /// into a shell cannot carry an escape sequence the TUI never showed.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) fn copy(app: &mut App, arg: &str) {
     match plan::copy(arg, &app.conversation.transcript) {
         plan::CopyAsk::Text { text, copied } => match copy_to_clipboard(&text) {
             Ok(()) => sys_msg(app, copied),
-            Err(e) => error_msg(app, agent::present::copy_failed(&e)),
+            Err(error) => error_msg(app, agent::present::copy_failed(&error)),
         },
         plan::CopyAsk::Notice(words) => sys_msg(app, words),
         plan::CopyAsk::Usage(words) => error_msg(app, words),
@@ -313,14 +312,13 @@ fn say_worktree(app: &mut App, outcome: &agent::worktree::LeaveOutcome) {
     }
 }
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) fn copy_to_clipboard(text: &str) -> Result<(), String> {
     // Verify the clipboard is reachable on the calling thread so /copy
     // can report an error synchronously, then hand off ownership to a
     // detached thread. On X11, dropping the Clipboard releases the
     // selection — `SetExtLinux::wait()` keeps the holder alive until
     // another app (or the clipboard manager) takes the selection.
-    arboard::Clipboard::new().map_err(|e| e.to_string())?;
+    arboard::Clipboard::new().map_err(|error| error.to_string())?;
 
     let text = text.to_owned();
     std::thread::spawn(move || {

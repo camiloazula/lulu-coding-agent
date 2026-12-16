@@ -70,7 +70,6 @@ fn with_borders(area: Rect) -> Rect {
 }
 
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) fn render(app: &mut App, frame: &mut crate::runtime::terminal::Frame) {
     // The open sheet's rows follow what changed since the last frame: the
     // config, a model list or a server that came in.
@@ -123,7 +122,7 @@ pub(crate) fn render(app: &mut App, frame: &mut crate::runtime::terminal::Frame)
         layout
             .sections
             .iter()
-            .position(|(s, _)| *s == section)
+            .position(|(shown, _)| *shown == section)
             .map(|i| chunks[i])
     };
 
@@ -155,9 +154,9 @@ pub(crate) fn render(app: &mut App, frame: &mut crate::runtime::terminal::Frame)
 
     // ── the live line (above the input's top border) ─────────────────────────
     // The section is exactly one row; it owns no vertical padding.
-    if let Some(a) = working_area {
+    if let Some(section_area) = working_area {
         let elapsed = working_elapsed(app.turn.stream_start);
-        let bar_row = a;
+        let bar_row = section_area;
         let step = (app.app_start.elapsed().as_millis() / u128::from(FRAME_MS)) as usize;
         let spinner = Glyph::spinner(step);
         let label = app.turn.phase.label();
@@ -187,26 +186,26 @@ pub(crate) fn render(app: &mut App, frame: &mut crate::runtime::terminal::Frame)
     }
 
     // ── the question card (above the input chrome, §9.11) ───────────────────
-    if let Some(a) = question_area {
-        question_card::render(app, frame, a);
+    if let Some(section_area) = question_area {
+        question_card::render(app, frame, section_area);
     }
 
     // ── the shell card (above the aside card, §9.18) ─────────────────────────
-    if let Some(a) = shell_area {
-        shell_card::render(app, frame, a);
+    if let Some(section_area) = shell_area {
+        shell_card::render(app, frame, section_area);
     }
 
     // ── the aside card (above the input, §9.17) ──────────────────────────────
-    if let Some(a) = aside_area {
-        aside_card::render(app, frame, a);
+    if let Some(section_area) = aside_area {
+        aside_card::render(app, frame, section_area);
     }
 
     // ── queued user messages (a hint stack above the input) ──────────────────
     // Each row mirrors a parked `pending_user_msgs` entry. They drain
     // FIFO when the agent goes idle. Rows are `↳ <text>` in hint, then
     // `… N more` (§5, §7).
-    if let Some(a) = queue_area {
-        render_queue_stack(app, frame, a);
+    if let Some(section_area) = queue_area {
+        render_queue_stack(app, frame, section_area);
     }
 
     // ── the input box (§9.1): a rounded border around the text rows ─────────
@@ -219,15 +218,28 @@ pub(crate) fn render(app: &mut App, frame: &mut crate::runtime::terminal::Frame)
     // Drawn first, one row taller above and below: its own borders fall on
     // the box's rule and bottom border, which the box then draws over, so
     // the list reads as part of the one box.
-    if let Some(a) = palette_area {
-        render_palette(app, frame, with_borders(a), focus == focus::Focus::List);
+    if let Some(section_area) = palette_area {
+        render_palette(
+            app,
+            frame,
+            with_borders(section_area),
+            focus == focus::Focus::List,
+        );
     }
-    if let Some(a) = panel_area {
-        app.panel
-            .render(frame, with_borders(a), focus == focus::Focus::Sheet);
+    if let Some(section_area) = panel_area {
+        app.panel.render(
+            frame,
+            with_borders(section_area),
+            focus == focus::Focus::Sheet,
+        );
     }
-    if let Some(a) = fp_area {
-        render_file_picker(app, frame, with_borders(a), focus == focus::Focus::List);
+    if let Some(section_area) = fp_area {
+        render_file_picker(
+            app,
+            frame,
+            with_borders(section_area),
+            focus == focus::Focus::List,
+        );
     }
 
     let box_area = Rect::new(
@@ -280,11 +292,14 @@ pub(crate) fn render(app: &mut App, frame: &mut crate::runtime::terminal::Frame)
     // ── inside the box: the rule, then the status row (§9.3) ────────────────
     // The rule is drawn in the box's own border style, so it dims with the
     // border when a list has the keyboard.
-    if let Some(a) = rule_area {
-        frame.render_widget(Paragraph::new(rule_row(a.width)).style(look.border()), a);
+    if let Some(section_area) = rule_area {
+        frame.render_widget(
+            Paragraph::new(rule_row(section_area.width)).style(look.border()),
+            section_area,
+        );
     }
-    if let Some(a) = status_area {
-        render_status_bar(app, frame, a);
+    if let Some(section_area) = status_area {
+        render_status_bar(app, frame, section_area);
     }
 }
 

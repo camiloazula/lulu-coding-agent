@@ -17,7 +17,6 @@ pub(crate) struct Services {
 
 /// Load the config, start telemetry and build the MCP capability and the
 /// capability registry, which holds `memory_capability`.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) async fn load(
     storage: &agent::StorageDirs,
     memory_capability: &std::sync::Arc<capability_memory::MemoryCapability>,
@@ -39,7 +38,7 @@ pub(crate) async fn load(
     // then seed the model-call prompt/completion capture flag and the opt-in
     // raw capture of every model response (off by default) from config.
     let telemetry = lulu_sdk::boot::services(storage, &cfg)
-        .map_err(|e| anyhow::anyhow!("telemetry init failed: {e}"))?
+        .map_err(|error| anyhow::anyhow!("telemetry init failed: {error}"))?
         .telemetry;
     if let Some(signal) = poll_pending_termination(termination).await {
         hard_exit(signal.exit_code());

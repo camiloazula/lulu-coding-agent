@@ -61,7 +61,6 @@ pub(super) fn schedule_reflow_if_needed(
 /// viewport changes go through `set_viewport_area`, which invalidates
 /// the previous buffer on every actual rect change so leftover chrome
 /// rules from a prior position can't survive as ghosts.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn resize_viewport<B>(terminal: &mut InlineTerminal<B>, app: &mut App) -> io::Result<()>
 where
     B: Backend<Error = io::Error> + Write,
@@ -69,15 +68,15 @@ where
     let prev_screen = terminal.last_known_screen_size();
     let screen = terminal.size()?;
     let screen_changed = screen != prev_screen;
-    let h = viewport_height(app, screen);
+    let height = viewport_height(app, screen);
     let current = terminal.viewport_area();
     let top = current.y;
-    let y = if top.saturating_add(h) <= screen.height {
+    let y = if top.saturating_add(height) <= screen.height {
         top
     } else {
-        screen.height.saturating_sub(h)
+        screen.height.saturating_sub(height)
     };
-    let area = Rect::new(0, y, screen.width, h);
+    let area = Rect::new(0, y, screen.width, height);
     if screen_changed {
         terminal.reanchor_for_resize(area)?;
     } else {

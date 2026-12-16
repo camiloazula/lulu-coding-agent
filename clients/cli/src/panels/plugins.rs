@@ -118,7 +118,6 @@ impl PluginsSheet {
         self.follow(step, cfg, global_cfg, writer)
     }
 
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn follow(
         &mut self,
         step: PluginFormNext,
@@ -128,9 +127,9 @@ impl PluginsSheet {
     ) -> PanelAction {
         match step {
             PluginFormNext::Save(saved) => {
-                agent::config_writer::apply_config_change(cfg, global_cfg, writer, |c| {
+                agent::config_writer::apply_config_change(cfg, global_cfg, writer, |edited_cfg| {
                     for change in &saved.changes {
-                        change.apply(c);
+                        change.apply(edited_cfg);
                     }
                 });
                 self.rebuild(cfg);
@@ -266,9 +265,8 @@ fn rows(found: &[Entry], keys: &[KeyRow]) -> Vec<Row> {
     rows
 }
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn first_chars(s: &str, max: usize) -> String {
-    crate::ui_text::truncate_to_width(s.trim_end(), max)
+fn first_chars(text: &str, max: usize) -> String {
+    crate::ui_text::truncate_to_width(text.trim_end(), max)
 }
 
 impl SheetOwner for PluginsSheet {

@@ -330,69 +330,74 @@ fn ok_result(summary: &str, data: serde_json::Value) -> String {
 /// The tour: one session from an empty prompt to the `/model` panel. Returns
 /// the frames in order; the callers pick the stills out of the same run.
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn record_tour() -> Vec<Shot> {
-    let mut s = Session::new(session_config());
+    let mut session = Session::new(session_config());
 
     // 1. A fresh start: the welcome block, empty composer, status bar.
-    s.shoot(0);
+    session.shoot(0);
 
     // 2–3. The prompt is typed.
-    s.type_text("Add a --json flag to ");
-    s.shoot(0);
-    s.type_text("the status command");
-    s.shoot(0);
+    session.type_text("Add a --json flag to ");
+    session.shoot(0);
+    session.type_text("the status command");
+    session.shoot(0);
 
     // 4. Sent: the prompt is echoed, the model starts reasoning.
-    s.submit().await;
-    s.agent(AgentEvent::ThinkingDelta {
-        data: "The status command renders a table; a `--json` flag should \
+    session.submit().await;
+    session
+        .agent(AgentEvent::ThinkingDelta {
+            data: "The status command renders a table; a `--json` flag should \
                serialize the same report instead. Read the file first.\n"
-            .to_string(),
-    })
-    .await;
-    s.agent(AgentEvent::UsageUpdate {
-        input_tokens: 1_204,
-        output_tokens: 38,
-    })
-    .await;
-    s.shoot(1);
+                .to_string(),
+        })
+        .await;
+    session
+        .agent(AgentEvent::UsageUpdate {
+            input_tokens: 1_204,
+            output_tokens: 38,
+        })
+        .await;
+    session.shoot(1);
 
     // 5. The reasoning settles into its one-row summary; a `read` is running.
-    s.agent(AgentEvent::ToolStart {
-        label: crate::registration::label_of("read", &json!({ "path": WORKSPACE_FILE })),
-        name: "read".to_string(),
-        args: json!({ "path": WORKSPACE_FILE }),
-        call_id: "call-1".to_string(),
-    })
-    .await;
-    s.shoot(2);
+    session
+        .agent(AgentEvent::ToolStart {
+            label: crate::registration::label_of("read", &json!({ "path": WORKSPACE_FILE })),
+            name: "read".to_string(),
+            args: json!({ "path": WORKSPACE_FILE }),
+            call_id: "call-1".to_string(),
+        })
+        .await;
+    session.shoot(2);
 
     // 6. The read lands, and the answer starts streaming in as markdown.
-    s.tool_ms = 12;
-    s.agent(AgentEvent::ToolEnd {
-        call_id: "call-1".to_string(),
-        result: ok_result(
-            "FILE clients/cli/src/status.rs (lines 1-5 of 5)",
-            json!({ "path": WORKSPACE_FILE, "lines": 5, "excerpt": STATUS_BEFORE }),
-        ),
-        held: None,
-    })
-    .await;
-    s.agent(AgentEvent::TextDelta {
-        data: "`run` always calls `print_table`; I'll branch on a new **json** flag.\n\n"
-            .to_string(),
-    })
-    .await;
-    s.agent(AgentEvent::UsageUpdate {
-        input_tokens: 1_612,
-        output_tokens: 141,
-    })
-    .await;
-    s.shoot(3);
+    session.tool_ms = 12;
+    session
+        .agent(AgentEvent::ToolEnd {
+            call_id: "call-1".to_string(),
+            result: ok_result(
+                "FILE clients/cli/src/status.rs (lines 1-5 of 5)",
+                json!({ "path": WORKSPACE_FILE, "lines": 5, "excerpt": STATUS_BEFORE }),
+            ),
+            held: None,
+        })
+        .await;
+    session
+        .agent(AgentEvent::TextDelta {
+            data: "`run` always calls `print_table`; I'll branch on a new **json** flag.\n\n"
+                .to_string(),
+        })
+        .await;
+    session
+        .agent(AgentEvent::UsageUpdate {
+            input_tokens: 1_612,
+            output_tokens: 141,
+        })
+        .await;
+    session.shoot(3);
 
     // 7. The edit needs approval: the tool row is up, the prompt waits.
-    s.agent(AgentEvent::ToolStart {
+    session.agent(AgentEvent::ToolStart {
         label: crate::registration::label_of("edit", &json!({ "path": WORKSPACE_FILE })),
         name: "edit".to_string(),
         args: json!({
@@ -403,74 +408,78 @@ async fn record_tour() -> Vec<Shot> {
         call_id: "call-2".to_string(),
     })
     .await;
-    s.agent(AgentEvent::ApprovalRequest {
-        approval_id: 1,
-        tool_name: "edit".to_string(),
-        label: agent::capabilities_core::tool_label("edit", &json!({ "path": WORKSPACE_FILE })),
-        args: json!({ "path": WORKSPACE_FILE }),
-        call_id: "call-2".to_string(),
-        session_rule: Some("edit".to_string()),
-        findings: Vec::new(),
-    })
-    .await;
-    s.shoot(4);
+    session
+        .agent(AgentEvent::ApprovalRequest {
+            approval_id: 1,
+            tool_name: "edit".to_string(),
+            label: agent::capabilities_core::tool_label("edit", &json!({ "path": WORKSPACE_FILE })),
+            args: json!({ "path": WORKSPACE_FILE }),
+            call_id: "call-2".to_string(),
+            session_rule: Some("edit".to_string()),
+            findings: Vec::new(),
+        })
+        .await;
+    session.shoot(4);
 
     // 8. Allowed with `y`; the edit returns and unfolds as a diff.
-    s.key(KeyCode::Char('y'));
-    s.tool_ms = 31;
-    s.agent(AgentEvent::ToolEnd {
-        call_id: "call-2".to_string(),
-        result: ok_result(
-            "edited clients/cli/src/status.rs (+5 -1)",
-            json!({
-                "path": WORKSPACE_FILE,
-                "sha256": "3f1c",
-                "bytes": STATUS_AFTER.len(),
-                "old_lines": 5,
-                "new_lines": 9,
-                "before": STATUS_BEFORE,
-                "after": STATUS_AFTER,
-                "truncated": false,
-            }),
-        ),
-        held: None,
-    })
-    .await;
-    s.shoot(5);
+    session.key(KeyCode::Char('y'));
+    session.tool_ms = 31;
+    session
+        .agent(AgentEvent::ToolEnd {
+            call_id: "call-2".to_string(),
+            result: ok_result(
+                "edited clients/cli/src/status.rs (+5 -1)",
+                json!({
+                    "path": WORKSPACE_FILE,
+                    "sha256": "3f1c",
+                    "bytes": STATUS_AFTER.len(),
+                    "old_lines": 5,
+                    "new_lines": 9,
+                    "before": STATUS_BEFORE,
+                    "after": STATUS_AFTER,
+                    "truncated": false,
+                }),
+            ),
+            held: None,
+        })
+        .await;
+    session.shoot(5);
 
     // 9. The closing answer and the turn's stats; the composer is free again.
-    s.agent(AgentEvent::TextDelta {
+    session.agent(AgentEvent::TextDelta {
         data:
             "Done: `lulu status --json` prints the report as JSON; the table stays the default.\n"
                 .to_string(),
     })
     .await;
-    s.agent(AgentEvent::Done {
-        input_tokens: 1_840,
-        output_tokens: 312,
-    })
-    .await;
-    s.agent(AgentEvent::TurnIdle).await;
-    s.agent(AgentEvent::ContextUsage {
-        used_tokens: 12_400,
-        window_tokens: 128_000,
-        split: agent::ContextSplit::default(),
-    })
-    .await;
-    s.shoot(0);
+    session
+        .agent(AgentEvent::Done {
+            input_tokens: 1_840,
+            output_tokens: 312,
+        })
+        .await;
+    session.agent(AgentEvent::TurnIdle).await;
+    session
+        .agent(AgentEvent::ContextUsage {
+            used_tokens: 12_400,
+            window_tokens: 128_000,
+            split: agent::ContextSplit::default(),
+        })
+        .await;
+    session.shoot(0);
 
     // 10. `/mo` — the palette narrows to the matching command.
-    s.type_text("/mo");
-    s.shoot(0);
+    session.type_text("/mo");
+    session.shoot(0);
 
     // 11. `/model` opens the settings sheet on its Model tab. The real path
     // spawns no fetch without an API key; swap in the loaded lists a local
     // server would have answered with, and move to the model after the one
     // in use, as the golden `model` screen does.
-    s.type_text("del");
-    s.submit().await;
-    s.app.panel = ActivePanel::settings(ModelSheet::with_loaded_models(
-        &s.app.settings.config,
+    session.type_text("del");
+    session.submit().await;
+    session.app.panel = ActivePanel::settings(ModelSheet::with_loaded_models(
+        &session.app.settings.config,
         &[
             (
                 ProviderName::openai(),
@@ -490,34 +499,34 @@ async fn record_tour() -> Vec<Shot> {
             ),
         ],
     ));
-    s.key(KeyCode::Down);
-    s.shoot(0);
+    session.key(KeyCode::Down);
+    session.shoot(0);
 
     // 12. `/provider` — the Providers tab: each provider with its protocol, its
     // address and whether it has a key (held in memory, as the keyring would
     // hand them over).
-    s.key(KeyCode::Esc);
+    session.key(KeyCode::Esc);
     let providers = Arc::new(providers_config());
-    s.app.settings.config = Arc::clone(&providers);
-    s.app.settings.global_config = providers;
-    s.type_text("/provider");
-    s.submit().await;
-    s.key(KeyCode::Down);
-    s.shoot(0);
+    session.app.settings.config = Arc::clone(&providers);
+    session.app.settings.global_config = providers;
+    session.type_text("/provider");
+    session.submit().await;
+    session.key(KeyCode::Down);
+    session.shoot(0);
 
     // 13. The form of a provider (`enter` on Groq): the variable that can hold
     // its key, and `Test connection`. A still only: the tour ends on the list
     // above.
-    s.key(KeyCode::Up);
-    s.key(KeyCode::Enter);
+    session.key(KeyCode::Up);
+    session.key(KeyCode::Enter);
     // Down to `Engine`: the window then shows the key variable and
     // `Test connection` beside it.
     for _ in 0..6 {
-        s.key(KeyCode::Down);
+        session.key(KeyCode::Down);
     }
-    s.shoot(0);
+    session.shoot(0);
 
-    s.shots
+    session.shots
 }
 
 fn docs_dir() -> PathBuf {
@@ -528,19 +537,17 @@ fn rasterizer() -> Rasterizer {
     Rasterizer::load(&docs_dir().join("assets/fonts")).expect("vendored font loads")
 }
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn write_png(img: &image::RgbImage, path: &Path) {
     img.save(path)
-        .unwrap_or_else(|e| panic!("write {}: {e}", path.display()));
+        .unwrap_or_else(|error| panic!("write {}: {error}", path.display()));
 }
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn write_gif(frames: &[image::RgbImage], path: &Path) {
     use image::codecs::gif::{GifEncoder, Repeat};
     use image::{Delay, DynamicImage, Frame};
 
-    let file =
-        std::fs::File::create(path).unwrap_or_else(|e| panic!("create {}: {e}", path.display()));
+    let file = std::fs::File::create(path)
+        .unwrap_or_else(|error| panic!("create {}: {error}", path.display()));
     let mut encoder = GifEncoder::new_with_speed(std::io::BufWriter::new(file), 10);
     encoder.set_repeat(Repeat::Infinite).expect("gif header");
     let last = frames.len().saturating_sub(1);
@@ -561,7 +568,6 @@ fn write_gif(frames: &[image::RgbImage], path: &Path) {
 /// `just screenshots`: renders the tour and writes the GIF and the four stills.
 #[tokio::test]
 #[ignore = "writes docs/; run via `just screenshots`"]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn screenshots_tour_and_stills() {
     let shots = record_tour().await;
     let raster = rasterizer();
@@ -571,7 +577,7 @@ async fn screenshots_tour_and_stills() {
         "the font and fallbacks cannot draw {missing:?}; add a fallback in raster.rs"
     );
 
-    let frames: Vec<image::RgbImage> = shots.iter().map(|s| raster.render(s)).collect();
+    let frames: Vec<image::RgbImage> = shots.iter().map(|shot| raster.render(shot)).collect();
     let docs = docs_dir();
     std::fs::create_dir_all(docs.join("screenshots")).expect("docs/screenshots");
 
@@ -605,7 +611,7 @@ async fn screenshots_tour_and_stills() {
         "screenshots/provider-form.png",
     ] {
         let path = docs.join(name);
-        let bytes = std::fs::metadata(&path).map_or(0, |m| m.len());
+        let bytes = std::fs::metadata(&path).map_or(0, |metadata| metadata.len());
         let decoded = image::ImageReader::open(&path)
             .and_then(image::ImageReader::with_guessed_format)
             .expect("open output")

@@ -61,9 +61,8 @@ pub(crate) fn least_height(app: &App) -> u16 {
 }
 
 /// A run's row: its glyph, the command in `muted`, its size in `hint`.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn run_row(run: &ShellRun, width: usize) -> Line<'static> {
-    let t = theme();
+    let theme = theme();
     let size = run.size();
     let glyph = if run.failed() {
         Glyph::Failed
@@ -75,9 +74,9 @@ fn run_row(run: &ShellRun, width: usize) -> Line<'static> {
             glyph.span(),
             Span::styled(
                 sanitize_text(run.command()).replace('\n', " "),
-                Style::default().fg(t.muted),
+                Style::default().fg(theme.muted),
             ),
-            Span::styled(format!("  {size}"), Style::default().fg(t.hint)),
+            Span::styled(format!("  {size}"), Style::default().fg(theme.hint)),
         ]),
         width,
     )
@@ -86,9 +85,8 @@ fn run_row(run: &ShellRun, width: usize) -> Line<'static> {
 /// The card's rows between its borders: a row per run, then, for the
 /// latest run not printed yet, a blank and the last rows of its
 /// output, after `… N more lines` when there are more.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn body(app: &App, width: usize) -> Vec<Line<'static>> {
-    let t = theme();
+    let theme = theme();
     let mut lines: Vec<Line<'static>> = app
         .shell
         .asking()
@@ -107,14 +105,14 @@ fn body(app: &App, width: usize) -> Vec<Line<'static>> {
     if let Some(more) = shown.more {
         lines.push(Line::from(Span::styled(
             format!("… {more} more lines"),
-            Style::default().fg(t.hint),
+            Style::default().fg(theme.hint),
         )));
     }
     lines.extend(shown.rows.iter().map(|row| {
         fit_line_to_width(
             Line::from(Span::styled(
                 (*row).to_string(),
-                Style::default().fg(t.muted),
+                Style::default().fg(theme.muted),
             )),
             width,
         )
@@ -123,9 +121,8 @@ fn body(app: &App, width: usize) -> Vec<Line<'static>> {
 }
 
 /// Draw the card into `area` (its section).
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) fn render(app: &App, frame: &mut Frame, area: Rect) {
-    let t = theme();
+    let theme = theme();
     let card = Rect::new(
         area.x + MARGIN,
         area.y,
@@ -136,19 +133,19 @@ pub(crate) fn render(app: &App, frame: &mut Frame, area: Rect) {
         Span::raw(" "),
         Span::styled(
             TITLE,
-            Style::default().fg(t.text).add_modifier(Modifier::BOLD),
+            Style::default().fg(theme.text).add_modifier(Modifier::BOLD),
         ),
         Span::raw(" "),
     ]);
     let meta = Line::from(Span::styled(
         format!(" {GOES_WITH} "),
-        Style::default().fg(t.hint),
+        Style::default().fg(theme.hint),
     ))
     .right_aligned();
     frame.render_widget(
         Block::bordered()
             .border_type(BorderType::Rounded)
-            .border_style(Style::default().fg(t.line))
+            .border_style(Style::default().fg(theme.line))
             .title_top(title)
             .title_top(meta),
         card,

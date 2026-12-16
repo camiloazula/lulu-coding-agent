@@ -82,7 +82,6 @@ pub(crate) fn detect(
 /// The luminance (0 to 1) of the background in an OSC 11 reply,
 /// `ESC ] 11 ; rgb:RRRR/GGGG/BBBB` ended by `BEL` or `ESC \`, or `None` when
 /// `reply` holds no complete one. Channels may have 1 to 4 hex digits.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) fn background_luminance(reply: &str) -> Option<f64> {
     let (_, answer) = reply.split_once("\x1b]11;")?;
     let end = answer.find(['\x07', '\x1b'])?;
@@ -91,8 +90,8 @@ pub(crate) fn background_luminance(reply: &str) -> Option<f64> {
         .strip_prefix("rgb:")
         .or_else(|| answer.strip_prefix("rgba:"))?;
     let mut values = channels.split('/').map(channel);
-    let (r, g, b) = (values.next()??, values.next()??, values.next()??);
-    Some(0.2126 * r + 0.7152 * g + 0.0722 * b)
+    let (red, green, blue) = (values.next()??, values.next()??, values.next()??);
+    Some(0.2126 * red + 0.7152 * green + 0.0722 * blue)
 }
 
 /// One colour channel scaled to 0..=1: `f` and `ffff` are both full.

@@ -70,7 +70,6 @@ pub(crate) fn can_dispatch_queued_turn(app: &App) -> bool {
 }
 
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) async fn run_loop(
     terminal: &mut InlineTerminal<CrosstermBackend<io::Stdout>>,
     app: &mut App,
@@ -102,24 +101,27 @@ pub(crate) async fn run_loop(
     let _key_thread = std::thread::spawn(move || {
         loop {
             match event::read() {
-                Ok(Event::Key(k)) => {
+                Ok(Event::Key(key_event)) => {
                     // Filter to Press events only. Without this, terminals
                     // that report Press+Release (kitty protocol, modern
                     // Windows consoles) fire each handler twice, which makes
                     // Esc immediately re-clear what we just cleared, etc.
-                    if (k.kind == KeyEventKind::Press || k.kind == KeyEventKind::Repeat)
-                        && key_tx.send(crate::keymap::with_caps_lock(k)).is_err()
+                    if (key_event.kind == KeyEventKind::Press
+                        || key_event.kind == KeyEventKind::Repeat)
+                        && key_tx
+                            .send(crate::keymap::with_caps_lock(key_event))
+                            .is_err()
                     {
                         break;
                     }
                 }
-                Ok(Event::Paste(s)) => {
+                Ok(Event::Paste(pasted)) => {
                     // Bracketed-paste delivery: the terminal wraps the
                     // pasted block in ESC[200~/ESC[201~ and crossterm
                     // hands us the inner text as one event, bypassing
                     // per-key processing (no slash-palette trigger, no
                     // history capture).
-                    if paste_tx.send(s).is_err() {
+                    if paste_tx.send(pasted).is_err() {
                         break;
                     }
                 }
@@ -200,7 +202,7 @@ pub(crate) async fn run_loop(
                 // mark, and the live area is not there to repaint.
                 if repaint_prompt_mark && app.detail.is_none() && !terminal.in_alternate_screen() {
                     terminal.clear()?;
-                    terminal.draw(|f| tui::render(app, f))?;
+                    terminal.draw(|frame| tui::render(app, frame))?;
                 }
 
                 if dispatch_key_action(app, op_tx, &local_tx, &notice_tx, &pending_tx, terminal, action)
@@ -216,18 +218,18 @@ pub(crate) async fn run_loop(
             // history triggers. Paste is accepted during streaming too so
             // the user can compose (or queue) the next message without
             // waiting.
-            Some(s) = paste_rx.recv() => {
+            Some(pasted) = paste_rx.recv() => {
                 if app.detail.is_some() {
                     // The detail view's only field is its search: a paste
                     // types its first line there, or goes nowhere.
-                    app.paste_detail_search(&s);
+                    app.paste_detail_search(&pasted);
                 } else if app.panel.is_open() {
                     // A panel owns the keyboard: route the paste to its edit
                     // field (e.g. the provider API-key / base-URL inputs). The
                     // call is a no-op for panels with no field or not mid-edit,
                     // so the text is swallowed rather than leaking into the chat
                     // composer hidden behind the panel.
-                    app.panel.paste(&s);
+                    app.panel.paste(&pasted);
                 } else if app.turn.approval_prompt.is_none() && app.confirmation.is_none() {
                     // Swallow pastes while a question is up — the card owns the
                     // keyboard and stray text must not leak into input.
@@ -237,7 +239,7 @@ pub(crate) async fn run_loop(
                     // a `[Pasted text #N · …]` chip (§9.1); anything else (short
                     // text, mixed text+path, multi-file) inserts verbatim and, for
                     // paths, is still picked up by `@`/bare-path expansion.
-                    app.paste_into_input(&s);
+                    app.paste_into_input(&pasted);
                     app.refresh_file_picker();
                 }
             }
@@ -409,7 +411,6 @@ where
 
 /// [`flush_and_draw`] at `now`, which times the terminal's progress bar: the loop
 /// passes the clock, a test its own instants.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn flush_and_draw_at<B>(terminal: &mut InlineTerminal<B>, app: &mut App, now: Instant) -> Result<()>
 where
     B: ratatui::backend::Backend<Error = io::Error> + io::Write,
@@ -424,7 +425,7 @@ where
     );
     if app.detail.is_some() {
         terminal.show_alternate_screen()?;
-        terminal.draw(|f| tui::detail_rows::render(app, f))?;
+        terminal.draw(|frame| tui::detail_rows::render(app, frame))?;
         return Ok(());
     }
     terminal.leave_alternate_screen()?;
@@ -435,7 +436,7 @@ where
     let printed = pending_lines(app, width);
     resize_viewport(terminal, app)?;
     print_lines(terminal, printed, width)?;
-    terminal.draw(|f| tui::render(app, f))?;
+    terminal.draw(|frame| tui::render(app, frame))?;
     Ok(())
 }
 

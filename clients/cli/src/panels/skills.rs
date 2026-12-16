@@ -77,7 +77,6 @@ impl SkillsSheet {
     }
 
     /// Turn the skill or the folder of row `id` on or off.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn switch(
         &mut self,
         id: &str,
@@ -99,7 +98,9 @@ impl SkillsSheet {
         let Some(change) = change else {
             return PanelAction::None;
         };
-        agent::config_writer::apply_config_change(cfg, global_cfg, writer, |c| change.apply(c));
+        agent::config_writer::apply_config_change(cfg, global_cfg, writer, |edited_cfg| {
+            change.apply(edited_cfg);
+        });
         self.rebuild(cfg);
         PanelAction::SkillsRefresh
     }
@@ -107,7 +108,6 @@ impl SkillsSheet {
     /// Remove the row `id` after its question: a skill from lulu's folder
     /// (the one in that row's folder, as the skills capability removes it),
     /// or a folder the user added from the places skills are read.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn remove(
         &mut self,
         id: &str,
@@ -138,9 +138,9 @@ impl SkillsSheet {
         };
         match step {
             SkillFormNext::Save(saved) => {
-                agent::config_writer::apply_config_change(cfg, global_cfg, writer, |c| {
+                agent::config_writer::apply_config_change(cfg, global_cfg, writer, |edited_cfg| {
                     for change in &saved.changes {
-                        change.apply(c);
+                        change.apply(edited_cfg);
                     }
                 });
                 self.rebuild(cfg);
@@ -217,9 +217,8 @@ fn folder_row(folder: &FolderRow) -> Row {
     }
 }
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn first_chars(s: &str, max: usize) -> String {
-    crate::ui_text::truncate_to_width(s.trim_end(), max)
+fn first_chars(text: &str, max: usize) -> String {
+    crate::ui_text::truncate_to_width(text.trim_end(), max)
 }
 
 impl SheetOwner for SkillsSheet {

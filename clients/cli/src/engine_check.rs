@@ -18,7 +18,6 @@ use anyhow::{anyhow, Context, Result};
 /// Run the check for `model` (else the configured model), against
 /// `base_url` when given (else the provider section's), and print the report
 /// to stdout.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) async fn run(
     model: Option<ModelRef>,
     base_url: Option<String>,
@@ -88,7 +87,8 @@ pub(crate) async fn run(
         }
         write_recording(&dir, &files)?;
         // The answers saved (each also has its sidecar), as it always said.
-        let written = report.recorded.len() + sweep.as_ref().map_or(0, |s| s.recorded.len());
+        let written =
+            report.recorded.len() + sweep.as_ref().map_or(0, |swept| swept.recorded.len());
         out.push(format!(
             "  recorded   {written} files in {}",
             dir.join(report.engine.as_str()).display()
