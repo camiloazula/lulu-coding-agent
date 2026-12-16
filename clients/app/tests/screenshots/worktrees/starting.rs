@@ -157,6 +157,28 @@ pub(crate) fn a_worktree_session_is_listed_under_its_workspace(mut cx: HeadlessA
     );
 }
 
+/// The one worktree of `repo`, its name and its folder: a checkout of HEAD
+/// on a branch `lulu/<name>`, kept out of the workspace's own status.
+fn the_one_worktree(repo: &Path) -> (String, PathBuf) {
+    let trees = agent::worktree::list(repo);
+    assert_eq!(trees.len(), 1, "{trees:?}");
+    let (name, tree) = (trees[0].name.clone(), trees[0].folder.clone());
+    assert_eq!(name.len(), 8, "a short id of its own");
+    assert_eq!(
+        trees[0].branch.as_deref(),
+        Some(format!("lulu/{name}").as_str())
+    );
+    assert!(tree.join("a.txt").is_file(), "a checkout of HEAD");
+    assert!(
+        std::fs::read_to_string(repo.join(".git/info/exclude"))
+            .unwrap()
+            .contains(".lulu/"),
+        "the worktrees are never untracked files of the workspace"
+    );
+    assert_eq!(git(repo, &["status", "--porcelain"]), "");
+    (name, tree)
+}
+
 /// `⌥⌘N` on a real repository: a worktree under `.lulu/worktrees/<name>` on a
 /// branch `lulu/<name>`, a session started in it (its folder, its branch on
 /// the strip and on its row), listed under the one workspace; a second one
@@ -171,22 +193,7 @@ pub(crate) fn alt_cmd_n_starts_a_session_in_its_own_worktree(mut cx: HeadlessApp
         open_count(cx, &rig) == 2
     });
 
-    let trees = agent::worktree::list(&fx.repo);
-    assert_eq!(trees.len(), 1, "{trees:?}");
-    let (name, tree) = (trees[0].name.clone(), trees[0].folder.clone());
-    assert_eq!(name.len(), 8, "a short id of its own");
-    assert_eq!(
-        trees[0].branch.as_deref(),
-        Some(format!("lulu/{name}").as_str())
-    );
-    assert!(tree.join("a.txt").is_file(), "a checkout of HEAD");
-    assert!(
-        std::fs::read_to_string(fx.repo.join(".git/info/exclude"))
-            .unwrap()
-            .contains(".lulu/"),
-        "the worktrees are never untracked files of the workspace"
-    );
-    assert_eq!(git(&fx.repo, &["status", "--porcelain"]), "");
+    let (name, tree) = the_one_worktree(&fx.repo);
 
     // The new session runs in the worktree and is in front; it is listed under
     // the workspace it was made from, which is still the only one.
