@@ -716,7 +716,8 @@ short-name	capabilities/compaction/src/compact/tests.rs	17
 short-name	capabilities/compaction/src/compactor/tests.rs	6
 short-name	capabilities/grounding/src/shown/tests.rs	5
 short-name	capabilities/grounding/src/tests.rs	3
-short-name	capabilities/grounding/src/tests/claims_pass.rs	139
+short-name	capabilities/grounding/src/tests/claims_pass.rs	68
+short-name	capabilities/grounding/src/tests/claims_pass/shown.rs	71
 short-name	capabilities/grounding/src/tests/edits_and_install.rs	2
 short-name	capabilities/grounding/src/tests/edits_and_install/edits.rs	91
 short-name	capabilities/grounding/src/tests/edits_and_install/install.rs	5
@@ -727,7 +728,8 @@ short-name	capabilities/grounding/src/tests/finish_gates/failures.rs	43
 short-name	capabilities/grounding/src/tests/finish_gates/ledger.rs	60
 short-name	capabilities/grounding/src/tests/finish_gates/partial_reads.rs	78
 short-name	capabilities/grounding/src/tests/finish_gates/shell_counts.rs	51
-short-name	capabilities/grounding/src/tests/missing_file.rs	122
+short-name	capabilities/grounding/src/tests/missing_file.rs	78
+short-name	capabilities/grounding/src/tests/missing_file/later_calls.rs	44
 short-name	capabilities/grounding/src/tests/private_registries.rs	7
 short-name	capabilities/grounding/src/tests/resume.rs	34
 short-name	capabilities/grounding/src/tests/unit.rs	2
