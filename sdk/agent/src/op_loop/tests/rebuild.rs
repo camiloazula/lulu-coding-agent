@@ -341,7 +341,8 @@ async fn rebuild_distinguishes_unexpected_capability_panics() {
     let error = agent
         .rebuild_and_adopt(options, "failed to apply config change", "")
         .await
-        .expect_err("capability panic must fail the rebuild task");
+        .expect_err("capability panic must fail the rebuild task")
+        .to_string();
 
     assert!(error.starts_with("agent build task failed unexpectedly: "));
     assert!(!error.starts_with("failed to apply config change: "));
