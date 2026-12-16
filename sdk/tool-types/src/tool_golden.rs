@@ -7,8 +7,9 @@
 //! `UPDATE_GOLDEN=1 cargo test -p <crate> golden` and review the diff.
 
 use std::collections::BTreeMap;
+use std::fmt;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use schemars::JsonSchema;
 use serde_json::{json, Value};
@@ -47,21 +48,50 @@ fn sorted(value: Value) -> Value {
     }
 }
 
+/// Why a snapshot does not match: [`check`]'s error.
+#[derive(thiserror::Error)]
+pub enum GoldenError {
+    /// `UPDATE_GOLDEN=1` asked for the file, and it could not be written.
+    #[error("cannot write {}: {error}", .path.display())]
+    Unwritable {
+        path: PathBuf,
+        error: std::io::Error,
+    },
+    /// The snapshot differs from what the code generates.
+    #[error(
+        "{} is out of date: regenerate it with `UPDATE_GOLDEN=1 cargo test` for this crate and review the diff",
+        .path.display()
+    )]
+    OutOfDate { path: PathBuf },
+}
+
+/// A failing test's `unwrap` prints this: the words, with what to do, as a
+/// quoted string.
+impl fmt::Debug for GoldenError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Debug::fmt(&self.to_string(), formatter)
+    }
+}
+
 /// Compare `generated` with the snapshot at `path`. With `UPDATE_GOLDEN=1` the
 /// file is rewritten instead. The error is the message a failing test shows.
-pub fn check(path: &Path, generated: &str) -> Result<(), String> {
+///
+/// # Errors
+/// When the snapshot is out of date, or cannot be rewritten.
+pub fn check(path: &Path, generated: &str) -> Result<(), GoldenError> {
     if std::env::var("UPDATE_GOLDEN").is_ok_and(|value| value == "1") {
-        return fs::write(path, generated)
-            .map_err(|error| format!("cannot write {}: {error}", path.display()));
+        return fs::write(path, generated).map_err(|error| GoldenError::Unwritable {
+            path: path.to_path_buf(),
+            error,
+        });
     }
     let golden = fs::read_to_string(path).unwrap_or_default();
     if golden == generated {
         Ok(())
     } else {
-        Err(format!(
-            "{} is out of date: regenerate it with `UPDATE_GOLDEN=1 cargo test` for this crate and review the diff",
-            path.display()
-        ))
+        Err(GoldenError::OutOfDate {
+            path: path.to_path_buf(),
+        })
     }
 }
 

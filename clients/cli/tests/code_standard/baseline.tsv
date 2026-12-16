@@ -418,17 +418,14 @@ string-error	sdk/agent/src/settings/mcp_config.rs	2
 string-error	sdk/agent/src/settings/provider_ops.rs	3
 string-error	sdk/agent/src/settings/provider_ops/connection_test.rs	2
 string-error	sdk/agent/src/settings/provider_ops/key_job/write.rs	1
-string-error	sdk/capabilities-core/src/capability.rs	2
 string-error	sdk/capabilities-core/src/code_intelligence.rs	3
 string-error	sdk/capabilities-core/src/plugin_wire/replies.rs	2
 string-error	sdk/integrations/src/canonical_tool.rs	5
 string-error	sdk/integrations/src/mcp_user_server.rs	1
 string-error	sdk/integrations/src/plugin_mcp_servers.rs	8
 string-error	sdk/integrations/src/secret_from_store.rs	1
-string-error	sdk/model/src/tool_display.rs	2
 string-error	sdk/providers/src/engine/check.rs	1
 string-error	sdk/providers/src/resolver.rs	5
-string-error	sdk/tool-types/src/tool_golden.rs	1
 vague-name	sdk/agent/src/run/api.rs	2
 wide-module	capabilities/plugins/src/lib.rs	21
 wide-module	clients/app/src/lib.rs	36

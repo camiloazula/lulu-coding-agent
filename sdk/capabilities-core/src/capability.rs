@@ -5,7 +5,7 @@ use crate::{
     Provided, StatusRow,
 };
 use config::Config;
-use model::Tool;
+use model::{TemplateError, Tool};
 use serde_json::Value;
 
 /// Capability typing: capabilities of the same `Slot(s)` are
@@ -215,6 +215,27 @@ pub trait Capability: Send + Sync + 'static {
 // building one cannot fail, so no failed load is modelled. A backend that
 // fails after it loads (an MCP server) says so in its own status rows.
 
+/// What [`check_tool_metadata`] and [`check_tool_display`] find wrong with a
+/// tool's metadata: the first problem, by the tool's name.
+#[derive(Debug, thiserror::Error)]
+pub enum ToolMetadataError {
+    #[error("tool '{name}' has an empty description")]
+    EmptyDescription { name: String },
+    #[error("tool '{name}' parameter '{field}' has no description")]
+    UndescribedParameter { name: String, field: String },
+    #[error("tool '{name}' declares no display verb")]
+    NoDisplay { name: String },
+    #[error("tool '{name}' has the verb '{verb}': one word in sentence case, with no `_` or `-`")]
+    NotOneWord { name: String, verb: String },
+    #[error("tool '{name}': {problem}")]
+    Template {
+        name: String,
+        problem: TemplateError,
+    },
+    #[error("tool '{name}' shows the argument '{key}', which its schema lacks")]
+    UnknownArgument { name: String, key: String },
+}
+
 /// Validate that every tool carries a non-empty description and that every
 /// JSON-schema parameter does too. The `#[tool]` macro enforces the *tool*-level
 /// name + description at compile time, but it can't see inside the args struct —
@@ -225,10 +246,12 @@ pub trait Capability: Send + Sync + 'static {
 /// remain because they point the failure at the owning capability before a full
 /// bundle is assembled. Returns the first problem found, or `Ok(())` when all
 /// tool + parameter descriptions are present.
-pub fn check_tool_metadata(tools: &[Tool<CapabilityContext>]) -> Result<(), String> {
+pub fn check_tool_metadata(tools: &[Tool<CapabilityContext>]) -> Result<(), ToolMetadataError> {
     for tool in tools {
         if tool.def.description.trim().is_empty() {
-            return Err(format!("tool '{}' has an empty description", tool.def.name));
+            return Err(ToolMetadataError::EmptyDescription {
+                name: tool.def.name.clone(),
+            });
         }
         let Some(props) = tool
             .def
@@ -244,10 +267,10 @@ pub fn check_tool_metadata(tools: &[Tool<CapabilityContext>]) -> Result<(), Stri
                 .and_then(|description| description.as_str())
                 .is_some_and(|text| !text.trim().is_empty());
             if !has_desc {
-                return Err(format!(
-                    "tool '{}' parameter '{}' has no description",
-                    tool.def.name, field
-                ));
+                return Err(ToolMetadataError::UndescribedParameter {
+                    name: tool.def.name.clone(),
+                    field: field.clone(),
+                });
             }
         }
     }
@@ -261,17 +284,17 @@ pub fn check_tool_metadata(tools: &[Tool<CapabilityContext>]) -> Result<(), Stri
 /// it over its tools, and the `lulu` binary over every tool it registers;
 /// agent assembly does not, so a tool built by hand without a display still
 /// loads (its name made readable stands in). Returns the first problem.
-pub fn check_tool_display(tools: &[Tool<CapabilityContext>]) -> Result<(), String> {
+pub fn check_tool_display(tools: &[Tool<CapabilityContext>]) -> Result<(), ToolMetadataError> {
     for tool in tools {
         let name = &tool.def.name;
         let Some(display) = &tool.def.display else {
-            return Err(format!("tool '{name}' declares no display verb"));
+            return Err(ToolMetadataError::NoDisplay { name: name.clone() });
         };
         if !model::tool_display::is_one_word_verb(&display.verb) {
-            return Err(format!(
-                "tool '{name}' has the verb '{}': one word in sentence case, with no `_` or `-`",
-                display.verb
-            ));
+            return Err(ToolMetadataError::NotOneWord {
+                name: name.clone(),
+                verb: display.verb.to_string(),
+            });
         }
         let properties = tool
             .def
@@ -280,12 +303,16 @@ pub fn check_tool_display(tools: &[Tool<CapabilityContext>]) -> Result<(), Strin
             .and_then(Value::as_object);
         for key in display
             .argument_keys()
-            .map_err(|problem| format!("tool '{name}': {problem}"))?
+            .map_err(|problem| ToolMetadataError::Template {
+                name: name.clone(),
+                problem,
+            })?
         {
             if !properties.is_some_and(|props| props.contains_key(key)) {
-                return Err(format!(
-                    "tool '{name}' shows the argument '{key}', which its schema lacks"
-                ));
+                return Err(ToolMetadataError::UnknownArgument {
+                    name: name.clone(),
+                    key: key.to_string(),
+                });
             }
         }
     }

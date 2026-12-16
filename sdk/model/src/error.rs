@@ -135,3 +135,15 @@ impl From<&str> for ToolFault {
         Self::Words(words.to_string())
     }
 }
+
+/// Why a [`crate::ToolTarget::Text`] template cannot be read: what
+/// [`crate::ToolDisplay::argument_keys`] says of a malformed one.
+#[derive(Debug, Error)]
+pub enum TemplateError {
+    #[error("unclosed `{{` in `{template}`")]
+    UnclosedHole { template: &'static str },
+    #[error("unbalanced `[` or `]` in `{template}`")]
+    Unbalanced { template: &'static str },
+    #[error("unclosed `[` in `{template}`")]
+    UnclosedGroup { template: &'static str },
+}

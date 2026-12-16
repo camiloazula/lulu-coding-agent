@@ -369,7 +369,8 @@ fn invalid_tool_metadata_is_a_typed_build_error() {
     let error = ensure_tool_metadata(&[invalid]).expect_err("empty description must fail");
     assert!(matches!(
         error,
-        BundleBuildError::InvalidToolMetadata(message)
-            if message.contains("bad_tool") && message.contains("empty description")
+        BundleBuildError::InvalidToolMetadata(problem)
+            if problem.to_string().contains("bad_tool")
+                && problem.to_string().contains("empty description")
     ));
 }

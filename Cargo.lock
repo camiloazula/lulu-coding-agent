@@ -1295,6 +1295,7 @@ dependencies = [
  "shell-jobs",
  "shell-syntax",
  "tempfile",
+ "thiserror 2.0.21",
  "tokio",
  "tool-types",
  "tracing",
@@ -10391,6 +10392,7 @@ dependencies = [
  "serde",
  "serde_json",
  "shell-syntax",
+ "thiserror 2.0.21",
  "tokio",
 ]
 
