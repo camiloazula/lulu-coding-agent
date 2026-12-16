@@ -471,15 +471,17 @@ gates, results, finish, slash, lifecycle. Where they are spread over
 A tool's argument types live under `src/tools/`: with the tool's code in
 `tools/<tool>.rs` (code's, memory's `history_lookup.rs`, skills'
 `use_skill.rs`, tool-search's, vision's), or together in `tools/args.rs`
-where the `#[tool]` methods of `capability.rs` are the code (io's, mcp's).
+where the tools' code is spread over several files (io's, mcp's).
 A crate whose one tool has no code beyond its method keeps them in
 `src/tools.rs` (web-fetch's).
 
-One `capability.rs` passes 800 lines: mcp's, about 1,440, which holds its
-seven `#[tool]` methods whole. Their bodies return `Result<_, String>`, so
-splitting them into `tools/` would make each a function with a string error
-visible beyond its module, rows the `string-error` ratchet does not take.
-Its tools get typed errors first; then the bodies can move.
+One `capability.rs` passes 800 lines: mcp's, about 870. Its seven `#[tool]`
+methods pass their arguments to a function in `tools/<tool>.rs`, a call to a
+server's tool is `invoke.rs`'s, and a test, reload or disconnect of the
+servers is `lifecycle.rs`'s; what stays are the methods that name, reserve
+and resolve a server and its tools, which every tool calls. An inherent impl
+lives in the file that declares the type (the `foreign-impl` ratchet), so
+the rest can move only as functions over the capability.
 
 `clients/cli/tests/architecture.rs` checks four rules for every package
 under `capabilities/`: exactly one `impl Capability` outside test code, in

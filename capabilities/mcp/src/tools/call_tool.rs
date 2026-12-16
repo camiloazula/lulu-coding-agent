@@ -8,7 +8,7 @@ use super::unknown_tool;
 use super::CallToolArgs;
 use super::McpCallResult;
 use super::Resolved;
-use crate::capability::Invoked;
+use crate::invoke::{self, Invoked};
 use crate::McpCapability;
 use capabilities_core::CapabilityContext;
 use capabilities_core::ToolResponse;
@@ -48,7 +48,7 @@ pub(crate) async fn call_tool(
         }
     }
     let summary = format!("called {tool} on {name}");
-    let data = match mcp.invoke(&ctx, &id, &tool, args.arguments, true).await? {
+    let data = match invoke::invoke(mcp, &ctx, &id, &tool, args.arguments, true).await? {
         Invoked::Replied(data) => data,
         Invoked::Rejected(refused) => {
             let said = refused.to_string();

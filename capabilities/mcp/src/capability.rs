@@ -2,11 +2,9 @@
 //! impls, the management tools (`mcp_list_servers` to `mcp_get_prompt`) and
 //! what the tools share to name, reserve and call a server's tool.
 
-use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
-use std::time::Duration;
 
 use async_trait::async_trait;
 use capabilities_core::RecoverPoisonedLock;
@@ -15,20 +13,18 @@ use capabilities_core::{
     McpServerStatus, StatusRow, ToolResponse, WorkflowStep,
 };
 use model::{Tool, ToolDef, ToolDisplay, ToolFault};
-use rmcp::model::{CallToolRequestParams, ErrorCode, JsonObject};
+use rmcp::model::JsonObject;
 use serde_json::Value;
 use tool_macro::tool;
 
 use crate::error::{McpError, UnknownServer};
-use crate::images::{self, save_images, DEFAULT_MAX_IMAGE_BYTES};
+use crate::images::{self, DEFAULT_MAX_IMAGE_BYTES};
 use crate::inventory::{DiscoveredTool, PublishedAlias};
+use crate::invoke;
+use crate::lifecycle;
 use crate::names::ServerNames;
 use crate::server_config::{ServerConfig, CONFIG_SERVERS};
-use crate::servers::{
-    close_entries, configure_mcp_state_applying, refresh_mcp_state, ConnectedServer, McpServers,
-    McpState, McpTestReport,
-};
-use crate::summaries::summarize_call_result;
+use crate::servers::{configure_mcp_state_applying, McpServers, McpState, McpTestReport};
 use crate::tool_listing::pasted_names;
 use crate::tools::{
     call_tool, get_prompt, list_prompts, list_resources, list_servers, list_tools, read_resource,
@@ -36,7 +32,7 @@ use crate::tools::{
     McpCallResult, NamedTool, PromptRender, PromptsByServer, ReadResourceArgs, Resolved,
     ResourceRead, ResourcesByServer, ServerList, ToolsByServer,
 };
-use crate::transport::{connect_client, run_mcp_on_manager, timeout_call};
+use crate::transport::{run_mcp_on_manager, timeout_call};
 
 pub(super) const MAX_DYNAMIC_TOOLS: usize = 128;
 
@@ -426,7 +422,7 @@ impl McpCapability {
                     Value::Null => JsonObject::new(),
                     other => return Err(McpError::ArgumentsNotObject { got: other }),
                 };
-                this.invoke_tool(&ctx, &server, &tool_name, args, true)
+                invoke::invoke_tool(&this, &ctx, &server, &tool_name, args, true)
                     .await
                     .and_then(|value| serde_json::to_string_pretty(&value).map_err(McpError::from))
             }
@@ -467,15 +463,15 @@ impl McpCapability {
                 };
                 let arguments = published.alias.rename(sent);
                 let summary = format!("{name} through {}", this.names().name_of(&published.server));
-                let data = this
-                    .invoke_tool(
-                        &ctx,
-                        &published.server,
-                        &published.alias.tool,
-                        arguments,
-                        false,
-                    )
-                    .await?;
+                let data = invoke::invoke_tool(
+                    &this,
+                    &ctx,
+                    &published.server,
+                    &published.alias.tool,
+                    arguments,
+                    false,
+                )
+                .await?;
                 let response = if data.result.get("isError").and_then(Value::as_bool) == Some(true)
                 {
                     ToolResponse::error_with_data(
@@ -490,94 +486,6 @@ impl McpCapability {
             }
         });
         canonical.conform(tool)
-    }
-
-    /// Invoke a remote MCP tool. Shared by every deferred `mcp__server__tool`
-    /// wrapper and a plugin's alias, which read a refusal of the arguments as
-    /// any other failure.
-    async fn invoke_tool(
-        &self,
-        ctx: &CapabilityContext,
-        server: &str,
-        tool: &str,
-        arguments: JsonObject,
-        raw: bool,
-    ) -> Result<McpCallResult, McpError> {
-        self.invoke(ctx, server, tool, arguments, raw)
-            .await?
-            .replied()
-    }
-
-    /// Invoke a remote MCP tool, telling a server's refusal of the arguments
-    /// (JSON-RPC invalid params) from a call that failed otherwise. `raw` says
-    /// the call does not come from the canonical tool the plugin's alias
-    /// serves (a wrapper, or `mcp_call_tool`): the tool a canonical name
-    /// reserves is refused then, by the config this call runs with, so a
-    /// rebuild after the caller looked, or a wrapper built before the tool was
-    /// reserved, cannot reach it.
-    pub(super) async fn invoke(
-        &self,
-        ctx: &CapabilityContext,
-        server: &str,
-        tool: &str,
-        arguments: JsonObject,
-        raw: bool,
-    ) -> Result<Invoked, McpError> {
-        let capability = self.clone();
-        let server = server.to_string();
-        let tool = tool.to_string();
-        let ctx = ctx.clone();
-        let max_image_bytes = self.max_image_bytes.load(Ordering::Relaxed);
-        run_mcp_on_manager(
-            self.manager.clone(),
-            move |manager, generation| async move {
-                let cfg = capability.server_config(&server, generation)?;
-                let name = capability.names().name_of(&server).to_owned();
-                // A tool the config withholds is called by no path, the
-                // model's `mcp_call_tool` included.
-                if let Some(reason) = cfg.withheld(&tool) {
-                    return Err(match reason {
-                        capabilities_core::WithheldReason::SwitchedOff => {
-                            McpError::SwitchedOff { tool, name }
-                        }
-                        capabilities_core::WithheldReason::ServedBy { canonical, plugin } => {
-                            McpError::ServedBy {
-                                tool,
-                                name,
-                                canonical: *canonical,
-                                plugin: plugin.clone(),
-                            }
-                        }
-                    });
-                }
-                if let Some(alias) = cfg.reserved(&tool).filter(|_| raw) {
-                    return Err(capability.reserved_refusal(&server, &name, &tool, alias));
-                }
-                let timeout = cfg.tool_timeout();
-                // A server whose key is missing never sees the call: the model
-                // reads where to set the key, not a vendor's 401.
-                let peer = manager
-                    .keyed_peer(&server, &name, &cfg, generation, &tool)
-                    .await?;
-                let request =
-                    CallToolRequestParams::new(Cow::Owned(tool.clone())).with_arguments(arguments);
-                let called = tokio::time::timeout(timeout, peer.call_tool(request))
-                    .await
-                    .map_err(|_| McpError::TimedOut {
-                        seconds: timeout.as_secs(),
-                    })?;
-                let result = match called {
-                    Ok(result) => result,
-                    Err(error) => return refused_or_failed(error),
-                };
-                let images = save_images(&ctx, &tool, &result, max_image_bytes).await;
-                Ok(Invoked::Replied(McpCallResult {
-                    server: name,
-                    result: summarize_call_result(&result, &images),
-                }))
-            },
-        )
-        .await
     }
 
     /// The tool the model's `tool` argument names. The model passes what it
@@ -883,34 +791,7 @@ impl McpCapability {
         cfg: &config::Config,
         id: &str,
     ) -> Result<McpTestReport, McpError> {
-        let server = self
-            .manager
-            .server_configs(cfg, cfg)
-            .remove(id)
-            .ok_or_else(|| McpError::NotConfigured { id: id.to_owned() })?;
-        let id = id.to_owned();
-        run_mcp_on_manager(
-            self.manager.clone(),
-            move |manager, _generation| async move {
-                // Not recorded: this connection serves no call, so the row
-                // stays the running server's.
-                let (mut client, _) = timeout_call(
-                    server.startup_timeout(),
-                    connect_client(&id, &server, manager.client_handler(), &manager.keys, false),
-                )
-                .await?;
-                let peer = client.peer().clone();
-                let implementation =
-                    ConnectedServer::from(peer.peer_info().as_deref()).implementation;
-                let listed = timeout_call(server.startup_timeout(), peer.list_all_tools()).await;
-                let _ = client.close_with_timeout(Duration::from_secs(2)).await;
-                Ok(McpTestReport {
-                    tools: listed?.len(),
-                    implementation,
-                })
-            },
-        )
-        .await
+        lifecycle::test_server(self, cfg, id).await
     }
 
     #[must_use]
@@ -967,33 +848,7 @@ impl McpCapability {
         cfg: config::Config,
         load_global: impl FnOnce() -> Result<config::Config, config::ConfigError> + Send + 'static,
     ) -> Result<Vec<McpServerStatus>, McpError> {
-        let Some(lifecycle_epoch) = self.manager.work_ticket() else {
-            return Ok(self.server_statuses());
-        };
-        // The global file holds the user's servers; `cfg`, the session's
-        // config, decides the plugins'. Reading the plugin folders is file
-        // work too, so it runs beside the file's read, off this task.
-        let servers = if cfg.capability_enabled(crate::ID) {
-            let manager = self.manager.clone();
-            tokio::task::spawn_blocking(move || {
-                load_global().map(|global| manager.server_configs(&global, &cfg))
-            })
-            .await
-            .map_err(|error| McpError::ReloadWorker {
-                error: Arc::new(error),
-            })?
-            .map_err(|error| McpError::Config(Arc::new(error)))?
-        } else {
-            BTreeMap::new()
-        };
-        refresh_mcp_state(
-            servers,
-            self.manager.clone(),
-            self.state.clone(),
-            lifecycle_epoch,
-        )
-        .await;
-        Ok(self.server_statuses())
+        lifecycle::reload_global_with(self, cfg, load_global).await
     }
 
     pub async fn disconnect_all(&self) -> Result<(), McpError> {
@@ -1005,55 +860,6 @@ impl McpCapability {
     }
 
     async fn disconnect_clients(&self, clear_state: bool) -> Result<(), McpError> {
-        let (completions, clients) = self.manager.cancel_refresh(&self.state, clear_state);
-        // Cancellation is not, by itself, a join. Drain the current refresh
-        // and every superseded generation before taking the client map,
-        // otherwise an older task can outlive shutdown with a stdio child.
-        for completion in completions {
-            let _ = completion.await;
-        }
-        if clients.is_empty() || !self.manager.runtime_initialized() {
-            return Ok(());
-        }
-        let manager = self.manager.clone();
-        tokio::task::spawn_blocking(move || {
-            manager.block_on(async move {
-                close_entries(clients).await;
-                Ok(())
-            })
-        })
-        .await
-        .map_err(|error| McpError::DisconnectWorker {
-            error: Arc::new(error),
-        })?
-    }
-}
-
-/// How a call to a server's tool ended, short of a failure to make it.
-pub(super) enum Invoked {
-    /// The server answered, though the answer may say the tool failed.
-    Replied(McpCallResult),
-    /// The server refused the arguments (JSON-RPC invalid params): its error,
-    /// as rmcp has it.
-    Rejected(rmcp::ServiceError),
-}
-
-impl Invoked {
-    /// The server's answer; a refusal of the arguments is a failed call.
-    fn replied(self) -> Result<McpCallResult, McpError> {
-        match self {
-            Self::Replied(reply) => Ok(reply),
-            Self::Rejected(error) => Err(error.into()),
-        }
-    }
-}
-
-/// A failed `tools/call` request: a refusal of the arguments, or a failure.
-fn refused_or_failed(error: rmcp::ServiceError) -> Result<Invoked, McpError> {
-    match &error {
-        rmcp::ServiceError::McpError(data) if data.code == ErrorCode::INVALID_PARAMS => {
-            Ok(Invoked::Rejected(error))
-        }
-        _ => Err(error.into()),
+        lifecycle::disconnect_clients(self, clear_state).await
     }
 }

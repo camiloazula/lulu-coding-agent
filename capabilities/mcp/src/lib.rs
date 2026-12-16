@@ -15,6 +15,8 @@ mod error;
 mod golden_schemas;
 mod images;
 mod inventory;
+mod invoke;
+mod lifecycle;
 mod names;
 mod secrets;
 mod server_config;
