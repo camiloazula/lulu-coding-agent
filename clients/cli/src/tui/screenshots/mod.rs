@@ -23,9 +23,9 @@
 //! [`raster`] then turns each grid into pixels with the vendored OFL font
 //! (`docs/assets/fonts`), and `image` writes the PNGs and the GIF.
 //!
-//! Every clock the UI shows is pinned (spinner phase, elapsed seconds, tool
-//! and thinking durations, the stats row), so re-running yields the same
-//! bytes.
+//! Every clock the UI shows is pinned (spinner phase, the light on the live
+//! line's word, elapsed seconds, tool and thinking durations, the stats row),
+//! so re-running yields the same bytes.
 
 mod raster;
 
@@ -227,9 +227,17 @@ impl Session {
         let index = self.shots.len();
         self.pin_clocks(elapsed_s);
         let mut shot = self.screen.frame(&mut self.app);
+        // The light sweeps the live line's word a cell every frame from the
+        // phase's start, by the wall clock: a shot taken a frame later on a
+        // busy machine would catch it a cell on. Every shot draws the word
+        // at rest (`glint` paints nothing else).
+        let (glint, accent) = (crate::theme::theme().glint, crate::theme::theme().accent);
         for cell in &mut shot.buffer.content {
             if SPINNER.contains(&cell.symbol()) {
                 cell.set_symbol(SPINNER[index % SPINNER.len()]);
+            }
+            if cell.fg == glint {
+                cell.set_fg(accent);
             }
         }
         self.shots.push(shot);

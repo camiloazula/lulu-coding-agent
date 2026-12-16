@@ -203,6 +203,13 @@ mod macos {
             cx.observe_global::<gpui_kit::base::Theme>(hold_scrollbars)
                 .detach();
         });
+        // `HeadlessAppContext::update` flushes no effects, so the observer
+        // is switched on only at the next update that does, after the theme
+        // notice still pending from `install`. A light pass's `set_dark`
+        // before that joined the same notice, which no observer heard: its
+        // boards kept the app's fade, on the wall clock. Making an entity is
+        // an update that flushes.
+        cx.update(|cx| drop(cx.new(|_| ())));
         cx
     }
 
