@@ -60,8 +60,10 @@ quicker while working.
 Clippy reads `rust-version` and its `incompatible_msrv` lint fails on an API
 newer than it, so no gate needs a second compiler.
 `clients/cli/tests/architecture.rs` also fails when `verify` skips a gate, when
-clippy or coverage leaves a package out, or when a recipe picks another
-compiler.
+clippy or coverage leaves a package out, when a recipe picks another
+compiler, or when a library (a package outside `clients/` and `examples/`)
+depends on `anyhow` (`architecture/program_edge.rs`): a library returns a
+typed error ([Architecture](docs/design/architecture.md#errors)).
 The `code_standard` test (`clients/cli/tests/code_standard/`) fails when a
 count of the code standard's ratchet (GUIDELINES.md, "Code standard") differs
 from its `baseline.tsv`: when you fixed something, lower or remove its row;
