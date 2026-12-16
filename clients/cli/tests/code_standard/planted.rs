@@ -298,6 +298,30 @@ fn finds_an_error_written_as_text_in_every_position() {
 }
 
 #[test]
+fn finds_an_error_variant_that_only_carries_words() {
+    let source = "#[derive(Debug, thiserror::Error)]\n\
+                  pub enum E {\n\
+                      #[error(\"{0}\")] Words(String),\n\
+                      #[error(\"{0}\")] Fixed(&'static str),\n\
+                      #[error(\"{reason}\")] Named { reason: String },\n\
+                      #[error(\"model: {0}\")] Model(String),\n\
+                      #[error(\"{0}\")] Typed(std::io::Error),\n\
+                      #[error(\"{0}: {1}\")] Two(String, String),\n\
+                      #[error(transparent)] Inner(Box<str>),\n\
+                      #[error(\"done\")] Done,\n\
+                  }\n\
+                  #[derive(Debug, Error)] #[error(\"{0}\")] pub struct Said(pub String);\n\
+                  #[derive(Debug, Error)] #[error(\"said: {0}\")] pub struct Told(pub String);\n\
+                  #[derive(Debug)] pub enum Plain { Words(String) }\n\
+                  #[cfg(test)] #[derive(Debug, Error)] enum T { #[error(\"{0}\")] W(String) }\n";
+    assert_eq!(
+        found("opaque-error", &[("p/src/a.rs", source)]),
+        one("p/src/a.rs", 4)
+    );
+    assert!(found("opaque-error", &[("p/src/tests.rs", source)]).is_empty());
+}
+
+#[test]
 fn an_out_of_line_test_module_and_a_cfg_test_file_are_test_code() {
     let failing = "pub fn a() -> Result<(), String> { Ok(()) }";
     let files = [

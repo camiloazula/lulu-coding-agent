@@ -1,11 +1,13 @@
 //! The error rules, read from a file's items with `syn`: an error written as
-//! text (`string-error`). The caller hands over production items only, and
-//! walks a module's items itself.
+//! text (`string-error`), and a variant that only carries words
+//! (`opaque-error`). The caller hands over production items only, and walks a
+//! module's items itself.
 
+use syn::punctuated::Punctuated;
 use syn::visit::{self, Visit};
 use syn::{
-    Block, Fields, FnArg, GenericArgument, GenericParam, ImplItem, Item, PathArguments, ReturnType,
-    Signature, TraitItem, Type, TypeParamBound, WherePredicate,
+    Attribute, Block, Fields, FnArg, GenericArgument, GenericParam, ImplItem, Item, PathArguments,
+    ReturnType, Signature, Token, TraitItem, Type, TypeParamBound, WherePredicate,
 };
 
 use super::items::is_cfg_test;
@@ -65,6 +67,65 @@ pub(crate) fn text_errors(item: &Item) -> usize {
         }
         _ => 0,
     }
+}
+
+/// The variants of `item`, a production enum that derives `thiserror::Error`,
+/// that only carry words: one field, text ([`is_text`]), and the message
+/// that field alone (`{0}`, or `{name}` of a named one). A tuple or named
+/// struct that derives it and is only that counts once too.
+pub(crate) fn opaque_errors(item: &Item) -> usize {
+    match item {
+        Item::Enum(declared) if derives_error(&declared.attrs) => declared
+            .variants
+            .iter()
+            .filter(|variant| {
+                !is_cfg_test(&variant.attrs) && only_words(&variant.attrs, &variant.fields)
+            })
+            .count(),
+        Item::Struct(declared)
+            if !is_cfg_test(&declared.attrs) && derives_error(&declared.attrs) =>
+        {
+            usize::from(only_words(&declared.attrs, &declared.fields))
+        }
+        _ => 0,
+    }
+}
+
+/// Whether `attributes` derive a macro named `Error` (`thiserror::Error`,
+/// or `Error` imported from it), and not under `cfg(test)`.
+fn derives_error(attributes: &[Attribute]) -> bool {
+    !is_cfg_test(attributes)
+        && attributes.iter().any(|attribute| {
+            attribute.path().is_ident("derive")
+                && attribute
+                    .parse_args_with(Punctuated::<syn::Path, Token![,]>::parse_terminated)
+                    .is_ok_and(|derived| {
+                        derived.iter().any(|path| {
+                            path.segments
+                                .last()
+                                .is_some_and(|last| last.ident == "Error")
+                        })
+                    })
+        })
+}
+
+/// One field of text, shown by `#[error(..)]` as itself and nothing more.
+fn only_words(attributes: &[Attribute], fields: &Fields) -> bool {
+    let mut each = fields.iter();
+    let (Some(field), None) = (each.next(), each.next()) else {
+        return false;
+    };
+    let alone = field
+        .ident
+        .as_ref()
+        .map_or_else(|| "{0}".to_string(), |name| format!("{{{name}}}"));
+    is_text(&field.ty)
+        && attributes.iter().any(|attribute| {
+            attribute.path().is_ident("error")
+                && attribute
+                    .parse_args::<syn::LitStr>()
+                    .is_ok_and(|message| message.value() == alone)
+        })
 }
 
 /// A signature with a text error counts once, and so does a body that writes

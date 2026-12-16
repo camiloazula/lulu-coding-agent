@@ -279,6 +279,9 @@ Eight rules, one line each; the limits a machine holds are spelled out under
   (nor `Box<str>`, `Cow<str>`) in production code, in a signature, a field,
   an alias or a body: callers match an error's variants, not its prose
   *(ratchet: `string-error`, production code)*.
+- **A variant says what failed**: one that only carries words (one field of
+  text, shown as itself) is counted, and its commit says whose words they
+  are *(ratchet: `opaque-error`, production code)*.
 - **The app matches keys only in its keymap** (`clients/app/src/keymap.rs`):
   no `.key.as_str()`, `.key == "…"` or `.key_char` elsewhere *(ratchet:
   `raw-key`, production code)*.

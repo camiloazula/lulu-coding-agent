@@ -17,6 +17,7 @@
 //! | `rule-number`: a rule number in a name (`r11_feedback`, `mod r12`, `r11.rs`), or `R` and one or two digits as a word in a comment | file | names |
 //! | `ticket-number`: `#` and two to four digits in a comment or a doc comment, the number ending there, not in a code span closed on its line; a file whose comment or string the lexer cannot close fails the scan | file | numbers |
 //! | `string-error`: an error written as text, `Result<_, E>` with `E` `String`, `&str` (any lifetime), `Box<str>` or `Cow<str>`, anywhere in production code: a function's signature (any visibility, a trait's and an `impl`'s methods too) and its body (a `let`'s annotation, a closure's result, a turbofish), each once; a field of a struct, a union or a variant; a `type` alias, and an alias of `String` itself | file | places |
+//! | `opaque-error`: a variant of a production enum that derives `thiserror::Error` with one field of text (`String`, `&str`, `Box<str>`, `Cow<str>`) and the message that field alone (`{0}`, or `{name}`), and a struct that derives it and is only that | file | variants |
 //! | `raw-key`: a key matched outside `clients/app/src/keymap.rs` | file | reads |
 //! | `mutable-draw`: a function or method of `clients/app` that returns an element (`IntoElement`, `Element`, `AnyElement`, `AnyView`, `Div`, `Stateful`, also in an `Option` or a `Vec`) and takes `&mut` (`&mut self` too) a type the package writes `impl Render for`, or an alias of one; but the `render` of `impl Render` and `impl RenderOnce` | file | functions |
 //! | `poison-recovery`: a poisoned lock taken back by hand | file | sites |
@@ -33,7 +34,7 @@
 //! | `glossary-type`: a production struct, enum, union, trait or type alias named a glossary headword in camel case (`Step`, `OpLoop`), in a file its entry's meaning does not cite | `Name` | declarations |
 //! | `expect-<lint>`: a limit silenced with an `expect` or `allow` (also inside `cfg_attr`) | file | lints |
 //!
-//! `foreign-impl`, `duplicate-*`, `string-error`, `raw-key`,
+//! `foreign-impl`, `duplicate-*`, `string-error`, `opaque-error`, `raw-key`,
 //! `mutable-draw`, `wide-module`, `sibling-names` and `vague-name` read
 //! production code only: not a test file and not a
 //! `#[cfg(test)]` item (`test` also within a `cfg`'s `all` or `any`);
@@ -115,6 +116,7 @@ pub(crate) struct SourceFile {
 /// The rules that read production files only, each a row per file.
 const PRODUCTION_RULES: &[&str] = &[
     "string-error",
+    "opaque-error",
     "raw-key",
     "inline-tests",
     "wide-module",
@@ -391,6 +393,7 @@ fn file_report(file: &SourceFile) -> Result<FileReport, String> {
         counts.rule_numbers + commented + usize::from(named_by_number),
     );
     row("string-error", facts.string_errors);
+    row("opaque-error", facts.opaque_errors);
     if !test_file {
         let long = modules::long_test_modules(&file.text, &facts.inline_modules)
             .map_err(|error| format!("{}: {error}", file.path))?;
