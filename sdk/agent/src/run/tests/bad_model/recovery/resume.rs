@@ -90,7 +90,11 @@ async fn a_failed_multi_line_command_is_one_short_line_in_the_tail() {
     let journaled = session
         .journal()
         .into_iter()
-        .find_map(|event| event.command.filter(|c| c.contains("padding-marker")))
+        .find_map(|event| {
+            event
+                .command
+                .filter(|found_command| found_command.contains("padding-marker"))
+        })
         .expect("the command is journaled");
     assert_eq!(journaled, command);
 }
@@ -178,7 +182,7 @@ async fn the_next_message_resumes_a_stalled_turn_whatever_its_words() {
             opening
                 .messages
                 .iter()
-                .filter(|m| m.role == Role::User)
+                .filter(|sent| sent.role == Role::User)
                 .count(),
             1,
             "{words}: the question is restated once, in the note"

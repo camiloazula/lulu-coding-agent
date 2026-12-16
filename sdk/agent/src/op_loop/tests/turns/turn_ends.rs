@@ -29,12 +29,12 @@ impl model::Model for PlayingModel {
 
     async fn complete(
         &self,
-        _req: model::CompletionRequest,
+        _request: model::CompletionRequest,
     ) -> Result<model::CompletionResponse, model::ModelError> {
         std::future::pending().await
     }
 
-    fn stream(&self, _req: model::CompletionRequest) -> model::BoxStream {
+    fn stream(&self, _request: model::CompletionRequest) -> model::BoxStream {
         match self.0 {
             Plays::Fails(error) => Box::pin(futures::stream::iter(vec![Err(error())])),
             Plays::Waits => Box::pin(futures::stream::pending()),

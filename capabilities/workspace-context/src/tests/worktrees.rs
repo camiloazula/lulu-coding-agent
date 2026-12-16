@@ -235,7 +235,7 @@ async fn a_session_in_a_worktree_is_told_the_main_checkout() {
     assert_eq!(
         lines
             .iter()
-            .filter(|l| l.starts_with("- Git worktree"))
+            .filter(|block_line| block_line.starts_with("- Git worktree"))
             .count(),
         1
     );
@@ -251,7 +251,7 @@ async fn a_session_in_a_worktree_is_told_the_main_checkout() {
     let lines: Vec<&str> = block.lines().collect();
     let at = lines
         .iter()
-        .position(|l| l.starts_with("- Working directory: "))
+        .position(|block_line| block_line.starts_with("- Working directory: "))
         .unwrap();
     assert_eq!(lines[at + 1], line, "{block}");
     assert!(!block.contains("- Git branch"), "{block}");

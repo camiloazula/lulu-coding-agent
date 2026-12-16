@@ -1,5 +1,4 @@
 //! Tests of the keys at boot, one file per topic, and the fixtures they share.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 

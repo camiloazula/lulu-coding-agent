@@ -1,6 +1,5 @@
 //! Attachments: paths written and read back, the tilde, image loading and media types.
 
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 
 /// A file the loader accepts as a PNG: the real signature, then filler.
@@ -10,9 +9,9 @@ pub(crate) const PNG_BYTES: &[u8] = b"\x89PNG\r\n\x1a\n-test-filler";
 /// Writes `name` into `dir`, a directory private to the calling test, so
 /// concurrent `cargo test` runs (say, in two worktrees) never share a file.
 fn write_tmp(dir: &tempfile::TempDir, name: &str, bytes: &[u8]) -> PathBuf {
-    let p = dir.path().join(name);
-    std::fs::write(&p, bytes).unwrap();
-    p
+    let path = dir.path().join(name);
+    std::fs::write(&path, bytes).unwrap();
+    path
 }
 
 fn is_png_named(out: Option<(String, Part)>, expect_name: &str) -> bool {
@@ -82,8 +81,8 @@ fn load_dropped_image_accepts_every_terminal_form() {
     let dir = tempfile::tempdir().unwrap();
     // One file whose name has spaces, referenced the many ways terminals
     // deliver a dragged path.
-    let p = write_tmp(&dir, "lulu dropped shot.png", PNG_BYTES);
-    let abs = p.display().to_string(); // literal spaces
+    let path = write_tmp(&dir, "lulu dropped shot.png", PNG_BYTES);
+    let abs = path.display().to_string(); // literal spaces
     let cwd = dir.path();
 
     // literal spaces (whole paste is the path)
@@ -126,7 +125,7 @@ fn try_load_image_part_names_the_failure() {
     let txt = write_tmp(&dir, "lulu-attach-reason.txt", b"hi");
     assert!(matches!(
         try_load_image_part(&txt),
-        Err(ImageLoadError::UnsupportedType { ext: Some(e) }) if e == "txt"
+        Err(ImageLoadError::UnsupportedType { ext: Some(extension) }) if extension == "txt"
     ));
 
     let bare = write_tmp(&dir, "lulu-attach-reason-noext", b"hi");
@@ -155,16 +154,16 @@ fn try_load_image_part_names_the_failure() {
 #[test]
 fn a_non_image_named_like_one_is_refused() {
     let dir = tempfile::tempdir().unwrap();
-    let p = write_tmp(
+    let path = write_tmp(
         &dir,
         "lulu-attach-fake.png",
         b"[default]\naws_access_key_id = AKIAIOSFODNN7EXAMPLE\n",
     );
     assert!(matches!(
-        try_load_image_part(&p),
+        try_load_image_part(&path),
         Err(ImageLoadError::NotAnImage { ext }) if ext == "png"
     ));
-    assert!(load_image_part(&p).is_none());
+    assert!(load_image_part(&path).is_none());
 
     // An empty file has no signature either.
     let empty = write_tmp(&dir, "lulu-attach-empty.png", b"");
@@ -179,9 +178,9 @@ fn a_non_image_named_like_one_is_refused() {
 #[test]
 fn the_content_decides_the_media_type() {
     let dir = tempfile::tempdir().unwrap();
-    let p = write_tmp(&dir, "lulu-attach-mislabelled.jpg", PNG_BYTES);
+    let path = write_tmp(&dir, "lulu-attach-mislabelled.jpg", PNG_BYTES);
     assert!(matches!(
-        try_load_image_part(&p),
+        try_load_image_part(&path),
         Ok(LoadedImage { media_type: "image/png", part: Part::Image { media_type, .. } })
             if media_type == "image/png"
     ));
@@ -218,9 +217,9 @@ fn sniff_media_type_knows_exactly_the_supported_signatures() {
 #[test]
 fn try_load_image_part_encodes_case_insensitively() {
     let dir = tempfile::tempdir().unwrap();
-    let p = write_tmp(&dir, "lulu-attach-case.PNG", PNG_BYTES);
+    let path = write_tmp(&dir, "lulu-attach-case.PNG", PNG_BYTES);
     assert!(matches!(
-        try_load_image_part(&p),
+        try_load_image_part(&path),
         Ok(LoadedImage {
             media_type: "image/png",
             ..
@@ -248,9 +247,9 @@ fn load_image_part_agrees_with_try_load_image_part() {
 #[test]
 fn load_dropped_image_rejects_non_lone_paths() {
     let dir = tempfile::tempdir().unwrap();
-    let p = write_tmp(&dir, "lulu-drop-reject.png", PNG_BYTES);
+    let path = write_tmp(&dir, "lulu-drop-reject.png", PNG_BYTES);
     let cwd = dir.path();
-    let abs = p.display().to_string();
+    let abs = path.display().to_string();
 
     // text + path is not a lone file → None (falls back to in-text regex)
     assert!(load_dropped_image(&format!("describe {abs}"), cwd).is_none());

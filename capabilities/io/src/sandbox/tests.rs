@@ -1,7 +1,5 @@
 //! The plan and the launcher's failure words. What a sandboxed command can and
 //! cannot do is `tests/sandbox.rs`, a test binary that is its own launcher.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use std::path::{Path, PathBuf};
 
 use super::{failure_mark, launcher_failure, Plan, PlanInput, Settings, FAILURE_EXIT};

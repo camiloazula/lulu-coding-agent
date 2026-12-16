@@ -3,8 +3,6 @@
 //! written and read as the record's lines, and replayed into a fresh
 //! reducer, gives the same turns, trace and walk; what the record does not
 //! keep by design is said not kept.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use std::sync::Arc;
 
 use capabilities_core::{TraceFile, TraceLine};
@@ -34,9 +32,9 @@ struct Rec {
 impl Rec {
     fn turn_ended(&mut self, held: &Held, turn: usize, run: &str) {
         self.lines
-            .extend(self.writer.turn_lines(&held.t, turn, run));
+            .extend(self.writer.turn_lines(&held.transcript, turn, run));
         self.blocks.resize(turn + 1, 0);
-        self.blocks[turn] = held.t.turn_view(turn).unwrap().blocks.len();
+        self.blocks[turn] = held.transcript.turn_view(turn).unwrap().blocks.len();
     }
 
     /// The record as a frontend reads it back: written as JSON lines and
@@ -106,7 +104,7 @@ fn conversation(rec: &mut Rec) -> (Held, Vec<(&'static str, &'static str)>, u64)
                 run: &'static str,
                 events: Vec<(u64, AgentEvent)>,
                 at: &mut u64| {
-        let n = held.t.turn_count();
+        let n = held.transcript.turn_count();
         held.begin(*at, message);
         for (ms, event) in events {
             held.on(*at + ms, &event);
@@ -186,10 +184,10 @@ fn conversation(rec: &mut Rec) -> (Held, Vec<(&'static str, &'static str)>, u64)
         (9, AgentEvent::HookRunning { label: None }),
         (20, request_end(1, 100, 5, 0, 8)),
     ];
-    for (k, id) in ["f1", "f2", "f3", "f4", "f5", "f6"].into_iter().enumerate() {
-        let k = u64::try_from(k).unwrap();
-        fold.push((30 + k, start_read(id, &format!("src/{id}.rs"))));
-        fold.push((40 + k, end_ok(id)));
+    for (index, id) in ["f1", "f2", "f3", "f4", "f5", "f6"].into_iter().enumerate() {
+        let index = u64::try_from(index).unwrap();
+        fold.push((30 + index, start_read(id, &format!("src/{id}.rs"))));
+        fold.push((40 + index, end_ok(id)));
     }
     fold.extend([
         (
@@ -248,13 +246,13 @@ fn conversation(rec: &mut Rec) -> (Held, Vec<(&'static str, &'static str)>, u64)
         &mut at,
     );
     // (A turn that waited: its own script, the answer on the held clock.)
-    let n = held.t.turn_count();
+    let n = held.transcript.turn_count();
     held.begin(at, "run it again");
     held.on(at + 5, &sent(1, "You are lulu, now longer.", true));
     held.on(at + 10, &request_end(1, 100, 5, 0, 8));
     held.on(at + 20, &ask_bash("y"));
     let asked = held.at(at + 400);
-    held.t.answer_question(
+    held.transcript.answer_question(
         "y",
         crate::ApprovalAnswer::AllowOnce,
         Unstarted::new(
@@ -305,13 +303,13 @@ fn conversation(rec: &mut Rec) -> (Held, Vec<(&'static str, &'static str)>, u64)
         &mut at,
     );
     // A turn stopped by a deny.
-    let n = held.t.turn_count();
+    let n = held.transcript.turn_count();
     held.begin(at, "deny it");
     held.on(at + 5, &sent(1, "You are lulu, now longer.", true));
     held.on(at + 10, &request_end(1, 100, 5, 0, 8));
     held.on(at + 20, &ask_bash("z"));
     let denied = held.at(at + 300);
-    held.t.answer_question(
+    held.transcript.answer_question(
         "z",
         crate::ApprovalAnswer::Deny,
         Unstarted::new(
@@ -404,9 +402,9 @@ fn broken_end(n: u32) -> AgentEvent {
 fn replayed(live: &Held, turns: &[(&str, &str)], recorded: &Recorded) -> Held {
     let mut back = Held::new();
     for (at, (message, run)) in turns.iter().enumerate() {
-        let answer = live.t.turn_view(at).unwrap().answer();
+        let answer = live.transcript.turn_view(at).unwrap().answer();
         assert!(
-            back.t
+            back.transcript
                 .replay_recorded((*message).to_string(), answer, run, recorded),
             "turn {at} reads back"
         );

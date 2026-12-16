@@ -1,5 +1,4 @@
 //! Tests of the run's limits, one file per topic, and the fixtures two of them share.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 use capabilities_core::ToolGates;
 
@@ -17,7 +16,7 @@ fn fixed_tool(
 ) -> Tool<CapabilityContext> {
     let tool = Tool::from_def(
         ToolDef::new(name, "test tool", serde_json::json!({"type": "object"})),
-        move |_deps: CapabilityContext, _args| {
+        move |_ctx: CapabilityContext, _args| {
             let (body, ran) = (body.clone(), ran.clone());
             Box::pin(async move {
                 ran.fetch_add(1, std::sync::atomic::Ordering::SeqCst);

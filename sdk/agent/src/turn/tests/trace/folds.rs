@@ -83,13 +83,13 @@ fn one_turn_read_alone_is_the_same_turn() {
     held.on(1_010, &request_start(1));
     held.on(1_100, &start_read("c1", "src/lib.rs"));
     let at = held.at(1_500);
-    let whole = held.t.trace_at(at);
-    assert_eq!(held.t.turn_count(), 2);
+    let whole = held.transcript.trace_at(at);
+    assert_eq!(held.transcript.turn_count(), 2);
     for (n, turn) in whole.turns.iter().enumerate() {
-        let alone = held.t.trace_turn_at(n, at).expect("a turn");
+        let alone = held.transcript.trace_turn_at(n, at).expect("a turn");
         assert_eq!(format!("{alone:?}"), format!("{turn:?}"), "turn {n}");
     }
-    assert!(held.t.trace_turn_at(2, at).is_none());
+    assert!(held.transcript.trace_turn_at(2, at).is_none());
 }
 
 /// A status says itself in the words a step says it.
@@ -176,7 +176,7 @@ fn a_thought_with_words_only_past_a_cut_marks_the_request_they_came_in() {
         "no thought is a stop: {walk:#?}"
     );
     assert_eq!(
-        held.t.request_thought(0, 2).as_deref(),
+        held.transcript.request_thought(0, 2).as_deref(),
         Some("  Now it has words."),
         "the block it carried on, whole"
     );

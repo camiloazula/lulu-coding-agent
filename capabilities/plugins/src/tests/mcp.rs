@@ -262,7 +262,11 @@ fn an_invalid_server_entry_is_skipped_and_reported_by_name() {
     write(&dir, "mcp.json", &mcp_json(&servers));
     let found = fixture.discover();
     let plugin = loaded(&found, Scope::Global, "mixed");
-    let accepted: Vec<String> = plugin.mcp_servers.iter().map(|s| s.name.clone()).collect();
+    let accepted: Vec<String> = plugin
+        .mcp_servers
+        .iter()
+        .map(|server| server.name.clone())
+        .collect();
     assert_eq!(accepted, ["good", "loopback", "localhost"]);
     let skipped: Vec<&str> = plugin
         .findings_on(Rung::Skipped)

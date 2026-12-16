@@ -186,13 +186,15 @@ impl Fixture {
     }
 }
 
-/// Build a [`Fixture`] whose bundle loads `maintainer` (if any), a workspace
+/// Build a [`Fixture`] whose bundle loads `maintainer_capability` (if any), a workspace
 /// root, and (when `with_memory`) the memory capability.
-async fn fixture(maintainer: Option<Arc<dyn Capability>>, with_memory: bool) -> Fixture {
+async fn fixture(maintainer_capability: Option<Arc<dyn Capability>>, with_memory: bool) -> Fixture {
     let workspace = WorkspaceGuard::new("compaction");
     let registry = Arc::new(capabilities_core::Registry::new());
-    if let Some(maintainer) = maintainer {
-        capabilities_core::register_capability(&registry, move |_cfg| maintainer.clone());
+    if let Some(maintainer_capability) = maintainer_capability {
+        capabilities_core::register_capability(&registry, move |_cfg| {
+            maintainer_capability.clone()
+        });
     }
     let workspace_root = workspace.path().to_path_buf();
     capabilities_core::register_capability(&registry, move |_cfg| {

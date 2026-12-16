@@ -5,8 +5,6 @@
 //! move, and so does whatever a capability registered after tool-search adds
 //! behind it (in `lulu`, the skills index), but nothing before it. This
 //! passes on `main` too: it pins the order, it is not a test of a change.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use super::dispatch_order::OrderCap;
 use super::*;
 
@@ -32,7 +30,11 @@ fn system_of(request: &CompletionRequest) -> String {
 }
 
 fn advertised(request: &CompletionRequest) -> Vec<&str> {
-    request.tools.iter().map(|t| t.name.as_str()).collect()
+    request
+        .tools
+        .iter()
+        .map(|tool| tool.name.as_str())
+        .collect()
 }
 
 #[tokio::test]
@@ -130,7 +132,7 @@ async fn a_hidden_tool_called_directly_runs_and_is_advertised_afterwards() {
     let results: Vec<String> = sent[1]
         .messages
         .iter()
-        .flat_map(|m| &m.parts)
+        .flat_map(|message| &message.parts)
         .filter_map(|part| match part {
             Part::ToolResult { content, .. } => Some(content.to_string()),
             _ => None,

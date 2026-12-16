@@ -107,7 +107,7 @@ fn tag_names(text: &str) -> std::collections::BTreeSet<String> {
         .map(|rest| {
             rest.trim_start_matches('/')
                 .chars()
-                .take_while(|c| c.is_ascii_lowercase() || *c == '_')
+                .take_while(|ch| ch.is_ascii_lowercase() || *ch == '_')
                 .collect::<String>()
         })
         .filter(|name| !name.is_empty())

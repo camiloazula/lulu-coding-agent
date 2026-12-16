@@ -1,6 +1,5 @@
 //! The structural searcher: patterns, the limit, files skipped, and polyglot searches.
 
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 use std::io::Write;
 use std::path::PathBuf;
@@ -11,8 +10,8 @@ fn write_file(dir: &Path, name: &str, body: &str) -> PathBuf {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).unwrap();
     }
-    let mut f = std::fs::File::create(&path).unwrap();
-    f.write_all(body.as_bytes()).unwrap();
+    let mut file = std::fs::File::create(&path).unwrap();
+    file.write_all(body.as_bytes()).unwrap();
     path
 }
 
@@ -32,12 +31,12 @@ fn helper() {}
 struct Foo {}
 ",
     );
-    let q = Query::new(Language::Rust, "fn $NAME($$$) { $$$ }").unwrap();
-    let outcome = search(&q, tmp.path(), &SearchOptions::default());
+    let query = Query::new(Language::Rust, "fn $NAME($$$) { $$$ }").unwrap();
+    let outcome = search(&query, tmp.path(), &SearchOptions::default());
     let names: Vec<&str> = outcome
         .hits
         .iter()
-        .filter_map(|h| h.captures.get("NAME").map(String::as_str))
+        .filter_map(|hit| hit.captures.get("NAME").map(String::as_str))
         .collect();
     assert!(names.contains(&"main"), "got {names:?}");
     assert!(names.contains(&"helper"), "got {names:?}");
@@ -52,8 +51,8 @@ fn matches_method_call_pattern() {
         "src/lib.rs",
         "pub fn run() { let x = foo.unwrap(); x.unwrap(); }\n",
     );
-    let q = Query::new(Language::Rust, "$X.unwrap()").unwrap();
-    let outcome = search(&q, tmp.path(), &SearchOptions::default());
+    let query = Query::new(Language::Rust, "$X.unwrap()").unwrap();
+    let outcome = search(&query, tmp.path(), &SearchOptions::default());
     assert_eq!(outcome.hits.len(), 2);
     assert_eq!(outcome.files_scanned, 1, "one .rs file was parsed");
 }
@@ -70,9 +69,9 @@ fn respects_limit_option() {
         body.push_str(&format!("fn f{i}() {{}}\n"));
     }
     write_file(tmp.path(), "src/lib.rs", &body);
-    let q = Query::new(Language::Rust, "fn $NAME($$$) { $$$ }").unwrap();
+    let query = Query::new(Language::Rust, "fn $NAME($$$) { $$$ }").unwrap();
     let outcome = search(
-        &q,
+        &query,
         tmp.path(),
         &SearchOptions {
             text_budget: 256,
@@ -87,9 +86,9 @@ fn respects_limit_option() {
 fn oversized_files_are_skipped() {
     let tmp = tempdir().unwrap();
     write_file(tmp.path(), "src/lib.rs", "fn helper() {}\n");
-    let q = Query::new(Language::Rust, "fn $NAME($$$) { $$$ }").unwrap();
+    let query = Query::new(Language::Rust, "fn $NAME($$$) { $$$ }").unwrap();
     let outcome = search(
-        &q,
+        &query,
         tmp.path(),
         &SearchOptions {
             text_budget: 256,
@@ -111,8 +110,8 @@ fn oversized_files_are_skipped() {
 fn unsupported_extensions_are_skipped() {
     let tmp = tempdir().unwrap();
     write_file(tmp.path(), "src/notes.md", "# notes\n");
-    let q = Query::new(Language::Rust, "fn $NAME($$$) { $$$ }").unwrap();
-    let outcome = search(&q, tmp.path(), &SearchOptions::default());
+    let query = Query::new(Language::Rust, "fn $NAME($$$) { $$$ }").unwrap();
+    let outcome = search(&query, tmp.path(), &SearchOptions::default());
     assert!(outcome.hits.is_empty());
     assert_eq!(
         outcome.files_scanned, 0,
@@ -130,12 +129,12 @@ fn unreadable_file_is_skipped_not_fatal() {
     let tmp = tempdir().unwrap();
     write_file(tmp.path(), "good.rs", "fn good() {}\n");
     std::fs::write(tmp.path().join("bad.rs"), [0xff, 0xfe, 0x00, 0x01]).unwrap();
-    let q = Query::new(Language::Rust, "fn $NAME($$$) { $$$ }").unwrap();
-    let outcome = search(&q, tmp.path(), &SearchOptions::default());
+    let query = Query::new(Language::Rust, "fn $NAME($$$) { $$$ }").unwrap();
+    let outcome = search(&query, tmp.path(), &SearchOptions::default());
     let names: Vec<&str> = outcome
         .hits
         .iter()
-        .filter_map(|h| h.captures.get("NAME").map(String::as_str))
+        .filter_map(|hit| hit.captures.get("NAME").map(String::as_str))
         .collect();
     assert!(names.contains(&"good"), "got {names:?}");
     // The unreadable file is filtered out before parsing, so only the
@@ -160,12 +159,12 @@ class Foo:
     pass
 ",
     );
-    let q = Query::new(Language::Python, "def $NAME($$$): $$$").unwrap();
-    let outcome = search(&q, tmp.path(), &SearchOptions::default());
+    let query = Query::new(Language::Python, "def $NAME($$$): $$$").unwrap();
+    let outcome = search(&query, tmp.path(), &SearchOptions::default());
     let names: Vec<&str> = outcome
         .hits
         .iter()
-        .filter_map(|h| h.captures.get("NAME").map(String::as_str))
+        .filter_map(|hit| hit.captures.get("NAME").map(String::as_str))
         .collect();
     assert!(names.contains(&"main"), "got {names:?}");
     assert!(names.contains(&"helper"), "got {names:?}");
@@ -180,12 +179,12 @@ fn polyglot_typescript_arrow_functions() {
         "src/app.ts",
         "const greet = (name: string) => `hi, ${name}`;\nconst add = (a: number, b: number) => a + b;\n",
     );
-    let q = Query::new(Language::TypeScript, "const $NAME = ($$$) => $$$").unwrap();
-    let outcome = search(&q, tmp.path(), &SearchOptions::default());
+    let query = Query::new(Language::TypeScript, "const $NAME = ($$$) => $$$").unwrap();
+    let outcome = search(&query, tmp.path(), &SearchOptions::default());
     let names: Vec<&str> = outcome
         .hits
         .iter()
-        .filter_map(|h| h.captures.get("NAME").map(String::as_str))
+        .filter_map(|hit| hit.captures.get("NAME").map(String::as_str))
         .collect();
     assert!(names.contains(&"greet"), "got {names:?}");
     assert!(names.contains(&"add"), "got {names:?}");
@@ -206,14 +205,14 @@ fn search_all_finds_polyglot_symbols_in_one_run() {
     let rust_names: Vec<&str> = outcomes[0]
         .hits
         .iter()
-        .filter_map(|h| h.captures.get("NAME").map(String::as_str))
+        .filter_map(|hit| hit.captures.get("NAME").map(String::as_str))
         .collect();
     assert!(rust_names.contains(&"rust_fn"), "got {rust_names:?}");
 
     let py_names: Vec<&str> = outcomes[1]
         .hits
         .iter()
-        .filter_map(|h| h.captures.get("NAME").map(String::as_str))
+        .filter_map(|hit| hit.captures.get("NAME").map(String::as_str))
         .collect();
     assert!(py_names.contains(&"py_fn"), "got {py_names:?}");
 }

@@ -28,11 +28,11 @@ fn global_with_an_unusable_project() -> Config {
     global
 }
 
-fn facts(folder: &Path, global: Config, merged: Config) -> StartFacts {
+fn facts(folder: &Path, global_cfg: Config, merged_cfg: Config) -> StartFacts {
     StartFacts {
         folder: folder.to_path_buf(),
-        global,
-        merged,
+        global: global_cfg,
+        merged: merged_cfg,
         key_notices: vec!["a key notice".to_string()],
         export_notice: Some("telemetry cannot export".to_string()),
     }

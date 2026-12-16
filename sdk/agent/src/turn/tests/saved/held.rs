@@ -79,8 +79,9 @@ fn a_held_call_is_recorded_beside_its_status_and_reads_back_held() {
     assert_eq!(body["schema"], super::super::super::trace::RECORD_SCHEMA);
 
     let back = replayed(&live, &turns, &rec.read());
-    let status = |t: &Held, id: &str| {
-        t.t.turn_view(0)
+    let status = |held: &Held, id: &str| {
+        held.transcript
+            .turn_view(0)
             .unwrap()
             .blocks
             .iter()
@@ -97,12 +98,12 @@ fn a_held_call_is_recorded_beside_its_status_and_reads_back_held() {
         crate::turn::ToolStatus::Held(crate::Held::Repeated)
     );
     assert_eq!(status(&back, "failed"), crate::turn::ToolStatus::Error);
-    let nodes = back.t.trace_at(back.at(end));
+    let nodes = back.transcript.trace_at(back.at(end));
     let node = |id: &str| {
         nodes.turns[0]
             .nodes
             .iter()
-            .find(|node| matches!(&node.kind, crate::turn::trace::NodeKind::Tool(f) if f.call.id == id))
+            .find(|node| matches!(&node.kind, crate::turn::trace::NodeKind::Tool(tool_node) if tool_node.call.id == id))
             .unwrap()
             .status
     };
@@ -128,7 +129,7 @@ fn a_record_without_the_held_field_still_loads() {
         }
     }
     let back = replayed(&live, &turns, &rec.read());
-    let view = back.t.turn_view(0).unwrap();
+    let view = back.transcript.turn_view(0).unwrap();
     let held = view
         .blocks
         .iter()
@@ -141,7 +142,7 @@ fn a_record_without_the_held_field_still_loads() {
         .unwrap();
     assert_eq!(held, crate::turn::ToolStatus::Error);
     assert_eq!(
-        back.t.trace_at(back.at(end)).turns[0]
+        back.transcript.trace_at(back.at(end)).turns[0]
             .nodes
             .iter()
             .filter(|node| node.status == crate::turn::trace::NodeStatus::Failed)
@@ -189,7 +190,10 @@ fn a_record_with_a_kind_of_hold_this_build_does_not_know_still_loads() {
     }
     assert!(rec.read().held_calls().is_empty());
     let back = replayed(&live, &turns, &rec.read());
-    let view = back.t.turn_view(0).expect("the turn is read, not dropped");
+    let view = back
+        .transcript
+        .turn_view(0)
+        .expect("the turn is read, not dropped");
     let statuses: Vec<_> = view
         .blocks
         .iter()
@@ -207,7 +211,7 @@ fn a_record_with_a_kind_of_hold_this_build_does_not_know_still_loads() {
             ("failed".to_string(), crate::turn::ToolStatus::Error)
         ]
     );
-    let failed = back.t.trace_at(back.at(end)).turns[0]
+    let failed = back.transcript.trace_at(back.at(end)).turns[0]
         .nodes
         .iter()
         .filter(|node| node.status == crate::turn::trace::NodeStatus::Failed)
@@ -236,7 +240,7 @@ fn a_recorded_turn_without_a_footer_keeps_its_end() {
         },
     );
     held.on(0, &idle());
-    held.t.push(Block::ToolCall {
+    held.transcript.push(Block::ToolCall {
         call_id: "local-command-1".to_string(),
         name: crate::turn::LOCAL_RUN.to_string(),
         label: crate::commands::shell::local_run_label("git status"),
@@ -250,7 +254,7 @@ fn a_recorded_turn_without_a_footer_keeps_its_end() {
 
     let back = replayed(&held, &[("read it", "ok")], &rec.read());
     for (what, held) in [("live", &held), ("read back", &back)] {
-        let turns = held.t.turns();
+        let turns = held.transcript.turns();
         let view = &turns[0];
         assert!(
             !view

@@ -1,4 +1,3 @@
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 use model::{BackendProtocol, ProviderName};
 use secrecy::ExposeSecret;
@@ -109,10 +108,10 @@ fn model_settings_lookup_hit_and_default() {
                             max_tokens: 2048\n        \
                             context_window: 8192\n";
     let cfg: Config = serde_yaml::from_str(yaml).expect("nested model config parses");
-    let s = cfg.model_settings(&"openai:llama3".parse().unwrap());
-    assert_eq!(s.temperature, Some(0.1));
-    assert_eq!(s.max_tokens, Some(2048));
-    assert_eq!(s.context_window, Some(8192));
+    let settings = cfg.model_settings(&"openai:llama3".parse().unwrap());
+    assert_eq!(settings.temperature, Some(0.1));
+    assert_eq!(settings.max_tokens, Some(2048));
+    assert_eq!(settings.context_window, Some(8192));
     // Miss: an unconfigured model id returns an empty bag (no hidden defaults).
     assert!(cfg
         .model_settings(&"anthropic:claude".parse().unwrap())
@@ -639,7 +638,7 @@ fn effort_is_stored_per_provider_name() {
     // The legacy key is exactly where older configs kept it.
     assert_eq!(
         cfg.capability_config_value("thinking", "openai")
-            .and_then(|v| v.as_str()),
+            .and_then(|value| value.as_str()),
         Some("medium")
     );
 }

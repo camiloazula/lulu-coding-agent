@@ -1,6 +1,5 @@
 //! Tests of `build_bundle` and `AgentBundle`, one file per topic.
 
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 
 use super::build::{

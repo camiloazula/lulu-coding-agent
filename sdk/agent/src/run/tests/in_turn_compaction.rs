@@ -1,8 +1,6 @@
 //! Compaction inside a turn: a request that would be
 //! refused "context full", whose carried conversation is the larger part,
 //! has the saved conversation compacted once and is sent.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use std::sync::Arc;
 
 use capabilities_core::{
@@ -268,10 +266,12 @@ async fn run_turn_with(
         error: last_error,
         incomplete,
         endings,
-        passes: maintainer
-            .as_ref()
-            .map_or_else(Vec::new, |m| m.passes.lock().unwrap().clone()),
-        profiles: maintainer.map_or_else(Vec::new, |m| m.profiles.lock().unwrap().clone()),
+        passes: maintainer.as_ref().map_or_else(Vec::new, |compactor| {
+            compactor.passes.lock().unwrap().clone()
+        }),
+        profiles: maintainer.map_or_else(Vec::new, |compactor| {
+            compactor.profiles.lock().unwrap().clone()
+        }),
         last_sent,
         last_results,
         requests_sent,

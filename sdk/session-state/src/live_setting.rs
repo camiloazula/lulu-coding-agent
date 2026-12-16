@@ -86,7 +86,6 @@ impl LiveSetting {
 
 #[cfg(test)]
 mod tests {
-    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
 
     fn mode(default: &'static str) -> LiveSetting {
@@ -107,17 +106,17 @@ mod tests {
 
     #[test]
     fn a_session_reads_its_own_value_or_the_default() {
-        let (a, b) = (SessionState::new(), SessionState::new());
+        let (first, second) = (SessionState::new(), SessionState::new());
         let setting = mode("manual");
-        a.set_live_setting("mode", "bypass");
-        assert_eq!(setting.current(&a), "bypass");
+        first.set_live_setting("mode", "bypass");
+        assert_eq!(setting.current(&first), "bypass");
         assert_eq!(
-            setting.current(&b),
+            setting.current(&second),
             "manual",
             "another session is untouched"
         );
         assert_eq!(
-            mode("auto").current(&b),
+            mode("auto").current(&second),
             "auto",
             "the default is the configured one"
         );

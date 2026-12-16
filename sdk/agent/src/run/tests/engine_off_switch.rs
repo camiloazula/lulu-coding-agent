@@ -3,8 +3,6 @@
 //! off switch where the engine's profile records one (oMLX; the documented
 //! local engines write theirs in `providers`' own tests), and today's request
 //! elsewhere.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use model::{BackendProtocol, Engine, EngineChoice};
@@ -74,7 +72,7 @@ pub(super) async fn serve(replies: Vec<&'static str>) -> (String, mpsc::Unbounde
                     break None;
                 }
                 raw.extend_from_slice(&buf[..n]);
-                let Some(end) = raw.windows(4).position(|w| w == b"\r\n\r\n") else {
+                let Some(end) = raw.windows(4).position(|window| window == b"\r\n\r\n") else {
                     continue;
                 };
                 let head = String::from_utf8_lossy(&raw[..end]).to_ascii_lowercase();

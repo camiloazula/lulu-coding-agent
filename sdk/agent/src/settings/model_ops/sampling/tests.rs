@@ -1,38 +1,37 @@
 //! The sampling settings: commit, clear, automatic, refusals, and a project's values.
 
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 
 #[test]
 fn commit_parses_sets_and_clears() {
-    let mut s = ModelSettings::default();
-    assert!(SamplingField::Temperature.commit(&mut s, "0.2"));
-    assert_eq!(s.temperature, Some(0.2));
-    assert!(SamplingField::MaxTokens.commit(&mut s, "2048"));
-    assert_eq!(s.max_tokens, Some(2048));
+    let mut settings = ModelSettings::default();
+    assert!(SamplingField::Temperature.commit(&mut settings, "0.2"));
+    assert_eq!(settings.temperature, Some(0.2));
+    assert!(SamplingField::MaxTokens.commit(&mut settings, "2048"));
+    assert_eq!(settings.max_tokens, Some(2048));
     // Empty clears to None.
-    assert!(SamplingField::Temperature.commit(&mut s, ""));
-    assert_eq!(s.temperature, None);
+    assert!(SamplingField::Temperature.commit(&mut settings, ""));
+    assert_eq!(settings.temperature, None);
     // Unparseable leaves the value untouched and reports "no change".
-    s.top_k = Some(40);
-    assert!(!SamplingField::TopK.commit(&mut s, "abc"));
-    assert_eq!(s.top_k, Some(40));
+    settings.top_k = Some(40);
+    assert!(!SamplingField::TopK.commit(&mut settings, "abc"));
+    assert_eq!(settings.top_k, Some(40));
 }
 
 #[test]
 fn stop_sequences_round_trip_and_clear() {
-    let mut s = ModelSettings::default();
-    assert!(SamplingField::StopSequences.commit(&mut s, "END, STOP ,, done"));
+    let mut settings = ModelSettings::default();
+    assert!(SamplingField::StopSequences.commit(&mut settings, "END, STOP ,, done"));
     assert_eq!(
-        s.stop_sequences,
+        settings.stop_sequences,
         Some(vec!["END".into(), "STOP".into(), "done".into()])
     );
     assert_eq!(
-        SamplingField::StopSequences.stored(&s).as_deref(),
+        SamplingField::StopSequences.stored(&settings).as_deref(),
         Some("END, STOP, done")
     );
-    assert!(SamplingField::StopSequences.commit(&mut s, "   "));
-    assert_eq!(s.stop_sequences, None);
+    assert!(SamplingField::StopSequences.commit(&mut settings, "   "));
+    assert_eq!(settings.stop_sequences, None);
 }
 
 fn local_with(settings: ModelSettings) -> (Config, ModelRef) {
@@ -65,12 +64,12 @@ fn automatic_blanks_only_the_field_it_is_asked_about() {
     // The window is blank in the window's own answer, and not in the others'.
     let window = automatic(&model, &cfg, SamplingField::ContextWindow);
     assert_ne!(
-        window.limits.window.map(|w| w.source),
+        window.limits.window.map(|limit| limit.source),
         Some(LimitSource::Configured)
     );
     let reply = automatic(&model, &cfg, SamplingField::MaxTokens);
     assert_eq!(
-        reply.limits.window.map(|w| w.tokens),
+        reply.limits.window.map(|limit| limit.tokens),
         Some(262_144),
         "the set window stays"
     );
@@ -262,7 +261,7 @@ fn what_a_project_may_set_is_read_from_its_file() {
 
 #[test]
 fn integer_field_rejects_float() {
-    let mut s = ModelSettings::default();
-    assert!(!SamplingField::MaxTokens.commit(&mut s, "0.5"));
-    assert_eq!(s.max_tokens, None);
+    let mut settings = ModelSettings::default();
+    assert!(!SamplingField::MaxTokens.commit(&mut settings, "0.5"));
+    assert_eq!(settings.max_tokens, None);
 }

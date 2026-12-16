@@ -1,6 +1,5 @@
 //! A held call: its kind, each kind's notice, a guide hold's files, and the bounded texts.
 
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 
 #[test]
@@ -81,7 +80,7 @@ fn the_texts_a_process_keeps_are_bounded() {
     let long = "é".repeat(500);
     let kept = Kept::new();
     let text = kept.keep(&long, 3);
-    assert!(text.len() <= GuideFiles::LONGEST && text.chars().all(|c| c == 'é'));
+    assert!(text.len() <= GuideFiles::LONGEST && text.chars().all(|ch| ch == 'é'));
     assert_eq!(kept.keep("a/AGENTS.md", 3), "a/AGENTS.md");
     assert_eq!(kept.keep("b/AGENTS.md", 3), "b/AGENTS.md");
     // Past the bound a new text is none, a kept one is still itself.

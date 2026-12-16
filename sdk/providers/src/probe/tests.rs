@@ -1,7 +1,5 @@
 //! The probe against loopback servers: what it sends, to whom, and the words
 //! it answers with.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -146,7 +144,9 @@ async fn a_keyless_probe_sends_no_credential() {
         .await
         .unwrap();
     assert_eq!(ids, vec!["m0".to_string()]);
-    assert!(drain(&mut rx).iter().all(|r| credentials(r).is_empty()));
+    assert!(drain(&mut rx)
+        .iter()
+        .all(|reading| credentials(reading).is_empty()));
 }
 
 #[tokio::test]

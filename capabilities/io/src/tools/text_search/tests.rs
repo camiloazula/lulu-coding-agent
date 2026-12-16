@@ -1,5 +1,4 @@
 //! The text search's tests: limits, remedies, hints, test markers, worktrees and projects.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 use serde_json::{json, Value};
 use std::path::Path;
@@ -201,7 +200,9 @@ fn a_capped_search_names_where_the_rest_is() {
     );
 
     // More places than fit: the first few, and how many are left.
-    let many: Vec<(String, usize)> = (0..9).map(|d| (format!("d{d}/f.rs"), 50)).collect();
+    let many: Vec<(String, usize)> = (0..9)
+        .map(|directory| (format!("d{directory}/f.rs"), 50))
+        .collect();
     let next = narrow_next(200, 450, &many, &at_root);
     assert_eq!(next.matches("` (50)").count(), MAX_NARROW_PLACES, "{next}");
     assert!(next.contains(", and 3 more"), "{next}");
@@ -470,7 +471,7 @@ fn hits_are_annotated_with_in_test() {
     let text = std::fs::read_to_string(root.join(rel)).unwrap();
     let cfg = text
         .lines()
-        .position(|l| l.trim_start().starts_with("#[cfg(test)]"))
+        .position(|source_line| source_line.trim_start().starts_with("#[cfg(test)]"))
         .map(|i| i + 1)
         .expect("format.rs has a #[cfg(test)] module");
 

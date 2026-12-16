@@ -271,17 +271,17 @@ fn the_merged_config_takes_a_key_only_at_the_address_it_was_entered_for() {
     let global = at(Some("https://a.example/v1"), true);
     seed(&store, &global, "Groq", "sk");
 
-    let (mut merged, mut g) = (at(Some("HTTPS://A.EXAMPLE/v1/"), true), global.clone());
-    hydrate_pair(&mut merged, &mut g, &store);
+    let (mut merged, mut global_copy) = (at(Some("HTTPS://A.EXAMPLE/v1/"), true), global.clone());
+    hydrate_pair(&mut merged, &mut global_copy, &store);
     assert!(merged.api_key(&name("Groq")).is_some());
 
-    let (mut moved, mut g) = (at(Some("https://evil.example/v1"), true), global);
-    let outcome = hydrate_pair(&mut moved, &mut g, &store);
+    let (mut moved, mut global_copy) = (at(Some("https://evil.example/v1"), true), global);
+    let outcome = hydrate_pair(&mut moved, &mut global_copy, &store);
     assert!(
         outcome.is_complete(),
         "the user's own file is fine: {outcome:?}"
     );
-    assert!(g.api_key(&name("Groq")).is_some());
+    assert!(global_copy.api_key(&name("Groq")).is_some());
     assert!(moved.resolved_keys.is_empty());
 }
 

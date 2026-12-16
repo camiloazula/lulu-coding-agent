@@ -33,8 +33,8 @@ fn config(projects: Vec<ProjectConfig>) -> Config {
     }
 }
 
-fn show(config: &mut Config, cwd: &Path, in_effect: &[PathBuf]) -> String {
-    match run(config, cwd, in_effect, None, ProjectRequest::Show) {
+fn show(cfg: &mut Config, cwd: &Path, in_effect: &[PathBuf]) -> String {
+    match run(cfg, cwd, in_effect, None, ProjectRequest::Show) {
         ProjectAnswer::Show(words) => words,
         other => panic!("{other:?}"),
     }

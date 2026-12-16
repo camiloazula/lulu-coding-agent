@@ -27,7 +27,7 @@ impl Model for NoModel {
 
     async fn complete(
         &self,
-        _req: CompletionRequest,
+        _request: CompletionRequest,
     ) -> Result<model::CompletionResponse, model::ModelError> {
         Err(model::ModelError::stream(
             model::StreamErrorKind::Provider,
@@ -36,7 +36,7 @@ impl Model for NoModel {
         ))
     }
 
-    fn stream(&self, _req: CompletionRequest) -> model::BoxStream {
+    fn stream(&self, _request: CompletionRequest) -> model::BoxStream {
         Box::pin(futures::stream::empty())
     }
 }

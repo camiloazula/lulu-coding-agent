@@ -14,7 +14,11 @@ async fn the_re_ask_keeps_the_tool_choice() {
     ])
     .await;
     assert_eq!(run.result.end, RunEnd::Output("alpha-marker".into()));
-    let choices: Vec<_> = run.requests.iter().map(|r| r.tool_choice).collect();
+    let choices: Vec<_> = run
+        .requests
+        .iter()
+        .map(|request| request.tool_choice)
+        .collect();
     assert_eq!(
         choices,
         [ToolChoice::Auto, ToolChoice::Required, ToolChoice::Required],

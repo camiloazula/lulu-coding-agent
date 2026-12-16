@@ -3,13 +3,13 @@
 use super::*;
 
 fn listed(off: bool, capability: bool) -> EngineProfile {
-    use model::Fact::Documented as D;
+    use model::Fact::Documented;
     let mut profile = EngineProfile::UNKNOWN;
     profile.thinking = model::ThinkingControl {
-        off: D(off),
-        token_limit: D(capability),
-        effort: D(true),
-        toggle: D(off),
+        off: Documented(off),
+        token_limit: Documented(capability),
+        effort: Documented(true),
+        toggle: Documented(off),
     };
     profile
 }
@@ -306,13 +306,13 @@ fn ollama_writes_what_the_models_show_says_it_takes() {
 /// (or a list not read) is the engine's unknown row.
 #[test]
 fn a_models_profile_carries_its_own_list_entry() {
-    use model::Fact::Documented as D;
+    use model::Fact::Documented;
     let endpoint = "http://profile-for.test/messages";
     let control = |off| model::ThinkingControl {
-        off: D(off),
-        token_limit: D(off),
-        effort: D(true),
-        toggle: D(off),
+        off: Documented(off),
+        token_limit: Documented(off),
+        effort: Documented(true),
+        toggle: Documented(off),
     };
     crate::engine::listed_thinking::remember(
         BackendProtocol::Anthropic,
@@ -335,9 +335,9 @@ fn a_models_profile_carries_its_own_list_entry() {
         )
     };
     assert!(profile("takes").thinking.has_off_switch());
-    assert_eq!(profile("takes").thinking.token_limit, D(true));
+    assert_eq!(profile("takes").thinking.token_limit, Documented(true));
     assert!(!profile("refuses").thinking.has_off_switch());
-    assert_eq!(profile("refuses").thinking.token_limit, D(false));
+    assert_eq!(profile("refuses").thinking.token_limit, Documented(false));
     assert_eq!(
         profile("unlisted"),
         profile_on(BackendProtocol::Anthropic, Engine::Anthropic)

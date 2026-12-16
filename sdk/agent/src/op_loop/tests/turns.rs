@@ -1,5 +1,3 @@
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use super::*;
 use model::ProviderName;
 
@@ -553,24 +551,24 @@ async fn interleaved_sessions_keep_separate_transcripts() {
     let workspace = WorkspaceGuard::new("interleaved");
     let (agent, store) = workspace.agent_with_memory("an answer", 128_000);
     let (op_tx, mut event_rx, agent_task) = agent.start();
-    let a = reserve(&op_tx, workspace.path()).await;
-    let b = reserve(&op_tx, workspace.path()).await;
-    chat_until_idle(&op_tx, &mut event_rx, &a, "a one").await;
-    chat_until_idle(&op_tx, &mut event_rx, &b, "b one").await;
-    chat_until_idle(&op_tx, &mut event_rx, &a, "a two").await;
+    let first = reserve(&op_tx, workspace.path()).await;
+    let second = reserve(&op_tx, workspace.path()).await;
+    chat_until_idle(&op_tx, &mut event_rx, &first, "a one").await;
+    chat_until_idle(&op_tx, &mut event_rx, &second, "b one").await;
+    chat_until_idle(&op_tx, &mut event_rx, &first, "a two").await;
 
     let in_a: Vec<String> = store
-        .load_transcript(&a)
+        .load_transcript(&first)
         .await
         .unwrap()
         .iter()
         .map(Message::text_content)
         .collect();
     assert_eq!(in_a, ["a one", "an answer", "a two", "an answer"]);
-    let in_b = store.load_transcript(&b).await.unwrap();
+    let in_b = store.load_transcript(&second).await.unwrap();
     assert_eq!(in_b.len(), 2);
     assert_eq!(in_b[0].text_content(), "b one");
-    assert_eq!(in_b[0].conversation_id.as_deref(), Some(b.as_str()));
+    assert_eq!(in_b[0].conversation_id.as_deref(), Some(second.as_str()));
     agent_task.request_shutdown();
     agent_task.await.unwrap();
 }

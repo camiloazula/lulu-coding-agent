@@ -31,9 +31,9 @@ async fn before_finish_bounces_fabricated_change() {
         OutputVerdict::Retry(_)
     ));
     // once a write is recorded, the same claim is accepted
-    let mut r = r#"{"code":"ok"}"#.to_string();
+    let mut result = r#"{"code":"ok"}"#.to_string();
     capability
-        .after_tool(&ctx, "write", &json!({"path": "x.rs"}), &mut r)
+        .after_tool(&ctx, "write", &json!({"path": "x.rs"}), &mut result)
         .await;
     assert!(matches!(
         capability
@@ -94,9 +94,9 @@ async fn before_finish_bounces_unverified_success() {
         OutputVerdict::Retry(_)
     ));
     // a failing test recorded → re-injects the diagnostic
-    let mut r = r#"{"code":"ok","data":{"exit":1,"output":"FAILED: 1 test"}}"#.to_string();
+    let mut result = r#"{"code":"ok","data":{"exit":1,"output":"FAILED: 1 test"}}"#.to_string();
     capability
-        .after_tool(&ctx, "bash", &json!({"command": "cargo test"}), &mut r)
+        .after_tool(&ctx, "bash", &json!({"command": "cargo test"}), &mut result)
         .await;
     match capability.before_finish(&ctx, "All tests pass now.").await {
         OutputVerdict::Retry(message) => assert!(message.contains("FAILED: 1 test")),

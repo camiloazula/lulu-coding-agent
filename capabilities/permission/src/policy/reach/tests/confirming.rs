@@ -375,7 +375,7 @@ fn a_pattern_with_too_many_parts_asks_without_overflowing() {
     let dots = format!("cat *{}/x", "/.".repeat(20_000));
     let just_under = format!("cat src/{}x.rs", "*/".repeat(MAX_PARTS - 2));
     assert_eq!(
-        segments_of(&"*/".repeat(MAX_PARTS)).map(|s| s.len()),
+        segments_of(&"*/".repeat(MAX_PARTS)).map(|segment| segment.len()),
         Some(MAX_PARTS)
     );
     assert_eq!(segments_of(&"*/".repeat(MAX_PARTS + 1)), None);

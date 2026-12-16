@@ -1,5 +1,4 @@
 //! The repo map's tests: languages, limits, the budget and its folds, and projects.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 use serde_json::Value;
 use std::path::Path;
@@ -109,7 +108,14 @@ fn blank_language_names_behave_like_an_empty_list() {
     let tmp = tempfile::tempdir().unwrap();
     std::fs::write(tmp.path().join("a.rs"), "pub fn one() {}\n").unwrap();
     let workspace = vec![tmp.path().to_path_buf()];
-    let names = |v: &[&str]| Some(v.iter().map(|s| (*s).to_string()).collect::<Vec<_>>());
+    let names = |listed: &[&str]| {
+        Some(
+            listed
+                .iter()
+                .map(|symbol| (*symbol).to_string())
+                .collect::<Vec<_>>(),
+        )
+    };
 
     for blank in [&[""][..], &["  "], &["", " \t"]] {
         let response = run_repo_map(&workspace, None, names(blank), None);
@@ -141,7 +147,14 @@ fn only_unknown_languages_are_an_error_that_lists_the_names() {
     let tmp = tempfile::tempdir().unwrap();
     std::fs::write(tmp.path().join("a.rs"), "pub fn one() {}\n").unwrap();
     let workspace = vec![tmp.path().to_path_buf()];
-    let names = |v: &[&str]| Some(v.iter().map(|s| (*s).to_string()).collect::<Vec<_>>());
+    let names = |listed: &[&str]| {
+        Some(
+            listed
+                .iter()
+                .map(|symbol| (*symbol).to_string())
+                .collect::<Vec<_>>(),
+        )
+    };
 
     let response = run_repo_map(&workspace, None, names(&["klingon", "elvish"]), None);
     assert_eq!(response.code, capabilities_core::ToolCode::Error);
@@ -252,10 +265,10 @@ fn at_root() -> ResultPaths {
 fn scan(dirs: &[&str], files: usize, symbols: usize) -> Vec<FileSymbols> {
     dirs.iter()
         .flat_map(|dir| {
-            (0..files).map(move |f| FileSymbols {
-                file: format!("{dir}/file_{f}.rs"),
+            (0..files).map(move |index| FileSymbols {
+                file: format!("{dir}/file_{index}.rs"),
                 symbols: (0..symbols)
-                    .map(|s| (format!("symbol_{s}"), s + 1))
+                    .map(|symbol| (format!("symbol_{symbol}"), symbol + 1))
                     .collect(),
             })
         })
@@ -421,7 +434,7 @@ fn the_folded_summary_keeps_its_instruction_within_the_cut() {
 #[test]
 fn a_capped_maps_summary_is_facts_and_its_next_says_what_to_do() {
     let tmp = tempfile::tempdir().unwrap();
-    let files: Vec<String> = (0..40).map(|f| format!("only/file_{f}.rs")).collect();
+    let files: Vec<String> = (0..40).map(|file| format!("only/file_{file}.rs")).collect();
     let refs: Vec<&str> = files.iter().map(String::as_str).collect();
     write_rust_files(tmp.path(), &refs, 40);
     let out = map_of(tmp.path(), None);
@@ -457,7 +470,7 @@ fn a_capped_maps_summary_is_facts_and_its_next_says_what_to_do() {
 #[test]
 fn a_digest_too_wide_at_two_levels_folds_to_one() {
     let dirs: Vec<String> = (0..10)
-        .flat_map(|d| (0..600).map(move |s| format!("d{d}/s{s}")))
+        .flat_map(|directory| (0..600).map(move |symbol| format!("d{directory}/s{symbol}")))
         .collect();
     let refs: Vec<&str> = dirs.iter().map(String::as_str).collect();
     let fitted = fit_to_budget(&scan(&refs, 1, 1), &at_root());
@@ -484,7 +497,7 @@ fn a_single_directory_too_large_to_list_is_cut_at_a_row() {
     assert!(rows.iter().all(|row| row.ends_with("symbol_39:40")));
 
     let tmp = tempfile::tempdir().unwrap();
-    let files: Vec<String> = (0..40).map(|f| format!("only/file_{f}.rs")).collect();
+    let files: Vec<String> = (0..40).map(|file| format!("only/file_{file}.rs")).collect();
     let refs: Vec<&str> = files.iter().map(String::as_str).collect();
     write_rust_files(tmp.path(), &refs, 40);
     let out = map_of(tmp.path(), None);
@@ -523,7 +536,7 @@ fn dir_scan(dir: &str, names: &[&str], symbols: usize) -> Vec<FileSymbols> {
         .map(|name| FileSymbols {
             file: format!("{dir}/{name}"),
             symbols: (0..symbols)
-                .map(|s| (format!("symbol_{s}"), s + 1))
+                .map(|symbol| (format!("symbol_{symbol}"), symbol + 1))
                 .collect(),
         })
         .collect()
@@ -648,7 +661,7 @@ fn a_folded_map_carries_its_file_names_in_the_result() {
 #[test]
 fn a_digest_too_wide_at_one_level_is_cut_at_a_row() {
     let dirs: Vec<String> = (0..2000)
-        .map(|d| format!("top_level_directory_{d}"))
+        .map(|directory| format!("top_level_directory_{directory}"))
         .collect();
     let refs: Vec<&str> = dirs.iter().map(String::as_str).collect();
     let fitted = fit_to_budget(&scan(&refs, 1, 1), &at_root());

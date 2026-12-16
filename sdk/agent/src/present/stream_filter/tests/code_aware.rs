@@ -2,8 +2,6 @@
 //! final answer: markup in a fenced block or an inline span is a quote and
 //! passes, a mention that never closes takes nothing with it, and none of it
 //! depends on where the stream was cut into pieces.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use super::*;
 use capabilities_core::TURN_MARKER_TAGS;
 
@@ -25,12 +23,16 @@ fn shown(text: &str) -> String {
         .chain([text.len()])
         .collect();
     for &first in &cuts {
-        let (a, rest) = text.split_at(first);
-        assert_eq!(streamed(&[a, rest]), expected, "cut at {first} of {text:?}");
+        let (head, rest) = text.split_at(first);
+        assert_eq!(
+            streamed(&[head, rest]),
+            expected,
+            "cut at {first} of {text:?}"
+        );
         for &second in cuts.iter().filter(|second| **second >= first) {
-            let (b, c) = rest.split_at(second - first);
+            let (middle, tail) = rest.split_at(second - first);
             assert_eq!(
-                streamed(&[a, b, c]),
+                streamed(&[head, middle, tail]),
                 expected,
                 "cut at {first} and {second} of {text:?}"
             );
@@ -133,34 +135,34 @@ fn a_stray_backtick_protects_nothing() {
 
 #[test]
 fn the_text_after_a_stray_backtick_is_not_held_until_the_stream_ends() {
-    let mut f = StreamFilter::new();
+    let mut filter = StreamFilter::new();
     // No tag in sight: it streams.
-    assert_eq!(f.push("It's a ` mark and "), "It's a ` mark and ");
+    assert_eq!(filter.push("It's a ` mark and "), "It's a ` mark and ");
     // A tag may be a quote or markup: held until the span is settled.
-    assert_eq!(f.push("<thinking>x</thinking> "), "");
+    assert_eq!(filter.push("<thinking>x</thinking> "), "");
     // The paragraph ends: it was markup, and the held text is let go.
-    assert_eq!(f.push("more\n\nnext"), " more\n\nnext");
+    assert_eq!(filter.push("more\n\nnext"), " more\n\nnext");
 }
 
 #[test]
 fn a_span_closing_in_a_later_piece_keeps_what_it_held() {
-    let mut f = StreamFilter::new();
+    let mut filter = StreamFilter::new();
     // The run of backticks may grow with the next piece.
-    assert_eq!(f.push("Use `"), "Use ");
-    assert_eq!(f.push("<think"), "`");
-    assert_eq!(f.push("ing> to"), "");
-    assert_eq!(f.push(" think` ok"), "<thinking> to think` ok");
+    assert_eq!(filter.push("Use `"), "Use ");
+    assert_eq!(filter.push("<think"), "`");
+    assert_eq!(filter.push("ing> to"), "");
+    assert_eq!(filter.push(" think` ok"), "<thinking> to think` ok");
 }
 
 #[test]
 fn an_unclosed_mention_takes_nothing_with_it() {
-    let mut f = StreamFilter::new();
+    let mut filter = StreamFilter::new();
     // Held, for it may open a block; let go minus the tag at the end.
     assert_eq!(
-        f.push("Models write <thinking> in text, and the reply goes on."),
+        filter.push("Models write <thinking> in text, and the reply goes on."),
         "Models write "
     );
-    assert_eq!(f.flush(), " in text, and the reply goes on.");
+    assert_eq!(filter.flush(), " in text, and the reply goes on.");
 
     for tag in ["thinking", "reasoning", "tool_call", "function"] {
         let text = format!("Before <{tag}> and after, with `code` too.");
@@ -222,16 +224,16 @@ fn a_closing_tag_in_a_span_inside_a_block_does_not_end_it() {
 
 #[test]
 fn a_block_that_outgrows_its_cap_is_a_mention() {
-    let mut f = StreamFilter::new();
-    assert_eq!(f.push("start <thinking>"), "start ");
+    let mut filter = StreamFilter::new();
+    assert_eq!(filter.push("start <thinking>"), "start ");
     let long = "x".repeat(MAX_HELD_LEN + 10);
     // Past the cap the held text goes out without its opening tag, and the
     // stream is live again.
-    assert_eq!(f.push(&long), long);
-    assert_eq!(f.push(" and on"), " and on");
+    assert_eq!(filter.push(&long), long);
+    assert_eq!(filter.push(" and on"), " and on");
     // A block opening now is hidden alone, its text shown.
-    assert_eq!(f.push("<thinking>y</thinking>z"), "yz");
-    assert!(f.had_leaked);
+    assert_eq!(filter.push("<thinking>y</thinking>z"), "yz");
+    assert!(filter.had_leaked);
 }
 
 #[test]
@@ -294,23 +296,23 @@ fn text_with_multibyte_characters_around_markup_is_cut_cleanly() {
 
 #[test]
 fn what_was_hidden_is_flagged() {
-    let mut f = StreamFilter::new();
-    let _ = f.push("a `<thinking>` b\n```\n<tool_call>\n```\n");
-    let _ = f.flush();
-    assert!(!f.had_leaked, "quotes are no leak");
+    let mut filter = StreamFilter::new();
+    let _ = filter.push("a `<thinking>` b\n```\n<tool_call>\n```\n");
+    let _ = filter.flush();
+    assert!(!filter.had_leaked, "quotes are no leak");
 
-    let mut f = StreamFilter::new();
-    let _ = f.push("a <thinking>x</thinking> b");
-    assert!(f.had_leaked);
+    let mut filter = StreamFilter::new();
+    let _ = filter.push("a <thinking>x</thinking> b");
+    assert!(filter.had_leaked);
 }
 
 #[test]
 fn fence_state_does_not_survive_a_flush() {
-    let mut f = StreamFilter::new();
-    assert_eq!(f.push("```\n<thinking>"), "```\n<thinking>");
-    assert_eq!(f.flush(), "");
+    let mut filter = StreamFilter::new();
+    assert_eq!(filter.push("```\n<thinking>"), "```\n<thinking>");
+    assert_eq!(filter.flush(), "");
     // A new response starts as prose.
-    assert_eq!(f.push("<thinking>x</thinking>y"), "y");
+    assert_eq!(filter.push("<thinking>x</thinking>y"), "y");
 }
 
 #[test]
@@ -318,12 +320,12 @@ fn a_long_reply_with_many_blocks_is_read_in_one_pass() {
     let unit = "word `<tool_call>` more\n```\n<thinking>\n```\n<thinking>x</thinking>";
     let text = unit.repeat(2000);
     let expected = "word `<tool_call>` more\n```\n<thinking>\n```\n".repeat(2000);
-    let mut f = StreamFilter::new();
+    let mut filter = StreamFilter::new();
     let mut shown = String::new();
     for piece in text.as_bytes().chunks(7) {
-        shown.push_str(&f.push(std::str::from_utf8(piece).expect("ascii")));
+        shown.push_str(&filter.push(std::str::from_utf8(piece).expect("ascii")));
     }
-    shown.push_str(&f.flush());
+    shown.push_str(&filter.flush());
     assert_eq!(shown, expected);
 }
 

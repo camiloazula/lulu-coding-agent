@@ -1,6 +1,4 @@
 //! What the detail view shows of each kind of step, and how it is searched.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use serde_json::{json, Value};
 
 use super::*;
@@ -27,7 +25,10 @@ fn texts(content: &Content) -> Vec<String> {
 
 fn pieces(content: Content) -> Vec<(String, PieceTone)> {
     match content {
-        Content::Pieces(pieces) => pieces.into_iter().map(|p| (p.text, p.tone)).collect(),
+        Content::Pieces(pieces) => pieces
+            .into_iter()
+            .map(|piece| (piece.text, piece.tone))
+            .collect(),
         other => panic!("not pieces: {other:?}"),
     }
 }

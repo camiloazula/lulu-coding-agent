@@ -66,10 +66,14 @@ fn overlay_field_merges_same_model_settings() {
         },
     );
     let merged = merge(base, overlay);
-    let s = merged.model_settings(&"openai:a".parse().unwrap());
-    assert_eq!(s.top_p, Some(0.9), "overlay field applied");
-    assert_eq!(s.temperature, Some(0.5), "base temperature preserved");
-    assert_eq!(s.max_tokens, Some(100), "base max_tokens preserved");
+    let settings = merged.model_settings(&"openai:a".parse().unwrap());
+    assert_eq!(settings.top_p, Some(0.9), "overlay field applied");
+    assert_eq!(
+        settings.temperature,
+        Some(0.5),
+        "base temperature preserved"
+    );
+    assert_eq!(settings.max_tokens, Some(100), "base max_tokens preserved");
 }
 
 #[test]
@@ -441,8 +445,8 @@ fn repeated_saves_do_not_grow_instructions() {
             "derived text written to global"
         );
         let len = raw.len();
-        if let Some(p) = prev_len {
-            assert_eq!(p, len, "global config grew across saves");
+        if let Some(earlier_len) = prev_len {
+            assert_eq!(earlier_len, len, "global config grew across saves");
         }
         prev_len = Some(len);
     }

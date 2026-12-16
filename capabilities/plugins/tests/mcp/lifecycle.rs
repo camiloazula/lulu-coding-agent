@@ -120,10 +120,10 @@ async fn only_the_good_server_loads_and_the_three_others_are_reported() {
     assert_eq!(skipped.len(), 2, "{skipped:?}");
     assert!(skipped
         .iter()
-        .any(|m| m.contains("events") && m.contains("sse")));
+        .any(|message| message.contains("events") && message.contains("sse")));
     assert!(skipped
         .iter()
-        .any(|m| m.contains("outside") && m.contains("outside the plugin")));
+        .any(|message| message.contains("outside") && message.contains("outside the plugin")));
 
     // On the server's own row, with the plugin as source: the one that quit.
     let statuses = fixture.mcp.server_statuses();

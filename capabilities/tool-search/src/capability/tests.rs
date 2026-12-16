@@ -1,4 +1,3 @@
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 use std::collections::HashSet;
 
@@ -15,11 +14,11 @@ mod matching;
 mod metadata;
 
 fn def(name: &str, deferred: bool) -> ToolDef {
-    let d = ToolDef::new(name, format!("desc for {name}"), serde_json::json!({}));
+    let tool_def = ToolDef::new(name, format!("desc for {name}"), serde_json::json!({}));
     if deferred {
-        d.deferred()
+        tool_def.deferred()
     } else {
-        d
+        tool_def
     }
 }
 
@@ -39,7 +38,10 @@ async fn request(
         tool_defs: &mut tools,
     };
     capability.before_request(ctx, &mut edit).await;
-    (tools.into_iter().map(|t| t.name).collect(), suffix)
+    (
+        tools.into_iter().map(|listed| listed.name).collect(),
+        suffix,
+    )
 }
 
 fn entry(name: &str, description: &str) -> CatalogEntry {
@@ -55,8 +57,16 @@ fn entry(name: &str, description: &str) -> CatalogEntry {
 fn found(cat: &[CatalogEntry], query: &str) -> (Vec<String>, Vec<String>) {
     let found = find(cat, query);
     (
-        found.loaded.into_iter().map(|e| e.name).collect(),
-        found.named.into_iter().map(|e| e.name).collect(),
+        found
+            .loaded
+            .into_iter()
+            .map(|loaded_entry| loaded_entry.name)
+            .collect(),
+        found
+            .named
+            .into_iter()
+            .map(|loaded_entry| loaded_entry.name)
+            .collect(),
     )
 }
 

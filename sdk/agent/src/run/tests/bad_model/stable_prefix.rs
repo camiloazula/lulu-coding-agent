@@ -4,8 +4,6 @@
 //! test runs the real `io` and grounding capabilities (and, where it says so,
 //! workspace-context) behind a scripted model and compares the requests it was
 //! sent.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use super::*;
 
 /// A message as the model sees it: its role and parts. The run and
@@ -15,12 +13,15 @@ fn wire(message: &Message) -> String {
 }
 
 /// How many leading messages two requests share byte for byte.
-fn shared_messages(earlier: &CompletionRequest, later: &CompletionRequest) -> usize {
-    earlier
+fn shared_messages(
+    earlier_request: &CompletionRequest,
+    later_request: &CompletionRequest,
+) -> usize {
+    earlier_request
         .messages
         .iter()
-        .zip(&later.messages)
-        .take_while(|(a, b)| wire(a) == wire(b))
+        .zip(&later_request.messages)
+        .take_while(|(left, right)| wire(left) == wire(right))
         .count()
 }
 

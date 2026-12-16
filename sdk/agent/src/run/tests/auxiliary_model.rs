@@ -30,7 +30,7 @@ impl Model for CapturingModel {
             stop_reason: StopReason::EndTurn,
         })
     }
-    fn stream(&self, _req: CompletionRequest) -> model::BoxStream {
+    fn stream(&self, _request: CompletionRequest) -> model::BoxStream {
         unreachable!("this test only completes")
     }
 }

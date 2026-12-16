@@ -49,7 +49,10 @@ impl Model for ScriptedModel {
         "scripted"
     }
 
-    async fn complete(&self, _req: CompletionRequest) -> Result<CompletionResponse, ModelError> {
+    async fn complete(
+        &self,
+        _request: CompletionRequest,
+    ) -> Result<CompletionResponse, ModelError> {
         Err(ModelError::stream(
             StreamErrorKind::Provider,
             "the test streams",

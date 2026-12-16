@@ -1,8 +1,6 @@
 //! A web tool's result reaches the model marked as evidence, never
 //! instructions (#388): the run loop adds the notice after every `after_tool`
 //! hook, so a hook cannot drop it, and leaves every other tool alone.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use super::*;
 use capabilities_core::{ToolResultHooks, EXTERNAL_CONTENT_NOTICE};
 
@@ -94,7 +92,7 @@ async fn result_of(tool: Tool<CapabilityContext>) -> String {
     requests[1]
         .messages
         .iter()
-        .flat_map(|m| &m.parts)
+        .flat_map(|message| &message.parts)
         .find_map(|part| match part {
             Part::ToolResult { content, .. } => Some(content.to_string()),
             _ => None,

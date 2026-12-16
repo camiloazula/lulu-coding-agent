@@ -74,8 +74,12 @@ fn a_linked_skill_folder_or_skill_file_is_skipped_even_inside_the_plugin() {
     assert_eq!(plugin.skills, ["real"]);
     let reported = skill_findings(plugin);
     assert_eq!(reported.len(), 2, "{reported:?}");
-    assert!(reported.iter().any(|m| m.starts_with("skills/inside:")));
-    assert!(reported.iter().any(|m| m.starts_with("skills/filelink:")));
+    assert!(reported
+        .iter()
+        .any(|message| message.starts_with("skills/inside:")));
+    assert!(reported
+        .iter()
+        .any(|message| message.starts_with("skills/filelink:")));
 }
 
 /// A link is not a folder `capability-skills` reads, so it does not take one
@@ -112,10 +116,13 @@ fn a_skills_file_leaves_the_plugins_hooks_and_servers_loaded() {
     assert!(plugin.skills_dir.is_none() && plugin.skills.is_empty());
     assert!(plugin.mcp_file.is_some());
     assert_eq!(plugin.hook_count(), 2);
-    assert!(plugin
-        .findings
-        .iter()
-        .any(|f| f.rung == Rung::TypeInvalid && f.component == Component::Skills));
+    assert!(
+        plugin
+            .findings
+            .iter()
+            .any(|finding| finding.rung == Rung::TypeInvalid
+                && finding.component == Component::Skills)
+    );
     let cfg = config::Config::default();
     assert!(
         crate::skill_roots(&cfg, &fixture.roots()).is_empty(),

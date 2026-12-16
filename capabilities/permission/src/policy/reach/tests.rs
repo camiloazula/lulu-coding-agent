@@ -5,8 +5,6 @@
 //! Linux and is no temporary place.
 
 #![cfg(unix)]
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use super::*;
 use crate::policy::{judge, stance, Stance};
 use crate::Mode;

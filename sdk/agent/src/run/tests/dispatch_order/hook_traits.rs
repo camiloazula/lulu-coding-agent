@@ -163,9 +163,9 @@ impl Capability for PanicHooks {
     }
 }
 
-/// A set of `first`, then `OrderCap` `"order"`.
-fn set_of(first: Arc<dyn Capability>, log: &Log) -> CapabilitySet {
-    CapabilitySet::from(vec![first, OrderCap::arc("order", log)])
+/// A set of `first_capability`, then `OrderCap` `"order"`.
+fn set_of(first_capability: Arc<dyn Capability>, log: &Log) -> CapabilitySet {
+    CapabilitySet::from(vec![first_capability, OrderCap::arc("order", log)])
 }
 
 fn taken(log: &Log) -> Vec<String> {

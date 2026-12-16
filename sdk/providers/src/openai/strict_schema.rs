@@ -167,21 +167,20 @@ fn branch_is_null(branch: &Value) -> bool {
 
 #[cfg(test)]
 mod tests {
-    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
 
     #[test]
     fn make_nullable_merges_into_existing_anyof() {
         // schemars renders Option<Enum>/Option<Struct> as anyOf:[{$ref},{null}];
         // make_nullable must not nest a second anyOf or add a duplicate null.
-        let mut v = serde_json::json!({
+        let mut schema = serde_json::json!({
             "anyOf": [ { "$ref": "#/$defs/Kind" }, { "type": "null" } ]
         });
-        make_nullable(&mut v);
-        let branches = v["anyOf"].as_array().unwrap();
+        make_nullable(&mut schema);
+        let branches = schema["anyOf"].as_array().unwrap();
         assert_eq!(branches.len(), 2, "no duplicate null branch");
         assert!(
-            branches.iter().all(|b| b.get("anyOf").is_none()),
+            branches.iter().all(|branch| branch.get("anyOf").is_none()),
             "must not nest a second anyOf"
         );
     }
@@ -191,7 +190,7 @@ mod tests {
     /// be null.
     #[test]
     fn a_slimmed_optional_field_becomes_required_and_nullable() {
-        let mut v = serde_json::json!({
+        let mut schema = serde_json::json!({
             "type": "object",
             "properties": {
                 "path": { "type": "string" },
@@ -199,12 +198,15 @@ mod tests {
             },
             "required": ["path"]
         });
-        strictify_schema(&mut v);
-        assert_eq!(v["required"], serde_json::json!(["path", "start_line"]));
-        assert_eq!(v["additionalProperties"], false);
-        assert_eq!(v["properties"]["path"]["type"], "string");
+        strictify_schema(&mut schema);
         assert_eq!(
-            v["properties"]["start_line"]["type"],
+            schema["required"],
+            serde_json::json!(["path", "start_line"])
+        );
+        assert_eq!(schema["additionalProperties"], false);
+        assert_eq!(schema["properties"]["path"]["type"], "string");
+        assert_eq!(
+            schema["properties"]["start_line"]["type"],
             serde_json::json!(["integer", "null"])
         );
     }
@@ -213,29 +215,29 @@ mod tests {
     /// slimmed it is a bare `string`, and strict mode must still let it be null.
     #[test]
     fn an_optional_field_with_a_null_default_stays_nullable() {
-        let mut v = serde_json::json!({
+        let mut schema = serde_json::json!({
             "type": "object",
             "properties": {
                 "prompt": { "type": "string", "default": null },
                 "tags": { "type": "array", "items": { "type": "string" }, "default": [] }
             }
         });
-        strictify_schema(&mut v);
+        strictify_schema(&mut schema);
         assert_eq!(
-            v["properties"]["prompt"]["type"],
+            schema["properties"]["prompt"]["type"],
             serde_json::json!(["string", "null"])
         );
         assert_eq!(
-            v["properties"]["tags"]["type"], "array",
+            schema["properties"]["tags"]["type"], "array",
             "a concrete default is not nullable"
         );
     }
 
     #[test]
     fn make_nullable_adds_null_to_sibling_enum() {
-        let mut v = serde_json::json!({ "type": "string", "enum": ["a", "b"] });
-        make_nullable(&mut v);
-        assert_eq!(v["type"], serde_json::json!(["string", "null"]));
-        assert_eq!(v["enum"], serde_json::json!(["a", "b", null]));
+        let mut schema = serde_json::json!({ "type": "string", "enum": ["a", "b"] });
+        make_nullable(&mut schema);
+        assert_eq!(schema["type"], serde_json::json!(["string", "null"]));
+        assert_eq!(schema["enum"], serde_json::json!(["a", "b", null]));
     }
 }

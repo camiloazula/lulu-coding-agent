@@ -1,6 +1,5 @@
 //! A session's trace record: reading lines, trimming to its bounds, appends, two writers.
 
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 use serde_json::json;
 
@@ -243,8 +242,8 @@ fn two_writers_lose_no_line() {
             }
         })
     };
-    let (a, b) = (writer("a"), writer("b"));
-    a.join().unwrap();
-    b.join().unwrap();
+    let (first, second) = (writer("a"), writer("b"));
+    first.join().unwrap();
+    second.join().unwrap();
     assert_eq!(runs(&std::fs::read_to_string(&record).unwrap()).len(), 60);
 }

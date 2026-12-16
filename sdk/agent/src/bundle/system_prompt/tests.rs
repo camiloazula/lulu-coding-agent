@@ -1,6 +1,5 @@
 //! The system prompt: the default instructions, each rule stated once, and its order.
 
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 use capabilities_core::ToolCode;
 use model::ModelRef;
@@ -70,12 +69,14 @@ fn tool_and_grounding_rules_are_stated_once_in_their_step() {
 
     // A step is its own line plus the bullets under it.
     let step = |start: &str| -> String {
-        let mut lines = prompt.lines().skip_while(|l| !l.starts_with(start));
+        let mut lines = prompt
+            .lines()
+            .skip_while(|prompt_line| !prompt_line.starts_with(start));
         let mut block = lines
             .next()
             .unwrap_or_else(|| panic!("{start}: {prompt}"))
             .to_string();
-        for line in lines.take_while(|l| l.starts_with("   - ")) {
+        for line in lines.take_while(|prompt_line| prompt_line.starts_with("   - ")) {
             block.push('\n');
             block.push_str(line);
         }
@@ -275,7 +276,7 @@ fn an_override_without_step_markers_keeps_the_capability_text_after_it() {
 fn the_base_hidden_files_rule_names_no_folder() {
     let rule = SYSTEM_INSTRUCTIONS
         .lines()
-        .find(|l| l.contains("Skip hidden files"))
+        .find(|line| line.contains("Skip hidden files"))
         .expect("the hidden-files rule");
     assert!(rule.ends_with("unless asked."), "{rule}");
     assert!(!rule.contains(".lulu"), "{rule}");

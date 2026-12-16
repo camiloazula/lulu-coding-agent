@@ -1,4 +1,3 @@
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -89,7 +88,7 @@ impl Session {
 
     async fn call(&self, ctx: &CapabilityContext, tool: &str, args: serde_json::Value) -> String {
         let tools = self.io.tools();
-        let tool = tools.iter().find(|t| t.def.name == tool).unwrap();
+        let tool = tools.iter().find(|listed| listed.def.name == tool).unwrap();
         (tool.handler)(ctx.clone(), args).await.unwrap()
     }
 
@@ -100,7 +99,7 @@ impl Session {
             .changes(ctx)
             .await
             .into_iter()
-            .map(|f| (f.path, f.kind, f.added, f.removed, f.writes))
+            .map(|file| (file.path, file.kind, file.added, file.removed, file.writes))
             .collect()
     }
 
@@ -440,7 +439,10 @@ async fn the_status_row_counts_writes_in_every_folder() {
     };
     let first = ctx(SessionState::new());
     let tools = io.tools();
-    let write = tools.iter().find(|t| t.def.name == "write").unwrap();
+    let write = tools
+        .iter()
+        .find(|listed| listed.def.name == "write")
+        .unwrap();
     for path in [
         "a.txt".to_string(),
         other.path().join("b.txt").display().to_string(),
@@ -639,7 +641,10 @@ async fn a_subscriber_hears_every_write_and_revert() {
     session.put("c.txt", "c\n");
     std::fs::create_dir(session.file("dir")).unwrap();
     let tools = session.io.tools();
-    let write = tools.iter().find(|t| t.def.name == "write").unwrap();
+    let write = tools
+        .iter()
+        .find(|listed| listed.def.name == "write")
+        .unwrap();
     let _ = (write.handler)(
         ctx.clone(),
         serde_json::json!({"path": "dir", "content": "x"}),

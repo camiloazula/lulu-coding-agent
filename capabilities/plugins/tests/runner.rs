@@ -6,8 +6,6 @@
     clippy::panic,
     reason = "tests: a failed step should fail the test loudly"
 )]
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -287,7 +285,7 @@ async fn the_environment_has_the_plugin_variables_and_no_keys() {
         .as_array()
         .unwrap()
         .iter()
-        .map(|a| a.as_str().unwrap())
+        .map(|arg| arg.as_str().unwrap())
         .collect();
     assert_eq!(argv[2], format!("{}/arg", fixture.ctx.data_dir.display()));
     assert_eq!(argv[3], format!("x/{}", fixture.ctx.dir.display()));

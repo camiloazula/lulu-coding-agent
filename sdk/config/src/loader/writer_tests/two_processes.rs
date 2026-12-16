@@ -163,21 +163,21 @@ fn nothing_is_deleted_without_a_record_of_the_file_or_a_provider_in_it() {
 #[test]
 fn a_document_remembers_the_providers_the_file_had() {
     let home = seeded_with_three();
-    let doc = home.load();
-    let names = |doc: &Config| -> Vec<String> {
-        doc.providers_in_file
+    let cfg = home.load();
+    let names = |cfg: &Config| -> Vec<String> {
+        cfg.providers_in_file
             .iter()
             .flatten()
             .map(|name| name.as_str().to_string())
             .collect()
     };
-    assert_eq!(names(&doc), ["Fast", "Groq", "Slow"]);
+    assert_eq!(names(&cfg), ["Fast", "Groq", "Slow"]);
 
     // After a save: what the file has now, other processes' additions too.
     let mut adder = home.load();
     adder.add_provider(named("Added"), section_at(5));
     persist(&home, &mut adder);
-    let mut mine = doc;
+    let mut mine = cfg;
     persist(&home, &mut mine);
     assert_eq!(names(&mine), ["Added", "Fast", "Groq", "Slow"]);
 }
@@ -282,21 +282,20 @@ fn assert_loads_back(home: &Home) {
 /// them. The deletion by the other is not applied then, and the provider the
 /// model names stays (this is what a save did before deletions were merged).
 #[test]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn deletions_by_two_processes_never_empty_the_file() {
     let home = seeded_with(&["P", "Q"], "P:m");
-    let mut a = home.load();
-    let mut b = home.load();
+    let mut first = home.load();
+    let mut second = home.load();
 
-    b.remove_provider(&named("P"));
-    b.model = Some("Q:m".parse().unwrap());
-    persist(&home, &mut b);
+    second.remove_provider(&named("P"));
+    second.model = Some("Q:m".parse().unwrap());
+    persist(&home, &mut second);
     assert_eq!(provider_names(&home), ["Q"]);
 
     // From A's view this is an ordinary deletion of a provider that is not the
     // model's.
-    a.remove_provider(&named("Q"));
-    persist(&home, &mut a);
+    first.remove_provider(&named("Q"));
+    persist(&home, &mut first);
     assert_loads_back(&home);
     assert_eq!(provider_names(&home), ["P"]);
     assert_eq!(home.load().model, Some("P:m".parse().unwrap()));
@@ -305,19 +304,18 @@ fn deletions_by_two_processes_never_empty_the_file() {
 /// The file's model gives way only to a provider that will exist: A picks `P`,
 /// B deletes `P` and picks `Q`, A deletes `Q`. `P` stays with A's pick.
 #[test]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn a_selection_is_not_replaced_by_a_model_whose_provider_this_save_deletes() {
     let home = seeded_with(&["Groq", "P", "Q"], "Groq:m");
-    let mut a = home.load();
-    let mut b = home.load();
+    let mut first = home.load();
+    let mut second = home.load();
 
-    a.model = Some("P:m".parse().unwrap());
-    persist(&home, &mut a);
-    b.remove_provider(&named("P"));
-    b.model = Some("Q:m".parse().unwrap());
-    persist(&home, &mut b);
-    a.remove_provider(&named("Q"));
-    persist(&home, &mut a);
+    first.model = Some("P:m".parse().unwrap());
+    persist(&home, &mut first);
+    second.remove_provider(&named("P"));
+    second.model = Some("Q:m".parse().unwrap());
+    persist(&home, &mut second);
+    first.remove_provider(&named("Q"));
+    persist(&home, &mut first);
 
     assert_loads_back(&home);
     assert_eq!(provider_names(&home), ["Groq", "P"]);
@@ -327,7 +325,6 @@ fn a_selection_is_not_replaced_by_a_model_whose_provider_this_save_deletes() {
 /// A provider that resolves without a section (`anthropic`) is still there
 /// when another process deletes its section: this process's pick of it is kept.
 #[test]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn a_selection_of_a_provider_that_needs_no_section_is_kept() {
     let home = Home::new();
     let mut cfg = Config {
@@ -343,13 +340,13 @@ fn a_selection_of_a_provider_that_needs_no_section_is_kept() {
         },
     );
     persist(&home, &mut cfg);
-    let mut a = home.load();
-    let mut b = home.load();
+    let mut first = home.load();
+    let mut second = home.load();
 
-    a.model = Some("anthropic:x".parse().unwrap());
-    b.remove_provider(&named("anthropic"));
-    persist(&home, &mut b);
-    persist(&home, &mut a);
+    first.model = Some("anthropic:x".parse().unwrap());
+    second.remove_provider(&named("anthropic"));
+    persist(&home, &mut second);
+    persist(&home, &mut first);
 
     assert_loads_back(&home);
     assert_eq!(home.load().model, Some("anthropic:x".parse().unwrap()));
@@ -439,16 +436,15 @@ fn a_provider_made_anew_elsewhere_is_the_files_not_the_old_section() {
 /// The same with a model that needs no provider section: nothing but the
 /// fail-safe keeps the two deletions from emptying the file.
 #[test]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn deletions_by_two_processes_never_empty_the_file_whatever_the_model() {
     let home = seeded_with(&["P", "Q"], "anthropic:x");
-    let mut a = home.load();
-    let mut b = home.load();
+    let mut first = home.load();
+    let mut second = home.load();
 
-    b.remove_provider(&named("P"));
-    persist(&home, &mut b);
-    a.remove_provider(&named("Q"));
-    persist(&home, &mut a);
+    second.remove_provider(&named("P"));
+    persist(&home, &mut second);
+    first.remove_provider(&named("Q"));
+    persist(&home, &mut first);
 
     assert_loads_back(&home);
     assert_eq!(provider_names(&home), ["P"]);

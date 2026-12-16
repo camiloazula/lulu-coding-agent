@@ -47,7 +47,7 @@ async fn a_tag_quoted_in_code_reaches_the_frontends() {
     .await;
     let text: String = seen
         .iter()
-        .filter_map(|e| e.strip_prefix("text:"))
+        .filter_map(|event| event.strip_prefix("text:"))
         .collect();
     assert_eq!(
         text,

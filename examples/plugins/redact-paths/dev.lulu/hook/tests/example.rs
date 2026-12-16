@@ -199,7 +199,7 @@ impl Model for ScriptedModel {
 
     async fn complete(
         &self,
-        _req: CompletionRequest,
+        _request: CompletionRequest,
     ) -> Result<agent::model::CompletionResponse, agent::model::ModelError> {
         Err(agent::model::ModelError::stream(
             agent::model::StreamErrorKind::Provider,

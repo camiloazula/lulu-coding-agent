@@ -3,8 +3,6 @@
 //! told `denied` when nobody answered, never what was wrong. The tool's own
 //! decode error comes back instead, in every mode, with nobody asked, and the
 //! call never runs.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use super::*;
 use model::{ApprovalDecision, ApprovalProvider, RiskFinding};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -137,7 +135,7 @@ async fn a_decodable_risky_call_is_still_asked_about() {
 fn result_of(messages: &[Message], call_id: &str) -> String {
     messages
         .iter()
-        .flat_map(|m| &m.parts)
+        .flat_map(|message| &message.parts)
         .find_map(|part| match part {
             Part::ToolResult {
                 call_id: id,

@@ -7,9 +7,9 @@ fn continue_nudges(request: &CompletionRequest) -> usize {
     request
         .messages
         .iter()
-        .filter(|m| {
-            m.role == Role::User
-                && m.text_content()
+        .filter(|message| {
+            message.role == Role::User
+                && message.text_content()
                     == notice(
                         crate::NudgeKind::LengthContinue,
                         finish::MAX_TOKENS_CONTINUE_NUDGE,

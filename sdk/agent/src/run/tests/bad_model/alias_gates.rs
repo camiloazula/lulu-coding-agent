@@ -2,8 +2,6 @@
 //! `read_file`, `view`) runs as the real tool, so every gate and the journal
 //! must see the real tool too: an alias is no way around grounding, and what
 //! the journal records is `edit` and `read`, never what the model called them.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use super::*;
 
 /// The names the run loop maps to `edit` (`tool_alias`).
@@ -185,7 +183,7 @@ async fn a_repeated_aliased_read_is_refused_like_a_repeated_read() {
             "{aliases:?}: {results:?}"
         );
         assert!(
-            results[1..].iter().all(|r| repeated(r)),
+            results[1..].iter().all(|later| repeated(later)),
             "{aliases:?}: {results:?}"
         );
     }

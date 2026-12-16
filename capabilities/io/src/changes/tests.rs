@@ -1,4 +1,3 @@
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 
 fn bytes(text: &str) -> Content {
@@ -114,17 +113,17 @@ async fn the_record_is_saved_as_a_journal_and_comes_back() {
     let dir = tempfile::tempdir().unwrap();
     let saved = PathBuf::from(".lulu/sessions/s/changes");
     let record = ChangeRecord::saved_at(dir.path().to_path_buf(), saved.clone());
-    let (a, b) = (dir.path().join("a.txt"), dir.path().join("b.txt"));
+    let (file_a, file_b) = (dir.path().join("a.txt"), dir.path().join("b.txt"));
     let binary = Arc::new(vec![0, 159, 146, 150]);
     write(
         &record,
-        a.to_str().unwrap(),
+        file_a.to_str().unwrap(),
         Content::Bytes(binary.clone()),
         "new",
     )
     .await;
-    write(&record, b.to_str().unwrap(), Content::Absent, "x").await;
-    write(&record, b.to_str().unwrap(), Content::Absent, "y").await;
+    write(&record, file_b.to_str().unwrap(), Content::Absent, "x").await;
+    write(&record, file_b.to_str().unwrap(), Content::Absent, "y").await;
 
     let loaded = ChangeRecord::saved_at(dir.path().to_path_buf(), saved.clone());
     let (before, after) = (record.tracked(), loaded.tracked());
@@ -136,7 +135,7 @@ async fn the_record_is_saved_as_a_journal_and_comes_back() {
         );
     }
     assert_eq!(
-        base_of(&loaded, &a),
+        base_of(&loaded, &file_a),
         Content::Bytes(binary),
         "bytes that are not text survive, read back from their own file"
     );
@@ -275,13 +274,19 @@ fn what_is_on_disk_is_read_without_following_a_symlink() {
 async fn a_saved_sessions_paths_are_read_without_an_agent() {
     let dir = tempfile::tempdir().unwrap();
     let record = ChangeRecord::saved_at(dir.path().to_path_buf(), "changes".into());
-    let (b, a, gone) = (
+    let (file_b, file_a, gone) = (
         dir.path().join("b.txt"),
         dir.path().join("src").join("a.rs"),
         dir.path().join("gone.txt"),
     );
-    write(&record, b.to_str().unwrap(), bytes("one"), "two").await;
-    write(&record, a.to_str().unwrap(), Content::Absent, "fn a() {}").await;
+    write(&record, file_b.to_str().unwrap(), bytes("one"), "two").await;
+    write(
+        &record,
+        file_a.to_str().unwrap(),
+        Content::Absent,
+        "fn a() {}",
+    )
+    .await;
     let began = record.begin(&gone, bytes("x")).await;
     record.undo(&gone, began).await;
 

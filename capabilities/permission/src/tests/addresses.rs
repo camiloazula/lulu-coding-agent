@@ -3,8 +3,6 @@
 //! arguments, and the arguments a caller edited
 //! on a resumed run (`ResumeDecision::ApproveWith`), which are judged like the
 //! model's.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use super::*;
 use capabilities_core::DeferredApproval;
 
@@ -629,7 +627,11 @@ async fn an_mcp_path_with_a_finding_asks_with_the_file_guards_rule() {
                     );
                     let asked = asked.lock().unwrap();
                     assert_eq!(asked.len(), 1, "{tool} {key}={path} in {mode:?} asks");
-                    let rules: Vec<&str> = asked[0].1.iter().map(|r| r.rule.as_str()).collect();
+                    let rules: Vec<&str> = asked[0]
+                        .1
+                        .iter()
+                        .map(|asked_rule| asked_rule.rule.as_str())
+                        .collect();
                     assert_eq!(rules, [rule], "{tool} {key}={path} in {mode:?}");
                     assert_eq!(
                         classifier.load(Ordering::SeqCst),

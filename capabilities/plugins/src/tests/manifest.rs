@@ -144,49 +144,51 @@ fn a_table_of_manifests_is_judged_as_the_schema_judges_it() {
         (
             "not an object",
             json!([1]),
-            Want::Err(|e| matches!(e, ManifestError::NotObject)),
+            Want::Err(|manifest_error| matches!(manifest_error, ManifestError::NotObject)),
         ),
         (
             "no $schema",
             json!({"name": "p"}),
-            Want::Err(|e| matches!(e, ManifestError::MissingSchema)),
+            Want::Err(|manifest_error| matches!(manifest_error, ManifestError::MissingSchema)),
         ),
         (
             "another schema version",
             json!({"$schema": "https://agent-plugins.org/schemas/2.0.0/plugin.schema.json", "name": "p"}),
-            Want::Err(|e| matches!(e, ManifestError::UnknownSchema)),
+            Want::Err(|manifest_error| matches!(manifest_error, ManifestError::UnknownSchema)),
         ),
         (
             "$schema not a string",
             json!({"$schema": 1, "name": "p"}),
-            Want::Err(|e| matches!(e, ManifestError::UnknownSchema)),
+            Want::Err(|manifest_error| matches!(manifest_error, ManifestError::UnknownSchema)),
         ),
         (
             "no name",
             json!({"$schema": SCHEMA_ID}),
-            Want::Err(|e| matches!(e, ManifestError::MissingName)),
+            Want::Err(|manifest_error| matches!(manifest_error, ManifestError::MissingName)),
         ),
         (
             "name a number",
             json!({"$schema": SCHEMA_ID, "name": 3}),
-            Want::Err(|e| matches!(e, ManifestError::NameNotString)),
+            Want::Err(|manifest_error| matches!(manifest_error, ManifestError::NameNotString)),
         ),
         (
             "name with a capital",
             json!({"$schema": SCHEMA_ID, "name": "P"}),
-            Want::Err(|e| matches!(e, ManifestError::BadName(_))),
+            Want::Err(|manifest_error| matches!(manifest_error, ManifestError::BadName(_))),
         ),
         (
             "name is not the folder",
             json!({"$schema": SCHEMA_ID, "name": "q"}),
-            Want::Err(|e| matches!(e, ManifestError::NameIsNotFolder { .. })),
+            Want::Err(|manifest_error| {
+                matches!(manifest_error, ManifestError::NameIsNotFolder { .. })
+            }),
         ),
         (
             "version a number",
             json!({"$schema": SCHEMA_ID, "name": "p", "version": 1}),
-            Want::Err(|e| {
+            Want::Err(|manifest_error| {
                 matches!(
-                    e,
+                    manifest_error,
                     ManifestError::BadField {
                         field: "version",
                         ..
@@ -197,9 +199,9 @@ fn a_table_of_manifests_is_judged_as_the_schema_judges_it() {
         (
             "keywords not strings",
             json!({"$schema": SCHEMA_ID, "name": "p", "keywords": [1]}),
-            Want::Err(|e| {
+            Want::Err(|manifest_error| {
                 matches!(
-                    e,
+                    manifest_error,
                     ManifestError::BadField {
                         field: "keywords",
                         ..
@@ -210,9 +212,9 @@ fn a_table_of_manifests_is_judged_as_the_schema_judges_it() {
         (
             "author a string",
             json!({"$schema": SCHEMA_ID, "name": "p", "author": "me"}),
-            Want::Err(|e| {
+            Want::Err(|manifest_error| {
                 matches!(
-                    e,
+                    manifest_error,
                     ManifestError::BadField {
                         field: "author",
                         ..
@@ -223,7 +225,9 @@ fn a_table_of_manifests_is_judged_as_the_schema_judges_it() {
         (
             "author with an unknown field",
             json!({"$schema": SCHEMA_ID, "name": "p", "author": {"handle": "me"}}),
-            Want::Err(|e| matches!(e, ManifestError::UnknownAuthorField(_))),
+            Want::Err(|manifest_error| {
+                matches!(manifest_error, ManifestError::UnknownAuthorField(_))
+            }),
         ),
         // Reported and ignored, not refused: the one relaxation of the schema.
         (

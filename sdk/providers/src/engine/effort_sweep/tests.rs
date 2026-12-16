@@ -1,5 +1,4 @@
 //! The effort sweep's tests: the answers it reads, the recorded sweeps, and the sweep itself.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 
 mod reading;
@@ -288,14 +287,18 @@ fn the_recorded_llamacpp_sweeps_turn_thinking_off_with_none_on_one_template_only
     let reasoned = chars(&ornith);
     assert_eq!(reasoned[0], 0, "none: no reasoning");
     assert!(
-        reasoned[1..].iter().all(|&c| c > REASONING_CHAR_FLOOR),
+        reasoned[1..]
+            .iter()
+            .all(|&reasoned_chars| reasoned_chars > REASONING_CHAR_FLOOR),
         "{reasoned:?}"
     );
     assert_eq!(reasoning_reading(&ornith), ReasoningReading::Inconclusive);
     let gpt_oss = sweep(recorded!("gpt-oss"));
     let reasoned = chars(&gpt_oss);
     assert!(
-        reasoned.iter().all(|&c| c > REASONING_CHAR_FLOOR),
+        reasoned
+            .iter()
+            .all(|&reasoned_chars| reasoned_chars > REASONING_CHAR_FLOOR),
         "{reasoned:?}"
     );
     assert_eq!(reasoning_reading(&gpt_oss), ReasoningReading::Inconclusive);

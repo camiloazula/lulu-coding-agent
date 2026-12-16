@@ -7,9 +7,9 @@ async fn write_then_edit_is_allowed() {
     let capability = GroundingCapability::new();
     let ctx = CapabilityContext::detached();
     // model writes a new file this turn
-    let mut w = r#"{"code":"ok"}"#.to_string();
+    let mut written = r#"{"code":"ok"}"#.to_string();
     capability
-        .after_tool(&ctx, "write", &json!({"path": "src/new.rs"}), &mut w)
+        .after_tool(&ctx, "write", &json!({"path": "src/new.rs"}), &mut written)
         .await;
     // editing it afterwards must NOT be blocked by read-before-edit
     let mut eargs = json!({"path": "src/new.rs", "old_str": "a", "new_str": "b"});
@@ -366,8 +366,11 @@ fn test_path_heuristics() {
 #[test]
 fn the_reads_are_listed_only_when_there_are_some() {
     assert_eq!(render_reads(&[]), None);
-    let r = render_reads(&["a.rs".into(), "b.rs".into()]).expect("a list");
-    assert_eq!(r, "Files you read this turn, unchanged since: a.rs, b.rs");
+    let rendered = render_reads(&["a.rs".into(), "b.rs".into()]).expect("a list");
+    assert_eq!(
+        rendered,
+        "Files you read this turn, unchanged since: a.rs, b.rs"
+    );
 }
 
 /// One step of a turn the reads-line tests play: a tool call the capability

@@ -152,7 +152,7 @@ async fn a_plugins_reason_is_cleaned_and_cut_before_the_model_sees_it() {
     let seen = &results[0];
     assert!(seen.contains("line one line two"), "{seen}");
     assert!(
-        !seen.chars().any(|c| c.is_control() && c != '\n'),
+        !seen.chars().any(|ch| ch.is_control() && ch != '\n'),
         "no control character: {seen:?}"
     );
     assert!(seen.chars().count() < 600, "cut: {}", seen.chars().count());

@@ -14,14 +14,14 @@ use crate::credentials::{
 };
 
 /// Save `doc` as it is: the mark rule's merge is not applied.
-fn persist_naive(home: &Home, doc: &Config) {
-    let yaml = serde_yaml::to_string(doc).unwrap();
+fn persist_naive(home: &Home, cfg: &Config) {
+    let yaml = serde_yaml::to_string(cfg).unwrap();
     std::fs::write(home.file(), yaml).unwrap();
 }
 
 /// The port of `Y`'s address in `doc`.
-fn port_of(doc: &Config) -> u16 {
-    let url = doc.providers[&named("Y")].base_url.clone().unwrap();
+fn port_of(cfg: &Config) -> u16 {
+    let url = cfg.providers[&named("Y")].base_url.clone().unwrap();
     url.trim_start_matches("http://localhost:")
         .trim_end_matches("/v1")
         .parse()
@@ -29,15 +29,15 @@ fn port_of(doc: &Config) -> u16 {
 }
 
 /// What a person enters at the address `doc` has: the key says which.
-fn enter(store: &MemoryStore, doc: &mut Config) {
-    let label = SecretString::from(format!("key-for-{}", port_of(doc)));
-    store_provider_key(store, doc, &named("Y"), label.clone()).unwrap();
-    doc.apply_key_change(&named("Y"), Some(label));
+fn enter(store: &MemoryStore, cfg: &mut Config) {
+    let label = SecretString::from(format!("key-for-{}", port_of(cfg)));
+    store_provider_key(store, cfg, &named("Y"), label.clone()).unwrap();
+    cfg.apply_key_change(&named("Y"), Some(label));
 }
 
-fn move_to(doc: &mut Config, port: u16) {
-    doc.claim_key_mark(&named("Y"));
-    doc.provider_mut(&named("Y")).base_url = Some(format!("http://localhost:{port}/v1"));
+fn move_to(cfg: &mut Config, port: u16) {
+    cfg.claim_key_mark(&named("Y"));
+    cfg.provider_mut(&named("Y")).base_url = Some(format!("http://localhost:{port}/v1"));
 }
 
 /// A start of lulu now: the file and the keyring as they are. The key it holds
@@ -209,7 +209,6 @@ impl Process {
 
 /// Every two-step script of the actions two processes can take on `Y`, each
 /// after loading the file, run against every way the two can interleave.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn every_two_process_run(writer: fn(&Home, &mut Config)) -> (usize, usize) {
     let actions = [Step::Enter, Step::MoveTo(3), Step::MoveTo(2), Step::Save];
     let scripts: Vec<Vec<Step>> = actions
@@ -223,8 +222,8 @@ fn every_two_process_run(writer: fn(&Home, &mut Config)) -> (usize, usize) {
     let home = seeded_with_y();
     let seed = std::fs::read_to_string(home.file()).unwrap();
     let (mut runs, mut refused) = (0, 0);
-    for a in &scripts {
-        for b in &scripts {
+    for script_a in &scripts {
+        for script_b in &scripts {
             // Which of the six slots are the first process's.
             for mask in 0u32..64 {
                 if mask.count_ones() != 3 {
@@ -232,12 +231,13 @@ fn every_two_process_run(writer: fn(&Home, &mut Config)) -> (usize, usize) {
                 }
                 std::fs::write(home.file(), &seed).unwrap();
                 let store = MemoryStore::new();
-                let (mut p, mut q) = (Process::new(a), Process::new(b));
+                let (mut process_a, mut process_b) =
+                    (Process::new(script_a), Process::new(script_b));
                 for slot in 0..6 {
                     if mask & (1 << slot) != 0 {
-                        p.step(&home, &store, writer);
+                        process_a.step(&home, &store, writer);
                     } else {
-                        q.step(&home, &store, writer);
+                        process_b.step(&home, &store, writer);
                     }
                 }
                 runs += 1;

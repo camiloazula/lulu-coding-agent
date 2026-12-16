@@ -145,7 +145,7 @@ async fn a_poll_whose_body_changed_is_delivered_whole() {
     let counter = n.clone();
     let poll = Tool::from_def(
         ToolDef::new("poll", "test tool", serde_json::json!({"type": "object"})),
-        move |_deps: CapabilityContext, _args| {
+        move |_ctx: CapabilityContext, _args| {
             let step = counter.fetch_add(1, Ordering::SeqCst);
             Box::pin(async move { Ok(big_ok(&format!("progress {step}"))) })
         },

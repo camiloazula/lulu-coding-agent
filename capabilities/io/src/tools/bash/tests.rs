@@ -1,5 +1,4 @@
 //! The bash tool's tests: summaries, hints, notes, the sandbox's refusals and the logs.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use std::collections::BTreeMap;
 use std::fmt::Debug;
 use std::sync::Mutex;
@@ -497,10 +496,12 @@ fn a_long_path_cuts_the_reason_and_never_the_instructions() {
 }
 
 /// The fields of every event logged while `f` runs, and what it returned.
-fn logged<T>(f: impl FnOnce() -> T) -> (T, Vec<BTreeMap<String, String>>) {
+fn logged<T>(body: impl FnOnce() -> T) -> (T, Vec<BTreeMap<String, String>>) {
     let captured = Captured::default();
-    let out =
-        tracing::subscriber::with_default(tracing_subscriber::registry().with(captured.clone()), f);
+    let out = tracing::subscriber::with_default(
+        tracing_subscriber::registry().with(captured.clone()),
+        body,
+    );
     let events = captured.0.lock().recover_poisoned().clone();
     (out, events)
 }

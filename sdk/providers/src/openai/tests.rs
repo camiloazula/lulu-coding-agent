@@ -1,4 +1,3 @@
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 use futures::StreamExt;
 use model::{CompletionRequest, Message, ModelSettings, Part, Role, StopReason, StreamEvent};
@@ -143,7 +142,7 @@ mod chunk_usage_tests {
         let text: String = events
             .iter()
             .filter_map(|event| match event {
-                StreamEvent::TextDelta(t) => Some(t.as_str()),
+                StreamEvent::TextDelta(delta) => Some(delta.as_str()),
                 _ => None,
             })
             .collect();
@@ -256,7 +255,10 @@ mod chunk_usage_tests {
         for stale in ["first", "newest", "<thinking>"] {
             assert!(!sent.contains(stale), "{stale}: {sent}");
         }
-        let roles: Vec<&str> = out.iter().filter_map(|m| m["role"].as_str()).collect();
+        let roles: Vec<&str> = out
+            .iter()
+            .filter_map(|message| message["role"].as_str())
+            .collect();
         assert_eq!(
             roles,
             ["user", "assistant", "tool", "assistant", "tool"],
@@ -287,7 +289,10 @@ mod chunk_usage_tests {
             request::encode_messages(&messages),
         ] {
             let sent = serde_json::to_string(&out).expect("json");
-            let roles: Vec<&str> = out.iter().filter_map(|m| m["role"].as_str()).collect();
+            let roles: Vec<&str> = out
+                .iter()
+                .filter_map(|message| message["role"].as_str())
+                .collect();
             assert_eq!(roles, ["user", "assistant", "user"], "{sent}");
             assert_eq!(out[1]["content"], model::NO_OUTPUT, "{sent}");
             assert!(!sent.contains("cut off mid-thought"), "{sent}");
@@ -465,17 +470,17 @@ mod strict_tools_tests {
     #[test]
     fn strict_on_emits_strict_flag() {
         // Default model() has strict_tools on.
-        let m = OpenAIProvider::openai("k").model("m");
-        let tools = m.build_tools(&[sample_tool()]);
+        let message = OpenAIProvider::openai("k").model("m");
+        let tools = message.build_tools(&[sample_tool()]);
         assert_eq!(tools[0]["function"]["strict"], serde_json::json!(true));
     }
 
     #[test]
     fn strict_off_drops_strict_flag() {
-        let m = OpenAIProvider::openai("k")
+        let message = OpenAIProvider::openai("k")
             .model("m")
             .with_strict_tools(false);
-        let tools = m.build_tools(&[sample_tool()]);
+        let tools = message.build_tools(&[sample_tool()]);
         assert!(
             tools[0]["function"].get("strict").is_none(),
             "strict flag must be absent when strict_tools is off"
@@ -503,15 +508,15 @@ mod strict_tools_tests {
     fn strict_schema_requires_all_props_and_forbids_extras() {
         // The ship-blocker fix: under strict, OpenAI 400s unless every property
         // is `required` and `additionalProperties:false` is set.
-        let m = OpenAIProvider::openai("k").model("m"); // strict on by default
-        let tools = m.build_tools(&[tool_with_optional()]);
+        let message = OpenAIProvider::openai("k").model("m"); // strict on by default
+        let tools = message.build_tools(&[tool_with_optional()]);
         let params = &tools[0]["function"]["parameters"];
 
         assert_eq!(params["additionalProperties"], serde_json::json!(false));
         let required = params["required"].as_array().unwrap();
-        assert!(required.iter().any(|v| v == "pattern"));
+        assert!(required.iter().any(|value| value == "pattern"));
         assert!(
-            required.iter().any(|v| v == "limit"),
+            required.iter().any(|value| value == "limit"),
             "previously-optional field must be promoted to required"
         );
         // ...and made nullable so "may be omitted" is preserved as "may be null".
@@ -523,10 +528,10 @@ mod strict_tools_tests {
 
     #[test]
     fn strict_off_leaves_schema_untouched() {
-        let m = OpenAIProvider::openai("k")
+        let message = OpenAIProvider::openai("k")
             .model("m")
             .with_strict_tools(false);
-        let tools = m.build_tools(&[tool_with_optional()]);
+        let tools = message.build_tools(&[tool_with_optional()]);
         let params = &tools[0]["function"]["parameters"];
         assert!(params.get("additionalProperties").is_none());
         assert_eq!(params["required"], serde_json::json!(["pattern"]));
@@ -550,8 +555,8 @@ mod strict_tools_tests {
                 "required": ["id"],
             }),
         );
-        let m = OpenAIProvider::openai("k").model("m"); // strict on
-        let tools = m.build_tools(&[tool]);
+        let message = OpenAIProvider::openai("k").model("m"); // strict on
+        let tools = message.build_tools(&[tool]);
         let limit = &tools[0]["function"]["parameters"]["properties"]["limit"];
         assert!(limit.get("default").is_none(), "default must be stripped");
         assert!(
@@ -593,7 +598,7 @@ mod strict_tools_tests {
 
     #[test]
     fn emits_openai_subset_not_anthropic_only_top_k() {
-        let s = ModelSettings {
+        let settings = ModelSettings {
             temperature: Some(0.3),
             max_tokens: Some(1000),
             top_p: Some(0.9),
@@ -610,7 +615,7 @@ mod strict_tools_tests {
             }), // config-only, never on the wire
         };
         let mut body = serde_json::json!({});
-        apply_openai_settings(&mut body, &s, None, false);
+        apply_openai_settings(&mut body, &settings, None, false);
         assert_eq!(body["temperature"], serde_json::json!(0.3));
         assert_eq!(body["max_tokens"], serde_json::json!(1000));
         assert_eq!(body["top_p"], serde_json::json!(0.9));
@@ -631,12 +636,12 @@ mod strict_tools_tests {
 
     #[test]
     fn per_request_max_tokens_overrides_settings() {
-        let s = ModelSettings {
+        let settings = ModelSettings {
             max_tokens: Some(100),
             ..ModelSettings::default()
         };
         let mut body = serde_json::json!({});
-        apply_openai_settings(&mut body, &s, Some(500), false);
+        apply_openai_settings(&mut body, &settings, Some(500), false);
         assert_eq!(body["max_tokens"], serde_json::json!(500));
     }
 

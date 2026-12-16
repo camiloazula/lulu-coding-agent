@@ -1,4 +1,3 @@
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 use crate::loader::merge::append_instructions;
 use crate::schema::ProviderConfig;
@@ -19,7 +18,7 @@ fn unique_tmp_path() -> PathBuf {
     let pid = std::process::id();
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_nanos());
+        .map_or(0, |since_epoch| since_epoch.as_nanos());
     std::env::temp_dir().join(format!("lulu-cfg-{pid}-{nanos}-{n}.yaml"))
 }
 

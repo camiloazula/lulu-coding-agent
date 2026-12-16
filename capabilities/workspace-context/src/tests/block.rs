@@ -20,7 +20,10 @@ async fn context_block_has_date_header() {
     assert!(block.starts_with("# Workspace context"));
     assert!(block.contains("- Today's date: "));
     // The date is YYYY-MM-DD (10 chars after the label).
-    let date_line = block.lines().find(|l| l.contains("Today's date")).unwrap();
+    let date_line = block
+        .lines()
+        .find(|line| line.contains("Today's date"))
+        .unwrap();
     let date = date_line.rsplit(": ").next().unwrap();
     assert_eq!(date.len(), 10, "date must be YYYY-MM-DD: {date}");
 }
@@ -170,7 +173,9 @@ fn truncate_guide_caps_on_line_boundary() {
     assert!(out.ends_with(TRUNCATED));
     assert!(out.len() <= 4096, "{} bytes over a 4096 cap", out.len());
     assert!(out.len() > 4096 - "line\n".len() - TRUNCATED.len());
-    assert!(out.lines().all(|l| l == "line" || l.starts_with('…')));
+    assert!(out
+        .lines()
+        .all(|line| line == "line" || line.starts_with('…')));
     // A cap too small for any line still holds.
     for capability in [0, 3, TRUNCATED.len(), TRUNCATED.len() + 2] {
         assert!(

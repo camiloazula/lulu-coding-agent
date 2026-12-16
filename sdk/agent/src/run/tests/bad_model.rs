@@ -4,8 +4,6 @@
 //! workspace, with the real sanitizer, grounding and permission capabilities, so what
 //! is asserted is what a user of `lulu` would see, not what a fake tool
 //! returns.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use super::*;
 use std::fmt::Write as _;
 
@@ -99,12 +97,12 @@ fn runner_with_grounding(
     extra: Vec<Arc<dyn Capability>>,
     effort: Option<LiveSetting>,
     tools: Vec<Tool<CapabilityContext>>,
-    grounding: Arc<dyn Capability>,
+    grounding_capability: Arc<dyn Capability>,
 ) -> Arc<Runner<CapabilityContext, String>> {
     let io = LocalIo::with_workspace(vec![dir.path().to_path_buf()])
         .expect("a workspace root")
         .without_sandbox();
-    runner_over(model, io, extra, effort, tools, grounding)
+    runner_over(model, io, extra, effort, tools, grounding_capability)
 }
 
 /// [`runner_with_grounding`] over the `io` backend the test gives.
@@ -114,7 +112,7 @@ fn runner_over(
     extra: Vec<Arc<dyn Capability>>,
     effort: Option<LiveSetting>,
     tools: Vec<Tool<CapabilityContext>>,
-    grounding: Arc<dyn Capability>,
+    grounding_capability: Arc<dyn Capability>,
 ) -> Arc<Runner<CapabilityContext, String>> {
     let mut builder = Runner::<CapabilityContext, String>::builder()
         .model_arc(Arc::new(model))
@@ -129,7 +127,7 @@ fn runner_over(
     let mut capabilities: Vec<Arc<dyn Capability>> =
         vec![Arc::new(io), capability_sanitizer::register()];
     capabilities.extend(extra);
-    capabilities.push(grounding);
+    capabilities.push(grounding_capability);
     capabilities.push(Arc::new(PermissionCapability::default()));
     Arc::new(
         builder
@@ -143,7 +141,7 @@ fn runner_over(
 fn tool_results(messages: &[Message]) -> Vec<String> {
     messages
         .iter()
-        .flat_map(|m| &m.parts)
+        .flat_map(|message| &message.parts)
         .filter_map(|part| match part {
             Part::ToolResult { content, .. } => Some(content.to_string()),
             _ => None,
@@ -246,13 +244,15 @@ fn notices_in(request: &CompletionRequest) -> usize {
     request
         .messages
         .iter()
-        .filter(|m| m.role == Role::User && m.text_content().contains(&budget_notice_text()))
+        .filter(|message| {
+            message.role == Role::User && message.text_content().contains(&budget_notice_text())
+        })
         .count()
 }
 
 /// Whether `request` offers the `read` tool.
 fn offers_read(request: &CompletionRequest) -> bool {
-    request.tools.iter().any(|t| t.name == "read")
+    request.tools.iter().any(|tool| tool.name == "read")
 }
 
 /// A reply of `text` that ends with `stop` and carries no tool call.
@@ -273,7 +273,9 @@ fn stall_nudges(request: &CompletionRequest) -> usize {
     request
         .messages
         .iter()
-        .filter(|m| m.role == Role::User && m.text_content().contains("nothing ran"))
+        .filter(|message| {
+            message.role == Role::User && message.text_content().contains("nothing ran")
+        })
         .count()
 }
 

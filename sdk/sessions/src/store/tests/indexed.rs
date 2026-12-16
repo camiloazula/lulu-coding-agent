@@ -1,7 +1,5 @@
 //! The index (`index.sqlite`): it says what replaying the logs says, reads
 //! only what a log grew by, and never stands in the way of a save.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use super::*;
 
 mod index_file;
@@ -104,7 +102,10 @@ fn plainly(path: &Path) -> Option<SessionMeta> {
                 .split("\n\nContext for this request:")
                 .next()
                 .unwrap_or(text);
-            let line = text.lines().map(str::trim).find(|l| !l.is_empty())?;
+            let line = text
+                .lines()
+                .map(str::trim)
+                .find(|text_line| !text_line.is_empty())?;
             let mut title: String = line.chars().take(TITLE_MAX).collect();
             if line.chars().count() > TITLE_MAX {
                 title.push('…');
@@ -141,7 +142,7 @@ fn plain_list(dir: &Path) -> Vec<SessionMeta> {
         .filter_map(|path| plainly(&path))
         .collect();
     let saved = |meta: &SessionMeta| chrono::DateTime::parse_from_rfc3339(&meta.timestamp).ok();
-    metas.sort_by(|a, b| saved(b).cmp(&saved(a)).then(a.id.cmp(&b.id)));
+    metas.sort_by(|left, right| saved(right).cmp(&saved(left)).then(left.id.cmp(&right.id)));
     metas
 }
 
@@ -163,7 +164,7 @@ async fn assert_same(dir: &Path, indexed: &SessionStore, ids: &[&str]) {
         .into_iter()
         .filter(|meta| meta.pinned.is_some())
         .collect();
-    plain_pins.sort_by(|a, b| (a.pinned, &a.id).cmp(&(b.pinned, &b.id)));
+    plain_pins.sort_by(|left, right| (left.pinned, &left.id).cmp(&(right.pinned, &right.id)));
     assert_eq!(indexed.pinned().await, plain_pins, "a plain replay's pins");
     for id in ids.iter().chain(&["missing"]) {
         let meta = indexed.meta(id).await;

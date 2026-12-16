@@ -1,4 +1,3 @@
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 
 mod server_name;
@@ -9,7 +8,7 @@ fn temp_writer(tag: &str) -> (ConfigWriter, std::path::PathBuf) {
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_nanos())
+            .map_or(0, |since_epoch| since_epoch.as_nanos())
     ));
     (ConfigWriter::new(path.clone()), path)
 }
@@ -435,7 +434,11 @@ fn the_form_lists_every_field_of_the_transport() {
 
     let form = server_form(&global, "fs").unwrap();
     assert_eq!((form.id.as_str(), form.transport), ("fs", STDIO));
-    let labels: Vec<&str> = form.fields.iter().map(|f| f.label.as_str()).collect();
+    let labels: Vec<&str> = form
+        .fields
+        .iter()
+        .map(|form_field| form_field.label.as_str())
+        .collect();
     assert_eq!(
         labels,
         [
@@ -501,7 +504,11 @@ fn the_form_lists_every_field_of_the_transport() {
     set_transport("fs", HTTP, &mut cfg, &mut global, &writer);
     let form = server_form(&global, "fs").unwrap();
     assert_eq!(form.transport, HTTP);
-    let labels: Vec<&str> = form.fields.iter().map(|f| f.label.as_str()).collect();
+    let labels: Vec<&str> = form
+        .fields
+        .iter()
+        .map(|form_field| form_field.label.as_str())
+        .collect();
     assert_eq!(
         &labels[3..8],
         [
@@ -558,34 +565,34 @@ fn a_timeout_not_in_the_file_has_no_value() {
 /// empty removes it.
 #[test]
 fn a_bearer_token_is_masked_and_kept_as_saved() {
-    let (mut cfg, mut global, writer) = with_server();
-    set_transport("fs", HTTP, &mut cfg, &mut global, &writer);
-    let token_field = |global: &Config| {
-        server_form(global, "fs")
+    let (mut cfg, mut global_cfg, writer) = with_server();
+    set_transport("fs", HTTP, &mut cfg, &mut global_cfg, &writer);
+    let token_field = |global_cfg: &Config| {
+        server_form(global_cfg, "fs")
             .unwrap()
             .fields
             .into_iter()
             .find(|field| field.label == "Bearer token")
             .unwrap()
     };
-    assert_eq!(token_field(&global).value, "", "no token yet");
+    assert_eq!(token_field(&global_cfg).value, "", "no token yet");
 
     let saved = save_field(
         "fs",
         ServerField::BearerToken,
         " coco_secret ",
         &mut cfg,
-        &mut global,
+        &mut global_cfg,
         &writer,
     )
     .unwrap()
     .unwrap();
     assert_eq!(saved.message, "Saved MCP `bearer_token`.");
     assert!(!saved.message.contains("coco_secret"));
-    let server = server_object(&global, "fs").unwrap();
+    let server = server_object(&global_cfg, "fs").unwrap();
     assert_eq!(server["bearer_token"], json!("coco_secret"));
-    assert_eq!(token_field(&global).value, REDACTED_VALUE);
-    assert!(token_field(&global).detail.contains(REDACTED_VALUE));
+    assert_eq!(token_field(&global_cfg).value, REDACTED_VALUE);
+    assert!(token_field(&global_cfg).detail.contains(REDACTED_VALUE));
 
     macro_rules! save {
         ($raw:expr) => {
@@ -594,14 +601,14 @@ fn a_bearer_token_is_masked_and_kept_as_saved() {
                 ServerField::BearerToken,
                 $raw,
                 &mut cfg,
-                &mut global,
+                &mut global_cfg,
                 &writer,
             )
         };
     }
     assert_eq!(save!(REDACTED_VALUE), Ok(None), "the mask is as saved");
     assert_eq!(
-        server_object(&global, "fs").unwrap()["bearer_token"],
+        server_object(&global_cfg, "fs").unwrap()["bearer_token"],
         json!("coco_secret")
     );
 
@@ -609,13 +616,13 @@ fn a_bearer_token_is_masked_and_kept_as_saved() {
         .unwrap()
         .unwrap();
     assert_eq!(
-        server_object(&global, "fs").unwrap()["bearer_token"],
+        server_object(&global_cfg, "fs").unwrap()["bearer_token"],
         json!("coco_new"),
         "typing after the mask replaces the token"
     );
 
     save!("").unwrap().unwrap();
-    assert!(!server_object(&global, "fs")
+    assert!(!server_object(&global_cfg, "fs")
         .unwrap()
         .contains_key("bearer_token"));
 }

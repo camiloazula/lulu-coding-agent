@@ -36,7 +36,7 @@ async fn retry_runs_the_last_question_from_scratch() {
         opening
             .messages
             .iter()
-            .filter(|m| m.role != Role::System)
+            .filter(|message| message.role != Role::System)
             .count(),
         1,
         "the attempts are out of sight: {:?}",

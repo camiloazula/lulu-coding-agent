@@ -1,4 +1,3 @@
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 use crate::{CapabilityContext, Runner};
 use capabilities_core::{Hooks, ToolGates};
@@ -48,12 +47,12 @@ impl model::Model for FloodModel {
 
     async fn complete(
         &self,
-        _req: model::CompletionRequest,
+        _request: model::CompletionRequest,
     ) -> Result<model::CompletionResponse, model::ModelError> {
         std::future::pending().await
     }
 
-    fn stream(&self, _req: model::CompletionRequest) -> model::BoxStream {
+    fn stream(&self, _request: model::CompletionRequest) -> model::BoxStream {
         use futures::StreamExt as _;
 
         let deltas = futures::stream::iter(
@@ -74,12 +73,12 @@ impl model::Model for OneCallModel {
 
     async fn complete(
         &self,
-        _req: model::CompletionRequest,
+        _request: model::CompletionRequest,
     ) -> Result<model::CompletionResponse, model::ModelError> {
         std::future::pending().await
     }
 
-    fn stream(&self, _req: model::CompletionRequest) -> model::BoxStream {
+    fn stream(&self, _request: model::CompletionRequest) -> model::BoxStream {
         let frames = [
             model::StreamEvent::ToolCallStart {
                 id: "c1".into(),
@@ -295,12 +294,12 @@ impl model::Model for AlwaysStallsModel {
 
     async fn complete(
         &self,
-        _req: model::CompletionRequest,
+        _request: model::CompletionRequest,
     ) -> Result<model::CompletionResponse, model::ModelError> {
         std::future::pending().await
     }
 
-    fn stream(&self, _req: model::CompletionRequest) -> model::BoxStream {
+    fn stream(&self, _request: model::CompletionRequest) -> model::BoxStream {
         let frames = [
             model::StreamEvent::TextDelta("Let me read the remaining crates:".into()),
             model::StreamEvent::Done {

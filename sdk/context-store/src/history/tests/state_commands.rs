@@ -253,7 +253,10 @@ fn a_blank_command_is_not_recorded_and_takes_no_slot() {
     // The newest five are real commands even after blank ones.
     let mut commands: Vec<(String, bool)> = (1..=5).map(|n| (format!("c{n}"), true)).collect();
     commands.push(("  ".into(), true));
-    let refs: Vec<(&str, bool)> = commands.iter().map(|(c, f)| (c.as_str(), *f)).collect();
+    let refs: Vec<(&str, bool)> = commands
+        .iter()
+        .map(|(command, failed)| (command.as_str(), *failed))
+        .collect();
     let state = state_of_commands(&refs);
     assert_eq!(
         shown_commands(&state, "Failed commands"),
@@ -272,7 +275,10 @@ fn each_command_list_holds_the_newest_five() {
     // Fourteen distinct commands, seven in each list: the newest five of
     // each, newest last.
     let commands: Vec<(String, bool)> = (1..=14).map(|n| (format!("cmd{n}"), n % 2 == 0)).collect();
-    let refs: Vec<(&str, bool)> = commands.iter().map(|(c, f)| (c.as_str(), *f)).collect();
+    let refs: Vec<(&str, bool)> = commands
+        .iter()
+        .map(|(command, failed)| (command.as_str(), *failed))
+        .collect();
     let state = state_of_commands(&refs);
     assert_eq!(
         shown_commands(&state, "Passed commands"),

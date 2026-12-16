@@ -111,7 +111,6 @@ impl StreamBreak {
 
 #[cfg(test)]
 mod tests {
-    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
 
     fn call(id: &str, name: &str, args: &str) -> StreamedCall {
@@ -155,7 +154,7 @@ mod tests {
         let calls = [call("a", "write", &"é".repeat(ARGS_BYTES))];
         let held = StreamBreak::of(&truncated("broke", None), &calls).unwrap();
         assert!(held.calls[0].args.len() <= ARGS_BYTES);
-        assert!(held.calls[0].args.chars().all(|c| c == 'é'));
+        assert!(held.calls[0].args.chars().all(|ch| ch == 'é'));
         assert_eq!(held.calls[0].bytes, ARGS_BYTES * 2);
     }
 

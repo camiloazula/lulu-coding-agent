@@ -1,4 +1,3 @@
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 use futures::StreamExt;
 use model::{
@@ -20,7 +19,7 @@ mod settings_tests {
 
     #[test]
     fn emits_anthropic_subset_not_openai_only_knobs() {
-        let s = ModelSettings {
+        let settings = ModelSettings {
             temperature: Some(0.2),
             top_p: Some(0.8),
             top_k: Some(40),
@@ -38,7 +37,7 @@ mod settings_tests {
             }), // config-only, never on the wire
         };
         let mut body = json!({});
-        apply_anthropic_settings(&mut body, &s);
+        apply_anthropic_settings(&mut body, &settings);
         assert_eq!(body["temperature"], json!(0.2));
         assert_eq!(body["top_p"], json!(0.8));
         assert_eq!(body["top_k"], json!(40));
@@ -345,11 +344,11 @@ fn a_model_that_declares_no_provider_reports_none_and_unknown() {
         }
         async fn complete(
             &self,
-            _req: CompletionRequest,
+            _request: CompletionRequest,
         ) -> Result<CompletionResponse, ModelError> {
             unreachable!("metadata-only test")
         }
-        fn stream(&self, _req: CompletionRequest) -> BoxStream {
+        fn stream(&self, _request: CompletionRequest) -> BoxStream {
             unreachable!("metadata-only test")
         }
     }
@@ -447,7 +446,10 @@ fn a_step_that_was_only_unsigned_thinking_still_takes_its_turn() {
 
     let (_, out) = model.build_messages(&messages);
     let sent = serde_json::to_string(&out).expect("json");
-    let roles: Vec<&str> = out.iter().filter_map(|m| m["role"].as_str()).collect();
+    let roles: Vec<&str> = out
+        .iter()
+        .filter_map(|message| message["role"].as_str())
+        .collect();
     assert_eq!(roles, ["user", "assistant", "user"], "{sent}");
     assert_eq!(
         out[1]["content"],

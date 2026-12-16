@@ -11,8 +11,6 @@
 //! ends it is a step of the script and no clock decides a test: the step
 //! returns once the job's shell is gone, so a `wait` after it finds the job
 //! over, however slow the machine.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use super::*;
 use crate::{Held, NudgeKind};
 use capabilities_core::jobs::JobBoard;
@@ -113,7 +111,10 @@ impl Seen {
     }
 
     fn nudged(&self, kind: NudgeKind) -> usize {
-        self.nudges.iter().filter(|(k, _)| *k == kind).count()
+        self.nudges
+            .iter()
+            .filter(|(nudge_kind, _)| *nudge_kind == kind)
+            .count()
     }
 }
 

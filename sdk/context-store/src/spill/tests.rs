@@ -1,24 +1,23 @@
 //! Spilled content: markers, manifest lines, records, and readers that refuse links.
 
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 
 #[test]
 fn marker_round_trips_through_parse() {
     let path = ".lulu/sessions/session-7/tool-cache/call-7.txt";
-    let m = offload_marker(1234, path);
-    assert_eq!(parse_offload_marker(&m), Some(path));
+    let marker = offload_marker(1234, path);
+    assert_eq!(parse_offload_marker(&marker), Some(path));
     // Embedded in surrounding head/tail text, still parses.
-    let body = format!("head bytes\n\n{m}\n\ntail bytes");
+    let body = format!("head bytes\n\n{marker}\n\ntail bytes");
     assert_eq!(parse_offload_marker(&body), Some(path));
 }
 
 #[test]
 fn every_marker_of_a_body_is_found() {
-    let a = offload_marker(5, ".lulu/sessions/s/tool-cache/a.txt");
-    let b = offload_marker(9, ".lulu/sessions/s/tool-cache/b.txt");
+    let first = offload_marker(5, ".lulu/sessions/s/tool-cache/a.txt");
+    let second = offload_marker(9, ".lulu/sessions/s/tool-cache/b.txt");
     let torn = "[… 5 chars truncated. Full output: \n.x. Use the `read` tool on that path to view the omitted region.]";
-    let body = format!("{a}\n{torn}\nmiddle\n{b}");
+    let body = format!("{first}\n{torn}\nmiddle\n{second}");
     assert_eq!(
         offload_marker_paths(&body).collect::<Vec<_>>(),
         [
@@ -41,7 +40,7 @@ fn parse_rejects_non_markers() {
 
 #[test]
 fn manifest_lines_round_trip_and_skip_garbage() {
-    let e = SpillEntry {
+    let entry = SpillEntry {
         version: 1,
         record_id: "record-9".into(),
         session_id: "session-9".into(),
@@ -55,7 +54,7 @@ fn manifest_lines_round_trip_and_skip_garbage() {
         first_line: "running 47 tests".into(),
         provenance: None,
     };
-    let line = e.to_line().unwrap();
+    let line = entry.to_line().unwrap();
     let contents = format!("not json\n{line}\n\n{{\"torn\":");
     let parsed = parse_manifest(&contents);
     assert_eq!(parsed.len(), 1);

@@ -226,9 +226,9 @@ async fn drive_turn(
 
 /// The session's turns read back from `store`, each by the run its
 /// messages carry.
-async fn read_back(store: &dyn capabilities_core::SessionMemory, id: &str) -> Transcript {
-    let recorded = Recorded::read(&store.load_trace(id).await);
-    let messages = store.load_transcript(id).await.unwrap();
+async fn read_back(memory: &dyn capabilities_core::SessionMemory, id: &str) -> Transcript {
+    let recorded = Recorded::read(&memory.load_trace(id).await);
+    let messages = memory.load_transcript(id).await.unwrap();
     let mut back = Transcript::new();
     for pair in messages.chunks(2) {
         let run = pair[0].run_id.as_deref().unwrap_or_default().to_string();

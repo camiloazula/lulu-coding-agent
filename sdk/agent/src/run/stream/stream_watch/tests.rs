@@ -1,6 +1,5 @@
 //! The silent-stream watchdog: its defaults and settings, its deadline, its notice.
 
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use model::StreamWatchdog;
 
 use super::*;
@@ -17,8 +16,8 @@ fn settings(silence: Option<u64>, hard: Option<u64>) -> ModelSettings {
 
 fn secs(budget: StreamBudget) -> (Option<u64>, Option<u64>) {
     (
-        budget.silence.map(|d| d.as_secs()),
-        budget.first_output.map(|d| d.as_secs()),
+        budget.silence.map(|silence| silence.as_secs()),
+        budget.first_output.map(|silence| silence.as_secs()),
     )
 }
 

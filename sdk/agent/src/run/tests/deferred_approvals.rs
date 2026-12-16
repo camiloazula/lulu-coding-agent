@@ -3,8 +3,6 @@
 //! decisions. Every test goes through the real permission capability with no
 //! interactive `ApprovalProvider` installed; the context's default channel
 //! defers.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use super::*;
 use capabilities_core::ToolGates;
 use capability_permission::{Mode, PermissionCapability};
@@ -66,9 +64,9 @@ fn agent_with_gate(
     model: ScriptedModel,
     saved: &Calls,
     peeked: &Calls,
-    gate: Option<Arc<dyn Capability>>,
+    gate_capability: Option<Arc<dyn Capability>>,
 ) -> Arc<Runner<CapabilityContext, String>> {
-    let mut capabilities: Vec<Arc<dyn Capability>> = gate.into_iter().collect();
+    let mut capabilities: Vec<Arc<dyn Capability>> = gate_capability.into_iter().collect();
     capabilities.push(Arc::new(PermissionCapability::default()));
     Arc::new(
         Runner::<CapabilityContext, String>::builder()
@@ -106,7 +104,10 @@ fn calls_turn(calls: &[(&str, &str, &str)]) -> Vec<StreamEvent> {
 }
 
 fn roles(messages: &[Message]) -> Vec<Role> {
-    messages.iter().map(|m| m.role.clone()).collect()
+    messages
+        .iter()
+        .map(|message| message.role.clone())
+        .collect()
 }
 
 fn result_ids(message: &Message) -> Vec<&str> {

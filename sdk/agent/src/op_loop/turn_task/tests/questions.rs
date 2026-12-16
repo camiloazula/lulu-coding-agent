@@ -23,12 +23,12 @@ impl model::Model for CallsOnceModel {
 
     async fn complete(
         &self,
-        _req: model::CompletionRequest,
+        _request: model::CompletionRequest,
     ) -> Result<model::CompletionResponse, model::ModelError> {
         std::future::pending().await
     }
 
-    fn stream(&self, _req: model::CompletionRequest) -> model::BoxStream {
+    fn stream(&self, _request: model::CompletionRequest) -> model::BoxStream {
         use futures::StreamExt as _;
 
         let done = |stop| model::StreamEvent::Done {
