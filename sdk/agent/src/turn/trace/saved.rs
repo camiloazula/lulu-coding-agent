@@ -518,10 +518,10 @@ impl Transcript {
             .values()
             .max_by_key(|restored| restored.turn)
             .map(|last| i128::from(last.new_base) - i128::from(last.old_base));
-        let fresh = self.node_ids.checked_add(1);
+        let fresh = self.book.node_ids.checked_add(1);
         let new_base = shift
             .and_then(|shift| u64::try_from(i128::from(old_base) + shift).ok())
-            .filter(|base| *base > self.node_ids)
+            .filter(|base| *base > self.book.node_ids)
             .or(fresh);
         let foreign_ids = foreign
             .iter()
@@ -534,7 +534,7 @@ impl Transcript {
             return false;
         };
         let new_base = top - (max - old_base) - u64::try_from(foreign_ids).unwrap_or(0);
-        self.node_ids = top - u64::try_from(foreign_ids).unwrap_or(0);
+        self.book.node_ids = top - u64::try_from(foreign_ids).unwrap_or(0);
         let turn = self.marks.len();
         self.restored.insert(
             run.to_string(),
@@ -560,13 +560,13 @@ impl Transcript {
         // this one: its ids were another launch's, so it takes new ones.
         for after in foreign {
             for mut change in after.changes {
-                self.node_ids += 1;
-                change.id = NodeId(self.node_ids);
+                self.book.node_ids += 1;
+                change.id = NodeId(self.book.node_ids);
                 log.changes.push(change);
             }
             for mut aside in after.asides {
-                self.node_ids += 1;
-                aside.id = NodeId(self.node_ids);
+                self.book.node_ids += 1;
+                aside.id = NodeId(self.book.node_ids);
                 aside.on = None;
                 log.asides.push(aside);
             }
@@ -707,7 +707,7 @@ impl Transcript {
             }
         }
         self.active_block = None;
-        self.active_part = None;
+        self.book.active_part = None;
         let mut log = log;
         if turn == 0 {
             if let Some(early) = self.early.take() {

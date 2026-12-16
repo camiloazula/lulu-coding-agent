@@ -67,13 +67,19 @@ impl Transcript {
         line("narration_solid", self.narration_solid.to_string());
         let counts = self.line_counts.lock().map_or(0, |counts| counts.len());
         line("line_counts", counts.to_string());
-        line("node_ids", self.node_ids.to_string());
-        line("active_part", format!("{:?}", self.active_part));
+        line("node_ids", self.book.node_ids.to_string());
+        line("active_part", format!("{:?}", self.book.active_part));
         line("early", self.early.is_some().to_string());
-        line("session", format!("{:?}", self.session));
-        line("provider", format!("{:?}", self.provider));
-        line("window_runs", sorted(self.window_runs.keys().collect()));
-        line("window_marked", sorted(self.window_marked.iter().collect()));
+        line("session", format!("{:?}", self.book.session));
+        line("provider", format!("{:?}", self.book.provider));
+        line(
+            "window_runs",
+            sorted(self.book.window_runs.keys().collect()),
+        );
+        line(
+            "window_marked",
+            sorted(self.book.window_marked.iter().collect()),
+        );
         line("restored", sorted(self.restored.keys().collect()));
         text
     }
