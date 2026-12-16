@@ -27,11 +27,6 @@ and submit a change is in [CONTRIBUTING.md](CONTRIBUTING.md).
   when it would pass 800 lines), every hook trait it implements named in its
   `hooks`; a test enforces it.
   [Architecture](docs/design/architecture.md#a-capability-crate)
-- **A capability's type is named from its id**: `<slot>-<impl>` filling that
-  slot is `<Impl><Slot>` (`io-local` is `LocalIo`, `web-fetch-direct` is
-  `DirectWebFetch`), any other id is `<Id>Capability`; the type follows the
-  id, which config files name. A test enforces it
-  (`clients/cli/tests/architecture/capability_names.rs`).
 - **The SDK picks no location**: a client chooses where files live.
   [Architecture](docs/design/architecture.md#capabilities-and-the-sdk)
 - **One capability may own each singleton resource**; alternatives share a
@@ -53,12 +48,6 @@ and submit a change is in [CONTRIBUTING.md](CONTRIBUTING.md).
 - **A capability with hooks or resources stays in-tree**; one that is only
   tools may leave as a first-party plugin behind lulu's egress proxy.
   [Architecture](docs/design/architecture.md#the-crates)
-- **One word, one meaning.** A new word that names something already named
-  uses that name; a word is not given a second meaning: the glossary's list
-  of words used twice only shrinks *(ratchet: `word-collision`,
-  `glossary-type`)*. The `code_standard` test also fails when the glossary
-  cites a path that is gone or an item its file does not declare.
-  [Glossary](docs/glossary.md)
 
 ### Behaviour
 
@@ -149,6 +138,41 @@ and submit a change is in [CONTRIBUTING.md](CONTRIBUTING.md).
   its golden screens**, and a change to what the app draws updates
   [its spec](docs/design/app.md) and its screenshot references; a change to
   what ACP sends updates [acp.md](docs/design/acp.md).
+
+### Names
+
+Eight rules, one line each; the limits a machine holds are spelled out under
+[Code standard](#code-standard).
+
+- **One word, one meaning.** A new word that names something already named
+  uses that name; a word is not given a second meaning: the glossary's list
+  of words used twice only shrinks, and a sibling module is not another's
+  plural or synonym *(ratchet: `word-collision`, `glossary-type`,
+  `sibling-names`)*. The `code_standard` test also fails when the glossary
+  cites a path that is gone or an item its file does not declare; review
+  adds a pair of synonyms when it finds one. [Glossary](docs/glossary.md)
+- **A type name and a file name are unique in their package**
+  *(ratchet: `duplicate-type-name`, `duplicate-file-name`, no row left)*.
+- **No history in a name or a comment**: no ticket, audit or rule number; a
+  comment says what the code guards against *(ratchet: `ticket-number`,
+  `audit-tag`, `rule-number`, no row left)*.
+- **A capability's type is named from its id**: `<slot>-<impl>` filling that
+  slot is `<Impl><Slot>` (`io-local` is `LocalIo`, `web-fetch-direct` is
+  `DirectWebFetch`), any other id is `<Id>Capability`; the type follows the
+  id, which config files name. A test enforces it
+  (`clients/cli/tests/architecture/capability_names.rs`).
+- **A name says what the thing is or does**, with no vague verb or suffix
+  *(ratchet: `vague-name`)*; a name outside its lists is review's.
+- **A name is written in full words** *(clippy: `min_ident_chars`,
+  `many_single_char_names`, `disallowed_names`; ratchet: `short-name`)*;
+  that a full word is the right one is review's.
+- **A `bool` parameter is a named type**: at most three per function, and a
+  call passes at most one bare `true` or `false` *(clippy:
+  `fn_params_excessive_bools`; ratchet: `bool-literals`)*; one `bool`
+  parameter is review's.
+- **The same thing has the same name everywhere**: a parameter of a type of
+  `PARAM_WORDS` is named the type's word *(ratchet: `param-name`)*; other
+  types, locals and fields are review's.
 
 ## Code standard
 
