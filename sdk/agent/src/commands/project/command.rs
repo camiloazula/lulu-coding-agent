@@ -31,10 +31,10 @@ pub enum ProjectRequest {
 }
 
 impl ProjectRequest {
-    /// The request a line after `/project` makes; the words of its usage
-    /// when it makes none. The rest of the line is the path or the name, as
+    /// The request a line after `/project` makes; [`ProjectError::Usage`],
+    /// whose words are its usage, when it makes none. The rest of the line is the path or the name, as
     /// typed (it may hold spaces).
-    pub fn parse(arg: &str) -> Result<Self, &'static str> {
+    pub fn parse(arg: &str) -> Result<Self, ProjectError> {
         let arg = arg.trim();
         if arg.is_empty() {
             return Ok(Self::Show);
@@ -48,7 +48,7 @@ impl ProjectRequest {
             ("add", false) => Ok(Self::Add(rest.to_string())),
             ("remove", false) => Ok(Self::Remove(rest.to_string())),
             ("new", false) => Ok(Self::New(rest.to_string())),
-            _ => Err(present::PROJECT_USAGE),
+            _ => Err(ProjectError::Usage),
         }
     }
 }
