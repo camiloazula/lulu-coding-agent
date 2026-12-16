@@ -13,12 +13,11 @@ const DNS_TIMEOUT_SECS: u64 = 10;
 /// validated addresses so the caller can pin the connection to them (so a
 /// second, racing DNS answer can't redirect the socket). Works uniformly
 /// for domain and IP-literal hosts.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) async fn resolve_and_validate(
-    u: &url::Url,
+    url: &url::Url,
 ) -> Result<Vec<std::net::SocketAddr>, FetchError> {
-    let host = u.host_str().ok_or(FetchError::Blocked("no host"))?;
-    let port = u
+    let host = url.host_str().ok_or(FetchError::Blocked("no host"))?;
+    let port = url
         .port_or_known_default()
         .ok_or(FetchError::Blocked("no port"))?;
 
@@ -29,7 +28,7 @@ pub(super) async fn resolve_and_validate(
     .await
     {
         Ok(Ok(addrs)) => addrs.collect(),
-        Ok(Err(e)) => return Err(FetchError::Transport(format!("dns: {e}"))),
+        Ok(Err(error)) => return Err(FetchError::Transport(format!("dns: {error}"))),
         Err(_) => return Err(FetchError::Timeout(DNS_TIMEOUT_SECS)),
     };
 
@@ -44,29 +43,28 @@ pub(super) async fn resolve_and_validate(
     Ok(addrs)
 }
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(super) fn validate_url(u: &url::Url) -> Result<(), FetchError> {
-    let scheme = u.scheme();
+pub(super) fn validate_url(url: &url::Url) -> Result<(), FetchError> {
+    let scheme = url.scheme();
     if scheme != "http" && scheme != "https" {
         return Err(FetchError::BadScheme(scheme.to_string()));
     }
 
-    match u.host() {
+    match url.host() {
         None => Err(FetchError::Blocked("no host")),
-        Some(url::Host::Domain(d)) => {
+        Some(url::Host::Domain(domain)) => {
             // Block obvious local hostnames. No DNS resolution — DNS
             // hijacking that routes a public name to a private IP is
             // possible but defending against it costs more than it's
             // worth here.
-            let h = d.to_ascii_lowercase();
+            let host = domain.to_ascii_lowercase();
             #[expect(
                 clippy::case_sensitive_file_extension_comparisons,
                 reason = "the value is already lowercased, and these are hostname suffixes, not file extensions"
             )]
-            if h == "localhost"
-                || h.ends_with(".local")
-                || h.ends_with(".internal")
-                || h.ends_with(".localhost")
+            if host == "localhost"
+                || host.ends_with(".local")
+                || host.ends_with(".internal")
+                || host.ends_with(".localhost")
             {
                 Err(FetchError::Blocked("local hostname"))
             } else {

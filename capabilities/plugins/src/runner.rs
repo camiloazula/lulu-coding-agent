@@ -432,12 +432,11 @@ fn bad_json(error: serde_json::Error) -> Reason {
 /// A hook's own text, made fit for a log line or a row: at most
 /// [`MAX_DETAIL`] characters, every control character a `?`, so a program
 /// can neither flood the log nor write escape codes to a screen.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn bounded(text: &str) -> String {
     let mut out: String = text
         .chars()
         .take(MAX_DETAIL)
-        .map(|c| if c.is_control() { '?' } else { c })
+        .map(|ch| if ch.is_control() { '?' } else { ch })
         .collect();
     if text.chars().nth(MAX_DETAIL).is_some() {
         out.push('…');

@@ -78,18 +78,16 @@ impl Mode {
 
     /// Strict parse: `Some` only for an exact (case-insensitive) mode spelling.
     /// Use this when an unknown value should be rejected (e.g. `/permissions x`).
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    pub fn parse(s: &str) -> Option<Self> {
+    pub fn parse(spelling: &str) -> Option<Self> {
         Mode::ALL
             .into_iter()
-            .find(|m| m.as_str().eq_ignore_ascii_case(s))
+            .find(|mode| mode.as_str().eq_ignore_ascii_case(spelling))
     }
 
     /// Lenient parse for the persisted config: an unknown spelling lands on the
     /// safest mode, [`Mode::Manual`], never on a more permissive one.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    pub fn from_config_str(s: &str) -> Self {
-        Mode::parse(s).unwrap_or(Mode::Manual)
+    pub fn from_config_str(spelling: &str) -> Self {
+        Mode::parse(spelling).unwrap_or(Mode::Manual)
     }
 
     /// The one-line blurb for the mode (presentation copy only: spelling and
@@ -109,9 +107,8 @@ impl Mode {
     }
 
     /// The next mode in cycle order, wrapping around. Backs Shift+Tab.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn next(self) -> Self {
-        let i = Mode::ALL.iter().position(|&m| m == self).unwrap_or(0);
+        let i = Mode::ALL.iter().position(|&mode| mode == self).unwrap_or(0);
         Mode::ALL[(i + 1) % Mode::ALL.len()]
     }
 }

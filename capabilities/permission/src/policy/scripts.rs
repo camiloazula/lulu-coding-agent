@@ -270,12 +270,11 @@ fn unknown_value(shell: Shell) -> &'static str {
 }
 
 /// `text` as one word of `shell`, quoted where it needs to be.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn quote(text: &str, shell: Shell) -> String {
     let plain = !text.is_empty()
         && text
             .chars()
-            .all(|c| c.is_ascii_alphanumeric() || "_-./=:,+@".contains(c));
+            .all(|ch| ch.is_ascii_alphanumeric() || "_-./=:,+@".contains(ch));
     if plain {
         return text.to_string();
     }

@@ -16,13 +16,12 @@ enum Identifier {
 }
 
 impl Ord for Identifier {
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn cmp(&self, other: &Self) -> Ordering {
         match (self, other) {
-            (Self::Number(a), Self::Number(b)) => a.cmp(b),
+            (Self::Number(left), Self::Number(right)) => left.cmp(right),
             (Self::Number(_), Self::Word(_)) => Ordering::Less,
             (Self::Word(_), Self::Number(_)) => Ordering::Greater,
-            (Self::Word(a), Self::Word(b)) => a.cmp(b),
+            (Self::Word(left), Self::Word(right)) => left.cmp(right),
         }
     }
 }

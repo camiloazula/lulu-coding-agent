@@ -275,7 +275,6 @@ struct Head {
     rest: Vec<u8>,
 }
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn read_head(client: &mut TcpStream) -> Result<Head, Refusal> {
     let mut buffer = Vec::with_capacity(1024);
     let end = loop {
@@ -332,7 +331,7 @@ async fn read_head(client: &mut TcpStream) -> Result<Head, Refusal> {
         }
         // A lone CR or LF is a line break to some servers: forwarded, it
         // would start a header (or a request) nobody judged.
-        if value.chars().any(|c| c.is_control() && c != '\t') {
+        if value.chars().any(|ch| ch.is_control() && ch != '\t') {
             return Err(Refusal::bad("a header value holds a control character"));
         }
         headers.push((name.to_owned(), value.trim().to_owned()));
@@ -351,12 +350,11 @@ fn find_blank_line(buffer: &[u8]) -> Option<usize> {
 }
 
 /// An HTTP token (RFC 9110 §5.6.2): what a method or a header name is made of.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn is_token(text: &str) -> bool {
     !text.is_empty()
         && text
             .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b))
+            .all(|byte| byte.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&byte))
 }
 
 async fn route(
@@ -415,7 +413,6 @@ async fn tunnel(client: &mut TcpStream, upstream: &mut TcpStream) {
 }
 
 /// A plain-HTTP request with an absolute-form target.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn forward(
     client: &mut TcpStream,
     head: Head,
@@ -455,7 +452,9 @@ async fn forward(
         if name.eq_ignore_ascii_case("content-length") {
             // Digits only: `+5` parses here and reads otherwise elsewhere.
             let parsed = Some(value)
-                .filter(|value| !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit()))
+                .filter(|value| {
+                    !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_digit())
+                })
                 .and_then(|value| value.parse::<u64>().ok())
                 .ok_or_else(|| Refusal::bad("Content-Length is not a number"))?;
             if seen_length && parsed != length {
@@ -497,7 +496,8 @@ async fn forward(
 
     // Exactly the body the head announced goes up; anything the client sent
     // after it (a second request) is never forwarded, since it was not judged.
-    let already = usize::try_from(length).map_or(head.rest.len(), |l| l.min(head.rest.len()));
+    let already =
+        usize::try_from(length).map_or(head.rest.len(), |announced| announced.min(head.rest.len()));
     let _ = upstream.write_all(&head.rest[..already]).await;
     let remaining = length - already as u64;
     let (mut client_read, mut client_write) = client.split();
@@ -685,7 +685,6 @@ fn is_loopback(ip: IpAddr) -> bool {
 /// of letters, digits, `-`, `_` and `.`, or a bracketed IPv6 address, so the
 /// host the rules read is the host that is looked up: no `?`, `#`, `@`, `%`
 /// or anything else a URL parser would cut the host at.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn split_authority(target: &str) -> Option<(String, u16)> {
     let (host, port) = if let Some(rest) = target.strip_prefix('[') {
         let (inside, after) = rest.split_once(']')?;
@@ -693,13 +692,13 @@ fn split_authority(target: &str) -> Option<(String, u16)> {
         (inside, after.strip_prefix(':')?)
     } else {
         let (host, port) = target.rsplit_once(':')?;
-        let name = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.');
+        let name = |byte: u8| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.');
         if host.is_empty() || !host.bytes().all(name) {
             return None;
         }
         (host, port)
     };
-    if port.is_empty() || !port.bytes().all(|b| b.is_ascii_digit()) {
+    if port.is_empty() || !port.bytes().all(|byte| byte.is_ascii_digit()) {
         return None;
     }
     Some((host.to_owned(), port.parse().ok()?))
