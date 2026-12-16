@@ -54,6 +54,9 @@ pub(crate) struct ItemFacts {
     /// `(alias, aliased)` for each production `type` alias of a path, by
     /// their last names: a view taken by an alias is still a view.
     pub(crate) aliases: Vec<(String, String)>,
+    /// The structs, enums, unions and `impl`s production code writes, an
+    /// inline module's too: what a crate's root file counts for `root-type`.
+    pub(crate) type_items: usize,
     /// The file is `#![cfg(test)]`.
     pub(crate) test_only: bool,
     /// The out-of-line modules the file declares as test code.
@@ -97,6 +100,10 @@ pub(crate) fn facts(file: &syn::File, test_file: bool) -> ItemFacts {
 fn walk(items: &[Item], within: &[String], in_test: bool, facts: &mut ItemFacts) {
     for item in items {
         bodies(item, within, in_test, facts);
+        if !in_test && type_item_attributes(item).is_some_and(|attributes| !is_cfg_test(attributes))
+        {
+            facts.type_items += 1;
+        }
         if !in_test {
             facts.string_errors += errors::text_errors(item);
             facts.opaque_errors += errors::opaque_errors(item);
@@ -176,6 +183,18 @@ fn walk(items: &[Item], within: &[String], in_test: bool, facts: &mut ItemFacts)
             Item::Mod(item) => module(item, within, in_test, facts),
             _ => {}
         }
+    }
+}
+
+/// The attributes of a struct, an enum, a union or an `impl`, or `None` for
+/// any other item.
+fn type_item_attributes(item: &Item) -> Option<&[Attribute]> {
+    match item {
+        Item::Struct(declared) => Some(&declared.attrs),
+        Item::Enum(declared) => Some(&declared.attrs),
+        Item::Union(declared) => Some(&declared.attrs),
+        Item::Impl(implementation) => Some(&implementation.attrs),
+        _ => None,
     }
 }
 

@@ -654,3 +654,33 @@ fn a_place_that_emptied_a_rule_takes_no_row_of_it() {
         "clients/acp"
     ));
 }
+
+#[test]
+fn finds_a_type_in_a_crates_root_file() {
+    let root = "pub mod a;\nmod b { pub struct Inner; impl Inner {} }\n\
+                pub struct S { at: u8 }\npub enum E { One }\nunion U { a: u8 }\n\
+                impl S {}\nimpl Default for S { fn default() -> Self { S { at: 0 } } }\n\
+                pub fn f() {}\nconst C: u8 = 1;\npub use a::A;\n\
+                #[cfg(test)] mod tests { struct T; impl T {} }\n\
+                #[cfg(test)] struct Fake;\n";
+    let map = "pub mod a;\npub use a::A;\npub fn run() {}\nconst C: u8 = 1;\n";
+    let rows = found(
+        "root-type",
+        &[
+            ("sdk/p/src/lib.rs", root),
+            ("clients/q/src/main.rs", "struct S; impl S {} fn main() {}"),
+            ("capabilities/r/src/lib.rs", map),
+            ("sdk/p/src/a.rs", "pub struct A; impl A {}"),
+            ("sdk/p/src/bin/tool.rs", "struct S; fn main() {}"),
+            ("examples/e/src/lib.rs", "pub struct S;"),
+            ("sdk/p/tests/lib.rs", "struct S;"),
+        ],
+    );
+    assert_eq!(
+        rows,
+        vec![
+            ("clients/q/src/main.rs".to_string(), 2),
+            ("sdk/p/src/lib.rs".to_string(), 7),
+        ]
+    );
+}

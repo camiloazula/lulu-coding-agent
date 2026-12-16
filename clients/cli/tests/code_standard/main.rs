@@ -24,6 +24,7 @@
 //! | `mutable-draw`: a function or method of `clients/app` that returns an element (`IntoElement`, `Element`, `AnyElement`, `AnyView`, `Div`, `Stateful`, also in an `Option` or a `Vec`) and takes `&mut` (`&mut self` too) a type the package writes `impl Render for`, or an alias of one; but the `render` of `impl Render` and `impl RenderOnce` | file | functions |
 //! | `poison-recovery`: a poisoned lock taken back by hand | file | sites |
 //! | `char-boundary`: an `is_char_boundary` call | file | calls |
+//! | `root-type`: a struct, enum, union or `impl` in the production `src/lib.rs` or `src/main.rs` of a package under `clients/`, `sdk/` or `capabilities/`, an inline module's too, but a `#[cfg(test)]` one's | file | items |
 //! | `inner-allow`: an inner `#![allow(…)]` | file | attributes |
 //! | `inline-tests`: an inline `#[cfg(test)]` module over 80 lines, from `mod` to its closing brace, also one in a function body; a module the scan cannot read fails it, and one in a macro's body is not read | file | modules |
 //! | `wide-module`: a module with more than 20 child modules (`mod x;` and `mod x { }` at the top of its file, but a `#[cfg(test)]` one) | file | child modules |
@@ -108,6 +109,10 @@ const SHARED_FILE_NAMES: &[&str] = &["mod.rs", "lib.rs", "main.rs", "tests.rs", 
 
 /// The one file that may match raw keys.
 const KEYMAP: &str = "clients/app/src/keymap.rs";
+
+/// The folders whose packages' root files `root-type` reads; an example is
+/// one file to read from the top.
+const ROOT_TYPE_ROOTS: &[&str] = &["clients/", "sdk/", "capabilities/"];
 
 /// The package whose drawing functions `mutable-draw` reads.
 const APP: &str = "clients/app";
@@ -413,6 +418,9 @@ fn file_report(file: &SourceFile) -> Result<FileReport, String> {
     row("raw-key", counts.raw_keys);
     row("poison-recovery", counts.poison_recoveries);
     row("char-boundary", counts.char_boundaries);
+    if !test_file && is_root_file(file) {
+        row("root-type", facts.type_items);
+    }
     row("inner-allow", counts.inner_allows);
     for (lint, count) in counts.expects {
         row(&format!("expect-{lint}"), count);
@@ -426,6 +434,17 @@ fn file_report(file: &SourceFile) -> Result<FileReport, String> {
         report.rows.push(("wide-struct".into(), key, fields));
     }
     Ok(report)
+}
+
+/// Whether `file` is the `src/lib.rs` or `src/main.rs` of a package under
+/// [`ROOT_TYPE_ROOTS`]: a map of the crate, which declares no type.
+fn is_root_file(file: &SourceFile) -> bool {
+    ROOT_TYPE_ROOTS
+        .iter()
+        .any(|top| file.package.starts_with(top))
+        && ["src/lib.rs", "src/main.rs"]
+            .iter()
+            .any(|root| file.path == format!("{}/{root}", file.package))
 }
 
 /// Audit tags, a severity (`C`, `H`, `M` or `L`) and one or two digits

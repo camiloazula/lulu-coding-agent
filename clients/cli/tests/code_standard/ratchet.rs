@@ -44,6 +44,9 @@ const SHAPE: &[&str] = &[
     "wide-struct",
 ];
 
+/// A crate's root file declares no type.
+const ROOT_TYPE: &[&str] = &["root-type"];
+
 /// The places that have emptied a rule, each `(key prefix, rules)`: a row of
 /// one of those rules whose key is the prefix, or continues it at a `/` or a
 /// `:`, fails, observed or in the baseline, and a bless does not write it. A
@@ -71,6 +74,25 @@ pub(crate) const HELD: &[(&str, &[&str])] = &[
     ("sdk/telemetry", SHAPE),
     ("sdk/tool-types", SHAPE),
     ("sdk/workspace-files", SHAPE),
+    ("capabilities", ROOT_TYPE),
+    ("clients/app", ROOT_TYPE),
+    ("clients/cli", ROOT_TYPE),
+    ("sdk/agent", ROOT_TYPE),
+    ("sdk/capabilities-core", ROOT_TYPE),
+    ("sdk/config", ROOT_TYPE),
+    ("sdk/context-store", ROOT_TYPE),
+    ("sdk/integrations", ROOT_TYPE),
+    ("sdk/keyed-http", ROOT_TYPE),
+    ("sdk/lulu-sdk", ROOT_TYPE),
+    ("sdk/model", ROOT_TYPE),
+    ("sdk/providers", ROOT_TYPE),
+    ("sdk/session-state", ROOT_TYPE),
+    ("sdk/sessions", ROOT_TYPE),
+    ("sdk/shell-jobs", ROOT_TYPE),
+    ("sdk/shell-syntax", ROOT_TYPE),
+    ("sdk/tool-macro", ROOT_TYPE),
+    ("sdk/tool-types", ROOT_TYPE),
+    ("sdk/workspace-files", ROOT_TYPE),
 ];
 
 /// Whether `key` is `prefix`, or continues it at a `/` or a `:`.

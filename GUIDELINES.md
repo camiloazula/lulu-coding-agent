@@ -244,6 +244,11 @@ Eight rules, one line each; the limits a machine holds are spelled out under
   `cfg(any(test, …))` are test modules too, and so is one in a function
   body; one in a macro's body is not read, and a module the scan cannot read
   fails it.
+- **A crate's root file is a map**: the `src/lib.rs` or `src/main.rs` of a
+  package under `clients/`, `sdk/` or `capabilities/` declares no `struct`,
+  `enum`, `union` or `impl` (an inline module's neither): it holds `mod`,
+  `use`, constants and the entry functions, and each type lives in a file
+  named for it *(ratchet: `root-type`, production code)*.
 - **A struct has at most 20 named fields** *(ratchet: `wide-struct`)*.
 - **A module has at most 20 child modules**: past that, its children are
   grouped by subject, each group a folder with a map file *(ratchet:
