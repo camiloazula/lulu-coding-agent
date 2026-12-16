@@ -399,7 +399,7 @@ impl AcpState {
                 "{}\n\n{answer}",
                 present::notice(&present::aside_notice(question))
             ),
-            Err(reason) => command_failure(reason),
+            Err(reason) => command_failure(reason.to_string()),
         })
     }
 

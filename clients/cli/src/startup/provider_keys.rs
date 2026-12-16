@@ -59,7 +59,7 @@ pub(crate) async fn boot(
         Ok(booted) => booted,
         Err(signal) => hard_exit(signal.exit_code()),
     };
-    let (cfg, global_cfg, key_notices) = booted.map_err(|error| anyhow!(error))?;
+    let (cfg, global_cfg, key_notices) = booted.map_err(|error| anyhow!(error.to_string()))?;
     // What the start says once, in the one order every client says it, each
     // through the sanitiser: the keys' notices; what the working directory's
     // project config sets that lulu ignores (a project file cannot configure
