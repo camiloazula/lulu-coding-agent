@@ -28,8 +28,6 @@
     clippy::expect_used,
     reason = "test harness: a missing file or folder should fail the test loudly"
 )]
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
@@ -80,8 +78,8 @@ fn files_under(dir: &Path, extensions: &[&str], out: &mut Vec<PathBuf>) {
         } else if kind.is_file()
             && path
                 .extension()
-                .and_then(|e| e.to_str())
-                .is_some_and(|e| extensions.contains(&e))
+                .and_then(|extension| extension.to_str())
+                .is_some_and(|extension| extensions.contains(&extension))
         {
             out.push(path);
         }
@@ -113,11 +111,11 @@ fn linked_docs(root: &Path) -> Vec<PathBuf> {
     files_under(root, &["md"], &mut all);
     let docs = root.join("docs");
     all.into_iter()
-        .filter(|p| !generated_notice(p))
-        .filter(|p| {
-            p.parent() == Some(root)
-                || p.starts_with(&docs)
-                || p.file_name().is_some_and(|n| n == "README.md")
+        .filter(|path| !generated_notice(path))
+        .filter(|path| {
+            path.parent() == Some(root)
+                || path.starts_with(&docs)
+                || path.file_name().is_some_and(|n| n == "README.md")
         })
         .collect()
 }
@@ -162,7 +160,8 @@ fn broken_links(root: &Path, docs: &[PathBuf]) -> Vec<String> {
                     broken.push(format!("{at}: `{target}` names no file"));
                     continue;
                 }
-                let markdown = file.is_file() && file.extension().is_some_and(|e| e == "md");
+                let markdown =
+                    file.is_file() && file.extension().is_some_and(|extension| extension == "md");
                 if fragment.is_empty() || !markdown || is_line_anchor(&fragment) {
                     continue;
                 }
@@ -192,7 +191,7 @@ fn app_sections(root: &Path) -> BTreeSet<String> {
         for heading in page(&file).headings {
             let number: String = heading
                 .chars()
-                .take_while(|c| c.is_ascii_digit() || *c == '.')
+                .take_while(|ch| ch.is_ascii_digit() || *ch == '.')
                 .collect();
             let rest = &heading[number.len()..];
             let dots = number.matches('.').count();

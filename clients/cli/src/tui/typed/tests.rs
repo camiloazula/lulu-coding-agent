@@ -1,6 +1,5 @@
 //! Typed text drawn: each look's colour, a shell command, chips, plain words, merged runs.
 
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use std::ops::Range;
 
 use super::*;
@@ -30,17 +29,17 @@ fn same(styles: &[Style], range: Range<usize>, style: Style) -> bool {
 /// `agent::typed`'s, pinned there.
 #[test]
 fn every_look_takes_its_colour() {
-    let t = theme();
+    let current_theme = theme();
     let text = "/model @src/a.rs [Image #2] [Pasted text #1 · 9 lines]";
     let styles = styled(text, Some(6));
     assert!(same(
         &styles,
         0..6,
-        fg(t.accent).add_modifier(Modifier::BOLD)
+        fg(current_theme.accent).add_modifier(Modifier::BOLD)
     ));
-    assert!(same(&styles, 7..16, fg(t.tag_path)));
-    assert!(same(&styles, 17..27, fg(t.chip_image)));
-    assert!(same(&styles, 28..54, fg(t.chip_paste)));
+    assert!(same(&styles, 7..16, fg(current_theme.tag_path)));
+    assert!(same(&styles, 17..27, fg(current_theme.chip_image)));
+    assert!(same(&styles, 28..54, fg(current_theme.chip_paste)));
     assert!(same(&styles, 6..7, plain()));
 }
 
@@ -48,9 +47,9 @@ fn every_look_takes_its_colour() {
 /// the arguments plain red; a second line is prose again.
 #[test]
 fn a_shell_command_is_red_with_its_word_bold() {
-    let t = theme();
+    let current_theme = theme();
     let styles = styled("  !cargo test -p lulu\nthen fix it", None);
-    let err = fg(t.err);
+    let err = fg(current_theme.err);
     assert!(same(&styles, 0..2, plain()), "the blank before it");
     assert!(same(&styles, 2..8, err.add_modifier(Modifier::BOLD)));
     assert!(same(&styles, 8..21, err));
@@ -61,7 +60,7 @@ fn a_shell_command_is_red_with_its_word_bold() {
 /// attachment is gone, a paste chip whose text was edited.
 #[test]
 fn a_chip_not_held_is_plain() {
-    let t = theme();
+    let current_theme = theme();
     let held = |chip: Chip, text: &str| chip == Chip::Image(2) && text == "[Image #2]";
     let styles = styles(&Typed {
         text: "[Image #2] [Image #3] [Pasted text #1 · 9 lines]",
@@ -69,7 +68,7 @@ fn a_chip_not_held_is_plain() {
         verb_len: None,
         held: &held,
     });
-    assert!(same(&styles, 0..10, fg(t.chip_image)));
+    assert!(same(&styles, 0..10, fg(current_theme.chip_image)));
     assert!(same(&styles, 11..21, plain()));
     assert!(same(&styles, 22..48, plain()));
 }
@@ -78,15 +77,15 @@ fn a_chip_not_held_is_plain() {
 /// queued row and `muted` on the aside card, its chips coloured over it.
 #[test]
 fn plain_words_take_the_surface_base() {
-    let t = theme();
+    let current_theme = theme();
     let styles = styles(&Typed {
         text: "fix [Image #1]",
-        base: fg(t.hint),
+        base: fg(current_theme.hint),
         verb_len: None,
         held: EVERY_CHIP,
     });
-    assert!(same(&styles, 0..4, fg(t.hint)));
-    assert!(same(&styles, 4..14, fg(t.chip_image)));
+    assert!(same(&styles, 0..4, fg(current_theme.hint)));
+    assert!(same(&styles, 4..14, fg(current_theme.chip_image)));
 }
 
 /// Spans merge runs of one style and keep every char.

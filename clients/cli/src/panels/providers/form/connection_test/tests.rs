@@ -1,7 +1,5 @@
 //! `Test connection` against loopback servers: what the form sends and to
 //! whom, the words it shows, and that it stops when it should.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -252,7 +250,12 @@ fn bearer(key: &str) -> (String, String) {
 #[tokio::test]
 async fn the_row_sits_after_engine_and_before_the_end_of_both_forms() {
     let new = ProviderForm::new_provider(&Config::default());
-    let ids: Vec<String> = new.sheet().rows().iter().map(|r| r.id.clone()).collect();
+    let ids: Vec<String> = new
+        .sheet()
+        .rows()
+        .iter()
+        .map(|row| row.id.clone())
+        .collect();
     let at = ids.iter().position(|id| id == TEST_CONNECTION).unwrap();
     assert_eq!(ids[at - 1], "engine");
     assert_eq!(ids[at + 1], "create");
@@ -267,7 +270,12 @@ async fn the_row_sits_after_engine_and_before_the_end_of_both_forms() {
         },
     );
     let edit = ProviderForm::edit(ProviderName::new("local").unwrap(), &cfg);
-    let ids: Vec<String> = edit.sheet().rows().iter().map(|r| r.id.clone()).collect();
+    let ids: Vec<String> = edit
+        .sheet()
+        .rows()
+        .iter()
+        .map(|row| row.id.clone())
+        .collect();
     let at = ids.iter().position(|id| id == TEST_CONNECTION).unwrap();
     assert_eq!(ids[at - 1], "engine");
     assert_eq!(ids[at + 1], "delete");
@@ -302,7 +310,7 @@ async fn a_new_provider_tests_its_typed_key_at_its_typed_address_and_saves_nothi
 #[tokio::test]
 async fn a_refused_key_says_so_in_err_and_never_shows_the_key() {
     let server = serve(|request| {
-        let echoed = request.credentials.first().map(|(_, v)| v.clone());
+        let echoed = request.credentials.first().map(|(_, value)| value.clone());
         json(
             "401 Unauthorized",
             &format!(

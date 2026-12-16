@@ -175,13 +175,13 @@ pub(crate) fn hover_shows_the_caption_and_leaving_hides_it(mut cx: HeadlessAppCo
     let scale = image.width() as f32 / 1440.;
     let dot = |cx: &mut HeadlessAppContext, turn: usize| {
         let at = bounds_of(cx, handle, ("rail-tick", turn)).center();
-        let [r, g, b, _] = image
+        let [red, green, blue, _] = image
             .get_pixel(
                 (at.x.as_f32() * scale) as u32,
                 (at.y.as_f32() * scale) as u32,
             )
             .0;
-        [r, g, b]
+        [red, green, blue]
     };
     assert_within(
         dot(&mut cx, 1),
@@ -416,11 +416,11 @@ pub(crate) fn the_timeline_marks_a_span(mut cx: HeadlessAppContext) {
     // The window now lies on that span, and a drag in it pans: a span is
     // marked from outside it. One at the right end, dragged leftwards; its
     // `×` clears it.
-    let drag = |cx: &mut HeadlessAppContext, a, b| {
-        pointer(cx, handle, Pointer::Move(false), a);
-        pointer(cx, handle, Pointer::Down, a);
-        pointer(cx, handle, Pointer::Move(true), b);
-        pointer(cx, handle, Pointer::Up, b);
+    let drag = |cx: &mut HeadlessAppContext, start, end| {
+        pointer(cx, handle, Pointer::Move(false), start);
+        pointer(cx, handle, Pointer::Down, start);
+        pointer(cx, handle, Pointer::Move(true), end);
+        pointer(cx, handle, Pointer::Up, end);
     };
     let right = gpui_kit::point(track.right() - px(4.), y);
     let window = bounds_of(&mut cx, handle, "timeline-window");

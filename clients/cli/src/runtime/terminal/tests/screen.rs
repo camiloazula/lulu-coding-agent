@@ -314,7 +314,10 @@ fn a_frame_is_one_write() {
     assert_eq!(term.backend().writes(), writes + 1);
     assert!(hidden_then_placed(&calls, 4, 7), "{calls:?}");
     assert_eq!(
-        calls.iter().filter(|c| **c == CursorCall::Hide).count(),
+        calls
+            .iter()
+            .filter(|call| **call == CursorCall::Hide)
+            .count(),
         1,
         "{calls:?}"
     );
@@ -341,7 +344,10 @@ fn a_frame_is_one_write() {
     assert_eq!(term.backend().writes(), writes + 5);
     assert_eq!(calls.last(), Some(&CursorCall::Hide), "{calls:?}");
     assert_eq!(
-        calls.iter().filter(|c| **c == CursorCall::Hide).count(),
+        calls
+            .iter()
+            .filter(|call| **call == CursorCall::Hide)
+            .count(),
         1,
         "{calls:?}"
     );

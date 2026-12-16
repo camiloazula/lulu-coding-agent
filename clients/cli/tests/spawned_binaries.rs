@@ -10,8 +10,6 @@
     clippy::expect_used,
     reason = "test setup: a failed step should fail the test loudly"
 )]
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use std::path::Path;
 
 /// Files that spawn `lulu` on purpose against the user's own home, config and
@@ -26,7 +24,7 @@ const LIVE_CHECKS: [&str; 2] = ["dogfood.rs", "live_resume.rs"];
 const MEMORY_MODE: &str = r#".env("LULU_KEYRING","memory")"#;
 
 fn without_whitespace(text: &str) -> String {
-    text.chars().filter(|c| !c.is_whitespace()).collect()
+    text.chars().filter(|ch| !ch.is_whitespace()).collect()
 }
 
 /// Whether some spawn in `text` lacks the setting: one call per spawn, so a

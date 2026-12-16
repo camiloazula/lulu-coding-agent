@@ -13,8 +13,6 @@
     clippy::expect_used,
     reason = "test setup and I/O helpers: a failed step should fail the test loudly"
 )]
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 mod common;
 #[path = "acp_stdio/harness.rs"]
 mod harness;
@@ -68,8 +66,8 @@ async fn an_allowed_tool_call_runs_and_the_turn_ends_with_the_answer() {
     let requests = fake.requests();
     let tool_result = requests
         .iter()
-        .flat_map(|r| r["messages"].as_array().cloned().unwrap_or_default())
-        .find(|m| m["role"] == "tool")
+        .flat_map(|request| request["messages"].as_array().cloned().unwrap_or_default())
+        .find(|message| message["role"] == "tool")
         .expect("a tool result reached the model");
     assert!(tool_result.to_string().contains("hi"), "{tool_result}");
     assert!(
@@ -109,8 +107,8 @@ async fn a_session_that_cannot_run_a_command_says_so_before_the_first_reply() {
     let requests = fake.requests();
     let tool_result = requests
         .iter()
-        .flat_map(|r| r["messages"].as_array().cloned().unwrap_or_default())
-        .find(|m| m["role"] == "tool")
+        .flat_map(|request| request["messages"].as_array().cloned().unwrap_or_default())
+        .find(|message| message["role"] == "tool")
         .expect("a tool result reached the model")
         .to_string();
     assert!(

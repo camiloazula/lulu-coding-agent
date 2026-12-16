@@ -1,6 +1,5 @@
 //! A session's reasoning: no effort levels, a boundary, renamed and swapped providers.
 
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 
 /// An app on an llama.cpp `openai` provider: an independent thinking switch.
@@ -122,30 +121,40 @@ fn a_rename_whose_new_name_is_not_configured_moved_nothing() {
 /// Renames apply all at once: two names swapped swap their levels.
 #[test]
 fn swapped_names_swap_their_levels() {
-    let (a, b) = (
+    let (first, second) = (
         ProviderName::new("A").unwrap(),
         ProviderName::new("B").unwrap(),
     );
     let mut app = switch_app();
-    app.settings.session_effort.insert(a.clone(), "high".into());
-    app.settings.session_effort.insert(b.clone(), "low".into());
+    app.settings
+        .session_effort
+        .insert(first.clone(), "high".into());
+    app.settings
+        .session_effort
+        .insert(second.clone(), "low".into());
     app.settings
         .session_thinking
-        .insert(a.clone(), "off".into());
+        .insert(first.clone(), "off".into());
 
-    app.rename_session_efforts(&[(a.clone(), b.clone()), (b.clone(), a.clone())]);
+    app.rename_session_efforts(&[
+        (first.clone(), second.clone()),
+        (second.clone(), first.clone()),
+    ]);
 
     assert_eq!(
-        app.settings.session_effort.get(&b).map(String::as_str),
+        app.settings.session_effort.get(&second).map(String::as_str),
         Some("high")
     );
     assert_eq!(
-        app.settings.session_effort.get(&a).map(String::as_str),
+        app.settings.session_effort.get(&first).map(String::as_str),
         Some("low")
     );
     assert_eq!(
-        app.settings.session_thinking.get(&b).map(String::as_str),
+        app.settings
+            .session_thinking
+            .get(&second)
+            .map(String::as_str),
         Some("off")
     );
-    assert!(!app.settings.session_thinking.contains_key(&a));
+    assert!(!app.settings.session_thinking.contains_key(&first));
 }

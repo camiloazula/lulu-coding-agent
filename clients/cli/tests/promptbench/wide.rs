@@ -19,8 +19,6 @@
 //!
 //! Both run only when `PROMPTBENCH_TASKS` names them, so the default table
 //! is unchanged.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use std::fmt::Write as _;
 use std::path::Path;
 
@@ -303,7 +301,10 @@ mod tests {
         codes.sort();
         codes.dedup();
         assert_eq!(codes.len(), REGIONS.len());
-        let mut names: Vec<&str> = REGIONS.iter().flat_map(|(_, a, b)| [*a, *b]).collect();
+        let mut names: Vec<&str> = REGIONS
+            .iter()
+            .flat_map(|(_, first, second)| [*first, *second])
+            .collect();
         names.sort_unstable();
         names.dedup();
         assert_eq!(names.len(), 2 * REGIONS.len());

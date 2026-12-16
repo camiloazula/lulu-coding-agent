@@ -125,7 +125,7 @@ pub(super) fn members_reaching_gpui() -> Vec<String> {
         .as_array()
         .expect("metadata has packages")
         .iter()
-        .filter_map(|p| Some((p["id"].as_str()?, p["name"].as_str()?)))
+        .filter_map(|package| Some((package["id"].as_str()?, package["name"].as_str()?)))
         .collect();
     let deps_of: BTreeMap<&str, Vec<&str>> = metadata["resolve"]["nodes"]
         .as_array()

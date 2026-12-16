@@ -125,7 +125,6 @@ fn orange() -> Colour {
 
 #[cfg(test)]
 mod tests {
-    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
 
     /// A colour as the `0xrrggbb` it is drawn as.
@@ -149,8 +148,8 @@ mod tests {
 
     #[test]
     fn a_light_set_draws_orange_through_with_ink_eyes() {
-        let t = Tokens::light();
-        let mark = BrandColours::outlined(t.sunk, &t);
+        let tokens = Tokens::light();
+        let mark = BrandColours::outlined(tokens.sunk, &tokens);
         assert_eq!(hex(mark.outline), ORANGE);
         assert_eq!(hex(mark.body), ORANGE);
         assert_eq!(hex(mark.eyes), INK);
@@ -158,29 +157,32 @@ mod tests {
 
     #[test]
     fn the_scene_is_orange_with_the_themes_text_and_muted_over_its_ground() {
-        for t in [Tokens::dark(), Tokens::light()] {
-            let cast = Cast::on(&t);
+        for tokens in [Tokens::dark(), Tokens::light()] {
+            let cast = Cast::on(&tokens);
             assert_eq!(hex(cast.orange), ORANGE);
             assert_eq!(
-                cast.ground, t.bg,
+                cast.ground, tokens.bg,
                 "the eyes are cut out of the line's ground"
             );
-            assert_eq!(cast.text, t.text);
-            assert_eq!(cast.muted, t.muted);
+            assert_eq!(cast.text, tokens.text);
+            assert_eq!(cast.muted, tokens.muted);
             // Each paint is its colour, faded by its opacity.
             assert_eq!(cast.paint(LayerPaint::Orange, 1.), cast.orange);
-            assert_eq!(cast.paint(LayerPaint::Ground, 1.), t.bg);
-            assert_eq!(cast.paint(LayerPaint::Text, 1.), t.text);
-            assert_eq!(cast.paint(LayerPaint::Muted, 1.), t.muted);
-            assert!((cast.paint(LayerPaint::Text, 0.5).a - t.text.a * 0.5).abs() < 1e-6);
+            assert_eq!(cast.paint(LayerPaint::Ground, 1.), tokens.bg);
+            assert_eq!(cast.paint(LayerPaint::Text, 1.), tokens.text);
+            assert_eq!(cast.paint(LayerPaint::Muted, 1.), tokens.muted);
+            assert!((cast.paint(LayerPaint::Text, 0.5).a - tokens.text.a * 0.5).abs() < 1e-6);
         }
     }
 
     #[test]
     fn the_orange_is_the_brands_whatever_the_accent() {
-        let mut t = Tokens::dark();
-        t.accent = Hex::new(0x00_ff00).colour();
-        assert_eq!(hex(BrandColours::outlined(t.sunk, &t).eyes), ORANGE);
-        assert_eq!(hex(Cast::on(&t).orange), ORANGE);
+        let mut tokens = Tokens::dark();
+        tokens.accent = Hex::new(0x00_ff00).colour();
+        assert_eq!(
+            hex(BrandColours::outlined(tokens.sunk, &tokens).eyes),
+            ORANGE
+        );
+        assert_eq!(hex(Cast::on(&tokens).orange), ORANGE);
     }
 }

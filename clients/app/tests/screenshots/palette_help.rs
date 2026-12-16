@@ -1,8 +1,6 @@
 //! The Palette and Help sheet boards (`app.md` §11), headless: `⌘K` over
 //! `mo`, the keys that reach the palette and Help, and the Help sheet's
 //! four sections. Each render goes to `target/screenshots/` for review.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use std::path::Path;
 
 use agent::capabilities_core::SessionMeta;
@@ -110,7 +108,7 @@ pub(crate) fn workspace(cx: &mut HeadlessAppContext) -> (WindowHandle<Root>, Ent
 
 fn labels(rows: &[(PaletteGroup, String)], group: PaletteGroup) -> Vec<&str> {
     rows.iter()
-        .filter(|(g, _)| *g == group)
+        .filter(|(listed_group, _)| *listed_group == group)
         .map(|(_, label)| label.as_str())
         .collect()
 }

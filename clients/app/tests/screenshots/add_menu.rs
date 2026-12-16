@@ -5,8 +5,6 @@
 //! bugs a person found in the first build (one highlight, where the menu
 //! stands, the way to a submenu, an off switch on a lit row). The choosers
 //! are a test's (`platform::Choosers`): the test answers them itself.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use std::path::Path;
 
 use gpui_kit::test::TestWindowExt as _;
@@ -612,11 +610,14 @@ fn the_way_to_a_submenu_keeps_it_open(mut cx: HeadlessAppContext) {
     let from = point(row.left() + px(40.), row.center().y);
     let to = target.center();
     for step in 0..=12_u8 {
-        let t = f32::from(step) / 12.;
+        let fraction = f32::from(step) / 12.;
         move_to(
             &mut cx,
             handle,
-            point(from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t),
+            point(
+                from.x + (to.x - from.x) * fraction,
+                from.y + (to.y - from.y) * fraction,
+            ),
         );
         assert_eq!(
             submenu(&mut cx, handle, &session_view),
@@ -668,7 +669,7 @@ fn an_off_switch_shows_on_a_lit_row(mut cx: HeadlessAppContext, dark: bool) {
         .0
         .iter()
         .zip(under.0)
-        .map(|(a, b)| a.abs_diff(b))
+        .map(|(left, right)| left.abs_diff(right))
         .max()
         .unwrap_or(0);
     assert!(

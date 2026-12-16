@@ -106,7 +106,7 @@ pub(crate) fn reading_a_node(mut cx: HeadlessAppContext) {
         matches!(node.kind, NodeKind::You)
     });
     click(&mut cx, handle, card(you));
-    let (a, b) = (
+    let (node_a, node_b) = (
         node_of(&mut cx, &session_view, call("a")),
         node_of(&mut cx, &session_view, call("b")),
     );
@@ -114,10 +114,10 @@ pub(crate) fn reading_a_node(mut cx: HeadlessAppContext) {
     for (key, to) in [
         ("down", sent),
         ("down", first),
-        ("down", b),
+        ("down", node_b),
         ("right", run),
-        ("left", b),
-        ("left", a),
+        ("left", node_b),
+        ("left", node_a),
         ("down", second),
         ("down", end),
         ("up", second),
@@ -191,7 +191,7 @@ pub(crate) fn reading_a_node(mut cx: HeadlessAppContext) {
     // its command.
     for (place, hit) in [
         ("1 of 3", you),
-        ("2 of 3", b),
+        ("2 of 3", node_b),
         ("3 of 3", run),
         ("1 of 3", you),
     ] {
@@ -216,17 +216,17 @@ pub(crate) fn reading_a_node(mut cx: HeadlessAppContext) {
     // The caption: after a rest on a card, and gone once the pointer
     // leaves or the plane pans.
     press_ground(&mut cx, handle);
-    rest_on(&mut cx, handle, card(a));
+    rest_on(&mut cx, handle, card(node_a));
     assert_eq!(
         caption_on(&mut cx, &session_view),
-        Some(CaptionTarget::Node(a))
+        Some(CaptionTarget::Node(node_a))
     );
     assert_eq!(
         label_of(&mut cx, handle, "trace-caption"),
         "Read: clients/cli/src/tui/shell.rs"
     );
     let caption = bounds_of(&mut cx, handle, "trace-caption");
-    let read = bounds_of(&mut cx, handle, card(a));
+    let read = bounds_of(&mut cx, handle, card(node_a));
     assert!(
         caption.left() >= read.right()
             || caption.right() <= read.left()
@@ -516,7 +516,7 @@ pub(crate) fn one_walk_one_selection(mut cx: HeadlessAppContext) {
         node_of(&mut cx, &session_view, end_node),
     );
     let sent = node_of(&mut cx, &session_view, prompt_node);
-    let (b, run) = (
+    let (node_b, run) = (
         node_of(&mut cx, &session_view, call("b")),
         node_of(&mut cx, &session_view, call("c")),
     );
@@ -587,7 +587,7 @@ pub(crate) fn one_walk_one_selection(mut cx: HeadlessAppContext) {
     for (key, to) in [
         ("down", sent),
         ("down", first),
-        ("down", b),
+        ("down", node_b),
         ("right", run),
         ("up", wait),
     ] {

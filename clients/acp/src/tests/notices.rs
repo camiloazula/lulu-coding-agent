@@ -40,7 +40,7 @@ async fn a_save_settles_the_global_document() {
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_nanos())
+            .map_or(0, |since_epoch| since_epoch.as_nanos())
     ));
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("config.yaml");

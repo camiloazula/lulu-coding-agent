@@ -143,9 +143,11 @@ fn llamacpp_config() -> Config {
 }
 
 /// The ids of the config options, in the order the editor lists them.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn option_ids(options: &[SessionConfigOption]) -> Vec<String> {
-    options.iter().map(|o| o.id.0.to_string()).collect()
+    options
+        .iter()
+        .map(|option| option.id.0.to_string())
+        .collect()
 }
 
 /// On an engine with a thinking switch the editor gets a `thinking` option

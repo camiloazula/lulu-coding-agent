@@ -1,5 +1,4 @@
 //! The transcript plan's tests: the work row, its folds, thoughts, spacing, the last turn.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use agent::AgentEvent;
 
 use super::*;
@@ -480,15 +479,15 @@ fn an_event_changes_only_the_rows_it_touched() {
     conversation.apply(&end("a"));
     frame.sync(&conversation.turns());
     let settled = plan(&frame, 0, &Opened::default());
-    let c = change(&before, &settled);
-    assert!(c.splices.is_empty());
-    assert_eq!(c.remeasure, [1], "the step settled");
+    let change_set = change(&before, &settled);
+    assert!(change_set.splices.is_empty());
+    assert_eq!(change_set.remeasure, [1], "the step settled");
     conversation.apply(&text("Done."));
     frame.sync(&conversation.turns());
     let answered = plan(&frame, 0, &Opened::default());
-    let c = change(&settled, &answered);
-    assert_eq!(c.splices, [(2..2, 1)], "one row appended");
-    assert!(c.remeasure.is_empty());
+    let change_set = change(&settled, &answered);
+    assert_eq!(change_set.splices, [(2..2, 1)], "one row appended");
+    assert!(change_set.remeasure.is_empty());
     assert_eq!(change(&answered, &answered).splices, []);
 }
 
@@ -553,15 +552,19 @@ fn a_turn_that_finishes_swaps_its_steps_for_the_work_row() {
     finish(&mut conversation);
     frame.sync(&conversation.turns());
     let done = plan(&frame, 0, &Opened::default());
-    let c = change(&running, &done);
+    let change_set = change(&running, &done);
     assert_eq!(running.len(), 6, "message, four steps, answer");
     assert_eq!(done.len(), 4, "message, work, answer, footer");
     assert_eq!(
-        c.splices,
+        change_set.splices,
         [(1..5, 1), (6..6, 1)],
         "the steps go for the work row, the footer comes in under the answer"
     );
-    assert_eq!(c.remeasure, [2], "the answer, grown, is measured again");
+    assert_eq!(
+        change_set.remeasure,
+        [2],
+        "the answer, grown, is measured again"
+    );
 }
 
 /// A last turn that ended in a problem keeps its steps in view, for the
@@ -671,19 +674,19 @@ fn the_last_turn_opened_by_the_person_stays_open() {
 #[test]
 fn a_change_made_on_the_old_rows_gives_the_new() {
     fn made(old: &[PlanRow], new: &[PlanRow]) {
-        let c = change(old, new);
+        let change_set = change(old, new);
         // A row the list measures anew is `None` until it is drawn.
         let mut rows: Vec<Option<PlanRow>> = old.iter().copied().map(Some).collect();
-        for (range, count) in c.splices.iter().rev() {
+        for (range, count) in change_set.splices.iter().rev() {
             rows.splice(range.clone(), std::iter::repeat_n(None, *count));
         }
-        assert_eq!(rows.len(), new.len(), "{c:?}");
-        for at in &c.remeasure {
+        assert_eq!(rows.len(), new.len(), "{change_set:?}");
+        for at in &change_set.remeasure {
             rows[*at] = None;
         }
         for (at, (row, new)) in rows.iter().zip(new).enumerate() {
             if let Some(row) = row {
-                assert_eq!(row, new, "row {at} is kept as it is: {c:?}");
+                assert_eq!(row, new, "row {at} is kept as it is: {change_set:?}");
             }
         }
     }

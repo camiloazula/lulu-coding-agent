@@ -241,8 +241,8 @@ pub(super) fn shell_runs_go_with_the_next_message(mut cx: HeadlessAppContext) {
     assert!(!has(&mut cx, agent.handle, ("shell-output-row", 2_usize)));
     // The run's row is in the conversation.
     let block = cx.update(|cx| session_view.read(cx).shell_runs().asking()[0].block.clone());
-    assert!(agent.blocks(&mut cx).iter().any(|b| matches!(
-        b,
+    assert!(agent.blocks(&mut cx).iter().any(|shown| matches!(
+        shown,
         Block::ToolCall { name, .. } if name == "run"
     )));
 
@@ -306,8 +306,8 @@ pub(super) fn shell_runs_go_with_the_next_message(mut cx: HeadlessAppContext) {
     });
     press(&mut cx, agent.handle, "escape");
     cx.update(|cx| assert!(!session_view.read(cx).shell_runs().is_asking()));
-    assert!(agent.blocks(&mut cx).iter().any(|b| matches!(
-        b,
+    assert!(agent.blocks(&mut cx).iter().any(|shown| matches!(
+        shown,
         Block::System { text } if text == "!echo secret skipped, not saved into the conversation"
     )));
     cx.update_window(agent.handle.into(), |_, window, cx| {
@@ -360,7 +360,7 @@ pub(super) fn shell_runs_go_with_the_next_message(mut cx: HeadlessAppContext) {
         agent
             .blocks(cx)
             .iter()
-            .filter(|b| matches!(b, Block::ToolCall { name, .. } if name == "run"))
+            .filter(|shown| matches!(shown, Block::ToolCall { name, .. } if name == "run"))
             .count()
     };
     // The earlier two (the first and the third run) are there; this one is not.

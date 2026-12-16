@@ -84,14 +84,14 @@ pub(crate) fn the_facts_never_break_a_word(mut cx: HeadlessAppContext) {
                 let bounds = bounds_of(&mut cx, handle, id);
                 let widest = cx
                     .update_window(handle.into(), |_, window, cx| {
-                        let t = *lulu_app::theme::tokens(cx);
+                        let tokens = *lulu_app::theme::tokens(cx);
                         value
                             .split_whitespace()
                             .map(|word| {
                                 lulu_app::theme::text_width(
                                     word,
                                     lulu_app::theme::TextRole::Meta,
-                                    &t,
+                                    &tokens,
                                     window,
                                     cx,
                                 )

@@ -146,7 +146,7 @@ fn ctrl_d_is_not_offered_on_add_provider() {
         keymap
             .bindings()
             .iter()
-            .map(|b| b.label())
+            .map(|button| button.label())
             .collect::<Vec<_>>()
     );
     setup.focus("provider:Groq");

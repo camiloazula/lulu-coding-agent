@@ -4,8 +4,6 @@
 //! session created and shows as a step in the transcript; Commit commits only
 //! the files checked, through the shell backend, and shows as a `Run` step.
 //! It continues the live test's session (one agent per process).
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use crate::Settle as _;
 use std::path::Path;
 use std::process::Command;
@@ -127,7 +125,7 @@ fn describe(cx: &mut HeadlessAppContext, session_view: &Entity<SessionView>) -> 
                                 "{name} {status:?} {:?}",
                                 result
                                     .as_deref()
-                                    .map(|r| r.chars().take(160).collect::<String>())
+                                    .map(|row| row.chars().take(160).collect::<String>())
                             )
                         }
                         other => format!("{other:?}").chars().take(120).collect(),
@@ -329,8 +327,8 @@ pub(crate) fn then_review_the_changes(live: &mut LiveWindow<'_>) {
             .map(|row| row.path.clone())
             .collect()
     });
-    let d = order.iter().position(|path| path == "d.txt").unwrap();
-    click(cx, handle, ("commit-file", d));
+    let d_at = order.iter().position(|path| path == "d.txt").unwrap();
+    click(cx, handle, ("commit-file", d_at));
     cx.update_window(handle, |_, window, cx| {
         window.input("Say two", cx);
         window.render_frame(cx);
@@ -698,8 +696,8 @@ pub(crate) fn then_queue_a_commit_during_a_turn(live: &mut LiveWindow<'_>) {
             .map(|row| row.path.clone())
             .collect()
     });
-    let a = order.iter().position(|path| path == "a.txt").unwrap();
-    click(cx, handle, ("commit-file", a));
+    let a_at = order.iter().position(|path| path == "a.txt").unwrap();
+    click(cx, handle, ("commit-file", a_at));
     cx.update_window(handle, |_, window, cx| {
         window.input("Queued commit", cx);
         window.render_frame(cx);

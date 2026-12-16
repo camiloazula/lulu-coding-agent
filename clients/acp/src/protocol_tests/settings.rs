@@ -13,34 +13,35 @@ fn mode_value(options: &[SessionConfigOption]) -> serde_json::Value {
 /// reports its own level through the config options and `/effort`; `/effort`
 /// tells the editor, so the effort selector follows.
 #[tokio::test]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn effort_on_one_session_is_where_a_new_session_starts() {
     let ((a_options, b_options), harness) = run(
         Script::new(),
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
-            let a = initialize_and_open(&cx, &harness.dir.0).await?;
+            let session_a = initialize_and_open(&cx, &harness.dir.0).await?;
             let a_options = cx
                 .send_request(SetSessionConfigOptionRequest::new(
-                    a.clone(),
+                    session_a.clone(),
                     "effort",
                     "high",
                 ))
                 .block_task()
                 .await?
                 .config_options;
-            let b = cx
+            let session_b = cx
                 .send_request(NewSessionRequest::new(harness.dir.0.clone()))
                 .block_task()
                 .await?
                 .session_id;
-            for session_id in [&b, &a] {
+            for session_id in [&session_b, &session_a] {
                 prompt(&cx, session_id, "/effort").await?;
             }
-            prompt(&cx, &b, "/effort xhigh").await?;
+            prompt(&cx, &session_b, "/effort xhigh").await?;
             let b_options = cx
-                .send_request(SetSessionConfigOptionRequest::new(b, "mode", "manual"))
+                .send_request(SetSessionConfigOptionRequest::new(
+                    session_b, "mode", "manual",
+                ))
                 .block_task()
                 .await?
                 .config_options;
@@ -112,31 +113,32 @@ fn advertised_skills(client: &ClientSide) -> Vec<String> {
 /// profile and lists its own profile's skills, and `/profile` takes an alias
 /// and tells the editor, so the selector follows.
 #[tokio::test]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn a_profile_on_one_session_is_where_a_new_session_starts() {
     let ((a_options, b_options), harness) =
         run(Script::new(), "allow", None, async |cx, harness| {
-            let a = initialize_and_open(&cx, &harness.dir.0).await?;
+            let session_a = initialize_and_open(&cx, &harness.dir.0).await?;
             let a_options = cx
-                .send_request(SetSessionConfigOptionRequest::new(a, "profile", "claude"))
+                .send_request(SetSessionConfigOptionRequest::new(
+                    session_a, "profile", "claude",
+                ))
                 .block_task()
                 .await?
                 .config_options;
-            let b = cx
+            let session_b = cx
                 .send_request(NewSessionRequest::new(harness.dir.0.clone()))
                 .block_task()
                 .await?
                 .session_id;
             let b_options = cx
                 .send_request(SetSessionConfigOptionRequest::new(
-                    b.clone(),
+                    session_b.clone(),
                     "mode",
                     "manual",
                 ))
                 .block_task()
                 .await?
                 .config_options;
-            prompt(&cx, &b, "/profile Codex").await?;
+            prompt(&cx, &session_b, "/profile Codex").await?;
             Ok((a_options, b_options))
         })
         .await;
@@ -200,24 +202,23 @@ async fn config_options_change_the_agent_and_answer_with_the_refreshed_set() {
 /// through the config options and `/permissions`, and only A's session's
 /// change reached the agent as a session setting.
 #[tokio::test]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn bypass_on_one_session_is_where_a_new_session_starts() {
     let ((a_options, b_options), harness) = run(
         Script::new(),
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
-            let a = initialize_and_open(&cx, &harness.dir.0).await?;
-            cx.send_request(SetSessionModeRequest::new(a.clone(), "bypass"))
+            let session_a = initialize_and_open(&cx, &harness.dir.0).await?;
+            cx.send_request(SetSessionModeRequest::new(session_a.clone(), "bypass"))
                 .block_task()
                 .await?;
             // B opens after A chose its mode: opening it must not reset A.
-            let b = cx
+            let session_b = cx
                 .send_request(NewSessionRequest::new(harness.dir.0.clone()))
                 .block_task()
                 .await?
                 .session_id;
-            for session_id in [&b, &a] {
+            for session_id in [&session_b, &session_a] {
                 cx.send_request(PromptRequest::new(
                     session_id.clone(),
                     vec![ContentBlock::Text(TextContent::new(
@@ -229,12 +230,16 @@ async fn bypass_on_one_session_is_where_a_new_session_starts() {
             }
             // A no-op change on each reports each thread's options.
             let a_options = cx
-                .send_request(SetSessionConfigOptionRequest::new(a, "mode", "bypass"))
+                .send_request(SetSessionConfigOptionRequest::new(
+                    session_a, "mode", "bypass",
+                ))
                 .block_task()
                 .await?
                 .config_options;
             let b_options = cx
-                .send_request(SetSessionConfigOptionRequest::new(b, "mode", "manual"))
+                .send_request(SetSessionConfigOptionRequest::new(
+                    session_b, "mode", "manual",
+                ))
                 .block_task()
                 .await?
                 .config_options;
@@ -333,7 +338,6 @@ fn announced_modes(client: &ClientSide) -> Vec<String> {
 /// choice (`bypass`), saved as the configured default, is looser than thread
 /// A's (`manual`), so a reset of A would silently let its writes through.
 #[tokio::test]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn opening_or_loading_another_thread_keeps_a_threads_stricter_mode() {
     let (saved, harness) = run(
         Script::new()
@@ -343,16 +347,16 @@ async fn opening_or_loading_another_thread_keeps_a_threads_stricter_mode() {
         Some("openai:alpha"),
         async |cx, harness| {
             let cwd = harness.dir.0.clone();
-            let a = initialize_and_open(&cx, &cwd).await?;
-            cx.send_request(SetSessionModeRequest::new(a.clone(), "manual"))
+            let session_a = initialize_and_open(&cx, &cwd).await?;
+            cx.send_request(SetSessionModeRequest::new(session_a.clone(), "manual"))
                 .block_task()
                 .await?;
-            let b = cx
+            let session_b = cx
                 .send_request(NewSessionRequest::new(cwd.clone()))
                 .block_task()
                 .await?
                 .session_id;
-            cx.send_request(SetSessionModeRequest::new(b.clone(), "bypass"))
+            cx.send_request(SetSessionModeRequest::new(session_b.clone(), "bypass"))
                 .block_task()
                 .await?;
             let saved = saved_session(harness).await?;
@@ -362,10 +366,10 @@ async fn opening_or_loading_another_thread_keeps_a_threads_stricter_mode() {
             cx.send_request(LoadSessionRequest::new("lulu-9", cwd))
                 .block_task()
                 .await?;
-            for session_id in [&a, &b] {
+            for session_id in [&session_a, &session_b] {
                 prompt(&cx, session_id, "run it").await?;
             }
-            prompt(&cx, &a, "/permissions").await?;
+            prompt(&cx, &session_a, "/permissions").await?;
             Ok(saved)
         },
     )
@@ -403,36 +407,35 @@ async fn opening_or_loading_another_thread_keeps_a_threads_stricter_mode() {
 /// `manual`, chosen after A's `bypass`, is the default A returns to. B is
 /// opened first: the thread opened last is the one `/session load` moves.
 #[tokio::test]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn loading_or_clearing_a_threads_session_announces_the_default() {
     let ((), harness) = run(
         Script::new().on("run it", approval_turn()),
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
-            let b = initialize_and_open(&cx, &harness.dir.0).await?;
-            let a = cx
+            let session_b = initialize_and_open(&cx, &harness.dir.0).await?;
+            let session_a = cx
                 .send_request(NewSessionRequest::new(harness.dir.0.clone()))
                 .block_task()
                 .await?
                 .session_id;
             let saved = saved_session(harness).await?;
-            cx.send_request(SetSessionModeRequest::new(a.clone(), "bypass"))
+            cx.send_request(SetSessionModeRequest::new(session_a.clone(), "bypass"))
                 .block_task()
                 .await?;
-            cx.send_request(SetSessionModeRequest::new(b.clone(), "manual"))
+            cx.send_request(SetSessionModeRequest::new(session_b.clone(), "manual"))
                 .block_task()
                 .await?;
-            prompt(&cx, &a, &format!("/session load {saved}")).await?;
-            prompt(&cx, &a, "run it").await?;
-            cx.send_request(SetSessionModeRequest::new(a.clone(), "bypass"))
+            prompt(&cx, &session_a, &format!("/session load {saved}")).await?;
+            prompt(&cx, &session_a, "run it").await?;
+            cx.send_request(SetSessionModeRequest::new(session_a.clone(), "bypass"))
                 .block_task()
                 .await?;
-            cx.send_request(SetSessionModeRequest::new(b, "manual"))
+            cx.send_request(SetSessionModeRequest::new(session_b, "manual"))
                 .block_task()
                 .await?;
-            prompt(&cx, &a, "/clear").await?;
-            prompt(&cx, &a, "run it").await?;
+            prompt(&cx, &session_a, "/clear").await?;
+            prompt(&cx, &session_a, "run it").await?;
             Ok(())
         },
     )
@@ -458,16 +461,15 @@ async fn loading_or_clearing_a_threads_session_announces_the_default() {
 /// the one it opens, and the thread ends the one it leaves, so that
 /// conversation's state does not outlive it (#510).
 #[tokio::test]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn loading_a_session_ends_the_conversation_the_thread_left() {
     let ((), harness) = run(
         Script::new(),
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
-            let a = initialize_and_open(&cx, &harness.dir.0).await?;
+            let session_a = initialize_and_open(&cx, &harness.dir.0).await?;
             let saved = saved_session(harness).await?;
-            prompt(&cx, &a, &format!("/session load {saved}")).await?;
+            prompt(&cx, &session_a, &format!("/session load {saved}")).await?;
             Ok(())
         },
     )
@@ -484,16 +486,15 @@ async fn loading_a_session_ends_the_conversation_the_thread_left() {
 /// `/resume load` says what a session keeps, in the words every frontend
 /// uses: your messages and its answers, not the steps.
 #[tokio::test]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn loading_a_session_says_it_shows_the_words_only() {
     let ((), harness) = run(
         Script::new(),
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
-            let a = initialize_and_open(&cx, &harness.dir.0).await?;
+            let session_a = initialize_and_open(&cx, &harness.dir.0).await?;
             let saved = saved_session(harness).await?;
-            prompt(&cx, &a, &format!("/session load {saved}")).await?;
+            prompt(&cx, &session_a, &format!("/session load {saved}")).await?;
             Ok(())
         },
     )

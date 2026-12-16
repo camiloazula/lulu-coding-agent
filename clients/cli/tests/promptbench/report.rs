@@ -1,6 +1,4 @@
 //! The bench's result: what each run did, and the table that sums it up.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use crate::log::RequestLine;
 
 /// One run of one task.
@@ -36,9 +34,12 @@ fn row(label: &str, runs: &[&RunResult]) -> String {
         .iter()
         .flat_map(|run| run.requests.iter().cloned())
         .collect();
-    let input = sum(&requests, |r| r.input_tokens);
-    let cached = sum(&requests, |r| r.cached_tokens);
-    let first: Vec<u64> = requests.iter().filter_map(|r| r.first_token_ms).collect();
+    let input = sum(&requests, |request| request.input_tokens);
+    let cached = sum(&requests, |request| request.cached_tokens);
+    let first: Vec<u64> = requests
+        .iter()
+        .filter_map(|request| request.first_token_ms)
+        .collect();
     let share = (cached * 100).checked_div(input).unwrap_or(0);
     // No timed request (nothing streamed, or no request at all) is "-", not 0.
     let first_token = if first.is_empty() {

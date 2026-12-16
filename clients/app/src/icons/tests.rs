@@ -1,5 +1,4 @@
 //! The icons' tests: each glyph and kind, the buttons and meters, the assets, the scan.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use std::path::Path;
 
 use super::*;
@@ -37,8 +36,12 @@ fn each_glyph_is_the_icon_and_role_section_5_names() {
     ] {
         assert_eq!(glyph.shape().path(), name.path(), "{glyph:?}");
         assert_eq!(glyph.role(), role, "{glyph:?}");
-        for t in [Tokens::dark(), Tokens::light()] {
-            assert_eq!(glyph.paint(&t), t.of(role), "{glyph:?} is painted by role");
+        for tokens in [Tokens::dark(), Tokens::light()] {
+            assert_eq!(
+                glyph.paint(&tokens),
+                tokens.of(role),
+                "{glyph:?} is painted by role"
+            );
         }
     }
 }
@@ -153,14 +156,14 @@ fn each_kind_is_the_icon_and_role_section_5_names() {
     ] {
         assert_eq!(kind.shape().path(), name.path(), "{kind:?}");
         assert_eq!(kind.role(), role, "{kind:?}");
-        for t in [Tokens::dark(), Tokens::light()] {
-            assert_eq!(kind.paint(&t), t.of(role), "{kind:?}");
+        for tokens in [Tokens::dark(), Tokens::light()] {
+            assert_eq!(kind.paint(&tokens), tokens.of(role), "{kind:?}");
             let tile = if kind == TraceNodeKind::You {
-                t.raised
+                tokens.raised
             } else {
-                t.tile_fill(t.of(role))
+                tokens.tile_fill(tokens.of(role))
             };
-            assert_eq!(kind.tile(&t), tile, "{kind:?}");
+            assert_eq!(kind.tile(&tokens), tile, "{kind:?}");
         }
     }
 }
@@ -260,8 +263,8 @@ fn the_meter_is_accent_and_warn_past_the_mark() {
 #[test]
 fn the_ring_fills_from_the_top_clockwise() {
     let centre = point(px(10.), px(10.));
-    let near = |a: Point<Pixels>, x: f32, y: f32| {
-        (a.x.as_f32() - x).abs() < 0.01 && (a.y.as_f32() - y).abs() < 0.01
+    let near = |spot: Point<Pixels>, x: f32, y: f32| {
+        (spot.x.as_f32() - x).abs() < 0.01 && (spot.y.as_f32() - y).abs() < 0.01
     };
     let quarter = ring_arc(0.25, centre, 6.);
     assert!(near(quarter[0], 10., 4.), "it starts at the top");

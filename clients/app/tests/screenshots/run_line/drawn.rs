@@ -21,8 +21,11 @@ fn assert_over_the_rule(bounds: gpui_kit::Bounds<gpui_kit::Pixels>, left: f32, w
     );
 }
 
-fn distance(a: [u8; 3], b: [u8; 3]) -> u32 {
-    a.iter().zip(b).map(|(a, b)| u32::from(a.abs_diff(b))).sum()
+fn distance(left: [u8; 3], right: [u8; 3]) -> u32 {
+    left.iter()
+        .zip(right)
+        .map(|(left, right)| u32::from(left.abs_diff(right)))
+        .sum()
 }
 
 /// What the picture shows along the strip's rule: its own row and the row
@@ -40,7 +43,7 @@ fn assert_drawn_over_the_rule(
 ) {
     use lulu_app::theme::Role;
     let bytes = crate::theme::bytes;
-    let t = cx.update(|cx| *lulu_app::theme::tokens(cx));
+    let tokens = cx.update(|cx| *lulu_app::theme::tokens(cx));
     let image = cx
         .capture_screenshot(handle.into())
         .expect("Metal rendering");
@@ -51,10 +54,10 @@ fn assert_drawn_over_the_rule(
         .unwrap();
     let strip = TITLE_BAR_HEIGHT.as_f32();
     let pixel = |x: f32, y: f32| {
-        let p = image.get_pixel((x * scale) as u32, (y * scale) as u32).0;
-        [p[0], p[1], p[2]]
+        let rgba = image.get_pixel((x * scale) as u32, (y * scale) as u32).0;
+        [rgba[0], rgba[1], rgba[2]]
     };
-    let rule = bytes(t.of(Role::Line));
+    let rule = bytes(tokens.of(Role::Line));
     // Every device row of the 2 px: the rule's own and the one above it.
     let rows: Vec<f32> = (0..(HEIGHT * scale) as u32)
         .map(|n| strip - HEIGHT + n as f32 / scale)
@@ -62,25 +65,25 @@ fn assert_drawn_over_the_rule(
     for at in [0.1, 0.5, 0.9] {
         let x = left + width * at;
         for &y in &rows {
-            let p = pixel(x, y);
+            let rgba = pixel(x, y);
             let wanted = match look {
-                RunLineLook::Waiting => bytes(t.of(Role::Warn)),
-                RunLineLook::Failed => bytes(t.of(Role::Err)),
-                RunLineLook::Still => bytes(t.still_line()),
+                RunLineLook::Waiting => bytes(tokens.of(Role::Warn)),
+                RunLineLook::Failed => bytes(tokens.of(Role::Err)),
+                RunLineLook::Still => bytes(tokens.still_line()),
                 RunLineLook::Nothing | RunLineLook::Band => unreachable!("boards hold the clock"),
             };
             assert!(
-                distance(p, wanted) <= 12,
-                "{look:?} at ({x}, {y}): {p:?}, not {wanted:?}: one colour over every row"
+                distance(rgba, wanted) <= 12,
+                "{look:?} at ({x}, {y}): {rgba:?}, not {wanted:?}: one colour over every row"
             );
         }
     }
     if beyond {
         // Over the pane, past the column's edge, the rule is plain.
-        let p = pixel(left + width + 24., strip - 1. + 0.5 / scale);
+        let rgba = pixel(left + width + 24., strip - 1. + 0.5 / scale);
         assert!(
-            distance(p, rule) <= 12,
-            "the pane's rule is plain: {p:?}, not {rule:?}"
+            distance(rgba, rule) <= 12,
+            "the pane's rule is plain: {rgba:?}, not {rule:?}"
         );
     }
 }
@@ -491,23 +494,24 @@ fn failure() -> Vec<AgentEvent> {
 /// the line follows none and is not drawn. Real time passes here (5 s), as
 /// the conversation's clock is the wall clock.
 pub(crate) fn the_red_goes_out_and_the_line_follows_the_front(mut cx: HeadlessAppContext) {
-    let (handle, a, shell) = window(&mut cx, 1440., false, crate::boards::sessions());
-    let b = cx
+    let (handle, session_a, shell) = window(&mut cx, 1440., false, crate::boards::sessions());
+    let session_b = cx
         .update_window(handle.into(), |_, window, cx| {
             let model: agent::ModelRef = "omlx:nemotron-3.5-lightning".parse().unwrap();
             let facts = Facts::new(agent::Config::default(), Some(model));
             let folder = crate::boards::repo_dir();
-            let b = cx.new(|cx| SessionView::new(None, None, facts, folder.clone(), window, cx));
+            let session_b =
+                cx.new(|cx| SessionView::new(None, None, facts, folder.clone(), window, cx));
             shell.update(cx, |shell, cx| {
-                shell.adopt(b.clone(), folder, window, cx);
+                shell.adopt(session_b.clone(), folder, window, cx);
                 shell.switch_to(0, window, cx);
                 // Behind another window, so no frame is asked for meanwhile.
                 shell.set_active(false, cx);
             });
-            b
+            session_b
         })
         .unwrap();
-    for session_view in [&a, &b] {
+    for session_view in [&session_a, &session_b] {
         cx.update(|cx| {
             session_view.update(cx, |session_view, cx| {
                 session_view.begin_turn("a turn that fails", cx);
@@ -521,7 +525,7 @@ pub(crate) fn the_red_goes_out_and_the_line_follows_the_front(mut cx: HeadlessAp
         RunLineLook::Failed,
         "a's red"
     );
-    let goes_out = cx.update(|cx| a.read(cx).ticker().goes_out_at());
+    let goes_out = cx.update(|cx| session_a.read(cx).ticker().goes_out_at());
     assert!(goes_out.is_some());
     assert_eq!(
         cx.update(|cx| shell.read(cx).views().run_line().read(cx).wakes_at()),
@@ -556,7 +560,7 @@ pub(crate) fn the_red_goes_out_and_the_line_follows_the_front(mut cx: HeadlessAp
         RunLineLook::Nothing,
         "b's old failure"
     );
-    cx.update(|cx| b.update(cx, |session_view, cx| session_view.begin_turn("again", cx)));
+    cx.update(|cx| session_b.update(cx, |session_view, cx| session_view.begin_turn("again", cx)));
     render(&mut cx, handle);
     assert_eq!(
         line(&mut cx, handle, &shell).0,
@@ -566,7 +570,7 @@ pub(crate) fn the_red_goes_out_and_the_line_follows_the_front(mut cx: HeadlessAp
 
     // The last sessions close: the line follows none and is not drawn.
     cx.update(|cx| {
-        b.update(cx, |session_view, cx| {
+        session_b.update(cx, |session_view, cx| {
             session_view.apply_events(vec![AgentEvent::TurnIdle], cx);
         });
     });

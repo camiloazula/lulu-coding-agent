@@ -1,4 +1,3 @@
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 use agent::capabilities_core::ToolIdentity;
 use serde_json::Value;
@@ -129,7 +128,10 @@ fn no_tool_name_is_a_literal_outside_tool_identity() {
             .to_string_lossy()
             .into_owned();
         for (at, code) in production_lines(&source) {
-            for literal in string_literals(code).into_iter().filter(|l| flags(l)) {
+            for literal in string_literals(code)
+                .into_iter()
+                .filter(|found| flags(found))
+            {
                 let defines_local_run = file == "turn/step.rs" && code.contains("LOCAL_RUN: &str");
                 if !defines_local_run && !other_sense(&file, literal, code) {
                     offenders.push(format!("{file}:{at}: \"{literal}\" in {}", code.trim()));

@@ -20,14 +20,13 @@ pub(super) struct Harness {
 pub(super) struct TempDir(pub(super) PathBuf);
 
 impl TempDir {
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn new() -> Self {
         use std::sync::atomic::{AtomicU64, Ordering};
         // The clock alone is not unique: macOS reports microseconds, so
         // two tests starting together would share (and delete) one dir.
         static SEQ: AtomicU64 = AtomicU64::new(0);
-        let mut p = std::env::temp_dir();
-        p.push(format!(
+        let mut path = std::env::temp_dir();
+        path.push(format!(
             "lulu-acp-proto-{}-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
@@ -36,8 +35,8 @@ impl TempDir {
                 .as_nanos(),
             SEQ.fetch_add(1, Ordering::Relaxed)
         ));
-        std::fs::create_dir_all(&p).unwrap();
-        Self(p)
+        std::fs::create_dir_all(&path).unwrap();
+        Self(path)
     }
 }
 
@@ -241,14 +240,13 @@ pub(super) async fn prompt(
 }
 
 /// Save a one-message transcript in `harness`'s store; returns its id.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) async fn saved_session(harness: &Harness) -> Result<String> {
     let cwd = harness.dir.0.clone();
     let id = harness
         .store
         .reserve_session_id(&cwd)
         .await
-        .map_err(|e| util::internal_error(e.to_string()))?;
+        .map_err(|error| util::internal_error(error.to_string()))?;
     harness
         .store
         .save_transcript(
@@ -258,7 +256,7 @@ pub(super) async fn saved_session(harness: &Harness) -> Result<String> {
             &cwd.to_string_lossy(),
         )
         .await
-        .map_err(|e| util::internal_error(e.to_string()))?;
+        .map_err(|error| util::internal_error(error.to_string()))?;
     Ok(id)
 }
 

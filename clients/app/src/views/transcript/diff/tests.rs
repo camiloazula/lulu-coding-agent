@@ -1,6 +1,5 @@
 //! An edit's diff: rows and context, tinted words, syntax colours, tabs, the theme, kinds.
 
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 
 fn change(before: Option<&str>, after: &str) -> FileChange {
@@ -78,7 +77,7 @@ fn the_whole_diff_has_three_rows_of_context() {
 
 #[test]
 fn the_words_that_changed_are_tinted_and_the_rest_of_the_row_is_not() {
-    let t = Tokens::dark();
+    let tokens = Tokens::dark();
     let diff = block(Some(OLD), NEW, Extent::Step);
     let tinted = |sign: Sign| -> Vec<String> {
         diff.rows
@@ -91,8 +90,8 @@ fn the_words_that_changed_are_tinted_and_the_rest_of_the_row_is_not() {
                 line.highlights
                     .iter()
                     .filter(|(_, style)| {
-                        style.background_color == Some(t.sign_add)
-                            || style.background_color == Some(t.sign_remove)
+                        style.background_color == Some(tokens.sign_add)
+                            || style.background_color == Some(tokens.sign_remove)
                     })
                     .map(|(range, _)| line.text[range.clone()].to_string())
                     .collect::<Vec<_>>()

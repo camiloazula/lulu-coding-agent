@@ -1,6 +1,5 @@
 //! Tests of the key actions: what each action does to the app and the agent.
 
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use std::sync::Arc;
 use std::time::Duration;
 

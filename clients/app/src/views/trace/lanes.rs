@@ -170,7 +170,6 @@ pub(super) fn frame(
 
 #[cfg(test)]
 mod tests {
-    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
 
     use crate::theme::TextSize;
@@ -195,9 +194,9 @@ mod tests {
     /// never the failure's `err`, in either theme.
     #[test]
     fn a_held_calls_bar_is_muted_and_never_the_failures() {
-        for t in [Tokens::dark(), Tokens::light()] {
-            assert_eq!(tone(BarTone::Held, &t), t.muted);
-            assert_ne!(tone(BarTone::Held, &t), tone(BarTone::Failed, &t));
+        for tokens in [Tokens::dark(), Tokens::light()] {
+            assert_eq!(tone(BarTone::Held, &tokens), tokens.muted);
+            assert_ne!(tone(BarTone::Held, &tokens), tone(BarTone::Failed, &tokens));
         }
     }
 
@@ -232,13 +231,20 @@ mod tests {
     #[test]
     fn the_lanes_fit_their_block() {
         for size in [TextSize::MIN, TextSize::DEFAULT, TextSize::MAX] {
-            let m = TraceMetrics::at(Zoom::Far, size);
-            let rows = m.frame_top + 4. * m.lane_h + 3. * m.lane_gap;
-            assert!(rows < m.far_h, "{size:?}: {rows} in {}", m.far_h);
-            let across =
-                space::MEDIUM + m.lane_label_w + space::SMALL + m.track_w() + space::MEDIUM;
-            assert!((across - m.far_w).abs() < 0.5, "{size:?}");
-            assert!(m.track_h <= m.lane_h);
+            let metrics = TraceMetrics::at(Zoom::Far, size);
+            let rows = metrics.frame_top + 4. * metrics.lane_h + 3. * metrics.lane_gap;
+            assert!(
+                rows < metrics.far_h,
+                "{size:?}: {rows} in {}",
+                metrics.far_h
+            );
+            let across = space::MEDIUM
+                + metrics.lane_label_w
+                + space::SMALL
+                + metrics.track_w()
+                + space::MEDIUM;
+            assert!((across - metrics.far_w).abs() < 0.5, "{size:?}");
+            assert!(metrics.track_h <= metrics.lane_h);
         }
     }
 }

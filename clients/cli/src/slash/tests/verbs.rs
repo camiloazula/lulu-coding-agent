@@ -4,11 +4,11 @@ use super::*;
 
 #[test]
 fn every_builtin_palette_command_is_known() {
-    for c in COMMANDS {
+    for command in COMMANDS {
         assert!(
-            is_builtin_verb(c.name),
+            is_builtin_verb(command.name),
             "palette verb /{} not recognized",
-            c.name
+            command.name
         );
     }
 }

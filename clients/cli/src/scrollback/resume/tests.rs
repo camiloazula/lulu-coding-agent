@@ -1,7 +1,5 @@
 //! A loaded session printed (§9.4, Resume): what a flush prints of it, row
 //! for row, and what a reflow prints again.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
@@ -64,23 +62,23 @@ fn words_only(turns: usize) -> Saved {
 /// A turn being scripted on a reducer of its own, as the session layer's
 /// record keeps it.
 struct Script {
-    t: Transcript,
+    transcript: Transcript,
     at: Instant,
 }
 
 impl Script {
     fn new() -> Self {
-        let mut t = Transcript::new();
+        let mut transcript = Transcript::new();
         let at = Instant::now();
-        t.set_clock_origin(
+        transcript.set_clock_origin(
             at,
             SystemTime::UNIX_EPOCH + Duration::from_secs(1_764_431_089),
         );
-        Self { t, at }
+        Self { transcript, at }
     }
 
     fn ask(&mut self, text: &str) {
-        self.t.begin_at(
+        self.transcript.begin_at(
             Some(UserMessage {
                 text: text.to_string(),
                 verb_len: None,
@@ -90,7 +88,7 @@ impl Script {
     }
 
     fn on(&mut self, event: AgentEvent) {
-        self.t.apply_at(&event, self.at);
+        self.transcript.apply_at(&event, self.at);
     }
 
     fn wait(&mut self, ms: u64) {
@@ -240,7 +238,7 @@ fn a_recorded_turn_prints_its_work_as_one_row() {
             stamped(Message::user("and run it"), "r2"),
             stamped(Message::assistant_text("It runs."), "r2"),
         ],
-        recorded: Recorded::of(&script.t, &["r1", "r2"]),
+        recorded: Recorded::of(&script.transcript, &["r1", "r2"]),
     };
     let mut app = test_app();
     let rows = load(&mut app, &saved);
@@ -294,7 +292,7 @@ fn a_failed_turn_prints_its_problem_and_its_steps_while_it_is_last() {
             stamped(Message::user("first try"), "r1"),
             stamped(Message::user("second try"), "r2"),
         ],
-        recorded: Recorded::of(&script.t, &["r1", "r2"]),
+        recorded: Recorded::of(&script.transcript, &["r1", "r2"]),
     };
     let mut app = test_app();
     let rows = load(&mut app, &saved);

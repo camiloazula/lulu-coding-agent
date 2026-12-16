@@ -308,7 +308,7 @@ impl FakeAgent {
             }
             return Some(ask.allowed);
         }
-        self.send(ask.request).await;
+        self.send(ask.request_event).await;
         for event in ask.behind {
             self.send(event).await;
         }

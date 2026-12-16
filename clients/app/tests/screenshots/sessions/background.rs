@@ -271,7 +271,11 @@ pub(crate) fn answers_from_afar(mut cx: HeadlessAppContext) {
     assert_eq!(said(&seen).len(), 4, "an old notice answers nothing");
     cx.update(|cx| {
         let waiting = rig.sessions[1].read(cx).conversation.question.as_ref();
-        assert_eq!(waiting.map(|q| q.approval_id), Some(4), "still waiting");
+        assert_eq!(
+            waiting.map(|question| question.approval_id),
+            Some(4),
+            "still waiting"
+        );
     });
 
     // The question goes away by itself (the turn moved on): so does its card.

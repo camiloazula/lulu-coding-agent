@@ -9,8 +9,6 @@
 //! run loop clones the aggregated tool set into each request and applies exactly
 //! this `before_request` before sending (`run.rs`), so the post-filter set
 //! below is what actually reaches the model.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use std::sync::Arc;
 
 use agent::capabilities_core::{
@@ -62,19 +60,21 @@ async fn deferred_tail_is_hidden_core_is_advertised_and_named() {
     // and the run loop clones into each request before `before_request` runs.
     let mut defs: Vec<_> = capabilities
         .iter()
-        .flat_map(|c| c.tools())
-        .map(|t| t.def)
+        .flat_map(|loaded| loaded.tools())
+        .map(|tool| tool.def)
         .collect();
     // A search plugin's alias is the contract's tool (deferred), served by MCP.
     defs.push(CanonicalTool::WebSearch.tool_def());
 
     // The macro's `deferred` flag actually compiled onto the real tools.
     assert!(
-        defs.iter().any(|d| d.name == "web_fetch" && d.deferred),
+        defs.iter()
+            .any(|definition| definition.name == "web_fetch" && definition.deferred),
         "web_fetch must be tagged deferred"
     );
     assert!(
-        defs.iter().any(|d| d.name == "read" && !d.deferred),
+        defs.iter()
+            .any(|definition| definition.name == "read" && !definition.deferred),
         "read must stay non-deferred (core)"
     );
 
@@ -98,7 +98,10 @@ async fn deferred_tail_is_hidden_core_is_advertised_and_named() {
             .await;
     }
 
-    let advertised: Vec<&str> = defs.iter().map(|d| d.name.as_str()).collect();
+    let advertised: Vec<&str> = defs
+        .iter()
+        .map(|definition| definition.name.as_str())
+        .collect();
 
     // The core (incl. the always-on meta-tool and repo_map, which opens most
     // sessions) is advertised with full schemas.

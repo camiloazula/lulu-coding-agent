@@ -1,6 +1,5 @@
 //! The transcript's frame: shared blocks, job ties, done and recorded turns, stamps.
 
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use agent::AgentEvent;
 
 use super::*;
@@ -320,14 +319,14 @@ fn a_block_that_lands_in_a_turn_that_is_over_is_read() {
 
 #[test]
 fn a_streamed_text_changes_its_stamp_and_a_settled_one_does_not() {
-    let a = Block::Text {
+    let first = Block::Text {
         text: "ab".to_string(),
     };
-    let b = Block::Text {
+    let second = Block::Text {
         text: "abc".to_string(),
     };
-    assert_ne!(stamp(&a), stamp(&b));
-    assert_eq!(stamp(&b), stamp(&b.clone()));
+    assert_ne!(stamp(&first), stamp(&second));
+    assert_eq!(stamp(&second), stamp(&second.clone()));
     let multibyte = Block::Text {
         text: "é".repeat(40),
     };

@@ -449,7 +449,10 @@ pub(crate) fn the_slot_holds_a_needs_you_icon_else_the_git_icon(mut cx: Headless
     let git = |cx: &mut HeadlessAppContext, lulu_at: Option<(usize, usize)>, coco_at| {
         cx.update(|cx| {
             rig.shell.update(cx, |shell, cx| {
-                shell.set_git(&lulu, lulu_at.map(|(c, a)| state_of(c, a)));
+                shell.set_git(
+                    &lulu,
+                    lulu_at.map(|(changed_count, ahead_by)| state_of(changed_count, ahead_by)),
+                );
                 shell.set_git(&coco, coco_at);
                 cx.notify();
             });

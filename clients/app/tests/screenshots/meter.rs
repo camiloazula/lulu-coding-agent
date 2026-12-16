@@ -5,8 +5,6 @@
 //! where they were drawn; then the ways it closes, and `/context`. The live
 //! chain (`live.rs`) checks the card against the real agent's report and that
 //! `/compact` moves it. Each render goes to `target/screenshots/`.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use crate::Settle as _;
 use std::path::{Path, PathBuf};
 
@@ -274,8 +272,8 @@ fn ring_is_filled(
         })
         .unwrap();
     let (fill, track) = cx.update(|cx| {
-        let t = lulu_app::theme::tokens(cx);
-        (t.of(Role::Accent), t.of(Role::Hint))
+        let tokens = lulu_app::theme::tokens(cx);
+        (tokens.of(Role::Accent), tokens.of(Role::Hint))
     });
     let radius = (ring.size.width.as_f32().min(ring.size.height.as_f32())
         - lulu_app::icons::RING_STROKE)
@@ -293,7 +291,7 @@ fn ring_is_filled(
         let rgb = colour.to_rgb();
         got.iter()
             .zip([rgb.r, rgb.g, rgb.b])
-            .map(|(a, b)| (f32::from(*a) - b * 255.).abs())
+            .map(|(left, right)| (f32::from(*left) - right * 255.).abs())
             .sum::<f32>()
     };
     let filled = on_arc(fraction / 2.);

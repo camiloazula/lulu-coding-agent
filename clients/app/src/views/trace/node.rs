@@ -566,17 +566,16 @@ pub(super) fn saved_notice(look: &PlaneLook, rect: Rect) -> AnyElement {
 
 #[cfg(test)]
 mod tests {
-    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
 
     /// A call lulu held back is a notice: no edge down its card, where a
     /// failed or denied one has the `err` edge.
     #[test]
     fn a_held_card_has_no_edge_and_a_failed_one_has_the_errors() {
-        for t in [Tokens::dark(), Tokens::light()] {
-            assert_eq!(status_edge(NodeStatus::Held, &t), None);
-            assert_eq!(status_edge(NodeStatus::Failed, &t), Some(t.err));
-            assert_eq!(status_edge(NodeStatus::Denied, &t), Some(t.err));
+        for tokens in [Tokens::dark(), Tokens::light()] {
+            assert_eq!(status_edge(NodeStatus::Held, &tokens), None);
+            assert_eq!(status_edge(NodeStatus::Failed, &tokens), Some(tokens.err));
+            assert_eq!(status_edge(NodeStatus::Denied, &tokens), Some(tokens.err));
         }
     }
 }

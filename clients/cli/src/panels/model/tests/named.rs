@@ -55,16 +55,16 @@ fn a_named_provider_is_a_group_and_its_rows_follow_its_protocol() {
         "a model row's id carries the provider's name"
     );
 
-    let labels = |name: &ProviderName| -> Vec<String> {
-        form::engine_rows(cfg.protocol_of(name), cfg.provider_engine(name))
+    let labels = |provider: &ProviderName| -> Vec<String> {
+        form::engine_rows(cfg.protocol_of(provider), cfg.provider_engine(provider))
             .into_iter()
             .map(|row| row.label)
             .collect()
     };
     assert_eq!(labels(&ollama), labels(&ProviderName::openai()));
     assert_eq!(labels(&claude), labels(&ProviderName::anthropic()));
-    let row_ids = |name: &ProviderName| -> Vec<String> {
-        form::rows_for(name, &cfg)
+    let row_ids = |provider: &ProviderName| -> Vec<String> {
+        form::rows_for(provider, &cfg)
             .into_iter()
             .map(|row| row.id)
             .collect()

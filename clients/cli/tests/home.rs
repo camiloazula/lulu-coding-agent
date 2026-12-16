@@ -10,8 +10,6 @@
     clippy::expect_used,
     reason = "test setup and I/O helpers: a failed step should fail the test loudly"
 )]
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 mod common;
 
 use std::path::Path;
@@ -467,9 +465,9 @@ async fn a_home_only_sandbox_has_a_keyring_service_of_its_own() {
     assert_eq!(of_variable, service_of(by_variable.path()));
     assert_eq!(of_flag, service_of(by_flag.path()));
     let all = [&of_real, &of_sandbox, &of_variable, &of_flag];
-    for (i, a) in all.iter().enumerate() {
-        for b in &all[i + 1..] {
-            assert_ne!(a, b, "two homes shared a keyring service");
+    for (i, first) in all.iter().enumerate() {
+        for second in &all[i + 1..] {
+            assert_ne!(first, second, "two homes shared a keyring service");
         }
     }
 }

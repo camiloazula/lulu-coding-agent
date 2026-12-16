@@ -23,7 +23,7 @@ pub(super) fn blank_comments_and_literals(source: &str) -> Vec<u8> {
             b'/' if bytes.get(i + 1) == Some(&b'/') => {
                 let end = bytes[i..]
                     .iter()
-                    .position(|b| *b == b'\n')
+                    .position(|next_byte| *next_byte == b'\n')
                     .map_or(bytes.len(), |n| i + n);
                 blank(&mut code, i, end);
                 i = end;
@@ -67,14 +67,17 @@ pub(super) fn blank_comments_and_literals(source: &str) -> Vec<u8> {
                 }
                 if bytes.get(j) == Some(&b'r') {
                     j += 1;
-                    let hashes = bytes[j..].iter().take_while(|b| **b == b'#').count();
+                    let hashes = bytes[j..]
+                        .iter()
+                        .take_while(|next_byte| **next_byte == b'#')
+                        .count();
                     j += hashes;
                     if bytes.get(j) == Some(&b'"') {
                         let mut terminator = vec![b'"'];
                         terminator.extend(std::iter::repeat_n(b'#', hashes));
                         let end = bytes[j + 1..]
                             .windows(terminator.len())
-                            .position(|w| w == terminator.as_slice())
+                            .position(|window| window == terminator.as_slice())
                             .map_or(bytes.len(), |n| j + 1 + n);
                         blank(&mut code, j + 1, end);
                         i = end + terminator.len();
@@ -109,7 +112,7 @@ fn string_end(bytes: &[u8], from: usize) -> usize {
 /// lifetime.
 fn char_literal_end(bytes: &[u8], open: usize) -> Option<usize> {
     if bytes.get(open + 1) == Some(&b'\\') {
-        let close = bytes[open + 3..].iter().position(|b| *b == b'\'')?;
+        let close = bytes[open + 3..].iter().position(|byte| *byte == b'\'')?;
         return Some(open + 3 + close + 1);
     }
     let first = *bytes.get(open + 1)?;
@@ -208,7 +211,9 @@ pub(super) fn word_offsets(code: &[u8], word: &[u8]) -> Vec<usize> {
 
 pub(super) fn starts_word(code: &[u8], at: usize, word: &[u8]) -> bool {
     code[at.min(code.len())..].starts_with(word)
-        && code.get(at + word.len()).is_none_or(|b| !is_ident(*b))
+        && code
+            .get(at + word.len())
+            .is_none_or(|byte| !is_ident(*byte))
 }
 
 pub(super) fn skip_whitespace(code: &[u8], mut at: usize) -> usize {

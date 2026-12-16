@@ -1,4 +1,3 @@
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use std::sync::Arc;
 
 use super::{can_dispatch_queued_turn, session_user_prompts};
@@ -9,8 +8,10 @@ fn message(role: Role, parts: Vec<Part>) -> Message {
     Message::new(role, parts)
 }
 
-fn text(s: &str) -> Part {
-    Part::Text { content: s.into() }
+fn text(words: &str) -> Part {
+    Part::Text {
+        content: words.into(),
+    }
 }
 
 #[test]

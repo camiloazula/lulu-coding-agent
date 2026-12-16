@@ -1,5 +1,4 @@
 //! The timeline's tests: each turn's share of the time, the track, spans and the window.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 
 /// Each turn is its share of the time lulu worked, a short one no
@@ -141,14 +140,14 @@ fn a_span_counts_its_time_and_each_lane_once() {
     );
     assert_eq!(got.ms, 8_000 + 2_000);
     assert_eq!(got.lanes, [2_000 + 1_000, 4_000, 1_000]);
-    let d = agent::present::duration;
+    let duration = agent::present::duration;
     assert_eq!(
         summary(got),
         [
-            d(10_000),
-            format!("Model {}", d(3_000)),
-            format!("Tools {}", d(4_000)),
-            format!("Waiting {}", d(1_000)),
+            duration(10_000),
+            format!("Model {}", duration(3_000)),
+            format!("Tools {}", duration(4_000)),
+            format!("Waiting {}", duration(1_000)),
         ]
         .join(agent::present::FACT_SEPARATOR)
     );
@@ -197,7 +196,7 @@ fn a_span_holds_the_nodes_that_ran_in_it() {
 /// pan: dragging the window and panning the plane agree.
 #[test]
 fn the_window_and_the_pan_agree() {
-    let m = TraceMetrics::at(Zoom::Near, crate::theme::TextSize::DEFAULT);
+    let metrics = TraceMetrics::at(Zoom::Near, crate::theme::TextSize::DEFAULT);
     let map = Map {
         points: vec![(0., 0.), (2_000., 400.)],
     };
@@ -206,8 +205,8 @@ fn the_window_and_the_pan_agree() {
         height: 600.,
     };
     let pan = Pan { x: 0., y: -500. };
-    let window = window(&map, pan, view, &m, 400.);
-    let back = pan_for(&map, window.x, pan, &m);
+    let window = window(&map, pan, view, &metrics, 400.);
+    let back = pan_for(&map, window.x, pan, &metrics);
     assert!((back.y - pan.y).abs() < 1., "{back:?}");
     assert!(window.width > WINDOW_LEAST);
 }

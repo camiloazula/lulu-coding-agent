@@ -324,27 +324,26 @@ async fn security_prints_the_page_and_takes_only_the_keys_argument() {
 /// thread's page marks its own mode and says what that mode does with a
 /// finding and with lulu's own folders.
 #[tokio::test]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn security_shows_the_threads_own_mode_not_the_saved_default() {
     let ((), harness) = run(
         Script::new(),
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
-            let a = initialize_and_open(&cx, &harness.dir.0).await?;
-            cx.send_request(SetSessionModeRequest::new(a.clone(), "bypass"))
+            let first = initialize_and_open(&cx, &harness.dir.0).await?;
+            cx.send_request(SetSessionModeRequest::new(first.clone(), "bypass"))
                 .block_task()
                 .await?;
-            let b = cx
+            let second = cx
                 .send_request(NewSessionRequest::new(harness.dir.0.clone()))
                 .block_task()
                 .await?
                 .session_id;
-            cx.send_request(SetSessionModeRequest::new(b.clone(), "manual"))
+            cx.send_request(SetSessionModeRequest::new(second.clone(), "manual"))
                 .block_task()
                 .await?;
-            prompt(&cx, &a, "/security").await?;
-            prompt(&cx, &b, "/security").await?;
+            prompt(&cx, &first, "/security").await?;
+            prompt(&cx, &second, "/security").await?;
             Ok(())
         },
     )
@@ -355,22 +354,25 @@ async fn security_shows_the_threads_own_mode_not_the_saved_default() {
         .filter(|message| message.starts_with("# Security"))
         .collect();
     assert_eq!(pages.len(), 2, "{pages:#?}");
-    let (a, b) = (&pages[0], &pages[1]);
-    assert!(a.contains("| Bypass (in force) |"), "{a}");
-    assert!(!a.contains("| Manual (in force) |"), "{a}");
+    let (first, second) = (&pages[0], &pages[1]);
+    assert!(first.contains("| Bypass (in force) |"), "{first}");
+    assert!(!first.contains("| Manual (in force) |"), "{first}");
     assert!(
-        a.contains("| shell | runs without asking, but denies"),
-        "{a}"
+        first.contains("| shell | runs without asking, but denies"),
+        "{first}"
     );
     assert!(
-        a.contains("In Bypass: a delete is refused, a write runs without asking"),
-        "{a}"
+        first.contains("In Bypass: a delete is refused, a write runs without asking"),
+        "{first}"
     );
-    assert!(b.contains("| Manual (in force) |"), "{b}");
-    assert!(b.contains("| shell | asks before it runs |"), "{b}");
+    assert!(second.contains("| Manual (in force) |"), "{second}");
     assert!(
-        b.contains("In Manual: a write or delete asks before it runs"),
-        "{b}"
+        second.contains("| shell | asks before it runs |"),
+        "{second}"
+    );
+    assert!(
+        second.contains("In Manual: a write or delete asks before it runs"),
+        "{second}"
     );
 }
 

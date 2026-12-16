@@ -155,7 +155,7 @@ fn a_table_lines_up_at_every_width_with_emoji_sequences() {
 /// so a pasted path is never dressed as a command.
 #[test]
 fn your_message_keeps_the_colours_it_was_typed_in() {
-    let t = theme();
+    let current_theme = theme();
     let fg_of = |line: &Line<'static>, text: &str| {
         line.spans
             .iter()
@@ -169,33 +169,42 @@ fn your_message_keeps_the_colours_it_was_typed_in() {
         120,
     )
     .remove(0);
-    assert_eq!(fg_of(&line, "fix").fg, Some(t.text));
-    assert_eq!(fg_of(&line, "@src/a.rs").fg, Some(t.tag_path));
+    assert_eq!(fg_of(&line, "fix").fg, Some(current_theme.text));
+    assert_eq!(fg_of(&line, "@src/a.rs").fg, Some(current_theme.tag_path));
     assert_eq!(
         fg_of(&line, "[Pasted text #1 · 9 lines]").fg,
-        Some(t.chip_paste)
+        Some(current_theme.chip_paste)
     );
-    assert_eq!(fg_of(&line, "[Image #2]").fg, Some(t.chip_image));
+    assert_eq!(
+        fg_of(&line, "[Image #2]").fg,
+        Some(current_theme.chip_image)
+    );
 
     let shell = render_user_bar("!pwd [Image #1]", None, 80).remove(0);
-    assert_eq!(fg_of(&shell, "!pwd").fg, Some(t.err));
+    assert_eq!(fg_of(&shell, "!pwd").fg, Some(current_theme.err));
     assert!(fg_of(&shell, "!pwd").add_modifier.contains(Modifier::BOLD));
-    assert_eq!(fg_of(&shell, "[Image #1]").fg, Some(t.chip_image));
+    assert_eq!(
+        fg_of(&shell, "[Image #1]").fg,
+        Some(current_theme.chip_image)
+    );
 
     let command = render_user_bar("/status [Image #1]", Some(7), 80).remove(0);
-    assert_eq!(fg_of(&command, "/status").fg, Some(t.accent));
+    assert_eq!(fg_of(&command, "/status").fg, Some(current_theme.accent));
     assert!(fg_of(&command, "/status")
         .add_modifier
         .contains(Modifier::BOLD));
     let path = render_user_bar("/Users/me/shot.png please", None, 80).remove(0);
-    assert_eq!(fg_of(&path, "/Users/me/shot.png").fg, Some(t.text));
+    assert_eq!(
+        fg_of(&path, "/Users/me/shot.png").fg,
+        Some(current_theme.text)
+    );
 }
 
 /// A chip that wraps keeps its colour on both rows, and every char of the
 /// message is drawn once.
 #[test]
 fn a_wrapped_chip_keeps_its_colour_on_both_rows() {
-    let t = theme();
+    let current_theme = theme();
     let text = "see [Pasted text #1 · 212 lines] now";
     let lines = render_user_bar(text, None, 2 + 2 + 24 + 2);
     assert!(lines.len() >= 2, "{lines:?}");
@@ -216,7 +225,7 @@ fn a_wrapped_chip_keeps_its_colour_on_both_rows() {
                 || span.content.ends_with(']')
                 || span.content.contains("text #");
             if in_chip {
-                assert_eq!(span.style.fg, Some(t.chip_paste), "{span:?}");
+                assert_eq!(span.style.fg, Some(current_theme.chip_paste), "{span:?}");
             }
         }
     }
@@ -226,7 +235,7 @@ fn a_wrapped_chip_keeps_its_colour_on_both_rows() {
 /// its colours on the lines after the first: the stripped `\r` still counts.
 #[test]
 fn a_crlf_message_keeps_its_colours_on_later_lines() {
-    let t = theme();
+    let current_theme = theme();
     let lines = render_user_bar("first\r\nsee @src/x.rs now", None, 80);
     assert_eq!(lines.len(), 2);
     let path = lines[1]
@@ -234,5 +243,5 @@ fn a_crlf_message_keeps_its_colours_on_later_lines() {
         .iter()
         .find(|span| span.content == "@src/x.rs")
         .unwrap_or_else(|| panic!("{:?}", lines[1]));
-    assert_eq!(path.style.fg, Some(t.tag_path));
+    assert_eq!(path.style.fg, Some(current_theme.tag_path));
 }

@@ -1,6 +1,5 @@
 //! The aside card drawn: its keys row, waiting, failed and answered, cuts, narrow terminals.
 
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use std::sync::Arc;
 
 use ratatui::buffer::Buffer;
@@ -82,11 +81,23 @@ fn the_question_colours_its_chips() {
         row.starts_with("  │ is [Pasted text #1 · 9 lines] the same bug?"),
         "{row:?}"
     );
-    let t = theme();
-    assert_eq!(buffer[(4, 1)].fg, t.muted, "the words");
-    assert_eq!(buffer[(7, 1)].fg, t.chip_paste, "the chip's `[`");
-    assert_eq!(buffer[(32, 1)].fg, t.chip_paste, "the chip's `]`");
-    assert_eq!(buffer[(34, 1)].fg, t.muted, "the words after it");
+    let current_theme = theme();
+    assert_eq!(buffer[(4, 1)].fg, current_theme.muted, "the words");
+    assert_eq!(
+        buffer[(7, 1)].fg,
+        current_theme.chip_paste,
+        "the chip's `[`"
+    );
+    assert_eq!(
+        buffer[(32, 1)].fg,
+        current_theme.chip_paste,
+        "the chip's `]`"
+    );
+    assert_eq!(
+        buffer[(34, 1)].fg,
+        current_theme.muted,
+        "the words after it"
+    );
 }
 
 /// The spec's card (§9.17): the title with `not saved`, the question in

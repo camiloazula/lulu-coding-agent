@@ -328,7 +328,6 @@ pub(super) fn render(
 
 #[cfg(test)]
 mod tests {
-    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
 
     fn folder(name: &str, branch: Option<&str>) -> Folder {
@@ -347,7 +346,10 @@ mod tests {
             at: Some(1),
             ..Setup::default()
         };
-        assert_eq!(setup.folder().map(|f| f.name.as_str()), Some("coco"));
+        assert_eq!(
+            setup.folder().map(|chosen| chosen.name.as_str()),
+            Some("coco")
+        );
         assert_eq!(Setup::default().folder(), None, "told nothing: no row");
         let past = Setup {
             at: Some(5),

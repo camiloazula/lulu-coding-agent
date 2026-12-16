@@ -94,7 +94,7 @@ fn transcript_rows(
             found.push((kind, bounds.top().as_f32(), bounds.bottom().as_f32()));
         }
     }
-    found.sort_by(|a, b| a.1.total_cmp(&b.1));
+    found.sort_by(|left, right| left.1.total_cmp(&right.1));
     found
 }
 
@@ -229,7 +229,7 @@ pub(crate) fn a_live_size_change_keeps_the_reader_in_the_row_at_the_top(
                 found.push((kind, at, bounds.top().as_f32(), bounds.bottom().as_f32()));
             }
         }
-        found.sort_by(|a, b| a.2.total_cmp(&b.2));
+        found.sort_by(|left, right| left.2.total_cmp(&right.2));
         let top = cx
             .update_window(handle.into(), |_, window, _| {
                 window.find("transcript").bounds().top().as_f32()

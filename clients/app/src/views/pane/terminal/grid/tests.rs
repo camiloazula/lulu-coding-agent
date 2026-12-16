@@ -1,6 +1,5 @@
 //! The terminal's frame: its grid, colours, grounds, styles, wide characters, the cursor.
 
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use alacritty_terminal::event::VoidListener;
 use alacritty_terminal::term::Config;
 use alacritty_terminal::vte::ansi::Processor;
@@ -43,7 +42,7 @@ fn palette() -> Ansi {
 
 #[test]
 fn a_grid_is_as_many_cells_as_fit_and_never_less_than_two_by_one() {
-    let fit = |w, h| GridSize::fit(w, h, (8., 17.));
+    let fit = |width, height| GridSize::fit(width, height, (8., 17.));
     assert_eq!(
         fit(640., 340.),
         GridSize {

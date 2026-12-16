@@ -68,7 +68,7 @@ pub(super) fn capability_violations(workspace: &Workspace) -> Vec<String> {
     let sdk: Vec<&Package> = workspace
         .packages
         .iter()
-        .filter(|p| p.folder == Some(Folder::Sdk))
+        .filter(|listed| listed.folder == Some(Folder::Sdk))
         .collect();
     let mut violations = Vec::new();
     for package in &sdk {
@@ -108,8 +108,8 @@ pub(super) fn capability_impls(roots: &[PathBuf]) -> Vec<(PathBuf, usize)> {
         if !seen.insert(file.clone()) {
             continue;
         }
-        let source =
-            fs::read_to_string(&file).unwrap_or_else(|e| panic!("read {}: {e}", file.display()));
+        let source = fs::read_to_string(&file)
+            .unwrap_or_else(|error| panic!("read {}: {error}", file.display()));
         let mut code = blank_comments_and_literals(&source);
         blank_test_items(&mut code);
         for offset in capability_impl_offsets(&code) {
@@ -196,12 +196,12 @@ fn file_modules(
 fn path_attribute(code: &[u8], source: &str, offset: usize) -> Option<String> {
     let head = code[..offset]
         .iter()
-        .rposition(|b| matches!(b, b';' | b'{' | b'}'))
+        .rposition(|byte| matches!(byte, b';' | b'{' | b'}'))
         .map_or(0, |i| i + 1);
     let mut at = head;
     while at < offset {
         if let Some(after) = match_tokens(code, at, &["#", "[", "path", "=", "\""]) {
-            let close = after + code[after..].iter().position(|b| *b == b'"')?;
+            let close = after + code[after..].iter().position(|byte| *byte == b'"')?;
             return Some(source[after..close].to_owned());
         }
         at += 1;
@@ -224,7 +224,7 @@ fn capability_impl_offsets(code: &[u8]) -> Vec<usize> {
                 at += 1;
             }
             let path = &code[path_start..at];
-            let last = path.rsplit(|b| *b == b':').next().unwrap_or(path);
+            let last = path.rsplit(|byte| *byte == b':').next().unwrap_or(path);
             last == b"Capability" && starts_word(code, skip_whitespace(code, at), b"for")
         })
         .collect()

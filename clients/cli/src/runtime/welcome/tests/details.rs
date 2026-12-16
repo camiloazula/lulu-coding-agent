@@ -109,7 +109,7 @@ fn a_long_workspace_is_shortened_from_the_left() {
 /// only.
 #[test]
 fn the_block_is_drawn_in_its_tokens() {
-    let t = theme();
+    let current_theme = theme();
     let lines = sample().lines(120);
     let span = |row: usize, content: &str| {
         lines[row]
@@ -120,20 +120,20 @@ fn the_block_is_drawn_in_its_tokens() {
             .clone()
     };
     let lulu = span(1, "lulu");
-    assert_eq!(lulu.style.fg, Some(t.accent));
+    assert_eq!(lulu.style.fg, Some(current_theme.accent));
     assert!(lulu.style.add_modifier.contains(Modifier::BOLD));
-    assert_eq!(span(1, "0.1.0").style.fg, Some(t.hint));
+    assert_eq!(span(1, "0.1.0").style.fg, Some(current_theme.hint));
     assert_eq!(
         span(1, "·  coding agent for local LLMs").style.fg,
-        Some(t.hint)
+        Some(current_theme.hint)
     );
     assert_eq!(
         span(2, "~/Development/lulu-coding-agent").style.fg,
-        Some(t.muted)
+        Some(current_theme.muted)
     );
-    assert_eq!(span(3, "main").style.fg, Some(t.text));
-    assert_eq!(span(3, "Rust").style.fg, Some(t.hint));
-    assert_eq!(span(3, "CLAUDE.md").style.fg, Some(t.hint));
+    assert_eq!(span(3, "main").style.fg, Some(current_theme.text));
+    assert_eq!(span(3, "Rust").style.fg, Some(current_theme.hint));
+    assert_eq!(span(3, "CLAUDE.md").style.fg, Some(current_theme.hint));
 }
 
 /// The branch and the path are read from disk: a control or bidi character in
@@ -258,14 +258,14 @@ fn a_defined_project_is_named_before_its_folder() {
         );
     }
     assert_eq!(rows(50)[2], beside_neuron(1, "lulu · …/lulu-coding-agent"));
-    let t = theme();
+    let current_theme = theme();
     let lines = named.lines(120);
     let name = lines[2]
         .spans
         .iter()
         .find(|span| span.content == "lulu")
         .expect("the project's name");
-    assert_eq!(name.style.fg, Some(t.text));
+    assert_eq!(name.style.fg, Some(current_theme.text));
 }
 
 /// A long name takes at most half the row, cut with `…`: the path keeps its

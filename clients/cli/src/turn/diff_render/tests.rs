@@ -1,4 +1,3 @@
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 use crate::theme::{with_theme, Background, Depth, Theme, Token};
 use crate::turn::render::block_to_lines;
@@ -9,7 +8,7 @@ use serde_json::Value;
 fn line_to_string(line: &Line<'static>) -> String {
     line.spans
         .iter()
-        .map(|s| s.content.as_ref())
+        .map(|span| span.content.as_ref())
         .collect::<String>()
 }
 

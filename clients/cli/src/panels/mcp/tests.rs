@@ -1,4 +1,3 @@
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 use crate::panels::sheet::SheetOwner;
 use crossterm::event::{KeyCode, KeyEvent};
@@ -86,27 +85,32 @@ fn gateway_config() -> Config {
 /// The `gateway` form open, and the two copies of the config a key changes.
 fn open_gateway() -> (McpSheet, Arc<Config>, Arc<Config>) {
     let cfg = Arc::new(gateway_config());
-    let mut global = Arc::clone(&cfg);
+    let mut global_cfg = Arc::clone(&cfg);
     let mut session = Arc::clone(&cfg);
     let mut sheet = McpSheet::new(capability_mcp::McpCapability::shared(), &cfg);
     sheet.sheet_mut().set_focus("server:gateway");
-    key(&mut sheet, &mut session, &mut global, KeyCode::Enter);
-    (sheet, session, global)
+    key(&mut sheet, &mut session, &mut global_cfg, KeyCode::Enter);
+    (sheet, session, global_cfg)
 }
 
 fn key(
     sheet: &mut McpSheet,
     cfg: &mut Arc<Config>,
-    global: &mut Arc<Config>,
+    global_cfg: &mut Arc<Config>,
     code: KeyCode,
 ) -> PanelAction {
     let writer = ConfigWriter::test_sink();
-    SheetOwner::take_key(sheet, KeyEvent::from(code), cfg, global, &writer)
+    SheetOwner::take_key(sheet, KeyEvent::from(code), cfg, global_cfg, &writer)
 }
 
-fn type_text(sheet: &mut McpSheet, cfg: &mut Arc<Config>, global: &mut Arc<Config>, text: &str) {
+fn type_text(
+    sheet: &mut McpSheet,
+    cfg: &mut Arc<Config>,
+    global_cfg: &mut Arc<Config>,
+    text: &str,
+) {
     for ch in text.chars() {
-        key(sheet, cfg, global, KeyCode::Char(ch));
+        key(sheet, cfg, global_cfg, KeyCode::Char(ch));
     }
 }
 
@@ -140,17 +144,17 @@ fn an_http_servers_form_masks_its_bearer_token() {
 /// and enter saves what was typed; the mask `enter` leaves is not typed.
 #[test]
 fn a_bearer_token_is_edited_from_empty_and_saved() {
-    let (mut sheet, mut cfg, mut global) = open_gateway();
+    let (mut sheet, mut cfg, mut global_cfg) = open_gateway();
     sheet.sheet_mut().set_focus("token");
-    key(&mut sheet, &mut cfg, &mut global, KeyCode::Enter);
-    type_text(&mut sheet, &mut cfg, &mut global, "coco_new");
-    let action = key(&mut sheet, &mut cfg, &mut global, KeyCode::Enter);
+    key(&mut sheet, &mut cfg, &mut global_cfg, KeyCode::Enter);
+    type_text(&mut sheet, &mut cfg, &mut global_cfg, "coco_new");
+    let action = key(&mut sheet, &mut cfg, &mut global_cfg, KeyCode::Enter);
     assert!(
         matches!(&action, PanelAction::McpReloadWithMessage(text) if text == "Saved MCP `bearer_token`."),
         "{action:?}"
     );
     assert_eq!(
-        mcp_config::server_object(&global, "gateway").unwrap()["bearer_token"],
+        mcp_config::server_object(&global_cfg, "gateway").unwrap()["bearer_token"],
         serde_json::json!("coco_new")
     );
     let rows = sheet.sheet().rows();
@@ -167,17 +171,17 @@ fn a_bearer_token_is_edited_from_empty_and_saved() {
 /// point at the Bearer token field, and the saved variable is left alone.
 #[test]
 fn a_token_typed_into_the_env_field_is_refused() {
-    let (mut sheet, mut cfg, mut global) = open_gateway();
+    let (mut sheet, mut cfg, mut global_cfg) = open_gateway();
     sheet.sheet_mut().set_focus("secondary");
-    key(&mut sheet, &mut cfg, &mut global, KeyCode::Enter);
-    type_text(&mut sheet, &mut cfg, &mut global, "coco-abc123");
-    let action = key(&mut sheet, &mut cfg, &mut global, KeyCode::Enter);
+    key(&mut sheet, &mut cfg, &mut global_cfg, KeyCode::Enter);
+    type_text(&mut sheet, &mut cfg, &mut global_cfg, "coco-abc123");
+    let action = key(&mut sheet, &mut cfg, &mut global_cfg, KeyCode::Enter);
     assert!(
         matches!(&action, PanelAction::Message(text)
             if text == mcp_config::NOT_A_VARIABLE && text.contains("Bearer token")),
         "{action:?}"
     );
-    assert!(!mcp_config::server_object(&global, "gateway")
+    assert!(!mcp_config::server_object(&global_cfg, "gateway")
         .unwrap()
         .contains_key("bearer_token_env"));
 }
@@ -288,17 +292,22 @@ async fn answered(action: PanelAction) -> agent::server_keys::KeyNotice {
 fn a_plugin_server_is_listed_and_its_form_is_its_key_row() {
     let cfg = keyed_config();
     let (mut sheet, _, _) = keyed_sheet(&cfg);
-    let ids: Vec<&str> = sheet.sheet().rows().iter().map(|r| r.id.as_str()).collect();
+    let ids: Vec<&str> = sheet
+        .sheet()
+        .rows()
+        .iter()
+        .map(|listed_row| listed_row.id.as_str())
+        .collect();
     assert_eq!(
         &ids[..2],
         ["server:mine", "server:lulu-tavily/lulu-tavily"],
         "configured first, then plugins'"
     );
-    let (mut session, mut global) = (Arc::new(cfg.clone()), Arc::new(cfg));
+    let (mut session, mut global_cfg) = (Arc::new(cfg.clone()), Arc::new(cfg));
     sheet
         .sheet_mut()
         .set_focus("server:lulu-tavily/lulu-tavily");
-    key(&mut sheet, &mut session, &mut global, KeyCode::Enter);
+    key(&mut sheet, &mut session, &mut global_cfg, KeyCode::Enter);
     let rows = sheet.sheet().rows();
     assert_eq!(rows.len(), 1, "{rows:#?}");
     let row = &rows[0];
@@ -343,11 +352,11 @@ fn a_plugin_servers_key_under_env_is_allowed_from_its_form() {
         vec![tavily_secrets()],
         &cfg,
     );
-    let (mut session, mut global) = (Arc::new(cfg.clone()), Arc::new(cfg));
+    let (mut session, mut global_cfg) = (Arc::new(cfg.clone()), Arc::new(cfg));
     sheet
         .sheet_mut()
         .set_focus("server:lulu-tavily/lulu-tavily");
-    key(&mut sheet, &mut session, &mut global, KeyCode::Enter);
+    key(&mut sheet, &mut session, &mut global_cfg, KeyCode::Enter);
     let key_id = format!("key:{ACCOUNT}");
     let use_id = format!("use:{ACCOUNT}");
     assert_eq!(
@@ -355,13 +364,13 @@ fn a_plugin_servers_key_under_env_is_allowed_from_its_form() {
         "Not read until you allow it: Use $TAVILY_API_KEY"
     );
     sheet.sheet_mut().set_focus(&use_id);
-    let action = key(&mut sheet, &mut session, &mut global, KeyCode::Enter);
+    let action = key(&mut sheet, &mut session, &mut global_cfg, KeyCode::Enter);
     assert!(
         matches!(action, PanelAction::McpReloadWithMessage(_)),
         "{action:?}"
     );
     assert_eq!(
-        global.capability_config_value("mcp", "secret_env"),
+        global_cfg.capability_config_value("mcp", "secret_env"),
         Some(&serde_json::json!({
             "lulu-tavily/lulu-tavily": {"TAVILY_API_KEY": "TAVILY_API_KEY"}
         }))
@@ -381,26 +390,26 @@ async fn a_key_row_saves_clears_and_leaves_on_esc() {
     use agent::credentials::{CredentialStore as _, ExposeSecret as _};
     let cfg = keyed_config();
     let (mut sheet, book, store) = keyed_sheet(&cfg);
-    let (mut session, mut global) = (Arc::new(cfg.clone()), Arc::new(cfg));
+    let (mut session, mut global_cfg) = (Arc::new(cfg.clone()), Arc::new(cfg));
     sheet
         .sheet_mut()
         .set_focus("server:lulu-tavily/lulu-tavily");
-    key(&mut sheet, &mut session, &mut global, KeyCode::Enter);
+    key(&mut sheet, &mut session, &mut global_cfg, KeyCode::Enter);
     let row_id = format!("key:{ACCOUNT}");
 
     // `esc` in the editor leaves: nothing is written.
-    key(&mut sheet, &mut session, &mut global, KeyCode::Enter);
-    type_text(&mut sheet, &mut session, &mut global, KEY_VALUE);
+    key(&mut sheet, &mut session, &mut global_cfg, KeyCode::Enter);
+    type_text(&mut sheet, &mut session, &mut global_cfg, KEY_VALUE);
     assert!(!format!("{sheet:?}").contains(KEY_VALUE), "masked in Debug");
-    let action = key(&mut sheet, &mut session, &mut global, KeyCode::Esc);
+    let action = key(&mut sheet, &mut session, &mut global_cfg, KeyCode::Esc);
     assert!(matches!(action, PanelAction::None), "{action:?}");
     assert!(store.get(ACCOUNT).unwrap().is_none());
     assert_eq!(value_of(&sheet, &row_id), "key missing: Tavily API key");
 
     // `enter` saves.
-    key(&mut sheet, &mut session, &mut global, KeyCode::Enter);
-    type_text(&mut sheet, &mut session, &mut global, KEY_VALUE);
-    let action = key(&mut sheet, &mut session, &mut global, KeyCode::Enter);
+    key(&mut sheet, &mut session, &mut global_cfg, KeyCode::Enter);
+    type_text(&mut sheet, &mut session, &mut global_cfg, KEY_VALUE);
+    let action = key(&mut sheet, &mut session, &mut global_cfg, KeyCode::Enter);
     let said = answered(action).await;
     assert!(!said.failed, "{said:?}");
     assert_eq!(said.text, agent::server_keys::saved_words("Tavily API key"));
@@ -408,21 +417,21 @@ async fn a_key_row_saves_clears_and_leaves_on_esc() {
         store.get(ACCOUNT).unwrap().unwrap().expose_secret(),
         KEY_VALUE
     );
-    sheet.refresh(&session, &global);
+    sheet.refresh(&session, &global_cfg);
     assert_eq!(value_of(&sheet, &row_id), "key set: Tavily API key");
     assert!(!sheet.sheet().rows()[0].failed);
     assert_eq!(book.state(ACCOUNT), agent::server_keys::KeyState::Set);
 
     // An empty `enter` clears it.
-    key(&mut sheet, &mut session, &mut global, KeyCode::Enter);
-    let action = key(&mut sheet, &mut session, &mut global, KeyCode::Enter);
+    key(&mut sheet, &mut session, &mut global_cfg, KeyCode::Enter);
+    let action = key(&mut sheet, &mut session, &mut global_cfg, KeyCode::Enter);
     let said = answered(action).await;
     assert_eq!(
         said.text,
         agent::server_keys::forgot_words("Tavily API key")
     );
     assert!(store.get(ACCOUNT).unwrap().is_none());
-    sheet.refresh(&session, &global);
+    sheet.refresh(&session, &global_cfg);
     assert_eq!(value_of(&sheet, &row_id), "key missing: Tavily API key");
 
     // The key was on no row, hint, detail or Debug at any point.
@@ -436,10 +445,15 @@ async fn a_key_row_saves_clears_and_leaves_on_esc() {
 fn a_configured_servers_form_lists_its_keys_before_the_delete() {
     let cfg = keyed_config();
     let (mut sheet, _, _) = keyed_sheet(&cfg);
-    let (mut session, mut global) = (Arc::new(cfg.clone()), Arc::new(cfg));
+    let (mut session, mut global_cfg) = (Arc::new(cfg.clone()), Arc::new(cfg));
     sheet.sheet_mut().set_focus("server:mine");
-    key(&mut sheet, &mut session, &mut global, KeyCode::Enter);
-    let ids: Vec<String> = sheet.sheet().rows().iter().map(|r| r.id.clone()).collect();
+    key(&mut sheet, &mut session, &mut global_cfg, KeyCode::Enter);
+    let ids: Vec<String> = sheet
+        .sheet()
+        .rows()
+        .iter()
+        .map(|row| row.id.clone())
+        .collect();
     let at_key = ids
         .iter()
         .position(|id| id == "key:mcp:mine:MINE_KEY")
@@ -502,9 +516,9 @@ fn a_plugins_main_server_is_listed_by_the_plugins_name() {
             ),
         ]
     );
-    let (mut session, mut global) = (Arc::new(cfg.clone()), Arc::new(cfg));
+    let (mut session, mut global_cfg) = (Arc::new(cfg.clone()), Arc::new(cfg));
     sheet.sheet_mut().set_focus("server:lulu-exa/lulu-exa");
-    key(&mut sheet, &mut session, &mut global, KeyCode::Enter);
+    key(&mut sheet, &mut session, &mut global_cfg, KeyCode::Enter);
     assert_eq!(sheet.sheet().title(), "MCP server lulu-exa");
     assert_eq!(
         sheet.sheet().rows()[0].id,

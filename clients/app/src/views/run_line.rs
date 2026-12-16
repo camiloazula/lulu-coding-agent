@@ -280,11 +280,10 @@ fn paint(look: RunLineLook, elapsed: u64, tokens: &Tokens) -> gpui_kit::AnyEleme
 
 #[cfg(test)]
 mod tests {
-    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
 
-    fn close(a: f32, b: f32) -> bool {
-        (a - b).abs() < 0.01
+    fn close(actual: f32, expected: f32) -> bool {
+        (actual - expected).abs() < 0.01
     }
 
     /// The band is a third of the column, enters with its right edge at the

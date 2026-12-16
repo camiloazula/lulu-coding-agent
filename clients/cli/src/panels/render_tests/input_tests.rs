@@ -450,7 +450,6 @@ async fn a_slow_hooks_status_message_is_the_live_lines_word_until_it_ends() {
 /// `hint`, a chip in its own colour, and a row cut to the width ends in a
 /// `…` that is the row's, not the chip's.
 #[test]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn a_queued_row_colours_its_chips() {
     let mut app = status_app();
     app.start_stream();
@@ -466,11 +465,23 @@ fn a_queued_row_colours_its_chips() {
         row_at(&buffer, top - 2),
         "  ↳ fix [Pasted text #1 · 212 lines] please"
     );
-    let t = crate::theme::theme();
-    assert_eq!(buffer[(4, top - 2)].fg, t.hint, "the words");
-    assert_eq!(buffer[(8, top - 2)].fg, t.chip_paste, "the chip's `[`");
-    assert_eq!(buffer[(35, top - 2)].fg, t.chip_paste, "the chip's `]`");
-    assert_eq!(buffer[(37, top - 2)].fg, t.hint, "the words after it");
+    let current_theme = crate::theme::theme();
+    assert_eq!(buffer[(4, top - 2)].fg, current_theme.hint, "the words");
+    assert_eq!(
+        buffer[(8, top - 2)].fg,
+        current_theme.chip_paste,
+        "the chip's `[`"
+    );
+    assert_eq!(
+        buffer[(35, top - 2)].fg,
+        current_theme.chip_paste,
+        "the chip's `]`"
+    );
+    assert_eq!(
+        buffer[(37, top - 2)].fg,
+        current_theme.hint,
+        "the words after it"
+    );
 
     let (buffer, _) = live_area(&mut app, 30);
     let (top, _) = input_box(&buffer);
@@ -479,7 +490,7 @@ fn a_queued_row_colours_its_chips() {
     let last = u16::try_from(row.chars().count() - 1).unwrap();
     assert_eq!(
         buffer[(last, top - 2)].fg,
-        t.hint,
+        current_theme.hint,
         "the ellipsis is the row's"
     );
 }

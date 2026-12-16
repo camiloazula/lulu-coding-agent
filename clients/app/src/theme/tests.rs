@@ -3,8 +3,6 @@
     clippy::unreadable_literal,
     reason = "each colour reads as `app.md` §4 writes it, `#rrggbb`"
 )]
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use std::path::Path;
 
 use super::*;
@@ -55,8 +53,8 @@ fn every_set() -> impl Iterator<Item = (ThemePreset, Tokens)> {
     })
 }
 
-fn mode(t: &Tokens) -> &'static str {
-    if t.dark {
+fn mode(tokens: &Tokens) -> &'static str {
+    if tokens.dark {
         "dark"
     } else {
         "light"
@@ -85,24 +83,24 @@ fn each_role_means_the_same_in_every_set() {
         (Role::ChipImage, 15., 35.),
         (Role::ChipPaste, 165., 190.),
     ] {
-        for (preset, t) in every_set() {
-            let degrees = hue(t.of(role));
+        for (preset, tokens) in every_set() {
+            let degrees = hue(tokens.of(role));
             assert!(
                 within(degrees, from, to),
                 "{role:?} is {degrees:.0}° in {preset:?} {}, not {from}..{to}",
-                mode(&t)
+                mode(&tokens)
             );
         }
     }
     // Lulu's own accent is orange; the other presets' is their identity.
     for dark in [true, false] {
-        let t = presets::tokens(ThemePreset::Lulu, dark);
-        let degrees = hue(t.accent);
+        let tokens = presets::tokens(ThemePreset::Lulu, dark);
+        let degrees = hue(tokens.accent);
         assert!(within(degrees, 10., 30.), "Lulu's accent is {degrees:.0}°");
     }
-    for (preset, t) in every_set() {
-        let name = format!("{preset:?} {}", mode(&t));
-        let away = |role: Role| (t.of(role).l - t.bg.l).abs();
+    for (preset, tokens) in every_set() {
+        let name = format!("{preset:?} {}", mode(&tokens));
+        let away = |role: Role| (tokens.of(role).l - tokens.bg.l).abs();
         assert!(
             away(Role::Text) > away(Role::Muted) && away(Role::Muted) > away(Role::Hint),
             "text, muted and hint fade towards the ground in {name}"
@@ -112,7 +110,7 @@ fn each_role_means_the_same_in_every_set() {
             "a line is quieter than hint in {name}"
         );
         assert!(
-            t.sunk.l < t.bg.l && t.bg.l < t.surface.l,
+            tokens.sunk.l < tokens.bg.l && tokens.bg.l < tokens.surface.l,
             "sunk, bg, surface rise in {name}"
         );
     }
@@ -126,12 +124,12 @@ fn each_role_means_the_same_in_every_set() {
 #[test]
 fn every_set_reads() {
     use derive::contrast;
-    for (preset, t) in every_set() {
-        let name = format!("{preset:?} {}", mode(&t));
+    for (preset, tokens) in every_set() {
+        let name = format!("{preset:?} {}", mode(&tokens));
         assert!(
-            contrast(t.text, t.bg) >= 7.0,
+            contrast(tokens.text, tokens.bg) >= 7.0,
             "{name}: text on bg is {:.2}",
-            contrast(t.text, t.bg)
+            contrast(tokens.text, tokens.bg)
         );
         for (role, floor) in [
             (Role::Muted, 4.5),
@@ -147,8 +145,8 @@ fn every_set_reads() {
             (Role::ChipImage, 3.0),
             (Role::ChipPaste, 3.0),
         ] {
-            for (ground, on) in [(t.bg, "bg"), (t.surface, "surface")] {
-                let ratio = contrast(t.of(role), ground);
+            for (ground, on) in [(tokens.bg, "bg"), (tokens.surface, "surface")] {
+                let ratio = contrast(tokens.of(role), ground);
                 assert!(
                     ratio >= floor,
                     "{name}: {role:?} on {on} is {ratio:.2}, under {floor}"
@@ -594,11 +592,15 @@ fn a_colour_is_written_as_rrggbb() {
 
 #[test]
 fn a_role_is_not_a_value() {
-    let t = Tokens::dark();
-    assert_eq!(t.of(Role::ModeBypass), t.of(Role::Err), "same red");
+    let tokens = Tokens::dark();
+    assert_eq!(
+        tokens.of(Role::ModeBypass),
+        tokens.of(Role::Err),
+        "same red"
+    );
     assert_ne!(Role::ModeBypass, Role::Err, "two roles");
     for role in Role::ALL {
-        let _ = t.of(role);
+        let _ = tokens.of(role);
     }
 }
 
@@ -606,12 +608,15 @@ fn a_role_is_not_a_value() {
 /// gpui-kit reads: the colours the library draws, the face, the mode.
 #[test]
 fn both_sets_reach_gpui_kit() {
-    for (preset, t) in every_set() {
-        let config = theme_config("t", &t, UI_FONT, MONO_FONT);
-        assert_eq!(config["colors"]["background"], hex(t.bg));
-        assert_eq!(config["colors"]["primary.background"], hex(t.accent));
-        assert_eq!(config["colors"]["sidebar.background"], hex(t.sunk));
-        assert_eq!(config["highlight"]["editor.background"], hex(t.surface));
+    for (preset, tokens) in every_set() {
+        let config = theme_config("t", &tokens, UI_FONT, MONO_FONT);
+        assert_eq!(config["colors"]["background"], hex(tokens.bg));
+        assert_eq!(config["colors"]["primary.background"], hex(tokens.accent));
+        assert_eq!(config["colors"]["sidebar.background"], hex(tokens.sunk));
+        assert_eq!(
+            config["highlight"]["editor.background"],
+            hex(tokens.surface)
+        );
         assert_eq!(config["font.family"], UI_FONT);
         assert_eq!(config["mono_font.family"], MONO_FONT);
         for font in [
@@ -620,16 +625,16 @@ fn both_sets_reach_gpui_kit() {
             Font::Family("Avenir Next".into()),
         ] {
             let look = AppearanceLook::of(preset).with_font(font.clone());
-            let config = config_of(&look, t.dark).expect("gpui-kit reads the theme");
+            let config = config_of(&look, tokens.dark).expect("gpui-kit reads the theme");
             assert_eq!(config.font_family.as_deref(), Some(font.family()));
             assert_eq!(config.mono_font_family.as_deref(), Some(MONO_FONT));
-            assert_eq!(config.mode.is_dark(), t.dark);
+            assert_eq!(config.mode.is_dark(), tokens.dark);
             assert_eq!(
                 config.name.as_ref(),
                 format!(
                     "{} {}",
                     presets::name(preset),
-                    if t.dark { "Dark" } else { "Light" }
+                    if tokens.dark { "Dark" } else { "Light" }
                 )
             );
         }
@@ -637,7 +642,9 @@ fn both_sets_reach_gpui_kit() {
     assert_eq!(Font::System.family(), ".SystemUIFont");
     assert_eq!(BUNDLED_FONTS.len(), 4);
     assert!(
-        BUNDLED_FONTS.iter().all(|f| f.starts_with(b"\0\x01\0\0")),
+        BUNDLED_FONTS
+            .iter()
+            .all(|bundled| bundled.starts_with(b"\0\x01\0\0")),
         "TrueType"
     );
 }

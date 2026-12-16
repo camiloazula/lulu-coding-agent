@@ -1,6 +1,5 @@
 //! The picker's colour model: round trips, the square and the strip, following, nudging.
 
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use agent::config::ThemePreset;
 
 use super::super::presets::palette;
@@ -15,27 +14,27 @@ fn preset_colours() -> Vec<Hex> {
     let mut found = Vec::new();
     for preset in ThemePreset::ALL {
         for dark in [true, false] {
-            let p = palette(preset, dark);
+            let colours = palette(preset, dark);
             found.extend([
-                p.bg,
-                p.sunk,
-                p.surface,
-                p.line,
-                p.text,
-                p.muted,
-                p.hint,
-                p.accent,
-                p.glint,
-                p.ok,
-                p.warn,
-                p.err,
-                p.ahead,
-                p.mode_manual,
-                p.mode_auto,
-                p.mode_bypass,
-                p.tag_path,
-                p.chip_image,
-                p.chip_paste,
+                colours.bg,
+                colours.sunk,
+                colours.surface,
+                colours.line,
+                colours.text,
+                colours.muted,
+                colours.hint,
+                colours.accent,
+                colours.glint,
+                colours.ok,
+                colours.warn,
+                colours.err,
+                colours.ahead,
+                colours.mode_manual,
+                colours.mode_auto,
+                colours.mode_bypass,
+                colours.tag_path,
+                colours.chip_image,
+                colours.chip_paste,
             ]);
         }
     }
@@ -70,7 +69,7 @@ fn a_seeded_run_of_colours_survives_the_model() {
 
 #[test]
 fn the_primaries_sit_where_the_strip_puts_them() {
-    for (rgb, h) in [
+    for (rgb, hue) in [
         (0xff_0000, 0.),
         (0xff_ff00, 1. / 6.),
         (0x00_ff00, 2. / 6.),
@@ -79,7 +78,7 @@ fn the_primaries_sit_where_the_strip_puts_them() {
         (0xff_00ff, 5. / 6.),
     ] {
         let at = Hsv::of(hex(rgb));
-        assert!((at.hue - h).abs() < 1e-6, "{rgb:06x}: {}", at.hue);
+        assert!((at.hue - hue).abs() < 1e-6, "{rgb:06x}: {}", at.hue);
         assert_eq!((at.saturation, at.value), (1., 1.));
     }
 }
@@ -149,18 +148,18 @@ fn the_strip_moves_the_hue_and_nothing_else() {
 
 #[test]
 fn the_strip_stops_are_the_pure_colours() {
-    for (k, rgb) in [
+    for (kind, rgb) in [
         0xff_0000, 0xff_ff00, 0x00_ff00, 0x00_ffff, 0x00_00ff, 0xff_00ff, 0xff_0000,
     ]
     .into_iter()
     .enumerate()
     {
         let at = Hsv {
-            hue: k as f32 / 6.,
+            hue: kind as f32 / 6.,
             saturation: 1.,
             value: 1.,
         };
-        assert_eq!(at.hex(), hex(rgb), "stop {k}");
+        assert_eq!(at.hex(), hex(rgb), "stop {kind}");
     }
 }
 
@@ -240,12 +239,12 @@ fn nudging_moves_each_part_and_stops_at_its_ends() {
 
 /// Every point of a grid over the hue strip and the square.
 fn grid() -> impl Iterator<Item = Hsv> {
-    (0..=24).flat_map(|h| {
-        (0..=20).flat_map(move |s| {
-            (0..=20).map(move |v| Hsv {
-                hue: h as f32 / 24.,
-                saturation: s as f32 / 20.,
-                value: v as f32 / 20.,
+    (0..=24).flat_map(|hue_step| {
+        (0..=20).flat_map(move |saturation_step| {
+            (0..=20).map(move |value_step| Hsv {
+                hue: hue_step as f32 / 24.,
+                saturation: saturation_step as f32 / 20.,
+                value: value_step as f32 / 20.,
             })
         })
     })
@@ -368,7 +367,7 @@ fn the_square_follows_the_hue() {
 #[test]
 fn the_strip_is_six_ramps_that_meet_end_to_end() {
     let ramps = strip_ramps();
-    for (k, ramp) in ramps.iter().enumerate() {
+    for (kind, ramp) in ramps.iter().enumerate() {
         assert_eq!(ramp.angle, 90.);
         let stop = |at: usize| {
             Hsv {
@@ -379,7 +378,11 @@ fn the_strip_is_six_ramps_that_meet_end_to_end() {
             .hex()
             .colour()
         };
-        assert_eq!((ramp.from, ramp.to), (stop(k), stop(k + 1)), "sixth {k}");
+        assert_eq!(
+            (ramp.from, ramp.to),
+            (stop(kind), stop(kind + 1)),
+            "sixth {kind}"
+        );
     }
     for pair in ramps.windows(2) {
         assert_eq!(pair[0].to, pair[1].from, "no seam");

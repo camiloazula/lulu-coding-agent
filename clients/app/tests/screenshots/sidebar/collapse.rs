@@ -465,7 +465,7 @@ pub(crate) fn the_collapse_survives_a_relaunch(mut cx: HeadlessAppContext) {
             .lists()
             .groups()
             .iter()
-            .map(|g| g.collapsed)
+            .map(|listed| listed.collapsed)
             .collect()
     });
     assert_eq!(flags, [false, true]);

@@ -263,11 +263,11 @@ fn results_are_notices_and_failures_are_errors() {
     assert!(matches!(
         app.conversation.transcript.pending_blocks.as_slice(),
         [
-            TurnBlock::System { text: a },
-            TurnBlock::System { text: b },
-            TurnBlock::Error { text: c },
-            TurnBlock::Error { text: d },
-        ] if a == "For reference." && b == "Done." && c == "Failed." && d == "Broken."
+            TurnBlock::System { text: first },
+            TurnBlock::System { text: second },
+            TurnBlock::Error { text: third },
+            TurnBlock::Error { text: fourth },
+        ] if first == "For reference." && second == "Done." && third == "Failed." && fourth == "Broken."
     ));
 }
 

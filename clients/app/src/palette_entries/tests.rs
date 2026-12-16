@@ -1,5 +1,4 @@
 //! The palette's tests: what it lists, its groups, the slash, queries and the index.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 use crate::catalog::SkillRow;
 use crate::views::settings::index;
@@ -141,9 +140,9 @@ fn groups_keep_their_order_and_a_name_typed_whole_takes_the_focus() {
     let order: Vec<PaletteGroup> =
         rows.iter()
             .map(|row| row.group)
-            .fold(Vec::new(), |mut groups, g| {
-                if groups.last() != Some(&g) {
-                    groups.push(g);
+            .fold(Vec::new(), |mut groups, group| {
+                if groups.last() != Some(&group) {
+                    groups.push(group);
                 }
                 groups
             });
@@ -451,7 +450,7 @@ fn a_short_query_lists_none_of_the_tail_and_the_sessions_stay_in_view() {
         assert!(
             settings
                 .iter()
-                .all(|label| headlines.iter().any(|h| h == label)),
+                .all(|label| headlines.iter().any(|headline| headline == label)),
             "`{query}` lists a row of the tail: {settings:?}"
         );
     }
