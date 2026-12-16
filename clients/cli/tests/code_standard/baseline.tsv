@@ -343,14 +343,10 @@ raw-key	clients/app/src/views/sidebar.rs	9
 raw-key	clients/app/src/views/trace/mod.rs	1
 raw-key	clients/app/src/views/transcript/cards/question.rs	3
 string-error	clients/app/src/pictures.rs	2
-string-error	clients/app/src/settings.rs	2
 string-error	clients/app/src/views/add_menu.rs	1
 string-error	clients/app/src/views/composer.rs	3
 string-error	clients/app/src/views/meter.rs	2
 string-error	clients/app/src/views/mod.rs	1
-string-error	clients/app/src/views/settings/app_prefs.rs	1
-string-error	clients/app/src/views/settings/jobs.rs	2
-string-error	clients/app/src/views/settings/plugins.rs	4
 string-error	clients/app/src/views/shell/trees.rs	1
 string-error	clients/app/src/views/transcript/cards.rs	1
 vague-name	sdk/agent/src/run/api.rs	2

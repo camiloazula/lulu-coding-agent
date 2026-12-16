@@ -297,6 +297,8 @@ pub enum Failed {
     TimedOut,
 }
 
+impl std::error::Error for Failed {}
+
 impl std::fmt::Display for Failed {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {

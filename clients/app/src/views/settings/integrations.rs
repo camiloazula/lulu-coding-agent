@@ -21,6 +21,19 @@ use super::index::setting_element;
 use super::kit::{self, ButtonPurpose, Tone};
 use super::{SettingsSheet, Show};
 use crate::icons::Glyph;
+use crate::settings::SaveError;
+
+/// Why the servers were not read again after their config was saved: the
+/// file was not written, or the reload failed.
+#[derive(Debug, thiserror::Error)]
+enum ServersSaveError {
+    /// The config file was not written.
+    #[error(transparent)]
+    Save(#[from] SaveError),
+    /// The servers could not be read again.
+    #[error(transparent)]
+    Reload(#[from] capability_mcp::McpError),
+}
 use crate::nav_sections::NavSection;
 use crate::theme::{TextRole, Tokens, Type as _};
 
@@ -158,20 +171,20 @@ impl SettingsSheet {
                 let saver = saver.clone();
                 tokio::task::spawn_blocking(move || saver.flush().map(|()| saver.config()))
                     .await
-                    .map_err(|failed| failed.to_string())
-                    .and_then(|flushed| flushed)?
+                    .map_err(SaveError::from)
+                    .and_then(|flushed| flushed.map_err(SaveError::from))?
             };
             integ
                 .mcp
                 .reload_global(config)
                 .await
-                .map_err(|error| error.to_string())
+                .map_err(ServersSaveError::from)
         });
         cx.spawn(async move |this, cx| {
             let outcome = work.await;
             let _ = this.update(cx, |settings, cx| match outcome {
                 Ok(Ok(_)) => settings.say(Tone::Muted, message, cx),
-                Ok(Err(why)) => settings.say(Tone::Err, why, cx),
+                Ok(Err(why)) => settings.say(Tone::Err, why.to_string(), cx),
                 Err(failed) => settings.say(Tone::Err, failed.to_string(), cx),
             });
         })

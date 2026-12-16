@@ -48,6 +48,7 @@ use super::{Link, SessionView};
 use crate::bridge::Bridge;
 use crate::icons::PageIcon;
 use crate::nav_sections::{NavGroup, NavSection};
+use crate::settings::SaveError;
 use crate::settings::Saver;
 use crate::theme::{space, tokens, TextRole, Tokens, Type as _};
 
@@ -156,7 +157,10 @@ impl SettingsBackend {
 /// What a finished save says: why it did not work, else `message`.
 fn outcome_words(reloaded: &jobs::Reloaded, message: Option<String>) -> Option<(Tone, String)> {
     if let Err(why) = &reloaded.flushed {
-        return Some((Tone::Err, agent::present::config_not_saved(why)));
+        return Some((
+            Tone::Err,
+            agent::present::config_not_saved(&why.to_string()),
+        ));
     }
     if let Some(Err(why)) = &reloaded.agent {
         return Some((Tone::Err, format!("The agent could not use it: {why}")));
@@ -981,8 +985,8 @@ impl SettingsSheet {
         let work = self.backend.bridge.run(async move {
             tokio::task::spawn_blocking(move || saver.flush())
                 .await
-                .map_err(|failed| failed.to_string())
-                .and_then(|flushed| flushed)
+                .map_err(SaveError::from)
+                .and_then(|flushed| flushed.map_err(SaveError::from))
         });
         cx.spawn(async move |this, cx| {
             let outcome = work.await;
@@ -993,7 +997,11 @@ impl SettingsSheet {
                     }
                 }
                 Ok(Err(why)) => {
-                    settings.say(Tone::Err, agent::present::config_not_saved(&why), cx);
+                    settings.say(
+                        Tone::Err,
+                        agent::present::config_not_saved(&why.to_string()),
+                        cx,
+                    );
                 }
                 Err(failed) => settings.say(Tone::Err, failed.to_string(), cx),
             });
