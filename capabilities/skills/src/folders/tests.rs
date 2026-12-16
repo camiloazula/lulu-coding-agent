@@ -56,16 +56,19 @@ fn a_text_that_names_no_usable_folder_is_refused_in_words() {
         "/home/me/",
         ".",
     ] {
-        let error = FolderPath::parse_in(Some(Path::new("/home/me")), typed).unwrap_err();
+        let error = FolderPath::parse_in(Some(Path::new("/home/me")), typed)
+            .unwrap_err()
+            .to_string();
         assert!(
             error.ends_with('.') && !error.contains("{}"),
             "{typed:?}: {error}"
         );
     }
-    let error = FolderPath::parse("../x").unwrap_err();
+    let error = FolderPath::parse("../x").unwrap_err().to_string();
     assert!(error.contains("`..` is not allowed"), "{error}");
     assert!(FolderPath::parse("~")
         .unwrap_err()
+        .to_string()
         .contains("home directory"));
 }
 

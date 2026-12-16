@@ -13,12 +13,13 @@ use capabilities_core::{
     ToolIdentity, ToolResponse, TurnFrozen, TurnHooks,
 };
 use config::Profile;
-use model::{ApprovalDecision, ResumeDecision, Tool};
+use model::{ApprovalDecision, ResumeDecision, Tool, ToolFault};
 use serde_json::Value;
 use tool_macro::tool;
 
 use crate::config_access::SkillsConfigExt;
 use crate::discovery;
+use crate::error::UseSkillError;
 use crate::policy::{TrustMode, DEFAULT_TRUST_PROJECT_SKILLS};
 use crate::presentation::{self, format_skills_list};
 use crate::skill::{Skill, SkillRoot};
@@ -245,7 +246,7 @@ impl SkillsCapability {
         &self,
         ctx: &CapabilityContext,
         skill: &Skill,
-    ) -> Result<(), String> {
+    ) -> Result<(), UseSkillError> {
         if skill.root == SkillRoot::Global || self.is_durably_trusted(skill) {
             return Ok(());
         }
@@ -266,10 +267,9 @@ impl SkillsCapability {
         }
 
         if self.trust_mode() == TrustMode::Never {
-            return Err(format!(
-                "The project skill `{}` is not trusted by the user, so it did not load. Do the task without it, and say in your answer that the user can trust it in /skills.",
-                skill.name
-            ));
+            return Err(UseSkillError::NotTrusted {
+                name: skill.name.clone(),
+            });
         }
 
         // In a resumed run the caller may already have answered this very
@@ -278,7 +278,9 @@ impl SkillsCapability {
         // answers only a prompt, so `never` mode above still refuses.
         match &ctx.call.decision {
             Some(ResumeDecision::Approve | ResumeDecision::ApproveWith { .. }) => return Ok(()),
-            Some(ResumeDecision::Deny { reason }) => return Err(reason.clone()),
+            Some(ResumeDecision::Deny { reason }) => {
+                return Err(UseSkillError::Denied(reason.clone()))
+            }
             None => {}
         }
 
@@ -292,13 +294,9 @@ impl SkillsCapability {
             "content_hash": skill.content_hash,
         });
         match ctx
-            .run.approval
-            .approve(
-                ToolIdentity::UseSkill.as_str(),
-                &args,
-                &ctx.call.id,
-                &[],
-            )
+            .run
+            .approval
+            .approve(ToolIdentity::UseSkill.as_str(), &args, &ctx.call.id, &[])
             .await
         {
             // `Allow once` trusts this call only; `Allow <skill> for this
@@ -311,13 +309,12 @@ impl SkillsCapability {
                     .insert(grant_key);
                 Ok(())
             }
-            ApprovalDecision::Deny(reason) => Err(reason),
+            ApprovalDecision::Deny(reason) => Err(UseSkillError::Denied(reason)),
             // A tool handler cannot end the run to wait for a decision, so
             // a channel that can only defer is a refusal here.
-            ApprovalDecision::Defer => Err(format!(
-                "The project skill `{}` needs the user's approval and this run has nobody to ask, so it did not load. Do the task without it, and say in your answer what you could not do.",
-                skill.name
-            )),
+            ApprovalDecision::Defer => Err(UseSkillError::NobodyToAsk {
+                name: skill.name.clone(),
+            }),
         }
     }
 
@@ -365,7 +362,7 @@ impl SkillsCapability {
         &self,
         ctx: CapabilityContext,
         args: UseSkillArgs,
-    ) -> Result<ToolResponse<UseSkillData>, String> {
+    ) -> Result<ToolResponse<UseSkillData>, ToolFault> {
         let skill = self.lookup_skill(&ctx, &args.name).ok_or_else(|| {
             let names = self
                 .skills(&ctx)
@@ -374,25 +371,17 @@ impl SkillsCapability {
                 .map(|skill| skill.name)
                 .collect::<Vec<_>>()
                 .join(", ");
+            let name = args.name.clone();
             if names.is_empty() {
-                format!(
-                    "There is no skill named `{}`, and no other skill either. Do the task without one.",
-                    args.name
-                )
+                UseSkillError::NoSkills { name }
             } else {
-                format!(
-                    "There is no skill named `{}`. The skills are: {names}.",
-                    args.name
-                )
+                UseSkillError::NoSuchSkill { name, names }
             }
         })?;
         // `off_words` is for the person who typed `/name`; the model cannot
         // open `/skills`, so it is told what to do instead.
         if !self.is_on(&skill) {
-            return Err(format!(
-                "The `{}` skill is switched off, so it did not load. Do the task without it, and say in your answer that the skill is off.",
-                skill.name
-            ));
+            return Err(UseSkillError::SwitchedOff { name: skill.name }.into());
         }
         self.ensure_skill_trusted(&ctx, &skill).await?;
 
@@ -437,8 +426,12 @@ impl SkillsCapability {
             }
             Some(file) => {
                 let rel = Path::new(&file);
-                let opened = workspace_fs::open_file_nofollow(&skill.dir, rel, "skills")
-                    .map_err(|error| format!("Could not read skill file '{file}': {error}"))?;
+                let opened = workspace_fs::open_file_nofollow(&skill.dir, rel, "skills").map_err(
+                    |error| UseSkillError::SupportFile {
+                        file: file.clone(),
+                        error,
+                    },
+                )?;
                 let (content, truncated) = read_utf8_capped(opened)?;
                 let data = UseSkillData {
                     name: skill.name.clone(),

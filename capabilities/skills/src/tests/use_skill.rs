@@ -94,7 +94,8 @@ async fn unknown_skill_lists_valid_names() {
             },
         )
         .await
-        .unwrap_err();
+        .unwrap_err()
+        .to_string();
     assert_eq!(
         error,
         "There is no skill named `missing`. The skills are: global."
@@ -119,7 +120,13 @@ async fn the_refusals_the_model_reads_are_pinned_and_bounded() {
             name: name.to_string(),
             file: None,
         };
-        async move { capability.use_skill(ctx, args).await.unwrap_err() }
+        async move {
+            capability
+                .use_skill(ctx, args)
+                .await
+                .unwrap_err()
+                .to_string()
+        }
     };
     let bounded = |text: &str| {
         assert!(
@@ -274,7 +281,8 @@ async fn support_file_escape_is_rejected() {
             },
         )
         .await
-        .unwrap_err();
+        .unwrap_err()
+        .to_string();
     assert!(error.contains("workspace path must use normal relative components"));
 }
 
@@ -312,7 +320,8 @@ async fn oversized_non_utf8_support_file_is_rejected_not_mangled() {
             },
         )
         .await
-        .unwrap_err();
+        .unwrap_err()
+        .to_string();
     assert!(
         error.contains("not valid UTF-8"),
         "expected UTF-8 rejection, got: {error}"

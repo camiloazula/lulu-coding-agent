@@ -304,6 +304,7 @@ mutable-draw	clients/app/src/views/settings/skills.rs	1
 mutable-draw	clients/app/src/views/trace/plane.rs	1
 mutable-draw	clients/app/src/views/trace/timeline.rs	1
 mutable-draw	clients/app/src/views/transcript.rs	1
+opaque-error	capabilities/skills/src/error.rs	1
 opaque-error	sdk/agent/src/run/error.rs	4
 opaque-error	sdk/model/src/error.rs	2
 poison-recovery	sdk/credential-store/src/lib.rs	7
@@ -354,10 +355,7 @@ string-error	capabilities/plugins/src/registry.rs	3
 string-error	capabilities/plugins/src/runner.rs	1
 string-error	capabilities/plugins/src/source.rs	5
 string-error	capabilities/plugins/src/trust.rs	1
-string-error	capabilities/skills/src/capability.rs	2
-string-error	capabilities/skills/src/folders.rs	2
 string-error	capabilities/skills/src/ops.rs	12
-string-error	capabilities/skills/src/tools/use_skill.rs	1
 string-error	clients/acp/src/commands/catalog.rs	3
 string-error	clients/acp/src/settings.rs	8
 string-error	clients/app/src/pictures.rs	2

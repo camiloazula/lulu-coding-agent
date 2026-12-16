@@ -388,7 +388,7 @@ fn picked_spelling(path: &Path, place: &Place<'_>) -> Result<String, String> {
             path.to_path_buf(),
         ),
     };
-    let folder = FolderPath::parse(&spelled)?;
+    let folder = FolderPath::parse(&spelled).map_err(|error| error.to_string())?;
     let names_it = folder.kind() == kind
         && folder
             .locate(
@@ -424,7 +424,7 @@ fn listed_folder<'a>(
     path: &str,
     rows: &'a [FolderRow],
 ) -> Result<(FolderPath, Option<&'a FolderRow>), String> {
-    let spelled = FolderPath::parse(path)?;
+    let spelled = FolderPath::parse(path).map_err(|error| error.to_string())?;
     let row = rows.iter().find(|row| row.label == spelled.spelled());
     Ok((spelled, row))
 }
