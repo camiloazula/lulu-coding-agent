@@ -50,8 +50,8 @@ plugins           = ["dep:capability-plugins"]
 
 [dependencies]
 agent      = { path = "../agent" }
-# What `agent::telemetry::init` returns, handed on by `boot::services`.
-anyhow     = { workspace = true }
+# `boot::BootError`, what `boot::services` fails with.
+thiserror  = { workspace = true }
 tool-macro = { path = "../tool-macro" }
 # What `#[tool]` expands to, handed to the caller through the prelude.
 schemars   = { workspace = true }
@@ -73,6 +73,8 @@ capability-web-fetch         = { path = "../../capabilities/web-fetch", optional
 capability-plugins           = { path = "../../capabilities/plugins", optional = true }
 
 [dev-dependencies]
+# The boot pin prints a failure as a printer of the chain does.
+anyhow   = { workspace = true }
 serde    = { workspace = true }
 tokio    = { workspace = true, features = ["macros", "rt"] }
 tempfile = "3"

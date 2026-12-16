@@ -5703,6 +5703,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "thiserror 2.0.21",
  "tokio",
  "tool-macro",
 ]
@@ -9900,6 +9901,7 @@ dependencies = [
  "redaction",
  "secure-storage",
  "tempfile",
+ "thiserror 2.0.21",
  "tracing",
  "tracing-appender",
  "tracing-opentelemetry",
