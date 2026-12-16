@@ -821,7 +821,7 @@ short-name	clients/app/tests/screenshots/review.rs	2
 short-name	clients/app/tests/screenshots/sidebar/collapse.rs	3
 short-name	clients/app/tests/screenshots/welcome/moves.rs	18
 short-name	clients/app/tests/screenshots/worktrees/removing.rs	62
-short-name	clients/app/tests/screenshots/worktrees/starting.rs	21
+short-name	clients/app/tests/screenshots/worktrees/starting.rs	19
 short-name	clients/cli/src/app/shell/tests.rs	2
 short-name	clients/cli/src/events/key_events/keymap_tests.rs	2
 short-name	clients/cli/src/events/pending_reply/tests/pending_load.rs	3
