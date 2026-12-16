@@ -36,7 +36,7 @@ pub use build::{
     build_bundle, detect_model_engine, preload_model_metadata, read_model_engine_limits,
     BundleBuildError, BundleOptions, ExistingCapabilities,
 };
-pub use errors::{RevertError, ShellError};
+pub use errors::{RevertError, ShellError, SlashError};
 
 /// The name the permission gate sees for a frontend's shell run: the model's
 /// own shell tool, so every rule that covers a `bash` call covers it.
@@ -494,7 +494,7 @@ impl AgentBundle {
         verb: &str,
         arg: &str,
         ctx: &CapabilityContext,
-    ) -> Result<SlashOutcome, String> {
+    ) -> Result<SlashOutcome, SlashError> {
         self.runner.capability_set().run_slash(verb, arg, ctx).await
     }
 

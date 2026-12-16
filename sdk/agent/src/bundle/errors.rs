@@ -1,8 +1,10 @@
-//! [`RevertError`] and [`ShellError`]: why a revert or a shell run a frontend
-//! asked the bundle for did not happen.
+//! [`RevertError`], [`ShellError`] and [`SlashError`]: why a revert, a shell
+//! run or a slash command a frontend asked the bundle for did not happen.
 
 use capabilities_core::WorkingSetError;
 use thiserror::Error;
+
+use crate::sessions::SessionOpError;
 
 /// Why [`AgentBundle::revert_change`](super::AgentBundle::revert_change)
 /// did not put a file back.
@@ -34,4 +36,33 @@ pub enum ShellError {
     /// No loaded capability supplies a shell.
     #[error("this agent has no shell backend")]
     NoShell,
+}
+
+/// Why a slash command run headless ([`crate::Agent`]'s `Slash` op) or
+/// through [`AgentBundle::run_slash`](super::AgentBundle::run_slash) did not
+/// run. The words are what the frontend shows.
+#[derive(Debug, Error)]
+pub enum SlashError {
+    /// No capability owns the verb.
+    #[error("Unknown command: /{verb}")]
+    Unknown { verb: String },
+    /// The owning capability panicked handling it (caught and logged).
+    #[error("Capability '{capability}' failed handling /{command}")]
+    Panicked { capability: String, command: String },
+    /// The owning capability answered that it did not handle it.
+    #[error("Capability '{capability}' did not handle /{command}")]
+    Unhandled { capability: String, command: String },
+    /// `/compact` with no compaction capability loaded.
+    #[error("Compaction is unavailable (no compaction capability is loaded).")]
+    CompactionUnavailable,
+    /// `/compact` ran and its pass failed, in the words the compaction
+    /// capability (or the missing session memory) gave.
+    #[error("{reason}")]
+    CompactionFailed { reason: String },
+    /// `/compact` was cancelled, or the agent shut down under it.
+    #[error("Compaction was interrupted.")]
+    CompactionInterrupted,
+    /// `/clear` could not clear the saved conversation.
+    #[error(transparent)]
+    Clear(SessionOpError),
 }

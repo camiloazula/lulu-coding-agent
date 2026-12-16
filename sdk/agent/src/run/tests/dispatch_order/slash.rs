@@ -146,11 +146,17 @@ async fn run_slash_routes_to_the_resolved_target_and_reports_unknown_and_unhandl
         other => panic!("expected the first owner to answer, got {other:?}"),
     }
     assert_eq!(
-        set.run_slash("nope", "", &ctx).await.unwrap_err(),
+        set.run_slash("nope", "", &ctx)
+            .await
+            .unwrap_err()
+            .to_string(),
         "Unknown command: /nope"
     );
     assert_eq!(
-        set.run_slash("decline", "", &ctx).await.unwrap_err(),
+        set.run_slash("decline", "", &ctx)
+            .await
+            .unwrap_err()
+            .to_string(),
         "Capability 'first' did not handle /decline"
     );
 }

@@ -47,7 +47,8 @@ async fn a_panicking_slash_handler_is_reported_as_a_failure() {
     assert_eq!(
         set.run_slash("ex", "", &CapabilityContext::detached())
             .await
-            .unwrap_err(),
+            .unwrap_err()
+            .to_string(),
         "Capability 'boom' failed handling /x"
     );
 }
