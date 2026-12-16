@@ -106,9 +106,9 @@ fn skill_slash_commands_appear_in_palette_when_capability_active() {
     );
 
     let matches = palette(&app);
-    assert!(matches
-        .iter()
-        .any(|cmd| { cmd.name == "manual-test" && cmd.description == "Manual smoke-test skill" }));
+    assert!(matches.iter().any(|command| {
+        command.name == "manual-test" && command.description == "Manual smoke-test skill"
+    }));
 }
 
 #[test]
@@ -128,7 +128,9 @@ fn skill_slash_commands_are_disabled_with_capability() {
     );
 
     assert!(!is_known_verb(&app, "manual-test"));
-    assert!(!palette(&app).iter().any(|cmd| cmd.name == "manual-test"));
+    assert!(!palette(&app)
+        .iter()
+        .any(|command| command.name == "manual-test"));
 }
 
 #[tokio::test]

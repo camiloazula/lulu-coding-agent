@@ -61,12 +61,15 @@ fn single_file_root_reports_filename() {
 fn case_insensitive_literal() {
     let tmp = tempdir().unwrap();
     write(tmp.path(), "a.txt", "Hello World\n");
-    let opts = TextSearchOptions {
+    let options = TextSearchOptions {
         case_insensitive: true,
         ..TextSearchOptions::default()
     };
     assert_eq!(
-        text_search("hello", tmp.path(), &opts).unwrap().hits.len(),
+        text_search("hello", tmp.path(), &options)
+            .unwrap()
+            .hits
+            .len(),
         1
     );
     assert_eq!(
@@ -82,12 +85,12 @@ fn case_insensitive_literal() {
 fn regex_mode() {
     let tmp = tempdir().unwrap();
     write(tmp.path(), "a.rs", "fn foo() {}\nfn bar() {}\n");
-    let opts = TextSearchOptions {
+    let options = TextSearchOptions {
         regex: true,
         ..TextSearchOptions::default()
     };
     assert_eq!(
-        text_search(r"fn \w+\(\)", tmp.path(), &opts)
+        text_search(r"fn \w+\(\)", tmp.path(), &options)
             .unwrap()
             .hits
             .len(),
@@ -98,23 +101,23 @@ fn regex_mode() {
 #[test]
 fn invalid_regex_errors() {
     let tmp = tempdir().unwrap();
-    let opts = TextSearchOptions {
+    let options = TextSearchOptions {
         regex: true,
         ..TextSearchOptions::default()
     };
-    assert!(text_search("(unclosed", tmp.path(), &opts).is_err());
+    assert!(text_search("(unclosed", tmp.path(), &options).is_err());
 }
 
 #[test]
 fn whole_word_excludes_substring_matches() {
     let tmp = tempdir().unwrap();
     write(tmp.path(), "a.rs", "let id = 1;\nlet width = 2;\n");
-    let opts = TextSearchOptions {
+    let options = TextSearchOptions {
         whole_word: true,
         ..TextSearchOptions::default()
     };
     // `id` as a whole word hits line 1 only, not `width`.
-    let hits = text_search("id", tmp.path(), &opts).unwrap().hits;
+    let hits = text_search("id", tmp.path(), &options).unwrap().hits;
     assert_eq!(hits.len(), 1, "got {hits:?}");
     assert_eq!(hits[0].line, 1);
     // Without whole_word the substring inside `width` matches too.
@@ -131,11 +134,11 @@ fn whole_word_excludes_substring_matches() {
 fn context_captures_before_and_after() {
     let tmp = tempdir().unwrap();
     write(tmp.path(), "a.rs", "one\ntwo\nTARGET\nfour\nfive\n");
-    let opts = TextSearchOptions {
+    let options = TextSearchOptions {
         context: 1,
         ..TextSearchOptions::default()
     };
-    let hits = text_search("TARGET", tmp.path(), &opts).unwrap().hits;
+    let hits = text_search("TARGET", tmp.path(), &options).unwrap().hits;
     assert_eq!(hits.len(), 1);
     let hit = &hits[0];
     assert_eq!(hit.line, 3);
@@ -152,11 +155,11 @@ fn include_glob_restricts_to_matching_files() {
     let tmp = tempdir().unwrap();
     write(tmp.path(), "a.rs", "needle\n");
     write(tmp.path(), "b.txt", "needle\n");
-    let opts = TextSearchOptions {
+    let options = TextSearchOptions {
         include_globs: vec!["*.rs".to_string()],
         ..TextSearchOptions::default()
     };
-    let out = text_search("needle", tmp.path(), &opts).unwrap();
+    let out = text_search("needle", tmp.path(), &options).unwrap();
     assert_eq!(out.hits.len(), 1);
     assert_eq!(out.hits[0].file, "a.rs");
     // The glob narrowed the walk to the single .rs file.
@@ -168,11 +171,11 @@ fn exclude_glob_drops_matching_files() {
     let tmp = tempdir().unwrap();
     write(tmp.path(), "a.rs", "needle\n");
     write(tmp.path(), "b.txt", "needle\n");
-    let opts = TextSearchOptions {
+    let options = TextSearchOptions {
         exclude_globs: vec!["*.txt".to_string()],
         ..TextSearchOptions::default()
     };
-    let hits = text_search("needle", tmp.path(), &opts).unwrap().hits;
+    let hits = text_search("needle", tmp.path(), &options).unwrap().hits;
     assert_eq!(hits.len(), 1);
     assert_eq!(hits[0].file, "a.rs");
 }
@@ -181,11 +184,14 @@ fn exclude_glob_drops_matching_files() {
 fn limit_caps_total_hits() {
     let tmp = tempdir().unwrap();
     write(tmp.path(), "a.rs", "x\nx\nx\nx\nx\n");
-    let opts = TextSearchOptions {
+    let options = TextSearchOptions {
         limit: Some(2),
         ..TextSearchOptions::default()
     };
-    assert_eq!(text_search("x", tmp.path(), &opts).unwrap().hits.len(), 2);
+    assert_eq!(
+        text_search("x", tmp.path(), &options).unwrap().hits.len(),
+        2
+    );
 }
 
 /// Past the limit the search keeps counting and keeps no line: the
@@ -197,11 +203,11 @@ fn a_capped_search_counts_every_match_and_where_it_is() {
     write(tmp.path(), "a/one.rs", "x\nx\nx\n");
     write(tmp.path(), "b/two.rs", "x\nnothing\nx\n");
     write(tmp.path(), "b/none.rs", "nothing\n");
-    let opts = TextSearchOptions {
+    let options = TextSearchOptions {
         limit: Some(2),
         ..TextSearchOptions::default()
     };
-    let out = text_search("x", tmp.path(), &opts).unwrap();
+    let out = text_search("x", tmp.path(), &options).unwrap();
     assert_eq!(out.hits.len(), 2);
     assert_eq!(out.matches, 5);
     let mut by_file = out.by_file.clone();
@@ -227,12 +233,12 @@ fn a_counted_match_adds_no_context_to_a_kept_hit() {
         "a.rs",
         "x one\nbetween\nx two\nafter two\nx three\n",
     );
-    let opts = TextSearchOptions {
+    let options = TextSearchOptions {
         limit: Some(1),
         context: 1,
         ..TextSearchOptions::default()
     };
-    let out = text_search("x", tmp.path(), &opts).unwrap();
+    let out = text_search("x", tmp.path(), &options).unwrap();
     assert_eq!(out.matches, 3);
     assert_eq!(out.hits.len(), 1);
     let after: Vec<&str> = out.hits[0].after.iter().map(|c| c.text.as_str()).collect();

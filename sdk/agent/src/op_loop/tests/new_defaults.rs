@@ -27,13 +27,13 @@ async fn a_new_default_reaches_new_sessions_and_a_running_one_keeps_its_own() {
 
     let mut cfg = config::Config::default();
     cfg.set_profile(new);
-    let opts = build_main_agent_options(
+    let options = build_main_agent_options(
         Some("openai:test-model".parse().unwrap()),
         cfg,
         Some(&agent.bundle),
     );
     agent
-        .rebuild_and_adopt(opts, "failed to apply config change", "")
+        .rebuild_and_adopt(options, "failed to apply config change", "")
         .await
         .expect("the rebuild applies");
 
@@ -146,10 +146,10 @@ impl model::Model for ToolRecordingModel {
         Err(model::ModelError::request("streamed only"))
     }
 
-    fn stream(&self, req: model::CompletionRequest) -> model::BoxStream {
+    fn stream(&self, request: model::CompletionRequest) -> model::BoxStream {
         let first = {
             let mut seen = self.seen.lock().recover_poisoned();
-            seen.push(req.tools.iter().map(|tool| tool.name.clone()).collect());
+            seen.push(request.tools.iter().map(|tool| tool.name.clone()).collect());
             seen.len() == 1
         };
         if first {
@@ -221,10 +221,10 @@ async fn tools_found_after_the_build_reach_the_next_turn_not_the_one_in_flight()
             })
         });
     }
-    let mut opts = build_main_agent_options(None, config::Config::default(), None);
-    opts.model_impl = Some(model);
-    opts.registry = Some(registry);
-    let bundle = build_bundle(opts).expect("valid test bundle");
+    let mut options = build_main_agent_options(None, config::Config::default(), None);
+    options.model_impl = Some(model);
+    options.registry = Some(registry);
+    let bundle = build_bundle(options).expect("valid test bundle");
     assert!(!bundle.tools_are_stale());
     let (op_tx, mut event_rx, agent_task) = Agent::new(bundle).start();
     assert!(matches!(

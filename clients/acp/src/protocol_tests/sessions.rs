@@ -242,11 +242,11 @@ async fn deleted_in_worktree(decision: &'static str, worktree: Worktree) -> Dele
             } else {
                 harness.dir.0.clone()
             };
-            let sid = initialize_and_open(&cx, &opened_in).await?;
+            let session_id = initialize_and_open(&cx, &opened_in).await?;
             if worktree.folder_gone {
                 std::fs::remove_dir_all(&made.folder).unwrap();
             }
-            prompt(&cx, &sid, &format!("/resume delete {id}")).await?;
+            prompt(&cx, &session_id, &format!("/resume delete {id}")).await?;
             Ok((repo, made.folder, id))
         },
     )
@@ -521,8 +521,8 @@ async fn deleting_a_session_outside_a_worktree_says_only_that_it_is_deleted() {
         Some("openai:alpha"),
         async |cx, harness| {
             let id = saved_in(harness, &harness.dir.0.join("plain")).await?;
-            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-            prompt(&cx, &sid, &format!("/resume delete {id}")).await?;
+            let session_id = initialize_and_open(&cx, &harness.dir.0).await?;
+            prompt(&cx, &session_id, &format!("/resume delete {id}")).await?;
             let client = harness.client.lock().unwrap();
             Ok((
                 id,

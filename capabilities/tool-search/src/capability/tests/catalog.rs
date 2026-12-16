@@ -22,7 +22,7 @@ fn retain_keeps_core_and_active_drops_hidden() {
 
 #[tokio::test]
 async fn before_request_filters_and_search_tools_activates() {
-    let cap = ToolSearchCapability;
+    let capability = ToolSearchCapability;
     let ctx = CapabilityContext::detached();
     let mut messages = Vec::new();
     let mut suffix = String::new();
@@ -35,7 +35,7 @@ async fn before_request_filters_and_search_tools_activates() {
             system_suffix: &mut suffix,
             tool_defs: &mut tools,
         };
-        cap.before_request(&ctx, &mut edit).await;
+        capability.before_request(&ctx, &mut edit).await;
     }
     assert_eq!(
         tools.iter().map(|t| t.name.clone()).collect::<Vec<_>>(),
@@ -44,7 +44,7 @@ async fn before_request_filters_and_search_tools_activates() {
     assert!(suffix.contains("web_fetch"), "hidden tool surfaced by name");
 
     // Model loads it.
-    let resp = cap
+    let response = capability
         .search_tools(
             ctx.clone(),
             SearchToolsArgs {
@@ -53,7 +53,7 @@ async fn before_request_filters_and_search_tools_activates() {
         )
         .await
         .unwrap();
-    assert_eq!(resp.data.unwrap().loaded.len(), 1);
+    assert_eq!(response.data.unwrap().loaded.len(), 1);
 
     // Next request: now activated, so web_fetch is advertised.
     let mut tools2 = vec![def("read", false), def("web_fetch", true)];
@@ -64,7 +64,7 @@ async fn before_request_filters_and_search_tools_activates() {
             system_suffix: &mut suffix2,
             tool_defs: &mut tools2,
         };
-        cap.before_request(&ctx, &mut edit).await;
+        capability.before_request(&ctx, &mut edit).await;
     }
     assert!(
         tools2.iter().any(|t| t.name == "web_fetch"),
@@ -80,7 +80,7 @@ async fn before_request_filters_and_search_tools_activates() {
             system_suffix: &mut suffix3,
             tool_defs: &mut tools3,
         };
-        cap.before_request(&ctx, &mut edit).await;
+        capability.before_request(&ctx, &mut edit).await;
     }
     assert_eq!(
         tools3.iter().map(|t| t.name.clone()).collect::<Vec<_>>(),
@@ -92,7 +92,7 @@ async fn before_request_filters_and_search_tools_activates() {
 
 #[tokio::test]
 async fn dry_run_preview_does_not_replace_live_catalog() {
-    let cap = ToolSearchCapability;
+    let capability = ToolSearchCapability;
     let ctx = CapabilityContext::detached();
     let mut messages = Vec::new();
 
@@ -104,7 +104,7 @@ async fn dry_run_preview_does_not_replace_live_catalog() {
             system_suffix: &mut live_suffix,
             tool_defs: &mut live_tools,
         };
-        cap.before_request(&ctx, &mut edit).await;
+        capability.before_request(&ctx, &mut edit).await;
     }
 
     let mut preview_ctx = ctx.clone();
@@ -117,7 +117,7 @@ async fn dry_run_preview_does_not_replace_live_catalog() {
             system_suffix: &mut preview_suffix,
             tool_defs: &mut preview_tools,
         };
-        cap.before_request(&preview_ctx, &mut edit).await;
+        capability.before_request(&preview_ctx, &mut edit).await;
     }
     assert!(preview_suffix.contains("image_describe"));
     assert_eq!(
@@ -129,7 +129,7 @@ async fn dry_run_preview_does_not_replace_live_catalog() {
         "dry-run still filters the disposable preview tool list"
     );
 
-    let no_preview_tool = cap
+    let no_preview_tool = capability
         .search_tools(
             ctx.clone(),
             SearchToolsArgs {
@@ -143,7 +143,7 @@ async fn dry_run_preview_does_not_replace_live_catalog() {
         "dry-run catalog must not become visible to the live search_tools handler"
     );
 
-    let live_tool = cap
+    let live_tool = capability
         .search_tools(
             ctx,
             SearchToolsArgs {
@@ -157,7 +157,7 @@ async fn dry_run_preview_does_not_replace_live_catalog() {
 
 #[tokio::test]
 async fn activated_deferred_tools_are_session_scoped() {
-    let cap = ToolSearchCapability;
+    let capability = ToolSearchCapability;
     let ctx_one = CapabilityContext::detached();
     let ctx_two = CapabilityContext::detached();
     let mut messages = Vec::new();
@@ -170,17 +170,18 @@ async fn activated_deferred_tools_are_session_scoped() {
             system_suffix: &mut suffix,
             tool_defs: &mut tools,
         };
-        cap.before_request(ctx, &mut edit).await;
+        capability.before_request(ctx, &mut edit).await;
     }
 
-    cap.search_tools(
-        ctx_one.clone(),
-        SearchToolsArgs {
-            query: Some("fetch".into()),
-        },
-    )
-    .await
-    .unwrap();
+    capability
+        .search_tools(
+            ctx_one.clone(),
+            SearchToolsArgs {
+                query: Some("fetch".into()),
+            },
+        )
+        .await
+        .unwrap();
 
     let mut suffix_one = String::new();
     let mut tools_one = vec![def("read", false), def("web_fetch", true)];
@@ -189,7 +190,7 @@ async fn activated_deferred_tools_are_session_scoped() {
         system_suffix: &mut suffix_one,
         tool_defs: &mut tools_one,
     };
-    cap.before_request(&ctx_one, &mut edit_one).await;
+    capability.before_request(&ctx_one, &mut edit_one).await;
 
     let mut suffix_two = String::new();
     let mut tools_two = vec![def("read", false), def("web_fetch", true)];
@@ -198,7 +199,7 @@ async fn activated_deferred_tools_are_session_scoped() {
         system_suffix: &mut suffix_two,
         tool_defs: &mut tools_two,
     };
-    cap.before_request(&ctx_two, &mut edit_two).await;
+    capability.before_request(&ctx_two, &mut edit_two).await;
 
     assert!(tools_one.iter().any(|t| t.name == "web_fetch"));
     assert_eq!(

@@ -26,7 +26,7 @@ fn def(name: &str, deferred: bool) -> ToolDef {
 /// Run one `before_request` over `defs` and return the advertised names and
 /// the note.
 async fn request(
-    cap: &ToolSearchCapability,
+    capability: &ToolSearchCapability,
     ctx: &CapabilityContext,
     defs: &[ToolDef],
 ) -> (Vec<String>, String) {
@@ -38,7 +38,7 @@ async fn request(
         system_suffix: &mut suffix,
         tool_defs: &mut tools,
     };
-    cap.before_request(ctx, &mut edit).await;
+    capability.before_request(ctx, &mut edit).await;
     (tools.into_iter().map(|t| t.name).collect(), suffix)
 }
 

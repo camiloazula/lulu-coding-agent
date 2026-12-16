@@ -5,17 +5,17 @@ use super::*;
 #[tokio::test]
 async fn project_skill_never_mode_denies() {
     let workspace = tempfile::tempdir().unwrap();
-    let cap = SkillsCapability::default();
-    cap.set_test_skills(vec![skill(
+    let capability = SkillsCapability::default();
+    capability.set_test_skills(vec![skill(
         SkillRoot::Project,
         workspace.path(),
         "project",
         "Project desc",
         "p",
     )]);
-    *cap.state.trust_mode.write().recover_poisoned() = TrustMode::Never;
+    *capability.state.trust_mode.write().recover_poisoned() = TrustMode::Never;
 
-    let error = cap
+    let error = capability
         .use_skill(
             CapabilityContext::detached(),
             UseSkillArgs {
@@ -34,8 +34,8 @@ async fn project_skill_never_mode_denies() {
 #[tokio::test]
 async fn session_grant_short_circuits_second_approval() {
     let workspace = tempfile::tempdir().unwrap();
-    let cap = SkillsCapability::default();
-    cap.set_test_skills(vec![skill(
+    let capability = SkillsCapability::default();
+    capability.set_test_skills(vec![skill(
         SkillRoot::Project,
         workspace.path(),
         "project",
@@ -49,20 +49,21 @@ async fn session_grant_short_circuits_second_approval() {
     }));
 
     for _ in 0..2 {
-        cap.use_skill(
-            ctx.clone(),
-            UseSkillArgs {
-                name: "project".to_string(),
-                file: None,
-            },
-        )
-        .await
-        .unwrap();
+        capability
+            .use_skill(
+                ctx.clone(),
+                UseSkillArgs {
+                    name: "project".to_string(),
+                    file: None,
+                },
+            )
+            .await
+            .unwrap();
     }
     assert_eq!(calls.load(Ordering::SeqCst), 1);
-    let project = cap.lookup_skill(&ctx, "project").unwrap();
+    let project = capability.lookup_skill(&ctx, "project").unwrap();
     assert_eq!(
-        cap.trust_state(&ctx, &project),
+        capability.trust_state(&ctx, &project),
         crate::SkillTrustState::Session
     );
 }
@@ -72,8 +73,8 @@ async fn session_grant_short_circuits_second_approval() {
 #[tokio::test]
 async fn allowing_a_skill_once_asks_again_on_its_next_use() {
     let workspace = tempfile::tempdir().unwrap();
-    let cap = SkillsCapability::default();
-    cap.set_test_skills(vec![skill(
+    let capability = SkillsCapability::default();
+    capability.set_test_skills(vec![skill(
         SkillRoot::Project,
         workspace.path(),
         "project",
@@ -87,20 +88,21 @@ async fn allowing_a_skill_once_asks_again_on_its_next_use() {
     }));
 
     for _ in 0..2 {
-        cap.use_skill(
-            ctx.clone(),
-            UseSkillArgs {
-                name: "project".to_string(),
-                file: None,
-            },
-        )
-        .await
-        .unwrap();
+        capability
+            .use_skill(
+                ctx.clone(),
+                UseSkillArgs {
+                    name: "project".to_string(),
+                    file: None,
+                },
+            )
+            .await
+            .unwrap();
     }
     assert_eq!(calls.load(Ordering::SeqCst), 2);
-    let project = cap.lookup_skill(&ctx, "project").unwrap();
+    let project = capability.lookup_skill(&ctx, "project").unwrap();
     assert_eq!(
-        cap.trust_state(&ctx, &project),
+        capability.trust_state(&ctx, &project),
         crate::SkillTrustState::Untrusted
     );
 }
@@ -129,8 +131,8 @@ async fn session_grant_is_bound_to_current_hash() {
     }
 
     let workspace = tempfile::tempdir().unwrap();
-    let cap = SkillsCapability::default();
-    cap.set_test_skills(vec![skill(
+    let capability = SkillsCapability::default();
+    capability.set_test_skills(vec![skill(
         SkillRoot::Project,
         workspace.path(),
         "project",
@@ -142,24 +144,25 @@ async fn session_grant_is_bound_to_current_hash() {
         calls: calls.clone(),
     }));
 
-    cap.use_skill(
-        ctx.clone(),
-        UseSkillArgs {
-            name: "project".to_string(),
-            file: None,
-        },
-    )
-    .await
-    .unwrap();
+    capability
+        .use_skill(
+            ctx.clone(),
+            UseSkillArgs {
+                name: "project".to_string(),
+                file: None,
+            },
+        )
+        .await
+        .unwrap();
 
-    cap.set_test_skills(vec![skill(
+    capability.set_test_skills(vec![skill(
         SkillRoot::Project,
         workspace.path(),
         "project",
         "Project desc",
         "new-hash",
     )]);
-    let error = cap
+    let error = capability
         .use_skill(
             ctx,
             UseSkillArgs {
@@ -180,8 +183,8 @@ async fn stale_pin_re_prompts_and_denies() {
     // edited after pinning (current hash != pinned hash) must re-prompt,
     // not ride the old pin. With a Deny provider, use_skill is refused.
     let workspace = tempfile::tempdir().unwrap();
-    let cap = SkillsCapability::default();
-    cap.set_test_skills(vec![skill(
+    let capability = SkillsCapability::default();
+    capability.set_test_skills(vec![skill(
         SkillRoot::Project,
         workspace.path(),
         "project",
@@ -189,7 +192,7 @@ async fn stale_pin_re_prompts_and_denies() {
         "current-hash",
     )]);
     let key = trust_key(workspace.path(), "project");
-    *cap.state.trusted_pins.write().recover_poisoned() =
+    *capability.state.trusted_pins.write().recover_poisoned() =
         HashMap::from([(key, "stale-hash".to_string())]);
     let calls = Arc::new(AtomicUsize::new(0));
     let ctx = ctx_with_approval(Arc::new(CountingApproval {
@@ -197,7 +200,7 @@ async fn stale_pin_re_prompts_and_denies() {
         decision: ApprovalDecision::Deny("nope".to_string()),
     }));
 
-    let error = cap
+    let error = capability
         .use_skill(
             ctx,
             UseSkillArgs {
@@ -220,8 +223,8 @@ async fn an_untrusted_skill_is_refused_when_the_channel_can_only_defer() {
     // A tool handler cannot end the run to wait for a decision: a deferring
     // channel (the default with no interactive frontend) is a refusal.
     let workspace = tempfile::tempdir().unwrap();
-    let cap = SkillsCapability::default();
-    cap.set_test_skills(vec![skill(
+    let capability = SkillsCapability::default();
+    capability.set_test_skills(vec![skill(
         SkillRoot::Project,
         workspace.path(),
         "project",
@@ -234,7 +237,7 @@ async fn an_untrusted_skill_is_refused_when_the_channel_can_only_defer() {
         decision: ApprovalDecision::Defer,
     }));
 
-    let error = cap
+    let error = capability
         .use_skill(
             ctx,
             UseSkillArgs {
@@ -257,8 +260,8 @@ async fn a_caller_decision_for_the_call_answers_the_trust_check() {
     // call: an approval satisfies the trust check and a deny refuses it,
     // without asking a channel that could only defer.
     let workspace = tempfile::tempdir().unwrap();
-    let cap = SkillsCapability::default();
-    cap.set_test_skills(vec![skill(
+    let capability = SkillsCapability::default();
+    capability.set_test_skills(vec![skill(
         SkillRoot::Project,
         workspace.path(),
         "project",
@@ -279,7 +282,7 @@ async fn a_caller_decision_for_the_call_answers_the_trust_check() {
         ctx
     };
 
-    let error = cap
+    let error = capability
         .use_skill(
             ctx_deciding(ResumeDecision::Deny {
                 reason: "not this skill".to_string(),
@@ -290,15 +293,17 @@ async fn a_caller_decision_for_the_call_answers_the_trust_check() {
         .unwrap_err();
     assert_eq!(error, "not this skill");
 
-    cap.use_skill(
-        ctx_deciding(ResumeDecision::ApproveWith {
-            args: serde_json::json!({"name": "project"}),
-        }),
-        args(),
-    )
-    .await
-    .expect("an approval answers the trust check");
-    cap.use_skill(ctx_deciding(ResumeDecision::Approve), args())
+    capability
+        .use_skill(
+            ctx_deciding(ResumeDecision::ApproveWith {
+                args: serde_json::json!({"name": "project"}),
+            }),
+            args(),
+        )
+        .await
+        .expect("an approval answers the trust check");
+    capability
+        .use_skill(ctx_deciding(ResumeDecision::Approve), args())
         .await
         .expect("an approval answers the trust check");
 

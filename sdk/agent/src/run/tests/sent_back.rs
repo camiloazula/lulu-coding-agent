@@ -214,7 +214,11 @@ async fn the_runs_bounce_takes_no_finish_retry() {
         ],
     )
     .await;
-    let names: Vec<&str> = ran.rejected.iter().map(|(cap, _)| cap.as_str()).collect();
+    let names: Vec<&str> = ran
+        .rejected
+        .iter()
+        .map(|(capability, _)| capability.as_str())
+        .collect();
     assert_eq!(
         names,
         ["grounding", "grounding", RUN_LOOP_NAME, "grounding"]
@@ -272,7 +276,7 @@ async fn turn_6s_reply_without_its_opener_is_caught_by_length() {
     assert_eq!(ran.requests.len(), 3);
     assert!(matches!(
         ran.rejected.last(),
-        Some((cap, reason)) if cap == RUN_LOOP_NAME && reason.contains("characters long")
+        Some((capability, reason)) if capability == RUN_LOOP_NAME && reason.contains("characters long")
     ));
     assert_eq!(ran.output, draft);
 }

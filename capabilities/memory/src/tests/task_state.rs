@@ -6,30 +6,38 @@ use super::*;
 async fn before_request_recalls_task_state_for_the_active_session_only() {
     let home = tempfile::TempDir::new().unwrap();
     let workspace = tempfile::TempDir::new().unwrap();
-    let cap = MemoryCapability::with_file_backend(home.path().to_path_buf());
+    let capability = MemoryCapability::with_file_backend(home.path().to_path_buf());
     let mut event = HistoryEvent::new(SESSION, "run-1", 0, HistoryKind::UserRequest);
     event.summary = Some("fix the parser".into());
     history::append_event_nofollow(workspace.path(), &layout(SESSION), &event).unwrap();
 
-    let messages = run_before_request(&cap, &session_ctx(&cap, workspace.path(), SESSION)).await;
+    let messages = run_before_request(
+        &capability,
+        &session_ctx(&capability, workspace.path(), SESSION),
+    )
+    .await;
     let text = messages[0].text_content();
     assert!(text.contains("# Current task state"), "{text}");
     assert!(text.contains("fix the parser"), "{text}");
 
-    let other = run_before_request(&cap, &session_ctx(&cap, workspace.path(), "other")).await;
+    let other = run_before_request(
+        &capability,
+        &session_ctx(&capability, workspace.path(), "other"),
+    )
+    .await;
     assert_eq!(other[0].text_content(), "question");
-    let detached = run_before_request(&cap, &CapabilityContext::detached()).await;
+    let detached = run_before_request(&capability, &CapabilityContext::detached()).await;
     assert_eq!(detached[0].text_content(), "question");
 }
 
 /// [`run_before_request`] over `messages`, for a request of run `run_id`.
 async fn before_request_of(
-    cap: &MemoryCapability,
+    capability: &MemoryCapability,
     workspace: &Path,
     run_id: &str,
     mut messages: Vec<Message>,
 ) -> String {
-    let mut ctx = session_ctx(cap, workspace, SESSION);
+    let mut ctx = session_ctx(capability, workspace, SESSION);
     ctx.run.id = Arc::from(run_id);
     let mut system_suffix = String::new();
     let mut tool_defs = Vec::new();
@@ -38,7 +46,7 @@ async fn before_request_of(
         system_suffix: &mut system_suffix,
         tool_defs: &mut tool_defs,
     };
-    cap.before_request(&ctx, &mut edit).await;
+    capability.before_request(&ctx, &mut edit).await;
     messages.iter().map(Message::text_content).collect()
 }
 
@@ -50,12 +58,18 @@ async fn before_request_of(
 async fn task_state_leaves_out_the_request_of_this_run() {
     let home = tempfile::TempDir::new().unwrap();
     let workspace = tempfile::TempDir::new().unwrap();
-    let cap = MemoryCapability::with_file_backend(home.path().to_path_buf());
+    let capability = MemoryCapability::with_file_backend(home.path().to_path_buf());
     let mut asked = HistoryEvent::new(SESSION, "run-1", 0, HistoryKind::UserRequest);
     asked.summary = Some("fix the parser".into());
     history::append_event_nofollow(workspace.path(), &layout(SESSION), &asked).unwrap();
 
-    let first = before_request_of(&cap, workspace.path(), "run-1", vec![Message::user("q")]).await;
+    let first = before_request_of(
+        &capability,
+        workspace.path(),
+        "run-1",
+        vec![Message::user("q")],
+    )
+    .await;
     assert_eq!(first, "q", "the first request carries no recall at all");
 
     let read = history::tool_event_from_result(
@@ -67,7 +81,13 @@ async fn task_state_leaves_out_the_request_of_this_run() {
         r#"{"summary":"FILE src/parser.rs","data":{"path":"src/parser.rs"}}"#,
     );
     history::append_event_nofollow(workspace.path(), &layout(SESSION), &read).unwrap();
-    let second = before_request_of(&cap, workspace.path(), "run-1", vec![Message::user("q")]).await;
+    let second = before_request_of(
+        &capability,
+        workspace.path(),
+        "run-1",
+        vec![Message::user("q")],
+    )
+    .await;
     assert!(second.contains("# Current task state"), "{second}");
     assert!(
         second.contains("Inspected files: src/parser.rs"),
@@ -75,7 +95,13 @@ async fn task_state_leaves_out_the_request_of_this_run() {
     );
     assert!(!second.contains("Latest user request"), "{second}");
 
-    let later = before_request_of(&cap, workspace.path(), "run-2", vec![Message::user("q")]).await;
+    let later = before_request_of(
+        &capability,
+        workspace.path(),
+        "run-2",
+        vec![Message::user("q")],
+    )
+    .await;
     assert!(
         later.contains("- Latest user request: fix the parser"),
         "another run's request is not in the message above: {later}"
@@ -89,7 +115,7 @@ async fn task_state_leaves_out_the_request_of_this_run() {
 async fn spills_shown_in_the_request_are_left_out() {
     let home = tempfile::TempDir::new().unwrap();
     let workspace = tempfile::TempDir::new().unwrap();
-    let cap = MemoryCapability::with_file_backend(home.path().to_path_buf());
+    let capability = MemoryCapability::with_file_backend(home.path().to_path_buf());
     write_manifest(
         workspace.path(),
         &[
@@ -115,7 +141,7 @@ async fn spills_shown_in_the_request_are_left_out() {
     );
 
     let shown = before_request_of(
-        &cap,
+        &capability,
         workspace.path(),
         "run-1",
         vec![Message::user("q"), result(marked)],
@@ -129,7 +155,7 @@ async fn spills_shown_in_the_request_are_left_out() {
     );
 
     let shed = before_request_of(
-        &cap,
+        &capability,
         workspace.path(),
         "run-1",
         vec![
@@ -148,7 +174,7 @@ async fn spills_shown_in_the_request_are_left_out() {
         spill::offload_marker(1, &spill_path("new"))
     );
     let none = before_request_of(
-        &cap,
+        &capability,
         workspace.path(),
         "run-1",
         vec![Message::user("q"), result(both)],

@@ -11,9 +11,9 @@ fn recall_entries(window: usize) -> usize {
 #[tokio::test]
 async fn spill_block_lists_newest_existing_entries_first() {
     let dir = tempfile::TempDir::new().unwrap();
-    let ws = dir.path();
+    let workspace = dir.path();
     write_manifest(
-        ws,
+        workspace,
         &[
             manifest_entry("a", &spill_path("a"), "first of a"),
             manifest_entry("gone", &spill_path("gone"), "deleted"),
@@ -35,11 +35,11 @@ async fn spill_block_lists_newest_existing_entries_first() {
         ],
     );
     for name in ["a", "b", "c"] {
-        std::fs::write(ws.join(spill_path(name)), name.repeat(3)).unwrap();
+        std::fs::write(workspace.join(spill_path(name)), name.repeat(3)).unwrap();
     }
 
     let block = spill_block(
-        &[ws.to_path_buf()],
+        &[workspace.to_path_buf()],
         &layout(SESSION),
         recall_entries(200_000),
         &BTreeSet::new(),
@@ -75,16 +75,16 @@ async fn spill_block_lists_newest_existing_entries_first() {
 #[tokio::test]
 async fn spill_block_scales_entry_count_with_window() {
     let dir = tempfile::TempDir::new().unwrap();
-    let ws = dir.path();
+    let workspace = dir.path();
     let lines: Vec<String> = (0..20)
         .map(|i| manifest_entry(&format!("c{i}"), &spill_path(&format!("c{i}")), "line"))
         .collect();
-    write_manifest(ws, &lines);
+    write_manifest(workspace, &lines);
     for i in 0..20 {
-        std::fs::write(ws.join(spill_path(&format!("c{i}"))), "x").unwrap();
+        std::fs::write(workspace.join(spill_path(&format!("c{i}"))), "x").unwrap();
     }
 
-    let roots = [ws.to_path_buf()];
+    let roots = [workspace.to_path_buf()];
     let layout = layout(SESSION);
     let small = spill_block(&roots, &layout, recall_entries(4096), &BTreeSet::new())
         .await
@@ -106,7 +106,7 @@ async fn spill_block_scales_entry_count_with_window() {
 async fn before_request_lists_as_many_spills_as_the_plan_says() {
     let home = tempfile::TempDir::new().unwrap();
     let workspace = tempfile::TempDir::new().unwrap();
-    let cap = MemoryCapability::with_file_backend(home.path().to_path_buf());
+    let capability = MemoryCapability::with_file_backend(home.path().to_path_buf());
     let lines: Vec<String> = (0..20)
         .map(|i| manifest_entry(&format!("c{i}"), &spill_path(&format!("c{i}")), "line"))
         .collect();
@@ -115,12 +115,12 @@ async fn before_request_lists_as_many_spills_as_the_plan_says() {
         std::fs::write(workspace.path().join(spill_path(&format!("c{i}"))), "x").unwrap();
     }
     let listed = |window: usize| {
-        let cap = &cap;
+        let capability = &capability;
         let workspace = workspace.path();
         async move {
-            let mut ctx = session_ctx(cap, workspace, SESSION);
+            let mut ctx = session_ctx(capability, workspace, SESSION);
             ctx.model.limits = model::ModelLimits::with_window(window, model::LimitSource::Engine);
-            let messages = run_before_request(cap, &ctx).await;
+            let messages = run_before_request(capability, &ctx).await;
             messages[0].text_content().matches(".txt").count()
         }
     };
@@ -158,10 +158,10 @@ async fn spill_block_absent_when_no_manifest_or_no_files() {
 #[tokio::test]
 async fn spill_block_labels_freshness_and_hides_integrity_failures() {
     let dir = tempfile::TempDir::new().unwrap();
-    let ws = dir.path();
-    let roots = vec![ws.to_path_buf()];
-    std::fs::create_dir(ws.join("src")).unwrap();
-    std::fs::write(ws.join("src/lib.rs"), "fn original() {}").unwrap();
+    let workspace = dir.path();
+    let roots = vec![workspace.to_path_buf()];
+    std::fs::create_dir(workspace.join("src")).unwrap();
+    std::fs::write(workspace.join("src/lib.rs"), "fn original() {}").unwrap();
 
     let path = spill_path("fresh");
     let content = "search output";
@@ -187,8 +187,8 @@ async fn spill_block_labels_freshness_and_hides_integrity_failures() {
             content,
         )),
     };
-    write_manifest(ws, &[entry.to_line().unwrap()]);
-    std::fs::write(ws.join(&path), content).unwrap();
+    write_manifest(workspace, &[entry.to_line().unwrap()]);
+    std::fs::write(workspace.join(&path), content).unwrap();
 
     let layout = layout(SESSION);
     let block = spill_block(&roots, &layout, recall_entries(100_000), &BTreeSet::new())
@@ -196,13 +196,13 @@ async fn spill_block_labels_freshness_and_hides_integrity_failures() {
         .unwrap();
     assert!(block.contains("; fresh)"), "{block}");
 
-    std::fs::write(ws.join("src/lib.rs"), "fn changed() {}").unwrap();
+    std::fs::write(workspace.join("src/lib.rs"), "fn changed() {}").unwrap();
     let block = spill_block(&roots, &layout, recall_entries(100_000), &BTreeSet::new())
         .await
         .unwrap();
     assert!(block.contains("stale: workspace inputs changed"), "{block}");
 
-    std::fs::write(ws.join(&path), "tampered").unwrap();
+    std::fs::write(workspace.join(&path), "tampered").unwrap();
     assert!(
         spill_block(&roots, &layout, recall_entries(100_000), &BTreeSet::new())
             .await

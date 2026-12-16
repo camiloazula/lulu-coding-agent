@@ -259,9 +259,9 @@ async fn an_error_in_the_stream_lets_go_of_the_text_the_thinking_splitter_held()
     );
     let base_url = crate::http::serve_sse_once(body).await;
     let model = OpenAIProvider::with_base_url(base_url, "k").model("m");
-    let mut req = request();
-    req.reasoning = Some(model::Reasoning::Effort("low".into()));
-    let events: Vec<_> = model.stream(req).collect().await;
+    let mut request = request();
+    request.reasoning = Some(model::Reasoning::Effort("low".into()));
+    let events: Vec<_> = model.stream(request).collect().await;
 
     let text: String = events
         .iter()

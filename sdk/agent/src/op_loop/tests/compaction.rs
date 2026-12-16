@@ -231,8 +231,8 @@ fn channels() -> (
 
 fn saw_compacted(rx: &mut mpsc::Receiver<AgentEvent>) -> bool {
     let mut seen = false;
-    while let Ok(ev) = rx.try_recv() {
-        if matches!(ev, AgentEvent::Compacted { .. }) {
+    while let Ok(event) = rx.try_recv() {
+        if matches!(event, AgentEvent::Compacted { .. }) {
             seen = true;
         }
     }
@@ -273,8 +273,8 @@ async fn replaced_is_relayed_and_the_store_holds_the_rewrite() {
 
         let mut got_compacted = false;
         let mut got_usage = false;
-        while let Ok(ev) = event_rx.try_recv() {
-            match ev {
+        while let Ok(event) = event_rx.try_recv() {
+            match event {
                 AgentEvent::Compacted { .. } => got_compacted = true,
                 AgentEvent::ContextUsage { .. } => got_usage = true,
                 _ => {}

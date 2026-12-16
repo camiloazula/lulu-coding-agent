@@ -145,8 +145,10 @@ pub(super) async fn run_registered<R: Send + 'static>(
                 on_receive_request!(),
             )
             .on_receive_request(
-                async move |req: RequestPermissionRequest, responder, _cx: ConnectionTo<Agent>| {
-                    answer_permission(&requests_sink, decision, req, responder).await
+                async move |request: RequestPermissionRequest,
+                            responder,
+                            _cx: ConnectionTo<Agent>| {
+                    answer_permission(&requests_sink, decision, request, responder).await
                 },
                 on_receive_request!(),
             )
@@ -223,10 +225,14 @@ pub(super) async fn initialize_and_open(cx: &ConnectionTo<Agent>, cwd: &Path) ->
     Ok(session.session_id)
 }
 
-/// Send `text` as a prompt in thread `sid` and wait for its answer.
-pub(super) async fn prompt(cx: &ConnectionTo<Agent>, sid: &SessionId, text: &str) -> Result<()> {
+/// Send `text` as a prompt in thread `session_id` and wait for its answer.
+pub(super) async fn prompt(
+    cx: &ConnectionTo<Agent>,
+    session_id: &SessionId,
+    text: &str,
+) -> Result<()> {
     cx.send_request(PromptRequest::new(
-        sid.clone(),
+        session_id.clone(),
         vec![ContentBlock::Text(TextContent::new(text.to_string()))],
     ))
     .block_task()

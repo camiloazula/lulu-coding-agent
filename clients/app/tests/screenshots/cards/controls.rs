@@ -303,7 +303,7 @@ pub(super) fn problem_buttons_do_what_the_tui_offers(mut cx: HeadlessAppContext)
     let ways = |cx: &mut HeadlessAppContext| -> Vec<String> {
         (0..4_usize)
             .filter_map(|at| {
-                (0..8_usize).find_map(|ix| label_of(cx, agent.handle, ("way", ix * 8 + at)))
+                (0..8_usize).find_map(|index| label_of(cx, agent.handle, ("way", index * 8 + at)))
             })
             .collect()
     };
@@ -411,7 +411,7 @@ fn way_base(cx: &mut HeadlessAppContext, agent: &Linked) -> Option<usize> {
     let handle = agent.handle;
     cx.update_window(handle.into(), |_, window, _| {
         (0..400_usize)
-            .map(|ix| ix * 8)
+            .map(|index| index * 8)
             .find(|base| window.try_find(("way", *base)).is_some())
     })
     .unwrap()

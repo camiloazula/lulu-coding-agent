@@ -5,14 +5,14 @@
 use super::*;
 
 async fn shell_failed(
-    cap: &GroundingCapability,
+    capability: &GroundingCapability,
     ctx: &CapabilityContext,
     command: &str,
     output: &str,
     exit: i32,
 ) {
     call(
-        cap,
+        capability,
         ctx,
         "bash",
         json!({ "command": command }),
@@ -28,25 +28,29 @@ async fn shell_failed(
 async fn a_citation_of_a_file_no_call_showed_is_only_in_the_footer() {
     let dir = workspace();
     let ctx = context(dir.path());
-    let cap = GroundingCapability::new();
-    cap.before_turn(&ctx).await.unwrap();
+    let capability = GroundingCapability::new();
+    capability.before_turn(&ctx).await.unwrap();
     let answer = "`Command::new(\"sh\")` starts the shell (`process.rs:322`).";
     assert!(matches!(
-        cap.before_finish(&ctx, answer).await,
+        capability.before_finish(&ctx, answer).await,
         OutputVerdict::Accept
     ));
-    let note = cap.finish_note(&ctx, answer).await.expect("a footer");
+    let note = capability
+        .finish_note(&ctx, answer)
+        .await
+        .expect("a footer");
     assert!(
         note.contains("- `process.rs:322` (the answer): no tool call on record showed `sdk/capabilities-core/src/process.rs`"),
         "{note}"
     );
-    let msg = retry(
-        cap.before_finish(&ctx, "The pool is sized in `pool.rs:12`.")
+    let message = retry(
+        capability
+            .before_finish(&ctx, "The pool is sized in `pool.rs:12`.")
             .await,
     );
     assert!(
-        msg.contains("no file `pool.rs` is in the workspace"),
-        "{msg}"
+        message.contains("no file `pool.rs` is in the workspace"),
+        "{message}"
     );
 }
 
@@ -67,17 +71,23 @@ async fn a_hidden_or_ignored_file_is_not_called_missing() {
     std::fs::create_dir_all(root.join("generated")).unwrap();
     std::fs::write(root.join("generated/schema.rs"), "fn a() {}\n".repeat(20)).unwrap();
     let ctx = context(root);
-    let cap = GroundingCapability::new();
-    cap.before_turn(&ctx).await.unwrap();
+    let capability = GroundingCapability::new();
+    capability.before_turn(&ctx).await.unwrap();
     for answer in [
         "CI runs `cargo test` on every push (`ci.yml:14`).",
         "The schema is generated (`schema.rs:3`).",
     ] {
         assert!(
-            matches!(cap.before_finish(&ctx, answer).await, OutputVerdict::Accept),
+            matches!(
+                capability.before_finish(&ctx, answer).await,
+                OutputVerdict::Accept
+            ),
             "{answer}"
         );
-        let note = cap.finish_note(&ctx, answer).await.expect("a footer");
+        let note = capability
+            .finish_note(&ctx, answer)
+            .await
+            .expect("a footer");
         assert!(!note.contains("is in the workspace"), "{note}");
     }
 }
@@ -87,35 +97,35 @@ async fn a_hidden_or_ignored_file_is_not_called_missing() {
 #[tokio::test]
 async fn a_repo_map_row_or_a_grep_of_one_file_shows_its_lines() {
     let dir = workspace();
-    let (cap, ctx) = (GroundingCapability::new(), context(dir.path()));
-    the_sessions_reads(&cap, &ctx).await;
+    let (capability, ctx) = (GroundingCapability::new(), context(dir.path()));
+    the_sessions_reads(&capability, &ctx).await;
     let answer = "The proxy connects upstream (`egress.rs:500`).";
-    let msg = retry(cap.before_finish(&ctx, answer).await);
+    let message = retry(capability.before_finish(&ctx, answer).await);
     assert!(
-        msg.contains(
+        message.contains(
             "the tools showed you only lines 1-120 of `capabilities/plugins/src/egress.rs`"
         ),
-        "{msg}"
+        "{message}"
     );
 
-    let (cap, ctx) = (GroundingCapability::new(), context(dir.path()));
-    the_sessions_reads(&cap, &ctx).await;
+    let (capability, ctx) = (GroundingCapability::new(), context(dir.path()));
+    the_sessions_reads(&capability, &ctx).await;
     shell(
-        &cap,
+        &capability,
         &ctx,
         "grep -n 'fn connect' capabilities/plugins/src/egress.rs | head -5",
         "500:    fn connect(&self) {",
     )
     .await;
     assert!(matches!(
-        cap.before_finish(&ctx, answer).await,
+        capability.before_finish(&ctx, answer).await,
         OutputVerdict::Accept
     ));
 
-    let (cap, ctx) = (GroundingCapability::new(), context(dir.path()));
-    the_sessions_reads(&cap, &ctx).await;
+    let (capability, ctx) = (GroundingCapability::new(), context(dir.path()));
+    the_sessions_reads(&capability, &ctx).await;
     call(
-        &cap,
+        &capability,
         &ctx,
         "repo_map",
         json!({"path": "capabilities/plugins/src"}),
@@ -124,22 +134,22 @@ async fn a_repo_map_row_or_a_grep_of_one_file_shows_its_lines() {
     )
     .await;
     assert!(matches!(
-        cap.before_finish(&ctx, answer).await,
+        capability.before_finish(&ctx, answer).await,
         OutputVerdict::Accept
     ));
 
     // A search of two files prints paths; its bare numbers are not taken.
-    let (cap, ctx) = (GroundingCapability::new(), context(dir.path()));
-    the_sessions_reads(&cap, &ctx).await;
+    let (capability, ctx) = (GroundingCapability::new(), context(dir.path()));
+    the_sessions_reads(&capability, &ctx).await;
     shell(
-        &cap,
+        &capability,
         &ctx,
         "grep -n 'fn connect' capabilities/plugins/src/egress.rs | sort | uniq -c",
         "      1 500:    fn connect(&self) {",
     )
     .await;
     assert!(matches!(
-        cap.before_finish(&ctx, answer).await,
+        capability.before_finish(&ctx, answer).await,
         OutputVerdict::Retry(_)
     ));
 }
@@ -150,10 +160,10 @@ async fn a_repo_map_row_or_a_grep_of_one_file_shows_its_lines() {
 async fn the_hits_of_a_search_that_failed_after_printing_are_shown() {
     let dir = workspace();
     let ctx = context(dir.path());
-    let cap = GroundingCapability::new();
-    the_sessions_reads(&cap, &ctx).await;
+    let capability = GroundingCapability::new();
+    the_sessions_reads(&capability, &ctx).await;
     shell_failed(
-        &cap,
+        &capability,
         &ctx,
         "grep -rn 'fn connect' capabilities/plugins/src missing/ 2>/dev/null | head",
         "capabilities/plugins/src/egress.rs:500:    fn connect(&self) {",
@@ -161,7 +171,8 @@ async fn the_hits_of_a_search_that_failed_after_printing_are_shown() {
     )
     .await;
     assert!(matches!(
-        cap.before_finish(&ctx, "The proxy connects upstream (`egress.rs:500`).")
+        capability
+            .before_finish(&ctx, "The proxy connects upstream (`egress.rs:500`).")
             .await,
         OutputVerdict::Accept
     ));
@@ -174,16 +185,19 @@ async fn the_hits_of_a_search_that_failed_after_printing_are_shown() {
 async fn a_quote_of_a_file_edited_this_session_is_not_checked() {
     let dir = workspace();
     let answer = "Removed the redundant `unwrap()` at `withheld_key.rs:80`.";
-    let (cap, ctx) = (GroundingCapability::new(), context(dir.path()));
-    the_sessions_reads(&cap, &ctx).await;
-    let msg = retry(cap.before_finish(&ctx, answer).await);
-    assert!(msg.contains("no call of it is on those lines"), "{msg}");
+    let (capability, ctx) = (GroundingCapability::new(), context(dir.path()));
+    the_sessions_reads(&capability, &ctx).await;
+    let message = retry(capability.before_finish(&ctx, answer).await);
+    assert!(
+        message.contains("no call of it is on those lines"),
+        "{message}"
+    );
 
-    let (cap, ctx) = (GroundingCapability::new(), context(dir.path()));
-    the_sessions_reads(&cap, &ctx).await;
+    let (capability, ctx) = (GroundingCapability::new(), context(dir.path()));
+    the_sessions_reads(&capability, &ctx).await;
     let path = "sdk/config/src/schema/withheld_key.rs";
     call(
-        &cap,
+        &capability,
         &ctx,
         "edit",
         json!({"path": path, "old_str": ".unwrap()", "new_str": ".unwrap_or_else(|| x)"}),
@@ -191,21 +205,21 @@ async fn a_quote_of_a_file_edited_this_session_is_not_checked() {
     )
     .await;
     assert!(matches!(
-        cap.before_finish(&ctx, answer).await,
+        capability.before_finish(&ctx, answer).await,
         OutputVerdict::Accept
     ));
 
-    let (cap, ctx) = (GroundingCapability::new(), context(dir.path()));
-    the_sessions_reads(&cap, &ctx).await;
+    let (capability, ctx) = (GroundingCapability::new(), context(dir.path()));
+    the_sessions_reads(&capability, &ctx).await;
     shell(
-        &cap,
+        &capability,
         &ctx,
         &format!("sed -i '' 's/unwrap()/expect(\"x\")/' {path}"),
         "",
     )
     .await;
     assert!(matches!(
-        cap.before_finish(&ctx, answer).await,
+        capability.before_finish(&ctx, answer).await,
         OutputVerdict::Accept
     ));
 }
@@ -227,15 +241,16 @@ async fn a_workspace_under_a_tests_folder_is_not_all_test_code() {
     }
     std::fs::write(root.join("src/run.rs"), text).unwrap();
     let ctx = context(&root);
-    let cap = GroundingCapability::new();
-    cap.before_turn(&ctx).await.unwrap();
-    read(&cap, &ctx, "src/run.rs", 40, &[(1, 40)]).await;
+    let capability = GroundingCapability::new();
+    capability.before_turn(&ctx).await.unwrap();
+    read(&capability, &ctx, "src/run.rs", 40, &[(1, 40)]).await;
     assert!(matches!(
-        cap.before_finish(
-            &ctx,
-            "`Command::new(\"sh\")` runs in non-test code (`run.rs:12`)."
-        )
-        .await,
+        capability
+            .before_finish(
+                &ctx,
+                "`Command::new(\"sh\")` runs in non-test code (`run.rs:12`)."
+            )
+            .await,
         OutputVerdict::Accept
     ));
 }
@@ -246,23 +261,24 @@ async fn a_workspace_under_a_tests_folder_is_not_all_test_code() {
 async fn a_file_copied_by_cat_is_not_the_models_prose() {
     let dir = workspace();
     let ctx = context(dir.path());
-    let cap = GroundingCapability::new();
-    cap.before_turn(&ctx).await.unwrap();
+    let capability = GroundingCapability::new();
+    capability.before_turn(&ctx).await.unwrap();
     std::fs::write(dir.path().join("a.md"), "I reviewed every file.\n").unwrap();
     let command = "cat a.md > notes.md";
     let mut args = json!({ "command": command });
-    let _ = cap.before_tool(&ctx, "bash", false, &mut args).await;
+    let _ = capability.before_tool(&ctx, "bash", false, &mut args).await;
     std::fs::copy(dir.path().join("a.md"), dir.path().join("notes.md")).unwrap();
-    cap.after_tool(
-        &ctx,
-        "bash",
-        &args,
-        &mut json!({"code": "ok", "data": {"exit": 0, "output": "", "truncated": false}})
-            .to_string(),
-    )
-    .await;
+    capability
+        .after_tool(
+            &ctx,
+            "bash",
+            &args,
+            &mut json!({"code": "ok", "data": {"exit": 0, "output": "", "truncated": false}})
+                .to_string(),
+        )
+        .await;
     read(
-        &cap,
+        &capability,
         &ctx,
         "capabilities/io/src/sandbox.rs",
         1211,
@@ -270,7 +286,7 @@ async fn a_file_copied_by_cat_is_not_the_models_prose() {
     )
     .await;
     assert!(matches!(
-        cap.before_finish(&ctx, "Copied the notes.").await,
+        capability.before_finish(&ctx, "Copied the notes.").await,
         OutputVerdict::Accept
     ));
 }
@@ -281,11 +297,11 @@ async fn a_file_copied_by_cat_is_not_the_models_prose() {
 async fn a_failed_print_of_a_missing_file_shows_nothing() {
     let dir = workspace();
     let ctx = context(dir.path());
-    let cap = GroundingCapability::new();
-    cap.before_turn(&ctx).await.unwrap();
+    let capability = GroundingCapability::new();
+    capability.before_turn(&ctx).await.unwrap();
     for command in ["sed -n '1,60p' src/fake.rs", "cat src/fake.rs"] {
         shell_failed(
-            &cap,
+            &capability,
             &ctx,
             command,
             "[stderr]\nsed: src/fake.rs: No such file or directory",
@@ -293,13 +309,14 @@ async fn a_failed_print_of_a_missing_file_shows_nothing() {
         )
         .await;
     }
-    let msg = retry(
-        cap.before_finish(&ctx, "The fake handler starts at `fake.rs:20`.")
+    let message = retry(
+        capability
+            .before_finish(&ctx, "The fake handler starts at `fake.rs:20`.")
             .await,
     );
     assert!(
-        msg.contains("no file `fake.rs` is in the workspace"),
-        "{msg}"
+        message.contains("no file `fake.rs` is in the workspace"),
+        "{message}"
     );
 }
 
@@ -309,29 +326,35 @@ async fn a_failed_print_of_a_missing_file_shows_nothing() {
 async fn the_finish_note_reuses_the_pass_until_a_call_runs() {
     let dir = workspace();
     let ctx = context(dir.path());
-    let cap = GroundingCapability::new();
-    cap.before_turn(&ctx).await.unwrap();
+    let capability = GroundingCapability::new();
+    capability.before_turn(&ctx).await.unwrap();
     let answer = "The pool is sized in `pool.rs:12`.";
-    let _ = retry(cap.before_finish(&ctx, answer).await);
+    let _ = retry(capability.before_finish(&ctx, answer).await);
     // The file appears with no call: the note is the pass already run.
     std::fs::write(dir.path().join("pool.rs"), "// pool\n".repeat(20)).unwrap();
-    let note = cap.finish_note(&ctx, answer).await.expect("a footer");
+    let note = capability
+        .finish_note(&ctx, answer)
+        .await
+        .expect("a footer");
     assert!(
         note.contains("no file `pool.rs` is in the workspace"),
         "{note}"
     );
     // Another answer is read afresh.
     let other = "The pool is sized in `pool.rs:12` still.";
-    let note = cap.finish_note(&ctx, other).await.expect("a footer");
+    let note = capability.finish_note(&ctx, other).await.expect("a footer");
     assert!(
         note.contains("no tool call on record showed `pool.rs`"),
         "{note}"
     );
     // A call runs: the same answer is read again.
-    let _ = cap.before_finish(&ctx, answer).await;
-    shell(&cap, &ctx, "ls", "pool.rs").await;
+    let _ = capability.before_finish(&ctx, answer).await;
+    shell(&capability, &ctx, "ls", "pool.rs").await;
     std::fs::remove_file(dir.path().join("pool.rs")).unwrap();
-    let note = cap.finish_note(&ctx, answer).await.expect("a footer");
+    let note = capability
+        .finish_note(&ctx, answer)
+        .await
+        .expect("a footer");
     assert!(
         note.contains("no file `pool.rs` is in the workspace"),
         "{note}"

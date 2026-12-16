@@ -331,19 +331,22 @@ impl Model for ScriptedModel {
         let mut limit = self.memory_limit.lock().expect("memory lock");
         *limit = tokens;
     }
-    async fn count_tokens(&self, req: &CompletionRequest) -> Option<usize> {
+    async fn count_tokens(&self, request: &CompletionRequest) -> Option<usize> {
         let factor = self.count_factor?;
         self.counts
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        let estimate = request::post_hook_request_tokens(&req.messages, &req.tools);
+        let estimate = request::post_hook_request_tokens(&request.messages, &request.tools);
         Some((estimate as f64 * factor).ceil() as usize)
     }
     async fn complete(
         &self,
-        req: CompletionRequest,
+        request: CompletionRequest,
     ) -> Result<model::CompletionResponse, model::ModelError> {
         if let Some(text) = &self.completion {
-            self.completions.lock().expect("completions lock").push(req);
+            self.completions
+                .lock()
+                .expect("completions lock")
+                .push(request);
             return Ok(model::CompletionResponse {
                 message: Message::assistant_text(text),
                 usage: Usage::default(),
@@ -357,7 +360,7 @@ impl Model for ScriptedModel {
         ))
     }
     #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-    fn stream(&self, req: CompletionRequest) -> model::BoxStream {
+    fn stream(&self, request: CompletionRequest) -> model::BoxStream {
         let call = self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let reported =
             self.reporting_calls
@@ -365,7 +368,7 @@ impl Model for ScriptedModel {
                 .find(|(at, _)| *at == call)
                 .map(|(_, factor)| {
                     let estimate = if self.reports_the_wire {
-                        let wire: Vec<Message> = req
+                        let wire: Vec<Message> = request
                             .messages
                             .iter()
                             .map(|message| {
@@ -378,16 +381,16 @@ impl Model for ScriptedModel {
                                 Message::new(message.role.clone(), parts)
                             })
                             .collect();
-                        request::post_hook_request_tokens(&wire, &req.tools)
+                        request::post_hook_request_tokens(&wire, &request.tools)
                     } else {
-                        request::post_hook_request_tokens(&req.messages, &req.tools)
+                        request::post_hook_request_tokens(&request.messages, &request.tools)
                     };
                     (estimate as f64 * factor).ceil() as u32
                 });
         let out_of_memory = self.out_of_memory_above.is_some_and(|limit| {
-            request::post_hook_request_tokens(&req.messages, &req.tools) > limit
+            request::post_hook_request_tokens(&request.messages, &request.tools) > limit
         });
-        self.requests.lock().expect("requests lock").push(req);
+        self.requests.lock().expect("requests lock").push(request);
         if out_of_memory {
             return Box::pin(futures::stream::iter(vec![Err(
                 model::ModelError::ServerOutOfMemory {

@@ -101,9 +101,9 @@ async fn repo_map_delegates_to_the_bound_io_service() {
     let backend = Arc::new(RecordingBackend {
         repo_map_request: Mutex::new(None),
     });
-    let cap = CodeCapability::default();
-    cap.bind_resources(&CapabilityResources::new(Some(backend.clone())));
-    let tool = cap
+    let capability = CodeCapability::default();
+    capability.bind_resources(&CapabilityResources::new(Some(backend.clone())));
+    let tool = capability
         .tools()
         .into_iter()
         .find(|tool| tool.def.name == ToolIdentity::RepoMap.as_str())
@@ -241,9 +241,9 @@ fn the_model_facing_text_of_ast_search_and_repo_map() {
 async fn call_on_own_source(name: &str, args: serde_json::Value) -> serde_json::Value {
     let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let io = Arc::new(LocalIo::with_workspace(vec![source]).expect("a workspace"));
-    let cap = CodeCapability::default();
-    cap.bind_resources(&CapabilityResources::new(Some(io)));
-    let tool = cap
+    let capability = CodeCapability::default();
+    capability.bind_resources(&CapabilityResources::new(Some(io)));
+    let tool = capability
         .tools()
         .into_iter()
         .find(|tool| tool.def.name == name)

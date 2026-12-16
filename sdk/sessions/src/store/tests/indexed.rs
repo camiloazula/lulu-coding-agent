@@ -7,7 +7,7 @@ use super::*;
 mod index_file;
 
 /// A message object as the log holds it.
-fn msg(role: &str, text: &str) -> String {
+fn message(role: &str, text: &str) -> String {
     serde_json::json!({ "role": role, "parts": [{ "type": "text", "content": text }] }).to_string()
 }
 
@@ -193,7 +193,7 @@ async fn the_index_and_a_replay_agree_over_every_kind_of_log() {
                 messages(
                     "2026-12-01T00:00:01Z",
                     0,
-                    &[msg("user", "hello"), msg("assistant", "hi")],
+                    &[message("user", "hello"), message("assistant", "hi")],
                 ),
             ],
         ),
@@ -201,13 +201,13 @@ async fn the_index_and_a_replay_agree_over_every_kind_of_log() {
             "replaced",
             vec![
                 head("replaced", "2026-12-01T00:00:02Z"),
-                messages("2026-12-01T00:00:03Z", 0, &[msg("user", "first")]),
+                messages("2026-12-01T00:00:03Z", 0, &[message("user", "first")]),
                 // From 0: the first user message is replaced, and the title
                 // with it.
                 messages(
                     "2026-12-01T00:00:04Z",
                     0,
-                    &[msg("assistant", "x"), msg("user", "second")],
+                    &[message("assistant", "x"), message("user", "second")],
                 ),
             ],
         ),
@@ -218,9 +218,9 @@ async fn the_index_and_a_replay_agree_over_every_kind_of_log() {
                 messages(
                     "2026-12-01T00:00:06Z",
                     0,
-                    &[msg("assistant", "a"), msg("user", "kept?")],
+                    &[message("assistant", "a"), message("user", "kept?")],
                 ),
-                messages("2026-12-01T00:00:07Z", 1, &[msg("user", "new")]),
+                messages("2026-12-01T00:00:07Z", 1, &[message("user", "new")]),
             ],
         ),
         (
@@ -230,18 +230,22 @@ async fn the_index_and_a_replay_agree_over_every_kind_of_log() {
                 messages(
                     "2026-12-01T00:00:09Z",
                     0,
-                    &[msg("user", "q1"), msg("assistant", "a1"), msg("user", "q2")],
+                    &[
+                        message("user", "q1"),
+                        message("assistant", "a1"),
+                        message("user", "q2"),
+                    ],
                 ),
-                history("2026-12-01T00:00:10Z", &[msg("user", "summary")]),
+                history("2026-12-01T00:00:10Z", &[message("user", "summary")]),
                 // Starts past what the log holds: skipped.
-                messages("2026-12-01T00:00:11Z", 3, &[msg("user", "stale")]),
+                messages("2026-12-01T00:00:11Z", 3, &[message("user", "stale")]),
             ],
         ),
         (
             "named",
             vec![
                 head("named", "2026-12-01T00:00:12Z"),
-                messages("2026-12-01T00:00:13Z", 0, &[msg("user", long)]),
+                messages("2026-12-01T00:00:13Z", 0, &[message("user", long)]),
                 mark("title", r#""  The   name ""#),
             ],
         ),
@@ -252,7 +256,7 @@ async fn the_index_and_a_replay_agree_over_every_kind_of_log() {
                 messages(
                     "2026-12-01T00:00:15Z",
                     0,
-                    &[msg(
+                    &[message(
                         "user",
                         "what does add return?\n\nContext for this request:\n\n# Workspace",
                     )],
@@ -265,7 +269,7 @@ async fn the_index_and_a_replay_agree_over_every_kind_of_log() {
             "archived",
             vec![
                 head("archived", "2026-12-01T00:00:16Z"),
-                messages("2026-12-01T00:00:17Z", 0, &[msg("user", "put away")]),
+                messages("2026-12-01T00:00:17Z", 0, &[message("user", "put away")]),
                 mark("pinned", "5"),
                 mark("archived", "true"),
             ],
@@ -274,7 +278,7 @@ async fn the_index_and_a_replay_agree_over_every_kind_of_log() {
             "pin-in-archive",
             vec![
                 head("pin-in-archive", "2026-12-01T00:00:18Z"),
-                messages("2026-12-01T00:00:19Z", 0, &[msg("user", "p")]),
+                messages("2026-12-01T00:00:19Z", 0, &[message("user", "p")]),
                 mark("archived", "true"),
                 // Pinned while archived: read as unpinned until restored.
                 mark("pinned", "9"),
@@ -284,7 +288,7 @@ async fn the_index_and_a_replay_agree_over_every_kind_of_log() {
             "pinned-a",
             vec![
                 head("pinned-a", "2026-12-01T00:00:20Z"),
-                messages("2026-12-01T00:00:21Z", 0, &[msg("user", "pa")]),
+                messages("2026-12-01T00:00:21Z", 0, &[message("user", "pa")]),
                 mark("pinned", "7"),
             ],
         ),
@@ -292,7 +296,7 @@ async fn the_index_and_a_replay_agree_over_every_kind_of_log() {
             "pinned-b",
             vec![
                 head("pinned-b", "2026-12-01T00:00:22Z"),
-                messages("2026-12-01T00:00:23Z", 0, &[msg("user", "pb")]),
+                messages("2026-12-01T00:00:23Z", 0, &[message("user", "pb")]),
                 mark("pinned", "7"),
             ],
         ),
@@ -300,28 +304,28 @@ async fn the_index_and_a_replay_agree_over_every_kind_of_log() {
             "headless",
             vec![
                 "{\"type\":\"sess".to_string(),
-                messages("2026-12-01T00:00:24Z", 0, &[msg("user", "no head")]),
+                messages("2026-12-01T00:00:24Z", 0, &[message("user", "no head")]),
             ],
         ),
         (
             "other-id",
             vec![
                 head("someone-else", "2026-12-01T00:00:25Z"),
-                messages("2026-12-01T00:00:26Z", 0, &[msg("user", "o")]),
+                messages("2026-12-01T00:00:26Z", 0, &[message("user", "o")]),
             ],
         ),
         (
             "bad-time",
             vec![
                 head("bad-time", "yesterday"),
-                messages("not a time", 0, &[msg("user", "when?")]),
+                messages("not a time", 0, &[message("user", "when?")]),
             ],
         ),
         (
             "same-time",
             vec![
                 head("same-time", "2026-12-01T00:00:01Z"),
-                messages("2026-12-01T00:00:01Z", 0, &[msg("user", "tie")]),
+                messages("2026-12-01T00:00:01Z", 0, &[message("user", "tie")]),
                 "not json".to_string(),
                 r#"{"type":"future","at":"x"}"#.to_string(),
             ],
@@ -333,7 +337,11 @@ async fn the_index_and_a_replay_agree_over_every_kind_of_log() {
             "old-mtime",
             vec![
                 head("old-mtime", "2030-01-01T00:00:00Z"),
-                messages("2030-01-01T00:00:01Z", 0, &[msg("user", "from the future")]),
+                messages(
+                    "2030-01-01T00:00:01Z",
+                    0,
+                    &[message("user", "from the future")],
+                ),
             ],
         ),
     ];
@@ -370,7 +378,7 @@ async fn the_index_and_a_replay_agree_over_every_kind_of_log() {
         "plain",
         &format!(
             "{}\n",
-            messages("2026-12-03T00:00:00Z", 2, &[msg("user", "more")])
+            messages("2026-12-03T00:00:00Z", 2, &[message("user", "more")])
         ),
     );
     append_raw(
@@ -378,7 +386,7 @@ async fn the_index_and_a_replay_agree_over_every_kind_of_log() {
         "replaced",
         &format!(
             "{}\n",
-            messages("2026-12-03T00:00:01Z", 0, &[msg("user", "third")])
+            messages("2026-12-03T00:00:01Z", 0, &[message("user", "third")])
         ),
     );
     append_raw(
@@ -386,7 +394,7 @@ async fn the_index_and_a_replay_agree_over_every_kind_of_log() {
         "cut",
         &format!(
             "{}\n",
-            messages("2026-12-03T00:00:02Z", 0, &[msg("assistant", "only")])
+            messages("2026-12-03T00:00:02Z", 0, &[message("assistant", "only")])
         ),
     );
     append_raw(dir, "archived", &format!("{}\n", mark("archived", "false")));
@@ -406,7 +414,7 @@ async fn the_index_and_a_replay_agree_over_every_kind_of_log() {
         "compacted",
         &format!(
             "{}\n",
-            messages("2026-12-03T00:00:04Z", 1, &[msg("assistant", "ok")])
+            messages("2026-12-03T00:00:04Z", 1, &[message("assistant", "ok")])
         ),
     );
     // A torn line, then one whole without a newline.
@@ -512,7 +520,7 @@ async fn a_log_changed_in_place_trips_the_fence() {
         "one",
         &[
             head("one", "2026-12-01T00:00:00Z"),
-            messages("2026-12-01T00:00:01Z", 0, &[msg("user", "aaaa")]),
+            messages("2026-12-01T00:00:01Z", 0, &[message("user", "aaaa")]),
         ],
     );
     assert_eq!(
@@ -523,7 +531,7 @@ async fn a_log_changed_in_place_trips_the_fence() {
     // The same file, written over from the start: longer, but not grown.
     let replaced = [
         head("one", "2026-12-01T00:00:00Z"),
-        messages("2026-12-01T00:00:01Z", 0, &[msg("user", "bbbb")]),
+        messages("2026-12-01T00:00:01Z", 0, &[message("user", "bbbb")]),
         mark("archived", "true"),
     ];
     let mut text = replaced.join("\n");
@@ -552,7 +560,7 @@ async fn a_log_written_over_at_the_same_length_is_replayed_whole() {
     let lines = |at: &str| {
         [
             head("one", at),
-            messages(at, 0, &[msg("user", "the same tail")]),
+            messages(at, 0, &[message("user", "the same tail")]),
         ]
     };
     // Modified times set by hand, an hour back and seconds apart, so a
@@ -585,7 +593,7 @@ async fn a_change_hidden_by_the_clock_grain_is_read_again() {
     let lines = |at: &str| {
         [
             head("one", at),
-            messages(at, 0, &[msg("user", "the same tail")]),
+            messages(at, 0, &[message("user", "the same tail")]),
         ]
     };
     write_log(dir, "one", &lines("2026-12-01T00:00:00Z"));

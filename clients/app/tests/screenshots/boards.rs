@@ -439,7 +439,7 @@ pub(crate) fn rows_of(
 ) -> Vec<usize> {
     cx.update_window(handle.into(), |_, window, _| {
         (0..count)
-            .filter(|ix| window.try_find((name, *ix)).is_some())
+            .filter(|index| window.try_find((name, *index)).is_some())
             .collect()
     })
     .unwrap()

@@ -99,13 +99,13 @@ async fn bang_then_cancel(
     cx: &ConnectionTo<Agent>,
     session: &SessionId,
     cancels: &SessionId,
-    cmd: String,
+    command: String,
     running: impl Fn() -> bool,
 ) -> Result<StopReason> {
     let prompt = cx
         .send_request(PromptRequest::new(
             session.clone(),
-            vec![ContentBlock::Text(TextContent::new(cmd))],
+            vec![ContentBlock::Text(TextContent::new(command))],
         ))
         .block_task();
     let cancel = async {
@@ -155,13 +155,13 @@ async fn a_cancel_stops_a_bang_command_the_fallback_runs() {
         Some("openai:alpha"),
         async |cx, harness| {
             let (shell, child) = (harness.dir.0.join("shell"), harness.dir.0.join("child"));
-            let cmd = format!(
+            let command = format!(
                 "!echo $$ > {}; sleep 30 & echo $! > {}; wait",
                 shell.display(),
                 child.display()
             );
             let thread = open_thread(&cx, false, &harness.dir.0).await?;
-            let stop = bang_then_cancel(&cx, &thread, &thread, cmd, || {
+            let stop = bang_then_cancel(&cx, &thread, &thread, command, || {
                 std::fs::read_to_string(&child).is_ok_and(|pid| pid.ends_with('\n'))
             })
             .await?;
@@ -283,12 +283,12 @@ async fn a_cancel_for_another_thread_does_not_stop_a_bang_command() {
             let (a, b) = (TempDir::new(), TempDir::new());
             let thread_a = open_thread(&cx, false, &a.0).await?;
             let thread_b = new_thread(&cx, &b.0).await?;
-            let cmd = format!("!echo up > {}; sleep 1; echo finished", started.display());
+            let command = format!("!echo up > {}; sleep 1; echo finished", started.display());
             // B's cancel arrives while A's command runs.
-            let first = bang_then_cancel(&cx, &thread_a, &thread_b, cmd, ready).await?;
+            let first = bang_then_cancel(&cx, &thread_a, &thread_b, command, ready).await?;
             std::fs::remove_file(&started).unwrap();
-            let cmd = format!("!echo up > {}; exec sleep 30", started.display());
-            let second = bang_then_cancel(&cx, &thread_a, &thread_a, cmd, ready).await?;
+            let command = format!("!echo up > {}; exec sleep 30", started.display());
+            let second = bang_then_cancel(&cx, &thread_a, &thread_a, command, ready).await?;
             Ok((first, second))
         },
     )

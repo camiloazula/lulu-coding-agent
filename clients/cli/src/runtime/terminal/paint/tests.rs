@@ -10,11 +10,11 @@ use super::*;
 
 #[test]
 fn diff_uses_cell_diff_option_skip_without_deprecated_skip() {
-    let prev = Buffer::with_lines(["abc"]);
+    let previous = Buffer::with_lines(["abc"]);
     let mut next = Buffer::with_lines(["   "]);
     next.content[1].set_diff_option(CellDiffOption::Skip);
 
-    let updates = diff_buffers(&prev, &next);
+    let updates = diff_buffers(&previous, &next);
 
     assert!(
         updates
@@ -42,11 +42,11 @@ fn diff_uses_cell_diff_option_skip_without_deprecated_skip() {
 #[test]
 fn an_unchanged_frame_is_no_command() {
     let lines = ["> hi  ", "      ", "esc   "];
-    let prev = Buffer::with_lines(lines);
-    assert!(diff_buffers(&prev, &Buffer::with_lines(lines)).is_empty());
+    let previous = Buffer::with_lines(lines);
+    assert!(diff_buffers(&previous, &Buffer::with_lines(lines)).is_empty());
 
     let next = Buffer::with_lines(["> h   ", "      ", "esc   "]);
-    let updates = diff_buffers(&prev, &next);
+    let updates = diff_buffers(&previous, &next);
     assert!(
         matches!(
             updates.as_slice(),
@@ -59,11 +59,11 @@ fn an_unchanged_frame_is_no_command() {
 #[test]
 fn diff_preserves_ratatui_wide_cell_trailing_clear() {
     let rect = Rect::new(0, 0, 2, 1);
-    let mut prev = Buffer::empty(rect);
-    prev.set_string(0, 0, "＋", Style::new().bg(Color::Blue));
+    let mut previous = Buffer::empty(rect);
+    previous.set_string(0, 0, "＋", Style::new().bg(Color::Blue));
     let next = Buffer::empty(rect);
 
-    let updates = diff_buffers(&prev, &next);
+    let updates = diff_buffers(&previous, &next);
 
     assert!(
         updates

@@ -195,13 +195,13 @@ async fn an_unreadable_tools_generation_sets_off_no_rebuild() {
             })
         });
     }
-    let mut opts = build_main_agent_options(
+    let mut options = build_main_agent_options(
         Some("openai:test-model".parse().unwrap()),
         config::Config::default(),
         None,
     );
-    opts.registry = Some(registry);
-    let bundle = build_bundle(opts).expect("valid test bundle");
+    options.registry = Some(registry);
+    let bundle = build_bundle(options).expect("valid test bundle");
     assert_eq!(Calls::count(&calls.builds), 1);
     calls.arm_tools_generation();
     assert!(!bundle.tools_are_stale(), "a panicked read is not stale");

@@ -41,7 +41,7 @@ pub(super) fn a_held_call_is_a_notice_not_a_failure(mut cx: HeadlessAppContext) 
     let steps = rows_of(&mut cx, agent.handle, "step", count);
     let metas: Vec<_> = steps
         .iter()
-        .map(|ix| value_of(&mut cx, agent.handle, ("step", *ix)))
+        .map(|index| value_of(&mut cx, agent.handle, ("step", *index)))
         .collect();
     assert!(
         metas.iter().any(|meta| meta == agent::present::HELD_META),
@@ -50,7 +50,7 @@ pub(super) fn a_held_call_is_a_notice_not_a_failure(mut cx: HeadlessAppContext) 
     let outputs = rows_of(&mut cx, agent.handle, "output", count);
     let lines: Vec<_> = outputs
         .iter()
-        .map(|ix| value_of(&mut cx, agent.handle, ("output", *ix)))
+        .map(|index| value_of(&mut cx, agent.handle, ("output", *index)))
         .collect();
     assert!(
         lines
@@ -86,7 +86,7 @@ pub(super) fn a_held_call_is_a_notice_not_a_failure(mut cx: HeadlessAppContext) 
     render(&mut cx, agent.handle);
     let held_nodes: Vec<usize> = rows_of(&mut cx, agent.handle, "trace-node", 64)
         .into_iter()
-        .filter(|ix| value_of(&mut cx, agent.handle, ("trace-node", *ix)) == "Held by lulu")
+        .filter(|index| value_of(&mut cx, agent.handle, ("trace-node", *index)) == "Held by lulu")
         .collect();
     assert_eq!(held_nodes.len(), 1, "the held call's card: {held_nodes:?}");
     crate::theme::drawn_in_roles(
@@ -169,7 +169,7 @@ pub(super) fn answers_reach_the_agent(mut cx: HeadlessAppContext) {
     let outputs = rows_of(&mut cx, agent.handle, "output", count);
     let reasons: Vec<_> = outputs
         .iter()
-        .map(|ix| value_of(&mut cx, agent.handle, ("output", *ix)))
+        .map(|index| value_of(&mut cx, agent.handle, ("output", *index)))
         .collect();
     assert!(
         reasons.iter().any(|reason| reason == "Denied by you"),

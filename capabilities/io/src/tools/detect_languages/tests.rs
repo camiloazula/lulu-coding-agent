@@ -161,8 +161,8 @@ fn detects_languages_on_this_workspace() {
         .parent()
         .unwrap()
         .to_path_buf();
-    let resp = run_detect_languages(&[workspace], None);
-    let data = resp.data.expect("data present");
+    let response = run_detect_languages(&[workspace], None);
+    let data = response.data.expect("data present");
     // Canonical lowercase short name (shared with `repo_map`), not Debug.
     assert!(
         data.languages.iter().any(|l| l.language == "rust"),

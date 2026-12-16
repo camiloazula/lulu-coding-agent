@@ -6,7 +6,7 @@ use super::*;
 async fn history_lookup_reads_the_session_journal() {
     let home = tempfile::TempDir::new().unwrap();
     let workspace = tempfile::TempDir::new().unwrap();
-    let cap = MemoryCapability::with_file_backend(home.path().to_path_buf());
+    let capability = MemoryCapability::with_file_backend(home.path().to_path_buf());
     let event = history::tool_event_from_result(
         SESSION,
         "run-1",
@@ -17,7 +17,7 @@ async fn history_lookup_reads_the_session_journal() {
     );
     history::append_event_nofollow(workspace.path(), &layout(SESSION), &event).unwrap();
 
-    let tools = cap.tools();
+    let tools = capability.tools();
     assert_eq!(tools.len(), 1);
     let tool = &tools[0];
     assert_eq!(tool.def.name, "history_lookup");
@@ -33,7 +33,7 @@ async fn history_lookup_reads_the_session_journal() {
     capabilities_core::check_tool_metadata(&tools).unwrap();
     capabilities_core::check_tool_display(&tools).unwrap();
 
-    let ctx = session_ctx(&cap, workspace.path(), SESSION);
+    let ctx = session_ctx(&capability, workspace.path(), SESSION);
     let output = (tool.handler)(ctx, serde_json::json!({"kind": "last_failed_command"}))
         .await
         .unwrap();
@@ -55,7 +55,7 @@ async fn history_lookup_reads_the_session_journal() {
 async fn history_lookup_answers_each_kind() {
     let home = tempfile::TempDir::new().unwrap();
     let workspace = tempfile::TempDir::new().unwrap();
-    let cap = MemoryCapability::with_file_backend(home.path().to_path_buf());
+    let capability = MemoryCapability::with_file_backend(home.path().to_path_buf());
     let events = [
         history::tool_event_from_result(
             SESSION,
@@ -85,10 +85,10 @@ async fn history_lookup_answers_each_kind() {
     for event in &events {
         history::append_event_nofollow(workspace.path(), &layout(SESSION), event).unwrap();
     }
-    let tools = cap.tools();
+    let tools = capability.tools();
     let tool = &tools[0];
     let ask = |args: serde_json::Value| {
-        let ctx = session_ctx(&cap, workspace.path(), SESSION);
+        let ctx = session_ctx(&capability, workspace.path(), SESSION);
         async move {
             let output = (tool.handler)(ctx, args).await.unwrap();
             serde_json::from_str::<serde_json::Value>(&output).unwrap()
@@ -150,7 +150,7 @@ async fn history_lookup_answers_each_kind() {
 async fn history_lookup_reads_the_forms_a_weak_model_sends() {
     let home = tempfile::TempDir::new().unwrap();
     let workspace = tempfile::TempDir::new().unwrap();
-    let cap = MemoryCapability::with_file_backend(home.path().to_path_buf());
+    let capability = MemoryCapability::with_file_backend(home.path().to_path_buf());
     let events = [
         history::tool_event_from_result(
             SESSION,
@@ -188,10 +188,10 @@ async fn history_lookup_reads_the_forms_a_weak_model_sends() {
     for event in &events {
         history::append_event_nofollow(workspace.path(), &layout(SESSION), event).unwrap();
     }
-    let tools = cap.tools();
+    let tools = capability.tools();
     let tool = &tools[0];
     let ask = |args: serde_json::Value| {
-        let ctx = session_ctx(&cap, workspace.path(), SESSION);
+        let ctx = session_ctx(&capability, workspace.path(), SESSION);
         async move {
             let output = (tool.handler)(ctx, args).await.unwrap();
             serde_json::from_str::<serde_json::Value>(&output).unwrap()
@@ -238,8 +238,8 @@ async fn history_lookup_reads_the_forms_a_weak_model_sends() {
 async fn history_lookup_without_a_value_or_with_an_unknown_kind_says_what_to_send() {
     let home = tempfile::TempDir::new().unwrap();
     let workspace = tempfile::TempDir::new().unwrap();
-    let cap = MemoryCapability::with_file_backend(home.path().to_path_buf());
-    let tools = cap.tools();
+    let capability = MemoryCapability::with_file_backend(home.path().to_path_buf());
+    let tools = capability.tools();
     let tool = &tools[0];
 
     for args in [
@@ -247,7 +247,7 @@ async fn history_lookup_without_a_value_or_with_an_unknown_kind_says_what_to_sen
         serde_json::json!({"kind": "search", "value": ""}),
         serde_json::json!({"kind": "file", "value": "  "}),
     ] {
-        let ctx = session_ctx(&cap, workspace.path(), SESSION);
+        let ctx = session_ctx(&capability, workspace.path(), SESSION);
         let output = (tool.handler)(ctx, args).await.unwrap();
         let parsed: serde_json::Value = serde_json::from_str(&output).unwrap();
         assert_eq!(parsed["code"], "error", "{output}");
@@ -256,14 +256,14 @@ async fn history_lookup_without_a_value_or_with_an_unknown_kind_says_what_to_sen
         assert!(error.contains(r#"{"kind": ""#), "an example call: {error}");
     }
 
-    let ctx = session_ctx(&cap, workspace.path(), SESSION);
+    let ctx = session_ctx(&capability, workspace.path(), SESSION);
     let error = (tool.handler)(ctx, serde_json::json!({"kind": "query"}))
         .await
         .expect_err("an unknown kind does not decode");
     assert!(error.contains("last_failed_command"), "{error}");
     assert!(error.contains("search"), "{error}");
     // The old argument is gone.
-    let ctx = session_ctx(&cap, workspace.path(), SESSION);
+    let ctx = session_ctx(&capability, workspace.path(), SESSION);
     let error = (tool.handler)(ctx, serde_json::json!({"query": "last_failed_command"}))
         .await
         .expect_err("`query` is not an argument any more");

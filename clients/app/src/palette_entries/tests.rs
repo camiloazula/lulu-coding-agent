@@ -141,11 +141,11 @@ fn groups_keep_their_order_and_a_name_typed_whole_takes_the_focus() {
     let order: Vec<PaletteGroup> =
         rows.iter()
             .map(|row| row.group)
-            .fold(Vec::new(), |mut acc, g| {
-                if acc.last() != Some(&g) {
-                    acc.push(g);
+            .fold(Vec::new(), |mut groups, g| {
+                if groups.last() != Some(&g) {
+                    groups.push(g);
                 }
-                acc
+                groups
             });
     assert_eq!(order, PaletteGroup::ALL);
     assert_eq!(focus, 0);

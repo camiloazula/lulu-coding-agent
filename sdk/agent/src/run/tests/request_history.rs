@@ -4,11 +4,11 @@ use super::*;
 #[test]
 fn request_messages_prepends_system_without_mutating_history() {
     let history = RunHistory::new(vec![Message::user("hi")], "test-run", None);
-    let req = history.request_messages("SYS");
-    assert_eq!(req.len(), 2);
-    assert!(matches!(req[0].role, Role::System));
-    assert_eq!(req[0].text_content(), "SYS");
-    assert!(matches!(req[1].role, Role::User));
+    let request = history.request_messages("SYS");
+    assert_eq!(request.len(), 2);
+    assert!(matches!(request[0].role, Role::System));
+    assert_eq!(request[0].text_content(), "SYS");
+    assert!(matches!(request[1].role, Role::User));
     assert_eq!(history.len(), 1);
     assert!(matches!(history.to_vec()[0].role, Role::User));
 }
@@ -16,33 +16,37 @@ fn request_messages_prepends_system_without_mutating_history() {
 #[test]
 fn request_messages_keeps_system_prompt_out_of_history() {
     let history = RunHistory::new(vec![Message::user("hi")], "test-run", None);
-    let req = history.request_messages("SYS");
-    assert_eq!(req.len(), 2);
-    assert!(matches!(req[0].role, Role::System));
+    let request = history.request_messages("SYS");
+    assert_eq!(request.len(), 2);
+    assert!(matches!(request[0].role, Role::System));
     assert_messages_byte_identical(&history.to_vec(), &[Message::user("hi")]);
 }
 
 #[test]
 fn request_messages_empty_prompt_is_passthrough() {
     let history = RunHistory::new(vec![Message::user("hi")], "test-run", None);
-    let req = history.request_messages("");
-    assert_eq!(req.len(), 1);
-    assert!(matches!(req[0].role, Role::User));
+    let request = history.request_messages("");
+    assert_eq!(request.len(), 1);
+    assert!(matches!(request[0].role, Role::User));
 }
 
 #[test]
 fn transient_context_merges_into_tail_user_message() {
     let history = RunHistory::new(vec![Message::user("hi")], "test-run", None);
-    let mut req = history.request_messages("SYS");
-    append_transient_user_context(&mut req, "LEDGER LINE");
-    assert!(matches!(req[0].role, Role::System));
-    let sys = req[0].text_content();
+    let mut request = history.request_messages("SYS");
+    append_transient_user_context(&mut request, "LEDGER LINE");
+    assert!(matches!(request[0].role, Role::System));
+    let sys = request[0].text_content();
     assert!(sys.starts_with("SYS"), "base prompt must lead the block");
     assert!(
         !sys.contains("LEDGER LINE"),
         "changing ledger must not perturb the stable system prefix"
     );
-    assert!(req.last().unwrap().text_content().contains("LEDGER LINE"));
+    assert!(request
+        .last()
+        .unwrap()
+        .text_content()
+        .contains("LEDGER LINE"));
     // History is never mutated by the injection.
     assert_eq!(history.len(), 1);
     assert!(matches!(history.to_vec()[0].role, Role::User));
@@ -51,12 +55,12 @@ fn transient_context_merges_into_tail_user_message() {
 #[test]
 fn transient_context_empty_is_noop() {
     let history = RunHistory::new(vec![Message::user("hi")], "test-run", None);
-    let mut req = history.request_messages("SYS");
-    append_transient_user_context(&mut req, "");
-    assert_eq!(req[0].text_content(), "SYS");
+    let mut request = history.request_messages("SYS");
+    append_transient_user_context(&mut request, "");
+    assert_eq!(request[0].text_content(), "SYS");
     let req_none = history.request_messages("SYS");
     assert_eq!(req_none[0].text_content(), "SYS");
-    assert_eq!(req.len(), req_none.len());
+    assert_eq!(request.len(), req_none.len());
 }
 
 #[test]

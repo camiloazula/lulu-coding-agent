@@ -10,18 +10,18 @@ async fn a_new_session_carries_a_persistent_id_and_the_pickers() {
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
-            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            let session_id = initialize_and_open(&cx, &harness.dir.0).await?;
             let response = cx
                 .send_request(NewSessionRequest::new(harness.dir.0.clone()))
                 .block_task()
                 .await?;
-            Ok((sid, response))
+            Ok((session_id, response))
         },
     )
     .await;
-    let (sid, response) = session;
+    let (session_id, response) = session;
     assert_eq!(
-        sid.0.as_ref(),
+        session_id.0.as_ref(),
         RESERVED_ID,
         "the id the agent will save under"
     );
@@ -116,10 +116,10 @@ async fn answered(decision: &'static str) -> (StopReason, Harness) {
         decision,
         Some("openai:alpha"),
         async |cx, harness| {
-            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            let session_id = initialize_and_open(&cx, &harness.dir.0).await?;
             let response = cx
                 .send_request(PromptRequest::new(
-                    sid,
+                    session_id,
                     vec![ContentBlock::Text(TextContent::new(
                         "run echo hi".to_string(),
                     ))],
@@ -266,17 +266,17 @@ async fn a_reject_denies_the_call_and_stops_the_turn() {
         "reject",
         Some("openai:alpha"),
         async |cx, harness| {
-            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            let session_id = initialize_and_open(&cx, &harness.dir.0).await?;
             let first = cx
                 .send_request(PromptRequest::new(
-                    sid.clone(),
+                    session_id.clone(),
                     vec![ContentBlock::Text(TextContent::new("run echo hi"))],
                 ))
                 .block_task()
                 .await?;
             let next = cx
                 .send_request(PromptRequest::new(
-                    sid,
+                    session_id,
                     vec![ContentBlock::Text(TextContent::new("/retry"))],
                 ))
                 .block_task()
@@ -338,9 +338,9 @@ async fn a_call_no_rule_covers_offers_no_session_option() {
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
-            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            let session_id = initialize_and_open(&cx, &harness.dir.0).await?;
             cx.send_request(PromptRequest::new(
-                sid,
+                session_id,
                 vec![ContentBlock::Text(TextContent::new("run two commands"))],
             ))
             .block_task()
@@ -379,9 +379,9 @@ async fn a_risky_call_shows_its_findings_to_the_editor() {
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
-            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            let session_id = initialize_and_open(&cx, &harness.dir.0).await?;
             cx.send_request(PromptRequest::new(
-                sid,
+                session_id,
                 vec![ContentBlock::Text(TextContent::new("run a risky command"))],
             ))
             .block_task()
@@ -439,8 +439,8 @@ async fn a_rewritten_call_is_updated_in_the_editor_with_its_new_title_and_input(
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
-            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-            prompt(&cx, &sid, "a gate rewrites the call").await?;
+            let session_id = initialize_and_open(&cx, &harness.dir.0).await?;
+            prompt(&cx, &session_id, "a gate rewrites the call").await?;
             Ok(())
         },
     )

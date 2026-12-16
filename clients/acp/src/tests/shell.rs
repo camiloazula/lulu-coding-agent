@@ -4,15 +4,15 @@ use super::*;
 
 /// What the call's update carries: its status, its title and its one text.
 async fn local_shell(
-    cmd: &str,
+    command: &str,
     folder: &std::path::Path,
     timeout: Duration,
 ) -> (ToolCallStatus, String, String) {
     let (_state, running, _ops) = state_running(&SessionId::new("thread-a"));
     let run = running
-        .start_shell(cmd, folder.to_path_buf(), timeout)
+        .start_shell(command, folder.to_path_buf(), timeout)
         .expect("the prompt was not cancelled");
-    let (fields, stop) = terminal::settle_local_shell(&running, cmd, folder, run).await;
+    let (fields, stop) = terminal::settle_local_shell(&running, command, folder, run).await;
     assert_eq!(stop, StopReason::EndTurn);
     let text = match fields.content.as_deref() {
         Some(
@@ -32,8 +32,8 @@ async fn local_shell(
 
 /// What the TUI shows for the same command: the step row's words and the
 /// rows under it, from the step `agent::shell::run` ends with.
-async fn tui_shows(cmd: &str, folder: &std::path::Path, timeout: Duration) -> (String, String) {
-    let block = agent::shell::run(cmd.to_string(), folder.to_path_buf(), timeout).await;
+async fn tui_shows(command: &str, folder: &std::path::Path, timeout: Duration) -> (String, String) {
+    let block = agent::shell::run(command.to_string(), folder.to_path_buf(), timeout).await;
     let agent::turn::Block::ToolCall {
         name,
         label,
@@ -68,10 +68,10 @@ async fn a_local_shell_run_shows_what_it_printed() {
 #[tokio::test]
 async fn a_local_shell_run_shows_its_lines_as_the_tui_does() {
     let folder = std::env::temp_dir();
-    let cmd = "printf 'a\\r\\nb'";
-    let (_, _, text) = local_shell(cmd, &folder, agent::shell::TIMEOUT).await;
+    let command = "printf 'a\\r\\nb'";
+    let (_, _, text) = local_shell(command, &folder, agent::shell::TIMEOUT).await;
     assert_eq!(text, "a\nb");
-    let (_, rows) = tui_shows(cmd, &folder, agent::shell::TIMEOUT).await;
+    let (_, rows) = tui_shows(command, &folder, agent::shell::TIMEOUT).await;
     assert_eq!(text, rows);
 }
 
@@ -91,15 +91,15 @@ async fn a_local_shell_run_with_no_output_says_exit_0() {
 #[tokio::test]
 async fn a_local_shell_run_that_exits_non_zero_fails_with_its_exit() {
     let folder = std::env::temp_dir();
-    for (cmd, wanted) in [
+    for (command, wanted) in [
         ("exit 7", "exit 7"),
         ("echo out; echo err >&2; exit 3", "exit 3: out\nerr"),
     ] {
-        let (status, _, text) = local_shell(cmd, &folder, agent::shell::TIMEOUT).await;
-        assert_eq!(status, ToolCallStatus::Failed, "{cmd}");
-        assert_eq!(text, wanted, "{cmd}");
-        let (_, rows) = tui_shows(cmd, &folder, agent::shell::TIMEOUT).await;
-        assert_eq!(text, rows, "{cmd}");
+        let (status, _, text) = local_shell(command, &folder, agent::shell::TIMEOUT).await;
+        assert_eq!(status, ToolCallStatus::Failed, "{command}");
+        assert_eq!(text, wanted, "{command}");
+        let (_, rows) = tui_shows(command, &folder, agent::shell::TIMEOUT).await;
+        assert_eq!(text, rows, "{command}");
     }
 }
 

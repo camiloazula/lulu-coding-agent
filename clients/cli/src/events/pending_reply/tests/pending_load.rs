@@ -25,15 +25,15 @@ async fn a_message_during_a_pending_load_is_sent_under_the_loaded_session() {
     assert_eq!(app.permission_mode(), Mode::Auto);
     assert_ne!(app.profile(), default_profile);
 
-    let msg = app.turn.pending_user_msgs.pop_front().expect("queued");
+    let message = app.turn.pending_user_msgs.pop_front().expect("queued");
     let (local_tx, _local_rx) = mpsc::unbounded_channel();
     crate::events::submit::submit_input(
         &mut app,
         &op_tx,
         &local_tx,
         &pending_tx,
-        msg.text,
-        msg.images,
+        message.text,
+        message.images,
     )
     .await;
     assert!(matches!(

@@ -24,16 +24,19 @@ async fn sends_the_image_and_question_as_one_toolless_user_message() {
     assert_eq!(out.text, "a red button");
     assert!(!out.truncated);
 
-    let req = model.last_request().unwrap();
-    assert!(req.tools.is_empty(), "a vision call advertises no tools");
-    assert_eq!(req.messages.len(), 1);
-    let parts = &req.messages[0].parts;
+    let request = model.last_request().unwrap();
+    assert!(
+        request.tools.is_empty(),
+        "a vision call advertises no tools"
+    );
+    assert_eq!(request.messages.len(), 1);
+    let parts = &request.messages[0].parts;
     assert!(matches!(parts[0], Part::Text { .. }), "text leads");
     assert!(
         parts.iter().any(|p| matches!(p, Part::Image { .. })),
         "the image is attached"
     );
-    assert!(req.messages[0]
+    assert!(request.messages[0]
         .text_content()
         .contains("what is the button?"));
 }

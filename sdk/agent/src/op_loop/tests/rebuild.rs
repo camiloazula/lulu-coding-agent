@@ -331,15 +331,15 @@ async fn rebuild_distinguishes_unexpected_capability_panics() {
         },
     );
     let mut agent = test_agent();
-    let mut opts = build_main_agent_options(
+    let mut options = build_main_agent_options(
         Some("openai:test-model".parse().unwrap()),
         config::Config::default(),
         None,
     );
-    opts.registry = Some(registry);
+    options.registry = Some(registry);
 
     let error = agent
-        .rebuild_and_adopt(opts, "failed to apply config change", "")
+        .rebuild_and_adopt(options, "failed to apply config change", "")
         .await
         .expect_err("capability panic must fail the rebuild task");
 

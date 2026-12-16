@@ -7,20 +7,21 @@ use super::*;
 /// tool, so the next request advertises it and the note stops naming it.
 #[tokio::test]
 async fn calling_a_hidden_tool_directly_loads_it() {
-    let cap = ToolSearchCapability;
+    let capability = ToolSearchCapability;
     let ctx = CapabilityContext::detached();
     let defs = [def("read", false), def("web_fetch", true)];
 
-    let (names, note) = request(&cap, &ctx, &defs).await;
+    let (names, note) = request(&capability, &ctx, &defs).await;
     assert_eq!(names, ["read"]);
     assert!(note.contains("web_fetch"), "{note}");
 
     let mut result = String::from("ok");
-    cap.after_tool(&ctx, "web_fetch", &serde_json::json!({}), &mut result)
+    capability
+        .after_tool(&ctx, "web_fetch", &serde_json::json!({}), &mut result)
         .await;
     assert_eq!(result, "ok", "the result is left alone");
 
-    let (names, note) = request(&cap, &ctx, &defs).await;
+    let (names, note) = request(&capability, &ctx, &defs).await;
     assert_eq!(names, ["read", "web_fetch"]);
     assert!(!note.contains("web_fetch"), "{note}");
 }
@@ -28,16 +29,17 @@ async fn calling_a_hidden_tool_directly_loads_it() {
 /// A call to a tool that is not hidden, or to one nobody knows, loads nothing.
 #[tokio::test]
 async fn calling_a_core_or_unknown_tool_loads_nothing() {
-    let cap = ToolSearchCapability;
+    let capability = ToolSearchCapability;
     let ctx = CapabilityContext::detached();
     let defs = [def("read", false), def("web_fetch", true)];
-    request(&cap, &ctx, &defs).await;
+    request(&capability, &ctx, &defs).await;
 
     for name in ["read", "no_such_tool"] {
-        cap.after_tool(&ctx, name, &serde_json::json!({}), &mut String::new())
+        capability
+            .after_tool(&ctx, name, &serde_json::json!({}), &mut String::new())
             .await;
     }
-    let (names, _) = request(&cap, &ctx, &defs).await;
+    let (names, _) = request(&capability, &ctx, &defs).await;
     assert_eq!(names, ["read"]);
 }
 
@@ -46,7 +48,7 @@ async fn calling_a_core_or_unknown_tool_loads_nothing() {
 /// finds the tool, and its exact name loads it.
 #[tokio::test]
 async fn an_unlisted_tool_is_not_in_the_note_and_loads_by_its_exact_name() {
-    let cap = ToolSearchCapability;
+    let capability = ToolSearchCapability;
     let ctx = CapabilityContext::detached();
     let defs = [
         def("read", false),
@@ -54,18 +56,18 @@ async fn an_unlisted_tool_is_not_in_the_note_and_loads_by_its_exact_name() {
         def("mcp_list_servers", true).unlisted(),
     ];
 
-    let (names, note) = request(&cap, &ctx, &defs).await;
+    let (names, note) = request(&capability, &ctx, &defs).await;
     assert_eq!(names, ["read"]);
     assert!(note.contains("web_fetch"), "{note}");
     assert!(!note.contains("mcp_list_servers"), "{note}");
 
     let only_unlisted = [def("read", false), def("mcp_list_servers", true).unlisted()];
     let ctx2 = CapabilityContext::detached();
-    let (_, note) = request(&cap, &ctx2, &only_unlisted).await;
+    let (_, note) = request(&capability, &ctx2, &only_unlisted).await;
     assert!(note.is_empty(), "nothing listed, so no note: {note}");
 
     // Words of its name do not load it.
-    let data = cap
+    let data = capability
         .search_tools(
             ctx2.clone(),
             SearchToolsArgs {
@@ -77,11 +79,11 @@ async fn an_unlisted_tool_is_not_in_the_note_and_loads_by_its_exact_name() {
         .data
         .unwrap();
     assert!(data.loaded.is_empty());
-    let (names, _) = request(&cap, &ctx2, &only_unlisted).await;
+    let (names, _) = request(&capability, &ctx2, &only_unlisted).await;
     assert_eq!(names, ["read"]);
 
     // Its exact name does.
-    let loaded = cap
+    let loaded = capability
         .search_tools(
             ctx2.clone(),
             SearchToolsArgs {
@@ -94,7 +96,7 @@ async fn an_unlisted_tool_is_not_in_the_note_and_loads_by_its_exact_name() {
         .unwrap()
         .loaded;
     assert_eq!(loaded.len(), 1);
-    let (names, _) = request(&cap, &ctx2, &only_unlisted).await;
+    let (names, _) = request(&capability, &ctx2, &only_unlisted).await;
     assert_eq!(names, ["read", "mcp_list_servers"]);
 }
 
@@ -170,7 +172,7 @@ fn a_plugins_tools_are_found_by_the_plugin_or_server_name() {
 /// The rest are named, best first.
 #[tokio::test]
 async fn a_search_loads_the_best_few_and_names_the_rest() {
-    let cap = ToolSearchCapability;
+    let capability = ToolSearchCapability;
     let ctx = CapabilityContext::detached();
     let browser = |name: &str| {
         ToolDef::new(
@@ -196,11 +198,11 @@ async fn a_search_loads_the_best_few_and_names_the_rest() {
         "navigate_page",
     ];
     defs.extend(names.iter().map(|name| browser(name)));
-    let _ = request(&cap, &ctx, &defs).await;
+    let _ = request(&capability, &ctx, &defs).await;
 
     // The server's name is in every name: with a word that names one tool, that
     // tool loads and not eight arbitrary ones.
-    let resp = cap
+    let response = capability
         .search_tools(
             ctx.clone(),
             SearchToolsArgs {
@@ -209,17 +211,17 @@ async fn a_search_loads_the_best_few_and_names_the_rest() {
         )
         .await
         .unwrap();
-    let data = resp.data.unwrap();
+    let data = response.data.unwrap();
     assert_eq!(data.loaded.len(), 1);
     assert_eq!(data.loaded[0].name, "mcp__chrome__navigate_page");
     assert!(data.not_loaded.is_empty());
-    let (advertised, _) = request(&cap, &ctx, &defs).await;
+    let (advertised, _) = request(&capability, &ctx, &defs).await;
     assert_eq!(advertised.len(), 2, "{advertised:?}");
 
     // The server's name alone loads the best eight, and the rest are named.
     let ctx = CapabilityContext::detached();
-    let _ = request(&cap, &ctx, &defs).await;
-    let resp = cap
+    let _ = request(&capability, &ctx, &defs).await;
+    let response = capability
         .search_tools(
             ctx.clone(),
             SearchToolsArgs {
@@ -228,11 +230,15 @@ async fn a_search_loads_the_best_few_and_names_the_rest() {
         )
         .await
         .unwrap();
-    assert!(resp.summary.contains("4 more matched"), "{}", resp.summary);
-    let data = resp.data.unwrap();
+    assert!(
+        response.summary.contains("4 more matched"),
+        "{}",
+        response.summary
+    );
+    let data = response.data.unwrap();
     assert_eq!(data.loaded.len(), MAX_LOADED_PER_SEARCH);
     assert_eq!(data.not_loaded.len(), names.len() - MAX_LOADED_PER_SEARCH);
-    let (advertised, _) = request(&cap, &ctx, &defs).await;
+    let (advertised, _) = request(&capability, &ctx, &defs).await;
     assert_eq!(
         advertised.len(),
         1 + MAX_LOADED_PER_SEARCH,
@@ -248,7 +254,7 @@ async fn a_search_loads_the_best_few_and_names_the_rest() {
 /// and names the tools that can be loaded; so does one that matches nothing.
 #[tokio::test]
 async fn a_query_with_nothing_to_match_loads_nothing_and_names_the_tools() {
-    let cap = ToolSearchCapability;
+    let capability = ToolSearchCapability;
     let ctx = CapabilityContext::detached();
     let defs = [
         def("read", false),
@@ -256,10 +262,10 @@ async fn a_query_with_nothing_to_match_loads_nothing_and_names_the_tools() {
         def("describe_image", true),
         def("mcp_list_servers", true).unlisted(),
     ];
-    let _ = request(&cap, &ctx, &defs).await;
+    let _ = request(&capability, &ctx, &defs).await;
 
     for query in [None, Some(""), Some("   "), Some("an a")] {
-        let resp = cap
+        let response = capability
             .search_tools(
                 ctx.clone(),
                 SearchToolsArgs {
@@ -268,7 +274,7 @@ async fn a_query_with_nothing_to_match_loads_nothing_and_names_the_tools() {
             )
             .await
             .unwrap();
-        assert_eq!(resp.code, capabilities_core::ToolCode::Ok);
+        assert_eq!(response.code, capabilities_core::ToolCode::Ok);
         let says = if query == Some("an a") {
             "Nothing loaded: a word needs 3 or more letters. Call one of the tools in \
              `not_loaded` by its name, or search with longer words."
@@ -276,20 +282,20 @@ async fn a_query_with_nothing_to_match_loads_nothing_and_names_the_tools() {
             "Nothing loaded. Call one of the tools in `not_loaded` by its name, or search with \
              words for what you need."
         };
-        assert_eq!(resp.summary, says, "{query:?}");
-        let data = resp.data.unwrap();
+        assert_eq!(response.summary, says, "{query:?}");
+        let data = response.data.unwrap();
         assert!(data.loaded.is_empty(), "{query:?}");
         assert_eq!(
             data.not_loaded,
             ["web_fetch", "describe_image"],
             "an unlisted tool is not offered: {query:?}"
         );
-        let (advertised, _) = request(&cap, &ctx, &defs).await;
+        let (advertised, _) = request(&capability, &ctx, &defs).await;
         assert_eq!(advertised, ["read"], "{query:?} loaded nothing");
     }
 
     // A query that matches nothing is no dead end either.
-    let resp = cap
+    let response = capability
         .search_tools(
             ctx.clone(),
             SearchToolsArgs {
@@ -298,22 +304,22 @@ async fn a_query_with_nothing_to_match_loads_nothing_and_names_the_tools() {
         )
         .await
         .unwrap();
-    assert_eq!(resp.code, capabilities_core::ToolCode::Ok);
+    assert_eq!(response.code, capabilities_core::ToolCode::Ok);
     assert_eq!(
-        resp.summary,
+        response.summary,
         "No tool matched \"compile kubernetes manifests\", and nothing loaded. Call one of the \
          tools in `not_loaded` by its name, or search with other words."
     );
-    let data = resp.data.unwrap();
+    let data = response.data.unwrap();
     assert!(data.loaded.is_empty());
     assert_eq!(data.not_loaded, ["web_fetch", "describe_image"]);
-    let (advertised, _) = request(&cap, &ctx, &defs).await;
+    let (advertised, _) = request(&capability, &ctx, &defs).await;
     assert_eq!(advertised, ["read"]);
 
     // The query a summary quotes is cut, whole characters only, so what to do
     // next survives the `MAX_SUMMARY_BYTES` a summary keeps.
     let long = "é".repeat(60);
-    let resp = cap
+    let response = capability
         .search_tools(
             ctx.clone(),
             SearchToolsArgs {
@@ -322,15 +328,15 @@ async fn a_query_with_nothing_to_match_loads_nothing_and_names_the_tools() {
         )
         .await
         .unwrap();
-    assert!(resp.summary.contains("…\""), "{}", resp.summary);
+    assert!(response.summary.contains("…\""), "{}", response.summary);
     assert!(
-        resp.summary.ends_with("or search with other words."),
+        response.summary.ends_with("or search with other words."),
         "{}",
-        resp.summary
+        response.summary
     );
 
     // A matching query still loads.
-    let resp = cap
+    let response = capability
         .search_tools(
             ctx.clone(),
             SearchToolsArgs {
@@ -339,8 +345,8 @@ async fn a_query_with_nothing_to_match_loads_nothing_and_names_the_tools() {
         )
         .await
         .unwrap();
-    assert_eq!(resp.data.unwrap().loaded[0].name, "web_fetch");
-    let (advertised, _) = request(&cap, &ctx, &defs).await;
+    assert_eq!(response.data.unwrap().loaded[0].name, "web_fetch");
+    let (advertised, _) = request(&capability, &ctx, &defs).await;
     assert_eq!(advertised, ["read", "web_fetch"]);
 }
 
@@ -349,18 +355,18 @@ async fn a_query_with_nothing_to_match_loads_nothing_and_names_the_tools() {
 /// can be listed, and a tool can still be called by its name.
 #[tokio::test]
 async fn an_empty_catalog_has_nothing_to_load() {
-    let cap = ToolSearchCapability;
+    let capability = ToolSearchCapability;
     let nothing = "No additional tools to load — everything is already available.";
 
     // No request has run: the catalog is empty.
     let ctx = CapabilityContext::detached();
     for query in [None, Some("fetch".to_string())] {
-        let resp = cap
+        let response = capability
             .search_tools(ctx.clone(), SearchToolsArgs { query })
             .await
             .unwrap();
-        assert_eq!(resp.summary, nothing);
-        let data = resp.data.unwrap();
+        assert_eq!(response.summary, nothing);
+        let data = response.data.unwrap();
         assert!(data.loaded.is_empty() && data.not_loaded.is_empty());
     }
 
@@ -368,21 +374,21 @@ async fn an_empty_catalog_has_nothing_to_load() {
     // never offered by name.
     let ctx = CapabilityContext::detached();
     let defs = [def("read", false), def("mcp_list_servers", true).unlisted()];
-    let _ = request(&cap, &ctx, &defs).await;
-    let resp = cap
+    let _ = request(&capability, &ctx, &defs).await;
+    let response = capability
         .search_tools(ctx.clone(), SearchToolsArgs { query: None })
         .await
         .unwrap();
     assert_eq!(
-        resp.summary,
+        response.summary,
         "Nothing loaded, and no tool can be listed. A tool can still be called by its name."
     );
-    assert_ne!(resp.summary, nothing, "a tool is left to call");
-    let data = resp.data.unwrap();
+    assert_ne!(response.summary, nothing, "a tool is left to call");
+    let data = response.data.unwrap();
     assert!(data.loaded.is_empty() && data.not_loaded.is_empty());
 
     // A query that matches nothing says the same, with its words.
-    let resp = cap
+    let response = capability
         .search_tools(
             ctx.clone(),
             SearchToolsArgs {
@@ -392,16 +398,16 @@ async fn an_empty_catalog_has_nothing_to_load() {
         .await
         .unwrap();
     assert_eq!(
-        resp.summary,
+        response.summary,
         "No tool matched \"compile kubernetes\", and nothing loaded. No tool can be listed; a \
          tool can still be called by its name."
     );
-    assert!(resp.data.unwrap().not_loaded.is_empty());
-    let (advertised, _) = request(&cap, &ctx, &defs).await;
+    assert!(response.data.unwrap().not_loaded.is_empty());
+    let (advertised, _) = request(&capability, &ctx, &defs).await;
     assert_eq!(advertised, ["read"], "nothing loaded");
 
     // Words of its name do not load it; its exact name does.
-    let resp = cap
+    let response = capability
         .search_tools(
             ctx.clone(),
             SearchToolsArgs {
@@ -410,8 +416,8 @@ async fn an_empty_catalog_has_nothing_to_load() {
         )
         .await
         .unwrap();
-    assert!(resp.data.unwrap().loaded.is_empty());
-    let resp = cap
+    assert!(response.data.unwrap().loaded.is_empty());
+    let response = capability
         .search_tools(
             ctx.clone(),
             SearchToolsArgs {
@@ -420,8 +426,8 @@ async fn an_empty_catalog_has_nothing_to_load() {
         )
         .await
         .unwrap();
-    assert_eq!(resp.data.unwrap().loaded[0].name, "mcp_list_servers");
-    let (advertised, _) = request(&cap, &ctx, &defs).await;
+    assert_eq!(response.data.unwrap().loaded[0].name, "mcp_list_servers");
+    let (advertised, _) = request(&capability, &ctx, &defs).await;
     assert_eq!(advertised, ["read", "mcp_list_servers"]);
 }
 

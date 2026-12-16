@@ -229,8 +229,9 @@ fn zero_hits_emits_typed_reason_when_files_scanned() {
         hits: Vec::new(),
         files_scanned: 7,
     };
-    let ws = Path::new("/ws");
-    let out = format_hits_json(&outcome, &paths(ws, ws), "rust", DEFAULT_HITS).to_json();
+    let workspace = Path::new("/ws");
+    let out =
+        format_hits_json(&outcome, &paths(workspace, workspace), "rust", DEFAULT_HITS).to_json();
     let env: ToolResponse<AstSearchData> = serde_json::from_str(&out).unwrap();
     let data = env.data.expect("ok envelope carries data");
     assert_eq!(data.count, 0);
@@ -259,8 +260,14 @@ fn zero_files_scanned_typed_reason_blames_language_or_path() {
         hits: Vec::new(),
         files_scanned: 0,
     };
-    let ws = Path::new("/ws");
-    let out = format_hits_json(&outcome, &paths(ws, ws), "python", DEFAULT_HITS).to_json();
+    let workspace = Path::new("/ws");
+    let out = format_hits_json(
+        &outcome,
+        &paths(workspace, workspace),
+        "python",
+        DEFAULT_HITS,
+    )
+    .to_json();
     let env: ToolResponse<AstSearchData> = serde_json::from_str(&out).unwrap();
     let data = env.data.expect("ok envelope carries data");
     assert_eq!(data.language, "python");

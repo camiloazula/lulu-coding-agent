@@ -267,12 +267,12 @@ async fn an_unknown_window_makes_no_promise() {
         }
         async fn complete(
             &self,
-            req: model::CompletionRequest,
+            request: model::CompletionRequest,
         ) -> Result<model::CompletionResponse, model::ModelError> {
-            self.0.complete(req).await
+            self.0.complete(request).await
         }
-        fn stream(&self, req: model::CompletionRequest) -> model::BoxStream {
-            self.0.stream(req)
+        fn stream(&self, request: model::CompletionRequest) -> model::BoxStream {
+            self.0.stream(request)
         }
     }
     let agent = test_agent_with_model_and_capabilities(

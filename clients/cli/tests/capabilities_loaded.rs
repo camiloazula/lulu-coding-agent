@@ -13,8 +13,8 @@ fn permission_and_compaction_capabilities_are_discovered() {
     register_capability(&registry, |_cfg| capability_compaction::register());
 
     let cfg = agent::config::load_config();
-    let caps = discover_external(&cfg, &registry);
-    let names: Vec<&str> = caps.iter().map(|c| c.name()).collect();
+    let capabilities = discover_external(&cfg, &registry);
+    let names: Vec<&str> = capabilities.iter().map(|c| c.name()).collect();
 
     assert!(
         names.contains(&"permission"),
@@ -25,7 +25,7 @@ fn permission_and_compaction_capabilities_are_discovered() {
         "the compaction capability must be discovered; got {names:?}"
     );
     assert!(
-        caps.iter().any(|c| {
+        capabilities.iter().any(|c| {
             agent::capabilities_core::Provided::of(c.as_ref())
                 .take::<dyn agent::capabilities_core::HistoryMaintainer>()
                 .is_some()

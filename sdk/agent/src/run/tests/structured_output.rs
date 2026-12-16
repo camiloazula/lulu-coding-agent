@@ -160,8 +160,8 @@ fn return_output_turn(args: &str) -> Vec<StreamEvent> {
 async fn drain<O: Clone>(mut rx: mpsc::Receiver<RunEvent<O>>) -> (Option<O>, Vec<String>) {
     let mut output = None;
     let mut errors = Vec::new();
-    while let Some(ev) = rx.recv().await {
-        match ev {
+    while let Some(event) = rx.recv().await {
+        match event {
             RunEvent::FinalOutput(o) => output = Some(o),
             RunEvent::Error(e) => errors.push(e.to_string()),
             _ => {}

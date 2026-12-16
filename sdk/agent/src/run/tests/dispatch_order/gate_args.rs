@@ -15,11 +15,11 @@ impl ArgsCap {
         edit: fn(&mut serde_json::Value) -> ToolGate,
     ) -> (Arc<dyn Capability>, Arc<HookMutex<Vec<serde_json::Value>>>) {
         let seen = Arc::new(HookMutex::new(Vec::new()));
-        let cap = Arc::new(Self {
+        let capability = Arc::new(Self {
             seen: seen.clone(),
             edit,
         });
-        (cap, seen)
+        (capability, seen)
     }
 }
 

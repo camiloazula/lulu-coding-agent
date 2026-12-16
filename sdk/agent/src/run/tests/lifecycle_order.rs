@@ -6,7 +6,7 @@ use capabilities_core::{Hooks, ToolGates, ToolResultHooks, TurnAbort, TurnHooks}
 async fn lifecycle_hooks_fire_in_turn_order() {
     let log = Arc::new(HookMutex::new(Vec::new()));
     let seen = Arc::new(HookMutex::new(None));
-    let cap = Arc::new(RecordingCap::new(log.clone()));
+    let capability = Arc::new(RecordingCap::new(log.clone()));
     let model = ScriptedModel::new(vec![
         call_turn("c1", "do_it", "{}"),
         text_turn("final answer"),
@@ -16,7 +16,7 @@ async fn lifecycle_hooks_fire_in_turn_order() {
             .model_arc(Arc::new(model))
             .system_prompt("sys")
             .tool(recording_tool(seen))
-            .capabilities(vec![cap])
+            .capabilities(vec![capability])
             .build()
             .expect("test agent has a model"),
     );
@@ -140,7 +140,7 @@ async fn capability_context_state_and_call_id_flow_into_tool() {
 async fn before_tool_deny_blocks_dispatch() {
     let log = Arc::new(HookMutex::new(Vec::new()));
     let seen = Arc::new(HookMutex::new(None));
-    let cap = Arc::new(RecordingCap {
+    let capability = Arc::new(RecordingCap {
         deny_tool: Some("do_it"),
         ..RecordingCap::new(log)
     });
@@ -153,7 +153,7 @@ async fn before_tool_deny_blocks_dispatch() {
             .model_arc(Arc::new(model))
             .system_prompt("sys")
             .tool(recording_tool(seen.clone()))
-            .capabilities(vec![cap])
+            .capabilities(vec![capability])
             .build()
             .expect("test agent has a model"),
     );
@@ -175,7 +175,7 @@ async fn writable_tool_denied_when_no_capability_authorizes() {
     // deny rather than run it.
     let log = Arc::new(HookMutex::new(Vec::new()));
     let seen = Arc::new(HookMutex::new(None));
-    let cap = Arc::new(RecordingCap::new(log)); // abstains on do_it
+    let capability = Arc::new(RecordingCap::new(log)); // abstains on do_it
     let seen_for_tool = seen.clone();
     let writable = Tool::from_def(
         ToolDef::new(
@@ -197,7 +197,7 @@ async fn writable_tool_denied_when_no_capability_authorizes() {
             .model_arc(Arc::new(model))
             .system_prompt("sys")
             .tool(writable)
-            .capabilities(vec![cap])
+            .capabilities(vec![capability])
             .build()
             .expect("test agent has a model"),
     );
@@ -314,7 +314,7 @@ async fn read_only_tool_runs_without_capability_context() {
 async fn before_tool_can_rewrite_args() {
     let log = Arc::new(HookMutex::new(Vec::new()));
     let seen = Arc::new(HookMutex::new(None));
-    let cap = Arc::new(RecordingCap {
+    let capability = Arc::new(RecordingCap {
         inject_arg: true,
         ..RecordingCap::new(log)
     });
@@ -324,7 +324,7 @@ async fn before_tool_can_rewrite_args() {
             .model_arc(Arc::new(model))
             .system_prompt("sys")
             .tool(recording_tool(seen.clone()))
-            .capabilities(vec![cap])
+            .capabilities(vec![capability])
             .build()
             .expect("test agent has a model"),
     );

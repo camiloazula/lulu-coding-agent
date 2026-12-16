@@ -42,16 +42,16 @@ impl Model for Capturing {
             below: Some("high"),
         })
     }
-    async fn complete(&self, req: CompletionRequest) -> Result<CompletionResponse, ModelError> {
-        self.seen.lock().unwrap().push(req);
+    async fn complete(&self, request: CompletionRequest) -> Result<CompletionResponse, ModelError> {
+        self.seen.lock().unwrap().push(request);
         Ok(CompletionResponse {
             message: Message::assistant_text(""),
             usage: Usage::default(),
             stop_reason: StopReason::EndTurn,
         })
     }
-    fn stream(&self, req: CompletionRequest) -> BoxStream {
-        self.seen.lock().unwrap().push(req);
+    fn stream(&self, request: CompletionRequest) -> BoxStream {
+        self.seen.lock().unwrap().push(request);
         Box::pin(futures::stream::empty())
     }
 }
@@ -105,8 +105,8 @@ async fn the_inner_model_never_sees_the_secret() {
 
     let seen = inner.seen.lock().unwrap();
     assert_eq!(seen.len(), 2);
-    for req in seen.iter() {
-        let text = req.messages[0].text_content();
+    for request in seen.iter() {
+        let text = request.messages[0].text_content();
         assert!(!text.contains(&key), "secret reached the model: {text}");
         assert!(text.contains("[redacted:api_key]"), "{text}");
     }
@@ -117,7 +117,7 @@ async fn the_inner_model_never_sees_the_secret() {
 #[tokio::test]
 async fn a_clean_request_is_forwarded_unchanged() {
     let (model, inner) = wrapped();
-    let req = CompletionRequest {
+    let request = CompletionRequest {
         messages: vec![Message::user_with_images(
             "describe this",
             vec![Part::Image {
@@ -130,8 +130,8 @@ async fn a_clean_request_is_forwarded_unchanged() {
         max_tokens: Some(64),
         tool_choice: ToolChoice::Auto,
     };
-    let expected = serde_json::to_value(&req.messages).unwrap();
-    model.complete(req).await.unwrap();
+    let expected = serde_json::to_value(&request.messages).unwrap();
+    model.complete(request).await.unwrap();
 
     let seen = inner.seen.lock().unwrap();
     assert_eq!(serde_json::to_value(&seen[0].messages).unwrap(), expected);

@@ -36,9 +36,10 @@ fn test_agent_with_window_and_registry(
             ..model::ModelSettings::default()
         },
     );
-    let mut opts = build_main_agent_options(Some("openai:test-model".parse().unwrap()), cfg, None);
-    opts.registry = registry;
-    let bundle = build_bundle(opts).expect("valid test bundle");
+    let mut options =
+        build_main_agent_options(Some("openai:test-model".parse().unwrap()), cfg, None);
+    options.registry = registry;
+    let bundle = build_bundle(options).expect("valid test bundle");
     Agent::new(bundle)
 }
 

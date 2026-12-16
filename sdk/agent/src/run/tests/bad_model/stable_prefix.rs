@@ -117,21 +117,21 @@ pub(super) fn workspace_with_a_guide() -> (tempfile::TempDir, CapabilityContext,
         ),
         ("a.md", "alpha\n"),
     ]);
-    let cap = capability_workspace_context::register();
-    cap.bind_resources(
+    let capability = capability_workspace_context::register();
+    capability.bind_resources(
         &capabilities_core::CapabilityResources::new(None)
             .with_workspace_dirs(vec![dir.path().to_path_buf()]),
     );
     let mut cfg = config::Config::default();
     cfg.set_profile(config::Profile::Claude);
-    cap.configure(&cfg);
-    (dir, ctx, cap)
+    capability.configure(&cfg);
+    (dir, ctx, capability)
 }
 
 async fn requests_of_a_question(
     dir: &tempfile::TempDir,
     ctx: &CapabilityContext,
-    cap: &Arc<dyn Capability>,
+    capability: &Arc<dyn Capability>,
     question: &str,
     history: &[Message],
 ) -> Vec<CompletionRequest> {
@@ -140,7 +140,7 @@ async fn requests_of_a_question(
         text_turn("It says alpha."),
     ]);
     let requests = model.requests.clone();
-    runner_with(model, dir, vec![cap.clone()])
+    runner_with(model, dir, vec![capability.clone()])
         .run_request(ctx.clone(), RunRequest::prompt(question).history(history))
         .await
         .expect("the run ends");
@@ -150,8 +150,9 @@ async fn requests_of_a_question(
 
 #[tokio::test]
 async fn the_workspace_block_rides_in_the_system_message_and_never_moves() {
-    let (dir, ctx, cap) = workspace_with_a_guide();
-    let requests = requests_of_a_question(&dir, &ctx, &cap, "what does a.md say?", &[]).await;
+    let (dir, ctx, capability) = workspace_with_a_guide();
+    let requests =
+        requests_of_a_question(&dir, &ctx, &capability, "what does a.md say?", &[]).await;
     assert_eq!(requests.len(), 2);
     let system = requests[0].messages[0].text_content();
     assert!(system.contains("# Workspace context"), "{system}");
@@ -182,14 +183,14 @@ async fn the_workspace_block_rides_in_the_system_message_and_never_moves() {
 /// carries it.
 #[tokio::test]
 async fn the_next_turn_starts_with_the_start_of_the_last_one() {
-    let (dir, ctx, cap) = workspace_with_a_guide();
+    let (dir, ctx, capability) = workspace_with_a_guide();
     let question = "what does a.md say?";
-    let first = requests_of_a_question(&dir, &ctx, &cap, question, &[]).await;
+    let first = requests_of_a_question(&dir, &ctx, &capability, question, &[]).await;
     let history = [
         Message::user(question),
         Message::assistant_text("It says alpha."),
     ];
-    let second = requests_of_a_question(&dir, &ctx, &cap, "and what else?", &history).await;
+    let second = requests_of_a_question(&dir, &ctx, &capability, "and what else?", &history).await;
 
     // The system message and the first question: the start of both turns.
     assert!(
@@ -209,10 +210,10 @@ async fn the_next_turn_starts_with_the_start_of_the_last_one() {
 /// prompt, and leaves the carried history alone.
 #[tokio::test]
 async fn the_context_report_counts_the_workspace_block_as_system_prompt() {
-    let (dir, ctx, cap) = workspace_with_a_guide();
+    let (dir, ctx, capability) = workspace_with_a_guide();
     let history = [Message::user("hello"), Message::assistant_text("hi")];
     let plain = runner(ScriptedModel::new(Vec::new()), &dir);
-    let with_block = runner_with(ScriptedModel::new(Vec::new()), &dir, vec![cap]);
+    let with_block = runner_with(ScriptedModel::new(Vec::new()), &dir, vec![capability]);
 
     let segment = |messages: &[Message], tools: &[ToolDef], label: &str| {
         crate::commands::context_report::build_breakdown_from_request(

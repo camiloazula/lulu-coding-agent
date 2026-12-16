@@ -397,13 +397,13 @@ fn a_reasoning_request_asks_for_the_answers_room_plus_the_allowance() {
     ];
     for engine in Engine::ALL {
         let profile = providers::engine::engine_profile(engine);
-        for (name, (window, cap, budget, reply, allowance)) in cases {
+        for (name, (window, capability, budget, reply, allowance)) in cases {
             let mut limits = if window == 0 {
                 ModelLimits::UNKNOWN
             } else {
                 ModelLimits::with_window(window, LimitSource::Engine)
             };
-            limits.output_cap = cap;
+            limits.output_cap = capability;
             limits.reasoning_budget =
                 budget.map(|tokens| Limit::new(tokens, LimitSource::Configured));
             let plan = WindowPlan::compute(&limits, &profile);

@@ -377,22 +377,24 @@ async fn the_gate_refusals_keep_their_instruction_when_the_result_is_cut() {
 
     // The test-file refusal, with a path of over 300 bytes and a command of
     // over 80 characters: the instruction comes first and is kept.
-    let cap = GroundingCapability::new();
+    let capability = GroundingCapability::new();
     let path = format!("tests/{}it.rs", "deeply/nested/".repeat(22));
     assert!(path.len() > 300);
     let (_dir, ctx) = workspace_with(&[path.as_str(), "tests/it.rs"]);
     let long_command = format!("cargo test --workspace {}", "--nocapture ".repeat(10));
     assert!(long_command.chars().count() > 80);
     let mut failed = r#"{"code":"ok","data":{"exit":1,"output":"FAILED"}}"#.to_string();
-    cap.after_tool(
-        &ctx,
-        "bash",
-        &json!({ "command": long_command }),
-        &mut failed,
-    )
-    .await;
+    capability
+        .after_tool(
+            &ctx,
+            "bash",
+            &json!({ "command": long_command }),
+            &mut failed,
+        )
+        .await;
     let mut args = json!({ "path": path, "old_str": "a", "new_str": "b" });
-    let ToolGate::Deny { reason, .. } = cap.before_tool(&ctx, "edit", false, &mut args).await
+    let ToolGate::Deny { reason, .. } =
+        capability.before_tool(&ctx, "edit", false, &mut args).await
     else {
         panic!("a test file is refused after a failing test");
     };
@@ -410,15 +412,17 @@ async fn the_gate_refusals_keep_their_instruction_when_the_result_is_cut() {
     assert!(!summary.contains(&path), "{summary}");
     // A short path and command are shown whole, and the refusal says what to do
     // instead.
-    cap.after_tool(
-        &ctx,
-        "bash",
-        &json!({"command": "cargo test"}),
-        &mut r#"{"code":"ok","data":{"exit":1,"output":"FAILED"}}"#.to_string(),
-    )
-    .await;
+    capability
+        .after_tool(
+            &ctx,
+            "bash",
+            &json!({"command": "cargo test"}),
+            &mut r#"{"code":"ok","data":{"exit":1,"output":"FAILED"}}"#.to_string(),
+        )
+        .await;
     let mut args = json!({ "path": "tests/it.rs", "old_str": "a", "new_str": "b" });
-    let ToolGate::Deny { reason, .. } = cap.before_tool(&ctx, "edit", false, &mut args).await
+    let ToolGate::Deny { reason, .. } =
+        capability.before_tool(&ctx, "edit", false, &mut args).await
     else {
         panic!("refused");
     };

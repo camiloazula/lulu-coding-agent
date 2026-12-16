@@ -40,13 +40,13 @@ impl model::Model for TextModel {
         model::ModelLimits::with_window(self.context_window, model::LimitSource::Engine)
     }
 
-    async fn count_tokens(&self, req: &model::CompletionRequest) -> Option<usize> {
+    async fn count_tokens(&self, request: &model::CompletionRequest) -> Option<usize> {
         let factor = self.count_factor?;
         self.counts
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let estimate = build_breakdown_from_request(
-            &req.messages,
-            &req.tools,
+            &request.messages,
+            &request.tools,
             0,
             capabilities_core::budget::WindowPlan::new(0),
             "",

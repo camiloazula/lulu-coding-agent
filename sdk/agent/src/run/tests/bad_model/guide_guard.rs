@@ -14,7 +14,7 @@ fn write_args() -> String {
 
 #[tokio::test]
 async fn the_first_write_waits_for_the_guide_and_then_runs() {
-    let (dir, ctx, cap) = workspace_with_a_guide();
+    let (dir, ctx, capability) = workspace_with_a_guide();
     set_session_mode(&ctx, Mode::Bypass);
     let model = ScriptedModel::new(vec![
         call_turn("w1", "write", &write_args()),
@@ -24,7 +24,7 @@ async fn the_first_write_waits_for_the_guide_and_then_runs() {
     ]);
     let requests = model.requests.clone();
 
-    let result = runner_with(model, &dir, vec![cap])
+    let result = runner_with(model, &dir, vec![capability])
         .run_request(ctx, RunRequest::prompt("create out.txt"))
         .await
         .expect("the run ends");
@@ -62,7 +62,7 @@ async fn the_first_write_waits_for_the_guide_and_then_runs() {
 
 #[tokio::test]
 async fn reading_the_guide_through_bash_does_not_unlock_a_write() {
-    let (dir, ctx, cap) = workspace_with_a_guide();
+    let (dir, ctx, capability) = workspace_with_a_guide();
     set_session_mode(&ctx, Mode::Bypass);
     let model = ScriptedModel::new(vec![
         // A line that is only `cat CLAUDE.md` is run as a `read` of it; a
@@ -72,7 +72,7 @@ async fn reading_the_guide_through_bash_does_not_unlock_a_write() {
         text_turn("could not write"),
     ]);
 
-    let result = runner_with(model, &dir, vec![cap])
+    let result = runner_with(model, &dir, vec![capability])
         .run_request(ctx, RunRequest::prompt("create out.txt"))
         .await
         .expect("the run ends");
@@ -88,13 +88,13 @@ async fn reading_the_guide_through_bash_does_not_unlock_a_write() {
 
 #[tokio::test]
 async fn a_second_turn_of_the_session_is_not_asked_again() {
-    let (dir, ctx, cap) = workspace_with_a_guide();
+    let (dir, ctx, capability) = workspace_with_a_guide();
     set_session_mode(&ctx, Mode::Bypass);
     let first = ScriptedModel::new(vec![
         call_turn("r1", "read", &read_args("CLAUDE.md")),
         text_turn("read it"),
     ]);
-    let history = runner_with(first, &dir, vec![cap.clone()])
+    let history = runner_with(first, &dir, vec![capability.clone()])
         .run_request(ctx.clone(), RunRequest::prompt("look at the guide"))
         .await
         .expect("the run ends")
@@ -104,7 +104,7 @@ async fn a_second_turn_of_the_session_is_not_asked_again() {
         text_turn("written"),
     ]);
 
-    let result = runner_with(second, &dir, vec![cap])
+    let result = runner_with(second, &dir, vec![capability])
         .run_request(ctx, RunRequest::prompt("create out.txt").history(&history))
         .await
         .expect("the run ends");
@@ -117,18 +117,18 @@ async fn a_second_turn_of_the_session_is_not_asked_again() {
 async fn a_workspace_with_no_guide_writes_at_once() {
     let (dir, ctx) = workspace(&[]);
     set_session_mode(&ctx, Mode::Bypass);
-    let cap = capability_workspace_context::register();
-    cap.bind_resources(
+    let capability = capability_workspace_context::register();
+    capability.bind_resources(
         &capabilities_core::CapabilityResources::new(None)
             .with_workspace_dirs(vec![dir.path().to_path_buf()]),
     );
-    cap.configure(&config::Config::default());
+    capability.configure(&config::Config::default());
     let model = ScriptedModel::new(vec![
         call_turn("w1", "write", &write_args()),
         text_turn("written"),
     ]);
 
-    runner_with(model, &dir, vec![cap])
+    runner_with(model, &dir, vec![capability])
         .run_request(ctx, RunRequest::prompt("create out.txt"))
         .await
         .expect("the run ends");
@@ -140,7 +140,7 @@ async fn a_workspace_with_no_guide_writes_at_once() {
 /// nothing between is stopped as a repeat, as any refused call is.
 #[tokio::test]
 async fn a_write_held_for_the_guide_and_resent_unchanged_is_still_a_repeat() {
-    let (dir, ctx, cap) = workspace_with_a_guide();
+    let (dir, ctx, capability) = workspace_with_a_guide();
     set_session_mode(&ctx, Mode::Bypass);
     let model = ScriptedModel::new(vec![
         call_turn("w1", "write", &write_args()),
@@ -148,7 +148,7 @@ async fn a_write_held_for_the_guide_and_resent_unchanged_is_still_a_repeat() {
         text_turn("could not write"),
     ]);
 
-    let result = runner_with(model, &dir, vec![cap])
+    let result = runner_with(model, &dir, vec![capability])
         .run_request(ctx, RunRequest::prompt("create out.txt"))
         .await
         .expect("the run ends");
@@ -171,14 +171,14 @@ async fn edits_held_for_the_guide_do_not_make_an_edit_retry() {
         ("notes.md", "alpha-marker\n"),
     ]);
     set_session_mode(&ctx, Mode::Bypass);
-    let cap = capability_workspace_context::register();
-    cap.bind_resources(
+    let capability = capability_workspace_context::register();
+    capability.bind_resources(
         &capabilities_core::CapabilityResources::new(None)
             .with_workspace_dirs(vec![dir.path().to_path_buf()]),
     );
     let mut cfg = config::Config::default();
     cfg.set_profile(config::Profile::Claude);
-    cap.configure(&cfg);
+    capability.configure(&cfg);
     let edit = |new: &str| {
         serde_json::json!({
             "path": "notes.md",
@@ -197,7 +197,7 @@ async fn edits_held_for_the_guide_do_not_make_an_edit_retry() {
         text_turn("changed"),
     ]);
 
-    let result = runner_with(model, &dir, vec![cap])
+    let result = runner_with(model, &dir, vec![capability])
         .run_request(ctx, RunRequest::prompt("change alpha to beta in notes.md"))
         .await
         .expect("the run ends");
@@ -223,14 +223,14 @@ async fn a_nested_guide_is_asked_for_with_the_root_one_in_one_refusal() {
     std::fs::create_dir(dir.path().join("svc")).expect("a subfolder");
     std::fs::write(dir.path().join("svc/CLAUDE.md"), "Nested-marker.\n").expect("its guide");
     set_session_mode(&ctx, Mode::Bypass);
-    let cap = capability_workspace_context::register();
-    cap.bind_resources(
+    let capability = capability_workspace_context::register();
+    capability.bind_resources(
         &capabilities_core::CapabilityResources::new(None)
             .with_workspace_dirs(vec![dir.path().to_path_buf()]),
     );
     let mut cfg = config::Config::default();
     cfg.set_profile(config::Profile::Claude);
-    cap.configure(&cfg);
+    capability.configure(&cfg);
     let args = serde_json::json!({ "path": "svc/out.txt", "content": "done\n" }).to_string();
     let model = ScriptedModel::new(vec![
         call_turn("w1", "write", &args),
@@ -241,7 +241,7 @@ async fn a_nested_guide_is_asked_for_with_the_root_one_in_one_refusal() {
         text_turn("written"),
     ]);
 
-    let result = runner_with(model, &dir, vec![cap])
+    let result = runner_with(model, &dir, vec![capability])
         .run_request(ctx, RunRequest::prompt("create svc/out.txt"))
         .await
         .expect("the run ends");
@@ -300,14 +300,14 @@ async fn an_edit_refused_until_the_file_is_read_runs_when_sent_again_after_the_r
 /// so the guard must see it as `write` too.
 #[tokio::test]
 async fn a_write_under_a_borrowed_name_is_refused_like_a_write() {
-    let (dir, ctx, cap) = workspace_with_a_guide();
+    let (dir, ctx, capability) = workspace_with_a_guide();
     set_session_mode(&ctx, Mode::Bypass);
     let model = ScriptedModel::new(vec![
         call_turn("w1", "create_file", &write_args()),
         text_turn("could not write"),
     ]);
 
-    let result = runner_with(model, &dir, vec![cap])
+    let result = runner_with(model, &dir, vec![capability])
         .run_request(ctx, RunRequest::prompt("create out.txt"))
         .await
         .expect("the run ends");
@@ -328,14 +328,14 @@ async fn a_stopped_gathering_still_lets_the_guide_be_read() {
     let guide = format!("{GUIDE_MARKER}: gates first.\n");
     let (dir, ctx) = seen_workspace(&[("CLAUDE.md", &guide)]);
     set_session_mode(&ctx, Mode::Bypass);
-    let cap = capability_workspace_context::register();
-    cap.bind_resources(
+    let capability = capability_workspace_context::register();
+    capability.bind_resources(
         &capabilities_core::CapabilityResources::new(None)
             .with_workspace_dirs(vec![dir.path().to_path_buf()]),
     );
     let mut cfg = config::Config::default();
     cfg.set_profile(config::Profile::Claude);
-    cap.configure(&cfg);
+    capability.configure(&cfg);
     let stop = NO_PROGRESS_STOP as usize;
     let mut turns = stuck_turns("read", stop);
     turns.push(call_turn("w1", "write", &write_args()));
@@ -345,7 +345,7 @@ async fn a_stopped_gathering_still_lets_the_guide_be_read() {
     let model = ScriptedModel::new(turns);
     let requests = model.requests.clone();
 
-    let result = runner_with(model, &dir, vec![cap])
+    let result = runner_with(model, &dir, vec![capability])
         .run_request(ctx, RunRequest::prompt("summarise, then create out.txt"))
         .await
         .expect("the run ends");
@@ -378,21 +378,21 @@ async fn a_stopped_gathering_still_lets_the_guide_be_read() {
 async fn the_off_profile_holds_no_write_and_names_no_guide() {
     let (dir, ctx) = workspace(&[("CLAUDE.md", &format!("{GUIDE_MARKER}: gates first.\n"))]);
     set_session_mode(&ctx, Mode::Bypass);
-    let cap = capability_workspace_context::register();
-    cap.bind_resources(
+    let capability = capability_workspace_context::register();
+    capability.bind_resources(
         &capabilities_core::CapabilityResources::new(None)
             .with_workspace_dirs(vec![dir.path().to_path_buf()]),
     );
     let mut cfg = config::Config::default();
     cfg.set_profile(config::Profile::Off);
-    cap.configure(&cfg);
+    capability.configure(&cfg);
     let model = ScriptedModel::new(vec![
         call_turn("w1", "write", &write_args()),
         text_turn("written"),
     ]);
     let requests = model.requests.clone();
 
-    let result = runner_with(model, &dir, vec![cap])
+    let result = runner_with(model, &dir, vec![capability])
         .run_request(ctx, RunRequest::prompt("create out.txt"))
         .await
         .expect("the run ends");

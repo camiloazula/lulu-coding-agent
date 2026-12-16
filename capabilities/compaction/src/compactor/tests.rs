@@ -26,12 +26,12 @@ fn render_for_summary(messages: &[Message]) -> String {
 
 #[test]
 fn render_transcript_strips_system_messages() {
-    let msgs = vec![
+    let messages = vec![
         Message::system("system instructions"),
         Message::user("hello"),
         Message::assistant_text("hi"),
     ];
-    let t = render_for_summary(&msgs);
+    let t = render_for_summary(&messages);
     assert!(!t.contains("system instructions"));
     assert!(t.contains("USER: hello"));
     assert!(t.contains("ASSISTANT: hi"));
@@ -40,14 +40,14 @@ fn render_transcript_strips_system_messages() {
 #[test]
 fn render_transcript_truncates_long_tool_results() {
     let huge = "x".repeat(5000);
-    let msg = Message::new(
+    let message = Message::new(
         Role::Assistant,
         vec![Part::ToolResult {
             call_id: "c1".into(),
             content: huge.into(),
         }],
     );
-    let t = render_for_summary(&[msg]);
+    let t = render_for_summary(&[message]);
     assert!(t.contains("TOOL[c1]"));
     assert!(t.ends_with('…'));
     // 1200 chars + ellipsis + "TOOL[c1] → " prefix
@@ -64,8 +64,8 @@ impl Model for RecordingSummaryModel {
         "summary-mock"
     }
 
-    async fn complete(&self, req: CompletionRequest) -> Result<CompletionResponse, ModelError> {
-        self.requests.lock().recover_poisoned().push(req);
+    async fn complete(&self, request: CompletionRequest) -> Result<CompletionResponse, ModelError> {
+        self.requests.lock().recover_poisoned().push(request);
         Ok(CompletionResponse {
             message: Message::assistant_text("Short safe summary."),
             usage: Usage::default(),

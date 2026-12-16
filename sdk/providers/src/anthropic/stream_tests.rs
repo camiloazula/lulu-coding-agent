@@ -49,11 +49,11 @@ async fn unknown_pieces_are_logged_and_the_rest_still_decodes() {
     let model = AnthropicProvider::with_base_url(base_url, "k").model("m");
     let events = stream_events(&model).await;
 
-    let mut acc = crate::http::StreamAccumulator::default();
+    let mut accumulator = crate::http::StreamAccumulator::default();
     for event in events {
-        acc.push(event);
+        accumulator.push(event);
     }
-    let response = acc.response().expect("the stream decodes");
+    let response = accumulator.response().expect("the stream decodes");
     assert_eq!(response.message.text_content(), "Reading:");
     assert!(response.message.parts.iter().any(|part| matches!(
         part,

@@ -163,8 +163,8 @@ fn the_roots_are_the_plugins_that_are_on_and_trusted() {
 fn the_capability_hands_its_roots_to_skills_as_a_resource() {
     let fixture = Fx::new();
     fixture.full_plugin(Scope::Global, "notes");
-    let cap = fixture.capability();
-    let provider = capabilities_core::Provided::of(&cap)
+    let capability = fixture.capability();
+    let provider = capabilities_core::Provided::of(&capability)
         .take::<dyn capabilities_core::PluginSkillRoots>()
         .expect("the plugins capability contributes the roots");
     // Asked before it has configured at all, as skills asks in a rebuild.
