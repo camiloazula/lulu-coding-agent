@@ -85,8 +85,6 @@ char-boundary	sdk/model/src/history.rs	1
 char-boundary	sdk/providers/src/openai/thinking_split.rs	1
 char-boundary	sdk/tool-types/src/tool_response.rs	2
 expect-fn_params_excessive_bools	sdk/workspace-files/src/workspace_fs.rs	1
-expect-many_single_char_names	clients/app/src/scene/scenes.rs	2
-expect-many_single_char_names	clients/app/src/scene/shape.rs	1
 expect-many_single_char_names	clients/app/tests/screenshots/theme.rs	2
 expect-min_ident_chars	capabilities/compaction/src/compact/tests.rs	1
 expect-min_ident_chars	capabilities/compaction/src/compactor/tests.rs	1
@@ -150,13 +148,6 @@ expect-min_ident_chars	clients/app/src/neuron_field/tests.rs	1
 expect-min_ident_chars	clients/app/src/palette_entries/tests.rs	1
 expect-min_ident_chars	clients/app/src/pictures/tests.rs	1
 expect-min_ident_chars	clients/app/src/project_dialog/tests.rs	1
-expect-min_ident_chars	clients/app/src/scene/motion.rs	15
-expect-min_ident_chars	clients/app/src/scene/rig.rs	5
-expect-min_ident_chars	clients/app/src/scene/rig/tests.rs	1
-expect-min_ident_chars	clients/app/src/scene/scenes.rs	14
-expect-min_ident_chars	clients/app/src/scene/shape.rs	10
-expect-min_ident_chars	clients/app/src/scene/shape/tests.rs	1
-expect-min_ident_chars	clients/app/src/scene/tests.rs	1
 expect-min_ident_chars	clients/app/src/settings/tests.rs	1
 expect-min_ident_chars	clients/app/src/theme/brand_colours.rs	1
 expect-min_ident_chars	clients/app/src/theme/colour_model/tests.rs	1
