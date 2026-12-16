@@ -521,6 +521,21 @@ fn stamp(cfg: &mut Config, global_cfg: &mut Config, source: &KeySource) {
 /// is for the one that neither answers nor refuses.
 pub const HEADLESS_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
 
+/// Why the keys could not be fetched at all: the thread that asks the
+/// keyring did not start, or stopped without an answer.
+#[derive(Debug, thiserror::Error)]
+pub enum KeyBootError {
+    /// The OS would not start [`prepare_off_thread`]'s thread.
+    #[error("could not start the key boot thread: {error}")]
+    BootThread { error: std::io::Error },
+    /// The OS would not start [`hydrate_pair_off_thread`]'s thread.
+    #[error("could not start the key thread: {error}")]
+    KeyThread { error: std::io::Error },
+    /// The thread ended without sending the configs back.
+    #[error("fetching provider keys failed unexpectedly")]
+    Stopped,
+}
+
 /// [`prepare`] on its own OS thread (not the runtime's blocking pool, whose
 /// shutdown waits for it: a keyring call that never returns must not keep the
 /// process alive), for `wait` at most when given. Past the limit the configs
@@ -534,7 +549,7 @@ pub async fn prepare_off_thread(
     source: KeySource,
     ignored: &[IgnoredApiKeys],
     wait: Option<std::time::Duration>,
-) -> Result<(Config, Config, Vec<String>), String> {
+) -> Result<(Config, Config, Vec<String>), KeyBootError> {
     let mut notices: Vec<String> = source.warnings.clone();
     notices.extend(ignored_key_notices(ignored));
     let fallback = wait.map(|_| (cfg.clone(), global_cfg.clone()));
@@ -550,19 +565,18 @@ pub async fn prepare_off_thread(
             prepare(&mut cfg, &mut global_cfg, &source);
             let _ = reply.send((cfg, global_cfg));
         })
-        .map_err(|error| format!("could not start the key boot thread: {error}"))?;
-    let stopped = || "fetching provider keys failed unexpectedly".to_string();
+        .map_err(|error| KeyBootError::BootThread { error })?;
     let Some(limit) = wait else {
-        let (cfg, global_cfg) = result.await.map_err(|_| stopped())?;
+        let (cfg, global_cfg) = result.await.map_err(|_| KeyBootError::Stopped)?;
         notices.extend(withheld_key_notices(&cfg, &global_cfg, None));
         return Ok((cfg, global_cfg, notices));
     };
     if let Ok(outcome) = tokio::time::timeout(limit, result).await {
-        let (cfg, global_cfg) = outcome.map_err(|_| stopped())?;
+        let (cfg, global_cfg) = outcome.map_err(|_| KeyBootError::Stopped)?;
         notices.extend(withheld_key_notices(&cfg, &global_cfg, None));
         return Ok((cfg, global_cfg, notices));
     }
-    let (mut cfg, mut global_cfg) = fallback.ok_or_else(stopped)?;
+    let (mut cfg, mut global_cfg) = fallback.ok_or(KeyBootError::Stopped)?;
     for config in [&mut cfg, &mut global_cfg] {
         config.set_keys_in_force(in_force);
         config.set_keyring_unavailable(true);
@@ -590,7 +604,7 @@ pub async fn hydrate_pair_off_thread(
     global_cfg: Config,
     source: KeySource,
     wait: std::time::Duration,
-) -> Result<(Config, Config), String> {
+) -> Result<(Config, Config), KeyBootError> {
     let fallback = (cfg.clone(), global_cfg.clone());
     let in_force = source.in_force();
     let (reply, result) = tokio::sync::oneshot::channel();
@@ -601,9 +615,9 @@ pub async fn hydrate_pair_off_thread(
             prepare(&mut cfg, &mut global_cfg, &source);
             let _ = reply.send((cfg, global_cfg));
         })
-        .map_err(|error| format!("could not start the key thread: {error}"))?;
+        .map_err(|error| KeyBootError::KeyThread { error })?;
     if let Ok(outcome) = tokio::time::timeout(wait, result).await {
-        return outcome.map_err(|_| "fetching provider keys failed unexpectedly".to_string());
+        return outcome.map_err(|_| KeyBootError::Stopped);
     }
     let (mut cfg, mut global_cfg) = fallback;
     for config in [&mut cfg, &mut global_cfg] {

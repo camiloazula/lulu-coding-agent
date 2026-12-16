@@ -24,7 +24,9 @@ pub(crate) async fn ask(
     session_id: String,
     question: String,
 ) -> Result<String, String> {
-    agent::aside::ask(side_agent(&cfg), model, memory, &session_id, &question).await
+    agent::aside::ask(side_agent(&cfg), model, memory, &session_id, &question)
+        .await
+        .map_err(|error| error.to_string())
 }
 
 #[cfg(test)]

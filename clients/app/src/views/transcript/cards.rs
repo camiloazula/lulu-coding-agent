@@ -493,7 +493,7 @@ impl SessionView {
         });
         cx.spawn(async move |this, cx| {
             let result = match answered.await {
-                Ok(result) => result,
+                Ok(result) => result.map_err(|error| error.to_string()),
                 Err(failed) => Err(failed.to_string()),
             };
             let _ = this.update(cx, |session_view, cx| {

@@ -21,7 +21,10 @@ use std::sync::Arc;
 
 use capabilities_core::{MemoryError, SessionMemory};
 
-use crate::{Agent, AgentBuilder, AgentBundle, Config, Message, ModelRef, RunEnd, RunRequest};
+use crate::{
+    Agent, AgentBuilder, AgentBundle, BundleBuildError, Config, Message, ModelRef, RunEnd,
+    RunError, RunRequest, TurnIncomplete,
+};
 
 mod card;
 
@@ -88,15 +91,41 @@ fn aside_config(cfg: &Config) -> Config {
     }
 }
 
+/// Why an aside has no answer. The words are what its card says.
+#[derive(Debug, thiserror::Error)]
+pub enum AsideError {
+    /// No model is selected to ask.
+    #[error("No model is selected. Choose one with /model.")]
+    NoModel,
+    /// The conversation saved under the session could not be read.
+    #[error("The conversation could not be read: {error}")]
+    Transcript { error: MemoryError },
+    /// The side agent could not be assembled.
+    #[error("The aside's agent could not be built: {error}")]
+    Build { error: BundleBuildError },
+    /// The run failed.
+    #[error("The aside could not be answered: {error}")]
+    Run { error: RunError },
+    /// The model answered with nothing.
+    #[error("The model gave no answer.")]
+    NoAnswer,
+    /// The run stopped before an answer, in the notice a turn's would get.
+    #[error("{}", .0.notice())]
+    Incomplete(TurnIncomplete),
+    /// The model called a tool, and the side agent has none.
+    #[error("The model tried to call a tool instead of answering.")]
+    ToolCall,
+}
+
 /// The side agent for one aside on `model`, from `side` ([`builder`] with
 /// the client's capabilities).
 ///
 /// # Errors
 /// The bundle cannot be assembled (a provider the config does not describe).
-pub fn side_agent(side: AgentBuilder, model: ModelRef) -> Result<AgentBundle, String> {
+pub fn side_agent(side: AgentBuilder, model: ModelRef) -> Result<AgentBundle, AsideError> {
     side.model(model)
         .build()
-        .map_err(|error| format!("The aside's agent could not be built: {error}"))
+        .map_err(|error| AsideError::Build { error })
 }
 
 /// Ask `question` of `bundle` over `history`, and shut the agent down.
@@ -107,7 +136,7 @@ pub async fn answer(
     bundle: &AgentBundle,
     history: &[Message],
     question: &str,
-) -> Result<String, String> {
+) -> Result<String, AsideError> {
     let run = bundle
         .runner
         .run_request(
@@ -116,21 +145,19 @@ pub async fn answer(
         )
         .await;
     bundle.shutdown(crate::ShutdownBoundary::Aside).await;
-    let run = run.map_err(|error| format!("The aside could not be answered: {error}"))?;
+    let run = run.map_err(|error| AsideError::Run { error })?;
     match run.end {
         RunEnd::Output(text) => {
             let text = text.trim();
             if text.is_empty() {
-                Err("The model gave no answer.".to_string())
+                Err(AsideError::NoAnswer)
             } else {
                 Ok(text.to_string())
             }
         }
-        RunEnd::Incomplete(ending) => Err(ending.notice()),
+        RunEnd::Incomplete(ending) => Err(AsideError::Incomplete(ending)),
         // There are no tools to defer on.
-        RunEnd::Deferred(_) => {
-            Err("The model tried to call a tool instead of answering.".to_string())
-        }
+        RunEnd::Deferred(_) => Err(AsideError::ToolCall),
     }
 }
 
@@ -145,9 +172,9 @@ pub async fn ask(
     memory: Arc<dyn SessionMemory>,
     session_id: &str,
     question: &str,
-) -> Result<String, String> {
+) -> Result<String, AsideError> {
     let Some(model) = model else {
-        return Err("No model is selected. Choose one with /model.".to_string());
+        return Err(AsideError::NoModel);
     };
     let history = if session_id.is_empty() {
         Vec::new()
@@ -155,7 +182,7 @@ pub async fn ask(
         match memory.load_transcript(session_id).await {
             Ok(history) => history,
             Err(MemoryError::NotFound(_)) => Vec::new(),
-            Err(error) => return Err(format!("The conversation could not be read: {error}")),
+            Err(error) => return Err(AsideError::Transcript { error }),
         }
     };
     let bundle = side_agent(side, model)?;

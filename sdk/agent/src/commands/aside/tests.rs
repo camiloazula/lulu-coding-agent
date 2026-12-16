@@ -104,7 +104,7 @@ async fn an_aside_asks_with_its_own_prompt_no_tools_and_the_history() {
 
     let answer = answer(&bundle, &history, "what does --no-verify do?").await;
 
-    assert_eq!(answer, Ok("It skips the hooks.".to_string()));
+    assert_eq!(answer.unwrap(), "It skips the hooks.");
     let request = last_request(&requests);
     assert!(request.tools.is_empty(), "no tools");
     let system = request.messages.first().expect("a system message");
@@ -268,7 +268,7 @@ async fn a_conversation_over_the_window_is_refused_before_the_model() {
 
     let answer = answer(&bundle, &history, "what?").await;
 
-    let error = answer.expect_err("refused");
+    let error = answer.expect_err("refused").to_string();
     assert!(error.contains("context full"), "{error}");
     assert!(requests.lock().recover_poisoned().is_empty());
 }
@@ -279,8 +279,8 @@ async fn an_empty_answer_is_an_error() {
     let bundle = scripted_agent(model);
 
     assert_eq!(
-        answer(&bundle, &[], "?").await,
-        Err("The model gave no answer.".to_string())
+        answer(&bundle, &[], "?").await.unwrap_err().to_string(),
+        "The model gave no answer."
     );
 }
 
@@ -341,8 +341,8 @@ async fn ask_refuses_without_a_model_and_reads_a_missing_session_as_empty() {
     )
     .await;
     assert_eq!(
-        refused,
-        Err("No model is selected. Choose one with /model.".to_string())
+        refused.unwrap_err().to_string(),
+        "No model is selected. Choose one with /model."
     );
 
     // An id nothing was saved under is an empty conversation; the
@@ -355,7 +355,7 @@ async fn ask_refuses_without_a_model_and_reads_a_missing_session_as_empty() {
         "why?",
     )
     .await;
-    let error = unsaved.expect_err("no provider is configured");
+    let error = unsaved.expect_err("no provider is configured").to_string();
     assert!(
         error.starts_with("The aside could not be answered:"),
         "{error}"

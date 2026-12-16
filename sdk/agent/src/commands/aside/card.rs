@@ -84,14 +84,15 @@ impl Asides {
 
     /// Record the reply to aside `id`, whether the card changed. A reply to
     /// a card that is gone (it was dismissed, or another aside replaced it)
-    /// is dropped.
-    pub fn settle(&mut self, id: u64, result: Result<String, String>) -> bool {
+    /// is dropped. A failure becomes the card's words here: an
+    /// [`AsideError`](super::AsideError), or what kept the client from asking.
+    pub fn settle<E: std::fmt::Display>(&mut self, id: u64, result: Result<String, E>) -> bool {
         let Some(card) = self.card.as_mut().filter(|card| card.id == id) else {
             return false;
         };
         card.status = match result {
             Ok(answer) => AsideStatus::Answered(answer),
-            Err(reason) => AsideStatus::Failed(reason),
+            Err(reason) => AsideStatus::Failed(reason.to_string()),
         };
         true
     }
@@ -125,6 +126,7 @@ impl Asides {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::aside::AsideError;
 
     fn status(asides: &Asides) -> Option<AsideStatus> {
         asides.card().map(|card| card.status.clone())
@@ -136,7 +138,7 @@ mod tests {
         let id = asides.open("what is a hook?");
         assert_eq!(status(&asides), Some(AsideStatus::Waiting));
 
-        assert!(asides.settle(id, Ok("A script git runs.".to_string())));
+        assert!(asides.settle(id, Ok::<_, AsideError>("A script git runs.".to_string())));
 
         assert_eq!(
             status(&asides),
@@ -168,11 +170,11 @@ mod tests {
         let second = asides.open("second?");
         assert_ne!(first, second);
 
-        assert!(!asides.settle(first, Ok("late".to_string())));
+        assert!(!asides.settle(first, Ok::<_, AsideError>("late".to_string())));
         assert_eq!(status(&asides), Some(AsideStatus::Waiting));
 
         asides.dismiss();
-        assert!(!asides.settle(second, Ok("later".to_string())));
+        assert!(!asides.settle(second, Ok::<_, AsideError>("later".to_string())));
         assert!(!asides.is_open(), "nothing reopens a dismissed card");
     }
 
@@ -187,7 +189,7 @@ mod tests {
         assert!(asides.is_open(), "nothing to keep yet");
 
         let id = asides.open("why?");
-        asides.settle(id, Ok("Because.".to_string()));
+        asides.settle(id, Ok::<_, AsideError>("Because.".to_string()));
         let kept = asides.keep();
 
         assert!(!asides.is_open());

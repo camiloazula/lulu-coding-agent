@@ -40,7 +40,7 @@ pub(crate) async fn run(
         agent::boot_keys::HEADLESS_WAIT,
     )
     .await
-    .map_err(|error| anyhow!(error))?;
+    .map_err(|error| anyhow!(error.to_string()))?;
     let reference = model.or_else(|| cfg.model.clone()).ok_or_else(|| {
         anyhow!("no model to check: pass -m provider:model or set `model` in config")
     })?;

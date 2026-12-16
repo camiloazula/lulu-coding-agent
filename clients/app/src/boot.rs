@@ -181,7 +181,7 @@ async fn boot_from(
     let (cfg, global_cfg, key_notices) =
         agent::boot_keys::prepare_off_thread(cfg, global_cfg, keys, &ignored, None)
             .await
-            .map_err(|error| anyhow::anyhow!(error))?;
+            .map_err(|error| anyhow::anyhow!(error.to_string()))?;
     let facts = StartFacts {
         // The workspace's project file, not the working directory's.
         folder: workspace.clone(),
