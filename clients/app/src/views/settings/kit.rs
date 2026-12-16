@@ -987,7 +987,7 @@ pub fn page_with(
         .size_full()
         .px(px(space::XL + space::XS))
         .py(px(space::XL))
-        .gap(px(space::L))
+        .gap(px(space::LARGE))
         .overflow_y_scroll()
         .track_scroll(scroll)
         .child(header)

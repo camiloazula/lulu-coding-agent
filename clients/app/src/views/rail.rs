@@ -63,7 +63,7 @@ pub const WINDOW: usize = 41;
 
 /// How far a transcript row's hover tint, and the rule of an opened work,
 /// reach past the row's words: what the rail's zone at rest keeps clear of.
-pub const ROW_REACH: f32 = space::S;
+pub const ROW_REACH: f32 = space::SMALL;
 
 /// The rail's sizes at one text size: each from the chrome's letter (13 px
 /// at the default size) or the space scale, so the rail grows with the text.
@@ -111,8 +111,8 @@ impl RailMetrics {
             reach_hover: scaled(32.),
             pitch: scaled(12.),
             floor: scaled(8.),
-            pad: space::S,
-            reserve: space::M + space::control(size) + space::S,
+            pad: space::SMALL,
+            reserve: space::MEDIUM + space::control(size) + space::SMALL,
             right: Scrollbar::width().as_f32() + space::XS,
             caption_w: geometry::TraceMetrics::letters(21., size),
         }
@@ -139,7 +139,7 @@ impl RailMetrics {
     /// plane places its content clear of when the rail is drawn.
     #[must_use]
     pub fn room(&self) -> f32 {
-        self.right + self.ground_w() + space::S
+        self.right + self.ground_w() + space::SMALL
     }
 
     /// The transcript's rows' right margin, from the column's right edge:
@@ -430,7 +430,7 @@ impl Ink {
 #[must_use]
 pub fn caption_h(message: bool, size: TextSize) -> f32 {
     let lines = if message { CAPTION_LINES } else { 1 };
-    2. * space::M
+    2. * space::MEDIUM
         + 2.
         + lines as f32 * TextRole::Ui.line_at(size)
         + space::XS
@@ -1119,7 +1119,7 @@ fn caption(
     let foot = h_flex()
         .min_w_0()
         .justify_between()
-        .gap(px(space::M))
+        .gap(px(space::MEDIUM))
         .slot(TextRole::Meta, tokens)
         .text_color(tokens.muted)
         .child(

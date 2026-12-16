@@ -86,7 +86,7 @@ fn lane(track: Track, lanes: &Lanes, look: &PlaneLook) -> AnyElement {
     });
     h_flex()
         .h(px(metrics.lane_h))
-        .gap(px(space::S))
+        .gap(px(space::SMALL))
         .items_center()
         .child(
             div()
@@ -149,9 +149,9 @@ pub(super) fn frame(
         .child(
             div()
                 .absolute()
-                .top(px(space::S))
-                .left(px(space::M))
-                .max_w(px((placed.rect.width - 2. * space::M).max(0.)))
+                .top(px(space::SMALL))
+                .left(px(space::MEDIUM))
+                .max_w(px((placed.rect.width - 2. * space::MEDIUM).max(0.)))
                 .slot(TextRole::Meta, tokens)
                 .text_color(tokens.muted)
                 .truncate()
@@ -161,7 +161,7 @@ pub(super) fn frame(
             v_flex()
                 .absolute()
                 .top(px(metrics.frame_top))
-                .left(px(space::M))
+                .left(px(space::MEDIUM))
                 .gap(px(metrics.lane_gap))
                 .children(Track::ALL.map(|track| lane(track, &lanes, look))),
         )
@@ -235,7 +235,8 @@ mod tests {
             let m = TraceMetrics::at(Zoom::Far, size);
             let rows = m.frame_top + 4. * m.lane_h + 3. * m.lane_gap;
             assert!(rows < m.far_h, "{size:?}: {rows} in {}", m.far_h);
-            let across = space::M + m.lane_label_w + space::S + m.track_w() + space::M;
+            let across =
+                space::MEDIUM + m.lane_label_w + space::SMALL + m.track_w() + space::MEDIUM;
             assert!((across - m.far_w).abs() < 0.5, "{size:?}");
             assert!(m.track_h <= m.lane_h);
         }

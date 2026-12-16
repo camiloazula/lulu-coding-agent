@@ -300,8 +300,8 @@ pub(super) fn content(
     div()
         .flex_1()
         .min_h_0()
-        .px(px(space::L))
-        .py(px(space::L))
+        .px(px(space::LARGE))
+        .py(px(space::LARGE))
         .child(
             // The box holds still: the content scrolls inside it, under a
             // scrollbar that shows it does, and its copy button stays in
@@ -335,7 +335,7 @@ pub(super) fn content(
                             .aria_label("Copy the content")
                             .absolute()
                             .top(px(space::XS + 2.))
-                            .right(px(space::S + 4.))
+                            .right(px(space::SMALL + 4.))
                             .flex()
                             .items_center()
                             .justify_center()
@@ -394,7 +394,7 @@ fn fold_head(
         .aria_expanded(open)
         .min_w_0()
         .min_h(px(row_height(tokens.size)))
-        .gap(px(space::S))
+        .gap(px(space::SMALL))
         .items_center()
         .mx(px(-space::XS))
         .px(px(space::XS))
@@ -450,7 +450,7 @@ fn group_head(
         .aria_label(row.text.clone())
         .min_h(px(row_height(tokens.size)))
         .items_center()
-        .when(row_index > 0, |head| head.mt(px(space::S)))
+        .when(row_index > 0, |head| head.mt(px(space::SMALL)))
         .child(
             div()
                 .flex_1()
@@ -573,11 +573,11 @@ fn job_links(
             .id("pane-job")
             .test_support()
             .flex_none()
-            .px(px(space::L - space::S))
+            .px(px(space::LARGE - space::SMALL))
             .pt(px(space::XS))
             .child(
                 div()
-                    .px(px(space::S))
+                    .px(px(space::SMALL))
                     .slot(TextRole::Meta, tokens)
                     .strong()
                     .text_color(tokens.muted)
@@ -591,7 +591,7 @@ fn job_links(
             .when(more > 0, |section| {
                 section.child(
                     div()
-                        .px(px(space::S))
+                        .px(px(space::SMALL))
                         .slot(TextRole::Meta, tokens)
                         .text_color(tokens.hint)
                         .child(format!("+{more} more")),

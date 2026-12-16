@@ -70,12 +70,12 @@ fn the_gutter_and_the_room_are_what_they_were() {
         let grown = (32. * letter).round();
         assert_eq!(
             m.gutter(),
-            right + reach + space::XS + space::S + ROW_REACH,
+            right + reach + space::XS + space::SMALL + ROW_REACH,
             "{px} px text: the gutter"
         );
         assert_eq!(
             m.room(),
-            right + grown + 2. * space::S + space::S,
+            right + grown + 2. * space::SMALL + space::SMALL,
             "{px} px: the room"
         );
     }

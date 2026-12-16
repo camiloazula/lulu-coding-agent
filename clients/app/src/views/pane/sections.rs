@@ -140,7 +140,7 @@ pub(super) fn section(
         .flex_none()
         .gap(px(space::XS))
         .items_center()
-        .px(px(space::L - space::XS))
+        .px(px(space::LARGE - space::XS))
         .py(px(space::XS))
         .cursor_pointer()
         .hover(move |row| row.bg(raised))
@@ -242,8 +242,8 @@ pub(super) fn list(
         .aria_value(SharedString::from(fact.items.join("\n")))
         .flex_none()
         .gap(px(2.))
-        .px(px(space::L))
-        .pb(px(space::M))
+        .px(px(space::LARGE))
+        .pb(px(space::MEDIUM))
         .slot(TextRole::Meta, tokens);
     for group in &groups {
         if left == 0 {
@@ -252,7 +252,7 @@ pub(super) fn list(
         if !group.prefix.is_empty() {
             body = body.child(
                 h_flex()
-                    .gap(px(space::S))
+                    .gap(px(space::SMALL))
                     .items_center()
                     .pt(px(space::XS))
                     .child(

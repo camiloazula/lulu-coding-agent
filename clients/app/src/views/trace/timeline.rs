@@ -694,7 +694,7 @@ pub(super) fn render(
                 .trace
                 .placing
                 .seen()
-                .map_or(0., |view| view.width - label_w - 3. * space::M)
+                .map_or(0., |view| view.width - label_w - 3. * space::MEDIUM)
         },
         |(_, width)| width,
     );
@@ -1120,9 +1120,9 @@ pub(super) fn render(
             })
             .flex_none()
             .w_full()
-            .px(px(space::M))
-            .pt(px(space::S))
-            .pb(px(space::M))
+            .px(px(space::MEDIUM))
+            .pt(px(space::SMALL))
+            .pb(px(space::MEDIUM))
             .gap(px(space::XS))
             .bg(tokens.bg)
             .border_b_1()
@@ -1130,7 +1130,7 @@ pub(super) fn render(
             .slot(TextRole::Meta, &tokens)
             .child(
                 h_flex()
-                    .gap(px(space::M))
+                    .gap(px(space::MEDIUM))
                     .child(div().flex_none().w(px(label_w)))
                     .child(
                         div()
@@ -1144,7 +1144,7 @@ pub(super) fn render(
             )
             .child(
                 h_flex()
-                    .gap(px(space::M))
+                    .gap(px(space::MEDIUM))
                     .items_start()
                     .child(labels)
                     .child(track),

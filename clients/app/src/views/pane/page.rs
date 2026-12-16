@@ -433,7 +433,7 @@ fn fact(
     };
     h_flex()
         .min_w_0()
-        .gap(px(space::S))
+        .gap(px(space::SMALL))
         .items_start()
         .child(
             div()
@@ -488,7 +488,7 @@ fn names_width(tokens: &Tokens) -> f32 {
 pub(in crate::views) fn kind_word(kind: TraceNodeKind, word: &str, tokens: &Tokens) -> AnyElement {
     h_flex()
         .flex_none()
-        .gap(px(space::S))
+        .gap(px(space::SMALL))
         .items_center()
         .child(crate::views::trace::tile(
             kind,
@@ -523,7 +523,7 @@ pub(in crate::views) struct FactsLayout {
 }
 
 /// The room between a fact's name and its value, and after its value.
-const FACT_GAP: f32 = space::S;
+const FACT_GAP: f32 = space::SMALL;
 
 impl FactsLayout {
     pub(in crate::views) fn of(facts: &[Fact], room: f32, width: impl Fn(&str) -> f32) -> Self {
@@ -626,7 +626,7 @@ fn facts_block(
     cx: &App,
 ) -> AnyElement {
     // The pane's padding at each side and its rule at the left.
-    let room = width - 2. * space::L - 1.;
+    let room = width - 2. * space::LARGE - 1.;
     let layout = FactsLayout::of(facts, room, |text| {
         text_width(text, TextRole::Meta, tokens, window, cx)
     });
@@ -642,8 +642,8 @@ fn facts_block(
                 .join(present::FACT_SEPARATOR),
         ))
         .flex_none()
-        .px(px(space::L))
-        .pb(px(space::M))
+        .px(px(space::LARGE))
+        .pb(px(space::MEDIUM))
         .child(
             div()
                 .flex()
@@ -692,13 +692,13 @@ fn shares(shares: &[Share], tokens: &Tokens) -> AnyElement {
         .test_support()
         .flex_none()
         .gap(px(space::XS))
-        .px(px(space::L))
-        .pb(px(space::M))
+        .px(px(space::LARGE))
+        .pb(px(space::MEDIUM))
         .slot(TextRole::Meta, tokens)
         .children(shares.iter().map(|share| {
             let filled = f32::from(share.percent) / 100.;
             h_flex()
-                .gap(px(space::S))
+                .gap(px(space::SMALL))
                 .items_center()
                 .child(
                     div()
@@ -711,7 +711,7 @@ fn shares(shares: &[Share], tokens: &Tokens) -> AnyElement {
                 .child(
                     div()
                         .flex_1()
-                        .h(px(space::S))
+                        .h(px(space::SMALL))
                         .rounded(px(2.))
                         .bg(tokens.raised)
                         .child(
@@ -793,8 +793,8 @@ fn calls(
         .flex_1()
         .min_h_0()
         .overflow_y_scroll()
-        .px(px(space::L))
-        .py(px(space::M))
+        .px(px(space::LARGE))
+        .py(px(space::MEDIUM))
         .gap(px(space::XS))
         .child(
             div()
@@ -826,9 +826,9 @@ pub(super) fn call_row(
         .test_support()
         .aria_label(SharedString::from(format!("{}: {}", row.word, row.title)))
         .flex_none()
-        .gap(px(space::S))
+        .gap(px(space::SMALL))
         .items_center()
-        .px(px(space::S))
+        .px(px(space::SMALL))
         .py(px(space::XS))
         .rounded(px(6.))
         .cursor_pointer()
@@ -891,7 +891,7 @@ fn views_bar(
         .aria_value(SharedString::from(shown.words()))
         .flex_none()
         .gap(px(space::XS))
-        .px(px(space::L))
+        .px(px(space::LARGE))
         .border_b_1()
         .border_color(tokens.line)
         .slot(TextRole::Meta, &tokens)
@@ -904,7 +904,7 @@ fn views_bar(
                 .aria_label(SharedString::from(tab.words()))
                 .aria_selected(on)
                 .flex_none()
-                .px(px(space::S))
+                .px(px(space::SMALL))
                 .py(px(space::XS))
                 .mb(px(-1.))
                 .cursor_pointer()
@@ -934,8 +934,8 @@ fn sent_part(sent: &SentWith, tokens: &Tokens, cx: &mut Context<SessionView>) ->
         .test_support()
         .flex_none()
         .gap(px(space::XS))
-        .px(px(space::L))
-        .pb(px(space::M))
+        .px(px(space::LARGE))
+        .pb(px(space::MEDIUM))
         .slot(TextRole::Meta, tokens)
         .children(sent.pieces.iter().enumerate().map(|(at, piece)| {
             let row = h_flex()
@@ -943,7 +943,7 @@ fn sent_part(sent: &SentWith, tokens: &Tokens, cx: &mut Context<SessionView>) ->
                 .test_support()
                 .aria_label(SharedString::from(piece.name))
                 .aria_value(SharedString::from(piece.words.clone()))
-                .gap(px(space::S))
+                .gap(px(space::SMALL))
                 .items_start()
                 .rounded(px(4.))
                 .child(
@@ -978,7 +978,7 @@ fn sent_part(sent: &SentWith, tokens: &Tokens, cx: &mut Context<SessionView>) ->
         }))
         .children(sent.facts.iter().enumerate().map(|(at, fact)| {
             h_flex()
-                .gap(px(space::S))
+                .gap(px(space::SMALL))
                 .items_start()
                 .child(
                     div()
