@@ -227,6 +227,37 @@ fn clicks(
     assert_eq!(cx.update(|cx| ws.read(cx).queued_messages().len()), 0);
 }
 
+/// The `chunk`th fifty of the 2000 steps: an edit, a run and two reads, over
+/// and over.
+fn fifty_steps(chunk: usize) -> Vec<AgentEvent> {
+    let mut events = Vec::new();
+    for n in 0..50 {
+        let id = format!("s{chunk}-{n}");
+        let at = chunk * 50 + n;
+        match at % 4 {
+            0 => {
+                events.push(edit(&id, &format!("src/module_{}.rs", at / 4)));
+                events.push(edit_end(
+                    &id,
+                    &format!("src/module_{}.rs", at / 4),
+                    &"let a = 1;\n".repeat(120),
+                    &"let a = 2;\n".repeat(120),
+                ));
+            }
+            1 => {
+                events.push(run(&id, &format!("cargo test module_{at}")));
+                events.push(run_end(&id));
+            }
+            _ => {
+                events.push(read(&id, &format!("src/module_{}.rs", at / 4)));
+                events.push(read_end(&id, 120));
+                // A read between two others would fold; keep them apart.
+            }
+        }
+    }
+    events
+}
+
 /// Two thousand steps in one turn: the list holds them as rows, draws the
 /// few in view, and a frame costs about the same at the top, the middle and
 /// the end. What it measures is written to stderr.
@@ -240,31 +271,7 @@ pub(crate) fn two_thousand_steps(mut cx: HeadlessAppContext, out: &Path, dark: b
     cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn("run the whole suite", cx)));
     let build = Instant::now();
     for chunk in 0..40 {
-        let mut events = Vec::new();
-        for n in 0..50 {
-            let id = format!("s{chunk}-{n}");
-            let at = chunk * 50 + n;
-            match at % 4 {
-                0 => {
-                    events.push(edit(&id, &format!("src/module_{}.rs", at / 4)));
-                    events.push(edit_end(
-                        &id,
-                        &format!("src/module_{}.rs", at / 4),
-                        &"let a = 1;\n".repeat(120),
-                        &"let a = 2;\n".repeat(120),
-                    ));
-                }
-                1 => {
-                    events.push(run(&id, &format!("cargo test module_{at}")));
-                    events.push(run_end(&id));
-                }
-                _ => {
-                    events.push(read(&id, &format!("src/module_{}.rs", at / 4)));
-                    events.push(read_end(&id, 120));
-                    // A read between two others would fold; keep them apart.
-                }
-            }
-        }
+        let events = fifty_steps(chunk);
         cx.update(|cx| ws.update(cx, |ws, cx| ws.apply_events(events, cx)));
     }
     eprintln!("2000 steps applied in {:?}", build.elapsed());

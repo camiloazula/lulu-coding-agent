@@ -296,6 +296,14 @@ fn same_ids_after() -> Vec<Beat> {
     ]
 }
 
+/// The calls on a walk, in its order.
+fn calls_on(walk: &[WalkStop]) -> Vec<StepKey> {
+    walk.iter()
+        .map(StepKey::of_stop)
+        .filter(|key| matches!(key, StepKey::Call(_)))
+        .collect()
+}
+
 /// A call is one call: two turns that give their calls the
 /// same ids. A press on each turn's call, the pane's previous and next, the
 /// walk and a step opened from the conversation each land on that turn's
@@ -390,13 +398,8 @@ pub(crate) fn a_call_is_one_call_across_turns(mut cx: HeadlessAppContext) {
     assert_eq!(one_selection(&mut cx, &ws).turn, 0, "the first turn's");
     // The walk holds each call once.
     let walk = cx.update(|cx| ws.read(cx).conversation.trace().walk());
-    let calls: Vec<StepKey> = walk
-        .iter()
-        .map(StepKey::of_stop)
-        .filter(|key| matches!(key, StepKey::Call(_)))
-        .collect();
     assert_eq!(
-        calls,
+        calls_on(&walk),
         [
             call_key(0, "call_0"),
             call_key(0, "call_1"),

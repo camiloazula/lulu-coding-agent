@@ -843,7 +843,7 @@ short-name	clients/app/tests/screenshots/commands/project_and_archive.rs	28
 short-name	clients/app/tests/screenshots/commands/status_and_copy.rs	26
 short-name	clients/app/tests/screenshots/composer.rs	4
 short-name	clients/app/tests/screenshots/composer/popovers.rs	15
-short-name	clients/app/tests/screenshots/composer/tray.rs	58
+short-name	clients/app/tests/screenshots/composer/tray.rs	54
 short-name	clients/app/tests/screenshots/context.rs	5
 short-name	clients/app/tests/screenshots/files.rs	81
 short-name	clients/app/tests/screenshots/kept.rs	22
