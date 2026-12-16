@@ -232,12 +232,9 @@ fn load(root: &RootSpec, dir: &Path, name: &str, data_root: &Path) -> Discovered
     let mcp_file = match locate(&dir.join("mcp.json")) {
         Location::Missing => None,
         Location::File(path) => match read_component(base, &plugin_relative.join("mcp.json"))
-            .map_err(|error| format!("mcp.json cannot be read: {error}"))
-            .and_then(|bytes| {
-                mcp::check(&bytes)
-                    .map(|()| bytes)
-                    .map_err(|error| error.to_string())
-            }) {
+            .map_err(|error| mcp::McpFileError::Unreadable { error })
+            .and_then(|bytes| mcp::check(&bytes).map(|()| bytes))
+        {
             Ok(bytes) => {
                 let loaded = mcp::servers(&bytes, name, dir, &data_root.join(name));
                 for why in loaded.skipped {
@@ -252,7 +249,7 @@ fn load(root: &RootSpec, dir: &Path, name: &str, data_root: &Path) -> Discovered
                 Some(path)
             }
             Err(why) => {
-                findings.push(type_invalid(Component::Mcp, &why));
+                findings.push(type_invalid(Component::Mcp, &why.to_string()));
                 None
             }
         },

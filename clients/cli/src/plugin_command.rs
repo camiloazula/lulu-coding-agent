@@ -402,18 +402,20 @@ fn remove(
     // switched off or pinned leaves the file alone. The folder is gone, so
     // this runs even when its data could not go.
     let mut global = agent::config::load_global_config();
-    let saved = install::apply_removal_changes(&removed.changes, &mut global, |config| {
-        agent::config::save_user_config(config).map_err(|error| error.to_string())
-    });
+    let saved = install::apply_removal_changes(
+        &removed.changes,
+        &mut global,
+        agent::config::save_user_config,
+    );
     say(out, &shown(&removed.words));
     let mut code = 0;
     if let Some(message) = &removed.data_error {
         code = refuse(err, &format!("the folder is gone, but {message}"));
     }
-    if let Err(message) = saved {
+    if let Err(error) = saved {
         code = refuse(
             err,
-            &format!("the folder is gone but the config could not be updated: {message}"),
+            &format!("the folder is gone but the config could not be updated: {error}"),
         );
     }
     code
