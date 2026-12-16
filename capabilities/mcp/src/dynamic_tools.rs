@@ -52,7 +52,6 @@ pub(super) fn discovered_tool(
 /// a minimal description (the property's `title`, else its name) — better for the
 /// model than an empty one, and it keeps a param-less server from crashing the
 /// agent build.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn backfill_param_descriptions(schema: &mut Value) {
     let Some(props) = schema.get_mut("properties").and_then(Value::as_object_mut) else {
         return;
@@ -64,14 +63,14 @@ fn backfill_param_descriptions(schema: &mut Value) {
         let has_desc = obj
             .get("description")
             .and_then(Value::as_str)
-            .is_some_and(|s| !s.trim().is_empty());
+            .is_some_and(|description| !description.trim().is_empty());
         if has_desc {
             continue;
         }
         let fallback = obj
             .get("title")
             .and_then(Value::as_str)
-            .filter(|s| !s.trim().is_empty())
+            .filter(|title| !title.trim().is_empty())
             .map_or_else(|| name.clone(), str::to_string);
         obj.insert("description".to_string(), Value::String(fallback));
     }

@@ -142,9 +142,8 @@ pub(super) fn has_tool(listed: &[McpTool], reserved: &[ToolAlias], name: &str) -
 /// ` [read-only]`; and, when that holds `: `, the part before the first one
 /// (a line's name).
 pub(super) fn pasted_names(text: &str) -> Vec<String> {
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn clean(text: &str) -> &str {
-        let text = text.trim_matches(|c: char| c.is_whitespace() || c == '`');
+        let text = text.trim_matches(|ch: char| ch.is_whitespace() || ch == '`');
         text.strip_suffix(READ_ONLY_MARK)
             .map_or(text, |rest| clean(rest))
     }
@@ -162,7 +161,6 @@ pub(super) fn pasted_names(text: &str) -> Vec<String> {
 /// canonical tool (`web_search: …`), the name to call, with the contract's
 /// description and schema, never under its own name.
 /// With `only`, the one tool of that name, with its schema.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn server_tools(
     server: &str,
     trusted: bool,
@@ -171,7 +169,10 @@ pub(super) fn server_tools(
     reserved: &[ToolAlias],
     only: Option<&str>,
 ) -> ServerTools {
-    let mine: Vec<&DiscoveredTool> = advertised.iter().filter(|t| t.server == server).collect();
+    let mine: Vec<&DiscoveredTool> = advertised
+        .iter()
+        .filter(|discovered| discovered.server == server)
+        .collect();
     let (mut named, mut via) = (Vec::new(), Vec::new());
     let mut input_schema = None;
     let mut reserved_listed = Vec::new();
@@ -203,8 +204,13 @@ pub(super) fn server_tools(
             }
             continue;
         }
-        let published = mine.iter().find(|t| t.original_name == tool.name.as_ref());
-        let mut line = published.map_or_else(|| tool.name.to_string(), |t| t.exposed_name.clone());
+        let published = mine
+            .iter()
+            .find(|discovered| discovered.original_name == tool.name.as_ref());
+        let mut line = published.map_or_else(
+            || tool.name.to_string(),
+            |discovered| discovered.exposed_name.clone(),
+        );
         let description = tool.description.as_deref().map(one_line);
         if let Some(description) = description.filter(|text| !text.is_empty()) {
             line.push_str(": ");

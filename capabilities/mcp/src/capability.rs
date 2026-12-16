@@ -159,14 +159,13 @@ impl Capability for McpCapability {
         )]
     }
 
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn default_config(&self) -> serde_json::Map<String, Value> {
-        let mut m = serde_json::Map::new();
-        m.insert(
+        let mut defaults = serde_json::Map::new();
+        defaults.insert(
             CONFIG_SERVERS.to_string(),
             Value::Object(serde_json::Map::new()),
         );
-        m
+        defaults
     }
 
     /// A hash of what [`Self::tools`] would return: whether a server is
@@ -725,7 +724,6 @@ impl McpCapability {
         read_only
     )]
     #[tracing::instrument(name = "tool.mcp_list_prompts", skip_all)]
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     async fn list_prompts(
         &self,
         args: ListServerItemsArgs,
@@ -748,7 +746,7 @@ impl McpCapability {
                     let prompts = timeout_call(timeout, peer.list_all_prompts()).await?;
                     out.insert(
                         names.name_of(&id).to_owned(),
-                        serde_json::to_value(prompts).map_err(|e| e.to_string())?,
+                        serde_json::to_value(prompts).map_err(|error| error.to_string())?,
                     );
                 }
                 Ok(out)
@@ -769,7 +767,6 @@ impl McpCapability {
         read_only
     )]
     #[tracing::instrument(name = "tool.mcp_get_prompt", skip_all, fields(mcp.server = %args.server, mcp.prompt = %args.prompt))]
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     async fn get_prompt(&self, args: GetPromptArgs) -> Result<ToolResponse<PromptRender>, String> {
         let capability = self.clone();
         let Resolved {
@@ -791,7 +788,7 @@ impl McpCapability {
                     .await?;
                 let request = GetPromptRequestParams::new(prompt).with_arguments(arguments);
                 let result = timeout_call(timeout, peer.get_prompt(request)).await?;
-                serde_json::to_value(result).map_err(|e| e.to_string())
+                serde_json::to_value(result).map_err(|error| error.to_string())
             },
         )
         .await?;
@@ -801,7 +798,6 @@ impl McpCapability {
     /// The tool for one discovered proxy. It is exempt from the `ToolArgs`/`ToolResult`
     /// derives because its schema comes from the server, not from a Rust type; the
     /// tool is built from `Tool::from_def`, so `#[tool]`'s bounds do not apply.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn dynamic_tool(&self, discovered: DiscoveredTool) -> Tool<CapabilityContext> {
         let this = self.clone();
         let server = discovered.server.clone();
@@ -845,7 +841,7 @@ impl McpCapability {
                 this.invoke_tool(&ctx, &server, &tool_name, args, true)
                     .await
                     .and_then(|value| {
-                        serde_json::to_string_pretty(&value).map_err(|e| e.to_string())
+                        serde_json::to_string_pretty(&value).map_err(|error| error.to_string())
                     })
             }
         });
@@ -1006,22 +1002,25 @@ impl McpCapability {
     /// for the server given and is passed on unchanged, so that the server
     /// answers, never lulu steering the model to another one. With no
     /// `server`, the `mcp__` name says it.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn named_tool(&self, server: Option<&str>, tool: &str) -> NamedTool {
         let names = pasted_names(tool);
         let state = self.state.read().recover_poisoned();
         let published = || state.tools.iter().take(MAX_DYNAMIC_TOOLS);
         for name in &names {
             if let Some(given) = server {
-                if published().any(|p| p.server == given && p.original_name == *name) {
+                if published().any(|discovered| {
+                    discovered.server == given && discovered.original_name == *name
+                }) {
                     return NamedTool {
                         server: Some(given.to_owned()),
                         names: vec![name.clone()],
                     };
                 }
             }
-            let wrapper = published()
-                .find(|p| p.exposed_name == *name && server.is_none_or(|given| given == p.server));
+            let wrapper = published().find(|discovered| {
+                discovered.exposed_name == *name
+                    && server.is_none_or(|given| given == discovered.server)
+            });
             if let Some(wrapper) = wrapper {
                 return NamedTool {
                     server: Some(wrapper.server.clone()),
@@ -1118,7 +1117,6 @@ impl McpCapability {
     }
 
     /// Whether discovery published `server`'s tool called `name`.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn publishes(&self, server: &str, name: &str) -> bool {
         self.state
             .read()
@@ -1126,14 +1124,13 @@ impl McpCapability {
             .tools
             .iter()
             .take(MAX_DYNAMIC_TOOLS)
-            .any(|p| p.server == server && p.original_name == name)
+            .any(|discovered| discovered.server == server && discovered.original_name == name)
     }
 
     /// The tool `mcp_call_tool` sends for the `tool` it was given: the text as
     /// it stands, except that an `mcp__` name of this server's published tool
     /// is that tool's own name. A published tool of the very name wins over an
     /// `mcp__` name; another server's `mcp__` name is a literal.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn called_tool(&self, server: &str, tool: &str) -> String {
         if self.publishes(server, tool) {
             return tool.to_owned();
@@ -1144,8 +1141,11 @@ impl McpCapability {
             .tools
             .iter()
             .take(MAX_DYNAMIC_TOOLS)
-            .find(|p| p.server == server && p.exposed_name == tool)
-            .map_or_else(|| tool.to_owned(), |p| p.original_name.clone())
+            .find(|discovered| discovered.server == server && discovered.exposed_name == tool)
+            .map_or_else(
+                || tool.to_owned(),
+                |discovered| discovered.original_name.clone(),
+            )
     }
 
     /// The tools the server lists, asking it; `None` when it could not be

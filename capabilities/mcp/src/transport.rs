@@ -61,7 +61,6 @@ pub(crate) const SAFE_ENV_PASSTHROUGH: &[&str] = &[
 /// key changed since. `record` makes it the server's status too
 /// ([`ServerKeys::for_spawn`]).
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) async fn connect_client(
     id: &str,
     cfg: &ServerConfig,
@@ -197,7 +196,9 @@ pub(super) async fn connect_client(
             let (transport, stderr) = TokioChildProcess::builder(process)
                 .stderr(Stdio::piped())
                 .spawn()
-                .map_err(|e| format!("failed to start MCP stdio server `{command}`: {e}"))?;
+                .map_err(|error| {
+                    format!("failed to start MCP stdio server `{command}`: {error}")
+                })?;
             drop(stored);
             drop(entered);
             let refusal = Arc::new(std::sync::Mutex::new(None));
@@ -265,7 +266,10 @@ pub(super) async fn connect_client(
                 },
             )?;
             let transport = StreamableHttpClientTransport::from_config(transport_config);
-            let client = handler.serve(transport).await.map_err(|e| e.to_string())?;
+            let client = handler
+                .serve(transport)
+                .await
+                .map_err(|error| error.to_string())?;
             Ok((
                 client,
                 Keyed {
@@ -312,7 +316,6 @@ fn unset(what: &str, name: &str, hint: &str) -> String {
 /// `bearer_token_env` names. A variable that is named and not set (in
 /// `lookup`) fails the connect and says which, so the server's status says so
 /// rather than a bare 401 from a server that was sent no credentials.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn http_transport_config(
     url: &str,
     bearer_token: Option<&str>,
@@ -325,10 +328,10 @@ pub(super) fn http_transport_config(
     for (key, value) in headers {
         let name = key
             .parse()
-            .map_err(|e| format!("invalid MCP HTTP header name `{key}`: {e}"))?;
+            .map_err(|error| format!("invalid MCP HTTP header name `{key}`: {error}"))?;
         let value = value
             .parse()
-            .map_err(|e| format!("invalid MCP HTTP header value for `{key}`: {e}"))?;
+            .map_err(|error| format!("invalid MCP HTTP header value for `{key}`: {error}"))?;
         custom_headers.insert(name, value);
     }
     for (key, source) in headers_from {
@@ -336,10 +339,10 @@ pub(super) fn http_transport_config(
             lookup(source).ok_or_else(|| unset(&format!("header `{key}` env"), source, ""))?;
         let name = key
             .parse()
-            .map_err(|e| format!("invalid MCP HTTP header name `{key}`: {e}"))?;
-        let value = value.parse().map_err(|e| {
+            .map_err(|error| format!("invalid MCP HTTP header name `{key}`: {error}"))?;
+        let value = value.parse().map_err(|error| {
             format!(
-                "invalid MCP HTTP header value for `{key}`, read from {}: {e}",
+                "invalid MCP HTTP header value for `{key}`, read from {}: {error}",
                 if is_variable_name(source) {
                     format!("`{source}`")
                 } else {
@@ -402,7 +405,6 @@ async fn drain_child_stderr(
     }
 }
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) async fn timeout_call<T>(
     timeout: Duration,
     future: impl Future<Output = Result<T, impl std::fmt::Display>>,
@@ -410,23 +412,21 @@ pub(super) async fn timeout_call<T>(
     tokio::time::timeout(timeout, future)
         .await
         .map_err(|_| format!("MCP request timed out after {}s", timeout.as_secs()))?
-        .map_err(|e| e.to_string())
+        .map_err(|error| error.to_string())
 }
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) async fn run_mcp_on_manager<F, Fut, T>(
     manager: Arc<McpServers>,
-    f: F,
+    operation: F,
 ) -> Result<T, String>
 where
     F: FnOnce(Arc<McpServers>, u64) -> Fut + Send + 'static,
     Fut: Future<Output = Result<T, String>> + Send + 'static,
     T: Send + 'static,
 {
-    manager.run_tracked(f).await
+    manager.run_tracked(operation).await
 }
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) async fn refresh_inventory(
     manager: Arc<McpServers>,
     servers: BTreeMap<String, ServerConfig>,
@@ -503,7 +503,9 @@ pub(super) async fn refresh_inventory(
     inventory.tools = dedupe_exposed_tool_names(tools);
     // One owner per name: the plugins capability attached each alias to its
     // owner's server only; in server order, should two ever arrive.
-    inventory.aliases.sort_by(|a, b| a.server.cmp(&b.server));
+    inventory
+        .aliases
+        .sort_by(|first, second| first.server.cmp(&second.server));
     Some(inventory)
 }
 
@@ -517,14 +519,13 @@ struct ServerInventory {
 /// Discovery finishes in any order. A name two servers would share goes to the
 /// one listed first: the user's servers before a plugin's, then by id, so a
 /// plugin can never take a name a server of the user's has.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn order_for_dedupe(
     tools: &mut [DiscoveredTool],
     plugin_ids: &std::collections::HashSet<String>,
 ) {
-    tools.sort_by(|a, b| {
-        (plugin_ids.contains(&a.server), &a.server)
-            .cmp(&(plugin_ids.contains(&b.server), &b.server))
+    tools.sort_by(|first, second| {
+        (plugin_ids.contains(&first.server), &first.server)
+            .cmp(&(plugin_ids.contains(&second.server), &second.server))
     });
 }
 

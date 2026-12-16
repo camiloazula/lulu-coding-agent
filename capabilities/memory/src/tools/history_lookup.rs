@@ -114,7 +114,6 @@ fn missing_value(MissingValue(kind): MissingValue) -> ToolResponse<HistoryLookup
     )
 }
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) fn history_lookup_tool(inner: Arc<MemoryInner>) -> Tool<CapabilityContext> {
     assert_model_metadata::<HistoryLookupArgs, ToolResponse<HistoryLookupData>>();
     let def = ToolDef::new(
@@ -159,7 +158,7 @@ pub(crate) fn history_lookup_tool(inner: Arc<MemoryInner>) -> Tool<CapabilityCon
                         .map(|events| history::lookup_result(&events, &asked))
                 })
                 .await
-                .map_err(|e| format!("history lookup worker failed: {e}"));
+                .map_err(|error| format!("history lookup worker failed: {error}"));
                 match result {
                     Ok(Ok(found)) => Ok(lookup_envelope(&query, found)),
                     Ok(Err(error)) => Ok(ToolResponse::error(

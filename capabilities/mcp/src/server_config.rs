@@ -170,7 +170,7 @@ pub(super) enum ServerConfig {
 }
 
 impl std::fmt::Debug for ServerConfig {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         use capabilities_core::KeysOnly;
         match self {
             Self::Stdio {
@@ -190,7 +190,7 @@ impl std::fmt::Debug for ServerConfig {
                 aliases,
                 withheld_tools,
                 sandbox,
-            } => f
+            } => formatter
                 .debug_struct("Stdio")
                 .field("command", command)
                 .field("args", args)
@@ -221,7 +221,7 @@ impl std::fmt::Debug for ServerConfig {
                 plugin,
                 aliases,
                 withheld_tools,
-            } => f
+            } => formatter
                 .debug_struct("Http")
                 .field("url", url)
                 .field("bearer_token", &bearer_token.as_ref().map(|_| "[redacted]"))
@@ -239,7 +239,7 @@ impl std::fmt::Debug for ServerConfig {
                 reason,
                 http,
                 trusted,
-            } => f
+            } => formatter
                 .debug_struct("Refused")
                 .field("reason", reason)
                 .field("http", http)
@@ -253,11 +253,10 @@ impl std::fmt::Debug for ServerConfig {
 /// digits, `_`, `-`, `.` and `/`, lowercased. Every other character is dropped
 /// (whitespace of any kind, control and format characters such as U+200B and
 /// U+FEFF, anything non-ASCII). [`ServerConfig::withheld`] and [`ServerConfig::reserved`] compare keys.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn name_key(name: &str) -> String {
     name.chars()
-        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | '/'))
-        .map(|c| c.to_ascii_lowercase())
+        .filter(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-' | '.' | '/'))
+        .map(|ch| ch.to_ascii_lowercase())
         .collect()
 }
 

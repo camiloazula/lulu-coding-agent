@@ -460,13 +460,13 @@ impl PluginsCapability {
     /// The plugins last scanned, a project plugin whose trust was dropped
     /// since the scan (its folder changed) shown unhashed, so it reads as
     /// untrusted everywhere it is shown.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn found_now(&self) -> Vec<Found> {
         let mut found = self.found();
         let active = self.active();
         for entry in &mut found {
-            let dropped = active.iter().any(|a| {
-                a.plugin.dir == entry.dir && a.watch.as_ref().is_some_and(|w| w.dropped())
+            let dropped = active.iter().any(|loaded| {
+                loaded.plugin.dir == entry.dir
+                    && loaded.watch.as_ref().is_some_and(|watch| watch.dropped())
             });
             if dropped {
                 if let crate::plugin::Discovered::Loaded(plugin) = &mut entry.discovered {

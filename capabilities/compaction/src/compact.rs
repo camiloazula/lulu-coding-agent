@@ -30,12 +30,11 @@ const MECHANICAL_SUMMARY_MAX_CHARS: usize = 4_000;
 /// in their own `Role::User` message immediately after the assistant's
 /// `Part::ToolCall`, so such a message at the head of the tail is an
 /// orphaned result unless its call message is also kept.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn is_tool_result_message(message: &Message) -> bool {
     message
         .parts
         .iter()
-        .any(|p| matches!(p, Part::ToolResult { .. }))
+        .any(|part| matches!(part, Part::ToolResult { .. }))
 }
 
 /// Adjust a head/tail split so the tail never *begins* with an orphaned
@@ -102,14 +101,13 @@ pub(crate) fn render_transcript(
     lines.join("\n")
 }
 
-/// Truncate `s` to at most `n` chars, appending `…` when cut. Char-boundary
+/// Truncate `text` to at most `n` chars, appending `…` when cut. Char-boundary
 /// safe. Shared by both transcript renderers.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(crate) fn truncate_chars(s: &str, n: usize) -> String {
-    if s.chars().count() <= n {
-        s.to_string()
+pub(crate) fn truncate_chars(text: &str, n: usize) -> String {
+    if text.chars().count() <= n {
+        text.to_string()
     } else {
-        let mut out: String = s.chars().take(n).collect();
+        let mut out: String = text.chars().take(n).collect();
         out.push('…');
         out
     }

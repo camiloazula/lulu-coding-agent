@@ -88,8 +88,9 @@ impl Held {
 
 /// Whether each entry held a value: never the value, nor its fingerprint.
 impl std::fmt::Debug for Held {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_list()
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_list()
             .entries(
                 self.0.iter().map(|(account, print)| {
                     (account, if print.is_some() { "set" } else { "none" })

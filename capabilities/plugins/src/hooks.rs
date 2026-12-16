@@ -49,14 +49,13 @@ impl Matcher {
     /// # Errors
     ///
     /// The pattern does not compile.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn compile(source: &str) -> Result<Self, String> {
         let trimmed = source.trim();
         let kind = if trimmed.is_empty() || trimmed == "*" {
             MatcherKind::Any
         } else if trimmed
             .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | ',' | '|' | ' '))
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-' | ',' | '|' | ' '))
         {
             MatcherKind::Names(
                 trimmed
@@ -659,7 +658,6 @@ fn parse_entry(point: HookPoint, entry: &Value) -> Result<(HookSpec, Vec<String>
 /// Check `command`: a non-empty list whose first token is a bare name or a
 /// `./`-relative path, never a shell string. Returns whether a `./` path
 /// climbs out of the plugin folder.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn check_command(command: &[String]) -> Result<bool, String> {
     let Some(program) = command.first() else {
         return Err("command is empty".to_owned());
@@ -667,7 +665,10 @@ fn check_command(command: &[String]) -> Result<bool, String> {
     if program.is_empty() {
         return Err("command[0] is empty".to_owned());
     }
-    if program.chars().any(|c| c.is_whitespace() || c.is_control()) {
+    if program
+        .chars()
+        .any(|ch| ch.is_whitespace() || ch.is_control())
+    {
         return Err(
             "command[0] holds a space: a command is a list of arguments, never a shell string"
                 .to_owned(),

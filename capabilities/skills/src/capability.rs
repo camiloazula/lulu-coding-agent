@@ -62,14 +62,13 @@ impl Capability for SkillsCapability {
         self.configure_state(cfg);
     }
 
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn default_config(&self) -> serde_json::Map<String, Value> {
-        let mut m = serde_json::Map::new();
-        m.insert(
+        let mut defaults = serde_json::Map::new();
+        defaults.insert(
             "trust_project_skills".to_string(),
             Value::String(DEFAULT_TRUST_PROJECT_SKILLS.as_str().to_string()),
         );
-        m
+        defaults
     }
 
     fn hooks(&self) -> Hooks<'_> {

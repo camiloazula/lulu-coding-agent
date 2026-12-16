@@ -423,8 +423,7 @@ impl McpServers {
         Self::reap_retired(&mut refresh);
     }
 
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    pub(super) async fn run_tracked<F, Fut, T>(self: Arc<Self>, f: F) -> Result<T, String>
+    pub(super) async fn run_tracked<F, Fut, T>(self: Arc<Self>, operation: F) -> Result<T, String>
     where
         F: FnOnce(Arc<McpServers>, u64) -> Fut + Send + 'static,
         Fut: Future<Output = Result<T, String>> + Send + 'static,
@@ -446,7 +445,7 @@ impl McpServers {
             start_rx
                 .await
                 .map_err(|_| "MCP operation cancelled before start".to_string())?;
-            f(worker_manager, generation).await
+            operation(worker_manager, generation).await
         });
         // Tokio detaches a task when its JoinHandle is dropped. A turn-level
         // cancellation must abort the remote MCP request instead of allowing

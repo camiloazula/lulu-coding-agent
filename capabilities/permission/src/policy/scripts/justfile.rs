@@ -576,15 +576,14 @@ fn interpolate(text: &str, value: &impl Fn(&str) -> Value, shell: Shell) -> Stri
 }
 
 /// The POSIX quote `text` leaves open, from `quoted`.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn track(quoted: &mut Option<char>, text: &str) {
     let mut escaped = false;
-    for c in text.chars() {
-        match (*quoted, c) {
+    for ch in text.chars() {
+        match (*quoted, ch) {
             (_, _) if escaped => escaped = false,
             (None | Some('"'), '\\') => escaped = true,
-            (None, '\'' | '"') => *quoted = Some(c),
-            (Some(open), c) if c == open => *quoted = None,
+            (None, '\'' | '"') => *quoted = Some(ch),
+            (Some(open), ch) if ch == open => *quoted = None,
             _ => {}
         }
     }
@@ -602,12 +601,11 @@ fn evaluate(expression: &str, value: &impl Fn(&str) -> Value) -> Value {
     Value::Unknown
 }
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn is_name(text: &str) -> bool {
     !text.is_empty()
         && text
             .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '-')
         && !text.starts_with('-')
 }
 
@@ -775,10 +773,9 @@ fn parse(text: &str) -> Justfile {
 }
 
 /// A `name := value` line, recorded; whether `line` was one.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn assignment(line: &str, file: &mut Justfile) -> bool {
     let name_end = line
-        .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '-'))
+        .find(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_' || ch == '-'))
         .unwrap_or(line.len());
     let Some(value) = line[name_end..].trim_start().strip_prefix(":=") else {
         return false;
@@ -829,11 +826,10 @@ fn read_attrs(line: &str, attrs: &mut Attrs) {
 }
 
 /// A recipe's header line: `@name param='x' +rest: dep (other "a") && after`.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn header(line: &str, attrs: Attrs) -> Option<Recipe> {
     let line = line.strip_prefix('@').unwrap_or(line);
     let name_end = line
-        .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '-'))
+        .find(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_' || ch == '-'))
         .unwrap_or(line.len());
     if name_end == 0 {
         return None;
@@ -884,15 +880,14 @@ fn header(line: &str, attrs: Attrs) -> Option<Recipe> {
 
 /// `text` split at its first `:` outside quotes and parentheses that is not
 /// `:=`.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn split_colon(text: &str) -> Option<(&str, &str)> {
     let mut quoted: Option<char> = None;
     let mut depth = 0_usize;
-    for (at, c) in text.char_indices() {
-        match (quoted, c) {
-            (Some(open), c) if c == open => quoted = None,
+    for (at, ch) in text.char_indices() {
+        match (quoted, ch) {
+            (Some(open), ch) if ch == open => quoted = None,
             (Some(_), _) => {}
-            (None, '\'' | '"' | '`') => quoted = Some(c),
+            (None, '\'' | '"' | '`') => quoted = Some(ch),
             (None, '(') => depth += 1,
             (None, ')') => depth = depth.saturating_sub(1),
             (None, ':') if depth == 0 => {
@@ -908,22 +903,21 @@ fn split_colon(text: &str) -> Option<(&str, &str)> {
 }
 
 /// `text` split at each `separator` outside quotes and parentheses.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn split_outside(text: &str, separator: char) -> Vec<&str> {
     let mut parts = Vec::new();
     let mut quoted: Option<char> = None;
     let mut depth = 0_usize;
     let mut start = 0;
-    for (at, c) in text.char_indices() {
-        match (quoted, c) {
-            (Some(open), c) if c == open => quoted = None,
+    for (at, ch) in text.char_indices() {
+        match (quoted, ch) {
+            (Some(open), ch) if ch == open => quoted = None,
             (Some(_), _) => {}
-            (None, '\'' | '"' | '`') => quoted = Some(c),
+            (None, '\'' | '"' | '`') => quoted = Some(ch),
             (None, '(') => depth += 1,
             (None, ')') => depth = depth.saturating_sub(1),
-            (None, c) if c == separator && depth == 0 => {
+            (None, ch) if ch == separator && depth == 0 => {
                 parts.push(&text[start..at]);
-                start = at + c.len_utf8();
+                start = at + ch.len_utf8();
             }
             _ => {}
         }
