@@ -111,30 +111,33 @@ pub enum Refusal {
 }
 
 impl fmt::Display for Refusal {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::NotAColour(text) => {
                 let shown: String = text.chars().take(24).collect();
                 let more = if shown.len() < text.len() { "…" } else { "" };
-                write!(f, "`{shown}{more}` is not a colour: write it as #rrggbb.")
+                write!(
+                    formatter,
+                    "`{shown}{more}` is not a colour: write it as #rrggbb."
+                )
             }
-            Self::Background { dark: true } => f.write_str(
+            Self::Background { dark: true } => formatter.write_str(
                 "That background is too light for dark mode: white text must reach 7:1 on it. \
                  Choose a darker one, or set it under light mode.",
             ),
-            Self::Background { dark: false } => f.write_str(
+            Self::Background { dark: false } => formatter.write_str(
                 "That background is too dark for light mode: black text must reach 7:1 on it. \
                  Choose a lighter one, or set it under dark mode.",
             ),
-            Self::NotATheme => f.write_str("That is not a Lulu theme."),
+            Self::NotATheme => formatter.write_str("That is not a Lulu theme."),
             Self::NewerTheme(u32::MAX) => {
-                f.write_str("That theme is from a newer Lulu. Update Lulu to use it.")
+                formatter.write_str("That theme is from a newer Lulu. Update Lulu to use it.")
             }
             Self::NewerTheme(version) => write!(
-                f,
+                formatter,
                 "That theme is from a newer Lulu (theme version {version}). Update Lulu to use it."
             ),
-            Self::TooLong => f.write_str("That is too long to be a Lulu theme."),
+            Self::TooLong => formatter.write_str("That is too long to be a Lulu theme."),
         }
     }
 }
@@ -155,8 +158,8 @@ pub struct Adjust {
 
 /// `#rrggbb`, in lower case.
 impl fmt::Display for Hex {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "#{:06x}", self.0)
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "#{:06x}", self.0)
     }
 }
 

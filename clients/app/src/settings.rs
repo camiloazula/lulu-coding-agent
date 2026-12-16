@@ -92,10 +92,10 @@ pub enum ProjectSave {
 }
 
 impl std::fmt::Display for ProjectSave {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Refused(error) => error.fmt(f),
-            Self::NotWritten(why) => f.write_str(&agent::present::config_not_saved(why)),
+            Self::Refused(error) => error.fmt(formatter),
+            Self::NotWritten(why) => formatter.write_str(&agent::present::config_not_saved(why)),
         }
     }
 }
@@ -127,8 +127,8 @@ struct Docs {
 }
 
 impl std::fmt::Debug for Saver {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("Saver")
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("Saver")
     }
 }
 

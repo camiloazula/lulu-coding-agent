@@ -56,8 +56,9 @@ pub struct Booted {
 }
 
 impl std::fmt::Debug for Booted {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Booted")
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("Booted")
             .field("workspace", &self.workspace)
             .finish_non_exhaustive()
     }

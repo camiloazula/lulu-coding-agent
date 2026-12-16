@@ -342,14 +342,6 @@ mutable-draw	clients/app/src/views/settings/skills.rs	1
 mutable-draw	clients/app/src/views/trace/plane.rs	1
 mutable-draw	clients/app/src/views/trace/timeline.rs	1
 mutable-draw	clients/app/src/views/transcript.rs	1
-param-name	clients/app/src/boot.rs	1
-param-name	clients/app/src/bridge.rs	2
-param-name	clients/app/src/fleet.rs	2
-param-name	clients/app/src/settings.rs	2
-param-name	clients/app/src/theme.rs	2
-param-name	clients/cli/src/app/detail_view.rs	1
-param-name	clients/cli/src/events/pending_reply/off_loop.rs	1
-param-name	clients/cli/src/glyph.rs	1
 poison-recovery	sdk/credential-store/src/lib.rs	7
 poison-recovery	sdk/credential-store/src/tests/scripted_backend.rs	1
 poison-recovery	sdk/providers/src/engine/adapter.rs	2

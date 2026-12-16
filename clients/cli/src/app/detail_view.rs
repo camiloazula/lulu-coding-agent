@@ -72,8 +72,8 @@ pub(crate) const COUNTER_GAP: usize = 2;
 struct Cached(Option<Content>);
 
 impl std::fmt::Debug for Cached {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("…")
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("…")
     }
 }
 
