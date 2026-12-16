@@ -133,7 +133,7 @@ fn handler_deps<D: Deps>(
 /// The handler runs inside `catch_unwind`: a panic in one tool would
 /// otherwise unwind out of the spawned run-loop task, drop the run's
 /// event channel, and the agent would read it closed as a *clean* end
-/// of turn — no error surfaced (C6). Catching it turns the panic into
+/// of turn — no error surfaced. Catching it turns the panic into
 /// an ordinary tool-error result the model (and UI) can see.
 async fn call_tool<D: Deps>(
     runner: &RunnerCore<D>,

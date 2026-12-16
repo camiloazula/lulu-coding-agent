@@ -73,6 +73,15 @@ struct TurnInput {
     retry: bool,
 }
 
+/// A turn while it runs: whose it is, its run, what it sent and its span. What
+/// an end that records the turn unfinished needs.
+struct RunningTurn<'a> {
+    session_id: &'a str,
+    run_id: String,
+    input: TurnInput,
+    span: &'a tracing::Span,
+}
+
 /// How a turn that made no answer ended, for the record the next message
 /// resumes.
 enum Unfinished<'a> {
@@ -229,26 +238,27 @@ impl Agent {
     /// user request plus a cancelled or errored marker, both under the run's
     /// `run_id`), refresh the gauge, and save it, so the next message can
     /// resume it.
-    #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
     async fn record_unfinished_turn(
         &self,
         ending: Unfinished<'_>,
-        session_id: &str,
-        run_id: &str,
-        input: TurnInput,
-        turn_span: &tracing::Span,
+        turn: RunningTurn<'_>,
         event_tx: &impl EventOut,
     ) {
-        let TurnInput { text, images, .. } = input;
+        let RunningTurn {
+            session_id,
+            run_id,
+            input: TurnInput { text, images, .. },
+            span: turn_span,
+        } = turn;
         let recorded = match ending {
             Unfinished::Cancelled { stopped_job } => {
                 self.bundle
-                    .record_cancelled_turn(session_id, run_id, &text, images, stopped_job)
+                    .record_cancelled_turn(session_id, &run_id, &text, images, stopped_job)
                     .await
             }
             Unfinished::Errored => {
                 self.bundle
-                    .record_errored_turn(session_id, run_id, &text, images)
+                    .record_errored_turn(session_id, &run_id, &text, images)
                     .await
             }
         };
@@ -511,6 +521,34 @@ impl Agent {
     ) -> ControlFlow<Shutdown> {
         self.refresh_stale_tools(session_id, event_tx).await;
         self.await_first_reading().await;
+        let (running, agent_turn) = self.open_turn(session_id, input, &turn_span, event_tx);
+        let end = self
+            .drive_turn(agent_turn, op_rx, event_tx, &turn_span)
+            .await;
+        self.drain_pending_approvals();
+        match end {
+            Ok(TurnTaskEnd::Settled(settled)) => {
+                self.record_and_persist(session_id, settled, &turn_span, op_rx, event_tx)
+                    .await
+            }
+            Ok(TurnTaskEnd::Failed(error)) => self.turn_failed(&error, running, event_tx).await,
+            Ok(TurnTaskEnd::Panicked(error)) => Self::turn_panicked(&error, event_tx).await,
+            Err(Interrupted::Cancelled) => self.turn_cancelled(running, event_tx).await,
+            Err(Interrupted::Shutdown) => ControlFlow::Break(Shutdown),
+        }
+    }
+
+    /// Open a turn: choose its run id, start recording it, and build the
+    /// `AgentTurn` that runs it, with the approval channel. It returns the
+    /// running turn, which an end that records the turn reads, and the agent
+    /// turn for `drive_turn` to drive.
+    fn open_turn<'a>(
+        &self,
+        session_id: &'a str,
+        input: TurnInput,
+        turn_span: &'a tracing::Span,
+        event_tx: &impl EventOut,
+    ) -> (RunningTurn<'a>, AgentTurn) {
         // The run tree, history/spill artifacts, and trailing save all key off
         // the id the op named. An empty id runs a turn that is neither loaded
         // nor saved.
@@ -519,116 +557,125 @@ impl Agent {
         // its capability context from the id.
         // Chosen here, not by the run, so a cancelled turn (whose run returns
         // nothing) is recorded under the same run id.
-        let run_id = crate::tool_offload::new_run_id();
+        let running = RunningTurn {
+            session_id,
+            run_id: crate::tool_offload::new_run_id(),
+            input,
+            span: turn_span,
+        };
         // What the turn does is recorded for its session, under its run.
         event_tx.follow(session_id, &self.bundle);
-        event_tx.begin(&run_id, !input.retry);
+        event_tx.begin(&running.run_id, !running.input.retry);
         // The interactive approval channel, rebuilt per turn from the
         // agent's stable event channel + pending map.
         let (approval, questions) = approval_channel(self, event_tx);
-        let turn = AgentTurn {
+        let agent_turn = AgentTurn {
             bundle: self.bundle.clone(),
             request: TurnRequest {
                 session_id: session_id.to_string(),
-                run_id: run_id.clone(),
+                run_id: running.run_id.clone(),
                 // Cloned because an unfinished turn records them too.
-                text: input.text.clone(),
-                images: input.images.clone(),
+                text: running.input.text.clone(),
+                images: running.input.images.clone(),
                 approval,
                 cleanup_tracker: capabilities_core::AsyncCleanupTracker::default(),
-                retry: input.retry,
+                retry: running.input.retry,
             },
             questions: Some(questions),
         };
+        (running, agent_turn)
+    }
 
-        let disposition = self.drive_turn(turn, op_rx, event_tx, &turn_span).await;
-        self.drain_pending_approvals();
-        let settled = match disposition {
-            Ok(TurnTaskEnd::Settled(settled)) => settled,
-            Ok(TurnTaskEnd::Failed(error)) => {
-                // A server out of memory names its own problem, with the
-                // server's words as the cause (they say what to free).
-                let (source, message) = match &error {
-                    // A session open in another lulu process says so.
-                    TurnError::Load(capabilities_core::MemoryError::Busy(_)) => (
-                        AgentErrorSource::Agent,
-                        crate::present::session_open_elsewhere().to_string(),
-                    ),
-                    TurnError::Load(_) => (AgentErrorSource::Agent, error.to_string()),
-                    TurnError::Agent(crate::AgentError::Model(
-                        model::ModelError::ServerOutOfMemory { message, .. },
-                    )) => (
-                        AgentErrorSource::OutOfMemory,
-                        self.out_of_memory_cause(message),
-                    ),
-                    TurnError::Agent(_) => (AgentErrorSource::Run, error.to_string()),
-                };
-                // A run that failed is recorded like a cancelled one, so the
-                // next message resumes it. A conversation that could not be
-                // loaded cannot be saved over.
-                if source != AgentErrorSource::Agent {
-                    self.record_unfinished_turn(
-                        Unfinished::Errored,
-                        session_id,
-                        &run_id,
-                        input,
-                        &turn_span,
-                        event_tx,
-                    )
-                    .await;
-                    // The request may still have loaded the model.
-                    self.reread_limits_after_turn(session_id, false);
-                }
-                return Self::fail_turn(event_tx, source, message).await;
-            }
-            // User pressed Esc: the turn task was aborted on purpose. By the time
-            // we get here the task is fully cancelled and its events are drained,
-            // so emitting the terminator now is race-free. `Cancel` tells the
-            // frontend to close the turn as a user stop, not an error; the
-            // message is plain so each frontend renders its own marker.
-            Err(Interrupted::Cancelled) => {
-                // Stop means stop: the turn's job ends with it, and so does
-                // the job of the failed run this one resumed (one user turn).
-                // The run loop's own teardown did so already; this closes the window
-                // where the stop landed after the loop returned and before
-                // the task ended.
-                let ended = self.bundle.end_run_jobs(session_id, &run_id).await;
-                let stopped_job = ended.into_iter().next();
-                if let Some(command) = &stopped_job {
-                    // The run's own teardown journals the job it ended; this
-                    // one is the stop's own, so it is journaled here.
-                    self.bundle
-                        .journal_stopped_job(session_id, &run_id, command)
-                        .await;
-                }
-                self.record_unfinished_turn(
-                    Unfinished::Cancelled {
-                        stopped_job: stopped_job.as_deref(),
-                    },
-                    session_id,
-                    &run_id,
-                    input,
-                    &turn_span,
-                    event_tx,
-                )
+    /// Where a failed turn's error comes from and the words it shows.
+    fn failure_words(&self, error: &TurnError) -> (AgentErrorSource, String) {
+        match error {
+            // A session open in another lulu process says so.
+            TurnError::Load(capabilities_core::MemoryError::Busy(_)) => (
+                AgentErrorSource::Agent,
+                crate::present::session_open_elsewhere().to_string(),
+            ),
+            TurnError::Load(_) => (AgentErrorSource::Agent, error.to_string()),
+            // A server out of memory names its own problem, with the
+            // server's words as the cause (they say what to free).
+            TurnError::Agent(crate::AgentError::Model(model::ModelError::ServerOutOfMemory {
+                message,
+                ..
+            })) => (
+                AgentErrorSource::OutOfMemory,
+                self.out_of_memory_cause(message),
+            ),
+            TurnError::Agent(_) => (AgentErrorSource::Run, error.to_string()),
+        }
+    }
+
+    /// End a turn whose run failed or whose conversation could not be loaded.
+    async fn turn_failed(
+        &mut self,
+        error: &TurnError,
+        turn: RunningTurn<'_>,
+        event_tx: &impl EventOut,
+    ) -> ControlFlow<Shutdown> {
+        let (source, message) = self.failure_words(error);
+        // A run that failed is recorded like a cancelled one, so the
+        // next message resumes it. A conversation that could not be
+        // loaded cannot be saved over.
+        if source != AgentErrorSource::Agent {
+            let session_id = turn.session_id;
+            self.record_unfinished_turn(Unfinished::Errored, turn, event_tx)
                 .await;
-                self.reread_limits_after_turn(session_id, false);
-                return Self::fail_turn(event_tx, AgentErrorSource::Cancel, "Cancelled").await;
-            }
-            Ok(TurnTaskEnd::Panicked(join_err)) => {
-                warn!(error = %join_err, "turn task panicked mid-turn; preserving prior history");
-                return Self::fail_turn(
-                    event_tx,
-                    AgentErrorSource::Agent,
-                    "The turn was aborted by an internal error. Your conversation history is intact.",
-                )
+            // The request may still have loaded the model.
+            self.reread_limits_after_turn(session_id, false);
+        }
+        Self::fail_turn(event_tx, source, message).await
+    }
+
+    /// End a turn the person stopped.
+    ///
+    /// The user pressed Esc: the turn task was aborted on purpose. By the time
+    /// we get here the task is fully cancelled and its events are drained,
+    /// so emitting the terminator now is race-free. `Cancel` tells the
+    /// frontend to close the turn as a user stop, not an error; the
+    /// message is plain so each frontend renders its own marker.
+    async fn turn_cancelled(
+        &mut self,
+        turn: RunningTurn<'_>,
+        event_tx: &impl EventOut,
+    ) -> ControlFlow<Shutdown> {
+        let session_id = turn.session_id;
+        // Stop means stop: the turn's job ends with it, and so does
+        // the job of the failed run this one resumed (one user turn).
+        // The run loop's own teardown did so already; this closes the window
+        // where the stop landed after the loop returned and before
+        // the task ended.
+        let ended = self.bundle.end_run_jobs(session_id, &turn.run_id).await;
+        let stopped_job = ended.into_iter().next();
+        if let Some(command) = &stopped_job {
+            // The run's own teardown journals the job it ended; this
+            // one is the stop's own, so it is journaled here.
+            self.bundle
+                .journal_stopped_job(session_id, &turn.run_id, command)
                 .await;
-            }
-            Err(Interrupted::Shutdown) => return ControlFlow::Break(Shutdown),
+        }
+        let ending = Unfinished::Cancelled {
+            stopped_job: stopped_job.as_deref(),
         };
+        self.record_unfinished_turn(ending, turn, event_tx).await;
+        self.reread_limits_after_turn(session_id, false);
+        Self::fail_turn(event_tx, AgentErrorSource::Cancel, "Cancelled").await
+    }
 
-        self.record_and_persist(session_id, settled, &turn_span, op_rx, event_tx)
-            .await
+    /// End a turn whose task panicked: the conversation is left as it was.
+    async fn turn_panicked(
+        error: &tokio::task::JoinError,
+        event_tx: &impl EventOut,
+    ) -> ControlFlow<Shutdown> {
+        warn!(error = %error, "turn task panicked mid-turn; preserving prior history");
+        Self::fail_turn(
+            event_tx,
+            AgentErrorSource::Agent,
+            "The turn was aborted by an internal error. Your conversation history is intact.",
+        )
+        .await
     }
 
     /// End a turn that will not produce an answer: emit the error, then the

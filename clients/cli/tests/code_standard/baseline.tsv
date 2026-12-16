@@ -2,11 +2,6 @@ audit-tag	capabilities/compaction/src/compactor.rs	1
 audit-tag	capabilities/io/src/tools/read.rs	1
 audit-tag	capabilities/web-fetch/src/fetch.rs	2
 audit-tag	capabilities/web-fetch/src/tests.rs	1
-audit-tag	sdk/agent/src/runtime.rs	1
-audit-tag	sdk/agent/src/runtime/tests/tool_progress.rs	1
-audit-tag	sdk/agent/src/runtime/tool_dispatch.rs	1
-audit-tag	sdk/agent/src/session.rs	1
-audit-tag	sdk/agent/src/session/busy.rs	2
 audit-tag	sdk/model/src/stream.rs	1
 audit-tag	sdk/providers/src/anthropic.rs	1
 audit-tag	sdk/providers/src/http/stream.rs	2
@@ -775,8 +770,6 @@ expect-too_many_arguments	clients/cli/src/tui/mod.rs	1
 expect-too_many_arguments	clients/cli/src/tui/screenshots/raster.rs	2
 expect-too_many_arguments	sdk/agent/src/model_ops/settings.rs	1
 expect-too_many_arguments	sdk/agent/src/provider_ops/key_job/write.rs	1
-expect-too_many_arguments	sdk/agent/src/session/shell.rs	1
-expect-too_many_arguments	sdk/agent/src/session/turn_flow.rs	1
 expect-too_many_arguments	sdk/agent/src/status_report.rs	1
 expect-too_many_arguments	sdk/agent/src/tool_offload.rs	1
 expect-too_many_arguments	sdk/agent/src/turn/turns.rs	1
@@ -1079,7 +1072,7 @@ string-error	sdk/agent/src/provider_ops/connection_test.rs	2
 string-error	sdk/agent/src/provider_ops/key_job/write.rs	1
 string-error	sdk/agent/src/runtime/capability_set.rs	2
 string-error	sdk/agent/src/runtime/request.rs	1
-string-error	sdk/agent/src/session/busy.rs	1
+string-error	sdk/agent/src/session/serving.rs	1
 string-error	sdk/agent/src/session/slash.rs	1
 string-error	sdk/agent/src/session_folder.rs	2
 string-error	sdk/agent/src/title.rs	1

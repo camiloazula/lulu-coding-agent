@@ -452,7 +452,7 @@ pub struct RunnerBuilder<D, O> {
 
 /// Hard ceiling on agent run-loop iterations. A tool-error feedback loop
 /// (model keeps calling a tool that keeps failing) would otherwise spin
-/// forever, burning tokens and never returning (C5). Generous enough for
+/// forever, burning tokens and never returning. Generous enough for
 /// real multi-step tasks; hitting it ends the turn with an error.
 pub const DEFAULT_MAX_ITERATIONS: u32 = 100;
 

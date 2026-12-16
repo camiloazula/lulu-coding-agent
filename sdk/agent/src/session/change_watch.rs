@@ -10,6 +10,8 @@ impl Agent {
     /// Forward the changes of `session_id`'s record to `event_tx` from now
     /// on. Asking again replaces the earlier watch (the record of a session
     /// that was cleared is a new one, and the old watch ended with it).
+    /// Answered at once while work is in flight: it reads nothing and writes
+    /// nothing, it only starts a task.
     pub(super) async fn watch_changes(&mut self, session_id: &str, event_tx: &impl EventOut) {
         self.change_watchers.retain(|_, task| !task.is_finished());
         if let Some(earlier) = self.change_watchers.remove(session_id) {

@@ -46,7 +46,7 @@ pub(crate) fn build_main_agent_options(
 
 /// Why in-flight work (a turn, a compaction, a gated action) stopped before
 /// it finished: an op that arrived while it ran
-/// ([`Agent::handle_busy_op`]) interrupted it.
+/// ([`Agent::serve_busy_op`]) interrupted it.
 pub(super) enum Interrupted {
     /// `Cancel` or a session-reset barrier arrived: the in-flight work stops,
     /// the agent stays alive.

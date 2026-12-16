@@ -22,7 +22,7 @@ async fn set_session_setting_is_applied_at_once_while_busy() {
     let (reply, answer) = tokio::sync::oneshot::channel();
 
     let disposition = agent
-        .handle_busy_op(
+        .serve_busy_op(
             AgentOp::SetSessionSetting {
                 session_id: "s-1".to_string(),
                 name: "mode".to_string(),
@@ -71,7 +71,7 @@ async fn set_session_setting_rejects_an_unknown_name_or_value() {
     ] {
         let (reply, answer) = tokio::sync::oneshot::channel();
         let _ = agent
-            .handle_busy_op(
+            .serve_busy_op(
                 AgentOp::SetSessionSetting {
                     session_id: "s-1".to_string(),
                     name: name.to_string(),
@@ -164,7 +164,7 @@ async fn refresh_config_is_deferred_while_busy() {
     let mut agent = test_agent();
     assert_eq!(agent.deferred.len(), 0);
     let disp = agent
-        .handle_busy_op(
+        .serve_busy_op(
             AgentOp::RefreshConfig {
                 session_id: String::new(),
                 cfg: config::Config::default(),
@@ -188,7 +188,7 @@ async fn chat_is_deferred_while_busy() {
     let mut agent = test_agent();
     assert_eq!(agent.deferred.len(), 0);
     let disp = agent
-        .handle_busy_op(
+        .serve_busy_op(
             AgentOp::Chat {
                 session_id: String::new(),
                 text: "next turn".to_string(),
@@ -212,7 +212,7 @@ async fn status_snapshot_is_served_inline_while_busy() {
     let (reply, response) = tokio::sync::oneshot::channel();
 
     let disposition = agent
-        .handle_busy_op(
+        .serve_busy_op(
             AgentOp::StatusSnapshot {
                 session_id: String::new(),
                 reply,
@@ -235,7 +235,7 @@ async fn new_session_is_a_reset_barrier_ahead_of_conversation_work() {
     let mut agent = test_agent();
     let (load_tx, mut load_rx) = tokio::sync::oneshot::channel();
     let _ = agent
-        .handle_busy_op(
+        .serve_busy_op(
             AgentOp::Chat {
                 session_id: String::new(),
                 text: "must not run".to_string(),
@@ -245,7 +245,7 @@ async fn new_session_is_a_reset_barrier_ahead_of_conversation_work() {
         )
         .await;
     let _ = agent
-        .handle_busy_op(
+        .serve_busy_op(
             AgentOp::LoadSession {
                 session_id: "old-session".to_string(),
                 reply: load_tx,
@@ -254,7 +254,7 @@ async fn new_session_is_a_reset_barrier_ahead_of_conversation_work() {
         )
         .await;
     let _ = agent
-        .handle_busy_op(
+        .serve_busy_op(
             AgentOp::RefreshConfig {
                 session_id: String::new(),
                 cfg: config::Config::default(),
@@ -264,7 +264,7 @@ async fn new_session_is_a_reset_barrier_ahead_of_conversation_work() {
         .await;
 
     let disposition = agent
-        .handle_busy_op(AgentOp::NewSession, &discard_events())
+        .serve_busy_op(AgentOp::NewSession, &discard_events())
         .await;
 
     assert!(matches!(
@@ -293,7 +293,7 @@ async fn reload_config_is_deferred_while_busy() {
     let mut agent = test_agent();
     let (tx, mut rx) = tokio::sync::oneshot::channel();
     let disp = agent
-        .handle_busy_op(
+        .serve_busy_op(
             AgentOp::ReloadConfig {
                 session_id: String::new(),
                 cfg: config::Config::default(),
@@ -323,7 +323,7 @@ async fn set_model_is_deferred_while_busy() {
     let mut agent = test_agent();
     let (tx, mut rx) = tokio::sync::oneshot::channel();
     let disp = agent
-        .handle_busy_op(
+        .serve_busy_op(
             AgentOp::SetModel {
                 session_id: String::new(),
                 model: "openai:test".parse().unwrap(),
@@ -374,7 +374,7 @@ async fn conversation_mutations_keep_their_replies_until_idle() {
         },
     ] {
         assert!(matches!(
-            agent.handle_busy_op(op, &discard_events()).await,
+            agent.serve_busy_op(op, &discard_events()).await,
             ControlFlow::Continue(())
         ));
     }

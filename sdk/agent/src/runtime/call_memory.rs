@@ -58,6 +58,14 @@ pub(super) struct SameBody {
     pub(super) after_change: bool,
 }
 
+impl SameBody {
+    /// A call that did not run: no result the same call returned before.
+    pub(super) const NONE: Self = Self {
+        count: 0,
+        after_change: false,
+    };
+}
+
 /// A call as its result sits in the history: its id and a hash of that body.
 type Instance = (String, u64);
 
@@ -96,6 +104,29 @@ pub(super) struct Settling<'a> {
     pub(super) body: &'a str,
     /// What the call returned, in one line: what a repeat is told.
     pub(super) summary: Option<String>,
+}
+
+impl<'a> Settling<'a> {
+    /// A call that did not run (refused, held, or not decodable): no result
+    /// hash and nothing gathered; a repeat of it is told `body`'s summary.
+    pub(super) fn not_run(
+        id: &'a str,
+        signature: &'a str,
+        name: &'a str,
+        args: &'a str,
+        body: &'a str,
+    ) -> Self {
+        Self {
+            id,
+            signature,
+            name,
+            args,
+            result_hash: None,
+            gathered: None,
+            body,
+            summary: CallMemory::summarise(body),
+        }
+    }
 }
 
 pub(super) struct CallMemory {

@@ -7,7 +7,7 @@ pub(super) const HEADER: &str = "Already done this run (a repeat returns the sam
 /// which tools were dispatched with which (digested) arguments and what each
 /// returned, summarized. It exists so a weak model, on each iteration, can see
 /// that re-reading a file or re-running a search it already ran would produce
-/// nothing new (Fix D). It records only what the run-loop already knows from
+/// nothing new. It records only what the run-loop already knows from
 /// dispatched tool calls and their result envelopes — it holds NO semantic
 /// facts, only a manifest of work done.
 ///
