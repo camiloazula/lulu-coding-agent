@@ -322,6 +322,28 @@ fn finds_an_error_variant_that_only_carries_words() {
 }
 
 #[test]
+fn finds_code_that_branches_on_words_written_for_a_reader() {
+    let source = "fn f(error: &str, words: String, envelope: Envelope) -> bool {\n\
+                  let a = error.starts_with(\"Sandbox initialization failed\");\n\
+                  let b = (*error).contains(\"Operation not permitted\");\n\
+                  let c = envelope.summary.eq_ignore_ascii_case(\"file not found\");\n\
+                  let d = words.find(\"no close name. \");\n\
+                  let e = envelope.reason == \"denied\" || \"gone\" != message;\n\
+                  let g = list.iter().any(|summary| summary.starts_with(\"DIR \"));\n\
+                  let fine = stderr.contains(\"denied\") || text.contains(\"x\") || line == \"y\";\n\
+                  let typed = error.contains(needle) || error == other;\n\
+                  let quiet = format!(\"{}\", error.contains(\"hidden in a macro\"));\n\
+                  a\n\
+                  }\n\
+                  #[cfg(test)] mod tests { fn t(error: &str) -> bool { error.contains(\"x\") } }\n";
+    assert_eq!(
+        found("prose-match", &[("p/src/a.rs", source)]),
+        one("p/src/a.rs", 7)
+    );
+    assert!(found("prose-match", &[("p/src/tests.rs", source)]).is_empty());
+}
+
+#[test]
 fn an_out_of_line_test_module_and_a_cfg_test_file_are_test_code() {
     let failing = "pub fn a() -> Result<(), String> { Ok(()) }";
     let files = [

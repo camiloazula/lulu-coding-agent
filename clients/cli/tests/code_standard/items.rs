@@ -38,6 +38,9 @@ pub(crate) struct ItemFacts {
     /// The error variants production code declares that only carry words
     /// ([`errors::opaque_errors`]).
     pub(crate) opaque_errors: usize,
+    /// The places production code branches on words written for a reader
+    /// ([`errors::prose_matches`]).
+    pub(crate) prose_matches: usize,
     /// The types production code writes `impl Render for`.
     pub(crate) renders: Vec<String>,
     /// For each production function or method that returns an element (but
@@ -94,6 +97,7 @@ fn walk(items: &[Item], within: &[String], in_test: bool, facts: &mut ItemFacts)
         if !in_test {
             facts.string_errors += errors::text_errors(item);
             facts.opaque_errors += errors::opaque_errors(item);
+            facts.prose_matches += errors::prose_matches(item);
         }
         match item {
             Item::Struct(item) => {

@@ -314,6 +314,13 @@ poison-recovery	sdk/session-state/src/poisoned_lock.rs	1
 poison-recovery	sdk/sessions/src/store/index.rs	1
 poison-recovery	sdk/telemetry/src/lib.rs	3
 poison-recovery	sdk/telemetry/src/report.rs	1
+prose-match	capabilities/grounding/src/result_parse.rs	1
+prose-match	capabilities/grounding/src/rules/missing_file.rs	5
+prose-match	capabilities/io/src/sandbox/platform.rs	2
+prose-match	capabilities/io/src/tools/bash.rs	1
+prose-match	sdk/agent/src/run/guards/gathering.rs	1
+prose-match	sdk/context-store/src/history.rs	1
+prose-match	sdk/providers/src/probe.rs	1
 raw-key	clients/app/src/views/add_menu.rs	1
 raw-key	clients/app/src/views/commands.rs	1
 raw-key	clients/app/src/views/composer.rs	1

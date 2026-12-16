@@ -282,6 +282,11 @@ Eight rules, one line each; the limits a machine holds are spelled out under
 - **A variant says what failed**: one that only carries words (one field of
   text, shown as itself) is counted, and its commit says whose words they
   are *(ratchet: `opaque-error`, production code)*.
+- **Code does not branch on words written for a reader**: an error's,
+  a refusal's or a result's words tested against a literal (`contains`,
+  `starts_with`, `==` and their like) are counted; match a variant instead.
+  The net has wide holes, and review holds the rest *(ratchet:
+  `prose-match`, production code)*.
 - **The app matches keys only in its keymap** (`clients/app/src/keymap.rs`):
   no `.key.as_str()`, `.key == "…"` or `.key_char` elsewhere *(ratchet:
   `raw-key`, production code)*.

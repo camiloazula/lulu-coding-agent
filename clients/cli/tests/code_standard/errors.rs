@@ -1,13 +1,14 @@
 //! The error rules, read from a file's items with `syn`: an error written as
-//! text (`string-error`), and a variant that only carries words
-//! (`opaque-error`). The caller hands over production items only, and walks a
+//! text (`string-error`), a variant that only carries words
+//! (`opaque-error`), and code that branches on words written for a reader
+//! (`prose-match`). The caller hands over production items only, and walks a
 //! module's items itself.
 
 use syn::punctuated::Punctuated;
 use syn::visit::{self, Visit};
 use syn::{
-    Attribute, Block, Fields, FnArg, GenericArgument, GenericParam, ImplItem, Item, PathArguments,
-    ReturnType, Signature, Token, TraitItem, Type, TypeParamBound, WherePredicate,
+    Attribute, Block, Expr, Fields, FnArg, GenericArgument, GenericParam, ImplItem, Item,
+    PathArguments, ReturnType, Signature, Token, TraitItem, Type, TypeParamBound, WherePredicate,
 };
 
 use super::items::is_cfg_test;
@@ -126,6 +127,128 @@ fn only_words(attributes: &[Attribute], fields: &Fields) -> bool {
                     .parse_args::<syn::LitStr>()
                     .is_ok_and(|message| message.value() == alone)
         })
+}
+
+/// The methods that read words: called on an error's words with a literal,
+/// they branch on prose.
+const PROSE_METHODS: &[&str] = &[
+    "contains",
+    "starts_with",
+    "ends_with",
+    "find",
+    "strip_prefix",
+    "strip_suffix",
+    "eq_ignore_ascii_case",
+];
+
+/// The last names of a value that holds words written for a reader: an
+/// error's, a refusal's, a result's summary. Another program's words
+/// (`stderr`, `stdout`) have no type to read instead, and `text` and `line`
+/// are any words; neither is counted.
+const READER_WORDS: &[&str] = &[
+    "error", "err", "message", "reason", "refusal", "failure", "summary", "words",
+];
+
+/// The places in `item`, a production item but a module (the caller walks
+/// those), that branch on words written for a reader: a call of a
+/// [`PROSE_METHODS`] method with a string literal, or `==` or `!=` against
+/// one, on a value whose last name is one of [`READER_WORDS`]. A test item in
+/// it is not read; a macro's body is not read.
+pub(crate) fn prose_matches(item: &Item) -> usize {
+    if matches!(item, Item::Mod(_)) {
+        return 0;
+    }
+    let mut prose = Prose { count: 0 };
+    prose.visit_item(item);
+    prose.count
+}
+
+struct Prose {
+    count: usize,
+}
+
+impl<'ast> Visit<'ast> for Prose {
+    fn visit_expr_method_call(&mut self, call: &'ast syn::ExprMethodCall) {
+        if PROSE_METHODS.contains(&call.method.to_string().as_str())
+            && call.args.iter().any(is_str_literal)
+            && holds_reader_words(&call.receiver)
+        {
+            self.count += 1;
+        }
+        visit::visit_expr_method_call(self, call);
+    }
+
+    fn visit_expr_binary(&mut self, binary: &'ast syn::ExprBinary) {
+        let compares = matches!(binary.op, syn::BinOp::Eq(_) | syn::BinOp::Ne(_));
+        if compares
+            && ((is_str_literal(&binary.left) && holds_reader_words(&binary.right))
+                || (is_str_literal(&binary.right) && holds_reader_words(&binary.left)))
+        {
+            self.count += 1;
+        }
+        visit::visit_expr_binary(self, binary);
+    }
+
+    fn visit_item_mod(&mut self, module: &'ast syn::ItemMod) {
+        if !is_cfg_test(&module.attrs) {
+            visit::visit_item_mod(self, module);
+        }
+    }
+
+    fn visit_item_fn(&mut self, function: &'ast syn::ItemFn) {
+        if !is_cfg_test(&function.attrs) {
+            visit::visit_item_fn(self, function);
+        }
+    }
+
+    fn visit_item_impl(&mut self, implementation: &'ast syn::ItemImpl) {
+        if !is_cfg_test(&implementation.attrs) {
+            visit::visit_item_impl(self, implementation);
+        }
+    }
+
+    fn visit_impl_item_fn(&mut self, method: &'ast syn::ImplItemFn) {
+        if !is_cfg_test(&method.attrs) {
+            visit::visit_impl_item_fn(self, method);
+        }
+    }
+
+    fn visit_trait_item_fn(&mut self, method: &'ast syn::TraitItemFn) {
+        if !is_cfg_test(&method.attrs) {
+            visit::visit_trait_item_fn(self, method);
+        }
+    }
+}
+
+fn is_str_literal(expression: &Expr) -> bool {
+    match expression {
+        Expr::Lit(literal) => matches!(literal.lit, syn::Lit::Str(_)),
+        Expr::Reference(reference) => is_str_literal(&reference.expr),
+        Expr::Paren(inner) => is_str_literal(&inner.expr),
+        Expr::Group(inner) => is_str_literal(&inner.expr),
+        _ => false,
+    }
+}
+
+/// Whether `expression`'s last name is one of [`READER_WORDS`]: a binding or
+/// path (`error`), a field (`envelope.summary`), through `&`, `*` and
+/// parentheses.
+fn holds_reader_words(expression: &Expr) -> bool {
+    let name = match expression {
+        Expr::Path(path) => path.path.segments.last().map(|last| last.ident.to_string()),
+        Expr::Field(field) => match &field.member {
+            syn::Member::Named(name) => Some(name.to_string()),
+            syn::Member::Unnamed(_) => None,
+        },
+        Expr::Reference(reference) => return holds_reader_words(&reference.expr),
+        Expr::Unary(unary) if matches!(unary.op, syn::UnOp::Deref(_)) => {
+            return holds_reader_words(&unary.expr)
+        }
+        Expr::Paren(inner) => return holds_reader_words(&inner.expr),
+        Expr::Group(inner) => return holds_reader_words(&inner.expr),
+        _ => None,
+    };
+    name.is_some_and(|name| READER_WORDS.contains(&name.as_str()))
 }
 
 /// A signature with a text error counts once, and so does a body that writes
