@@ -687,30 +687,32 @@ impl CapabilitySet {
     /// Route a slash verb to its one owner (see [`Self::slash_commands`] for
     /// the precedence) and run that capability's
     /// [`SlashCommands::run_slash`](capabilities_core::SlashCommands::run_slash)
-    /// under the canonical verb name. `Err`
-    /// carries display text: no owner, an owner that answered `Unhandled`,
-    /// or an owner that panicked (caught and logged).
+    /// under the canonical verb name. `Err` says why it did not run: no
+    /// owner, an owner that answered `Unhandled`, or an owner that panicked
+    /// (caught and logged).
     pub async fn run_slash(
         &self,
         verb: &str,
         arg: &str,
         ctx: &CapabilityContext,
-    ) -> Result<SlashOutcome, String> {
+    ) -> Result<SlashOutcome, crate::SlashError> {
         let Some(target) = self.resolve_slash(verb, ctx) else {
-            return Err(format!("Unknown command: /{verb}"));
+            return Err(crate::SlashError::Unknown {
+                verb: verb.to_string(),
+            });
         };
-        let name = target.capability.name();
+        let capability = target.capability.name().to_string();
         let handled =
             hook_guard::run_slash(target.capability.as_ref(), &target.name, arg, ctx).await;
         match handled {
-            None => Err(format!(
-                "Capability '{name}' failed handling /{}",
-                target.name
-            )),
-            Some(SlashOutcome::Unhandled) => Err(format!(
-                "Capability '{name}' did not handle /{}",
-                target.name
-            )),
+            None => Err(crate::SlashError::Panicked {
+                capability,
+                command: target.name,
+            }),
+            Some(SlashOutcome::Unhandled) => Err(crate::SlashError::Unhandled {
+                capability,
+                command: target.name,
+            }),
             Some(outcome) => Ok(outcome),
         }
     }
