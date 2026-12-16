@@ -491,7 +491,8 @@ pub(super) fn the_aside_is_kept_or_dismissed(mut cx: HeadlessAppContext) {
     let third = ask(&mut cx, "why?");
     cx.update(|cx| {
         session_view.update(cx, |session_view, cx| {
-            session_view.aside_replied(third, Err("The model gave no answer.".to_string()), cx);
+            let no_answer = lulu_app::bridge::AskError::Op(agent::aside::AsideError::NoAnswer);
+            session_view.aside_replied(third, Err(no_answer), cx);
         });
     });
     render(&mut cx, agent.handle);

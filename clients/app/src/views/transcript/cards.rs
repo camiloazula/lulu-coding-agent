@@ -29,6 +29,7 @@ use agent::{AgentEvent, AgentOp, Part};
 use gpui_kit::{AnyElement, App, Context, FocusHandle, SharedString, Window};
 
 use super::diff::EditFacts;
+use crate::bridge::AskError;
 use crate::theme::Tokens;
 use crate::views::{SessionView, TrayFact};
 
@@ -315,15 +316,15 @@ impl SessionView {
         let sent = link.bridge.run(async move {
             for op in ops {
                 if op_tx.send(op).await.is_err() {
-                    return Err("the agent stopped".to_string());
+                    return Err(AskError::Stopped);
                 }
             }
-            Ok(())
+            Ok::<(), AskError>(())
         });
         cx.spawn(async move |this, cx| {
             let failed = match sent.await {
                 Ok(Ok(())) => return,
-                Ok(Err(why)) => why,
+                Ok(Err(why)) => why.to_string(),
                 Err(failed) => failed.to_string(),
             };
             let _ = this.update(cx, |session_view, cx| {
@@ -493,8 +494,8 @@ impl SessionView {
         });
         cx.spawn(async move |this, cx| {
             let result = match answered.await {
-                Ok(result) => result.map_err(|error| error.to_string()),
-                Err(failed) => Err(failed.to_string()),
+                Ok(result) => result.map_err(AskError::Op),
+                Err(failed) => Err(AskError::Bridge(failed)),
             };
             let _ = this.update(cx, |session_view, cx| {
                 session_view.aside_replied(id, result, cx);
@@ -503,12 +504,13 @@ impl SessionView {
         .detach();
     }
 
-    /// The side agent's reply to aside `id`. A reply to a card that is gone
-    /// (dismissed, or replaced by a newer question) is dropped.
+    /// The side agent's reply to aside `id`, or why there is none (its card
+    /// says it). A reply to a card that is gone (dismissed, or replaced by a
+    /// newer question) is dropped.
     pub fn aside_replied(
         &mut self,
         id: u64,
-        result: Result<String, String>,
+        result: Result<String, AskError<agent::aside::AsideError>>,
         cx: &mut Context<Self>,
     ) {
         if self.transcript.cards.asides.settle(id, result) {

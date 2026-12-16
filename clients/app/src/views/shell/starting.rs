@@ -194,7 +194,7 @@ impl Shell {
         cx.spawn_in(window, async move |this, cx| {
             let (started, note) = match started.await {
                 Ok(Ok(started)) => started,
-                Ok(Err(why)) => return start_failed(&this, &marker, why, cx),
+                Ok(Err(why)) => return start_failed(&this, &marker, why.to_string(), cx),
                 Err(failed) => return start_failed(&this, &marker, failed.to_string(), cx),
             };
             let _ = this.update_in(cx, |shell, window, cx| {

@@ -18,22 +18,8 @@ use agent::provider_ops::{KeyAnswer, KeyJob, KeyJobEnd, KeyWrite, Next};
 use agent::{AgentOp, Config, ModelRef, ProviderName};
 use tokio::sync::mpsc::Sender;
 
+use crate::bridge::ChangeError;
 use crate::settings::{SaveError, Saver};
-
-/// Why the agent did not take a config handed to it: it is not running, it
-/// did not answer, or its rebuild failed.
-#[derive(Debug, thiserror::Error)]
-pub enum ReloadError {
-    /// The agent's op channel is closed.
-    #[error("the agent is not running")]
-    NotRunning,
-    /// The agent took the config and dropped the reply.
-    #[error("the agent did not answer")]
-    NoAnswer,
-    /// The rebuild failed, in the agent's words.
-    #[error(transparent)]
-    Rebuild(agent::op_loop::RebuildError),
-}
 
 /// What a save came to: the file written, and the agent's answer to the
 /// config it was given.
@@ -44,7 +30,7 @@ pub struct Reloaded {
     pub renames: Vec<(ProviderName, ProviderName)>,
     /// The agent's answer: the model it runs on, or why it could not rebuild.
     /// `None` when no agent is behind the window.
-    pub agent: Option<Result<Option<ModelRef>, ReloadError>>,
+    pub agent: Option<Result<Option<ModelRef>, ChangeError<agent::op_loop::RebuildError>>>,
     /// The file as the writer left it.
     pub flushed: Result<(), SaveError>,
 }
@@ -116,10 +102,10 @@ pub async fn reload_agent(
                 .await;
             Some(match sent {
                 Ok(()) => match answer.await {
-                    Ok(answered) => answered.map_err(ReloadError::Rebuild),
-                    Err(_) => Err(ReloadError::NoAnswer),
+                    Ok(answered) => answered.map_err(ChangeError::Op),
+                    Err(_) => Err(ChangeError::NoAnswer),
                 },
-                Err(_) => Err(ReloadError::NotRunning),
+                Err(_) => Err(ChangeError::NotRunning),
             })
         }
     };

@@ -286,6 +286,52 @@ pub fn settle(mut run_until_parked: impl FnMut()) {
     }
 }
 
+/// Why asking a session's agent gave back no answer, in the words the
+/// window says it in: the session it names was not reserved, the agent's
+/// channel is closed, it dropped the reply, the op itself failed (`E`;
+/// `Infallible` for an op whose reply carries no error), or the bridged
+/// call ended first.
+#[derive(Debug, thiserror::Error)]
+pub enum AskError<E = std::convert::Infallible> {
+    /// The window's session could not be reserved: every action that waited
+    /// on the reservation shares the one failure.
+    #[error(transparent)]
+    Session(Arc<AskError<agent::sessions::SessionOpError>>),
+    /// The agent's op channel is closed.
+    #[error("the agent stopped")]
+    Stopped,
+    /// The agent took the op and dropped the reply.
+    #[error("the agent dropped the reply")]
+    ReplyDropped,
+    /// The op's own failure, in the agent's words.
+    #[error(transparent)]
+    Op(E),
+    /// The bridged call that asked gave back nothing.
+    #[error(transparent)]
+    Bridge(Failed),
+}
+
+/// Why the agent did not take a change handed to it (a config to rebuild
+/// from, a model, a live setting), in the words a change says it in.
+#[derive(Debug, thiserror::Error)]
+pub enum ChangeError<E> {
+    /// The window's session could not be reserved.
+    #[error(transparent)]
+    Session(Arc<AskError<agent::sessions::SessionOpError>>),
+    /// The agent's op channel is closed.
+    #[error("the agent is not running")]
+    NotRunning,
+    /// The agent took the change and dropped the reply.
+    #[error("the agent did not answer")]
+    NoAnswer,
+    /// The agent refused the change, in its words.
+    #[error(transparent)]
+    Op(E),
+    /// The bridged call that asked gave back nothing.
+    #[error(transparent)]
+    Bridge(Failed),
+}
+
 /// Why a bridged call gave back no value.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Failed {
