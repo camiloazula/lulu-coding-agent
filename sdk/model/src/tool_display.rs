@@ -183,22 +183,21 @@ impl ToolLabel {
 /// spaces, in sentence case. `search_issues` and `searchIssues` both read
 /// `Search issues`.
 #[must_use]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn humanize(name: &str) -> String {
     let mut words: Vec<String> = Vec::new();
     let mut word = String::new();
     let mut after_lower = false;
-    for c in name.chars() {
-        if c == '_' || c == '-' || c == '.' || c == '/' || c.is_whitespace() {
+    for ch in name.chars() {
+        if ch == '_' || ch == '-' || ch == '.' || ch == '/' || ch.is_whitespace() {
             words.extend((!word.is_empty()).then(|| std::mem::take(&mut word)));
             after_lower = false;
             continue;
         }
-        if c.is_uppercase() && after_lower {
+        if ch.is_uppercase() && after_lower {
             words.push(std::mem::take(&mut word));
         }
-        after_lower = c.is_lowercase() || c.is_ascii_digit();
-        word.extend(c.to_lowercase());
+        after_lower = ch.is_lowercase() || ch.is_ascii_digit();
+        word.extend(ch.to_lowercase());
     }
     words.extend((!word.is_empty()).then_some(word));
     let joined = words.join(" ");
@@ -336,11 +335,10 @@ fn template_keys(template: &'static str) -> Result<Vec<&'static str>, String> {
 /// Whether `verb` is one word in sentence case: an upper-case letter, then
 /// lower-case ones (`Read`, `Map`), with no `_`, `-` or space.
 #[must_use]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn is_one_word_verb(verb: &str) -> bool {
     let mut chars = verb.chars();
     chars.next().is_some_and(|first| first.is_ascii_uppercase())
-        && chars.all(|c| c.is_ascii_lowercase())
+        && chars.all(|ch| ch.is_ascii_lowercase())
 }
 
 #[cfg(test)]

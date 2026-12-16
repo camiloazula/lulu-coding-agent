@@ -34,7 +34,6 @@ enum SseLine<'a> {
     Unknown(String),
 }
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn classify_line(line: &str) -> SseLine<'_> {
     let line = line.trim();
     if line.is_empty() || line.starts_with(':') {
@@ -48,7 +47,7 @@ fn classify_line(line: &str) -> SseLine<'_> {
             && field.len() <= 32
             && field
                 .chars()
-                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') =>
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '-') =>
         {
             SseLine::Unknown(format!("sse:{field}"))
         }

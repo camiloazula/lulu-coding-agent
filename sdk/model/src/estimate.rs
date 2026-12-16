@@ -35,9 +35,8 @@ const MESSAGE_OVERHEAD_TOKENS: usize = 8;
 const IMAGE_TOKENS: usize = 1500;
 
 /// Estimate for a plain string (system prompt, raw text).
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub fn text_tokens(s: &str) -> usize {
-    s.len().div_ceil(BYTES_PER_TOKEN)
+pub fn text_tokens(text: &str) -> usize {
+    text.len().div_ceil(BYTES_PER_TOKEN)
 }
 
 /// Estimate for a single message part.
@@ -48,13 +47,12 @@ pub fn text_tokens(s: &str) -> usize {
 /// counting it made a turn that reasons at length look far larger than the
 /// server's report, until the run took an honest report for a silent cut
 /// (#762).
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) fn part_tokens(part: &Part) -> usize {
     let chars = match part {
         Part::Thinking { signature, .. } if signature.is_empty() => return 0,
         Part::Text { content } | Part::Thinking { content, .. } => content.len(),
         Part::ToolCall { name, args, .. } => {
-            name.len() + serde_json::to_string(args).map_or(0, |s| s.len())
+            name.len() + serde_json::to_string(args).map_or(0, |json| json.len())
         }
         Part::ToolResult { content, .. } => content.len(),
         Part::Image { .. } => return IMAGE_TOKENS,
@@ -76,14 +74,13 @@ pub fn history_tokens(messages: &[Message]) -> usize {
 /// each tool contributes its name, description, and serialised JSON
 /// parameters. These bytes ride along on every call but are invisible to
 /// the message-history estimate.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn tooldefs_tokens(defs: &[ToolDef]) -> usize {
     let chars: usize = defs
         .iter()
-        .map(|d| {
-            d.name.len()
-                + d.description.len()
-                + serde_json::to_string(&d.parameters).map_or(0, |s| s.len())
+        .map(|def| {
+            def.name.len()
+                + def.description.len()
+                + serde_json::to_string(&def.parameters).map_or(0, |json| json.len())
         })
         .sum();
     chars.div_ceil(BYTES_PER_TOKEN)

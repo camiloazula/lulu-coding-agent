@@ -292,12 +292,11 @@ impl OpenAIModel {
         request::encode_messages(messages)
     }
 
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn build_tools(&self, tools: &[ToolDef]) -> Vec<Value> {
         tools
             .iter()
-            .map(|t| {
-                let mut parameters = model::with_object_properties(t.parameters.clone());
+            .map(|tool| {
+                let mut parameters = model::with_object_properties(tool.parameters.clone());
                 // Strict mode demands a schema that declares `additionalProperties:
                 // false` and lists EVERY property in `required`. schemars emits
                 // optional fields by omitting them from `required`, which strict
@@ -307,8 +306,8 @@ impl OpenAIModel {
                     strictify_schema(&mut parameters);
                 }
                 let mut func = json!({
-                    "name": t.name,
-                    "description": t.description,
+                    "name": tool.name,
+                    "description": tool.description,
                     "parameters": parameters,
                 });
                 if self.strict_tools {

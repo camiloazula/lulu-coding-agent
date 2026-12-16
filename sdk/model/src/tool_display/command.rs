@@ -166,12 +166,13 @@ fn is_setup_line(line: &str) -> bool {
 }
 
 /// Whether `word` is `NAME=value`, an environment assignment.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn is_assignment(word: &str) -> bool {
     word.split_once('=').is_some_and(|(name, _)| {
         !name.is_empty()
-            && !name.starts_with(|c: char| c.is_ascii_digit())
-            && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+            && !name.starts_with(|ch: char| ch.is_ascii_digit())
+            && name
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
     })
 }
 

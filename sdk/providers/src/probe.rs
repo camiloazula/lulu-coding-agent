@@ -64,28 +64,30 @@ pub enum ProbeError {
 }
 
 impl fmt::Display for ProbeError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::NotSent(words) | Self::Failed(words) => f.write_str(words),
-            Self::NoKey => f.write_str("no API key: this address needs one"),
+            Self::NotSent(words) | Self::Failed(words) => formatter.write_str(words),
+            Self::NoKey => formatter.write_str("no API key: this address needs one"),
             Self::AuthRefused {
                 status,
                 key_sent: true,
-            } => write!(f, "{status}: the key was refused"),
+            } => write!(formatter, "{status}: the key was refused"),
             Self::AuthRefused {
                 status,
                 key_sent: false,
             } => write!(
-                f,
+                formatter,
                 "{status}: the server wants an API key, and none was sent"
             ),
-            Self::Unreachable(cause) => write!(f, "could not connect: {cause}"),
-            Self::NotAModelList => f.write_str("the server answered, but not with a model list"),
-            Self::Redirected => f.write_str(crate::http::REDIRECT_REFUSED),
-            Self::TimedOut(after) if after.as_secs() >= 1 => {
-                write!(f, "timed out after {} s", after.as_secs())
+            Self::Unreachable(cause) => write!(formatter, "could not connect: {cause}"),
+            Self::NotAModelList => {
+                formatter.write_str("the server answered, but not with a model list")
             }
-            Self::TimedOut(after) => write!(f, "timed out after {} ms", after.as_millis()),
+            Self::Redirected => formatter.write_str(crate::http::REDIRECT_REFUSED),
+            Self::TimedOut(after) if after.as_secs() >= 1 => {
+                write!(formatter, "timed out after {} s", after.as_secs())
+            }
+            Self::TimedOut(after) => write!(formatter, "timed out after {} ms", after.as_millis()),
         }
     }
 }

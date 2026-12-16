@@ -87,9 +87,8 @@ pub fn protocol_for(provider: &ProviderName, cfg: &Config) -> Result<BackendProt
 /// place models become
 /// `Arc<dyn Model>`, so it's the natural choke-point for cross-cutting
 /// concerns like telemetry, retries, or rate limiting.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn wrap<M: Model>(m: M) -> Arc<dyn Model> {
-    Arc::new(InstrumentedModel::new(m))
+fn wrap<M: Model>(model: M) -> Arc<dyn Model> {
+    Arc::new(InstrumentedModel::new(model))
 }
 
 /// Refuse a plain-`http` `base_url` to a host outside loopback and private
