@@ -639,7 +639,7 @@ impl Transcript {
     /// The conversation's trace now.
     #[must_use]
     pub fn trace(&self) -> Trace {
-        self.trace_at(self.now())
+        self.trace_at(self.clock.now())
     }
 
     /// The trace as it stands at `now`: what still runs has run until then.

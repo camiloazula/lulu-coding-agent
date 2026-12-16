@@ -393,7 +393,7 @@ impl Transcript {
         turn: usize,
         last: &(String, u64, u64),
     ) -> Option<TraceLine> {
-        let origin = self.wall_at(self.marks.get(turn)?.began);
+        let origin = self.clock.wall_at(self.marks.get(turn)?.began);
         let mark = self.marks.get(turn)?;
         let began = mark.began;
         let (run, wall_ms, elapsed_ms) = last;
@@ -572,7 +572,7 @@ impl Transcript {
             }
         }
         // Its times, from now on the reducer's clock.
-        let began = self.now();
+        let began = self.clock.now();
         let log = log.timed(|at| began + Duration::from_millis(at));
         // What its requests were sent, for their pages.
         for key in refs {

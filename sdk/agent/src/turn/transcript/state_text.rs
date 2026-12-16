@@ -12,7 +12,7 @@ use super::Transcript;
 impl Transcript {
     /// Every field of the transcript, one `name: value` line each.
     pub(in crate::turn) fn state_text(&self) -> String {
-        let origin = self.origin.0;
+        let origin = self.clock.origin.0;
         let ms = |at: Instant| at.saturating_duration_since(origin).as_millis();
         let ms_of =
             |at: Option<Instant>| at.map_or_else(|| "-".to_string(), |at| ms(at).to_string());
@@ -70,7 +70,7 @@ impl Transcript {
         line("reply_turn", format!("{:?}", self.reply_turn));
         line("next_id", self.next_id.to_string());
         line("taken_cap", self.taken_cap.to_string());
-        line("at", ms_of(self.at));
+        line("at", ms_of(self.clock.at));
         line("dropped", self.dropped.to_string());
         for (index, mark) in self.marks.iter().enumerate() {
             line(
