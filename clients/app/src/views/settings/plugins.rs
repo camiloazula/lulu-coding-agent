@@ -308,7 +308,9 @@ impl SettingsSheet {
                             return;
                         }
                         settings.plugins.registry = match outcome {
-                            Ok(answer) => RegistryIndex::of(answer),
+                            Ok(answer) => {
+                                RegistryIndex::of(answer.map_err(|error| error.to_string()))
+                            }
                             Err(failed) => RegistryIndex::Failed(failed.to_string()),
                         };
                         cx.notify();
@@ -525,6 +527,7 @@ impl SettingsSheet {
                 Some(&sandbox),
             )
             .await
+            .map_err(|error| error.to_string())
         });
         self.plugins.installing = Some(what);
         self.plugins.report = None;
@@ -591,7 +594,7 @@ impl SettingsSheet {
                     cx,
                 );
             }
-            Err(why) => self.say(Tone::Err, why, cx),
+            Err(why) => self.say(Tone::Err, why.to_string(), cx),
         }
     }
 
@@ -600,7 +603,7 @@ impl SettingsSheet {
         let roots = Roots::lulu(&self.skills_at(cx).folders);
         match install::plugins_folder(&roots, Scope::Global) {
             Ok(dir) => self.reveal(&dir, "the plugins folder", cx),
-            Err(why) => self.say(Tone::Err, why, cx),
+            Err(why) => self.say(Tone::Err, why.to_string(), cx),
         }
     }
 

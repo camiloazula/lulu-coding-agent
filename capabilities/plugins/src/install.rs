@@ -224,7 +224,7 @@ fn make_root(roots: &Roots, scope: Scope) -> Result<PathBuf, InstallError> {
 /// # Errors
 ///
 /// Nothing was installed: the source cannot be fetched, holds no valid plugin,
-/// or would overwrite one without the right to; in words to show. A plugin
+/// or would overwrite one without the right to. A plugin
 /// that installed and fails its check is an [`AddReport`] that
 /// [`failed`](AddReport::failed), not an error.
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
@@ -237,29 +237,24 @@ pub async fn add(
     force: bool,
     secret_env: &[String],
     sandbox: Option<&capabilities_core::sandbox::Settings>,
-) -> Result<AddReport, String> {
-    let root = make_root(roots, scope).map_err(|error| error.to_string())?;
-    let staging = Staging::new(&root).map_err(|error| error.to_string())?;
+) -> Result<AddReport, InstallError> {
+    let root = make_root(roots, scope)?;
+    let staging = Staging::new(&root)?;
     // Git blocks while it fetches: it runs off the async thread.
     let (folder, from) = {
         let (source, registry, dir) = (source.clone(), registry.to_owned(), staging.dir.clone());
         tokio::task::spawn_blocking(move || fetch(&source, &registry, &dir))
             .await
-            .map_err(|error| format!("the fetch stopped: {error}"))?
-            .map_err(|error| error.to_string())?
+            .map_err(|error| InstallError::FetchStopped { error })??
     };
     if !valid_name(&folder) || (scope == Scope::Global && folder == DATA_FOLDER) {
-        return Err(format!(
-            "`{folder}` is not a plugin name (1 to 64 of a-z, 0-9, `-` and `.`, and not `data`): \
-             the plugin's folder, or for a repository its name, must be its name; \
-             name the folder with `#<plugin>`"
-        ));
+        return Err(InstallError::NotPluginName { folder });
     }
     let stage_base = staging.dir.join("stage");
     let staged = stage_base.join("plugins").join(&folder);
     std::fs::create_dir_all(stage_base.join("plugins"))
-        .map_err(|error| format!("cannot make a staging folder: {error}"))?;
-    source::copy_tree(&from, &staged).map_err(|error| error.to_string())?;
+        .map_err(|error| InstallError::StageFolder { error })?;
+    source::copy_tree(&from, &staged)?;
     let stage_roots = Roots {
         roots: vec![RootSpec {
             base: stage_base,
@@ -270,17 +265,17 @@ pub async fn add(
         checks_root: roots.checks_root.clone(),
     };
     let Some(candidate) = discover(&stage_roots).into_iter().next() else {
-        return Err(format!("{folder} holds no plugin"));
+        return Err(InstallError::NothingFound { folder });
     };
     let incoming_version = match &candidate.discovered {
         Discovered::Loaded(plugin) => plugin.manifest.version.clone(),
         Discovered::Rejected(rejection) => {
-            return Err(format!(
-                "{folder} is not a plugin lulu can install: {}",
-                rejection.reason
-            ));
+            return Err(InstallError::Rejected {
+                folder,
+                reason: rejection.reason.clone(),
+            });
         }
-        Discovered::Shadowed => return Err(format!("{folder} holds no plugin")),
+        Discovered::Shadowed => return Err(InstallError::Shadowed { folder }),
     };
     let name = candidate.name.clone();
     if scope == Scope::Project {
@@ -288,10 +283,7 @@ pub async fn add(
             let taken = global.base.join(global.relative).join(&name);
             // Anything of the name, a link included, is the global plugin's.
             if std::fs::symlink_metadata(taken).is_ok() {
-                return Err(format!(
-                    "a global plugin named {name} exists, and it wins over a project plugin of the same name: \
-                     the project one would do nothing"
-                ));
+                return Err(InstallError::GlobalWins { name });
             }
         }
     }
@@ -299,17 +291,18 @@ pub async fn add(
     let target = root.join(&name);
     let installed = match std::fs::symlink_metadata(&target) {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            std::fs::rename(&staged, &target)
-                .map_err(|error| format!("cannot move the plugin into place: {error}"))?;
+            std::fs::rename(&staged, &target).map_err(|error| InstallError::Place { error })?;
             Installed::New
         }
-        Err(error) => return Err(format!("cannot look at {}: {error}", target.display())),
+        Err(error) => {
+            return Err(InstallError::LookAtTarget {
+                path: target,
+                error,
+            })
+        }
         Ok(metadata) => {
             if !metadata.file_type().is_dir() || metadata.file_type().is_symlink() {
-                return Err(format!(
-                    "{} is not a plugin folder (it is a link or a file); remove it by hand",
-                    target.display()
-                ));
+                return Err(InstallError::NotPluginFolder { path: target });
             }
             let installed_version = discover(roots)
                 .into_iter()
@@ -324,9 +317,8 @@ pub async fn add(
                 installed_version.as_deref(),
                 incoming_version.as_deref(),
                 force,
-            )
-            .map_err(|error| error.to_string())?;
-            swap(&root, &name, &staged, &target).map_err(|error| error.to_string())?;
+            )?;
+            swap(&root, &name, &staged, &target)?;
             decision
         }
     };
@@ -335,12 +327,12 @@ pub async fn add(
         .into_iter()
         .find(|entry| entry.dir == target)
     else {
-        return Err(format!("{name} was installed but cannot be found again"));
+        return Err(InstallError::Lost { name });
     };
     let run_hooks = scope == Scope::Global;
     let check = probe::check(&found, roots, run_hooks, secret_env, sandbox).await;
     let Discovered::Loaded(plugin) = &found.discovered else {
-        return Err(format!("{name} was installed but cannot be loaded"));
+        return Err(InstallError::Unloadable { name });
     };
     Ok(AddReport {
         name,
@@ -393,9 +385,9 @@ pub async fn add(
 ///
 /// # Errors
 ///
-/// There is no such folder, or it cannot be made; in words to show.
-pub fn plugins_folder(roots: &Roots, scope: Scope) -> Result<PathBuf, String> {
-    make_root(roots, scope).map_err(|error| error.to_string())
+/// There is no such folder, or it cannot be made.
+pub fn plugins_folder(roots: &Roots, scope: Scope) -> Result<PathBuf, InstallError> {
+    make_root(roots, scope)
 }
 
 /// Fetch the registry at `registry` and read its index. Blocks while git
@@ -403,12 +395,14 @@ pub fn plugins_folder(roots: &Roots, scope: Scope) -> Result<PathBuf, String> {
 ///
 /// # Errors
 ///
-/// The registry cannot be fetched or read; in words to show.
-pub fn fetch_index(registry: &str, roots: &Roots) -> Result<crate::registry::Index, String> {
-    let root = make_root(roots, Scope::Global).map_err(|error| error.to_string())?;
-    let staging = Staging::new(&root).map_err(|error| error.to_string())?;
-    crate::registry::fetch(registry, &staging.dir.join("registry"))
-        .map_err(|error| error.to_string())
+/// The registry cannot be fetched or read.
+pub fn fetch_index(registry: &str, roots: &Roots) -> Result<crate::registry::Index, InstallError> {
+    let root = make_root(roots, Scope::Global)?;
+    let staging = Staging::new(&root)?;
+    Ok(crate::registry::fetch(
+        registry,
+        &staging.dir.join("registry"),
+    )?)
 }
 
 /// [`fetch_index`] off the async thread: what a window awaits so it never
@@ -416,14 +410,14 @@ pub fn fetch_index(registry: &str, roots: &Roots) -> Result<crate::registry::Ind
 ///
 /// # Errors
 ///
-/// The registry cannot be fetched or read; in words to show.
+/// The registry cannot be fetched or read.
 pub async fn fetch_registry(
     registry: String,
     roots: Roots,
-) -> Result<crate::registry::Index, String> {
+) -> Result<crate::registry::Index, InstallError> {
     tokio::task::spawn_blocking(move || fetch_index(&registry, &roots))
         .await
-        .map_err(|error| format!("the fetch stopped: {error}"))?
+        .map_err(|error| InstallError::IndexFetchStopped { error })?
 }
 
 /// `lulu plugin search`: fetch the registry at `registry` and return one line
@@ -432,8 +426,12 @@ pub async fn fetch_registry(
 ///
 /// # Errors
 ///
-/// The registry cannot be fetched or read; in words to show.
-pub fn search(registry: &str, words: &[String], roots: &Roots) -> Result<Vec<String>, String> {
+/// The registry cannot be fetched or read.
+pub fn search(
+    registry: &str,
+    words: &[String],
+    roots: &Roots,
+) -> Result<Vec<String>, InstallError> {
     let index = fetch_index(registry, roots)?;
     Ok(index
         .search(words)
@@ -614,16 +612,16 @@ pub const HOOK_COMMANDS: [(&str, &str); 3] = [
 /// # Errors
 ///
 /// `name` is not a plugin name, the folder exists, or it cannot be written.
-pub fn new_plugin(name: &str, roots: &Roots, scope: Scope) -> Result<PathBuf, String> {
+pub fn new_plugin(name: &str, roots: &Roots, scope: Scope) -> Result<PathBuf, InstallError> {
     if !valid_name(name) || (scope == Scope::Global && name == DATA_FOLDER) {
-        return Err(format!(
-            "`{name}` is not a plugin name: 1 to 64 of a-z, 0-9, `-` and `.`, starting and ending with a letter or digit (and not `data`)"
-        ));
+        return Err(InstallError::BadName {
+            name: name.to_owned(),
+        });
     }
-    let root = make_root(roots, scope).map_err(|error| error.to_string())?;
+    let root = make_root(roots, scope)?;
     let dir = root.join(name);
     if std::fs::symlink_metadata(&dir).is_ok() {
-        return Err(format!("{} already exists", dir.display()));
+        return Err(InstallError::Exists { path: dir });
     }
     let manifest = serde_json::json!({
         "$schema": SCHEMA_ID,
@@ -633,16 +631,19 @@ pub fn new_plugin(name: &str, roots: &Roots, scope: Scope) -> Result<PathBuf, St
     });
     let mcp = serde_json::json!({ "$schema": MCP_SCHEMA_ID, "mcpServers": {} });
     let hooks = serde_json::json!({ "protocol": 1, "hooks": {} });
-    let write = |relative: &str, value: &serde_json::Value| -> Result<(), String> {
-        let text = serde_json::to_string_pretty(value).map_err(|error| error.to_string())?;
+    let write = |relative: &'static str, value: &serde_json::Value| -> Result<(), InstallError> {
+        let text = serde_json::to_string_pretty(value).map_err(InstallError::Encode)?;
         std::fs::write(dir.join(relative), format!("{text}\n"))
-            .map_err(|error| format!("cannot write {relative}: {error}"))
+            .map_err(|error| InstallError::Write { relative, error })
     };
     // Made here first, so a failure below removes only what this made.
-    std::fs::create_dir(&dir).map_err(|error| format!("cannot make {}: {error}", dir.display()))?;
+    std::fs::create_dir(&dir).map_err(|error| InstallError::MakePlugin {
+        path: dir.clone(),
+        error,
+    })?;
     let made = (|| {
-        std::fs::create_dir(dir.join("skills")).map_err(|error| error.to_string())?;
-        std::fs::create_dir(dir.join("dev.lulu")).map_err(|error| error.to_string())?;
+        std::fs::create_dir(dir.join("skills")).map_err(InstallError::MakePart)?;
+        std::fs::create_dir(dir.join("dev.lulu")).map_err(InstallError::MakePart)?;
         write("plugin.json", &manifest)?;
         write("mcp.json", &mcp)?;
         write("dev.lulu/hooks.json", &hooks)
@@ -666,13 +667,15 @@ impl Pending {
     ///
     /// # Errors
     ///
-    /// No such plugin, or its folder is not a plugin folder of a plugin root;
-    /// in words to show.
-    pub fn of(name: &str, place: &Place<'_>) -> Result<Self, String> {
+    /// No such plugin, or its folder is not a plugin folder of a plugin root:
+    /// the /plugins form's refusal, in its words.
+    pub fn of(name: &str, place: &Place<'_>) -> Result<Self, InstallError> {
         match ops::run(ops::Command::Remove(name.to_owned()), place) {
             PluginFormNext::Ask(removal) => Ok(Self { removal }),
-            PluginFormNext::Refuse(words) => Err(words),
-            PluginFormNext::Open(_) | PluginFormNext::Save(_) => Err(ops::unknown(name)),
+            PluginFormNext::Refuse(words) => Err(InstallError::Refused(words)),
+            PluginFormNext::Open(_) | PluginFormNext::Save(_) => {
+                Err(InstallError::Refused(ops::unknown(name)))
+            }
         }
     }
 
@@ -699,14 +702,17 @@ impl Pending {
     ///
     /// The plugin changed since it was asked about, or could not be removed;
     /// nothing was removed then.
-    pub fn confirm(&self, place: &Place<'_>, roots: &Roots, data: bool) -> Result<Removed, String> {
+    pub fn confirm(
+        &self,
+        place: &Place<'_>,
+        roots: &Roots,
+        data: bool,
+    ) -> Result<Removed, InstallError> {
         let saved = match self.removal.confirm(place) {
             PluginFormNext::Save(saved) => saved,
-            PluginFormNext::Refuse(words) => return Err(words),
+            PluginFormNext::Refuse(words) => return Err(InstallError::Refused(words)),
             PluginFormNext::Ask(_) | PluginFormNext::Open(_) => {
-                return Err(
-                    "nothing was removed: the plugin changed since it was asked about".to_owned(),
-                );
+                return Err(InstallError::Changed);
             }
         };
         let mut removed = Removed {
@@ -783,12 +789,12 @@ fn remove_data(data_root: &Path, name: &str) -> Result<bool, InstallError> {
 ///
 /// # Errors
 ///
-/// The config cannot be saved.
-pub fn apply_removal_changes(
+/// The config cannot be saved: `save`'s error.
+pub fn apply_removal_changes<E>(
     changes: &[Change],
     global_cfg: &mut Config,
-    save: impl FnOnce(&Config) -> Result<(), String>,
-) -> Result<(), String> {
+    save: impl FnOnce(&Config) -> Result<(), E>,
+) -> Result<(), E> {
     let off: HashSet<String> = global_cfg.plugins_off();
     let pins = global_cfg.plugins_trusted_pins();
     let needed = changes.iter().any(|change| match change {

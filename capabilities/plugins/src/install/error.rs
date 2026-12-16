@@ -112,6 +112,82 @@ pub enum InstallError {
         path: PathBuf,
         error: std::io::Error,
     },
+    /// The blocking task that fetched a plugin stopped before it answered.
+    #[error("the fetch stopped: {error}")]
+    FetchStopped { error: tokio::task::JoinError },
+    /// The blocking task that fetched the registry's index stopped before it
+    /// answered.
+    #[error("the fetch stopped: {error}")]
+    IndexFetchStopped { error: tokio::task::JoinError },
+    #[error(
+        "`{folder}` is not a plugin name (1 to 64 of a-z, 0-9, `-` and `.`, and not `data`): \
+             the plugin's folder, or for a repository its name, must be its name; \
+             name the folder with `#<plugin>`"
+    )]
+    NotPluginName { folder: String },
+    #[error("cannot make a staging folder: {error}")]
+    StageFolder { error: std::io::Error },
+    /// Discovery found nothing in the staged folder.
+    #[error("{folder} holds no plugin")]
+    NothingFound { folder: String },
+    /// Discovery found the staged plugin shadowed.
+    #[error("{folder} holds no plugin")]
+    Shadowed { folder: String },
+    /// `reason` is the loader's, as the plugin's row shows it.
+    #[error("{folder} is not a plugin lulu can install: {reason}")]
+    Rejected { folder: String, reason: String },
+    #[error(
+        "a global plugin named {name} exists, and it wins over a project plugin of the same name: \
+                     the project one would do nothing"
+    )]
+    GlobalWins { name: String },
+    /// A new plugin's folder could not be moved into place.
+    #[error("cannot move the plugin into place: {error}")]
+    Place { error: std::io::Error },
+    /// Where the plugin goes cannot be looked at.
+    #[error("cannot look at {}: {error}", .path.display())]
+    LookAtTarget {
+        path: PathBuf,
+        error: std::io::Error,
+    },
+    #[error(
+        "{} is not a plugin folder (it is a link or a file); remove it by hand",
+        .path.display()
+    )]
+    NotPluginFolder { path: PathBuf },
+    #[error("{name} was installed but cannot be found again")]
+    Lost { name: String },
+    #[error("{name} was installed but cannot be loaded")]
+    Unloadable { name: String },
+    #[error(
+        "`{name}` is not a plugin name: 1 to 64 of a-z, 0-9, `-` and `.`, starting and ending with a letter or digit (and not `data`)"
+    )]
+    BadName { name: String },
+    #[error("{} already exists", .path.display())]
+    Exists { path: PathBuf },
+    /// A new plugin's file could not be written as JSON.
+    #[error(transparent)]
+    Encode(serde_json::Error),
+    #[error("cannot write {relative}: {error}")]
+    Write {
+        relative: &'static str,
+        error: std::io::Error,
+    },
+    /// A new plugin's folder cannot be made.
+    #[error("cannot make {}: {error}", .path.display())]
+    MakePlugin {
+        path: PathBuf,
+        error: std::io::Error,
+    },
+    /// A folder inside a new plugin cannot be made.
+    #[error(transparent)]
+    MakePart(std::io::Error),
+    /// A `/plugins` form refused the removal: its words, whole, as it
+    /// wrote them for the person ([`crate::ops::PluginFormNext::Refuse`]).
+    #[error("{0}")]
+    Refused(String),
+    #[error("nothing was removed: the plugin changed since it was asked about")]
+    Changed,
 }
 
 /// A plugin's version, or that it has none.

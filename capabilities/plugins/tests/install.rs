@@ -119,6 +119,7 @@ impl Fx {
             None,
         )
         .await
+        .map_err(|error| error.to_string())
     }
 
     fn installed(&self, scope: Scope, name: &str) -> PathBuf {
@@ -447,6 +448,7 @@ async fn a_new_plugin_is_conforming_and_passes_check_with_no_hooks() {
     // A second `new` of the same name, and a bad name, are refused.
     assert!(install::new_plugin("fresh", &fixture.roots, Scope::Global)
         .unwrap_err()
+        .to_string()
         .contains("already exists"));
     for bad in ["Bad", "a b", "../up", "data", "-x", ""] {
         assert!(
