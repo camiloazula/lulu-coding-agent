@@ -74,7 +74,7 @@ use gpui_kit::{
 use folders::Folders;
 use in_window::{InWindow, Listed};
 
-use crate::bridge::{drain_ready, Bridge};
+use crate::bridge::{drain_ready, AskError, Bridge};
 use crate::clock::Clock;
 use crate::conversation::{Conversation, Effect};
 use crate::directory::SessionActivity;
@@ -630,11 +630,11 @@ impl SessionView {
                         reply,
                     })
                     .await
-                    .map_err(|_| "the agent stopped".to_string())?;
+                    .map_err(|_| AskError::Stopped)?;
                 answer
                     .await
-                    .map_err(|_| "the agent dropped the reply".to_string())?
-                    .map_err(|error| error.to_string())
+                    .map_err(|_| AskError::ReplyDropped)?
+                    .map_err(AskError::Op)
             });
             cx.spawn(async move |this, cx| {
                 let why = match loaded.await {
@@ -658,7 +658,7 @@ impl SessionView {
                         }
                         return;
                     }
-                    Ok(Err(why)) => why,
+                    Ok(Err(why)) => why.to_string(),
                     Err(failed) => failed.to_string(),
                 };
                 let _ = this.update(cx, |session_view, cx| session_view.notice(why, cx));
@@ -679,16 +679,16 @@ impl SessionView {
 async fn reserve_session_id(
     op_tx: &tokio::sync::mpsc::Sender<AgentOp>,
     cwd: String,
-) -> Result<String, String> {
+) -> Result<String, AskError<agent::sessions::SessionOpError>> {
     let (reply, answer) = tokio::sync::oneshot::channel();
     op_tx
         .send(AgentOp::ReserveSessionId { cwd, reply })
         .await
-        .map_err(|_| "the agent stopped".to_string())?;
+        .map_err(|_| AskError::Stopped)?;
     answer
         .await
-        .map_err(|_| "the agent dropped the reply".to_string())?
-        .map_err(|error| error.to_string())
+        .map_err(|_| AskError::ReplyDropped)?
+        .map_err(AskError::Op)
 }
 
 impl Render for SessionView {

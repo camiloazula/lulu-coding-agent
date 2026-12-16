@@ -510,11 +510,11 @@ impl SessionView {
                     reply,
                 })
                 .await
-                .map_err(|_| "the agent stopped".to_string())?;
+                .map_err(|_| crate::bridge::AskError::Stopped)?;
             answer
                 .await
-                .map_err(|_| "the agent dropped the reply".to_string())?
-                .map_err(|error| error.to_string())
+                .map_err(|_| crate::bridge::AskError::ReplyDropped)?
+                .map_err(crate::bridge::AskError::Op)
         });
         cx.spawn(async move |this, cx| {
             let outcome = outcome.await;
@@ -524,7 +524,7 @@ impl SessionView {
                 Ok(Ok(SlashOutcome::Unhandled)) => {
                     session_view.notice(format!("unknown command /{asked}"), cx);
                 }
-                Ok(Err(why)) => session_view.notice(why, cx),
+                Ok(Err(why)) => session_view.notice(why.to_string(), cx),
                 Err(failed) => session_view.notice(failed.to_string(), cx),
             });
         })
