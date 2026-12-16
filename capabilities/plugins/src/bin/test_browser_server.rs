@@ -128,21 +128,21 @@ fn fetch_following_one_redirect(url: &str) -> String {
 /// The status, the headers and the body of an answer.
 type Answer = (u16, Vec<(String, String)>, String);
 
-fn get(proxy: &str, url: &str) -> Result<Answer, String> {
+fn get(proxy: &str, url: &str) -> Result<Answer, GetError> {
     let rest = url
         .strip_prefix("http://")
-        .ok_or_else(|| format!("{url} is not an http:// address"))?;
+        .ok_or_else(|| GetError::NotHttp {
+            url: url.to_owned(),
+        })?;
     let authority = rest.split('/').next().unwrap_or_default();
-    let mut stream = TcpStream::connect(proxy).map_err(|error| error.to_string())?;
+    let mut stream = TcpStream::connect(proxy).map_err(GetError::Io)?;
     write!(
         stream,
         "GET {url} HTTP/1.1\r\nHost: {authority}\r\nConnection: close\r\n\r\n"
     )
-    .map_err(|error| error.to_string())?;
+    .map_err(GetError::Io)?;
     let mut answer = Vec::new();
-    stream
-        .read_to_end(&mut answer)
-        .map_err(|error| error.to_string())?;
+    stream.read_to_end(&mut answer).map_err(GetError::Io)?;
     let text = String::from_utf8_lossy(&answer).into_owned();
     let (head, body) = text.split_once("\r\n\r\n").unwrap_or((&text, ""));
     let mut lines = head.lines();
@@ -150,10 +150,22 @@ fn get(proxy: &str, url: &str) -> Result<Answer, String> {
         .next()
         .and_then(|line| line.split(' ').nth(1))
         .and_then(|code| code.parse().ok())
-        .ok_or("no status line")?;
+        .ok_or(GetError::NoStatus)?;
     let headers = lines
         .filter_map(|line| line.split_once(':'))
         .map(|(name, value)| (name.trim().to_owned(), value.trim().to_owned()))
         .collect();
     Ok((status, headers, body.to_owned()))
+}
+
+/// Why one `GET` through the proxy got no answer to read.
+#[derive(Debug, thiserror::Error)]
+enum GetError {
+    #[error("{url} is not an http:// address")]
+    NotHttp { url: String },
+    /// The connection to the proxy failed, in the OS's words.
+    #[error(transparent)]
+    Io(std::io::Error),
+    #[error("no status line")]
+    NoStatus,
 }

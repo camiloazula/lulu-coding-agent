@@ -321,10 +321,10 @@ impl PinWatch {
         self.dropped.load(std::sync::atomic::Ordering::SeqCst)
     }
 
-    /// Whether a server of the plugin may spawn now, looked at now; the words
-    /// its status gives when not. Not kept: a later spawn, once the folder is
-    /// back to what was pinned, goes ahead.
-    pub(crate) fn spawn_check(&self) -> Result<(), String> {
+    /// Whether a server of the plugin may spawn now, looked at now; why not,
+    /// as its status says it, when not. Not kept: a later spawn, once the
+    /// folder is back to what was pinned, goes ahead.
+    pub(crate) fn spawn_check(&self) -> Result<(), PluginChangedError> {
         if self.look() {
             return Ok(());
         }
@@ -332,10 +332,19 @@ impl PinWatch {
             plugin = %self.plugin,
             "a trusted project plugin changed since it was trusted: its server is not started"
         );
-        Err(format!(
-            "the {} plugin changed since it was trusted, so its server was not started; \
-             /plugins reload, then /plugins trust {} to trust it again",
-            self.plugin, self.plugin
-        ))
+        Err(PluginChangedError {
+            plugin: self.plugin.clone(),
+        })
     }
+}
+
+/// A trusted project plugin's folder is not what was pinned: its server is
+/// not started.
+#[derive(Debug, thiserror::Error)]
+#[error(
+    "the {plugin} plugin changed since it was trusted, so its server was not started; \
+     /plugins reload, then /plugins trust {plugin} to trust it again"
+)]
+pub(crate) struct PluginChangedError {
+    plugin: String,
 }

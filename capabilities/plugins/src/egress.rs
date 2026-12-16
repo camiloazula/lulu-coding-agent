@@ -590,7 +590,8 @@ async fn judged(
     }
     // The spelling first: a name or a literal address the rules refuse is
     // never looked up.
-    refuse_findings(scheme, host, port, paths).map_err(Denied::Rule)?;
+    refuse_findings(scheme, host, port, paths)
+        .map_err(|findings| Denied::Rule(findings.to_string()))?;
     let candidates: Vec<SocketAddr> = match host.parse::<IpAddr>() {
         Ok(ip) => vec![SocketAddr::new(ip, port)],
         Err(_) => tokio::time::timeout(CONNECT_TIMEOUT, tokio::net::lookup_host((host, port)))
@@ -619,7 +620,7 @@ fn judge_resolved(
     for candidate in candidates {
         refuse_findings(scheme, &candidate.ip().to_string(), port, paths).map_err(|why| {
             Denied::Rule(if host.parse::<IpAddr>().is_ok() {
-                why
+                why.to_string()
             } else {
                 format!("the name resolves to {}: {why}", candidate.ip())
             })
@@ -640,8 +641,8 @@ fn unless_self(candidates: Vec<SocketAddr>, own: SocketAddr) -> Result<Vec<Socke
     Ok(candidates)
 }
 
-/// Err with the rules' reason when they find something in the address.
-fn refuse_findings(scheme: &str, host: &str, port: u16, paths: &Paths) -> Result<(), String> {
+/// Err with what the rules find in the address, when they find something.
+fn refuse_findings(scheme: &str, host: &str, port: u16, paths: &Paths) -> Result<(), RuleFindings> {
     let shown = if host.contains(':') {
         format!("[{host}]")
     } else {
@@ -651,8 +652,16 @@ fn refuse_findings(scheme: &str, host: &str, port: u16, paths: &Paths) -> Result
     if findings.is_empty() {
         Ok(())
     } else {
-        Err(describe_findings(&findings))
+        Err(RuleFindings { findings })
     }
+}
+
+/// What the URL rules found in an address the proxy refuses, shown as the
+/// guard describes them.
+#[derive(Debug, thiserror::Error)]
+#[error("{}", describe_findings(.findings))]
+struct RuleFindings {
+    findings: Vec<milo_guards::Finding<milo_guards::url::Rule>>,
 }
 
 /// Where `host` is spelled as a place on this machine, the loopback addresses
