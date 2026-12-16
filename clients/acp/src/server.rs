@@ -111,7 +111,6 @@ pub async fn serve(
 /// in the protocol tests, which speak the same JSON-RPC to the same
 /// handlers.
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) async fn serve_on(
     transport: impl agent_client_protocol::ConnectTo<Agent> + 'static,
     state: Arc<AcpState>,
@@ -361,7 +360,7 @@ pub(crate) async fn serve_on(
                 cx.spawn(async move {
                     match state.run_prompt(&request, &turn_cx, waiting).await {
                         Ok(stop) => responder.respond(PromptResponse::new(stop)),
-                        Err(e) => responder.respond_with_error(e),
+                        Err(error) => responder.respond_with_error(error),
                     }
                 })
             },

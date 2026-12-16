@@ -14,22 +14,24 @@ use agent_client_protocol::schema::v1::{ContentBlock, EmbeddedResourceResource, 
 /// knows which file it is reading. Audio is dropped (lulu has no audio path
 /// and does not advertise the `audio` prompt capability).
 #[must_use]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) fn prompt_to_input(blocks: &[ContentBlock]) -> (String, Vec<Part>) {
     let mut text = String::new();
     let mut images = Vec::new();
     for block in blocks {
         match block {
-            ContentBlock::Text(t) => push_line(&mut text, &t.text),
+            ContentBlock::Text(text_block) => push_line(&mut text, &text_block.text),
             ContentBlock::Image(img) => images.push(Part::Image {
                 media_type: img.mime_type.clone(),
                 data: img.data.clone().into(),
             }),
-            ContentBlock::ResourceLink(r) => match file_path_of(&r.uri) {
+            ContentBlock::ResourceLink(link) => match file_path_of(&link.uri) {
                 Some(path) => push_line(&mut text, &mention(&path)),
-                None => push_line(&mut text, &format!("[resource: {} — {}]", r.name, r.uri)),
+                None => push_line(
+                    &mut text,
+                    &format!("[resource: {} — {}]", link.name, link.uri),
+                ),
             },
-            ContentBlock::Resource(r) => match &r.resource {
+            ContentBlock::Resource(embedded) => match &embedded.resource {
                 EmbeddedResourceResource::TextResourceContents(tr) => {
                     match (file_path_of(&tr.uri), tr.text.is_empty()) {
                         (Some(path), true) => push_line(&mut text, &mention(&path)),
@@ -54,7 +56,6 @@ pub(crate) fn prompt_to_input(blocks: &[ContentBlock]) -> (String, Vec<Part>) {
 
 /// The local path a `file://` URI names, percent-decoded; `None` for any
 /// other scheme.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn file_path_of(uri: &str) -> Option<String> {
     let rest = uri.strip_prefix("file://")?;
     // `file:///abs/path` and `file://localhost/abs/path` both name a local
@@ -62,7 +63,8 @@ fn file_path_of(uri: &str) -> Option<String> {
     let path = if let Some(path) = rest.strip_prefix('/') {
         format!("/{path}")
     } else {
-        rest.strip_prefix("localhost/").map(|p| format!("/{p}"))?
+        rest.strip_prefix("localhost/")
+            .map(|path| format!("/{path}"))?
     };
     Some(percent_decode(&path))
 }
@@ -91,15 +93,14 @@ fn mention(path: &str) -> String {
     format!("@{}", path.replace(' ', "\\ "))
 }
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn push_line(buf: &mut String, s: &str) {
-    if s.is_empty() {
+fn push_line(buf: &mut String, line: &str) {
+    if line.is_empty() {
         return;
     }
     if !buf.is_empty() {
         buf.push('\n');
     }
-    buf.push_str(s);
+    buf.push_str(line);
 }
 
 /// Map a lulu tool name to the ACP `ToolKind` UI hint. Unknown tools fall to
@@ -130,14 +131,13 @@ pub(crate) fn tool_kind(name: &str) -> ToolKind {
 /// bounded prefix of the raw body. The raw-body fallback is capped, with a trailing `…`
 /// when cut so the editor shows the text was truncated rather than a silent wall.
 #[must_use]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) fn tool_result_summary(result: &str) -> String {
-    if let Ok(v) = serde_json::from_str::<serde_json::Value>(result) {
-        if let Some(e) = v.get("error").and_then(serde_json::Value::as_str) {
-            return e.to_string();
+    if let Ok(parsed) = serde_json::from_str::<serde_json::Value>(result) {
+        if let Some(error) = parsed.get("error").and_then(serde_json::Value::as_str) {
+            return error.to_string();
         }
-        if let Some(s) = v.get("summary").and_then(serde_json::Value::as_str) {
-            return s.to_string();
+        if let Some(summary) = parsed.get("summary").and_then(serde_json::Value::as_str) {
+            return summary.to_string();
         }
     }
     const MAX: usize = 500;
