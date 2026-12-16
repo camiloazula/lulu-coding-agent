@@ -470,7 +470,7 @@ impl SettingsSheet {
                 self.plugins_install(Install::Typed, source, scope, cx);
             }
             Err(why) => {
-                self.plugins.report = Some(Report::Refused(why));
+                self.plugins.report = Some(Report::Refused(why.to_string()));
                 cx.notify();
             }
         }
@@ -490,7 +490,7 @@ impl SettingsSheet {
                 self.plugins_install(Install::Offered(name.to_owned()), source, Scope::Global, cx);
             }
             Err(why) => {
-                self.plugins.report = Some(Report::Refused(why));
+                self.plugins.report = Some(Report::Refused(why.to_string()));
                 cx.notify();
             }
         }

@@ -59,7 +59,9 @@ fn a_name_resolves_to_a_repository_folder_and_tag() {
     let index = Index::parse(INDEX).unwrap();
     let registry = "https://reg/r.git";
     assert_eq!(
-        index.source_of("alpha", None, registry),
+        index
+            .source_of("alpha", None, registry)
+            .map_err(|error| error.to_string()),
         Ok(Source::Git {
             url: registry.into(),
             subdir: Some("alpha".into()),
@@ -67,7 +69,9 @@ fn a_name_resolves_to_a_repository_folder_and_tag() {
         })
     );
     assert_eq!(
-        index.source_of("beta", Some("1.2.3"), registry),
+        index
+            .source_of("beta", Some("1.2.3"), registry)
+            .map_err(|error| error.to_string()),
         Ok(Source::Git {
             url: "https://x/y.git".into(),
             subdir: Some("b".into()),
@@ -76,7 +80,9 @@ fn a_name_resolves_to_a_repository_folder_and_tag() {
     );
     // Another repository with no subdir: its root.
     assert_eq!(
-        index.source_of("gamma", None, registry),
+        index
+            .source_of("gamma", None, registry)
+            .map_err(|error| error.to_string()),
         Ok(Source::Git {
             url: "https://x/z.git".into(),
             subdir: None,

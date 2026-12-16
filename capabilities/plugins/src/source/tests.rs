@@ -2,6 +2,11 @@
 
 use super::*;
 
+/// [`Source::parse`], its error in the words a person reads.
+fn parse(arg: &str) -> Result<Source, String> {
+    Source::parse(arg).map_err(|error| error.to_string())
+}
+
 fn git(url: &str, subdir: Option<&str>, git_ref: Option<&str>) -> Source {
     Source::Git {
         url: url.to_owned(),
@@ -13,14 +18,14 @@ fn git(url: &str, subdir: Option<&str>, git_ref: Option<&str>) -> Source {
 #[test]
 fn an_argument_is_a_name_a_folder_or_a_repository() {
     assert_eq!(
-        Source::parse("lulu-chrome"),
+        parse("lulu-chrome"),
         Ok(Source::Name {
             name: "lulu-chrome".into(),
             tag: None
         })
     );
     assert_eq!(
-        Source::parse("lulu-chrome@0.2.0"),
+        parse("lulu-chrome@0.2.0"),
         Ok(Source::Name {
             name: "lulu-chrome".into(),
             tag: Some("0.2.0".into())
@@ -34,14 +39,14 @@ fn an_argument_is_a_name_a_folder_or_a_repository() {
         "Thing",
         ".",
     ] {
-        assert_eq!(Source::parse(path), Ok(Source::Path(PathBuf::from(path))));
+        assert_eq!(parse(path), Ok(Source::Path(PathBuf::from(path))));
     }
     assert_eq!(
-        Source::parse("https://example.com/a/b.git"),
+        parse("https://example.com/a/b.git"),
         Ok(git("https://example.com/a/b.git", None, None))
     );
     assert_eq!(
-        Source::parse("git@example.com:a/b.git#plug@0.3.0"),
+        parse("git@example.com:a/b.git#plug@0.3.0"),
         Ok(git(
             "git@example.com:a/b.git",
             Some("plug"),
@@ -50,16 +55,16 @@ fn an_argument_is_a_name_a_folder_or_a_repository() {
     );
     // A local folder with a fragment is a repository to clone.
     assert_eq!(
-        Source::parse("/tmp/repo#plugins/plug@v1.0.0"),
+        parse("/tmp/repo#plugins/plug@v1.0.0"),
         Ok(git("/tmp/repo", Some("plugins/plug"), Some("plug/v1.0.0")))
     );
     // A whole tag name, and a tag with no plugin to prefix it.
     assert_eq!(
-        Source::parse("/tmp/repo#plug@other/v2"),
+        parse("/tmp/repo#plug@other/v2"),
         Ok(git("/tmp/repo", Some("plug"), Some("other/v2")))
     );
     assert_eq!(
-        Source::parse("file:///tmp/repo#@v9"),
+        parse("file:///tmp/repo#@v9"),
         Ok(git("file:///tmp/repo", None, Some("v9")))
     );
 }
@@ -76,7 +81,7 @@ fn a_bad_argument_is_said_plainly() {
         "https://x/y.git#plug@",
         "-oops#plug",
     ] {
-        assert!(Source::parse(bad).is_err(), "{bad:?} should be refused");
+        assert!(parse(bad).is_err(), "{bad:?} should be refused");
     }
 }
 
@@ -122,14 +127,18 @@ fn a_clone_takes_no_command_transport_and_no_option() {
     let dir = tempfile::TempDir::new().unwrap();
     let marker = dir.path().join("ran");
     let address = format!("ext::sh -c touch% {}", marker.display());
-    let error = clone_shallow(&address, None, &dir.path().join("clone")).unwrap_err();
+    let error = clone_shallow(&address, None, &dir.path().join("clone"))
+        .unwrap_err()
+        .to_string();
     assert!(error.contains("not allowed"), "{error}");
     assert!(!marker.exists());
     for (url, tag) in [
         ("-uhack", None),
         ("https://x/y.git", Some("--upload-pack=x")),
     ] {
-        let error = clone_shallow(url, tag, &dir.path().join("clone")).unwrap_err();
+        let error = clone_shallow(url, tag, &dir.path().join("clone"))
+            .unwrap_err()
+            .to_string();
         assert!(error.contains("may not start with `-`"), "{error}");
     }
 }
