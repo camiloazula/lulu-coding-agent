@@ -341,11 +341,11 @@ pub(in crate::turn) struct TakenPrompt {
     pub(super) before: Option<SentRefs>,
 }
 
-/// Which of `a`'s names are not `b`'s.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn missing(a: &[ToolRef], b: &[ToolRef]) -> Vec<String> {
-    a.iter()
-        .filter(|tool| !b.iter().any(|other| other.name == tool.name))
+/// Which of `tools`'s names are not `others`'s.
+fn missing(tools: &[ToolRef], others: &[ToolRef]) -> Vec<String> {
+    tools
+        .iter()
+        .filter(|tool| !others.iter().any(|other| other.name == tool.name))
         .map(|tool| tool.name.to_string())
         .collect()
 }

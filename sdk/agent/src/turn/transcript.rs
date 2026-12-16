@@ -1187,7 +1187,6 @@ impl Transcript {
     /// The step `call_id` settled with `result` after `elapsed`, if it is one
     /// that was kept running: it leaves to be taken. `false` when no running
     /// step has that id.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn settle_running_step(
         &mut self,
         call_id: &str,
@@ -1206,19 +1205,19 @@ impl Transcript {
         if let Block::ToolCall {
             name,
             label,
-            status: s,
-            result: r,
+            status: step_status,
+            result: step_result,
             progress,
             elapsed_ms,
             ..
         } = &mut step
         {
             super::job::settle_label(name, label, &result);
-            *s = status;
+            *step_status = status;
             if !keeps_partial(status, &result) {
                 *progress = Progress::default();
             }
-            *r = Some(result);
+            *step_result = Some(result);
             *elapsed_ms = elapsed;
         }
         // Whatever is active closes first, so the step lands after it; a step
@@ -1251,7 +1250,6 @@ impl Transcript {
     /// drawn from `unstarted` (or from the call announced by its request),
     /// timed from the request. A `ToolStart` or `ToolEnd` that arrives for it
     /// later changes nothing.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn settle_unfinished(
         &mut self,
         call_id: &str,
@@ -1264,7 +1262,9 @@ impl Transcript {
         let announced = self.live.announced.remove(call_id);
         self.live.models_own.remove(call_id);
         let unstarted = unstarted.map(|mut call| {
-            call.since = call.since.or(announced.as_ref().and_then(|a| a.since));
+            call.since = call
+                .since
+                .or(announced.as_ref().and_then(|seen| seen.since));
             call
         });
         let unstarted = unstarted.or(announced);
@@ -1329,7 +1329,6 @@ impl Transcript {
     /// the running steps (a step is kept when the next one opens), the
     /// active block's, and the calls announced by their request, each where
     /// its time puts it.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn running_call_ids(&self) -> Vec<String> {
         let mut running: Vec<String> = self
             .running_steps
@@ -1356,7 +1355,7 @@ impl Transcript {
                 .iter()
                 .map(|(id, call)| (call.since, id.clone())),
         );
-        timed.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+        timed.sort_by(|first, second| first.0.cmp(&second.0).then_with(|| first.1.cmp(&second.1)));
         timed.into_iter().map(|(_, id)| id).collect()
     }
 

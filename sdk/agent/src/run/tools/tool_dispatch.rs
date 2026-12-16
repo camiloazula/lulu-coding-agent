@@ -89,16 +89,22 @@ pub(in crate::run) fn calling_verb<D: Deps>(runner: &RunnerCore<D>, name: &str) 
 /// returned unchanged; otherwise a curated alias (e.g. `str_replace_editor`
 /// → `edit`) is used ONLY if that target tool actually exists. Unknown names
 /// pass through so the unknown-tool error still fires.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(in crate::run) fn resolve_tool_name<'a, D: Deps>(
     runner: &RunnerCore<D>,
     name: &'a str,
 ) -> &'a str {
-    if runner.tools.iter().any(|t| t.def.name == name) {
+    if runner.tools.iter().any(|tool| tool.def.name == name) {
         return name;
     }
     match tool_alias(name) {
-        Some(canon) if runner.tools.iter().any(|t| t.def.name == canon.as_str()) => canon.as_str(),
+        Some(canon)
+            if runner
+                .tools
+                .iter()
+                .any(|tool| tool.def.name == canon.as_str()) =>
+        {
+            canon.as_str()
+        }
         _ => name,
     }
 }
@@ -189,7 +195,6 @@ async fn call_tool<D: Deps>(
 /// interactive approval), and oversized-result offload. Telemetry is
 /// recorded on whatever `tool.call` span the caller instruments this
 /// call with (see the `tool_span` at the call site).
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) async fn dispatch_tool_call<D: Deps>(
     run: &OpenRun<'_, D>,
     call: &mut PreparedCall<'_>,
@@ -224,8 +229,8 @@ pub(super) async fn dispatch_tool_call<D: Deps>(
         .runner
         .tools
         .iter()
-        .find(|t| t.def.name.as_str() == name)
-        .is_some_and(|t| t.read_only);
+        .find(|tool| tool.def.name.as_str() == name)
+        .is_some_and(|tool| tool.read_only);
     let gate = authorize_tool_call(run, call, read_only).await;
 
     // How the call ends and what it answers, one arm per outcome.
@@ -299,13 +304,13 @@ pub(super) async fn dispatch_tool_call<D: Deps>(
                 send_progress(&run.events, call.id, &mut scrub, chunk).await;
             }
             let result = match outcome {
-                Ok(r) => r,
-                Err(e) => {
+                Ok(output) => output,
+                Err(error) => {
                     // A tool that failed — mark the span errored
                     // so the trace shows it, then feed the error
                     // back to the model as JSON so it can adapt.
-                    tracing::Span::current().set_status(Status::error(e.clone()));
-                    error_result(e)
+                    tracing::Span::current().set_status(Status::error(error.clone()));
+                    error_result(error)
                 }
             };
             (OutcomeKind::Ran, result, freshness_basis, Vec::new(), None)

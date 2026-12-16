@@ -76,7 +76,6 @@ impl Added {
 /// block to the ones around it: what came after `was` or before it when
 /// `was` is whole in `now`, else the region between what the two share at
 /// their start and at their end. Never cut inside a character.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn changed<'a>(was: &str, now: &'a str) -> Option<&'a str> {
     let trimmed = |region: &'a str| {
         let region = region.strip_prefix("\n\n").unwrap_or(region);
@@ -93,7 +92,7 @@ fn changed<'a>(was: &str, now: &'a str) -> Option<&'a str> {
     let mut start = was
         .bytes()
         .zip(now.bytes())
-        .take_while(|(a, b)| a == b)
+        .take_while(|(before, after)| before == after)
         .count();
     while !now.is_char_boundary(start) {
         start -= 1;
@@ -103,7 +102,7 @@ fn changed<'a>(was: &str, now: &'a str) -> Option<&'a str> {
         .bytes()
         .rev()
         .zip(now.bytes().rev())
-        .take_while(|(a, b)| a == b)
+        .take_while(|(before, after)| before == after)
         .count();
     while !now.is_char_boundary(now.len() - end) {
         end -= 1;

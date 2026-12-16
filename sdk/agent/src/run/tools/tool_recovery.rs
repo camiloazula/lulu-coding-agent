@@ -70,7 +70,6 @@ fn parse_call_array(
 /// remains once the agent strips the `[TOOL_CALLS]` marker from a model that
 /// did not wrap the call in an array. Requires the whole trimmed text to be
 /// the call so ordinary prose with a brace in it is never hijacked.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn parse_name_then_object(
     text: &str,
     valid: &std::collections::HashSet<String>,
@@ -81,7 +80,7 @@ fn parse_name_then_object(
     if raw_name.is_empty()
         || !raw_name
             .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '_')
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
     {
         return None;
     }
@@ -146,7 +145,6 @@ fn canon_recovered_name(name: &str, valid: &std::collections::HashSet<String>) -
 /// Whether a terminal answer LOOKS like an attempted tool call (used only after
 /// [`recover_tool_call`] failed to extract a real one): the tool-call markup tags
 /// (strong signal), or a message that is essentially a bare JSON tool-call object.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(in crate::run) fn looks_like_tool_call(text: &str) -> bool {
     let lower = text.to_ascii_lowercase();
     if lower.contains("<function")
@@ -163,7 +161,9 @@ pub(in crate::run) fn looks_like_tool_call(text: &str) -> bool {
     if let Some(brace) = trimmed.find('{') {
         let head = trimmed[..brace].trim();
         if !head.is_empty()
-            && head.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+            && head
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
             && trimmed.ends_with('}')
         {
             return true;
@@ -294,26 +294,25 @@ fn has_inner_blank_run(trimmed: &str) -> bool {
 /// Best-effort typing of a stringy parameter value so a text-emitted call decodes
 /// against typed tool args: bool, integer, float, or (stripping surrounding
 /// quotes) the string.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(in crate::run) fn infer_json_value(s: &str) -> serde_json::Value {
-    let t = s.trim();
-    match t.to_ascii_lowercase().as_str() {
+pub(in crate::run) fn infer_json_value(text: &str) -> serde_json::Value {
+    let trimmed = text.trim();
+    match trimmed.to_ascii_lowercase().as_str() {
         "true" => return serde_json::Value::Bool(true),
         "false" => return serde_json::Value::Bool(false),
         _ => {}
     }
-    if let Ok(i) = t.parse::<i64>() {
+    if let Ok(i) = trimmed.parse::<i64>() {
         return serde_json::Value::from(i);
     }
-    if let Ok(f) = t.parse::<f64>() {
-        if let Some(n) = serde_json::Number::from_f64(f) {
+    if let Ok(float) = trimmed.parse::<f64>() {
+        if let Some(n) = serde_json::Number::from_f64(float) {
             return serde_json::Value::Number(n);
         }
     }
-    let unquoted = t
+    let unquoted = trimmed
         .strip_prefix('"')
         .and_then(|x| x.strip_suffix('"'))
-        .unwrap_or(t);
+        .unwrap_or(trimmed);
     serde_json::Value::String(unquoted.to_string())
 }
 
@@ -337,33 +336,37 @@ fn tool_call_candidates(text: &str) -> Vec<&str> {
 /// Parse one candidate into `(name, args_json)` if it names a known tool. Handles
 /// the common shapes: `{name, arguments}`, `{tool, parameters}`, and the
 /// OpenAI-style `{function: {name, arguments}}` (where `arguments` is a string).
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn parse_tool_call_json(
     candidate: &str,
     valid: &std::collections::HashSet<String>,
 ) -> Option<(String, String)> {
-    let v: serde_json::Value = serde_json::from_str(candidate.trim())
-        .ok()
-        .or_else(|| balanced_object(candidate).and_then(|o| serde_json::from_str(o).ok()))?;
-    let raw_name = v
+    let parsed: serde_json::Value = serde_json::from_str(candidate.trim()).ok().or_else(|| {
+        balanced_object(candidate).and_then(|object| serde_json::from_str(object).ok())
+    })?;
+    let raw_name = parsed
         .get("name")
         .and_then(serde_json::Value::as_str)
-        .or_else(|| v.get("tool").and_then(serde_json::Value::as_str))
+        .or_else(|| parsed.get("tool").and_then(serde_json::Value::as_str))
         .or_else(|| {
-            v.get("function")
-                .and_then(|f| f.get("name"))
+            parsed
+                .get("function")
+                .and_then(|function| function.get("name"))
                 .and_then(serde_json::Value::as_str)
         })?;
     let name = canon_recovered_name(raw_name, valid)?;
-    let args_val = v
+    let args_val = parsed
         .get("arguments")
-        .or_else(|| v.get("parameters"))
-        .or_else(|| v.get("args"))
-        .or_else(|| v.get("input"))
-        .or_else(|| v.get("function").and_then(|f| f.get("arguments")));
+        .or_else(|| parsed.get("parameters"))
+        .or_else(|| parsed.get("args"))
+        .or_else(|| parsed.get("input"))
+        .or_else(|| {
+            parsed
+                .get("function")
+                .and_then(|function| function.get("arguments"))
+        });
     let args = match args_val {
         // `arguments` is often already a JSON STRING (OpenAI tool-call shape).
-        Some(serde_json::Value::String(s)) => s.clone(),
+        Some(serde_json::Value::String(text)) => text.clone(),
         Some(other) => other.to_string(),
         None => "{}".to_string(),
     };
@@ -394,25 +397,24 @@ fn fenced_block(text: &str) -> Option<&str> {
 
 /// The first balanced `{…}` object substring (string-aware brace matching), or
 /// `None` if there isn't a complete one.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(in crate::run) fn balanced_object(text: &str) -> Option<&str> {
     let start = text.find('{')?;
     let bytes = text.as_bytes();
     let mut depth = 0usize;
     let mut in_str = false;
     let mut esc = false;
-    for (i, &c) in bytes.iter().enumerate().skip(start) {
+    for (i, &byte) in bytes.iter().enumerate().skip(start) {
         if in_str {
             if esc {
                 esc = false;
-            } else if c == b'\\' {
+            } else if byte == b'\\' {
                 esc = true;
-            } else if c == b'"' {
+            } else if byte == b'"' {
                 in_str = false;
             }
             continue;
         }
-        match c {
+        match byte {
             b'"' => in_str = true,
             b'{' => depth += 1,
             b'}' => {

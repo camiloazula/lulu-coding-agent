@@ -309,7 +309,6 @@ fn elapsed_ms(began: Instant, ended: Instant) -> u64 {
 }
 
 #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn view<'a>(
     turn: usize,
     message: Option<&'a str>,
@@ -363,9 +362,9 @@ fn view<'a>(
                 }
                 lines
             });
-            if let Some((a, r)) = lines {
-                added += a;
-                removed += r;
+            if let Some((added_lines, removed_lines)) = lines {
+                added += added_lines;
+                removed += removed_lines;
             }
         }
     };
@@ -426,7 +425,6 @@ fn answer_summary(blocks: &[&Block]) -> String {
 /// `text` up to the end of its first sentence: its first paragraph, its
 /// whitespace folded, cut after the first `.`, `!` or `?` that ends a word.
 #[must_use]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn first_sentence(text: &str) -> String {
     let paragraph = text
         .split("\n\n")
@@ -436,9 +434,9 @@ pub fn first_sentence(text: &str) -> String {
     let folded = paragraph.split_whitespace().collect::<Vec<_>>().join(" ");
     let mut end = folded.len();
     let chars: Vec<(usize, char)> = folded.char_indices().collect();
-    for (at, (index, c)) in chars.iter().enumerate() {
-        if matches!(c, '.' | '!' | '?') && chars.get(at + 1).is_none_or(|(_, next)| *next == ' ') {
-            end = index + c.len_utf8();
+    for (at, (index, ch)) in chars.iter().enumerate() {
+        if matches!(ch, '.' | '!' | '?') && chars.get(at + 1).is_none_or(|(_, next)| *next == ' ') {
+            end = index + ch.len_utf8();
             break;
         }
     }

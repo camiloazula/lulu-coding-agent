@@ -204,14 +204,13 @@ impl SentBack {
 
 /// The reply-to-the-note words `text` opens with, as written, past
 /// whitespace and the marks of a heading, emphasis or a quote.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn opener(text: &str) -> Option<String> {
-    let start =
-        text.trim_start_matches(|c: char| c.is_whitespace() || matches!(c, '#' | '*' | '_' | '>'));
+    let start = text
+        .trim_start_matches(|ch: char| ch.is_whitespace() || matches!(ch, '#' | '*' | '_' | '>'));
     OPENERS.iter().find_map(|words| {
         let len = prefix_len(start, words)?;
         let rest = &start[len..];
-        let ends_word = rest.chars().next().is_none_or(|c| !c.is_alphanumeric());
+        let ends_word = rest.chars().next().is_none_or(|ch| !ch.is_alphanumeric());
         ends_word.then(|| start[..len].to_string())
     })
 }

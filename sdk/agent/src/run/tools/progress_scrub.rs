@@ -35,7 +35,6 @@ impl ProgressScrub {
 
 /// Where a block that has begun and not ended starts (its line), or the
 /// text's length when none is open.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn open_block(text: &str) -> usize {
     const BEGIN: &str = "-----BEGIN ";
     const END: &str = "-----END ";
@@ -45,19 +44,19 @@ fn open_block(text: &str) -> usize {
         let rest = &text[at..];
         let (next_begin, next_end) = (rest.find(BEGIN), rest.find(END));
         match (next_begin, next_end) {
-            (Some(b), Some(e)) if e < b => {
+            (Some(begin), Some(end)) if end < begin => {
                 open = None;
-                at += e + END.len();
+                at += end + END.len();
             }
-            (Some(b), _) => {
+            (Some(begin), _) => {
                 if open.is_none() {
-                    open = Some(text[..at + b].rfind('\n').map_or(0, |line| line + 1));
+                    open = Some(text[..at + begin].rfind('\n').map_or(0, |line| line + 1));
                 }
-                at += b + BEGIN.len();
+                at += begin + BEGIN.len();
             }
-            (None, Some(e)) => {
+            (None, Some(end)) => {
                 open = None;
-                at += e + END.len();
+                at += end + END.len();
             }
             (None, None) => break,
         }

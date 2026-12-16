@@ -109,7 +109,6 @@ impl EventSink {
     /// The person answered the question about call `call_id` of `tool`,
     /// named `label`, run with `args`, with `answer`: the recorder settles
     /// it as a frontend's reducer does.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(crate) fn answered(
         &self,
         call_id: &str,
@@ -118,7 +117,10 @@ impl EventSink {
         args: &Value,
         answer: ApprovalAnswer,
     ) {
-        let Some(recorder) = self.followed().and_then(|f| f.recorder.clone()) else {
+        let Some(recorder) = self
+            .followed()
+            .and_then(|followed| followed.recorder.clone())
+        else {
             return;
         };
         let mut recorder = recorder.lock().recover_poisoned();
@@ -132,11 +134,14 @@ impl EventSink {
 
     /// Record `event`, and when it ends a turn whose conversation was saved,
     /// write the turn's record, before it is sent on.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     async fn record(&self, event: &AgentEvent) {
-        let followed = self
-            .followed()
-            .and_then(|f| Some((f.session.clone(), f.recorder.clone()?, f.memory.clone())));
+        let followed = self.followed().and_then(|current| {
+            Some((
+                current.session.clone(),
+                current.recorder.clone()?,
+                current.memory.clone(),
+            ))
+        });
         let Some((session, recorder, Some(memory))) = followed else {
             return;
         };
@@ -237,9 +242,11 @@ impl EventOut for EventSink {
         };
     }
 
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn begin(&self, run: &str, message: bool) {
-        if let Some(recorder) = self.followed().and_then(|f| f.recorder.clone()) {
+        if let Some(recorder) = self
+            .followed()
+            .and_then(|followed| followed.recorder.clone())
+        {
             recorder.lock().recover_poisoned().begin(run, message);
         }
     }

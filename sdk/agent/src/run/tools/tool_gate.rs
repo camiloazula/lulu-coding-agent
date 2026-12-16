@@ -10,7 +10,6 @@ use crate::run::{Deps, RunEvent};
 /// `call.decision` so the approval gate can honour it. Without a
 /// capability context no gate can run, so a writable call is denied
 /// (fail-safe) and a read-only one is allowed.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) async fn authorize_tool_call<D: Deps>(
     run: &OpenRun<'_, D>,
     call: &mut PreparedCall<'_>,
@@ -43,8 +42,8 @@ pub(super) async fn authorize_tool_call<D: Deps>(
             context.call.guarded = runner
                 .tools
                 .iter()
-                .find(|t| t.def.name.as_str() == name)
-                .map(|t| t.def.guarded.clone())
+                .find(|registered| registered.def.name.as_str() == name)
+                .map(|registered| registered.def.guarded.clone())
                 .unwrap_or_default();
             // What the tool belongs to, and the name it has at home.
             bind_tool(runner, &mut context, name);
@@ -52,7 +51,10 @@ pub(super) async fn authorize_tool_call<D: Deps>(
             // is asked of the tool itself once the pure gates have
             // settled them: a call that can never run is not put to
             // anyone for approval.
-            let tool = runner.tools.iter().find(|t| t.def.name.as_str() == name);
+            let tool = runner
+                .tools
+                .iter()
+                .find(|registered| registered.def.name.as_str() == name);
             let decodes =
                 |settled: &serde_json::Value| tool.map_or(Ok(()), |tool| tool.check_args(settled));
             runner

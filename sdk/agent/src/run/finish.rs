@@ -85,7 +85,6 @@ pub(super) async fn note<D: Deps>(
 /// superseded) so the transcript stays valid, pushes the retry nudge, and
 /// goes round [`LoopNext::Again`]. `return_at` is where the
 /// `_return_output` call the caller located is in the reply's calls.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) async fn finish_structured<D: Deps>(
     run: &mut OpenRun<'_, D>,
     reply: Reply,
@@ -160,7 +159,7 @@ pub(super) async fn finish_structured<D: Deps>(
                 by: AnsweredBy::FinishCall,
             })
         }
-        Err(e) => {
+        Err(error) => {
             // Invalid final output. With repair budget left, feed
             // the exact serde error back and let the model retry.
             if run.state.budgets.repair_left > 0 {
@@ -172,7 +171,7 @@ pub(super) async fn finish_structured<D: Deps>(
                 run.history.push(pair_superseded(
                     calls,
                     ret_id,
-                    &format!("invalid structured output: {e}"),
+                    &format!("invalid structured output: {error}"),
                     finish_tool,
                 ));
                 nudge(
@@ -180,7 +179,7 @@ pub(super) async fn finish_structured<D: Deps>(
                     crate::NudgeKind::SchemaRepair,
                     format!(
                         "Your `{finish_tool}` call did not match the required JSON \
-                         schema. The exact error was: {e}. Call `{finish_tool}` ONE more \
+                         schema. The exact error was: {error}. Call `{finish_tool}` ONE more \
                          time with ALL fields in a SINGLE call: include every REQUIRED \
                          field, put array/object fields as real JSON \
                          arrays/objects (not strings), and match the `{finish_tool}` JSON \
@@ -192,7 +191,7 @@ pub(super) async fn finish_structured<D: Deps>(
             }
             // No budget → legacy behavior: surface the parse error
             // and abort with OutputParse, no retry.
-            LoopNext::End(Ending::failed(output_parse(&e), FailedAt::FinishCall))
+            LoopNext::End(Ending::failed(output_parse(&error), FailedAt::FinishCall))
         }
     }
 }

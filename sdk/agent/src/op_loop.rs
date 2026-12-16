@@ -694,7 +694,6 @@ impl Agent {
 /// [`capabilities_core::discover_external_cached`] — and so every session's
 /// capability state survives the rebuild. Its storage and own tools carry
 /// over, and so does its own model while no `model` is selected.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) fn build_main_agent_options(
     model: Option<ModelRef>,
     cfg: config::Config,
@@ -708,16 +707,16 @@ pub(crate) fn build_main_agent_options(
         },
         model,
         config: Some(cfg),
-        storage: existing.and_then(|b| b.storage().cloned()),
+        storage: existing.and_then(|bundle| bundle.storage().cloned()),
         tools: existing.map(AgentBundle::own_tools).unwrap_or_default(),
-        registry: existing.map(|b| Arc::clone(&b.registry)),
+        registry: existing.map(|bundle| Arc::clone(&bundle.registry)),
         credentials: existing.and_then(AgentBundle::credentials),
         secret_store: existing.and_then(AgentBundle::secret_store),
-        existing_capabilities: existing.map(|b| {
+        existing_capabilities: existing.map(|bundle| {
             (
-                Arc::clone(&b.config),
-                b.capability_set(),
-                b.session_states(),
+                Arc::clone(&bundle.config),
+                bundle.capability_set(),
+                bundle.session_states(),
             )
         }),
     }

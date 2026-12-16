@@ -81,12 +81,11 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
 
 /// The registered tools' definitions, and `finish` (a structured run's
 /// finish tool) after them.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(in crate::run) fn all_tool_defs<D>(
     runner: &RunnerCore<D>,
     finish: Option<&ToolDef>,
 ) -> Vec<ToolDef> {
-    let mut defs: Vec<ToolDef> = runner.tools.iter().map(|t| t.def.clone()).collect();
+    let mut defs: Vec<ToolDef> = runner.tools.iter().map(|tool| tool.def.clone()).collect();
     if let Some(finish) = finish {
         defs.push(finish.clone());
     }
