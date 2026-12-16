@@ -36,7 +36,7 @@ pub use build::{
     build_bundle, detect_model_engine, preload_model_metadata, read_model_engine_limits,
     BundleBuildError, BundleOptions, ExistingCapabilities,
 };
-pub use errors::{RevertError, ShellError, SlashError};
+pub use errors::{RevertError, SessionSettingError, ShellError, SlashError};
 
 /// The name the permission gate sees for a frontend's shell run: the model's
 /// own shell tool, so every rule that covers a `bash` call covers it.
@@ -370,18 +370,13 @@ impl AgentBundle {
         session_id: &str,
         name: &str,
         value: &str,
-    ) -> Result<&'static str, String> {
+    ) -> Result<&'static str, SessionSettingError> {
         let settings = self.live_settings();
         let Some(setting) = settings.iter().find(|setting| setting.name == name) else {
-            let known: Vec<&str> = settings.iter().map(|setting| setting.name).collect();
-            return Err(format!(
-                "unknown setting `{name}`; known settings: {}",
-                if known.is_empty() {
-                    "none".to_string()
-                } else {
-                    known.join(", ")
-                }
-            ));
+            return Err(SessionSettingError::Unknown {
+                name: name.to_string(),
+                known: settings.iter().map(|setting| setting.name).collect(),
+            });
         };
         // Turning thinking off needs an off switch the engine's profile
         // records; where it records none the setting says so rather than
@@ -395,15 +390,14 @@ impl AgentBundle {
                 .thinking
                 .has_off_switch()
         {
-            return Err(crate::present::THINKING_UNSUPPORTED.to_string());
+            return Err(SessionSettingError::ThinkingUnsupported);
         }
         setting
             .set(&self.session_states.get(session_id), value)
-            .ok_or_else(|| {
-                format!(
-                    "`{value}` is not a value of `{name}`; use one of: {}",
-                    setting.values.join(", ")
-                )
+            .ok_or_else(|| SessionSettingError::Value {
+                value: value.to_string(),
+                name: name.to_string(),
+                values: setting.values.clone(),
             })
     }
 

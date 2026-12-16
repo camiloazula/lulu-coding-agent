@@ -1,5 +1,6 @@
-//! [`RevertError`], [`ShellError`] and [`SlashError`]: why a revert, a shell
-//! run or a slash command a frontend asked the bundle for did not happen.
+//! [`RevertError`], [`ShellError`], [`SlashError`] and
+//! [`SessionSettingError`]: why a revert, a shell run, a slash command or a
+//! live setting a frontend asked the bundle for did not happen.
 
 use capabilities_core::WorkingSetError;
 use thiserror::Error;
@@ -65,4 +66,37 @@ pub enum SlashError {
     /// `/clear` could not clear the saved conversation.
     #[error(transparent)]
     Clear(SessionOpError),
+}
+
+/// Why [`AgentBundle::set_session_setting`](super::AgentBundle::set_session_setting)
+/// did not set a live setting. The words are what the frontend shows.
+#[derive(Debug, Error)]
+pub enum SessionSettingError {
+    /// No capability declares the setting; `known` are those that are.
+    #[error("unknown setting `{name}`; known settings: {}", known_settings(.known))]
+    Unknown {
+        name: String,
+        known: Vec<&'static str>,
+    },
+    /// Thinking cannot be turned off: the engine's profile records no off
+    /// switch.
+    #[error("{}", crate::present::THINKING_UNSUPPORTED)]
+    ThinkingUnsupported,
+    /// The value is not one of the setting's.
+    #[error("`{value}` is not a value of `{name}`; use one of: {}", .values.join(", "))]
+    Value {
+        value: String,
+        name: String,
+        values: Vec<&'static str>,
+    },
+}
+
+/// The settings [`SessionSettingError::Unknown`] lists: `none` when there
+/// are none.
+fn known_settings(known: &[&str]) -> String {
+    if known.is_empty() {
+        "none".to_string()
+    } else {
+        known.join(", ")
+    }
 }

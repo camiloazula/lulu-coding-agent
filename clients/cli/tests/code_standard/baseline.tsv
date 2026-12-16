@@ -370,7 +370,6 @@ string-error	clients/cli/src/keys_set.rs	3
 string-error	clients/cli/src/slash/session_commands.rs	1
 string-error	clients/cli/src/startup/saved_session.rs	1
 string-error	clients/cli/src/worktree.rs	2
-string-error	sdk/agent/src/bundle.rs	1
 string-error	sdk/agent/src/commands/project/command.rs	1
 string-error	sdk/agent/src/op_loop.rs	6
 string-error	sdk/agent/src/op_loop/ops.rs	7
