@@ -467,7 +467,7 @@ pub fn run_repo_map(
 ) -> ToolResponse<RepoMapData> {
     let root = match crate::tools::resolve_path_in(workspace, path_arg) {
         Ok(root) => root,
-        Err(error) => return ToolResponse::error("repo_map path error", error),
+        Err(error) => return ToolResponse::error("repo_map path error", error.to_string()),
     };
     let limit = limit_per_pattern.unwrap_or(DEFAULT_LIMIT_PER_PATTERN);
 

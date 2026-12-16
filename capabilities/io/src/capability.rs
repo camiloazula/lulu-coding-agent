@@ -291,7 +291,7 @@ impl LocalIo {
         &self,
         ctx: CapabilityContext,
         args: ReadArgs,
-    ) -> Result<ToolResponse<ReadData>, String> {
+    ) -> Result<ToolResponse<ReadData>, ToolFault> {
         let record = changes::ChangeRecord::of(&ctx, &self.inner.workspace).await;
         let on_disk = self
             .inner
@@ -343,7 +343,7 @@ impl LocalIo {
         &self,
         ctx: CapabilityContext,
         args: WriteArgs,
-    ) -> Result<ToolResponse<WriteData>, String> {
+    ) -> Result<ToolResponse<WriteData>, ToolFault> {
         let record = changes::ChangeRecord::of(&ctx, &self.inner.workspace).await;
         Ok(tools::write::run_write(&self.inner, &record, args.path, args.content).await)
     }
@@ -361,7 +361,7 @@ impl LocalIo {
         &self,
         ctx: CapabilityContext,
         args: EditArgs,
-    ) -> Result<ToolResponse<EditData>, String> {
+    ) -> Result<ToolResponse<EditData>, ToolFault> {
         let record = changes::ChangeRecord::of(&ctx, &self.inner.workspace).await;
         Ok(
             tools::edit::run_edit(&self.inner, &record, args.path, args.old_str, args.new_str)
@@ -384,7 +384,7 @@ impl LocalIo {
         &self,
         ctx: CapabilityContext,
         args: BashArgs,
-    ) -> Result<ToolResponse<BashData>, String> {
+    ) -> Result<ToolResponse<BashData>, ToolFault> {
         let mode = tools::bash::BashCaller::Model {
             background: args.background.unwrap_or(false),
         };
@@ -405,7 +405,7 @@ impl LocalIo {
         &self,
         ctx: CapabilityContext,
         args: NoArgs,
-    ) -> Result<ToolResponse<BashData>, String> {
+    ) -> Result<ToolResponse<BashData>, ToolFault> {
         let NoArgs {} = args;
         Ok(tools::jobs::run_wait(&self.inner, &ctx).await)
     }
@@ -423,7 +423,7 @@ impl LocalIo {
         &self,
         ctx: CapabilityContext,
         args: NoArgs,
-    ) -> Result<ToolResponse<BashData>, String> {
+    ) -> Result<ToolResponse<BashData>, ToolFault> {
         let NoArgs {} = args;
         Ok(tools::jobs::run_stop(&self.inner, &ctx).await)
     }
@@ -439,7 +439,7 @@ impl LocalIo {
     async fn text_search(
         &self,
         args: TextSearchArgs,
-    ) -> Result<ToolResponse<TextSearchData>, String> {
+    ) -> Result<ToolResponse<TextSearchData>, ToolFault> {
         // ripgrep's engine walks + reads files synchronously (blocking std::fs).
         // Off-load it to the blocking pool so a big-workspace search can't stall
         // an async worker; keep the tool span attached across the thread hop.
@@ -463,7 +463,7 @@ impl LocalIo {
             )
         })
         .await
-        .map_err(|error| format!("text_search worker failed: {error}"))
+        .map_err(|error| WorkerError::TextSearchWorker { error }.into())
     }
 }
 

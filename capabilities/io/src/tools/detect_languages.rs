@@ -191,7 +191,7 @@ pub(crate) fn run_detect_languages_with(
 ) -> ToolResponse<LanguagesData> {
     let root = match crate::tools::resolve_path_in(workspace, path_arg) {
         Ok(root) => root,
-        Err(error) => return ToolResponse::error("detect_languages path error", error),
+        Err(error) => return ToolResponse::error("detect_languages path error", error.to_string()),
     };
 
     let mut lang_counts: BTreeMap<String, usize> = BTreeMap::new();

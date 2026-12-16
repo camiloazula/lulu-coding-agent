@@ -48,7 +48,7 @@ use std::path::{Path, PathBuf};
 pub(crate) fn resolve_path_in(
     workspace: &[PathBuf],
     path_arg: Option<&str>,
-) -> Result<PathBuf, String> {
+) -> Result<PathBuf, tool_errors::PathError> {
     let fallback;
     let roots = if workspace.is_empty() {
         fallback = vec![std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))];
@@ -66,11 +66,11 @@ pub(crate) fn resolve_path_in(
     capabilities_core::workspace_fs::resolve_existing_anywhere(roots, placed.as_deref())
         .map(|resolved| resolved.path)
         .map_err(|error| {
-            let path = path_arg.unwrap_or(".");
+            let path = path_arg.unwrap_or(".").to_owned();
             if error.kind() == std::io::ErrorKind::NotFound {
-                format!("path `{path}` does not exist")
+                tool_errors::PathError::Missing { path }
             } else {
-                format!("path `{path}` could not be resolved: {error}")
+                tool_errors::PathError::Unresolved { path, error }
             }
         })
 }
@@ -82,7 +82,7 @@ pub(crate) fn resolve_path_in(
 pub(crate) fn search_roots(
     workspace: &[PathBuf],
     path_arg: Option<&str>,
-) -> Result<Vec<PathBuf>, String> {
+) -> Result<Vec<PathBuf>, tool_errors::PathError> {
     let first = resolve_path_in(workspace, path_arg)?;
     let mut roots = vec![first];
     if path_arg.is_some() {
@@ -131,7 +131,7 @@ mod tests {
         // What is not there is still refused, inside or out.
         let gone = outside.path().join("gone");
         let error = resolve_path_in(&roots, gone.to_str()).unwrap_err();
-        assert!(error.contains("does not exist"), "{error}");
+        assert!(error.to_string().contains("does not exist"), "{error}");
         // No path arg → the workspace root.
         assert!(resolve_path_in(&roots, None).is_ok());
     }
@@ -142,7 +142,7 @@ mod tests {
         // dead tree that repo_map/grep would report as an empty (0-symbol) map.
         let workspace = workspace_dirs();
         let err = resolve_path_in(&workspace, Some("sdk/does-not-exist-xyz")).unwrap_err();
-        assert!(err.contains("does not exist"), "got: {err}");
+        assert!(err.to_string().contains("does not exist"), "got: {err}");
         // repo_map surfaces it as an error envelope rather than a 0 map.
         let out = repo_map::run_repo_map(&workspace, Some("sdk/does-not-exist-xyz"), None, None)
             .to_json();
