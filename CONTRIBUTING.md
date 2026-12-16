@@ -69,7 +69,8 @@ count of the code standard's ratchet (GUIDELINES.md, "Code standard") differs
 from its `baseline.tsv`: when you fixed something, lower or remove its row;
 never add or raise a row without the reason in the pull request. A rule with
 no row left is a limit (`ratchet::LIMITS`): any count of it fails, and
-`UPDATE_CODE_STANDARD=1` refuses to write it back. It counts
+`UPDATE_CODE_STANDARD=1` refuses to write it back; so it does for a rule of
+shape in a place that has emptied it (`ratchet::HELD`). It counts
 the naming rules too (GUIDELINES.md, "Names"): short forms, a parameter not
 named its type's word, two bare `bool`s in a call, vague names, and ticket,
 audit and rule numbers in comments; and it reads `docs/glossary.md`, failing

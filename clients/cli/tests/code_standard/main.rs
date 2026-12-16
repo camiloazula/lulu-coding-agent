@@ -55,7 +55,9 @@
 //! `UPDATE_CODE_STANDARD=1 cargo test -p lulu --test code_standard` rewrites
 //! the baseline from the code. A rule with no row left is a limit
 //! (`ratchet::LIMITS`): the test fails on any count of it, before a bless
-//! writes one, and on a row of it in the baseline.
+//! writes one, and on a row of it in the baseline. A place (a package, a
+//! folder or one key) that has emptied a rule of shape is held at zero for
+//! it the same way (`ratchet::HELD`) while the rule has rows elsewhere.
 
 #![expect(
     clippy::expect_used,
@@ -637,6 +639,11 @@ fn the_code_keeps_to_its_ratchet() {
             "the code breaks a rule held at zero (GUIDELINES.md, \"Code standard\"):\n{message}"
         );
     }
+    if let Some(message) = ratchet::over_held(&observed.rows) {
+        panic!(
+            "the code breaks a rule a place has emptied (GUIDELINES.md, \"Code standard\"):\n{message}"
+        );
+    }
     if std::env::var(BLESS).is_ok_and(|value| value == "1") {
         fs::write(&path, ratchet::render(&observed.rows)).expect("the baseline is written");
         return;
@@ -645,6 +652,9 @@ fn the_code_keeps_to_its_ratchet() {
     let baseline = ratchet::parse(&text).unwrap_or_else(|why| panic!("{BASELINE}: {why}"));
     if let Some(message) = ratchet::over_limits(&baseline) {
         panic!("{BASELINE} holds a row of a rule held at zero:\n{message}");
+    }
+    if let Some(message) = ratchet::over_held(&baseline) {
+        panic!("{BASELINE} holds a row of a rule a place has emptied:\n{message}");
     }
     assert_eq!(
         ratchet::render(&baseline),
@@ -656,4 +666,21 @@ fn the_code_keeps_to_its_ratchet() {
             "the code no longer matches {BASELINE} (GUIDELINES.md, \"Code standard\"):\n{message}"
         );
     }
+}
+
+#[test]
+fn every_held_place_exists() {
+    let root = repository_root();
+    let gone: Vec<&str> = ratchet::HELD
+        .iter()
+        .map(|(prefix, _)| *prefix)
+        .filter(|prefix| match prefix.split_once("::") {
+            Some((package, _)) => !root.join(package).join("Cargo.toml").is_file(),
+            None => !root.join(prefix).exists(),
+        })
+        .collect();
+    assert!(
+        gone.is_empty(),
+        "`ratchet::HELD` names a place that is gone (rename or remove the entry): {gone:?}"
+    );
 }

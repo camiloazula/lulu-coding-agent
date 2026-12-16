@@ -33,6 +33,79 @@ pub(crate) const LIMITS: &[&str] = &[
     "ticket-number",
 ];
 
+/// The rules of shape: how long a file or a function is, how many
+/// parameters, fields or child modules, and where an `impl` lives.
+const SHAPE: &[&str] = &[
+    "expect-too_many_arguments",
+    "expect-too_many_lines",
+    "foreign-impl",
+    "long-file",
+    "wide-module",
+    "wide-struct",
+];
+
+/// The places that have emptied a rule, each `(key prefix, rules)`: a row of
+/// one of those rules whose key is the prefix, or continues it at a `/` or a
+/// `:`, fails, observed or in the baseline, and a bless does not write it. A
+/// prefix is a package, a folder or one key. When a rule has no row left
+/// anywhere it moves to [`LIMITS`] and its entries go.
+pub(crate) const HELD: &[(&str, &[&str])] = &[
+    ("capabilities/code", SHAPE),
+    ("capabilities/compaction", SHAPE),
+    ("capabilities/memory", SHAPE),
+    ("capabilities/redaction", SHAPE),
+    ("capabilities/sanitizer", SHAPE),
+    ("capabilities/tool-search", SHAPE),
+    ("capabilities/vision", SHAPE),
+    ("capabilities/web-fetch", SHAPE),
+    ("capabilities/workspace-context", SHAPE),
+    ("examples/http-host", SHAPE),
+    ("examples/plugins/redact-paths/dev.lulu/hook", SHAPE),
+    ("examples/sdk-agent", SHAPE),
+    ("sdk/integrations", SHAPE),
+    ("sdk/keyed-http", SHAPE),
+    ("sdk/model", SHAPE),
+    ("sdk/redaction", SHAPE),
+    ("sdk/secure-storage", SHAPE),
+    ("sdk/session-state", SHAPE),
+    ("sdk/telemetry", SHAPE),
+    ("sdk/tool-types", SHAPE),
+    ("sdk/workspace-files", SHAPE),
+];
+
+/// Whether `key` is `prefix`, or continues it at a `/` or a `:`.
+pub(crate) fn is_under(key: &str, prefix: &str) -> bool {
+    key.strip_prefix(prefix)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with(['/', ':']))
+}
+
+/// What to tell a contributor when `rows` (observed, or a baseline) holds a
+/// row that [`HELD`] holds, or `None` when it holds none.
+pub(crate) fn over_held(rows: &Rows) -> Option<String> {
+    let mut over: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+    for ((rule, key), count) in rows {
+        let held = HELD
+            .iter()
+            .any(|(prefix, rules)| rules.contains(&rule.as_str()) && is_under(key, prefix));
+        if held {
+            over.entry(rule)
+                .or_default()
+                .push(format!("{key}\t{count}"));
+        }
+    }
+    if over.is_empty() {
+        return None;
+    }
+    let mut message = String::new();
+    section(
+        &mut message,
+        "This place has emptied this rule: fix the code. The baseline cannot take a \
+         row of it back (`ratchet::HELD`).",
+        &over,
+    );
+    Some(message)
+}
+
 /// What to tell a contributor when `rows` (observed, or a baseline) holds a
 /// row of a rule in [`LIMITS`], or `None` when it holds none.
 pub(crate) fn over_limits(rows: &Rows) -> Option<String> {

@@ -182,7 +182,10 @@ Eight rules, one line each; the limits a machine holds are spelled out under
   when a count differs from `clients/cli/tests/code_standard/baseline.tsv`.
   New code keeps the rule; old code is fixed over time, and its row lowered.
   A rule marked *(limit)* has no row left: the test fails on any count of
-  it, and the baseline cannot take one back (`ratchet::LIMITS`).
+  it, and the baseline cannot take one back (`ratchet::LIMITS`). A place (a
+  package, a folder or one key) that has emptied a rule of shape is held at
+  zero for it the same way while the rule has rows elsewhere
+  (`ratchet::HELD`).
 - **Decompose by responsibility.** The smell is a giant *method*: a
   function that does several jobs, which the 120-line limit below catches.
 - **`dbg!`, `unimplemented!` and `mem::forget` are `deny`**;

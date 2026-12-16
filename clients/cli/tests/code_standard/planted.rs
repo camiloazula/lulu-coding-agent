@@ -630,3 +630,27 @@ fn a_rule_held_at_zero_takes_no_row() {
     assert!(message.contains("string-error:\n    p/src/a.rs\t2"));
     assert!(!message.contains("a.rs\t1"));
 }
+
+#[test]
+fn a_place_that_emptied_a_rule_takes_no_row_of_it() {
+    let row = |rule: &str, key: &str, count: usize| ((rule.to_string(), key.to_string()), count);
+    let (held, rules) = ratchet::HELD.first().expect("a held place");
+    let rule = rules.first().expect("a held rule");
+    let file = format!("{held}/src/a.rs");
+    let part = format!("{held}::Shell");
+    let beside = format!("{held}-other/src/a.rs");
+    let fine: Rows = BTreeMap::from([row(rule, &beside, 1), row("bool-literals", &file, 2)]);
+    assert!(ratchet::over_held(&fine).is_none());
+    assert!(!ratchet::is_under(&beside, held));
+    let over: Rows = BTreeMap::from([row(rule, &file, 1), row(rule, &part, 3)]);
+    let message = ratchet::over_held(&over).expect("a held row");
+    assert!(message.contains("This place has emptied this rule: fix the code."));
+    assert!(message.contains(&format!("{file}\t1")) && message.contains(&format!("{part}\t3")));
+    assert!(ratchet::is_under("clients/acp", "clients/acp"));
+    assert!(ratchet::is_under("clients/acp/src/turn.rs", "clients/acp"));
+    assert!(ratchet::is_under("clients/acp::AcpState", "clients/acp"));
+    assert!(!ratchet::is_under(
+        "clients/acp-other/src/a.rs",
+        "clients/acp"
+    ));
+}
