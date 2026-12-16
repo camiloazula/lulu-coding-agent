@@ -138,7 +138,7 @@ fn a_compaction_reads_as_its_notice() {
 /// its source, and the problem's cause says what lulu does with it.
 #[test]
 fn a_learned_memory_limit_reads_as_the_input_limit() {
-    use crate::model_facts::{EngineFound, ModelFacts};
+    use crate::bundle::model_facts::{EngineFound, ModelFacts};
     use model::{Engine, Limit, LimitSource, ModelLimits};
     let limits = ModelLimits {
         input: Some(Limit::new(13_000, LimitSource::Memory)),
@@ -171,7 +171,7 @@ fn a_learned_memory_limit_reads_as_the_input_limit() {
 fn an_unknown_setting_names_its_choices() {
     assert_eq!(
         super::unknown_setting(
-            super::Setting::Effort,
+            super::SessionSetting::Effort,
             "max",
             Some("openai"),
             &["low", "medium", "high"]
@@ -179,7 +179,12 @@ fn an_unknown_setting_names_its_choices() {
         "Unknown effort 'max' for openai. Use one of: low, medium, high"
     );
     assert_eq!(
-        super::unknown_setting(super::Setting::Profile, "x", None, &["agents", "claude"]),
+        super::unknown_setting(
+            super::SessionSetting::Profile,
+            "x",
+            None,
+            &["agents", "claude"]
+        ),
         "Unknown profile 'x'. Use one of: agents, claude"
     );
 }

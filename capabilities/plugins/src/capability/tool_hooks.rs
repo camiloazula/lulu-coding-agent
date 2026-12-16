@@ -7,7 +7,7 @@ use capabilities_core::plugin_wire::{AfterToolIn, AfterToolReply, HookPoint};
 use capabilities_core::{CapabilityContext, ToolGate, ToolGates, ToolResultHooks};
 use serde_json::Value;
 
-use crate::runner::{run_hook, Outcome};
+use crate::runner::{run_hook, HookOutcome};
 
 use super::PluginsCapability;
 #[async_trait]
@@ -90,7 +90,7 @@ impl ToolResultHooks for PluginsCapability {
                     input,
                 )
                 .await;
-            } else if let Outcome::Reply(reply) = {
+            } else if let HookOutcome::Reply(reply) = {
                 let _word = Self::word(active, HookPoint::AfterTool, ctx.run.hook_status.as_ref());
                 run_hook::<AfterToolReply>(&run, HookPoint::AfterTool, spec, input).await
             } {

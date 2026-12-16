@@ -22,7 +22,7 @@ use gpui_kit::{
 };
 
 use crate::icons::{Chrome, Glyph};
-use crate::theme::{mono, space, Slot, Tokens, Type as _};
+use crate::theme::{mono, space, TextRole, Tokens, Type as _};
 use crate::views::SessionView;
 
 /// How many items a list shows before `Show all`.
@@ -30,7 +30,7 @@ pub(super) const LIST_SHOWN: usize = 8;
 
 /// A section of the box, by what it holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(super) enum Section {
+pub(super) enum PaneSection {
     Details,
     /// A fact's long list, by the fact's name (`Added`, `Calls`).
     List(&'static str),
@@ -38,7 +38,7 @@ pub(super) enum Section {
     Sent,
 }
 
-impl Section {
+impl PaneSection {
     /// Its id, as the tests find it: `pane-section-details`,
     /// `pane-section-list-added`.
     fn id(self) -> String {
@@ -54,7 +54,7 @@ impl Section {
 /// What the reader folded and opened, kept across steps.
 #[derive(Debug, Default)]
 pub(super) struct Folds {
-    folded: HashSet<Section>,
+    folded: HashSet<PaneSection>,
     /// The lists shown whole, by their fact's name.
     whole: HashSet<&'static str>,
     /// The tools of a Tools view that are open, by name.
@@ -62,11 +62,11 @@ pub(super) struct Folds {
 }
 
 impl Folds {
-    pub(super) fn folded(&self, section: Section) -> bool {
+    pub(super) fn folded(&self, section: PaneSection) -> bool {
         self.folded.contains(&section)
     }
 
-    fn toggle(&mut self, section: Section) {
+    fn toggle(&mut self, section: PaneSection) {
         if !self.folded.remove(&section) {
             self.folded.insert(section);
         }
@@ -101,7 +101,7 @@ pub(super) fn upper(
 
 /// What a section's header says and copies.
 pub(super) struct Head<'a> {
-    pub section: Section,
+    pub section: PaneSection,
     pub title: &'a str,
     /// What it holds, in `hint` beside its title.
     pub summary: Option<String>,
@@ -113,12 +113,11 @@ pub(super) struct Head<'a> {
 /// `hint` and a copy button at its right end), then `body` unless it is
 /// folded. A press on the header folds it or opens it; the copy button puts
 /// `copy` on the clipboard and says so under the content.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn section(
-    ws: &SessionView,
+    session_view: &SessionView,
     head: Head<'_>,
     body: impl FnOnce() -> AnyElement,
-    t: &Tokens,
+    tokens: &Tokens,
     cx: &mut Context<SessionView>,
 ) -> AnyElement {
     let Head {
@@ -127,10 +126,10 @@ pub(super) fn section(
         summary,
         copy,
     } = head;
-    let folded = ws.pane.sections.folded(section);
+    let folded = session_view.pane.sections.folded(section);
     let id = section.id();
-    let raised = t.raised;
-    let (muted, text) = (t.muted, t.text);
+    let raised = tokens.raised;
+    let (muted, text) = (tokens.muted, tokens.text);
     let copied = SharedString::from(format!("Copied {}", title.to_lowercase()));
     let label = SharedString::from(format!("Copy {}", title.to_lowercase()));
     let header = h_flex()
@@ -141,33 +140,33 @@ pub(super) fn section(
         .flex_none()
         .gap(px(space::XS))
         .items_center()
-        .px(px(space::L - space::XS))
+        .px(px(space::LARGE - space::XS))
         .py(px(space::XS))
         .cursor_pointer()
         .hover(move |row| row.bg(raised))
-        .on_click(cx.listener(move |ws, _, _, cx| {
-            ws.pane.sections.toggle(section);
+        .on_click(cx.listener(move |session_view, _, _, cx| {
+            session_view.pane.sections.toggle(section);
             cx.notify();
         }))
         .child(if folded {
-            Glyph::Folded.element(t)
+            Glyph::Folded.element(tokens)
         } else {
-            Glyph::Unfolded.element(t)
+            Glyph::Unfolded.element(tokens)
         })
         .child(
             div()
                 .flex_none()
-                .slot(Slot::Meta, t)
+                .slot(TextRole::Meta, tokens)
                 .strong()
-                .text_color(t.muted)
+                .text_color(tokens.muted)
                 .child(SharedString::from(title.to_string())),
         )
         .children(summary.map(|summary| {
             div()
                 .min_w_0()
                 .truncate()
-                .slot(Slot::Meta, t)
-                .text_color(t.hint)
+                .slot(TextRole::Meta, tokens)
+                .text_color(tokens.hint)
                 .child(SharedString::from(summary))
         }))
         .child(div().flex_1())
@@ -188,10 +187,10 @@ pub(super) fn section(
                 .tooltip(move |window, cx| {
                     gpui_kit::component::tooltip::Tooltip::new(label.clone()).build(window, cx)
                 })
-                .on_click(cx.listener(move |ws, _, _, cx| {
+                .on_click(cx.listener(move |session_view, _, _, cx| {
                     cx.stop_propagation();
                     cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()));
-                    ws.pane.notice = Some((copied.to_string(), false));
+                    session_view.pane.notice = Some((copied.to_string(), false));
                     cx.notify();
                 }))
                 .child(gpui_kit::component::Icon::new(Chrome::Copy.shape()).with_size(px(13.))),
@@ -199,7 +198,7 @@ pub(super) fn section(
     v_flex()
         .flex_none()
         .border_b_1()
-        .border_color(t.line)
+        .border_color(tokens.line)
         .child(header)
         .when(!folded, |section| section.child(body()))
         .into_any_element()
@@ -222,31 +221,30 @@ pub(super) fn list_summary(fact: &Fact) -> String {
 /// prefix its items share said once over them (`mcp__lulu-chrome__`, and
 /// how many) and each item after a `…`; the first [`LIST_SHOWN`] until
 /// `Show all` is pressed.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn list(
-    ws: &SessionView,
+    session_view: &SessionView,
     fact: &Fact,
-    t: &Tokens,
+    tokens: &Tokens,
     cx: &mut Context<SessionView>,
 ) -> AnyElement {
     let name = fact.name;
-    let whole = ws.pane.sections.whole.contains(name);
+    let whole = session_view.pane.sections.whole.contains(name);
     let mono = mono(cx);
     let groups = list_groups(&fact.items);
     let mut left = if whole { usize::MAX } else { LIST_SHOWN };
     let mut body = v_flex()
         .id(SharedString::from(format!(
             "pane-list-{}",
-            Section::List(name).id()
+            PaneSection::List(name).id()
         )))
         .test_support()
         .aria_label(SharedString::from(name))
         .aria_value(SharedString::from(fact.items.join("\n")))
         .flex_none()
         .gap(px(2.))
-        .px(px(space::L))
-        .pb(px(space::M))
-        .slot(Slot::Meta, t);
+        .px(px(space::LARGE))
+        .pb(px(space::MEDIUM))
+        .slot(TextRole::Meta, tokens);
     for group in &groups {
         if left == 0 {
             break;
@@ -254,21 +252,21 @@ pub(super) fn list(
         if !group.prefix.is_empty() {
             body = body.child(
                 h_flex()
-                    .gap(px(space::S))
+                    .gap(px(space::SMALL))
                     .items_center()
                     .pt(px(space::XS))
                     .child(
                         div()
                             .px(px(space::XS + 2.))
                             .rounded(px(4.))
-                            .bg(t.raised)
-                            .text_color(t.muted)
-                            .code(Slot::Meta, t, mono.clone())
+                            .bg(tokens.raised)
+                            .text_color(tokens.muted)
+                            .code(TextRole::Meta, tokens, mono.clone())
                             .child(SharedString::from(group.prefix.clone())),
                     )
                     .child(
                         div()
-                            .text_color(t.hint)
+                            .text_color(tokens.hint)
                             .child(SharedString::from(group.rests.len().to_string())),
                     ),
             );
@@ -277,10 +275,10 @@ pub(super) fn list(
             body = body.child(
                 h_flex()
                     .min_w_0()
-                    .code(Slot::Meta, t, mono.clone())
-                    .text_color(t.text)
+                    .code(TextRole::Meta, tokens, mono.clone())
+                    .text_color(tokens.text)
                     .when(!group.prefix.is_empty(), |row| {
-                        row.child(div().flex_none().text_color(t.hint).child("…"))
+                        row.child(div().flex_none().text_color(tokens.hint).child("…"))
                     })
                     .child(
                         div()
@@ -293,12 +291,12 @@ pub(super) fn list(
         left = left.saturating_sub(group.rests.len());
     }
     if !whole && fact.items.len() > LIST_SHOWN {
-        let raised = t.raised;
+        let raised = tokens.raised;
         body = body.child(
             div()
                 .id(SharedString::from(format!(
                     "pane-list-all-{}",
-                    Section::List(name).id()
+                    PaneSection::List(name).id()
                 )))
                 .test_support()
                 .aria_label(SharedString::from(format!("Show all {}", fact.items.len())))
@@ -306,10 +304,10 @@ pub(super) fn list(
                 .px(px(space::XS))
                 .rounded(px(4.))
                 .cursor_pointer()
-                .text_color(t.accent)
+                .text_color(tokens.accent)
                 .hover(move |row| row.bg(raised))
-                .on_click(cx.listener(move |ws, _, _, cx| {
-                    ws.pane.sections.whole.insert(name);
+                .on_click(cx.listener(move |session_view, _, _, cx| {
+                    session_view.pane.sections.whole.insert(name);
                     cx.notify();
                 }))
                 .child(SharedString::from(format!("Show all {}", fact.items.len()))),

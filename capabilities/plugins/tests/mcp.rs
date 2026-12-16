@@ -16,8 +16,6 @@
     clippy::panic,
     reason = "tests: a failed step should fail the test loudly"
 )]
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
@@ -79,7 +77,7 @@ impl Model for NoModel {
 
     async fn complete(
         &self,
-        _req: CompletionRequest,
+        _request: CompletionRequest,
     ) -> Result<model::CompletionResponse, model::ModelError> {
         Err(model::ModelError::stream(
             model::StreamErrorKind::Provider,
@@ -88,7 +86,7 @@ impl Model for NoModel {
         ))
     }
 
-    fn stream(&self, _req: CompletionRequest) -> model::BoxStream {
+    fn stream(&self, _request: CompletionRequest) -> model::BoxStream {
         Box::pin(futures::stream::empty())
     }
 }
@@ -120,7 +118,7 @@ impl Fx {
             plugins: Arc::new(
                 PluginsCapability::with_storage(StorageDirs::at(home.path())).without_sandbox(),
             ),
-            mcp: capability_mcp::register(),
+            mcp: McpCapability::shared(),
             io: Arc::new(io),
             home,
             workspace,
@@ -195,7 +193,7 @@ impl Fx {
     fn builder(&self, cfg: &Config) -> agent::AgentBuilder {
         agent::AgentBuilder::new()
             .config(cfg.clone())
-            .model_impl(Arc::new(NoModel))
+            .own_model(Arc::new(NoModel))
             .storage(StorageDirs::at(self.home.path()))
             .capability_arc(self.io.clone())
             .capability_arc(self.mcp.clone())
@@ -266,8 +264,8 @@ fn good() -> Value {
 }
 
 /// What a tool of a plugin's server says: the text of its result.
-async fn tool_text(fx: &Fx, tool: &str, args: Value) -> String {
-    let reply: Value = serde_json::from_str(&fx.call(tool, args).await).unwrap();
+async fn tool_text(fixture: &Fx, tool: &str, args: Value) -> String {
+    let reply: Value = serde_json::from_str(&fixture.call(tool, args).await).unwrap();
     reply["result"]["content"][0]["text"]
         .as_str()
         .unwrap_or_else(|| panic!("no text in {reply}"))

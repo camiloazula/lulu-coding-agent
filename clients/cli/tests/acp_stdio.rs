@@ -13,8 +13,6 @@
     clippy::expect_used,
     reason = "test setup and I/O helpers: a failed step should fail the test loudly"
 )]
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 mod common;
 #[path = "acp_stdio/harness.rs"]
 mod harness;
@@ -68,8 +66,8 @@ async fn an_allowed_tool_call_runs_and_the_turn_ends_with_the_answer() {
     let requests = fake.requests();
     let tool_result = requests
         .iter()
-        .flat_map(|r| r["messages"].as_array().cloned().unwrap_or_default())
-        .find(|m| m["role"] == "tool")
+        .flat_map(|request| request["messages"].as_array().cloned().unwrap_or_default())
+        .find(|message| message["role"] == "tool")
         .expect("a tool result reached the model");
     assert!(tool_result.to_string().contains("hi"), "{tool_result}");
     assert!(
@@ -109,8 +107,8 @@ async fn a_session_that_cannot_run_a_command_says_so_before_the_first_reply() {
     let requests = fake.requests();
     let tool_result = requests
         .iter()
-        .flat_map(|r| r["messages"].as_array().cloned().unwrap_or_default())
-        .find(|m| m["role"] == "tool")
+        .flat_map(|request| request["messages"].as_array().cloned().unwrap_or_default())
+        .find(|message| message["role"] == "tool")
         .expect("a tool result reached the model")
         .to_string();
     assert!(
@@ -282,7 +280,7 @@ async fn an_ignored_api_key_is_announced_before_the_first_reply_only() {
 
 /// A project config that points `openai` at another address does not get the
 /// key the environment supplies: its server sees no credential, and the notice
-/// says why as the first thing of the first reply, once (#253).
+/// says why as the first thing of the first reply, once.
 #[tokio::test]
 async fn a_withheld_key_is_announced_before_the_first_reply_only() {
     let global = FakeOpenAi::start("echo hi").await;
@@ -518,7 +516,7 @@ async fn provider_says_a_key_comes_from_its_variable() {
 
 /// A workspace directory named with an ESC and a BEL reaches an editor in no
 /// reply: not in the boot notices that quote the project file's path, not in
-/// the `cwd` row of `/status` (#265).
+/// the `cwd` row of `/status`.
 #[tokio::test]
 async fn a_directory_named_with_control_bytes_reaches_the_editor_clean() {
     let fake = FakeOpenAi::start("echo hi").await;
@@ -561,7 +559,7 @@ async fn a_directory_named_with_control_bytes_reaches_the_editor_clean() {
     }
 }
 
-/// `/status` over ACP counts the files the session's tools wrote (#459): a
+/// `/status` over ACP counts the files the session's tools wrote: a
 /// turn whose `write` is allowed adds one file, and a change made outside the
 /// session is not claimed.
 #[tokio::test]

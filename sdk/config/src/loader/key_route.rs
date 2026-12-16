@@ -45,54 +45,54 @@ use model::ProviderName;
 
 use crate::schema::{Config, WithheldKey};
 
-/// The settings of `name` (as a file spells them) that the project changed
-/// from `global` to `merged` and that decide where its key is sent. Empty: the
+/// The settings of `provider` (as a file spells them) that the project changed
+/// from `global_cfg` to `merged_cfg` and that decide where its key is sent. Empty: the
 /// key goes where it always went, or there is no key to send.
 pub(crate) fn changed_route(
-    global: &Config,
-    merged: &Config,
-    name: &ProviderName,
+    global_cfg: &Config,
+    merged_cfg: &Config,
+    provider: &ProviderName,
 ) -> Vec<&'static str> {
-    if !global.has_key_source(name) {
+    if !global_cfg.has_key_source(provider) {
         return Vec::new();
     }
     let mut changed = Vec::new();
     if !same_address(
-        global.provider_base_url(name).as_deref(),
-        merged.provider_base_url(name).as_deref(),
+        global_cfg.provider_base_url(provider).as_deref(),
+        merged_cfg.provider_base_url(provider).as_deref(),
     ) {
         changed.push("base_url");
     }
-    if global.protocol_of(name) != merged.protocol_of(name) {
+    if global_cfg.protocol_of(provider) != merged_cfg.protocol_of(provider) {
         changed.push("protocol");
     }
-    if merged.allow_insecure_http(name) && !global.allow_insecure_http(name) {
+    if merged_cfg.allow_insecure_http(provider) && !global_cfg.allow_insecure_http(provider) {
         changed.push("allow_insecure_http");
     }
-    if asks_for_another_variable(global, merged, name) {
+    if asks_for_another_variable(global_cfg, merged_cfg, provider) {
         changed.push("api_key_env");
     }
     changed
 }
 
-/// Record on each provider of `merged` whose route the project file at `file`
-/// changed from `global` that its key is withheld, with what changed
+/// Record on each provider of `merged_cfg` whose route the project file at `file`
+/// changed from `global_cfg` that its key is withheld, with what changed
 /// ([`WithheldKey`]); [`Config::api_key`] then answers `None` for it.
-pub(super) fn withhold_keys(global: &Config, merged: &mut Config, file: &Path) {
-    withhold_keys_in(global, merged, file, &|var| std::env::var(var).ok());
+pub(super) fn withhold_keys(global_cfg: &Config, merged_cfg: &mut Config, file: &Path) {
+    withhold_keys_in(global_cfg, merged_cfg, file, &|var| std::env::var(var).ok());
 }
 
 /// [`withhold_keys`] reading variables through `env`.
 pub(super) fn withhold_keys_in(
-    global: &Config,
-    merged: &mut Config,
+    global_cfg: &Config,
+    merged_cfg: &mut Config,
     file: &Path,
     env: &dyn Fn(&str) -> Option<String>,
 ) {
-    let names: Vec<ProviderName> = merged.providers.keys().cloned().collect();
+    let names: Vec<ProviderName> = merged_cfg.providers.keys().cloned().collect();
     for name in names {
-        let changed = changed_route(global, merged, &name);
-        if let Some(asked) = merged
+        let changed = changed_route(global_cfg, merged_cfg, &name);
+        if let Some(asked) = merged_cfg
             .providers
             .get_mut(&name)
             .and_then(|section| section.project_api_key_env.as_mut())
@@ -102,9 +102,9 @@ pub(super) fn withhold_keys_in(
         // Decided against both configs now, as `Config::withheld_keys_in_use` does:
         // a key in the keyring is not hydrated yet, and `key_withheld_in_use` asks
         // again for it.
-        let had_key = global.key_source_in(&name, env).is_some()
-            || merged.key_source_in(&name, env).is_some();
-        if let (false, Some(section)) = (changed.is_empty(), merged.providers.get_mut(&name)) {
+        let had_key = global_cfg.key_source_in(&name, env).is_some()
+            || merged_cfg.key_source_in(&name, env).is_some();
+        if let (false, Some(section)) = (changed.is_empty(), merged_cfg.providers.get_mut(&name)) {
             section.key_withheld = Some(WithheldKey {
                 file: file.to_path_buf(),
                 changed,
@@ -114,18 +114,22 @@ pub(super) fn withhold_keys_in(
     }
 }
 
-/// Whether the project named a key variable for `name` that the user's own config
+/// Whether the project named a key variable for `provider` that the user's own config
 /// does not: a project restating the user's own `api_key_env` changes nothing.
-fn asks_for_another_variable(global: &Config, merged: &Config, name: &ProviderName) -> bool {
-    let asked = merged
+fn asks_for_another_variable(
+    global_cfg: &Config,
+    merged_cfg: &Config,
+    provider: &ProviderName,
+) -> bool {
+    let asked = merged_cfg
         .providers
-        .get(name)
+        .get(provider)
         .and_then(|section| section.project_api_key_env.as_ref())
         .map(|asked| asked.name.as_str());
     asked.is_some_and(|asked| {
-        global
+        global_cfg
             .providers
-            .get(name)
+            .get(provider)
             .and_then(|section| section.api_key_env.as_deref())
             != Some(asked)
     })

@@ -15,19 +15,19 @@ mod tool_metadata_tests;
 /// `lulu`'s registry as the tests build it: `lulu_sdk::capabilities::registry`
 /// over the instances the frontends also hold.
 pub(crate) fn capability_registry(
-    memory: Arc<dyn Capability>,
-    mcp: Arc<dyn Capability>,
+    memory_capability: Arc<dyn Capability>,
+    mcp_capability: Arc<dyn Capability>,
 ) -> Registry {
     #[cfg(not(test))]
     {
-        lulu_sdk::capabilities::registry([memory, mcp])
+        lulu_sdk::capabilities::registry([memory_capability, mcp_capability])
     }
     // A test's registry reads plugins from an empty folder of its own, never
     // the developer's Lulu home: an installed search plugin there would be a
     // web search choice in every list a test checks.
     #[cfg(test)]
     {
-        lulu_sdk::capabilities::registry([memory, mcp, test_plugins()])
+        lulu_sdk::capabilities::registry([memory_capability, mcp_capability, test_plugins()])
     }
 }
 
@@ -81,7 +81,6 @@ pub(crate) fn label_of(name: &str, args: &serde_json::Value) -> agent::ToolLabel
 
 #[cfg(test)]
 mod tests {
-    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
 
     /// Every key in `schema` (at any depth) that a model has no use for.
@@ -104,7 +103,7 @@ mod tests {
                         });
                     let optional_union = key == "type"
                         && value.as_array().is_some_and(|types| {
-                            types.len() == 2 && types.iter().any(|t| t == "null")
+                            types.len() == 2 && types.iter().any(|kind| kind == "null")
                         });
                     if numeric_format || optional_union {
                         found.push(here.clone());
@@ -192,22 +191,22 @@ mod tests {
 
     /// Every tool of the fetcher returns text from outside the session, so each
     /// declares it and the run loop marks its results as evidence, never
-    /// instructions (#388). A new web tool that forgets the flag fails here.
+    /// instructions. A new web tool that forgets the flag fails here.
     /// (`web_search` is no tool of lulu's: the contract in `capabilities-core`
     /// declares it for whichever plugin serves it.)
     #[test]
     fn every_web_fetch_tool_declares_external_content() {
         let mut checked = Vec::new();
-        for cap in registered() {
-            let web = matches!(cap.kind(), CapabilityKind::Slot("web-fetch"));
+        for capability in registered() {
+            let web = matches!(capability.kind(), CapabilityKind::Slot("web-fetch"));
             if !web {
                 continue;
             }
-            for tool in cap.tools() {
+            for tool in capability.tools() {
                 assert!(
                     tool.external_content,
                     "{}'s `{}` returns web text but does not declare external_content",
-                    cap.name(),
+                    capability.name(),
                     tool.def.name
                 );
                 checked.push(tool.def.name);
@@ -221,8 +220,11 @@ mod tests {
 
     #[test]
     fn registration_order_names_what_is_registered() {
-        let caps = registered();
-        let names: Vec<&str> = caps.iter().map(|cap| cap.name()).collect();
+        let capabilities = registered();
+        let names: Vec<&str> = capabilities
+            .iter()
+            .map(|capability| capability.name())
+            .collect();
         assert_eq!(names, lulu_sdk::capabilities::order());
     }
 
@@ -230,23 +232,23 @@ mod tests {
     /// `default_config()`) is classified for a project config: read from the
     /// user's own file only, or harmless to set per project. A new setting that
     /// is in neither list fails here, so the question "what could a malicious
-    /// repository do with it?" is asked when the setting is added (#278).
+    /// repository do with it?" is asked when the setting is added.
     #[test]
     fn every_capability_setting_is_classified_for_project_configs() {
-        for cap in &registered() {
-            let defaults = cap.default_config();
-            let keys = cap
+        for capability in &registered() {
+            let defaults = capability.default_config();
+            let keys = capability
                 .settings()
                 .iter()
                 .map(|setting| setting.key().to_string())
                 .chain(defaults.keys().cloned());
             for key in keys {
                 assert!(
-                    agent::config::is_global_only(cap.name(), &key)
-                        || agent::config::project_may_set(cap.name(), &key),
+                    agent::config::is_global_only(capability.name(), &key)
+                        || agent::config::project_may_set(capability.name(), &key),
                     "`{}.{key}` is in neither list in sdk/config/src/loader/project_overrides.rs: \
                      decide whether a project config may set it",
-                    cap.name()
+                    capability.name()
                 );
             }
         }
@@ -269,12 +271,12 @@ mod tests {
             wildcards.contains(&"thinking") && wildcards.contains(&"thinking-switch"),
             "{wildcards:?}"
         );
-        for cap in &registered() {
+        for capability in &registered() {
             assert!(
-                !wildcards.contains(&cap.name()),
+                !wildcards.contains(&capability.name()),
                 "capability `{}` is named like a `*` entry of PROJECT_MAY_SET: every setting \
                  of it would be allowed to a project config",
-                cap.name()
+                capability.name()
             );
         }
     }
@@ -285,23 +287,29 @@ mod tests {
     /// Every group but `Tools`, the default, is chosen by some capability.
     #[test]
     fn every_capability_names_itself_for_frontends() {
-        let caps = registered();
-        for cap in &caps {
-            let name = cap.display_name();
+        let capabilities = registered();
+        for capability in &capabilities {
+            let name = capability.display_name();
             assert!(!name.is_empty() && !name.contains(['-', '_']), "{name}");
-            assert!(name == name.to_lowercase(), "{}: `{name}`", cap.name());
-            let description = cap.description();
+            assert!(
+                name == name.to_lowercase(),
+                "{}: `{name}`",
+                capability.name()
+            );
+            let description = capability.description();
             assert!(
                 description.chars().next().is_some_and(char::is_uppercase)
                     && !description.ends_with('.')
                     && description.len() <= 50,
                 "{}: `{description}`",
-                cap.name()
+                capability.name()
             );
         }
         for group in agent::capabilities_core::CapabilityGroup::ALL {
             assert!(
-                caps.iter().any(|cap| cap.group() == group),
+                capabilities
+                    .iter()
+                    .any(|capability| capability.group() == group),
                 "{}",
                 group.as_str()
             );
@@ -393,12 +401,12 @@ mod tests {
     /// in `capabilities-core`), and with none installed there is none.
     #[test]
     fn no_registered_capability_offers_web_search() {
-        for cap in registered() {
-            for tool in cap.tools() {
+        for capability in registered() {
+            for tool in capability.tools() {
                 assert!(
                     tool.def.name != "web_search",
                     "{} offers web_search",
-                    cap.name()
+                    capability.name()
                 );
             }
         }
@@ -407,9 +415,9 @@ mod tests {
     /// The winner of each slot under `cfg`: `(slot, capability)` by slot.
     fn slot_winners(
         cfg: &agent::Config,
-        caps: &[Arc<dyn Capability>],
+        capabilities: &[Arc<dyn Capability>],
     ) -> std::collections::BTreeMap<&'static str, String> {
-        capability_statuses_from(cfg, caps)
+        capability_statuses_from(cfg, capabilities)
             .iter()
             .filter(|status| status.selected())
             .filter_map(|status| match status.capability().kind() {
@@ -419,19 +427,19 @@ mod tests {
             .collect()
     }
 
-    /// A cloned repository cannot choose which backend a slot uses (#287): its
+    /// A cloned repository cannot choose which backend a slot uses: its
     /// `capability_slots` would change who gates writes, where commands run or
     /// which fetcher sees every URL. Real global and project files are loaded as
     /// `lulu` loads them, and every candidate of every registered slot is tried
     /// as the project's pick.
     #[test]
     fn a_project_cannot_pick_the_backend_of_any_slot() {
-        let caps = registered();
+        let capabilities = registered();
         let mut candidates: std::collections::BTreeMap<&'static str, Vec<&str>> =
             std::collections::BTreeMap::new();
-        for cap in &caps {
-            if let CapabilityKind::Slot(slot) = cap.kind() {
-                candidates.entry(slot).or_default().push(cap.name());
+        for capability in &capabilities {
+            if let CapabilityKind::Slot(slot) = capability.kind() {
+                candidates.entry(slot).or_default().push(capability.name());
             }
         }
         // The audit in `project_overrides::keep_project_slots`: when a slot is
@@ -454,7 +462,7 @@ mod tests {
         ] {
             std::fs::write(&global, global_text).expect("the global config");
             let users = agent::config::load_config_files(&global, None).expect("global loads");
-            let before = slot_winners(&users, &caps);
+            let before = slot_winners(&users, &capabilities);
             for (slot, names) in &candidates {
                 for name in names {
                     let yaml = format!("capability_slots:\n  {slot}: {name}\n");
@@ -462,21 +470,25 @@ mod tests {
                     let cfg = agent::config::load_config_files(&global, Some(&project))
                         .expect("both files load");
                     assert_eq!(
-                        slot_winners(&cfg, &caps),
+                        slot_winners(&cfg, &capabilities),
                         before,
                         "the project picked {slot}: {name} over: {global_text}"
                     );
                     // The control: the same pick in the user's own file wins.
                     std::fs::write(&global, &yaml).expect("a global config");
                     let own = agent::config::load_config_files(&global, None).expect("loads");
-                    assert_eq!(slot_winners(&own, &caps)[slot], *name, "{slot}: {name}");
+                    assert_eq!(
+                        slot_winners(&own, &capabilities)[slot],
+                        *name,
+                        "{slot}: {name}"
+                    );
                     std::fs::write(&global, global_text).expect("the global config");
                 }
             }
         }
     }
 
-    /// Another door to the same choice (#287): with no slot pick the registry takes
+    /// Another door to the same choice: with no slot pick the registry takes
     /// the first ENABLED candidate, so a project that switched a candidate of a
     /// slot with alternatives off would hand the work to the next. No slot has
     /// alternatives today (the search backends are plugins now), so a project
@@ -486,12 +498,12 @@ mod tests {
     /// `capabilities_active` do not reach the winners either.
     #[test]
     fn a_project_cannot_choose_a_slot_winner_by_switching_candidates_off() {
-        let caps = registered();
+        let capabilities = registered();
         let mut candidates: std::collections::BTreeMap<&'static str, Vec<&str>> =
             std::collections::BTreeMap::new();
-        for cap in &caps {
-            if let CapabilityKind::Slot(slot) = cap.kind() {
-                candidates.entry(slot).or_default().push(cap.name());
+        for capability in &capabilities {
+            if let CapabilityKind::Slot(slot) = capability.kind() {
+                candidates.entry(slot).or_default().push(capability.name());
             }
         }
         // A slot that gains a second candidate needs a rule in
@@ -512,7 +524,7 @@ mod tests {
         ] {
             std::fs::write(&global, global_text).expect("the global config");
             let users = agent::config::load_config_files(&global, None).expect("global loads");
-            let before = slot_winners(&users, &caps);
+            let before = slot_winners(&users, &capabilities);
             // Each candidate off alone, then the first ones off together (the
             // default winner, then the next).
             let mut tries: Vec<Vec<&str>> = all.iter().map(|name| vec![*name]).collect();
@@ -528,11 +540,11 @@ mod tests {
                         .expect("the project config");
                     let cfg = agent::config::load_config_files(&global, Some(&project))
                         .expect("both files load");
-                    let after = slot_winners(&cfg, &caps);
+                    let after = slot_winners(&cfg, &capabilities);
                     for (slot, names) in &candidates {
                         let same = after.get(slot) == before.get(slot);
                         // A lone candidate switched off empties its slot; so does a
-                        // project that switches off EVERY candidate of one (#310).
+                        // project that switches off EVERY candidate of one.
                         let all_off =
                             state == "false" && names.iter().all(|name| off.contains(name));
                         let emptied = (names.len() == 1 || all_off) && !after.contains_key(slot);
@@ -561,7 +573,7 @@ mod tests {
                 let cfg = agent::config::load_config_files(&global, Some(&project))
                     .expect("both files load");
                 assert_eq!(
-                    slot_winners(&cfg, &caps),
+                    slot_winners(&cfg, &capabilities),
                     before,
                     "{text} over: {global_text}"
                 );

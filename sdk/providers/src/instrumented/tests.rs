@@ -1,6 +1,5 @@
 //! The instrumented model: what it forwards and the request lines it writes.
 
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 use futures::StreamExt;
 use model::{BackendProtocol, Usage};
@@ -21,7 +20,10 @@ impl Model for Echo {
         "memory://echo"
     }
 
-    async fn complete(&self, _req: CompletionRequest) -> Result<CompletionResponse, ModelError> {
+    async fn complete(
+        &self,
+        _request: CompletionRequest,
+    ) -> Result<CompletionResponse, ModelError> {
         Ok(CompletionResponse {
             message: Message::assistant_text("ok"),
             usage: Usage {
@@ -37,12 +39,12 @@ impl Model for Echo {
         clippy::match_wild_err_arm,
         reason = "test mock: the error variants are deliberately unsupported"
     )]
-    fn stream(&self, _req: CompletionRequest) -> BoxStream {
+    fn stream(&self, _request: CompletionRequest) -> BoxStream {
         let events = self
             .events
             .iter()
-            .map(|r| match r {
-                Ok(e) => Ok(e.clone()),
+            .map(|result| match result {
+                Ok(error) => Ok(error.clone()),
                 Err(_) => panic!("test fixture errors not cloneable; use Ok variants only"),
             })
             .collect::<Vec<_>>();
@@ -50,7 +52,7 @@ impl Model for Echo {
     }
 }
 
-fn req() -> CompletionRequest {
+fn request() -> CompletionRequest {
     CompletionRequest {
         messages: vec![Message::user("hi")],
         tools: vec![],
@@ -63,9 +65,9 @@ fn req() -> CompletionRequest {
 #[tokio::test]
 async fn complete_returns_inner_response() {
     let im = InstrumentedModel::new(Echo { events: vec![] });
-    let resp = im.complete(req()).await.unwrap();
-    assert_eq!(resp.message.text_content(), "ok");
-    assert_eq!(resp.usage.input_tokens, 3);
+    let response = im.complete(request()).await.unwrap();
+    assert_eq!(response.message.text_content(), "ok");
+    assert_eq!(response.usage.input_tokens, 3);
 }
 
 #[tokio::test]
@@ -82,7 +84,7 @@ async fn stream_forwards_events_unchanged() {
         }),
     ];
     let im = InstrumentedModel::new(Echo { events });
-    let collected: Vec<_> = im.stream(req()).collect().await;
+    let collected: Vec<_> = im.stream(request()).collect().await;
     assert_eq!(collected.len(), 2);
     assert!(matches!(collected[0], Ok(StreamEvent::TextDelta(_))));
     assert!(matches!(collected[1], Ok(StreamEvent::Done { .. })));
@@ -110,7 +112,7 @@ async fn a_finished_stream_writes_one_request_line() {
         }),
     ];
     let im = InstrumentedModel::new(Echo { events });
-    let _: Vec<_> = im.stream(req()).collect().await;
+    let _: Vec<_> = im.stream(request()).collect().await;
 
     let lines = captured.infos();
     assert_eq!(lines.len(), 1, "{lines:?}");
@@ -132,7 +134,7 @@ async fn a_finished_stream_writes_one_request_line() {
 async fn a_whole_response_writes_a_line_without_a_first_token() {
     let (captured, _guard) = crate::test_log::Captured::install();
     let im = InstrumentedModel::new(Echo { events: vec![] });
-    im.complete(req()).await.unwrap();
+    im.complete(request()).await.unwrap();
 
     let lines = captured.infos();
     assert_eq!(lines.len(), 1, "{lines:?}");
@@ -184,11 +186,11 @@ fn instrumentation_forwards_the_provider_and_its_rendering() {
         }
         async fn complete(
             &self,
-            _req: CompletionRequest,
+            _request: CompletionRequest,
         ) -> Result<CompletionResponse, ModelError> {
             unreachable!("metadata-only test")
         }
-        fn stream(&self, _req: CompletionRequest) -> BoxStream {
+        fn stream(&self, _request: CompletionRequest) -> BoxStream {
             unreachable!("metadata-only test")
         }
     }
@@ -228,11 +230,11 @@ fn instrumentation_forwards_the_effort_step() {
         }
         async fn complete(
             &self,
-            _req: CompletionRequest,
+            _request: CompletionRequest,
         ) -> Result<CompletionResponse, ModelError> {
             unreachable!("metadata-only test")
         }
-        fn stream(&self, _req: CompletionRequest) -> BoxStream {
+        fn stream(&self, _request: CompletionRequest) -> BoxStream {
             unreachable!("metadata-only test")
         }
     }

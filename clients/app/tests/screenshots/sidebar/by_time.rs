@@ -72,8 +72,8 @@ fn time_rig(cx: &mut HeadlessAppContext) -> Rig {
     );
     // The light on the running title is caught mid-sweep, as on the Sidebar board.
     cx.update(|cx| {
-        rig.sessions[1].update(cx, |ws, cx| {
-            ws.hold_light(LIGHT_AT);
+        rig.sessions[1].update(cx, |session_view, cx| {
+            session_view.hold_light(LIGHT_AT);
             cx.notify();
         });
     });
@@ -124,7 +124,7 @@ pub(crate) fn time_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     assert!(!cx.update(|cx| rig.shell.read(cx).menus().is_open()));
     assert_eq!(
         cx.update(|cx| rig.shell.read(cx).lists().view()),
-        lulu_app::directory::View::Time
+        lulu_app::directory::SidebarList::Time
     );
 
     // No workspace header; the day groups, once each.
@@ -319,7 +319,7 @@ pub(crate) fn time_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
 /// height of §4 (`space::ROW`) instead of shrinking to fit (`flex_none`), so
 /// the two views have the same rhythm.
 pub(crate) fn a_crowded_by_time_list_keeps_its_rows_tall(mut cx: HeadlessAppContext) {
-    use lulu_app::directory::View;
+    use lulu_app::directory::SidebarList;
     let lulu = crate::boards::repo();
     let rig = rig(&mut cx, 1440., 0, true, None, |window, cx| {
         vec![session(window, cx, &lulu, Some("c-t0"), None)]
@@ -345,14 +345,14 @@ pub(crate) fn a_crowded_by_time_list_keeps_its_rows_tall(mut cx: HeadlessAppCont
     cx.update_window(handle.into(), |_, window, cx| {
         rig.shell.update(cx, |shell, cx| {
             shell.set_saved(&lulu, saved(&list), Some("main".to_string()));
-            shell.run(lulu_app::keymap::Act::View(View::Time), window, cx);
+            shell.run(lulu_app::keymap::Act::View(SidebarList::Time), window, cx);
         });
     })
     .unwrap();
     render(&mut cx, handle);
     assert_eq!(
         cx.update(|cx| rig.shell.read(cx).lists().view()),
-        View::Time
+        SidebarList::Time
     );
     let list = bounds_of(&mut cx, handle, "sessions");
     let last = bounds_of(&mut cx, handle, ("session", 23_usize));
@@ -376,21 +376,21 @@ pub(crate) fn a_crowded_by_time_list_keeps_its_rows_tall(mut cx: HeadlessAppCont
 }
 
 pub(crate) fn switching_to_by_time_and_back(mut cx: HeadlessAppContext) {
-    use lulu_app::directory::View;
+    use lulu_app::directory::SidebarList;
     let rig = time_rig(&mut cx);
     let handle = rig.handle;
     let view = |cx: &mut HeadlessAppContext| cx.update(|cx| rig.shell.read(cx).lists().view());
-    assert_eq!(view(&mut cx), View::Workspaces);
+    assert_eq!(view(&mut cx), SidebarList::Workspaces);
 
     // The View menu of the bar (`Act::View`).
     cx.update_window(handle.into(), |_, window, cx| {
         rig.shell.update(cx, |shell, cx| {
-            shell.run(lulu_app::keymap::Act::View(View::Time), window, cx);
+            shell.run(lulu_app::keymap::Act::View(SidebarList::Time), window, cx);
         });
     })
     .unwrap();
     render(&mut cx, handle);
-    assert_eq!(view(&mut cx), View::Time);
+    assert_eq!(view(&mut cx), SidebarList::Time);
     assert!(has(&mut cx, handle, ("age", 0_usize)));
     // The view menu marks the one in use.
     click(&mut cx, handle, "view-menu");
@@ -399,7 +399,7 @@ pub(crate) fn switching_to_by_time_and_back(mut cx: HeadlessAppContext) {
         ["By project", "By time", "Archived"]
     );
     click(&mut cx, handle, ("menu-item", 0_usize));
-    assert_eq!(view(&mut cx), View::Workspaces);
+    assert_eq!(view(&mut cx), SidebarList::Workspaces);
     assert!(has(&mut cx, handle, ("group", 0_usize)));
     assert!(!has(&mut cx, handle, ("age", 0_usize)));
     assert!(!has(&mut cx, handle, "search-new"));
@@ -412,7 +412,7 @@ pub(crate) fn switching_to_by_time_and_back(mut cx: HeadlessAppContext) {
     .unwrap();
     render(&mut cx, handle);
     press(&mut cx, handle, "enter");
-    assert_eq!(view(&mut cx), View::Time, "the palette's row");
+    assert_eq!(view(&mut cx), SidebarList::Time, "the palette's row");
     assert!(!has(&mut cx, handle, "palette-overlay"));
 
     // Each day group folds on its own: Today holds eight rows.
@@ -440,9 +440,13 @@ pub(crate) fn switching_to_by_time_and_back(mut cx: HeadlessAppContext) {
     // The Archived view goes back to the grouping it came from.
     click(&mut cx, handle, "view-menu");
     click(&mut cx, handle, ("menu-item", 2_usize));
-    assert_eq!(view(&mut cx), View::Archived);
+    assert_eq!(view(&mut cx), SidebarList::Archived);
     click(&mut cx, handle, "archived-back");
-    assert_eq!(view(&mut cx), View::Time, "back to what it was grouped by");
+    assert_eq!(
+        view(&mut cx),
+        SidebarList::Time,
+        "back to what it was grouped by"
+    );
 
     // A view chosen where the sidebar floats opens it, on that view.
     let narrow = {
@@ -450,7 +454,7 @@ pub(crate) fn switching_to_by_time_and_back(mut cx: HeadlessAppContext) {
         let narrow = rig_at_width(&mut cx, &lulu, &coco);
         cx.update_window(narrow.handle.into(), |_, window, cx| {
             narrow.shell.update(cx, |shell, cx| {
-                shell.run(lulu_app::keymap::Act::View(View::Time), window, cx);
+                shell.run(lulu_app::keymap::Act::View(SidebarList::Time), window, cx);
             });
         })
         .unwrap();

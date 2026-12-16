@@ -318,7 +318,7 @@ fn a_recorded_wait_reads_back_named_after_its_command() {
     held.on(4, &done());
     held.on(5, &AgentEvent::TurnIdle);
     let mut writer = crate::turn::trace::RecordWriter::default();
-    let lines = writer.turn_lines(&held.t, 0, "r1");
+    let lines = writer.turn_lines(&held.transcript, 0, "r1");
     let text: String = lines
         .iter()
         .map(|line| serde_json::to_string(line).unwrap() + "\n")
@@ -336,13 +336,13 @@ fn a_recorded_wait_reads_back_named_after_its_command() {
     };
     let recorded = crate::turn::trace::Recorded::read(&file);
     let mut back = Held::new();
-    assert!(back.t.replay_recorded(
+    assert!(back.transcript.replay_recorded(
         "verify".to_string(),
         "Verified.".to_string(),
         "r1",
         &recorded
     ));
-    let view = back.t.turn_view(0).unwrap();
+    let view = back.transcript.turn_view(0).unwrap();
     let labels: Vec<String> = view
         .blocks
         .iter()

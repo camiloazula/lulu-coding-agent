@@ -4,7 +4,7 @@ use super::*;
 
 fn no_color() -> Theme {
     Theme::new(
-        crate::theme::Mode::Dark,
+        crate::theme::Background::Dark,
         crate::theme::Depth::None,
         agent::config::DiffPalette::Standard,
     )
@@ -100,7 +100,7 @@ fn a_cell_is_the_half_block_its_two_pixels_call_for() {
         // `.`/`b` ▄.
         rows: &["#.#.#ab.", "##..a#bb", "#...#..."],
     };
-    let t = theme();
+    let current_theme = theme();
     let fg = |colour| (Some(colour), None);
     let solid = |colour| (None, Some(colour));
     let rows = with_theme(Theme::default(), || MADE_UP.rows());
@@ -109,22 +109,28 @@ fn a_cell_is_the_half_block_its_two_pixels_call_for() {
         cells_of(&rows),
         [
             vec![
-                want(' ', solid(t.accent)),
-                want('▄', fg(t.accent)),
-                want('▀', fg(t.accent)),
+                want(' ', solid(current_theme.accent)),
+                want('▄', fg(current_theme.accent)),
+                want('▀', fg(current_theme.accent)),
                 want(' ', (None, None)),
                 // Accent over `axon_mid`: the top's token, the bottom's behind.
-                want('▀', (Some(t.accent), Some(t.axon_mid))),
-                want('▀', (Some(t.axon_mid), Some(t.accent))),
-                want(' ', solid(t.axon_far)),
-                want('▄', fg(t.axon_far)),
+                want(
+                    '▀',
+                    (Some(current_theme.accent), Some(current_theme.axon_mid))
+                ),
+                want(
+                    '▀',
+                    (Some(current_theme.axon_mid), Some(current_theme.accent))
+                ),
+                want(' ', solid(current_theme.axon_far)),
+                want('▄', fg(current_theme.axon_far)),
             ],
             vec![
-                want('▀', fg(t.accent)),
+                want('▀', fg(current_theme.accent)),
                 want(' ', (None, None)),
                 want(' ', (None, None)),
                 want(' ', (None, None)),
-                want('▀', fg(t.accent)),
+                want('▀', fg(current_theme.accent)),
                 want(' ', (None, None)),
                 want(' ', (None, None)),
                 want(' ', (None, None)),
@@ -156,7 +162,7 @@ fn a_cell_is_the_half_block_its_two_pixels_call_for() {
 /// background, never a glyph; under `NO_COLOR` all glyphs in `text`.
 #[test]
 fn the_neuron_is_drawn_in_its_tokens() {
-    let t = theme();
+    let current_theme = theme();
     let rows = NEURON.rows();
     let foot: Vec<(String, Option<ratatui::style::Color>)> = rows[3]
         .iter()
@@ -168,11 +174,11 @@ fn the_neuron_is_drawn_in_its_tokens() {
     assert_eq!(
         foot,
         [
-            ("▀".to_string(), Some(t.accent)),
-            ("▀".to_string(), Some(t.accent)),
-            ("▀▀".to_string(), Some(t.accent)),
-            ("▀▀".to_string(), Some(t.axon_mid)),
-            ("▀".to_string(), Some(t.axon_far)),
+            ("▀".to_string(), Some(current_theme.accent)),
+            ("▀".to_string(), Some(current_theme.accent)),
+            ("▀▀".to_string(), Some(current_theme.accent)),
+            ("▀▀".to_string(), Some(current_theme.axon_mid)),
+            ("▀".to_string(), Some(current_theme.axon_far)),
         ]
     );
     // The solid cells: the body's second row (the soma's edges and its
@@ -183,7 +189,7 @@ fn the_neuron_is_drawn_in_its_tokens() {
             .map(|span| (span.content.to_string(), span.style.bg))
             .collect()
     };
-    let one = |width| (" ".repeat(width), Some(t.accent));
+    let one = |width| (" ".repeat(width), Some(current_theme.accent));
     assert_eq!(solid(&rows[1]), [one(1), one(1), one(1)]);
     assert_eq!(solid(&rows[2]), [one(3)]);
     assert!(solid(&rows[0]).is_empty() && solid(&rows[3]).is_empty());
@@ -195,11 +201,11 @@ fn the_neuron_is_drawn_in_its_tokens() {
         }
     }
     with_theme(no_color(), || {
-        let t = theme();
+        let current_theme = theme();
         for row in NEURON.rows() {
             for span in row {
                 let blank = span.content.trim().is_empty();
-                assert_eq!(span.style.fg, (!blank).then_some(t.text));
+                assert_eq!(span.style.fg, (!blank).then_some(current_theme.text));
                 assert_eq!(span.style.bg, None);
             }
         }
@@ -322,12 +328,12 @@ fn the_terminal_app_neurons_rows_are_these_glyphs() {
             drawn_text(&NEURON_TERMINAL_APP),
             pad(&NEURON_TERMINAL_APP_TEXT)
         );
-        let t = theme();
+        let current_theme = theme();
         let rows = cells_of(&NEURON_TERMINAL_APP.rows());
         let solid: Vec<usize> = rows[2]
             .iter()
             .enumerate()
-            .filter(|(_, cell)| **cell == (' ', None, Some(t.accent)))
+            .filter(|(_, cell)| **cell == (' ', None, Some(current_theme.accent)))
             .map(|(column, _)| column)
             .collect();
         assert_eq!(solid, [2, 3, 4, 5, 6]);

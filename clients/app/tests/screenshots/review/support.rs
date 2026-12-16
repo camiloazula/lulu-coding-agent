@@ -26,7 +26,7 @@ pub(super) fn wait(
     cx: &mut HeadlessAppContext,
     handle: AnyWindowHandle,
     what: &str,
-    ws: &Entity<SessionView>,
+    session_view: &Entity<SessionView>,
     mut ready: impl FnMut(&mut HeadlessAppContext) -> bool,
 ) {
     let started = Instant::now();
@@ -38,7 +38,7 @@ pub(super) fn wait(
         assert!(
             started.elapsed() < DEADLINE,
             "timed out waiting for {what}: {}",
-            describe(cx, ws)
+            describe(cx, session_view)
         );
     }
 }
@@ -46,11 +46,12 @@ pub(super) fn wait(
 /// The last step the transcript holds named `name`, with its status.
 pub(super) fn step_named(
     cx: &mut HeadlessAppContext,
-    ws: &Entity<SessionView>,
+    session_view: &Entity<SessionView>,
     name: &str,
 ) -> Option<ToolStatus> {
     cx.update(|cx| {
-        ws.read(cx)
+        session_view
+            .read(cx)
             .conversation
             .turns()
             .iter()
@@ -81,13 +82,13 @@ pub(super) fn settle(cx: &mut HeadlessAppContext, handle: AnyWindowHandle) {
 pub(super) fn menu_of(
     cx: &mut HeadlessAppContext,
     handle: AnyWindowHandle,
-    ws: &Entity<SessionView>,
+    session_view: &Entity<SessionView>,
     path: &str,
 ) {
     cx.update(|cx| {
-        ws.update(cx, |ws, cx| {
-            ws.choose_file(path, cx);
-            ws.open_file_menu(path, None, cx);
+        session_view.update(cx, |session_view, cx| {
+            session_view.choose_file(path, cx);
+            session_view.open_file_menu(path, None, cx);
         });
     });
     cx.update_window(handle, |_, window, cx| window.render_frame(cx))

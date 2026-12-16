@@ -26,7 +26,7 @@ use crate::views::SessionView;
 /// and be settled as failed by that turn's end.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Queued {
-    what: Held,
+    what: HeldAction,
     /// The messages queued before it was confirmed that still go first: it
     /// runs ahead of the ones written after it, so a follow-up turn never runs
     /// on a file the person asked to have put back.
@@ -36,12 +36,12 @@ pub(super) struct Queued {
 impl Queued {
     /// Whether it is a revert (else a commit).
     pub(super) fn is_revert(&self) -> bool {
-        matches!(self.what, Held::Revert { .. })
+        matches!(self.what, HeldAction::Revert { .. })
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum Held {
+enum HeldAction {
     /// Put each file back, one after the other, as the question the person
     /// confirmed said (its `kind`): one file, or every file of the list.
     Revert { files: Vec<(String, ChangeKind)> },
@@ -260,13 +260,13 @@ impl Changes {
 
     /// Make, replace or drop the row `change` is about, in the record's order
     /// (by path, a folder's files together).
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn update_rows(&mut self, change: &ChangeEvent) {
         self.rows.retain(|row| row.path != change.path);
         if let Some(file) = &change.file {
             self.rows.push(ChangeRow::of(file));
-            self.rows
-                .sort_by(|a, b| std::path::Path::new(&a.path).cmp(std::path::Path::new(&b.path)));
+            self.rows.sort_by(|first, second| {
+                std::path::Path::new(&first.path).cmp(std::path::Path::new(&second.path))
+            });
         }
     }
 
@@ -454,11 +454,11 @@ impl Changes {
     /// What the held revert or commit is, in words, if one is held.
     fn queued_run(&self) -> Option<String> {
         self.queued.as_ref().map(|queued| match &queued.what {
-            Held::Revert { files } => match &files[..] {
+            HeldAction::Revert { files } => match &files[..] {
                 [(path, _)] => format!("Revert {path}"),
                 _ => format!("Revert {} files", files.len()),
             },
-            Held::Commit { files, .. } => format!(
+            HeldAction::Commit { files, .. } => format!(
                 "Commit {} file{}",
                 files.len(),
                 if files.len() == 1 { "" } else { "s" }
@@ -468,7 +468,7 @@ impl Changes {
 
     /// Hold `what` for the end of the turn, ahead of the messages after the
     /// `ahead` queued now.
-    fn hold(&mut self, what: Held, ahead: usize) {
+    fn hold(&mut self, what: HeldAction, ahead: usize) {
         self.queued = Some(Queued { what, ahead });
     }
 
@@ -503,7 +503,7 @@ impl Changes {
     }
 
     /// The held revert or commit, taken to run.
-    fn take_held(&mut self) -> Option<Held> {
+    fn take_held(&mut self) -> Option<HeldAction> {
         self.queued.take().map(|queued| queued.what)
     }
 }
@@ -563,7 +563,7 @@ impl SessionView {
         });
         cx.spawn(async move |this, cx| {
             let files = asked.await.ok().flatten();
-            let _ = this.update(cx, |ws, cx| ws.read_ended(files, cx));
+            let _ = this.update(cx, |session_view, cx| session_view.read_ended(files, cx));
         })
         .detach();
     }
@@ -673,7 +673,7 @@ impl SessionView {
         });
         cx.spawn(async move |this, cx| {
             if let Ok(Some(Ok(sides))) = asked.await {
-                let _ = this.update(cx, |ws, cx| ws.set_sides(&sides, cx));
+                let _ = this.update(cx, |session_view, cx| session_view.set_sides(&sides, cx));
             }
         })
         .detach();
@@ -767,10 +767,10 @@ impl SessionView {
 
     /// Hold `what` for the end of the turn: it goes ahead of the messages
     /// queued after this moment.
-    fn hold(&mut self, what: Held, cx: &mut Context<Self>) {
+    fn hold(&mut self, what: HeldAction, cx: &mut Context<Self>) {
         let words = match &what {
-            Held::Revert { .. } => "Revert queued: it runs when the turn ends",
-            Held::Commit { .. } => "Commit queued: it runs when the turn ends",
+            HeldAction::Revert { .. } => "Revert queued: it runs when the turn ends",
+            HeldAction::Commit { .. } => "Commit queued: it runs when the turn ends",
         };
         self.pane.changes.hold(what, self.composer.queued().len());
         self.notice(words.to_string(), cx);
@@ -816,8 +816,8 @@ impl SessionView {
     /// Start the held revert or commit, as a step after the turn's own.
     fn run_queued(&mut self, cx: &mut Context<Self>) {
         match self.pane.changes.take_held() {
-            Some(Held::Revert { files }) => self.start_revert(files, cx),
-            Some(Held::Commit { message, files }) => self.verify_commit(message, files, cx),
+            Some(HeldAction::Revert { files }) => self.start_revert(files, cx),
+            Some(HeldAction::Commit { message, files }) => self.verify_commit(message, files, cx),
             None => {}
         }
     }
@@ -845,14 +845,14 @@ impl SessionView {
         });
         cx.spawn(async move |this, cx| {
             let record = asked.await.ok().flatten();
-            let _ = this.update(cx, |ws, cx| {
-                ws.pane.changes.set_busy(false);
+            let _ = this.update(cx, |session_view, cx| {
+                session_view.pane.changes.set_busy(false);
                 let Some(record) = record else {
-                    ws.notice(
+                    session_view.notice(
                         "Commit dropped: the changes could not be read to check them".to_string(),
                         cx,
                     );
-                    ws.send_next(cx);
+                    session_view.send_next(cx);
                     return;
                 };
                 let moved = files.iter().find(|file| !file.holds(&record));
@@ -861,13 +861,13 @@ impl SessionView {
                         "Commit dropped: {} changed after you asked. Review it and commit again",
                         file.path
                     );
-                    ws.set_changes(record, cx);
-                    ws.notice(words, cx);
-                    ws.send_next(cx);
+                    session_view.set_changes(record, cx);
+                    session_view.notice(words, cx);
+                    session_view.send_next(cx);
                 } else {
                     let paths: Vec<String> = files.iter().map(|file| file.path.clone()).collect();
-                    ws.set_changes(record, cx);
-                    ws.start_commit(&message, &paths, cx);
+                    session_view.set_changes(record, cx);
+                    session_view.start_commit(&message, &paths, cx);
                 }
             });
         })
@@ -934,7 +934,7 @@ impl SessionView {
             return;
         }
         if self.turn_in_the_way() {
-            self.hold(Held::Revert { files }, cx);
+            self.hold(HeldAction::Revert { files }, cx);
             return;
         }
         self.start_revert(files, cx);
@@ -977,13 +977,13 @@ impl SessionView {
             let outcome = asked
                 .await
                 .unwrap_or_else(|failed| Err(RevertError::Denied(failed.to_string())));
-            let _ = this.update(cx, |ws, cx| {
-                ws.pane.changes.set_busy(false);
+            let _ = this.update(cx, |session_view, cx| {
+                session_view.pane.changes.set_busy(false);
                 // A revert denied stops the ones after it: the person said no.
                 let go_on = outcome.is_ok();
-                ws.apply_events(vec![review::revert_ended(&call_id, kind, &outcome)], cx);
+                session_view.apply_events(vec![review::revert_ended(&call_id, kind, &outcome)], cx);
                 if go_on {
-                    ws.start_revert(files, cx);
+                    session_view.start_revert(files, cx);
                 }
             });
         })
@@ -1084,7 +1084,7 @@ impl SessionView {
                 })
                 .map(Reviewed::of)
                 .collect();
-            self.hold(Held::Commit { message, files }, cx);
+            self.hold(HeldAction::Commit { message, files }, cx);
             return;
         }
         self.start_commit(&message, &paths, cx);
@@ -1125,15 +1125,15 @@ impl SessionView {
             let outcome = asked
                 .await
                 .unwrap_or_else(|failed| Err(ShellError::Denied(failed.to_string())));
-            let _ = this.update(cx, |ws, cx| {
-                ws.pane.changes.set_busy(false);
-                ws.apply_events(vec![review::shell_ended(&call_id, outcome)], cx);
+            let _ = this.update(cx, |session_view, cx| {
+                session_view.pane.changes.set_busy(false);
+                session_view.apply_events(vec![review::shell_ended(&call_id, outcome)], cx);
             });
             // The commit moved the folder's state (files committed, a commit
             // not pushed): the sidebar reads it again. Told once the session is
             // no longer being updated, which the shell reads; it finds the
             // folder by which session this is.
-            let told = this.read_with(cx, |ws, _| ws.shell());
+            let told = this.read_with(cx, |session_view, _| session_view.shell());
             if let Ok(Some(shell)) = told {
                 let session = this.entity_id();
                 shell.update(cx, |shell, cx| shell.refresh_git_of_session(session, cx));
@@ -1200,7 +1200,7 @@ mod tests {
         let mut changes = Changes::default();
         assert!(!changes.hold_quit(), "nothing held");
         changes.hold(
-            Held::Revert {
+            HeldAction::Revert {
                 files: vec![("a.rs".to_string(), ChangeKind::Modified)],
             },
             2,

@@ -13,7 +13,7 @@ use capabilities_core::{
     ToolIdentity, ToolResponse, TurnFrozen, TurnHooks,
 };
 use config::Profile;
-use model::{ApprovalDecision, Decision, Tool};
+use model::{ApprovalDecision, ResumeDecision, Tool};
 use serde_json::Value;
 use tool_macro::tool;
 
@@ -23,10 +23,10 @@ use crate::policy::{TrustMode, DEFAULT_TRUST_PROJECT_SKILLS};
 use crate::presentation::{self, format_skills_list};
 use crate::skill::{Skill, SkillRoot};
 use crate::state::SkillsState;
+use crate::tools::use_skill::{read_utf8_capped, UseSkillArgs, UseSkillData};
 use crate::trust::{
     session_grant_key, session_grants, skill_trust_key, switch_key, SkillTrustState, STATE_OWNER,
 };
-use crate::use_skill::{read_utf8_capped, UseSkillArgs, UseSkillData};
 
 /// The session-state key of the Skills index frozen for a turn.
 const INDEX_KEY: &str = "index";
@@ -62,14 +62,13 @@ impl Capability for SkillsCapability {
         self.configure_state(cfg);
     }
 
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn default_config(&self) -> serde_json::Map<String, Value> {
-        let mut m = serde_json::Map::new();
-        m.insert(
+        let mut defaults = serde_json::Map::new();
+        defaults.insert(
             "trust_project_skills".to_string(),
             Value::String(DEFAULT_TRUST_PROJECT_SKILLS.as_str().to_string()),
         );
-        m
+        defaults
     }
 
     fn hooks(&self) -> Hooks<'_> {
@@ -115,8 +114,8 @@ impl SlashCommands for SkillsCapability {
         presentation::dynamic_slash_commands(self, ctx)
     }
 
-    async fn handle_slash(&self, verb: &str, arg: &str, ctx: &CapabilityContext) -> SlashOutcome {
-        presentation::handle_slash(self, verb, arg, ctx)
+    async fn run_slash(&self, verb: &str, arg: &str, ctx: &CapabilityContext) -> SlashOutcome {
+        presentation::run_slash(self, verb, arg, ctx)
     }
 }
 
@@ -278,8 +277,8 @@ impl SkillsCapability {
         // (it grants nothing for the session), and no channel is asked. It
         // answers only a prompt, so `never` mode above still refuses.
         match &ctx.call.decision {
-            Some(Decision::Approve | Decision::ApproveWith { .. }) => return Ok(()),
-            Some(Decision::Deny { reason }) => return Err(reason.clone()),
+            Some(ResumeDecision::Approve | ResumeDecision::ApproveWith { .. }) => return Ok(()),
+            Some(ResumeDecision::Deny { reason }) => return Err(reason.clone()),
             None => {}
         }
 

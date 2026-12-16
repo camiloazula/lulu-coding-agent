@@ -18,7 +18,7 @@ pub const FAILED_FOR: Duration = Duration::from_secs(5);
 
 /// How a turn that is no longer running ended, when it did not end well.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Stop {
+pub enum TurnStop {
     /// The person stopped it (a cancel, a denied approval): not a failure.
     ByYou,
     /// It ended on a problem: a failed run, the model stopped short, the
@@ -36,7 +36,7 @@ pub enum Activity {
     /// A question is open on a running turn: it is the person's move.
     Waiting,
     /// The last turn stopped early, and nothing runs since.
-    Stopped(Stop),
+    Stopped(TurnStop),
 }
 
 /// What a sign of the conversation's activity shows: the terminal's progress
@@ -75,7 +75,7 @@ impl Signaller {
     /// See `activity` at `now`: a failure's first sight starts its time, any
     /// other activity forgets it.
     pub fn see(&mut self, activity: Activity, now: Instant) {
-        if activity == Activity::Stopped(Stop::Failed) {
+        if activity == Activity::Stopped(TurnStop::Failed) {
             self.failed_since.get_or_insert(now);
         } else {
             self.failed_since = None;
@@ -89,7 +89,7 @@ impl Signaller {
         match activity {
             Activity::Working => Signal::Working,
             Activity::Waiting => Signal::Waiting,
-            Activity::Stopped(Stop::Failed)
+            Activity::Stopped(TurnStop::Failed)
                 if self
                     .failed_since
                     .is_some_and(|since| now.saturating_duration_since(since) < FAILED_FOR) =>

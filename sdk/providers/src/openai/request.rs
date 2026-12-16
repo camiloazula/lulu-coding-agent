@@ -17,26 +17,25 @@ use serde_json::{json, Value};
 /// is sent as [`model::NO_OUTPUT`]. The Anthropic transport keeps its signed
 /// blocks (the API requires them) and sends a step of unsigned thinking only
 /// the same way.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(crate) fn encode_messages(msgs: &[Message]) -> Vec<Value> {
+pub(crate) fn encode_messages(messages: &[Message]) -> Vec<Value> {
     let mut out = Vec::new();
-    for msg in msgs {
-        let role = match msg.role {
+    for message in messages {
+        let role = match message.role {
             Role::System => "system",
             Role::User => "user",
             Role::Assistant => "assistant",
         };
 
         // Collect tool results separately (OpenAI wants them as role=tool messages)
-        let tool_results: Vec<&Part> = msg
+        let tool_results: Vec<&Part> = message
             .parts
             .iter()
-            .filter(|p| matches!(p, Part::ToolResult { .. }))
+            .filter(|part| matches!(part, Part::ToolResult { .. }))
             .collect();
-        let other_parts: Vec<&Part> = msg
+        let other_parts: Vec<&Part> = message
             .parts
             .iter()
-            .filter(|p| !matches!(p, Part::ToolResult { .. } | Part::Thinking { .. }))
+            .filter(|part| !matches!(part, Part::ToolResult { .. } | Part::Thinking { .. }))
             .collect();
 
         // Tool result parts become separate "tool" role messages
@@ -50,7 +49,11 @@ pub(crate) fn encode_messages(msgs: &[Message]) -> Vec<Value> {
             // A step that was only thinking (a reply cut off at the length
             // limit mid-reasoning) still takes its turn, or the nudge after it
             // makes two user messages in a row, which some templates reject.
-            if msg.parts.iter().any(|p| matches!(p, Part::Thinking { .. })) {
+            if message
+                .parts
+                .iter()
+                .any(|part| matches!(part, Part::Thinking { .. }))
+            {
                 out.push(json!({ "role": role, "content": model::NO_OUTPUT }));
             }
             continue;
@@ -115,9 +118,8 @@ pub(crate) fn encode_messages(msgs: &[Message]) -> Vec<Value> {
 /// meaning-preserving (the appended fragments carry their own leading
 /// separators) and lets text-only messages flatten to a plain string, while
 /// a message that also carries an image still gets the array form it needs.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn coalesce_text_parts(parts: Vec<Value>) -> Vec<Value> {
-    let is_text = |v: &Value| v.get("type").and_then(Value::as_str) == Some("text");
+    let is_text = |value: &Value| value.get("type").and_then(Value::as_str) == Some("text");
     let mut out: Vec<Value> = Vec::with_capacity(parts.len());
     for part in parts {
         let merged = is_text(&part)
@@ -125,8 +127,8 @@ fn coalesce_text_parts(parts: Vec<Value>) -> Vec<Value> {
             .flatten()
             .and_then(|last| {
                 let next = part.get("text").and_then(Value::as_str)?;
-                let prev = last.get("text").and_then(Value::as_str)?;
-                last["text"] = Value::String(format!("{prev}{next}"));
+                let previous = last.get("text").and_then(Value::as_str)?;
+                last["text"] = Value::String(format!("{previous}{next}"));
                 Some(())
             })
             .is_some();
@@ -145,7 +147,7 @@ fn coalesce_text_parts(parts: Vec<Value>) -> Vec<Value> {
 /// `choices: []`. NVIDIA NIM / vLLM / etc. follow the same convention. A bare
 /// `get("usage")` returns `Some(Value::Null)` for that explicit null, so treating
 /// "key present" as "has counts" emits a premature `Done` and skips
-/// `delta.content` on every content chunk — dropping the whole answer (H13). This
+/// `delta.content` on every content chunk — dropping the whole answer. This
 /// hit `OpenAI` proper too, not just compatible servers; it was just never
 /// exercised. Only a non-null value carries usage. (`get` returning `None` for an
 /// omitted key is also handled.)
@@ -154,9 +156,8 @@ fn coalesce_text_parts(parts: Vec<Value>) -> Vec<Value> {
 /// stream ended. Some local servers attach cumulative counts to every content
 /// chunk, so the decoder must record usage and still read the same chunk's
 /// `delta`. Only the stream actually ending is terminal.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn chunk_usage(chunk: &Value) -> Option<&Value> {
-    chunk.get("usage").filter(|u| !u.is_null())
+    chunk.get("usage").filter(|usage| !usage.is_null())
 }
 
 /// The part of the prompt the server answered from its cache, from the
@@ -186,35 +187,34 @@ pub(super) fn cached_prompt_tokens(chunk: &Value, usage: &Value, prompt_tokens: 
 /// reject or deprecate `max_tokens`) and otherwise sends none, so the account
 /// default applies; a local server takes `max_tokens` (Ollama reads only that
 /// one), with [`crate::UNSET_MAX_TOKENS`] when nothing named a value.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn apply_openai_settings(
     body: &mut Value,
     settings: &ModelSettings,
     req_max_tokens: Option<u32>,
     official_cloud: bool,
 ) {
-    if let Some(t) = settings.temperature {
-        body["temperature"] = json!(t);
+    if let Some(temperature) = settings.temperature {
+        body["temperature"] = json!(temperature);
     }
     let named = req_max_tokens.or(settings.max_tokens);
     if official_cloud {
-        if let Some(m) = named {
-            body["max_completion_tokens"] = json!(m);
+        if let Some(max_tokens) = named {
+            body["max_completion_tokens"] = json!(max_tokens);
         }
     } else {
         body["max_tokens"] = json!(named.unwrap_or(crate::UNSET_MAX_TOKENS));
     }
-    if let Some(p) = settings.top_p {
-        body["top_p"] = json!(p);
+    if let Some(top_p) = settings.top_p {
+        body["top_p"] = json!(top_p);
     }
-    if let Some(s) = settings.seed {
-        body["seed"] = json!(s);
+    if let Some(seed) = settings.seed {
+        body["seed"] = json!(seed);
     }
-    if let Some(p) = settings.presence_penalty {
-        body["presence_penalty"] = json!(p);
+    if let Some(penalty) = settings.presence_penalty {
+        body["presence_penalty"] = json!(penalty);
     }
-    if let Some(f) = settings.frequency_penalty {
-        body["frequency_penalty"] = json!(f);
+    if let Some(penalty) = settings.frequency_penalty {
+        body["frequency_penalty"] = json!(penalty);
     }
     if let Some(stop) = &settings.stop_sequences {
         if !stop.is_empty() {
@@ -234,11 +234,10 @@ pub(super) fn apply_tool_choice(body: &mut Value, choice: ToolChoice, has_tools:
 /// Merge configured `extra_body` fields onto a request body (verbatim). Called
 /// last in request assembly so a user's escape-hatch values override lulu's
 /// computed fields. The `body` must be a JSON object (it always is here).
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn apply_extra_body(body: &mut Value, extra: &serde_json::Map<String, Value>) {
     if let Some(obj) = body.as_object_mut() {
-        for (k, v) in extra {
-            obj.insert(k.clone(), v.clone());
+        for (key, value) in extra {
+            obj.insert(key.clone(), value.clone());
         }
     }
 }
@@ -246,7 +245,7 @@ pub(super) fn apply_extra_body(body: &mut Value, extra: &serde_json::Map<String,
 /// Per-index tool-call state: the assigned id (once the model sends it) and any
 /// argument fragments that arrived before it. `OpenAI` usually sends id+name
 /// first, but a fragment can land before the id; buffering here means we never
-/// drop those (H12).
+/// drop those.
 pub(crate) struct TcState {
     pub(crate) id: Option<String>,
     pub(crate) pending: String,

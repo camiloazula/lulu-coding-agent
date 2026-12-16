@@ -80,8 +80,9 @@ fn each_nudge_lands_between_its_two_requests_with_its_text() {
         let request_2 = walk
             .iter()
             .position(|stop| {
-                turn.node(stop.node)
-                    .is_some_and(|node| matches!(&node.kind, NodeKind::Request(r) if r.n == 2))
+                turn.node(stop.node).is_some_and(
+                    |node| matches!(&node.kind, NodeKind::Request(request) if request.n == 2),
+                )
             })
             .expect("request 2 is walked");
         assert!(at < request_2, "{kind:?}: read before the request it asked");
@@ -175,7 +176,8 @@ fn a_switch_between_turns_follows_the_turn_and_one_inside_is_at_its_time() {
     assert_eq!(inside.len(), 1, "only the mode change is turn 2's");
     assert!(matches!(
         &inside[0].kind,
-        NodeKind::Setting(Change::Setting { setting: Setting::Mode, was: Some(was), is }) if was == "auto" && is == "bypass"
+        NodeKind::Setting(Change::Setting { setting: SettingName::Mode, was: Some(was), is })
+            if was == "auto" && is == "bypass"
     ));
     assert!(matches!(inside[0].cell.lane, Lane::Aside { .. }));
     assert_eq!(inside[0].cell.row, row_of_request(second, 1), "at its time");
@@ -374,7 +376,7 @@ fn local_run(id: &str, command: &str) -> Block {
     Block::ToolCall {
         call_id: id.to_string(),
         name: crate::turn::LOCAL_RUN.to_string(),
-        label: crate::shell::local_run_label(command),
+        label: crate::commands::shell::local_run_label(command),
         args: serde_json::json!({ "value": command }),
         status: ToolStatus::Done,
         result: Some(r#"{"code":"ok","summary":"a\nb"}"#.to_string()),
@@ -391,23 +393,25 @@ fn your_own_command_is_a_node_mid_turn_and_between_turns() {
     held.begin(0, "go");
     held.on(10, &request_start(1));
     let mid = local_run("local-command-1", "ls");
-    held.t.ran_locally(&mid);
+    held.transcript.ran_locally(&mid);
     held.on(100, &request_end(1, 10, 1, 0, 1));
     held.on(110, &done());
     held.on(120, &idle());
     // Saved: printed after the turn, in its blocks.
-    held.t.push(mid);
+    held.transcript.push(mid);
     let between = local_run("local-command-2", "git status");
-    held.t.ran_locally(&between);
-    held.t.push(between);
+    held.transcript.ran_locally(&between);
+    held.transcript.push(between);
     let skipped = local_run("local-command-3", "date");
-    held.t.ran_locally(&skipped);
+    held.transcript.ran_locally(&skipped);
     let trace = held.trace(200);
     let turn = &trace.turns[0];
-    let runs = all(
-        turn,
-        |node| matches!(&node.kind, NodeKind::Tool(call) if call.family == crate::present::Step::Shell),
-    );
+    let runs = all(turn, |node| {
+        matches!(
+            &node.kind,
+            NodeKind::Tool(call) if call.family == crate::present::StepSource::Shell
+        )
+    });
     assert_eq!(runs.len(), 3);
     let by = |id: &str| {
         runs.iter()

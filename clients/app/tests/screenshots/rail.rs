@@ -4,15 +4,13 @@
 //! what a press and a drag do, what it keeps clear of and what its dots say;
 //! and the timeline across the Trace view's top, which takes the rail's
 //! place there, its window and what a press and a drag on it do.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use std::path::Path;
 
 use agent::AgentEvent;
 use gpui_kit::component::Root;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{px, Bounds, Entity, HeadlessAppContext, Pixels, WindowHandle};
-use lulu_app::views::{SessionView, Tab, View};
+use lulu_app::views::{CentreColumn, SessionView, Tab};
 
 use super::boards::{capture, done, open, play, repo, run, text, wait, Beat};
 use super::trace::{
@@ -57,9 +55,9 @@ const PROMPTS: [&str; 5] = [
 /// A window `width` wide on a held clock with five turns: two that ended, one
 /// that failed, one that ended, and one that runs, on the conversation.
 fn session(cx: &mut HeadlessAppContext, width: f32) -> (WindowHandle<Root>, Entity<SessionView>) {
-    let mut ws = None;
-    let handle = open(cx, width, repo(), &mut ws);
-    let ws = ws.unwrap();
+    let mut session_view = None;
+    let handle = open(cx, width, repo(), &mut session_view);
+    let session_view = session_view.unwrap();
     let turns = [
         short_turn(),
         calls_turn(),
@@ -68,38 +66,51 @@ fn session(cx: &mut HeadlessAppContext, width: f32) -> (WindowHandle<Root>, Enti
         running_turn(),
     ];
     for (prompt, beats) in PROMPTS.into_iter().zip(turns) {
-        cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn(prompt, cx)));
-        play(cx, handle, &ws, beats);
+        cx.update(|cx| {
+            session_view.update(cx, |session_view, cx| session_view.begin_turn(prompt, cx));
+        });
+        play(cx, handle, &session_view, beats);
     }
     render(cx, handle);
-    (handle, ws)
+    (handle, session_view)
 }
 
 fn view(
     cx: &mut HeadlessAppContext,
     handle: WindowHandle<Root>,
-    ws: &Entity<SessionView>,
-    on: View,
+    session_view: &Entity<SessionView>,
+    on: CentreColumn,
 ) {
-    cx.update(|cx| ws.update(cx, |ws, cx| ws.set_view(on, cx)));
+    cx.update(|cx| session_view.update(cx, |session_view, cx| session_view.set_view(on, cx)));
     render(cx, handle);
 }
 
 /// The turn the rail marks as current.
-fn current(cx: &mut HeadlessAppContext, ws: &Entity<SessionView>) -> usize {
-    cx.update(|cx| ws.read(cx).rail_state().seen().expect("drawn").current)
+fn current(cx: &mut HeadlessAppContext, session_view: &Entity<SessionView>) -> usize {
+    cx.update(|cx| {
+        session_view
+            .read(cx)
+            .rail_state()
+            .seen()
+            .expect("drawn")
+            .current
+    })
 }
 
 /// The colour `colour` is, as the bytes a picture holds.
 fn rgb(colour: lulu_app::theme::Colour) -> [u8; 3] {
-    let c = colour.to_rgb();
-    [c.r, c.g, c.b].map(|channel| (channel * 255.).round() as u8)
+    let channels = colour.to_rgb();
+    [channels.r, channels.g, channels.b].map(|channel| (channel * 255.).round() as u8)
 }
 
 /// A dot's colour is `want`, within what the anti-aliased circle's middle and
 /// the rounding move.
 fn assert_within(got: [u8; 3], want: [u8; 3], what: &str) {
-    let off = got.iter().zip(want).map(|(a, b)| a.abs_diff(b)).max();
+    let off = got
+        .iter()
+        .zip(want)
+        .map(|(left, right)| left.abs_diff(right))
+        .max();
     assert!(off <= Some(3), "{what}: drawn {got:?}, want {want:?}");
 }
 
@@ -108,21 +119,21 @@ const LONG: usize = 140;
 
 /// A window on `LONG` short turns that ended, on the conversation.
 fn long_session(cx: &mut HeadlessAppContext) -> (WindowHandle<Root>, Entity<SessionView>) {
-    let mut ws = None;
-    let handle = open(cx, 1440., repo(), &mut ws);
-    let ws = ws.unwrap();
+    let mut session_view = None;
+    let handle = open(cx, 1440., repo(), &mut session_view);
+    let session_view = session_view.unwrap();
     for turn in 0..LONG {
         cx.update(|cx| {
-            ws.update(cx, |ws, cx| {
-                ws.begin_turn(&format!("question {}", turn + 1), cx);
+            session_view.update(cx, |session_view, cx| {
+                session_view.begin_turn(&format!("question {}", turn + 1), cx);
                 let mut events = vec![request(1), text("An answer."), answered(1, 900, 20, 0, 100)];
                 events.extend(done(900, 20));
-                ws.apply_events(events, cx);
+                session_view.apply_events(events, cx);
             });
         });
     }
     render(cx, handle);
-    (handle, ws)
+    (handle, session_view)
 }
 
 /// What the pointer does at `at`: a move (with the left button held or

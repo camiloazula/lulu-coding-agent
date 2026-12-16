@@ -7,7 +7,7 @@ use std::ops::Range;
 use similar::{ChangeTag, TextDiff};
 
 /// One row of the line diff.
-pub(super) struct Row {
+pub(super) struct HunkRow {
     pub(super) tag: ChangeTag,
     /// 1-based line numbers in the old and the new text.
     pub(super) old: Option<usize>,
@@ -15,7 +15,7 @@ pub(super) struct Row {
     pub(super) text: String,
 }
 
-impl Row {
+impl HunkRow {
     /// The number the row shows: the new text's, or the old one's for a
     /// removed row.
     pub(super) fn number(&self) -> Option<usize> {
@@ -24,10 +24,10 @@ impl Row {
 }
 
 /// Every row of the line diff from `before` to `after`.
-pub(super) fn rows(before: &str, after: &str) -> Vec<Row> {
+pub(super) fn rows(before: &str, after: &str) -> Vec<HunkRow> {
     TextDiff::from_lines(before, after)
         .iter_all_changes()
-        .map(|change| Row {
+        .map(|change| HunkRow {
             tag: change.tag(),
             old: change.old_index().map(|at| at + 1),
             new: change.new_index().map(|at| at + 1),
@@ -37,14 +37,14 @@ pub(super) fn rows(before: &str, after: &str) -> Vec<Row> {
 }
 
 /// `(added, removed)` rows.
-pub(super) fn counts(rows: &[Row]) -> (usize, usize) {
+pub(super) fn counts(rows: &[HunkRow]) -> (usize, usize) {
     let count = |tag| rows.iter().filter(|row| row.tag == tag).count();
     (count(ChangeTag::Insert), count(ChangeTag::Delete))
 }
 
 /// The hunks: runs of rows that are changed or within `context` rows of
 /// a change, as index ranges into `rows`.
-pub(super) fn hunks(rows: &[Row], context: usize) -> Vec<Range<usize>> {
+pub(super) fn hunks(rows: &[HunkRow], context: usize) -> Vec<Range<usize>> {
     let changed: Vec<usize> = rows
         .iter()
         .enumerate()
@@ -64,7 +64,7 @@ pub(super) fn hunks(rows: &[Row], context: usize) -> Vec<Range<usize>> {
 
 /// The changed line pairs in `range`: in a run of removed rows followed by
 /// added ones, the first removed with the first added, and so on.
-pub(super) fn pairs(rows: &[Row], range: Range<usize>) -> Vec<(usize, usize)> {
+pub(super) fn pairs(rows: &[HunkRow], range: Range<usize>) -> Vec<(usize, usize)> {
     let mut out = Vec::new();
     let mut at = range.start;
     while at < range.end {
@@ -84,16 +84,15 @@ pub(super) fn pairs(rows: &[Row], range: Range<usize>) -> Vec<(usize, usize)> {
     out
 }
 
-/// The first `n` lines of `s` (all of it when it has fewer), so syntax
+/// The first `n` lines of `text` (all of it when it has fewer), so syntax
 /// highlighting stops at the last line drawn.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub fn first_n_lines(s: &str, n: usize) -> &str {
+pub fn first_n_lines(text: &str, n: usize) -> &str {
     if n == 0 {
         return "";
     }
-    match s.match_indices('\n').nth(n - 1) {
-        Some((at, _)) => &s[..=at],
-        None => s,
+    match text.match_indices('\n').nth(n - 1) {
+        Some((at, _)) => &text[..=at],
+        None => text,
     }
 }
 

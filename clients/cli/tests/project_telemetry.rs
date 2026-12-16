@@ -1,4 +1,4 @@
-//! A cloned repository cannot turn telemetry on (#252).
+//! A cloned repository cannot turn telemetry on.
 //!
 //! The real `lulu` runs one-shot against a loopback fake model, in a workspace
 //! whose `.lulu/config.yaml` sets `telemetry.endpoint` to a loopback server
@@ -177,7 +177,7 @@ async fn the_global_config_still_exports_telemetry() {
     assert!(!stderr.contains("which lulu ignores"), "{stderr}");
 }
 
-/// An exporter that cannot be built never costs the run (#776): the turn runs,
+/// An exporter that cannot be built never costs the run: the turn runs,
 /// one notice on stderr says export is off, and the answer on stdout carries
 /// none of it. An endpoint that is not a URI fails the build here as a missing
 /// certificate store did in a bare container.

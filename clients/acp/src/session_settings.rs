@@ -90,10 +90,9 @@ pub(crate) struct SessionSettings {
 }
 
 impl SessionSettings {
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    fn with<R>(&self, conversation: &str, f: impl FnOnce(&mut Entry) -> R) -> R {
+    fn with<R>(&self, conversation: &str, edit: impl FnOnce(&mut Entry) -> R) -> R {
         let mut map = self.inner.lock().recover_poisoned();
-        f(map.entry(conversation.to_string()).or_default())
+        edit(map.entry(conversation.to_string()).or_default())
     }
 
     /// The mode `conversation` chose, or `None` when it runs at the default.

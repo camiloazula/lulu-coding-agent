@@ -184,7 +184,6 @@ impl SecretFromStore {
     /// # Errors
     ///
     /// Why it cannot, in words for the row that shows it.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn check(&self) -> Result<(), String> {
         let env = self.env.as_str();
         let shaped = env
@@ -193,7 +192,7 @@ impl SecretFromStore {
             .is_some_and(|first| first.is_ascii_uppercase() || first == '_')
             && env
                 .chars()
-                .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_');
+                .all(|ch| ch.is_ascii_uppercase() || ch.is_ascii_digit() || ch == '_');
         if !shaped {
             return Err(
                 "env must be a variable name of capital letters, digits and _ (TAVILY_API_KEY)"

@@ -95,7 +95,6 @@ pub struct AstSearchData {
 pub(crate) const MAX_HITS: usize = capabilities_core::AST_SEARCH_MAX_LIMIT;
 const DEFAULT_HITS: usize = capabilities_core::AST_SEARCH_DEFAULT_LIMIT;
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn run_ast_search(
     workspace: &[std::path::PathBuf],
     pattern: &str,
@@ -110,8 +109,10 @@ pub fn run_ast_search(
         );
     };
     let query = match Query::new(language, pattern) {
-        Ok(q) => q,
-        Err(e) => return ToolResponse::error("invalid pattern", format!("invalid pattern: {e}")),
+        Ok(compiled) => compiled,
+        Err(error) => {
+            return ToolResponse::error("invalid pattern", format!("invalid pattern: {error}"))
+        }
     };
     // Reject a pattern that compiles to a single bare terminal — a lone
     // keyword/identifier like `unsafe`, `return`, or `foo`. ast-grep happily
@@ -129,8 +130,8 @@ pub fn run_ast_search(
     }
     // With no `path`, every folder of the project, the workspace root first.
     let roots = match crate::tools::search_roots(workspace, path_arg) {
-        Ok(r) => r,
-        Err(e) => return ToolResponse::error("ast_search path error", e),
+        Ok(roots) => roots,
+        Err(error) => return ToolResponse::error("ast_search path error", error),
     };
     // The schema's range is 1 to `MAX_HITS`; a `limit` of 0 would return
     // nothing from a search that has matches.
@@ -143,14 +144,14 @@ pub fn run_ast_search(
         if kept >= limit {
             break;
         }
-        let opts = SearchOptions {
+        let options = SearchOptions {
             text_budget: 256,
             limit: Some(limit - kept),
             ..SearchOptions::default()
         };
         searched.push((
             ResultPaths::new(workspace, root),
-            search(&query, root, &opts),
+            search(&query, root, &options),
         ));
     }
     // The folders the limit was spent before: they are said, not left out.
@@ -295,7 +296,6 @@ fn capped_next(limit: usize) -> String {
 }
 
 /// The lines of `outcome`'s hits, each as the result writes it.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn hit_lines(
     outcome: &SearchOutcome,
     paths: &ResultPaths,
@@ -304,21 +304,21 @@ fn hit_lines(
     outcome
         .hits
         .iter()
-        .map(|h| {
-            let lines = if h.end_line > h.line {
-                format!("{}-{}", h.line, h.end_line)
+        .map(|hit| {
+            let lines = if hit.end_line > hit.line {
+                format!("{}-{}", hit.line, hit.end_line)
             } else {
-                h.line.to_string()
+                hit.line.to_string()
             };
             // Inline the test/production fact so the model needn't infer it.
             // The file is opened from where the engine found it.
-            let marker = if paths.is_test_context(&h.file, h.line, cfg_test_cache) {
+            let marker = if paths.is_test_context(&hit.file, hit.line, cfg_test_cache) {
                 " [test]"
             } else {
                 ""
             };
-            let code = h.text.split_whitespace().collect::<Vec<_>>().join(" ");
-            format!("{}:{lines}{marker}: {code}", paths.name(&h.file))
+            let code = hit.text.split_whitespace().collect::<Vec<_>>().join(" ");
+            format!("{}:{lines}{marker}: {code}", paths.name(&hit.file))
         })
         .collect()
 }

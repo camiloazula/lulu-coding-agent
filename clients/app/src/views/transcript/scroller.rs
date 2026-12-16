@@ -155,12 +155,11 @@ type DrawRow = Box<dyn FnMut(usize, &mut Window, &mut App) -> AnyElement>;
 /// `gutter` px from its right, the list `top` and `foot` px in from its
 /// ends.
 #[derive(IntoElement)]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) struct Scroller {
     id: ElementId,
     state: Entity<ScrollerState>,
     row: DrawRow,
-    t: Tokens,
+    tokens: Tokens,
     side: f32,
     gutter: f32,
     top: f32,
@@ -168,18 +167,17 @@ pub(super) struct Scroller {
 }
 
 impl Scroller {
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn new(
         id: impl Into<ElementId>,
         state: Entity<ScrollerState>,
-        t: &Tokens,
+        tokens: &Tokens,
         row: impl FnMut(usize, &mut Window, &mut App) -> AnyElement + 'static,
     ) -> Self {
         Self {
             id: id.into(),
             state,
             row: Box::new(row),
-            t: *t,
+            tokens: *tokens,
             side: 0.,
             gutter: 0.,
             top: 0.,
@@ -203,10 +201,9 @@ impl Scroller {
 }
 
 impl RenderOnce for Scroller {
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let id = self.id;
-        let t = self.t;
+        let tokens = self.tokens;
         let (state, scrolled_up) = {
             let scroller = self.state.read(cx);
             (scroller.list.clone(), scroller.is_scrolled_up())
@@ -250,7 +247,7 @@ impl RenderOnce for Scroller {
                         .right_0()
                         .bottom_0()
                         .h(rems(3.))
-                        .bg(t.fade_down(shown)),
+                        .bg(tokens.fade_down(shown)),
                 )
             })
             .vertical_scrollbar(&state);
@@ -281,9 +278,9 @@ impl RenderOnce for Scroller {
                                 .tooltip("Jump to latest")
                                 .rounded_full()
                                 .border_1()
-                                .border_color(t.line)
-                                .bg(t.bg)
-                                .text_color(t.text)
+                                .border_color(tokens.line)
+                                .bg(tokens.bg)
+                                .text_color(tokens.text)
                                 .on_click(move |_, _, cx| {
                                     back.update(cx, ScrollerState::scroll_to_end);
                                 })

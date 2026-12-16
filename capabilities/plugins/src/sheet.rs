@@ -28,7 +28,7 @@ use crate::config_access::PluginsConfigExt as _;
 use crate::discovery::{discover, Roots};
 use crate::hooks::{is_gate, HookSpec};
 use crate::ops::{self, Command};
-use crate::plugin::{Found, Outcome, Plugin, Scope};
+use crate::plugin::{Discovered, Found, Plugin, Scope};
 use crate::skill_roots::{session_mcp_servers, session_skill_roots};
 use crate::status::{state_of, PluginState};
 use crate::trust::hash_pinned;
@@ -611,10 +611,10 @@ fn row(
         other_clients: 0,
         notes: Vec::new(),
     };
-    match &found.outcome {
-        Outcome::Rejected(rejection) => entry.description.clone_from(&rejection.reason),
-        Outcome::Shadowed => {}
-        Outcome::Loaded(plugin) => {
+    match &found.discovered {
+        Discovered::Rejected(rejection) => entry.description.clone_from(&rejection.reason),
+        Discovered::Shadowed => {}
+        Discovered::Loaded(plugin) => {
             fill(&mut entry, found, plugin, roots);
             entry.on = !off.contains(&found.switch_key());
             entry.can_switch = true;

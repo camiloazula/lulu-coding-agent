@@ -11,16 +11,18 @@ use capabilities_core::{
 use serde_json::Value;
 
 use crate::claims::verify_hints;
-use crate::feedback::{extract_target, shell_effect, shell_kind, writes_own_text};
-use crate::ledger::{Fingerprint, Observation, SearchHits, ShellEffect, ShellView};
+use crate::ledger::extract_target;
+use crate::ledger::reads::{Fingerprint, ShellView};
+use crate::ledger::{Observation, SearchHits, ShellEffect};
 use crate::limits::{truncate, MAX_TARGET_LEN};
 use crate::prose::is_prose;
-use crate::r11::norm_at;
-use crate::r12::{listed_folders, parse_not_found, read_path, NotFound};
 use crate::result_parse::{
     a_stage_failed, envelope_ok, is_running_job, job_end_command, parse_bash, parse_bash_output,
     parse_read_coverage, parse_search_files, parse_search_hits,
 };
+use crate::rules::missing_file::{listed_folders, parse_not_found, read_path, NotFound};
+use crate::rules::unread_spill::norm_at;
+use crate::shell_line::{shell_effect, shell_kind, writes_own_text};
 use crate::shell_search::shell_search_counts;
 use crate::spill_evidence::{read_excerpt_evidence, shell_output_evidence};
 
@@ -28,11 +30,11 @@ use super::GroundingCapability;
 
 #[async_trait]
 impl ToolGates for GroundingCapability {
-    /// R4 (edit/write read-before-edit + read-only-test ACL). Abstains
-    /// (`Proceed`) otherwise — and NEVER returns `Allow` (that would usurp the
-    /// permission capability's authorization of writable tools); first-Deny-wins
-    /// composition means a grounding `Deny` still stacks correctly with the
-    /// permission gate.
+    /// The read-before-edit gate (edit/write read-before-edit + read-only-test
+    /// ACL). Abstains (`Proceed`) otherwise — and NEVER returns `Allow` (that
+    /// would usurp the permission capability's authorization of writable
+    /// tools); first-Deny-wins composition means a grounding `Deny` still
+    /// stacks correctly with the permission gate.
     async fn before_tool(
         &self,
         ctx: &CapabilityContext,
@@ -54,9 +56,9 @@ impl ToolGates for GroundingCapability {
         }
     }
 
-    /// R7 (bash install slopsquat check). This can hit package registries, so
-    /// it runs in the egress phase after deterministic gates and writable-tool
-    /// approval have already succeeded.
+    /// The install gate (bash install slopsquat check). This can hit package
+    /// registries, so it runs in the egress phase after deterministic gates and
+    /// writable-tool approval have already succeeded.
     async fn before_tool_egress(
         &self,
         ctx: &CapabilityContext,
@@ -82,7 +84,11 @@ impl ToolResultHooks for GroundingCapability {
         result: &mut String,
     ) {
         let tool = ToolIdentity::parse(name);
-        let (ended_job, shell, command) = shell_line_of(tool, args, result);
+        let ShellCall {
+            ended_job,
+            shell,
+            command,
+        } = shell_line_of(tool, args, result);
         let (exit, diagnostic) = if shell {
             parse_bash(result)
         } else {
@@ -92,7 +98,7 @@ impl ToolResultHooks for GroundingCapability {
             .is_some_and(ToolIdentity::is_search)
             .then(|| parse_search_hits(result))
             .flatten();
-        let (effect, hints) = effect_and_hints(ctx, shell, command.as_deref(), exit);
+        let LineEffect { effect, hints } = effect_and_hints(ctx, shell, command.as_deref(), exit);
         let ok = envelope_ok(result);
         let shell_hits = shell_hits_of(shell, ok, command.as_deref(), result);
         let coverage = (tool == Some(ToolIdentity::Read) && ok)
@@ -105,7 +111,7 @@ impl ToolResultHooks for GroundingCapability {
             .first()
             .cloned()
             .unwrap_or_default();
-        let (target, missed) = target_and_miss(tool, args, ok, result, &workspace);
+        let CallTarget { target, missed } = target_and_miss(tool, args, ok, result, &workspace);
         // The end of a job is a `bash` call of the command it ran.
         let (name, target) = match &ended_job {
             Some(command) => (
@@ -150,23 +156,24 @@ impl ToolResultHooks for GroundingCapability {
             }
             // What the model looked at after a miss: a search of the folder
             // or one that hit in it, a listing of it.
-            if ledger.has_unlooked_misses() {
+            if ledger.reads.has_unlooked_misses() {
                 if let Some(path) = &searched {
                     ledger.note_search(path.as_deref(), &parse_search_files(result));
                 }
                 if let Some(command) = &listed {
                     let cwd = shell_cwd_now(ctx).unwrap_or_else(|| ledger.workspace.clone());
-                    ledger.note_listing(&listed_folders(command, &cwd));
+                    ledger.reads.note_listing(&listed_folders(command, &cwd));
                 }
             }
             if let Some((not_found, asked)) = &missed {
                 ledger.note_miss(asked, &not_found.suggested, not_found.folder.as_deref());
             }
             if let Some(view) = shell_view {
-                ledger.shell_views.push(view);
+                ledger.reads.shell_views.push(view);
             }
-            if let Some((path, excerpts)) = read_evidence {
+            if let Some(ReadEvidence { path, excerpts }) = read_evidence {
                 ledger
+                    .reads
                     .read_excerpts
                     .entry(path)
                     .or_default()
@@ -176,15 +183,15 @@ impl ToolResultHooks for GroundingCapability {
             // a shell line that only writes the model's own text to files.
             if let Some(command) = command.as_deref().filter(|_| shell) {
                 let own_text = wrote_shell && writes_own_text(command);
-                for file in ledger.take_shell_prose(command) {
+                for file in ledger.writes.take_shell_prose(command) {
                     if own_text {
-                        ledger.note_prose_written(&file);
+                        ledger.writes.note_prose_written(&file);
                     }
                 }
             }
             if let Some(path) = landed_prose {
                 let normalized = ledger.normalize(&path);
-                ledger.note_prose_written(&normalized);
+                ledger.writes.note_prose_written(&normalized);
             }
             read_path.map(|path| ledger.normalize(&path))
         };
@@ -193,19 +200,23 @@ impl ToolResultHooks for GroundingCapability {
         // worker and outside the ledger's lock.
         if let Some(key) = read_key {
             let fingerprint = Fingerprint::of_blocking(key.clone()).await;
-            self.lock().set_fingerprint(key, fingerprint);
+            self.lock().reads.set_fingerprint(key, fingerprint);
         }
     }
 }
 
-/// The shell line a call ran, as `(ended_job, shell, command)`: the command
-/// of a job whose end this call saw, whether the call ran a shell line that
-/// has ended, and the line.
-fn shell_line_of(
-    tool: Option<ToolIdentity>,
-    args: &Value,
-    result: &str,
-) -> (Option<String>, bool, Option<String>) {
+/// The shell line a call ran.
+struct ShellCall {
+    /// The command of a job whose end this call saw.
+    ended_job: Option<String>,
+    /// Whether the call ran a shell line that has ended.
+    shell: bool,
+    /// The line.
+    command: Option<String>,
+}
+
+/// The shell line a call ran ([`ShellCall`]).
+fn shell_line_of(tool: Option<ToolIdentity>, args: &Value, result: &str) -> ShellCall {
     // A command that carried on as the session's job has not ended: the
     // call that started it checked nothing, and the `wait` that sees it
     // end is the end of that command (its exit, its output), recorded as
@@ -221,7 +232,18 @@ fn shell_line_of(
             .and_then(Value::as_str)
             .map(str::to_string)
     });
-    (ended_job, shell, command)
+    ShellCall {
+        ended_job,
+        shell,
+        command,
+    }
+}
+
+/// What a shell line did to the workspace, and the checks it ran.
+struct LineEffect {
+    effect: ShellEffect,
+    /// The runner phrases of the line ([`verify_hints`]).
+    hints: Vec<&'static str>,
 }
 
 /// What a shell line did to the workspace, and the checks it ran
@@ -231,7 +253,7 @@ fn effect_and_hints(
     shell: bool,
     command: Option<&str>,
     exit: Option<i32>,
-) -> (ShellEffect, Vec<&'static str>) {
+) -> LineEffect {
     match (shell, command) {
         (true, Some(command)) => {
             let kind = shell_kind(ctx, command);
@@ -242,9 +264,15 @@ fn effect_and_hints(
             } else {
                 verify_hints(command)
             };
-            (shell_effect(kind, command, exit), hints)
+            LineEffect {
+                effect: shell_effect(kind, command, exit),
+                hints,
+            }
         }
-        _ => (ShellEffect::Nothing, Vec::new()),
+        _ => LineEffect {
+            effect: ShellEffect::Nothing,
+            hints: Vec::new(),
+        },
     }
 }
 
@@ -267,13 +295,20 @@ fn shell_hits_of(
 
 /// The path a call worked on, and, for a read that found no file, what the
 /// read said of it with the path asked.
+struct CallTarget {
+    target: Option<String>,
+    missed: Option<(NotFound, String)>,
+}
+
+/// The path a call worked on, and what a read that found no file said
+/// ([`CallTarget`]).
 fn target_and_miss(
     tool: Option<ToolIdentity>,
     args: &Value,
     ok: bool,
     result: &str,
     workspace: &Path,
-) -> (Option<String>, Option<(NotFound, String)>) {
+) -> CallTarget {
     let asked = extract_target(tool, args);
     // A read that landed on another file (a missing module's twin) read
     // that file, not the one asked.
@@ -291,24 +326,33 @@ fn target_and_miss(
         .then(|| parse_not_found(result))
         .flatten()
         .zip(asked);
-    (target, missed)
+    CallTarget { target, missed }
 }
 
 /// The excerpts a read that landed showed, under the path it read.
+struct ReadEvidence {
+    /// The path read, as the ledger keys it.
+    path: String,
+    excerpts: Vec<String>,
+}
+
+/// The excerpts a read that landed showed, under the path it read
+/// ([`ReadEvidence`]).
 fn read_evidence_of(
     tool: Option<ToolIdentity>,
     obs: &Observation,
     result: &str,
     workspace: &Path,
-) -> Option<(String, Vec<String>)> {
+) -> Option<ReadEvidence> {
     (tool == Some(ToolIdentity::Read) && obs.ok)
         .then(|| read_excerpt_evidence(result))
         .flatten()
         .filter(|excerpts| !excerpts.is_empty())
         .and_then(|excerpts| {
-            obs.target
-                .as_deref()
-                .map(|path| (norm_at(path, workspace), excerpts))
+            obs.target.as_deref().map(|path| ReadEvidence {
+                path: norm_at(path, workspace),
+                excerpts,
+            })
         })
 }
 

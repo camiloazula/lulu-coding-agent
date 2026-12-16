@@ -186,7 +186,10 @@ async fn the_block_names_the_checkouts_inside_the_working_directory() {
     )
     .await;
     let lines: Vec<&str> = block.lines().collect();
-    let at = lines.iter().position(|l| *l == line).expect(&block);
+    let at = lines
+        .iter()
+        .position(|listed_line| *listed_line == line)
+        .expect(&block);
     assert!(
         lines[at - 1].starts_with("- Working directory")
             || lines[at - 1].starts_with("- Git branch"),
@@ -259,14 +262,14 @@ async fn a_working_directory_with_no_checkouts_inside_gets_no_line() {
 async fn the_line_of_checkouts_does_not_change_within_a_turn() {
     let dir = tempfile::tempdir().unwrap();
     let root = repo_with_checkouts(dir.path(), &["copies/one"]);
-    let cap = WorkspaceContextCapability::default();
-    cap.bind_resources(
+    let capability = WorkspaceContextCapability::default();
+    capability.bind_resources(
         &capabilities_core::CapabilityResources::new(None).with_workspace_dirs(vec![root.clone()]),
     );
     let mut ctx = CapabilityContext::detached();
     ctx.run.id = std::sync::Arc::from("turn-1");
 
-    let first = injected_block(&cap, &ctx).await;
+    let first = injected_block(&capability, &ctx).await;
     assert!(
         first.contains("- Other checkouts inside it: copies/one ("),
         "{first}"
@@ -274,20 +277,22 @@ async fn the_line_of_checkouts_does_not_change_within_a_turn() {
     add_checkout(&root, "copies/two");
     assert_eq!(
         first,
-        injected_block(&cap, &ctx).await,
+        injected_block(&capability, &ctx).await,
         "the same request start"
     );
 
-    cap.after_turn(&ctx).await;
+    capability.after_turn(&ctx).await;
     ctx.run.id = std::sync::Arc::from("turn-2");
-    let next = injected_block(&cap, &ctx).await;
+    let next = injected_block(&capability, &ctx).await;
     assert!(
         next.contains("- Other checkouts inside it: copies/one, copies/two ("),
         "{next}"
     );
     // A turn that ends with none left says nothing of them.
     std::fs::remove_dir_all(root.join(".git/worktrees")).unwrap();
-    cap.after_turn(&ctx).await;
+    capability.after_turn(&ctx).await;
     ctx.run.id = std::sync::Arc::from("turn-3");
-    assert!(!injected_block(&cap, &ctx).await.contains("Other checkouts"));
+    assert!(!injected_block(&capability, &ctx)
+        .await
+        .contains("Other checkouts"));
 }

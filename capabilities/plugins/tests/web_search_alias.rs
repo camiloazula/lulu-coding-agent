@@ -1,5 +1,5 @@
 //! A plugin's server tool under the canonical `web_search` name, through the
-//! real bundle assembly (#766).
+//! real bundle assembly.
 //!
 //! A fixture plugin bundles the stdio test server and declares, in the `tools`
 //! stanza of its `dev.lulu/hooks.json`, that the server's `search_fixture(q,
@@ -85,7 +85,7 @@ impl Model for ScriptedModel {
 
     async fn complete(
         &self,
-        _req: CompletionRequest,
+        _request: CompletionRequest,
     ) -> Result<model::CompletionResponse, model::ModelError> {
         Err(model::ModelError::stream(
             model::StreamErrorKind::Provider,
@@ -94,8 +94,8 @@ impl Model for ScriptedModel {
         ))
     }
 
-    fn stream(&self, req: CompletionRequest) -> model::BoxStream {
-        self.requests.lock().unwrap().push(req);
+    fn stream(&self, request: CompletionRequest) -> model::BoxStream {
+        self.requests.lock().unwrap().push(request);
         let frames = self.turns.lock().unwrap().pop_front().unwrap_or_else(|| {
             vec![StreamEvent::Done {
                 usage: Usage::default(),
@@ -161,7 +161,7 @@ impl Fx {
             plugins: Arc::new(
                 PluginsCapability::with_storage(StorageDirs::at(home.path())).without_sandbox(),
             ),
-            mcp: capability_mcp::register(),
+            mcp: McpCapability::shared(),
             home,
             workspace: TempDir::new_in(env!("CARGO_TARGET_TMPDIR")).unwrap(),
         }
@@ -223,7 +223,7 @@ impl Fx {
     fn build(&self, cfg: &Config, model: Arc<dyn Model>) -> AgentBundle {
         agent::AgentBuilder::new()
             .config(cfg.clone())
-            .model_impl(model)
+            .own_model(model)
             .storage(StorageDirs::at(self.home.path()))
             .capability_arc(capability_sanitizer::register())
             .capability_arc(capability_redaction::register())

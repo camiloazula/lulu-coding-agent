@@ -17,10 +17,10 @@ fn session_with_profile(profile: config::Profile) -> CapabilityContext {
 #[tokio::test]
 async fn each_session_reads_its_own_profiles_skills() {
     let workspace = tempfile::tempdir().unwrap();
-    let cap = SkillsCapability::default();
+    let capability = SkillsCapability::default();
     let global = |name: &str| skill(SkillRoot::Global, workspace.path(), name, name, name);
-    cap.set_test_skills_for(config::Profile::Agents, vec![global("agents-only")]);
-    cap.set_test_skills_for(config::Profile::Claude, vec![global("claude-only")]);
+    capability.set_test_skills_for(config::Profile::Agents, vec![global("agents-only")]);
+    capability.set_test_skills_for(config::Profile::Claude, vec![global("claude-only")]);
     let agents = session_with_profile(config::Profile::Agents);
     let claude = session_with_profile(config::Profile::Claude);
 
@@ -28,32 +28,38 @@ async fn each_session_reads_its_own_profiles_skills() {
         (&agents, "agents-only", "claude-only"),
         (&claude, "claude-only", "agents-only"),
     ] {
-        let index = crate::presentation::index(&cap, ctx).expect("a visible skill");
+        let index = crate::presentation::index(&capability, ctx).expect("a visible skill");
         assert!(index.contains(&format!("- {own}:")), "{index}");
         assert!(!index.contains(other), "{index}");
-        let commands: Vec<String> = cap
+        let commands: Vec<String> = capability
             .dynamic_slash_commands(ctx)
             .into_iter()
             .map(|command| command.name)
             .collect();
         assert_eq!(commands, [own]);
-        assert!(cap.list_message(ctx).contains(own));
+        assert!(capability.list_message(ctx).contains(own));
         let args = |name: &str| UseSkillArgs {
             name: name.to_string(),
             file: None,
         };
-        assert!(cap.use_skill(ctx.clone(), args(own)).await.is_ok());
-        let error = cap.use_skill(ctx.clone(), args(other)).await.unwrap_err();
+        assert!(capability.use_skill(ctx.clone(), args(own)).await.is_ok());
+        let error = capability
+            .use_skill(ctx.clone(), args(other))
+            .await
+            .unwrap_err();
         assert!(
             error.contains(&format!("The skills are: {own}.")),
             "{error}"
         );
         assert!(matches!(
-            cap.handle_slash(other, "", ctx).await,
+            capability.run_slash(other, "", ctx).await,
             SlashOutcome::Unhandled
         ));
     }
-    assert_eq!(index(&cap), crate::presentation::index(&cap, &agents));
+    assert_eq!(
+        index(&capability),
+        crate::presentation::index(&capability, &agents)
+    );
 
     // The index reaches each session's own requests, at the end of the
     // system prompt.
@@ -65,7 +71,7 @@ async fn each_session_reads_its_own_profiles_skills() {
         system_suffix: &mut suffix,
         tool_defs: &mut tool_defs,
     };
-    cap.before_request(&claude, &mut edit).await;
+    capability.before_request(&claude, &mut edit).await;
     assert!(suffix.starts_with("earlier\n\n## Skills\n"), "{suffix}");
     assert!(suffix.contains("- claude-only:") && !suffix.contains("agents-only"));
 }
@@ -88,16 +94,16 @@ fn configure_discovers_every_profile_and_keeps_the_configured_default() {
         )
         .unwrap();
     }
-    let cap = SkillsCapability::default();
-    cap.bind_resources(
+    let capability = SkillsCapability::default();
+    capability.bind_resources(
         &capabilities_core::CapabilityResources::new(None)
             .with_workspace_dirs(vec![workspace.path().to_path_buf()]),
     );
     let mut cfg = config::Config::default();
     cfg.set_profile(config::Profile::Claude);
-    cap.configure(&cfg);
+    capability.configure(&cfg);
 
-    let names = |ctx: &CapabilityContext| cap.skill_names(ctx);
+    let names = |ctx: &CapabilityContext| capability.skill_names(ctx);
     let default = names(&CapabilityContext::detached());
     assert!(default.contains(&"from-claude".to_string()), "{default:?}");
     assert!(!default.contains(&"from-agents".to_string()), "{default:?}");
@@ -107,7 +113,7 @@ fn configure_discovers_every_profile_and_keeps_the_configured_default() {
 }
 
 /// The system text a request would carry from this capability, in a session.
-async fn index_in_request(cap: &SkillsCapability, ctx: &CapabilityContext) -> String {
+async fn index_in_request(capability: &SkillsCapability, ctx: &CapabilityContext) -> String {
     let mut messages = Vec::new();
     let mut suffix = String::new();
     let mut tools = Vec::new();
@@ -116,7 +122,7 @@ async fn index_in_request(cap: &SkillsCapability, ctx: &CapabilityContext) -> St
         system_suffix: &mut suffix,
         tool_defs: &mut tools,
     };
-    cap.before_request(ctx, &mut edit).await;
+    capability.before_request(ctx, &mut edit).await;
     suffix
 }
 
@@ -126,9 +132,9 @@ async fn index_in_request(cap: &SkillsCapability, ctx: &CapabilityContext) -> St
 #[tokio::test]
 async fn the_index_does_not_change_inside_a_turn() {
     let workspace = tempfile::tempdir().unwrap();
-    let cap = SkillsCapability::default();
+    let capability = SkillsCapability::default();
     let ctx = CapabilityContext::detached();
-    cap.set_test_skills(vec![skill(
+    capability.set_test_skills(vec![skill(
         SkillRoot::Global,
         workspace.path(),
         "one",
@@ -136,17 +142,21 @@ async fn the_index_does_not_change_inside_a_turn() {
         "1",
     )]);
 
-    let first = index_in_request(&cap, &ctx).await;
+    let first = index_in_request(&capability, &ctx).await;
     assert!(first.contains("- one: First"), "{first}");
 
-    cap.set_test_skills(vec![
+    capability.set_test_skills(vec![
         skill(SkillRoot::Global, workspace.path(), "one", "First", "1"),
         skill(SkillRoot::Global, workspace.path(), "two", "Second", "2"),
     ]);
-    assert_eq!(index_in_request(&cap, &ctx).await, first, "same turn");
+    assert_eq!(
+        index_in_request(&capability, &ctx).await,
+        first,
+        "same turn"
+    );
 
-    cap.after_turn(&ctx).await;
-    let next = index_in_request(&cap, &ctx).await;
+    capability.after_turn(&ctx).await;
+    let next = index_in_request(&capability, &ctx).await;
     assert!(next.contains("- two: Second"), "next turn: {next}");
 }
 
@@ -155,25 +165,27 @@ async fn the_index_does_not_change_inside_a_turn() {
 #[tokio::test]
 async fn a_turn_without_skills_stays_without_them_and_a_preview_is_live() {
     let workspace = tempfile::tempdir().unwrap();
-    let cap = SkillsCapability::default();
+    let capability = SkillsCapability::default();
     let ctx = CapabilityContext::detached();
-    assert_eq!(index_in_request(&cap, &ctx).await, "");
-    cap.set_test_skills(vec![skill(
+    assert_eq!(index_in_request(&capability, &ctx).await, "");
+    capability.set_test_skills(vec![skill(
         SkillRoot::Global,
         workspace.path(),
         "new",
         "New",
         "n",
     )]);
-    assert_eq!(index_in_request(&cap, &ctx).await, "", "same turn");
+    assert_eq!(index_in_request(&capability, &ctx).await, "", "same turn");
 
-    cap.after_turn(&ctx).await;
+    capability.after_turn(&ctx).await;
     let mut preview = ctx.clone();
     preview.run.dry_run = true;
-    assert!(index_in_request(&cap, &preview)
+    assert!(index_in_request(&capability, &preview)
         .await
         .contains("- new: New"));
-    assert!(index_in_request(&cap, &ctx).await.contains("- new: New"));
+    assert!(index_in_request(&capability, &ctx)
+        .await
+        .contains("- new: New"));
 }
 
 #[tokio::test]
@@ -183,8 +195,8 @@ async fn a_skill_body_cut_at_the_size_limit_is_truncated() {
     let workspace = tempfile::tempdir().unwrap();
     let skill_dir = workspace.path().join("global");
     std::fs::create_dir_all(&skill_dir).unwrap();
-    let cap = SkillsCapability::default();
-    cap.set_test_skills(vec![Skill {
+    let capability = SkillsCapability::default();
+    capability.set_test_skills(vec![Skill {
         name: "global".to_string(),
         description: "Global desc".to_string(),
         body: "Body".to_string(),
@@ -196,7 +208,7 @@ async fn a_skill_body_cut_at_the_size_limit_is_truncated() {
         content_hash: "g".to_string(),
     }]);
 
-    let response = cap
+    let response = capability
         .use_skill(
             CapabilityContext::detached(),
             UseSkillArgs {
@@ -225,8 +237,8 @@ async fn a_skill_body_cut_at_the_size_limit_is_truncated() {
 #[tokio::test]
 async fn an_off_skill_is_in_no_index_command_or_tool() {
     let workspace = tempfile::tempdir().unwrap();
-    let cap = SkillsCapability::default();
-    cap.set_test_skills(vec![
+    let capability = SkillsCapability::default();
+    capability.set_test_skills(vec![
         skill(
             SkillRoot::Global,
             workspace.path(),
@@ -244,28 +256,28 @@ async fn an_off_skill_is_in_no_index_command_or_tool() {
     ]);
     let mut cfg = config::Config::default();
     cfg.set_skill_on(
-        &crate::switch_key(&cap.state.skills_of(config::DEFAULT_PROFILE)[1]),
+        &crate::switch_key(&capability.state.skills_of(config::DEFAULT_PROFILE)[1]),
         false,
     );
-    *cap.state.off.write().recover_poisoned() = cfg.skills_off();
+    *capability.state.off.write().recover_poisoned() = cfg.skills_off();
 
-    let instructions = index(&cap).unwrap();
+    let instructions = index(&capability).unwrap();
     assert!(instructions.contains("- kept: Kept desc"));
     assert!(!instructions.contains("quiet"), "{instructions}");
-    let commands: Vec<String> = cap
+    let commands: Vec<String> = capability
         .dynamic_slash_commands(&CapabilityContext::detached())
         .into_iter()
         .map(|command| command.name)
         .collect();
     assert_eq!(commands, ["kept"]);
-    let SlashOutcome::SysMsg(said) = cap
-        .handle_slash("quiet", "", &CapabilityContext::detached())
+    let SlashOutcome::SysMsg(said) = capability
+        .run_slash("quiet", "", &CapabilityContext::detached())
         .await
     else {
         panic!("an off skill's command is answered, not run");
     };
     assert_eq!(said, crate::off_words("quiet"));
-    let refused = cap
+    let refused = capability
         .use_skill(
             CapabilityContext::detached(),
             UseSkillArgs {
@@ -286,13 +298,13 @@ async fn an_off_skill_is_in_no_index_command_or_tool() {
 /// skill out of the index and the commands; `on` brings it back.
 #[tokio::test]
 async fn a_switch_written_to_the_config_reaches_the_agent() {
-    use crate::ops::{run, Command, Place, Step};
+    use crate::ops::{run, Command, Place, SkillFormNext};
 
     scratch_home();
     let workspace = tempfile::tempdir().unwrap();
     let dirs = vec![workspace.path().to_path_buf()];
-    let cap = SkillsCapability::default();
-    cap.bind_resources(
+    let capability = SkillsCapability::default();
+    capability.bind_resources(
         &capabilities_core::CapabilityResources::new(None).with_workspace_dirs(dirs.clone()),
     );
     let mut cfg = config::Config::default();
@@ -304,13 +316,13 @@ async fn a_switch_written_to_the_config_reaches_the_agent() {
             workspace_dirs: &dirs,
             plugin_roots: &[],
         };
-        let Step::Save(saved) = run(command, &place) else {
+        let SkillFormNext::Save(saved) = run(command, &place) else {
             panic!("the form saves");
         };
         for change in &saved.changes {
             change.apply(cfg);
         }
-        cap.configure(cfg);
+        capability.configure(cfg);
     };
     for name in ["kept", "quiet"] {
         apply(
@@ -321,26 +333,27 @@ async fn a_switch_written_to_the_config_reaches_the_agent() {
             &mut cfg,
         );
     }
-    let commands = |cap: &SkillsCapability| -> Vec<String> {
-        cap.dynamic_slash_commands(&CapabilityContext::detached())
+    let commands = |capability: &SkillsCapability| -> Vec<String> {
+        capability
+            .dynamic_slash_commands(&CapabilityContext::detached())
             .into_iter()
             .map(|command| command.name)
             .collect()
     };
-    assert_eq!(commands(&cap), ["kept", "quiet"]);
+    assert_eq!(commands(&capability), ["kept", "quiet"]);
 
     let switch = |on| Command::Switch {
         name: "quiet".to_string(),
         on,
     };
     apply(switch(false), &mut cfg);
-    assert_eq!(commands(&cap), ["kept"]);
-    let instructions = index(&cap).unwrap();
+    assert_eq!(commands(&capability), ["kept"]);
+    let instructions = index(&capability).unwrap();
     assert!(instructions.contains("- kept:"), "{instructions}");
     assert!(!instructions.contains("quiet"), "{instructions}");
 
     apply(switch(true), &mut cfg);
-    assert_eq!(commands(&cap), ["kept", "quiet"]);
+    assert_eq!(commands(&capability), ["kept", "quiet"]);
 }
 
 /// The `folders` list: entries are set in place, appended when new, read back
@@ -410,7 +423,7 @@ fn the_folders_setting_round_trips_in_the_config() {
 /// removing take them out again.
 #[tokio::test]
 async fn a_folder_form_written_to_the_config_reaches_the_agent() {
-    use crate::ops::{run, Command, Place, Step};
+    use crate::ops::{run, Command, Place, SkillFormNext};
 
     scratch_home();
     let workspace = tempfile::tempdir().unwrap();
@@ -427,14 +440,14 @@ async fn a_folder_form_written_to_the_config_reaches_the_agent() {
         )
         .unwrap();
     }
-    let cap = SkillsCapability::default();
-    cap.bind_resources(
+    let capability = SkillsCapability::default();
+    capability.bind_resources(
         &capabilities_core::CapabilityResources::new(None).with_workspace_dirs(dirs.clone()),
     );
     let mut cfg = config::Config::default();
-    cap.configure(&cfg);
+    capability.configure(&cfg);
     let ctx = CapabilityContext::detached();
-    let has = |name: &str| cap.skill_names(&ctx).contains(&name.to_string());
+    let has = |name: &str| capability.skill_names(&ctx).contains(&name.to_string());
     assert!(!has("from-claude") && !has("from-tools"));
 
     let apply = |command: Command, cfg: &mut config::Config| {
@@ -444,13 +457,13 @@ async fn a_folder_form_written_to_the_config_reaches_the_agent() {
             workspace_dirs: &dirs,
             plugin_roots: &[],
         };
-        let Step::Save(saved) = run(command, &place) else {
+        let SkillFormNext::Save(saved) = run(command, &place) else {
             panic!("the form saves");
         };
         for change in &saved.changes {
             change.apply(cfg);
         }
-        cap.configure(cfg);
+        capability.configure(cfg);
     };
     let switch = |path: &str, on| Command::FolderSwitch {
         path: path.to_string(),
@@ -470,7 +483,7 @@ async fn a_folder_form_written_to_the_config_reaches_the_agent() {
     .unwrap();
     assert!(!has("later"));
     assert!(
-        cap.reload_message(&ctx).contains("1 added"),
+        capability.reload_message(&ctx).contains("1 added"),
         "a reload reads the folders of the config last applied"
     );
     assert!(has("later"));

@@ -12,7 +12,7 @@ use crate::keymap::Binding;
 #[derive(Clone)]
 pub(crate) struct Cmd {
     pub(crate) name: String,
-    pub(crate) desc: String,
+    pub(crate) description: String,
     pub(crate) usage: String,
     pub(crate) aliases: Vec<String>,
     /// The key that does the same, from the keymap (`ctrl+o` for `/expand`).
@@ -29,7 +29,7 @@ pub(crate) struct BuiltinCommand {
     /// The table's row the words below come from.
     pub(crate) builtin: Builtin,
     pub(crate) name: &'static str,
-    pub(crate) desc: &'static str,
+    pub(crate) description: &'static str,
     pub(crate) usage: &'static str,
     pub(crate) aliases: &'static [&'static str],
     /// The key that does the same; the palette and the keys sheet show it.
@@ -54,7 +54,7 @@ impl BuiltinCommand {
         Self {
             builtin,
             name: builtin.name(),
-            desc: builtin.description(),
+            description: builtin.description(),
             usage: match (builtin, builtin.usage()) {
                 // The TUI's `/skills` text fills its sheet's filter; ACP's
                 // `/skills` is the skills capability's own command, with
@@ -72,7 +72,8 @@ impl BuiltinCommand {
 
     /// The command as every frontend's metadata states it, its scope too.
     pub(crate) fn spec(self) -> SlashCommandSpec {
-        let mut spec = SlashCommandSpec::new(self.name, self.desc).aliases(self.aliases.to_vec());
+        let mut spec =
+            SlashCommandSpec::new(self.name, self.description).aliases(self.aliases.to_vec());
         if !self.usage.is_empty() {
             spec = spec.input_hint(self.usage);
         }
@@ -97,7 +98,7 @@ impl From<&SlashCommandSpec> for Cmd {
     fn from(spec: &SlashCommandSpec) -> Self {
         Self {
             name: spec.name.clone(),
-            desc: spec.description.clone(),
+            description: spec.description.clone(),
             usage: spec.input_hint.clone().unwrap_or_default(),
             aliases: spec.aliases.clone(),
             shortcut: None,
@@ -120,7 +121,7 @@ impl Cmd {
     /// after ` · ` (`Open the last step in full… · ctrl+o`, `Every key and
     /// command · alias: /help`).
     pub(crate) fn listed_description(&self) -> String {
-        let mut parts = vec![self.desc.clone()];
+        let mut parts = vec![self.description.clone()];
         parts.extend(self.shortcut.map(Binding::label));
         if !self.aliases.is_empty() {
             let aliases = self
@@ -137,7 +138,7 @@ impl Cmd {
     /// What the `ctrl+k` palette finds it by besides its names: the words
     /// of its description, then its keywords.
     pub(crate) fn search_words(&self) -> String {
-        std::iter::once(self.desc.as_str())
+        std::iter::once(self.description.as_str())
             .chain(self.keywords.iter().map(String::as_str))
             .collect::<Vec<_>>()
             .join(" ")

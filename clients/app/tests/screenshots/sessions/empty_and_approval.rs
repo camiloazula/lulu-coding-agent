@@ -24,7 +24,7 @@ pub(crate) fn empty_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     let memory_capability = Arc::new(capability_memory::MemoryCapability::with_file_backend(
         store.path().join("sessions"),
     ));
-    let memory = memory_capability.handle();
+    let memory = memory_capability.session_memory();
     // Oldest first, a second apart, so that the list is in this order.
     for (id, title, cwd) in [
         ("s-3", "Headless screenshot flows", &coco),
@@ -63,7 +63,7 @@ pub(crate) fn empty_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     ));
     let fleet = lulu_app::fleet::Fleet::new(
         memory_capability,
-        capability_mcp::register(),
+        capability_mcp::McpCapability::shared(),
         Arc::clone(&saver),
         agent::StorageDirs::at(store.path()),
         &lulu,
@@ -80,14 +80,14 @@ pub(crate) fn empty_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         // The session that runs, and the one in the other workspace that
         // waits on you: both were doing it before the window drew them.
         let running = session(window, cx, &lulu, Some("s-run"), None);
-        running.update(cx, |ws, cx| {
-            ws.begin_turn("make the shell card say skip", cx);
-            ws.apply_events(vec![crate::boards::read("c1", SHELL_RS)], cx);
+        running.update(cx, |session_view, cx| {
+            session_view.begin_turn("make the shell card say skip", cx);
+            session_view.apply_events(vec![crate::boards::read("c1", SHELL_RS)], cx);
         });
         let waiting = session(window, cx, &coco, Some("s-bridge"), None);
-        waiting.update(cx, |ws, cx| {
-            ws.begin_turn("refactor the bridge", cx);
-            ws.apply_events(bridge_question(3), cx);
+        waiting.update(cx, |session_view, cx| {
+            session_view.begin_turn("refactor the bridge", cx);
+            session_view.apply_events(bridge_question(3), cx);
         });
         vec![empty, running, waiting]
     });
@@ -225,8 +225,8 @@ pub(crate) fn empty_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         "and keeps the welcome block's place and width, the capped column's: {before:?} then {after:?}"
     );
     cx.update(|cx| {
-        let ws = rig.sessions[0].read(cx);
-        let turns = ws.conversation.turns();
+        let session_view = rig.sessions[0].read(cx);
+        let turns = session_view.conversation.turns();
         assert_eq!(
             turns[0].message,
             Some(
@@ -348,7 +348,9 @@ pub(crate) fn approval_board(mut cx: HeadlessAppContext, out: &Path, dark: bool)
     let rig = rig(&mut cx, 1440., 0, true, None, |window, cx| {
         let here = session(window, cx, &lulu, Some("s-run"), None);
         let there = session(window, cx, &coco, Some("s-bridge"), None);
-        there.update(cx, |ws, cx| ws.begin_turn("refactor the bridge", cx));
+        there.update(cx, |session_view, cx| {
+            session_view.begin_turn("refactor the bridge", cx);
+        });
         vec![here, there]
     });
     rig.begin(&mut cx, 0, "the shell card should say esc skip");
@@ -358,7 +360,9 @@ pub(crate) fn approval_board(mut cx: HeadlessAppContext, out: &Path, dark: bool)
         match beat {
             Beat::Events(events) => rig.play(&mut cx, 0, events),
             Beat::Wait(by) => {
-                cx.update(|cx| rig.sessions[0].update(cx, |ws, _| ws.advance_clock(by)));
+                cx.update(|cx| {
+                    rig.sessions[0].update(cx, |session_view, _| session_view.advance_clock(by));
+                });
             }
         }
     }
@@ -398,7 +402,7 @@ pub(crate) fn approval_board(mut cx: HeadlessAppContext, out: &Path, dark: bool)
         "{}",
         announced[0].body
     );
-    assert_eq!(announced[0].kind, Kind::Question { approval_id: 3 });
+    assert_eq!(announced[0].kind, NoticeReason::Question { approval_id: 3 });
     for button in ["allow-once", "deny", "open"] {
         assert!(
             has(&mut cx, rig.handle, format!("announce-2-{button}")),

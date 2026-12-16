@@ -11,7 +11,7 @@
 //! until the next edit.
 //!
 //! What it lists and how it ranks them is the palette's
-//! ([`crate::palette::matching`] in [`Scope::Commands`]); the word it
+//! ([`crate::palette_entries::matching`] in [`PaletteScope::Commands`]); the word it
 //! matches is the SDK's ([`agent::commands::verb_at`]).
 
 use std::collections::HashMap;
@@ -23,23 +23,23 @@ use gpui_kit::{
 
 use super::palette::marked;
 use super::{composer_list, SessionView};
-use crate::palette::{matching, Entry, Group, Row, Scope};
-use crate::theme::{tokens, Slot, Tokens, Type as _};
+use crate::palette_entries::{matching, PaletteEntry, PaletteGroup, PaletteRow, PaletteScope};
+use crate::theme::{tokens, TextRole, Tokens, Type as _};
 
 /// The list while the caret is in a command word.
-pub(super) struct Menu {
+pub(super) struct SlashMenu {
     /// The commands and skills, read when the list came up.
-    entries: Vec<Entry>,
+    entries: Vec<PaletteEntry>,
     /// The word the rows were matched for.
     verb: String,
     /// What the word matches, best first.
-    rows: Vec<Row>,
+    rows: Vec<PaletteRow>,
     focus: usize,
     scroll: composer_list::Scroll,
 }
 
-impl Menu {
-    fn new(entries: Vec<Entry>) -> Self {
+impl SlashMenu {
+    fn new(entries: Vec<PaletteEntry>) -> Self {
         Self {
             entries,
             verb: String::new(),
@@ -58,7 +58,7 @@ impl Menu {
         let (rows, focus) = matching(
             &self.entries,
             verb,
-            Scope::Commands,
+            PaletteScope::Commands,
             |_| String::new(),
             &HashMap::new(),
         );
@@ -121,7 +121,7 @@ impl SessionView {
     fn show_slash(&mut self, verb: &str, cx: &mut Context<Self>) {
         if self.composer.slash.is_none() {
             let (entries, _) = self.palette_entries(cx);
-            self.composer.slash = Some(Menu::new(entries));
+            self.composer.slash = Some(SlashMenu::new(entries));
         }
         if let Some(menu) = self.composer.slash.as_mut() {
             menu.narrow(verb);
@@ -238,67 +238,75 @@ impl SessionView {
 }
 
 /// The list over the composer, while it is up.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn render(
-    ws: &SessionView,
+    session_view: &SessionView,
     window: &Window,
     cx: &mut Context<SessionView>,
 ) -> Option<AnyElement> {
-    let menu = ws
+    let menu = session_view
         .composer
         .slash
         .as_ref()
         .filter(|menu| !menu.rows.is_empty())?;
-    let t = *tokens(cx);
+    let tokens = *tokens(cx);
     let rows: Vec<AnyElement> = menu
         .rows
         .iter()
         .enumerate()
-        .map(|(at, row)| row_of(row, at, at == menu.focus, &t, cx))
+        .map(|(at, row)| row_of(row, at, at == menu.focus, &tokens, cx))
         .collect();
-    composer_list::over_composer(ws, "slash-menu", &menu.scroll, menu.focus, rows, window, &t)
+    composer_list::over_composer(
+        session_view,
+        "slash-menu",
+        &menu.scroll,
+        menu.focus,
+        rows,
+        window,
+        &tokens,
+    )
 }
 
 /// One row: the name with the typed letters marked, what it does in `muted`
 /// cut to one line, and on the right `Skill` for a skill or a command's key.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn row_of(
-    row: &Row,
+    row: &PaletteRow,
     at: usize,
     focused: bool,
-    t: &Tokens,
+    tokens: &Tokens,
     cx: &mut Context<SessionView>,
 ) -> AnyElement {
     let right = match row.group {
-        Group::Skills => Some("Skill".to_string()),
+        PaletteGroup::Skills => Some("Skill".to_string()),
         _ => row.key.clone(),
     };
     composer_list::row(
         SharedString::from(format!("slash-row-{}", row.label)),
         focused,
-        t,
+        tokens,
     )
-    .on_click(cx.listener(move |ws, _, window, cx| ws.slash_pick(Some(at), window, cx)))
+    .on_click(cx.listener(move |session_view, _, window, cx| {
+        session_view.slash_pick(Some(at), window, cx);
+    }))
     .child(
         div()
             .flex_none()
             .strong()
-            .text_color(t.text)
-            .child(marked(&row.label, &row.hits, t)),
+            .text_color(tokens.text)
+            .child(marked(&row.label, &row.hits, tokens)),
     )
     .child(
         div()
             .flex_1()
             .min_w_0()
             .truncate()
-            .text_color(t.muted)
+            .text_color(tokens.muted)
             .child(row.description.clone()),
     )
     .children(right.map(|right| {
         div()
             .flex_none()
-            .slot(Slot::Meta, t)
-            .text_color(t.hint)
+            .slot(TextRole::Meta, tokens)
+            .text_color(tokens.hint)
             .child(right)
     }))
     .into_any_element()

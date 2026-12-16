@@ -1,6 +1,6 @@
 //! The terminal's progress bar: each sequence, when it is sent and kept alive, and cleared.
 
-use agent::turn::Stop;
+use agent::turn::TurnStop;
 
 use super::*;
 
@@ -35,7 +35,7 @@ fn an_idle_prompt_sends_nothing_ever() {
     for n in 0..100 {
         assert_eq!(reporter.next(Activity::Idle, start + secs(n)), None);
         assert_eq!(
-            reporter.next(Activity::Stopped(Stop::ByYou), start + secs(n)),
+            reporter.next(Activity::Stopped(TurnStop::ByYou), start + secs(n)),
             None
         );
     }
@@ -94,7 +94,7 @@ fn a_change_is_sent_at_once_whatever_the_keep_alive() {
 fn a_failure_is_kept_alive_then_taken_down_once() {
     let mut reporter = Reporter::new(true);
     let start = Instant::now();
-    let failed = Activity::Stopped(Stop::Failed);
+    let failed = Activity::Stopped(TurnStop::Failed);
     assert_eq!(
         reporter.next(Activity::Working, start),
         Some(Signal::Working)
@@ -124,7 +124,7 @@ fn a_stop_by_you_clears_the_bar_and_is_never_red() {
     let start = Instant::now();
     reporter.next(Activity::Working, start);
     assert_eq!(
-        reporter.next(Activity::Stopped(Stop::ByYou), start + secs(1)),
+        reporter.next(Activity::Stopped(TurnStop::ByYou), start + secs(1)),
         Some(Signal::Off)
     );
 }
@@ -136,7 +136,7 @@ fn an_unsupported_terminal_is_never_sent_anything() {
     for activity in [
         Activity::Working,
         Activity::Waiting,
-        Activity::Stopped(Stop::Failed),
+        Activity::Stopped(TurnStop::Failed),
         Activity::Idle,
     ] {
         assert_eq!(reporter.next(activity, start), None);

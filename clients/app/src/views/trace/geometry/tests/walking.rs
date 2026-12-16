@@ -25,7 +25,7 @@ fn rows(first: u64, fan: usize) -> TraceTurn {
     }
     nodes.push(node(
         first + 30,
-        NodeKind::End(Outcome::Done),
+        NodeKind::End(TurnStatus::Done),
         4,
         Lane::Spine,
     ));
@@ -50,7 +50,7 @@ fn arrow_keys_walk_the_spine_the_fans_and_the_turns() {
     ];
     let plane = lay_out(
         &of(turns.iter().map(|turn| (**turn).clone()).collect()),
-        &m(),
+        &default_metrics(),
     );
     let go = |from: u64, dir: Dir| step_to(&plane, &turns, NodeId(from), dir).map(|id| id.0);
     assert_eq!(go(100, Dir::Down), Some(102), "the middle of three");
@@ -142,7 +142,7 @@ fn arrow_keys_reach_the_waits() {
     let turns = vec![std::rc::Rc::new(turn(nodes, &[]))];
     let plane = lay_out(
         &of(turns.iter().map(|turn| (**turn).clone()).collect()),
-        &m(),
+        &default_metrics(),
     );
     let go = |from: u64, dir: Dir| step_to(&plane, &turns, NodeId(from), dir).map(|id| id.0);
     assert_eq!(go(3, Dir::Up), Some(4), "onto the wait over it");
@@ -164,51 +164,69 @@ fn arrow_keys_reach_the_waits() {
 /// the plane.
 #[test]
 fn a_caption_sits_right_else_left_else_under_and_inside() {
-    let view = View { w: 1_000., h: 600. };
+    let view = Viewport {
+        width: 1_000.,
+        height: 600.,
+    };
     let card = |x: f32, y: f32| Rect {
         x,
         y,
-        w: 222.,
-        h: 56.,
+        width: 222.,
+        height: 56.,
     };
     let open = Safe::default();
     let rail = |right: f32| Safe { top: 0., right };
-    let (w, h) = (248., 120.);
-    let right = caption_at(card(100., 100.), w, h, view, open);
+    let (frame_width, frame_height) = (248., 120.);
+    let right = caption_at(card(100., 100.), frame_width, frame_height, view, open);
     assert_eq!(right, Pt { x: 334., y: 100. }, "to its right, level");
-    let left = caption_at(card(600., 100.), w, h, view, rail(100.));
+    let left = caption_at(
+        card(600., 100.),
+        frame_width,
+        frame_height,
+        view,
+        rail(100.),
+    );
     assert_eq!(
         left,
         Pt { x: 340., y: 100. },
         "the rail's room kept: to its left"
     );
-    let narrow = View { w: 400., h: 600. };
-    let under = caption_at(card(90., 100.), w, h, narrow, open);
+    let narrow = Viewport {
+        width: 400.,
+        height: 600.,
+    };
+    let under = caption_at(card(90., 100.), frame_width, frame_height, narrow, open);
     assert_eq!(under, Pt { x: 90., y: 168. }, "under it");
     // A node at a narrow plane's foot: the caption goes over it, never
     // over the node.
     let foot = card(90., 500.);
-    let over = caption_at(foot, w, h, narrow, open);
+    let over = caption_at(foot, frame_width, frame_height, narrow, open);
     assert_eq!(
         over,
         Pt {
             x: 90.,
-            y: 500. - CAPTION_GAP - h
+            y: 500. - CAPTION_GAP - frame_height
         }
     );
-    assert!(over.y + h <= foot.y, "clear of its node");
+    assert!(over.y + frame_height <= foot.y, "clear of its node");
     // A node at the foot of a wide plane, beside: held inside.
-    let low = caption_at(card(100., 560.), w, h, view, open);
-    assert_eq!(low.y, 600. - CAPTION_GAP - h);
+    let low = caption_at(card(100., 560.), frame_width, frame_height, view, open);
+    assert_eq!(low.y, 600. - CAPTION_GAP - frame_height);
     // A node at the right edge of a narrow plane with the rail: under
     // it, clear of the rail.
-    let edge = caption_at(card(300., 100.), w, h, narrow, rail(90.));
-    assert!(edge.x + w <= narrow.w - 90. - CAPTION_GAP && edge.x >= CAPTION_GAP);
+    let edge = caption_at(
+        card(300., 100.),
+        frame_width,
+        frame_height,
+        narrow,
+        rail(90.),
+    );
+    assert!(edge.x + frame_width <= narrow.width - 90. - CAPTION_GAP && edge.x >= CAPTION_GAP);
     // Under the controls at the top.
     let top = caption_at(
         card(100., 10.),
-        w,
-        h,
+        frame_width,
+        frame_height,
         view,
         Safe {
             top: 48.,
@@ -218,9 +236,11 @@ fn a_caption_sits_right_else_left_else_under_and_inside() {
     assert_eq!(top.y, 48.);
     for node in [card(-50., -40.), card(900., 700.), card(400., 300.)] {
         for view in [view, narrow] {
-            let at = caption_at(node, w, h, view, rail(80.));
-            assert!(at.x >= CAPTION_GAP && at.x + w <= view.w - 80. - CAPTION_GAP + 0.5);
-            assert!(at.y >= CAPTION_GAP && at.y + h <= view.h - CAPTION_GAP + 0.5);
+            let at = caption_at(node, frame_width, frame_height, view, rail(80.));
+            assert!(
+                at.x >= CAPTION_GAP && at.x + frame_width <= view.width - 80. - CAPTION_GAP + 0.5
+            );
+            assert!(at.y >= CAPTION_GAP && at.y + frame_height <= view.height - CAPTION_GAP + 0.5);
         }
     }
 }
@@ -230,23 +250,29 @@ fn a_caption_sits_right_else_left_else_under_and_inside() {
 /// and the plane opens with the first frame's top under the controls.
 #[test]
 fn the_safe_part_is_under_the_controls_and_clear_of_the_rail() {
-    let m = m();
-    let without = Safe::of(&m, false);
-    let with = Safe::of(&m, true);
-    assert_eq!(without.top, space::M + m.control_h + space::S);
+    let metrics = default_metrics();
+    let without = Safe::of(&metrics, false);
+    let with = Safe::of(&metrics, true);
+    assert_eq!(
+        without.top,
+        space::MEDIUM + metrics.control_h + space::SMALL
+    );
     assert_eq!(without.right, 0.);
-    assert_eq!(with.right, m.rail_w);
-    let view = View { w: 800., h: 600. };
+    assert_eq!(with.right, metrics.rail_w);
+    let view = Viewport {
+        width: 800.,
+        height: 600.,
+    };
     // A card under the rail: it comes left, whole and clear of it.
     let rect = Rect {
         x: 250.,
         y: 100.,
-        w: 222.,
-        h: 56.,
+        width: 222.,
+        height: 56.,
     };
     let kept = keep_rect_in_view(Pan::default(), rect, view, with);
-    let right = view.w / 2. + rect.right() + kept.x;
-    assert!(right <= view.w - with.right, "{kept:?}");
+    let right = view.width / 2. + rect.right() + kept.x;
+    assert!(right <= view.width - with.right, "{kept:?}");
     // A card under the controls: it comes down under them.
     let high = Rect { y: -20., ..rect };
     let kept = keep_rect_in_view(Pan::default(), high, view, with);
@@ -257,11 +283,14 @@ fn the_safe_part_is_under_the_controls_and_clear_of_the_rail() {
             vec![node(1, NodeKind::You, 0, Lane::Spine)],
             &[],
         )]),
-        &m,
+        &metrics,
     );
-    let pan = opening(&plane, &m, view);
+    let pan = opening(&plane, &metrics, view);
     assert!(plane.frames[0].rect.y + pan.y >= without.top);
     // A session only too wide for the view is as tall as it, not in it.
-    let narrow = View { w: 100., h: 600. };
-    assert!(fits_tall(&plane, &m, narrow) && !fits(&plane, &m, narrow));
+    let narrow = Viewport {
+        width: 100.,
+        height: 600.,
+    };
+    assert!(fits_tall(&plane, &metrics, narrow) && !fits(&plane, &metrics, narrow));
 }

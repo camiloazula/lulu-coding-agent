@@ -74,7 +74,7 @@ async fn one_shot_reports_agent_errors() {
     // The title every frontend shows (§9.10), then the cause.
     assert_eq!(
         error.to_string(),
-        format!("{}: provider unavailable", Problem::Failed.title())
+        format!("{}: provider unavailable", TurnProblem::Failed.title())
     );
     assert!(matches!(op_rx.recv().await, Some(AgentOp::Chat { .. })));
     assert!(matches!(op_rx.recv().await, Some(AgentOp::Shutdown)));
@@ -93,7 +93,7 @@ async fn one_shot_reports_agent_errors() {
         .expect_err("a session-layer error must make one-shot fail");
     assert!(error
         .to_string()
-        .starts_with(&format!("{}: ", Problem::NotRun.title())));
+        .starts_with(&format!("{}: ", TurnProblem::NotRun.title())));
 
     // A server out of memory is `The server ran out of memory`, then the
     // server's words.
@@ -261,7 +261,7 @@ async fn one_shot_fails_an_incomplete_turn_and_keeps_its_narration_off_stdout() 
         error.to_string(),
         format!(
             "{}: {}",
-            Problem::incomplete(&ending).title(),
+            TurnProblem::incomplete(&ending).title(),
             ending.detail()
         )
     );
@@ -318,7 +318,7 @@ async fn one_shot_fails_an_incomplete_turn_and_keeps_its_narration_off_stdout() 
         error.to_string(),
         format!(
             "{}: {}",
-            Problem::incomplete(&ending).title(),
+            TurnProblem::incomplete(&ending).title(),
             ending.detail()
         )
     );
@@ -327,7 +327,7 @@ async fn one_shot_fails_an_incomplete_turn_and_keeps_its_narration_off_stdout() 
     // That title is the one `agent::present` gives every frontend.
     assert_eq!(
         title,
-        Problem::Incomplete { again: true }.title(),
+        TurnProblem::Incomplete { again: true }.title(),
         "the second strike's title"
     );
 }
@@ -372,7 +372,9 @@ async fn one_shot_reports_event_channel_closure() {
         .await
         .expect_err("channel closure before Done must make one-shot fail");
     assert!(error.to_string().contains("before completing"));
-    assert!(error.to_string().starts_with(Problem::AgentGone.title()));
+    assert!(error
+        .to_string()
+        .starts_with(TurnProblem::AgentGone.title()));
     assert!(matches!(op_rx.recv().await, Some(AgentOp::Chat { .. })));
     assert!(matches!(op_rx.recv().await, Some(AgentOp::Shutdown)));
 }

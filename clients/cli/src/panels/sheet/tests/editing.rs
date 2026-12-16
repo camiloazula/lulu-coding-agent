@@ -11,7 +11,7 @@ use super::*;
 fn the_field_editor_moves_its_caret_and_edits_around_it() {
     fn field(sheet: &Sheet) -> (String, usize) {
         match &sheet.step {
-            Step::Editing { field, .. } => (field.text().to_string(), field.caret()),
+            SheetActivity::Editing { field, .. } => (field.text().to_string(), field.caret()),
             step => panic!("not editing: {step:?}"),
         }
     }
@@ -95,9 +95,9 @@ fn arrows_move_the_caret_in_a_field_and_switch_sections_in_the_list() {
     sheet.set_focus("timeout");
     press(&mut sheet, KeyCode::Enter);
     assert_eq!(press(&mut sheet, KeyCode::Left), SheetEvent::None);
-    assert!(matches!(&sheet.step, Step::Editing { field, .. } if field.caret() == 1));
+    assert!(matches!(&sheet.step, SheetActivity::Editing { field, .. } if field.caret() == 1));
     assert_eq!(press(&mut sheet, KeyCode::Right), SheetEvent::None);
-    assert!(matches!(&sheet.step, Step::Editing { field, .. } if field.caret() == 2));
+    assert!(matches!(&sheet.step, SheetActivity::Editing { field, .. } if field.caret() == 2));
     assert_eq!(sheet.tab, 0, "the section stayed");
 }
 
@@ -127,14 +127,14 @@ fn a_destructive_action_asks_before_it_runs() {
     assert_eq!(press(&mut sheet, KeyCode::Left), SheetEvent::None);
     assert_eq!(sheet.tab, 0, "no tab switched while it asks");
     assert_eq!(press(&mut sheet, KeyCode::Esc), SheetEvent::None, "kept");
-    assert_eq!(sheet.step, Step::List);
+    assert_eq!(sheet.step, SheetActivity::List);
 
     press(&mut sheet, KeyCode::Enter);
     assert_eq!(
         press(&mut sheet, KeyCode::Enter),
         SheetEvent::Run("delete".into())
     );
-    assert_eq!(sheet.step, Step::List);
+    assert_eq!(sheet.step, SheetActivity::List);
 }
 
 #[test]
@@ -248,7 +248,7 @@ fn a_paste_on_a_secret_row_is_dropped() {
     assert_eq!(focus(&sheet), "key");
     sheet.paste("hunter2");
     assert_eq!(sheet.filter(), Some(""));
-    assert_eq!(sheet.step, Step::List);
+    assert_eq!(sheet.step, SheetActivity::List);
     assert!(!format!("{sheet:?}").contains("hunter2"));
     // Off the secret row, a paste filters as ever.
     press(&mut sheet, KeyCode::Down);

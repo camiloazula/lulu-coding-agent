@@ -8,7 +8,7 @@ use super::*;
 /// again closes it, another colour's dot moves it there, and a press outside
 /// closes it.
 pub(crate) fn the_dot_opens_the_picker_on_the_colour_given(mut cx: HeadlessAppContext) {
-    use lulu_app::theme::picker::Hsv;
+    use lulu_app::theme::colour_model::Hsv;
 
     let dir = tempfile::tempdir().unwrap();
     let (handle, settings, saver) = open(&mut cx, dir.path());
@@ -66,8 +66,8 @@ pub(crate) fn the_dot_opens_the_picker_on_the_colour_given(mut cx: HeadlessAppCo
     let (ring, _) = centre_of(&mut cx, handle, "colour-picker-ring");
     let (_, square) = centre_of(&mut cx, handle, "colour-picker-square");
     let want = (
-        square.origin.x.as_f32() + at.s * 216.,
-        square.origin.y.as_f32() + (1. - at.v) * 144.,
+        square.origin.x.as_f32() + at.saturation * 216.,
+        square.origin.y.as_f32() + (1. - at.value) * 144.,
     );
     assert!(
         (ring.x.as_f32() - want.0).abs() < 1. && (ring.y.as_f32() - want.1).abs() < 1.,
@@ -76,7 +76,7 @@ pub(crate) fn the_dot_opens_the_picker_on_the_colour_given(mut cx: HeadlessAppCo
     let (handle_at, _) = centre_of(&mut cx, handle, "colour-picker-hue-handle");
     let (_, strip) = centre_of(&mut cx, handle, "colour-picker-hue");
     assert!(
-        (handle_at.x.as_f32() - (strip.origin.x.as_f32() + at.h * 216.)).abs() < 1.,
+        (handle_at.x.as_f32() - (strip.origin.x.as_f32() + at.hue * 216.)).abs() < 1.,
         "the hue handle is at {handle_at:?}"
     );
     assert!(
@@ -177,7 +177,7 @@ pub(crate) fn a_mode_change_closes_the_picker(mut cx: HeadlessAppContext) {
 /// drag goes on outside the square, stopping at its edge; and a move that
 /// reports no button down ends the drag, saving what it had.
 pub(crate) fn a_drag_previews_live_and_saves_on_release(mut cx: HeadlessAppContext) {
-    use lulu_app::theme::picker::Hsv;
+    use lulu_app::theme::colour_model::Hsv;
 
     let dir = tempfile::tempdir().unwrap();
     let (handle, settings, saver) = open(&mut cx, dir.path());
@@ -261,7 +261,7 @@ pub(crate) fn a_drag_previews_live_and_saves_on_release(mut cx: HeadlessAppConte
 /// value (the ring does not move); a press a few pixels outside either surface
 /// still lands on it, and one that is closer to the other lands on the other.
 pub(crate) fn a_press_on_the_strip_jumps_the_hue(mut cx: HeadlessAppContext) {
-    use lulu_app::theme::picker::Hsv;
+    use lulu_app::theme::colour_model::Hsv;
 
     let dir = tempfile::tempdir().unwrap();
     let (handle, settings, saver) = open(&mut cx, dir.path());
@@ -368,7 +368,7 @@ pub(crate) fn a_press_on_the_strip_jumps_the_hue(mut cx: HeadlessAppContext) {
 /// is drawn stepped while it is dragged, and the field's dot shows the colour
 /// drawn: the colour given stays the picker's, and the saved colour is the given one.
 pub(crate) fn a_stepped_pick_is_drawn_stepped(mut cx: HeadlessAppContext) {
-    use lulu_app::theme::picker::Hsv;
+    use lulu_app::theme::colour_model::Hsv;
 
     let dir = tempfile::tempdir().unwrap();
     let (handle, settings, saver) = open(&mut cx, dir.path());
@@ -409,7 +409,7 @@ pub(super) fn lower(
 /// handles to it: a grey keeps the hue the strip was on, and the saturation
 /// and value are where the colour is.
 pub(crate) fn the_handles_follow_a_colour_typed_in_the_box(mut cx: HeadlessAppContext) {
-    use lulu_app::theme::picker::Hsv;
+    use lulu_app::theme::colour_model::Hsv;
 
     let dir = tempfile::tempdir().unwrap();
     let (handle, settings, _) = open(&mut cx, dir.path());
@@ -424,12 +424,18 @@ pub(crate) fn the_handles_follow_a_colour_typed_in_the_box(mut cx: HeadlessAppCo
     let at = Hsv::of(typed);
     let (ring, _) = centre_of(&mut cx, handle, "colour-picker-ring");
     assert!(
-        (ring.x - on(square, at.s, 1. - at.v).x).as_f32().abs() < 1.
-            && (ring.y - on(square, at.s, 1. - at.v).y).as_f32().abs() < 1.,
+        (ring.x - on(square, at.saturation, 1. - at.value).x)
+            .as_f32()
+            .abs()
+            < 1.
+            && (ring.y - on(square, at.saturation, 1. - at.value).y)
+                .as_f32()
+                .abs()
+                < 1.,
         "the ring follows: {ring:?}"
     );
     let (hue_before, _) = centre_of(&mut cx, handle, "colour-picker-hue-handle");
-    assert!((hue_before.x - on(strip, at.h, 0.).x).as_f32().abs() < 1.);
+    assert!((hue_before.x - on(strip, at.hue, 0.).x).as_f32().abs() < 1.);
 
     // A grey has no hue: the strip's handle stays where it was.
     type_into(&mut cx, handle, &settings, "a.accent", "#808080");
@@ -463,7 +469,9 @@ pub(crate) fn a_pick_in_force_is_saved_when_the_picker_or_the_sheet_goes(
     let first = picked_near(
         &mut cx,
         &settings,
-        theme::picker::Hsv::of(given).at_square(0.3, 0.6).hex(),
+        theme::colour_model::Hsv::of(given)
+            .at_square(0.3, 0.6)
+            .hex(),
     );
     assert_eq!(saved(&saver), before, "in force, not saved");
     press(&mut cx, handle, "escape");
@@ -485,7 +493,9 @@ pub(crate) fn a_pick_in_force_is_saved_when_the_picker_or_the_sheet_goes(
     let second = picked_near(
         &mut cx,
         &settings,
-        theme::picker::Hsv::of(first).at_square(0.8, 0.2).hex(),
+        theme::colour_model::Hsv::of(first)
+            .at_square(0.8, 0.2)
+            .hex(),
     );
     assert_ne!(second, first);
     assert_eq!(

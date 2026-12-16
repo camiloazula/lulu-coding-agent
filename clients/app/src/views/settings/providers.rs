@@ -7,13 +7,13 @@
 
 use std::time::Duration;
 
-use agent::present::{provider_summaries, Frontend, ProviderKey};
+use agent::present::{provider_summaries, ActionWords, ProviderKey};
 use agent::provider_form::{
     self, engine_field, engine_options, engine_words, protocol_detail, protocol_words,
-    variable_field, Form, Outcome, NAME_DETAIL_NEW, STRICT_DETAIL,
+    variable_field, Form, FormEnd, NAME_DETAIL_NEW, STRICT_DETAIL,
 };
-use agent::provider_ops::connection_test::{Standing, Test, ASKING, TESTING};
-use agent::provider_ops::{delete_consequence, not_yours_words, Effect, Settled};
+use agent::provider_ops::connection_test::{Test, TestStanding, ASKING, TESTING};
+use agent::provider_ops::{delete_consequence, not_yours_words, Effect, KeyJobEnd};
 use agent::{BackendProtocol, ProviderName};
 use gpui_kit::component::h_flex;
 use gpui_kit::component::v_flex;
@@ -23,28 +23,28 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window,
 };
 
-use super::kit::{self, Kind, Tone};
+use super::kit::{self, ButtonPurpose, Tone};
 use super::SettingsSheet;
-use crate::theme::{mono, space, Slot, Tokens, Type as _};
+use crate::theme::{mono, space, TextRole, Tokens, Type as _};
 
 /// How often the window looks at a running test for its answer.
 const POLL: Duration = Duration::from_millis(150);
 
 /// The dropdown open under a field.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Menu {
+pub(super) enum FieldMenu {
     Protocol,
     Engine,
 }
 
 /// What the Providers page keeps between draws.
 #[derive(Default)]
-pub(super) struct State {
+pub(super) struct ProvidersPageState {
     /// The form of the provider chosen, or of the one being created.
     pub form: Option<Form>,
     /// Delete was pressed and is waiting to be confirmed.
     pub asking_delete: bool,
-    pub menu: Option<Menu>,
+    pub menu: Option<FieldMenu>,
     /// The details of a failed test are showing under its pill.
     pub test_details_open: bool,
 }
@@ -125,14 +125,14 @@ impl SettingsSheet {
     }
 
     /// The key write this page started ended as `settled` says.
-    pub(super) fn key_settled(&mut self, settled: &Settled, cx: &mut Context<Self>) {
+    pub(super) fn key_settled(&mut self, settled: &KeyJobEnd, cx: &mut Context<Self>) {
         let Some(form) = self.providers.form.as_mut() else {
             return;
         };
         match form.settle(settled) {
-            Outcome::Stay => {}
-            Outcome::Created(name) => self.select_provider(name, cx),
-            Outcome::Deleted => {
+            FormEnd::Stay => {}
+            FormEnd::Created(name) => self.select_provider(name, cx),
+            FormEnd::Deleted => {
                 self.providers.form = None;
                 self.providers.asking_delete = false;
                 self.enter_providers(cx);
@@ -217,7 +217,7 @@ impl SettingsSheet {
         };
         let (effect, outcome) =
             saver.with_docs(|cfg, global, writer| form.create(cfg, global, writer));
-        if let Outcome::Created(name) = outcome {
+        if let FormEnd::Created(name) = outcome {
             self.select_provider(name, cx);
         }
         self.effect(effect, cx);
@@ -258,9 +258,9 @@ impl SettingsSheet {
         let Some(form) = self.providers.form.as_mut() else {
             return;
         };
-        let (effect, outcome) =
-            saver.with_docs(|cfg, global, writer| form.delete(cfg, global, writer, Frontend::App));
-        if outcome == Outcome::Deleted {
+        let (effect, outcome) = saver
+            .with_docs(|cfg, global, writer| form.delete(cfg, global, writer, ActionWords::App));
+        if outcome == FormEnd::Deleted {
             self.providers.form = None;
             self.enter_providers(cx);
         }
@@ -308,10 +308,9 @@ impl SettingsSheet {
 
     // -- drawing --------------------------------------------------------
 
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn providers_page(
         &mut self,
-        t: &Tokens,
+        tokens: &Tokens,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -342,15 +341,15 @@ impl SettingsSheet {
                     .py(px(6.))
                     .rounded(px(4.))
                     .cursor_pointer()
-                    .hover(|item| item.bg(t.raised))
-                    .when(here, |item| item.bg(t.raised))
+                    .hover(|item| item.bg(tokens.raised))
+                    .when(here, |item| item.bg(tokens.raised))
                     .aria_label(provider.name.to_string())
                     .aria_value(provider.key_words())
                     .child(
                         div()
                             .w(px(12.))
                             .flex_none()
-                            .text_color(t.accent)
+                            .text_color(tokens.accent)
                             .child(if here { "›" } else { "" }),
                     )
                     .child(
@@ -360,8 +359,8 @@ impl SettingsSheet {
                             .child(div().strong().child(provider.name.to_string()))
                             .child(
                                 div()
-                                    .slot(Slot::Meta, t)
-                                    .text_color(tone.colour(t))
+                                    .slot(TextRole::Meta, tokens)
+                                    .text_color(tone.colour(tokens))
                                     .child(provider.key_words()),
                             ),
                     )
@@ -381,25 +380,25 @@ impl SettingsSheet {
             .py(px(10.))
             .gap(px(2.))
             .border_r_1()
-            .border_color(t.line)
+            .border_color(tokens.line)
             .children(items)
             .child(div().mt(px(8.)).px(px(6.)).child(kit::button(
                 "providers-add",
                 "+ Add provider",
-                Kind::Plain,
-                t,
+                ButtonPurpose::Plain,
+                tokens,
                 cx.listener(|settings, _, _, cx| settings.add_provider(cx)),
             )))
             .child(
                 div()
                     .px(px(14.))
                     .pt(px(12.))
-                    .slot(Slot::Meta, t)
-                    .text_color(t.hint)
+                    .slot(TextRole::Meta, tokens)
+                    .text_color(tokens.hint)
                     .child(agent::present::saved_scope(&home, true)),
             );
         let form = if self.providers.form.is_some() {
-            self.provider_form(&config, t, window, cx)
+            self.provider_form(&config, tokens, window, cx)
         } else {
             v_flex()
                 .p(px(28.))
@@ -407,7 +406,7 @@ impl SettingsSheet {
                     "providers-empty",
                     "No providers yet. Add one to get started.",
                     Tone::Muted,
-                    t,
+                    tokens,
                 ))
                 .into_any_element()
         };
@@ -422,11 +421,10 @@ impl SettingsSheet {
     }
 
     #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn provider_form(
         &mut self,
-        config: &agent::Config,
-        t: &Tokens,
+        cfg: &agent::Config,
+        tokens: &Tokens,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -435,11 +433,11 @@ impl SettingsSheet {
         };
         let creating = form.provider().is_none();
         let title = form.title();
-        let view = form.view(config);
+        let view = form.view(cfg);
         // `saving…` while this provider's key is written, by this window or a
         // closed one: the saver holds the slot until the job ends.
         let writing = form.saving || self.backend.saver.key_busy() == form.named();
-        let key = provider_form::key_field(&view, config, writing);
+        let key = provider_form::key_field(&view, cfg, writing);
         let variable = variable_field(&view);
         let (engine_detail, engine_fails) = engine_field(&view);
         let test = form.test.standing();
@@ -452,7 +450,7 @@ impl SettingsSheet {
         let is_openai = view.is_openai();
         let consequence = form
             .provider()
-            .map(|provider| delete_consequence(provider, config))
+            .map(|provider| delete_consequence(provider, cfg))
             .unwrap_or_default();
         let named = form.provider().cloned();
         let mono = mono(cx);
@@ -472,24 +470,24 @@ impl SettingsSheet {
         let key_input = self.field("p.key", "", &key.value.render(), true, window, cx);
         let env_input = self.field("p.env", &env_value, "not set", false, window, cx);
 
-        let select = |id: &'static str, words: String, open: Menu, cx: &mut Context<Self>| {
+        let select = |id: &'static str, words: String, open: FieldMenu, cx: &mut Context<Self>| {
             h_flex()
                 .id(id)
                 .test_support()
-                .h(px(space::control(t.size)))
+                .h(px(space::control(tokens.size)))
                 .px(px(10.))
                 .items_center()
                 .justify_between()
                 .rounded(px(4.))
                 .border_1()
-                .border_color(t.line)
-                .bg(t.surface)
-                .code(Slot::Ui, t, mono.clone())
+                .border_color(tokens.line)
+                .bg(tokens.surface)
+                .code(TextRole::Ui, tokens, mono.clone())
                 .cursor_pointer()
                 .aria_label(id)
                 .aria_value(words.clone())
                 .child(words)
-                .child(div().text_color(t.hint).child("▾"))
+                .child(div().text_color(tokens.hint).child("▾"))
                 .on_click(cx.listener(move |settings, _, _, cx| {
                     settings.providers.menu = if settings.providers.menu == Some(open) {
                         None
@@ -503,17 +501,17 @@ impl SettingsSheet {
             .child(select(
                 "provider-protocol",
                 protocol_words(protocol).to_string(),
-                Menu::Protocol,
+                FieldMenu::Protocol,
                 cx,
             ))
-            .when(menu == Some(Menu::Protocol), |column| {
+            .when(menu == Some(FieldMenu::Protocol), |column| {
                 column.children(BackendProtocol::ALL.into_iter().map(|option| {
                     kit::choice(
                         ("protocol-choice", option as usize),
                         option.config_str(),
                         protocol_detail(option),
                         protocol == Some(option),
-                        t,
+                        tokens,
                         cx.listener(move |settings, _, _, cx| settings.choose_protocol(option, cx)),
                     )
                 }))
@@ -522,10 +520,10 @@ impl SettingsSheet {
             .child(select(
                 "provider-engine",
                 engine_words(engine),
-                Menu::Engine,
+                FieldMenu::Engine,
                 cx,
             ))
-            .when(menu == Some(Menu::Engine), |column| {
+            .when(menu == Some(FieldMenu::Engine), |column| {
                 column.children(
                     engine_options(protocol, engine)
                         .into_iter()
@@ -541,7 +539,7 @@ impl SettingsSheet {
                                 &label,
                                 &option.detail,
                                 option.chosen,
-                                t,
+                                tokens,
                                 cx.listener(move |settings, _, _, cx| {
                                     settings.choose_engine(choice, cx);
                                 }),
@@ -551,16 +549,16 @@ impl SettingsSheet {
             });
 
         let test_words = match &test {
-            Standing::Idle => None,
-            Standing::Asking => Some((Tone::Hint, format!("{TESTING} {ASKING}"))),
+            TestStanding::Idle => None,
+            TestStanding::Asking => Some((Tone::Hint, format!("{TESTING} {ASKING}"))),
             // A failure is a pill under the button, with its details when
             // asked; what beside the button stays the server's good news.
-            Standing::Answered(outcome) if outcome.problem.is_some() => None,
-            Standing::Answered(outcome) => Some((Tone::Hint, outcome.words.clone())),
+            TestStanding::Answered(outcome) if outcome.problem.is_some() => None,
+            TestStanding::Answered(outcome) => Some((Tone::Hint, outcome.words.clone())),
         };
         let test_problem = match &test {
-            Standing::Answered(outcome) => outcome.problem.clone(),
-            Standing::Idle | Standing::Asking => None,
+            TestStanding::Answered(outcome) => outcome.problem.clone(),
+            TestStanding::Idle | TestStanding::Asking => None,
         };
         let key_tone = if key.failing { Tone::Err } else { Tone::Hint };
 
@@ -569,23 +567,23 @@ impl SettingsSheet {
             .child(kit::field(
                 "provider-name",
                 "Name",
-                kit::input_box(&name_input, "Name", t),
+                kit::input_box(&name_input, "Name", tokens),
                 creating.then(|| (NAME_DETAIL_NEW.to_string(), Tone::Hint)),
-                t,
+                tokens,
             ))
             .child(kit::field(
                 "provider-protocol-field",
                 "Protocol",
                 protocol_select,
                 None,
-                t,
+                tokens,
             ))
             .child(kit::field(
                 "provider-url",
                 "Base URL",
-                kit::input_box(&url_input, "Base URL", t),
+                kit::input_box(&url_input, "Base URL", tokens),
                 None,
-                t,
+                tokens,
             ))
             .child(kit::field(
                 "provider-key",
@@ -595,16 +593,16 @@ impl SettingsSheet {
                     "API key",
                     "API key",
                     self.reach_of("p.key"),
-                    t,
+                    tokens,
                     cx,
                 ),
                 Some((key.detail, key_tone)),
-                t,
+                tokens,
             ))
             .child(kit::field(
                 "provider-env",
                 "API key variable",
-                kit::input_box(&env_input, "API key variable", t),
+                kit::input_box(&env_input, "API key variable", tokens),
                 Some((
                     variable.detail.clone(),
                     if variable.failing {
@@ -613,7 +611,7 @@ impl SettingsSheet {
                         Tone::Hint
                     },
                 )),
-                t,
+                tokens,
             ))
             .when(is_openai, |column| {
                 column.child(kit::rows(
@@ -624,15 +622,15 @@ impl SettingsSheet {
                             "provider-strict-switch",
                             strict,
                             "Strict tool calls",
-                            t,
+                            tokens,
                             SettingsSheet::on_switch(cx, |settings, _, cx| {
                                 settings.flip_strict(cx);
                             }),
                         ),
                         Some(STRICT_DETAIL),
-                        t,
+                        tokens,
                     )],
-                    t,
+                    tokens,
                 ))
             })
             .child(kit::field(
@@ -643,7 +641,7 @@ impl SettingsSheet {
                     engine_detail,
                     if engine_fails { Tone::Err } else { Tone::Hint },
                 )),
-                t,
+                tokens,
             ));
 
         let bar = if asking {
@@ -652,29 +650,29 @@ impl SettingsSheet {
                 .test_support()
                 .gap(px(10.))
                 .items_center()
-                .child(div().text_color(t.err).child(format!(
+                .child(div().text_color(tokens.err).child(format!(
                     "Delete {}?",
                     named.as_ref().map_or_else(String::new, ToString::to_string)
                 )))
                 .child(
                     div()
-                        .text_color(t.muted)
-                        .slot(Slot::Meta, t)
+                        .text_color(tokens.muted)
+                        .slot(TextRole::Meta, tokens)
                         .child(consequence),
                 )
                 .child(div().flex_1())
                 .child(kit::button(
                     "provider-delete-confirm",
                     "Delete",
-                    Kind::Danger,
-                    t,
+                    ButtonPurpose::Danger,
+                    tokens,
                     cx.listener(|settings, _, _, cx| settings.delete_provider(cx)),
                 ))
                 .child(kit::button(
                     "provider-delete-keep",
                     "Keep",
-                    Kind::Plain,
-                    t,
+                    ButtonPurpose::Plain,
+                    tokens,
                     cx.listener(|settings, _, _, cx| {
                         settings.providers.asking_delete = false;
                         cx.notify();
@@ -689,16 +687,16 @@ impl SettingsSheet {
                 .child(kit::button(
                     "provider-test",
                     "Test connection",
-                    Kind::Plain,
-                    t,
+                    ButtonPurpose::Plain,
+                    tokens,
                     cx.listener(|settings, _, _, cx| settings.test_connection(cx)),
                 ))
                 .children(test_words.map(|(tone, words)| {
                     div()
                         .id("provider-test-answer")
                         .test_support()
-                        .slot(Slot::Meta, t)
-                        .text_color(tone.colour(t))
+                        .slot(TextRole::Meta, tokens)
+                        .text_color(tone.colour(tokens))
                         .child(words)
                 }))
                 .child(div().flex_1())
@@ -706,16 +704,16 @@ impl SettingsSheet {
                     kit::button(
                         "provider-create",
                         "Create provider",
-                        Kind::Primary,
-                        t,
+                        ButtonPurpose::Primary,
+                        tokens,
                         cx.listener(|settings, _, _, cx| settings.create_provider(cx)),
                     )
                 } else {
                     kit::button(
                         "provider-delete",
                         "Delete provider…",
-                        Kind::Danger,
-                        t,
+                        ButtonPurpose::Danger,
+                        tokens,
                         cx.listener(|settings, _, _, cx| settings.ask_delete(cx)),
                     )
                 })
@@ -731,7 +729,7 @@ impl SettingsSheet {
             .gap(px(16.))
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
-            .child(kit::title(title, t))
+            .child(kit::title(title, tokens))
             .child(fields)
             .child(bar)
             .children(test_problem.map(|problem| {
@@ -743,8 +741,8 @@ impl SettingsSheet {
                             "provider-test-problem",
                             problem.summary,
                             open,
-                            t.err,
-                            t,
+                            tokens.err,
+                            tokens,
                             cx.listener(|settings, _, _, cx| {
                                 settings.providers.test_details_open =
                                     !settings.providers.test_details_open;
@@ -753,7 +751,7 @@ impl SettingsSheet {
                         )),
                     )
                     .children(problem.detail.filter(|_| details_open).map(|words| {
-                        kit::problem_details("provider-test-details", &words, mono.clone(), t)
+                        kit::problem_details("provider-test-details", &words, mono.clone(), tokens)
                     }))
             }))
             .child(kit::note(
@@ -764,7 +762,7 @@ impl SettingsSheet {
                     "Each field saves when you leave it. A change to the address moves the saved key with it."
                 },
                 Tone::Hint,
-                t,
+                tokens,
             ))
             .into_any_element()
     }

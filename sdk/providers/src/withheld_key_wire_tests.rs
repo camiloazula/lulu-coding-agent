@@ -1,4 +1,4 @@
-//! A key a project config took away never reaches the wire (#253): a
+//! A key a project config took away never reaches the wire: a
 //! loopback server sees the requests of a provider whose key is
 //! withheld, and none carries a credential header, for either protocol and on
 //! every path the resolver opens (a turn, a model list). The control gives the

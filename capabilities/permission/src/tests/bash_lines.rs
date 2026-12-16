@@ -223,7 +223,7 @@ async fn the_findings_reach_the_request() {
 /// A refusal carries what the guard found, whoever said no: the person
 /// at the prompt, the mode, or the caller of a resumed run. The reason
 /// the model reads is not changed by it. A refusal of a line no guard
-/// has a finding for carries none (#758).
+/// has a finding for carries none.
 #[tokio::test]
 async fn a_refusal_carries_the_findings_whoever_said_no() {
     let delete_of_home = |gate: ToolGate, who: &str| -> String {
@@ -251,7 +251,7 @@ async fn a_refusal_carries_the_findings_whoever_said_no() {
 
     let (provider, asked) = Recording::new(ApprovalDecision::Allow);
     let (mut ctx, _workspace) = guarded(provider, Mode::Manual);
-    ctx.call.decision = Some(Decision::Deny {
+    ctx.call.decision = Some(ResumeDecision::Deny {
         reason: "the caller said no".into(),
     });
     let reason = delete_of_home(gate_bash(&ctx, "rm -rf ~").await, "the caller");
@@ -313,7 +313,12 @@ async fn a_risky_line_gets_no_session_rule() {
     gate_bash(&ctx, "git push").await;
     gate_bash(&ctx, "git push").await;
     gate_bash(&ctx, "git push --force").await;
-    let commands: Vec<String> = asked.lock().unwrap().iter().map(|a| a.0.clone()).collect();
+    let commands: Vec<String> = asked
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|ask| ask.0.clone())
+        .collect();
     assert!(
         commands.contains(&"git push --force".to_string()),
         "{commands:?}"

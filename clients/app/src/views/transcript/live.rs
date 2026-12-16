@@ -21,9 +21,9 @@ use super::turn::at_paths;
 use crate::glint as light;
 use crate::icons::{Chrome, Glyph};
 use crate::scene;
-use crate::theme::{Slot, Tokens, Type as _};
+use crate::theme::{TextRole, Tokens, Type as _};
 use crate::views::column::{centred, COLUMN_MARGIN};
-use crate::views::live_mark::Slot as MarkSlot;
+use crate::views::live_mark::MarkBox;
 use crate::views::SessionView;
 
 /// What the turn is doing, for its line.
@@ -46,35 +46,37 @@ pub(super) struct LiveLine<'a> {
 ///
 /// A question is the one place for the eye while it waits: the line gives
 /// way to its card (the step it is about says `waiting on you`).
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn area(
-    ws: &SessionView,
-    t: &Tokens,
+    session_view: &SessionView,
+    tokens: &Tokens,
     mono: &SharedString,
     cx: &mut Context<SessionView>,
 ) -> Option<AnyElement> {
-    let asking = ws.conversation.question.is_some();
-    let line = (ws.conversation.running() && !asking).then(|| LiveLine {
-        word: ws.conversation.live().phase.label(),
-        elapsed_ms: ws.conversation.turn_elapsed_ms().unwrap_or_default(),
-        tokens: ws.conversation.live().out_tokens,
-        quiet_ms: ws
+    let asking = session_view.conversation.question.is_some();
+    let line = (session_view.conversation.running() && !asking).then(|| LiveLine {
+        word: session_view.conversation.live().phase.label(),
+        elapsed_ms: session_view
+            .conversation
+            .turn_elapsed_ms()
+            .unwrap_or_default(),
+        tokens: session_view.conversation.live().out_tokens,
+        quiet_ms: session_view
             .conversation
             .live()
             .phase
             .quiet_since()
             .map(|since| since.elapsed().as_millis() as u64),
-        word_ms: ws.conversation.phase_ms(),
+        word_ms: session_view.conversation.phase_ms(),
         waiting: false,
     });
-    let waiting_behind = ws.queued_messages();
-    if line.is_none() && waiting_behind.is_empty() && !super::cards::any(ws) {
+    let waiting_behind = session_view.queued_messages();
+    if line.is_none() && waiting_behind.is_empty() && !super::cards::any(session_view) {
         return None;
     }
-    let still = ws.ticker().is_still();
-    let slot = ws.live_slot();
+    let still = session_view.ticker().is_still();
+    let slot = session_view.live_slot();
     let view = cx.weak_entity();
-    let cards = super::cards::live(ws, t, mono, cx);
+    let cards = super::cards::live(session_view, tokens, mono, cx);
     Some(
         centred(
             v_flex()
@@ -83,14 +85,14 @@ pub(super) fn area(
                 .gap(px(10.))
                 .px(px(COLUMN_MARGIN))
                 .pb(px(8.))
-                .slot(Slot::Ui, t)
+                .slot(TextRole::Ui, tokens)
                 .children(cards)
-                .children(line.map(|line| live_line(&line, t, still, &slot)))
+                .children(line.map(|line| live_line(&line, tokens, still, &slot)))
                 .children(
                     waiting_behind
                         .iter()
                         .enumerate()
-                        .map(|(at, text)| queued(at, text, t, view.clone())),
+                        .map(|(at, text)| queued(at, text, tokens, view.clone())),
                 ),
         )
         .into_any_element(),
@@ -105,8 +107,7 @@ const GLINT_GAP: usize = 6;
 /// The highlights of the line's word: where the light is `word_ms` after the
 /// word appeared. It enters from the left, crosses and leaves, so a new word
 /// always begins its own sweep. Nothing while a question waits.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn sweep(line: &LiveLine<'_>, t: &Tokens) -> Vec<(std::ops::Range<usize>, HighlightStyle)> {
+fn sweep(line: &LiveLine<'_>, tokens: &Tokens) -> Vec<(std::ops::Range<usize>, HighlightStyle)> {
     if line.waiting {
         return Vec::new();
     }
@@ -115,7 +116,7 @@ fn sweep(line: &LiveLine<'_>, t: &Tokens) -> Vec<(std::ops::Range<usize>, Highli
         line.word.chars().count(),
         GLINT_GAP,
     );
-    light::marks(line.word, head, t)
+    light::marks(line.word, head, tokens)
 }
 
 /// The box the critter is painted in, the scene's stage (`crate::scene`: 44 px
@@ -124,7 +125,7 @@ fn sweep(line: &LiveLine<'_>, t: &Tokens) -> Vec<(std::ops::Range<usize>, Highli
 /// that the line's row, which centres what it holds, centres the word and
 /// the time on the critter and not on the stage, which has the room for
 /// props above it.
-fn mark_slot(slot: &Rc<MarkSlot>) -> impl gpui_kit::IntoElement {
+fn mark_box(slot: &Rc<MarkBox>) -> impl gpui_kit::IntoElement {
     let slot = slot.clone();
     let (width, height) = scene::stage_px();
     div()
@@ -151,19 +152,22 @@ fn mark_slot(slot: &Rc<MarkSlot>) -> impl gpui_kit::IntoElement {
         )
 }
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn live_line(line: &LiveLine<'_>, t: &Tokens, still: bool, slot: &Rc<MarkSlot>) -> AnyElement {
-    let t = *t;
-    let marks = if still { Vec::new() } else { sweep(line, &t) };
+fn live_line(line: &LiveLine<'_>, tokens: &Tokens, still: bool, slot: &Rc<MarkBox>) -> AnyElement {
+    let tokens = *tokens;
+    let marks = if still {
+        Vec::new()
+    } else {
+        sweep(line, &tokens)
+    };
     let word = StyledText::new(line.word.to_string()).with_highlights(marks);
     h_flex()
         .id("liveline")
         .test_support()
         .items_center()
         .gap(px(10.))
-        .child(mark_slot(slot))
-        .child(div().strong().text_color(t.accent).child(word))
-        .child(div().text_color(t.hint).child(facts(line)))
+        .child(mark_box(slot))
+        .child(div().strong().text_color(tokens.accent).child(word))
+        .child(div().text_color(tokens.hint).child(facts(line)))
         .into_any_element()
 }
 
@@ -190,21 +194,20 @@ fn facts(line: &LiveLine<'_>) -> String {
 
 /// `↳ then update @docs/design/tui.md`, and the icons that edit it or take
 /// it out.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn queued(
     at: usize,
     text: &str,
-    t: &Tokens,
+    tokens: &Tokens,
     view: gpui_kit::WeakEntity<SessionView>,
 ) -> AnyElement {
-    let t = *t;
+    let tokens = *tokens;
     let marks: Vec<_> = at_paths(text)
         .into_iter()
         .map(|range| {
             (
                 range,
                 HighlightStyle {
-                    color: Some(t.tag_path),
+                    color: Some(tokens.tag_path),
                     ..HighlightStyle::default()
                 },
             )
@@ -216,8 +219,8 @@ fn queued(
         .test_support()
         .items_center()
         .gap(px(10.))
-        .text_color(t.hint)
-        .child(Glyph::Queued.icon(&t))
+        .text_color(tokens.hint)
+        .child(Glyph::Queued.icon(&tokens))
         .child(
             div()
                 .min_w_0()
@@ -232,18 +235,21 @@ fn queued(
                     ("edit-queued", at),
                     Chrome::Edit.icon(),
                     "Edit the queued message",
-                    &t,
+                    &tokens,
                     move |_, window, cx| {
-                        let _ = edit_view.update(cx, |ws, cx| ws.edit_queued(at, window, cx));
+                        let _ = edit_view.update(cx, |session_view, cx| {
+                            session_view.edit_queued(at, window, cx);
+                        });
                     },
                 ))
                 .child(icon_button(
                     ("remove-queued", at),
                     Chrome::Dismiss.icon(),
                     "Remove the queued message",
-                    &t,
+                    &tokens,
                     move |_, _, cx| {
-                        let _ = remove_view.update(cx, |ws, cx| ws.remove_queued(at, cx));
+                        let _ = remove_view
+                            .update(cx, |session_view, cx| session_view.remove_queued(at, cx));
                     },
                 )),
         )

@@ -4,7 +4,7 @@
 //! writes the change through the TUI's writer and reloads the agent, as the
 //! sheet's own flips do.
 
-use agent::commands::sandbox::{self, Ask};
+use agent::commands::sandbox::{self, SandboxAsk};
 use agent::AgentOp;
 use tokio::sync::mpsc;
 
@@ -21,8 +21,8 @@ pub(crate) async fn sandbox(
     arg: &str,
 ) {
     match sandbox::parse(arg, &app.settings.config) {
-        Ask::Open => super::info::open_security(app),
-        Ask::Set { key, on, said } => {
+        SandboxAsk::Open => super::info::open_security(app),
+        SandboxAsk::Set { key, on, said } => {
             let settings = &mut app.settings;
             agent::config_writer::apply_config_change(
                 &mut settings.config,
@@ -42,7 +42,7 @@ pub(crate) async fn sandbox(
             )
             .await;
         }
-        Ask::Say(words) => sys_msg(app, words),
-        Ask::Error(words) => error_msg(app, words),
+        SandboxAsk::Say(words) => sys_msg(app, words),
+        SandboxAsk::Error(words) => error_msg(app, words),
     }
 }

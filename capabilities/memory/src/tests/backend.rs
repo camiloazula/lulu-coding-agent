@@ -5,31 +5,33 @@ use super::*;
 #[test]
 fn memory_is_a_mandatory_owner_of_session_memory() {
     let home = tempfile::TempDir::new().unwrap();
-    let cap = MemoryCapability::with_file_backend(home.path().to_path_buf());
-    assert_eq!(cap.name(), CAPABILITY_NAME);
-    assert_eq!(cap.kind(), CapabilityKind::Mandatory);
-    assert!(cap.locked());
-    assert!(Provided::of(&cap).take::<dyn SessionMemory>().is_some());
+    let capability = MemoryCapability::with_file_backend(home.path().to_path_buf());
+    assert_eq!(capability.name(), CAPABILITY_NAME);
+    assert_eq!(capability.kind(), CapabilityKind::Mandatory);
+    assert!(capability.locked());
+    assert!(Provided::of(&capability)
+        .take::<dyn SessionMemory>()
+        .is_some());
     assert_eq!(
-        cap.default_config().get("backend"),
+        capability.default_config().get("backend"),
         Some(&serde_json::json!("file"))
     );
-    let layout = cap.handle().layout("abc").unwrap();
+    let layout = capability.session_memory().layout("abc").unwrap();
     assert_eq!(layout.root, Path::new(".lulu/sessions/abc"));
 }
 
 #[test]
 fn unknown_backend_warns_and_keeps_file() {
     let home = tempfile::TempDir::new().unwrap();
-    let cap = MemoryCapability::with_file_backend(home.path().to_path_buf());
+    let capability = MemoryCapability::with_file_backend(home.path().to_path_buf());
     let mut cfg = config::Config::default();
     cfg.set_capability_config_str(CAPABILITY_NAME, "backend", "postgres");
-    cap.configure(&cfg);
-    assert_eq!(cap.backend_kind(), BackendKind::File);
+    capability.configure(&cfg);
+    assert_eq!(capability.backend_kind(), BackendKind::File);
 
     cfg.set_capability_config_str(CAPABILITY_NAME, "backend", " FILE ");
-    cap.configure(&cfg);
-    assert_eq!(cap.backend_kind(), BackendKind::File);
+    capability.configure(&cfg);
+    assert_eq!(capability.backend_kind(), BackendKind::File);
     assert_eq!(BackendKind::parse("file"), Some(BackendKind::File));
     assert_eq!(BackendKind::parse("sqlite"), None);
 }
@@ -37,9 +39,10 @@ fn unknown_backend_warns_and_keeps_file() {
 #[tokio::test]
 async fn configuring_the_selected_backend_keeps_its_store() {
     let home = tempfile::TempDir::new().unwrap();
-    let cap = MemoryCapability::with_file_backend(home.path().to_path_buf());
-    cap.configure(&config::Config::default());
-    cap.handle()
+    let capability = MemoryCapability::with_file_backend(home.path().to_path_buf());
+    capability.configure(&config::Config::default());
+    capability
+        .session_memory()
         .save_transcript("kept", &[Message::user("q")], "m", "/w")
         .await
         .unwrap();
@@ -50,14 +53,14 @@ async fn configuring_the_selected_backend_keeps_its_store() {
 fn bound_workspace_is_the_fallback_for_detached_contexts() {
     let home = tempfile::TempDir::new().unwrap();
     let workspace = tempfile::TempDir::new().unwrap();
-    let cap = MemoryCapability::with_file_backend(home.path().to_path_buf());
-    cap.bind_resources(
+    let capability = MemoryCapability::with_file_backend(home.path().to_path_buf());
+    capability.bind_resources(
         &CapabilityResources::new(None).with_workspace_dirs(vec![workspace.path().to_path_buf()]),
     );
     let mut ctx = CapabilityContext::detached();
     ctx.session.id = Arc::from(SESSION);
     assert_eq!(
-        cap.inner_workspace_dirs_for_test(&ctx).as_ref(),
+        capability.inner_workspace_dirs_for_test(&ctx).as_ref(),
         [workspace.path().to_path_buf()]
     );
 }
@@ -65,11 +68,12 @@ fn bound_workspace_is_the_fallback_for_detached_contexts() {
 #[tokio::test]
 async fn default_memory_stores_in_the_storage_the_agent_binds() {
     let storage = tempfile::TempDir::new().unwrap();
-    let cap = MemoryCapability::default();
-    cap.bind_resources(
+    let capability = MemoryCapability::default();
+    capability.bind_resources(
         &CapabilityResources::new(None).with_storage(Some(config::StorageDirs::at(storage.path()))),
     );
-    cap.handle()
+    capability
+        .session_memory()
         .save_transcript("placed", &[Message::user("q")], "m", "/w")
         .await
         .unwrap();
@@ -82,10 +86,10 @@ async fn default_memory_stores_in_the_storage_the_agent_binds() {
 
 #[tokio::test]
 async fn default_memory_with_no_storage_stores_nothing_and_says_why() {
-    let cap = MemoryCapability::default();
-    cap.bind_resources(&CapabilityResources::new(None));
-    let error = cap
-        .handle()
+    let capability = MemoryCapability::default();
+    capability.bind_resources(&CapabilityResources::new(None));
+    let error = capability
+        .session_memory()
         .save_transcript("nowhere", &[Message::user("q")], "m", "/w")
         .await
         .expect_err("no storage, no transcript");
@@ -93,27 +97,40 @@ async fn default_memory_with_no_storage_stores_nothing_and_says_why() {
         error.to_string().contains("no storage directory"),
         "{error}"
     );
-    assert!(cap.handle().layout("nowhere").is_none());
-    assert!(cap.handle().list_sessions(10).await.is_empty());
-    assert!(cap
-        .handle()
+    assert!(capability.session_memory().layout("nowhere").is_none());
+    assert!(capability
+        .session_memory()
+        .list_sessions(10)
+        .await
+        .is_empty());
+    assert!(capability
+        .session_memory()
         .reserve_session_id(Path::new("/w"))
         .await
         .is_err());
-    assert!(cap.handle().load_transcript("nowhere").await.is_err());
-    assert!(cap.handle().delete_session("nowhere").await.is_err());
-    assert_eq!(cap.unsaved_claims(), 0);
+    assert!(capability
+        .session_memory()
+        .load_transcript("nowhere")
+        .await
+        .is_err());
+    assert!(capability
+        .session_memory()
+        .delete_session("nowhere")
+        .await
+        .is_err());
+    assert_eq!(capability.unsaved_claims(), 0);
 }
 
 #[tokio::test]
 async fn a_memory_given_its_directory_ignores_the_agents_storage() {
     let own = tempfile::TempDir::new().unwrap();
     let agents = tempfile::TempDir::new().unwrap();
-    let cap = MemoryCapability::in_storage(&config::StorageDirs::at(own.path()));
-    cap.bind_resources(
+    let capability = MemoryCapability::in_storage(&config::StorageDirs::at(own.path()));
+    capability.bind_resources(
         &CapabilityResources::new(None).with_storage(Some(config::StorageDirs::at(agents.path()))),
     );
-    cap.handle()
+    capability
+        .session_memory()
         .save_transcript("own", &[Message::user("q")], "m", "/w")
         .await
         .unwrap();
@@ -137,8 +154,8 @@ fn trace_turn(run: &str, said: &str) -> capabilities_core::TraceLine {
 async fn a_trace_record_is_kept_beside_the_transcript_and_scrubbed() {
     let home = tempfile::TempDir::new().unwrap();
     let workspace = tempfile::TempDir::new().unwrap();
-    let cap = MemoryCapability::with_file_backend(home.path().to_path_buf());
-    let memory = cap.handle();
+    let capability = MemoryCapability::with_file_backend(home.path().to_path_buf());
+    let memory = capability.session_memory();
     let id = memory.reserve_session_id(workspace.path()).await.unwrap();
     assert!(matches!(
         memory.append_trace(&id, vec![trace_turn("r1", "x")]).await,

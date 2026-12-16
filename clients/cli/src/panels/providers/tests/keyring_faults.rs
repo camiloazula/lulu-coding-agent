@@ -2,7 +2,7 @@
 
 use super::*;
 
-// --- Round-2 review of the rename (#260) ----------------------------------------
+// --- Round-2 review of the rename ----------------------------------------
 
 /// A keyring that garbles every write after the fixture's and refuses every
 /// delete: what it holds under the new name never reads back.

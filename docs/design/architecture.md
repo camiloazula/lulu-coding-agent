@@ -59,7 +59,7 @@ The seam to understand first is **agent -> capabilities**.
   number of named providers. `InstrumentedModel` adds telemetry at resolve
   time. Decoders log every stream piece they skip.
 - `agent` - the agent, in four layers, outermost first:
-  - `session.rs` - the session layer and the type frontends talk to.
+  - `op_loop.rs` - the op loop (the session layer) and the type frontends talk to.
     `agent::Agent` takes `AgentOp`s in and emits `AgentEvent`s out: the op
     queue in front of one bundle (cancel, inline approvals, model switching,
     shutdown). Its op loop (`serve`) takes one op at a time (`next_op`) and
@@ -68,7 +68,7 @@ The seam to understand first is **agent -> capabilities**.
     op apart); an op that arrives while a turn, a compaction, a revert or a
     shell run waits is answered by `serve_busy_op`, and `Cancel`,
     `CancelDenied`, `NewSession` and `Shutdown` stop that work as an
-    `Interrupted`. Both tables are in `session/serving.rs`. It holds no
+    `Interrupted`. Both tables are in `op_loop/serving.rs`. It holds no
     session and no conversation: every op that touches a conversation names
     it by session id, and the bundle derives that session's capability
     context from the id (`AgentBundle::session_context`) and loads and saves
@@ -78,72 +78,82 @@ The seam to understand first is **agent -> capabilities**.
     durable pair (`record_turn`, `save_turn`), measures the context gauge, and
     prepares compaction passes.
   - `bundle.rs` - the `AgentBundle`: the runner and the capabilities, as
-    `bundle/build.rs` assembles them (`build_agent`).
-  - `runtime.rs` - the run loop: `Runner`/`RunnerBuilder`, and
-    `run_loop::drive`, which takes one run from its start to its end,
+    `bundle/build.rs` assembles them (`build_bundle`).
+  - `run.rs` - the run loop: `Runner`/`RunnerBuilder`, and
+    `driver::drive`, which takes one run from its start to its end,
     streaming `RunEvent`s. `open` starts the run (an `OpenRun`, which holds
     the run's state and its event sink); each iteration is
     `iteration_stages`, its stages in order (the iteration budget, the request,
     a thinking stop, an overflow, the final report, a reply cut at the
     length limit, a truncated stream, a stream error, a call written as
     text, then a text answer, a finish call or a tool batch), each going on
-    to the next or leaving the loop with a `LoopStep`; and `close` turns the
+    to the next or leaving the loop with a `LoopNext`; and `close` turns the
     run's `Ending` into its terminal events, its journal line and its
     result: a `RunOutcome` (how the run ended, its messages and what it
     spent), or the error of a run that failed, wherever it failed.
     `Runner::run_request` runs a `RunRequest` and returns that result as an
-    `AgentResult`, its output decoded; with `RunRequest::resume` it
+    `RunResult`, its output decoded; with `RunRequest::resume` it
     continues a deferred run.
 
   Beside the layers sit the operations every frontend shares, with no screen
   in them, so the terminal and the app consume one copy (a client keeps how a
   thing looks and which key reaches it, and nothing else;
-  [frontends.md](frontends.md)):
-  - `turn` - the turn reducer, `Transcript`: `AgentEvent`s in, blocks and
+  [frontends.md](frontends.md)). Beside the four layers, the crate's root
+  holds them in these groups:
+  - `turn/` - the turn reducer, `Transcript`: `AgentEvent`s in, blocks and
     turns out, with the diff model (`turn::diff`) and the detail view's
     behaviour (`turn::detail`, with `turn::job`, which ties a `wait` or a `stop` to the
     job it is about). The one place a turn's rules live.
-  - `typed` and `paste` - which characters of a line are a command, a path, an
-    image chip or a held paste, what a long paste becomes when sent, and the
-    messages sent that `↑` and `↓` walk (`typed::SentHistory`, both
-    composers');
+  - `input/` - what a person types and picks. `typed` and `paste`: which
+    characters of a line are a command, a path, an image chip or a held
+    paste, what a long paste becomes when sent, and the messages sent that
+    `↑` and `↓` walk (`input::typed::SentHistory`, both composers');
     `field` - a one-line field with a caret (a sheet's filter, a field being
     edited, the detail view's search) and what each typing key does to it;
-    `sheet` - the list inside a sheet (`sheet::List`): its rows, behind the
+    `sheet` - the list inside a sheet (`input::sheet::List`): its rows, behind the
     client's own row type (`ListRow`), the filter and how it matches, and
     where the focus rests and moves;
-    `file_picker` - the `@` picker's files, rows, mention and what a choice writes;
-    `choices` - the effort groups and their locked rows.
-  - `question`, `shell`, `aside` and `ladder` - an approval's choices and what
-    a deny settles; a `!cmd` run and what saving it sends; the side question
-    and its card; the order `esc` takes.
-  - `project` - which project a folder is (`Project::find`: by its primary
-    folder or a worktree of it, else the folder alone), the folders a session
-    in it works in (`Project::sources`), the entries of the user's `projects:`
-    it skips and why, and the edits the app's dialog makes;
+    `file_picker` and `at_expand` - the `@` picker's files, rows, mention and
+    what a choice writes; `question` and `ladder` - an approval's choices and
+    what a deny settles, and the order `esc` takes.
+  - `commands/` - the builtin commands, one table for every frontend, and
+    what they do with no screen: `shell` (a `!cmd` run and what saving it
+    sends), `aside` (the side question and its card), `plan` (what a typed
+    `/effort`, `/thinking`, `/profile` or `/resume` asks; `/mode` needs the
+    permission capability, which the SDK does not use), `fuzzy` (the
+    palette's matching), the reports of `/status` and `/context`,
+    `sandbox` and `security` (what `/sandbox` and `/security` take, do and
+    say, once for every frontend), and `project`: which project a folder is
+    (`Project::find`: by its primary folder or a worktree of it, else the
+    folder alone), the folders a session in it works in
+    (`Project::sources`), the entries of the user's `projects:` it skips and
+    why, and the edits the app's dialog makes;
     [projects.md](projects.md).
-  - `config_writer` - the serialized writer of the user's `config.yaml` and
-    `apply_config_change` (clone, save, swap). It picks no location: the
-    client passes the path.
-  - `provider_ops` - create, rename, re-point and delete a provider, save its
-    key (a `KeyJob` runs the keyring off the event loop, with its undo), the
-    address-bound key rule, and the connection test. Each answers with an
-    `Effect` the frontend carries out. `provider_form` is the form's fields
-    and words (`Form`), the model both clients drive.
-  - `model_ops` - the live model list of each provider and the sampling
-    settings of the model in use.
-  - `boot_keys` - the keyring at boot and the notices about keys;
-    `start_notices` - every notice a start says, in their one order and
-    through the sanitiser (`start_notices::gather`; the TUI's start and the
-    app's).
-  - `capability_rows`, `mcp_config` and `settings_fields` - the rows of the
-    capabilities, MCP and logging settings, shared by the TUI's sheets
-    and the app's Settings sheet.
-  - `commands::plan` - what a typed `/effort`, `/thinking`, `/profile` or
-    `/resume` asks (`/mode` needs the permission capability, which the SDK
-    does not use); `commands::fuzzy` - the palette's matching.
-  - `present` and `text` - every sentence a client says, and the width and
-    label helpers they share.
+  - `settings/` - what the settings screens edit and how it is written:
+    `config_writer`, the serialized writer of the user's `config.yaml`, and
+    `apply_config_change` (clone, save, swap), which picks no location (the
+    client passes the path); `provider_ops`, which creates, renames,
+    re-points and deletes a provider, saves its key (a `KeyJob` runs the
+    keyring off the event loop, with its undo), keeps the address-bound key
+    rule and runs the connection test, each answering with an `Effect` the
+    frontend carries out; `provider_form`, the form's fields and words
+    (`Form`), the model both clients drive; `model_ops`, the live model list
+    of each provider and the sampling settings of the model in use;
+    `choices`, the effort groups and their locked rows; `project_config`,
+    the config of a folder for a frontend with several workspaces and the
+    notices for what its project config may not set; and `capability_rows`,
+    `mcp_config` and `settings_fields`, the rows of the capabilities, MCP
+    and logging settings, shared by the TUI's sheets and the app's Settings
+    sheet.
+  - `present/` - every sentence a client says, and the width and label
+    helpers they share (`present::text`); `start_notices` is every notice a
+    start says, in their one order and through the sanitiser
+    (`present::start_notices::gather`; the TUI's start and the app's). The
+    keyring at boot and the notices about keys are the bundle's
+    (`bundle::boot_keys`).
+  - `sessions` - deleting, archiving, restoring and pinning a saved session,
+    decided once for every frontend that lists them; and `panics`, the
+    panics a caller catches.
 - `sessions` - `capability-memory`'s file backend: each session's append-only
   log and writer lock, and the SQLite index of the logs that lists read
   (rebuilt from the logs, never the truth); no other crate uses it.
@@ -238,7 +248,12 @@ The seam to understand first is **agent -> capabilities**.
   - `workspace-context`.
   - `memory` (mandatory; owns session identity, transcripts and the on-disk
     layout; recalls spills and task state per request).
-  - `grounding`.
+  - `grounding` (keeps a weak model's claims and edits tied to what its
+    tools observed: a per-turn evidence ledger, the gates on an unread or a
+    test file, and the finish rules in `rules.rs` and `rules/`, each named by
+    what it catches; the numbers of
+    [weak-model-guards.md](weak-model-guards.md) are a column of its table
+    and appear nowhere in the code).
   - `plugins` ([plugins.md](plugins.md); registered last): a plugin is an
     Agent Plugins folder of skills, MCP servers and hooks that run as commands
     outside lulu's process, with the in-tree hooks' power and never `allow`.
@@ -322,7 +337,7 @@ The seam to understand first is **agent -> capabilities**.
   call both.
 - `config` - the config schema, `StorageDirs`, and the loader merging the
   home's `config.yaml` with a project's `.lulu/config.yaml`.
-  `agent.max_iterations` (user config only) sets the turn's step limit.
+  `agent.max_iterations` (user config only) sets the turn's iteration limit.
 - `secure-storage` - owner-only private files (atomic writes and appends).
 - `credential-store` - OS keyring secrets, never a file.
 - `keyed-http` - same-host redirects for keyed clients (the model providers).
@@ -409,7 +424,7 @@ guard release first, then a version bump here.
   may offer each resource (the workspace roots, code intelligence, the history
   maintainer, session memory and the rest, listed in
   [capability-hooks.md](capability-hooks.md#resources-what-one-capability-offers-the-others));
-  bundle assembly (`build_agent` and `AgentBundle::new` alike) rejects
+  bundle assembly (`build_bundle` and `AgentBundle::new` alike) rejects
   ambiguous contributors. Alternative providers share a `Slot`. A slot with
   alternatives gets one command and one settings section, its providers' rows
   listed from the registry; no command names one.
@@ -453,11 +468,12 @@ follow `impl Capability` in the order of the `Hooks` fields: turn, request,
 gates, results, finish, slash, lifecycle. Where they are spread over
 `capability/*.rs`, the order holds within each file.
 
-A tool's argument types sit with its code under `src/tools/`, as code's,
-mcp's (`tools/types.rs`), tool-search's and vision's do. Four crates keep
-theirs elsewhere for now: io's six and web-fetch's one in `capability.rs`,
-beside their `#[tool]` methods, and memory's and skills' in the module that
-holds the tool's code (`lookup.rs`, `use_skill.rs`).
+A tool's argument types live under `src/tools/`: with the tool's code in
+`tools/<tool>.rs` (code's, memory's `history_lookup.rs`, skills'
+`use_skill.rs`, tool-search's, vision's), or together in `tools/args.rs`
+where the `#[tool]` methods of `capability.rs` are the code (io's, mcp's).
+A crate whose one tool has no code beyond its method keeps them in
+`src/tools.rs` (web-fetch's).
 
 One `capability.rs` passes 800 lines: mcp's, about 1,440, which holds its
 seven `#[tool]` methods whole. Their bodies return `Result<_, String>`, so
@@ -465,9 +481,10 @@ splitting them into `tools/` would make each a function with a string error
 visible beyond its module, rows the `string-error` ratchet does not take.
 Its tools get typed errors first; then the bodies can move.
 
-`clients/cli/tests/architecture.rs` checks three rules for every package
+`clients/cli/tests/architecture.rs` checks four rules for every package
 under `capabilities/`: exactly one `impl Capability` outside test code, in
-`src/capability.rs`; a `src/lib.rs` that holds nothing but docs, attributes,
+`src/capability.rs`; no `#[derive(ToolArgs)]` outside `src/tools/` and
+`src/tools.rs`; a `src/lib.rs` that holds nothing but docs, attributes,
 `mod x;` (never an inline module), `use`, `pub const ID` and
 `pub fn register` or `pub fn register_*` (`pub` alone, not `pub(crate)`);
 and, for each type that implements `Capability`, the hook traits it

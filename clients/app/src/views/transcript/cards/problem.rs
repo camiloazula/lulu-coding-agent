@@ -1,23 +1,23 @@
 //! The buttons after a problem (`app.md` §9.10): the ways forward the TUI
-//! offers as `enter` and as commands (`agent::present::Problem::ways`), the
+//! offers as `enter` and as commands (`agent::present::TurnProblem::ways`), the
 //! first one primary. They are on the last problem of the conversation while
 //! nothing runs; an older one has been answered by what came after it.
 
-use agent::present::{Problem, Way};
+use agent::present::{TurnProblem, Way};
 use agent::turn::Block;
 use gpui_kit::component::h_flex;
 use gpui_kit::{px, AnyElement, IntoElement as _, ParentElement as _, Styled as _};
 
-use super::super::frame::Frame;
-use super::super::Paint;
-use super::button::pill;
+use super::super::frame::TranscriptFrame;
+use super::super::RowPaint;
+use super::card_button::pill;
 
 /// The problem a block is, if it is one a turn ends in.
-pub(in crate::views) fn problem_of(block: &Block) -> Option<Problem> {
+pub(in crate::views) fn problem_of(block: &Block) -> Option<TurnProblem> {
     match block {
-        Block::Incomplete { ending } => Some(Problem::incomplete(ending)),
-        Block::Failed { failure, .. } => Some(Problem::of_failure(*failure)),
-        Block::AgentGone => Some(Problem::AgentGone),
+        Block::Incomplete { ending } => Some(TurnProblem::incomplete(ending)),
+        Block::Failed { failure, .. } => Some(TurnProblem::of_failure(*failure)),
+        Block::AgentGone => Some(TurnProblem::AgentGone),
         _ => None,
     }
 }
@@ -26,7 +26,7 @@ pub(in crate::views) fn problem_of(block: &Block) -> Option<Problem> {
 /// buttons are drawn. A problem ends its turn (what follows in the turn is
 /// its footer, a notice, a `!cmd` run), and a turn that begins after it, to
 /// resume or retry, answers it.
-pub(in crate::views) fn latest(frame: &Frame) -> Option<(usize, usize)> {
+pub(in crate::views) fn latest(frame: &TranscriptFrame) -> Option<(usize, usize)> {
     let turn = frame.turns.len().checked_sub(1)?;
     let at = frame.turns[turn]
         .blocks
@@ -37,10 +37,13 @@ pub(in crate::views) fn latest(frame: &Frame) -> Option<(usize, usize)> {
 
 /// The row of buttons for `ways`, the first primary, under the problem it
 /// answers; indented to sit under its cause.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(in crate::views) fn bar(p: &Paint, ix: usize, ways: &'static [Way]) -> AnyElement {
-    let t = p.t;
-    let view = p.view.clone();
+pub(in crate::views) fn bar(
+    paint: &RowPaint,
+    row_index: usize,
+    ways: &'static [Way],
+) -> AnyElement {
+    let tokens = paint.tokens;
+    let view = paint.view.clone();
     h_flex()
         .pl(px(22.))
         .gap(px(8.))
@@ -48,12 +51,14 @@ pub(in crate::views) fn bar(p: &Paint, ix: usize, ways: &'static [Way]) -> AnyEl
             let way = *way;
             let view = view.clone();
             pill(
-                ("way", ix * 8 + at),
+                ("way", row_index * 8 + at),
                 way.label(),
                 at == 0,
-                &t,
+                &tokens,
                 move |_, window, cx| {
-                    let _ = view.update(cx, |ws, cx| ws.take_way(way, window, cx));
+                    let _ = view.update(cx, |session_view, cx| {
+                        session_view.take_way(way, window, cx);
+                    });
                 },
             )
         }))

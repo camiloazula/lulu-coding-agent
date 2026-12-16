@@ -4,14 +4,14 @@
 //!
 //! This is the one place an icon is named: every view asks for a [`Glyph`]
 //! (a meaning the TUI draws as a character), a [`Chrome`] icon (what an
-//! icon-only button does) or a [`Page`] icon (a section of the Settings or
-//! Help sheet) or a [`Kind`] icon (the type of a node of the Trace view), and
+//! icon-only button does) or a [`PageIcon`] icon (a section of the Settings or
+//! Help sheet) or a [`TraceNodeKind`] icon (the type of a node of the Trace view), and
 //! a test fails when another module names one.
 //! The ring that turns, the git icon of a session's row, the meter's ring and the
 //! send/stop button are here too, since they are drawn from the same rules.
 
-use agent::turn::trace::{NodeKind, Outcome};
-use agent::worktree::Standing;
+use agent::turn::trace::{NodeKind, TurnStatus};
+use agent::worktree::WorktreeStanding;
 use capability_permission::Mode;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, Sizable as _};
@@ -23,8 +23,8 @@ use gpui_kit::{
     TestSupportExt as _, Transformation,
 };
 
-use crate::help;
-use crate::sections;
+use crate::help_sections;
+use crate::nav_sections;
 use crate::theme::{Colour, Role, Tokens};
 
 /// An icon is 14 px wide and high. gpui-component's `small` size is 0.875 rem,
@@ -150,25 +150,22 @@ impl Glyph {
     /// The colour this meaning is painted in: what a line of words beside it
     /// takes too.
     #[must_use]
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    pub fn paint(self, t: &Tokens) -> Colour {
-        t.of(self.role())
+    pub fn paint(self, tokens: &Tokens) -> Colour {
+        tokens.of(self.role())
     }
 
     /// The icon, 14 px, painted in its token.
     #[must_use]
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    pub fn icon(self, t: &Tokens) -> Icon {
+    pub fn icon(self, tokens: &Tokens) -> Icon {
         Icon::new(self.shape())
             .with_size(px(SIZE))
-            .text_color(self.paint(t))
+            .text_color(self.paint(tokens))
     }
 
     /// [`Self::icon`] as an element.
     #[must_use]
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    pub fn element(self, t: &Tokens) -> AnyElement {
-        self.icon(t).into_any_element()
+    pub fn element(self, tokens: &Tokens) -> AnyElement {
+        self.icon(tokens).into_any_element()
     }
 }
 
@@ -399,62 +396,61 @@ impl Chrome {
 /// what the section holds, painted by the row (it takes the row's text colour,
 /// `muted`, and the current section's), so it names no state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Page {
+pub enum PageIcon {
     /// A section of the Settings sheet.
-    Settings(sections::Section),
+    Settings(nav_sections::NavSection),
     /// A section of the Help sheet.
-    Help(help::Section),
+    Help(help_sections::HelpSection),
 }
 
-impl Page {
+impl PageIcon {
     /// Every section of both sheets: fifteen of Settings, then four of Help.
     pub const ALL: [Self; 19] = [
-        Self::Settings(sections::Section::Providers),
-        Self::Settings(sections::Section::Defaults),
-        Self::Settings(sections::Section::Effort),
-        Self::Settings(sections::Section::Context),
-        Self::Settings(sections::Section::Permissions),
-        Self::Settings(sections::Section::Security),
-        Self::Settings(sections::Section::Profiles),
-        Self::Settings(sections::Section::Capabilities),
-        Self::Settings(sections::Section::Skills),
-        Self::Settings(sections::Section::Plugins),
-        Self::Settings(sections::Section::Mcp),
-        Self::Settings(sections::Section::WebSearch),
-        Self::Settings(sections::Section::Editor),
-        Self::Settings(sections::Section::Appearance),
-        Self::Settings(sections::Section::Logs),
-        Self::Help(help::Section::Keys),
-        Self::Help(help::Section::Commands),
-        Self::Help(help::Section::Tools),
-        Self::Help(help::Section::About),
+        Self::Settings(nav_sections::NavSection::Providers),
+        Self::Settings(nav_sections::NavSection::Defaults),
+        Self::Settings(nav_sections::NavSection::Effort),
+        Self::Settings(nav_sections::NavSection::Context),
+        Self::Settings(nav_sections::NavSection::Permissions),
+        Self::Settings(nav_sections::NavSection::Security),
+        Self::Settings(nav_sections::NavSection::Profiles),
+        Self::Settings(nav_sections::NavSection::Capabilities),
+        Self::Settings(nav_sections::NavSection::Skills),
+        Self::Settings(nav_sections::NavSection::Plugins),
+        Self::Settings(nav_sections::NavSection::Mcp),
+        Self::Settings(nav_sections::NavSection::WebSearch),
+        Self::Settings(nav_sections::NavSection::Editor),
+        Self::Settings(nav_sections::NavSection::Appearance),
+        Self::Settings(nav_sections::NavSection::Logs),
+        Self::Help(help_sections::HelpSection::Keys),
+        Self::Help(help_sections::HelpSection::Commands),
+        Self::Help(help_sections::HelpSection::Tools),
+        Self::Help(help_sections::HelpSection::About),
     ];
 
     /// The shape of this section's icon.
     #[must_use]
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn shape(self) -> IconName {
-        use sections::Section as S;
+        use nav_sections::NavSection;
         match self {
-            Self::Settings(S::Providers) => IconName::Server,
-            Self::Settings(S::Defaults) => IconName::Cpu,
-            Self::Settings(S::Effort) => IconName::Gauge,
-            Self::Settings(S::Context) => IconName::ChartPie,
-            Self::Settings(S::Permissions) => IconName::Lock,
-            Self::Settings(S::Security) => IconName::Shield,
-            Self::Settings(S::Profiles) => IconName::UserRound,
-            Self::Settings(S::Capabilities) => IconName::Blocks,
-            Self::Settings(S::Skills) => IconName::ScrollText,
-            Self::Settings(S::Plugins) => IconName::Puzzle,
-            Self::Settings(S::Mcp) => IconName::Plug,
-            Self::Settings(S::WebSearch) => IconName::Globe,
-            Self::Settings(S::Editor) => IconName::Bell,
-            Self::Settings(S::Appearance) => IconName::Palette,
-            Self::Settings(S::Logs) => IconName::Logs,
-            Self::Help(help::Section::Keys) => IconName::Keyboard,
-            Self::Help(help::Section::Commands) => IconName::SquareSlash,
-            Self::Help(help::Section::Tools) => IconName::Wrench,
-            Self::Help(help::Section::About) => IconName::BookOpen,
+            Self::Settings(NavSection::Providers) => IconName::Server,
+            Self::Settings(NavSection::Defaults) => IconName::Cpu,
+            Self::Settings(NavSection::Effort) => IconName::Gauge,
+            Self::Settings(NavSection::Context) => IconName::ChartPie,
+            Self::Settings(NavSection::Permissions) => IconName::Lock,
+            Self::Settings(NavSection::Security) => IconName::Shield,
+            Self::Settings(NavSection::Profiles) => IconName::UserRound,
+            Self::Settings(NavSection::Capabilities) => IconName::Blocks,
+            Self::Settings(NavSection::Skills) => IconName::ScrollText,
+            Self::Settings(NavSection::Plugins) => IconName::Puzzle,
+            Self::Settings(NavSection::Mcp) => IconName::Plug,
+            Self::Settings(NavSection::WebSearch) => IconName::Globe,
+            Self::Settings(NavSection::Editor) => IconName::Bell,
+            Self::Settings(NavSection::Appearance) => IconName::Palette,
+            Self::Settings(NavSection::Logs) => IconName::Logs,
+            Self::Help(help_sections::HelpSection::Keys) => IconName::Keyboard,
+            Self::Help(help_sections::HelpSection::Commands) => IconName::SquareSlash,
+            Self::Help(help_sections::HelpSection::Tools) => IconName::Wrench,
+            Self::Help(help_sections::HelpSection::About) => IconName::BookOpen,
         }
     }
 
@@ -470,10 +466,10 @@ impl Page {
 /// The type of a node of the Trace view (`app.md` §5, "A node of the Trace
 /// view"): the shape in its tile, painted in the kind's colour. Where the
 /// window already has a shape for the same meaning, the kind takes that one
-/// from the glyph or the section that owns it ([`Kind::owner`]); the rest
+/// from the glyph or the section that owns it ([`TraceNodeKind::owner`]); the rest
 /// are shapes no other family uses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Kind {
+pub enum TraceNodeKind {
     /// Your message.
     You,
     /// What a request was sent, where it changed.
@@ -526,15 +522,15 @@ pub enum Kind {
     StoppedEarly,
 }
 
-/// Where a [`Kind`] takes a shape another family already gives the same
+/// Where a [`TraceNodeKind`] takes a shape another family already gives the same
 /// meaning.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Owner {
     Glyph(Glyph),
-    Page(Page),
+    Page(PageIcon),
 }
 
-impl Kind {
+impl TraceNodeKind {
     /// Every kind.
     pub const ALL: [Self; 25] = [
         Self::You,
@@ -569,7 +565,7 @@ impl Kind {
     #[must_use]
     pub fn of(kind: &NodeKind) -> Self {
         use agent::capabilities_core::ToolIdentity as Id;
-        use agent::present::Step;
+        use agent::present::StepSource;
         match kind {
             NodeKind::You => Self::You,
             NodeKind::Prompt(_) => Self::Prompt,
@@ -578,14 +574,16 @@ impl Kind {
             NodeKind::Text { .. } => Self::Text,
             NodeKind::Draft { .. } => Self::Draft,
             NodeKind::Tool(facts) => match facts.family {
-                Step::Shell | Step::Call(Some(Id::Bash | Id::Wait | Id::Stop)) => Self::Run,
-                Step::Call(None) => Self::Mcp,
-                Step::Call(Some(Id::Read)) => Self::Read,
-                Step::Call(Some(Id::TextSearch | Id::AstSearch)) => Self::Search,
-                Step::Call(Some(Id::Write | Id::Edit)) => Self::Write,
-                Step::Call(Some(Id::WebSearch | Id::WebFetch)) => Self::Web,
-                Step::Call(Some(Id::UseSkill)) => Self::Skill,
-                Step::Call(Some(Id::RepoMap | Id::DetectLanguages)) => Self::Tool,
+                StepSource::Shell | StepSource::Call(Some(Id::Bash | Id::Wait | Id::Stop)) => {
+                    Self::Run
+                }
+                StepSource::Call(None) => Self::Mcp,
+                StepSource::Call(Some(Id::Read)) => Self::Read,
+                StepSource::Call(Some(Id::TextSearch | Id::AstSearch)) => Self::Search,
+                StepSource::Call(Some(Id::Write | Id::Edit)) => Self::Write,
+                StepSource::Call(Some(Id::WebSearch | Id::WebFetch)) => Self::Web,
+                StepSource::Call(Some(Id::UseSkill)) => Self::Skill,
+                StepSource::Call(Some(Id::RepoMap | Id::DetectLanguages)) => Self::Tool,
             },
             NodeKind::Fold { .. } => Self::Fold,
             NodeKind::Waiting { .. } => Self::Waiting,
@@ -594,29 +592,30 @@ impl Kind {
             NodeKind::Nudge(_) => Self::Nudge,
             NodeKind::Setting(_) => Self::Setting,
             NodeKind::Unplaced(_) => Self::Unplaced,
-            NodeKind::End(Outcome::Done) => Self::Done,
-            NodeKind::End(Outcome::Failed) => Self::Failed,
-            NodeKind::End(Outcome::Cancelled) => Self::Stopped,
+            NodeKind::End(TurnStatus::Done) => Self::Done,
+            NodeKind::End(TurnStatus::Failed) => Self::Failed,
+            NodeKind::End(TurnStatus::Cancelled) => Self::Stopped,
             // A turn has its end only once it ended; one that has not reads
             // as one that did not finish.
-            NodeKind::End(Outcome::Incomplete | Outcome::Running) => Self::StoppedEarly,
+            NodeKind::End(TurnStatus::Incomplete | TurnStatus::Running) => Self::StoppedEarly,
         }
     }
 
     /// The glyph or the section whose shape this kind takes, the same
     /// meaning: `None` for a shape of the kind's own.
     #[must_use]
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub const fn owner(self) -> Option<Owner> {
-        use sections::Section as S;
+        use nav_sections::NavSection;
         match self {
-            Self::Request => Some(Owner::Page(Page::Settings(S::Defaults))),
+            Self::Request => Some(Owner::Page(PageIcon::Settings(NavSection::Defaults))),
             Self::Thinking => Some(Owner::Glyph(Glyph::Reasoning)),
             Self::Draft => Some(Owner::Glyph(Glyph::Retried)),
-            Self::Web => Some(Owner::Page(Page::Settings(S::WebSearch))),
-            Self::Mcp => Some(Owner::Page(Page::Settings(S::Mcp))),
-            Self::Skill => Some(Owner::Page(Page::Settings(S::Skills))),
-            Self::Tool => Some(Owner::Page(Page::Help(help::Section::Tools))),
+            Self::Web => Some(Owner::Page(PageIcon::Settings(NavSection::WebSearch))),
+            Self::Mcp => Some(Owner::Page(PageIcon::Settings(NavSection::Mcp))),
+            Self::Skill => Some(Owner::Page(PageIcon::Settings(NavSection::Skills))),
+            Self::Tool => Some(Owner::Page(PageIcon::Help(
+                help_sections::HelpSection::Tools,
+            ))),
             Self::Waiting => Some(Owner::Glyph(Glyph::Waiting)),
             Self::Done => Some(Owner::Glyph(Glyph::Done)),
             Self::Failed => Some(Owner::Glyph(Glyph::Failed)),
@@ -695,29 +694,26 @@ impl Kind {
 
     /// The colour the kind is painted in.
     #[must_use]
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    pub fn paint(self, t: &Tokens) -> Colour {
-        t.of(self.role())
+    pub fn paint(self, tokens: &Tokens) -> Colour {
+        tokens.of(self.role())
     }
 
     /// The fill of the kind's tile: its colour at a tile's tint, and your
     /// message's neutral `raised`.
     #[must_use]
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    pub fn tile(self, t: &Tokens) -> Colour {
+    pub fn tile(self, tokens: &Tokens) -> Colour {
         match self {
-            Self::You => t.raised,
-            _ => t.tile_fill(self.paint(t)),
+            Self::You => tokens.raised,
+            _ => tokens.tile_fill(self.paint(tokens)),
         }
     }
 
     /// The icon, 14 px, painted in the kind's colour.
     #[must_use]
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    pub fn icon(self, t: &Tokens) -> Icon {
+    pub fn icon(self, tokens: &Tokens) -> Icon {
         Icon::new(self.shape())
             .with_size(px(SIZE))
-            .text_color(self.paint(t))
+            .text_color(self.paint(tokens))
     }
 }
 
@@ -738,10 +734,9 @@ pub const RING_TICKS: u32 = 8;
 /// It turns with that tick, not with a frame callback of its own: that would
 /// draw the whole window at the display's rate for as long as the turn runs.
 #[must_use]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub fn ring(t: &Tokens, tick: u32) -> AnyElement {
+pub fn ring(tokens: &Tokens, tick: u32) -> AnyElement {
     Glyph::Running
-        .icon(t)
+        .icon(tokens)
         .transform(Transformation::rotate(percentage(
             (tick % RING_TICKS) as f32 / RING_TICKS as f32,
         )))
@@ -752,21 +747,20 @@ pub fn ring(t: &Tokens, tick: u32) -> AnyElement {
 /// folder is clean, `warn` while something is changed and not committed, and
 /// `ahead` once it is clean with commits not yet pushed.
 #[must_use]
-pub const fn git_role(standing: Standing) -> Role {
+pub const fn git_role(standing: WorktreeStanding) -> Role {
     match standing {
-        Standing::Clean => Role::Hint,
-        Standing::Dirty => Role::Warn,
-        Standing::Ahead => Role::Ahead,
+        WorktreeStanding::Clean => Role::Hint,
+        WorktreeStanding::Dirty => Role::Warn,
+        WorktreeStanding::Ahead => Role::Ahead,
     }
 }
 
 /// The git icon of a session's row: the branch shape, painted by where the
 /// folder stands ([`git_role`]).
 #[must_use]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub fn git(standing: Standing, t: &Tokens) -> AnyElement {
+pub fn git(standing: WorktreeStanding, tokens: &Tokens) -> AnyElement {
     Chrome::Branch
-        .painted(t.of(git_role(standing)))
+        .painted(tokens.of(git_role(standing)))
         .into_any_element()
 }
 
@@ -812,10 +806,9 @@ pub fn ring_arc(fraction: f32, centre: Point<Pixels>, radius: f32) -> Vec<Point<
 /// The meter's ring: a thin `hint` track, and `fraction` of it filled from
 /// the top, clockwise, `accent` or `warn` past the mark ([`meter_role`]).
 #[must_use]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub fn meter(t: &Tokens, fraction: f32, near_full: bool) -> AnyElement {
-    let track = t.of(Role::Hint);
-    let fill = t.of(meter_role(near_full));
+pub fn meter(tokens: &Tokens, fraction: f32, near_full: bool) -> AnyElement {
+    let track = tokens.of(Role::Hint);
+    let fill = tokens.of(meter_role(near_full));
     div()
         .id("meter-ring")
         .test_support()

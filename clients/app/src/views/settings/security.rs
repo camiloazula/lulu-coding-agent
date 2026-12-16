@@ -17,10 +17,10 @@ use std::sync::Arc;
 
 use agent::capability_rows::SettingFieldKind;
 use agent::commands::security::{
-    self, Kind as RowKind, Page, Place, KEYS_ROW, MODE_GROUP, MODE_ROW, SANDBOX_GROUP,
+    self, Page, Place, SecurityRowKind as RowKind, KEYS_ROW, MODE_GROUP, MODE_ROW, SANDBOX_GROUP,
 };
 use agent::config::KeyStore;
-use agent::present::{saved_as_default, Setting};
+use agent::present::{saved_as_default, SessionSetting};
 use agent::{Config, Registry};
 use capability_permission::{facts, Mode, PermissionConfigExt as _};
 use gpui_kit::component::{h_flex, v_flex};
@@ -31,17 +31,16 @@ use gpui_kit::{
 
 use super::kit::{self, Tone};
 use super::SettingsSheet;
-use crate::theme::{dimmed, Slot, Tokens, Type as _};
+use crate::theme::{dimmed, TextRole, Tokens, Type as _};
 
 /// A fact the page states: its name and what it is on the left, its value on
 /// the right. Plain, not a row the search names: it has no switch to find.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn fact(
     id: impl Into<ElementId>,
     label: &str,
     value: &str,
     description: &str,
-    t: &Tokens,
+    tokens: &Tokens,
 ) -> AnyElement {
     h_flex()
         .id(id)
@@ -54,11 +53,16 @@ fn fact(
                 .flex_1()
                 .min_w_0()
                 .gap(px(2.))
-                .child(div().text_color(t.text).strong().child(label.to_string()))
+                .child(
+                    div()
+                        .text_color(tokens.text)
+                        .strong()
+                        .child(label.to_string()),
+                )
                 .children((!description.is_empty()).then(|| {
                     div()
-                        .slot(Slot::Meta, t)
-                        .text_color(t.muted)
+                        .slot(TextRole::Meta, tokens)
+                        .text_color(tokens.muted)
                         .child(description.to_string())
                 })),
         )
@@ -66,7 +70,7 @@ fn fact(
             div()
                 .flex_none()
                 .max_w(px(380.))
-                .text_color(t.muted)
+                .text_color(tokens.muted)
                 .child(value.to_string()),
         )
         .into_any_element()
@@ -92,12 +96,12 @@ struct At {
 
 /// The page's own state.
 #[derive(Default)]
-pub(super) struct State {
+pub(super) struct SecurityPageState {
     /// The page, and what it was built from.
     page: Option<(Built, Rc<Page>)>,
 }
 
-impl State {
+impl SecurityPageState {
     /// Build the page again at the next draw.
     pub(super) fn forget(&mut self) {
         self.page = None;
@@ -108,21 +112,21 @@ impl SettingsSheet {
     /// The session in front: the mode it runs in now (its own choice, not the
     /// saved default) and the folder it works in. With none in front, the
     /// saved default mode and no folder.
-    fn security_at(&self, config: &Config, cx: &gpui_kit::App) -> At {
+    fn security_at(&self, cfg: &Config, cx: &gpui_kit::App) -> At {
         self.backend
             .workspace
             .as_ref()
             .and_then(gpui_kit::WeakEntity::upgrade)
             .map_or_else(
                 || At {
-                    mode: config.default_permission_mode(),
+                    mode: cfg.default_permission_mode(),
                     folder: None,
                 },
-                |ws| {
-                    let ws = ws.read(cx);
+                |session_view| {
+                    let session_view = session_view.read(cx);
                     At {
-                        mode: ws.facts.mode(),
-                        folder: Some(ws.folder().to_path_buf()),
+                        mode: session_view.facts.mode(),
+                        folder: Some(session_view.folder().to_path_buf()),
                     }
                 },
             )
@@ -132,7 +136,6 @@ impl SettingsSheet {
     /// changed (the config, the registry, the session's mode or folder, or a
     /// save forgot it) and kept until then: building it reads the disk (the
     /// protected places are resolved through the file system).
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn security_built(&mut self, cx: &gpui_kit::App) -> Rc<Page> {
         let shared = self.backend.saver.config_shared();
         let registry = self
@@ -143,7 +146,7 @@ impl SettingsSheet {
         let at = self.security_at(&shared, cx);
         if let Some((built, page)) = &self.security.page {
             let same_registry = match (&built.registry, &registry) {
-                (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+                (Some(was), Some(now)) => Arc::ptr_eq(was, now),
                 (None, None) => true,
                 _ => false,
             };
@@ -187,11 +190,11 @@ impl SettingsSheet {
             .as_ref()
             .and_then(gpui_kit::WeakEntity::upgrade);
         if let Some(front) = front {
-            front.update(cx, |ws, cx| ws.set_mode(mode, cx));
+            front.update(cx, |session_view, cx| session_view.set_mode(mode, cx));
             // The page says which mode is in force: draw it again.
             cx.notify();
         } else {
-            let message = saved_as_default(Setting::Mode, mode.as_str(), None);
+            let message = saved_as_default(SessionSetting::Mode, mode.as_str(), None);
             self.save_default(
                 Some(message),
                 move |cfg| cfg.set_permission_mode(mode.as_str()),
@@ -218,10 +221,9 @@ impl SettingsSheet {
     }
 
     #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn security_page(
         &mut self,
-        t: &Tokens,
+        tokens: &Tokens,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -232,16 +234,16 @@ impl SettingsSheet {
             // The sandbox's and the mode's rows are what the search finds, so
             // their headings are not; the other three are.
             body.push(if matches!(group.title, SANDBOX_GROUP | MODE_GROUP) {
-                kit::heading_plain(group.title, t)
+                kit::heading_plain(group.title, tokens)
             } else {
-                kit::heading(group.title, t).into_any_element()
+                kit::heading(group.title, tokens).into_any_element()
             });
             if let Some(note) = &group.note {
                 body.push(kit::note(
                     ("security-note", at),
                     note.clone(),
                     Tone::Muted,
-                    t,
+                    tokens,
                 ));
             }
             let mut listed = Vec::new();
@@ -260,10 +262,10 @@ impl SettingsSheet {
                                         (ElementId::from("setting-switch"), row.id.clone()),
                                         *on,
                                         &row.label,
-                                        t,
+                                        tokens,
                                     ),
                                     Some(&row.description),
-                                    t,
+                                    tokens,
                                 ))
                                 .into_any_element(),
                         );
@@ -277,13 +279,13 @@ impl SettingsSheet {
                                 (ElementId::from("setting-switch"), row.id.clone()),
                                 *on,
                                 &row.label,
-                                t,
+                                tokens,
                                 SettingsSheet::on_switch(cx, move |settings, _, cx| {
                                     settings.flip_setting(&id, cx);
                                 }),
                             ),
                             Some(&row.description),
-                            t,
+                            tokens,
                         ));
                     }
                     RowKind::Setting(SettingFieldKind::Text { stored, default }) => {
@@ -308,10 +310,10 @@ impl SettingsSheet {
                                             &state,
                                             input_id,
                                             row.label.clone(),
-                                            t,
+                                            tokens,
                                         ),
                                         hint,
-                                        t,
+                                        tokens,
                                     ))
                                     .into_any_element(),
                             );
@@ -320,9 +322,9 @@ impl SettingsSheet {
                         listed.push(kit::field(
                             ElementId::from(row.id.clone()),
                             &row.label,
-                            kit::input_box_keyed(&state, input_id, row.label.clone(), t),
+                            kit::input_box_keyed(&state, input_id, row.label.clone(), tokens),
                             hint,
-                            t,
+                            tokens,
                         ));
                     }
                     // No sandbox setting is a secret.
@@ -337,7 +339,7 @@ impl SettingsSheet {
                             &row.label,
                             &row.description,
                             *chosen,
-                            t,
+                            tokens,
                             cx.listener(move |settings, _, _, cx| {
                                 settings.choose_key_store(store, cx);
                             }),
@@ -353,7 +355,7 @@ impl SettingsSheet {
                             &row.label,
                             &row.description,
                             *chosen,
-                            t,
+                            tokens,
                             cx.listener(move |settings, _, _, cx| {
                                 settings.choose_mode(choice, cx);
                             }),
@@ -365,13 +367,13 @@ impl SettingsSheet {
                             &row.label,
                             value,
                             &row.description,
-                            t,
+                            tokens,
                         ));
                     }
                 }
             }
             if !listed.is_empty() {
-                body.push(kit::rows(listed, t));
+                body.push(kit::rows(listed, tokens));
             }
             // What the dimmed rows above wait for (`DORMANT_NOTE`).
             if let Some(footnote) = group.footnote {
@@ -379,10 +381,10 @@ impl SettingsSheet {
                     ("security-footnote", at),
                     footnote,
                     Tone::Muted,
-                    t,
+                    tokens,
                 ));
             }
         }
-        kit::page(&self.scroll, "security", "Security", body, t)
+        kit::page(&self.scroll, "security", "Security", body, tokens)
     }
 }

@@ -1,6 +1,5 @@
 //! The compactors: the transcript a summary reads, a hung call's fallback, redaction.
 
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 use crate::compact::render_transcript;
 use capabilities_core::RecoverPoisonedLock;
@@ -26,32 +25,32 @@ fn render_for_summary(messages: &[Message]) -> String {
 
 #[test]
 fn render_transcript_strips_system_messages() {
-    let msgs = vec![
+    let messages = vec![
         Message::system("system instructions"),
         Message::user("hello"),
         Message::assistant_text("hi"),
     ];
-    let t = render_for_summary(&msgs);
-    assert!(!t.contains("system instructions"));
-    assert!(t.contains("USER: hello"));
-    assert!(t.contains("ASSISTANT: hi"));
+    let rendered = render_for_summary(&messages);
+    assert!(!rendered.contains("system instructions"));
+    assert!(rendered.contains("USER: hello"));
+    assert!(rendered.contains("ASSISTANT: hi"));
 }
 
 #[test]
 fn render_transcript_truncates_long_tool_results() {
     let huge = "x".repeat(5000);
-    let msg = Message::new(
+    let message = Message::new(
         Role::Assistant,
         vec![Part::ToolResult {
             call_id: "c1".into(),
             content: huge.into(),
         }],
     );
-    let t = render_for_summary(&[msg]);
-    assert!(t.contains("TOOL[c1]"));
-    assert!(t.ends_with('…'));
+    let rendered = render_for_summary(&[message]);
+    assert!(rendered.contains("TOOL[c1]"));
+    assert!(rendered.ends_with('…'));
     // 1200 chars + ellipsis + "TOOL[c1] → " prefix
-    assert!(t.len() < 1500);
+    assert!(rendered.len() < 1500);
 }
 
 struct RecordingSummaryModel {
@@ -64,8 +63,8 @@ impl Model for RecordingSummaryModel {
         "summary-mock"
     }
 
-    async fn complete(&self, req: CompletionRequest) -> Result<CompletionResponse, ModelError> {
-        self.requests.lock().recover_poisoned().push(req);
+    async fn complete(&self, request: CompletionRequest) -> Result<CompletionResponse, ModelError> {
+        self.requests.lock().recover_poisoned().push(request);
         Ok(CompletionResponse {
             message: Message::assistant_text("Short safe summary."),
             usage: Usage::default(),
@@ -73,7 +72,7 @@ impl Model for RecordingSummaryModel {
         })
     }
 
-    fn stream(&self, _req: CompletionRequest) -> model::BoxStream {
+    fn stream(&self, _request: CompletionRequest) -> model::BoxStream {
         Box::pin(futures::stream::empty())
     }
 }
@@ -87,11 +86,14 @@ impl Model for HungModel {
         "hung-mock"
     }
 
-    async fn complete(&self, _req: CompletionRequest) -> Result<CompletionResponse, ModelError> {
+    async fn complete(
+        &self,
+        _request: CompletionRequest,
+    ) -> Result<CompletionResponse, ModelError> {
         std::future::pending().await
     }
 
-    fn stream(&self, _req: CompletionRequest) -> model::BoxStream {
+    fn stream(&self, _request: CompletionRequest) -> model::BoxStream {
         Box::pin(futures::stream::empty())
     }
 

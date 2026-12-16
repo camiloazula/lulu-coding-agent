@@ -1,6 +1,5 @@
 //! The thinking control each cloud lists per model, and how it is remembered.
 
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 use serde_json::json;
 
@@ -23,7 +22,7 @@ fn entry<'a>(list: &'a Value, id: &str) -> &'a Value {
         .unwrap_or_else(|| panic!("{id} is not in the recorded list"))
 }
 
-use Fact::{Documented as D, Unknown as U};
+use Fact::{Documented, Unknown};
 
 /// An Ollama version that publishes the `thinking` field (the local one).
 const NEW: &str = "0.40.18";
@@ -37,10 +36,10 @@ fn anthropic_lists_thinking_per_model() {
     assert_eq!(
         anthropic_thinking(entry(&list, "claude-opus-5-5")),
         Some(ThinkingControl {
-            off: D(false),
-            cap: D(false),
-            effort: D(true),
-            toggle: D(false),
+            off: Documented(false),
+            token_limit: Documented(false),
+            effort: Documented(true),
+            toggle: Documented(false),
         })
     );
     // Sonnet 4.6 lists both `enabled` and an effort control: it keeps its
@@ -49,20 +48,20 @@ fn anthropic_lists_thinking_per_model() {
     assert_eq!(
         sonnet,
         ThinkingControl {
-            off: D(true),
-            cap: D(false),
-            effort: D(true),
-            toggle: D(true),
+            off: Documented(true),
+            token_limit: Documented(false),
+            effort: Documented(true),
+            toggle: Documented(true),
         }
     );
     let haiku = anthropic_thinking(entry(&list, "claude-haiku-4-5-20251001")).expect("listed");
     assert_eq!(
         haiku,
         ThinkingControl {
-            off: D(true),
-            cap: D(true),
-            effort: D(false),
-            toggle: D(true),
+            off: Documented(true),
+            token_limit: Documented(true),
+            effort: Documented(false),
+            toggle: Documented(true),
         }
     );
     assert!(haiku.has_off_switch());
@@ -88,7 +87,10 @@ fn an_anthropic_entry_that_lists_nothing_is_unknown() {
         "capabilities": { "thinking": { "supported": false } }
     });
     let control = anthropic_thinking(&none).expect("a thinking object");
-    assert_eq!((control.off, control.cap), (D(false), D(false)));
+    assert_eq!(
+        (control.off, control.token_limit),
+        (Documented(false), Documented(false))
+    );
     assert!(!control.has_off_switch());
 }
 
@@ -103,15 +105,18 @@ fn openrouter_lists_reasoning_per_model() {
     assert_eq!(
         optional,
         ThinkingControl {
-            off: D(true),
-            cap: U,
-            effort: D(true),
-            toggle: D(true),
+            off: Documented(true),
+            token_limit: Unknown,
+            effort: Documented(true),
+            toggle: Documented(true),
         }
     );
     assert!(optional.has_off_switch());
     let mandatory = openrouter_thinking(entry(&list, "deepseek/deepseek-r1")).expect("mandatory");
-    assert_eq!((mandatory.off, mandatory.toggle), (D(false), D(false)));
+    assert_eq!(
+        (mandatory.off, mandatory.toggle),
+        (Documented(false), Documented(false))
+    );
     assert!(!mandatory.has_off_switch());
     assert_eq!(openrouter_thinking(entry(&list, "openai/gpt-4")), None);
 }
@@ -122,10 +127,10 @@ fn openrouter_lists_reasoning_per_model() {
 #[test]
 fn ollama_lists_thinking_per_model() {
     let control = |off, effort| ThinkingControl {
-        off: D(off),
-        cap: U,
-        effort: D(effort),
-        toggle: D(off),
+        off: Documented(off),
+        token_limit: Unknown,
+        effort: Documented(effort),
+        toggle: Documented(off),
     };
     let read = |name: &str| ollama_thinking(&json(&format!("ollama/{name}.json")), Some(NEW));
     assert_eq!(
@@ -143,10 +148,10 @@ fn ollama_lists_thinking_per_model() {
     assert_eq!(
         read("api-show-thinking-capability-only"),
         Some(ThinkingControl {
-            off: D(true),
-            cap: U,
-            effort: D(true),
-            toggle: D(true),
+            off: Documented(true),
+            token_limit: Unknown,
+            effort: Documented(true),
+            toggle: Documented(true),
         })
     );
     let values =
@@ -165,9 +170,14 @@ fn ollama_lists_thinking_per_model() {
         ollama_thinking(&json!({"thinking": {"default": true}}), Some(NEW)),
         None
     );
-    assert!(read("api-show-thinking-boolean").is_some_and(|c| c.has_off_switch()));
-    assert!(read("api-show-thinking-levels").is_some_and(|c| !c.has_off_switch()));
-    assert!(read("api-show-thinking-capability-only").is_some_and(|c| c.has_off_switch()));
+    assert!(
+        read("api-show-thinking-boolean").is_some_and(|read_control| read_control.has_off_switch())
+    );
+    assert!(
+        read("api-show-thinking-levels").is_some_and(|read_control| !read_control.has_off_switch())
+    );
+    assert!(read("api-show-thinking-capability-only")
+        .is_some_and(|read_control| read_control.has_off_switch()));
 }
 
 /// A missing `thinking` object is a signal only from an Ollama that has
@@ -187,7 +197,7 @@ fn a_missing_thinking_object_needs_a_server_that_publishes_it() {
         " 0.40.18 ",
     ] {
         assert!(
-            read(Some(version)).is_some_and(|c| c.has_off_switch()),
+            read(Some(version)).is_some_and(|control| control.has_off_switch()),
             "{version}"
         );
     }
@@ -222,11 +232,13 @@ fn the_thinking_object_wins_over_the_capability() {
         }
         ollama_thinking(&body, Some(NEW))
     };
-    let switch = |control: Option<ThinkingControl>| control.map(|c| c.has_off_switch());
+    let switch = |control: Option<ThinkingControl>| {
+        control.map(|listed_control| listed_control.has_off_switch())
+    };
     let levels = json!({"values": ["low", "medium", "high"], "default": "medium"});
     let control = show(levels, &capabilities).expect("levels");
     assert!(!control.has_off_switch());
-    assert_eq!(control.effort, D(true));
+    assert_eq!(control.effort, Documented(true));
     for values in [json!({"values": [true]}), json!({"values": [false]})] {
         assert_eq!(switch(show(values, &capabilities)), Some(false));
     }
@@ -276,7 +288,7 @@ fn ollama_remembers_and_forgets_per_model() {
         &show("api-show-thinking-boolean"),
         Some(NEW),
     );
-    assert!(read("m").is_some_and(|c| c.has_off_switch()));
+    assert!(read("m").is_some_and(|control| control.has_off_switch()));
     assert_eq!(read("other"), None);
     remember_ollama(
         BackendProtocol::OpenAi,
@@ -285,7 +297,8 @@ fn ollama_remembers_and_forgets_per_model() {
         &show("api-show-thinking-levels"),
         Some(NEW),
     );
-    assert!(read("m").is_some_and(|c| !c.has_off_switch() && c.effort == D(true)));
+    assert!(read("m")
+        .is_some_and(|control| !control.has_off_switch() && control.effort == Documented(true)));
     remember_ollama(
         BackendProtocol::OpenAi,
         endpoint,
@@ -293,7 +306,7 @@ fn ollama_remembers_and_forgets_per_model() {
         &show("api-show-thinking-capability-only"),
         Some(NEW),
     );
-    assert!(read("m").is_some_and(|c| c.has_off_switch()));
+    assert!(read("m").is_some_and(|control| control.has_off_switch()));
     remember_ollama(
         BackendProtocol::OpenAi,
         endpoint,
@@ -302,7 +315,7 @@ fn ollama_remembers_and_forgets_per_model() {
         Some(NEW),
     );
     assert!(
-        read("m").is_some_and(|c| !c.has_off_switch()),
+        read("m").is_some_and(|control| !control.has_off_switch()),
         "an object replaces what the capability alone kept"
     );
     remember_ollama(
@@ -344,14 +357,21 @@ fn an_unread_version_keeps_what_was_kept() {
         remember_ollama(BackendProtocol::OpenAi, endpoint, "m", &show(name), version);
     };
     remember("api-show-thinking-capability-only", Some(NEW));
-    assert!(read("m").is_some_and(|c| c.has_off_switch()));
+    assert!(read("m").is_some_and(|control| control.has_off_switch()));
     remember("api-show-thinking-capability-only", None);
-    assert!(read("m").is_some_and(|c| c.has_off_switch()), "kept");
+    assert!(
+        read("m").is_some_and(|control| control.has_off_switch()),
+        "kept"
+    );
     remember("api-show", None);
-    assert!(read("m").is_some_and(|c| c.has_off_switch()), "kept");
+    assert!(
+        read("m").is_some_and(|control| control.has_off_switch()),
+        "kept"
+    );
     remember("api-show-thinking-levels", None);
     assert!(
-        read("m").is_some_and(|c| !c.has_off_switch() && c.effort == D(true)),
+        read("m")
+            .is_some_and(|control| !control.has_off_switch() && control.effort == Documented(true)),
         "an object replaces it"
     );
     remember("api-show-thinking-capability-only", Some(NEW));
@@ -394,8 +414,8 @@ fn a_list_is_remembered_per_endpoint_and_model() {
             model,
         )
     };
-    assert!(read("claude-haiku-4-5-20251001").is_some_and(|c| c.has_off_switch()));
-    assert!(read("claude-opus-5-5").is_some_and(|c| !c.has_off_switch()));
+    assert!(read("claude-haiku-4-5-20251001").is_some_and(|control| control.has_off_switch()));
+    assert!(read("claude-opus-5-5").is_some_and(|control| !control.has_off_switch()));
     assert_eq!(read("claude-unlisted"), None);
     assert_eq!(
         listed(

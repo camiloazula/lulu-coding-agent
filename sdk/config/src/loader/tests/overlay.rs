@@ -66,10 +66,14 @@ fn overlay_field_merges_same_model_settings() {
         },
     );
     let merged = merge(base, overlay);
-    let s = merged.model_settings(&"openai:a".parse().unwrap());
-    assert_eq!(s.top_p, Some(0.9), "overlay field applied");
-    assert_eq!(s.temperature, Some(0.5), "base temperature preserved");
-    assert_eq!(s.max_tokens, Some(100), "base max_tokens preserved");
+    let settings = merged.model_settings(&"openai:a".parse().unwrap());
+    assert_eq!(settings.top_p, Some(0.9), "overlay field applied");
+    assert_eq!(
+        settings.temperature,
+        Some(0.5),
+        "base temperature preserved"
+    );
+    assert_eq!(settings.max_tokens, Some(100), "base max_tokens preserved");
 }
 
 #[test]
@@ -97,7 +101,7 @@ fn overlay_capability_configurations_merge_by_key() {
 fn a_project_overlay_cannot_set_telemetry_and_keeps_the_global_values() {
     // Where spans and prompts are exported is the user's alone. A
     // project overlay that sets telemetry changes none of it, and so
-    // are its logger settings (#287).
+    // are its logger settings.
     let base = Config {
         telemetry: crate::schema::TelemetrySettings {
             enabled: Some(true),
@@ -114,7 +118,7 @@ fn a_project_overlay_cannot_set_telemetry_and_keeps_the_global_values() {
         ..Default::default()
     };
     // The project sets every telemetry key, and a logger one beside them (ignored
-    // too, since #287).
+    // too).
     let overlay = Config {
         telemetry: crate::schema::TelemetrySettings {
             enabled: Some(false),
@@ -133,7 +137,7 @@ fn a_project_overlay_cannot_set_telemetry_and_keeps_the_global_values() {
     assert!(!merged.telemetry.capture_payloads());
     assert_eq!(merged.telemetry.endpoint(), "https://otlp.example");
     assert_eq!(merged.telemetry.experiment_id(), "exp-42");
-    // The logger is the user's too (#287): the project's level changes nothing.
+    // The logger is the user's too: the project's level changes nothing.
     assert_eq!(merged.logger.level(), "debug");
     assert_eq!(merged.logger.retention_days(), 30);
     assert!(merged.logger.capture_raw_streams());
@@ -280,7 +284,7 @@ fn reasserted_default_value_overrides_other_layer() {
     );
 
     // logger.level defaults to "info"; a base says "debug", the user's own file
-    // (a project's logger is ignored, #287) re-asserts the default "info".
+    // (a project's logger is ignored) re-asserts the default "info".
     let base = Config {
         logger: crate::schema::LoggerSettings {
             level: Some("debug".into()),
@@ -441,8 +445,8 @@ fn repeated_saves_do_not_grow_instructions() {
             "derived text written to global"
         );
         let len = raw.len();
-        if let Some(p) = prev_len {
-            assert_eq!(p, len, "global config grew across saves");
+        if let Some(earlier_len) = prev_len {
+            assert_eq!(earlier_len, len, "global config grew across saves");
         }
         prev_len = Some(len);
     }

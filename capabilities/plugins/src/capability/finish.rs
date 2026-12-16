@@ -7,7 +7,7 @@ use capabilities_core::plugin_wire::{
 };
 use capabilities_core::{CapabilityContext, FinishHooks, OutputVerdict};
 
-use crate::runner::{run_hook, Outcome};
+use crate::runner::{run_hook, HookOutcome};
 
 use super::tool_hooks::clean_reason;
 use super::PluginsCapability;
@@ -30,7 +30,7 @@ impl FinishHooks for PluginsCapability {
                 ctx.run.hook_status.as_ref(),
             );
             // A failed hook is `Accept`, the in-tree fail-safe.
-            if let Outcome::Reply(reply) =
+            if let HookOutcome::Reply(reply) =
                 run_hook::<BeforeFinishReply>(&run, HookPoint::BeforeFinish, spec, input).await
             {
                 if let OutputVerdict::Retry(feedback) = reply.into_verdict() {
@@ -52,7 +52,7 @@ impl FinishHooks for PluginsCapability {
             };
             let run = self.run_context(active, &ctx.session.id);
             let _word = Self::word(active, HookPoint::AfterFinish, ctx.run.hook_status.as_ref());
-            if let Outcome::Reply(reply) =
+            if let HookOutcome::Reply(reply) =
                 run_hook::<AfterFinishReply>(&run, HookPoint::AfterFinish, spec, input).await
             {
                 reply.apply(answer);

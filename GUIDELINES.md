@@ -48,9 +48,6 @@ and submit a change is in [CONTRIBUTING.md](CONTRIBUTING.md).
 - **A capability with hooks or resources stays in-tree**; one that is only
   tools may leave as a first-party plugin behind lulu's egress proxy.
   [Architecture](docs/design/architecture.md#the-crates)
-- **One word, one meaning.** A new word that names something already named
-  uses that name; a word used for something else gets a glossary entry or a
-  new word. [Glossary](docs/glossary.md)
 
 ### Behaviour
 
@@ -142,6 +139,41 @@ and submit a change is in [CONTRIBUTING.md](CONTRIBUTING.md).
   [its spec](docs/design/app.md) and its screenshot references; a change to
   what ACP sends updates [acp.md](docs/design/acp.md).
 
+### Names
+
+Eight rules, one line each; the limits a machine holds are spelled out under
+[Code standard](#code-standard).
+
+- **One word, one meaning.** A new word that names something already named
+  uses that name; a word is not given a second meaning: the glossary's list
+  of words used twice only shrinks, and a sibling module is not another's
+  plural or synonym *(ratchet: `word-collision`, `glossary-type`,
+  `sibling-names`)*. The `code_standard` test also fails when the glossary
+  cites a path that is gone or an item its file does not declare; review
+  adds a pair of synonyms when it finds one. [Glossary](docs/glossary.md)
+- **A type name and a file name are unique in their package**
+  *(ratchet: `duplicate-type-name`, `duplicate-file-name`, no row left)*.
+- **No history in a name or a comment**: no ticket, audit or rule number; a
+  comment says what the code guards against *(ratchet: `ticket-number`,
+  `audit-tag`, `rule-number`, no row left)*.
+- **A capability's type is named from its id**: `<slot>-<impl>` filling that
+  slot is `<Impl><Slot>` (`io-local` is `LocalIo`, `web-fetch-direct` is
+  `DirectWebFetch`), any other id is `<Id>Capability`; the type follows the
+  id, which config files name. A test enforces it
+  (`clients/cli/tests/architecture/capability_names.rs`).
+- **A name says what the thing is or does**, with no vague verb or suffix
+  *(ratchet: `vague-name`)*; a name outside its lists is review's.
+- **A name is written in full words** *(clippy: `min_ident_chars`,
+  `many_single_char_names`, `disallowed_names`; ratchet: `short-name`)*;
+  that a full word is the right one is review's.
+- **A `bool` parameter is a named type**: at most three per function, and a
+  call passes at most one bare `true` or `false` *(clippy:
+  `fn_params_excessive_bools`; ratchet: `bool-literals`)*; one `bool`
+  parameter is review's.
+- **The same thing has the same name everywhere**: a parameter of a type of
+  `PARAM_WORDS` is named the type's word *(ratchet: `param-name`)*; other
+  types, locals and fields are review's.
+
 ## Code standard
 
 - **What clippy cannot check is a ratchet**: the `code_standard` test
@@ -174,11 +206,29 @@ and submit a change is in [CONTRIBUTING.md](CONTRIBUTING.md).
   become a named struct.
 - **A function takes at most 3 `bool` parameters**
   (`clippy::fn_params_excessive_bools`, clippy's default limit): a choice is an
-  enum.
+  enum. A call passes at most one bare `true` or `false` (also after a
+  turbofish): two say nothing at the call site, so the callee takes a named value *(ratchet:
+  `bool-literals`, tests included)*. One `bool` parameter is review's: named
+  for what `true` means, or an enum when the call does not say.
 - **No one-letter names but `i`, `j`, `n`, `x` and `y`**
   (`clippy::min_ident_chars`, `allowed-idents-below-min-chars` in
   `clippy.toml`), and at most 4 one-letter bindings in a scope
   (`clippy::many_single_char_names`).
+- **A name is written in full words**: no short form of the list
+  `disallowed-names` in `clippy.toml` (`ws`, `cap`, `fx`, `sid`, `req`,
+  `msg`, `cmd`, `opts` and more) as a binding, parameter, field or use, raw
+  (`r#ws`) too, tests included; a field or method after `.` and a name after
+  `::` are another's and not read (`clippy::disallowed_names` for a binding,
+  *ratchet: `short-name`* for every use). The code keeps its own
+  short words: `cfg`, `ctx`, `cx`, `tx`, `rx`, `id`, `io`, `fs`, `ui`, `os`,
+  `op`, `at`, `ch`, `buf`, `tmp`, `pid`, `env`, `dir`, `args`, `def`, `src`,
+  `len`, `fmt`, and the geometry pairs (`dx`, `dy`, `sx`, `sy`).
+- **The same thing has the same name everywhere**: a parameter of a type of
+  `PARAM_WORDS` (in `clients/cli/tests/code_standard/names.rs`), also through
+  the file's type alias and in a closure that writes its type, is named the
+  type's word or ends in `_<word>` (`session_view: &SessionView`,
+  `left_session_view`, `cfg: Arc<Config>`), tests included; a type joins the
+  table when review finds it under a second name *(ratchet: `param-name`)*.
 - **Imports are named, not globbed** (`clippy::wildcard_imports`);
   `use super::*` in a test module is fine.
 - **A file is at most 800 lines, tests included** *(ratchet: `long-file`,
@@ -190,6 +240,23 @@ and submit a change is in [CONTRIBUTING.md](CONTRIBUTING.md).
   body; one in a macro's body is not read, and a module the scan cannot read
   fails it.
 - **A struct has at most 20 named fields** *(ratchet: `wide-struct`)*.
+- **A module has at most 20 child modules**: past that, its children are
+  grouped by subject, each group a folder with a map file *(ratchet:
+  `wide-module`, production code, a `#[cfg(test)]` module not counted)*.
+- **Two sibling modules do not share a meaning**: not a word and its plural
+  (`popover`, `popovers`), nor two words of one group of synonyms
+  (`ending`, `finish`; the groups are `SYNONYMS` in
+  `clients/cli/tests/code_standard/names.rs`, and review adds a pair when it
+  finds one) *(ratchet: `sibling-names`, production code)*.
+- **A name says what the thing is or does**: no module named `utils`,
+  `helpers`, `common`, `support`, `types`, `manager` or `handlers`; no type
+  ending `Manager`, `Helper`, `Info`, `Handler`, `Wrapper` or `Impl`, nor one
+  named `Base`; no function named `handle`, `process`, `execute`, `go` or
+  `work`, beginning `handle_`, `do_` or `run_with_`, or ending `_inner`, `_impl`,
+  `_helper` or `_2` (the lists are in
+  `clients/cli/tests/code_standard/names.rs`). `*Data` is fine: a tool's
+  result type says which. A test's name is a sentence and is not read
+  *(ratchet: `vague-name`, production code)*.
 - **A type's inherent `impl` lives in the file that declares it, or in the
   file that declares one of its parts**: a file that wants behaviour on
   another type declares a smaller type of its own (a struct with named
@@ -200,9 +267,14 @@ and submit a change is in [CONTRIBUTING.md](CONTRIBUTING.md).
 - **File names and type names are unique within a package**, apart from
   `mod.rs`, `lib.rs`, `main.rs`, `tests.rs` and `build.rs` *(ratchet:
   `duplicate-file-name`, `duplicate-type-name`, production code)*.
-- **No audit or rule numbers in the code**: no audit tag (a severity letter
-  and a number in brackets) and no rule number in a name (`r11_feedback`,
-  `mod r12`, `r12.rs`) *(ratchet: `audit-tag`, `rule-number`)*.
+- **No audit, rule or ticket numbers in the code**: no audit tag (a severity
+  letter and a number in brackets, or `(Fix A)`), no rule number in a name
+  (`r11_feedback`, `mod r12`, `r12.rs`) or as a word in a comment (`R11`),
+  and no ticket number in a comment (`#388`; a code span quotes what the code
+  shows, `[Image #10]`, and is not read): a comment says what the code
+  guards against, and the history is `git log`'s *(ratchet: `audit-tag`,
+  `rule-number`, `ticket-number`)*. A doc's section number (`§9.12`) points
+  into the repository and stays.
 - **No `Result<_, String>` in a signature visible beyond its module** (`pub`,
   `pub(crate)`, `pub(super)`, a visible trait's methods), whether returned or
   in a parameter: callers match an error's variants, not its prose

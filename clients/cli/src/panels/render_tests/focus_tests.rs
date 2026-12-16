@@ -19,7 +19,7 @@ const WIDTH: u16 = 100;
 fn themes() -> [Theme; 2] {
     [
         Theme::default(),
-        Theme::new(Mode::Light, Depth::TrueColor, DiffPalette::Standard),
+        Theme::new(Background::Light, Depth::TrueColor, DiffPalette::Standard),
     ]
 }
 
@@ -96,7 +96,7 @@ fn in_the_list(buffer: &Buffer, cursor: Option<ratatui::layout::Position>) -> bo
 }
 
 fn press(app: &mut App, code: KeyCode) {
-    crate::events::keys::handle_key(app, KeyEvent::from(code));
+    crate::events::key_events::press_key(app, KeyEvent::from(code));
 }
 
 /// Nothing open: the input has the keyboard, its border `hint`, the caret

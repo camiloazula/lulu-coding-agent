@@ -70,8 +70,9 @@ fn a_withheld_key_is_not_handed_to_the_saved_route_either() {
         .is_none());
 }
 
-fn held(cfg: &Config, name: &ProviderName) -> Option<String> {
-    cfg.api_key(name).map(|key| key.expose_secret().to_string())
+fn held(cfg: &Config, provider: &ProviderName) -> Option<String> {
+    cfg.api_key(provider)
+        .map(|key| key.expose_secret().to_string())
 }
 
 #[test]

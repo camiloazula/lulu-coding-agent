@@ -51,7 +51,7 @@ pub(crate) struct Server<'a> {
 
 impl<'a> Server<'a> {
     pub(crate) fn new(
-        provider: BackendProtocol,
+        protocol: BackendProtocol,
         base_url: &str,
         api_key: Option<&'a SecretString>,
     ) -> Self {
@@ -62,7 +62,7 @@ impl<'a> Server<'a> {
             .to_string();
         Self {
             root,
-            provider,
+            provider: protocol,
             api_key,
             client: crate::http::build_client(),
             log: None,
@@ -286,19 +286,19 @@ impl<'a> Server<'a> {
 /// Apply protocol authentication consistently. An absent or empty key sends
 /// no credential; Anthropic's version header is protocol metadata, not auth.
 pub(crate) fn authorize(
-    provider: BackendProtocol,
+    protocol: BackendProtocol,
     request: reqwest::RequestBuilder,
     api_key: Option<&SecretString>,
 ) -> reqwest::RequestBuilder {
     let request = match (
-        provider,
+        protocol,
         api_key.filter(|key| !key.expose_secret().is_empty()),
     ) {
         (BackendProtocol::Anthropic, Some(key)) => request.header("x-api-key", key.expose_secret()),
         (BackendProtocol::OpenAi, Some(key)) => request.bearer_auth(key.expose_secret()),
         (_, None) => request,
     };
-    match provider {
+    match protocol {
         BackendProtocol::Anthropic => request.header("anthropic-version", "2023-06-01"),
         BackendProtocol::OpenAi => request,
     }
@@ -507,12 +507,11 @@ async fn anthropic_list(server: &Server<'_>, model: &str) -> Option<Value> {
 /// answer is wrapped as a one-entry list under the id that was asked for, so the
 /// readers that match by id find it. `None` when the id is not a plain model id
 /// (it goes into a URL path), the request fails, or the answer is not a model.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn anthropic_one(server: &Server<'_>, model: &str) -> Option<Value> {
     let plain = !model.is_empty()
         && model
             .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'));
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.'));
     if !plain {
         return None;
     }
@@ -541,13 +540,12 @@ pub(crate) fn served_limits(models: &Value, model: &str) -> Option<ModelLimits> 
 /// `SGLang`'s scheduler rejects a prompt over `max_req_input_len` (from
 /// `/server_info`), below the window when the KV pool is smaller: that is
 /// the prompt limit then.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) fn sglang_limits(limits: ModelLimits, server_info: Option<&Value>) -> ModelLimits {
     let input = server_info
         .and_then(|info| info.get("max_req_input_len"))
         .and_then(Value::as_u64)
         .and_then(|tokens| usize::try_from(tokens).ok())
-        .filter(|tokens| *tokens > 0 && limits.window.is_some_and(|w| *tokens < w.tokens))
+        .filter(|tokens| *tokens > 0 && limits.window.is_some_and(|window| *tokens < window.tokens))
         .map(|tokens| model::Limit::new(tokens, LimitSource::Engine));
     ModelLimits {
         input: input.or(limits.input),
@@ -671,10 +669,10 @@ const MESSAGES_COUNT: CountEndpoint = CountEndpoint {
 };
 
 /// The endpoint, under the server's root, that counts a whole request in
-/// `provider`'s protocol, if `engine` has one. `OpenRouter` has none that is
+/// `protocol`, if `engine` has one. `OpenRouter` has none that is
 /// exact; the `OpenAI` cloud's counts the Responses shape only.
-pub(crate) fn count_endpoint(engine: Engine, provider: BackendProtocol) -> Option<CountEndpoint> {
-    match (engine, provider) {
+pub(crate) fn count_endpoint(engine: Engine, protocol: BackendProtocol) -> Option<CountEndpoint> {
+    match (engine, protocol) {
         (
             Engine::Omlx
             | Engine::LlamaCpp

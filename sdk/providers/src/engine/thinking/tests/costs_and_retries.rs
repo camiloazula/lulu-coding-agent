@@ -17,13 +17,13 @@ fn splash_keeps_its_effort_over_both_protocols() {
     }
 }
 
-/// oMLX reports the cached prefix over Chat Completions only (#366): its
+/// oMLX reports the cached prefix over Chat Completions only: its
 /// cost row is `Measured(true)` there and `Measured(false)` over Messages,
 /// where the prompt count still includes the cache. Every path that
 /// returns a profile for a protocol agrees.
 #[test]
 fn omlx_reports_the_cache_over_chat_completions_only() {
-    use model::Fact::Measured as M;
+    use model::Fact::Measured;
     let endpoint = "http://omlx-cost.test/v1";
     for (protocol, reports) in [
         (BackendProtocol::OpenAi, true),
@@ -35,12 +35,12 @@ fn omlx_reports_the_cache_over_chat_completions_only() {
         ] {
             assert_eq!(
                 profile.cost.reports_cached_tokens,
-                M(reports),
+                Measured(reports),
                 "{protocol:?}"
             );
             assert_eq!(
                 profile.cost.prompt_count_includes_cache,
-                M(true),
+                Measured(true),
                 "{protocol:?}"
             );
         }
@@ -48,7 +48,7 @@ fn omlx_reports_the_cache_over_chat_completions_only() {
     // The engine's own row is the Chat Completions one.
     assert_eq!(
         engine_profile(Engine::Omlx).cost.reports_cached_tokens,
-        M(true)
+        Measured(true)
     );
 }
 
@@ -75,7 +75,7 @@ fn every_other_engines_cost_is_the_same_over_both_apis() {
     }
 }
 
-/// The profile agrees with what the live oMLX replies carry (#366): the
+/// The profile agrees with what the live oMLX replies carry: the
 /// Messages fixture reports `cache_read_input_tokens: 0` although the
 /// cache is hit, and the Chat Completions one reports the cached prefix.
 #[test]

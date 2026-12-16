@@ -7,8 +7,6 @@
     clippy::panic,
     reason = "a test that waited in vain says what it waited for"
 )]
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use crate::Settle as _;
 use std::path::Path;
 use std::sync::Arc;
@@ -17,15 +15,15 @@ use agent::config::schema::ProviderConfig;
 use agent::config_writer::ConfigWriter;
 use agent::credentials::{KeyRefusal, MemoryStore, SecretString};
 use agent::model::{Engine, EngineChoice};
-use agent::provider_ops::connection_test::{Outcome, Test};
+use agent::provider_ops::connection_test::{Test, TestVerdict};
 use agent::{BackendProtocol, Config, ProviderName};
 use gpui_kit::component::Root;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{px, size, AppContext as _, Entity, HeadlessAppContext, WindowHandle};
 use lulu_app::bridge::Bridge;
-use lulu_app::sections::Section;
+use lulu_app::nav_sections::NavSection;
 use lulu_app::settings::Saver;
-use lulu_app::views::settings::{self, Backend, SettingsSheet, Show};
+use lulu_app::views::settings::{self, SettingsBackend, SettingsSheet, Show};
 
 #[path = "settings/esc_and_search.rs"]
 mod esc_and_search;
@@ -96,7 +94,7 @@ pub(crate) fn board_config() -> Config {
 
 /// A window over a saver on `cfg`, writing to a file of `dir`, with no agent
 /// behind it.
-pub(crate) fn backend(cfg: &Config, dir: &Path) -> (Backend, Arc<Saver>) {
+pub(crate) fn backend(cfg: &Config, dir: &Path) -> (SettingsBackend, Arc<Saver>) {
     backend_keeping(cfg, dir, Arc::new(MemoryStore::new()))
 }
 
@@ -105,11 +103,11 @@ pub(crate) fn backend_keeping(
     cfg: &Config,
     dir: &Path,
     store: Arc<dyn agent::credentials::CredentialStore>,
-) -> (Backend, Arc<Saver>) {
+) -> (SettingsBackend, Arc<Saver>) {
     let mut writer = ConfigWriter::new(dir.join("config.yaml"));
     writer.set_credentials(store);
     let saver = Arc::new(Saver::new(cfg.clone(), cfg.clone(), writer));
-    let backend = Backend {
+    let backend = SettingsBackend {
         saver: saver.clone(),
         bridge: Bridge::new().unwrap(),
         op_tx: None,
@@ -124,7 +122,7 @@ pub(crate) fn backend_keeping(
 /// sheet: the window's handle and the sheet.
 pub(crate) fn open_settings(
     cx: &mut HeadlessAppContext,
-    backend: Backend,
+    backend: SettingsBackend,
     show: Show,
 ) -> (WindowHandle<Root>, Entity<SettingsSheet>) {
     cx.update(lulu_app::keymap::bind);
@@ -166,7 +164,7 @@ pub(crate) fn providers(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     cx.update(|cx| {
         settings.update(cx, |settings, cx| {
             settings.set_test(
-                Test::standing_at(Some(Outcome {
+                Test::standing_at(Some(TestVerdict {
                     words: "reachable · 12 models".to_string(),
                     reachable: true,
                     problem: None,
@@ -199,7 +197,7 @@ pub(crate) fn providers(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     .unwrap();
     cx.update(|cx| {
         let settings = settings.read(cx);
-        assert_eq!(settings.section(), Section::Providers);
+        assert_eq!(settings.section(), NavSection::Providers);
     });
     save(
         &mut cx,
@@ -222,7 +220,7 @@ pub(crate) fn editor(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     }
     let dir = tempfile::tempdir().unwrap();
     let (backend, _) = backend(&board_config(), dir.path());
-    let (handle, _settings) = open_settings(&mut cx, backend, Show::section(Section::Editor));
+    let (handle, _settings) = open_settings(&mut cx, backend, Show::section(NavSection::Editor));
     frame(&mut cx, handle);
     cx.update_window(handle.into(), |_, window, _| {
         for part in [
@@ -382,11 +380,11 @@ fn placeholder_of(
 
 /// [`backend`] with the agent's registry behind it, the way the app starts it,
 /// so the capabilities, MCP and Web search pages have what they list.
-pub(crate) fn with_registry(cfg: &Config, dir: &Path) -> (Backend, Arc<Saver>) {
+pub(crate) fn with_registry(cfg: &Config, dir: &Path) -> (SettingsBackend, Arc<Saver>) {
     use agent::capabilities_core::Capability;
     let storage = agent::StorageDirs::at(dir);
     let memory = Arc::new(capability_memory::MemoryCapability::in_storage(&storage));
-    let mcp = capability_mcp::register();
+    let mcp = capability_mcp::McpCapability::shared();
     let shared: [Arc<dyn Capability>; 2] = [memory, mcp.clone()];
     registry_backend(cfg, dir, lulu_sdk::capabilities::registry(shared), mcp)
 }
@@ -413,11 +411,11 @@ impl agent::capabilities_core::Capability for Sample {
 }
 
 /// [`with_registry`] with [`Sample`] among the capabilities.
-fn with_sample_registry(cfg: &Config, dir: &Path) -> (Backend, Arc<Saver>) {
+fn with_sample_registry(cfg: &Config, dir: &Path) -> (SettingsBackend, Arc<Saver>) {
     use agent::capabilities_core::Capability;
     let storage = agent::StorageDirs::at(dir);
     let memory = Arc::new(capability_memory::MemoryCapability::in_storage(&storage));
-    let mcp = capability_mcp::register();
+    let mcp = capability_mcp::McpCapability::shared();
     let shared: [Arc<dyn Capability>; 2] = [memory, mcp.clone()];
     let registry = lulu_sdk::capabilities::registry(shared);
     registry.register(|_| Arc::new(Sample));
@@ -429,7 +427,7 @@ fn registry_backend(
     dir: &Path,
     registry: agent::capabilities_core::Registry,
     mcp: Arc<capability_mcp::McpCapability>,
-) -> (Backend, Arc<Saver>) {
+) -> (SettingsBackend, Arc<Saver>) {
     let registry = Arc::new(registry);
     let (mut backend, saver) = backend(cfg, dir);
     backend.integrations = Some(settings::Integrations { registry, mcp });
@@ -474,7 +472,7 @@ fn go_to(
     handle: WindowHandle<Root>,
     settings: &Entity<SettingsSheet>,
     query: &str,
-    section: Section,
+    section: NavSection,
     name: &str,
 ) -> Show {
     // The person clicks the field (`esc` may have left it), and types.
@@ -498,7 +496,7 @@ fn go_to(
     cx.update(|cx| {
         assert_eq!(settings.read(cx).section(), section, "`{query}`");
         assert_eq!(settings.read(cx).query(), "", "the field cleared");
-        if matches!(show.place, settings::Place::Row(_)) {
+        if matches!(show.place, settings::SettingsTarget::Row(_)) {
             assert!(
                 settings.read(cx).marked(),
                 "`{query}`: the page drew the row it was taken to"
@@ -509,7 +507,7 @@ fn go_to(
 }
 
 /// Press the section `section` in the sheet's list, and draw what it shows.
-fn open_section(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>, section: Section) {
+fn open_section(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>, section: NavSection) {
     frame(cx, handle);
     cx.update_window(handle.into(), |_, window, cx| {
         window.click(("settings-section", section as usize), cx);

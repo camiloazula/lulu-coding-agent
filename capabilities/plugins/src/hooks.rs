@@ -49,14 +49,13 @@ impl Matcher {
     /// # Errors
     ///
     /// The pattern does not compile.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn compile(source: &str) -> Result<Self, String> {
         let trimmed = source.trim();
         let kind = if trimmed.is_empty() || trimmed == "*" {
             MatcherKind::Any
         } else if trimmed
             .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | ',' | '|' | ' '))
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-' | ',' | '|' | ' '))
         {
             MatcherKind::Names(
                 trimmed
@@ -165,7 +164,7 @@ pub struct HookNote {
 /// A hooks declaration that parsed: the entries that loaded, the ones the
 /// loader refused, and what it noted about the ones that loaded.
 #[derive(Debug, Clone, Default)]
-pub struct Hooks {
+pub struct PluginHooks {
     pub entries: BTreeMap<HookPoint, HookSpec>,
     pub refused: Vec<RefusedEntry>,
     pub noted: Vec<HookNote>,
@@ -334,7 +333,7 @@ struct RawEntry {
 /// # Errors
 ///
 /// The declaration is invalid whole.
-pub fn parse_hooks_text(text: &[u8]) -> Result<Hooks, HooksError> {
+pub fn parse_hooks_text(text: &[u8]) -> Result<PluginHooks, HooksError> {
     let value: Value =
         serde_json::from_slice(text).map_err(|error| HooksError::NotJson(error.to_string()))?;
     parse_hooks(&value)
@@ -347,7 +346,7 @@ pub fn parse_hooks_text(text: &[u8]) -> Result<Hooks, HooksError> {
 /// The declaration is invalid whole: not an object, a missing or foreign
 /// `protocol`, an unknown field, a `hooks` that is not an object, or an
 /// unknown hook point.
-pub fn parse_hooks(value: &Value) -> Result<Hooks, HooksError> {
+pub fn parse_hooks(value: &Value) -> Result<PluginHooks, HooksError> {
     let Value::Object(map) = value else {
         return Err(HooksError::NotObject);
     };
@@ -364,7 +363,7 @@ pub fn parse_hooks(value: &Value) -> Result<Hooks, HooksError> {
         Some(protocol) if protocol.as_u64() == Some(u64::from(PROTOCOL)) => {}
         Some(protocol) => return Err(HooksError::Protocol(protocol.to_string())),
     }
-    let mut hooks = Hooks::default();
+    let mut hooks = PluginHooks::default();
     // A request for the proxy that cannot be read is not skipped: the plugin
     // asked for its browser to be guarded, and running it unguarded would
     // say otherwise. The declaration is invalid whole, as any it cannot read.
@@ -512,7 +511,7 @@ fn parse_secrets(value: &Value) -> Result<Vec<capabilities_core::SecretDeclarati
 /// "args" }`, each entry checked by [`capabilities_core::ToolAlias::check`].
 /// An entry that fails is refused alone, and a stanza that is not an object
 /// refuses every alias, never the declaration.
-fn parse_tools(value: &Value, hooks: &mut Hooks) {
+fn parse_tools(value: &Value, hooks: &mut PluginHooks) {
     let Value::Object(entries) = value else {
         hooks.refused_tools.push(RefusedTool {
             name: "tools".to_owned(),
@@ -659,7 +658,6 @@ fn parse_entry(point: HookPoint, entry: &Value) -> Result<(HookSpec, Vec<String>
 /// Check `command`: a non-empty list whose first token is a bare name or a
 /// `./`-relative path, never a shell string. Returns whether a `./` path
 /// climbs out of the plugin folder.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn check_command(command: &[String]) -> Result<bool, String> {
     let Some(program) = command.first() else {
         return Err("command is empty".to_owned());
@@ -667,7 +665,10 @@ fn check_command(command: &[String]) -> Result<bool, String> {
     if program.is_empty() {
         return Err("command[0] is empty".to_owned());
     }
-    if program.chars().any(|c| c.is_whitespace() || c.is_control()) {
+    if program
+        .chars()
+        .any(|ch| ch.is_whitespace() || ch.is_control())
+    {
         return Err(
             "command[0] holds a space: a command is a list of arguments, never a shell string"
                 .to_owned(),
@@ -826,7 +827,7 @@ mod tools_tests {
     use super::*;
     use serde_json::json;
 
-    fn hooks(tools: &Value) -> Hooks {
+    fn hooks(tools: &Value) -> PluginHooks {
         parse_hooks(&json!({"protocol": 1, "tools": tools})).unwrap()
     }
 

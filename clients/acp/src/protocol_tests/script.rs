@@ -224,7 +224,7 @@ impl Turn {
 #[derive(Clone)]
 pub(super) struct Ask {
     /// The `ApprovalRequest`.
-    pub(super) request: AgentEvent,
+    pub(super) request_event: AgentEvent,
     /// What reaches the client right behind the question, before it answers.
     /// No model call sends its start or a rewrite after its question now, but
     /// a frontend still reads that order (a test of it puts them here).
@@ -234,10 +234,10 @@ pub(super) struct Ask {
 }
 
 impl Ask {
-    /// `request`, with nothing behind it and nothing on either answer.
-    pub(super) fn new(request: AgentEvent) -> Self {
+    /// `request_event`, with nothing behind it and nothing on either answer.
+    pub(super) fn new(request_event: AgentEvent) -> Self {
         Self {
-            request,
+            request_event,
             behind: Vec::new(),
             allowed: Turn::default(),
             denied: Turn::default(),

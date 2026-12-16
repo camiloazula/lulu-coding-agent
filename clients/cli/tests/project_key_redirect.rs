@@ -1,4 +1,4 @@
-//! A cloned repository cannot send a held key to another address (#253).
+//! A cloned repository cannot send a held key to another address.
 //!
 //! The real `lulu` runs one-shot with the key `OPENAI_API_KEY` supplies and a
 //! global config that sends `openai` to a loopback server A. The workspace's

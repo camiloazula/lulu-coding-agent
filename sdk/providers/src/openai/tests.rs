@@ -1,4 +1,3 @@
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 use futures::StreamExt;
 use model::{CompletionRequest, Message, ModelSettings, Part, Role, StopReason, StreamEvent};
@@ -18,7 +17,7 @@ mod chunk_usage_tests {
     #[test]
     fn explicit_null_usage_yields_no_usage() {
         // NVIDIA NIM / vLLM send `"usage": null` on EVERY content chunk; this
-        // must NOT be mistaken for the end-of-stream usage chunk (H13) — doing
+        // must NOT be mistaken for the end-of-stream usage chunk — doing
         // so dropped the entire answer.
         let chunk = serde_json::json!({"choices":[{"delta":{"content":"hi"}}],"usage":null});
         assert!(chunk_usage(&chunk).is_none());
@@ -49,14 +48,14 @@ mod chunk_usage_tests {
         let (base_url, _) = crate::http::serve_status_counting(400, body).await;
         let model = OpenAIProvider::with_base_url(base_url, "k").model("learns");
         assert_eq!(model.limits().window, None, "nothing advertised");
-        let req = CompletionRequest {
+        let request = CompletionRequest {
             messages: vec![Message::user("hi")],
             tools: Vec::new(),
             reasoning: None,
             max_tokens: None,
             tool_choice: model::ToolChoice::Auto,
         };
-        let first = model.stream(req).next().await.expect("one event");
+        let first = model.stream(request).next().await.expect("one event");
         assert!(
             matches!(
                 first,
@@ -81,7 +80,7 @@ mod chunk_usage_tests {
         );
         let base_url = crate::http::serve_sse_once(body).await;
         let model = OpenAIProvider::with_base_url(base_url, "k").model("m");
-        let req = CompletionRequest {
+        let request = CompletionRequest {
             messages: vec![Message::user("hi")],
             tools: Vec::new(),
             reasoning: None,
@@ -90,7 +89,7 @@ mod chunk_usage_tests {
         };
 
         let events: Vec<StreamEvent> = model
-            .stream(req)
+            .stream(request)
             .map(|event| event.expect("stream event"))
             .collect()
             .await;
@@ -126,7 +125,7 @@ mod chunk_usage_tests {
 
         let base_url = crate::http::serve_sse_once(&body).await;
         let model = OpenAIProvider::with_base_url(base_url, "k").model("m");
-        let req = CompletionRequest {
+        let request = CompletionRequest {
             messages: vec![Message::user("hi")],
             tools: Vec::new(),
             reasoning: None,
@@ -135,7 +134,7 @@ mod chunk_usage_tests {
         };
 
         let events: Vec<StreamEvent> = model
-            .stream(req)
+            .stream(request)
             .map(|event| event.expect("stream event"))
             .collect()
             .await;
@@ -143,7 +142,7 @@ mod chunk_usage_tests {
         let text: String = events
             .iter()
             .filter_map(|event| match event {
-                StreamEvent::TextDelta(t) => Some(t.as_str()),
+                StreamEvent::TextDelta(delta) => Some(delta.as_str()),
                 _ => None,
             })
             .collect();
@@ -169,7 +168,7 @@ mod chunk_usage_tests {
         );
         let base_url = crate::http::serve_sse_once(body).await;
         let model = OpenAIProvider::with_base_url(base_url, "k").model("m");
-        let req = CompletionRequest {
+        let request = CompletionRequest {
             messages: vec![Message::user("hi")],
             tools: Vec::new(),
             reasoning: None,
@@ -178,7 +177,7 @@ mod chunk_usage_tests {
         };
 
         let events: Vec<StreamEvent> = model
-            .stream(req)
+            .stream(request)
             .map(|event| event.expect("stream event"))
             .collect()
             .await;
@@ -201,7 +200,7 @@ mod chunk_usage_tests {
         );
         let base_url = crate::http::serve_sse_once(body).await;
         let model = OpenAIProvider::with_base_url(base_url, "k").model("m");
-        let req = CompletionRequest {
+        let request = CompletionRequest {
             messages: vec![Message::user("hi")],
             tools: Vec::new(),
             reasoning: Some(model::Reasoning::Effort("low".into())),
@@ -210,7 +209,7 @@ mod chunk_usage_tests {
         };
 
         let events: Vec<StreamEvent> = model
-            .stream(req)
+            .stream(request)
             .map(|event| event.expect("stream event"))
             .collect()
             .await;
@@ -221,7 +220,7 @@ mod chunk_usage_tests {
 
     /// No step's thinking is sent, the newest's included: an earlier chain of
     /// thought is stale once its call has a result, and a long turn of a
-    /// reasoning model would otherwise carry every one of them (#675).
+    /// reasoning model would otherwise carry every one of them.
     #[test]
     fn no_assistant_message_sends_its_thinking() {
         let model = OpenAIProvider::with_base_url("http://127.0.0.1:9/v1", "k").model("m");
@@ -234,7 +233,7 @@ mod chunk_usage_tests {
             call_id: id.into(),
             content: "ok".into(),
         };
-        let msgs = vec![
+        let messages = vec![
             Message::user("fix a.rs"),
             Message::new(Role::Assistant, vec![thinking("first"), call("1")]),
             Message::new(Role::User, vec![result("1")]),
@@ -251,12 +250,15 @@ mod chunk_usage_tests {
             Message::new(Role::User, vec![result("2")]),
         ];
 
-        let out = model.build_messages(&msgs);
+        let out = model.build_messages(&messages);
         let sent = serde_json::to_string(&out).expect("json");
         for stale in ["first", "newest", "<thinking>"] {
             assert!(!sent.contains(stale), "{stale}: {sent}");
         }
-        let roles: Vec<&str> = out.iter().filter_map(|m| m["role"].as_str()).collect();
+        let roles: Vec<&str> = out
+            .iter()
+            .filter_map(|message| message["role"].as_str())
+            .collect();
         assert_eq!(
             roles,
             ["user", "assistant", "tool", "assistant", "tool"],
@@ -276,15 +278,21 @@ mod chunk_usage_tests {
     #[test]
     fn a_step_that_was_only_thinking_still_takes_its_turn() {
         let model = OpenAIProvider::with_base_url("http://127.0.0.1:9/v1", "k").model("m");
-        let msgs = vec![
+        let messages = vec![
             Message::user("fix a.rs"),
             Message::new(Role::Assistant, vec![thinking("cut off mid-thought")]),
             Message::user("answer now"),
         ];
 
-        for out in [model.build_messages(&msgs), request::encode_messages(&msgs)] {
+        for out in [
+            model.build_messages(&messages),
+            request::encode_messages(&messages),
+        ] {
             let sent = serde_json::to_string(&out).expect("json");
-            let roles: Vec<&str> = out.iter().filter_map(|m| m["role"].as_str()).collect();
+            let roles: Vec<&str> = out
+                .iter()
+                .filter_map(|message| message["role"].as_str())
+                .collect();
             assert_eq!(roles, ["user", "assistant", "user"], "{sent}");
             assert_eq!(out[1]["content"], model::NO_OUTPUT, "{sent}");
             assert!(!sent.contains("cut off mid-thought"), "{sent}");
@@ -330,7 +338,7 @@ mod chunk_usage_tests {
     #[test]
     fn adjacent_text_parts_collapse_to_a_single_string() {
         let model = OpenAIProvider::with_base_url("http://127.0.0.1:9/v1", "k").model("m");
-        let msgs = vec![Message::new(
+        let messages = vec![Message::new(
             Role::User,
             vec![
                 Part::Text {
@@ -342,7 +350,7 @@ mod chunk_usage_tests {
             ],
         )];
 
-        let out = model.build_messages(&msgs);
+        let out = model.build_messages(&messages);
         assert_eq!(out.len(), 1);
         assert_eq!(
             out[0]["content"],
@@ -361,7 +369,7 @@ mod chunk_usage_tests {
     #[test]
     fn image_parts_keep_the_array_form_and_split_surrounding_text() {
         let model = OpenAIProvider::with_base_url("http://127.0.0.1:9/v1", "k").model("m");
-        let msgs = vec![Message::new(
+        let messages = vec![Message::new(
             Role::User,
             vec![
                 Part::Text {
@@ -380,7 +388,7 @@ mod chunk_usage_tests {
             ],
         )];
 
-        let out = model.build_messages(&msgs);
+        let out = model.build_messages(&messages);
         let content = out[0]["content"].as_array().expect("array with an image");
         assert_eq!(content.len(), 3, "{content:?}");
         assert_eq!(content[0]["text"], "before");
@@ -422,7 +430,7 @@ mod official_cloud_tests {
     #[tokio::test]
     async fn invalid_thinking_effort_fails_before_http() {
         let model = OpenAIProvider::with_base_url("http://127.0.0.1:9/v1", "k").model("m");
-        let req = CompletionRequest {
+        let request = CompletionRequest {
             messages: vec![Message::user("hi")],
             tools: Vec::new(),
             reasoning: Some(model::Reasoning::Effort("turbo".into())),
@@ -430,7 +438,7 @@ mod official_cloud_tests {
             tool_choice: model::ToolChoice::Auto,
         };
 
-        let mut stream = model.stream(req);
+        let mut stream = model.stream(request);
         let err = stream
             .next()
             .await
@@ -462,17 +470,17 @@ mod strict_tools_tests {
     #[test]
     fn strict_on_emits_strict_flag() {
         // Default model() has strict_tools on.
-        let m = OpenAIProvider::openai("k").model("m");
-        let tools = m.build_tools(&[sample_tool()]);
+        let message = OpenAIProvider::openai("k").model("m");
+        let tools = message.build_tools(&[sample_tool()]);
         assert_eq!(tools[0]["function"]["strict"], serde_json::json!(true));
     }
 
     #[test]
     fn strict_off_drops_strict_flag() {
-        let m = OpenAIProvider::openai("k")
+        let message = OpenAIProvider::openai("k")
             .model("m")
             .with_strict_tools(false);
-        let tools = m.build_tools(&[sample_tool()]);
+        let tools = message.build_tools(&[sample_tool()]);
         assert!(
             tools[0]["function"].get("strict").is_none(),
             "strict flag must be absent when strict_tools is off"
@@ -500,15 +508,15 @@ mod strict_tools_tests {
     fn strict_schema_requires_all_props_and_forbids_extras() {
         // The ship-blocker fix: under strict, OpenAI 400s unless every property
         // is `required` and `additionalProperties:false` is set.
-        let m = OpenAIProvider::openai("k").model("m"); // strict on by default
-        let tools = m.build_tools(&[tool_with_optional()]);
+        let message = OpenAIProvider::openai("k").model("m"); // strict on by default
+        let tools = message.build_tools(&[tool_with_optional()]);
         let params = &tools[0]["function"]["parameters"];
 
         assert_eq!(params["additionalProperties"], serde_json::json!(false));
         let required = params["required"].as_array().unwrap();
-        assert!(required.iter().any(|v| v == "pattern"));
+        assert!(required.iter().any(|value| value == "pattern"));
         assert!(
-            required.iter().any(|v| v == "limit"),
+            required.iter().any(|value| value == "limit"),
             "previously-optional field must be promoted to required"
         );
         // ...and made nullable so "may be omitted" is preserved as "may be null".
@@ -520,10 +528,10 @@ mod strict_tools_tests {
 
     #[test]
     fn strict_off_leaves_schema_untouched() {
-        let m = OpenAIProvider::openai("k")
+        let message = OpenAIProvider::openai("k")
             .model("m")
             .with_strict_tools(false);
-        let tools = m.build_tools(&[tool_with_optional()]);
+        let tools = message.build_tools(&[tool_with_optional()]);
         let params = &tools[0]["function"]["parameters"];
         assert!(params.get("additionalProperties").is_none());
         assert_eq!(params["required"], serde_json::json!(["pattern"]));
@@ -547,8 +555,8 @@ mod strict_tools_tests {
                 "required": ["id"],
             }),
         );
-        let m = OpenAIProvider::openai("k").model("m"); // strict on
-        let tools = m.build_tools(&[tool]);
+        let message = OpenAIProvider::openai("k").model("m"); // strict on
+        let tools = message.build_tools(&[tool]);
         let limit = &tools[0]["function"]["parameters"]["properties"]["limit"];
         assert!(limit.get("default").is_none(), "default must be stripped");
         assert!(
@@ -590,7 +598,7 @@ mod strict_tools_tests {
 
     #[test]
     fn emits_openai_subset_not_anthropic_only_top_k() {
-        let s = ModelSettings {
+        let settings = ModelSettings {
             temperature: Some(0.3),
             max_tokens: Some(1000),
             top_p: Some(0.9),
@@ -607,7 +615,7 @@ mod strict_tools_tests {
             }), // config-only, never on the wire
         };
         let mut body = serde_json::json!({});
-        apply_openai_settings(&mut body, &s, None, false);
+        apply_openai_settings(&mut body, &settings, None, false);
         assert_eq!(body["temperature"], serde_json::json!(0.3));
         assert_eq!(body["max_tokens"], serde_json::json!(1000));
         assert_eq!(body["top_p"], serde_json::json!(0.9));
@@ -628,12 +636,12 @@ mod strict_tools_tests {
 
     #[test]
     fn per_request_max_tokens_overrides_settings() {
-        let s = ModelSettings {
+        let settings = ModelSettings {
             max_tokens: Some(100),
             ..ModelSettings::default()
         };
         let mut body = serde_json::json!({});
-        apply_openai_settings(&mut body, &s, Some(500), false);
+        apply_openai_settings(&mut body, &settings, Some(500), false);
         assert_eq!(body["max_tokens"], serde_json::json!(500));
     }
 

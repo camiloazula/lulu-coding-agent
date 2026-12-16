@@ -67,7 +67,7 @@ pub(crate) fn search_finds_every_setting_and_enter_goes_to_it(mut cx: HeadlessAp
         agent::mcp_config::add_server(cfg, global, writer, agent::mcp_config::HTTP);
     });
     let registry = backend.integrations.as_ref().unwrap().registry.clone();
-    let (handle, settings) = open_settings(&mut cx, backend, Show::section(Section::Providers));
+    let (handle, settings) = open_settings(&mut cx, backend, Show::section(NavSection::Providers));
     frame(&mut cx, handle);
 
     // A switch row of a page that fits: `sound` finds it under its section
@@ -77,7 +77,7 @@ pub(crate) fn search_finds_every_setting_and_enter_goes_to_it(mut cx: HeadlessAp
         handle,
         &settings,
         "sound",
-        Section::Editor,
+        NavSection::Editor,
         "Sound",
     );
     assert!(in_view(&mut cx, handle, "editor-sound", "editor"));
@@ -90,7 +90,7 @@ pub(crate) fn search_finds_every_setting_and_enter_goes_to_it(mut cx: HeadlessAp
         handle,
         &settings,
         "experiment",
-        Section::Logs,
+        NavSection::Logs,
         "Experiment ID",
     );
     assert!(in_view(&mut cx, handle, "telemetry-experiment", "logs"));
@@ -113,7 +113,7 @@ pub(crate) fn search_finds_every_setting_and_enter_goes_to_it(mut cx: HeadlessAp
         handle,
         &settings,
         "api key",
-        Section::Providers,
+        NavSection::Providers,
         "API key",
     );
     assert!(has_keyboard(&mut cx, handle, &settings, "p.key"));
@@ -126,7 +126,7 @@ pub(crate) fn search_finds_every_setting_and_enter_goes_to_it(mut cx: HeadlessAp
         handle,
         &settings,
         "groq",
-        Section::Providers,
+        NavSection::Providers,
         "Groq",
     );
     assert_eq!(value_of(&mut cx, &settings, "p.name"), "Groq");
@@ -137,14 +137,14 @@ pub(crate) fn search_finds_every_setting_and_enter_goes_to_it(mut cx: HeadlessAp
         handle,
         &settings,
         "thinking",
-        Section::Effort,
+        NavSection::Effort,
         "Thinking",
     );
     assert!(landed_in(&mut cx, handle, &settings, "effort"));
 
     // An MCP server by its name, and a field of its form: the form opens.
     let id = agent::mcp_config::server_ids(&saver.global()).remove(0);
-    go_to(&mut cx, handle, &settings, &id, Section::Mcp, &id);
+    go_to(&mut cx, handle, &settings, &id, NavSection::Mcp, &id);
     assert!(cx
         .update_window(handle.into(), |_, window, _| {
             window.try_find("mcp.primary").is_some()
@@ -155,7 +155,7 @@ pub(crate) fn search_finds_every_setting_and_enter_goes_to_it(mut cx: HeadlessAp
         handle,
         &settings,
         "bearer token",
-        Section::Mcp,
+        NavSection::Mcp,
         "Bearer token",
     );
     assert!(has_keyboard(&mut cx, handle, &settings, "i.mcp.token"));
@@ -167,7 +167,10 @@ pub(crate) fn search_finds_every_setting_and_enter_goes_to_it(mut cx: HeadlessAp
     let capability = nodes
         .iter()
         .find_map(|node| match node {
-            agent::capability_rows::Row::Capability { level: 0, cap } => Some(cap.name.clone()),
+            agent::capability_rows::CapabilityRow::Capability {
+                level: 0,
+                capability,
+            } => Some(capability.name.clone()),
             _ => None,
         })
         .expect("the registry lists a capability");
@@ -176,7 +179,7 @@ pub(crate) fn search_finds_every_setting_and_enter_goes_to_it(mut cx: HeadlessAp
         handle,
         &settings,
         &capability,
-        Section::Capabilities,
+        NavSection::Capabilities,
         &capability,
     );
     assert!(landed_in(&mut cx, handle, &settings, "capabilities"));
@@ -188,10 +191,10 @@ pub(crate) fn search_finds_every_setting_and_enter_goes_to_it(mut cx: HeadlessAp
         handle,
         &settings,
         "sample folder",
-        Section::Capabilities,
+        NavSection::Capabilities,
         "Sample folder",
     );
-    let settings::Place::Row(spot) = show.place else {
+    let settings::SettingsTarget::Row(spot) = show.place else {
         panic!("a row");
     };
     assert!(
@@ -210,7 +213,7 @@ pub(crate) fn search_finds_every_setting_and_enter_goes_to_it(mut cx: HeadlessAp
         handle,
         &settings,
         "fast mode",
-        Section::Capabilities,
+        NavSection::Capabilities,
         "Fast mode",
     );
     assert!(landed_in(&mut cx, handle, &settings, "capabilities"));
@@ -225,7 +228,7 @@ pub(crate) fn search_finds_every_setting_and_enter_goes_to_it(mut cx: HeadlessAp
     let rows = cx.update(|cx| settings.read(cx).found());
     assert!(
         rows.iter()
-            .all(|hit| !(hit.section == Section::Effort && hit.row == "Reasoning")),
+            .all(|hit| !(hit.section == NavSection::Effort && hit.row == "Reasoning")),
         "{rows:?}"
     );
 }
@@ -263,8 +266,8 @@ pub(crate) fn an_mcp_field_goes_to_a_server_of_its_transport(mut cx: HeadlessApp
         &mut cx,
         sheet_backend,
         Show {
-            section: Some(Section::Mcp),
-            place: settings::Place::Server("local".to_string()),
+            section: Some(NavSection::Mcp),
+            place: settings::SettingsTarget::Server("local".to_string()),
         },
     );
     frame(&mut cx, handle);
@@ -274,7 +277,7 @@ pub(crate) fn an_mcp_field_goes_to_a_server_of_its_transport(mut cx: HeadlessApp
         handle,
         &settings,
         "headers",
-        Section::Mcp,
+        NavSection::Mcp,
         "Headers",
     );
     assert_eq!(
@@ -285,7 +288,7 @@ pub(crate) fn an_mcp_field_goes_to_a_server_of_its_transport(mut cx: HeadlessApp
     assert!(has_keyboard(&mut cx, handle, &settings, "i.mcp.map"));
     assert!(landed_in(&mut cx, handle, &settings, "mcp-form"));
     // `env` is the stdio server's: the form goes back to it.
-    go_to(&mut cx, handle, &settings, "env", Section::Mcp, "Env");
+    go_to(&mut cx, handle, &settings, "env", NavSection::Mcp, "Env");
     assert_eq!(value_of(&mut cx, &settings, "i.mcp.map"), "KEPT=in-env");
     assert!(has_keyboard(&mut cx, handle, &settings, "i.mcp.map"));
     // A field both transports have is the open server's, whichever it is.
@@ -294,7 +297,7 @@ pub(crate) fn an_mcp_field_goes_to_a_server_of_its_transport(mut cx: HeadlessApp
         handle,
         &settings,
         "trusted",
-        Section::Mcp,
+        NavSection::Mcp,
         "Trusted",
     );
     assert_eq!(value_of(&mut cx, &settings, "i.mcp.map"), "KEPT=in-env");
@@ -305,7 +308,7 @@ pub(crate) fn an_mcp_field_goes_to_a_server_of_its_transport(mut cx: HeadlessApp
         &servers(serde_json::json!({ "local": { "transport": "stdio", "command": "x" } })),
         dir.path(),
     );
-    let (handle, settings) = open_settings(&mut cx, sheet_backend, Show::section(Section::Mcp));
+    let (handle, settings) = open_settings(&mut cx, sheet_backend, Show::section(NavSection::Mcp));
     frame(&mut cx, handle);
     cx.update_window(handle.into(), |_, window, cx| {
         settings.update(cx, |settings, cx| {
@@ -337,7 +340,7 @@ pub(crate) fn strict_tool_calls_goes_to_an_openai_providers_form(mut cx: Headles
         handle,
         &settings,
         "strict",
-        Section::Providers,
+        NavSection::Providers,
         "Strict tool calls",
     );
     let open = value_of(&mut cx, &settings, "p.name");
@@ -360,7 +363,7 @@ pub(crate) fn strict_tool_calls_goes_to_an_openai_providers_form(mut cx: Headles
         handle,
         &settings,
         "strict",
-        Section::Providers,
+        NavSection::Providers,
         "Strict tool calls",
     );
     assert_eq!(value_of(&mut cx, &settings, "p.name"), "Groq");
@@ -377,7 +380,7 @@ pub(crate) fn strict_tool_calls_goes_to_an_openai_providers_form(mut cx: Headles
     let dir = tempfile::tempdir().unwrap();
     let (sheet_backend, _) = backend(&only, dir.path());
     let (handle, settings) =
-        open_settings(&mut cx, sheet_backend, Show::section(Section::Providers));
+        open_settings(&mut cx, sheet_backend, Show::section(NavSection::Providers));
     frame(&mut cx, handle);
     cx.update_window(handle.into(), |_, window, cx| {
         settings.update(cx, |settings, cx| settings.set_search("strict", window, cx));
@@ -399,7 +402,7 @@ pub(crate) fn landing_never_replaces_a_new_providers_draft(mut cx: HeadlessAppCo
     let dir = tempfile::tempdir().unwrap();
     let (sheet_backend, _) = backend(&board_config(), dir.path());
     let (handle, settings) =
-        open_settings(&mut cx, sheet_backend, Show::section(Section::Providers));
+        open_settings(&mut cx, sheet_backend, Show::section(NavSection::Providers));
     frame(&mut cx, handle);
     cx.update_window(handle.into(), |_, window, cx| {
         window.click("providers-add", cx);
@@ -425,7 +428,7 @@ pub(crate) fn landing_never_replaces_a_new_providers_draft(mut cx: HeadlessAppCo
         handle,
         &settings,
         "strict",
-        Section::Providers,
+        NavSection::Providers,
         "Strict tool calls",
     );
     assert_eq!(value_of(&mut cx, &settings, "p.name"), "Work", "the draft");
@@ -479,8 +482,8 @@ pub(crate) fn landing_on_a_box_that_is_not_drawn_leaves_the_keyboard_in_the_sear
         settings.update(cx, |settings, cx| {
             settings.show(
                 &Show {
-                    section: Some(Section::Defaults),
-                    place: settings::Place::Row(settings::Spot {
+                    section: Some(NavSection::Defaults),
+                    place: settings::SettingsTarget::Row(settings::PageRow {
                         id: "defaults-model".into(),
                         field: Some("p.key".to_string()),
                         needs: settings::Needs::Nothing,

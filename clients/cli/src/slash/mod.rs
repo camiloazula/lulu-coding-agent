@@ -8,18 +8,18 @@ mod catalog;
 mod dispatch;
 mod feedback;
 
-pub(crate) mod aside;
+pub(crate) mod aside_command;
 pub(crate) mod compact;
-pub(crate) mod context;
+pub(crate) mod context_command;
 pub(crate) mod info;
 pub(crate) mod permissions;
-pub(crate) mod plugins;
-pub(crate) mod profile;
+pub(crate) mod plugins_command;
+pub(crate) mod profile_command;
 pub(crate) mod project;
 pub(crate) mod sandbox;
-pub(crate) mod session;
-pub(crate) mod skills;
-pub(crate) mod status;
+pub(crate) mod session_commands;
+pub(crate) mod skills_command;
+pub(crate) mod status_command;
 
 #[cfg(test)]
 pub(crate) use catalog::COMMANDS;
@@ -27,7 +27,7 @@ pub(crate) use catalog::{
     cmd_focus, cmd_matches, command_query, is_builtin_verb, is_known_verb, palette, requires_idle,
     Cmd,
 };
-pub(crate) use dispatch::{handle_slash, SlashAction};
+pub(crate) use dispatch::{run_slash, SlashAction};
 pub(crate) use feedback::{error_msg, outcome, sys_msg};
 
 pub(super) use agent::commands::command_parts;

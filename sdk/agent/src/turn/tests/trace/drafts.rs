@@ -35,7 +35,7 @@ fn a_rejected_draft_is_not_the_answer() {
     assert_eq!(text.label, "The answer.");
     assert_eq!(draft.began_ms, 100, "from where its text began");
     assert_eq!(draft.label, "unsupported claim");
-    let blocks = held.t.turns();
+    let blocks = held.transcript.turns();
     let Some(StepRef::Block { turn: 0, at }) = draft.step else {
         panic!("a draft opens its block: {:?}", draft.step);
     };
@@ -85,7 +85,7 @@ fn a_question_before_its_calls_start_still_times_the_call() {
     held.on(1_000, &ask_bash("c1"));
     held.on(1_200, &start_bash("c1"));
     let at = held.at(2_000);
-    held.t
+    held.transcript
         .answered_at("c1", crate::ApprovalAnswer::AllowOnce, at);
     held.on(2_300, &end_ok("c1"));
     let trace = held.trace(2_300);
@@ -149,7 +149,7 @@ fn cuts_renames_and_calls_before_any_request() {
     );
     held.begin(1_000, "next");
 
-    let trace = held.t.trace();
+    let trace = held.transcript.trace();
     let turn = &trace.turns[0];
     assert_eq!(turn.elapsed_ms, 1_000, "ended where the next began");
     let read = call(turn, "c0");
@@ -265,7 +265,7 @@ fn a_continued_reply_is_a_part_of_each_request() {
     );
     assert_eq!((two.began_ms, two.elapsed_ms), (510, 440));
     assert!(matches!(two.kind, NodeKind::Text { answer: true }));
-    let blocks = held.t.turns();
+    let blocks = held.transcript.turns();
     let text_blocks = blocks[0]
         .blocks
         .iter()
@@ -329,7 +329,7 @@ fn a_hook_during_a_wait_sits_in_the_calls_row() {
     );
     held.on(1_600, &AgentEvent::HookRunning { label: None });
     let at = held.at(4_000);
-    held.t
+    held.transcript
         .answered_at("c1", crate::ApprovalAnswer::AllowOnce, at);
     held.on(4_500, &end_ok("c1"));
     let trace = held.trace(4_500);
@@ -357,7 +357,7 @@ fn an_allow_through_the_question_ends_the_wait_on_its_clock() {
     )
     .with_call_id("c1".to_string());
     let at = held.at(3_010);
-    let ops = prompt.answer_at(Choice::AllowOnce, &mut held.t, at);
+    let ops = prompt.answer_at(ApprovalChoice::AllowOnce, &mut held.transcript, at);
     assert!(!ops.is_empty());
     held.on(3_510, &end_ok("c1"));
 
@@ -469,7 +469,7 @@ fn a_frame_and_its_cards_say_what_ran() {
     let quiet = trace.turns[0].words(request(&trace.turns[0], 1));
     assert_eq!((quiet.title.as_str(), quiet.meta), ("No reply yet", None));
     let mut held = Held::new();
-    held.t
+    held.transcript
         .replay_saved("what is this?".to_string(), "A reducer.".to_string());
     let trace = held.trace(0);
     assert_eq!(trace.turns[0].title(), "Turn 1");

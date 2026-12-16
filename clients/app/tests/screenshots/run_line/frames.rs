@@ -21,7 +21,7 @@ struct Cost {
 fn cost(
     cx: &mut HeadlessAppContext,
     handle: WindowHandle<Root>,
-    ws: &Entity<SessionView>,
+    session_view: &Entity<SessionView>,
     shell: &Entity<Shell>,
     frames: u32,
     hz: u32,
@@ -34,7 +34,7 @@ fn cost(
                 line_entity.read(cx).renders(),
                 mark_entity.read(cx).renders(),
                 shell.read(cx).renders(),
-                ws.read(cx).renders(),
+                session_view.read(cx).renders(),
             )
         })
     };
@@ -108,20 +108,20 @@ fn crowded() -> Vec<lulu_app::sessions::SessionRow> {
 /// session only at the tick. The numbers go to stderr; the test holds the
 /// structure, and a ceiling on a frame of a debug build.
 pub(crate) fn only_the_line_asks_for_frames(mut cx: HeadlessAppContext) {
-    let (handle, ws, shell) = window(&mut cx, 1440., false, crowded());
+    let (handle, session_view, shell) = window(&mut cx, 1440., false, crowded());
     cx.update(|cx| shell.update(cx, |shell, cx| shell.set_active(true, cx)));
     cx.update(|cx| {
-        ws.update(cx, |ws, cx| {
-            ws.begin_turn("how does the progress bar decide red?", cx);
+        session_view.update(cx, |session_view, cx| {
+            session_view.begin_turn("how does the progress bar decide red?", cx);
         });
     });
-    play(&mut cx, handle, &ws, reading());
+    play(&mut cx, handle, &session_view, reading());
     render(&mut cx, handle);
     assert!(
-        cx.update(|cx| ws.read(cx).attention().is_looking()),
+        cx.update(|cx| session_view.read(cx).attention().is_looking()),
         "in front of the active window"
     );
-    assert_eq!(line(&mut cx, handle, &shell).0, Look::Band);
+    assert_eq!(line(&mut cx, handle, &shell).0, RunLineLook::Band);
     assert_eq!(
         asked_after(&mut cx, handle),
         2,
@@ -129,7 +129,7 @@ pub(crate) fn only_the_line_asks_for_frames(mut cx: HeadlessAppContext) {
     );
 
     for hz in [60, 120] {
-        let moving = cost(&mut cx, handle, &ws, &shell, hz, hz);
+        let moving = cost(&mut cx, handle, &session_view, &shell, hz, hz);
         eprintln!(
             "the running line at {hz} Hz, a second: line {} renders, critter {}, shell {}, session {}; {} draws, {:?} in all, worst {:?}",
             moving.line,
@@ -186,12 +186,12 @@ pub(crate) fn only_the_line_asks_for_frames(mut cx: HeadlessAppContext) {
     render(&mut cx, handle);
     assert_eq!(
         line(&mut cx, handle, &shell).0,
-        Look::Still,
+        RunLineLook::Still,
         "behind another window"
     );
     let asked = asked_after(&mut cx, handle);
     assert_eq!(asked, 0, "behind another window, no frame is asked for");
-    let tick = cost(&mut cx, handle, &ws, &shell, 120, 120);
+    let tick = cost(&mut cx, handle, &session_view, &shell, 120, 120);
     eprintln!(
         "the tick alone, a second: line {} renders, shell {}, session {}; {} draws, {:?} in all, worst {:?}",
         tick.line, tick.shell, tick.session, tick.draws, tick.spent, tick.worst
@@ -200,16 +200,20 @@ pub(crate) fn only_the_line_asks_for_frames(mut cx: HeadlessAppContext) {
 
     // A question: still, full width, no frames, the tick still ticking.
     cx.update(|cx| shell.update(cx, |shell, cx| shell.set_active(true, cx)));
-    cx.update(|cx| ws.update(cx, |ws, cx| ws.apply_events(vec![approval(9, "c2")], cx)));
+    cx.update(|cx| {
+        session_view.update(cx, |session_view, cx| {
+            session_view.apply_events(vec![approval(9, "c2")], cx);
+        });
+    });
     render(&mut cx, handle);
-    assert_eq!(line(&mut cx, handle, &shell).0, Look::Waiting);
+    assert_eq!(line(&mut cx, handle, &shell).0, RunLineLook::Waiting);
     let asked = asked_after(&mut cx, handle);
     assert_eq!(asked, 0, "a question asks for no frame");
 
     // A failure on a moving clock: red, and one wake-up set for its end.
     cx.update(|cx| {
-        ws.update(cx, |ws, cx| {
-            ws.apply_events(
+        session_view.update(cx, |session_view, cx| {
+            session_view.apply_events(
                 vec![
                     AgentEvent::Error {
                         message: "boom".to_string(),
@@ -222,8 +226,8 @@ pub(crate) fn only_the_line_asks_for_frames(mut cx: HeadlessAppContext) {
         });
     });
     render(&mut cx, handle);
-    assert_eq!(line(&mut cx, handle, &shell).0, Look::Failed);
-    let goes_out = cx.update(|cx| ws.read(cx).ticker().goes_out_at());
+    assert_eq!(line(&mut cx, handle, &shell).0, RunLineLook::Failed);
+    let goes_out = cx.update(|cx| session_view.read(cx).ticker().goes_out_at());
     assert!(goes_out.is_some());
     assert_eq!(
         cx.update(|cx| shell.read(cx).views().run_line().read(cx).wakes_at()),
@@ -239,7 +243,7 @@ fn mark(
     cx: &mut HeadlessAppContext,
     handle: WindowHandle<Root>,
     shell: &Entity<Shell>,
-) -> Option<lulu_app::views::live_mark::Shown> {
+) -> Option<lulu_app::views::live_mark::ShownPose> {
     render(cx, handle);
     cx.update(|cx| shell.read(cx).views().live_mark().read(cx).shown().cloned())
 }
@@ -259,11 +263,13 @@ fn frame(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>) {
 fn scene_after(
     cx: &mut HeadlessAppContext,
     handle: WindowHandle<Root>,
-    ws: &Entity<SessionView>,
+    session_view: &Entity<SessionView>,
     shell: &Entity<Shell>,
     events: Vec<AgentEvent>,
 ) -> Scene {
-    cx.update(|cx| ws.update(cx, |ws, cx| ws.apply_events(events, cx)));
+    cx.update(|cx| {
+        session_view.update(cx, |session_view, cx| session_view.apply_events(events, cx));
+    });
     mark(cx, handle, shell).expect("a turn runs").pose.scene
 }
 
@@ -279,15 +285,15 @@ fn calling(verb: Option<&str>) -> Vec<AgentEvent> {
 pub(crate) fn the_live_mark_is_the_critter_and_each_phase_plays_its_scene(
     mut cx: HeadlessAppContext,
 ) {
-    let (handle, ws, shell) = window(&mut cx, 1440., false, crowded());
+    let (handle, session_view, shell) = window(&mut cx, 1440., false, crowded());
     cx.update(|cx| shell.update(cx, |shell, cx| shell.set_active(true, cx)));
     assert!(
         mark(&mut cx, handle, &shell).is_none(),
         "no turn, no critter"
     );
     cx.update(|cx| {
-        ws.update(cx, |ws, cx| {
-            ws.begin_turn("how does the progress bar decide red?", cx);
+        session_view.update(cx, |session_view, cx| {
+            session_view.begin_turn("how does the progress bar decide red?", cx);
         });
     });
     let shown = mark(&mut cx, handle, &shell).expect("the turn begins reading");
@@ -326,7 +332,7 @@ pub(crate) fn the_live_mark_is_the_critter_and_each_phase_plays_its_scene(
     );
 
     // Each phase picks its scene.
-    let mut run = |events| scene_after(&mut cx, handle, &ws, &shell, events);
+    let mut run = |events| scene_after(&mut cx, handle, &session_view, &shell, events);
     assert_eq!(
         run(vec![thought("The reducer folds events.")]),
         Scene::Thinking
@@ -342,16 +348,16 @@ pub(crate) fn the_live_mark_is_the_critter_and_each_phase_plays_its_scene(
     );
     assert_eq!(
         run(calling(Some("Search"))),
-        Scene::Calling(Tool::Search),
+        Scene::Calling(Prop::Search),
         "a call for a search"
     );
-    assert_eq!(run(calling(Some("Fetch"))), Scene::Calling(Tool::Fetch));
-    assert_eq!(run(calling(Some("Create"))), Scene::Calling(Tool::Edit));
-    assert_eq!(run(calling(Some("Read"))), Scene::Calling(Tool::Read));
-    assert_eq!(run(calling(Some("Run"))), Scene::Calling(Tool::Run));
+    assert_eq!(run(calling(Some("Fetch"))), Scene::Calling(Prop::Fetch));
+    assert_eq!(run(calling(Some("Create"))), Scene::Calling(Prop::Edit));
+    assert_eq!(run(calling(Some("Read"))), Scene::Calling(Prop::Read));
+    assert_eq!(run(calling(Some("Run"))), Scene::Calling(Prop::Run));
     assert_eq!(
         run(calling(None)),
-        Scene::Calling(Tool::Run),
+        Scene::Calling(Prop::Run),
         "a call that says no verb takes the wrench"
     );
     assert_eq!(run(vec![read("c1", "a.rs")]), Scene::Running);
@@ -369,18 +375,32 @@ pub(crate) fn the_live_mark_is_the_critter_and_each_phase_plays_its_scene(
     // its age, is the same `Calling`, but the pencil does not come up in a
     // hand that held a page half way through its loop.
     cx.update(|cx| {
-        ws.update(cx, |ws, cx| {
-            ws.apply_events(vec![AgentEvent::HookRunning { label: None }], cx);
+        session_view.update(cx, |session_view, cx| {
+            session_view.apply_events(vec![AgentEvent::HookRunning { label: None }], cx);
         });
     });
-    scene_after(&mut cx, handle, &ws, &shell, calling(Some("Read")));
+    scene_after(
+        &mut cx,
+        handle,
+        &session_view,
+        &shell,
+        calling(Some("Read")),
+    );
     std::thread::sleep(Duration::from_millis(400));
-    cx.update(|cx| ws.update(cx, |ws, cx| ws.apply_events(calling(Some("Read")), cx)));
+    cx.update(|cx| {
+        session_view.update(cx, |session_view, cx| {
+            session_view.apply_events(calling(Some("Read")), cx);
+        });
+    });
     let page = mark(&mut cx, handle, &shell).unwrap().pose;
     assert!(page.at > 0.1, "the page's scene is {} of the way", page.at);
-    cx.update(|cx| ws.update(cx, |ws, cx| ws.apply_events(calling(Some("Edit")), cx)));
+    cx.update(|cx| {
+        session_view.update(cx, |session_view, cx| {
+            session_view.apply_events(calling(Some("Edit")), cx);
+        });
+    });
     let pencil = mark(&mut cx, handle, &shell).unwrap().pose;
-    assert_eq!(pencil.scene, Scene::Calling(Tool::Edit));
+    assert_eq!(pencil.scene, Scene::Calling(Prop::Edit));
     assert!(
         pencil.at < 0.05,
         "the pencil's scene begins at its start: {}",
@@ -395,11 +415,11 @@ pub(crate) fn the_live_mark_is_the_critter_and_each_phase_plays_its_scene(
 pub(crate) fn the_live_mark_moves_with_the_clock_and_stands_still_without_it(
     mut cx: HeadlessAppContext,
 ) {
-    let (handle, ws, shell) = window(&mut cx, 1440., false, crowded());
+    let (handle, session_view, shell) = window(&mut cx, 1440., false, crowded());
     cx.update(|cx| shell.update(cx, |shell, cx| shell.set_active(true, cx)));
     cx.update(|cx| {
-        ws.update(cx, |ws, cx| {
-            ws.begin_turn("how does the progress bar decide red?", cx);
+        session_view.update(cx, |session_view, cx| {
+            session_view.begin_turn("how does the progress bar decide red?", cx);
         });
     });
     let first = mark(&mut cx, handle, &shell).unwrap();
@@ -439,7 +459,9 @@ pub(crate) fn the_live_mark_moves_with_the_clock_and_stands_still_without_it(
     );
     // A call's tool is in the box on the still frame.
     cx.update(|cx| {
-        ws.update(cx, |ws, cx| ws.apply_events(calling(Some("Fetch")), cx));
+        session_view.update(cx, |session_view, cx| {
+            session_view.apply_events(calling(Some("Fetch")), cx);
+        });
     });
     let tool = mark(&mut cx, handle, &shell).unwrap();
     let names: Vec<_> = tool.pose.layers.iter().map(|layer| layer.name).collect();
@@ -464,7 +486,11 @@ pub(crate) fn the_live_mark_moves_with_the_clock_and_stands_still_without_it(
     assert!(!behind.moving, "behind another window");
     assert_eq!(asked_after(&mut cx, handle), 0);
     cx.update(|cx| shell.update(cx, |shell, cx| shell.set_active(true, cx)));
-    cx.update(|cx| ws.update(cx, |ws, cx| ws.apply_events(vec![approval(9, "c2")], cx)));
+    cx.update(|cx| {
+        session_view.update(cx, |session_view, cx| {
+            session_view.apply_events(vec![approval(9, "c2")], cx);
+        });
+    });
     assert!(
         mark(&mut cx, handle, &shell).is_none(),
         "a question gives the line's place to its card"
@@ -478,9 +504,13 @@ pub(crate) fn the_live_mark_moves_with_the_clock_and_stands_still_without_it(
     );
 
     // A held clock: the still frame, whatever the window.
-    let (handle, ws, shell) = window(&mut cx, 1440., true, Vec::new());
+    let (handle, session_view, shell) = window(&mut cx, 1440., true, Vec::new());
     cx.update(|cx| shell.update(cx, |shell, cx| shell.set_active(true, cx)));
-    cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn("hold on", cx)));
+    cx.update(|cx| {
+        session_view.update(cx, |session_view, cx| {
+            session_view.begin_turn("hold on", cx);
+        });
+    });
     let held = mark(&mut cx, handle, &shell).unwrap();
     assert!(!held.moving, "a held clock");
     assert_eq!(held.pose, scene::pose(Scene::Reading, None));
@@ -490,7 +520,7 @@ pub(crate) fn the_live_mark_moves_with_the_clock_and_stands_still_without_it(
     // box out somewhere else without telling the view (a view inside the
     // session was notified, not the session): and not when it is laid out
     // where the critter was painted.
-    let slot = cx.update(|cx| ws.read(cx).live_slot());
+    let slot = cx.update(|cx| session_view.read(cx).live_slot());
     let at = slot.peek().expect("the line is drawn");
     let mark_view = cx.update(|cx| shell.read(cx).views().live_mark().clone());
     // The view is told it has to paint again by a notify to it.

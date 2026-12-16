@@ -1,5 +1,5 @@
 //! Real `package.json` files and justfiles in temporary folders: what a
-//! project's scripts run (lulu#608).
+//! project's scripts run.
 //!
 //! A tempdir is under a temporary folder, which the guard counts as harmless,
 //! so a script that does harm reaches out of it: the home directory.

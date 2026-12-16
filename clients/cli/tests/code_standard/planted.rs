@@ -14,7 +14,7 @@ fn scan(files: &[(&str, &str)]) -> Observed {
 }
 
 /// What the scan observes in `files`, or the files it cannot read.
-fn read(files: &[(&str, &str)]) -> Result<Observed, Vec<String>> {
+pub(crate) fn read(files: &[(&str, &str)]) -> Result<Observed, Vec<String>> {
     let files: Vec<SourceFile> = files
         .iter()
         .map(|(path, text)| SourceFile {
@@ -32,7 +32,7 @@ fn read(files: &[(&str, &str)]) -> Result<Observed, Vec<String>> {
 }
 
 /// The `(key, count)` rows `rule` finds in `files`.
-fn found(rule: &str, files: &[(&str, &str)]) -> Vec<(String, usize)> {
+pub(crate) fn found(rule: &str, files: &[(&str, &str)]) -> Vec<(String, usize)> {
     scan(files)
         .rows
         .into_iter()
@@ -51,7 +51,7 @@ fn found_files(rule: &str, files: &[(&str, &str)]) -> Vec<(String, Vec<String>)>
         .collect()
 }
 
-fn one(key: &str, count: usize) -> Vec<(String, usize)> {
+pub(crate) fn one(key: &str, count: usize) -> Vec<(String, usize)> {
     vec![(key.to_string(), count)]
 }
 
@@ -238,7 +238,7 @@ fn finds_a_file_name_and_a_type_name_used_in_two_files_of_a_package() {
 }
 
 #[test]
-fn finds_audit_tags_and_rule_numbers_but_not_a_local_name_or_a_comment() {
+fn finds_audit_tags_and_rule_numbers_but_not_a_local_name() {
     // Built, so that this file carries no tag of its own.
     let tag = |severity: char, number: u8| format!("({severity}{number})");
     let tagged = format!("// fixes a hang {}, and {}.\n", tag('H', 12), tag('C', 5));
@@ -248,7 +248,7 @@ fn finds_audit_tags_and_rule_numbers_but_not_a_local_name_or_a_comment() {
                   fn f() { let r1 = 2; let s = \"r11_feedback\"; }\n// R12 bounces\n";
     assert_eq!(
         found("rule-number", &[("p/src/r11.rs", source)]),
-        one("p/src/r11.rs", 4)
+        one("p/src/r11.rs", 5)
     );
     let near = "fn f() { let r1 = 2; let r2 = r1; let rr11_x = 0; } // r11_feedback";
     assert!(found("rule-number", &[("p/src/r.rs", near)]).is_empty());

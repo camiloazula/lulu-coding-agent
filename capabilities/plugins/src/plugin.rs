@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use capabilities_core::plugin_wire::HookPoint;
 
-use crate::hooks::{GateRefusals, Hooks};
+use crate::hooks::{GateRefusals, PluginHooks};
 use crate::manifest::Manifest;
 
 /// Where a plugin lives.
@@ -87,7 +87,7 @@ pub struct Plugin {
     pub manifest: Manifest,
     /// The hooks that loaded and the entries that were refused. Empty when
     /// the declaration was invalid or there is none.
-    pub hooks: Hooks,
+    pub hooks: PluginHooks,
     /// Per gate phase: set when that gate must deny every call.
     pub gate_refusals: GateRefusals,
     /// `skills/`, when it is a folder inside the plugin.
@@ -223,7 +223,7 @@ pub struct Rejection {
 
 /// What discovery made of one folder.
 #[derive(Debug, Clone)]
-pub enum Outcome {
+pub enum Discovered {
     Loaded(Box<Plugin>),
     /// Refused whole ([`Rung::Rejected`]).
     Rejected(Rejection),
@@ -238,15 +238,15 @@ pub struct Found {
     pub name: String,
     pub dir: PathBuf,
     pub scope: Scope,
-    pub outcome: Outcome,
+    pub discovered: Discovered,
 }
 
 impl Found {
     /// The loaded plugin, if it loaded.
     #[must_use]
     pub fn plugin(&self) -> Option<&Plugin> {
-        match &self.outcome {
-            Outcome::Loaded(plugin) => Some(plugin),
+        match &self.discovered {
+            Discovered::Loaded(plugin) => Some(plugin),
             _ => None,
         }
     }

@@ -7,17 +7,17 @@ use std::path::{Path, PathBuf};
 
 use gpui_kit::{App, Context, Entity, Subscription, Window};
 
-use super::super::{settings, SessionView, Tab, View};
+use super::super::{settings, CentreColumn, SessionView, Tab};
 use super::lists::SessionLists;
 use super::starting::Carry;
 use super::Shell;
-use crate::directory::{Open, State};
+use crate::directory::{LiveSession, SessionActivity};
 use crate::sessions::Tree;
 
 /// What of a session the shell watches, to see it change.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Glance {
-    pub(super) state: State,
+    pub(super) state: SessionActivity,
     pub(super) id: Option<String>,
     pub(super) title: String,
     pub(super) question: Option<u64>,
@@ -27,28 +27,28 @@ pub(super) struct Glance {
     pub(super) pane_open: bool,
     pub(super) pane_tab: Tab,
     /// The view its centre column shows: the strip's switch says it.
-    view: View,
+    view: CentreColumn,
     /// How many times it was saved.
     pub(super) saves: u32,
 }
 
 impl Glance {
-    /// What the window sees of `ws` now.
-    pub(super) fn of(ws: &SessionView) -> Self {
+    /// What the window sees of `session_view` now.
+    pub(super) fn of(session_view: &SessionView) -> Self {
         Self {
-            state: ws.state(),
-            id: ws.current.clone(),
-            title: ws.title(),
-            question: ws
+            state: session_view.state(),
+            id: session_view.current.clone(),
+            title: session_view.title(),
+            question: session_view
                 .conversation
                 .question
                 .as_ref()
                 .map(|asked| asked.approval_id),
-            pane: ws.pane_width().round() as i32,
-            pane_open: ws.pane_open(),
-            pane_tab: ws.pane_tab(),
-            view: ws.view(),
-            saves: ws.saves(),
+            pane: session_view.pane_width().round() as i32,
+            pane_open: session_view.pane_open(),
+            pane_tab: session_view.pane_tab(),
+            view: session_view.view(),
+            saves: session_view.saves(),
         }
     }
 }
@@ -58,7 +58,7 @@ pub(super) struct OpenSession {
     /// Stays with the session as the others come and go; notifications name
     /// it.
     pub(super) key: u64,
-    pub(super) ws: Entity<SessionView>,
+    pub(super) session_view: Entity<SessionView>,
     /// The workspace group it is listed under, by its place in the list: it
     /// follows its workspace when the list is reordered or a workspace before
     /// it closes.
@@ -88,7 +88,7 @@ pub(super) struct Resume {
 /// before it is there starts nothing (two agents on one id would save under it
 /// both, and the store keeps the last save).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub(super) enum Starting {
+pub(super) enum StartingAgent {
     /// A saved session, by id.
     Saved(String),
     /// A new session in the workspace of this folder (resolved), as it was
@@ -107,11 +107,11 @@ pub struct OpenSessions {
     pub(super) open: Vec<OpenSession>,
     front: usize,
     next_key: u64,
-    /// Agents on their way (see [`Starting`]).
-    starting: HashSet<Starting>,
+    /// Agents on their way (see [`StartingAgent`]).
+    starting: HashSet<StartingAgent>,
     /// What a session on its way takes from the empty session it replaces
     /// (see [`super::welcome`]).
-    carries: HashMap<Starting, Carry>,
+    carries: HashMap<StartingAgent, Carry>,
     /// How many times each workspace (by its folder, resolved) was closed.
     closed: HashMap<PathBuf, u64>,
     /// Worktrees (workspace, name) whose sessions closed with nothing saved,
@@ -137,7 +137,7 @@ impl OpenSessions {
     /// The session in front.
     #[must_use]
     pub fn front(&self) -> Option<&Entity<SessionView>> {
-        self.open.get(self.front).map(|slot| &slot.ws)
+        self.open.get(self.front).map(|slot| &slot.session_view)
     }
 
     /// The open session in front, with what the window keeps of it.
@@ -165,7 +165,7 @@ impl OpenSessions {
     /// The open session at `at`, in the order they were opened.
     #[must_use]
     pub fn session(&self, at: usize) -> Option<&Entity<SessionView>> {
-        self.open.get(at).map(|slot| &slot.ws)
+        self.open.get(at).map(|slot| &slot.session_view)
     }
 
     /// The place of the open session `key`.
@@ -177,7 +177,7 @@ impl OpenSessions {
     pub(super) fn of_id(&self, id: &str, cx: &App) -> Option<usize> {
         self.open
             .iter()
-            .position(|slot| slot.ws.read(cx).current.as_deref() == Some(id))
+            .position(|slot| slot.session_view.read(cx).current.as_deref() == Some(id))
     }
 
     /// The key the next session opened takes.
@@ -188,24 +188,24 @@ impl OpenSessions {
     }
 
     /// The state of every open session, for the badge and the sidebar.
-    pub(super) fn opens(&self, lists: &SessionLists, cx: &App) -> Vec<Open> {
+    pub(super) fn opens(&self, lists: &SessionLists, cx: &App) -> Vec<LiveSession> {
         self.open
             .iter()
             .enumerate()
             .map(|(slot, open)| {
-                let ws = open.ws.read(cx);
-                Open {
+                let session_view = open.session_view.read(cx);
+                LiveSession {
                     slot,
-                    id: ws.current.clone(),
+                    id: session_view.current.clone(),
                     title: self.title_of(slot, lists, cx),
-                    state: ws.state(),
+                    state: session_view.state(),
                     // A session not saved yet is as new as it was opened;
                     // one opened from the list keeps its place until its
                     // agent does something.
-                    active: ws
+                    active: session_view
                         .attention()
                         .active_at()
-                        .or_else(|| ws.current.is_none().then_some(open.opened)),
+                        .or_else(|| session_view.current.is_none().then_some(open.opened)),
                     tree: open.tree.clone(),
                 }
             })
@@ -218,15 +218,16 @@ impl OpenSessions {
         let Some(slot) = self.open.get(at) else {
             return String::new();
         };
-        let ws = slot.ws.read(cx);
-        ws.current
+        let session_view = slot.session_view.read(cx);
+        session_view
+            .current
             .as_deref()
             .and_then(|id| lists.title_of_saved(id))
-            .unwrap_or_else(|| ws.title())
+            .unwrap_or_else(|| session_view.title())
     }
 
     /// The open sessions in the workspace at `at`.
-    pub(super) fn opens_in(&self, opens: &[Open], at: usize) -> Vec<Open> {
+    pub(super) fn opens_in(&self, opens: &[LiveSession], at: usize) -> Vec<LiveSession> {
         opens
             .iter()
             .filter(|open| {
@@ -252,28 +253,28 @@ impl OpenSessions {
     // -- agents on their way ----------------------------------------------
 
     /// Whether an agent for `marker` is on its way.
-    pub(super) fn is_starting(&self, marker: &Starting) -> bool {
+    pub(super) fn is_starting(&self, marker: &StartingAgent) -> bool {
         self.starting.contains(marker)
     }
 
     /// An agent for `marker` is on its way; whether it was not already.
-    pub(super) fn begin_start(&mut self, marker: Starting) -> bool {
+    pub(super) fn begin_start(&mut self, marker: StartingAgent) -> bool {
         self.starting.insert(marker)
     }
 
     /// The agent for `marker` is there, or will not be.
-    pub(super) fn end_start(&mut self, marker: &Starting) {
+    pub(super) fn end_start(&mut self, marker: &StartingAgent) {
         self.starting.remove(marker);
     }
 
     /// The session on its way for `marker` takes `carry` from the empty
     /// session it replaces, unless it has one already.
-    pub(super) fn carry(&mut self, marker: Starting, carry: Carry) {
+    pub(super) fn carry(&mut self, marker: StartingAgent, carry: Carry) {
         self.carries.entry(marker).or_insert(carry);
     }
 
     /// What the session on its way for `marker` takes, once.
-    pub(super) fn take_carry(&mut self, marker: &Starting) -> Option<Carry> {
+    pub(super) fn take_carry(&mut self, marker: &StartingAgent) -> Option<Carry> {
         self.carries.remove(marker)
     }
 
@@ -307,11 +308,11 @@ impl OpenSessions {
 }
 
 impl Shell {
-    /// Take `ws` as an open session, listed under `path`, and bring it to the
+    /// Take `session_view` as an open session, listed under `path`, and bring it to the
     /// front.
     pub fn adopt(
         &mut self,
-        ws: Entity<SessionView>,
+        session_view: Entity<SessionView>,
         path: PathBuf,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -331,24 +332,24 @@ impl Shell {
                 self.lists.pinned_collapsed(),
             )
         });
-        ws.update(cx, |ws, cx| {
-            ws.in_window.set_shell(weak);
+        session_view.update(cx, |session_view, cx| {
+            session_view.in_window.set_shell(weak);
             if let Some(width) = pane {
-                ws.set_pane_width(width, cx);
+                session_view.set_pane_width(width, cx);
             }
             if let Some((open, tab)) = restore {
-                ws.restore_pane(open, tab, cx);
+                session_view.restore_pane(open, tab, cx);
             }
         });
-        let last = Glance::of(ws.read(cx));
+        let last = Glance::of(session_view.read(cx));
         // A session whose folder is a worktree under its workspace's.
-        let tree = Some(ws.read(cx).folder())
+        let tree = Some(session_view.read(cx).folder())
             .filter(|folder| agent::worktree::belongs_to(folder, &path))
             .and_then(Tree::of);
-        let watch = cx.observe(&ws, move |shell, _, cx| shell.changed(key, cx));
+        let watch = cx.observe(&session_view, move |shell, _, cx| shell.changed(key, cx));
         self.sessions.open.push(OpenSession {
             key,
-            ws,
+            session_view,
             group,
             tree,
             last,
@@ -371,13 +372,13 @@ impl Shell {
     /// Take the session the app starts with: adopted, and given its starters.
     pub fn adopt_first(
         &mut self,
-        ws: Entity<SessionView>,
+        session_view: Entity<SessionView>,
         path: PathBuf,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.adopt(ws.clone(), path.clone(), window, cx);
-        self.gather_starters(&ws, path, cx);
+        self.adopt(session_view.clone(), path.clone(), window, cx);
+        self.gather_starters(&session_view, path, cx);
     }
 
     /// Bring the open session `at` to the front.
@@ -395,7 +396,7 @@ impl Shell {
         // it opens (until it is folded again; it is not kept), and so does the
         // collapse of its workspace, a session not saved yet included, or of
         // Pinned for a pinned one, whose row is there.
-        let id = self.sessions.open[at].ws.read(cx).current.clone();
+        let id = self.sessions.open[at].session_view.read(cx).current.clone();
         if let Some(id) = &id {
             self.unfold_for(id, cx);
         }
@@ -411,17 +412,19 @@ impl Shell {
             let config = env
                 .saver
                 .config_in(&self.lists.groups[self.sessions.open[at].group].key);
-            self.sessions.open[at].ws.update(cx, |ws, cx| {
-                ws.facts.set_config(config);
-                cx.notify();
-            });
+            self.sessions.open[at]
+                .session_view
+                .update(cx, |session_view, cx| {
+                    session_view.facts.set_config(config);
+                    cx.notify();
+                });
         }
         let key = self.sessions.open[at].key;
         self.withdraw(key, cx);
         // The session just left may be waiting on you, and no one is looking.
         self.announce_waiting(cx);
-        if let Some(link) = self.sessions.open[at].ws.read(cx).link().cloned() {
-            let weak = self.sessions.open[at].ws.downgrade();
+        if let Some(link) = self.sessions.open[at].session_view.read(cx).link().cloned() {
+            let weak = self.sessions.open[at].session_view.downgrade();
             settings::register(&link, weak, cx);
         }
         let _ = window;
@@ -439,7 +442,8 @@ impl Shell {
     pub(super) fn sync_looking(&mut self, cx: &mut Context<Self>) {
         for (at, slot) in self.sessions.open.iter().enumerate() {
             let looking = at == self.sessions.front_index() && self.window_in_front();
-            slot.ws.update(cx, |ws, cx| ws.set_looking(looking, cx));
+            slot.session_view
+                .update(cx, |session_view, cx| session_view.set_looking(looking, cx));
         }
         // The running line follows the session in front.
         let front = self.sessions.front().cloned();
@@ -476,16 +480,16 @@ impl Shell {
         };
         for slot in &self.sessions.open {
             let same = slot
-                .ws
+                .session_view
                 .read(cx)
                 .link()
                 .is_some_and(|link| link.op_tx.same_channel(&landed.op_tx));
             if same {
                 let (config, renames, model) =
                     (landed.config.clone(), landed.renames.clone(), model.clone());
-                slot.ws.update(cx, |ws, cx| {
-                    ws.facts.reloaded(config, &renames, model);
-                    ws.check_provider(cx);
+                slot.session_view.update(cx, |session_view, cx| {
+                    session_view.facts.reloaded(config, &renames, model);
+                    session_view.check_provider(cx);
                     cx.notify();
                 });
             }
@@ -497,7 +501,7 @@ impl Shell {
 mod tests {
     use std::path::{Path, PathBuf};
 
-    use super::{OpenSessions, Starting};
+    use super::{OpenSessions, StartingAgent};
 
     #[test]
     fn the_open_sessions_count_keys_starts_and_closes() {
@@ -506,7 +510,7 @@ mod tests {
         assert!(sessions.front().is_none() && sessions.in_front().is_none());
         assert_eq!((sessions.next_key(), sessions.next_key()), (1, 2));
 
-        let marker = Starting::Saved("s1".to_string());
+        let marker = StartingAgent::Saved("s1".to_string());
         assert!(sessions.begin_start(marker.clone()));
         assert!(!sessions.begin_start(marker.clone()), "on its way already");
         assert!(sessions.is_starting(&marker));

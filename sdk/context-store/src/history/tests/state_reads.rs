@@ -355,7 +355,10 @@ fn a_list_cut_to_the_newest_says_how_many_there_are() {
     let state = task_state_from_events(&events[..8], &layout("s1"));
     assert_eq!(heading_of(&state, "Inspected files"), "Inspected files");
     let commands: Vec<(String, bool)> = (1..=10).map(|n| (format!("make t{n}"), false)).collect();
-    let refs: Vec<(&str, bool)> = commands.iter().map(|(c, f)| (c.as_str(), *f)).collect();
+    let refs: Vec<(&str, bool)> = commands
+        .iter()
+        .map(|(command, failed)| (command.as_str(), *failed))
+        .collect();
     let state = state_of_commands(&refs);
     assert_eq!(
         heading_of(&state, "Passed commands"),
@@ -363,7 +366,10 @@ fn a_list_cut_to_the_newest_says_how_many_there_are() {
     );
     assert_eq!(shown_commands(&state, "Passed commands").len(), 5);
     let errors: Vec<(String, bool)> = (1..=6).map(|n| (format!("make e{n}"), true)).collect();
-    let refs: Vec<(&str, bool)> = errors.iter().map(|(c, f)| (c.as_str(), *f)).collect();
+    let refs: Vec<(&str, bool)> = errors
+        .iter()
+        .map(|(command, failed)| (command.as_str(), *failed))
+        .collect();
     let state = state_of_commands(&refs);
     assert_eq!(
         heading_of(&state, "Failed commands"),

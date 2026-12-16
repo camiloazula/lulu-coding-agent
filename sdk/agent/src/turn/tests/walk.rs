@@ -5,7 +5,7 @@ use super::support::{
     ask_bash, done, draft_rejected, end_ok, request_end, request_start, start_bash, start_read,
     text_delta, thinking, Held,
 };
-use crate::turn::trace::{stop_place, CallRef, NodeKind, Opens, StepRef, Stop, TraceTurn};
+use crate::turn::trace::{stop_place, CallRef, NodeKind, Opens, StepRef, TraceTurn, WalkStop};
 use crate::AgentEvent;
 
 fn idle() -> AgentEvent {
@@ -17,7 +17,7 @@ fn read(turn: &TraceTurn) -> Vec<String> {
     turn.walk().iter().map(|stop| said(turn, stop)).collect()
 }
 
-fn said(turn: &TraceTurn, stop: &Stop) -> String {
+fn said(turn: &TraceTurn, stop: &WalkStop) -> String {
     let node = turn.node(stop.node).expect("a node of the turn");
     let call_of = |id| match turn.node(id).map(|node| &node.kind) {
         Some(NodeKind::Tool(facts)) => facts.call.id.clone(),
@@ -43,7 +43,7 @@ fn said(turn: &TraceTurn, stop: &Stop) -> String {
 }
 
 /// The stop of `turn` that `word` says (as [`said`] reads it).
-fn stop<'a>(turn: &TraceTurn, walk: &'a [Stop], word: &str) -> &'a Stop {
+fn stop<'a>(turn: &TraceTurn, walk: &'a [WalkStop], word: &str) -> &'a WalkStop {
     walk.iter()
         .find(|stop| said(turn, stop) == word)
         .unwrap_or_else(|| panic!("{word}: {walk:#?}"))
@@ -89,7 +89,7 @@ fn a_fan_is_read_left_to_right_a_wait_before_its_call() {
     held.on(660, &end_ok("b"));
     held.on(700, &ask_bash("c"));
     let at = held.at(3_700);
-    held.t
+    held.transcript
         .answered_at("c", crate::ApprovalAnswer::AllowOnce, at);
     held.on(3_800, &end_ok("c"));
     held.on(3_900, &request_start(2));
@@ -136,7 +136,7 @@ fn a_fold_is_a_stop_then_each_call_it_holds() {
     held.on(1_010, &start_bash("6"));
     held.on(1_020, &ask_bash("6"));
     let at = held.at(2_000);
-    held.t
+    held.transcript
         .answered_at("6", crate::ApprovalAnswer::AllowOnce, at);
     for (at, id) in (2_100..).step_by(100).zip(ids.into_iter().chain(["6"])) {
         held.on(at, &end_ok(id));
@@ -275,7 +275,7 @@ fn asides_are_read_after_their_rows_cards() {
 #[test]
 fn a_saved_turn_is_its_two_nodes() {
     let mut held = Held::new();
-    held.t
+    held.transcript
         .replay_saved("what is this?".to_string(), "A reducer.".to_string());
     let trace = held.trace(0);
     let turn = &trace.turns[0];
@@ -288,7 +288,7 @@ fn a_saved_turn_is_its_two_nodes() {
 #[test]
 fn turns_follow_each_other() {
     let mut held = Held::new();
-    held.t
+    held.transcript
         .replay_saved("what is this?".to_string(), "A reducer.".to_string());
     held.begin(0, "and then?");
     held.on(10, &request_start(1));
@@ -366,7 +366,7 @@ fn the_order_holds_as_a_running_turn_grows() {
 /// Whether `before`'s stops are, in their order, among `after`'s: each the
 /// same node opening the same thing (a call that folded is drawn as its
 /// fold now).
-fn kept_in_order(before: &[Stop], after: &[Stop]) -> bool {
+fn kept_in_order(before: &[WalkStop], after: &[WalkStop]) -> bool {
     let mut rest = after.iter();
     before
         .iter()

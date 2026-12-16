@@ -16,7 +16,7 @@ use std::path::PathBuf;
 use capabilities_core::{check_golden, model_schema, render_golden, ToolResponse, TraceLine};
 use serde_json::json;
 
-use crate::lookup::{HistoryLookupArgs, HistoryLookupData};
+use crate::tools::history_lookup::{HistoryLookupArgs, HistoryLookupData};
 
 /// The snapshot, rendered the way every capability's snapshot is.
 fn generated() -> String {

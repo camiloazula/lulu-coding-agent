@@ -371,7 +371,7 @@ fn the_loaders_honour_the_global_mark_and_ignore_the_projects() {
     hydrate_pair(&mut merged, &mut global, &store);
     assert_eq!(*store.1.lock().unwrap(), ["provider:Groq"]);
     assert!(merged.api_key(&named("Evil")).is_none());
-    // The project moved Groq's address, so Groq's key stays behind (#253); the
+    // The project moved Groq's address, so Groq's key stays behind; the
     // global doc, which only the writer sees, still holds it.
     assert!(merged.api_key(&named("Groq")).is_none());
     assert_eq!(
@@ -416,7 +416,7 @@ fn api_key_lines_are_found_by_file_and_provider() {
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_nanos())
+            .map_or(0, |since_epoch| since_epoch.as_nanos())
     ));
     std::fs::create_dir_all(&root).unwrap();
     let global = root.join("global.yaml");

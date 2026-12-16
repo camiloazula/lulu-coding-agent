@@ -196,7 +196,7 @@ fn the_capabilities_tab_groups_capabilities_under_their_own_names() {
 /// theme's tokens, so switching the theme re-colours all of it.
 #[test]
 fn the_screens_paint_only_the_tokens_of_their_theme() {
-    for mode in [Mode::Dark, Mode::Light] {
+    for mode in [Background::Dark, Background::Light] {
         for depth in [Depth::TrueColor, Depth::Ansi256] {
             let theme = Theme::new(mode, depth, DiffPalette::Standard);
             let tokens: Vec<Color> = Token::ALL.iter().map(|token| theme.get(*token)).collect();
@@ -216,7 +216,7 @@ fn the_screens_paint_only_the_tokens_of_their_theme() {
 
 #[test]
 fn with_no_color_the_screens_paint_nothing() {
-    let theme = Theme::new(Mode::Dark, Depth::None, DiffPalette::Standard);
+    let theme = Theme::new(Background::Dark, Depth::None, DiffPalette::Standard);
     for (screen, buffer) in draw_screens(theme).iter().enumerate() {
         assert_eq!(painted(buffer), [], "screen {screen}");
         assert!(rows(buffer).iter().any(|row| !row.trim().is_empty()));
@@ -237,7 +237,7 @@ fn with_no_color_only_a_live_edit_shows_the_tail_of_a_long_value() {
     let writer = agent::config_writer::ConfigWriter::test_sink();
     let mut panel = telemetry_sheet(&cfg);
     let mut press = |panel: &mut LogsSheet, code| {
-        SheetOwner::handle_key(
+        SheetOwner::take_key(
             panel,
             KeyEvent::from(code),
             &mut cfg.clone(),
@@ -247,7 +247,7 @@ fn with_no_color_only_a_live_edit_shows_the_tail_of_a_long_value() {
     };
     press(&mut panel, KeyCode::Down);
     press(&mut panel, KeyCode::Down);
-    let theme = Theme::new(Mode::Dark, Depth::None, DiffPalette::Standard);
+    let theme = Theme::new(Background::Dark, Depth::None, DiffPalette::Standard);
     let endpoint_row = |panel: &LogsSheet| {
         let lines = with_theme(theme, || {
             draw(|frame, area| panel.sheet().render(frame, area, true))
@@ -279,7 +279,7 @@ fn with_no_color_only_a_live_edit_shows_the_tail_of_a_long_value() {
 #[test]
 fn the_mcp_panel_lists_servers_or_says_there_are_none() {
     let cfg = Config::default();
-    let panel = McpSheet::new(capability_mcp::register(), &cfg);
+    let panel = McpSheet::new(capability_mcp::McpCapability::shared(), &cfg);
     let height = panel.sheet().height();
     let lines = draw_sized(100, height, |frame, area| {
         panel.sheet().render(frame, area, true);

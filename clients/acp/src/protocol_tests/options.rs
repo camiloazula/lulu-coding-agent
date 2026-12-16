@@ -143,9 +143,11 @@ fn llamacpp_config() -> Config {
 }
 
 /// The ids of the config options, in the order the editor lists them.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn option_ids(options: &[SessionConfigOption]) -> Vec<String> {
-    options.iter().map(|o| o.id.0.to_string()).collect()
+    options
+        .iter()
+        .map(|option| option.id.0.to_string())
+        .collect()
 }
 
 /// On an engine with a thinking switch the editor gets a `thinking` option
@@ -160,20 +162,20 @@ async fn thinking_is_its_own_option_where_the_engine_has_a_switch() {
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
-            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-            prompt(&cx, &sid, "/effort high").await?;
+            let session_id = initialize_and_open(&cx, &harness.dir.0).await?;
+            prompt(&cx, &session_id, "/effort high").await?;
             let options = cx
                 .send_request(SetSessionConfigOptionRequest::new(
-                    sid.clone(),
+                    session_id.clone(),
                     "thinking",
                     "off",
                 ))
                 .block_task()
                 .await?
                 .config_options;
-            prompt(&cx, &sid, "/thinking").await?;
-            prompt(&cx, &sid, "/effort low").await?;
-            prompt(&cx, &sid, "/settings").await?;
+            prompt(&cx, &session_id, "/thinking").await?;
+            prompt(&cx, &session_id, "/effort low").await?;
+            prompt(&cx, &session_id, "/settings").await?;
             Ok(options)
         },
     )
@@ -214,18 +216,18 @@ async fn thinking_is_refused_where_the_engine_has_no_switch() {
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
-            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            let session_id = initialize_and_open(&cx, &harness.dir.0).await?;
             let refusal = cx
                 .send_request(SetSessionConfigOptionRequest::new(
-                    sid.clone(),
+                    session_id.clone(),
                     "thinking",
                     "off",
                 ))
                 .block_task()
                 .await;
-            prompt(&cx, &sid, "/thinking off").await?;
-            prompt(&cx, &sid, "/thinking").await?;
-            prompt(&cx, &sid, "/settings").await?;
+            prompt(&cx, &session_id, "/thinking off").await?;
+            prompt(&cx, &session_id, "/thinking").await?;
+            prompt(&cx, &session_id, "/settings").await?;
             Ok(refusal.is_err())
         },
     )
@@ -268,8 +270,8 @@ async fn settings_shows_no_effort_for_a_provider_without_effort_levels() {
         "allow",
         Some("Stray:alpha"),
         async |cx, harness| {
-            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-            prompt(&cx, &sid, "/settings").await?;
+            let session_id = initialize_and_open(&cx, &harness.dir.0).await?;
+            prompt(&cx, &session_id, "/settings").await?;
             Ok(())
         },
     )
@@ -327,7 +329,7 @@ async fn the_thinking_option_is_announced_when_a_detected_engine_lands() {
         "allow",
         Some("openai:alpha"),
         async move |cx, harness| {
-            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            let session_id = initialize_and_open(&cx, &harness.dir.0).await?;
             let usage = || AgentEvent::ContextUsage {
                 used_tokens: 0,
                 window_tokens: 0,
@@ -351,7 +353,7 @@ async fn the_thinking_option_is_announced_when_a_detected_engine_lands() {
             };
             // Not detected yet: a gauge refresh changes nothing.
             harness.events.upgrade().unwrap().send(usage()).await.unwrap();
-            prompt(&cx, &sid, "hello").await?;
+            prompt(&cx, &session_id, "hello").await?;
             let before = thinking_updates(harness);
             // The engine is detected (as the agent's background reading does),
             // then the agent reports it.
@@ -369,7 +371,7 @@ async fn the_thinking_option_is_announced_when_a_detected_engine_lands() {
             harness.events.upgrade().unwrap().send(usage()).await.unwrap();
             // A turn through the agent: its events follow the refreshes in
             // the router's one stream, so all three were handled by its end.
-            prompt(&cx, &sid, "hello").await?;
+            prompt(&cx, &session_id, "hello").await?;
             Ok((before, thinking_updates(harness)))
         },
     )
@@ -389,8 +391,8 @@ async fn thinking_saves_the_default() {
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
-            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-            prompt(&cx, &sid, "/thinking off").await?;
+            let session_id = initialize_and_open(&cx, &harness.dir.0).await?;
+            prompt(&cx, &session_id, "/thinking off").await?;
             Ok(harness.dir.0.join("config.yaml"))
         },
     )
@@ -434,7 +436,7 @@ async fn a_save_waiting_for_the_config_lock_does_not_stall_the_runtime() {
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
-            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            let session_id = initialize_and_open(&cx, &harness.dir.0).await?;
             // Another process is saving: the lock is held for a while, then freed.
             let lock = std::fs::OpenOptions::new()
                 .read(true)
@@ -448,7 +450,7 @@ async fn a_save_waiting_for_the_config_lock_does_not_stall_the_runtime() {
                 std::thread::sleep(Duration::from_millis(800));
                 drop(lock);
             });
-            prompt(&cx, &sid, "/mode bypass").await?;
+            prompt(&cx, &session_id, "/mode bypass").await?;
             release.join().expect("the lock holder ends");
             Ok(())
         },
@@ -465,7 +467,7 @@ async fn a_save_waiting_for_the_config_lock_does_not_stall_the_runtime() {
 }
 
 /// A server config whose `openai` provider names the oMLX engine, which has a
-/// thinking switch and ignores an effort hint (measured, #356).
+/// thinking switch and ignores an effort hint (measured).
 fn omlx_config() -> Config {
     let mut cfg = llamacpp_config();
     if let Some(provider) = cfg.providers.get_mut(&ProviderName::openai()) {
@@ -476,7 +478,7 @@ fn omlx_config() -> Config {
     cfg
 }
 
-/// #356: on an engine that ignores the effort hint the editor gets no `effort`
+/// On an engine that ignores the effort hint the editor gets no `effort`
 /// option (only `thinking`), `/effort` says why and changes nothing, and
 /// `/settings` shows only the thinking.
 #[tokio::test]
@@ -487,13 +489,13 @@ async fn effort_is_not_offered_where_the_engine_ignores_it() {
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
-            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-            prompt(&cx, &sid, "/effort high").await?;
-            prompt(&cx, &sid, "/settings").await?;
+            let session_id = initialize_and_open(&cx, &harness.dir.0).await?;
+            prompt(&cx, &session_id, "/effort high").await?;
+            prompt(&cx, &session_id, "/settings").await?;
             // A stale editor list may still send the option: refused with the reason.
             let stale = cx
                 .send_request(SetSessionConfigOptionRequest::new(
-                    sid.clone(),
+                    session_id.clone(),
                     "effort",
                     "high",
                 ))
@@ -502,7 +504,7 @@ async fn effort_is_not_offered_where_the_engine_ignores_it() {
             assert!(stale.is_err(), "an effort is refused where it is ignored");
             let options = cx
                 .send_request(SetSessionConfigOptionRequest::new(
-                    sid.clone(),
+                    session_id.clone(),
                     "thinking",
                     "off",
                 ))
@@ -532,7 +534,7 @@ async fn effort_is_not_offered_where_the_engine_ignores_it() {
     assert!(!text.contains("effort:"), "{text}");
 }
 
-/// #356, line 2: the editor's `effort` select lists the model's published
+/// The editor's `effort` select lists the model's published
 /// levels; a level kept from another model shows as the nearest it takes (the
 /// select never holds a value that is not an option), and `/effort` refuses
 /// the others naming the ones it has.
@@ -556,11 +558,11 @@ async fn effort_options_are_the_models_published_levels() {
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
-            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-            prompt(&cx, &sid, "/effort max").await?;
+            let session_id = initialize_and_open(&cx, &harness.dir.0).await?;
+            prompt(&cx, &session_id, "/effort max").await?;
             let options = cx
                 .send_request(SetSessionConfigOptionRequest::new(
-                    sid.clone(),
+                    session_id.clone(),
                     "thinking",
                     "on",
                 ))
@@ -603,7 +605,7 @@ async fn effort_options_are_the_models_published_levels() {
     );
 }
 
-/// #356, line 4: an engine that reads the hint but whose levels lulu cannot
+/// An engine that reads the hint but whose levels lulu cannot
 /// tell (nothing published, nothing declared) gets no `effort` option; `/effort`
 /// and a stale request say how to get one; declaring levels lists them.
 #[tokio::test]
@@ -618,11 +620,11 @@ async fn effort_is_not_offered_where_lulu_cannot_back_it() {
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
-            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-            prompt(&cx, &sid, "/effort high").await?;
+            let session_id = initialize_and_open(&cx, &harness.dir.0).await?;
+            prompt(&cx, &session_id, "/effort high").await?;
             let stale = cx
                 .send_request(SetSessionConfigOptionRequest::new(
-                    sid.clone(),
+                    session_id.clone(),
                     "effort",
                     "high",
                 ))
@@ -631,7 +633,7 @@ async fn effort_is_not_offered_where_lulu_cannot_back_it() {
             assert!(stale.is_err(), "a level nothing backs is refused");
             let options = cx
                 .send_request(SetSessionConfigOptionRequest::new(
-                    sid.clone(),
+                    session_id.clone(),
                     "thinking",
                     "on",
                 ))

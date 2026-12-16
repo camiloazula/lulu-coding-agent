@@ -17,7 +17,7 @@ pub(crate) async fn open(
     // it was saved in, or that it recorded none.
     let mut resumed_notice = None;
     let loaded_session = if let Some(session_id) = cli.session.as_deref() {
-        let memory = memory_capability.handle();
+        let memory = memory_capability.session_memory();
         // Its writer lock first: a session open in another lulu window is not
         // resumed here. The bundle shares this memory, so the agent's own
         // open finds the lock held.

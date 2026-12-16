@@ -12,12 +12,12 @@ use agent::AgentOp;
 use gpui_kit::{App, AppContext as _, Context, Entity, Focusable as _, KeyDownEvent, Window};
 
 use super::palette::{Palette, PaletteEvent};
-use super::{help, settings, SessionView, Which};
+use super::{help, settings, SessionView, TrayFact};
 use crate::catalog::Catalog;
-use crate::help::Section as HelpSection;
+use crate::help_sections::HelpSection;
 use crate::keymap::{Act, Do};
-use crate::palette::{self as listing, SettingValues, Target};
-use crate::sections::{opens_settings, Section};
+use crate::nav_sections::{opens_settings, NavSection};
+use crate::palette_entries::{self as listing, PaletteTarget, SettingValues};
 
 /// How long the filter waits after a keystroke before it searches transcripts.
 const SEARCH_PAUSE: Duration = Duration::from_millis(150);
@@ -42,7 +42,7 @@ impl SessionView {
 
     /// The tray popover that is open, for a test.
     #[must_use]
-    pub fn open_popover_kind(&self) -> Option<Which> {
+    pub fn open_popover_kind(&self) -> Option<TrayFact> {
         self.composer.open_kind()
     }
 
@@ -71,7 +71,9 @@ impl SessionView {
             .run(async move { memory.list_sessions(SEARCH_SCOPE).await });
         cx.spawn(async move |this, cx| match listed.await {
             Ok(sessions) => {
-                let _ = this.update(cx, |ws, cx| ws.set_all_sessions(sessions, cx));
+                let _ = this.update(cx, |session_view, cx| {
+                    session_view.set_all_sessions(sessions, cx);
+                });
             }
             Err(failed) => tracing::warn!(%failed, "the sessions were not listed"),
         })
@@ -93,7 +95,7 @@ impl SessionView {
         &self,
         cx: &App,
     ) -> (
-        Vec<listing::Entry>,
+        Vec<listing::PaletteEntry>,
         std::collections::HashMap<String, String>,
     ) {
         let catalog = cx.try_global::<Catalog>().cloned().unwrap_or_default();
@@ -116,8 +118,8 @@ impl SessionView {
             config,
             &global,
             registry.as_deref(),
-            &settings::skills::Found::read(config, self.skills_at()),
-            &settings::plugins::Found::read(config, self.skills_at()),
+            &settings::skills::FoundSkills::read(config, self.skills_at()),
+            &settings::plugins::FoundPlugins::read(config, self.skills_at()),
             &crate::settings::home_label(),
             self.settings_front(),
         );
@@ -198,8 +200,8 @@ impl SessionView {
                 let Ok(hits) = found else {
                     return;
                 };
-                let _ = this.update(cx, |ws, cx| {
-                    if let Some(palette) = ws.palette.shown().cloned() {
+                let _ = this.update(cx, |session_view, cx| {
+                    if let Some(palette) = session_view.palette.shown().cloned() {
                         let quotes = hits
                             .into_iter()
                             .map(|hit| (hit.meta.id, hit.quote))
@@ -252,14 +254,16 @@ impl SessionView {
             PaletteEvent::Run(row) => {
                 self.close_palette(window, cx);
                 match &row.target {
-                    Target::Command(builtin) => self.command(*builtin, "", window, cx),
+                    PaletteTarget::Command(builtin) => self.command(*builtin, "", window, cx),
                     // A skill takes what you say next: it goes into the
                     // composer, as `tab` puts it.
-                    Target::Skill(name) => self.put_command(&format!("/{name} "), window, cx),
-                    Target::Setting(show) => settings::open((**show).clone(), cx),
-                    Target::Session(id) => self.open_in_shell(id, window, cx),
-                    Target::View(view) => self.ask_shell(Act::View(*view), window, cx),
-                    Target::Act(act) => self.ask_shell(*act, window, cx),
+                    PaletteTarget::Skill(name) => {
+                        self.put_command(&format!("/{name} "), window, cx);
+                    }
+                    PaletteTarget::Setting(show) => settings::open((**show).clone(), cx),
+                    PaletteTarget::Session(id) => self.open_in_shell(id, window, cx),
+                    PaletteTarget::View(view) => self.ask_shell(Act::View(*view), window, cx),
+                    PaletteTarget::Act(act) => self.ask_shell(*act, window, cx),
                 }
             }
         }
@@ -318,14 +322,14 @@ impl SessionView {
     /// `keys keyring|env`, which saves where provider keys are kept (it applies
     /// at the next start) without opening it.
     fn security_command(&mut self, arg: &str, cx: &mut Context<Self>) {
-        use agent::commands::security::{self, Ask};
+        use agent::commands::security::{self, SecurityAsk};
         match security::parse(arg) {
-            Ask::Open => self.open_security(cx),
-            Ask::SetKeyStore { store, said } => {
+            SecurityAsk::Open => self.open_security(cx),
+            SecurityAsk::SetKeyStore { store, said } => {
                 self.save_default(move |cfg| security::apply_key_store(cfg, store), cx);
                 self.notice(said, cx);
             }
-            Ask::Error(words) => self.notice(words, cx),
+            SecurityAsk::Error(words) => self.notice(words, cx),
         }
     }
 
@@ -334,8 +338,8 @@ impl SessionView {
     fn open_security(&mut self, cx: &mut Context<Self>) {
         settings::open(
             settings::Show {
-                section: Section::opened_by(Builtin::Security),
-                place: settings::Place::Row(settings::Spot {
+                section: NavSection::opened_by(Builtin::Security),
+                place: settings::SettingsTarget::Row(settings::PageRow {
                     id: gpui::ElementId::from(agent::capability_rows::setting_id(
                         agent::capabilities_core::sandbox::CAPABILITY,
                         agent::capabilities_core::sandbox::SANDBOX,
@@ -352,14 +356,14 @@ impl SessionView {
     /// sandbox's switch, or a switch set at once and saved as the default
     /// every session's next command runs under.
     fn sandbox_command(&mut self, arg: &str, cx: &mut Context<Self>) {
-        use agent::commands::sandbox::{self, Ask};
+        use agent::commands::sandbox::{self, SandboxAsk};
         match sandbox::parse(arg, self.facts.config()) {
-            Ask::Open => self.open_security(cx),
-            Ask::Set { key, on, said } => {
+            SandboxAsk::Open => self.open_security(cx),
+            SandboxAsk::Set { key, on, said } => {
                 self.save_default(move |cfg| sandbox::apply(cfg, key, on), cx);
                 self.notice(said, cx);
             }
-            Ask::Say(words) | Ask::Error(words) => self.notice(words, cx),
+            SandboxAsk::Say(words) | SandboxAsk::Error(words) => self.notice(words, cx),
         }
     }
 
@@ -372,8 +376,8 @@ impl SessionView {
         let open = |cx: &mut Context<Self>| {
             settings::open(
                 settings::Show {
-                    section: Section::opened_by(Builtin::Websearch),
-                    place: settings::Place::Top,
+                    section: NavSection::opened_by(Builtin::Websearch),
+                    place: settings::SettingsTarget::Top,
                 },
                 cx,
             );
@@ -429,12 +433,12 @@ impl SessionView {
             let Ok(said) = named.await else {
                 return;
             };
-            let _ = this.update(cx, |ws, cx| {
+            let _ = this.update(cx, |session_view, cx| {
                 let named = said.is_ok();
-                ws.notice(said.unwrap_or_else(|why| why), cx);
+                session_view.notice(said.unwrap_or_else(|why| why), cx);
                 if named {
                     // The sidebar lists the session again, under its name.
-                    ws.listed.saved_again();
+                    session_view.listed.saved_again();
                     cx.notify();
                 }
             });
@@ -461,12 +465,12 @@ impl SessionView {
             let Ok(outcome) = archived.await else {
                 return;
             };
-            let _ = this.update(cx, |ws, cx| match outcome {
-                agent::sessions::Outcome::Archived(said) => {
-                    ws.clear_now(cx);
-                    ws.say(said, cx);
+            let _ = this.update(cx, |session_view, cx| match outcome {
+                agent::sessions::SessionChange::Archived(said) => {
+                    session_view.clear_now(cx);
+                    session_view.say(said, cx);
                 }
-                other => ws.notice(other.words().to_string(), cx),
+                other => session_view.notice(other.words().to_string(), cx),
             });
         })
         .detach();
@@ -513,14 +517,14 @@ impl SessionView {
         });
         cx.spawn(async move |this, cx| {
             let outcome = outcome.await;
-            let _ = this.update(cx, |ws, cx| match outcome {
-                Ok(Ok(SlashOutcome::Chat(prompt))) => ws.start_turn(prompt, cx),
-                Ok(Ok(SlashOutcome::SysMsg(message))) => ws.notice(message, cx),
+            let _ = this.update(cx, |session_view, cx| match outcome {
+                Ok(Ok(SlashOutcome::Chat(prompt))) => session_view.start_turn(prompt, cx),
+                Ok(Ok(SlashOutcome::SysMsg(message))) => session_view.notice(message, cx),
                 Ok(Ok(SlashOutcome::Unhandled)) => {
-                    ws.notice(format!("unknown command /{asked}"), cx);
+                    session_view.notice(format!("unknown command /{asked}"), cx);
                 }
-                Ok(Err(why)) => ws.notice(why, cx),
-                Err(failed) => ws.notice(failed.to_string(), cx),
+                Ok(Err(why)) => session_view.notice(why, cx),
+                Err(failed) => session_view.notice(failed.to_string(), cx),
             });
         })
         .detach();
@@ -604,17 +608,17 @@ impl SessionView {
             | Builtin::Logger
             | Builtin::Telemetry => settings::open(
                 settings::Show {
-                    section: Section::opened_by(builtin),
-                    place: settings::Place::Top,
+                    section: NavSection::opened_by(builtin),
+                    place: settings::SettingsTarget::Top,
                 },
                 cx,
             ),
             // The tray's popovers: the same one a fact's press opens, from
             // the menu, the palette and the composer alike.
-            Builtin::Mode => self.open_popover(Which::Mode, window, cx),
-            Builtin::Model => self.open_popover(Which::Model, window, cx),
-            Builtin::Effort | Builtin::Thinking => self.open_popover(Which::Effort, window, cx),
-            Builtin::Profile => self.open_popover(Which::Profile, window, cx),
+            Builtin::Mode => self.open_popover(TrayFact::Mode, window, cx),
+            Builtin::Model => self.open_popover(TrayFact::Model, window, cx),
+            Builtin::Effort | Builtin::Thinking => self.open_popover(TrayFact::Effort, window, cx),
+            Builtin::Profile => self.open_popover(TrayFact::Profile, window, cx),
             // The meter's card, and the compaction.
             Builtin::Context => self.open_meter_card(window, cx),
             Builtin::Compact => self.compact_now(cx),
@@ -734,11 +738,11 @@ pub fn on_app_action(cx: &mut App) {
         Act::Command(Builtin::Keys) => help::open(HelpSection::Keys, cx),
         Act::About => help::open(HelpSection::About, cx),
         Act::Command(builtin) if opens_settings(builtin) => {
-            let section = Section::opened_by(builtin);
+            let section = NavSection::opened_by(builtin);
             settings::open(
                 settings::Show {
                     section,
-                    place: settings::Place::Top,
+                    place: settings::SettingsTarget::Top,
                 },
                 cx,
             );

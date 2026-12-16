@@ -5,14 +5,14 @@ use super::FACT_SEPARATOR;
 /// A session setting a command changes (§9.9): the permission mode, the
 /// reasoning effort or the convention profile.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Setting {
+pub enum SessionSetting {
     Mode,
     Effort,
     Thinking,
     Profile,
 }
 
-impl Setting {
+impl SessionSetting {
     /// Its name at the start of a notice: `Permission mode`.
     #[must_use]
     pub const fn label(self) -> &'static str {
@@ -97,7 +97,7 @@ pub const EFFORT_IGNORED: &str = "This engine or model takes no reasoning-effort
 
 /// What `/effort` says where lulu cannot tell which levels the engine or model
 /// takes (no list read for it, no engine row, none declared): it offers and
-/// sends none, because it will not claim a control it cannot back (#356).
+/// sends none, because it will not claim a control it cannot back.
 pub const EFFORT_UNKNOWN: &str = "lulu does not know which reasoning-effort levels this engine or model takes, so it offers and sends none. Declare them under the provider in your config (effort_levels: [low, medium, high]; names the protocol does not have are ignored), or run `lulu engine check --efforts` to find out.";
 
 /// An effort notice said while thinking is off: the level
@@ -112,7 +112,7 @@ pub fn applies_when_thinking_is_on(notice: &str) -> String {
 /// bypass for this session; not saved while waiting for model change`.
 /// A change is saved as the default otherwise ([`saved_as_default`]).
 #[must_use]
-pub fn for_this_session_only(setting: Setting, value: &str, waiting: &str) -> String {
+pub fn for_this_session_only(setting: SessionSetting, value: &str, waiting: &str) -> String {
     format!(
         "{} is {value} for this session; not saved while waiting for {waiting}",
         setting.label()
@@ -123,7 +123,7 @@ pub fn for_this_session_only(setting: Setting, value: &str, waiting: &str) -> St
 /// effort high for openai`; `for` names the provider an effort is saved
 /// for.
 #[must_use]
-pub fn saved_as_default(setting: Setting, value: &str, provider: Option<&str>) -> String {
+pub fn saved_as_default(setting: SessionSetting, value: &str, provider: Option<&str>) -> String {
     let mut notice = format!("Saved as default: {} {value}", setting.words());
     if let Some(provider) = provider {
         notice.push_str(" for ");

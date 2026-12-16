@@ -2,14 +2,12 @@
 //! popover over the composer, the tray with a long model id, and the
 //! composer with two attachments and a long paste, in bypass. Each renders
 //! to `target/screenshots/` and asserts what the board shows is there.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use crate::Settle as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use agent::model_ops::{ModelList, ModelListState};
-use agent::present::Frontend;
+use agent::present::ActionWords;
 use agent::ProviderName;
 use capability_permission::Mode;
 use gpui_kit::component::Root;
@@ -57,10 +55,10 @@ pub(crate) fn png(width: u32, height: u32, colour: impl Fn(u32, u32) -> [u8; 3])
             raw.extend(colour(x, y));
         }
     }
-    let (mut a, mut b) = (1_u32, 0_u32);
+    let (mut current, mut previous) = (1_u32, 0_u32);
     for byte in &raw {
-        a = (a + u32::from(*byte)) % 65_521;
-        b = (b + a) % 65_521;
+        current = (current + u32::from(*byte)) % 65_521;
+        previous = (previous + current) % 65_521;
     }
     let mut zlib = vec![0x78, 0x01];
     let mut blocks = raw.chunks(65_535).peekable();
@@ -70,7 +68,7 @@ pub(crate) fn png(width: u32, height: u32, colour: impl Fn(u32, u32) -> [u8; 3])
         zlib.extend((!(block.len() as u16)).to_le_bytes());
         zlib.extend(block);
     }
-    zlib.extend(((b << 16) | a).to_be_bytes());
+    zlib.extend(((previous << 16) | current).to_be_bytes());
     let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
     let mut header = Vec::new();
     header.extend(width.to_be_bytes());
@@ -87,7 +85,7 @@ pub(crate) fn list(provider: &str, state: ModelListState) -> ModelList {
         provider: ProviderName::new(provider).unwrap(),
         state: Arc::new(Mutex::new(state)),
         fetch: None,
-        words: Frontend::App,
+        words: ActionWords::App,
     }
 }
 
@@ -125,7 +123,7 @@ pub(crate) fn window(
     let handle = cx
         .open_window(size(px(1440.), px(900.)), |window, cx| {
             let workspace = cx.new(|cx| {
-                let mut ws = SessionView::new(
+                let mut session_view = SessionView::new(
                     None,
                     None,
                     facts,
@@ -133,8 +131,8 @@ pub(crate) fn window(
                     window,
                     cx,
                 );
-                ws.hold_clock_still();
-                ws.set_sessions(
+                session_view.hold_clock_still();
+                session_view.set_sessions(
                     vec![SessionRow {
                         tree: None,
                         id: "s-1".to_string(),
@@ -146,7 +144,7 @@ pub(crate) fn window(
                     }],
                     Some("s-1".to_string()),
                 );
-                ws
+                session_view
             });
             entity = Some(workspace.clone());
             let shell = lulu_app::views::Shell::over(workspace, window, cx);
@@ -209,7 +207,7 @@ fn board_lists(openai: ModelListState) -> Vec<ModelList> {
             "groq",
             ModelListState::Error(
                 agent::present::KeyNotUsed::OtherAddress
-                    .line(Frontend::App)
+                    .line(ActionWords::App)
                     .into(),
             ),
         ),

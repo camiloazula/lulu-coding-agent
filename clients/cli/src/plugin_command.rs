@@ -24,7 +24,7 @@ use lulu_sdk::capabilities::plugins::{
     probe, PluginsConfigExt as _, Roots, Scope, Source, DEFAULT_REGISTRY,
 };
 
-use crate::keys_forget::{ask, say, shown, Answer};
+use crate::keys_forget::{ask, say, shown, ConfirmAnswer};
 
 #[derive(Subcommand, Debug)]
 pub(crate) enum PluginCommand {
@@ -147,7 +147,7 @@ pub(crate) async fn run(command: &PluginCommand) -> ExitCode {
         keys: Some(std::sync::Arc::clone(&key_source.store)),
     };
     let stdin = std::io::stdin();
-    let code = execute(
+    let code = run_command(
         command,
         &env,
         &mut stdin.lock(),
@@ -161,7 +161,7 @@ pub(crate) async fn run(command: &PluginCommand) -> ExitCode {
 /// Do what `command` says and return the exit status. Everything it says goes
 /// to `out` (results) or `err` (refusals), every untrusted string through
 /// [`shown`].
-async fn execute(
+async fn run_command(
     command: &PluginCommand,
     env: &Env,
     input: &mut dyn BufRead,
@@ -271,9 +271,9 @@ async fn check(
             ask(input, out, &shown(&question))
         } else {
             say(out, &shown(&question));
-            Answer::Silent
+            ConfirmAnswer::Silent
         };
-        if !matches!(answer, Answer::Yes) {
+        if !matches!(answer, ConfirmAnswer::Yes) {
             for line in schema.lines() {
                 say(out, &shown(&line));
             }
@@ -380,12 +380,12 @@ fn remove(
     }
     if !yes {
         match ask(input, out, &shown(&question)) {
-            Answer::Yes => {}
-            Answer::No => {
+            ConfirmAnswer::Yes => {}
+            ConfirmAnswer::No => {
                 say(out, "Nothing was removed.");
                 return 1;
             }
-            Answer::Silent => {
+            ConfirmAnswer::Silent => {
                 say(
                     out,
                     "No answer: nothing was removed. Pass --yes to remove it without asking.",

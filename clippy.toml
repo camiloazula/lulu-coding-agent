@@ -39,3 +39,13 @@ too-many-arguments-threshold = 6
 # Code standard): a loop index (`i`, `j`), a count (`n`) and a coordinate
 # (`x`, `y`). No `..`: clippy's own defaults (`z`, `w`) are not accepted.
 allowed-idents-below-min-chars = ["i", "j", "n", "x", "y"]
+
+# The short forms a name does not use (GUIDELINES.md, Code standard): the
+# full word is written. clippy::disallowed_names reads them for a binding, and
+# the `short-name` ratchet (clients/cli/tests/code_standard/names.rs) reads
+# this same list for every other use, so there is one list. No `..`: clippy's
+# own `foo`, `baz` and `quux` are placeholders, not short forms.
+disallowed-names = ["ws", "fx", "ev", "evt", "tc", "sid", "req", "resp", "res", "cap", "caps",
+    "msg", "msgs", "cmd", "opt", "opts", "idx", "ix", "el", "elem", "fut", "tok", "toks",
+    "desc", "val", "acc", "dt", "ts", "cur", "curr", "prev", "ret", "pos", "dst", "cb", "st",
+    "conf", "win", "btn", "lbl", "cnt", "mgr", "svc", "sess", "conv", "perm", "perms", "num"]

@@ -3,7 +3,7 @@
 use capabilities_core::ToolIdentity;
 use serde_json::json;
 
-use super::{file_change, meta, output, size, with_meta, FileChange, OutputRow, Step};
+use super::{file_change, meta, output, size, with_meta, FileChange, OutputRow, StepSource};
 
 /// The outcome's words are one: the trace's status says them as a sentence
 /// and a step's meta slot in lower case, and the two cannot drift apart.
@@ -16,8 +16,8 @@ fn ok(data: serde_json::Value) -> String {
     json!({ "code": "ok", "data": data }).to_string()
 }
 
-fn call(tool: ToolIdentity) -> Step {
-    Step::Call(Some(tool))
+fn call(tool: ToolIdentity) -> StepSource {
+    StepSource::Call(Some(tool))
 }
 
 /// A step's size comes from its result's data; one of each is singular.
@@ -60,10 +60,15 @@ fn a_steps_size_reads_its_results_data() {
             json!({ "exit": 101 }),
             Some("exit 101"),
         ),
-        (Step::Shell, true, json!({ "exit": 2 }), Some("exit 2")),
+        (
+            StepSource::Shell,
+            true,
+            json!({ "exit": 2 }),
+            Some("exit 2"),
+        ),
         (call(ToolIdentity::Bash), false, json!({ "exit": 0 }), None),
         (call(ToolIdentity::Read), true, json!({ "lines": 3 }), None),
-        (Step::Call(None), false, json!({ "lines": 3 }), None),
+        (StepSource::Call(None), false, json!({ "lines": 3 }), None),
     ];
     for (step, failed, data, shown) in cases {
         assert_eq!(size(step, failed, &ok(data)).as_deref(), shown, "{step:?}");
@@ -154,18 +159,18 @@ fn a_failures_rows_say_why() {
         rows(&["a", "b", "c", "d"], true)
     );
     assert_eq!(
-        output(Step::Shell, true, &silent),
+        output(StepSource::Shell, true, &silent),
         rows(&["a", "b", "c", "d"], true)
     );
     assert_eq!(
-        output(Step::Call(None), true, "plain words"),
+        output(StepSource::Call(None), true, "plain words"),
         rows(&["plain words"], true)
     );
 
     // Your own command keeps what it printed, blank lines too.
     let printed = json!({ "code": "ok", "summary": "x\n\ny" }).to_string();
     assert_eq!(
-        output(Step::Shell, false, &printed),
+        output(StepSource::Shell, false, &printed),
         rows(&["x", "", "y"], false)
     );
 }
@@ -264,8 +269,11 @@ fn a_steps_meta_is_its_size_then_its_time() {
         meta(call(ToolIdentity::Read), false, &read, None),
         "112 lines"
     );
-    assert_eq!(meta(Step::Call(None), false, &read, Some(2_100)), "2.1s");
-    assert_eq!(meta(Step::Call(None), false, "{}", None), "");
+    assert_eq!(
+        meta(StepSource::Call(None), false, &read, Some(2_100)),
+        "2.1s"
+    );
+    assert_eq!(meta(StepSource::Call(None), false, "{}", None), "");
     assert_eq!(
         with_meta("Read src/main.rs", "112 lines · 12ms"),
         "Read src/main.rs · 112 lines · 12ms"

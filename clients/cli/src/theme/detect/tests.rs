@@ -7,7 +7,7 @@ use ratatui::style::Color;
 
 const DARK_REPLY: &str = "\x1b]11;rgb:1e1e/1e1e/2e2e\x1b\\\x1b[?62;22c";
 const LIGHT_REPLY: &str = "\x1b]11;rgb:fbfb/fafa/f7f7\x07\x1b[?1;2c";
-const WITH_COLOUR: Terminal = Terminal {
+const WITH_COLOUR: TerminalFacts = TerminalFacts {
     no_color: false,
     truecolor: true,
     is_terminal: true,
@@ -31,7 +31,7 @@ fn a_light_reply_picks_the_light_tokens() {
     let theme = detect(&auto(), WITH_COLOUR, |_| Some(LIGHT_REPLY.into()));
     assert_eq!(
         theme,
-        Theme::new(Mode::Light, Depth::TrueColor, DiffPalette::Standard)
+        Theme::new(Background::Light, Depth::TrueColor, DiffPalette::Standard)
     );
     assert_eq!(theme.accent, Color::Rgb(0xB6, 0x3C, 0x0A));
 }
@@ -41,7 +41,7 @@ fn a_dark_reply_picks_the_dark_tokens() {
     let theme = detect(&auto(), WITH_COLOUR, |_| Some(DARK_REPLY.into()));
     assert_eq!(
         theme,
-        Theme::new(Mode::Dark, Depth::TrueColor, DiffPalette::Standard)
+        Theme::new(Background::Dark, Depth::TrueColor, DiffPalette::Standard)
     );
     assert_eq!(theme.accent, Color::Rgb(0xFF, 0x70, 0x33));
 }
@@ -63,35 +63,35 @@ fn no_reply_means_dark_and_the_query_gets_the_timeout() {
 #[test]
 fn no_color_paints_nothing_and_asks_nothing() {
     let terminal =
-        Terminal::from_vars(vars(&[("NO_COLOR", "1"), ("COLORTERM", "truecolor")]), true);
+        TerminalFacts::from_vars(vars(&[("NO_COLOR", "1"), ("COLORTERM", "truecolor")]), true);
     assert!(terminal.no_color);
     let theme = detect(&auto(), terminal, |_| panic!("NO_COLOR must not query"));
     for token in Token::ALL {
         assert_eq!(theme.get(token), Color::Reset, "{}", token.as_str());
     }
     // An empty NO_COLOR does not count (no-color.org).
-    assert!(!Terminal::from_vars(vars(&[("NO_COLOR", "")]), true).no_color);
+    assert!(!TerminalFacts::from_vars(vars(&[("NO_COLOR", "")]), true).no_color);
 }
 
 #[test]
 fn without_truecolor_the_256_colour_values_are_used() {
     for colorterm in [&[][..], &[("COLORTERM", "yes")][..]] {
-        let terminal = Terminal::from_vars(vars(colorterm), true);
+        let terminal = TerminalFacts::from_vars(vars(colorterm), true);
         let theme = detect(&auto(), terminal, |_| Some(DARK_REPLY.into()));
         assert_eq!(theme.accent, Color::Indexed(202));
         assert_eq!(theme.diff_add_word, Color::Indexed(22));
         // A null 256-colour value leaves that background unpainted.
         assert_eq!(theme.diff_add, Color::Reset);
     }
-    assert!(Terminal::from_vars(vars(&[("COLORTERM", "truecolor")]), true).truecolor);
-    assert!(Terminal::from_vars(vars(&[("COLORTERM", "24bit")]), true).truecolor);
+    assert!(TerminalFacts::from_vars(vars(&[("COLORTERM", "truecolor")]), true).truecolor);
+    assert!(TerminalFacts::from_vars(vars(&[("COLORTERM", "24bit")]), true).truecolor);
 }
 
 #[test]
 fn a_set_theme_or_a_pipe_never_queries() {
     for (choice, mode) in [
-        (ThemeChoice::Dark, Mode::Dark),
-        (ThemeChoice::Light, Mode::Light),
+        (ThemeChoice::Dark, Background::Dark),
+        (ThemeChoice::Light, Background::Light),
     ] {
         let ui = UiSettings {
             theme: Some(choice),
@@ -103,7 +103,7 @@ fn a_set_theme_or_a_pipe_never_queries() {
             Theme::new(mode, Depth::TrueColor, DiffPalette::Standard)
         );
     }
-    let piped = Terminal {
+    let piped = TerminalFacts {
         is_terminal: false,
         ..WITH_COLOUR
     };

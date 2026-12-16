@@ -38,7 +38,7 @@ use ratatui::{
 };
 
 use super::style::ModifierDiff;
-use super::Terminal;
+use super::InlineTerminal;
 use crate::sanitize::sanitize_text;
 
 /// `CSI top;bottom r` — restrict the terminal's scroll region to the given
@@ -134,7 +134,7 @@ impl Command for ResetScrollRegion {
 /// our scrollback flush pipeline does that via `Paragraph::wrap`. Here
 /// we just treat each `Line` as a single physical row.
 pub(crate) fn insert_before<B>(
-    terminal: &mut Terminal<B>,
+    terminal: &mut InlineTerminal<B>,
     lines: Vec<Line<'static>>,
 ) -> io::Result<()>
 where
@@ -187,7 +187,7 @@ where
     //     │╰─────────────────────────────╯│
     //     └───────────────────────────────┘
     queue!(writer, SetScrollRegion(1..area.top()))?;
-    // NB: use MoveTo (not Terminal::set_cursor_position) so we don't
+    // NB: use MoveTo (not InlineTerminal::set_cursor_position) so we don't
     // overwrite `last_known_cursor_pos` — we want to restore it after.
     queue!(writer, MoveTo(0, cursor_top))?;
     for line in &lines {
@@ -205,7 +205,6 @@ where
 
 /// Write a single history line: apply line-level fg/bg, then emit each
 /// styled span. Caller positions the cursor first.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn write_history_line<W: Write>(writer: &mut W, line: &Line, _wrap_width: usize) -> io::Result<()> {
     // Apply line-level colors as the baseline for the row, then clear to
     // the end of the line so any leftover characters from the cell we just
@@ -227,9 +226,9 @@ fn write_history_line<W: Write>(writer: &mut W, line: &Line, _wrap_width: usize)
     let merged: Vec<Span> = line
         .spans
         .iter()
-        .map(|s| Span {
-            style: s.style.patch(line.style),
-            content: s.content.clone(),
+        .map(|span| Span {
+            style: span.style.patch(line.style),
+            content: span.content.clone(),
         })
         .collect();
     write_spans(writer, merged.iter())

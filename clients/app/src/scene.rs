@@ -14,7 +14,7 @@
 //! The geometry is in the stage's units: the mark's own box is 560 by 440
 //! (from `-10, -10`), and the stage is 680 by 520 round it, so the critter
 //! never shifts when the phase changes and its props have room to reach out.
-//! Every layer is one colour ([`Paint`]) given a scale, a turn and a move
+//! Every layer is one colour ([`LayerPaint`]) given a scale, a turn and a move
 //! about its pivot, and an opacity: nothing else changes, no shape morphs.
 
 mod motion;
@@ -29,7 +29,7 @@ use agent::capabilities_core::RecoverPoisonedLock;
 use agent::turn::Phase;
 
 pub use motion::Affine;
-pub use rig::{Layer, Paint};
+pub use rig::{LayerPaint, RigLayer};
 pub use shape::{Poly, Seg, Shape};
 
 /// The stage every scene is drawn on: its left, top, width and height.
@@ -62,7 +62,7 @@ pub fn stage_px() -> (f32, f32) {
 
 /// The tool Calling lifts out of the toolbox, one for each kind of verb.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Tool {
+pub enum Prop {
     /// A magnifier.
     Search,
     /// A pencil.
@@ -75,7 +75,7 @@ pub enum Tool {
     Fetch,
 }
 
-impl Tool {
+impl Prop {
     /// The tool for the verb a call declares (`ToolDisplay::verb`, the
     /// `Phase::Calling` verb): lulu's own tools say `Read`, `Create`, `Edit`,
     /// `Run`, `Search`, `Map`, `Detect`, `Fetch` and `Use`; the memory,
@@ -100,6 +100,8 @@ impl Tool {
         })
     }
 
+    /// The layer's name in the rig. It keeps the `tool:` the scene's layers
+    /// were named with before the type was `Prop`: a test reads the names.
     const fn name(self) -> &'static str {
         match self {
             Self::Search => "tool:Search",
@@ -118,7 +120,7 @@ pub enum Scene {
     Thinking,
     Writing,
     /// Rummaging for the tool a call is about.
-    Calling(Tool),
+    Calling(Prop),
     Running,
     Compacting,
     Hook,
@@ -133,10 +135,10 @@ impl Scene {
             Phase::Reading => Self::Reading,
             Phase::Thinking => Self::Thinking,
             Phase::Writing => Self::Writing,
-            Phase::Calling { verb, .. } => Self::Calling(Tool::for_verb(verb.as_deref())),
+            Phase::Calling { verb, .. } => Self::Calling(Prop::for_verb(verb.as_deref())),
             // The stream is quiet and a call may be being written whole: no
-            // tool is known, and a tool is a tool (`Tool::for_verb`).
-            Phase::Quiet { .. } => Self::Calling(Tool::Run),
+            // tool is known, and a tool is a tool (`Prop::for_verb`).
+            Phase::Quiet { .. } => Self::Calling(Prop::Run),
             Phase::Running => Self::Running,
             Phase::Compacting => Self::Compacting,
             Phase::Hook { .. } => Self::Hook,
@@ -186,7 +188,7 @@ pub struct Pose {
     pub scene: Scene,
     /// Where in the loop it is, 0 to 1.
     pub at: f32,
-    pub layers: Vec<Layer>,
+    pub layers: Vec<RigLayer>,
 }
 
 /// `scene` at `ms` after its phase began: `None` is its still frame.
@@ -211,7 +213,7 @@ pub fn at_position(scene: Scene, at: f32) -> Pose {
 /// the first time a layer is asked for and shared after that: a frame applies
 /// each layer's move to them and builds nothing.
 #[must_use]
-pub fn polygons(layer: &Layer) -> Arc<[Poly]> {
+pub fn polygons(layer: &RigLayer) -> Arc<[Poly]> {
     /// A layer's shapes (where they are, how many) and their polygons.
     type Worked = Mutex<HashMap<(usize, usize), Arc<[Poly]>>>;
     static WORKED: OnceLock<Worked> = OnceLock::new();

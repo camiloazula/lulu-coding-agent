@@ -76,7 +76,7 @@ fn stand_in_with(bridge: &Bridge, saver: Arc<Saver>) -> (Link, Arc<Mutex<Vec<See
     let link = Link {
         bridge: bridge.clone(),
         op_tx,
-        memory: memory.handle(),
+        memory: memory.session_memory(),
         saver,
     };
     (link, seen)
@@ -152,8 +152,8 @@ pub(crate) fn states_and_switching(mut cx: HeadlessAppContext) {
 
     // Something is typed and the pane opened in the first session...
     cx.update_window(rig.handle.into(), |_, window, cx| {
-        rig.sessions[0].update(cx, |ws, cx| {
-            ws.set_composer_text("half a message", window, cx);
+        rig.sessions[0].update(cx, |session_view, cx| {
+            session_view.set_composer_text("half a message", window, cx);
         });
     })
     .unwrap();
@@ -258,7 +258,7 @@ pub(crate) fn answers_from_afar(mut cx: HeadlessAppContext) {
     press(&mut cx, rig.handle, "cmd-1");
     rig.begin(&mut cx, 1, "and again");
     rig.play(&mut cx, 1, bridge_question(4));
-    let old = Kind::Question { approval_id: 3 };
+    let old = NoticeReason::Question { approval_id: 3 };
     cx.update_window(rig.handle.into(), |_, window, cx| {
         rig.shell.update(cx, |shell, cx| {
             shell.respond(2, old, lulu_app::notify::Action::AllowOnce, window, cx);
@@ -271,7 +271,11 @@ pub(crate) fn answers_from_afar(mut cx: HeadlessAppContext) {
     assert_eq!(said(&seen).len(), 4, "an old notice answers nothing");
     cx.update(|cx| {
         let waiting = rig.sessions[1].read(cx).conversation.question.as_ref();
-        assert_eq!(waiting.map(|q| q.approval_id), Some(4), "still waiting");
+        assert_eq!(
+            waiting.map(|question| question.approval_id),
+            Some(4),
+            "still waiting"
+        );
     });
 
     // The question goes away by itself (the turn moved on): so does its card.
@@ -293,7 +297,7 @@ pub(crate) fn answers_from_afar(mut cx: HeadlessAppContext) {
     assert_eq!(up.len(), 1, "{up:?}");
     assert_eq!(
         up[0].tag(),
-        lulu_app::notify::tag(2, Kind::Question { approval_id: 5 })
+        lulu_app::notify::tag(2, NoticeReason::Question { approval_id: 5 })
     );
     assert_eq!(
         up[0].actions(),
@@ -308,7 +312,7 @@ pub(crate) fn answers_from_afar(mut cx: HeadlessAppContext) {
         rig.shell.update(cx, |shell, cx| {
             shell.respond(
                 2,
-                Kind::Question { approval_id: 5 },
+                NoticeReason::Question { approval_id: 5 },
                 lulu_app::notify::Action::AllowOnce,
                 window,
                 cx,
@@ -354,10 +358,10 @@ pub(crate) fn finished_in_the_background(mut cx: HeadlessAppContext) {
     assert_eq!(rig.row(&mut cx, 4).1, "done");
     let cards = rig.shell_announced(&mut cx);
     assert_eq!(cards.len(), 1, "{cards:?}");
-    assert_eq!(cards[0].kind, Kind::Finished);
+    assert_eq!(cards[0].kind, NoticeReason::Finished);
     assert_eq!(cards[0].body, "The bridge is refactored.");
     assert_eq!(
-        lulu_app::notify::Notice::actions(&cards[0]),
+        lulu_app::notify::Notification::actions(&cards[0]),
         [lulu_app::notify::Action::Open]
     );
     click(&mut cx, rig.handle, "announce-2-open");
@@ -391,7 +395,7 @@ pub(crate) fn a_question_left_behind_is_announced(mut cx: HeadlessAppContext) {
     press(&mut cx, rig.handle, "cmd-1");
     let cards = rig.shell_announced(&mut cx);
     assert_eq!(cards.len(), 1, "{cards:?}");
-    assert_eq!(cards[0].kind, Kind::Question { approval_id: 1 });
+    assert_eq!(cards[0].kind, NoticeReason::Question { approval_id: 1 });
     // And not twice.
     press(&mut cx, rig.handle, "cmd-1");
     assert_eq!(rig.shell_announced(&mut cx).len(), 1);
@@ -407,7 +411,7 @@ pub(crate) fn a_question_left_behind_is_announced(mut cx: HeadlessAppContext) {
     });
     let up = rig.record.borrow().up.clone();
     assert_eq!(up.len(), 1, "{up:?}");
-    assert_eq!(up[0].kind, Kind::Question { approval_id: 1 });
+    assert_eq!(up[0].kind, NoticeReason::Question { approval_id: 1 });
 }
 
 /// A turn that finished while the window was behind is a card again when it
@@ -439,7 +443,7 @@ pub(crate) fn a_finished_turn_is_shown_when_the_window_returns(mut cx: HeadlessA
     );
     let up = rig.record.borrow().up.clone();
     assert_eq!(up.len(), 1, "the system was told: {up:?}");
-    assert_eq!(up[0].kind, Kind::Finished);
+    assert_eq!(up[0].kind, NoticeReason::Finished);
     assert!(rig.shell_announced(&mut cx).is_empty());
     cx.update(|cx| rig.shell.update(cx, |shell, cx| shell.set_active(true, cx)));
     render(&mut cx, rig.handle);
@@ -449,7 +453,7 @@ pub(crate) fn a_finished_turn_is_shown_when_the_window_returns(mut cx: HeadlessA
     );
     let cards = rig.shell_announced(&mut cx);
     assert_eq!(cards.len(), 1, "a card in the window: {cards:?}");
-    assert_eq!(cards[0].kind, Kind::Finished);
+    assert_eq!(cards[0].kind, NoticeReason::Finished);
 }
 
 // -- a saved config reaches every agent -----------------------------------------
@@ -476,7 +480,7 @@ pub(crate) fn reloads_reach_every_agent(mut cx: HeadlessAppContext) {
     ));
     let fleet = lulu_app::fleet::Fleet::new(
         Arc::clone(&memory_capability),
-        capability_mcp::register(),
+        capability_mcp::McpCapability::shared(),
         Arc::clone(&saver),
         agent::StorageDirs::at(store.path()),
         &lulu,
@@ -492,7 +496,7 @@ pub(crate) fn reloads_reach_every_agent(mut cx: HeadlessAppContext) {
     let env = Env {
         fleet,
         bridge: bridge.clone(),
-        memory: memory_capability.handle(),
+        memory: memory_capability.session_memory(),
         saver: Arc::clone(&saver),
         state_path: None,
     };

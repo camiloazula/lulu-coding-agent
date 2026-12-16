@@ -12,8 +12,6 @@
     clippy::expect_used,
     reason = "tests: a failed step should fail the test loudly"
 )]
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -74,7 +72,7 @@ impl Model for ScriptedModel {
 
     async fn complete(
         &self,
-        _req: CompletionRequest,
+        _request: CompletionRequest,
     ) -> Result<model::CompletionResponse, model::ModelError> {
         Err(model::ModelError::stream(
             model::StreamErrorKind::Provider,
@@ -83,8 +81,8 @@ impl Model for ScriptedModel {
         ))
     }
 
-    fn stream(&self, req: CompletionRequest) -> model::BoxStream {
-        self.requests.lock().unwrap().push(req);
+    fn stream(&self, request: CompletionRequest) -> model::BoxStream {
+        self.requests.lock().unwrap().push(request);
         let frames = self.turns.lock().unwrap().pop_front().unwrap_or_else(|| {
             vec![StreamEvent::Done {
                 usage: Usage::default(),
@@ -193,12 +191,12 @@ impl Fx {
     /// Both folders in the target directory, on the file system `test_hook`
     /// is on, so that a plugin's hook can be a link to it ([`Fx::plugin_in`]).
     fn new() -> Self {
-        let fx = Self {
+        let fixture = Self {
             home: TempDir::new_in(env!("CARGO_TARGET_TMPDIR")).unwrap(),
             workspace: TempDir::new_in(env!("CARGO_TARGET_TMPDIR")).unwrap(),
         };
-        std::fs::create_dir(fx.workspace.path().join("docs")).unwrap();
-        fx
+        std::fs::create_dir(fixture.workspace.path().join("docs")).unwrap();
+        fixture
     }
 
     fn dirs(&self) -> StorageDirs {
@@ -260,13 +258,13 @@ impl Fx {
 
     /// The plugins capability, scanned, under `cfg`.
     fn capability_under(&self, cfg: &config::Config) -> Arc<PluginsCapability> {
-        let cap = PluginsCapability::with_storage(self.dirs()).without_sandbox();
-        cap.bind_resources(
+        let capability = PluginsCapability::with_storage(self.dirs()).without_sandbox();
+        capability.bind_resources(
             &CapabilityResources::new(None)
                 .with_workspace_dirs(vec![self.workspace.path().to_path_buf()]),
         );
-        cap.configure(cfg);
-        Arc::new(cap)
+        capability.configure(cfg);
+        Arc::new(capability)
     }
 
     /// A context rooted in the workspace, in the permission mode that lets

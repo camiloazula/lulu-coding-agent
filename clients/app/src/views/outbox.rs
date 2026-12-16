@@ -10,7 +10,7 @@ use std::collections::VecDeque;
 use agent::typed::QUEUE_CAP;
 
 use super::composer::Reserved;
-use crate::composer::Submission;
+use crate::composer_draft::Submission;
 
 /// The queue behind the running turn, the reservation of the session's id,
 /// and the `/clear` that holds them.
@@ -98,7 +98,7 @@ impl Outbox {
 #[cfg(test)]
 mod tests {
     use super::{Outbox, QUEUE_CAP};
-    use crate::composer::Submission;
+    use crate::composer_draft::Submission;
 
     fn sent(text: &str) -> Submission {
         Submission {

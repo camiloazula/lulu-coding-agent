@@ -16,7 +16,7 @@ use super::caption::{
     asked_facts, broke_facts, cache_read, request_tokens, tokens, unplaced, waiting, Caption, Fact,
     FactTone, Share, CAPTION_FACTS,
 };
-use super::{NodeId, NodeKind, NodeStatus, Outcome, StepRef, TraceNode, TraceTurn, Track};
+use super::{NodeId, NodeKind, NodeStatus, StepRef, TraceNode, TraceTurn, Track, TurnStatus};
 use crate::turn::{detail, Block, Transcript};
 use crate::{present, RequestEnding};
 
@@ -45,7 +45,7 @@ impl NodeStatus {
     }
 }
 
-impl Outcome {
+impl TurnStatus {
     /// How the turn ended, as a fact says it.
     #[must_use]
     pub const fn fact(self) -> &'static str {
@@ -121,7 +121,7 @@ impl TraceTurn {
     }
 
     fn running(&self) -> bool {
-        self.outcome == Outcome::Running
+        self.outcome == TurnStatus::Running
     }
 
     /// The calls a request's reply made (`n`), in their order.
@@ -377,7 +377,7 @@ impl TraceTurn {
             if call.yours {
                 facts.push(Fact::new("Ran by", "you"));
             }
-            facts.extend(call.rewrite.iter().flat_map(super::Rewrite::facts));
+            facts.extend(call.rewrite.iter().flat_map(super::RewrittenCall::facts));
         }
         if let NodeKind::Context(context) = &node.kind {
             facts.extend(context.facts());

@@ -14,7 +14,7 @@ use gpui_kit::{
 use super::widgets::{self, search_box, Named};
 use super::{changes, Tab};
 use crate::icons::Chrome;
-use crate::theme::{space, text_width_in, Slot, Tokens, Type as _};
+use crate::theme::{space, text_width_in, TextRole, Tokens, Type as _};
 use crate::views::SessionView;
 
 /// The controls over the step, between the tabs and the step's row: the
@@ -24,45 +24,45 @@ use crate::views::SessionView;
 /// steps` over an image. On the Changes tab: Revert all… and Commit N
 /// files…, what is done to every file. An empty tab has nothing to act on.
 pub(super) fn toolbar(
-    ws: &SessionView,
+    session_view: &SessionView,
     around: Option<(bool, bool)>,
-    look: &Tokens,
+    tokens: &Tokens,
     cx: &mut Context<SessionView>,
 ) -> Option<AnyElement> {
-    if ws.pane.tab == Tab::Terminal {
+    if session_view.pane.tab == Tab::Terminal {
         return None;
     }
-    if ws.pane.tab == Tab::Files {
-        return file_toolbar(ws, look, cx);
+    if session_view.pane.tab == Tab::Files {
+        return file_toolbar(session_view, tokens, cx);
     }
-    if ws.pane.tab == Tab::Changes {
-        let buttons = changes::toolbar_buttons(ws, look, cx);
-        return (!buttons.is_empty()).then(|| widgets::toolbar(buttons, look).into_any_element());
+    if session_view.pane.tab == Tab::Changes {
+        let buttons = changes::toolbar_buttons(session_view, tokens, cx);
+        return (!buttons.is_empty()).then(|| widgets::toolbar(buttons, tokens).into_any_element());
     }
-    if ws.pane.picture.is_some() {
+    if session_view.pane.picture.is_some() {
         let back = widgets::tool_with_words(
             "pane-back",
             Chrome::Back,
             "Back to steps",
-            look,
-            cx.listener(|ws, _, _, cx| {
-                ws.pane.back_to_steps();
+            tokens,
+            cx.listener(|session_view, _, _, cx| {
+                session_view.pane.back_to_steps();
                 cx.notify();
             }),
         );
-        return Some(widgets::toolbar(vec![back], look).into_any_element());
+        return Some(widgets::toolbar(vec![back], tokens).into_any_element());
     }
     // Whether there is a stop before and after in the walk, and a text to
     // search and copy: a page of the Trace view may hold none.
-    let shown = ws.pane.shown.clone()?;
+    let shown = session_view.pane.shown.clone()?;
     let (before, after) = around?;
-    let text = !shown.is_page() || !ws.pane.shown_lines().is_empty();
+    let text = !shown.is_page() || !session_view.pane.shown_lines().is_empty();
     // The field the sessions' search is (`sidebar::search_field`): a search
     // icon and the words in a bordered box; its place among the matches at
     // its end once it holds words. No button opens it: it is always there.
-    let field: AnyElement = match ws.pane.find.as_ref().filter(|_| text) {
+    let field: AnyElement = match session_view.pane.find.as_ref().filter(|_| text) {
         Some(find) => {
-            let rows = ws.pane.shown_lines();
+            let rows = session_view.pane.shown_lines();
             let found =
                 detail::occurrences(rows.iter().map(|row| row.text.as_str()), &find.search.query);
             let holds_words = find.search.query.chars().next().is_some();
@@ -75,8 +75,10 @@ pub(super) fn toolbar(
                 &find.input,
                 find.search.query.to_string(),
                 holds_words.then(|| find.search.place(found.len())),
-                look,
-                cx.listener(|ws, _: &Escape, window, cx| ws.pane.close_find(window, cx)),
+                tokens,
+                cx.listener(|session_view, _: &Escape, window, cx| {
+                    session_view.pane.close_find(window, cx);
+                }),
             )
         }
         None => div().flex_1().into_any_element(),
@@ -89,8 +91,8 @@ pub(super) fn toolbar(
             "Copy this step",
             text,
             false,
-            look,
-            cx.listener(|ws, _, _, cx| ws.copy_step(cx)),
+            tokens,
+            cx.listener(|session_view, _, _, cx| session_view.copy_step(cx)),
         ),
         widgets::tool(
             "pane-previous",
@@ -98,8 +100,8 @@ pub(super) fn toolbar(
             "Previous step",
             before,
             false,
-            look,
-            cx.listener(|ws, _, _, cx| ws.step_by(false, cx)),
+            tokens,
+            cx.listener(|session_view, _, _, cx| session_view.step_by(false, cx)),
         ),
         widgets::tool(
             "pane-next",
@@ -107,23 +109,23 @@ pub(super) fn toolbar(
             "Next step",
             after,
             false,
-            look,
-            cx.listener(|ws, _, _, cx| ws.step_by(true, cx)),
+            tokens,
+            cx.listener(|session_view, _, _, cx| session_view.step_by(true, cx)),
         ),
     ];
-    Some(widgets::toolbar(controls, look).into_any_element())
+    Some(widgets::toolbar(controls, tokens).into_any_element())
 }
 
 /// The Files tab's toolbar, as the Steps tab's: the search field for the
 /// file shown, copy it, and the previous and the next file.
 fn file_toolbar(
-    ws: &SessionView,
-    look: &Tokens,
+    session_view: &SessionView,
+    tokens: &Tokens,
     cx: &mut Context<SessionView>,
 ) -> Option<AnyElement> {
-    let at = ws.pane.files.front()?;
-    let count = ws.pane.files.len();
-    let field: AnyElement = match ws.pane.files.find() {
+    let at = session_view.pane.files.front()?;
+    let count = session_view.pane.files.len();
+    let field: AnyElement = match session_view.pane.files.find() {
         Some(find) => search_box(
             Named {
                 id: "pane-file-find",
@@ -132,9 +134,11 @@ fn file_toolbar(
             },
             &find.input,
             find.query.clone(),
-            ws.file_place(cx),
-            look,
-            cx.listener(|ws, _: &Escape, window, cx| ws.close_file_find(window, cx)),
+            session_view.file_place(cx),
+            tokens,
+            cx.listener(|session_view, _: &Escape, window, cx| {
+                session_view.close_file_find(window, cx);
+            }),
         ),
         None => div().flex_1().into_any_element(),
     };
@@ -144,10 +148,10 @@ fn file_toolbar(
             "pane-file-copy",
             Chrome::Copy,
             "Copy this file",
-            ws.pane_file_editor().is_some(),
+            session_view.pane_file_editor().is_some(),
             false,
-            look,
-            cx.listener(|ws, _, _, cx| ws.copy_file(cx)),
+            tokens,
+            cx.listener(|session_view, _, _, cx| session_view.copy_file(cx)),
         ),
         widgets::tool(
             "pane-file-previous",
@@ -155,8 +159,8 @@ fn file_toolbar(
             "Previous file",
             at > 0,
             false,
-            look,
-            cx.listener(|ws, _, window, cx| ws.file_by(false, window, cx)),
+            tokens,
+            cx.listener(|session_view, _, window, cx| session_view.file_by(false, window, cx)),
         ),
         widgets::tool(
             "pane-file-next",
@@ -164,17 +168,17 @@ fn file_toolbar(
             "Next file",
             at + 1 < count,
             false,
-            look,
-            cx.listener(|ws, _, window, cx| ws.file_by(true, window, cx)),
+            tokens,
+            cx.listener(|session_view, _, window, cx| session_view.file_by(true, window, cx)),
         ),
     ];
-    Some(widgets::toolbar(controls, look).into_any_element())
+    Some(widgets::toolbar(controls, tokens).into_any_element())
 }
 
 /// How much of the tab strip is drawn, the first of these that fits the pane
-/// ([`Strip::of`]); the strip gives up one thing at a time, the counts first.
+/// ([`TabStripFit::of`]); the strip gives up one thing at a time, the counts first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Strip {
+enum TabStripFit {
     /// Every label with its count, a tab 12 px in from its words at each side
     /// and 2 px between tabs.
     Whole,
@@ -190,7 +194,7 @@ enum Strip {
 }
 
 /// What the strip is made of, in pixels.
-impl Strip {
+impl TabStripFit {
     /// The pane's rule and padding are the caller's: `room` is what the tabs
     /// have. The widest a tab can be is its label in the strong weight, so a
     /// tab made active does not move the others.
@@ -203,8 +207,8 @@ impl Strip {
     /// The tab's padding at each side.
     fn pad(self) -> f32 {
         match self {
-            Self::Whole | Self::NoCounts => space::M,
-            Self::Tight | Self::Shrunk => space::S,
+            Self::Whole | Self::NoCounts => space::MEDIUM,
+            Self::Tight | Self::Shrunk => space::SMALL,
         }
     }
 
@@ -246,17 +250,17 @@ impl Strip {
 
 /// The four tabs, three with their counts (`counts`: Steps, Changes, Files),
 /// in `room` pixels. They give up, in this order as the room narrows, their
-/// counts, their spacing, and last their words ([`Strip`]). The strip's Hide
+/// counts, their spacing, and last their words ([`TabStripFit`]). The strip's Hide
 /// Side Panel closes it.
 pub(super) fn tabs(
     current: Tab,
     counts: [usize; 3],
     room: f32,
-    look: &Tokens,
+    tokens: &Tokens,
     window: &Window,
     cx: &mut Context<SessionView>,
 ) -> impl IntoElement {
-    let look = *look;
+    let tokens = *tokens;
     let [steps, changes, files] = counts;
     let all: [(&'static str, &'static str, Option<usize>, Tab); 4] = [
         ("tab-steps", "Steps", Some(steps), Tab::Steps),
@@ -268,7 +272,7 @@ pub(super) fn tabs(
         .iter()
         .map(|(_, label, count, _)| {
             let width =
-                |text: &str, strong| text_width_in(text, Slot::Ui, strong, &look, window, cx);
+                |text: &str, strong| text_width_in(text, TextRole::Ui, strong, &tokens, window, cx);
             (
                 width(label, true),
                 count.map(|count| width(&count.to_string(), false)),
@@ -276,7 +280,7 @@ pub(super) fn tabs(
         })
         .collect();
     // The room the tabs have is the pane less its padding at each side.
-    let form = Strip::of(&measured, room - 2. * space::L);
+    let form = TabStripFit::of(&measured, room - 2. * space::LARGE);
     let tab = |(id, label, count, which): (&'static str, &'static str, Option<usize>, Tab)| {
         let active = current == which;
         h_flex()
@@ -288,28 +292,30 @@ pub(super) fn tabs(
             // Shrinks, its label cut with an ellipsis, only in the last form,
             // when even the labels are wider than the pane.
             .min_w_0()
-            .gap(px(Strip::COUNT_GAP))
+            .gap(px(TabStripFit::COUNT_GAP))
             .px(px(form.pad()))
-            .py(px(space::S))
+            .py(px(space::SMALL))
             .mb(px(-1.))
             .cursor_pointer()
             .border_b_2()
-            .border_color(if active { look.accent } else { look.sunk })
-            .slot(Slot::Ui, &look)
-            .text_color(if active { look.text } else { look.muted })
+            .border_color(if active { tokens.accent } else { tokens.sunk })
+            .slot(TextRole::Ui, &tokens)
+            .text_color(if active { tokens.text } else { tokens.muted })
             .emphasis(active)
-            .on_click(cx.listener(move |ws, _, window, cx| match which {
+            .on_click(cx.listener(move |session_view, _, window, cx| match which {
                 Tab::Steps => {
-                    ws.pane.back_to_steps();
-                    ws.open_pane(Tab::Steps, window, cx);
+                    session_view.pane.back_to_steps();
+                    session_view.open_pane(Tab::Steps, window, cx);
                 }
-                Tab::Changes | Tab::Files | Tab::Terminal => ws.open_pane(which, window, cx),
+                Tab::Changes | Tab::Files | Tab::Terminal => {
+                    session_view.open_pane(which, window, cx);
+                }
             }))
             .child(div().min_w_0().truncate().child(label))
             .children(count.filter(|_| form.counts()).map(|count| {
                 div()
                     .flex_none()
-                    .text_color(look.hint)
+                    .text_color(tokens.hint)
                     .regular()
                     .child(count.to_string())
             }))
@@ -319,10 +325,10 @@ pub(super) fn tabs(
         .flex_none()
         .items_end()
         .gap(px(form.gap()))
-        .px(px(space::L))
-        .pt(px(space::S))
+        .px(px(space::LARGE))
+        .pt(px(space::SMALL))
         .border_b_1()
-        .border_color(look.line)
+        .border_color(tokens.line)
         .children(all.map(tab))
 }
 
@@ -345,31 +351,43 @@ mod tests {
     #[test]
     fn the_strip_gives_up_its_counts_then_its_spacing_then_its_words() {
         let tabs = narrow_tabs();
-        let whole = Strip::Whole.width(&tabs);
-        let no_counts = Strip::NoCounts.width(&tabs);
-        let tight = Strip::Tight.width(&tabs);
+        let whole = TabStripFit::Whole.width(&tabs);
+        let no_counts = TabStripFit::NoCounts.width(&tabs);
+        let tight = TabStripFit::Tight.width(&tabs);
         assert!(whole > no_counts && no_counts > tight);
-        assert_eq!(Strip::of(&tabs, 480. - 33.), Strip::Whole);
-        assert_eq!(Strip::of(&tabs, whole + Strip::SLACK), Strip::Whole);
+        assert_eq!(TabStripFit::of(&tabs, 480. - 33.), TabStripFit::Whole);
         assert_eq!(
-            Strip::of(&tabs, whole + Strip::SLACK - 0.5),
-            Strip::NoCounts
+            TabStripFit::of(&tabs, whole + TabStripFit::SLACK),
+            TabStripFit::Whole
         );
-        assert_eq!(Strip::of(&tabs, no_counts + Strip::SLACK), Strip::NoCounts);
         assert_eq!(
-            Strip::of(&tabs, no_counts + Strip::SLACK - 0.5),
-            Strip::Tight
+            TabStripFit::of(&tabs, whole + TabStripFit::SLACK - 0.5),
+            TabStripFit::NoCounts
         );
-        assert_eq!(Strip::of(&tabs, tight + Strip::SLACK), Strip::Tight);
-        assert_eq!(Strip::of(&tabs, tight + Strip::SLACK - 0.5), Strip::Shrunk);
+        assert_eq!(
+            TabStripFit::of(&tabs, no_counts + TabStripFit::SLACK),
+            TabStripFit::NoCounts
+        );
+        assert_eq!(
+            TabStripFit::of(&tabs, no_counts + TabStripFit::SLACK - 0.5),
+            TabStripFit::Tight
+        );
+        assert_eq!(
+            TabStripFit::of(&tabs, tight + TabStripFit::SLACK),
+            TabStripFit::Tight
+        );
+        assert_eq!(
+            TabStripFit::of(&tabs, tight + TabStripFit::SLACK - 0.5),
+            TabStripFit::Shrunk
+        );
         // The labels cut short only when nothing else is left to give.
-        assert_eq!(Strip::of(&tabs, 0.), Strip::Shrunk);
+        assert_eq!(TabStripFit::of(&tabs, 0.), TabStripFit::Shrunk);
     }
 
     #[test]
     fn the_narrow_pane_at_the_largest_text_keeps_its_four_labels_whole() {
         // 320 px less the rule and the padding at each side.
-        let room = 320. - 1. - 2. * space::L;
-        assert_eq!(Strip::of(&narrow_tabs(), room), Strip::Tight);
+        let room = 320. - 1. - 2. * space::LARGE;
+        assert_eq!(TabStripFit::of(&narrow_tabs(), room), TabStripFit::Tight);
     }
 }

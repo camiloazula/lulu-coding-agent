@@ -13,8 +13,8 @@ use gpui_kit::{
     Styled as _, Window,
 };
 
-use super::geometry::{self, Metrics, Pan, Plane, Pt, Shown};
-use crate::icons::Kind;
+use super::geometry::{self, Pan, Plane, Pt, TraceMetrics, VisibleNodes};
+use crate::icons::TraceNodeKind;
 use crate::theme::Tokens;
 
 /// A dot of the ground, across.
@@ -29,13 +29,12 @@ const DASH_STEP: f32 = 2.;
 const SAMPLES: usize = 24;
 
 /// What the ground is painted from, taken once per frame.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) struct Ground {
     pub plane: Rc<Plane>,
     /// What of it meets the view: only those edges are painted.
-    pub shown: Rc<Shown>,
-    pub t: Tokens,
-    pub m: Metrics,
+    pub shown: Rc<VisibleNodes>,
+    pub tokens: Tokens,
+    pub metrics: TraceMetrics,
     pub pan: Pan,
     pub tick: u32,
     pub chosen: Option<NodeId>,
@@ -78,15 +77,15 @@ fn look_of(edge: &geometry::EdgePlace, chosen: Option<NodeId>) -> EdgeLook {
 /// Where it is in the window is kept in `origin`, for a pointer's place.
 pub(super) fn paint(
     ground: Ground,
-    seen: Rc<Cell<Option<geometry::View>>>,
+    seen: Rc<Cell<Option<geometry::Viewport>>>,
     origin: Rc<Cell<(f32, f32)>>,
 ) -> impl IntoElement {
     canvas(
         move |bounds, window, _| {
             origin.set((bounds.origin.x.as_f32(), bounds.origin.y.as_f32()));
-            let size = geometry::View {
-                w: bounds.size.width.as_f32(),
-                h: bounds.size.height.as_f32(),
+            let size = geometry::Viewport {
+                width: bounds.size.width.as_f32(),
+                height: bounds.size.height.as_f32(),
             };
             // One frame asked for a size that changed, and only then: the
             // next frame measures the same size and asks for none, so this
@@ -110,10 +109,10 @@ pub(super) fn paint(
     .size_full()
 }
 
-/// The dot grid in `line`, every [`Metrics::dot_pitch`], moved with the
+/// The dot grid in `line`, every [`TraceMetrics::dot_pitch`], moved with the
 /// plane.
 fn dots(ground: &Ground, bounds: Bounds<Pixels>, window: &mut Window) {
-    let pitch = ground.m.dot_pitch;
+    let pitch = ground.metrics.dot_pitch;
     let (width, height) = (bounds.size.width.as_f32(), bounds.size.height.as_f32());
     let first_x = (width / 2. + ground.pan.x).rem_euclid(pitch);
     let first_y = ground.pan.y.rem_euclid(pitch);
@@ -128,7 +127,7 @@ fn dots(ground: &Ground, bounds: Bounds<Pixels>, window: &mut Window) {
                 ),
                 size: size(px(DOT), px(DOT)),
             };
-            window.paint_quad(gpui_kit::fill(at, ground.t.line).corner_radii(px(DOT / 2.)));
+            window.paint_quad(gpui_kit::fill(at, ground.tokens.line).corner_radii(px(DOT / 2.)));
             x += pitch;
         }
         y += pitch;
@@ -139,9 +138,8 @@ fn dots(ground: &Ground, bounds: Bounds<Pixels>, window: &mut Window) {
 /// both ends, 1 px in the edges' quiet colour; brighter where it touches the
 /// node chosen, and dashed in `accent` into a node that runs, the dash moved
 /// on with each tick.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn edges(ground: &Ground, bounds: Bounds<Pixels>, window: &mut Window) {
-    let t = &ground.t;
+    let tokens = &ground.tokens;
     // The quiet ones first, so a bright or a live one is never under them.
     let mut order: Vec<&geometry::EdgePlace> = ground
         .shown
@@ -172,22 +170,22 @@ fn edges(ground: &Ground, bounds: Bounds<Pixels>, window: &mut Window) {
                 path.add_polygon(&dash, false);
             }
             if let Ok(path) = path.build() {
-                window.paint_path(path, t.accent);
+                window.paint_path(path, tokens.accent);
             }
             continue;
         }
-        let (a, b) = geometry::controls(edge.start, edge.end);
+        let (first_control, second_control) = geometry::controls(edge.start, edge.end);
         let mut path = PathBuilder::stroke(px(STROKE));
         path.move_to(start);
         path.cubic_bezier_to(
             end,
-            on_window(a, bounds, ground.pan),
-            on_window(b, bounds, ground.pan),
+            on_window(first_control, bounds, ground.pan),
+            on_window(second_control, bounds, ground.pan),
         );
         if let Ok(path) = path.build() {
             let colour = match look_of(edge, ground.chosen) {
-                EdgeLook::Bright => t.muted,
-                _ => t.trace_edge(),
+                EdgeLook::Bright => tokens.muted,
+                _ => tokens.trace_edge(),
             };
             window.paint_path(path, colour);
         }
@@ -198,28 +196,27 @@ fn edges(ground: &Ground, bounds: Bounds<Pixels>, window: &mut Window) {
 /// in and on the bottom edge where one leaves, in the edges' colour on the
 /// window's ground; filled with its kind's colour on the node chosen.
 #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn ports(
     plane: Rc<Plane>,
-    shown: Rc<Shown>,
+    shown: Rc<VisibleNodes>,
     turns: Vec<Rc<TraceTurn>>,
-    t: &Tokens,
-    m: Metrics,
+    tokens: &Tokens,
+    metrics: TraceMetrics,
     pan: Pan,
     chosen: Option<NodeId>,
 ) -> impl IntoElement {
-    let t = *t;
+    let tokens = *tokens;
     canvas(
         |_, _, _| {},
         move |bounds, (), window, _| {
-            let radius = m.port / 2.;
+            let radius = metrics.port / 2.;
             for placed in shown.nodes.iter().map(|at| &plane.nodes[*at]) {
                 let node = &turns[placed.turn].nodes[placed.node];
                 let (fill, rim) = if chosen == Some(placed.id) {
-                    let paint = Kind::of(&node.kind).paint(&t);
+                    let paint = TraceNodeKind::of(&node.kind).paint(&tokens);
                     (paint, paint)
                 } else {
-                    (t.bg, t.trace_edge())
+                    (tokens.bg, tokens.trace_edge())
                 };
                 let ends = [
                     (placed.has_in, placed.rect.in_port()),
@@ -229,7 +226,7 @@ pub(super) fn ports(
                     let centre = on_window(at, bounds, pan);
                     let ring = Bounds {
                         origin: point(centre.x - px(radius), centre.y - px(radius)),
-                        size: size(px(m.port), px(m.port)),
+                        size: size(px(metrics.port), px(metrics.port)),
                     };
                     window.paint_quad(quad(
                         ring,

@@ -1,4 +1,3 @@
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 use capabilities_core::ToolResponse;
 
@@ -9,8 +8,8 @@ use crate::ssrf::validate_url;
 #[test]
 fn tool_metadata_is_complete() {
     use capabilities_core::Capability;
-    capabilities_core::check_tool_metadata(&WebFetchCapability.tools()).unwrap();
-    capabilities_core::check_tool_display(&WebFetchCapability.tools()).unwrap();
+    capabilities_core::check_tool_metadata(&DirectWebFetch.tools()).unwrap();
+    capabilities_core::check_tool_display(&DirectWebFetch.tools()).unwrap();
 }
 
 /// The description says where a page is cut, and the number is the one the
@@ -18,7 +17,7 @@ fn tool_metadata_is_complete() {
 #[test]
 fn the_description_names_the_cap_the_fetch_cuts_at() {
     use capabilities_core::Capability;
-    let tools = WebFetchCapability.tools();
+    let tools = DirectWebFetch.tools();
     assert_eq!(
         tools[0].def.description,
         format!(
@@ -37,8 +36,11 @@ fn the_description_names_the_cap_the_fetch_cuts_at() {
 #[test]
 fn the_gate_reads_the_fetch_tool_by_its_url_argument() {
     use capabilities_core::{Capability, ToolIdentity};
-    let tools = WebFetchCapability.tools();
-    let fetch = tools.iter().find(|t| t.def.name == "web_fetch").unwrap();
+    let tools = DirectWebFetch.tools();
+    let fetch = tools
+        .iter()
+        .find(|listed| listed.def.name == "web_fetch")
+        .unwrap();
     assert_eq!(
         ToolIdentity::parse(&fetch.def.name),
         Some(ToolIdentity::WebFetch)
@@ -53,50 +55,56 @@ fn the_gate_reads_the_fetch_tool_by_its_url_argument() {
 
 #[test]
 fn rejects_file_scheme() {
-    let u = url::Url::parse("file:///etc/passwd").unwrap();
-    assert!(matches!(validate_url(&u), Err(FetchError::BadScheme(_))));
+    let parsed = url::Url::parse("file:///etc/passwd").unwrap();
+    assert!(matches!(
+        validate_url(&parsed),
+        Err(FetchError::BadScheme(_))
+    ));
 }
 
 #[test]
 fn rejects_gopher_scheme() {
-    let u = url::Url::parse("gopher://example.com/").unwrap();
-    assert!(matches!(validate_url(&u), Err(FetchError::BadScheme(_))));
+    let parsed = url::Url::parse("gopher://example.com/").unwrap();
+    assert!(matches!(
+        validate_url(&parsed),
+        Err(FetchError::BadScheme(_))
+    ));
 }
 
 #[test]
 fn rejects_localhost() {
-    let u = url::Url::parse("http://localhost/x").unwrap();
-    assert!(matches!(validate_url(&u), Err(FetchError::Blocked(_))));
+    let parsed = url::Url::parse("http://localhost/x").unwrap();
+    assert!(matches!(validate_url(&parsed), Err(FetchError::Blocked(_))));
 }
 
 #[test]
 fn rejects_127_loopback() {
-    let u = url::Url::parse("http://127.0.0.1/").unwrap();
-    assert!(matches!(validate_url(&u), Err(FetchError::Blocked(_))));
+    let parsed = url::Url::parse("http://127.0.0.1/").unwrap();
+    assert!(matches!(validate_url(&parsed), Err(FetchError::Blocked(_))));
 }
 
 #[test]
 fn rejects_rfc1918_10() {
-    let u = url::Url::parse("http://10.0.0.5/").unwrap();
-    assert!(matches!(validate_url(&u), Err(FetchError::Blocked(_))));
+    let parsed = url::Url::parse("http://10.0.0.5/").unwrap();
+    assert!(matches!(validate_url(&parsed), Err(FetchError::Blocked(_))));
 }
 
 #[test]
 fn rejects_rfc1918_192_168() {
-    let u = url::Url::parse("http://192.168.1.1/").unwrap();
-    assert!(matches!(validate_url(&u), Err(FetchError::Blocked(_))));
+    let parsed = url::Url::parse("http://192.168.1.1/").unwrap();
+    assert!(matches!(validate_url(&parsed), Err(FetchError::Blocked(_))));
 }
 
 #[test]
 fn rejects_link_local() {
-    let u = url::Url::parse("http://169.254.169.254/").unwrap();
-    assert!(matches!(validate_url(&u), Err(FetchError::Blocked(_))));
+    let parsed = url::Url::parse("http://169.254.169.254/").unwrap();
+    assert!(matches!(validate_url(&parsed), Err(FetchError::Blocked(_))));
 }
 
 #[test]
 fn rejects_ipv6_loopback() {
-    let u = url::Url::parse("http://[::1]/").unwrap();
-    assert!(matches!(validate_url(&u), Err(FetchError::Blocked(_))));
+    let parsed = url::Url::parse("http://[::1]/").unwrap();
+    assert!(matches!(validate_url(&parsed), Err(FetchError::Blocked(_))));
 }
 
 #[test]
@@ -104,22 +112,22 @@ fn rejects_ipv4_mapped_link_local() {
     // H3: `::ffff:169.254.169.254` is the cloud-metadata SSRF wrapped
     // as an IPv4-mapped IPv6 literal — must be blocked, not just the
     // bare v4 form.
-    let u = url::Url::parse("http://[::ffff:169.254.169.254]/").unwrap();
-    assert!(matches!(validate_url(&u), Err(FetchError::Blocked(_))));
+    let parsed = url::Url::parse("http://[::ffff:169.254.169.254]/").unwrap();
+    assert!(matches!(validate_url(&parsed), Err(FetchError::Blocked(_))));
 }
 
 #[test]
 fn rejects_ipv4_mapped_rfc1918() {
-    let u = url::Url::parse("http://[::ffff:10.0.0.1]/").unwrap();
-    assert!(matches!(validate_url(&u), Err(FetchError::Blocked(_))));
+    let parsed = url::Url::parse("http://[::ffff:10.0.0.1]/").unwrap();
+    assert!(matches!(validate_url(&parsed), Err(FetchError::Blocked(_))));
 }
 
 #[test]
 fn accepts_ipv4_mapped_public() {
     // A mapped *public* v4 stays allowed — the fix re-checks the
     // embedded v4, it doesn't blanket-block every mapped address.
-    let u = url::Url::parse("http://[::ffff:8.8.8.8]/").unwrap();
-    assert!(validate_url(&u).is_ok());
+    let parsed = url::Url::parse("http://[::ffff:8.8.8.8]/").unwrap();
+    assert!(validate_url(&parsed).is_ok());
 }
 
 #[test]
@@ -134,16 +142,16 @@ fn rejects_this_network_multicast_and_reserved_v4() {
         "240.0.0.1",
         "255.255.255.255",
     ] {
-        let u = url::Url::parse(&format!("http://{host}/")).unwrap();
+        let parsed = url::Url::parse(&format!("http://{host}/")).unwrap();
         assert!(
-            matches!(validate_url(&u), Err(FetchError::Blocked(_))),
+            matches!(validate_url(&parsed), Err(FetchError::Blocked(_))),
             "{host} must be blocked"
         );
     }
     // The neighbours just outside those ranges stay public.
     for host in ["1.0.0.1", "223.255.255.254"] {
-        let u = url::Url::parse(&format!("http://{host}/")).unwrap();
-        assert!(validate_url(&u).is_ok(), "{host} is public");
+        let parsed = url::Url::parse(&format!("http://{host}/")).unwrap();
+        assert!(validate_url(&parsed).is_ok(), "{host} is public");
     }
 }
 
@@ -157,38 +165,38 @@ fn rejects_ipv6_multicast_and_nat64() {
         "[64:ff9b::a00:1]",
         "[64:ff9b::808:808]",
     ] {
-        let u = url::Url::parse(&format!("http://{host}/")).unwrap();
+        let parsed = url::Url::parse(&format!("http://{host}/")).unwrap();
         assert!(
-            matches!(validate_url(&u), Err(FetchError::Blocked(_))),
+            matches!(validate_url(&parsed), Err(FetchError::Blocked(_))),
             "{host} must be blocked"
         );
     }
     // A public global-unicast v6 literal stays allowed.
-    let u = url::Url::parse("http://[2606:4700::1111]/").unwrap();
-    assert!(validate_url(&u).is_ok());
+    let parsed = url::Url::parse("http://[2606:4700::1111]/").unwrap();
+    assert!(validate_url(&parsed).is_ok());
 }
 
 #[test]
 fn rejects_dot_local_hostname() {
-    let u = url::Url::parse("http://printer.local/x").unwrap();
-    assert!(matches!(validate_url(&u), Err(FetchError::Blocked(_))));
+    let parsed = url::Url::parse("http://printer.local/x").unwrap();
+    assert!(matches!(validate_url(&parsed), Err(FetchError::Blocked(_))));
 }
 
 #[test]
 fn accepts_public_https() {
-    let u = url::Url::parse("https://example.com/x").unwrap();
-    assert!(validate_url(&u).is_ok());
+    let parsed = url::Url::parse("https://example.com/x").unwrap();
+    assert!(validate_url(&parsed).is_ok());
 }
 
 #[test]
 fn accepts_public_ip() {
-    let u = url::Url::parse("https://8.8.8.8/").unwrap();
-    assert!(validate_url(&u).is_ok());
+    let parsed = url::Url::parse("https://8.8.8.8/").unwrap();
+    assert!(validate_url(&parsed).is_ok());
 }
 
 #[test]
 fn cap_truncates_long_text_and_flags_typed_truncated() {
-    // Zero-trust (M1): an over-cap body is capped to the head AND the
+    // Zero-trust: an over-cap body is capped to the head AND the
     // truncation is reported as the TYPED flag (no prose suffix), so the
     // model can't read the cut-off tail as absent from the source.
     let long = "a".repeat(DEFAULT_MAX_CHARS + 100);
@@ -222,9 +230,9 @@ fn truncated_data_carries_typed_cap() {
     let env = ToolResponse::truncated("capped", data, "fetch a sub-page");
     let json = env.to_json();
     let back: ToolResponse<WebFetchData> = serde_json::from_str(&json).unwrap();
-    let d = back.data.expect("truncated envelope carries data");
-    assert!(d.truncated);
-    assert_eq!(d.truncated_at_chars, Some(DEFAULT_MAX_CHARS));
+    let carried = back.data.expect("truncated envelope carries data");
+    assert!(carried.truncated);
+    assert_eq!(carried.truncated_at_chars, Some(DEFAULT_MAX_CHARS));
 }
 
 #[test]

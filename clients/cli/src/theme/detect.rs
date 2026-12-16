@@ -7,14 +7,14 @@ use std::time::Duration;
 
 use agent::config::{ThemeChoice, UiSettings};
 
-use super::{Depth, Mode, Theme};
+use super::{Background, Depth, Theme};
 
 /// How long `auto` waits for the terminal to say what its background is.
 pub(crate) const BACKGROUND_TIMEOUT: Duration = Duration::from_millis(100);
 
 /// What start-up knows about the terminal it draws on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Terminal {
+pub(crate) struct TerminalFacts {
     /// `NO_COLOR` is set (and not empty): paint nothing.
     pub(crate) no_color: bool,
     /// `COLORTERM` is `truecolor` or `24bit`.
@@ -23,7 +23,7 @@ pub(crate) struct Terminal {
     pub(crate) is_terminal: bool,
 }
 
-impl Terminal {
+impl TerminalFacts {
     pub(crate) fn from_env() -> Self {
         Self::from_vars(
             |name| std::env::var_os(name),
@@ -57,22 +57,22 @@ impl Terminal {
 /// reply picks the light tokens; a dark reply, or none, the dark ones.
 pub(crate) fn detect(
     ui: &UiSettings,
-    terminal: Terminal,
+    terminal: TerminalFacts,
     ask_background: impl FnOnce(Duration) -> Option<String>,
 ) -> Theme {
     let depth = terminal.depth();
     let mode = match ui.theme() {
-        ThemeChoice::Dark => Mode::Dark,
-        ThemeChoice::Light => Mode::Light,
-        ThemeChoice::Auto if depth == Depth::None || !terminal.is_terminal => Mode::Dark,
+        ThemeChoice::Dark => Background::Dark,
+        ThemeChoice::Light => Background::Light,
+        ThemeChoice::Auto if depth == Depth::None || !terminal.is_terminal => Background::Dark,
         ThemeChoice::Auto => ask_background(BACKGROUND_TIMEOUT)
             .as_deref()
             .and_then(background_luminance)
-            .map_or(Mode::Dark, |luminance| {
+            .map_or(Background::Dark, |luminance| {
                 if luminance > 0.5 {
-                    Mode::Light
+                    Background::Light
                 } else {
-                    Mode::Dark
+                    Background::Dark
                 }
             }),
     };
@@ -82,7 +82,6 @@ pub(crate) fn detect(
 /// The luminance (0 to 1) of the background in an OSC 11 reply,
 /// `ESC ] 11 ; rgb:RRRR/GGGG/BBBB` ended by `BEL` or `ESC \`, or `None` when
 /// `reply` holds no complete one. Channels may have 1 to 4 hex digits.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) fn background_luminance(reply: &str) -> Option<f64> {
     let (_, answer) = reply.split_once("\x1b]11;")?;
     let end = answer.find(['\x07', '\x1b'])?;
@@ -91,8 +90,8 @@ pub(crate) fn background_luminance(reply: &str) -> Option<f64> {
         .strip_prefix("rgb:")
         .or_else(|| answer.strip_prefix("rgba:"))?;
     let mut values = channels.split('/').map(channel);
-    let (r, g, b) = (values.next()??, values.next()??, values.next()??);
-    Some(0.2126 * r + 0.7152 * g + 0.0722 * b)
+    let (red, green, blue) = (values.next()??, values.next()??, values.next()??);
+    Some(0.2126 * red + 0.7152 * green + 0.0722 * blue)
 }
 
 /// One colour channel scaled to 0..=1: `f` and `ffff` are both full.

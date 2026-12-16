@@ -1,4 +1,4 @@
-//! Named providers end to end (#175): the real `lulu` binary one-shot against
+//! Named providers end to end: the real `lulu` binary one-shot against
 //! loopback fakes, each provider with its own endpoint and key.
 //!
 //! A turn goes to the endpoint of the provider the model names and carries
@@ -448,7 +448,7 @@ async fn an_existing_config_gets_no_default_providers() {
     assert_eq!(names, ["Fast One", "Fast Two"], "{written}");
 }
 
-// --- `api_key_env`: a provider's key from an environment variable (#256) -----
+// --- `api_key_env`: a provider's key from an environment variable -----
 
 /// The content of every tool result the fake was sent.
 fn tool_results(server: &FakeOpenAi) -> Vec<String> {

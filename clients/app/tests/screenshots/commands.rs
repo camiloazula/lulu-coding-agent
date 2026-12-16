@@ -17,7 +17,7 @@ use gpui_kit::{
 };
 use lulu_app::facts::Facts;
 use lulu_app::keymap::{Act, Do};
-use lulu_app::views::{Link, SessionView, Which};
+use lulu_app::views::{Link, SessionView, TrayFact};
 
 #[path = "commands/clear.rs"]
 mod clear;
@@ -66,9 +66,9 @@ fn window_with(
             size(px(lulu_app::WINDOW_SIZE.0), px(lulu_app::WINDOW_SIZE.1)),
             |window, cx| {
                 let workspace = cx.new(|cx| {
-                    let mut ws = SessionView::new(link, None, facts, folder, window, cx);
-                    ws.hold_clock_still();
-                    ws
+                    let mut session_view = SessionView::new(link, None, facts, folder, window, cx);
+                    session_view.hold_clock_still();
+                    session_view
                 });
                 entity = Some(workspace.clone());
                 let shell = lulu_app::views::Shell::over(workspace, window, cx);
@@ -108,7 +108,7 @@ fn has(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>, id: impl Into<El
 fn ask(
     cx: &mut HeadlessAppContext,
     handle: WindowHandle<Root>,
-    ws: &Entity<SessionView>,
+    session_view: &Entity<SessionView>,
     builtin: Builtin,
     route: Route,
 ) {
@@ -116,8 +116,8 @@ fn ask(
     match route {
         Route::Composer => {
             cx.update_window(handle.into(), |_, window, cx| {
-                ws.update(cx, |ws, cx| {
-                    ws.set_composer_text(&format!("/{}", builtin.name()), window, cx);
+                session_view.update(cx, |session_view, cx| {
+                    session_view.set_composer_text(&format!("/{}", builtin.name()), window, cx);
                 });
             })
             .unwrap();
@@ -139,12 +139,12 @@ fn ask(
     }
 }
 
-fn saying(cx: &mut HeadlessAppContext, ws: &Entity<SessionView>) -> Option<String> {
-    cx.update(|cx| ws.read(cx).saying(cx))
+fn saying(cx: &mut HeadlessAppContext, session_view: &Entity<SessionView>) -> Option<String> {
+    cx.update(|cx| session_view.read(cx).saying(cx))
 }
 
-fn turns(cx: &mut HeadlessAppContext, ws: &Entity<SessionView>) -> usize {
-    cx.update(|cx| ws.read(cx).conversation.turns().len())
+fn turns(cx: &mut HeadlessAppContext, session_view: &Entity<SessionView>) -> usize {
+    cx.update(|cx| session_view.read(cx).conversation.turns().len())
 }
 
 fn text(data: &str) -> AgentEvent {
@@ -154,10 +154,14 @@ fn text(data: &str) -> AgentEvent {
 }
 
 /// A turn that said `answer` and ended.
-fn answered(cx: &mut HeadlessAppContext, ws: &Entity<SessionView>, answer: &[AgentEvent]) {
+fn answered(
+    cx: &mut HeadlessAppContext,
+    session_view: &Entity<SessionView>,
+    answer: &[AgentEvent],
+) {
     cx.update(|cx| {
-        ws.update(cx, |ws, cx| {
-            ws.begin_turn("what is it?", cx);
+        session_view.update(cx, |session_view, cx| {
+            session_view.begin_turn("what is it?", cx);
             let mut events = answer.to_vec();
             events.extend([
                 AgentEvent::Done {
@@ -166,7 +170,7 @@ fn answered(cx: &mut HeadlessAppContext, ws: &Entity<SessionView>, answer: &[Age
                 },
                 AgentEvent::TurnIdle,
             ]);
-            ws.apply_events(events, cx);
+            session_view.apply_events(events, cx);
         });
     });
 }
@@ -227,7 +231,7 @@ fn stand_in(
     let link = Link {
         bridge,
         op_tx,
-        memory: memory.handle(),
+        memory: memory.session_memory(),
         saver,
     };
     (link, seen, dir)
@@ -264,7 +268,7 @@ pub(crate) fn then_run_them_live(live: &mut LiveWindow<'_>) {
     let cx = &mut *live.cx;
     let handle = live.handle;
     let shell = &live.shell;
-    let ws = &live.ws;
+    let session_view = &live.session_view;
     let wait = |cx: &mut HeadlessAppContext,
                 what: &str,
                 ready: &dyn Fn(&mut HeadlessAppContext) -> bool| {
@@ -282,7 +286,9 @@ pub(crate) fn then_run_them_live(live: &mut LiveWindow<'_>) {
     };
     let typed = |cx: &mut HeadlessAppContext, line: &str| {
         cx.update_window(handle, |_, window, cx| {
-            ws.update(cx, |ws, cx| ws.set_composer_text(line, window, cx));
+            session_view.update(cx, |session_view, cx| {
+                session_view.set_composer_text(line, window, cx);
+            });
             window.render_frame(cx);
             window.press("enter", cx);
             window.render_frame(cx);
@@ -295,12 +301,12 @@ pub(crate) fn then_run_them_live(live: &mut LiveWindow<'_>) {
     })
     .unwrap();
     wait(cx, "the first session to be idle", &|cx| {
-        cx.update(|cx| !ws.read(cx).conversation.running())
+        cx.update(|cx| !session_view.read(cx).conversation.running())
     });
-    let before = cx.update(|cx| ws.read(cx).conversation.turns().len());
+    let before = cx.update(|cx| session_view.read(cx).conversation.turns().len());
     assert!(before > 0, "the live flow said something");
     let old_id = cx
-        .update(|cx| ws.read(cx).current.clone())
+        .update(|cx| session_view.read(cx).current.clone())
         .expect("a saved session");
 
     // /status: the agent's report, asked for on the session's id.
@@ -346,7 +352,7 @@ pub(crate) fn then_run_them_live(live: &mut LiveWindow<'_>) {
         .expect("the answer is on the clipboard");
     assert!(!copied.is_empty());
     assert_eq!(
-        cx.update(|cx| ws.read(cx).saying(cx)),
+        cx.update(|cx| session_view.read(cx).saying(cx)),
         Some(agent::present::copied_last_response(copied.chars().count()))
     );
 
@@ -354,9 +360,9 @@ pub(crate) fn then_run_them_live(live: &mut LiveWindow<'_>) {
     // session's.
     typed(cx, "/clear");
     wait(cx, "the conversation to clear", &|cx| {
-        cx.update(|cx| ws.read(cx).conversation.turns().is_empty())
+        cx.update(|cx| session_view.read(cx).conversation.turns().is_empty())
     });
-    cx.update(|cx| assert_eq!(ws.read(cx).current, None));
+    cx.update(|cx| assert_eq!(session_view.read(cx).current, None));
     cx.update_window(handle, |_, window, cx| {
         window.input("and again", cx);
         window.render_frame(cx);
@@ -366,13 +372,17 @@ pub(crate) fn then_run_them_live(live: &mut LiveWindow<'_>) {
     .unwrap();
     wait(cx, "the new session to be saved", &|cx| {
         cx.update(|cx| {
-            let ws = ws.read(cx);
-            !ws.conversation.running() && ws.current.is_some()
+            let session_view = session_view.read(cx);
+            !session_view.conversation.running() && session_view.current.is_some()
         })
     });
     cx.update(|cx| {
-        let ws = ws.read(cx);
-        assert_ne!(ws.current.as_deref(), Some(old_id.as_str()));
-        assert_eq!(ws.conversation.turns().len(), 1, "only the new message");
+        let session_view = session_view.read(cx);
+        assert_ne!(session_view.current.as_deref(), Some(old_id.as_str()));
+        assert_eq!(
+            session_view.conversation.turns().len(),
+            1,
+            "only the new message"
+        );
     });
 }

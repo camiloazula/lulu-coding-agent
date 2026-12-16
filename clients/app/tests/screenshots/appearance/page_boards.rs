@@ -1,8 +1,8 @@
 //! The Appearance page's boards: the theme menu, a preset, the largest size, the picker.
 
 use super::{
-    centre_of, click, frame, golden, open, picked, save, set_size, theme, HeadlessAppContext, Hex,
-    Look, Path, ThemePreset,
+    centre_of, click, frame, golden, open, picked, save, set_size, theme, AppearanceLook,
+    HeadlessAppContext, Hex, Path, ThemePreset,
 };
 
 /// The page on Lulu, with the Theme menu open: the four presets, each with
@@ -37,7 +37,7 @@ pub(crate) fn preset_board(
     if !dark {
         cx.update(|cx| theme::set_dark(false, None, cx));
     }
-    let mut look = Look::of(preset);
+    let mut look = AppearanceLook::of(preset);
     if preset == ThemePreset::TokyoNight {
         let typed = Hex::read("#3D59A1").unwrap();
         look = look
@@ -75,13 +75,13 @@ pub(crate) fn large_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
 /// twice) it is the colour the model gives at the very place read, and the
 /// ring's centre is the colour picked.
 pub(crate) fn picker_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
-    use lulu_app::theme::picker::Hsv;
+    use lulu_app::theme::colour_model::Hsv;
 
     if !dark {
         cx.update(|cx| theme::set_dark(false, None, cx));
     }
     let typed = Hex::read("#3D59A1").unwrap();
-    let look = Look::of(ThemePreset::TokyoNight)
+    let look = AppearanceLook::of(ThemePreset::TokyoNight)
         .with_accent(true, Some(typed))
         .with_accent(false, Some(typed));
     cx.update(|cx| theme::apply(look, None, cx));
@@ -99,7 +99,7 @@ pub(crate) fn picker_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     // The picture is the window at its own size, in pixels per point.
     let scale = image.width() as f32 / lulu_app::WINDOW_SIZE.0;
     assert_eq!(image.height() as f32, lulu_app::WINDOW_SIZE.1 * scale);
-    let hue = Hsv::of(typed).h;
+    let hue = Hsv::of(typed).hue;
     // Two points in from each corner: the square's corner is rounded by 6
     // points, and a point nearer the edge would be outside the square.
     let inset = 2.5;
@@ -116,9 +116,9 @@ pub(crate) fn picker_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
             ((y * scale).floor() + 0.5) / scale,
         );
         rgb(Hsv {
-            h: hue,
-            s: (x - square.origin.x.as_f32()) / square.size.width.as_f32(),
-            v: 1. - (y - square.origin.y.as_f32()) / square.size.height.as_f32(),
+            hue,
+            saturation: (x - square.origin.x.as_f32()) / square.size.width.as_f32(),
+            value: 1. - (y - square.origin.y.as_f32()) / square.size.height.as_f32(),
         }
         .hex())
     };
@@ -157,7 +157,7 @@ fn assert_within(what: &str, got: [u8; 3], want: [u8; 3], tolerance: u8) {
     let off = got
         .iter()
         .zip(want)
-        .map(|(a, b)| a.abs_diff(b))
+        .map(|(left, right)| left.abs_diff(right))
         .max()
         .unwrap_or(0);
     assert!(

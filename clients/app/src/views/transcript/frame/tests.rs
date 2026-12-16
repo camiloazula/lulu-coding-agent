@@ -1,6 +1,5 @@
 //! The transcript's frame: shared blocks, job ties, done and recorded turns, stamps.
 
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use agent::AgentEvent;
 
 use super::*;
@@ -17,7 +16,7 @@ fn a_frame_after_an_event_shares_every_block_the_event_left_alone() {
     let mut conversation = Conversation::default();
     conversation.begin("q".to_string());
     conversation.apply(&text("One"));
-    let mut frame = Frame::default();
+    let mut frame = TranscriptFrame::default();
     frame.sync(&conversation.turns());
     let first = frame.turns[0].blocks[0].block.clone();
     conversation.apply(&text(" two"));
@@ -69,7 +68,7 @@ fn the_frame_ties_a_wait_to_the_run_that_started_its_job() {
     // The wait is in the next turn, still running.
     conversation.begin("and?".to_string());
     conversation.apply(&start("w1", "wait", serde_json::json!({})));
-    let mut frame = Frame::default();
+    let mut frame = TranscriptFrame::default();
     frame.sync(&conversation.turns());
     let run = CallRef::new(0, "b1");
     let wait = CallRef::new(1, "w1");
@@ -119,7 +118,7 @@ fn the_job_ties_are_read_again_for_a_result_and_not_for_a_line_printed() {
         args: serde_json::json!({ "command": "just verify" }),
         call_id: "b1".to_string(),
     });
-    let mut frame = Frame::default();
+    let mut frame = TranscriptFrame::default();
     frame.sync(&conversation.turns());
     let running = frame.jobs_stamp;
     assert!(running.is_some());
@@ -156,7 +155,7 @@ fn a_done_turn_is_not_read_again_and_the_frame_follows_a_clear() {
         output_tokens: 1,
     });
     conversation.apply(&AgentEvent::TurnIdle);
-    let mut frame = Frame::default();
+    let mut frame = TranscriptFrame::default();
     frame.sync(&conversation.turns());
     assert!(frame.turns[0].done);
     assert!(frame.turns[0].work.is_empty(), "no step, no work");
@@ -203,7 +202,7 @@ fn a_command_printed_after_a_turn_is_not_the_work_and_not_a_step() {
         progress: agent::turn::Progress::default(),
         elapsed_ms: Some(30),
     }]);
-    let mut frame = Frame::default();
+    let mut frame = TranscriptFrame::default();
     frame.sync(&conversation.turns());
     let turn = &frame.turns[0];
     assert_eq!(turn.blocks.len(), 6, "message, three steps, answer, `!cmd`");
@@ -258,7 +257,7 @@ fn a_recorded_turn_folds_to_the_facts_it_had_live() {
     }
     scratch.apply_at(&text("Two."), at);
     scratch.apply_at(&AgentEvent::TurnIdle, at);
-    let mut live = Frame::default();
+    let mut live = TranscriptFrame::default();
     live.sync(&scratch.turns());
     let said_live = crate::views::transcript::turn::work_meta(&live.turns[1]);
     assert!(said_live.starts_with("3 steps"), "{said_live}");
@@ -273,7 +272,7 @@ fn a_recorded_turn_folds_to_the_facts_it_had_live() {
     ];
     let mut back = Conversation::default();
     back.replay(crate::conversation::saved_turns(&messages), &recorded);
-    let mut frame = Frame::default();
+    let mut frame = TranscriptFrame::default();
     frame.sync(&back.turns());
     assert!(!frame.turns[1].saved, "read back from its record");
     assert!(
@@ -303,7 +302,7 @@ fn a_block_that_lands_in_a_turn_that_is_over_is_read() {
         output_tokens: 1,
     });
     conversation.apply(&AgentEvent::TurnIdle);
-    let mut frame = Frame::default();
+    let mut frame = TranscriptFrame::default();
     frame.sync(&conversation.turns());
     let before = frame.turns[0].blocks.len();
     // An error that arrives after the turn went idle belongs to it.
@@ -320,14 +319,14 @@ fn a_block_that_lands_in_a_turn_that_is_over_is_read() {
 
 #[test]
 fn a_streamed_text_changes_its_stamp_and_a_settled_one_does_not() {
-    let a = Block::Text {
+    let first = Block::Text {
         text: "ab".to_string(),
     };
-    let b = Block::Text {
+    let second = Block::Text {
         text: "abc".to_string(),
     };
-    assert_ne!(stamp(&a), stamp(&b));
-    assert_eq!(stamp(&b), stamp(&b.clone()));
+    assert_ne!(stamp(&first), stamp(&second));
+    assert_eq!(stamp(&second), stamp(&second.clone()));
     let multibyte = Block::Text {
         text: "é".repeat(40),
     };

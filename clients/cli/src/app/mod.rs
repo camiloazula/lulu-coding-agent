@@ -41,13 +41,13 @@ pub(crate) struct PendingMsg {
     pub(crate) images: Vec<Part>,
 }
 
-pub(crate) mod aside;
-pub(crate) mod detail;
+pub(crate) mod aside_run;
+pub(crate) mod detail_view;
 
 pub(crate) mod question;
 pub(crate) mod shell;
 pub(crate) use agent::turn::Phase;
-pub(crate) use detail::DetailView;
+pub(crate) use detail_view::DetailView;
 pub(crate) use question::{ApprovalPrompt, Confirmation};
 pub(crate) mod reflow;
 pub(crate) mod state;
@@ -166,11 +166,11 @@ impl Default for CapabilityHandles {
     /// the user's `~/.lulu/sessions`: a test turn reserves a session id.
     fn default() -> Self {
         Self::new(
-            capability_mcp::register(),
+            capability_mcp::McpCapability::shared(),
             capability_memory::MemoryCapability::with_file_backend(
                 std::env::temp_dir().join(format!("lulu-cli-test-sessions-{}", std::process::id())),
             )
-            .handle(),
+            .session_memory(),
             Arc::default(),
         )
     }
@@ -178,7 +178,7 @@ impl Default for CapabilityHandles {
 
 /// A config for tests that show or set a reasoning effort: the two legacy
 /// providers declare their protocols' levels, because lulu offers and sends an
-/// effort only for levels it can back (#356) and a bare default config backs
+/// effort only for levels it can back and a bare default config backs
 /// none.
 #[cfg(test)]
 pub(crate) fn test_config() -> Config {
@@ -354,7 +354,7 @@ pub(crate) struct App {
     /// The side question on screen (§9.17), if any. It is never part of the
     /// conversation.
     pub(crate) aside: agent::aside::Asides,
-    /// The answer's rows as `tui::aside` last wrapped them, with the width
+    /// The answer's rows as `tui::aside_card` last wrapped them, with the width
     /// they were wrapped at: the card is measured and drawn every frame.
     pub(crate) aside_rows: std::cell::RefCell<Option<(usize, Vec<ratatui::text::Line<'static>>)>>,
     /// Finished `!cmd` runs waiting on save or skip, and the saved ones
@@ -421,16 +421,16 @@ impl App {
     #[cfg(test)]
     pub(crate) fn new(
         model: Option<agent::ModelRef>,
-        config: Arc<Config>,
-        global_config: Arc<Config>,
+        cfg: Arc<Config>,
+        global_cfg: Arc<Config>,
         session_id: Option<String>,
         slash_commands: Vec<SlashCommandSpec>,
     ) -> Self {
         let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
         Self::new_with_workspace_dirs(
             model,
-            config,
-            global_config,
+            cfg,
+            global_cfg,
             session_id,
             slash_commands,
             Arc::from(vec![cwd]),
@@ -440,16 +440,16 @@ impl App {
     #[cfg(test)]
     pub(crate) fn new_with_workspace_dirs(
         model: Option<agent::ModelRef>,
-        config: Arc<Config>,
-        global_config: Arc<Config>,
+        cfg: Arc<Config>,
+        global_cfg: Arc<Config>,
         session_id: Option<String>,
         slash_commands: Vec<SlashCommandSpec>,
         workspace_dirs: Arc<[PathBuf]>,
     ) -> Self {
         Self::new_with_runtime_capabilities(
             model,
-            config,
-            global_config,
+            cfg,
+            global_cfg,
             session_id,
             slash_commands,
             workspace_dirs,
@@ -460,8 +460,8 @@ impl App {
     #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
     pub(crate) fn new_with_runtime_capabilities(
         model: Option<agent::ModelRef>,
-        config: Arc<Config>,
-        global_config: Arc<Config>,
+        cfg: Arc<Config>,
+        global_cfg: Arc<Config>,
         session_id: Option<String>,
         slash_commands: Vec<SlashCommandSpec>,
         workspace_dirs: Arc<[PathBuf]>,
@@ -522,9 +522,9 @@ impl App {
             },
             settings: ConfigState {
                 model,
-                agent_providers: config.providers.keys().cloned().collect(),
-                config,
-                global_config,
+                agent_providers: cfg.providers.keys().cloned().collect(),
+                config: cfg,
+                global_config: global_cfg,
                 workspace_dirs,
                 capabilities,
                 #[cfg(not(test))]

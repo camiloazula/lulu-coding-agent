@@ -11,7 +11,6 @@ use config::Config;
 ///
 /// Returns `true` when it actually added a capability entry or config key — the
 /// caller persists only when dirty, so steady-state boots don't rewrite the file.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn materialize_defaults(cfg: &mut Config, registry: &Registry) -> bool {
     // Instantiate every registered capability to read its defaults, collecting
     // into owned data first so the immutable borrow of `cfg` ends before we
@@ -19,7 +18,7 @@ pub fn materialize_defaults(cfg: &mut Config, registry: &Registry) -> bool {
     let defaults: Vec<(String, serde_json::Map<String, serde_json::Value>)> =
         instantiate_all(cfg, registry)
             .iter()
-            .map(|c| (c.name().to_string(), c.default_config()))
+            .map(|capability| (capability.name().to_string(), capability.default_config()))
             .collect();
     let mut dirty = false;
     for (name, dflt) in defaults {

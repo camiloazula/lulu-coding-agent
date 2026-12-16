@@ -13,7 +13,7 @@ use super::super::{sidebar, strip, toast, SessionView};
 use super::{closing, menu_layer, project, recent, sheet, Shell};
 use crate::history::Way;
 use crate::keymap::{self, Act, Do};
-use crate::theme::{tokens, Slot, Tokens, Type as _};
+use crate::theme::{tokens, TextRole, Tokens, Type as _};
 
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -59,8 +59,8 @@ fn tree(
     // after the strip and its rule: 2 px over the rule and the row above
     // it. Its own view, drawn from its cache when the shell is.
     let viewport = window.viewport_size().width.as_f32();
-    let line = front.as_ref().map(|ws| {
-        let column = ws.read(cx).column_width(viewport);
+    let line = front.as_ref().map(|session_view| {
+        let column = session_view.read(cx).column_width(viewport);
         shell.views.cached_line(column)
     });
     // The resting cells and the light over them are two views side by
@@ -71,8 +71,8 @@ fn tree(
     // it, so their quiet middle is where the welcome's block is.
     let neurons = front
         .as_ref()
-        .filter(|ws| super::super::neurons::shows(ws.read(cx)))
-        .map(|ws| ws.read(cx).column_width(viewport));
+        .filter(|session_view| super::super::neurons::shows(session_view.read(cx)))
+        .map(|session_view| session_view.read(cx).column_width(viewport));
     let neurons = neurons.map(|column| shell.views.cached_neurons(column, cx));
     let mark = front.as_ref().map(|_| shell.views.cached_mark());
     let sheet = sheet::render(shell, window, cx);
@@ -111,11 +111,13 @@ fn tree(
                 // layer over the window takes the press before it gets here.
                 .on_mouse_down(
                     MouseButton::Navigate(gpui_kit::NavigationDirection::Back),
-                    cx.listener(|shell, _, window, cx| shell.go(Way::Back, window, cx)),
+                    cx.listener(|shell, _, window, cx| shell.walk_history(Way::Back, window, cx)),
                 )
                 .on_mouse_down(
                     MouseButton::Navigate(gpui_kit::NavigationDirection::Forward),
-                    cx.listener(|shell, _, window, cx| shell.go(Way::Forward, window, cx)),
+                    cx.listener(|shell, _, window, cx| {
+                        shell.walk_history(Way::Forward, window, cx);
+                    }),
                 )
                 // The sidebar's edge, held, follows the pointer over the
                 // whole window; let go anywhere, it is dropped.
@@ -154,7 +156,7 @@ fn tree(
 fn centre(
     shell: &Shell,
     parts: Centre,
-    look: &Tokens,
+    tokens: &Tokens,
     window: &Window,
     cx: &mut Context<Shell>,
 ) -> impl IntoElement {
@@ -187,7 +189,7 @@ fn centre(
                     Some(front) => front
                         .cached(StyleRefinement::default().size_full())
                         .into_any_element(),
-                    None => nothing_open(look).into_any_element(),
+                    None => nothing_open(tokens).into_any_element(),
                 })
                 // Over the session, the critter on the running line: its
                 // own view, painted into the slot the session lays out
@@ -199,7 +201,7 @@ fn centre(
 }
 
 /// What the window says when every workspace has been closed.
-fn nothing_open(look: &Tokens) -> impl IntoElement {
+fn nothing_open(tokens: &Tokens) -> impl IntoElement {
     gpui_kit::component::v_flex()
         .id("no-workspace")
         .test_support()
@@ -207,12 +209,12 @@ fn nothing_open(look: &Tokens) -> impl IntoElement {
         .items_center()
         .justify_center()
         .gap(gpui_kit::px(8.))
-        .slot(Slot::Ui, look)
-        .text_color(look.muted)
+        .slot(TextRole::Ui, tokens)
+        .text_color(tokens.muted)
         .child("No project is open")
         .child({
             use gpui_kit::StatefulInteractiveElement as _;
-            let (raised, text) = (look.raised, look.text);
+            let (raised, text) = (tokens.raised, tokens.text);
             gpui_kit::component::h_flex()
                 .id("no-workspace-open")
                 .test_support()
@@ -223,11 +225,11 @@ fn nothing_open(look: &Tokens) -> impl IntoElement {
                 .px(gpui_kit::px(12.))
                 .rounded(gpui_kit::px(6.))
                 .border_1()
-                .border_color(look.line)
-                .bg(look.surface)
+                .border_color(tokens.line)
+                .bg(tokens.surface)
                 .cursor_pointer()
                 .hover(move |button| button.bg(raised))
-                .slot(Slot::Ui, look)
+                .slot(TextRole::Ui, tokens)
                 .text_color(text)
                 .child(crate::icons::Chrome::OpenWorkspace.icon())
                 .child(Act::OpenWorkspace.name())

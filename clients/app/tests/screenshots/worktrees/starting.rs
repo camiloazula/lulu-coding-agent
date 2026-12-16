@@ -42,7 +42,7 @@ pub(crate) fn a_worktree_session_is_listed_under_its_workspace(mut cx: HeadlessA
             // The worktree is a clean checkout on its branch.
             shell.set_git(
                 &tree,
-                Some(agent::worktree::Status {
+                Some(agent::worktree::WorktreeStatus {
                     branch: Some("lulu/chips-wrap".to_string()),
                     changed: 0,
                     ahead: 0,
@@ -157,21 +157,10 @@ pub(crate) fn a_worktree_session_is_listed_under_its_workspace(mut cx: HeadlessA
     );
 }
 
-/// `⌥⌘N` on a real repository: a worktree under `.lulu/worktrees/<name>` on a
-/// branch `lulu/<name>`, a session started in it (its folder, its branch on
-/// the strip and on its row), listed under the one workspace; a second one
-/// beside it, and the two edit the same file apart; the title renames the
-/// branch while it has no commit of its own.
-pub(crate) fn alt_cmd_n_starts_a_session_in_its_own_worktree(mut cx: HeadlessAppContext) {
-    let fx = fixture("lulu-worktree-repo");
-    let rig = fx.window(&mut cx);
-    let handle = rig.handle;
-    press(&mut cx, handle, "alt-cmd-n");
-    wait_for(&mut cx, handle, "the session in a worktree", |cx| {
-        open_count(cx, &rig) == 2
-    });
-
-    let trees = agent::worktree::list(&fx.repo);
+/// The one worktree of `repo`, its name and its folder: a checkout of HEAD
+/// on a branch `lulu/<name>`, kept out of the workspace's own status.
+fn the_one_worktree(repo: &Path) -> (String, PathBuf) {
+    let trees = agent::worktree::list(repo);
     assert_eq!(trees.len(), 1, "{trees:?}");
     let (name, tree) = (trees[0].name.clone(), trees[0].folder.clone());
     assert_eq!(name.len(), 8, "a short id of its own");
@@ -181,12 +170,30 @@ pub(crate) fn alt_cmd_n_starts_a_session_in_its_own_worktree(mut cx: HeadlessApp
     );
     assert!(tree.join("a.txt").is_file(), "a checkout of HEAD");
     assert!(
-        std::fs::read_to_string(fx.repo.join(".git/info/exclude"))
+        std::fs::read_to_string(repo.join(".git/info/exclude"))
             .unwrap()
             .contains(".lulu/"),
         "the worktrees are never untracked files of the workspace"
     );
-    assert_eq!(git(&fx.repo, &["status", "--porcelain"]), "");
+    assert_eq!(git(repo, &["status", "--porcelain"]), "");
+    (name, tree)
+}
+
+/// `⌥⌘N` on a real repository: a worktree under `.lulu/worktrees/<name>` on a
+/// branch `lulu/<name>`, a session started in it (its folder, its branch on
+/// the strip and on its row), listed under the one workspace; a second one
+/// beside it, and the two edit the same file apart; the title renames the
+/// branch while it has no commit of its own.
+pub(crate) fn alt_cmd_n_starts_a_session_in_its_own_worktree(mut cx: HeadlessAppContext) {
+    let fixture = fixture("lulu-worktree-repo");
+    let rig = fixture.window(&mut cx);
+    let handle = rig.handle;
+    press(&mut cx, handle, "alt-cmd-n");
+    wait_for(&mut cx, handle, "the session in a worktree", |cx| {
+        open_count(cx, &rig) == 2
+    });
+
+    let (name, tree) = the_one_worktree(&fixture.repo);
 
     // The new session runs in the worktree and is in front; it is listed under
     // the workspace it was made from, which is still the only one.
@@ -197,7 +204,7 @@ pub(crate) fn alt_cmd_n_starts_a_session_in_its_own_worktree(mut cx: HeadlessApp
             shell
                 .sessions()
                 .front()
-                .map(|ws| ws.read(cx).folder().to_path_buf()),
+                .map(|session_view| session_view.read(cx).folder().to_path_buf()),
             shell.lists().groups().len(),
         )
     });
@@ -228,12 +235,12 @@ pub(crate) fn alt_cmd_n_starts_a_session_in_its_own_worktree(mut cx: HeadlessApp
     wait_for(&mut cx, handle, "the second worktree", |cx| {
         open_count(cx, &rig) == 3
     });
-    let trees = agent::worktree::list(&fx.repo);
+    let trees = agent::worktree::list(&fixture.repo);
     assert_eq!(trees.len(), 2, "{trees:?}");
     std::fs::write(trees[0].folder.join("a.txt"), "from the first\n").unwrap();
     std::fs::write(trees[1].folder.join("a.txt"), "from the second\n").unwrap();
     assert_eq!(
-        std::fs::read_to_string(fx.repo.join("a.txt")).unwrap(),
+        std::fs::read_to_string(fixture.repo.join("a.txt")).unwrap(),
         "one\n"
     );
     assert_eq!(
@@ -246,7 +253,7 @@ pub(crate) fn alt_cmd_n_starts_a_session_in_its_own_worktree(mut cx: HeadlessApp
     // Titled, the branch is named from the title while it may be: the session
     // is saved in its worktree first, as its first message would.
     let second = trees[1].clone();
-    fx.save("tree-1", "wrap the chips", &second.folder);
+    fixture.save("tree-1", "wrap the chips", &second.folder);
     cx.update(|cx| rig.shell.update(cx, Shell::refresh_groups));
     wait_for(&mut cx, handle, "the saved session in the list", |cx| {
         cx.update(|cx| {
@@ -271,7 +278,7 @@ pub(crate) fn alt_cmd_n_starts_a_session_in_its_own_worktree(mut cx: HeadlessApp
     });
     assert_eq!(
         git(
-            &fx.repo,
+            &fixture.repo,
             &["branch", "--list", "--format=%(refname:short)", renamed]
         ),
         renamed,
@@ -288,7 +295,11 @@ pub(crate) fn alt_cmd_n_starts_a_session_in_its_own_worktree(mut cx: HeadlessApp
         });
     });
     wait_for(&mut cx, handle, "the title", |_| {
-        fx.meta("tree-1").and_then(|meta| meta.title).as_deref() == Some("Another name")
+        fixture
+            .meta("tree-1")
+            .and_then(|meta| meta.title)
+            .as_deref()
+            == Some("Another name")
     });
     assert_eq!(git(&second.folder, &["branch", "--show-current"]), renamed);
 }
@@ -296,29 +307,29 @@ pub(crate) fn alt_cmd_n_starts_a_session_in_its_own_worktree(mut cx: HeadlessApp
 /// Outside a repository the ask is refused with a notice: no session, no
 /// folder, no model call.
 pub(crate) fn outside_a_repository_the_ask_is_refused(mut cx: HeadlessAppContext) {
-    let fx = fixture("lulu-worktree-plain");
+    let fixture = fixture("lulu-worktree-plain");
     // Not a repository: the fixture's, undone.
-    std::fs::remove_dir_all(fx.repo.join(".git")).unwrap();
-    let rig = fx.window(&mut cx);
+    std::fs::remove_dir_all(fixture.repo.join(".git")).unwrap();
+    let rig = fixture.window(&mut cx);
     let handle = rig.handle;
     press(&mut cx, handle, "alt-cmd-n");
     wait_for(&mut cx, handle, "the refusal", |cx| {
         notices(cx, &rig, 0).contains(&agent::present::WORKTREE_NOT_A_REPOSITORY.to_string())
     });
     assert_eq!(open_count(&mut cx, &rig), 1);
-    assert!(!fx.repo.join(".lulu").exists());
+    assert!(!fixture.repo.join(".lulu").exists());
 }
 
 /// A saved session whose worktree folder is gone says so in a notice when it
 /// is opened and runs in the workspace's folder; one whose worktree is there
 /// runs in it, with its branch on the strip.
 pub(crate) fn opening_a_saved_session_in_a_worktree(mut cx: HeadlessAppContext) {
-    let fx = fixture("lulu-worktree-opening");
-    let live = agent::worktree::add(&fx.repo, "live0000").unwrap();
-    let gone = agent::worktree::folder_of(&fx.repo, "gone0000");
-    fx.save("t-live", "Live work", &live.folder);
-    fx.save("t-gone", "Gone work", &gone);
-    let rig = fx.window(&mut cx);
+    let fixture = fixture("lulu-worktree-opening");
+    let live = agent::worktree::add(&fixture.repo, "live0000").unwrap();
+    let gone = agent::worktree::folder_of(&fixture.repo, "gone0000");
+    fixture.save("t-live", "Live work", &live.folder);
+    fixture.save("t-gone", "Gone work", &gone);
+    let rig = fixture.window(&mut cx);
     let handle = rig.handle;
     wait_for(&mut cx, handle, "both in the workspace's list", |cx| {
         cx.update(|cx| {
@@ -349,7 +360,7 @@ pub(crate) fn opening_a_saved_session_in_a_worktree(mut cx: HeadlessAppContext) 
             .read(cx)
             .sessions()
             .front()
-            .map(|ws| lulu_app::directory::resolve(ws.read(cx).folder()))
+            .map(|session_view| lulu_app::directory::resolve(session_view.read(cx).folder()))
     });
     assert_eq!(
         folder_of_front,
@@ -371,11 +382,11 @@ pub(crate) fn opening_a_saved_session_in_a_worktree(mut cx: HeadlessAppContext) 
             .read(cx)
             .sessions()
             .front()
-            .map(|ws| lulu_app::directory::resolve(ws.read(cx).folder()))
+            .map(|session_view| lulu_app::directory::resolve(session_view.read(cx).folder()))
     });
     assert_eq!(
         folder_of_front,
-        Some(lulu_app::directory::resolve(&fx.repo)),
+        Some(lulu_app::directory::resolve(&fixture.repo)),
         "it runs in the workspace's folder"
     );
     assert_eq!(

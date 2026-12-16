@@ -18,9 +18,9 @@ use ratatui::layout::Rect;
 
 use super::*;
 use crate::events::key_action::dispatch_panel_action;
-use crate::events::keys::{handle_key, KeyAction};
-use crate::events::pending_reply::handle_pending_reply;
+use crate::events::key_events::{press_key, KeyAction};
 use crate::events::pending_reply::off_loop::tests::{BlockingStore, Waits, WAIT};
+use crate::events::pending_reply::settle_pending_reply;
 use crate::panels::{ActivePanel, PanelAction, ProvidersSheet};
 use crate::runtime::terminal::Frame;
 use crate::turn::TurnBlock;
@@ -166,7 +166,7 @@ impl Fixture {
     }
 
     fn press(&mut self, code: KeyCode) -> KeyAction {
-        handle_key(&mut self.app, KeyEvent::from(code))
+        press_key(&mut self.app, KeyEvent::from(code))
     }
 
     fn focus(&mut self, row: &str) {
@@ -227,7 +227,7 @@ impl Fixture {
             .await
             .expect("a result arrives")
             .expect("the channel is open");
-        handle_pending_reply(&mut self.app, event, &self.op_tx, &self.pending_tx).await;
+        settle_pending_reply(&mut self.app, event, &self.op_tx, &self.pending_tx).await;
     }
 
     /// The screen as the run loop would draw it now.
@@ -329,7 +329,7 @@ impl Fixture {
         self.focus("name");
         self.press(KeyCode::Enter);
         let clear = KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL);
-        handle_key(&mut self.app, clear);
+        press_key(&mut self.app, clear);
         for ch in to.chars() {
             self.press(KeyCode::Char(ch));
         }

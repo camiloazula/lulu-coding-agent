@@ -60,7 +60,7 @@ async fn one_shot_prints_nothing_for_a_call_being_written() {
 }
 
 /// A model's newline before each tool call is not the answer: stdout
-/// starts with the answer's first word (#759). White space after the
+/// starts with the answer's first word. White space after the
 /// answer has begun is the model's own and is kept.
 #[tokio::test]
 async fn one_shot_prints_no_blank_segment_before_the_answer() {
@@ -213,7 +213,7 @@ async fn one_shot_prints_only_the_accepted_answer() {
 }
 
 /// A reply cut at the length limit and continued keeps its first part when
-/// the continuation is stopped for thinking too long (#319): only the
+/// the continuation is stopped for thinking too long: only the
 /// stopped stream is the draft, so stdout carries the whole reply, joined.
 #[tokio::test]
 async fn one_shot_keeps_the_earlier_reply_when_its_continuation_is_cut() {
@@ -359,12 +359,14 @@ async fn one_shot_prints_nothing_it_held_when_the_agent_goes_away() {
     )
     .await
     .expect_err("the agent went away");
-    assert!(error.to_string().starts_with(Problem::AgentGone.title()));
+    assert!(error
+        .to_string()
+        .starts_with(TurnProblem::AgentGone.title()));
     assert!(out.is_empty(), "{:?}", String::from_utf8(out));
 }
 
 /// The first part of a continued reply is provisional: a gate that then
-/// rejects the whole reply takes it back with the rest (#319), so stdout
+/// rejects the whole reply takes it back with the rest, so stdout
 /// carries only the rewrite.
 #[tokio::test]
 async fn one_shot_takes_back_the_earlier_reply_when_the_whole_reply_is_rejected() {
@@ -420,7 +422,7 @@ async fn one_shot_takes_back_the_earlier_reply_when_the_whole_reply_is_rejected(
 }
 
 /// Text, a thought, more text, a repeat-cut notice, a prompt-cut notice, then
-/// a rejection (#318): no piece reaches stdout, only the accepted answer.
+/// a rejection: no piece reaches stdout, only the accepted answer.
 #[tokio::test]
 async fn one_shot_drops_a_draft_split_by_a_thought_or_a_notice() {
     let (op_tx, mut op_rx) = mpsc::channel(4);

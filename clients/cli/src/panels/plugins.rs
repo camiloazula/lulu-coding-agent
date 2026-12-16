@@ -15,7 +15,7 @@ use agent::capabilities_core::SecretEnv;
 use agent::config_writer::ConfigWriter;
 use agent::server_keys::{KeyBook, KeyRow};
 use agent::Config;
-use lulu_sdk::capabilities::plugins::ops::{self, Command, Place, Step};
+use lulu_sdk::capabilities::plugins::ops::{self, Command, Place, PluginFormNext};
 use lulu_sdk::capabilities::plugins::sheet::{self, Entry};
 
 use super::sheet::{Row, Scope, Sheet, SheetEvent, SheetOwner};
@@ -118,31 +118,30 @@ impl PluginsSheet {
         self.follow(step, cfg, global_cfg, writer)
     }
 
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn follow(
         &mut self,
-        step: Step,
+        step: PluginFormNext,
         cfg: &mut Arc<Config>,
         global_cfg: &mut Arc<Config>,
         writer: &ConfigWriter,
     ) -> PanelAction {
         match step {
-            Step::Save(saved) => {
-                agent::config_writer::apply_config_change(cfg, global_cfg, writer, |c| {
+            PluginFormNext::Save(saved) => {
+                agent::config_writer::apply_config_change(cfg, global_cfg, writer, |edited_cfg| {
                     for change in &saved.changes {
-                        change.apply(c);
+                        change.apply(edited_cfg);
                     }
                 });
                 self.rebuild(cfg);
                 PanelAction::PluginsRefresh(saved.words)
             }
             // The sheet asked before it got here (`ctrl+d`'s question).
-            Step::Ask(removal) => {
+            PluginFormNext::Ask(removal) => {
                 let step = removal.confirm(&self.place(cfg));
                 self.follow(step, cfg, global_cfg, writer)
             }
-            Step::Refuse(words) => PanelAction::Message(words),
-            Step::Open(_) => PanelAction::None,
+            PluginFormNext::Refuse(words) => PanelAction::Message(words),
+            PluginFormNext::Open(_) => PanelAction::None,
         }
     }
 
@@ -266,9 +265,8 @@ fn rows(found: &[Entry], keys: &[KeyRow]) -> Vec<Row> {
     rows
 }
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn first_chars(s: &str, max: usize) -> String {
-    crate::ui_text::truncate_to_width(s.trim_end(), max)
+fn first_chars(text: &str, max: usize) -> String {
+    crate::ui_text::truncate_to_width(text.trim_end(), max)
 }
 
 impl SheetOwner for PluginsSheet {

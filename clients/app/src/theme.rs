@@ -5,13 +5,13 @@
 //! This is the one place a colour is named (this file and the `theme/`
 //! folder): every view takes its colours from [`tokens`], and a test fails
 //! when another module makes one. [`presets`] holds the colour sets,
-//! [`derive`] the measures of contrast they are held to, and [`Look`] is
+//! [`derive`] the measures of contrast they are held to, and [`AppearanceLook`] is
 //! what Settings › Appearance chooses among them.
 
-pub mod brand;
+pub mod brand_colours;
+pub mod colour_model;
 pub mod derive;
-pub mod neurons;
-pub mod picker;
+pub mod neuron_colours;
 pub mod presets;
 mod share;
 pub mod terminal;
@@ -63,10 +63,9 @@ impl Hex {
 
     /// The nearest `#rrggbb` to a red, green and blue, each from 0 to 1.
     #[must_use]
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    pub(in crate::theme) fn of_rgb(r: f32, g: f32, b: f32) -> Self {
+    pub(in crate::theme) fn of_rgb(red: f32, green: f32, blue: f32) -> Self {
         let byte = |channel: f32| (channel.clamp(0., 1.) * 255.).round() as u32;
-        Self::new(byte(r) << 16 | byte(g) << 8 | byte(b))
+        Self::new(byte(red) << 16 | byte(green) << 8 | byte(blue))
     }
 
     /// The colour `text` writes: `#rrggbb`, or `#rgb` for each digit twice,
@@ -112,30 +111,33 @@ pub enum Refusal {
 }
 
 impl fmt::Display for Refusal {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::NotAColour(text) => {
                 let shown: String = text.chars().take(24).collect();
                 let more = if shown.len() < text.len() { "…" } else { "" };
-                write!(f, "`{shown}{more}` is not a colour: write it as #rrggbb.")
+                write!(
+                    formatter,
+                    "`{shown}{more}` is not a colour: write it as #rrggbb."
+                )
             }
-            Self::Background { dark: true } => f.write_str(
+            Self::Background { dark: true } => formatter.write_str(
                 "That background is too light for dark mode: white text must reach 7:1 on it. \
                  Choose a darker one, or set it under light mode.",
             ),
-            Self::Background { dark: false } => f.write_str(
+            Self::Background { dark: false } => formatter.write_str(
                 "That background is too dark for light mode: black text must reach 7:1 on it. \
                  Choose a lighter one, or set it under dark mode.",
             ),
-            Self::NotATheme => f.write_str("That is not a Lulu theme."),
+            Self::NotATheme => formatter.write_str("That is not a Lulu theme."),
             Self::NewerTheme(u32::MAX) => {
-                f.write_str("That theme is from a newer Lulu. Update Lulu to use it.")
+                formatter.write_str("That theme is from a newer Lulu. Update Lulu to use it.")
             }
             Self::NewerTheme(version) => write!(
-                f,
+                formatter,
                 "That theme is from a newer Lulu (theme version {version}). Update Lulu to use it."
             ),
-            Self::TooLong => f.write_str("That is too long to be a Lulu theme."),
+            Self::TooLong => formatter.write_str("That is too long to be a Lulu theme."),
         }
     }
 }
@@ -156,8 +158,8 @@ pub struct Adjust {
 
 /// `#rrggbb`, in lower case.
 impl fmt::Display for Hex {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "#{:06x}", self.0)
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "#{:06x}", self.0)
     }
 }
 
@@ -166,7 +168,7 @@ impl fmt::Display for Hex {
 /// gives it `err`'s value). The rest of a set, its tints, follows from these
 /// by one rule ([`Tokens::made`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Palette {
+pub struct ModeColours {
     pub bg: Hex,
     pub sunk: Hex,
     pub surface: Hex,
@@ -359,12 +361,12 @@ impl Tokens {
     }
 
     /// The set a preset's `palette` gives in one mode, at the default text
-    /// size ([`Look`] sets the size it holds), with the tints every
+    /// size ([`AppearanceLook`] sets the size it holds), with the tints every
     /// preset has by the same rule (§4): `raised` is white 8% (dark) or black
     /// 6%, `accent_soft` the accent at 16% or 12%, the diff and sign tints
     /// `ok` and `err` at 12% and 32% or 10% and 28%, the scrim black 35% or
     /// 20% and the shadow black 45% or 18%.
-    pub fn made(dark: bool, palette: &Palette) -> Self {
+    pub fn made(dark: bool, palette: &ModeColours) -> Self {
         let pick = |in_dark: f32, in_light: f32| if dark { in_dark } else { in_light };
         let ink: Hsla = Hex::new(if dark { 0xff_ffff } else { 0 }).colour();
         let black: Hsla = Hex::new(0).colour();
@@ -565,19 +567,17 @@ pub fn sans(cx: &App) -> SharedString {
 /// How wide `text` (one line) is in the interface face at `slot`, at the
 /// text size `t` holds, regular weight: what a box is held to so that what
 /// it holds never breaks inside a word.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub fn text_width(text: &str, slot: Slot, t: &Tokens, window: &Window, cx: &App) -> f32 {
-    text_width_in(text, slot, false, t, window, cx)
+pub fn text_width(text: &str, slot: TextRole, tokens: &Tokens, window: &Window, cx: &App) -> f32 {
+    text_width_in(text, slot, false, tokens, window, cx)
 }
 
 /// [`text_width`] in [`STRONG`] when `strong`: a label that turns strong when
 /// it is the one in force is held to the room it takes then.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn text_width_in(
     text: &str,
-    slot: Slot,
+    slot: TextRole,
     strong: bool,
-    t: &Tokens,
+    tokens: &Tokens,
     window: &Window,
     cx: &App,
 ) -> f32 {
@@ -591,7 +591,7 @@ pub fn text_width_in(
     let run = gpui_kit::TextRun {
         len: text.len(),
         font,
-        color: t.text,
+        color: tokens.text,
         background_color: None,
         underline: None,
         strikethrough: None,
@@ -600,7 +600,7 @@ pub fn text_width_in(
         .text_system()
         .shape_line(
             SharedString::from(text.to_string()),
-            px(slot.size_at(t.size)),
+            px(slot.size_at(tokens.size)),
             &[run],
             None,
         )
@@ -629,11 +629,11 @@ pub fn highlight_theme(cx: &App) -> Arc<HighlightTheme> {
 }
 
 /// The type scale (`app.md` §4): Inter is the face of the window and Geist
-/// Mono the face of code, and a piece of text is one of these slots, each a
-/// size with its line. A view asks for a slot ([`Type`]) and never writes a
+/// Mono the face of code, and a piece of text has one of these roles, each a
+/// size with its line. A view asks for a role ([`Type`]) and never writes a
 /// size; a test below fails on one written anywhere else.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Slot {
+pub enum TextRole {
     /// 18 / 24: an answer's h1, a sheet's title, About's name.
     Title,
     /// 16 / 22: an answer's h2, a settings section's title.
@@ -735,7 +735,7 @@ impl TextSize {
     /// end.
     #[must_use]
     pub const fn rem(self) -> f32 {
-        let ui = Slot::Ui.size_at(self);
+        let ui = TextRole::Ui.size_at(self);
         if ui < 13. {
             13.
         } else {
@@ -753,26 +753,26 @@ impl Default for TextSize {
 /// The smallest size any text is set at, in pixels.
 const FLOOR: i32 = 12;
 
-impl Slot {
+impl TextRole {
     /// Every slot, largest first.
-    pub const ALL: [Slot; 6] = [
-        Slot::Title,
-        Slot::Heading,
-        Slot::Filter,
-        Slot::Body,
-        Slot::Ui,
-        Slot::Meta,
+    pub const ALL: [TextRole; 6] = [
+        TextRole::Title,
+        TextRole::Heading,
+        TextRole::Filter,
+        TextRole::Body,
+        TextRole::Ui,
+        TextRole::Meta,
     ];
 
     /// The slot's size and line at the default text size.
     const fn base(self) -> (i32, i32) {
         match self {
-            Slot::Title => (18, 24),
-            Slot::Heading => (16, 22),
-            Slot::Filter => (15, 20),
-            Slot::Body => (14, 22),
-            Slot::Ui => (13, 20),
-            Slot::Meta => (12, 16),
+            TextRole::Title => (18, 24),
+            TextRole::Heading => (16, 22),
+            TextRole::Filter => (15, 20),
+            TextRole::Body => (14, 22),
+            TextRole::Ui => (13, 20),
+            TextRole::Meta => (12, 16),
         }
     }
 
@@ -821,34 +821,31 @@ pub const STRONG: FontWeight = FontWeight::MEDIUM;
 /// How a view sets its type: by slot, never by size.
 pub trait Type: Styled + Sized {
     /// Inter at `slot`'s size and line at the text size in force (`t.size`).
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    fn slot(self, slot: Slot, t: &Tokens) -> Self {
-        self.text_size(px(slot.size_at(t.size)))
-            .line_height(px(slot.line_at(t.size)))
+    fn slot(self, slot: TextRole, tokens: &Tokens) -> Self {
+        self.text_size(px(slot.size_at(tokens.size)))
+            .line_height(px(slot.line_at(tokens.size)))
     }
 
     /// Geist Mono (`mono`, from [`mono`]) at `slot`'s code size, on its line,
     /// at the text size in force: a path, a command, a diff, a hash, a model
     /// id.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    fn code(self, slot: Slot, t: &Tokens, mono: impl Into<SharedString>) -> Self {
+    fn code(self, slot: TextRole, tokens: &Tokens, mono: impl Into<SharedString>) -> Self {
         self.font_family(mono)
-            .text_size(px(slot.code_size_at(t.size)))
-            .line_height(px(slot.line_at(t.size)))
+            .text_size(px(slot.code_size_at(tokens.size)))
+            .line_height(px(slot.line_at(tokens.size)))
     }
 
     /// Inter named (`sans`, from [`sans`]) at `slot`, inside a code island
     /// that would otherwise hand its face down: a code block's language label.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    fn sans(self, slot: Slot, t: &Tokens, sans: impl Into<SharedString>) -> Self {
-        self.font_family(sans).slot(slot, t)
+    fn sans(self, slot: TextRole, tokens: &Tokens, sans: impl Into<SharedString>) -> Self {
+        self.font_family(sans).slot(slot, tokens)
     }
 
     /// The text of a drawing that stays one size at every text size: a
     /// preset's `Aa` chip, `Meta` at the default.
     fn swatch(self) -> Self {
-        self.text_size(px(Slot::Meta.size_at(TextSize::DEFAULT)))
-            .line_height(px(Slot::Meta.line_at(TextSize::DEFAULT)))
+        self.text_size(px(TextRole::Meta.size_at(TextSize::DEFAULT)))
+            .line_height(px(TextRole::Meta.line_at(TextSize::DEFAULT)))
     }
 
     /// The weight that sets a word apart ([`STRONG`]).
@@ -881,14 +878,11 @@ pub mod space {
     /// Between an icon and its word, under a heading.
     pub const XS: f32 = 4.;
     /// Between a row's parts; a tab's padding; a menu's inner inset.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    pub const S: f32 = 8.;
+    pub const SMALL: f32 = 8.;
     /// A row's side padding; a heading's room above its rows.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    pub const M: f32 = 12.;
+    pub const MEDIUM: f32 = 12.;
     /// A panel's inset: the sidebar's, the pane's, a popover's, a sheet's.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    pub const L: f32 = 16.;
+    pub const LARGE: f32 = 16.;
     /// Between sections; a page's padding.
     pub const XL: f32 = 24.;
     /// A row the pointer picks: a session, a file, a setting, a menu item. It
@@ -924,9 +918,9 @@ const BLOCK_GAP: f32 = 10.;
 /// space around it, at `size`.
 fn heading_size(level: u8, size: TextSize) -> Pixels {
     px(match level {
-        1 => Slot::Title.size_at(size),
-        2 => Slot::Heading.size_at(size),
-        _ => Slot::Body.size_at(size),
+        1 => TextRole::Title.size_at(size),
+        2 => TextRole::Heading.size_at(size),
+        _ => TextRole::Body.size_at(size),
     })
 }
 
@@ -935,157 +929,159 @@ fn heading_size(level: u8, size: TextSize) -> Pixels {
 /// with a `line` border and the syntax colours of the tokens, tables with
 /// `line` borders under a `hint` header. Links, rules, quote bars and the
 /// colour of the body come from the theme (`theme_config`).
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn text_view_style(cx: &App) -> TextViewStyle {
-    let t = tokens(cx);
+    let tokens = tokens(cx);
     let code_block = StyleRefinement::default()
-        .bg(t.surface)
+        .bg(tokens.surface)
         .border_1()
-        .border_color(t.line)
+        .border_color(tokens.line)
         .rounded(px(8.))
-        .code(Slot::Body, t, mono(cx));
+        .code(TextRole::Body, tokens, mono(cx));
     let table = StyleRefinement::default()
         .border_1()
-        .border_color(t.line)
+        .border_color(tokens.line)
         .rounded(px(8.));
-    let table_head = StyleRefinement::default().text_color(t.hint);
+    let table_head = StyleRefinement::default().text_color(tokens.hint);
     // A gap is in rems, and the window's rem is the theme's font size.
     let rem = rem(cx);
     TextViewStyle {
         highlight_theme: highlight_theme(cx),
-        is_dark: t.dark,
+        is_dark: tokens.dark,
         ..TextViewStyle::default()
     }
     .paragraph_gap(rems(BLOCK_GAP / rem))
     .heading_font_size({
-        let size = t.size;
+        let size = tokens.size;
         move |level, _| heading_size(level, size)
     })
     .code_block(code_block)
     .table(table)
     .table_head(table_head)
     .inline_code(HighlightStyle {
-        color: Some(t.text),
-        background_color: Some(t.raised),
+        color: Some(tokens.text),
+        background_color: Some(tokens.raised),
         ..HighlightStyle::default()
     })
 }
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn hex(color: Hsla) -> String {
-    let Rgba { r, g, b, a } = color.to_rgb();
-    let byte = |v: f32| (v * 255.0).round() as u8;
-    if a >= 0.999 {
-        format!("#{:02x}{:02x}{:02x}", byte(r), byte(g), byte(b))
+    let Rgba {
+        r: red,
+        g: green,
+        b: blue,
+        a: alpha,
+    } = color.to_rgb();
+    let byte = |channel: f32| (channel * 255.0).round() as u8;
+    if alpha >= 0.999 {
+        format!("#{:02x}{:02x}{:02x}", byte(red), byte(green), byte(blue))
     } else {
         format!(
             "#{:02x}{:02x}{:02x}{:02x}",
-            byte(r),
-            byte(g),
-            byte(b),
-            byte(a)
+            byte(red),
+            byte(green),
+            byte(blue),
+            byte(alpha)
         )
     }
 }
 
 /// gpui-kit's theme JSON for one token set: every colour a library widget
 /// draws, from the tokens.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn theme_config(name: &str, t: &Tokens, font: &str, mono: &str) -> serde_json::Value {
-    let clear = hex(t.clear());
+fn theme_config(name: &str, tokens: &Tokens, font: &str, mono: &str) -> serde_json::Value {
+    let clear = hex(tokens.clear());
     json!({
         "name": name,
-        "mode": if t.dark { "dark" } else { "light" },
-        "font.size": t.size.rem(),
+        "mode": if tokens.dark { "dark" } else { "light" },
+        "font.size": tokens.size.rem(),
         "font.family": font,
         "mono_font.family": mono,
-        "mono_font.size": Slot::Ui.code_size_at(t.size),
+        "mono_font.size": TextRole::Ui.code_size_at(tokens.size),
         "radius": 6,
         "radius.lg": 10,
         "shadow": false,
         "colors": {
-            "background": hex(t.bg),
-            "foreground": hex(t.text),
-            "border": hex(t.line),
-            "input.border": hex(t.line),
-            "ring": hex(t.hint),
-            "caret": hex(t.accent),
-            "selection.background": hex(t.accent_soft),
-            "muted.background": hex(t.sunk),
-            "muted.foreground": hex(t.muted),
-            "accent.background": hex(t.raised),
-            "accent.foreground": hex(t.text),
-            "primary.background": hex(t.accent),
-            "primary.foreground": hex(t.bg),
-            "primary.hover.background": hex(t.accent),
-            "primary.active.background": hex(t.accent),
-            "secondary.background": hex(t.surface),
-            "secondary.foreground": hex(t.text),
-            "secondary.hover.background": hex(t.raised),
-            "secondary.active.background": hex(t.raised),
-            "button.background": hex(t.surface),
-            "button.foreground": hex(t.text),
-            "button.hover.background": hex(t.raised),
-            "button.active.background": hex(t.raised),
-            "sidebar.background": hex(t.sunk),
-            "sidebar.foreground": hex(t.text),
-            "sidebar.border": hex(t.line),
-            "sidebar.accent.background": hex(t.raised),
-            "sidebar.accent.foreground": hex(t.text),
-            "sidebar.primary.background": hex(t.accent),
-            "sidebar.primary.foreground": hex(t.bg),
-            "title_bar.background": hex(t.sunk),
-            "title_bar.border": hex(t.line),
-            "list.background": hex(t.bg),
-            "list.hover.background": hex(t.raised),
-            "list.active.background": hex(t.raised),
-            "list.active.border": hex(t.line),
-            "popover.background": hex(t.surface),
-            "popover.foreground": hex(t.text),
-            "tab_bar.background": hex(t.sunk),
+            "background": hex(tokens.bg),
+            "foreground": hex(tokens.text),
+            "border": hex(tokens.line),
+            "input.border": hex(tokens.line),
+            "ring": hex(tokens.hint),
+            "caret": hex(tokens.accent),
+            "selection.background": hex(tokens.accent_soft),
+            "muted.background": hex(tokens.sunk),
+            "muted.foreground": hex(tokens.muted),
+            "accent.background": hex(tokens.raised),
+            "accent.foreground": hex(tokens.text),
+            "primary.background": hex(tokens.accent),
+            "primary.foreground": hex(tokens.bg),
+            "primary.hover.background": hex(tokens.accent),
+            "primary.active.background": hex(tokens.accent),
+            "secondary.background": hex(tokens.surface),
+            "secondary.foreground": hex(tokens.text),
+            "secondary.hover.background": hex(tokens.raised),
+            "secondary.active.background": hex(tokens.raised),
+            "button.background": hex(tokens.surface),
+            "button.foreground": hex(tokens.text),
+            "button.hover.background": hex(tokens.raised),
+            "button.active.background": hex(tokens.raised),
+            "sidebar.background": hex(tokens.sunk),
+            "sidebar.foreground": hex(tokens.text),
+            "sidebar.border": hex(tokens.line),
+            "sidebar.accent.background": hex(tokens.raised),
+            "sidebar.accent.foreground": hex(tokens.text),
+            "sidebar.primary.background": hex(tokens.accent),
+            "sidebar.primary.foreground": hex(tokens.bg),
+            "title_bar.background": hex(tokens.sunk),
+            "title_bar.border": hex(tokens.line),
+            "list.background": hex(tokens.bg),
+            "list.hover.background": hex(tokens.raised),
+            "list.active.background": hex(tokens.raised),
+            "list.active.border": hex(tokens.line),
+            "popover.background": hex(tokens.surface),
+            "popover.foreground": hex(tokens.text),
+            "tab_bar.background": hex(tokens.sunk),
             "tab.background": clear,
-            "tab.foreground": hex(t.muted),
-            "tab.active.background": hex(t.bg),
-            "tab.active.foreground": hex(t.text),
-            "danger.background": hex(t.err),
-            "danger.foreground": hex(t.bg),
-            "success.background": hex(t.ok),
-            "warning.background": hex(t.warn),
-            "link": hex(t.accent),
+            "tab.foreground": hex(tokens.muted),
+            "tab.active.background": hex(tokens.bg),
+            "tab.active.foreground": hex(tokens.text),
+            "danger.background": hex(tokens.err),
+            "danger.foreground": hex(tokens.bg),
+            "success.background": hex(tokens.ok),
+            "warning.background": hex(tokens.warn),
+            "link": hex(tokens.accent),
             "scrollbar.background": clear,
-            "scrollbar.thumb.background": hex(t.line),
-            "scrollbar.thumb.hover.background": hex(t.hint),
-            "switch.background": hex(t.line),
-            "skeleton.background": hex(t.surface),
-            "table.background": hex(t.bg),
-            "table.head.background": hex(t.sunk),
-            "table.active.background": hex(t.raised),
-            "table.hover.background": hex(t.raised),
-            "table.row.border": hex(t.line),
-            "window.border": hex(t.line),
+            "scrollbar.thumb.background": hex(tokens.line),
+            "scrollbar.thumb.hover.background": hex(tokens.hint),
+            "switch.background": hex(tokens.line),
+            "skeleton.background": hex(tokens.surface),
+            "table.background": hex(tokens.bg),
+            "table.head.background": hex(tokens.sunk),
+            "table.active.background": hex(tokens.raised),
+            "table.hover.background": hex(tokens.raised),
+            "table.row.border": hex(tokens.line),
+            "window.border": hex(tokens.line),
         },
         // Fenced code in an answer (`TextView`) and, later, the diffs: the
         // highlighter's colours from the tokens (`syn_*`, §4), so it never
         // falls back to gpui-component's own palette.
         "highlight": {
-            "editor.foreground": hex(t.text),
-            "editor.background": hex(t.surface),
-            "editor.active_line.background": hex(t.raised),
-            "editor.line_number": hex(t.hint),
-            "editor.active_line_number": hex(t.muted),
-            "editor.invisible": hex(t.line),
+            "editor.foreground": hex(tokens.text),
+            "editor.background": hex(tokens.surface),
+            "editor.active_line.background": hex(tokens.raised),
+            "editor.line_number": hex(tokens.hint),
+            "editor.active_line_number": hex(tokens.muted),
+            "editor.invisible": hex(tokens.line),
             "syntax": {
-                "keyword": { "color": hex(t.accent) },
-                "string": { "color": hex(t.chip_paste) },
-                "string.escape": { "color": hex(t.chip_paste) },
-                "number": { "color": hex(t.chip_image) },
-                "boolean": { "color": hex(t.chip_image) },
-                "constant": { "color": hex(t.chip_image) },
-                "type": { "color": hex(t.tag_path) },
-                "function": { "color": hex(t.text) },
-                "property": { "color": hex(t.text) },
-                "punctuation": { "color": hex(t.muted) },
-                "comment": { "color": hex(t.hint), "font_style": "italic" },
+                "keyword": { "color": hex(tokens.accent) },
+                "string": { "color": hex(tokens.chip_paste) },
+                "string.escape": { "color": hex(tokens.chip_paste) },
+                "number": { "color": hex(tokens.chip_image) },
+                "boolean": { "color": hex(tokens.chip_image) },
+                "constant": { "color": hex(tokens.chip_image) },
+                "type": { "color": hex(tokens.tag_path) },
+                "function": { "color": hex(tokens.text) },
+                "property": { "color": hex(tokens.text) },
+                "punctuation": { "color": hex(tokens.muted) },
+                "comment": { "color": hex(tokens.hint), "font_style": "italic" },
             }
         }
     })
@@ -1140,7 +1136,7 @@ impl Font {
 /// adjustments to its colours in each mode, the window's face and how large
 /// its text is. It is only ever built valid, and kept as a global; [`apply`] puts a new one in force.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Look {
+pub struct AppearanceLook {
     preset: ThemePreset,
     font: Font,
     /// A family the config names that was not installed at start: Inter is
@@ -1154,11 +1150,11 @@ pub struct Look {
     light: Adjust,
 }
 
-impl Global for Look {}
+impl Global for AppearanceLook {}
 
 /// A colour of a look as the page shows it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Shown {
+pub struct ShownColour {
     /// The colour in force.
     pub colour: Hex,
     /// Whether a colour the person gave was stepped to read, so the colour in
@@ -1168,16 +1164,16 @@ pub struct Shown {
 
 /// The three colours a person adjusts, as the mode on show draws them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Drawn {
+pub struct DrawnColours {
     /// The accent.
-    pub accent: Shown,
+    pub accent: ShownColour,
     /// The background; used as given, never stepped.
-    pub background: Shown,
+    pub background: ShownColour,
     /// The foreground, which is the set's `text`.
-    pub foreground: Shown,
+    pub foreground: ShownColour,
 }
 
-impl Look {
+impl AppearanceLook {
     /// `preset`'s own colours in Inter at the default text size: a start
     /// over, nothing adjusted.
     #[must_use]
@@ -1259,7 +1255,7 @@ impl Look {
     }
 
     /// `change` made to the adjustments of one mode.
-    fn adjust(mut self, dark: bool, change: impl FnOnce(&mut Adjust, &Palette)) -> Self {
+    fn adjust(mut self, dark: bool, change: impl FnOnce(&mut Adjust, &ModeColours)) -> Self {
         let own = presets::palette(self.preset, dark);
         let adjust = if dark {
             &mut self.dark
@@ -1308,7 +1304,7 @@ impl Look {
     }
 
     /// The palette this look draws in one mode.
-    fn palette(&self, dark: bool) -> Palette {
+    fn palette(&self, dark: bool) -> ModeColours {
         derive::adjusted(
             &presets::palette(self.preset, dark),
             self.adjustment(dark),
@@ -1330,14 +1326,14 @@ impl Look {
     /// The three adjustable colours as one mode draws them, and whether each
     /// was stepped from what the person gave.
     #[must_use]
-    pub fn drawn(&self, dark: bool) -> Drawn {
+    pub fn drawn(&self, dark: bool) -> DrawnColours {
         let palette = self.palette(dark);
         let adjust = self.adjustment(dark);
-        let shown = |given: Option<Hex>, drawn: Hex| Shown {
+        let shown = |given: Option<Hex>, drawn: Hex| ShownColour {
             colour: drawn,
             stepped: given.is_some_and(|given| given != drawn),
         };
-        Drawn {
+        DrawnColours {
             accent: shown(adjust.accent, palette.accent),
             background: shown(None, palette.bg),
             foreground: shown(adjust.foreground, palette.text),
@@ -1444,8 +1440,8 @@ impl Look {
 }
 
 /// The look in force.
-pub fn look(cx: &App) -> &Look {
-    cx.global::<Look>()
+pub fn look(cx: &App) -> &AppearanceLook {
+    cx.global::<AppearanceLook>()
 }
 
 /// Whether the family `name` is installed, or embedded, on this machine.
@@ -1484,20 +1480,21 @@ pub fn fonts(cx: &mut App) -> Vec<SharedString> {
 }
 
 /// Register the embedded faces and put the default look in force, dark.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn install(cx: &mut App) {
-    if let Err(e) = cx
-        .text_system()
-        .add_fonts(BUNDLED_FONTS.iter().map(|b| Cow::Borrowed(*b)).collect())
-    {
-        tracing::warn!("the embedded fonts were not registered: {e}");
+    if let Err(error) = cx.text_system().add_fonts(
+        BUNDLED_FONTS
+            .iter()
+            .map(|font| Cow::Borrowed(*font))
+            .collect(),
+    ) {
+        tracing::warn!("the embedded fonts were not registered: {error}");
     }
-    cx.set_global(Look::default());
+    cx.set_global(AppearanceLook::default());
     set_dark(true, None, cx);
 }
 
 /// Put `look` in force, in the mode on show, in every window.
-pub fn apply(look: Look, window: Option<&mut Window>, cx: &mut App) {
+pub fn apply(look: AppearanceLook, window: Option<&mut Window>, cx: &mut App) {
     cx.set_global(look);
     set_dark(tokens(cx).dark, window, cx);
 }
@@ -1505,9 +1502,9 @@ pub fn apply(look: Look, window: Option<&mut Window>, cx: &mut App) {
 /// The theme the person chose (`ui.theme`), kept so that a change of the
 /// system's appearance knows whether to follow it.
 #[derive(Debug, Clone, Copy)]
-struct Chosen(ThemeChoice);
+struct ChosenTheme(ThemeChoice);
 
-impl Global for Chosen {}
+impl Global for ChosenTheme {}
 
 /// Whether the system is in its dark appearance.
 #[must_use]
@@ -1533,7 +1530,7 @@ pub fn dark_for(choice: ThemeChoice, system_dark: bool) -> bool {
 /// is made.
 #[must_use]
 pub fn chosen(cx: &App) -> ThemeChoice {
-    cx.try_global::<Chosen>()
+    cx.try_global::<ChosenTheme>()
         .map_or(ThemeChoice::Auto, |chosen| chosen.0)
 }
 
@@ -1545,7 +1542,7 @@ pub fn choose(
     window: Option<&mut Window>,
     cx: &mut App,
 ) {
-    cx.set_global(Chosen(choice));
+    cx.set_global(ChosenTheme(choice));
     set_dark(dark_for(choice, system_is_dark(appearance)), window, cx);
 }
 
@@ -1577,7 +1574,7 @@ pub fn watch_system(window: &mut Window) {
 }
 
 /// gpui-kit's theme for the look in one mode, named for the preset.
-fn config_of(look: &Look, dark: bool) -> Result<Rc<ThemeConfig>, serde_json::Error> {
+fn config_of(look: &AppearanceLook, dark: bool) -> Result<Rc<ThemeConfig>, serde_json::Error> {
     let name = format!(
         "{} {}",
         presets::name(look.preset),
@@ -1588,7 +1585,6 @@ fn config_of(look: &Look, dark: bool) -> Result<Rc<ThemeConfig>, serde_json::Err
 }
 
 /// Put the dark or the light set of the look in force.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn set_dark(dark: bool, window: Option<&mut Window>, cx: &mut App) {
     let look = look(cx).clone();
     cx.set_global(look.tokens(dark));
@@ -1602,7 +1598,7 @@ pub fn set_dark(dark: bool, window: Option<&mut Window>, cx: &mut App) {
             theme.dark_theme = dark_theme;
             theme.light_theme = light_theme;
         }
-        (Err(e), _) | (_, Err(e)) => tracing::error!("theme: {e}"),
+        (Err(error), _) | (_, Err(error)) => tracing::error!("theme: {error}"),
     }
     Theme::change(
         if dark {

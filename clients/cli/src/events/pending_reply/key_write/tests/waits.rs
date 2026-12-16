@@ -38,11 +38,11 @@ async fn the_loop_goes_on_while_the_keyring_waits_and_the_result_lands_once() {
     ));
     let ctrl_c = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
     assert!(matches!(
-        handle_key(&mut fixture.app, ctrl_c),
+        press_key(&mut fixture.app, ctrl_c),
         KeyAction::None
     ));
     assert!(matches!(
-        handle_key(&mut fixture.app, ctrl_c),
+        press_key(&mut fixture.app, ctrl_c),
         KeyAction::Quit
     ));
     assert!(

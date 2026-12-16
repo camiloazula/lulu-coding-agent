@@ -61,12 +61,12 @@ fn continued_then_cut() -> Turn {
 #[tokio::test]
 async fn an_aside_never_reaches_the_sessions_agent() {
     let (stops, harness) = run(Script::new(), "allow", None, async |cx, harness| {
-        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+        let session_id = initialize_and_open(&cx, &harness.dir.0).await?;
         let mut stops = Vec::new();
         for text in ["/aside why?", "/aside"] {
             let response = cx
                 .send_request(PromptRequest::new(
-                    sid.clone(),
+                    session_id.clone(),
                     vec![ContentBlock::Text(TextContent::new(text))],
                 ))
                 .block_task()
@@ -94,7 +94,6 @@ async fn an_aside_never_reaches_the_sessions_agent() {
 /// A server out of memory reaches the editor as the TUI's problem block
 /// (§9.10): its own title, the server's words, and the way forward.
 #[tokio::test]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn a_server_out_of_memory_reaches_the_editor_as_its_own_problem() {
     let (stop, harness) = run(
         Script::new().on(
@@ -108,10 +107,10 @@ async fn a_server_out_of_memory_reaches_the_editor_as_its_own_problem() {
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
-            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            let session_id = initialize_and_open(&cx, &harness.dir.0).await?;
             let response = cx
                 .send_request(PromptRequest::new(
-                    sid,
+                    session_id,
                     vec![ContentBlock::Text(TextContent::new(
                         "run out of memory".to_string(),
                     ))],
@@ -127,7 +126,7 @@ async fn a_server_out_of_memory_reaches_the_editor_as_its_own_problem() {
     let messages: Vec<String> = client
         .updates
         .iter()
-        .filter_map(|u| match u {
+        .filter_map(|update| match update {
             SessionUpdate::AgentMessageChunk(chunk) => match &chunk.content {
                 ContentBlock::Text(text) => Some(text.text.clone()),
                 _ => None,
@@ -156,10 +155,10 @@ async fn a_silent_cut_reaches_the_editor_as_its_notice() {
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
-            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            let session_id = initialize_and_open(&cx, &harness.dir.0).await?;
             let response = cx
                 .send_request(PromptRequest::new(
-                    sid,
+                    session_id,
                     vec![ContentBlock::Text(TextContent::new(
                         "the server cuts the prompt",
                     ))],
@@ -195,9 +194,9 @@ async fn a_thought_after_blank_text_is_not_held() {
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
-            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            let session_id = initialize_and_open(&cx, &harness.dir.0).await?;
             cx.send_request(PromptRequest::new(
-                sid,
+                session_id,
                 vec![ContentBlock::Text(TextContent::new(
                     "the model starts with a blank line",
                 ))],
@@ -227,10 +226,10 @@ async fn a_repeat_cut_reaches_the_editor_as_its_notice() {
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
-            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            let session_id = initialize_and_open(&cx, &harness.dir.0).await?;
             let response = cx
                 .send_request(PromptRequest::new(
-                    sid,
+                    session_id,
                     vec![ContentBlock::Text(TextContent::new(
                         "the model repeats itself",
                     ))],
@@ -267,9 +266,9 @@ async fn a_repeat_cut_reply_that_is_then_rejected_is_not_sent_as_the_answer() {
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
-            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            let session_id = initialize_and_open(&cx, &harness.dir.0).await?;
             cx.send_request(PromptRequest::new(
-                sid,
+                session_id,
                 vec![ContentBlock::Text(TextContent::new(
                     "the model repeats itself and is vetoed",
                 ))],
@@ -321,9 +320,9 @@ async fn text_after_a_repeat_cut_follows_its_notice() {
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
-            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            let session_id = initialize_and_open(&cx, &harness.dir.0).await?;
             cx.send_request(PromptRequest::new(
-                sid,
+                session_id,
                 vec![ContentBlock::Text(TextContent::new(
                     "the model repeats itself and goes on",
                 ))],
@@ -403,7 +402,7 @@ async fn a_notice_before_a_rejection_never_sends_the_draft_as_a_message() {
 }
 
 /// Text cut for repeating itself, new text after its notice, then a rejection
-/// of both (#318): the editor reads neither piece as a message, only the draft
+/// of both: the editor reads neither piece as a message, only the draft
 /// in the thoughts (without the loop), the notice, then the accepted answer.
 #[tokio::test]
 async fn a_draft_split_by_a_repeat_cut_notice_is_never_a_message() {
@@ -440,9 +439,9 @@ async fn a_thought_after_a_repeat_cut_follows_its_notice() {
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
-            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            let session_id = initialize_and_open(&cx, &harness.dir.0).await?;
             cx.send_request(PromptRequest::new(
-                sid,
+                session_id,
                 vec![ContentBlock::Text(TextContent::new(
                     "the model repeats itself and thinks",
                 ))],
@@ -478,10 +477,10 @@ async fn a_thinking_cut_off_reaches_the_editor_as_its_notice() {
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
-            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            let session_id = initialize_and_open(&cx, &harness.dir.0).await?;
             let response = cx
                 .send_request(PromptRequest::new(
-                    sid,
+                    session_id,
                     vec![ContentBlock::Text(TextContent::new(
                         "the model thinks too long",
                     ))],
@@ -538,10 +537,10 @@ async fn a_stopped_thought_the_model_was_told_of_reaches_the_editor_as_its_notic
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
-            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            let session_id = initialize_and_open(&cx, &harness.dir.0).await?;
             let response = cx
                 .send_request(PromptRequest::new(
-                    sid,
+                    session_id,
                     vec![ContentBlock::Text(TextContent::new(
                         "the model thinks in a loop",
                     ))],
@@ -570,9 +569,9 @@ async fn editor_updates_for(prompt: &'static str, turn: Turn) -> Vec<SessionUpda
         "allow",
         Some("openai:alpha"),
         async move |cx, harness| {
-            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            let session_id = initialize_and_open(&cx, &harness.dir.0).await?;
             cx.send_request(PromptRequest::new(
-                sid,
+                session_id,
                 vec![ContentBlock::Text(TextContent::new(prompt))],
             ))
             .block_task()
@@ -589,7 +588,7 @@ const CUT_NOTICE: &str =
     "\n\n→ The model thought for 2.5k tokens, past its 2k limit; turned thinking off for the rest of this turn\n\n";
 
 /// A reply cut at the length limit and continued keeps its first part when the
-/// continuation is stopped for thinking too long (#319): only the stream that
+/// continuation is stopped for thinking too long: only the stream that
 /// was stopped is a draft, so the editor reads the first part as a message,
 /// the draft in the thoughts, the notice, then the rest of the reply.
 #[tokio::test]
@@ -666,7 +665,7 @@ async fn an_incomplete_turn_after_a_cut_continuation_has_no_answer_text() {
     );
 }
 
-/// Thoughts around the stopped stream's text (#319), in the order the TUI shows
+/// Thoughts around the stopped stream's text, in the order the TUI shows
 /// them: the one before its text stays with the first part of the reply, then
 /// the draft's notice, then the one inside the draft.
 #[tokio::test]
@@ -689,7 +688,7 @@ async fn thoughts_around_a_cut_streams_text_stay_with_the_part_they_follow() {
     );
 }
 
-/// Text, a thought, more text, then a rejection (#318): all of the text is the
+/// Text, a thought, more text, then a rejection: all of the text is the
 /// draft, though a thought came between its pieces, and none of it is sent as
 /// a message.
 #[tokio::test]
@@ -718,8 +717,8 @@ async fn settings_show_a_learned_memory_limit() {
         "allow",
         Some("openai:memory-acp"),
         async |cx, harness| {
-            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-            prompt(&cx, &sid, "/settings").await?;
+            let session_id = initialize_and_open(&cx, &harness.dir.0).await?;
+            prompt(&cx, &session_id, "/settings").await?;
             Ok(())
         },
     )

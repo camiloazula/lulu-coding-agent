@@ -1,4 +1,3 @@
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use std::path::Path;
 
 use serde_json::json;
@@ -16,9 +15,9 @@ fn prompt(tool: &str, args: Value, workspace: &Path) -> ApprovalPrompt {
 #[test]
 fn each_choice_has_its_key_action() {
     for (choice, action) in [
-        (Choice::AllowOnce, Action::Allow),
-        (Choice::AllowForSession, Action::AllowForSession),
-        (Choice::Deny, Action::Deny),
+        (ApprovalChoice::AllowOnce, Action::Allow),
+        (ApprovalChoice::AllowForSession, Action::AllowForSession),
+        (ApprovalChoice::Deny, Action::Deny),
     ] {
         assert_eq!(action_of(choice), action);
         assert_eq!(choice_of(action), Some(choice));
@@ -30,14 +29,14 @@ fn each_choice_has_its_key_action() {
 /// words, which only the terminal's registry knows.
 #[test]
 fn a_registered_tool_asks_in_its_own_words() {
-    let w = Path::new("/nowhere");
+    let nowhere = Path::new("/nowhere");
     let call = prompt(
         "mcp_call_tool",
         json!({"server": "github", "tool": "create_issue"}),
-        w,
+        nowhere,
     );
     assert_eq!(call.title(), "Create issue github?");
-    let run = prompt("bash", json!({"command": "ls"}), w);
+    let run = prompt("bash", json!({"command": "ls"}), nowhere);
     assert_eq!(
         run.reason(Mode::Manual).as_deref(),
         Some("manual mode asks before commands")

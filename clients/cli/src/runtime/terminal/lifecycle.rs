@@ -19,12 +19,15 @@ use ratatui::{
     layout::Rect,
 };
 
-use super::{cursor, progress_bar, Terminal};
+use super::{cursor, progress_bar, InlineTerminal};
 use crate::theme::{self, Theme};
 
 // ─── Setup / teardown ──────────────────────────────────────────────────────
 
-pub(crate) fn setup(stdout: Stdout, ui: &UiSettings) -> Result<Terminal<CrosstermBackend<Stdout>>> {
+pub(crate) fn setup(
+    stdout: Stdout,
+    ui: &UiSettings,
+) -> Result<InlineTerminal<CrosstermBackend<Stdout>>> {
     enable_raw_mode()?;
     let result = (|| {
         // Pick the theme before anything is drawn. The background query
@@ -32,7 +35,7 @@ pub(crate) fn setup(stdout: Stdout, ui: &UiSettings) -> Result<Terminal<Crosster
         // crossterm's reader never sees its reply.
         theme::install(theme::detect(
             ui,
-            theme::Terminal::from_env(),
+            theme::TerminalFacts::from_env(),
             theme::ask_background,
         ));
         // Push the Kitty keyboard enhancement flags so Shift+Enter, Ctrl+Enter,
@@ -67,7 +70,7 @@ pub(crate) fn setup(stdout: Stdout, ui: &UiSettings) -> Result<Terminal<Crosster
         // also stops firing for multi-line pastes.
         let _ = execute!(io::stdout(), EnableBracketedPaste);
         let backend = CrosstermBackend::new(stdout);
-        let mut terminal = Terminal::with_options(backend)?;
+        let mut terminal = InlineTerminal::with_options(backend)?;
         start(&mut terminal, &theme::theme(), io::stdout().is_terminal())?;
         // The bar only where the terminal is known to draw it: an older iTerm2
         // reads the same sequence as a notification.
@@ -84,14 +87,18 @@ pub(crate) fn setup(stdout: Stdout, ui: &UiSettings) -> Result<Terminal<Crosster
 
 /// The terminal as the first frame finds it: lulu's cursor (only on a
 /// terminal) and the initial inline viewport.
-pub(super) fn start<B>(terminal: &mut Terminal<B>, theme: &Theme, is_terminal: bool) -> Result<()>
+pub(super) fn start<B>(
+    terminal: &mut InlineTerminal<B>,
+    theme: &Theme,
+    is_terminal: bool,
+) -> Result<()>
 where
     B: Backend<Error = io::Error> + Write,
 {
     if is_terminal {
         terminal.set_cursor_style(cursor::set_sequence(theme))?;
     }
-    // Position the initial viewport right after the cursor. Terminal::
+    // Position the initial viewport right after the cursor. InlineTerminal::
     // with_options has already queried the cursor position and
     // stored it as viewport.y (with height 0). We use that as our anchor
     // when it fits; otherwise (the terminal had prior content and the
@@ -109,7 +116,7 @@ where
     Ok(())
 }
 
-pub(crate) fn teardown<B>(terminal: &mut Terminal<B>) -> Result<()>
+pub(crate) fn teardown<B>(terminal: &mut InlineTerminal<B>) -> Result<()>
 where
     B: Backend<Error = io::Error> + Write,
 {
@@ -134,13 +141,13 @@ where
 
 /// Minimal signal-path restoration. Do not clear/redraw the viewport: the
 /// process is exiting and potentially-blocking cosmetic I/O should not delay
-/// signal handling. Terminal's own Drop still restores cursor visibility.
+/// signal handling. `InlineTerminal`'s own `Drop` still restores cursor visibility.
 pub(crate) fn teardown_after_signal() -> Result<()> {
     restore(&mut io::stdout())?;
     Ok(())
 }
 
-/// Best-effort terminal restore that needs no `Terminal` handle — safe to
+/// Best-effort terminal restore that needs no `InlineTerminal` handle — safe to
 /// call from a panic hook. Mirrors [`teardown`]'s crossterm-level undo
 /// so a panic mid-TUI doesn't leave the user's shell in raw mode with
 /// paste/keyboard flags stuck on or lulu's cursor in place of theirs.
@@ -171,7 +178,7 @@ pub(super) fn restore_from(
         let _ = execute!(out, LeaveAlternateScreen);
     }
     undo_input_modes(out);
-    // No `Terminal` here (a signal, a panic): give the cursor back
+    // No `InlineTerminal` here (a signal, a panic): give the cursor back
     // whatever was sent, as this path may run without `teardown`.
     let _ = execute!(out, Print(cursor::restore_sequence()));
     let raw_mode_result = disable_raw_mode();

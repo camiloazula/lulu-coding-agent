@@ -15,32 +15,32 @@ pub mod boot;
 pub mod bridge;
 pub mod catalog;
 pub mod clock;
-pub mod composer;
+pub mod composer_draft;
 pub mod conversation;
 pub mod directory;
 pub mod facts;
 pub mod fleet;
 pub mod glint;
-pub mod help;
+pub mod help_sections;
 pub mod history;
 pub mod icons;
 pub mod keymap;
 pub mod menus;
-pub mod meter;
-pub mod neurons;
+pub mod nav_sections;
+pub mod neuron_field;
 pub mod notify;
-pub mod palette;
+pub mod palette_entries;
 pub mod pictures;
 pub mod platform;
-pub mod popover;
-pub mod popovers;
+pub mod popover_rows;
 pub mod project_dialog;
+pub mod request_parts;
 pub mod review;
 pub mod scene;
-pub mod sections;
 pub mod sessions;
 pub mod settings;
 pub mod slash;
+pub mod tray_popovers;
 // The one rule of what a test file is, read by the theme's and icons' scans.
 // Built for the library's tests alone and included by path: no dependency on
 // `clients/cli`, which the app never takes.
@@ -61,6 +61,7 @@ use gpui_kit::component::{Root, TitleBar};
 use gpui_kit::{px, size, AppContext as _, Bounds, WindowBounds, WindowOptions};
 
 use crate::bridge::Bridge;
+use crate::theme::AppearanceLook;
 use crate::views::{Env, Link, SessionView, Shell};
 use crate::window_state::WindowState;
 
@@ -137,7 +138,6 @@ fn launch_folder(kept: &WindowState) -> std::path::PathBuf {
 /// app's quit observer: whatever starts the quit (⌘Q, closing the window,
 /// Dock › Quit, logging out), the agents are torn down first, within their
 /// limit, and then the log is flushed.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn run() -> anyhow::Result<()> {
     log_panics();
     boot::apply_home()?;
@@ -209,7 +209,7 @@ pub fn run() -> anyhow::Result<()> {
             cx.set_menus(menus::menus());
             views::on_app_action(cx);
             let config = link.saver.config();
-            let (look, left_out) = theme::Look::read(config.app.appearance.as_ref(), |name| {
+            let (look, left_out) = AppearanceLook::read(config.app.appearance.as_ref(), |name| {
                 theme::font_installed(name, cx)
             });
             for sentence in left_out {
@@ -227,11 +227,11 @@ pub fn run() -> anyhow::Result<()> {
                 theme::watch_system(window);
                 let folder = workspace.clone();
                 let first = cx.new(|cx| {
-                    let mut ws =
+                    let mut session_view =
                         SessionView::new(Some(link), Some(events), facts, workspace, window, cx);
-                    ws.notices = notices;
-                    ws.set_run_folders(folders);
-                    ws
+                    session_view.notices = notices;
+                    session_view.set_run_folders(folders);
+                    session_view
                 });
                 let shell = cx.new(|cx| {
                     let mut shell = Shell::new(Some(env), kept, window, cx);
@@ -251,8 +251,8 @@ pub fn run() -> anyhow::Result<()> {
                     })
                     .detach();
                 }
-                Err(e) => {
-                    tracing::error!("open window: {e}");
+                Err(error) => {
+                    tracing::error!("open window: {error}");
                     cx.quit();
                     return;
                 }

@@ -25,15 +25,15 @@ async fn a_message_during_a_pending_load_is_sent_under_the_loaded_session() {
     assert_eq!(app.permission_mode(), Mode::Auto);
     assert_ne!(app.profile(), default_profile);
 
-    let msg = app.turn.pending_user_msgs.pop_front().expect("queued");
+    let message = app.turn.pending_user_msgs.pop_front().expect("queued");
     let (local_tx, _local_rx) = mpsc::unbounded_channel();
-    crate::events::submit::handle_submit(
+    crate::events::submit::submit_input(
         &mut app,
         &op_tx,
         &local_tx,
         &pending_tx,
-        msg.text,
-        msg.images,
+        message.text,
+        message.images,
     )
     .await;
     assert!(matches!(
@@ -266,7 +266,7 @@ async fn a_mid_turn_change_shows_even_when_the_load_names_the_same_session() {
 
 /// `/resume` leaves a session: once the load lands the agent is asked to
 /// end the session left (its state with it), which
-/// the load itself does not (#510). A load that fails leaves it alone.
+/// the load itself does not. A load that fails leaves it alone.
 #[tokio::test]
 async fn resuming_ends_the_session_left_once_the_load_lands() {
     let mut app = test_app();
@@ -292,7 +292,7 @@ async fn resuming_ends_the_session_left_once_the_load_lands() {
                 result: Ok(result),
             },
         );
-        handle_pending_reply(&mut app, event, &op_tx, &pending_tx).await;
+        settle_pending_reply(&mut app, event, &op_tx, &pending_tx).await;
         let reset = op_rx.try_recv();
         if ended {
             assert!(
@@ -317,7 +317,7 @@ async fn resuming_ends_the_session_left_once_the_load_lands() {
             result: Ok(Ok(None)),
         },
     );
-    handle_pending_reply(&mut app, event, &op_tx, &pending_tx).await;
+    settle_pending_reply(&mut app, event, &op_tx, &pending_tx).await;
     assert!(op_rx.try_recv().is_err());
 }
 

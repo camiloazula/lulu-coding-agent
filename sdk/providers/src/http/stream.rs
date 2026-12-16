@@ -7,15 +7,14 @@ use serde_json::Value;
 
 /// Saturating narrow of a token count to the `u32` the `Usage` type uses.
 /// Token counts never approach `u32::MAX` in practice; this just makes the
-/// boundary explicit instead of a silently-wrapping `as u32` cast (L4).
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(crate) fn u64_to_u32(v: u64) -> u32 {
-    u32::try_from(v).unwrap_or(u32::MAX)
+/// boundary explicit instead of a silently-wrapping `as u32` cast.
+pub(crate) fn u64_to_u32(count: u64) -> u32 {
+    u32::try_from(count).unwrap_or(u32::MAX)
 }
 
 /// The error a `complete()` drain returns when a stream closed cleanly but
 /// produced neither a terminal `Done` nor any content — truncated/empty.
-/// Surfacing it as success with zero usage would mask the failure (H12).
+/// Surfacing it as success with zero usage would mask the failure.
 /// Shared so both providers report the identical message.
 pub(crate) fn empty_stream_error() -> ModelError {
     ModelError::stream(
@@ -41,20 +40,19 @@ pub(crate) struct StreamAccumulator {
 }
 
 impl StreamAccumulator {
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(crate) fn push(&mut self, event: StreamEvent) {
         match event {
-            StreamEvent::TextDelta(d) => self.text.push_str(&d),
-            StreamEvent::ThinkingDelta(d) => {
+            StreamEvent::TextDelta(delta) => self.text.push_str(&delta),
+            StreamEvent::ThinkingDelta(delta) => {
                 if !self.cur_sig.is_empty() {
                     self.think_blocks.push((
                         std::mem::take(&mut self.cur_think),
                         std::mem::take(&mut self.cur_sig),
                     ));
                 }
-                self.cur_think.push_str(&d);
+                self.cur_think.push_str(&delta);
             }
-            StreamEvent::SignatureDelta(d) => self.cur_sig.push_str(&d),
+            StreamEvent::SignatureDelta(delta) => self.cur_sig.push_str(&delta),
             StreamEvent::ToolCallStart { id, name } => {
                 if !self.tool_calls.contains_key(&id) {
                     self.tool_order.push(id.clone());
@@ -85,7 +83,6 @@ impl StreamAccumulator {
             || !self.tool_order.is_empty()
     }
 
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(crate) fn parts(&self) -> Result<Vec<Part>, ModelError> {
         let mut parts = Vec::new();
         for (content, signature) in &self.think_blocks {
@@ -115,10 +112,10 @@ impl StreamAccumulator {
             let args = if trimmed.is_empty() {
                 Value::Object(serde_json::Map::new())
             } else {
-                serde_json::from_str(trimmed).map_err(|e| {
+                serde_json::from_str(trimmed).map_err(|error| {
                     ModelError::stream(
                         StreamErrorKind::Malformed,
-                        format!("tool call '{name}' has truncated/malformed arguments: {e}"),
+                        format!("tool call '{name}' has truncated/malformed arguments: {error}"),
                         false,
                     )
                 })?
@@ -152,11 +149,11 @@ impl StreamAccumulator {
 pub(crate) async fn complete_from_stream(
     mut stream: BoxStream,
 ) -> Result<CompletionResponse, ModelError> {
-    let mut acc = StreamAccumulator::default();
+    let mut accumulator = StreamAccumulator::default();
     while let Some(event) = stream.next().await {
-        acc.push(event?);
+        accumulator.push(event?);
     }
-    acc.response()
+    accumulator.response()
 }
 
 /// Assemble the [`CompletionResponse`] a `complete()` drain returns once the

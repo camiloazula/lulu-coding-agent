@@ -1,5 +1,6 @@
-//! R7 abstains where a private index may be in play: by a flag, by a variable
-//! on the line, by a variable in lulu's own environment, or by a config file.
+//! The install gate abstains where a private index may be in play: by a flag,
+//! by a variable on the line, by a variable in lulu's own environment, or by a
+//! config file.
 
 use super::*;
 use crate::private_registry::{
@@ -37,8 +38,10 @@ fn vars(pairs: &[(&str, &str)]) -> Vec<std::ffi::OsString> {
 /// environment of `environment`.
 async fn asked_about(command: &str, places: &Places, environment: &[(&str, &str)]) -> Vec<String> {
     let asked = Arc::new(Asked(Mutex::new(Vec::new())));
-    let cap = GroundingCapability::with_registry(asked.clone());
-    let gate = cap.check_install(command, places, vars(environment)).await;
+    let capability = GroundingCapability::with_registry(asked.clone());
+    let gate = capability
+        .check_install(command, places, vars(environment))
+        .await;
     assert!(matches!(gate, ToolGate::Proceed));
     let names = asked.0.lock().unwrap().clone();
     names
@@ -501,7 +504,7 @@ fn a_variable_that_names_a_config_file_abstains() {
 async fn a_command_that_names_no_package_reads_nothing_of_the_machine() {
     use std::sync::atomic::Ordering;
     let asked = Arc::new(Asked(Mutex::new(Vec::new())));
-    let cap = GroundingCapability::with_registry(asked.clone());
+    let capability = GroundingCapability::with_registry(asked.clone());
     let ctx = CapabilityContext::detached();
     for command in [
         "ls -la",
@@ -515,17 +518,25 @@ async fn a_command_that_names_no_package_reads_nothing_of_the_machine() {
         let mut args = json!({ "command": command });
         assert!(
             matches!(
-                cap.before_tool_egress(&ctx, "bash", false, &mut args).await,
+                capability
+                    .before_tool_egress(&ctx, "bash", false, &mut args)
+                    .await,
                 ToolGate::Proceed
             ),
             "{command}"
         );
-        assert_eq!(cap.ambient_reads.load(Ordering::SeqCst), 0, "{command}");
+        assert_eq!(
+            capability.ambient_reads.load(Ordering::SeqCst),
+            0,
+            "{command}"
+        );
     }
     assert!(asked.0.lock().unwrap().is_empty());
     let mut args = json!({ "command": "pip install numpy" });
-    cap.before_tool_egress(&ctx, "bash", false, &mut args).await;
-    assert_eq!(cap.ambient_reads.load(Ordering::SeqCst), 1);
+    capability
+        .before_tool_egress(&ctx, "bash", false, &mut args)
+        .await;
+    assert_eq!(capability.ambient_reads.load(Ordering::SeqCst), 1);
     assert_eq!(*asked.0.lock().unwrap(), ["numpy"]);
 }
 

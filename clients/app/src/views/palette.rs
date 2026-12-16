@@ -1,6 +1,6 @@
 //! The palette (`app.md` §9.13): an overlay over a scrim, 640 px wide and
 //! 120 px from the top, with gpui-component's `Command` for the filter and
-//! the list. The rows, their groups and their order are `crate::palette`'s;
+//! the list. The rows, their groups and their order are `crate::palette_entries`'s;
 //! this draws them: a command's key beside its name as a bordered key, the
 //! typed letters marked in `accent`, the alias or the quote at the end of
 //! the description, and a keys row under the list.
@@ -23,11 +23,11 @@ use gpui_kit::{
 };
 
 use super::keycap::keycap;
-use super::popover::{overlay, shell, Place};
+use super::popover::{overlay, shell, PanelAnchor};
 use crate::icons::Chrome;
 use crate::keymap::{Context as KeyContext, BINDINGS};
-use crate::palette::{matching, Entry, Row, Scope};
-use crate::theme::{space, tokens, Slot, TextSize, Tokens, Type as _, STRONG};
+use crate::palette_entries::{matching, PaletteEntry, PaletteRow, PaletteScope};
+use crate::theme::{space, tokens, TextRole, TextSize, Tokens, Type as _, STRONG};
 
 /// How tall the list may grow before it scrolls.
 const LIST_HEIGHT: f32 = 430.;
@@ -35,7 +35,7 @@ const LIST_HEIGHT: f32 = 430.;
 pub const WIDTH: f32 = 640.;
 /// The filter row's and the keys row's heights.
 fn filter_height(size: TextSize) -> f32 {
-    Slot::Filter.line_at(size) + 2. * space::S
+    TextRole::Filter.line_at(size) + 2. * space::SMALL
 }
 const KEYS_ROW: f32 = 40.;
 /// The panel's height with its list at `LIST_HEIGHT`, its rows and its
@@ -50,7 +50,7 @@ pub fn tallest(size: TextSize) -> f32 {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PaletteEvent {
     /// `enter` on a row, or a click: run, open or load it.
-    Run(Row),
+    Run(PaletteRow),
     /// `tab` on a command or skill: put it in the composer.
     Complete(String),
     /// The filter changed: the transcripts may hold it.
@@ -64,14 +64,14 @@ pub struct Palette {
     /// The filter: drawn by the palette, not by `Command`, so that its text
     /// is [`FILTER_SIZE`] (`Command` fixes its own field's).
     input: Entity<InputState>,
-    entries: Vec<Entry>,
+    entries: Vec<PaletteEntry>,
     query: String,
     /// The query the focus was last chosen for.
     focused_for: Option<String>,
     /// How long ago each session was last used, by id.
     whens: HashMap<String, String>,
     /// The rows as of the last frame, for the row `enter` and `tab` mean.
-    shown: Vec<Row>,
+    shown: Vec<PaletteRow>,
     /// Which row of [`Self::shown`] each list item is; a heading is none.
     item_rows: Vec<Option<usize>>,
     /// The words around the filter in the sessions' transcripts, by session
@@ -89,7 +89,7 @@ impl Palette {
     /// A palette over `entries`, with the filter focused. `whens` says how
     /// long ago each session id was used.
     pub fn new(
-        entries: Vec<Entry>,
+        entries: Vec<PaletteEntry>,
         whens: HashMap<String, String>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -153,7 +153,7 @@ impl Palette {
     /// Replace what the palette lists, as the sessions' index arrives.
     pub fn set_entries(
         &mut self,
-        entries: Vec<Entry>,
+        entries: Vec<PaletteEntry>,
         whens: HashMap<String, String>,
         cx: &mut Context<Self>,
     ) {
@@ -183,13 +183,13 @@ impl Palette {
 
     /// The rows listed as of the last frame, for a test.
     #[must_use]
-    pub fn rows(&self) -> &[Row] {
+    pub fn rows(&self) -> &[PaletteRow] {
         &self.shown
     }
 
     /// The row the focus is on.
     #[must_use]
-    pub fn focused_row(&self, cx: &gpui_kit::App) -> Option<&Row> {
+    pub fn focused_row(&self, cx: &gpui_kit::App) -> Option<&PaletteRow> {
         let at = self.state.read(cx).selected_index()?;
         let row = (*self.item_rows.get(at.row)?)?;
         self.shown.get(row)
@@ -212,8 +212,7 @@ impl Palette {
 
 /// `text` with the characters at `hits` (indices of characters) in `accent`
 /// and bold.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(in crate::views) fn marked(text: &str, hits: &[usize], t: &Tokens) -> StyledText {
+pub(in crate::views) fn marked(text: &str, hits: &[usize], tokens: &Tokens) -> StyledText {
     let starts: Vec<usize> = text.char_indices().map(|(at, _)| at).collect();
     let mut ranges: Vec<Range<usize>> = Vec::new();
     for hit in hits {
@@ -230,7 +229,7 @@ pub(in crate::views) fn marked(text: &str, hits: &[usize], t: &Tokens) -> Styled
         (
             range,
             HighlightStyle {
-                color: Some(t.accent),
+                color: Some(tokens.accent),
                 font_weight: Some(STRONG),
                 ..HighlightStyle::default()
             },
@@ -239,65 +238,62 @@ pub(in crate::views) fn marked(text: &str, hits: &[usize], t: &Tokens) -> Styled
 }
 
 /// One row of the list: the name with its key, the description, the value.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn row_content(row: &Row, t: &Tokens) -> impl IntoElement {
+fn row_content(row: &PaletteRow, tokens: &Tokens) -> impl IntoElement {
     h_flex()
         .flex_1()
         .min_w_0()
         .gap(px(10.))
-        .slot(Slot::Ui, t)
+        .slot(TextRole::Ui, tokens)
         .child(
             h_flex()
                 .flex_none()
                 .min_w(px(180.))
                 .gap(px(8.))
                 .strong()
-                .text_color(t.text)
-                .child(marked(&row.label, &row.hits, t))
-                .children(row.key.clone().map(|key| keycap(key, t, false))),
+                .text_color(tokens.text)
+                .child(marked(&row.label, &row.hits, tokens))
+                .children(row.key.clone().map(|key| keycap(key, tokens, false))),
         )
         .child(
             div()
                 .flex_1()
                 .min_w_0()
                 .line_clamp(2)
-                .text_color(t.muted)
+                .text_color(tokens.muted)
                 .child(row.description.clone()),
         )
         .child(
             div()
                 .flex_none()
-                .slot(Slot::Meta, t)
-                .text_color(t.hint)
+                .slot(TextRole::Meta, tokens)
+                .text_color(tokens.hint)
                 .child(row.value.clone()),
         )
 }
 
 /// The filter above the list: a search icon in `hint`, then the text at
 /// [`FILTER_SIZE`] and the placeholder in `hint` after the caret.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn filter_row(input: &Entity<InputState>, t: &Tokens) -> impl IntoElement {
+fn filter_row(input: &Entity<InputState>, tokens: &Tokens) -> impl IntoElement {
     h_flex()
         .id("palette-filter")
         .test_support()
         .flex_none()
-        .h(px(filter_height(t.size)))
+        .h(px(filter_height(tokens.size)))
         .px(px(14.))
         .border_b_1()
-        .border_color(t.line)
+        .border_color(tokens.line)
         .child(
             Input::new(input)
-                .prefix(Chrome::Search.painted(t.hint))
+                .prefix(Chrome::Search.painted(tokens.hint))
                 .appearance(false)
                 .bordered(false)
                 .p_0()
-                .slot(Slot::Filter, t),
+                .slot(TextRole::Filter, tokens),
         )
 }
 
 /// The keys row under the list: the palette's own keys, from the keymap.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn keys_row(t: &Tokens) -> impl IntoElement {
+fn keys_row(tokens: &Tokens) -> impl IntoElement {
     h_flex()
         .id("palette-keys")
         .test_support()
@@ -306,9 +302,9 @@ fn keys_row(t: &Tokens) -> impl IntoElement {
         .px(px(14.))
         .gap(px(18.))
         .border_t_1()
-        .border_color(t.line)
-        .slot(Slot::Meta, t)
-        .text_color(t.hint)
+        .border_color(tokens.line)
+        .slot(TextRole::Meta, tokens)
+        .text_color(tokens.hint)
         .children(
             BINDINGS
                 .iter()
@@ -319,8 +315,8 @@ fn keys_row(t: &Tokens) -> impl IntoElement {
                         .child(
                             div()
                                 .strong()
-                                .slot(Slot::Meta, t)
-                                .text_color(t.text)
+                                .slot(TextRole::Meta, tokens)
+                                .text_color(tokens.text)
                                 .child(binding.label()),
                         )
                         .child(binding.word().to_lowercase())
@@ -329,14 +325,13 @@ fn keys_row(t: &Tokens) -> impl IntoElement {
 }
 
 impl Render for Palette {
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let t = *tokens(cx);
+        let tokens = *tokens(cx);
         let whens = &self.whens;
         let (rows, focus) = matching(
             &self.entries,
             &self.query,
-            Scope::Everything,
+            PaletteScope::Everything,
             |id| whens.get(id).cloned().unwrap_or_default(),
             &self.quotes,
         );
@@ -353,9 +348,9 @@ impl Render for Palette {
                 items.push(CommandItem::new().disabled(true).child(move |_, _| {
                     div()
                         .pt(px(4.))
-                        .slot(Slot::Meta, &t)
+                        .slot(TextRole::Meta, &tokens)
                         .strong()
-                        .text_color(t.hint)
+                        .text_color(tokens.hint)
                         .child(heading)
                 }));
                 item_rows.push(None);
@@ -364,7 +359,7 @@ impl Render for Palette {
                 focus_item = items.len();
             }
             let row = row.clone();
-            items.push(CommandItem::new().child(move |_, _| row_content(&row, &t)));
+            items.push(CommandItem::new().child(move |_, _| row_content(&row, &tokens)));
             item_rows.push(Some(at));
         }
         self.shown = rows;
@@ -422,23 +417,23 @@ impl Render for Palette {
         };
         let input = self.input.clone();
         let close = cx.listener(|_, _, _, cx| cx.emit(PaletteEvent::Close));
-        let panel = shell("palette-panel", WIDTH, &t).test_support().child(
+        let panel = shell("palette-panel", WIDTH, &tokens).test_support().child(
             Command::new(&self.state)
                 .filterable(false)
                 .searchable(false)
                 .bordered(false)
-                .header(move |_, _, _| filter_row(&input, &t))
+                .header(move |_, _, _| filter_row(&input, &tokens))
                 .max_h(px(LIST_HEIGHT))
                 .items(items)
                 .on_confirm(on_confirm)
                 .on_cancel(on_cancel)
-                .footer(move |_, _, _| keys_row(&t)),
+                .footer(move |_, _, _| keys_row(&tokens)),
         );
         overlay(
             "palette",
-            Place::Steady(tallest(t.size)),
+            PanelAnchor::Steady(tallest(tokens.size)),
             panel,
-            &t,
+            &tokens,
             window,
             close,
         )

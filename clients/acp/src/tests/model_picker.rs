@@ -30,13 +30,13 @@ async fn config_options_carry_mode_model_and_effort_with_categories() {
         Arc::new(agent::Registry::new()),
     );
     let options = state.config_options("");
-    let ids: Vec<&str> = options.iter().map(|o| o.id.0.as_ref()).collect();
+    let ids: Vec<&str> = options.iter().map(|option| option.id.0.as_ref()).collect();
     assert_eq!(ids, ["mode", "model", "effort", "profile"]);
     let category = |id: &str| {
         options
             .iter()
-            .find(|o| o.id.0.as_ref() == id)
-            .and_then(|o| o.category.clone())
+            .find(|option| option.id.0.as_ref() == id)
+            .and_then(|option| option.category.clone())
     };
     assert_eq!(category("mode"), Some(Category::Mode));
     assert_eq!(category("model"), Some(Category::Model));
@@ -96,7 +96,10 @@ async fn the_model_picker_merges_the_live_list_with_the_config() {
     let SessionConfigSelectOptions::Ungrouped(choices) = select.options else {
         panic!("model choices must be ungrouped");
     };
-    let values: Vec<&str> = choices.iter().map(|c| c.value.0.as_ref()).collect();
+    let values: Vec<&str> = choices
+        .iter()
+        .map(|choice| choice.value.0.as_ref())
+        .collect();
     assert_eq!(
         values,
         ["openai:alpha", "openai:beta", "openai:qwen3:latest"]
@@ -105,7 +108,7 @@ async fn the_model_picker_merges_the_live_list_with_the_config() {
 }
 
 /// A provider with a custom `base_url` and no key still lists its models in
-/// the picker: local servers need no key (#194), so the refresh must ask
+/// the picker: local servers need no key, so the refresh must ask
 /// them rather than skip the provider.
 #[tokio::test]
 async fn the_model_picker_lists_a_keyless_custom_endpoint() {
@@ -159,7 +162,10 @@ async fn the_model_picker_lists_a_keyless_custom_endpoint() {
     let SessionConfigSelectOptions::Ungrouped(choices) = select.options else {
         panic!("model choices must be ungrouped");
     };
-    let values: Vec<&str> = choices.iter().map(|c| c.value.0.as_ref()).collect();
+    let values: Vec<&str> = choices
+        .iter()
+        .map(|choice| choice.value.0.as_ref())
+        .collect();
     assert!(values.contains(&"openai:local-model"), "{values:?}");
     // The official Anthropic cloud has no key, so it is not asked.
     assert!(values.iter().all(|value| !value.starts_with("anthropic:")));
@@ -242,7 +248,10 @@ async fn the_model_picker_lists_every_configured_providers_models() {
     let SessionConfigSelectOptions::Ungrouped(choices) = select.options else {
         panic!("model choices must be ungrouped");
     };
-    let values: Vec<&str> = choices.iter().map(|c| c.value.0.as_ref()).collect();
+    let values: Vec<&str> = choices
+        .iter()
+        .map(|choice| choice.value.0.as_ref())
+        .collect();
     for expected in [
         "Local Ollama:qwen3:latest",
         "Lab Server:lab-model",
@@ -293,7 +302,10 @@ async fn a_provider_name_with_a_space_is_listed_selected_and_has_effort_levels()
         let SessionConfigSelectOptions::Ungrouped(choices) = &select.options else {
             panic!("{id} choices must be ungrouped");
         };
-        choices.iter().map(|c| c.value.0.to_string()).collect()
+        choices
+            .iter()
+            .map(|choice| choice.value.0.to_string())
+            .collect()
     };
     assert!(select_values("model").contains(&"Local Ollama:qwen3:latest".to_string()));
     assert_eq!(

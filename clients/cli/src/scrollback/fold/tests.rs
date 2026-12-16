@@ -5,7 +5,7 @@ use agent::AgentEvent;
 use ratatui::text::Line;
 
 use crate::app::App;
-use crate::events::agent_events::handle_agent_event;
+use crate::events::agent_events::apply_agent_event;
 use crate::turn::TurnBlock;
 
 fn app() -> App {
@@ -45,7 +45,7 @@ fn printed(app: &mut App) -> Vec<String> {
 
 /// What the live area draws above the live line, as text.
 fn live(app: &App) -> Vec<String> {
-    text(&crate::tui::active::active_lines(app, 60))
+    text(&crate::tui::active_rows::active_lines(app, 60))
 }
 
 async fn start(app: &mut App, id: &str, name: &str, args: serde_json::Value) {
@@ -55,7 +55,7 @@ async fn start(app: &mut App, id: &str, name: &str, args: serde_json::Value) {
         name: name.to_string(),
         args,
     };
-    handle_agent_event(app, event).await;
+    apply_agent_event(app, event).await;
 }
 
 async fn end(app: &mut App, id: &str) {
@@ -64,7 +64,7 @@ async fn end(app: &mut App, id: &str) {
         result: r#"{"code":"ok","summary":"done"}"#.to_string(),
         held: None,
     };
-    handle_agent_event(app, event).await;
+    apply_agent_event(app, event).await;
 }
 
 async fn read(app: &mut App, path: &str) {
@@ -133,7 +133,7 @@ async fn fewer_than_three_print_one_row_each() {
     read(&mut app, "a.rs").await;
     read(&mut app, "b.rs").await;
     assert!(printed(&mut app).is_empty());
-    handle_agent_event(
+    apply_agent_event(
         &mut app,
         AgentEvent::TextDelta {
             data: "Both files agree.".to_string(),
@@ -171,7 +171,7 @@ async fn another_verb_or_the_end_of_the_turn_releases_the_run() {
         live(&app)
     );
 
-    handle_agent_event(
+    apply_agent_event(
         &mut app,
         AgentEvent::Done {
             input_tokens: 10,
@@ -196,7 +196,7 @@ async fn a_failed_read_is_its_own_row() {
         serde_json::json!({ "path": "gone.rs" }),
     )
     .await;
-    handle_agent_event(
+    apply_agent_event(
         &mut app,
         AgentEvent::ToolEnd {
             call_id: "b".to_string(),

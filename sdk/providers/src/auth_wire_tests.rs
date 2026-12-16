@@ -420,7 +420,7 @@ fn request() -> CompletionRequest {
 
 fn assert_auth_headers(
     request: &crate::http::RecordedRequest,
-    provider: BackendProtocol,
+    protocol: BackendProtocol,
     key: Option<&str>,
     case: &str,
 ) {
@@ -431,7 +431,7 @@ fn assert_auth_headers(
             .find(|(candidate, _)| candidate.eq_ignore_ascii_case(name))
             .map(|(_, value)| value.as_str())
     };
-    match (provider, key) {
+    match (protocol, key) {
         (BackendProtocol::OpenAi, Some(key)) => {
             assert_eq!(
                 header("authorization"),

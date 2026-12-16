@@ -13,7 +13,7 @@
 use model::{Limit, LimitSource};
 use serde_json::Value;
 
-use crate::context_window::{ModelInfo, MAX_REASONABLE_CONTEXT_WINDOW};
+use crate::context_window::{ListedModel, MAX_REASONABLE_CONTEXT_WINDOW};
 
 /// Fields that name the window the server enforces, in the order they win
 /// when an object has several. A single-model `/info` names `max_total_tokens`
@@ -149,7 +149,7 @@ pub(crate) const OUT_OF_MEMORY: [&str; 7] = [
 
 /// Parse a provider model-list response: each item's id and, when it names
 /// one, its window and where that window came from.
-pub(crate) fn parse_model_infos(value: &Value) -> Vec<ModelInfo> {
+pub(crate) fn parse_model_infos(value: &Value) -> Vec<ListedModel> {
     model_info_items(value)
         .map(|items| items.iter().filter_map(model_info_from_item).collect())
         .unwrap_or_default()
@@ -158,14 +158,17 @@ pub(crate) fn parse_model_infos(value: &Value) -> Vec<ModelInfo> {
 /// [`parse_model_infos`], or for a single-model endpoint that answers one
 /// object (llama.cpp's `/props`, a single-model `/info`) that object's window under
 /// `default_id`.
-pub(crate) fn parse_model_infos_with_default_id(value: &Value, default_id: &str) -> Vec<ModelInfo> {
+pub(crate) fn parse_model_infos_with_default_id(
+    value: &Value,
+    default_id: &str,
+) -> Vec<ListedModel> {
     let infos = parse_model_infos(value);
     if !infos.is_empty() {
         return infos;
     }
     window_from_value(value)
         .map(|window| {
-            vec![ModelInfo {
+            vec![ListedModel {
                 id: default_id.to_string(),
                 context_window: Some(window),
             }]
@@ -183,14 +186,14 @@ fn model_info_items(value: &Value) -> Option<&Vec<Value>> {
         .and_then(Value::as_array)
 }
 
-fn model_info_from_item(item: &Value) -> Option<ModelInfo> {
+fn model_info_from_item(item: &Value) -> Option<ListedModel> {
     let id = item
         .get("id")
         .or_else(|| item.get("name"))
         .or_else(|| item.get("model"))
         .and_then(Value::as_str)?
         .to_string();
-    Some(ModelInfo {
+    Some(ListedModel {
         id,
         context_window: window_from_value(item),
     })
@@ -233,7 +236,6 @@ pub(crate) fn window_from_value(value: &Value) -> Option<Limit> {
 /// "context length (N tokens)" and "maximum context length of N", LM Studio
 /// "context length of only N" and "context length only supports N", TGI
 /// "must be <= N").
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) fn overflow_window(body: &str) -> Option<usize> {
     if let Ok(value) = serde_json::from_str::<Value>(body) {
         let error = value.get("error").unwrap_or(&value);
@@ -256,7 +258,7 @@ pub(crate) fn overflow_window(body: &str) -> Option<usize> {
         let start = lower.find(phrase)? + phrase.len();
         let digits: String = lower[start..]
             .chars()
-            .take_while(|c| c.is_ascii_digit() || *c == ',')
+            .take_while(|ch| ch.is_ascii_digit() || *ch == ',')
             .filter(char::is_ascii_digit)
             .collect();
         let window: usize = digits.parse().ok()?;
@@ -270,7 +272,7 @@ pub(crate) fn overflow_window(body: &str) -> Option<usize> {
 /// next request is budgeted against it even where nothing advertised one
 /// (a proxy that relays an engine's error, such as Jan's or `LocalAI`'s).
 pub(crate) fn learn_from_error(
-    provider: model::BackendProtocol,
+    protocol: model::BackendProtocol,
     endpoint: &str,
     model_id: &str,
     error: &model::ModelError,
@@ -279,8 +281,9 @@ pub(crate) fn learn_from_error(
         window: Some(window),
     } = error
     {
-        tracing::info!(%provider, endpoint, model_id, window, "learned the window from an overflow");
-        crate::context_window::remember_context_window(provider, endpoint, model_id, *window);
+        // The log field stays `provider`: a log label is read outside the code.
+        tracing::info!(provider = %protocol, endpoint, model_id, window, "learned the window from an overflow");
+        crate::context_window::remember_context_window(protocol, endpoint, model_id, *window);
     }
 }
 

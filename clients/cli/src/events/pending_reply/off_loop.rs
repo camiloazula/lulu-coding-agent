@@ -21,11 +21,11 @@ pub(crate) enum Unanswered {
 
 /// What the work did, to follow its name: "the keyring call failed unexpectedly".
 impl std::fmt::Display for Unanswered {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Panicked => f.write_str("failed unexpectedly"),
-            Self::Gone => f.write_str("ended without an answer"),
-            Self::NotStarted(why) => write!(f, "could not be started: {why}"),
+            Self::Panicked => formatter.write_str("failed unexpectedly"),
+            Self::Gone => formatter.write_str("ended without an answer"),
+            Self::NotStarted(why) => write!(formatter, "could not be started: {why}"),
         }
     }
 }

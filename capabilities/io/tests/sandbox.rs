@@ -459,14 +459,15 @@ async fn run_program(
     let launch = sandbox::Launch::program("/bin/sh", &args, access, &sandbox::Settings::default())
         .unwrap()
         .expect("the sandbox is on here");
-    let mut cmd = tokio::process::Command::new(launch.launcher());
-    cmd.stdout(std::process::Stdio::piped())
+    let mut command = tokio::process::Command::new(launch.launcher());
+    command
+        .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped());
     for (name, value) in env {
-        cmd.env(name, value);
+        command.env(name, value);
     }
-    launch.arm(&mut cmd);
-    let out = cmd.output().await.unwrap();
+    launch.arm(&mut command);
+    let out = command.output().await.unwrap();
     let text = format!(
         "{}{}",
         String::from_utf8_lossy(&out.stdout),

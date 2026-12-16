@@ -14,7 +14,7 @@ mod composer_list;
 pub use add_menu::Submenu;
 pub use attention::Attention;
 pub use commands::on_app_action;
-pub use composer::Which;
+pub use composer::TrayFact;
 mod empty;
 mod files;
 mod folders;
@@ -54,7 +54,7 @@ pub use shell::{
     ProjectDialog, RowMenus, Rows, Selection, SessionLists, Shell, TopRow,
 };
 pub use ticker::Ticker;
-pub use trace::{TraceState, View};
+pub use trace::{CentreColumn, TraceState};
 pub use transcript::{ScrollerState, TranscriptState};
 
 use std::path::PathBuf;
@@ -77,7 +77,7 @@ use in_window::{InWindow, Listed};
 use crate::bridge::{drain_ready, Bridge};
 use crate::clock::Clock;
 use crate::conversation::{Conversation, Effect};
-use crate::directory::State;
+use crate::directory::SessionActivity;
 use crate::facts::Facts;
 use crate::keymap;
 use crate::sessions::SessionRow;
@@ -133,7 +133,7 @@ pub struct SessionView {
     /// [`palette_host`]).
     palette: PaletteHost,
     /// The image lightbox over the session, while it is open.
-    lightbox: Option<lightbox::Open>,
+    lightbox: Option<lightbox::OpenLightbox>,
     /// The window this session is one of, and what it is there.
     in_window: InWindow,
     /// Whether the person looks at it, and what ended while they did not
@@ -167,7 +167,7 @@ impl SessionView {
                 while let Some(first) = events.next().await {
                     let batch = drain_ready(first, &mut events);
                     if this
-                        .update(cx, |ws, cx| ws.apply_events(batch, cx))
+                        .update(cx, |session_view, cx| session_view.apply_events(batch, cx))
                         .is_err()
                     {
                         break;
@@ -224,7 +224,7 @@ impl SessionView {
     /// as the line is laid out and empty while the line is not drawn. The
     /// view that paints the mark holds it too and reads it as it paints.
     #[must_use]
-    pub fn live_slot(&self) -> Rc<live_mark::Slot> {
+    pub fn live_slot(&self) -> Rc<live_mark::MarkBox> {
         self.in_window.live_slot()
     }
 
@@ -408,8 +408,10 @@ impl SessionView {
         }
         cx.spawn(async move |this, cx| loop {
             cx.background_executor().timer(TICK).await;
-            let go = this.update(cx, |ws, cx| {
-                let running = ws.ticker.step(ws.conversation.running());
+            let go = this.update(cx, |session_view, cx| {
+                let running = session_view
+                    .ticker
+                    .step(session_view.conversation.running());
                 cx.notify();
                 running
             });
@@ -533,17 +535,17 @@ impl SessionView {
     /// What the session is doing, from its agent's state (`app.md` §5, §13):
     /// the sidebar shows it, and the dock badge counts the ones waiting.
     #[must_use]
-    pub fn state(&self) -> State {
+    pub fn state(&self) -> SessionActivity {
         if self.conversation.question.is_some() {
-            State::Waiting
+            SessionActivity::Waiting
         } else if self.conversation.running() {
-            State::Running
+            SessionActivity::Running
         } else if self.conversation.stopped() {
-            State::Stopped
+            SessionActivity::Stopped
         } else if self.attention.unseen() > 0 {
-            State::Done
+            SessionActivity::Done
         } else {
-            State::Idle
+            SessionActivity::Idle
         }
     }
 
@@ -640,14 +642,14 @@ impl SessionView {
                         // record any earlier watch was on, so follow the
                         // loaded session's again. Opening an archived
                         // session took it out of the archive: say so.
-                        let shell = this.update(cx, |ws, cx| {
-                            ws.pane.unfollow();
-                            ws.follow_changes(cx);
+                        let shell = this.update(cx, |session_view, cx| {
+                            session_view.pane.unfollow();
+                            session_view.follow_changes(cx);
                             let restored_now = restored.is_some();
                             if let Some(said) = restored {
-                                ws.say(said, cx);
+                                session_view.say(said, cx);
                             }
-                            ws.in_window.weak_shell().filter(|_| restored_now)
+                            session_view.in_window.weak_shell().filter(|_| restored_now)
                         });
                         // It is in its workspace's list again, out of Archived.
                         if let Ok(Some(shell)) = shell {
@@ -658,7 +660,7 @@ impl SessionView {
                     Ok(Err(why)) => why,
                     Err(failed) => failed.to_string(),
                 };
-                let _ = this.update(cx, |ws, cx| ws.notice(why, cx));
+                let _ = this.update(cx, |session_view, cx| session_view.notice(why, cx));
             })
             .detach();
         }
@@ -688,7 +690,6 @@ async fn reserve_session_id(
 }
 
 impl Render for SessionView {
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.in_window.mark_drawn();
         // The running line, when it is drawn, says where its mark is as it is
@@ -697,7 +698,7 @@ impl Render for SessionView {
         // What the composer, a key or a press changed is seen as it is drawn.
         self.see_activity();
         transcript::sync_cards(self, window, cx);
-        let t = *tokens(cx);
+        let tokens = *tokens(cx);
         let expanded = self.pane_expanded();
         let beside = self.pane_beside();
         let replaces = self.pane_open() && !beside;
@@ -723,7 +724,7 @@ impl Render for SessionView {
             centre
                 .child(if replaces {
                     pane::render(self, window, cx, false).into_any_element()
-                } else if self.trace.view() == View::Trace {
+                } else if self.trace.view() == CentreColumn::Trace {
                     trace::render(self, window, cx).into_any_element()
                 } else {
                     transcript::render(self, window, cx).into_any_element()
@@ -741,20 +742,22 @@ impl Render for SessionView {
             // The empty session draws no ground: the neurons under it are
             // its ground, in the sidebar's colour (`views::neurons`, mounted
             // by the shell); a session with turns is on `bg`.
-            .when(!empty || expanded, |workspace| workspace.bg(t.bg))
-            .text_color(t.text)
+            .when(!empty || expanded, |workspace| workspace.bg(tokens.bg))
+            .text_color(tokens.text)
             .on_action(cx.listener(Self::on_do))
             .capture_key_down(cx.listener(Self::on_key))
             .on_mouse_move(cx.listener(Self::drag_pane_edge))
             // A scrub of the turn rail goes on past the rail.
-            .on_mouse_move(cx.listener(|ws, event: &gpui_kit::MouseMoveEvent, _, cx| {
-                ws.rail_scrub(event, cx);
-            }))
+            .on_mouse_move(
+                cx.listener(|session_view, event: &gpui_kit::MouseMoveEvent, _, cx| {
+                    session_view.rail_scrub(event, cx);
+                }),
+            )
             .on_mouse_up(
                 gpui_kit::MouseButton::Left,
-                cx.listener(|ws, _, _, cx| {
-                    ws.rail.release();
-                    ws.drop_pane_edge(cx);
+                cx.listener(|session_view, _, _, cx| {
+                    session_view.rail.release();
+                    session_view.drop_pane_edge(cx);
                 }),
             )
             .child(centre)

@@ -45,14 +45,14 @@ fn unchanged_write_obs(path: &str) -> Observation {
         ..write_obs(path, true)
     }
 }
-fn bash_obs(cmd: &str, exit: i32, diag: &str) -> Observation {
+fn bash_obs(command: &str, exit: i32, diag: &str) -> Observation {
     Observation {
         tool: "bash".into(),
-        target: Some(cmd.into()),
+        target: Some(command.into()),
         ok: true,
         unchanged: false,
         effect: ShellEffect::Ran,
-        hints: verify_hints(cmd),
+        hints: verify_hints(command),
         exit: Some(exit),
         diagnostic: Some(diag.into()),
         hits: None,
@@ -63,8 +63,8 @@ fn bash_obs(cmd: &str, exit: i32, diag: &str) -> Observation {
 mod claims_pass;
 mod edits_and_install;
 mod finish_gates;
+mod missing_file;
 mod private_registries;
-mod r11;
-mod r12;
 mod resume;
 mod unit;
+mod unread_spill;

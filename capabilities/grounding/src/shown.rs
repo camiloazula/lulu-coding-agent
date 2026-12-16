@@ -1,5 +1,5 @@
-//! Which lines of which files the tools put in front of the model this
-//! session: what R14 holds a citation (`sandbox.rs:95-151`) to.
+//! Which lines of which files the tools put in front of the model this session:
+//! what the unshown-citation rule holds a citation (`sandbox.rs:95-151`) to.
 //!
 //! A `read` shows the lines of its excerpt, a search the lines it hit, a
 //! `repo_map` the line of each name it lists, a `bash` line the `path:N` it
@@ -10,13 +10,13 @@
 //! session's, not the turn's: a report written in the second turn cites what
 //! the first turn read.
 //!
-//! It is kept in the session's state, so a session resumed in another
-//! process starts without it: the first turn of a session in this process
-//! rebuilds it from the session's journal ([`rebuild`]). The journal says
-//! exactly which lines each `read` returned and which files were written; it
-//! keeps no output of a search, a `repo_map` or a shell line, so for those the
-//! record notes only where they looked, and R14 says nothing of lines it
-//! cannot rule out ([`Shown::may_have_shown_before`]).
+//! It is kept in the session's state, so a session resumed in another process
+//! starts without it: the first turn of a session in this process rebuilds it
+//! from the session's journal ([`rebuild`]). The journal says exactly which
+//! lines each `read` returned and which files were written; it keeps no output
+//! of a search, a `repo_map` or a shell line, so for those the record notes
+//! only where they looked, and the unshown-citation rule says nothing of lines
+//! it cannot rule out ([`Shown::may_have_shown_before`]).
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -26,8 +26,8 @@ use capabilities_core::history::{self, HistoryKind, Journal};
 use capabilities_core::RecoverPoisonedLock;
 use capabilities_core::{CapabilityContext, SessionState, ShellLine, ToolIdentity};
 
-use super::feedback::{program_of, written_by_shell};
-use super::r11::norm_at;
+use super::rules::unread_spill::norm_at;
+use super::shell_line::{program_of, written_by_shell};
 use super::shell_looked::{shell_looked, Looked};
 use super::shell_search::parse_search;
 
@@ -405,7 +405,6 @@ fn bridged(ranges: &[(usize, usize)]) -> Vec<(usize, usize)> {
 /// a path with a `.` or a `/`, a `:`, and a line number (`src/a.rs:12:5:`,
 /// `--> src/a.rs:3:5`, `a.rs:7`). What a `grep -n`, a search and a
 /// compiler print.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn places(text: &str) -> Vec<(String, usize)> {
     let mut found = Vec::new();
     for line in text.lines() {
@@ -421,7 +420,7 @@ pub(super) fn places(text: &str) -> Vec<(String, usize)> {
                 continue;
             };
             let after = rest[digits.len()..].chars().next();
-            if !after.is_none_or(|c| matches!(c, ':' | '-' | ')' | ']' | ',' | '`')) {
+            if !after.is_none_or(|ch| matches!(ch, ':' | '-' | ')' | ']' | ',' | '`')) {
                 continue;
             }
             if path.contains(['.', '/']) && path.chars().any(char::is_alphabetic) {

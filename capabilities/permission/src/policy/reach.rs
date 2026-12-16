@@ -1,5 +1,5 @@
 //! Whether a line the shell guard calls a workspace read really reads inside
-//! the workspace, with the disk looked at (lulu#631).
+//! the workspace, with the disk looked at.
 //!
 //! The guard judges a path by its spelling, so a symlink in the workspace that
 //! points out of it reads as inside: with `link -> /etc`, `cat link/hosts` is
@@ -221,19 +221,18 @@ fn segments_of(rest: &str) -> Option<Vec<Segment>> {
     parts.into_iter().map(segment_of).collect()
 }
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn segment_of(part: &str) -> Option<Segment> {
-    if part.chars().all(|c| c == '*') {
+    if part.chars().all(|ch| ch == '*') {
         return match part.len() {
             1 => Some(Segment::Wild(vec!['*'])),
             2 => Some(Segment::Deep),
             _ => None,
         };
     }
-    let plain = |c: char| c.is_alphanumeric() || "._-+,@%=:^ ".contains(c);
+    let plain = |ch: char| ch.is_alphanumeric() || "._-+,@%=:^ ".contains(ch);
     // A `?` matches a character in one locale and a byte in another, so a
     // part with one is not matched by length: any entry may match.
-    if !part.chars().all(|c| plain(c) || c == '*') {
+    if !part.chars().all(|ch| plain(ch) || ch == '*') {
         return Some(Segment::Any {
             dots: may_start_with_dot(part, plain),
         });
@@ -249,7 +248,6 @@ fn segment_of(part: &str) -> Option<Segment> {
 /// `..`. A wildcard never matches a leading dot, so only a part that starts
 /// with one, with a class that can hold one, or with anything this does not
 /// read (an escape, a quote) may.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn may_start_with_dot(part: &str, plain: impl Fn(char) -> bool) -> bool {
     let mut chars = part.chars();
     let Some(first) = chars.next() else {
@@ -268,56 +266,56 @@ fn may_start_with_dot(part: &str, plain: impl Fn(char) -> bool) -> bool {
     // matches a leading dot; any other holds a dot when it names one or a
     // range (`+-0`) spans it, and what it does not read (`[:punct:]`, an
     // escape) is taken to.
-    let body: Vec<char> = chars.take_while(|c| *c != ']').collect();
-    if body.first().is_some_and(|c| matches!(c, '!' | '^')) {
+    let body: Vec<char> = chars.take_while(|ch| *ch != ']').collect();
+    if body.first().is_some_and(|ch| matches!(ch, '!' | '^')) {
         return false;
     }
-    if body.iter().any(|c| matches!(c, '[' | ':' | '\\' | '.')) {
+    if body.iter().any(|ch| matches!(ch, '[' | ':' | '\\' | '.')) {
         return true;
     }
     body.windows(3)
-        .any(|w| w[1] == '-' && w[0] <= '.' && '.' <= w[2])
+        .any(|range| range[1] == '-' && range[0] <= '.' && '.' <= range[2])
 }
 
 /// Whether two characters are the same letter in any case: a superset of the
 /// shell's own comparison, which is by case on most systems.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn same_letter(a: char, b: char) -> bool {
-    a == b || a.to_lowercase().eq(b.to_lowercase()) || a.to_uppercase().eq(b.to_uppercase())
+fn same_letter(first: char, second: char) -> bool {
+    first == second
+        || first.to_lowercase().eq(second.to_lowercase())
+        || first.to_uppercase().eq(second.to_uppercase())
 }
 
 /// Whether `name` may match `pattern` (`*` any run of characters, the others
 /// themselves). A name that is not text is one this cannot read, and may match
 /// anything.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn wild_matches(pattern: &[char], name: &OsStr) -> bool {
     let Some(name) = name.to_str() else {
         return true;
     };
     let name: Vec<char> = name.chars().collect();
-    let (mut p, mut n) = (0, 0);
+    let (mut pattern_at, mut name_at) = (0, 0);
     let mut resume: Option<(usize, usize)> = None;
-    while n < name.len() {
-        match pattern.get(p) {
+    while name_at < name.len() {
+        match pattern.get(pattern_at) {
             Some('*') => {
-                resume = Some((p, n));
-                p += 1;
+                resume = Some((pattern_at, name_at));
+                pattern_at += 1;
             }
-            Some(c) if same_letter(*c, name[n]) => {
-                p += 1;
-                n += 1;
+            Some(ch) if same_letter(*ch, name[name_at]) => {
+                pattern_at += 1;
+                name_at += 1;
             }
             _ => {
                 let Some((star, at)) = resume else {
                     return false;
                 };
-                p = star + 1;
-                n = at + 1;
+                pattern_at = star + 1;
+                name_at = at + 1;
                 resume = Some((star, at + 1));
             }
         }
     }
-    pattern[p..].iter().all(|c| *c == '*')
+    pattern[pattern_at..].iter().all(|ch| *ch == '*')
 }
 
 /// Counts one more entry looked at; `false` when there is no room for it.

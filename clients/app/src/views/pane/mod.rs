@@ -53,7 +53,7 @@ pub(super) use widgets::{search_box, Named};
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use agent::turn::detail::{self, Row, Search};
+use agent::turn::detail::{self, DetailRow, Search};
 use agent::turn::Block;
 use gpui_kit::base::InteractiveElementExt as _;
 use gpui_kit::component::input::{InputEvent, InputState};
@@ -68,7 +68,7 @@ use gpui_kit::{
 use super::transcript::DiffBlock;
 use super::SessionView;
 use crate::pictures::Picture;
-use crate::theme::{tokens, Slot, TextSize, Tokens, Type as _};
+use crate::theme::{tokens, TextRole, TextSize, Tokens, Type as _};
 
 /// The pane's width beside the transcript (§7), until the person drags its
 /// edge; the width they leave it at is kept between launches.
@@ -80,7 +80,7 @@ pub const TRANSCRIPT_LEAST: f32 = 360.;
 /// A row of content text: the pane's line height, a `Ui` line (the slot its
 /// content is set in).
 fn row(size: TextSize) -> f32 {
-    Slot::Ui.line_at(size)
+    TextRole::Ui.line_at(size)
 }
 
 /// A tab of the pane. The window keeps the one it was left on.
@@ -97,7 +97,7 @@ pub enum Tab {
 }
 
 /// The step shown, drawn: its lines, and its diff when it is one.
-struct Drawn {
+struct DrawnStep {
     key: StepKey,
     /// Which block it was drawn from (a step that settles is another block).
     block: usize,
@@ -109,7 +109,7 @@ struct Drawn {
     /// `wait` or a `stop` (it opens on the job's command).
     link: Option<agent::turn::job::JobLink>,
     dark: bool,
-    lines: Rc<Vec<Row>>,
+    lines: Rc<Vec<DetailRow>>,
     diff: Option<Rc<DiffBlock>>,
     /// The view of its page it was drawn from, when the page has views.
     tab: Option<agent::turn::trace::PageTab>,
@@ -220,7 +220,7 @@ pub struct Pane {
     filter: Option<Filter>,
     /// What the last key did, when it says so (a copy). `true` for a failure.
     notice: Option<(String, bool)>,
-    drawn: Option<Drawn>,
+    drawn: Option<DrawnStep>,
     /// The Changes tab: its rows, the file chosen, the diffs open, its menu,
     /// question and commit dialog, and the revert or commit with the agent
     /// (see [`actions`]).
@@ -367,12 +367,12 @@ impl Pane {
         let events = cx.subscribe_in(
             &input,
             window,
-            |ws, input, event: &InputEvent, window, cx| match event {
+            |session_view, input, event: &InputEvent, window, cx| match event {
                 InputEvent::Change => {
                     let query = input.read(cx).value().to_string();
-                    ws.pane.search_for(query, cx);
+                    session_view.pane.search_for(query, cx);
                 }
-                InputEvent::PressEnter { .. } => ws.pane.next_match(cx),
+                InputEvent::PressEnter { .. } => session_view.pane.next_match(cx),
                 _ => {
                     let _ = window;
                 }
@@ -424,15 +424,19 @@ impl Pane {
             return;
         }
         let input = cx.new(|cx| InputState::new(window, cx).placeholder("Filter files"));
-        let events = cx.subscribe_in(&input, window, |ws, input, event: &InputEvent, _, cx| {
-            if let InputEvent::Change = event {
-                let query = input.read(cx).value().to_string();
-                if let Some(filter) = ws.pane.filter.as_mut() {
-                    filter.query = query;
+        let events = cx.subscribe_in(
+            &input,
+            window,
+            |session_view, input, event: &InputEvent, _, cx| {
+                if let InputEvent::Change = event {
+                    let query = input.read(cx).value().to_string();
+                    if let Some(filter) = session_view.pane.filter.as_mut() {
+                        filter.query = query;
+                    }
+                    cx.notify();
                 }
-                cx.notify();
-            }
-        });
+            },
+        );
         self.filter = Some(Filter {
             input,
             query: String::new(),
@@ -475,7 +479,7 @@ impl Pane {
         let Some(find) = self.find.as_mut() else {
             return;
         };
-        find.search.query = agent::field::Field::new(query);
+        find.search.query = agent::field::TextField::new(query);
         let found =
             detail::occurrences(rows.iter().map(|row| row.text.as_str()), &find.search.query);
         self.reveal = find.search.seek(&found, 0);
@@ -501,7 +505,7 @@ impl Pane {
     }
 
     /// The lines of the step shown, for the search to look in.
-    fn shown_lines(&self) -> Rc<Vec<Row>> {
+    fn shown_lines(&self) -> Rc<Vec<DetailRow>> {
         self.drawn
             .as_ref()
             .map(|drawn| drawn.lines.clone())
@@ -633,8 +637,8 @@ impl SessionView {
     /// the Trace view's plane while the Trace view is shown and the plane has
     /// read the conversation as it is now, the revision and the tick.
     fn page_reads(&mut self) -> (&mut page::PageReads, page::PageSource<'_>) {
-        let plane =
-            (self.view() == super::View::Trace && self.trace.is_current()).then_some(&self.trace);
+        let plane = (self.view() == super::CentreColumn::Trace && self.trace.is_current())
+            .then_some(&self.trace);
         let source = page::PageSource::new(
             &self.conversation,
             plane,
@@ -756,7 +760,7 @@ impl SessionView {
     /// the keys).
     pub fn close_pane(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.close_pane_keeping_focus(cx);
-        if self.view() == super::View::Trace && self.trace_has_keys_to_take() {
+        if self.view() == super::CentreColumn::Trace && self.trace_has_keys_to_take() {
             self.trace_takes_keys(window, cx);
             return;
         }
@@ -893,7 +897,7 @@ impl SessionView {
     /// The rows of the step or page shown, or of the view of its page shown:
     /// what the search looks in and `y` copies.
     #[must_use]
-    pub fn pane_lines(&self) -> Rc<Vec<Row>> {
+    pub fn pane_lines(&self) -> Rc<Vec<DetailRow>> {
         self.pane.shown_lines()
     }
 
@@ -1011,81 +1015,83 @@ impl SessionView {
 }
 
 /// The pane, drawn: `beside` the transcript at 480 px, or in its place.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn render(
-    ws: &mut SessionView,
+    session_view: &mut SessionView,
     window: &mut Window,
     cx: &mut Context<SessionView>,
     beside: bool,
 ) -> impl IntoElement {
-    super::transcript::keep_current(ws, cx);
-    let t = *tokens(cx);
-    let running = ws.conversation.running_calls();
-    let tick = ws.ticker().tick();
-    let on_steps = ws.pane.tab == Tab::Steps;
-    let step_count = ws.walk().len();
-    let change_count = ws.pane.changes.rows().len();
+    super::transcript::keep_current(session_view, cx);
+    let tokens = *tokens(cx);
+    let running = session_view.conversation.running_calls();
+    let tick = session_view.ticker().tick();
+    let on_steps = session_view.pane.tab == Tab::Steps;
+    let step_count = session_view.walk().len();
+    let change_count = session_view.pane.changes.rows().len();
 
-    let body: AnyElement = if let Some(shown) = ws.pane.picture.clone().filter(|_| on_steps) {
-        picture::tab(ws, &shown, &t, cx)
-    } else if ws.pane.tab == Tab::Terminal {
-        terminal::tab(ws.pane.terminal.as_ref())
-    } else if ws.pane.tab == Tab::Files {
-        file::tab(ws, window, &t, cx)
-    } else if on_steps {
-        steps::tab(ws, &running, tick, &t, window, cx)
-    } else {
-        changes::tab(ws, window, &t, cx)
-    };
-    if on_steps && !ws.pane.opened() {
-        ws.pane.ensure_find(window, cx);
-    } else if ws.pane.tab == Tab::Changes {
-        ws.pane.ensure_filter(window, cx);
-    } else if !ws.pane.files.is_empty() {
-        ws.ensure_file_find(window, cx);
+    let body: AnyElement =
+        if let Some(shown) = session_view.pane.picture.clone().filter(|_| on_steps) {
+            picture::tab(session_view, &shown, &tokens, cx)
+        } else if session_view.pane.tab == Tab::Terminal {
+            terminal::tab(session_view.pane.terminal.as_ref())
+        } else if session_view.pane.tab == Tab::Files {
+            file::tab(session_view, window, &tokens, cx)
+        } else if on_steps {
+            steps::tab(session_view, &running, tick, &tokens, window, cx)
+        } else {
+            changes::tab(session_view, window, &tokens, cx)
+        };
+    if on_steps && !session_view.pane.opened() {
+        session_view.pane.ensure_find(window, cx);
+    } else if session_view.pane.tab == Tab::Changes {
+        session_view.pane.ensure_filter(window, cx);
+    } else if !session_view.pane.files.is_empty() {
+        session_view.ensure_file_find(window, cx);
     }
     // The stops before and after the step shown, for the toolbar's previous
     // and next: the walk is read here, before the toolbar draws.
-    let around = ws
+    let around = session_view
         .pane
         .shown
         .clone()
-        .filter(|_| ws.pane.tab == Tab::Steps && ws.pane.picture.is_none())
+        .filter(|_| session_view.pane.tab == Tab::Steps && session_view.pane.picture.is_none())
         .map(|shown| {
-            let (before, after) = ws.neighbours(&shown);
+            let (before, after) = session_view.neighbours(&shown);
             (before.is_some(), after.is_some())
         });
-    let toolbar = tabs::toolbar(ws, around, &t, cx);
+    let toolbar = tabs::toolbar(session_view, around, &tokens, cx);
 
     v_flex()
         .id("pane")
         .test_support()
         .key_context("Pane")
-        .track_focus(&ws.pane.focus)
-        .on_key_down(cx.listener(|ws, event: &KeyDownEvent, window, cx| {
-            ws.pane_key(event, window, cx);
-        }))
+        .track_focus(&session_view.pane.focus)
+        .on_key_down(
+            cx.listener(|session_view, event: &KeyDownEvent, window, cx| {
+                session_view.pane_key(event, window, cx);
+            }),
+        )
         // A press anywhere in it gives it the keyboard.
         .on_mouse_down(
             MouseButton::Left,
-            cx.listener(|ws, _, window, cx| {
-                if ws.pane.changes.commit().is_none() {
-                    window.focus(&ws.pane.focus, cx);
+            cx.listener(|session_view, _, window, cx| {
+                if session_view.pane.changes.commit().is_none() {
+                    window.focus(&session_view.pane.focus, cx);
                 }
             }),
         )
         .relative()
         .when(beside, |pane| {
             pane.w(px(
-                ws.pane_shown_width(window.viewport_size().width.as_f32())
+                session_view.pane_shown_width(window.viewport_size().width.as_f32())
             ))
             .flex_none()
         })
         .when(!beside, |pane| pane.flex_1().min_w_0())
         .h_full()
-        .bg(t.sunk)
-        .when(beside, |pane| pane.border_l_1().border_color(t.line))
-        .slot(Slot::Ui, &t)
+        .bg(tokens.sunk)
+        .when(beside, |pane| pane.border_l_1().border_color(tokens.line))
+        .slot(TextRole::Ui, &tokens)
         .children(beside.then(|| {
             // The edge: held and dragged, it sets the pane's width; a double
             // click puts it back to its own, as the sidebar's edge does.
@@ -1099,20 +1105,22 @@ pub(super) fn render(
                 .cursor_col_resize()
                 .on_mouse_down(
                     MouseButton::Left,
-                    cx.listener(|ws, _, _, cx| {
-                        ws.pane.edge.hold();
+                    cx.listener(|session_view, _, _, cx| {
+                        session_view.pane.edge.hold();
                         cx.stop_propagation();
                     }),
                 )
-                .on_double_click(cx.listener(|ws, _, _, cx| ws.set_pane_width(WIDTH, cx)))
+                .on_double_click(
+                    cx.listener(|session_view, _, _, cx| session_view.set_pane_width(WIDTH, cx)),
+                )
                 // After `on_double_click`, which is implemented for `Stateful` only.
                 .test_support()
         }))
         .child(tabs::tabs(
-            ws.pane.tab,
-            [step_count, change_count, ws.pane.files.len()],
-            ws.pane_room(window) - if beside { 1. } else { 0. },
-            &t,
+            session_view.pane.tab,
+            [step_count, change_count, session_view.pane.files.len()],
+            session_view.pane_room(window) - if beside { 1. } else { 0. },
+            &tokens,
             window,
             cx,
         ))
@@ -1121,14 +1129,13 @@ pub(super) fn render(
 }
 
 /// A line of muted words in the pane's body: an empty tab says why.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(super) fn empty(words: impl Into<SharedString>, t: &Tokens) -> AnyElement {
+pub(super) fn empty(words: impl Into<SharedString>, tokens: &Tokens) -> AnyElement {
     div()
         .id("pane-empty")
         .test_support()
         .px(px(16.))
         .py(px(16.))
-        .text_color(t.muted)
+        .text_color(tokens.muted)
         .child(words.into())
         .into_any_element()
 }

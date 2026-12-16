@@ -429,7 +429,6 @@ const ROWS_WALK: capabilities_core::workspace_fs::WalkOptions =
 /// main languages (`folder: Rust 90%, TOML 10%`), or `None` when it has none.
 /// The map keeps the root's alone and its full budget; the rows are how the
 /// model learns the others are there and what is in them.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn other_folders(workspace: &[std::path::PathBuf]) -> Option<String> {
     let rows: Vec<String> = workspace
         .iter()
@@ -447,7 +446,7 @@ fn other_folders(workspace: &[std::path::PathBuf]) -> Option<String> {
                 data.languages
                     .iter()
                     .take(3)
-                    .map(|l| format!("{} {}%", l.language, l.percent))
+                    .map(|stat| format!("{} {}%", stat.language, stat.percent))
                     .collect::<Vec<_>>()
                     .join(", ")
             })
@@ -460,7 +459,6 @@ fn other_folders(workspace: &[std::path::PathBuf]) -> Option<String> {
 }
 
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn run_repo_map(
     workspace: &[std::path::PathBuf],
     path_arg: Option<&str>,
@@ -468,8 +466,8 @@ pub fn run_repo_map(
     limit_per_pattern: Option<usize>,
 ) -> ToolResponse<RepoMapData> {
     let root = match crate::tools::resolve_path_in(workspace, path_arg) {
-        Ok(r) => r,
-        Err(e) => return ToolResponse::error("repo_map path error", e),
+        Ok(root) => root,
+        Err(error) => return ToolResponse::error("repo_map path error", error),
     };
     let limit = limit_per_pattern.unwrap_or(DEFAULT_LIMIT_PER_PATTERN);
 
@@ -523,13 +521,13 @@ pub fn run_repo_map(
         .collect();
 
     let query_refs: Vec<&Query> = all_queries.iter().collect();
-    let opts = SearchOptions {
+    let options = SearchOptions {
         text_budget: 64,
         limit: Some(limit),
         ..SearchOptions::default()
     };
 
-    let outcomes = search_all(&query_refs, &root, &opts);
+    let outcomes = search_all(&query_refs, &root, &options);
     // A pattern that filled its per-pattern limit may have dropped symbols:
     // the map is then partial, and the call says so.
     let capped = outcomes.iter().any(|outcome| outcome.hits.len() >= limit);
@@ -554,7 +552,7 @@ pub fn run_repo_map(
         .map(|(file, symbols)| FileSymbols { file, symbols })
         .collect();
 
-    let total_symbols: usize = files.iter().map(|f| f.symbols.len()).sum();
+    let total_symbols: usize = files.iter().map(|file| file.symbols.len()).sum();
     let file_count = files.len();
     let paths = ResultPaths::new(workspace, &root);
     let fitted = fit_to_budget(&files, &paths);

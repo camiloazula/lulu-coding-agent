@@ -13,12 +13,12 @@ use std::time::Duration;
 
 use gpui_kit::{App, Context, Window};
 
-use agent::question::Choice;
+use agent::question::ApprovalChoice;
 
 use super::{Glance, Shell};
-use crate::directory::{self, State};
+use crate::directory::{self, SessionActivity};
 use crate::glint;
-use crate::notify::{self, Action, Kind, Notice, Poster};
+use crate::notify::{self, Action, NoticeReason, Notification, Poster};
 
 /// How long a finished turn's card stays up.
 const FINISHED_FOR: Duration = Duration::from_secs(8);
@@ -30,7 +30,7 @@ const GLINT_REST: usize = 40;
 
 /// A card in the window announcing a session that is not in front.
 pub(in crate::views) struct Toast {
-    pub notice: Notice,
+    pub notice: Notification,
 }
 
 /// What the window has announced of the sessions not in front: the cards in
@@ -39,7 +39,7 @@ pub(in crate::views) struct Toast {
 pub struct Announcements {
     poster: Box<dyn Poster>,
     /// System notifications up, by tag.
-    posted: HashMap<String, Notice>,
+    posted: HashMap<String, Notification>,
     toasts: Vec<Toast>,
     /// The window is in front.
     active: bool,
@@ -58,7 +58,7 @@ impl Announcements {
 
     /// The cards announcing sessions that are not in front.
     #[must_use]
-    pub fn announced(&self) -> Vec<&Notice> {
+    pub fn announced(&self) -> Vec<&Notification> {
         self.toasts.iter().map(|toast| &toast.notice).collect()
     }
 
@@ -93,7 +93,12 @@ impl Announcements {
 
     /// Show a notice where it can be seen: a card in the window while the
     /// window is in front, else the system's; with a chime when `sounding`.
-    pub(super) fn announce(&mut self, notice: Notice, sounding: bool, cx: &mut Context<Shell>) {
+    pub(super) fn announce(
+        &mut self,
+        notice: Notification,
+        sounding: bool,
+        cx: &mut Context<Shell>,
+    ) {
         if sounding {
             self.poster.chime();
         }
@@ -106,16 +111,17 @@ impl Announcements {
     }
 
     /// A card in the window for `notice`; a finished turn's goes by itself.
-    pub(super) fn show_card(&mut self, notice: Notice, cx: &mut Context<Shell>) {
+    pub(super) fn show_card(&mut self, notice: Notification, cx: &mut Context<Shell>) {
         let tag = notice.tag();
         self.toasts.retain(|toast| toast.notice.tag() != tag);
-        if notice.kind == Kind::Finished {
+        if notice.kind == NoticeReason::Finished {
             let key = notice.session;
             cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(FINISHED_FOR).await;
                 let _ = this.update(cx, |shell, cx| {
                     shell.announcements.toasts.retain(|toast| {
-                        !(toast.notice.session == key && toast.notice.kind == Kind::Finished)
+                        !(toast.notice.session == key
+                            && toast.notice.kind == NoticeReason::Finished)
                     });
                     cx.notify();
                 });
@@ -125,7 +131,7 @@ impl Announcements {
         self.toasts.push(Toast { notice });
     }
 
-    fn post(&mut self, notice: &Notice, cx: &mut App) {
+    fn post(&mut self, notice: &Notification, cx: &mut App) {
         self.poster.post(notice, cx);
         self.posted.insert(notice.tag(), notice.clone());
     }
@@ -136,7 +142,7 @@ impl Announcements {
     }
 
     /// The question, or the turn, a notice was about is over: take it back.
-    pub(super) fn take_back(&mut self, key: u64, kind: Kind, cx: &mut App) {
+    pub(super) fn take_back(&mut self, key: u64, kind: NoticeReason, cx: &mut App) {
         let tag = notify::tag(key, kind);
         self.toasts.retain(|toast| toast.notice.tag() != tag);
         if self.posted.remove(&tag).is_some() {
@@ -175,8 +181,8 @@ impl Announcements {
     /// The window came to the front: what was posted to the system while it
     /// was behind is taken back, and those of it `unseen` says are cards in
     /// the window now.
-    fn bring_in(&mut self, cx: &mut Context<Shell>, unseen: impl Fn(&Notice, &App) -> bool) {
-        let up: Vec<(String, Notice)> = self.posted.drain().collect();
+    fn bring_in(&mut self, cx: &mut Context<Shell>, unseen: impl Fn(&Notification, &App) -> bool) {
+        let up: Vec<(String, Notification)> = self.posted.drain().collect();
         for (tag, notice) in up {
             self.poster.dismiss(&tag, cx);
             if unseen(&notice, cx) {
@@ -188,10 +194,10 @@ impl Announcements {
     /// The window went behind: a card in a window nobody sees is posted to
     /// the system.
     fn post_cards(&mut self, cx: &mut App) {
-        let cards: Vec<Notice> = self
+        let cards: Vec<Notification> = self
             .toasts
             .iter()
-            .filter(|toast| matches!(toast.notice.kind, Kind::Question { .. }))
+            .filter(|toast| matches!(toast.notice.kind, NoticeReason::Question { .. }))
             .map(|toast| toast.notice.clone())
             .collect();
         self.toasts.clear();
@@ -219,7 +225,7 @@ impl Shell {
                 cx.notify();
             }
         }
-        let now = Glance::of(self.sessions.open[at].ws.read(cx));
+        let now = Glance::of(self.sessions.open[at].session_view.read(cx));
         let before = std::mem::replace(&mut self.sessions.open[at].last, now.clone());
         if now == before {
             return;
@@ -234,14 +240,14 @@ impl Shell {
             self.refresh_groups(cx);
         }
         // A turn began or ended: the folder it works in may have changed.
-        if (now.state == State::Running) != (before.state == State::Running) {
+        if (now.state == SessionActivity::Running) != (before.state == SessionActivity::Running) {
             self.refresh_git_of_open_session(at, cx);
         }
         if now.id != before.id {
             // The agent's session, for a config handed to it from Settings.
             if let (Some(id), Some(link), Some(_)) = (
                 &now.id,
-                self.sessions.open[at].ws.read(cx).link(),
+                self.sessions.open[at].session_view.read(cx).link(),
                 &self.env,
             ) {
                 link.saver.set_agent_session(&link.op_tx, id);
@@ -252,7 +258,7 @@ impl Shell {
             // The question this session asked is over, or a new one is.
             if let Some(old) = before.question {
                 self.announcements
-                    .take_back(key, Kind::Question { approval_id: old }, cx);
+                    .take_back(key, NoticeReason::Question { approval_id: old }, cx);
             }
             if let Some(approval_id) = now.question {
                 if !seen {
@@ -260,9 +266,9 @@ impl Shell {
                 }
             }
         }
-        if before.state == State::Running
-            && now.state != State::Running
-            && now.state != State::Waiting
+        if before.state == SessionActivity::Running
+            && now.state != SessionActivity::Running
+            && now.state != SessionActivity::Waiting
             && !seen
         {
             self.finished(at, cx);
@@ -276,12 +282,16 @@ impl Shell {
     /// its letters, none otherwise (no turn, a question waiting, the light at
     /// rest, a held clock).
     fn glow_of(&self, at: usize, cx: &App) -> Option<usize> {
-        let ws = self.sessions.open[at].ws.read(cx);
-        if ws.state() != State::Running {
+        let session_view = self.sessions.open[at].session_view.read(cx);
+        if session_view.state() != SessionActivity::Running {
             return None;
         }
         let letters = self.sessions.title_of(at, &self.lists, cx).chars().count();
-        let head = glint::head(u64::from(ws.ticker().light()?), letters, GLINT_REST);
+        let head = glint::head(
+            u64::from(session_view.ticker().light()?),
+            letters,
+            GLINT_REST,
+        );
         glint::on_text(head, letters).then_some(head)
     }
 
@@ -313,14 +323,14 @@ impl Shell {
 
     /// The workspace and the session's name, for a notice's title.
     fn name_of(&self, at: usize, cx: &App) -> String {
-        let ws = self.sessions.open[at].ws.read(cx);
+        let session_view = self.sessions.open[at].session_view.read(cx);
         // The workspace's name, also for a session in one of its worktrees.
         let folder = self
             .lists
             .groups
             .get(self.sessions.open[at].group)
             .map_or_else(String::new, |group| group.name.clone());
-        let name = ws
+        let name = session_view
             .current
             .as_deref()
             .and_then(|id| {
@@ -331,7 +341,7 @@ impl Shell {
                     .find(|row| row.id == id)
                     .map(|row| row.title.clone())
             })
-            .unwrap_or_else(|| ws.title());
+            .unwrap_or_else(|| session_view.title());
         format!("{folder} · {name}")
     }
 
@@ -341,7 +351,7 @@ impl Shell {
             return;
         }
         let Some(prompt) = self.sessions.open[at]
-            .ws
+            .session_view
             .read(cx)
             .conversation
             .question
@@ -349,9 +359,9 @@ impl Shell {
         else {
             return;
         };
-        let notice = Notice {
+        let notice = Notification {
             session: self.sessions.open[at].key,
-            kind: Kind::Question { approval_id },
+            kind: NoticeReason::Question { approval_id },
             title: self.name_of(at, cx),
             body: notify::asks(&prompt),
         };
@@ -364,9 +374,9 @@ impl Shell {
         if !self.notifying() {
             return;
         }
-        let ws = self.sessions.open[at].ws.read(cx);
-        let stopped = ws.state() == State::Stopped;
-        let body = ws
+        let session_view = self.sessions.open[at].session_view.read(cx);
+        let stopped = session_view.state() == SessionActivity::Stopped;
+        let body = session_view
             .conversation
             .turns()
             .last()
@@ -379,9 +389,9 @@ impl Shell {
                     "The turn finished.".to_string()
                 }
             });
-        let notice = Notice {
+        let notice = Notification {
             session: self.sessions.open[at].key,
-            kind: Kind::Finished,
+            kind: NoticeReason::Finished,
             title: self.name_of(at, cx),
             body,
         };
@@ -392,7 +402,6 @@ impl Shell {
     /// Announce every question that waits in a session nobody is looking at
     /// and has no notice yet: one asked while its session was in front and
     /// then left, or while the window was behind.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn announce_waiting(&mut self, cx: &mut Context<Self>) {
         let waiting: Vec<(usize, u64)> = self
             .sessions
@@ -401,17 +410,17 @@ impl Shell {
             .enumerate()
             .filter(|(at, _)| !(*at == self.sessions.front_index() && self.window_in_front()))
             .filter_map(|(at, slot)| {
-                slot.ws
+                slot.session_view
                     .read(cx)
                     .conversation
                     .question
                     .as_ref()
-                    .map(|q| (at, q.approval_id))
+                    .map(|question| (at, question.approval_id))
             })
             .filter(|(at, approval_id)| {
                 let tag = notify::tag(
                     self.sessions.open[*at].key,
-                    Kind::Question {
+                    NoticeReason::Question {
                         approval_id: *approval_id,
                     },
                 );
@@ -424,7 +433,6 @@ impl Shell {
     }
 
     /// The window came to the front, or went behind.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn activation(&mut self, active: bool, cx: &mut Context<Self>) {
         if !self.announcements.set_active(active) {
             return;
@@ -441,12 +449,13 @@ impl Shell {
             // turns that finished and were not looked at.
             let (open, front) = (&self.sessions.open, self.sessions.front_index());
             self.announcements.bring_in(cx, |notice, cx| {
-                notice.kind == Kind::Finished
+                notice.kind == NoticeReason::Finished
                     && open
                         .iter()
                         .position(|slot| slot.key == notice.session)
                         .is_some_and(|at| {
-                            at != front && open[at].ws.read(cx).state() == State::Done
+                            at != front
+                                && open[at].session_view.read(cx).state() == SessionActivity::Done
                         })
             });
             let front_key = self.sessions.in_front().map(|slot| slot.key);
@@ -457,12 +466,12 @@ impl Shell {
                 .enumerate()
                 .filter(|(_, slot)| Some(slot.key) != front_key)
                 .filter_map(|(at, slot)| {
-                    slot.ws
+                    slot.session_view
                         .read(cx)
                         .conversation
                         .question
                         .as_ref()
-                        .map(|q| (at, q.approval_id))
+                        .map(|question| (at, question.approval_id))
                 })
                 .collect();
             for (at, approval_id) in waiting {
@@ -486,11 +495,10 @@ impl Shell {
     /// The person pressed `action` on a notice about `session`. Allow once
     /// and Deny answer the question it was about, and only if that question
     /// still waits; Open switches to the session.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn respond(
         &mut self,
         session: u64,
-        kind: Kind,
+        kind: NoticeReason,
         action: Action,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -503,26 +511,28 @@ impl Shell {
                 self.announcements.take_back(session, kind, cx);
                 self.switch_to(at, window, cx);
             }
-            (Action::AllowOnce | Action::Deny, Kind::Question { approval_id }) => {
+            (Action::AllowOnce | Action::Deny, NoticeReason::Question { approval_id }) => {
                 let choice = if action == Action::Deny {
-                    Choice::Deny
+                    ApprovalChoice::Deny
                 } else {
-                    Choice::AllowOnce
+                    ApprovalChoice::AllowOnce
                 };
-                let ws = self.sessions.open[at].ws.clone();
-                let waits = ws
+                let session_view = self.sessions.open[at].session_view.clone();
+                let waits = session_view
                     .read(cx)
                     .conversation
                     .question
                     .as_ref()
-                    .is_some_and(|q| q.approval_id == approval_id);
+                    .is_some_and(|question| question.approval_id == approval_id);
                 if waits {
-                    ws.update(cx, |ws, cx| ws.answer_question_from_afar(choice, cx));
+                    session_view.update(cx, |session_view, cx| {
+                        session_view.answer_question_from_afar(choice, cx);
+                    });
                 }
                 self.announcements.take_back(session, kind, cx);
             }
             // A finished turn has nothing to allow.
-            (Action::AllowOnce | Action::Deny, Kind::Finished) => {}
+            (Action::AllowOnce | Action::Deny, NoticeReason::Finished) => {}
         }
         cx.notify();
     }

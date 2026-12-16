@@ -10,8 +10,9 @@ use super::*;
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(crate) fn the_zoom_steps_fits_and_follows(mut cx: HeadlessAppContext) {
     cx.update(lulu_app::keymap::bind);
-    let (handle, ws) = shapes_session(&mut cx, 1440.);
-    let zoom = |cx: &mut HeadlessAppContext| cx.update(|cx| ws.read(cx).trace_state().zoom());
+    let (handle, session_view) = shapes_session(&mut cx, 1440.);
+    let zoom =
+        |cx: &mut HeadlessAppContext| cx.update(|cx| session_view.read(cx).trace_state().zoom());
     // The control, inert at its ends.
     click(&mut cx, handle, "trace-zoom-in");
     assert_eq!(zoom(&mut cx), Zoom::Near, "inert at Near");
@@ -124,7 +125,7 @@ pub(crate) fn the_zoom_steps_fits_and_follows(mut cx: HeadlessAppContext) {
     // A long session: the timeline goes to the first turn, and a running
     // turn's Follow chip brings the newest back.
     let mut cx2 = cx;
-    let (handle, ws) = sessions_of(
+    let (handle, session_view) = sessions_of(
         &mut cx2,
         vec![
             ("explain the turn reducer", short_turn()),
@@ -142,10 +143,10 @@ pub(crate) fn the_zoom_steps_fits_and_follows(mut cx: HeadlessAppContext) {
         frame.top() >= plane.top() && frame.top() < plane.bottom(),
         "the top"
     );
-    cx2.update(|cx| assert!(!ws.read(cx).trace_state().is_following()));
+    cx2.update(|cx| assert!(!session_view.read(cx).trace_state().is_following()));
     assert!(has(&mut cx2, handle, "trace-follow"));
     click(&mut cx2, handle, "trace-follow");
-    cx2.update(|cx| assert!(ws.read(cx).trace_state().is_following()));
+    cx2.update(|cx| assert!(session_view.read(cx).trace_state().is_following()));
     assert!(!has(&mut cx2, handle, "trace-follow"), "it follows");
     let last = bounds_of(&mut cx2, handle, ("trace-frame", 4usize));
     let plane = bounds_of(&mut cx2, handle, "trace-plane");
@@ -159,17 +160,21 @@ pub(crate) fn the_zoom_steps_fits_and_follows(mut cx: HeadlessAppContext) {
 /// width where the strip is tight its parts are icons alone.
 pub(crate) fn the_switch_and_its_key_change_the_view(mut cx: HeadlessAppContext) {
     cx.update(lulu_app::keymap::bind);
-    let (handle, ws) = {
-        let mut ws = None;
-        let handle = open(&mut cx, 1440., repo(), &mut ws);
-        (handle, ws.unwrap())
+    let (handle, session_view) = {
+        let mut session_view = None;
+        let handle = open(&mut cx, 1440., repo(), &mut session_view);
+        (handle, session_view.unwrap())
     };
-    cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn("explain the turn reducer", cx)));
-    play(&mut cx, handle, &ws, short_turn());
+    cx.update(|cx| {
+        session_view.update(cx, |session_view, cx| {
+            session_view.begin_turn("explain the turn reducer", cx);
+        });
+    });
+    play(&mut cx, handle, &session_view, short_turn());
     render(&mut cx, handle);
     assert_eq!(
-        cx.update(|cx| ws.read(cx).view()),
-        View::Chat,
+        cx.update(|cx| session_view.read(cx).view()),
+        CentreColumn::Chat,
         "it starts on the chat"
     );
     let wide = bounds_of(&mut cx, handle, "view-trace").size.width.as_f32();
@@ -178,7 +183,10 @@ pub(crate) fn the_switch_and_its_key_change_the_view(mut cx: HeadlessAppContext)
     })
     .unwrap();
     render(&mut cx, handle);
-    assert_eq!(cx.update(|cx| ws.read(cx).view()), View::Trace);
+    assert_eq!(
+        cx.update(|cx| session_view.read(cx).view()),
+        CentreColumn::Trace
+    );
     assert!(has(&mut cx, handle, "trace-plane"));
     cx.update_window(handle.into(), |_, window, cx| {
         window.press("cmd-shift-t", cx);
@@ -186,8 +194,8 @@ pub(crate) fn the_switch_and_its_key_change_the_view(mut cx: HeadlessAppContext)
     .unwrap();
     render(&mut cx, handle);
     assert_eq!(
-        cx.update(|cx| ws.read(cx).view()),
-        View::Chat,
+        cx.update(|cx| session_view.read(cx).view()),
+        CentreColumn::Chat,
         "the key toggles"
     );
     assert!(has(&mut cx, handle, "transcript"));
@@ -196,14 +204,20 @@ pub(crate) fn the_switch_and_its_key_change_the_view(mut cx: HeadlessAppContext)
     })
     .unwrap();
     render(&mut cx, handle);
-    assert_eq!(cx.update(|cx| ws.read(cx).view()), View::Trace);
+    assert_eq!(
+        cx.update(|cx| session_view.read(cx).view()),
+        CentreColumn::Trace
+    );
     // A cleared conversation is back on the chat.
     cx.update(|cx| {
-        ws.update(cx, |ws, cx| {
-            ws.apply_events(vec![AgentEvent::SessionCleared], cx);
+        session_view.update(cx, |session_view, cx| {
+            session_view.apply_events(vec![AgentEvent::SessionCleared], cx);
         });
     });
-    assert_eq!(cx.update(|cx| ws.read(cx).view()), View::Chat);
+    assert_eq!(
+        cx.update(|cx| session_view.read(cx).view()),
+        CentreColumn::Chat
+    );
 
     // A narrow window: the same icon buttons, as wide as at full width.
     let mut narrow = None;
@@ -226,17 +240,17 @@ pub(crate) fn the_switch_and_its_key_change_the_view(mut cx: HeadlessAppContext)
 /// and stops it following.
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(crate) fn a_click_chooses_and_opens_and_the_ground_pans(mut cx: HeadlessAppContext) {
-    let (handle, ws) = fan_sized(&mut cx, 1440., 1080.);
-    let run = node_of(&mut cx, &ws, call("c"));
+    let (handle, session_view) = fan_sized(&mut cx, 1440., 1080.);
+    let run = node_of(&mut cx, &session_view, call("c"));
     cx.update_window(handle.into(), |_, window, cx| window.click(card(run), cx))
         .unwrap();
     render(&mut cx, handle);
     cx.update(|cx| {
-        let ws = ws.read(cx);
-        assert_eq!(ws.trace_state().chosen(), Some(run));
-        assert!(ws.pane_open(), "the pane opens on its step");
-        assert_eq!(ws.pane_step(), Some(call_key(0, "c")));
-        assert_eq!(ws.view(), View::Trace, "beside the plane");
+        let session_view = session_view.read(cx);
+        assert_eq!(session_view.trace_state().chosen(), Some(run));
+        assert!(session_view.pane_open(), "the pane opens on its step");
+        assert_eq!(session_view.pane_step(), Some(call_key(0, "c")));
+        assert_eq!(session_view.view(), CentreColumn::Trace, "beside the plane");
     });
     // The second click of a double click at full width is nothing: the
     // plane narrowed under it, and the run chosen stayed where it was.
@@ -251,38 +265,46 @@ pub(crate) fn a_click_chooses_and_opens_and_the_ground_pans(mut cx: HeadlessAppC
         (after.x - at.x).abs() < px(1.) && (after.y - at.y).abs() < px(1.),
         "the chosen card did not move: {at:?} to {after:?}"
     );
-    cx.update(|cx| assert_eq!(ws.read(cx).trace_state().chosen(), Some(run)));
+    cx.update(|cx| assert_eq!(session_view.read(cx).trace_state().chosen(), Some(run)));
     // The request has no step: chosen, and the pane shows its page.
     let model = node_of(
         &mut cx,
-        &ws,
+        &session_view,
         |node| matches!(&node.kind, NodeKind::Request(facts) if facts.n == 2),
     );
     cx.update_window(handle.into(), |_, window, cx| window.click(card(model), cx))
         .unwrap();
     render(&mut cx, handle);
-    cx.update(|cx| assert_eq!(ws.read(cx).trace_state().chosen(), Some(model)));
+    cx.update(|cx| assert_eq!(session_view.read(cx).trace_state().chosen(), Some(model)));
     cx.update(|cx| {
         assert_eq!(
-            ws.read(cx).pane_step(),
+            session_view.read(cx).pane_step(),
             Some(StepKey::Node { turn: 0, id: model })
         );
     });
     // `esc` on the plane closes the pane, which gives the plane its width
     // back.
     press_key(&mut cx, handle, "escape");
-    cx.update(|cx| assert!(!ws.read(cx).pane_open()));
+    cx.update(|cx| assert!(!session_view.read(cx).pane_open()));
 
     // The ground: a click clears the choice; a drag moves the plane.
     let plane = bounds_of(&mut cx, handle, "trace-plane");
     let ground = gpui_kit::point(plane.left() + px(12.), plane.bottom() - px(12.));
-    let before = cx.update(|cx| ws.read(cx).trace_state().pan()).unwrap();
+    let before = cx
+        .update(|cx| session_view.read(cx).trace_state().pan())
+        .unwrap();
     cx.update_window(handle.into(), |_, window, cx| {
         window.drag(ground, ground, cx);
     })
     .unwrap();
     render(&mut cx, handle);
-    cx.update(|cx| assert_eq!(ws.read(cx).trace_state().chosen(), None, "cleared"));
+    cx.update(|cx| {
+        assert_eq!(
+            session_view.read(cx).trace_state().chosen(),
+            None,
+            "cleared"
+        );
+    });
     cx.update_window(handle.into(), |_, window, cx| {
         window.drag(
             ground,
@@ -293,7 +315,7 @@ pub(crate) fn a_click_chooses_and_opens_and_the_ground_pans(mut cx: HeadlessAppC
     .unwrap();
     render(&mut cx, handle);
     cx.update(|cx| {
-        let state = ws.read(cx).trace_state();
+        let state = session_view.read(cx).trace_state();
         let after = state.pan().unwrap();
         assert!(
             (after.x - before.x - 40.).abs() < 1. && (after.y - before.y + 60.).abs() < 1.,
@@ -303,7 +325,9 @@ pub(crate) fn a_click_chooses_and_opens_and_the_ground_pans(mut cx: HeadlessAppC
     });
     // A press on a card that moves pans the plane too, and chooses nothing.
     let model_at = bounds_of(&mut cx, handle, card(model)).center();
-    let pan = cx.update(|cx| ws.read(cx).trace_state().pan()).unwrap();
+    let pan = cx
+        .update(|cx| session_view.read(cx).trace_state().pan())
+        .unwrap();
     cx.update_window(handle.into(), |_, window, cx| {
         window.drag(
             model_at,
@@ -314,14 +338,16 @@ pub(crate) fn a_click_chooses_and_opens_and_the_ground_pans(mut cx: HeadlessAppC
     .unwrap();
     render(&mut cx, handle);
     cx.update(|cx| {
-        let state = ws.read(cx).trace_state();
+        let state = session_view.read(cx).trace_state();
         let moved = state.pan().unwrap();
         assert!((moved.y - pan.y + 50.).abs() < 1., "{pan:?} to {moved:?}");
         assert_eq!(state.chosen(), None, "a pan, not a click");
     });
     // The wheel pans, a real wheel event; one that moves nothing (the end of
     // a trackpad's gesture) is no pan.
-    let pan = cx.update(|cx| ws.read(cx).trace_state().pan()).unwrap();
+    let pan = cx
+        .update(|cx| session_view.read(cx).trace_state().pan())
+        .unwrap();
     cx.update_window(handle.into(), |_, window, cx| {
         window.scroll(
             "trace-plane",
@@ -331,12 +357,14 @@ pub(crate) fn a_click_chooses_and_opens_and_the_ground_pans(mut cx: HeadlessAppC
     })
     .unwrap();
     render(&mut cx, handle);
-    let wheeled = cx.update(|cx| ws.read(cx).trace_state().pan()).unwrap();
+    let wheeled = cx
+        .update(|cx| session_view.read(cx).trace_state().pan())
+        .unwrap();
     assert!(
         (wheeled.y - pan.y + 30.).abs() < 1.,
         "{pan:?} to {wheeled:?}"
     );
-    cx.update(|cx| ws.update(cx, |ws, _| ws.follow_trace_again()));
+    cx.update(|cx| session_view.update(cx, |session_view, _| session_view.follow_trace_again()));
     cx.update_window(handle.into(), |_, window, cx| {
         window.scroll(
             "trace-plane",
@@ -348,12 +376,16 @@ pub(crate) fn a_click_chooses_and_opens_and_the_ground_pans(mut cx: HeadlessAppC
     render(&mut cx, handle);
     cx.update(|cx| {
         assert!(
-            ws.read(cx).trace_state().is_following(),
+            session_view.read(cx).trace_state().is_following(),
             "a wheel event that moves nothing leaves it following"
         );
     });
     // The plane never leaves the view.
-    cx.update(|cx| ws.update(cx, |ws, cx| ws.pan_trace(0., -100_000., cx)));
+    cx.update(|cx| {
+        session_view.update(cx, |session_view, cx| {
+            session_view.pan_trace(0., -100_000., cx);
+        });
+    });
     render(&mut cx, handle);
     let frame = bounds_of(&mut cx, handle, ("trace-frame", 0usize));
     let plane = bounds_of(&mut cx, handle, "trace-plane");

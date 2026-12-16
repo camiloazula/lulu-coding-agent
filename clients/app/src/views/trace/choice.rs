@@ -4,7 +4,7 @@
 
 use std::rc::Rc;
 
-use agent::turn::trace::{NodeId, Stop, TraceTurn};
+use agent::turn::trace::{NodeId, TraceTurn, WalkStop};
 
 use super::geometry::{Plane, Rect};
 
@@ -74,7 +74,7 @@ impl Choice {
 
     /// Choose `stop`: its card is the node chosen, and it comes into view at
     /// the next frame.
-    pub(super) const fn choose_stop(&mut self, stop: &Stop) {
+    pub(super) const fn choose_stop(&mut self, stop: &WalkStop) {
         self.chosen = Some(stop.drawn_as);
         self.stop = Some(stop.node);
         self.chosen_in = Some(stop.turn);

@@ -120,8 +120,9 @@ impl<'w, 'a> TwoWorkspaces<'w, 'a> {
             })
         });
         cx.update(|cx| {
-            let turn = |ws: &Entity<SessionView>| {
-                ws.read(cx)
+            let turn = |session_view: &Entity<SessionView>| {
+                session_view
+                    .read(cx)
                     .conversation
                     .turns()
                     .last()
@@ -131,7 +132,7 @@ impl<'w, 'a> TwoWorkspaces<'w, 'a> {
             assert_eq!(turn(&self.second).as_deref(), Some("slow answer two"));
             assert_eq!(
                 self.second.read(cx).state(),
-                lulu_app::directory::State::Done,
+                lulu_app::directory::SessionActivity::Done,
                 "ended while the other was in front"
             );
         });
@@ -147,7 +148,7 @@ impl<'w, 'a> TwoWorkspaces<'w, 'a> {
         assert!(
             cards
                 .iter()
-                .any(|notice| notice.kind == Kind::Finished && notice.session == 2),
+                .any(|notice| notice.kind == NoticeReason::Finished && notice.session == 2),
             "the finished turn is announced: {cards:?}"
         );
 
@@ -182,7 +183,7 @@ impl<'w, 'a> TwoWorkspaces<'w, 'a> {
                     .announcements()
                     .announced()
                     .iter()
-                    .any(|notice| matches!(notice.kind, Kind::Question { .. }))
+                    .any(|notice| matches!(notice.kind, NoticeReason::Question { .. }))
             })
         });
         let asked = cx.update(|cx| {
@@ -191,7 +192,7 @@ impl<'w, 'a> TwoWorkspaces<'w, 'a> {
                 .announcements()
                 .announced()
                 .into_iter()
-                .find(|notice| matches!(notice.kind, Kind::Question { .. }))
+                .find(|notice| matches!(notice.kind, NoticeReason::Question { .. }))
                 .cloned()
                 .unwrap()
         });
@@ -210,7 +211,7 @@ impl<'w, 'a> TwoWorkspaces<'w, 'a> {
         cx.update(|cx| {
             assert_eq!(
                 self.second.read(cx).state(),
-                lulu_app::directory::State::Waiting
+                lulu_app::directory::SessionActivity::Waiting
             );
             assert_eq!(
                 shell.read(cx).sessions().front_index(),
@@ -269,7 +270,9 @@ impl<'w, 'a> TwoWorkspaces<'w, 'a> {
         })
         .unwrap();
         wait_until(cx, handle, "the second session to wait again", |cx| {
-            cx.update(|cx| self.second.read(cx).state() == lulu_app::directory::State::Waiting)
+            cx.update(|cx| {
+                self.second.read(cx).state() == lulu_app::directory::SessionActivity::Waiting
+            })
         });
         assert_eq!(self.record.borrow().badge, 1);
         assert!(
@@ -278,7 +281,7 @@ impl<'w, 'a> TwoWorkspaces<'w, 'a> {
                 .announcements()
                 .announced()
                 .iter()
-                .all(|notice| !matches!(notice.kind, Kind::Question { .. }))),
+                .all(|notice| !matches!(notice.kind, NoticeReason::Question { .. }))),
             "notifications are off"
         );
         assert!(self.record.borrow().up.is_empty());
@@ -425,20 +428,29 @@ impl<'w, 'a> TwoWorkspaces<'w, 'a> {
                         .read(cx)
                         .sessions()
                         .front()
-                        .is_some_and(|ws| ws.read(cx).conversation.turns().len() == 3)
+                        .is_some_and(|session_view| {
+                            session_view.read(cx).conversation.turns().len() == 3
+                        })
             })
         });
         let found = cx.update(|cx| shell.read(cx).sessions().front().cloned().unwrap());
         cx.update(|cx| {
-            let ws = found.read(cx);
-            assert!(ws.current.is_some(), "it is the saved session, resumed");
+            let session_view = found.read(cx);
             assert!(
-                self.ids.contains(ws.current.as_ref().unwrap()),
+                session_view.current.is_some(),
+                "it is the saved session, resumed"
+            );
+            assert!(
+                self.ids.contains(session_view.current.as_ref().unwrap()),
                 "one of the two that were saved"
             );
-            assert_eq!(ws.folder(), self.second_folder.as_path());
+            assert_eq!(session_view.folder(), self.second_folder.as_path());
             // Its turns are back, and the one that holds the words is open.
-            assert!(ws.conversation.turns().iter().all(|turn| turn.done));
+            assert!(session_view
+                .conversation
+                .turns()
+                .iter()
+                .all(|turn| turn.done));
         });
         cx.update_window(handle, |_, window, cx| window.render_frame(cx))
             .unwrap();
@@ -483,7 +495,9 @@ impl<'w, 'a> TwoWorkspaces<'w, 'a> {
                         .read(cx)
                         .sessions()
                         .front()
-                        .is_some_and(|ws| ws.read(cx).conversation.turns().len() == 3)
+                        .is_some_and(|session_view| {
+                            session_view.read(cx).conversation.turns().len() == 3
+                        })
             })
         });
         cx.update_window(handle, |_, window, cx| window.render_frame(cx))
@@ -529,8 +543,8 @@ impl<'w, 'a> TwoWorkspaces<'w, 'a> {
         assert!(notices[0] < messages[0], "above the saved turns");
         assert!(
             cx.update(|cx| {
-                let ws = shell.read(cx).sessions().front().unwrap().read(cx);
-                ws.conversation.turns().iter().all(|turn| {
+                let session_view = shell.read(cx).sessions().front().unwrap().read(cx);
+                session_view.conversation.turns().iter().all(|turn| {
                     turn.saved
                         && !turn
                             .blocks
@@ -608,10 +622,9 @@ impl<'w, 'a> TwoWorkspaces<'w, 'a> {
             );
             let on_third = (0..shell.sessions().count())
                 .filter(|at| {
-                    shell
-                        .sessions()
-                        .session(*at)
-                        .is_some_and(|ws| ws.read(cx).current.as_deref() == Some(third.as_str()))
+                    shell.sessions().session(*at).is_some_and(|session_view| {
+                        session_view.read(cx).current.as_deref() == Some(third.as_str())
+                    })
                 })
                 .count();
             assert_eq!(on_third, 1, "the saved session is on one agent");
@@ -621,8 +634,9 @@ impl<'w, 'a> TwoWorkspaces<'w, 'a> {
             let shell = shell.read(cx);
             (0..shell.sessions().count())
                 .filter_map(|at| shell.sessions().session(at).cloned())
-                .find(|ws| {
-                    ws.read(cx).is_empty() && ws.read(cx).folder() == self.second_folder.as_path()
+                .find(|session_view| {
+                    session_view.read(cx).is_empty()
+                        && session_view.read(cx).folder() == self.second_folder.as_path()
                 })
                 .expect("the new empty session")
         });
@@ -635,7 +649,7 @@ impl<'w, 'a> TwoWorkspaces<'w, 'a> {
         // What the window keeps between launches is on disk: the workspaces, the
         // pane's width, and the sidebar's state.
         let front = cx.update(|cx| shell.read(cx).sessions().front().cloned().unwrap());
-        cx.update(|cx| front.update(cx, |ws, cx| ws.set_pane_width(600., cx)));
+        cx.update(|cx| front.update(cx, |session_view, cx| session_view.set_pane_width(600., cx)));
         press(cx_ref(cx), handle_of(handle), "cmd-b");
         assert!(cx.update(|cx| shell.read(cx).dock().is_hidden()));
         cx.update(|cx| shell.update(cx, Shell::keep_now));

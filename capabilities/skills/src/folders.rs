@@ -163,8 +163,8 @@ impl FolderPath {
 }
 
 impl fmt::Display for FolderPath {
-    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
-        out.write_str(&self.spelled)
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.spelled)
     }
 }
 

@@ -17,7 +17,7 @@ use alacritty_terminal::tty;
 use alacritty_terminal::vte::ansi::Processor;
 use alacritty_terminal::vte::ansi::{CursorShape, CursorStyle};
 
-use super::frame::Size;
+use super::grid::GridSize;
 use crate::bridge::{channel, Receiver, Sender};
 
 /// What the emulator's thread lets the window know: its events, as they are.
@@ -32,14 +32,14 @@ impl EventListener for Events {
 
 /// One shell: the emulator, the way to write to it and the thread that runs
 /// it. Dropping it ends the shell.
-pub(super) struct Session {
+pub(super) struct TerminalShell {
     pub(super) term: Arc<FairMutex<Term<Events>>>,
     /// The shell's side. None for a session that is only fed bytes
-    /// ([`Session::fed`]), which has no shell to end or to write to.
+    /// ([`TerminalShell::fed`]), which has no shell to end or to write to.
     process: Option<Process>,
 }
 
-/// The pty's side of a [`Session`].
+/// The pty's side of a [`TerminalShell`].
 struct Process {
     writer: EventLoopSender,
     /// The thread that moves bytes. It is kept (and never joined) to tell
@@ -52,13 +52,13 @@ struct Process {
 pub(super) struct Start {
     /// The folder the shell starts in.
     pub(super) folder: PathBuf,
-    pub(super) size: Size,
+    pub(super) size: GridSize,
     /// The pixels of a cell, which a program that asks is told.
     pub(super) cell: (u16, u16),
 }
 
 /// The window the PTY is told about: the grid and its cells.
-fn window_size(size: Size, cell: (u16, u16)) -> WindowSize {
+fn window_size(size: GridSize, cell: (u16, u16)) -> WindowSize {
     WindowSize {
         num_lines: u16::try_from(size.rows).unwrap_or(u16::MAX),
         num_cols: u16::try_from(size.columns).unwrap_or(u16::MAX),
@@ -67,7 +67,7 @@ fn window_size(size: Size, cell: (u16, u16)) -> WindowSize {
     }
 }
 
-impl Session {
+impl TerminalShell {
     /// Start the person's shell in `start.folder` (`$SHELL`, else the login
     /// shell of the account; on Windows, the `powershell` Alacritty starts
     /// when it is given none), and the receiver of what its thread tells the
@@ -121,7 +121,7 @@ impl Session {
     /// shell's output would be. For a scripted window (the Terminal board
     /// of `app.md` §11), whose grid must not depend on a shell; nothing
     /// production starts goes this way.
-    pub(super) fn fed(size: Size, bytes: &[u8]) -> Self {
+    pub(super) fn fed(size: GridSize, bytes: &[u8]) -> Self {
         // Nobody hears the emulator's answers, so the receiver is dropped.
         let (sender, _) = channel();
         // The shell's beam, held steady: a board is one frame, not a beat.
@@ -155,7 +155,7 @@ impl Session {
     }
 
     /// Tell the shell its window is now `size`, in cells of `cell` pixels.
-    pub(super) fn resize(&self, size: Size, cell: (u16, u16)) {
+    pub(super) fn resize(&self, size: GridSize, cell: (u16, u16)) {
         self.term.lock().resize(size);
         if let Some(process) = &self.process {
             let _ = process.writer.send(Msg::Resize(window_size(size, cell)));
@@ -163,12 +163,12 @@ impl Session {
     }
 
     /// The window as a program that asks is told it.
-    pub(super) fn window(size: Size, cell: (u16, u16)) -> WindowSize {
+    pub(super) fn window(size: GridSize, cell: (u16, u16)) -> WindowSize {
         window_size(size, cell)
     }
 }
 
-impl Drop for Session {
+impl Drop for TerminalShell {
     fn drop(&mut self) {
         // The thread hangs the shell up as it ends.
         if let Some(process) = &self.process {
@@ -192,33 +192,35 @@ fn config(blinking: bool) -> Config {
 
 #[cfg(test)]
 mod tests {
-    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use alacritty_terminal::grid::Dimensions as _;
 
-    use super::super::frame::frame;
+    use super::super::grid::frame;
     use super::*;
     use crate::theme::terminal::Ansi;
     use crate::theme::Tokens;
 
     #[test]
     fn a_fed_session_holds_the_bytes_and_has_no_shell() {
-        let size = Size {
+        let size = GridSize {
             columns: 20,
             rows: 3,
         };
-        let session = Session::fed(size, b"$ ls\r\n\x1b[31mred\x1b[0m");
+        let session = TerminalShell::fed(size, b"$ ls\r\n\x1b[31mred\x1b[0m");
         let ansi = Ansi::of(&Tokens::dark());
         let drawn = frame(&session.term.lock(), &ansi, true);
         assert_eq!(drawn.rows.len(), 3);
         assert_eq!(drawn.rows[0].text.trim_end(), "$ ls");
         assert_eq!(drawn.rows[1].text.trim_end(), "red");
-        assert_eq!(drawn.cursor.map(|c| (c.row, c.column)), Some((1, 3)));
+        assert_eq!(
+            drawn.cursor.map(|cursor| (cursor.row, cursor.column)),
+            Some((1, 3))
+        );
         // Nothing runs, so nothing ends, and what is typed goes nowhere
         // without the session reading that as a shell that is gone.
         assert!(!session.is_finished());
         assert!(session.write(b"x".to_vec()));
         session.resize(
-            Size {
+            GridSize {
                 columns: 30,
                 rows: 4,
             },

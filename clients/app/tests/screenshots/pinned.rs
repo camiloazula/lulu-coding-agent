@@ -358,7 +358,7 @@ pub(crate) fn a_pinned_session_moves_to_pinned_and_collapses(mut cx: HeadlessApp
     // By time: Pinned on top there too, and the pins are in no day group.
     cx.update_window(handle.into(), |_, window, cx| {
         rig.shell.update(cx, |shell, cx| {
-            shell.show_view(lulu_app::directory::View::Time, window, cx);
+            shell.show_view(lulu_app::directory::SidebarList::Time, window, cx);
         });
     })
     .unwrap();
@@ -373,7 +373,7 @@ pub(crate) fn a_pinned_session_moves_to_pinned_and_collapses(mut cx: HeadlessApp
     );
     cx.update_window(handle.into(), |_, window, cx| {
         rig.shell.update(cx, |shell, cx| {
-            shell.show_view(lulu_app::directory::View::Workspaces, window, cx);
+            shell.show_view(lulu_app::directory::SidebarList::Workspaces, window, cx);
         });
     })
     .unwrap();
@@ -411,10 +411,10 @@ fn run_from_the_palette(cx: &mut HeadlessAppContext, rig: &super::sessions::Rig,
     let name = label.rsplit(" › ").next().unwrap_or(label).to_string();
     cx.update_window(handle.into(), |_, window, cx| window.input(&name, cx))
         .unwrap();
-    let ws = rig.sessions[0].clone();
+    let session_view = rig.sessions[0].clone();
     wait_for(cx, handle, "the palette's row", |cx| {
         cx.update(|cx| {
-            ws.read(cx).palette().is_some_and(|palette| {
+            session_view.read(cx).palette().is_some_and(|palette| {
                 palette
                     .read(cx)
                     .rows()

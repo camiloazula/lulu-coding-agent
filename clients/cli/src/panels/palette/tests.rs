@@ -1,6 +1,4 @@
 //! The palette's groups, match and keys (§9.13).
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use std::sync::Arc;
 
 use agent::Config;
@@ -12,7 +10,7 @@ use crate::panels::SettingsContext;
 fn command(name: &str, aliases: &[&str]) -> Cmd {
     Cmd {
         name: name.to_string(),
-        desc: format!("What /{name} does"),
+        description: format!("What /{name} does"),
         usage: String::new(),
         aliases: aliases.iter().map(ToString::to_string).collect(),
         shortcut: None,
@@ -68,7 +66,7 @@ fn noon() -> chrono::DateTime<chrono::Utc> {
 }
 
 /// Every group, as `ctrl+k` opens it.
-fn everything(cfg: &Config) -> Vec<Entry> {
+fn everything(cfg: &Config) -> Vec<PaletteCandidate> {
     let mut entries = command_entries(&commands(), true);
     entries.extend(setting_entries(crate::panels::every_row(
         &SettingsContext::for_test(),
@@ -189,7 +187,10 @@ fn every_group_is_listed_in_order() {
         "Integrations › MCP servers",
         "Logs › Logging",
     ] {
-        assert!(labels.iter().any(|l| l == label), "{label}: {labels:#?}");
+        assert!(
+            labels.iter().any(|listed| listed == label),
+            "{label}: {labels:#?}"
+        );
     }
     let session = rows.last().unwrap();
     assert_eq!(session.label, "Turns end early");
@@ -199,7 +200,7 @@ fn every_group_is_listed_in_order() {
 fn press(palette: &mut PaletteSheet, code: KeyCode) -> PanelAction {
     let mut cfg = Arc::new(Config::default());
     let mut global = Arc::clone(&cfg);
-    SheetOwner::handle_key(
+    SheetOwner::take_key(
         palette,
         KeyEvent::from(code),
         &mut cfg,

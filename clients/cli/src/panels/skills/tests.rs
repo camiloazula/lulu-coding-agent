@@ -1,6 +1,5 @@
 //! The skills sheet: switching skills and folders, removing, reloading, filtering.
 
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use crossterm::event::{KeyCode, KeyEvent};
 
 use capability_skills::SkillsConfigExt as _;
@@ -43,7 +42,7 @@ fn enter_turns_a_skill_off_and_on_and_leaves_its_trust() {
     // `space` is not the toggle's key (§9.12: enter toggles): it is
     // filter text.
     assert!(matches!(
-        panel.handle_key(
+        panel.take_key(
             KeyEvent::from(KeyCode::Char(' ')),
             &mut cfg,
             &mut global_cfg,
@@ -53,10 +52,10 @@ fn enter_turns_a_skill_off_and_on_and_leaves_its_trust() {
     ));
     assert!(cfg.skills_off().is_empty());
     assert_eq!(panel.sheet.filter_text(), " ");
-    panel.sheet.handle_key(KeyEvent::from(KeyCode::Backspace));
+    panel.sheet.apply_key(KeyEvent::from(KeyCode::Backspace));
 
     assert!(matches!(
-        panel.handle_key(enter_key(), &mut cfg, &mut global_cfg, &writer),
+        panel.take_key(enter_key(), &mut cfg, &mut global_cfg, &writer),
         PanelAction::SkillsRefresh
     ));
     assert!(
@@ -74,7 +73,7 @@ fn enter_turns_a_skill_off_and_on_and_leaves_its_trust() {
     );
 
     assert!(matches!(
-        panel.handle_key(enter_key(), &mut cfg, &mut global_cfg, &writer),
+        panel.take_key(enter_key(), &mut cfg, &mut global_cfg, &writer),
         PanelAction::SkillsRefresh
     ));
     assert!(cfg.skills_off().is_empty());
@@ -103,18 +102,18 @@ fn ctrl_d_removes_a_lulu_skill_after_its_question() {
 
     panel.sheet.set_focus("project:theirs");
     assert!(matches!(
-        panel.handle_key(ctrl_d, &mut cfg, &mut global_cfg, &writer),
+        panel.take_key(ctrl_d, &mut cfg, &mut global_cfg, &writer),
         PanelAction::None
     ));
     assert!(workspace.path().join(".agents/skills/theirs").exists());
 
     panel.sheet.set_focus("project:mine");
     assert!(matches!(
-        panel.handle_key(ctrl_d, &mut cfg, &mut global_cfg, &writer),
+        panel.take_key(ctrl_d, &mut cfg, &mut global_cfg, &writer),
         PanelAction::None
     ));
     assert!(dir.exists(), "asked first");
-    let action = panel.handle_key(enter_key(), &mut cfg, &mut global_cfg, &writer);
+    let action = panel.take_key(enter_key(), &mut cfg, &mut global_cfg, &writer);
     assert!(
         matches!(&action, PanelAction::SkillsRefreshWith(words) if words == "Removed skill mine."),
         "{action:?}"
@@ -156,7 +155,7 @@ fn enter_turns_a_conventions_folder_on_and_off() {
 
     panel.sheet.set_focus(folder);
     assert!(matches!(
-        panel.handle_key(enter_key(), &mut cfg, &mut global_cfg, &writer),
+        panel.take_key(enter_key(), &mut cfg, &mut global_cfg, &writer),
         PanelAction::SkillsRefresh
     ));
     assert_eq!(
@@ -178,7 +177,7 @@ fn enter_turns_a_conventions_folder_on_and_off() {
     );
 
     assert!(matches!(
-        panel.handle_key(enter_key(), &mut cfg, &mut global_cfg, &writer),
+        panel.take_key(enter_key(), &mut cfg, &mut global_cfg, &writer),
         PanelAction::SkillsRefresh
     ));
     assert!(panel.found.iter().all(|found| found.skill.name != "theirs"));
@@ -205,8 +204,8 @@ fn ctrl_d_stops_reading_a_folder_the_user_added_after_its_question() {
     let mut cfg = Arc::new(Config::default());
     let mut global_cfg = Arc::new(Config::default());
     let writer = ConfigWriter::test_sink();
-    agent::config_writer::apply_config_change(&mut cfg, &mut global_cfg, &writer, |c| {
-        c.set_skill_folder("tools", true);
+    agent::config_writer::apply_config_change(&mut cfg, &mut global_cfg, &writer, |change| {
+        change.set_skill_folder("tools", true);
     });
     let mut panel = SkillsSheet::new(&cfg, agent::config::DEFAULT_PROFILE, workspace_dirs);
     let ctrl_d = KeyEvent::new(KeyCode::Char('d'), crossterm::event::KeyModifiers::CONTROL);
@@ -218,7 +217,7 @@ fn ctrl_d_stops_reading_a_folder_the_user_added_after_its_question() {
     ] {
         panel.sheet.set_focus(undeletable);
         assert!(matches!(
-            panel.handle_key(ctrl_d, &mut cfg, &mut global_cfg, &writer),
+            panel.take_key(ctrl_d, &mut cfg, &mut global_cfg, &writer),
             PanelAction::None
         ));
         assert_eq!(panel.sheet.asked(), None, "{undeletable} is not removable");
@@ -230,7 +229,7 @@ fn ctrl_d_stops_reading_a_folder_the_user_added_after_its_question() {
         "the added folder's skill is listed"
     );
     assert!(matches!(
-        panel.handle_key(ctrl_d, &mut cfg, &mut global_cfg, &writer),
+        panel.take_key(ctrl_d, &mut cfg, &mut global_cfg, &writer),
         PanelAction::None
     ));
     assert_eq!(panel.sheet.asked(), Some("folder:tools"));
@@ -239,7 +238,7 @@ fn ctrl_d_stops_reading_a_folder_the_user_added_after_its_question() {
         Some("Stop reading skills from tools? The folder stays on disk.")
     );
     assert!(!cfg.skills_folders().is_empty(), "asked first");
-    let action = panel.handle_key(enter_key(), &mut cfg, &mut global_cfg, &writer);
+    let action = panel.take_key(enter_key(), &mut cfg, &mut global_cfg, &writer);
     assert!(
         matches!(&action, PanelAction::SkillsRefreshWith(words)
             if words == "No longer reading skills from tools; the folder itself is untouched."),
@@ -270,7 +269,7 @@ fn reload_is_reachable_below_the_folders() {
         Some(sheet::RELOAD_ID)
     );
     for _ in 0..panel.sheet.rows().len() {
-        panel.handle_key(
+        panel.take_key(
             KeyEvent::from(KeyCode::Down),
             &mut cfg,
             &mut global_cfg,
@@ -328,7 +327,7 @@ fn the_reload_row_rescans_the_folders() {
     write_project_skill(workspace.path(), "two");
     // A bare `r` filters (§6.1); it never reloads.
     assert!(matches!(
-        panel.handle_key(
+        panel.take_key(
             KeyEvent::from(KeyCode::Char('r')),
             &mut cfg,
             &mut global_cfg,
@@ -337,10 +336,10 @@ fn the_reload_row_rescans_the_folders() {
         PanelAction::None
     ));
     assert_eq!(panel.found.len(), 1);
-    panel.sheet.handle_key(KeyEvent::from(KeyCode::Backspace));
+    panel.sheet.apply_key(KeyEvent::from(KeyCode::Backspace));
     panel.sheet.set_focus(sheet::RELOAD_ID);
     assert!(matches!(
-        panel.handle_key(
+        panel.take_key(
             KeyEvent::from(KeyCode::Enter),
             &mut cfg,
             &mut global_cfg,

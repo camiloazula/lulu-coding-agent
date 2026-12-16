@@ -1,8 +1,8 @@
 //! The chrome's layout: width tiers, the sections of the live area and their heights.
 
 use super::{
-    aside, file_picker_height, file_picker_least_height, inside_box, palette_height,
-    palette_least_height, question, shell, INPUT_MAX_ROWS, QUEUE_MAX_VISIBLE,
+    aside_card, file_picker_height, file_picker_least_height, inside_box, palette_height,
+    palette_least_height, question_card, shell_card, INPUT_MAX_ROWS, QUEUE_MAX_VISIBLE,
 };
 use crate::app::App;
 
@@ -130,21 +130,19 @@ impl ChromeLayout {
     /// The recorded (minimum) height of a section, or 0 when it is absent
     /// this frame.
     #[cfg(test)]
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn height_of(&self, section: Section) -> u16 {
         self.sections
             .iter()
-            .find(|(s, _)| *s == section)
-            .map_or(0, |(_, h)| *h)
+            .find(|(shown, _)| *shown == section)
+            .map_or(0, |(_, height)| *height)
     }
 
     /// The rows `section` keeps (its [`least`](Self::least) entry); 0 for a
     /// section without one.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn least_of(&self, section: Section) -> u16 {
         self.least
             .iter()
-            .find(|(s, _)| *s == section)
+            .find(|(shown, _)| *shown == section)
             .map_or(0, |(_, rows)| *rows)
     }
 
@@ -183,28 +181,27 @@ impl ChromeLayout {
     /// when that is not enough, the sections of
     /// [`shrink_order`](Self::shrink_order) give up theirs, so the input and
     /// its status row stay on screen.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn heights_within(&self, rows: u16) -> Vec<u16> {
         let rest: u16 = self
             .sections
             .iter()
             .filter(|(section, _)| *section != Section::Active)
-            .map(|(_, h)| *h)
+            .map(|(_, height)| *height)
             .sum();
         let mut heights: Vec<u16> = self
             .sections
             .iter()
-            .map(|(section, h)| {
+            .map(|(section, height)| {
                 if *section == Section::Active {
                     rows.saturating_sub(rest)
                 } else {
-                    *h
+                    *height
                 }
             })
             .collect();
         let mut over = rest.saturating_sub(rows);
         for (shrink, keeps) in self.shrink_order() {
-            if let Some(i) = self.sections.iter().position(|(s, _)| *s == shrink) {
+            if let Some(i) = self.sections.iter().position(|(shown, _)| *shown == shrink) {
                 let cut = over.min(heights[i].saturating_sub(keeps));
                 heights[i] -= cut;
                 over -= cut;
@@ -230,12 +227,11 @@ fn queue_height(app: &App) -> u16 {
 
 /// `input_rows` is the number of *visual* (soft-wrapped + hard-newline) rows the
 /// composer occupies at the current width — computed by the caller via
-/// [`super::input::visual_row_count`] (or [`super::input::build_input_lines`]) so height,
+/// [`super::input_box::visual_row_count`] (or [`super::input_box::build_input_lines`]) so height,
 /// rendered rows, and cursor placement all derive from one wrap. Capped at
 /// [`INPUT_MAX_ROWS`]; beyond that the input area scrolls to keep the caret
 /// visible rather than growing without bound. `aside_rows` is the aside
-/// card's ([`aside::height`], which wraps its answer at the same width).
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
+/// card's ([`aside_card::height`], which wraps its answer at the same width).
 pub(crate) fn compute_chrome(
     app: &App,
     input_rows: u16,
@@ -267,7 +263,7 @@ pub(crate) fn compute_chrome(
                 .or(app.conversation.transcript.running_steps.first())
                 .or(app.conversation.transcript.active_block.as_ref())
                 .zip(app.conversation.last_pushed_kind)
-                .is_some_and(|(a, k)| crate::turn::BlockExt::kind(a) != k),
+                .is_some_and(|(block, kind)| crate::turn::BlockExt::kind(block) != kind),
     );
     // Working is one rendered row. Its separator is a distinct section so the
     // layout enforces exactly one blank between rendered items without adding
@@ -283,7 +279,7 @@ pub(crate) fn compute_chrome(
     // The question card (§9.11), just above the input chrome while an
     // approval or a confirmation waits: a blank row, the card, an approval's
     // keys row, a blank row.
-    let question_h = question::height(app);
+    let question_h = question_card::height(app);
     // Keep Working one row away from the input chrome (or queued message). A
     // question already starts with a blank row, so reserving this row as
     // well would violate the same single-separator rule on that path.
@@ -301,7 +297,7 @@ pub(crate) fn compute_chrome(
     // runs, from the question's trailing blank, or from scrollback's.
     // The shell card (§9.18) sits above the aside card, set off the same way;
     // under it the aside card always needs its own blank.
-    let shell_rows = shell::height(app);
+    let shell_rows = shell_card::height(app);
     let card_sep = |rows: u16| {
         u16::from(
             rows > 0
@@ -365,8 +361,11 @@ pub(crate) fn compute_chrome(
         (Section::FilePicker, fp_h),
         (Section::SepBot, 1),
     ];
-    let sections: Vec<(Section, u16)> = candidates.into_iter().filter(|(_, h)| *h > 0).collect();
-    let total = sections.iter().map(|(_, h)| *h).sum();
+    let sections: Vec<(Section, u16)> = candidates
+        .into_iter()
+        .filter(|(_, height)| *height > 0)
+        .collect();
+    let total = sections.iter().map(|(_, height)| *height).sum();
     let least = vec![
         (
             Section::Panel,
@@ -377,9 +376,9 @@ pub(crate) fn compute_chrome(
             Section::FilePicker,
             inside_box(file_picker_least_height(app)),
         ),
-        (Section::Question, question::least_height(app)),
-        (Section::Shell, shell::least_height(app)),
-        (Section::Aside, aside::least_height(app)),
+        (Section::Question, question_card::least_height(app)),
+        (Section::Shell, shell_card::least_height(app)),
+        (Section::Aside, aside_card::least_height(app)),
     ];
     ChromeLayout {
         sections,

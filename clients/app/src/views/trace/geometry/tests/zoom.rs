@@ -20,13 +20,13 @@ fn column(n: u64, rows: usize) -> TraceTurn {
 /// card and holds its four lanes.
 #[test]
 fn each_step_follows_the_text_size() {
-    let default = Metrics::at(Zoom::Mid, TextSize::DEFAULT);
+    let default = TraceMetrics::at(Zoom::Mid, TextSize::DEFAULT);
     assert_eq!(default.node_h, 28.);
     for size in [TextSize::MIN, TextSize::DEFAULT, TextSize::MAX] {
         let (near, mid, far) = (
-            Metrics::at(Zoom::Near, size),
-            Metrics::at(Zoom::Mid, size),
-            Metrics::at(Zoom::Far, size),
+            TraceMetrics::at(Zoom::Near, size),
+            TraceMetrics::at(Zoom::Mid, size),
+            TraceMetrics::at(Zoom::Far, size),
         );
         assert_eq!(
             (near.zoom, mid.zoom, far.zoom),
@@ -41,14 +41,14 @@ fn each_step_follows_the_text_size() {
         assert!(far.frame_top + 4. * far.lane_h + 3. * far.lane_gap < far.far_h);
     }
     let (small, large) = (
-        Metrics::at(Zoom::Far, TextSize::MIN),
-        Metrics::at(Zoom::Far, TextSize::MAX),
+        TraceMetrics::at(Zoom::Far, TextSize::MIN),
+        TraceMetrics::at(Zoom::Far, TextSize::MAX),
     );
     assert!(small.far_w < large.far_w && small.far_h < large.far_h);
     assert!(small.rail_w < large.rail_w);
     let (small, large) = (
-        Metrics::at(Zoom::Mid, TextSize::MIN),
-        Metrics::at(Zoom::Mid, TextSize::MAX),
+        TraceMetrics::at(Zoom::Mid, TextSize::MIN),
+        TraceMetrics::at(Zoom::Mid, TextSize::MAX),
     );
     assert!(small.node_w < large.node_w && small.node_h < large.node_h);
 }
@@ -59,15 +59,18 @@ fn each_step_follows_the_text_size() {
 fn a_turn_at_far_is_one_block_and_at_mid_a_short_one() {
     let trace = of(vec![column(1, 12), column(2, 3)]);
     let size = TextSize::DEFAULT;
-    let near = lay_out(&trace, &Metrics::at(Zoom::Near, size));
-    let mid = lay_out(&trace, &Metrics::at(Zoom::Mid, size));
-    let far_m = Metrics::at(Zoom::Far, size);
+    let near = lay_out(&trace, &TraceMetrics::at(Zoom::Near, size));
+    let mid = lay_out(&trace, &TraceMetrics::at(Zoom::Mid, size));
+    let far_m = TraceMetrics::at(Zoom::Far, size);
     let far = lay_out(&trace, &far_m);
-    assert!(mid.frames[0].rect.h < near.frames[0].rect.h / 2.);
+    assert!(mid.frames[0].rect.height < near.frames[0].rect.height / 2.);
     assert_eq!(mid.nodes.len(), near.nodes.len(), "every node a chip");
     assert!(far.nodes.is_empty() && far.edges.is_empty() && far.waits.is_empty());
     for frame in &far.frames {
-        assert_eq!((frame.rect.w, frame.rect.h), (far_m.far_w, far_m.far_h));
+        assert_eq!(
+            (frame.rect.width, frame.rect.height),
+            (far_m.far_w, far_m.far_h)
+        );
     }
     assert_eq!(
         far.frames[1].rect.y - far.frames[0].rect.bottom(),
@@ -81,13 +84,16 @@ fn a_turn_at_far_is_one_block_and_at_mid_a_short_one() {
 #[test]
 fn only_what_meets_the_view_is_shown() {
     let trace = of((1..=10).map(|n| column(n, 6)).collect());
-    let m = m();
-    let plane = lay_out(&trace, &m);
-    let view = View { w: 800., h: 600. };
+    let metrics = default_metrics();
+    let plane = lay_out(&trace, &metrics);
+    let view = Viewport {
+        width: 800.,
+        height: 600.,
+    };
     let third = plane.frames[3].rect;
     let pan = Pan {
         x: 0.,
-        y: -(third.y + m.frame_top),
+        y: -(third.y + metrics.frame_top),
     };
     let shown = plane.shown(visible(pan, view), 0.);
     assert!(shown.frames.contains(&3), "{shown:?}");
@@ -112,7 +118,7 @@ fn only_what_meets_the_view_is_shown() {
     assert!(more.nodes.len() > shown.nodes.len());
     // Off the plane: nothing.
     let away = plane.shown(visible(Pan { x: 0., y: 100_000. }, view), 0.);
-    assert_eq!(away, Shown::default());
+    assert_eq!(away, VisibleNodes::default());
     let wide = plane.shown(visible(Pan { x: 5_000., y: 0. }, view), 0.);
     assert!(wide.frames.is_empty() && wide.nodes.is_empty());
 }
@@ -122,8 +128,8 @@ fn only_what_meets_the_view_is_shown() {
 /// last.
 #[test]
 fn the_frame_at_a_place_is_the_nearest() {
-    let m = m();
-    let plane = lay_out(&of(vec![column(1, 2), column(2, 2)]), &m);
+    let metrics = default_metrics();
+    let plane = lay_out(&of(vec![column(1, 2), column(2, 2)]), &metrics);
     let (first, second) = (plane.frames[0].rect, plane.frames[1].rect);
     assert_eq!(plane.frame_at(first.y + 10.), Some(0));
     assert_eq!(plane.frame_at(first.bottom() + 2.), Some(0));
@@ -140,30 +146,33 @@ fn the_frame_at_a_place_is_the_nearest() {
 fn a_step_of_zoom_keeps_the_turn_at_the_middle() {
     let trace = of((1..=6).map(|n| column(n, 5)).collect());
     let size = TextSize::DEFAULT;
-    let view = View { w: 1_000., h: 700. };
-    let near = lay_out(&trace, &Metrics::at(Zoom::Near, size));
+    let view = Viewport {
+        width: 1_000.,
+        height: 700.,
+    };
+    let near = lay_out(&trace, &TraceMetrics::at(Zoom::Near, size));
     let third = near.frames[2].rect;
     // The view's middle 40 % of the way down the third turn.
     let pan = Pan {
         x: 30.,
-        y: view.h / 2. - (third.y + 0.4 * third.h),
+        y: view.height / 2. - (third.y + 0.4 * third.height),
     };
-    let anchor = anchor_at(&near, pan, view.h / 2.).unwrap();
+    let anchor = anchor_at(&near, pan, view.height / 2.).unwrap();
     assert_eq!(anchor.turn, 2);
     assert!((anchor.share - 0.4).abs() < 0.01);
     for zoom in [Zoom::Mid, Zoom::Far] {
-        let other = lay_out(&trace, &Metrics::at(zoom, size));
+        let other = lay_out(&trace, &TraceMetrics::at(zoom, size));
         let kept = anchored(&other, anchor).unwrap();
         let frame = other.frames[2].rect;
-        let at = frame.y + 0.4 * frame.h + kept.y;
-        assert!((at - view.h / 2.).abs() <= 1., "{zoom:?}: {at}");
+        let at = frame.y + 0.4 * frame.height + kept.y;
+        assert!((at - view.height / 2.).abs() <= 1., "{zoom:?}: {at}");
         assert_eq!(kept.x, 0., "the spine in the middle");
-        assert_eq!(anchor_at(&other, kept, view.h / 2.).unwrap().turn, 2);
+        assert_eq!(anchor_at(&other, kept, view.height / 2.).unwrap().turn, 2);
     }
     // About a point near the top: that point's turn stays under it.
     let at_y = 80.;
     let anchor = anchor_at(&near, pan, at_y).unwrap();
-    let mid = lay_out(&trace, &Metrics::at(Zoom::Mid, size));
+    let mid = lay_out(&trace, &TraceMetrics::at(Zoom::Mid, size));
     let kept = anchored(&mid, anchor).unwrap();
     assert_eq!(anchor_at(&mid, kept, at_y).unwrap().turn, anchor.turn);
 }
@@ -172,15 +181,18 @@ fn a_step_of_zoom_keeps_the_turn_at_the_middle() {
 /// stays where it is.
 #[test]
 fn a_rect_is_kept_in_view_each_way() {
-    let view = View { w: 800., h: 600. };
+    let view = Viewport {
+        width: 800.,
+        height: 600.,
+    };
     let rect = Rect {
         x: -50.,
         y: 1_000.,
-        w: 100.,
-        h: 40.,
+        width: 100.,
+        height: 40.,
     };
     let kept = keep_rect_in_view(Pan { x: 0., y: 0. }, rect, view, Safe::default());
-    assert_eq!(rect.bottom() + kept.y, view.h - space::XL);
+    assert_eq!(rect.bottom() + kept.y, view.height - space::XL);
     let up = keep_rect_in_view(Pan { x: 0., y: -1_500. }, rect, view, Safe::default());
     assert_eq!(rect.y + up.y, space::XL);
     let fine = Pan { x: 0., y: -800. };
@@ -193,16 +205,19 @@ fn a_rect_is_kept_in_view_each_way() {
 #[test]
 fn fit_takes_near_when_the_turn_fits_else_mid() {
     let size = TextSize::DEFAULT;
-    let near_m = Metrics::at(Zoom::Near, size);
-    let view = View { w: 1_200., h: 800. };
+    let near_m = TraceMetrics::at(Zoom::Near, size);
+    let view = Viewport {
+        width: 1_200.,
+        height: 800.,
+    };
     let room = fit_room(view, &near_m);
-    assert!(room.w <= view.w - 2. * near_m.rail_w && room.h < view.h);
+    assert!(room.width <= view.width - 2. * near_m.rail_w && room.height < view.height);
     let short = lay_out_turn(0, &column(1, 3), &near_m).frame;
     let long = lay_out_turn(0, &column(1, 30), &near_m).frame;
     assert_eq!(fit_step(short, room), Zoom::Near);
     assert_eq!(fit_step(long, room), Zoom::Mid);
     let wide = Rect {
-        w: room.w + 1.,
+        width: room.width + 1.,
         ..short
     };
     assert_eq!(fit_step(wide, room), Zoom::Mid, "too wide");
@@ -211,7 +226,10 @@ fn fit_takes_near_when_the_turn_fits_else_mid() {
     let pan = centring(&plane, &near_m, 1, view).unwrap();
     let frame = plane.frames[1].rect;
     let top = frame.y + pan.y;
-    assert!((top - (view.h - frame.h - top)).abs() <= 1., "centred");
+    assert!(
+        (top - (view.height - frame.height - top)).abs() <= 1.,
+        "centred"
+    );
     let pan = centring(&plane, &near_m, 0, view).unwrap();
     assert_eq!(plane.frames[0].rect.y + pan.y, Safe::of(&near_m, false).top);
     assert!(centring(&plane, &near_m, 5, view).is_none());
@@ -221,24 +239,27 @@ fn fit_takes_near_when_the_turn_fits_else_mid() {
 /// out of view either way, and nothing moved when it is in view.
 #[test]
 fn following_now_brings_the_newest_into_view() {
-    let m = m();
-    let plane = lay_out(&of(vec![column(1, 12)]), &m);
-    let view = View { w: 800., h: 600. };
+    let metrics = default_metrics();
+    let plane = lay_out(&of(vec![column(1, 12)]), &metrics);
+    let view = Viewport {
+        width: 800.,
+        height: 600.,
+    };
     let foot = plane.foot().unwrap();
     let at_top = Pan { x: 40., y: 0. };
     assert!(!newest_in_view(at_top, &plane, view));
-    let now = follow_now(at_top, &plane, &m, view);
+    let now = follow_now(at_top, &plane, &metrics, view);
     assert!(newest_in_view(now, &plane, view));
-    assert_eq!(foot + now.y, view.h - m.frame_pad);
+    assert_eq!(foot + now.y, view.height - metrics.frame_pad);
     assert_eq!(now.x, 0.);
     let past = Pan {
         x: 0.,
         y: -foot - 300.,
     };
     assert!(newest_in_view(
-        follow_now(past, &plane, &m, view),
+        follow_now(past, &plane, &metrics, view),
         &plane,
         view
     ));
-    assert_eq!(follow_now(now, &plane, &m, view), now);
+    assert_eq!(follow_now(now, &plane, &metrics, view), now);
 }

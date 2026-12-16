@@ -16,16 +16,16 @@ use crate::glyph::Glyph;
 use crate::keymap::{Action, Binding};
 use crate::theme::theme;
 
-pub(crate) mod active;
-pub(crate) mod aside;
-pub(crate) mod detail;
+pub(crate) mod active_rows;
+pub(crate) mod aside_card;
+pub(crate) mod detail_rows;
 pub(crate) mod file_picker_overlay;
 pub(crate) mod focus;
-pub(crate) mod input;
-pub(crate) mod palette;
-pub(crate) mod question;
-pub(crate) mod shell;
-pub(crate) mod status;
+pub(crate) mod input_box;
+pub(crate) mod palette_list;
+pub(crate) mod question_card;
+pub(crate) mod shell_card;
+pub(crate) mod status_row;
 pub(crate) mod typed;
 
 mod chrome;
@@ -34,14 +34,14 @@ mod chrome;
 use chrome::ChromeLayout;
 pub(crate) use chrome::{compute_chrome, Section, WidthTier};
 
-use active::{active_lines, render_active};
+use active_rows::{active_lines, render_active};
 use file_picker_overlay::{file_picker_height, file_picker_least_height, render_file_picker};
-use input::build_input_lines;
-use palette::{palette_height, palette_least_height, render_palette};
-use status::render_status_bar;
+use input_box::build_input_lines;
+use palette_list::{palette_height, palette_least_height, render_palette};
+use status_row::render_status_bar;
 
 /// Max rows the multi-line input may grow to. Dynamic viewport (via our
-/// custom `runtime::terminal::Terminal::set_viewport_area`) means the chrome
+/// custom `runtime::terminal::InlineTerminal::set_viewport_area`) means the chrome
 /// can grow to accommodate this; we cap at 8 to keep the input bounded.
 const INPUT_MAX_ROWS: u16 = 8;
 
@@ -70,7 +70,6 @@ fn with_borders(area: Rect) -> Rect {
 }
 
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) fn render(app: &mut App, frame: &mut crate::runtime::terminal::Frame) {
     // The open sheet's rows follow what changed since the last frame: the
     // config, a model list or a server that came in.
@@ -92,7 +91,7 @@ pub(crate) fn render(app: &mut App, frame: &mut crate::runtime::terminal::Frame)
 
     let live_lines = active_lines(app, width);
     let active_rows = u16::try_from(live_lines.len()).unwrap_or(u16::MAX);
-    let aside_rows = aside::height(app, width);
+    let aside_rows = aside_card::height(app, width);
     let layout = compute_chrome(app, input_lines.len() as u16, active_rows, aside_rows);
 
     // Chrome layout: active region above; the input box (its top border,
@@ -123,7 +122,7 @@ pub(crate) fn render(app: &mut App, frame: &mut crate::runtime::terminal::Frame)
         layout
             .sections
             .iter()
-            .position(|(s, _)| *s == section)
+            .position(|(shown, _)| *shown == section)
             .map(|i| chunks[i])
     };
 
@@ -150,14 +149,14 @@ pub(crate) fn render(app: &mut App, frame: &mut crate::runtime::terminal::Frame)
     let status_area = area_of(Section::Status);
 
     // ── active content (conversation stays visible even when a panel is open) ──
-    let tail = active::tail_rows(app, width);
+    let tail = active_rows::tail_rows(app, width);
     render_active(frame, active_area, live_lines, tail);
 
     // ── the live line (above the input's top border) ─────────────────────────
     // The section is exactly one row; it owns no vertical padding.
-    if let Some(a) = working_area {
+    if let Some(section_area) = working_area {
         let elapsed = working_elapsed(app.turn.stream_start);
-        let bar_row = a;
+        let bar_row = section_area;
         let step = (app.app_start.elapsed().as_millis() / u128::from(FRAME_MS)) as usize;
         let spinner = Glyph::spinner(step);
         let label = app.turn.phase.label();
@@ -171,7 +170,7 @@ pub(crate) fn render(app: &mut App, frame: &mut crate::runtime::terminal::Frame)
         };
         // `esc stop` only while `esc` would stop the turn: with a list, a
         // sheet or a question open, `esc` deals with that first (§6.2).
-        let stop = crate::events::keys::keymap(app).binding(Action::Stop);
+        let stop = crate::events::key_events::keymap(app).binding(Action::Stop);
         frame.render_widget(
             Paragraph::new(working_line(
                 spinner,
@@ -187,47 +186,60 @@ pub(crate) fn render(app: &mut App, frame: &mut crate::runtime::terminal::Frame)
     }
 
     // ── the question card (above the input chrome, §9.11) ───────────────────
-    if let Some(a) = question_area {
-        question::render(app, frame, a);
+    if let Some(section_area) = question_area {
+        question_card::render(app, frame, section_area);
     }
 
     // ── the shell card (above the aside card, §9.18) ─────────────────────────
-    if let Some(a) = shell_area {
-        shell::render(app, frame, a);
+    if let Some(section_area) = shell_area {
+        shell_card::render(app, frame, section_area);
     }
 
     // ── the aside card (above the input, §9.17) ──────────────────────────────
-    if let Some(a) = aside_area {
-        aside::render(app, frame, a);
+    if let Some(section_area) = aside_area {
+        aside_card::render(app, frame, section_area);
     }
 
     // ── queued user messages (a hint stack above the input) ──────────────────
     // Each row mirrors a parked `pending_user_msgs` entry. They drain
     // FIFO when the agent goes idle. Rows are `↳ <text>` in hint, then
     // `… N more` (§5, §7).
-    if let Some(a) = queue_area {
-        render_queue_stack(app, frame, a);
+    if let Some(section_area) = queue_area {
+        render_queue_stack(app, frame, section_area);
     }
 
     // ── the input box (§9.1): a rounded border around the text rows ─────────
     // The one box that has the keyboard borders itself in `hint`; the input,
     // the palette, the file picker and the open sheet each ask `focus`.
     let focus = focus::Focus::of(app);
-    let look = input::InputLook::of(app);
+    let look = input_box::InputLook::of(app);
 
     // ── an open list, in the status row's place (§7) ────────────────────────
     // Drawn first, one row taller above and below: its own borders fall on
     // the box's rule and bottom border, which the box then draws over, so
     // the list reads as part of the one box.
-    if let Some(a) = palette_area {
-        render_palette(app, frame, with_borders(a), focus == focus::Focus::List);
+    if let Some(section_area) = palette_area {
+        render_palette(
+            app,
+            frame,
+            with_borders(section_area),
+            focus == focus::Focus::List,
+        );
     }
-    if let Some(a) = panel_area {
-        app.panel
-            .render(frame, with_borders(a), focus == focus::Focus::Sheet);
+    if let Some(section_area) = panel_area {
+        app.panel.render(
+            frame,
+            with_borders(section_area),
+            focus == focus::Focus::Sheet,
+        );
     }
-    if let Some(a) = fp_area {
-        render_file_picker(app, frame, with_borders(a), focus == focus::Focus::List);
+    if let Some(section_area) = fp_area {
+        render_file_picker(
+            app,
+            frame,
+            with_borders(section_area),
+            focus == focus::Focus::List,
+        );
     }
 
     let box_area = Rect::new(
@@ -244,9 +256,9 @@ pub(crate) fn render(app: &mut App, frame: &mut crate::runtime::terminal::Frame)
     );
     {
         let text_area = Rect::new(
-            input_area.x + input::BOX_SIDE,
+            input_area.x + input_box::BOX_SIDE,
             input_area.y,
-            input_area.width.saturating_sub(2 * input::BOX_SIDE),
+            input_area.width.saturating_sub(2 * input_box::BOX_SIDE),
             input_area.height,
         );
         // The visual row count can exceed the input area's height (capped at
@@ -280,11 +292,14 @@ pub(crate) fn render(app: &mut App, frame: &mut crate::runtime::terminal::Frame)
     // ── inside the box: the rule, then the status row (§9.3) ────────────────
     // The rule is drawn in the box's own border style, so it dims with the
     // border when a list has the keyboard.
-    if let Some(a) = rule_area {
-        frame.render_widget(Paragraph::new(rule_row(a.width)).style(look.border()), a);
+    if let Some(section_area) = rule_area {
+        frame.render_widget(
+            Paragraph::new(rule_row(section_area.width)).style(look.border()),
+            section_area,
+        );
     }
-    if let Some(a) = status_area {
-        render_status_bar(app, frame, a);
+    if let Some(section_area) = status_area {
+        render_status_bar(app, frame, section_area);
     }
 }
 
@@ -444,11 +459,11 @@ fn render_queue_stack(app: &App, frame: &mut crate::runtime::terminal::Frame, ar
 
     let mut lines: Vec<Line<'static>> = Vec::with_capacity(area.height as usize);
     for i in 0..visible {
-        let msg = &app.turn.pending_user_msgs[i];
+        let message = &app.turn.pending_user_msgs[i];
         // Take the first line only — multi-line submissions render
         // their leading line as the preview so each parked message
         // stays one row tall.
-        let first = msg.text.lines().next().unwrap_or("");
+        let first = message.text.lines().next().unwrap_or("");
         let prefix = Glyph::Queued.marker();
         let body_budget = usable_w.saturating_sub(crate::ui_text::display_width(&prefix));
         let shown = crate::ui_text::truncate_to_width(first, body_budget);

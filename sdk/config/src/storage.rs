@@ -16,8 +16,12 @@ pub struct HomeAlreadySet {
 }
 
 impl std::fmt::Display for HomeAlreadySet {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "the Lulu home is already set to {}", self.root.display())
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            formatter,
+            "the Lulu home is already set to {}",
+            self.root.display()
+        )
     }
 }
 

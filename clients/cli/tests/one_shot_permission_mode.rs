@@ -1,4 +1,4 @@
-//! `lulu -1 --permission-mode` end to end (#71): the flag, not the
+//! `lulu -1 --permission-mode` end to end: the flag, not the
 //! configured mode, gates the run's tool calls.
 //!
 //! The real binary runs one-shot against a loopback fake whose tool call is

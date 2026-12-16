@@ -74,9 +74,8 @@ pub const PROJECT_EDIT_IN_FILE: &str =
 /// words; control characters a path may hold are left out): `Could not save
 /// the config: …`.
 #[must_use]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn config_not_saved(why: &str) -> String {
-    let why: String = why.chars().filter(|c| !c.is_control()).collect();
+    let why: String = why.chars().filter(|ch| !ch.is_control()).collect();
     format!("Could not save the config: {why}")
 }
 
@@ -200,7 +199,7 @@ fn same_folders(saved: &[std::path::PathBuf], in_effect: &[std::path::PathBuf]) 
         && saved.iter().all(|path| {
             in_effect
                 .iter()
-                .any(|other| crate::worktree::same_folder(path, other))
+                .any(|other| crate::sessions::worktree::same_folder(path, other))
         })
 }
 

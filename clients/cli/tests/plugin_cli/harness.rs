@@ -195,8 +195,8 @@ fn commit(dir: &Path, message: &str) {
 /// `hollow` folder with no `plugin.json`, and `gamma` released as 0.1.0 and
 /// then 0.2.0, with an `index.json` listing three of them: it is the registry
 /// and a source of plugins at once.
-pub(super) fn registry(fx: &Fx) -> PathBuf {
-    let repo = fx.src.join("registry");
+pub(super) fn registry(fixture: &Fx) -> PathBuf {
+    let repo = fixture.src.join("registry");
     git_init(&repo);
     let plugins = repo.join("plugins");
     write_plugin(&plugins, "alpha", "1.0.0", None);

@@ -29,7 +29,7 @@ async fn active_reply_applies_continuation() {
 /// the sheet opened with; with no model at first, it lists some at all.
 #[tokio::test]
 async fn a_model_swap_in_the_settings_sheet_changes_the_effort_tab() {
-    use crate::events::keys::handle_key;
+    use crate::events::key_events::press_key;
     use crate::panels::SettingsTab;
     use agent::providers::effort_level_names;
     use agent::BackendProtocol;
@@ -55,7 +55,7 @@ async fn a_model_swap_in_the_settings_sheet_changes_the_effort_tab() {
         assert!(app.panel.is_open(), "{before:?}: the sheet stays open");
 
         for _ in 0..4 {
-            handle_key(&mut app, KeyEvent::from(KeyCode::Right));
+            press_key(&mut app, KeyEvent::from(KeyCode::Right));
         }
 
         assert_eq!(app.panel.settings_tab(), Some(SettingsTab::Effort));
@@ -341,7 +341,7 @@ async fn a_read_that_is_not_adopted_still_says_what_a_skipped_reload_owed() {
     app.persist_config("profile", |cfg| cfg.profile = Some("claude".to_string()));
     reply.send(Ok(None)).unwrap();
     let event = pending_rx.recv().await.unwrap();
-    handle_pending_reply(&mut app, event, &op_tx, &pending_tx).await;
+    settle_pending_reply(&mut app, event, &op_tx, &pending_tx).await;
 
     assert!(app.settings.config_reload_wanted, "the file is read again");
     assert_eq!(app.settings.config.profile.as_deref(), Some("claude"));
@@ -578,7 +578,7 @@ async fn mcp_completion_rebuilds_from_latest_app_config() {
     let (op_tx, mut op_rx) = mpsc::channel(2);
     let (pending_tx, mut pending_rx) = mpsc::unbounded_channel();
 
-    handle_pending_reply(
+    settle_pending_reply(
         &mut app,
         PendingReplyEvent::new(
             generation,
@@ -595,7 +595,7 @@ async fn mcp_completion_rebuilds_from_latest_app_config() {
     assert_eq!(cfg.profile.as_deref(), Some("claude"));
     reply.send(Ok(Some("openai:old".parse().unwrap()))).unwrap();
     let event = pending_rx.recv().await.unwrap();
-    handle_pending_reply(&mut app, event, &op_tx, &pending_tx).await;
+    settle_pending_reply(&mut app, event, &op_tx, &pending_tx).await;
     assert!(app.pending_reply.pending.is_none());
     assert!(matches!(
         app.conversation.transcript.pending_blocks.last(),

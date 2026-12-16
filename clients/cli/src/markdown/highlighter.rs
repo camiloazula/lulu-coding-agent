@@ -115,7 +115,7 @@ fn highlight_data_line(line: &str, lang: Lang) -> Vec<Span<'static>> {
 fn highlight_code_line(line: &str, lang: Lang) -> Vec<Span<'static>> {
     let comment_at = comment_start(line, lang);
     let (body, comment) = match comment_at {
-        Some(idx) => line.split_at(idx),
+        Some(at) => line.split_at(at),
         None => (line, ""),
     };
 
@@ -126,7 +126,6 @@ fn highlight_code_line(line: &str, lang: Lang) -> Vec<Span<'static>> {
     spans
 }
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn comment_start(line: &str, lang: Lang) -> Option<usize> {
     let marker = match lang {
         Lang::Bash | Lang::Python | Lang::Yaml | Lang::Toml => "#",
@@ -137,7 +136,7 @@ fn comment_start(line: &str, lang: Lang) -> Option<usize> {
 
     let mut quote: Option<char> = None;
     let mut escaped = false;
-    for (idx, ch) in line.char_indices() {
+    for (at, ch) in line.char_indices() {
         if escaped {
             escaped = false;
             continue;
@@ -148,30 +147,29 @@ fn comment_start(line: &str, lang: Lang) -> Option<usize> {
         }
         if matches!(ch, '"' | '\'') {
             quote = match quote {
-                Some(q) if q == ch => None,
+                Some(open) if open == ch => None,
                 None => Some(ch),
                 other => other,
             };
             continue;
         }
-        if quote.is_none() && line[idx..].starts_with(marker) {
-            return Some(idx);
+        if quote.is_none() && line[at..].starts_with(marker) {
+            return Some(at);
         }
     }
     None
 }
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn tokenize_body(body: &str, lang: Lang) -> Vec<Span<'static>> {
     let mut spans = Vec::new();
     let mut chars = body.char_indices().peekable();
     let mut plain_start = 0;
 
-    while let Some((idx, ch)) = chars.next() {
+    while let Some((at, ch)) = chars.next() {
         if matches!(ch, '"' | '\'') {
-            push_plain(&mut spans, body, plain_start, idx);
-            let end = quoted_end(body, idx, ch);
-            spans.push(Span::styled(body[idx..end].to_string(), string_style()));
+            push_plain(&mut spans, body, plain_start, at);
+            let end = quoted_end(body, at, ch);
+            spans.push(Span::styled(body[at..end].to_string(), string_style()));
             plain_start = end;
             while chars.peek().is_some_and(|(next, _)| *next < end) {
                 chars.next();
@@ -180,11 +178,11 @@ fn tokenize_body(body: &str, lang: Lang) -> Vec<Span<'static>> {
         }
 
         if ch.is_ascii_digit() {
-            push_plain(&mut spans, body, plain_start, idx);
-            let end = token_end(body, idx, |c| {
-                c.is_ascii_alphanumeric() || matches!(c, '.' | '_')
+            push_plain(&mut spans, body, plain_start, at);
+            let end = token_end(body, at, |token_ch| {
+                token_ch.is_ascii_alphanumeric() || matches!(token_ch, '.' | '_')
             });
-            spans.push(Span::styled(body[idx..end].to_string(), number_style()));
+            spans.push(Span::styled(body[at..end].to_string(), number_style()));
             plain_start = end;
             while chars.peek().is_some_and(|(next, _)| *next < end) {
                 chars.next();
@@ -193,10 +191,10 @@ fn tokenize_body(body: &str, lang: Lang) -> Vec<Span<'static>> {
         }
 
         if is_ident_start(ch) {
-            let end = token_end(body, idx, is_ident_continue);
-            let word = &body[idx..end];
+            let end = token_end(body, at, is_ident_continue);
+            let word = &body[at..end];
             if is_keyword(word, lang) {
-                push_plain(&mut spans, body, plain_start, idx);
+                push_plain(&mut spans, body, plain_start, at);
                 spans.push(Span::styled(word.to_string(), keyword_style()));
                 plain_start = end;
             }
@@ -210,8 +208,8 @@ fn tokenize_body(body: &str, lang: Lang) -> Vec<Span<'static>> {
             ch,
             '{' | '}' | '[' | ']' | '(' | ')' | ':' | '=' | ',' | ';'
         ) {
-            push_plain(&mut spans, body, plain_start, idx);
-            let end = idx + ch.len_utf8();
+            push_plain(&mut spans, body, plain_start, at);
+            let end = at + ch.len_utf8();
             spans.push(Span::styled(ch.to_string(), punct_style()));
             plain_start = end;
         }
@@ -221,17 +219,15 @@ fn tokenize_body(body: &str, lang: Lang) -> Vec<Span<'static>> {
     spans
 }
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn push_plain(spans: &mut Vec<Span<'static>>, s: &str, start: usize, end: usize) {
+fn push_plain(spans: &mut Vec<Span<'static>>, text: &str, start: usize, end: usize) {
     if start < end {
-        spans.push(Span::raw(s[start..end].to_string()));
+        spans.push(Span::raw(text[start..end].to_string()));
     }
 }
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn quoted_end(s: &str, start: usize, quote: char) -> usize {
+fn quoted_end(text: &str, start: usize, quote: char) -> usize {
     let mut escaped = false;
-    for (idx, ch) in s[start + quote.len_utf8()..].char_indices() {
+    for (at, ch) in text[start + quote.len_utf8()..].char_indices() {
         if escaped {
             escaped = false;
             continue;
@@ -241,20 +237,19 @@ fn quoted_end(s: &str, start: usize, quote: char) -> usize {
             continue;
         }
         if ch == quote {
-            return start + quote.len_utf8() + idx + quote.len_utf8();
+            return start + quote.len_utf8() + at + quote.len_utf8();
         }
     }
-    s.len()
+    text.len()
 }
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn token_end(s: &str, start: usize, keep: impl Fn(char) -> bool) -> usize {
-    for (offset, ch) in s[start..].char_indices() {
+fn token_end(text: &str, start: usize, keep: impl Fn(char) -> bool) -> usize {
+    for (offset, ch) in text[start..].char_indices() {
         if offset > 0 && !keep(ch) {
             return start + offset;
         }
     }
-    s.len()
+    text.len()
 }
 
 fn is_ident_start(ch: char) -> bool {

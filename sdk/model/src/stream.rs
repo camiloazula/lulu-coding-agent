@@ -56,7 +56,7 @@ pub enum StreamEvent {
         /// Provider-reported terminal stop reason, when the stream carried
         /// one. `Some(StopReason::MaxTokens)` means the response was cut off
         /// by the token cap — consumers surface a truncation notice instead
-        /// of treating it as a clean finish (H7). `None` when the provider
+        /// of treating it as a clean finish. `None` when the provider
         /// didn't report a reason (the stop is then inferred from content).
         stop: Option<StopReason>,
     },
@@ -69,10 +69,11 @@ impl StreamEvent {
     /// end) and empty fragments are not output. The silent-stream watchdog and
     /// the first-token timer both read the stream through this one test.
     #[must_use]
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn is_output(&self) -> bool {
         match self {
-            Self::TextDelta(s) | Self::ThinkingDelta(s) | Self::SignatureDelta(s) => !s.is_empty(),
+            Self::TextDelta(text) | Self::ThinkingDelta(text) | Self::SignatureDelta(text) => {
+                !text.is_empty()
+            }
             Self::ToolCallArgsDelta { fragment, .. } => !fragment.is_empty(),
             Self::ToolCallStart { .. } => true,
             Self::ToolCallEnd { .. } | Self::UsageUpdate { .. } | Self::Done { .. } => false,

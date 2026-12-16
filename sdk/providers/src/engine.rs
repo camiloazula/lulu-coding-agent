@@ -56,29 +56,29 @@ fn engines() -> &'static RwLock<HashMap<EndpointKey, (Engine, bool)>> {
     ENGINES.get_or_init(|| RwLock::new(HashMap::new()))
 }
 
-fn key(provider: BackendProtocol, endpoint: &str) -> EndpointKey {
-    (provider, endpoint.trim_end_matches('/').to_string())
+fn key(protocol: BackendProtocol, endpoint: &str) -> EndpointKey {
+    (protocol, endpoint.trim_end_matches('/').to_string())
 }
 
 /// The engine detected for an endpoint from the server's own answers, once
 /// detection has run. An engine named in config is not one: switching the
 /// config back to `auto` detects again.
 #[must_use]
-pub fn detected_engine(provider: BackendProtocol, endpoint: &str) -> Option<Engine> {
+pub fn detected_engine(protocol: BackendProtocol, endpoint: &str) -> Option<Engine> {
     engines()
         .read()
         .ok()
-        .and_then(|guard| guard.get(&key(provider, endpoint)).copied())
+        .and_then(|guard| guard.get(&key(protocol, endpoint)).copied())
         .and_then(|(engine, detected)| detected.then_some(engine))
 }
 
 /// The engine an endpoint runs, however it is known: detected, named in
 /// config, or the official cloud's. What the adapters go by.
-pub(crate) fn known_engine(provider: BackendProtocol, endpoint: &str) -> Option<Engine> {
+pub(crate) fn known_engine(protocol: BackendProtocol, endpoint: &str) -> Option<Engine> {
     engines()
         .read()
         .ok()
-        .and_then(|guard| guard.get(&key(provider, endpoint)).copied())
+        .and_then(|guard| guard.get(&key(protocol, endpoint)).copied())
         .map(|(engine, _)| engine)
 }
 
@@ -88,17 +88,17 @@ pub(crate) fn known_engine(provider: BackendProtocol, endpoint: &str) -> Option<
 /// level itself or the nearest one the model takes. `declared` are the levels
 /// the person gave the provider.
 pub(crate) fn effort_for_wire(
-    provider: BackendProtocol,
+    protocol: BackendProtocol,
     endpoint: &str,
     model: &str,
     declared: &[String],
     level: &str,
 ) -> Option<String> {
     effort_levels::level_for_wire(
-        provider,
+        protocol,
         endpoint,
         model,
-        known_engine(provider, endpoint),
+        known_engine(protocol, endpoint),
         declared,
         level,
     )
@@ -108,17 +108,17 @@ pub(crate) fn effort_for_wire(
 /// the level below it, from the same answer as [`effort_for_wire`]
 /// ([`effort_levels::step_for_wire`]): `None` where no level is sent.
 pub(crate) fn effort_step(
-    provider: BackendProtocol,
+    protocol: BackendProtocol,
     endpoint: &str,
     model: &str,
     declared: &[String],
     level: &str,
 ) -> Option<model::EffortStep> {
     effort_levels::step_for_wire(
-        provider,
+        protocol,
         endpoint,
         model,
-        known_engine(provider, endpoint),
+        known_engine(protocol, endpoint),
         declared,
         level,
     )
@@ -126,25 +126,25 @@ pub(crate) fn effort_step(
 
 /// Remember the engine an endpoint runs as named in config or the official
 /// cloud's ([`remember_detected`] for one detected).
-pub(crate) fn remember_engine(provider: BackendProtocol, endpoint: &str, engine: Engine) {
-    remember(provider, endpoint, engine, false);
+pub(crate) fn remember_engine(protocol: BackendProtocol, endpoint: &str, engine: Engine) {
+    remember(protocol, endpoint, engine, false);
 }
 
 /// Remember the engine detected for an endpoint.
-pub(crate) fn remember_detected(provider: BackendProtocol, endpoint: &str, engine: Engine) {
-    remember(provider, endpoint, engine, true);
+pub(crate) fn remember_detected(protocol: BackendProtocol, endpoint: &str, engine: Engine) {
+    remember(protocol, endpoint, engine, true);
 }
 
 /// A session may have read the model list before it knew the engine; a
 /// gateway's windows read then were taken as enforced, and are only
 /// advertised.
-fn remember(provider: BackendProtocol, endpoint: &str, engine: Engine, detected: bool) {
+fn remember(protocol: BackendProtocol, endpoint: &str, engine: Engine, detected: bool) {
     if let Ok(mut guard) = engines().write() {
-        guard.insert(key(provider, endpoint), (engine, detected));
+        guard.insert(key(protocol, endpoint), (engine, detected));
     }
     if gateway::lists_advertised_windows(engine) {
         crate::context_window::relabel_listed_windows(
-            provider,
+            protocol,
             endpoint,
             model::LimitSource::Advertised,
         );
@@ -158,16 +158,16 @@ fn remember(provider: BackendProtocol, endpoint: &str, engine: Engine, detected:
 /// never undone by a weaker reading. Returns what was read; `None` leaves the
 /// generic reading in place.
 pub async fn read_engine_limits(
-    provider: BackendProtocol,
+    protocol: BackendProtocol,
     base_url: &str,
     api_key: impl Into<Option<&SecretString>>,
     model: &str,
 ) -> Option<model::ModelLimits> {
-    let engine = known_engine(provider, base_url)?;
+    let engine = known_engine(protocol, base_url)?;
     let server =
-        adapter::Server::new(provider, base_url, api_key.into()).remembering_thinking(base_url);
+        adapter::Server::new(protocol, base_url, api_key.into()).remembering_thinking(base_url);
     let limits = adapter::limits(engine, &server, model, may_probe(base_url)).await?;
-    crate::context_window::remember_limits(provider, base_url, model, limits);
+    crate::context_window::remember_limits(protocol, base_url, model, limits);
     Some(limits)
 }
 
@@ -190,25 +190,25 @@ const GENERATION_FIELDS: [&str; 12] = [
 ];
 
 /// Count a whole request with the engine's own tokenizer and chat template,
-/// where the endpoint's engine has a count endpoint for `provider`'s
+/// where the endpoint's engine has a count endpoint for `protocol`'s
 /// protocol (`body` is that protocol's request; the fields that shape only
 /// the reply are left out). `None` when it has none or the count fails: the
 /// caller keeps its own count.
 pub async fn count_request_tokens(
-    provider: BackendProtocol,
+    protocol: BackendProtocol,
     base_url: &str,
     api_key: impl Into<Option<&SecretString>>,
     body: &serde_json::Value,
 ) -> Option<usize> {
-    let engine = known_engine(provider, base_url)?;
-    let endpoint = adapter::count_endpoint(engine, provider)?;
+    let engine = known_engine(protocol, base_url)?;
+    let endpoint = adapter::count_endpoint(engine, protocol)?;
     let mut body = body.clone();
     if let Some(object) = body.as_object_mut() {
         for field in GENERATION_FIELDS {
             object.remove(field);
         }
     }
-    adapter::Server::new(provider, base_url, api_key.into())
+    adapter::Server::new(protocol, base_url, api_key.into())
         .count(endpoint, &body)
         .await
 }
@@ -217,11 +217,11 @@ pub async fn count_request_tokens(
 /// is told not to compress a prompt that does not fit, so an overflow is an
 /// error lulu can see rather than a silent cut.
 pub(crate) fn adjust_request(
-    provider: BackendProtocol,
+    protocol: BackendProtocol,
     base_url: &str,
     body: &mut serde_json::Value,
 ) {
-    if known_engine(provider, base_url) == Some(Engine::OpenRouter) {
+    if known_engine(protocol, base_url) == Some(Engine::OpenRouter) {
         gateway::openrouter_disable_compression(body);
     }
 }
@@ -230,11 +230,11 @@ pub(crate) fn adjust_request(
 /// own word (`found`, the generic reading's judgement), or only advertised
 /// when the endpoint is a gateway whose catalog it is.
 pub(crate) fn listed_source(
-    provider: BackendProtocol,
+    protocol: BackendProtocol,
     endpoint: &str,
     found: model::LimitSource,
 ) -> model::LimitSource {
-    match known_engine(provider, endpoint) {
+    match known_engine(protocol, endpoint) {
         Some(engine)
             if gateway::lists_advertised_windows(engine) && found == model::LimitSource::Engine =>
         {
@@ -283,15 +283,15 @@ pub(crate) fn may_probe(base_url: &str) -> bool {
 /// when a model is built ([`crate::resolver::resolve_model`]), so a model
 /// reports (`Model::engine_profile`) the profile a frontend reading config
 /// alone shows (`agent::ModelFacts`) from the first request on, not only
-/// once the background detection has run (#328).
+/// once the background detection has run.
 pub(crate) fn settle_known_engine(
-    provider: BackendProtocol,
+    protocol: BackendProtocol,
     endpoint: &str,
     choice: EngineChoice,
     official_cloud: bool,
 ) -> Option<Engine> {
     let named = choice.named().or_else(|| {
-        official_cloud.then_some(match provider {
+        official_cloud.then_some(match protocol {
             BackendProtocol::Anthropic => Engine::Anthropic,
             BackendProtocol::OpenAi => Engine::OpenAi,
         })
@@ -301,14 +301,14 @@ pub(crate) fn settle_known_engine(
         let held = engines()
             .read()
             .ok()
-            .and_then(|guard| guard.get(&key(provider, endpoint)).copied());
+            .and_then(|guard| guard.get(&key(protocol, endpoint)).copied());
         if held != Some((engine, false)) {
-            remember_engine(provider, endpoint, engine);
+            remember_engine(protocol, endpoint, engine);
         }
         return Some(engine);
     }
     if let Ok(mut guard) = engines().write() {
-        let key = key(provider, endpoint);
+        let key = key(protocol, endpoint);
         if guard.get(&key).is_some_and(|(_, detected)| !detected) {
             guard.remove(&key);
         }
@@ -323,26 +323,27 @@ pub(crate) fn settle_known_engine(
 /// callers run it as background work, and the only wait on it is the agent's:
 /// the first turn after a load, for two seconds at most.
 pub async fn ensure_detected(
-    provider: BackendProtocol,
+    protocol: BackendProtocol,
     base_url: &str,
     api_key: impl Into<Option<&SecretString>>,
     choice: EngineChoice,
     official_cloud: bool,
 ) -> Engine {
-    if let Some(engine) = settle_known_engine(provider, base_url, choice, official_cloud) {
+    if let Some(engine) = settle_known_engine(protocol, base_url, choice, official_cloud) {
         return engine;
     }
-    if let Some(engine) = detected_engine(provider, base_url) {
+    if let Some(engine) = detected_engine(protocol, base_url) {
         return engine;
     }
     // A server that did not answer is generic for now but not remembered as
     // such: it may be asleep or not started yet, and the next model switch
     // tries again.
-    let Some(engine) = detect_now(provider, base_url, api_key.into()).await else {
+    let Some(engine) = detect_now(protocol, base_url, api_key.into()).await else {
         return Engine::Generic;
     };
-    tracing::info!(%provider, endpoint = base_url, engine = engine.as_str(), "detected the engine");
-    remember_detected(provider, base_url, engine);
+    // The log field stays `provider`: a log label is read outside the code.
+    tracing::info!(provider = %protocol, endpoint = base_url, engine = engine.as_str(), "detected the engine");
+    remember_detected(protocol, base_url, engine);
     engine
 }
 
@@ -351,11 +352,11 @@ pub async fn ensure_detected(
 /// a server error (a server still starting, or a proxy in front of one that
 /// is not up).
 async fn detect_now(
-    provider: BackendProtocol,
+    protocol: BackendProtocol,
     base_url: &str,
     api_key: Option<&SecretString>,
 ) -> Option<Engine> {
-    let server = adapter::Server::new(provider, base_url, api_key);
+    let server = adapter::Server::new(protocol, base_url, api_key);
     detect_with(&server, may_probe(base_url)).await
 }
 

@@ -1,4 +1,4 @@
-//! The clouds' per-model thinking control (#323): Anthropic's and
+//! The clouds' per-model thinking control: Anthropic's and
 //! `OpenRouter`'s recorded model lists, read through a loopback server the
 //! way a model switch reads them, decide which model is written the
 //! thinking field. A model that lists the capability gets it; one that does
@@ -133,7 +133,7 @@ async fn anthropic_writes_the_field_only_for_a_model_that_lists_the_capability()
     let haiku = model(HAIKU);
     let profile = haiku.engine_profile();
     assert!(profile.thinking.has_off_switch());
-    assert_eq!(profile.thinking.cap.value(), Some(true));
+    assert_eq!(profile.thinking.token_limit.value(), Some(true));
     assert_eq!(
         profile.thinking.off.source(),
         model::FactSource::Documented,
@@ -183,7 +183,7 @@ async fn anthropic_writes_the_field_only_for_a_model_that_lists_the_capability()
         .expect("listed");
     let profile = sonnet.engine_profile();
     assert!(profile.thinking.has_off_switch());
-    assert_eq!(profile.thinking.cap.value(), Some(false));
+    assert_eq!(profile.thinking.token_limit.value(), Some(false));
     let off = sent(&sonnet, &requests, "/v1/messages", Some(Reasoning::Off)).await;
     assert_eq!(off["thinking"], json!({"type": "disabled"}));
     let baseline = sent(&sonnet, &requests, "/v1/messages", None).await;
@@ -208,7 +208,7 @@ async fn anthropic_writes_the_field_only_for_a_model_that_lists_the_capability()
     let opus = model(OPUS);
     let profile = opus.engine_profile();
     assert!(!profile.thinking.has_off_switch());
-    assert_eq!(profile.thinking.cap.value(), Some(false));
+    assert_eq!(profile.thinking.token_limit.value(), Some(false));
     let baseline = sent(&opus, &requests, "/v1/messages", None).await;
     for reasoning in [Reasoning::Off, Reasoning::capped(4_096)] {
         let body = sent(&opus, &requests, "/v1/messages", Some(reasoning.clone())).await;
@@ -221,7 +221,7 @@ async fn anthropic_writes_the_field_only_for_a_model_that_lists_the_capability()
     let body = sent(&unlisted, &requests, "/v1/messages", Some(Reasoning::Off)).await;
     assert!(body.get("thinking").is_none());
 
-    // The effort levels the list published, per model (#356): all five for
+    // The effort levels the list published, per model: all five for
     // the models that list them, none for Haiku (which lists effort as
     // unsupported, so it is sent no level), and nothing known for a model
     // the list does not name.
@@ -351,9 +351,10 @@ async fn openrouter_writes_the_field_only_for_a_model_that_lists_the_capability(
         Some(model::Fact::Documented(false)),
         "mandatory reasoning is a documented no"
     );
-    // The effort levels it published (#356): the three Haiku lists, none for
+    // The effort levels it published: the three Haiku lists, none for
     // the model whose list is empty, nothing known for one with no reasoning
-    // object. Haiku is moved from `xhigh` to its `high`, R1 is sent no level.
+    // object. Haiku is moved from `xhigh` to its `high`, `deepseek-r1` is sent
+    // no level.
     let levels = |id: &str| crate::engine::listed_effort_levels(BackendProtocol::OpenAi, &base, id);
     assert_eq!(levels(optional), Some(vec!["low", "medium", "high"]));
     assert_eq!(levels("deepseek/deepseek-r1"), Some(Vec::new()));
@@ -390,7 +391,7 @@ async fn openrouter_writes_the_field_only_for_a_model_that_lists_the_capability(
     assert_eq!(without_thinking(&off), without_thinking(&before));
 }
 
-/// LM Studio (#356): its list publishes `capabilities.reasoning.allowed_options`
+/// LM Studio: its list publishes `capabilities.reasoning.allowed_options`
 /// per model. A model that lists levels takes those; `off` and `on` are another
 /// field's values (the native API's `reasoning`), so a model whose options are
 /// only those is unknown (what the OpenAI-compatible endpoint does with
@@ -509,7 +510,7 @@ async fn openai_publishes_no_capability_so_its_models_keep_todays_request() {
     }
 }
 
-/// #356: Anthropic's list holds dated ids only, so a model typed by its alias
+/// Anthropic's list holds dated ids only, so a model typed by its alias
 /// (`claude-sonnet-4-5`) is not in it. The adapter then asks for that one model
 /// (`GET /v1/models/{id}`, which answers an alias with the dated model it
 /// stands for) and keeps the answer under the id that was typed, so the alias
@@ -571,7 +572,7 @@ async fn an_anthropic_alias_is_read_from_its_own_model_entry() {
         .any(|request| request.contains("a/b")));
 }
 
-/// llama.cpp (#221): `/props` publishes the loaded model's levels in
+/// llama.cpp: `/props` publishes the loaded model's levels in
 /// `chat_template_caps`, read with the window and kept under the model the
 /// requests name. The recorded answers: ornith's Qwen-style template reads no
 /// level (`[]`, not supported), so it takes none, whatever the person

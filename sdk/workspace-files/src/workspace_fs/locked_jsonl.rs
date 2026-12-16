@@ -2,7 +2,9 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use super::{open_nofollow, reject_symlink, set_nofollow, set_private_mode};
+use super::{
+    open_or_create_nofollow, open_read_nofollow, reject_symlink, set_nofollow, set_private_mode,
+};
 
 static TEMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
@@ -25,8 +27,8 @@ pub enum LockedJsonlOutcome {
 }
 
 /// Journal and manifest files hold tool arguments and results, so every path
-/// that can create one (here, the prune staging file, and `open_nofollow`
-/// with `create`) makes it owner-private.
+/// that can create one (here, the prune staging file, and
+/// `open_or_create_nofollow`) makes it owner-private.
 fn open_append_nofollow(path: &Path) -> std::io::Result<std::fs::File> {
     reject_symlink(path, "jsonl")?;
     let mut options = std::fs::OpenOptions::new();
@@ -109,7 +111,7 @@ fn retained_jsonl_tail(
 fn prune_jsonl_by_rename(path: &Path, options: &LockedJsonlOptions) -> std::io::Result<()> {
     use std::io::Write as _;
 
-    let mut source = open_nofollow(path, true, false, false, false)?;
+    let mut source = open_read_nofollow(path)?;
     let kept = retained_jsonl_tail(&mut source, options.tail_read_bytes, options.keep_lines)?;
     drop(source);
 
@@ -142,12 +144,12 @@ pub fn append_jsonl_locked(
 
     let lock_path = path.with_file_name(options.lock_file_name);
     reject_symlink(&lock_path, "jsonl-lock")?;
-    let lock = open_nofollow(&lock_path, true, true, true, false)?;
+    let lock = open_or_create_nofollow(&lock_path)?;
     if !try_lock_exclusive_bounded(&lock, options.lock_timeout, options.retry_interval)? {
         return Ok(LockedJsonlOutcome::LockTimeout);
     }
 
-    let current = open_nofollow(path, true, true, true, false)?;
+    let current = open_or_create_nofollow(path)?;
     let should_prune = current.metadata()?.len() > options.max_bytes;
     drop(current);
     if should_prune {

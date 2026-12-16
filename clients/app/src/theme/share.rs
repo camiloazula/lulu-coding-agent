@@ -17,7 +17,7 @@
 use agent::config::ThemePreset;
 use serde::{Deserialize, Serialize};
 
-use super::{presets, Adjust, Font, Hex, Look, Refusal, SYSTEM_FONT_SETTING, UI_FONT};
+use super::{presets, Adjust, AppearanceLook, Font, Hex, Refusal, SYSTEM_FONT_SETTING, UI_FONT};
 
 /// What starts a theme line, up to the version.
 const STEM: &str = "lulu-theme-v";
@@ -32,7 +32,7 @@ const MAX_BYTES: usize = 2_048;
 /// The JSON of a line. An unknown key anywhere refuses the line.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Line {
+struct SharedThemeLine {
     preset: ThemePreset,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     font: Option<String>,
@@ -49,7 +49,7 @@ struct Colours {
     foreground: String,
 }
 
-impl Look {
+impl AppearanceLook {
     /// This look as a line of text: [`Self::from_share`]'s input.
     #[must_use]
     pub fn share(&self) -> String {
@@ -67,7 +67,7 @@ impl Look {
             Font::System => Some(SYSTEM_FONT_SETTING.to_string()),
             Font::Family(name) => Some(name.to_string()),
         };
-        let line = Line {
+        let line = SharedThemeLine {
             preset: self.preset,
             font,
             dark: colours(true),
@@ -92,7 +92,7 @@ impl Look {
     /// does not know refuses the whole line.
     pub fn from_share(
         text: &str,
-        current: &Look,
+        current: &AppearanceLook,
         installed: impl Fn(&str) -> bool,
     ) -> Result<(Self, Option<String>), Refusal> {
         let text = text.trim();
@@ -116,7 +116,7 @@ impl Look {
             0 => return Err(Refusal::NotATheme),
             newer => return Err(Refusal::NewerTheme(newer)),
         }
-        let line: Line = serde_json::from_str(json).map_err(|_| Refusal::NotATheme)?;
+        let line: SharedThemeLine = serde_json::from_str(json).map_err(|_| Refusal::NotATheme)?;
         let mut look = Self::of(line.preset);
         for (dark, colours) in [(true, &line.dark), (false, &line.light)] {
             let adjust = Adjust {

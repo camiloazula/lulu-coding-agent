@@ -389,16 +389,16 @@ pub(crate) const CARET_KEYS: [(Key, &str); 2] = [
 /// or field being edited, the detail view's search. The input box reads the
 /// same keys itself, around its chips and history. `None` for a key that
 /// edits nothing.
-pub(crate) fn edit_of(key: KeyEvent) -> Option<agent::field::Edit> {
-    use agent::field::Edit;
+pub(crate) fn edit_of(key: KeyEvent) -> Option<agent::field::FieldEdit> {
+    use agent::field::FieldEdit;
     Some(match key.code {
-        KeyCode::Left => Edit::Left,
-        KeyCode::Right => Edit::Right,
-        KeyCode::Backspace => Edit::Backspace,
-        KeyCode::Delete => Edit::Delete,
-        KeyCode::Char('a') if Key::ctrl('a').matches(key) => Edit::Start,
-        KeyCode::Char('e') if Key::ctrl('e').matches(key) => Edit::End,
-        KeyCode::Char(ch) if !key.modifiers.intersects(CHORD) => Edit::Insert(ch),
+        KeyCode::Left => FieldEdit::Left,
+        KeyCode::Right => FieldEdit::Right,
+        KeyCode::Backspace => FieldEdit::Backspace,
+        KeyCode::Delete => FieldEdit::Delete,
+        KeyCode::Char('a') if Key::ctrl('a').matches(key) => FieldEdit::Start,
+        KeyCode::Char('e') if Key::ctrl('e').matches(key) => FieldEdit::End,
+        KeyCode::Char(ch) if !key.modifiers.intersects(CHORD) => FieldEdit::Insert(ch),
         _ => return None,
     })
 }

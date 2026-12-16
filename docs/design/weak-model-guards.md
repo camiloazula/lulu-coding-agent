@@ -4,7 +4,7 @@ lulu is tested with small local models, so a rule a model could ignore is
 backed by the harness. The guards are structural, and the bad-model suite pins
 them.
 
-`sdk/agent/src/runtime/tests/bad_model.rs` runs a scripted model against the
+`sdk/agent/src/run/tests/bad_model.rs` runs a scripted model against the
 real `io`, sanitizer, grounding and permission capabilities. Add a case there
 when a new guard lands.
 
@@ -88,7 +88,7 @@ Two stops are not retries of an unfinished reply:
   without costs two. A later step that thinks again may be stopped again, each
   stop spending one iteration ([engines.md](engines.md), "The client-side
   thinking cut-off"). `bad_model/notices.rs`, `bad_model/nudges.rs`,
-  `runtime/tests/thinking_repeat.rs` and `runtime/tests/engine_controls_thinking.rs`
+  `run/tests/thinking_repeat.rs` and `run/tests/engine_controls_thinking.rs`
   pin the texts and the bounds.
 - A reply that says a block a third time: the stream is dropped and the reply
   is kept up to where the loop began, as a finished answer
@@ -157,7 +157,7 @@ The run reads them one way:
     Go on from there.` or `... Go on from where you stopped, and keep it
     short.`
   The bad-model suite pins the texts (`bad_model/cut_replies.rs`,
-  `bad_model/nudges.rs`, `runtime/cut_reply.rs`).
+  `bad_model/nudges.rs`, `run/stream/cut_reply.rs`).
 - **With no whole call**, the reply is recorded without its calls (a
   placeholder if it held nothing), the note is sent, and the next request is
   asked as this one was (the same tool choice, and without reasoning where
@@ -347,8 +347,8 @@ it was recorded as).
 A call identical to one already made this run (the same tool and the same
 arguments once parsed, so JSON whitespace does not make a new one) with
 nothing changed since is not run again. The model is told what happened, and
-what the first call returned when that is known (`CallMemory`,
-`runtime/call_memory.rs`):
+what the first call returned when that is known (`SeenCalls`,
+`run/tools/seen_calls.rs`):
 
 ```
 repeated call: you already made this exact `{name}` call and nothing has changed since, so it was not run again. Its result was: {summary}. Use that, or make a different call.
@@ -369,7 +369,7 @@ succeeded, whose tool is not read-only, that is not gathering, and that did
 not leave a file as it was. A `bash` line that only prints or waits (`echo`,
 `printf`, `sleep`, `pgrep`, `ps`, `date`, `pwd`, `true`, or a read, joined by
 `;`, `&&`, `||` or `|`, with no redirect, `&`, backtick or `$(`;
-`runtime/print_only.rs`) is a change that undoes nothing: it forgets what the
+`run/tools/print_only.rs`) is a change that undoes nothing: it forgets what the
 repeat and redundant-result guards remember, so a poll is not refused as a
 repeat, but the work ledger stands and the gathering streak is not restarted.
 The check is lexical and conservative: a line it cannot read is a change.
@@ -398,7 +398,7 @@ The check is lexical and conservative: a line it cannot read is a change.
 ### A call that returns what it returned is nudged
 
 Forgetting a call on a change lets a poll (`sleep 30; cat log`) through every
-time, and the same body comes back. So `CallMemory` also keeps, per exact call
+time, and the same body comes back. So `SeenCalls` also keeps, per exact call
 (tool and arguments), the hash of the last body it returned and how many
 results in a row had it, and a change of the workspace does not clear it. At
 the second identical body with nothing changed between the two
@@ -552,7 +552,7 @@ does not measure that a model follows the hint.
 
 A weak model reads what is in front of it, so a result that has stopped
 being true misleads it more than a missing one would. Four guards in the
-run loop (`sdk/agent/src/runtime/poison.rs`) take such results out of the
+run loop (`sdk/agent/src/run/guards/poison.rs`) take such results out of the
 request or stop the loop they feed. Each keys on the tool's identity and the
 path its call names (`./src/../a.rs` is `a.rs`), never on a frontend, and
 the bad-model suite pins each one (`tests/bad_model/poisoned_results.rs`).
@@ -852,7 +852,7 @@ not bounded by the repeat guard, which bounds only what changes nothing.
 A call's signature does not depend on the order of its arguments' keys:
 `{"path":"a","start_line":1}` and `{"start_line":1,"path":"a"}` are one call,
 with one count and one free re-run (`canonical_json`, which the repeat guard,
-the call memory and the work ledger share).
+the seen calls and the work ledger share).
 
 ## Gathering calls
 
@@ -862,7 +862,7 @@ the run's guards. It is counted for whether it brought something new, and not
 for its number. How much a turn reads is not limited: a review that reads a
 hundred files, each once, is honest work, and the context window (shedding,
 compaction) is what bounds it. What is limited is a run of calls that brought
-nothing, which is how a weak model loops (`runtime/gathering.rs`).
+nothing, which is how a weak model loops (`run/guards/gathering.rs`).
 
 **Progress and no progress.** The turn remembers what its gathering returned,
 and a call is judged by what came back, never by how it was asked, so varying
@@ -883,7 +883,7 @@ function the io tools use (`workspace_fs::tool_path`). A place under the first r
 path from it; any other place, the second root's file included, is its
 absolute path, so two roots' `src/lib.rs` are two files. Each line a `read`
 returned is kept by its number and a hash of its text (the same hasher
-`CallMemory` uses; the `content_sha256` of the provenance is for saved
+`SeenCalls` uses; the `content_sha256` of the provenance is for saved
 outputs and is not read here), so a read of the head and tail of a large file
 has seen those lines and no others. The excerpt of a range over the size
 limit keeps its head and tail around a `…[N chars omitted …]…` marker: the
@@ -895,7 +895,7 @@ line (too large to open) is kept of nothing: the ranges the model is told to
 ask for next run. An empty file is kept as one, whole.
 
 A result is what the model *has*. When one of the run's own results is shed
-from a request for the first time (`ShedKind::First`, `CallMemory::on_shed`),
+from a request for the first time (`ShedKind::First`, `SeenCalls::on_shed`),
 what that result was the last to return is forgotten (`Gathering::forget`: the
 file's lines it served, its search lines), so the re-run the stub invites is
 progress and is not refused. Every line is kept with the result that last
@@ -961,7 +961,7 @@ project is not remarked on: it is all progress.
 new, irrelevant files without ever looping, and the window is the limit on
 that. When shedding starts to drop what the model read this turn (the first
 result of one of the run's own gathering calls a request goes without,
-`CallMemory::on_shed`), the model is told once, after the batch that follows:
+`SeenCalls::on_shed`), the model is told once, after the batch that follows:
 `What you read earlier no longer fits the context window, so part of it was
 left out of this request. Answer with what you have, or make your change; do
 not read it all again.` (`NudgeKind::ReadsShed`.) "Or make your change" because
@@ -981,9 +981,9 @@ measured run. The repeat guard never sees it, since no two calls are the same,
 and the gathering guard does not either, since a log that grows is new each
 time. Each poll also fills the context with output the model reads once. What
 the model should do is call `wait`, which blocks until the job ends and returns
-its output. The run loop does four things for that (`runtime/polling.rs`,
-`runtime/job_news.rs`, `runtime/call_guards.rs`, `runtime/tool_calls.rs`,
-`runtime/tool_batch.rs`, `runtime/text_finish.rs`):
+its output. The run loop does four things for that (`run/guards/polling.rs`,
+`run/tools/job_news.rs`, `run/guards/call_guards.rs`, `run/tools/tool_calls.rs`,
+`run/tools/tool_batch.rs`, `run/reply/text_finish.rs`):
 
 - **The poll guard.** While a job runs, a `bash` call that reads a path with
   `tail`, `head`, `cat`, `less`, `more`, `wc`, `stat`, `ls` or `grep PATTERN
@@ -1047,7 +1047,7 @@ its output. The run loop does four things for that (`runtime/polling.rs`,
   the **run's own** job: the run's own are the jobs started by the run, by a
   run of the unfinished turn it resumes (a failed turn keeps its job, and the
   next message runs under a new id), or by a run that took an interest in it
-  (`JobInfo::run_id` and `interested`: a run that `wait`ed on it, timed out, or
+  (`JobReport::run_id` and `interested`: a run that `wait`ed on it, timed out, or
   sent its command again). A job an earlier, unrelated turn started that
   ended, or still runs, is no news to this one: telling it as a user message
   would reopen a finished turn half an hour later, and the model would do
@@ -1075,17 +1075,17 @@ its output. The run loop does four things for that (`runtime/polling.rs`,
   failed (`history::task_state_in`). A `stop` (no exit) and a `wait` that found
   the job still running are not the end of anything.
 
-Pinned by `runtime/polling.rs`'s unit tests (the third read of the job's log
+Pinned by `run/guards/polling.rs`'s unit tests (the third read of the job's log
 is held, a new job or a clear starts over, a source file and a call that is no
 read are no polls, the path is the last operand that is no flag or count), by
-`runtime/tests/bad_model/jobs/` (the poll pattern held and sent to `wait`,
+`run/tests/bad_model/jobs/` (the poll pattern held and sent to `wait`,
 source files left alone, `wait` called four times on a running job and never
 refused as a repeat, a `wait` beside the call that ended its job not refused
 either and giving the result, a slow command piped through `tail` loses
 nothing, an answer held once, the news of a job whose end no `wait` gave, a
 job's end letting a read run again, the one-shot end), by
-`runtime/tests/exits.rs` (the one-shot end of every way a run ends) and by
-`session_states.rs` (a session's end kills its job's process group).
+`run/tests/exits.rs` (the one-shot end of every way a run ends) and by
+`bundle/session_states.rs` (a session's end kills its job's process group).
 
 ## Lists of tools name what can be called now
 
@@ -1142,7 +1142,7 @@ the user correcting it and answered the correction: in session 1ead766d, turn
 reply, `You're right — I cited the wrong line. …`, became the answer, while
 the findings were lost (in turn 2 the first reply after the bounce opened the
 same way). So the run, not each check, frames every veto's feedback, in one
-place (`FinishVeto::send_back`, `runtime/bounce.rs`), on the text and the
+place (`FinishVeto::send_back`, `run/reply/bounce.rs`), on the text and the
 structured paths alike, and under the one label every note of lulu's wears
 ([below](#lulus-notes-wear-one-label)):
 
@@ -1208,7 +1208,7 @@ asked for. The longer answer is not put back in its place or under it: a
 check found a problem in it, the user would get it as the answer unchecked,
 and every frontend already shows it as a rejected draft. Turn 6's texts, and
 turns 2 and 4's rewrites, which stand, are the fixtures
-(`runtime/tests/bounced_answers/`).
+(`run/tests/bounced_answers/`).
 
 ## lulu's notes wear one label
 
@@ -1225,7 +1225,7 @@ read as the user's wish. So there is one label, one builder and one rule.
   `</lulu_notice>`, built by `capabilities_core::lulu_notice(kind, body)`
   (`turn_markers.rs`). Two places write a half of it by hand because a constant
   cannot be built from `NOTICE_TAG`: the context's `TAIL_CONTEXT_OPEN` and
-  `TAIL_CONTEXT_CLOSE` (`hooks.rs`), which a test holds to what `lulu_notice`
+  `TAIL_CONTEXT_CLOSE` (`hook_values.rs`), which a test holds to what `lulu_notice`
   writes for kind `context`; and a log's title reader (`sessions`' `summary.rs`)
   builds the label it cuts at from `NOTICE_TAG`. The note's own words stay
   inside it (`Note from lulu (the program running you), not from the user. …`). A tag of `TURN_MARKER_TAGS` the body holds, a question or a file
@@ -1238,7 +1238,7 @@ read as the user's wish. So there is one label, one builder and one rule.
   joining before its close), and `unfinished_turn` (a resumed turn's note: the
   question restated inside the label, the user's own words after it).
 - **One way in.** The run appends a user-role message of its own only through
-  `TurnHistory::push_notice`; the prompt and the tool results are the other
+  `RunHistory::push_notice`; the prompt and the tool results are the other
   user-role messages, and neither is lulu's. `bad_model/notices.rs` drives
   the nudges a plain run reaches, the gathering notice, the job notes, a veto,
   the ledger and a recall, and checks that in every request each text of a
@@ -1266,7 +1266,7 @@ read as the user's wish. So there is one label, one builder and one rule.
   through the real `read` tool and pins that it arrives unchanged and in the
   tool result alone). The user's own message is the opposite case: it is the
   one place a label would have authority, so what lulu did not write is
-  defanged where the opening message is built (`text::user_message`, in
+  defanged where the opening message is built (`present::text::user_message`, in
   `start_turn`, and where the same words are recorded): the typed text, a
   `!cmd` run's output (a saved run is a text part of the message), and what an
   editor attached over ACP (embedded resource text). No source is special: every
@@ -1291,7 +1291,27 @@ read as the user's wish. So there is one label, one builder and one rule.
 ## Grounding
 
 Grounding keeps claims tied to what tools observed. Its checks are listed in
-the header of `capabilities/grounding/src/lib.rs`. One detail: R10 needs a
+the header of `capabilities/grounding/src/lib.rs`. The code names each rule in
+words; the numbers this page uses are the table's second column, and appear
+nowhere in the code.
+
+| Rule | Number | What it catches |
+|---|---|---|
+| Read before claim | R1 | a claim about a file not read: the rule is stated once, and the files read are listed on every request |
+| Evidence ledger | R2 | nothing itself: the turn's record of what each call observed, which the others read |
+| Unread edit, test-file edit | R4 | an edit of a file not read this turn; a change to a test file while a check fails |
+| Fabricated change | R5 | a change claimed with no `write` or `edit` |
+| Unverified change, failed check | R6 (R6a, R6b, R6c) | "it works" with nothing run after the last change, or with a check that failed |
+| Install gate | R7 | an install of a package the registry does not have |
+| Cut answer | R8 | an answer cut at the token limit, sent back alone |
+| Undisclosed tool failure | R9 | a check that never ran or never finished |
+| Contradicted count | R10 | a count a search this turn contradicts, or a zero from output `\| head` cut |
+| Unread spill | R11 | a saved output named but never read, or quoted from its unseen middle |
+| Missing file | R12 | a file a `read` did not find, answered as if it had been there |
+| Partial read | R13 | a file claimed read whole, or every file claimed looked at, after partial reads |
+| Unshown citation | R14 | a `path:N` citation of lines no tool showed |
+
+One detail: R10 needs a
 search's count to be complete (`text_search` and `ast_search` report
 `truncated`) before it rejects a claim above it.
 
@@ -1843,7 +1863,7 @@ A turn ends at `agent.max_iterations` (default 100, a user config key; a
 project's `.lulu/config.yaml` may not set it and the notice of ignored project
 keys names it) or when the refused-call streak reaches its limit
 (`REFUSED_CALL_STREAK_LIMIT`). It ends with a report of what was found
-(`runtime/final_report.rs`):
+(`run/finish/final_report.rs`):
 
 1. A WARN log line says the cap was reached: run id, reason, iterations, the
    maximum and the last tool.
@@ -1856,7 +1876,7 @@ keys names it) or when the refused-call streak reaches its limit
    ended on refused repeats, `your calls kept being refused as repeats, report
    now: ...`).
 4. A model that gives no report gets one written for it from the work ledger
-   (`CallMemory::done`: what ran, what passed or failed), ending "Send a
+   (`SeenCalls::done`: what ran, what passed or failed), ending "Send a
    message to go on from here.". That is a reply with no text and no call, or
    a request that failed (the turn ends after that one request), or a model
    that keeps calling: each such call is held and the model is asked once
@@ -1879,7 +1899,7 @@ report above is what it found and that a call made after the report was asked
 for was held, not that no answer was given), so the next message resumes it
 like any unfinished turn. The next turn's view leaves the turn's own messages
 out, so its note carries the report, and the message is not forced to start
-with a tool call: it answers from the report and calls only if it needs to. `AgentError::IterationCap` and `RepeatLoop` are
+with a tool call: it answers from the report and calls only if it needs to. `RunError::IterationCap` and `RepeatLoop` are
 defined but never emitted. A frontend shows the report as the words of
 an incomplete turn ([Frontends](frontends.md)). If building the report request
 itself fails (the context is full), that error is still the turn's end.

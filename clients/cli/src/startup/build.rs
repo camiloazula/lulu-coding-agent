@@ -59,14 +59,14 @@ pub(crate) async fn start(
         hard_exit(signal.exit_code());
     }
 
-    let build_options = agent::BuildAgentOptions {
+    let build_options = agent::BundleOptions {
         model: cli.model.clone(),
         config: Some(cfg),
         registry: Some(std::sync::Arc::clone(&registry)),
         existing_capabilities: None,
         storage: Some(storage),
         secret_store: Some(std::sync::Arc::clone(&secret_store)),
-        ..agent::BuildAgentOptions::default()
+        ..agent::BundleOptions::default()
     };
     // A dedicated detached OS thread, rather than Tokio's blocking pool, lets
     // a startup signal return from `#[tokio::main]` even if a buggy capability
@@ -105,7 +105,7 @@ pub(crate) async fn start(
     // memory (the registered memory capability's handle).
     let session_memory = bundle
         .session_memory()
-        .unwrap_or_else(|| memory_capability.handle());
+        .unwrap_or_else(|| memory_capability.session_memory());
     // The welcome block's languages come from a workspace walk that only the
     // TUI starts ([`spawn_languages_walk`]).
     let code_intelligence = bundle.code_intelligence();

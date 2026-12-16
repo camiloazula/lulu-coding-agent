@@ -13,7 +13,7 @@ use ratatui::backend::CrosstermBackend;
 use tokio::sync::mpsc;
 
 use crate::app::App;
-use crate::runtime::terminal::{should_repaint_prompt_mark, Terminal};
+use crate::runtime::terminal::{should_repaint_prompt_mark, InlineTerminal};
 use crate::scrollback::{pending_lines, print_lines, reflow_now};
 use crate::slash::SlashAction;
 use crate::tui;
@@ -21,17 +21,17 @@ use crate::tui;
 pub(crate) mod agent_events;
 mod config_reload;
 pub(crate) mod key_action;
-pub(crate) mod keys;
+pub(crate) mod key_events;
 pub(crate) mod pending_reply;
 pub(crate) mod submit;
 pub(crate) mod viewport;
 
-use agent_events::{handle_agent_disconnect, handle_agent_event};
+use agent_events::{apply_agent_event, settle_agent_gone};
 use config_reload::maybe_reload_config;
 use key_action::{dispatch_key_action, settle_operation, OperationResult};
-use keys::handle_key;
-use pending_reply::handle_pending_reply;
-use submit::handle_submit;
+use key_events::press_key;
+use pending_reply::settle_pending_reply;
+use submit::submit_input;
 use viewport::{resize_viewport, schedule_reflow_if_needed};
 
 /// Await a oneshot agent reply without dropping the authoritative receiver.
@@ -49,12 +49,12 @@ pub(crate) async fn agent_reply<T>(
 
 /// The user's typed prompts, chronological, pulled from a loaded session's
 /// messages for seeding the input history: the words of each turn as
-/// `agent::turn::saved` reads them, never an image or a saved `!cmd` run
+/// `agent::turn::saved_turn` reads them, never an image or a saved `!cmd` run
 /// (§9.18), and no tool result, assistant or system message. Note a prompt
 /// that used `@file` mentions is stored post-expansion, so its recalled form
 /// is what was actually sent, not the raw `@` shorthand.
 fn session_user_prompts(messages: &[Message]) -> Vec<String> {
-    agent::turn::saved::turns(messages)
+    agent::turn::saved_turn::turns(messages)
         .into_iter()
         .filter_map(|turn| {
             let said = turn.said.trim();
@@ -70,9 +70,8 @@ pub(crate) fn can_dispatch_queued_turn(app: &App) -> bool {
 }
 
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) async fn run_loop(
-    terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
+    terminal: &mut InlineTerminal<CrosstermBackend<io::Stdout>>,
     app: &mut App,
     op_tx: &mpsc::Sender<AgentOp>,
     event_rx: &mut mpsc::Receiver<AgentEvent>,
@@ -102,24 +101,27 @@ pub(crate) async fn run_loop(
     let _key_thread = std::thread::spawn(move || {
         loop {
             match event::read() {
-                Ok(Event::Key(k)) => {
+                Ok(Event::Key(key_event)) => {
                     // Filter to Press events only. Without this, terminals
                     // that report Press+Release (kitty protocol, modern
                     // Windows consoles) fire each handler twice, which makes
                     // Esc immediately re-clear what we just cleared, etc.
-                    if (k.kind == KeyEventKind::Press || k.kind == KeyEventKind::Repeat)
-                        && key_tx.send(crate::keymap::with_caps_lock(k)).is_err()
+                    if (key_event.kind == KeyEventKind::Press
+                        || key_event.kind == KeyEventKind::Repeat)
+                        && key_tx
+                            .send(crate::keymap::with_caps_lock(key_event))
+                            .is_err()
                     {
                         break;
                     }
                 }
-                Ok(Event::Paste(s)) => {
+                Ok(Event::Paste(pasted)) => {
                     // Bracketed-paste delivery: the terminal wraps the
                     // pasted block in ESC[200~/ESC[201~ and crossterm
                     // hands us the inner text as one event, bypassing
                     // per-key processing (no slash-palette trigger, no
                     // history capture).
-                    if paste_tx.send(s).is_err() {
+                    if paste_tx.send(pasted).is_err() {
                         break;
                     }
                 }
@@ -186,11 +188,11 @@ pub(crate) async fn run_loop(
             // Keyboard events take priority — UI must feel responsive.
             Some(key) = key_rx.recv() => {
                 let repaint_prompt_mark = should_repaint_prompt_mark(&key);
-                let action = handle_key(app, key);
+                let action = press_key(app, key);
 
                 // Terminal.app creates a native row mark as soon as Return,
                 // Ctrl+C, or Ctrl+D is pressed, before LULU receives the key.
-                // Repaint the current viewport after `handle_key` has updated
+                // Repaint the current viewport after `press_key` has updated
                 // the composer/panel, but before dispatch can insert history
                 // or move the viewport. Otherwise the marked input row is
                 // stranded inside the new chrome and its [ ] indicators stay
@@ -200,7 +202,7 @@ pub(crate) async fn run_loop(
                 // mark, and the live area is not there to repaint.
                 if repaint_prompt_mark && app.detail.is_none() && !terminal.in_alternate_screen() {
                     terminal.clear()?;
-                    terminal.draw(|f| tui::render(app, f))?;
+                    terminal.draw(|frame| tui::render(app, frame))?;
                 }
 
                 if dispatch_key_action(app, op_tx, &local_tx, &notice_tx, &pending_tx, terminal, action)
@@ -216,18 +218,18 @@ pub(crate) async fn run_loop(
             // history triggers. Paste is accepted during streaming too so
             // the user can compose (or queue) the next message without
             // waiting.
-            Some(s) = paste_rx.recv() => {
+            Some(pasted) = paste_rx.recv() => {
                 if app.detail.is_some() {
                     // The detail view's only field is its search: a paste
                     // types its first line there, or goes nowhere.
-                    app.paste_detail_search(&s);
+                    app.paste_detail_search(&pasted);
                 } else if app.panel.is_open() {
                     // A panel owns the keyboard: route the paste to its edit
                     // field (e.g. the provider API-key / base-URL inputs). The
                     // call is a no-op for panels with no field or not mid-edit,
                     // so the text is swallowed rather than leaking into the chat
                     // composer hidden behind the panel.
-                    app.panel.paste(&s);
+                    app.panel.paste(&pasted);
                 } else if app.turn.approval_prompt.is_none() && app.confirmation.is_none() {
                     // Swallow pastes while a question is up — the card owns the
                     // keyboard and stray text must not leak into input.
@@ -237,7 +239,7 @@ pub(crate) async fn run_loop(
                     // a `[Pasted text #N · …]` chip (§9.1); anything else (short
                     // text, mixed text+path, multi-file) inserts verbatim and, for
                     // paths, is still picked up by `@`/bare-path expansion.
-                    app.paste_into_input(&s);
+                    app.paste_into_input(&pasted);
                     app.refresh_file_picker();
                 }
             }
@@ -278,9 +280,9 @@ pub(crate) async fn run_loop(
             }
 
             Some(reply) = pending_rx.recv() => {
-                handle_pending_reply(app, reply, op_tx, &pending_tx).await;
+                settle_pending_reply(app, reply, op_tx, &pending_tx).await;
                 while let Ok(reply) = pending_rx.try_recv() {
-                    handle_pending_reply(app, reply, op_tx, &pending_tx).await;
+                    settle_pending_reply(app, reply, op_tx, &pending_tx).await;
                 }
             }
 
@@ -288,17 +290,17 @@ pub(crate) async fn run_loop(
             // terminal agent failure; settle the active row once, then keep
             // the TUI responsive so the error is visible and the user can
             // exit normally.
-            ev = event_rx.recv(), if agent_events_open => {
-                if let Some(ev) = ev {
-                    handle_agent_event(app, ev).await;
+            event = event_rx.recv(), if agent_events_open => {
+                if let Some(event) = event {
+                    apply_agent_event(app, event).await;
                     // Drain any additional buffered events in one pass so a
                     // burst of deltas renders as a single frame.
-                    while let Ok(ev) = event_rx.try_recv() {
-                        handle_agent_event(app, ev).await;
+                    while let Ok(event) = event_rx.try_recv() {
+                        apply_agent_event(app, event).await;
                     }
                 } else {
                     agent_events_open = false;
-                    handle_agent_disconnect(app);
+                    settle_agent_gone(app);
                 }
             }
 
@@ -329,8 +331,16 @@ pub(crate) async fn run_loop(
         // finish. One pop per loop iteration is enough — the next
         // agent `Done`/`Error` will land here again.
         if can_dispatch_queued_turn(app) {
-            if let Some(msg) = app.turn.pending_user_msgs.pop_front() {
-                match handle_submit(app, op_tx, &local_tx, &pending_tx, msg.text, msg.images).await
+            if let Some(message) = app.turn.pending_user_msgs.pop_front() {
+                match submit_input(
+                    app,
+                    op_tx,
+                    &local_tx,
+                    &pending_tx,
+                    message.text,
+                    message.images,
+                )
+                .await
                 {
                     SlashAction::Continue => {}
                     SlashAction::ClearScreen => {
@@ -392,7 +402,7 @@ pub(crate) async fn run_loop(
 /// While the detail view is open it is drawn on the alternate screen instead
 /// (§2, §9.15), and nothing is printed: what settles meanwhile waits, and is
 /// printed into scrollback once the view closes and the main screen is back.
-fn flush_and_draw<B>(terminal: &mut Terminal<B>, app: &mut App) -> Result<()>
+fn flush_and_draw<B>(terminal: &mut InlineTerminal<B>, app: &mut App) -> Result<()>
 where
     B: ratatui::backend::Backend<Error = io::Error> + io::Write,
 {
@@ -401,8 +411,7 @@ where
 
 /// [`flush_and_draw`] at `now`, which times the terminal's progress bar: the loop
 /// passes the clock, a test its own instants.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn flush_and_draw_at<B>(terminal: &mut Terminal<B>, app: &mut App, now: Instant) -> Result<()>
+fn flush_and_draw_at<B>(terminal: &mut InlineTerminal<B>, app: &mut App, now: Instant) -> Result<()>
 where
     B: ratatui::backend::Backend<Error = io::Error> + io::Write,
 {
@@ -416,7 +425,7 @@ where
     );
     if app.detail.is_some() {
         terminal.show_alternate_screen()?;
-        terminal.draw(|f| tui::detail::render(app, f))?;
+        terminal.draw(|frame| tui::detail_rows::render(app, frame))?;
         return Ok(());
     }
     terminal.leave_alternate_screen()?;
@@ -427,7 +436,7 @@ where
     let printed = pending_lines(app, width);
     resize_viewport(terminal, app)?;
     print_lines(terminal, printed, width)?;
-    terminal.draw(|f| tui::render(app, f))?;
+    terminal.draw(|frame| tui::render(app, frame))?;
     Ok(())
 }
 

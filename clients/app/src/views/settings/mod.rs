@@ -20,8 +20,8 @@ mod model_pages;
 mod picker;
 pub mod plugins;
 mod providers;
-mod search;
 mod security;
+mod settings_search;
 pub mod skills;
 
 use std::collections::{HashMap, HashSet};
@@ -41,15 +41,15 @@ use gpui_kit::{
 };
 
 pub(in crate::views) use self::appearance::{put_in_force, stepped};
-pub use self::index::{Needs, Place, Spot};
+pub use self::index::{Needs, PageRow, SettingsTarget};
 use self::kit::{Reach, Tone};
 use super::shell::{self, Close, SECTIONS_WIDTH};
 use super::{Link, SessionView};
 use crate::bridge::Bridge;
-use crate::icons::Page;
-use crate::sections::{Group, Section};
+use crate::icons::PageIcon;
+use crate::nav_sections::{NavGroup, NavSection};
 use crate::settings::Saver;
-use crate::theme::{space, tokens, Slot, Tokens, Type as _};
+use crate::theme::{space, tokens, TextRole, Tokens, Type as _};
 
 /// What the integrations pages act on: the registry the capabilities are read
 /// from, and the two capabilities the app holds itself.
@@ -82,7 +82,7 @@ pub(super) fn register(link: &Link, workspace: WeakEntity<SessionView>, cx: &mut
 
 /// Everything the sheet saves and reloads through.
 #[derive(Clone)]
-pub struct Backend {
+pub struct SettingsBackend {
     pub saver: Arc<Saver>,
     pub bridge: Bridge,
     /// The agent, to rebuild from the saved config. Absent in a sheet with no
@@ -95,7 +95,7 @@ pub struct Backend {
     pub home: String,
 }
 
-impl Backend {
+impl SettingsBackend {
     fn of(hub: &Hub, integrations: Option<Integrations>) -> Self {
         Self {
             saver: hub.link.saver.clone(),
@@ -113,7 +113,7 @@ impl Backend {
             .as_ref()
             .and_then(|workspace| {
                 workspace
-                    .read_with(cx, |ws, _| ws.current.clone())
+                    .read_with(cx, |session_view, _| session_view.current.clone())
                     .ok()
                     .flatten()
             })
@@ -121,12 +121,12 @@ impl Backend {
     }
 
     /// Hand the session in front the config that was just saved.
-    fn config_saved(&self, config: &agent::Config, cx: &mut App) {
-        crate::settings::Editor::remember(config, cx);
+    fn config_saved(&self, cfg: &agent::Config, cx: &mut App) {
+        crate::settings::Editor::remember(cfg, cx);
         if let Some(workspace) = &self.workspace {
-            let config = config.clone();
-            let _ = workspace.update(cx, |ws, cx| {
-                ws.facts.set_config(config);
+            let cfg = cfg.clone();
+            let _ = workspace.update(cx, |session_view, cx| {
+                session_view.facts.set_config(cfg);
                 cx.notify();
             });
         }
@@ -145,9 +145,9 @@ impl Backend {
             reloaded.renames.clone(),
             model.clone(),
         );
-        let _ = workspace.update(cx, |ws, cx| {
-            ws.facts.reloaded(config, &renames, model);
-            ws.check_provider(cx);
+        let _ = workspace.update(cx, |session_view, cx| {
+            session_view.facts.reloaded(config, &renames, model);
+            session_view.check_provider(cx);
             cx.notify();
         });
     }
@@ -168,7 +168,7 @@ fn outcome_words(reloaded: &jobs::Reloaded, message: Option<String>) -> Option<(
 /// that started it is still up, the sheet.
 fn land_key(
     outcome: Result<jobs::KeyRun, crate::bridge::Failed>,
-    backend: &Backend,
+    backend: &SettingsBackend,
     window: &WeakEntity<SettingsSheet>,
     cx: &mut App,
 ) {
@@ -199,7 +199,7 @@ fn land_key(
 /// An input box, the text it last showed from the config and the placeholder
 /// it shows now; a secret's box is masked, and where it was last drawn, its
 /// eye included, is its reach.
-struct Field {
+struct SettingInput {
     state: Entity<InputState>,
     shown: String,
     placeholder: String,
@@ -212,7 +212,7 @@ struct Field {
 /// for with none (`/settings`, `⌘,`). Kept for the run, not between launches.
 #[derive(Clone, Copy)]
 struct Remembered {
-    section: Section,
+    section: NavSection,
 }
 
 impl Global for Remembered {}
@@ -221,7 +221,7 @@ fn remembered(cx: &App) -> Remembered {
     cx.try_global::<Remembered>()
         .copied()
         .unwrap_or(Remembered {
-            section: Section::Providers,
+            section: NavSection::Providers,
         })
 }
 
@@ -230,24 +230,24 @@ fn remembered(cx: &App) -> Remembered {
 /// model popover's link), a server's, or a row a search found.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Show {
-    pub section: Option<Section>,
-    pub place: Place,
+    pub section: Option<NavSection>,
+    pub place: SettingsTarget,
 }
 
 impl Show {
     #[must_use]
-    pub fn section(section: Section) -> Self {
+    pub fn section(section: NavSection) -> Self {
         Self {
             section: Some(section),
-            place: Place::Top,
+            place: SettingsTarget::Top,
         }
     }
 
     #[must_use]
     pub fn provider(provider: ProviderName) -> Self {
         Self {
-            section: Some(Section::Providers),
-            place: Place::Provider(provider),
+            section: Some(NavSection::Providers),
+            place: SettingsTarget::Provider(provider),
         }
     }
 }
@@ -263,7 +263,7 @@ pub fn open(show: Show, cx: &mut App) {
             return;
         };
         let integrations = cx.try_global::<Integrations>().cloned();
-        let backend = Backend::of(hub, integrations);
+        let backend = SettingsBackend::of(hub, integrations);
         let _ = open_with(backend, show, cx);
     });
 }
@@ -279,8 +279,8 @@ pub fn open_skills(arg: &str, cx: &mut App) {
             return;
         };
         let integrations = cx.try_global::<Integrations>().cloned();
-        let backend = Backend::of(hub, integrations);
-        let Some(sheet) = open_with(backend, Show::section(Section::Skills), cx) else {
+        let backend = SettingsBackend::of(hub, integrations);
+        let Some(sheet) = open_with(backend, Show::section(NavSection::Skills), cx) else {
             return;
         };
         shell::in_main_window(cx, move |window, cx| {
@@ -304,8 +304,8 @@ pub fn open_plugins(arg: &str, cx: &mut App) {
             return;
         };
         let integrations = cx.try_global::<Integrations>().cloned();
-        let backend = Backend::of(hub, integrations);
-        let Some(sheet) = open_with(backend, Show::section(Section::Plugins), cx) else {
+        let backend = SettingsBackend::of(hub, integrations);
+        let Some(sheet) = open_with(backend, Show::section(NavSection::Plugins), cx) else {
             return;
         };
         shell::in_main_window(cx, move |window, cx| {
@@ -321,7 +321,11 @@ pub fn open_plugins(arg: &str, cx: &mut App) {
 }
 
 /// [`open`] over `backend`, at once: a test's sheet has none of the app's.
-pub fn open_with(backend: Backend, show: Show, cx: &mut App) -> Option<Entity<SettingsSheet>> {
+pub fn open_with(
+    backend: SettingsBackend,
+    show: Show,
+    cx: &mut App,
+) -> Option<Entity<SettingsSheet>> {
     shell::open_settings(backend, show, cx)
 }
 
@@ -333,9 +337,9 @@ pub fn current(cx: &App) -> Option<Entity<SettingsSheet>> {
 
 /// The Settings page, drawn inside the sheet.
 pub struct SettingsSheet {
-    section: Section,
-    backend: Backend,
-    fields: HashMap<String, Field>,
+    section: NavSection,
+    backend: SettingsBackend,
+    fields: HashMap<String, SettingInput>,
     /// The fields the last draw put on the page: one that has the keyboard
     /// and is not among them is gone, and the keyboard goes back to the sheet.
     drawn: HashSet<String>,
@@ -343,28 +347,28 @@ pub struct SettingsSheet {
     /// hold (a refusal puts the saved value back; a key typed is cleared).
     force: HashSet<String>,
     /// The search field at the head of the section list.
-    search: search::State,
+    search: settings_search::SettingsSearch,
     /// The page's scroll: a search moves it to bring a setting into view.
     scroll: ScrollHandle,
     /// The row a search took the sheet to, marked until something else is
     /// pressed or another section shows.
-    aim: Option<kit::Aim>,
+    aim: Option<kit::SearchAim>,
     /// The sheet has just been taken to a row: the next draw gives its text
     /// box the keyboard and has the page bring the row into view.
-    arrival: Option<Spot>,
-    providers: providers::State,
+    arrival: Option<PageRow>,
+    providers: providers::ProvidersPageState,
     /// The Logs page's Level select, once it has been drawn.
     log_level: Option<(Entity<SelectState<app_prefs::Levels>>, Subscription)>,
     /// The Appearance page's selects and fonts, once it has been drawn.
-    appearance: appearance::State,
-    models: model_pages::State,
+    appearance: appearance::AppearancePageState,
+    models: model_pages::ModelPagesState,
     /// The Context page's report from the agent.
-    context: context::State,
-    integrations: integrations::State,
-    skills: skills::State,
-    plugins: plugins::State,
+    context: context::ContextPageState,
+    integrations: integrations::IntegrationsPageState,
+    skills: skills::SkillsPageState,
+    plugins: plugins::PluginsPageState,
     /// The Security page, as last built.
-    security: security::State,
+    security: security::SecurityPageState,
     /// The last words the sheet said, and how.
     status: Option<(Tone, String)>,
     /// Takes the keyboard when a field is left with `esc`, so the next `esc`
@@ -374,26 +378,31 @@ pub struct SettingsSheet {
 
 impl SettingsSheet {
     /// The sheet on `show`: the section it names, else the one last shown.
-    pub fn new(backend: Backend, show: &Show, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        backend: SettingsBackend,
+        show: &Show,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let mut this = Self {
             section: remembered(cx).section,
             backend,
             fields: HashMap::new(),
             drawn: HashSet::new(),
             force: HashSet::new(),
-            search: search::State::new(window, cx),
+            search: settings_search::SettingsSearch::new(window, cx),
             scroll: ScrollHandle::new(),
             aim: None,
             arrival: None,
-            providers: providers::State::default(),
+            providers: providers::ProvidersPageState::default(),
             log_level: None,
-            appearance: appearance::State::default(),
-            models: model_pages::State::default(),
-            context: context::State::default(),
-            integrations: integrations::State::default(),
-            skills: skills::State::default(),
-            plugins: plugins::State::default(),
-            security: security::State::default(),
+            appearance: appearance::AppearancePageState::default(),
+            models: model_pages::ModelPagesState::default(),
+            context: context::ContextPageState::default(),
+            integrations: integrations::IntegrationsPageState::default(),
+            skills: skills::SkillsPageState::default(),
+            plugins: plugins::PluginsPageState::default(),
+            security: security::SecurityPageState::default(),
             status: None,
             focus: cx.focus_handle(),
         };
@@ -408,12 +417,12 @@ impl SettingsSheet {
     /// Show `show.section`, or the one last shown, at `show.place`.
     pub fn show(&mut self, show: &Show, window: &mut Window, cx: &mut Context<Self>) {
         let section = show.section.unwrap_or(self.section);
-        self.go(section, window, cx);
+        self.open_section(section, window, cx);
         match &show.place {
-            Place::Top => {}
-            Place::Provider(provider) => self.select_provider(provider.clone(), cx),
-            Place::Server(id) => self.open_mcp(id.clone(), cx),
-            Place::Row(spot) => self.aim_at(spot.clone(), cx),
+            SettingsTarget::Top => {}
+            SettingsTarget::Provider(provider) => self.select_provider(provider.clone(), cx),
+            SettingsTarget::Server(id) => self.open_mcp(id.clone(), cx),
+            SettingsTarget::Row(spot) => self.aim_at(spot.clone(), cx),
         }
     }
 
@@ -421,21 +430,21 @@ impl SettingsSheet {
     /// show to draw it is brought about (a form of the kind the row belongs to,
     /// a capability's settings), it is marked, and the next draw brings it into
     /// view and gives its text box the keyboard.
-    fn aim_at(&mut self, spot: Spot, cx: &mut Context<Self>) {
+    fn aim_at(&mut self, spot: PageRow, cx: &mut Context<Self>) {
         match &spot.needs {
             Needs::Nothing | Needs::Reasoning | Needs::Model | Needs::Session => {}
             Needs::Provider { openai } => self.open_provider_of_kind(*openai, cx),
             Needs::Server(transport) => self.open_server_of_kind(*transport, cx),
             Needs::Expanded(id) => self.expand_capability(id.clone()),
         }
-        self.aim = Some(kit::Aim::new(spot.id.clone()));
+        self.aim = Some(kit::SearchAim::new(spot.id.clone()));
         self.arrival = Some(spot);
         cx.notify();
     }
 
     /// The section on show, for a test.
     #[must_use]
-    pub fn section(&self) -> Section {
+    pub fn section(&self) -> NavSection {
         self.section
     }
 
@@ -450,7 +459,7 @@ impl SettingsSheet {
     /// frame, for a test.
     #[must_use]
     pub fn marked_bounds(&self) -> Option<gpui_kit::Bounds<gpui_kit::Pixels>> {
-        self.aim.as_ref().and_then(kit::Aim::bounds)
+        self.aim.as_ref().and_then(kit::SearchAim::bounds)
     }
 
     /// How far the page is scrolled down (zero at its top), for a test.
@@ -471,7 +480,7 @@ impl SettingsSheet {
         self.backend.saver.key_busy().is_some()
     }
 
-    fn go(&mut self, section: Section, window: &mut Window, cx: &mut Context<Self>) {
+    fn open_section(&mut self, section: NavSection, window: &mut Window, cx: &mut Context<Self>) {
         // A field of the page being left may have the keyboard; it is not drawn
         // on the next page, and `esc` must still be the sheet's. The keyboard
         // goes to the search field, as Help's stays in its own: a section
@@ -491,12 +500,12 @@ impl SettingsSheet {
         now.section = section;
         cx.set_global(now);
         match section {
-            Section::Skills => self.skills.forget(),
-            Section::Security => self.security.forget(),
-            Section::Plugins => self.plugins_enter(cx),
-            Section::Providers => self.enter_providers(cx),
-            Section::Defaults => self.enter_defaults(cx),
-            Section::Mcp => self.enter_mcp(cx),
+            NavSection::Skills => self.skills.forget(),
+            NavSection::Security => self.security.forget(),
+            NavSection::Plugins => self.plugins_enter(cx),
+            NavSection::Providers => self.enter_providers(cx),
+            NavSection::Defaults => self.enter_defaults(cx),
+            NavSection::Mcp => self.enter_mcp(cx),
             _ => {}
         }
         cx.notify();
@@ -596,7 +605,7 @@ impl SettingsSheet {
         );
         self.fields.insert(
             id.to_string(),
-            Field {
+            SettingInput {
                 state: state.clone(),
                 shown: value.to_string(),
                 placeholder: placeholder.to_string(),
@@ -778,12 +787,11 @@ impl SettingsSheet {
 
     /// The left column: the search field over the section list, which gives
     /// way to the rows the search found while the field holds text.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    fn nav(&self, t: &Tokens, cx: &mut Context<Self>) -> AnyElement {
+    fn nav(&self, tokens: &Tokens, cx: &mut Context<Self>) -> AnyElement {
         let list = if self.searching() {
-            self.found_list(t, cx)
+            self.found_list(tokens, cx)
         } else {
-            self.section_list(t, cx)
+            self.section_list(tokens, cx)
         };
         v_flex()
             .id("settings-sections")
@@ -791,9 +799,9 @@ impl SettingsSheet {
             .w(px(SECTIONS_WIDTH))
             .flex_none()
             .h_full()
-            .bg(t.sunk)
+            .bg(tokens.sunk)
             .border_r_1()
-            .border_color(t.line)
+            .border_color(tokens.line)
             // `↑ ↓` walk the rows found; a single-line field has no use for
             // them.
             .capture_action(cx.listener(|settings, _: &MoveUp, _, cx| {
@@ -809,7 +817,7 @@ impl SettingsSheet {
             .child(shell::search_field(
                 "settings-search",
                 &self.search.input,
-                t,
+                tokens,
             ))
             .child(
                 v_flex()
@@ -826,40 +834,39 @@ impl SettingsSheet {
     }
 
     /// The sections in their four groups.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    fn section_list(&self, t: &Tokens, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    fn section_list(&self, tokens: &Tokens, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let current = self.section;
-        Group::ALL
+        NavGroup::ALL
             .into_iter()
             .map(|group| {
                 v_flex()
                     .child(
                         div()
                             .px(px(20.))
-                            .pt(px(space::L))
-                            .pb(px(space::S))
-                            .slot(Slot::Meta, t)
+                            .pt(px(space::LARGE))
+                            .pb(px(space::SMALL))
+                            .slot(TextRole::Meta, tokens)
                             .strong()
-                            .text_color(t.hint)
+                            .text_color(tokens.hint)
                             .child(group.name()),
                     )
                     .children(group.sections().map(|section| {
                         let here = section == current;
-                        let paint = if here { t.text } else { t.muted };
+                        let paint = if here { tokens.text } else { tokens.muted };
                         h_flex()
                             .id(("settings-section", section as usize))
                             .test_support()
                             .gap(px(10.))
                             .items_center()
-                            .px(px(space::L + space::XS))
-                            .h(px(space::row(t.size)))
+                            .px(px(space::LARGE + space::XS))
+                            .h(px(space::row(tokens.size)))
                             .cursor_pointer()
                             .text_color(paint)
                             .border_l_2()
-                            .border_color(if here { t.accent } else { t.clear() })
-                            .when(here, |item| item.bg(t.raised))
+                            .border_color(if here { tokens.accent } else { tokens.clear() })
+                            .when(here, |item| item.bg(tokens.raised))
                             .aria_label(section.name())
-                            .child(Page::Settings(section).painted(paint).flex_none())
+                            .child(PageIcon::Settings(section).painted(paint).flex_none())
                             .child(
                                 div()
                                     .id(("settings-section-name", section as usize))
@@ -869,7 +876,7 @@ impl SettingsSheet {
                                     .child(section.name()),
                             )
                             .on_click(cx.listener(move |settings, _, window, cx| {
-                                settings.go(section, window, cx);
+                                settings.open_section(section, window, cx);
                             }))
                     }))
                     .into_any_element()
@@ -878,8 +885,7 @@ impl SettingsSheet {
     }
 
     /// The words under the content: the last thing said.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    fn status_line(&self, t: &Tokens) -> Option<AnyElement> {
+    fn status_line(&self, tokens: &Tokens) -> Option<AnyElement> {
         let (tone, words) = self.status.as_ref()?;
         Some(
             div()
@@ -889,9 +895,9 @@ impl SettingsSheet {
                 .px(px(28.))
                 .py(px(8.))
                 .border_t_1()
-                .border_color(t.line)
-                .slot(Slot::Meta, t)
-                .text_color(tone.colour(t))
+                .border_color(tokens.line)
+                .slot(TextRole::Meta, tokens)
+                .text_color(tone.colour(tokens))
                 .child(words.clone())
                 .into_any_element(),
         )
@@ -899,9 +905,8 @@ impl SettingsSheet {
 }
 
 impl Render for SettingsSheet {
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let t = *tokens(cx);
+        let tokens = *tokens(cx);
         self.drawn.clear();
         // What Settings › Skills lists and the search finds, read again only
         // when it went stale or the session in front changed.
@@ -915,26 +920,26 @@ impl Render for SettingsSheet {
             aim.forget();
         }
         let content = kit::aiming(aim.as_ref(), || match self.section {
-            Section::Providers => self.providers_page(&t, window, cx),
-            Section::Defaults => self.defaults_page(&t, window, cx),
-            Section::Effort => self.effort_page(&t, window, cx),
-            Section::Context => self.context_page(&t, window, cx),
-            Section::Permissions => self.permissions_page(&t, cx),
-            Section::Security => self.security_page(&t, window, cx),
-            Section::Profiles => self.profiles_page(&t, cx),
-            Section::Capabilities => self.capabilities_page(&t, window, cx),
-            Section::Skills => self.skills_page(&t, window, cx),
-            Section::Plugins => self.plugins_page(&t, window, cx),
-            Section::Mcp => self.mcp_page(&t, window, cx),
-            Section::WebSearch => self.web_search_page(&t, window, cx),
-            Section::Editor => self.editor_page(&t, window, cx),
-            Section::Appearance => self.appearance_page(&t, window, cx),
-            Section::Logs => self.logs_page(&t, window, cx),
+            NavSection::Providers => self.providers_page(&tokens, window, cx),
+            NavSection::Defaults => self.defaults_page(&tokens, window, cx),
+            NavSection::Effort => self.effort_page(&tokens, window, cx),
+            NavSection::Context => self.context_page(&tokens, window, cx),
+            NavSection::Permissions => self.permissions_page(&tokens, cx),
+            NavSection::Security => self.security_page(&tokens, window, cx),
+            NavSection::Profiles => self.profiles_page(&tokens, cx),
+            NavSection::Capabilities => self.capabilities_page(&tokens, window, cx),
+            NavSection::Skills => self.skills_page(&tokens, window, cx),
+            NavSection::Plugins => self.plugins_page(&tokens, window, cx),
+            NavSection::Mcp => self.mcp_page(&tokens, window, cx),
+            NavSection::WebSearch => self.web_search_page(&tokens, window, cx),
+            NavSection::Editor => self.editor_page(&tokens, window, cx),
+            NavSection::Appearance => self.appearance_page(&tokens, window, cx),
+            NavSection::Logs => self.logs_page(&tokens, window, cx),
         });
         self.release_gone_fields(window, cx);
         self.arrive(window, cx);
-        let nav = self.nav(&t, cx);
-        let status = self.status_line(&t);
+        let nav = self.nav(&tokens, cx);
+        let status = self.status_line(&tokens);
         // The sheet around it keeps the key context and the keys that close
         // it (`shell`'s `sheet`).
         h_flex()
@@ -947,8 +952,8 @@ impl Render for SettingsSheet {
                 },
             ))
             .size_full()
-            .text_color(t.text)
-            .slot(Slot::Ui, &t)
+            .text_color(tokens.text)
+            .slot(TextRole::Ui, &tokens)
             .child(nav)
             .child(
                 v_flex()
@@ -1059,7 +1064,7 @@ impl SettingsSheet {
         // questions are drawn by the sheet, with no keyboard of their own:
         // they go first.
         if self.providers.menu.take().is_some()
-            || (self.section == Section::Plugins && self.plugins.dismiss())
+            || (self.section == NavSection::Plugins && self.plugins.dismiss())
         {
             cx.notify();
         } else if self.providers.asking_delete || self.integrations.asking_delete {

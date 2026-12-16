@@ -1,4 +1,4 @@
-//! `--home` and `LULU_HOME` end to end (#185): the real `lulu` binary run with
+//! `--home` and `LULU_HOME` end to end: the real `lulu` binary run with
 //! a throwaway `HOME` and a Lulu home elsewhere keeps its config, sessions and
 //! logs there, and never creates `~/.lulu` in the real home.
 //!
@@ -10,8 +10,6 @@
     clippy::expect_used,
     reason = "test setup and I/O helpers: a failed step should fail the test loudly"
 )]
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 mod common;
 
 use std::path::Path;
@@ -438,7 +436,7 @@ fn service_of(path: &Path) -> String {
     format!("lulu-coding-agent:{}", canonical.display())
 }
 
-/// Every way of choosing a home gives it a keyring service of its own (#251):
+/// Every way of choosing a home gives it a keyring service of its own:
 /// a sandbox made by pointing only `HOME` elsewhere, `LULU_HOME` and `--home`
 /// each name their own folder, and none shares the default home's.
 #[tokio::test]
@@ -448,12 +446,17 @@ async fn a_home_only_sandbox_has_a_keyring_service_of_its_own() {
     let sandbox = tempfile::TempDir::new().expect("a sandbox home");
     let by_variable = tempfile::TempDir::new().expect("a LULU_HOME folder");
     let by_flag = tempfile::TempDir::new().expect("a --home folder");
-    let (ws, real_path) = (workspace.path(), real.path());
+    let (workspace_path, real_path) = (workspace.path(), real.path());
 
-    let of_real = keyring_service(real_path, ws, Home::Default).await;
-    let of_sandbox = keyring_service(sandbox.path(), ws, Home::Default).await;
-    let of_variable = keyring_service(real_path, ws, Home::Variable(by_variable.path())).await;
-    let of_flag = keyring_service(real_path, ws, Home::Flag(by_flag.path())).await;
+    let of_real = keyring_service(real_path, workspace_path, Home::Default).await;
+    let of_sandbox = keyring_service(sandbox.path(), workspace_path, Home::Default).await;
+    let of_variable = keyring_service(
+        real_path,
+        workspace_path,
+        Home::Variable(by_variable.path()),
+    )
+    .await;
+    let of_flag = keyring_service(real_path, workspace_path, Home::Flag(by_flag.path())).await;
 
     // HOME only: each names its own `~/.lulu`.
     assert_eq!(of_real, service_of(&real_path.join(".lulu")));
@@ -462,9 +465,9 @@ async fn a_home_only_sandbox_has_a_keyring_service_of_its_own() {
     assert_eq!(of_variable, service_of(by_variable.path()));
     assert_eq!(of_flag, service_of(by_flag.path()));
     let all = [&of_real, &of_sandbox, &of_variable, &of_flag];
-    for (i, a) in all.iter().enumerate() {
-        for b in &all[i + 1..] {
-            assert_ne!(a, b, "two homes shared a keyring service");
+    for (i, first) in all.iter().enumerate() {
+        for second in &all[i + 1..] {
+            assert_ne!(first, second, "two homes shared a keyring service");
         }
     }
 }

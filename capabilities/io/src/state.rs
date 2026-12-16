@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
-use capabilities_core::jobs::{JobBoard, JobInfo, JobOrigin, Output, Phase, Run, Sink};
+use capabilities_core::jobs::{JobBoard, JobOrigin, JobReport, Output, Phase, ShellProcess, Sink};
 use capabilities_core::process::{own_process_group, process_group_id};
 use capabilities_core::sandbox::Refusal;
 use capabilities_core::RecoverPoisonedLock;
@@ -141,13 +141,13 @@ impl Inner {
         *self.secret_env.write().recover_poisoned() = variables;
     }
 
-    /// Remove every credential variable from `cmd`'s environment.
-    fn scrub_secrets(&self, cmd: &mut tokio::process::Command) {
+    /// Remove every credential variable from `process`'s environment.
+    fn scrub_secrets(&self, process: &mut tokio::process::Command) {
         for variable in config::SECRET_ENV_VARS {
-            cmd.env_remove(variable);
+            process.env_remove(variable);
         }
         for variable in self.secret_env.read().recover_poisoned().iter() {
-            cmd.env_remove(variable);
+            process.env_remove(variable);
         }
     }
 }
@@ -280,18 +280,19 @@ impl Inner {
     /// [`ReadOutput::TooLarge`] without being read) or list a directory. The
     /// path may be outside the workspace: the permission gate decided the call
     /// before it ran, as it decides a `bash` line that reads the same file.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(crate) async fn read(&self, path: &Path, max_bytes: u64) -> SandboxResult<ReadOutput> {
-        let p = self.resolve(path);
-        let resolved =
-            capabilities_core::workspace_fs::resolve_existing_anywhere(&self.workspace, Some(&p))
-                .map_err(|error| {
-                if error.kind() == std::io::ErrorKind::NotFound {
-                    SandboxError::NotFound
-                } else {
-                    SandboxError::Io(error)
-                }
-            })?;
+        let full_path = self.resolve(path);
+        let resolved = capabilities_core::workspace_fs::resolve_existing_anywhere(
+            &self.workspace,
+            Some(&full_path),
+        )
+        .map_err(|error| {
+            if error.kind() == std::io::ErrorKind::NotFound {
+                SandboxError::NotFound
+            } else {
+                SandboxError::Io(error)
+            }
+        })?;
         let metadata = capabilities_core::workspace_fs::metadata_nofollow(&resolved.path, "io")?;
         let path = resolved.path;
         tokio::task::spawn_blocking(move || {
@@ -328,9 +329,7 @@ impl Inner {
                 if metadata.len() > max_bytes {
                     return Ok(ReadOutput::TooLarge(metadata.len()));
                 }
-                let file = capabilities_core::workspace_fs::open_nofollow(
-                    &path, true, false, false, false,
-                )?;
+                let file = capabilities_core::workspace_fs::open_read_nofollow(&path)?;
                 let mut bytes = Vec::new();
                 file.take(max_bytes.saturating_add(1))
                     .read_to_end(&mut bytes)?;
@@ -368,11 +367,12 @@ impl Inner {
 
     /// Write `content` to `path`, creating the folders that are missing. The
     /// path may be outside the workspace, as for [`Self::read`].
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(crate) async fn write(&self, path: &Path, content: &[u8]) -> SandboxResult<()> {
-        let p = self.resolve(path);
-        let resolved =
-            capabilities_core::workspace_fs::resolve_candidate_anywhere(&self.workspace, &p)?;
+        let full_path = self.resolve(path);
+        let resolved = capabilities_core::workspace_fs::resolve_candidate_anywhere(
+            &self.workspace,
+            &full_path,
+        )?;
         let relative = resolved.path.strip_prefix(&resolved.root).map_err(|_| {
             SandboxError::Io(std::io::Error::new(
                 std::io::ErrorKind::PermissionDenied,
@@ -394,18 +394,19 @@ impl Inner {
 
     /// Remove the file at `path`. No tool offers this: the working set's
     /// revert of a file the session created is its one caller.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(crate) async fn remove(&self, path: &Path) -> SandboxResult<()> {
-        let p = self.resolve(path);
-        let resolved =
-            capabilities_core::workspace_fs::resolve_existing_anywhere(&self.workspace, Some(&p))
-                .map_err(|error| {
-                if error.kind() == std::io::ErrorKind::NotFound {
-                    SandboxError::NotFound
-                } else {
-                    SandboxError::Io(error)
-                }
-            })?;
+        let full_path = self.resolve(path);
+        let resolved = capabilities_core::workspace_fs::resolve_existing_anywhere(
+            &self.workspace,
+            Some(&full_path),
+        )
+        .map_err(|error| {
+            if error.kind() == std::io::ErrorKind::NotFound {
+                SandboxError::NotFound
+            } else {
+                SandboxError::Io(error)
+            }
+        })?;
         let relative = resolved.path.strip_prefix(&resolved.root).map_err(|_| {
             SandboxError::Io(std::io::Error::new(
                 std::io::ErrorKind::PermissionDenied,
@@ -423,7 +424,7 @@ impl Inner {
     }
 
     /// Start `command` in the session's shell, in the sandbox where there is
-    /// one, and hold it as a [`Run`]: the pipes are read as it goes, and a
+    /// one, and hold it as a [`ShellProcess`]: the pipes are read as it goes, and a
     /// call that lets go of the run kills what it started.
     fn spawn_command(&self, ctx: &CapabilityContext, command: &str) -> SandboxResult<Spawned> {
         let shell = capabilities_core::shell_program();
@@ -445,7 +446,7 @@ impl Inner {
         let sandboxed = settings.enabled && crate::sandbox::PLATFORM_HAS_SANDBOX;
         let mut nonce = None;
         let mut grant_notes: Vec<String> = Vec::new();
-        let mut cmd = if sandboxed {
+        let mut process = if sandboxed {
             if let Some(refusal) = crate::sandbox::blocked() {
                 return Err(SandboxError::SandboxUnavailable(refusal));
             }
@@ -466,17 +467,18 @@ impl Inner {
             if let Some(refusal) = plan.refusal(input.home.as_deref(), &launcher) {
                 return Err(SandboxError::SandboxUnavailable(refusal));
             }
-            let mut cmd = tokio::process::Command::new(launcher);
-            crate::sandbox::launch(&mut cmd, &plan)
+            let mut process = tokio::process::Command::new(launcher);
+            crate::sandbox::launch(&mut process, &plan)
                 .map_err(|reason| SandboxError::SandboxUnavailable(Refusal::said(reason)))?;
             nonce = Some(plan.nonce);
-            cmd
+            process
         } else {
-            let mut cmd = tokio::process::Command::new(&shell);
-            cmd.arg("-c").arg(&wrapped);
-            cmd
+            let mut process = tokio::process::Command::new(&shell);
+            process.arg("-c").arg(&wrapped);
+            process
         };
-        cmd.current_dir(&cwd)
+        process
+            .current_dir(&cwd)
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped())
@@ -487,14 +489,14 @@ impl Inner {
         // the like — but not the provider/search credentials, which a
         // model-written `env` or `printenv` would otherwise read straight
         // back into the transcript.
-        self.scrub_secrets(&mut cmd);
+        self.scrub_secrets(&mut process);
         if sandboxed && settings.secrets {
             for (name, _) in std::env::vars_os() {
                 if name
                     .to_str()
                     .is_some_and(crate::sandbox::is_secret_variable)
                 {
-                    cmd.env_remove(&name);
+                    process.env_remove(&name);
                 }
             }
         }
@@ -503,10 +505,10 @@ impl Inner {
         // The launcher makes its own (`setsid`, which a group leader may not
         // call), whose group is its pid all the same.
         if !sandboxed {
-            own_process_group(&mut cmd);
+            own_process_group(&mut process);
         }
 
-        let child = cmd.spawn().map_err(SandboxError::Io)?;
+        let child = process.spawn().map_err(SandboxError::Io)?;
         let group = process_group_id(&child);
         // A call run by the run loop also reports the lines as they come
         // (`ToolProgress`); the result stays the one record of them.
@@ -516,7 +518,7 @@ impl Inner {
             .clone()
             .map(|progress| Box::new(progress::ProgressSink::new(progress)) as Box<dyn Sink>);
         Ok(Spawned {
-            run: Run::spawn(child, group, sink),
+            run: ShellProcess::spawn(child, group, sink),
             nonce,
             grant_notes,
             sandbox: sandboxed.then(|| crate::sandbox::allowed_words(&settings)),
@@ -739,7 +741,7 @@ fn shell_code(phase: Phase) -> Option<i32> {
 
 /// A started command and what its end needs.
 struct Spawned {
-    run: Run,
+    run: ShellProcess,
     nonce: Option<String>,
     grant_notes: Vec<String>,
     /// What the sandbox the command runs in allows; `None` outside one.
@@ -788,16 +790,16 @@ pub(crate) enum BashEnd {
     Done {
         out: BashOutput,
         left: Left,
-        beside: Option<JobInfo>,
+        beside: Option<JobReport>,
     },
     /// Still running when its foreground budget ended: it carries on as
     /// `job`, and `partial` is what it wrote so far.
-    Running { job: JobInfo, partial: Partial },
+    Running { job: JobReport, partial: Partial },
     /// Killed at the hard limit: `partial` is what it wrote.
     TimedOut {
         limit: Duration,
         partial: Partial,
-        beside: Option<JobInfo>,
+        beside: Option<JobReport>,
     },
 }
 
@@ -806,7 +808,7 @@ pub(crate) enum BashEnd {
 pub(crate) enum Left {
     Nothing,
     /// It is now the session's job.
-    Job(JobInfo),
+    Job(JobReport),
     /// It runs, and nothing tracks it: the line sent it to the background, and
     /// either a job already runs (`beside` of the end is that job) or the
     /// shell is the user's own, which has no jobs.
@@ -921,9 +923,8 @@ pub(crate) fn normalize_path(path: &Path) -> PathBuf {
 
 /// Summarize a [`SandboxError`] into a short, stable code for the tool
 /// response. Shared by every filesystem/shell adapter.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(crate) fn err_summary(e: &SandboxError) -> &'static str {
-    match e {
+pub(crate) fn err_summary(error: &SandboxError) -> &'static str {
+    match error {
         SandboxError::NotFound => "file not found",
         SandboxError::Ambiguous(_) => "ambiguous match",
         SandboxError::PatternNotFound => "pattern not found",

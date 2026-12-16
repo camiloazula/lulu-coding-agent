@@ -75,7 +75,6 @@ impl ProviderName {
     }
 }
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn invalid_reason(name: &str) -> Option<&'static str> {
     if name.is_empty() {
         return Some("a provider name cannot be empty");
@@ -93,7 +92,7 @@ fn invalid_reason(name: &str) -> Option<&'static str> {
     }
     if !name
         .chars()
-        .all(|c| c.is_ascii_alphanumeric() || matches!(c, ' ' | '.' | '_' | '-'))
+        .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, ' ' | '.' | '_' | '-'))
     {
         return Some("a provider name may only use letters, digits, spaces, `.`, `_` and `-`");
     }
@@ -101,14 +100,14 @@ fn invalid_reason(name: &str) -> Option<&'static str> {
 }
 
 impl fmt::Display for ProviderName {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.0)
     }
 }
 
 impl fmt::Debug for ProviderName {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Debug::fmt(&*self.0, f)
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Debug::fmt(&*self.0, formatter)
     }
 }
 
@@ -168,8 +167,12 @@ impl ProviderNameError {
 }
 
 impl fmt::Display for ProviderNameError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "invalid provider name `{}`: {}", self.name, self.reason)
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "invalid provider name `{}`: {}",
+            self.name, self.reason
+        )
     }
 }
 

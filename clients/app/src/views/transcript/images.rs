@@ -11,52 +11,51 @@ use gpui_kit::{
     StyledImage as _, TestSupportExt as _,
 };
 
-use super::Paint;
-use crate::pictures::{Picture, Size, Slot};
+use super::RowPaint;
+use crate::pictures::{CachedPicture, Picture, PictureSize};
 use crate::theme::{self, Type as _};
 
 /// The box a thumbnail is drawn in.
 pub(super) const BOX: (f32, f32) = (144., 96.);
 
-/// The thumbnails of turn `turn`'s message, drawn in row `ix`.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
+/// The thumbnails of turn `turn`'s message, drawn in row `row_index`.
 pub(super) fn row(
-    p: &Paint,
-    ix: usize,
+    paint: &RowPaint,
+    row_index: usize,
     turn: usize,
     pictures: &[Picture],
     cx: &mut App,
 ) -> AnyElement {
-    let t = p.t;
+    let tokens = paint.tokens;
     h_flex()
-        .id(("pictures", ix))
+        .id(("pictures", row_index))
         .test_support()
         .flex_wrap()
         .gap(px(8.))
         .mt(px(8.))
         .children(pictures.iter().enumerate().map(|(n, picture)| {
-            let slot = p
-                .pictures
-                .update(cx, |pictures, cx| pictures.show(picture, Size::Thumb, cx));
+            let slot = paint.pictures.update(cx, |pictures, cx| {
+                pictures.show(picture, PictureSize::Thumb, cx)
+            });
             let state = match &slot {
-                Slot::Decoding => "decoding".to_string(),
-                Slot::Ready(decoded) => format!("{}×{}", decoded.width, decoded.height),
-                Slot::Failed(why) => why.clone(),
+                CachedPicture::Decoding => "decoding".to_string(),
+                CachedPicture::Ready(decoded) => format!("{}×{}", decoded.width, decoded.height),
+                CachedPicture::Failed(why) => why.clone(),
             };
             let inside: AnyElement = match slot {
-                Slot::Ready(decoded) => img(decoded.image)
+                CachedPicture::Ready(decoded) => img(decoded.image)
                     .w_full()
                     .h_full()
                     .object_fit(ObjectFit::Contain)
                     .into_any_element(),
-                Slot::Decoding => div().into_any_element(),
-                Slot::Failed(_) => div()
+                CachedPicture::Decoding => div().into_any_element(),
+                CachedPicture::Failed(_) => div()
                     .size_full()
                     .flex()
                     .items_center()
                     .justify_center()
-                    .slot(theme::Slot::Meta, &t)
-                    .text_color(t.hint)
+                    .slot(theme::TextRole::Meta, &tokens)
+                    .text_color(tokens.hint)
                     .child("can't show this image")
                     .into_any_element(),
             };
@@ -71,11 +70,11 @@ pub(super) fn row(
                 .overflow_hidden()
                 .rounded(px(6.))
                 .border_1()
-                .border_color(t.line)
-                .bg(t.surface)
+                .border_color(tokens.line)
+                .bg(tokens.surface)
                 .cursor_pointer()
-                .hover(move |style| style.border_color(t.hint))
-                .on_click(p.open_picture(picture.clone()))
+                .hover(move |style| style.border_color(tokens.hint))
+                .on_click(paint.open_picture(picture.clone()))
                 .child(inside)
                 .into_any_element()
         }))

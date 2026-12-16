@@ -7,7 +7,6 @@ use super::*;
 /// record names as held as the live turn showed it (completed, `held by
 /// lulu`, lulu's notice), and a call it does not name as the failure it was.
 #[tokio::test]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn a_reopened_session_shows_a_held_call_as_held() {
     let ((), harness) = run(
         Script::new(),
@@ -77,17 +76,17 @@ async fn a_reopened_session_shows_a_held_call_as_held() {
                 .store
                 .reserve_session_id(&cwd)
                 .await
-                .map_err(|e| util::internal_error(e.to_string()))?;
+                .map_err(|error| util::internal_error(error.to_string()))?;
             harness
                 .store
                 .save_transcript(&id, &messages, "openai:alpha", &cwd.to_string_lossy())
                 .await
-                .map_err(|e| util::internal_error(e.to_string()))?;
+                .map_err(|error| util::internal_error(error.to_string()))?;
             harness
                 .store
                 .append_trace(&id, lines)
                 .await
-                .map_err(|e| util::internal_error(e.to_string()))?;
+                .map_err(|error| util::internal_error(error.to_string()))?;
             cx.send_request(InitializeRequest::new(ProtocolVersion::LATEST))
                 .block_task()
                 .await?;
@@ -122,7 +121,6 @@ async fn a_reopened_session_shows_a_held_call_as_held() {
 /// your message and the answer, under an id of the replay's own, and every
 /// chunk names its message.
 #[tokio::test]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn a_reopened_session_replays_its_recorded_steps_as_calls() {
     let ((), harness) = run(
         Script::new(),
@@ -174,17 +172,17 @@ async fn a_reopened_session_replays_its_recorded_steps_as_calls() {
                 .store
                 .reserve_session_id(&cwd)
                 .await
-                .map_err(|e| util::internal_error(e.to_string()))?;
+                .map_err(|error| util::internal_error(error.to_string()))?;
             harness
                 .store
                 .save_transcript(&id, &messages, "openai:alpha", &cwd.to_string_lossy())
                 .await
-                .map_err(|e| util::internal_error(e.to_string()))?;
+                .map_err(|error| util::internal_error(error.to_string()))?;
             harness
                 .store
                 .append_trace(&id, lines)
                 .await
-                .map_err(|e| util::internal_error(e.to_string()))?;
+                .map_err(|error| util::internal_error(error.to_string()))?;
             cx.send_request(InitializeRequest::new(ProtocolVersion::LATEST))
                 .block_task()
                 .await?;
@@ -238,7 +236,6 @@ async fn a_reopened_session_replays_its_recorded_steps_as_calls() {
 }
 
 #[tokio::test]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn a_saved_session_is_listed_and_reopens_with_its_transcript() {
     let (listed, harness) = run(
         Script::new(),
@@ -259,12 +256,12 @@ async fn a_saved_session_is_listed_and_reopens_with_its_transcript() {
                 .store
                 .reserve_session_id(&cwd)
                 .await
-                .map_err(|e| util::internal_error(e.to_string()))?;
+                .map_err(|error| util::internal_error(error.to_string()))?;
             harness
                 .store
                 .save_transcript(&id, &messages, "openai:alpha", &cwd.to_string_lossy())
                 .await
-                .map_err(|e| util::internal_error(e.to_string()))?;
+                .map_err(|error| util::internal_error(error.to_string()))?;
             cx.send_request(InitializeRequest::new(ProtocolVersion::LATEST))
                 .block_task()
                 .await?;
@@ -322,7 +319,7 @@ async fn reopening_an_archived_session_says_it_was_restored() {
         Some("openai:alpha"),
         async |cx, harness| {
             let id = saved_session(harness).await?;
-            agent::sessions::archive(harness.store.as_ref(), &id, true, false).await;
+            agent::sessions::archive(harness.store.as_ref(), &id, false).await;
             harness
                 .seen
                 .lock()
@@ -416,7 +413,6 @@ async fn a_loaded_session_saved_under_no_known_folder_uses_the_requests() {
 
 /// The diff paths a load replays for a session saved under `saved_in` that
 /// edited `src/a.rs`, and the folder the load request named.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn loaded_diff_paths(saved_in: &'static str) -> (Vec<PathBuf>, PathBuf) {
     let ((), harness) = run(
         Script::new(),
@@ -449,12 +445,12 @@ async fn loaded_diff_paths(saved_in: &'static str) -> (Vec<PathBuf>, PathBuf) {
                 .store
                 .reserve_session_id(Path::new(saved_in))
                 .await
-                .map_err(|e| util::internal_error(e.to_string()))?;
+                .map_err(|error| util::internal_error(error.to_string()))?;
             harness
                 .store
                 .save_transcript(&id, &messages, "openai:alpha", saved_in)
                 .await
-                .map_err(|e| util::internal_error(e.to_string()))?;
+                .map_err(|error| util::internal_error(error.to_string()))?;
             cx.send_request(InitializeRequest::new(ProtocolVersion::LATEST))
                 .block_task()
                 .await?;

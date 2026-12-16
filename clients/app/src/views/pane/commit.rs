@@ -15,11 +15,11 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window,
 };
 
-use super::widgets::{button, Look};
+use super::widgets::{button, ButtonLook};
 use crate::icons;
 use crate::keymap;
-use crate::theme::{mono, tokens, Slot, Type as _};
-use crate::views::popover::{overlay, shell, Place};
+use crate::theme::{mono, tokens, TextRole, Type as _};
+use crate::views::popover::{overlay, shell, PanelAnchor};
 use crate::views::SessionView;
 
 /// The dialog's width.
@@ -35,24 +35,23 @@ pub(super) struct Commit {
 }
 
 /// The dialog over a scrim, while it is open.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(in crate::views) fn render(
-    ws: &SessionView,
+    session_view: &SessionView,
     window: &Window,
     cx: &mut Context<SessionView>,
 ) -> Option<AnyElement> {
-    let commit = ws.pane.changes.commit()?;
-    let t = *tokens(cx);
+    let commit = session_view.pane.changes.commit()?;
+    let tokens = *tokens(cx);
     let chosen = commit.files.iter().filter(|(_, checked)| *checked).count();
     let title = format!("Commit {chosen} file{}", if chosen == 1 { "" } else { "s" });
     let files = commit
         .files
         .iter()
         .enumerate()
-        .map(|(ix, (path, checked))| {
+        .map(|(file_index, (path, checked))| {
             let checked = *checked;
             h_flex()
-                .id(("commit-file", ix))
+                .id(("commit-file", file_index))
                 .test_support()
                 .aria_label(path.clone())
                 .aria_expanded(checked)
@@ -62,9 +61,11 @@ pub(in crate::views) fn render(
                 .py(px(4.))
                 .rounded(px(4.))
                 .cursor_pointer()
-                .code(Slot::Ui, &t, mono(cx))
-                .hover(move |row| row.bg(t.raised))
-                .on_click(cx.listener(move |ws, _, _, cx| ws.toggle_commit_file(ix, cx)))
+                .code(TextRole::Ui, &tokens, mono(cx))
+                .hover(move |row| row.bg(tokens.raised))
+                .on_click(cx.listener(move |session_view, _, _, cx| {
+                    session_view.toggle_commit_file(file_index, cx);
+                }))
                 .child(
                     div()
                         .size(px(14.))
@@ -74,30 +75,32 @@ pub(in crate::views) fn render(
                         .justify_center()
                         .rounded(px(3.))
                         .border_1()
-                        .border_color(if checked { t.accent } else { t.hint })
-                        .when(checked, |boxed| boxed.bg(t.accent))
-                        .when(checked, |boxed| boxed.child(icons::tick(t.bg))),
+                        .border_color(if checked { tokens.accent } else { tokens.hint })
+                        .when(checked, |boxed| boxed.bg(tokens.accent))
+                        .when(checked, |boxed| boxed.child(icons::tick(tokens.bg))),
                 )
                 .child(
                     div()
                         .flex_1()
                         .min_w_0()
                         .truncate()
-                        .text_color(if checked { t.text } else { t.muted })
+                        .text_color(if checked { tokens.text } else { tokens.muted })
                         .child(path.clone()),
                 )
         });
-    let card = shell("commit-dialog", WIDTH, &t)
+    let card = shell("commit-dialog", WIDTH, &tokens)
         .test_support()
         // Where `⌘⏎` commits, not the message box's own (`keymap::bind`).
         .key_context(keymap::COMMIT)
-        .on_action(cx.listener(|ws, _: &Escape, window, cx| ws.close_pane_top(window, cx)))
+        .on_action(cx.listener(|session_view, _: &Escape, window, cx| {
+            session_view.close_pane_top(window, cx);
+        }))
         .child(
             div()
                 .px(px(16.))
                 .py(px(12.))
                 .border_b_1()
-                .border_color(t.line)
+                .border_color(tokens.line)
                 .strong()
                 .child(title),
         )
@@ -118,7 +121,7 @@ pub(in crate::views) fn render(
                     div()
                         .id("commit-error")
                         .test_support()
-                        .text_color(t.err)
+                        .text_color(tokens.err)
                         .child(why.clone())
                 })),
         )
@@ -128,31 +131,33 @@ pub(in crate::views) fn render(
                 .px(px(16.))
                 .py(px(12.))
                 .border_t_1()
-                .border_color(t.line)
+                .border_color(tokens.line)
                 .child(div().flex_1())
                 .child(button(
                     "commit-cancel",
                     "Cancel",
-                    Look::Plain,
+                    ButtonLook::Plain,
                     true,
-                    &t,
-                    cx.listener(|ws, _, window, cx| ws.close_pane_top(window, cx)),
+                    &tokens,
+                    cx.listener(|session_view, _, window, cx| {
+                        session_view.close_pane_top(window, cx);
+                    }),
                 ))
                 .child(button(
                     "commit-go",
                     "Commit",
-                    Look::Primary,
+                    ButtonLook::Primary,
                     chosen > 0,
-                    &t,
-                    cx.listener(|ws, _, _, cx| ws.submit_commit(cx)),
+                    &tokens,
+                    cx.listener(|session_view, _, _, cx| session_view.submit_commit(cx)),
                 )),
         );
     Some(overlay(
         "commit",
-        Place::Centre,
+        PanelAnchor::Centre,
         card,
-        &t,
+        &tokens,
         window,
-        cx.listener(|ws, _, window, cx| ws.close_pane_top(window, cx)),
+        cx.listener(|session_view, _, window, cx| session_view.close_pane_top(window, cx)),
     ))
 }

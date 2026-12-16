@@ -77,9 +77,9 @@ pub(super) fn enter() {
     }
 }
 
-pub(super) fn launch(cmd: &mut tokio::process::Command, plan: &Plan) -> Result<(), String> {
+pub(super) fn launch(process: &mut tokio::process::Command, plan: &Plan) -> Result<(), String> {
     let json = serde_json::to_string(plan).map_err(|error| error.to_string())?;
-    cmd.env(PLAN_VAR, json);
+    process.env(PLAN_VAR, json);
     Ok(())
 }
 
@@ -160,8 +160,8 @@ fn confine(plan: &Plan) -> Result<(), String> {
     loop {
         tries += 1;
         let present = present_reads(plan);
-        let caps = capability_set(plan)?;
-        match quietly(|| apply(&caps)) {
+        let capabilities = capability_set(plan)?;
+        match quietly(|| apply(&capabilities)) {
             Ok(()) => return Ok(()),
             Err(_) if tries < CONFINE_TRIES && present.iter().any(|path| !path.exists()) => {}
             Err(error) => return Err(error),
@@ -178,27 +178,26 @@ fn present_reads(plan: &Plan) -> Vec<&PathBuf> {
         .collect()
 }
 
-fn apply(caps: &CapabilitySet) -> Result<(), String> {
-    Sandbox::apply_auto(caps)
+fn apply(capabilities: &CapabilitySet) -> Result<(), String> {
+    Sandbox::apply_auto(capabilities)
         .map(|_fallback| ())
         .map_err(|error| error.to_string())
 }
 
-/// Run `f` with stderr pointed at `/dev/null`, then put it back. macOS's
+/// Run `work` with stderr pointed at `/dev/null`, then put it back. macOS's
 /// `sandbox_init` prints its own refusal there (`sandbox initialization
 /// failed: …`), which would reach the command's output; the launcher says why
-/// in its own words instead. Where stderr cannot be moved, `f` runs as is.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn quietly<T>(f: impl FnOnce() -> T) -> T {
+/// in its own words instead. Where stderr cannot be moved, `work` runs as is.
+fn quietly<T>(work: impl FnOnce() -> T) -> T {
     let saved = nix::unistd::dup(std::io::stderr());
     let null = std::fs::OpenOptions::new().write(true).open("/dev/null");
     let (Ok(saved), Ok(null)) = (saved, null) else {
-        return f();
+        return work();
     };
     if nix::unistd::dup2_stderr(&null).is_err() {
-        return f();
+        return work();
     }
-    let result = f();
+    let result = work();
     let _ = nix::unistd::dup2_stderr(&saved);
     result
 }
@@ -247,7 +246,7 @@ const LAUNCHING_SERVICES: &[&str] = &[
 /// nono's capability set for `plan`.
 pub(super) fn capability_set(plan: &Plan) -> Result<CapabilitySet, String> {
     let fail = |error: nono::NonoError| error.to_string();
-    let mut caps = CapabilitySet::new();
+    let mut capabilities = CapabilitySet::new();
     // A folder or file gone since the plan was made (or a link to nothing)
     // is not read; nono grants only existing paths. On Linux the reads list
     // every entry beside a hidden path, and one removed meanwhile (a build's
@@ -256,44 +255,52 @@ pub(super) fn capability_set(plan: &Plan) -> Result<CapabilitySet, String> {
     // and the path then gone that leave it out.
     for dir in &plan.read_dirs {
         match nono::FsCapability::new_dir(dir, AccessMode::Read) {
-            Ok(cap) => caps.add_fs(cap),
+            Ok(capability) => capabilities.add_fs(capability),
             Err(_) if !dir.exists() => {}
             Err(error) => return Err(fail(error)),
         }
     }
     for file in &plan.read_files {
         match nono::FsCapability::new_file(file, AccessMode::Read) {
-            Ok(cap) => caps.add_fs(cap),
+            Ok(capability) => capabilities.add_fs(capability),
             Err(_) if !file.exists() => {}
             Err(error) => return Err(fail(error)),
         }
     }
     for dir in &plan.write_dirs {
-        caps = caps.allow_path(dir, AccessMode::ReadWrite).map_err(fail)?;
+        capabilities = capabilities
+            .allow_path(dir, AccessMode::ReadWrite)
+            .map_err(fail)?;
     }
     for file in &plan.write_files {
-        caps = caps.allow_file(file, AccessMode::ReadWrite).map_err(fail)?;
+        capabilities = capabilities
+            .allow_file(file, AccessMode::ReadWrite)
+            .map_err(fail)?;
     }
     // A plugin's own folders, under the hidden Lulu home. Landlock grants
     // them as any folder; on macOS the allows after the denies below are what
     // let them through.
     for dir in &plan.reopen_read {
-        caps = caps.allow_path(dir, AccessMode::Read).map_err(fail)?;
+        capabilities = capabilities
+            .allow_path(dir, AccessMode::Read)
+            .map_err(fail)?;
     }
     for dir in &plan.reopen_write {
-        caps = caps.allow_path(dir, AccessMode::ReadWrite).map_err(fail)?;
+        capabilities = capabilities
+            .allow_path(dir, AccessMode::ReadWrite)
+            .map_err(fail)?;
     }
-    caps = if plan.network {
-        caps.set_network_mode(nono::NetworkMode::AllowAll)
+    capabilities = if plan.network {
+        capabilities.set_network_mode(nono::NetworkMode::AllowAll)
     } else {
-        caps.block_network()
+        capabilities.block_network()
     };
     let (signals, process_info) = if plan.processes {
         (SignalMode::AllowAll, ProcessInfoMode::AllowAll)
     } else {
         (SignalMode::Isolated, ProcessInfoMode::Isolated)
     };
-    caps = caps
+    capabilities = capabilities
         .set_signal_mode(signals)
         .set_process_info_mode(process_info)
         .set_ipc_mode(nono::IpcMode::Full);
@@ -302,24 +309,24 @@ pub(super) fn capability_set(plan: &Plan) -> Result<CapabilitySet, String> {
         // Seatbelt: the last matching rule wins, and nono writes these after
         // its grants, so a deny here takes a path back out of a grant above.
         for path in &plan.read_only {
-            caps = caps
+            capabilities = capabilities
                 .platform_rule(seatbelt_deny("file-write*", path)?)
                 .map_err(fail)?;
         }
         for source in &plan.no_lulu_below {
-            caps = caps
+            capabilities = capabilities
                 .platform_rule(seatbelt_deny_lulu_below(source)?)
                 .map_err(fail)?;
         }
         for path in &plan.hidden {
-            caps = caps
+            capabilities = capabilities
                 .platform_rule(seatbelt_deny("file-read* file-write*", path)?)
                 .map_err(fail)?;
         }
         // An approved new file, that path alone (`Plan::grant` left out any
         // under a protected path).
         for path in &plan.write_new {
-            caps = caps
+            capabilities = capabilities
                 .platform_rule(format!(
                     "(allow file-write* (require-all (literal \"{}\") (vnode-type REGULAR-FILE)))",
                     quoted(path)?
@@ -329,7 +336,7 @@ pub(super) fn capability_set(plan: &Plan) -> Result<CapabilitySet, String> {
         // After the denies, so these win: the files `ssh` reads to check a
         // server, read-only.
         for path in &plan.readable {
-            caps = caps
+            capabilities = capabilities
                 .platform_rule(format!(
                     "(allow file-read* (literal \"{}\"))",
                     quoted(path)?
@@ -345,7 +352,7 @@ pub(super) fn capability_set(plan: &Plan) -> Result<CapabilitySet, String> {
             (&plan.reopen_write, "file-read* file-write*"),
         ] {
             for dir in dirs {
-                caps = caps
+                capabilities = capabilities
                     .platform_rule(seatbelt_allow(operations, dir)?)
                     .map_err(fail)?;
             }
@@ -355,7 +362,7 @@ pub(super) fn capability_set(plan: &Plan) -> Result<CapabilitySet, String> {
         // would open. Its entries are written as above.
         for dir in &plan.reopen_write {
             for spelling in spellings(dir) {
-                caps = caps
+                capabilities = capabilities
                     .platform_rule(format!(
                         "(deny file-write* (literal \"{}\"))",
                         quoted(&spelling)?
@@ -364,12 +371,12 @@ pub(super) fn capability_set(plan: &Plan) -> Result<CapabilitySet, String> {
             }
         }
         for service in LAUNCHING_SERVICES {
-            caps = caps
+            capabilities = capabilities
                 .platform_rule(format!("(deny mach-lookup (global-name \"{service}\"))"))
                 .map_err(fail)?;
         }
     }
-    Ok(caps)
+    Ok(capabilities)
 }
 
 /// A path as Seatbelt's string syntax quotes it.

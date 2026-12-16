@@ -4,8 +4,6 @@
 //! not in front announced, and its Allow once and Deny reaching that session's
 //! agent (a stand-in for it, and then the real one: two sessions in two
 //! workspaces running a turn each at once against a loopback fake model).
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use crate::Settle as _;
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
@@ -20,7 +18,7 @@ use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{px, size, App, AppContext as _, Entity, HeadlessAppContext, Window, WindowHandle};
 use lulu_app::bridge::Bridge;
 use lulu_app::facts::Facts;
-use lulu_app::notify::{Kind, Record, Recorder};
+use lulu_app::notify::{NoticeReason, Record, Recorder};
 use lulu_app::sessions::SessionRow;
 use lulu_app::settings::Saver;
 use lulu_app::views::{Env, Link, SessionView, Shell};
@@ -115,10 +113,11 @@ pub(crate) fn session(
     link: Option<Link>,
 ) -> Entity<SessionView> {
     cx.new(|cx| {
-        let mut ws = SessionView::new(link, None, facts(), path.to_path_buf(), window, cx);
-        ws.hold_clock_still();
-        ws.set_sessions(Vec::new(), id.map(str::to_string));
-        ws
+        let mut session_view =
+            SessionView::new(link, None, facts(), path.to_path_buf(), window, cx);
+        session_view.hold_clock_still();
+        session_view.set_sessions(Vec::new(), id.map(str::to_string));
+        session_view
     })
 }
 
@@ -198,15 +197,15 @@ pub(crate) fn rig(
                         Some("bridge-rewrite".to_string()),
                     );
                 }
-                for (at, ws) in sessions.iter().enumerate() {
+                for (at, session_view) in sessions.iter().enumerate() {
                     // A session in a worktree is listed under its workspace.
-                    let folder = ws.read(cx).folder().to_path_buf();
+                    let folder = session_view.read(cx).folder().to_path_buf();
                     let path =
                         agent::worktree::of_cwd(&folder).map_or(folder, |(workspace, _)| workspace);
                     if at == 0 && !scripted {
-                        shell.adopt_first(ws.clone(), path, window, cx);
+                        shell.adopt_first(session_view.clone(), path, window, cx);
                     } else {
-                        shell.adopt(ws.clone(), path, window, cx);
+                        shell.adopt(session_view.clone(), path, window, cx);
                     }
                 }
                 shell.switch_to(front, window, cx);
@@ -234,14 +233,14 @@ impl Rig {
     /// Play `events` into session `at`.
     pub(crate) fn play(&self, cx: &mut HeadlessAppContext, at: usize, events: Vec<AgentEvent>) {
         cx.update(|cx| {
-            self.sessions[at].update(cx, |ws, cx| ws.apply_events(events, cx));
+            self.sessions[at].update(cx, |session_view, cx| session_view.apply_events(events, cx));
         });
         render(cx, self.handle);
     }
 
     pub(crate) fn begin(&self, cx: &mut HeadlessAppContext, at: usize, prompt: &str) {
         cx.update(|cx| {
-            self.sessions[at].update(cx, |ws, cx| ws.begin_turn(prompt, cx));
+            self.sessions[at].update(cx, |session_view, cx| session_view.begin_turn(prompt, cx));
         });
         render(cx, self.handle);
     }
@@ -289,7 +288,7 @@ impl Rig {
 }
 
 impl Rig {
-    fn shell_announced(&self, cx: &mut HeadlessAppContext) -> Vec<lulu_app::notify::Notice> {
+    fn shell_announced(&self, cx: &mut HeadlessAppContext) -> Vec<lulu_app::notify::Notification> {
         cx.update(|cx| {
             self.shell
                 .read(cx)

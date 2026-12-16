@@ -231,7 +231,7 @@ run waits.
 
 A question that ends without an allow comes back to the model as the tool's
 result, `{"code": "error", "error": "denied: …"}`, and the reason is built once, in the SDK
-(`agent::denial`, from the findings the gate put on the request). How the
+(`agent::conversation::denial`, from the findings the gate put on the request). How the
 question ended decides the words, because it is not the same thing to the
 model:
 
@@ -289,9 +289,9 @@ model:
   and stay whole: the second text is not cut at all; the first keeps both
   sentences and ` Why it needs approval:` to its colon (199 bytes), then `…`,
   and none of the findings, which are the part that is cut. The third text is 104 bytes and
-  stays whole. A test pins this (`denial::tests`), for a reason and a target
+  stays whole. A test pins this (`conversation::denial::tests`), for a reason and a target
   of 120 characters each and for a multi-byte target.
-- A reason a caller gives (`Decision::Deny { reason }`, the as-data route) and
+- A reason a caller gives (`ResumeDecision::Deny { reason }`, the as-data route) and
   the reasons of the gate's own refusals (Bypass's seven rules) are not
   rewritten.
 
@@ -301,13 +301,13 @@ The model reads the reason. The two records of a run keep what the guard
 found as well, so a reader of either can name the rule without running the
 guard again. It is the same for every way a call with findings is refused:
 the person at the prompt, the mode (Bypass's seven rules), the caller of a
-resumed run (`Decision::Deny`), and a run with nobody to ask.
+resumed run (`ResumeDecision::Deny`), and a run with nobody to ask.
 
 - The gate's refusal carries the findings: `ToolGate::Deny { reason, risks }`
   is the one refusal there is, with `risks` empty where no guard had a finding
   (`ToolGate::deny(reason)` builds that one). The reason is the one the model
   reads, unchanged. The findings are what the guard found in the call when it
-  was refused; for a caller's `Decision::Deny` the gate judges the call again
+  was refused; for a caller's `ResumeDecision::Deny` the gate judges the call again
   to have them.
 - **The session journal** (`events.jsonl`): the call's `tool_completed` line
   has a `findings` array of `RiskFinding`s (`rule`, `reason`, `target`,
@@ -401,7 +401,7 @@ it.
   caller saw with its findings, and the gate takes that answer as final. An
   `ApproveWith` carries arguments the caller wrote, which no guard has read,
   so every gate sees the edited arguments and the permission gate judges them
-  like a call the model made (`Decision::ApproveWith` says so, and this is how
+  like a call the model made (`ResumeDecision::ApproveWith` says so, and this is how
   it keeps its word). This holds for every guarded tool: a `bash` line, a file
   path and the text of a `write`, a fetched or sent address, an MCP tool's
   address arguments.

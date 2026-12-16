@@ -3,7 +3,7 @@
 //!
 //! Concrete provider implementations (`OpenAI`, Anthropic, …) live in the
 //! `providers` crate. The agent run-loop, builder, and per-turn types
-//! (`Runner`, `RunnerBuilder`, `AgentResult`, `RunEvent`, `AgentError`)
+//! (`Runner`, `RunnerBuilder`, `RunResult`, `RunEvent`, `RunError`)
 //! live in the `agent` crate.
 
 pub mod approval;
@@ -23,8 +23,11 @@ pub mod tool;
 pub mod tool_display;
 
 pub use approval::{
-    ApprovalDecision, ApprovalProvider, CallDecision, Decision, DeferredCall, RiskFinding,
+    ApprovalDecision, ApprovalProvider, CallDecision, DeferredCall, ResumeDecision, RiskFinding,
 };
+// The name `ResumeDecision` had before, kept for one release.
+#[expect(deprecated, reason = "the old name stays exported for one release")]
+pub use approval::Decision;
 pub use engine::{Engine, EngineChoice, EngineParseError};
 pub use engine_profile::{
     Enforcement, EngineProfile, Fact, FactSource, SilentCut, ThinkingControl, TokenCost,

@@ -24,10 +24,10 @@ use capabilities_core::{
 };
 use capability_io::LocalIo;
 use capability_mcp::McpCapability;
-use capability_plugins::ops::{self, Change, Command, Place, Removal, Saved, Step};
+use capability_plugins::ops::{self, Change, Command, Place, PluginFormNext, Removal, Saved};
 use capability_plugins::{
-    content_hash, state_of, Found, Outcome, PluginState, PluginsCapability, PluginsConfigExt as _,
-    Scope,
+    content_hash, state_of, Discovered, Found, PluginState, PluginsCapability,
+    PluginsConfigExt as _, Scope,
 };
 use capability_skills::SkillsCapability;
 use config::{Config, Profile, StorageDirs};
@@ -79,7 +79,7 @@ impl Model for NoModel {
 
     async fn complete(
         &self,
-        _req: CompletionRequest,
+        _request: CompletionRequest,
     ) -> Result<model::CompletionResponse, model::ModelError> {
         Err(model::ModelError::stream(
             model::StreamErrorKind::Provider,
@@ -88,7 +88,7 @@ impl Model for NoModel {
         ))
     }
 
-    fn stream(&self, _req: CompletionRequest) -> model::BoxStream {
+    fn stream(&self, _request: CompletionRequest) -> model::BoxStream {
         Box::pin(futures::stream::empty())
     }
 }
@@ -129,7 +129,7 @@ impl Fx {
                 PluginsCapability::with_storage(StorageDirs::at(lulu_home())).without_sandbox(),
             ),
             skills: Arc::new(SkillsCapability::default()),
-            mcp: capability_mcp::register(),
+            mcp: McpCapability::shared(),
             io: Arc::new(io),
             workspace,
         }
@@ -214,7 +214,7 @@ impl Fx {
         }
     }
 
-    fn run(&self, command: Command, cfg: &Config) -> Step {
+    fn run(&self, command: Command, cfg: &Config) -> PluginFormNext {
         ops::run(command, &self.place(cfg))
     }
 
@@ -223,7 +223,7 @@ impl Fx {
     fn build(&self, cfg: &Config) -> AgentBundle {
         agent::AgentBuilder::new()
             .config(cfg.clone())
-            .model_impl(Arc::new(NoModel))
+            .own_model(Arc::new(NoModel))
             .storage(StorageDirs::at(lulu_home()))
             .capability_arc(self.io.clone())
             .capability_arc(self.skills.clone())
@@ -294,8 +294,8 @@ fn write(dir: &Path, relative: &str, value: &Value) {
     std::fs::write(dir.join(relative), value.to_string()).unwrap();
 }
 
-fn saved(step: Step, cfg: &mut Config) -> Saved {
-    let Step::Save(saved) = step else {
+fn saved(step: PluginFormNext, cfg: &mut Config) -> Saved {
+    let PluginFormNext::Save(saved) = step else {
         panic!("expected a save, got {step:?}");
     };
     for change in &saved.changes {

@@ -128,13 +128,12 @@ impl HistoryEvent {
     /// Whether this is a `read` that returned no line of the file: one too
     /// large to open whole, sent back with a range to ask for.
     #[must_use]
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn read_nothing(&self) -> bool {
         self.status.as_deref() == Some("truncated")
             && self
                 .coverage
                 .as_ref()
-                .is_some_and(|c| c.total == 0 && c.ranges.is_empty())
+                .is_some_and(|coverage| coverage.total == 0 && coverage.ranges.is_empty())
     }
 
     #[must_use]
@@ -259,9 +258,12 @@ fn ranges_text(ranges: &[(usize, usize)], max: usize) -> String {
 }
 
 /// `ranges` sorted, with those that overlap or touch joined.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn merge_ranges(ranges: &[(usize, usize)]) -> Vec<(usize, usize)> {
-    let mut sorted: Vec<(usize, usize)> = ranges.iter().copied().filter(|(f, t)| f <= t).collect();
+    let mut sorted: Vec<(usize, usize)> = ranges
+        .iter()
+        .copied()
+        .filter(|(from, to)| from <= to)
+        .collect();
     sorted.sort_unstable();
     let mut merged: Vec<(usize, usize)> = Vec::new();
     for (from, to) in sorted {
@@ -515,20 +517,19 @@ fn read_coverage(data: &Value) -> Option<ReadCoverage> {
     Some(ReadCoverage { ranges, total })
 }
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn target_from_args(tool: &str, args: &Value) -> Option<String> {
     match ToolIdentity::parse(tool)? {
         ToolIdentity::Read | ToolIdentity::Write | ToolIdentity::Edit | ToolIdentity::RepoMap => {
-            path_from_args(tool, args).map(|s| truncate(s.to_string(), 160))
+            path_from_args(tool, args).map(|path| truncate(path.to_string(), 160))
         }
         ToolIdentity::TextSearch | ToolIdentity::AstSearch => args
             .get("pattern")
             .and_then(Value::as_str)
-            .map(|s| truncate(s.to_string(), 160)),
+            .map(|pattern| truncate(pattern.to_string(), 160)),
         ToolIdentity::Bash => args
             .get("command")
             .and_then(Value::as_str)
-            .map(|s| truncate(s.to_string(), 160)),
+            .map(|command| truncate(command.to_string(), 160)),
         _ => None,
     }
 }
@@ -600,14 +601,13 @@ pub fn journal_findings(mut findings: Vec<model::RiskFinding>) -> Vec<model::Ris
     findings
 }
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn truncate(mut s: String, max: usize) -> String {
-    if s.chars().count() <= max {
-        return s;
+fn truncate(mut text: String, max: usize) -> String {
+    if text.chars().count() <= max {
+        return text;
     }
-    s = s.chars().take(max.saturating_sub(1)).collect();
-    s.push_str("...");
-    s
+    text = text.chars().take(max.saturating_sub(1)).collect();
+    text.push_str("...");
+    text
 }
 
 /// Append an event to `layout`'s journal with no-follow path checks and

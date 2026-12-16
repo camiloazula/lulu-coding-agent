@@ -418,7 +418,7 @@ async fn unset_model_with_one_configured_model_still_advertises_selector() {
 
 /// A project config that lists a model with no setting of its own (`models:
 /// {qwen3: {}}`) still has it in the picker: the project merge filters a model's
-/// fields, never the entry (#287).
+/// fields, never the entry.
 #[tokio::test]
 async fn a_model_a_project_lists_without_settings_is_in_the_picker() {
     let dir = std::env::temp_dir().join(format!("lulu-acp-project-model-{}", std::process::id()));
@@ -488,7 +488,12 @@ async fn local_command_failures_are_marked_without_marking_information() {
         .collect();
     assert!(profile_error.starts_with(&format!(
         "✗ {}",
-        present::unknown_setting(present::Setting::Profile, "not-a-profile", None, &profiles)
+        present::unknown_setting(
+            present::SessionSetting::Profile,
+            "not-a-profile",
+            None,
+            &profiles
+        )
     )));
     assert!(profile_failure.starts_with("✗ Profile unchanged"));
     assert!(!changed);
@@ -507,7 +512,7 @@ async fn local_command_failures_are_marked_without_marking_information() {
         .starts_with(&format!(
             "✗ {}",
             present::unknown_setting(
-                present::Setting::Mode,
+                present::SessionSetting::Mode,
                 "unsafe",
                 None,
                 &["manual", "auto", "bypass"]
@@ -530,7 +535,7 @@ async fn local_command_failures_are_marked_without_marking_information() {
         .starts_with(&format!(
             "✗ {}",
             present::unknown_setting(
-                present::Setting::Effort,
+                present::SessionSetting::Effort,
                 "impossible",
                 Some("openai"),
                 &agent::providers::effort_level_names(agent::BackendProtocol::OpenAi)

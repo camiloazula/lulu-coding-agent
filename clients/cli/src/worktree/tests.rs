@@ -50,7 +50,10 @@ async fn a_run_that_saved_nothing_leaves_no_worktree_behind() {
     let empty = make(repo.path()).expect("a worktree");
     let name = empty.name.clone();
     let outcome = settle(repo.path(), &name, &memory).await;
-    assert!(matches!(outcome, agent::worktree::Outcome::Removed { .. }));
+    assert!(matches!(
+        outcome,
+        agent::worktree::LeaveOutcome::Removed { .. }
+    ));
     assert!(!empty.folder.exists(), "nothing was saved in it");
 
     // A session saved in it keeps it.
@@ -65,13 +68,13 @@ async fn a_run_that_saved_nothing_leaves_no_worktree_behind() {
         .await
         .expect("a saved session");
     let outcome = settle(repo.path(), &used.name, &memory).await;
-    assert_eq!(outcome, agent::worktree::Outcome::InUse);
+    assert_eq!(outcome, agent::worktree::LeaveOutcome::InUse);
     assert!(used.folder.exists());
 
     // A file the person made keeps it too, and it is said.
     let touched = make(repo.path()).expect("a worktree");
     std::fs::write(touched.folder.join("mine.txt"), "x").expect("a file");
     let outcome = settle(repo.path(), &touched.name, &memory).await;
-    assert_eq!(outcome, agent::worktree::Outcome::Kept(1));
+    assert_eq!(outcome, agent::worktree::LeaveOutcome::Kept(1));
     assert!(touched.folder.exists());
 }

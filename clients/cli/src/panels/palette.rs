@@ -6,7 +6,7 @@
 //! `ctrl+k` opens it with every group and its own filter
 //! ([`PaletteSheet`]). `/` at the start of the input opens the commands
 //! and skills, narrowed by what follows the slash while the input keeps
-//! the keyboard (`tui::palette` draws it from [`matching`]).
+//! the keyboard (`tui::palette_list` draws it from [`matching`]).
 
 use std::sync::Arc;
 
@@ -40,7 +40,7 @@ const ASIDE: u8 = fuzzy::SPREAD + 1;
 
 /// One thing the palette can list, before the query narrows it.
 #[derive(Clone, Debug)]
-pub(crate) struct Entry {
+pub(crate) struct PaletteCandidate {
     /// The row as it is listed; its label is what the query matches first.
     row: Row,
     /// A command's other names: a match shows the one it found.
@@ -52,7 +52,7 @@ pub(crate) struct Entry {
     words: String,
 }
 
-impl Entry {
+impl PaletteCandidate {
     /// The row this entry lists for `query`, and how well it matched; `None`
     /// when it does not.
     fn matched(&self, query: &str) -> Option<(u8, Row)> {
@@ -126,18 +126,18 @@ impl Entry {
 /// The commands, then the skills (the commands that are not built in), as
 /// the `/` list inside the input box lists them, found by their names; `tab`
 /// completes them into the input when `completes`.
-pub(crate) fn command_entries(commands: &[Cmd], completes: bool) -> Vec<Entry> {
+pub(crate) fn command_entries(commands: &[Cmd], completes: bool) -> Vec<PaletteCandidate> {
     entries_of(commands, completes, false)
 }
 
 /// [`command_entries`] as the `ctrl+k` palette lists them: also found by a
 /// word of a command's description or one of its keywords (`detail` finds
 /// `/expand`), below every match in a name.
-pub(crate) fn palette_command_entries(commands: &[Cmd], completes: bool) -> Vec<Entry> {
+pub(crate) fn palette_command_entries(commands: &[Cmd], completes: bool) -> Vec<PaletteCandidate> {
     entries_of(commands, completes, true)
 }
 
-fn entries_of(commands: &[Cmd], completes: bool, by_words: bool) -> Vec<Entry> {
+fn entries_of(commands: &[Cmd], completes: bool, by_words: bool) -> Vec<PaletteCandidate> {
     let (builtin, skills): (Vec<&Cmd>, Vec<&Cmd>) = commands
         .iter()
         .partition(|command| crate::slash::is_builtin_verb(&command.name));
@@ -155,7 +155,7 @@ fn entries_of(commands: &[Cmd], completes: bool, by_words: bool) -> Vec<Entry> {
             if completes {
                 row = row.completing();
             }
-            entries.push(Entry {
+            entries.push(PaletteCandidate {
                 row,
                 aliases: command.aliases.clone(),
                 value: String::new(),
@@ -172,7 +172,7 @@ fn entries_of(commands: &[Cmd], completes: bool, by_words: bool) -> Vec<Entry> {
 
 /// Every settings row, each as `Tab › Row` with its description and value,
 /// a link to its tab with it focused.
-pub(crate) fn setting_entries(rows: Vec<(SettingsTab, Row)>) -> Vec<Entry> {
+pub(crate) fn setting_entries(rows: Vec<(SettingsTab, Row)>) -> Vec<PaletteCandidate> {
     rows.into_iter()
         .map(|(tab, row)| {
             let value = row.value_words();
@@ -189,7 +189,7 @@ pub(crate) fn setting_entries(rows: Vec<(SettingsTab, Row)>) -> Vec<Entry> {
             .describe(&row.description)
             .detail(&row.detail)
             .in_group(SETTINGS);
-            Entry {
+            PaletteCandidate {
                 row: listed,
                 aliases: Vec::new(),
                 value,
@@ -203,7 +203,7 @@ pub(crate) fn setting_entries(rows: Vec<(SettingsTab, Row)>) -> Vec<Entry> {
 pub(crate) fn session_entries(
     sessions: &[SessionMeta],
     now: chrono::DateTime<chrono::Utc>,
-) -> Vec<Entry> {
+) -> Vec<PaletteCandidate> {
     sessions
         .iter()
         .map(|session| {
@@ -223,7 +223,7 @@ pub(crate) fn session_entries(
                 .cloned()
                 .collect::<Vec<_>>()
                 .join(FACT_SEPARATOR);
-            Entry {
+            PaletteCandidate {
                 row: Row::action(
                     &format!("{SESSION}{}", session.id),
                     &crate::ui_text::truncate_to_width(title, MAX_LABEL),
@@ -251,7 +251,7 @@ pub(crate) fn turns(count: usize) -> String {
 
 /// The rows `query` keeps, group by group in the palette's order, the best
 /// matches first within each; the typed part of each label is bold.
-pub(crate) fn matching(entries: &[Entry], query: &str) -> Vec<Row> {
+pub(crate) fn matching(entries: &[PaletteCandidate], query: &str) -> Vec<Row> {
     matching_focused(entries, query).0
 }
 
@@ -259,7 +259,7 @@ pub(crate) fn matching(entries: &[Entry], query: &str) -> Vec<Row> {
 /// first row `query` names exactly, whatever its group, so a typed name
 /// runs itself (`/pr` a skill, not `/profile` listed above it); else the
 /// first row.
-pub(crate) fn matching_focused(entries: &[Entry], query: &str) -> (Vec<Row>, usize) {
+pub(crate) fn matching_focused(entries: &[PaletteCandidate], query: &str) -> (Vec<Row>, usize) {
     let mut found: Vec<(usize, bool, u8, usize, Row)> = entries
         .iter()
         .enumerate()
@@ -292,14 +292,14 @@ pub(crate) fn moved_focus(first: usize, moves: i32, len: usize) -> usize {
 /// The `ctrl+k` palette: every group, narrowed by its own filter.
 #[derive(Debug)]
 pub(crate) struct PaletteSheet {
-    entries: Vec<Entry>,
+    entries: Vec<PaletteCandidate>,
     /// The filter's text the rows were last matched against.
     query: String,
     sheet: Sheet,
 }
 
 impl PaletteSheet {
-    pub(crate) fn new(entries: Vec<Entry>) -> Self {
+    pub(crate) fn new(entries: Vec<PaletteCandidate>) -> Self {
         let sheet = Sheet::new("", Scope::ReadOnly, matching(&entries, ""))
             .untitled()
             .filtered_by_owner()
@@ -342,7 +342,6 @@ impl SheetOwner for PaletteSheet {
         self.narrow();
     }
 
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn answer(
         &mut self,
         event: SheetEvent,
@@ -362,7 +361,9 @@ impl SheetOwner for PaletteSheet {
                 .strip_prefix(SETTING)
                 .and_then(|rest| rest.split_once(':'))
                 .and_then(|(tab, row)| {
-                    let tab = SettingsTab::ALL.into_iter().find(|t| t.name() == tab)?;
+                    let tab = SettingsTab::ALL
+                        .into_iter()
+                        .find(|settings_tab| settings_tab.name() == tab)?;
                     Some(PanelAction::OpenSettings {
                         tab,
                         row: row.to_string(),

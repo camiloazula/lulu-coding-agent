@@ -23,7 +23,7 @@ use crate::config_access::PluginsConfigExt as _;
 use crate::discovery::{discover, Roots};
 use crate::hooks::HookSpec;
 use crate::plugin::{Found, Plugin};
-use crate::runner::{run_hook, AsyncProcesses, Outcome, RunContext};
+use crate::runner::{run_hook, AsyncProcesses, HookOutcome, RunContext};
 use crate::status::{state_of, status_rows, PluginState};
 use crate::trust::{hash_pinned, PinWatch};
 
@@ -384,13 +384,13 @@ impl PluginsCapability {
             let _word = Self::word(active, phase, ctx.run.hook_status.as_ref());
             let (verdict, updated) = if phase == HookPoint::BeforeTool {
                 match run_hook::<ToolGateReply>(&run, phase, spec, input).await {
-                    Outcome::Reply(reply) => reply.into_gate(),
-                    Outcome::Failed(_) => (gate_failed(&active.plugin.name, phase), None),
+                    HookOutcome::Reply(reply) => reply.into_gate(),
+                    HookOutcome::Failed(_) => (gate_failed(&active.plugin.name, phase), None),
                 }
             } else {
                 match run_hook::<EgressGateReply>(&run, phase, spec, input).await {
-                    Outcome::Reply(reply) => (reply.into_gate(), None),
-                    Outcome::Failed(_) => (gate_failed(&active.plugin.name, phase), None),
+                    HookOutcome::Reply(reply) => (reply.into_gate(), None),
+                    HookOutcome::Failed(_) => (gate_failed(&active.plugin.name, phase), None),
                 }
             };
             if let Some(new_args) = updated {
@@ -460,16 +460,16 @@ impl PluginsCapability {
     /// The plugins last scanned, a project plugin whose trust was dropped
     /// since the scan (its folder changed) shown unhashed, so it reads as
     /// untrusted everywhere it is shown.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn found_now(&self) -> Vec<Found> {
         let mut found = self.found();
         let active = self.active();
         for entry in &mut found {
-            let dropped = active.iter().any(|a| {
-                a.plugin.dir == entry.dir && a.watch.as_ref().is_some_and(|w| w.dropped())
+            let dropped = active.iter().any(|loaded| {
+                loaded.plugin.dir == entry.dir
+                    && loaded.watch.as_ref().is_some_and(|watch| watch.dropped())
             });
             if dropped {
-                if let crate::plugin::Outcome::Loaded(plugin) = &mut entry.outcome {
+                if let crate::plugin::Discovered::Loaded(plugin) = &mut entry.discovered {
                     plugin.content_hash = None;
                 }
             }

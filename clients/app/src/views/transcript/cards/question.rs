@@ -8,7 +8,7 @@
 use std::rc::Rc;
 
 use agent::present::{self, FileChange};
-use agent::question::{Choice, Gate, Preview, Prompt, COMMAND_ROWS};
+use agent::question::{ApprovalChoice, PermissionMode, Preview, Prompt, COMMAND_ROWS};
 use capability_permission::Mode;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -18,22 +18,22 @@ use gpui_kit::{
     TestSupportExt as _, Window,
 };
 
-use super::super::diff::{self, EditInfo};
+use super::super::diff::{self, EditFacts};
 use crate::icons::Glyph;
-use crate::theme::{highlight_theme, Slot, Tokens, Type as _};
+use crate::theme::{highlight_theme, TextRole, Tokens, Type as _};
 use crate::views::SessionView;
 
 /// The letter a choice is answered with.
-pub(super) const fn letter(choice: Choice) -> &'static str {
+pub(super) const fn letter(choice: ApprovalChoice) -> &'static str {
     match choice {
-        Choice::AllowOnce => "y",
-        Choice::AllowForSession => "a",
-        Choice::Deny => "n",
+        ApprovalChoice::AllowOnce => "y",
+        ApprovalChoice::AllowForSession => "a",
+        ApprovalChoice::Deny => "n",
     }
 }
 
 /// The choice a letter answers with, if it is one the question offers.
-pub(super) fn choice_for(prompt: &Prompt, key: &str) -> Option<Choice> {
+pub(super) fn choice_for(prompt: &Prompt, key: &str) -> Option<ApprovalChoice> {
     prompt
         .choices()
         .into_iter()
@@ -41,22 +41,22 @@ pub(super) fn choice_for(prompt: &Prompt, key: &str) -> Option<Choice> {
 }
 
 /// The permission mode, as a question words its reason.
-fn gate(mode: Mode) -> Gate {
+fn permission_mode(mode: Mode) -> PermissionMode {
     match mode {
-        Mode::Manual => Gate::Manual,
-        Mode::Auto => Gate::Auto,
-        Mode::Bypass => Gate::Bypass,
+        Mode::Manual => PermissionMode::Manual,
+        Mode::Auto => PermissionMode::Auto,
+        Mode::Bypass => PermissionMode::Bypass,
     }
 }
 
 /// The diff an edit's question previews, made once for the question.
-pub(super) fn preview_of(prompt: &Prompt) -> Option<Rc<EditInfo>> {
+pub(super) fn preview_of(prompt: &Prompt) -> Option<Rc<EditFacts>> {
     match &prompt.preview {
         Preview::File {
             path,
             before,
             after,
-        } => Some(EditInfo::from_change(FileChange {
+        } => Some(EditFacts::from_change(FileChange {
             path: path.clone(),
             before: before.clone(),
             after: after.clone(),
@@ -66,10 +66,9 @@ pub(super) fn preview_of(prompt: &Prompt) -> Option<Rc<EditInfo>> {
 }
 
 /// `why am I asked?`, opened: the reason, said as a sentence.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn why_words(reason: &str) -> String {
     let mut chars = reason.chars();
-    let first = chars.next().map(|c| c.to_uppercase().collect::<String>());
+    let first = chars.next().map(|ch| ch.to_uppercase().collect::<String>());
     format!(
         "{}{}. Change the mode in the tray to be asked less, or more.",
         first.unwrap_or_default(),
@@ -78,47 +77,48 @@ fn why_words(reason: &str) -> String {
 }
 
 #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn card(
     prompt: &Prompt,
     focus: &FocusHandle,
     why: bool,
-    preview: Option<Rc<EditInfo>>,
+    preview: Option<Rc<EditFacts>>,
     whole: bool,
     mode: Mode,
-    t: &Tokens,
+    tokens: &Tokens,
     mono: &SharedString,
     cx: &mut Context<SessionView>,
 ) -> AnyElement {
-    let t = *t;
+    let tokens = *tokens;
     let title = prompt.title();
-    let reason = prompt.reason(gate(mode));
+    let reason = prompt.reason(permission_mode(mode));
     v_flex()
         .id("question")
         .test_support()
         .key_context("Question")
         .track_focus(focus)
-        .on_key_down(cx.listener(|ws, event: &KeyDownEvent, window, cx| {
-            ws.question_key(event, window, cx);
-        }))
+        .on_key_down(
+            cx.listener(|session_view, event: &KeyDownEvent, window, cx| {
+                session_view.question_key(event, window, cx);
+            }),
+        )
         .aria_label(title.clone())
         .gap(px(10.))
         .px(px(14.))
         .py(px(12.))
-        .bg(t.surface)
+        .bg(tokens.surface)
         .border_1()
-        .border_color(t.warn)
+        .border_color(tokens.warn)
         .rounded(px(10.))
-        .slot(Slot::Body, &t)
-        .text_color(t.text)
-        .child(head(&title, reason.as_deref(), &t, cx))
+        .slot(TextRole::Body, &tokens)
+        .text_color(tokens.text)
+        .child(head(&title, reason.as_deref(), &tokens, cx))
         .when_some(reason.filter(|_| why), |card, reason| {
             card.child(
                 div()
                     .id("why-words")
                     .test_support()
-                    .slot(Slot::Meta, &t)
-                    .text_color(t.muted)
+                    .slot(TextRole::Meta, &tokens)
+                    .text_color(tokens.muted)
                     .child(why_words(&reason)),
             )
         })
@@ -130,8 +130,8 @@ pub(super) fn card(
                     .id("question-reading")
                     .test_support()
                     .aria_label(prompt.reading_rows().join("\n"))
-                    .code(Slot::Meta, &t, mono.clone())
-                    .text_color(t.hint)
+                    .code(TextRole::Meta, &tokens, mono.clone())
+                    .text_color(tokens.hint)
                     .children(
                         prompt
                             .reading_rows()
@@ -140,20 +140,19 @@ pub(super) fn card(
                     ),
             )
         })
-        .child(body(prompt, preview, whole, &t, mono, cx))
-        .child(choices(prompt, &t, cx))
+        .child(body(prompt, preview, whole, &tokens, mono, cx))
+        .child(choices(prompt, &tokens, cx))
         .into_any_element()
 }
 
 /// `⊘ Edit a file?` in `warn`, and on the right what asks and why.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn head(
     title: &str,
     reason: Option<&str>,
-    t: &Tokens,
+    tokens: &Tokens,
     cx: &mut Context<SessionView>,
 ) -> impl gpui_kit::IntoElement {
-    let t = *t;
+    let tokens = *tokens;
     h_flex()
         .items_baseline()
         .justify_between()
@@ -161,17 +160,17 @@ fn head(
         .child(
             h_flex()
                 .gap(px(8.))
-                .text_color(t.warn)
+                .text_color(tokens.warn)
                 .strong()
-                .child(Glyph::Waiting.icon(&t))
+                .child(Glyph::Waiting.icon(&tokens))
                 .child(title.to_string()),
         )
         .when_some(reason, |row, reason| {
             row.child(
                 h_flex()
                     .gap(px(4.))
-                    .slot(Slot::Meta, &t)
-                    .text_color(t.hint)
+                    .slot(TextRole::Meta, &tokens)
+                    .text_color(tokens.hint)
                     .child(format!("{reason} ·"))
                     .child(
                         div()
@@ -179,9 +178,10 @@ fn head(
                             .test_support()
                             .cursor_pointer()
                             .aria_label("Why am I asked?")
-                            .hover(move |link| link.text_color(t.text))
-                            .on_click(cx.listener(|ws, _, _, cx| {
-                                ws.transcript.cards.why = !ws.transcript.cards.why;
+                            .hover(move |link| link.text_color(tokens.text))
+                            .on_click(cx.listener(|session_view, _, _, cx| {
+                                session_view.transcript.cards.why =
+                                    !session_view.transcript.cards.why;
                                 cx.notify();
                             }))
                             .child("why am I asked?"),
@@ -191,28 +191,27 @@ fn head(
 }
 
 /// What the call would do.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn body(
     prompt: &Prompt,
-    preview: Option<Rc<EditInfo>>,
+    preview: Option<Rc<EditFacts>>,
     whole: bool,
-    t: &Tokens,
+    tokens: &Tokens,
     mono: &SharedString,
     cx: &mut Context<SessionView>,
 ) -> AnyElement {
-    let t = *t;
+    let tokens = *tokens;
     match &prompt.preview {
         Preview::File { .. } => match preview {
             Some(info) => {
                 let theme = highlight_theme(cx);
-                let shown = info.block(whole, &theme, &t);
+                let shown = info.block(whole, &theme, &tokens);
                 diff::render(
                     "question-diff",
                     &shown,
-                    &t,
+                    &tokens,
                     mono,
-                    cx.listener(|ws, _, _, cx| {
-                        ws.transcript.cards.whole = true;
+                    cx.listener(|session_view, _, _, cx| {
+                        session_view.transcript.cards.whole = true;
                         cx.notify();
                     }),
                 )
@@ -222,7 +221,7 @@ fn body(
         Preview::Command { lines, dir } => v_flex()
             .id("question-command")
             .test_support()
-            .code(Slot::Body, &t, mono.clone())
+            .code(TextRole::Body, &tokens, mono.clone())
             .children(
                 lines
                     .iter()
@@ -231,26 +230,26 @@ fn body(
                     .map(|(at, line)| {
                         h_flex()
                             .gap(px(8.))
-                            .child(
-                                div()
-                                    .text_color(t.muted)
-                                    .child(if at == 0 { "$" } else { " " }),
-                            )
-                            .child(div().strong().text_color(t.text).child(line.clone()))
+                            .child(div().text_color(tokens.muted).child(if at == 0 {
+                                "$"
+                            } else {
+                                " "
+                            }))
+                            .child(div().strong().text_color(tokens.text).child(line.clone()))
                     }),
             )
             .when(lines.len() > COMMAND_ROWS, |col| {
                 col.child(
                     div()
                         .pl(px(16.))
-                        .text_color(t.hint)
+                        .text_color(tokens.hint)
                         .child(format!("… {} more lines", lines.len() - COMMAND_ROWS)),
                 )
             })
             .child(
                 div()
                     .pl(px(16.))
-                    .text_color(t.hint)
+                    .text_color(tokens.hint)
                     .child(format!("in {dir}")),
             )
             // What made the gate judge the line risky, one row each.
@@ -260,15 +259,15 @@ fn body(
                     .test_support()
                     .aria_label(row.clone())
                     .pl(px(16.))
-                    .text_color(t.warn)
+                    .text_color(tokens.warn)
                     .child(row)
             }))
             .into_any_element(),
         Preview::Summary(words) => div()
             .id("question-summary")
             .test_support()
-            .slot(Slot::Body, &t)
-            .text_color(t.muted)
+            .slot(TextRole::Body, &tokens)
+            .text_color(tokens.muted)
             .child(words.clone())
             .into_any_element(),
     }
@@ -276,13 +275,12 @@ fn body(
 
 /// The choices, one under the other: the label, its letter on the right, the
 /// focused one bold on `raised`.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn choices(
     prompt: &Prompt,
-    t: &Tokens,
+    tokens: &Tokens,
     cx: &mut Context<SessionView>,
 ) -> impl gpui_kit::IntoElement {
-    let t = *t;
+    let tokens = *tokens;
     let focused = prompt.focused();
     v_flex()
         .id("choices")
@@ -295,9 +293,11 @@ fn choices(
                 .map(|(at, choice)| {
                     let current = choice == focused;
                     let label = match choice {
-                        Choice::AllowOnce => present::ALLOW_ONCE.to_string(),
-                        Choice::AllowForSession => prompt.allow_for_session().unwrap_or_default(),
-                        Choice::Deny => present::DENY_AND_SAY_WHY.to_string(),
+                        ApprovalChoice::AllowOnce => present::ALLOW_ONCE.to_string(),
+                        ApprovalChoice::AllowForSession => {
+                            prompt.allow_for_session().unwrap_or_default()
+                        }
+                        ApprovalChoice::Deny => present::DENY_AND_SAY_WHY.to_string(),
                     };
                     h_flex()
                         .id(("choice", at))
@@ -310,13 +310,18 @@ fn choices(
                         .py(px(6.))
                         .rounded(px(4.))
                         .cursor_pointer()
-                        .when(current, |row| row.bg(t.raised).strong())
-                        .hover(move |row| row.bg(t.raised))
-                        .on_click(cx.listener(move |ws, _, window, cx| {
-                            ws.answer_question(choice, window, cx);
+                        .when(current, |row| row.bg(tokens.raised).strong())
+                        .hover(move |row| row.bg(tokens.raised))
+                        .on_click(cx.listener(move |session_view, _, window, cx| {
+                            session_view.answer_question(choice, window, cx);
                         }))
                         .child(label)
-                        .child(div().text_color(t.hint).regular().child(letter(choice)))
+                        .child(
+                            div()
+                                .text_color(tokens.hint)
+                                .regular()
+                                .child(letter(choice)),
+                        )
                 }),
         )
 }
@@ -381,9 +386,12 @@ mod tests {
     #[test]
     fn each_choice_is_answered_with_its_letter() {
         let prompt = ask(Some("ls"));
-        assert_eq!(choice_for(&prompt, "y"), Some(Choice::AllowOnce));
-        assert_eq!(choice_for(&prompt, "a"), Some(Choice::AllowForSession));
-        assert_eq!(choice_for(&prompt, "n"), Some(Choice::Deny));
+        assert_eq!(choice_for(&prompt, "y"), Some(ApprovalChoice::AllowOnce));
+        assert_eq!(
+            choice_for(&prompt, "a"),
+            Some(ApprovalChoice::AllowForSession)
+        );
+        assert_eq!(choice_for(&prompt, "n"), Some(ApprovalChoice::Deny));
         assert_eq!(choice_for(&prompt, "x"), None);
     }
 
@@ -399,7 +407,11 @@ mod tests {
             .iter()
             .find(|binding| binding.context == crate::keymap::Context::Question)
             .expect("the question's row");
-        for choice in [Choice::AllowOnce, Choice::AllowForSession, Choice::Deny] {
+        for choice in [
+            ApprovalChoice::AllowOnce,
+            ApprovalChoice::AllowForSession,
+            ApprovalChoice::Deny,
+        ] {
             assert!(row.typed.contains(letter(choice)), "{choice:?}");
         }
     }

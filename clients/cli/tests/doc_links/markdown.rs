@@ -11,17 +11,21 @@ pub(super) fn prose_lines(text: &str) -> Vec<(usize, &str)> {
     for (index, line) in text.lines().enumerate() {
         let number = index + 1;
         let trimmed = line.trim_start();
-        let marker = trimmed.chars().next().filter(|c| matches!(c, '`' | '~'));
-        let run = marker.map_or(0, |m| trimmed.chars().take_while(|c| *c == m).count());
+        let marker = trimmed.chars().next().filter(|ch| matches!(ch, '`' | '~'));
+        let run = marker.map_or(0, |opening| {
+            trimmed.chars().take_while(|ch| *ch == opening).count()
+        });
         match (open, marker) {
-            (Some((fence, length)), Some(m)) if m == fence && run >= length => {
+            (Some((fence, length)), Some(opening)) if opening == fence && run >= length => {
                 if trimmed[run..].trim().is_empty() {
                     open = None;
                 }
             }
             (Some(_), _) => {}
-            (None, Some(m)) if run >= 3 && !(m == '`' && trimmed[run..].contains('`')) => {
-                open = Some((m, run));
+            (None, Some(opening))
+                if run >= 3 && !(opening == '`' && trimmed[run..].contains('`')) =>
+            {
+                open = Some((opening, run));
             }
             _ => lines.push((number, line)),
         }
@@ -44,13 +48,16 @@ fn without_code_spans(line: &str) -> String {
             at = next;
             continue;
         }
-        let length = bytes[at..].iter().take_while(|b| **b == b'`').count();
+        let length = bytes[at..].iter().take_while(|byte| **byte == b'`').count();
         let after = at + length;
         let mut search = after;
         let mut close = None;
         while let Some(offset) = line[search..].find('`') {
             let start = search + offset;
-            let run = bytes[start..].iter().take_while(|b| **b == b'`').count();
+            let run = bytes[start..]
+                .iter()
+                .take_while(|byte| **byte == b'`')
+                .count();
             if run == length {
                 close = Some(start + run);
                 break;
@@ -100,7 +107,7 @@ fn inline_destination(rest: &str) -> Option<String> {
         (&inner[..end], &inner[end + 1..])
     } else {
         let end = rest
-            .find(|c: char| c.is_whitespace() || c == ')')
+            .find(|ch: char| ch.is_whitespace() || ch == ')')
             .unwrap_or(rest.len());
         (&rest[..end], &rest[end..])
     };
@@ -212,10 +219,10 @@ pub(super) fn slug(heading: &str) -> String {
         .trim()
         .to_lowercase()
         .chars()
-        .filter_map(|c| match c {
+        .filter_map(|ch| match ch {
             ' ' => Some('-'),
-            '-' | '_' => Some(c),
-            c if c.is_alphanumeric() => Some(c),
+            '-' | '_' => Some(ch),
+            ch if ch.is_alphanumeric() => Some(ch),
             _ => None,
         })
         .collect()
@@ -228,7 +235,7 @@ pub(super) fn heading_text(line: &str) -> Option<&str> {
         return None;
     }
     let rest = line.trim_start_matches(' ');
-    let hashes = rest.chars().take_while(|c| *c == '#').count();
+    let hashes = rest.chars().take_while(|ch| *ch == '#').count();
     if !(1..=6).contains(&hashes) {
         return None;
     }
@@ -287,7 +294,7 @@ pub(super) fn percent_decoded(text: &str) -> String {
     let mut out = Vec::with_capacity(bytes.len());
     let mut at = 0;
     while at < bytes.len() {
-        let hex = |i: usize| bytes.get(i).and_then(|b| (*b as char).to_digit(16));
+        let hex = |i: usize| bytes.get(i).and_then(|byte| (*byte as char).to_digit(16));
         if bytes[at] == b'%' {
             if let (Some(high), Some(low)) = (hex(at + 1), hex(at + 2)) {
                 out.push(u8::try_from(high * 16 + low).expect("two hex digits fit a byte"));
@@ -304,11 +311,11 @@ pub(super) fn percent_decoded(text: &str) -> String {
 /// Whether `target` names another scheme (`https:`, `mailto:`): not a file here.
 pub(super) fn has_scheme(target: &str) -> bool {
     let mut chars = target.chars();
-    chars.next().is_some_and(|c| c.is_ascii_alphabetic())
+    chars.next().is_some_and(|ch| ch.is_ascii_alphabetic())
         && target.split_once(':').is_some_and(|(scheme, _)| {
             scheme
                 .chars()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '.' | '-'))
+                .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '+' | '.' | '-'))
         })
 }
 
@@ -318,7 +325,7 @@ pub(super) fn is_line_anchor(fragment: &str) -> bool {
         return false;
     };
     let mut ends = range.splitn(2, '-');
-    let digits = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit());
+    let digits = |text: &str| !text.is_empty() && text.chars().all(|ch| ch.is_ascii_digit());
     ends.next().is_some_and(digits)
         && ends
             .next()
@@ -350,7 +357,7 @@ fn section_at(text: &str, at: usize) -> Option<(String, usize)> {
     let digits = |from: usize| {
         bytes[from..]
             .iter()
-            .take_while(|b| b.is_ascii_digit())
+            .take_while(|byte| byte.is_ascii_digit())
             .count()
     };
     let mut end = start + digits(start);

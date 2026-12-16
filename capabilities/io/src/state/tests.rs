@@ -1,4 +1,3 @@
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 use std::sync::Arc;
 
@@ -7,16 +6,16 @@ impl TempDir {
     fn new() -> Self {
         use std::sync::atomic::{AtomicU64, Ordering};
         static SEQ: AtomicU64 = AtomicU64::new(0);
-        let mut p = std::env::temp_dir();
+        let mut temp_path = std::env::temp_dir();
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
         let seq = SEQ.fetch_add(1, Ordering::Relaxed);
         let pid = std::process::id();
-        p.push(format!("lulu-sandbox-test-{pid}-{nanos}-{seq}"));
-        std::fs::create_dir_all(&p).unwrap();
-        Self(p)
+        temp_path.push(format!("lulu-sandbox-test-{pid}-{nanos}-{seq}"));
+        std::fs::create_dir_all(&temp_path).unwrap();
+        Self(temp_path)
     }
     fn path(&self) -> &Path {
         &self.0
@@ -50,7 +49,7 @@ async fn write_then_read_round_trip() {
         .await
         .unwrap()
     {
-        ReadOutput::File(b) => assert_eq!(b, b"hello world"),
+        ReadOutput::File(content) => assert_eq!(content, b"hello world"),
         other => panic!("expected file, got {other:?}"),
     }
 }
@@ -133,8 +132,8 @@ async fn read_directory_lists_entries() {
     inner.write(Path::new("b.txt"), b"").await.unwrap();
     match inner.read(Path::new("."), MAX_FILE_BYTES).await.unwrap() {
         ReadOutput::Dir(es) => {
-            assert!(es.iter().any(|e| e == "a.txt"));
-            assert!(es.iter().any(|e| e == "b.txt"));
+            assert!(es.iter().any(|entry| entry == "a.txt"));
+            assert!(es.iter().any(|entry| entry == "b.txt"));
         }
         other => panic!("expected dir, got {other:?}"),
     }
@@ -166,7 +165,7 @@ async fn read_directory_names_a_linked_worktree_folder() {
         .await
         .unwrap()
     {
-        ReadOutput::Dir(es) => assert!(es.iter().any(|e| e == "one/"), "{es:?}"),
+        ReadOutput::Dir(es) => assert!(es.iter().any(|entry| entry == "one/"), "{es:?}"),
         other => panic!("expected dir, got {other:?}"),
     }
 }
@@ -197,7 +196,7 @@ async fn edit_replaces_unique_occurrence() {
         .await
         .unwrap()
     {
-        ReadOutput::File(b) => assert_eq!(b, b"alpha BETA gamma"),
+        ReadOutput::File(content) => assert_eq!(content, b"alpha BETA gamma"),
         other => panic!("expected file, got {other:?}"),
     }
 }
@@ -231,8 +230,8 @@ async fn edit_tolerates_whitespace_differences_when_the_match_is_unique() {
     .await
     .unwrap();
     match inner.read(Path::new("f.rs"), MAX_FILE_BYTES).await.unwrap() {
-        ReadOutput::File(b) => assert_eq!(
-            String::from_utf8(b).unwrap(),
+        ReadOutput::File(content) => assert_eq!(
+            String::from_utf8(content).unwrap(),
             "fn f(v: &[i64]) -> i64 {\n    v.iter()\n        .max().unwrap_or(0)\n}\n"
         ),
         other => panic!("expected file, got {other:?}"),
@@ -257,8 +256,8 @@ fn locate_unique_prefers_the_exact_match_and_reports_ambiguity() {
     ));
     // Multi-byte text keeps byte spans honest.
     let text = "let s = \"héllo\";\nlet t = 1;";
-    let (s, e) = locate_unique(text, "\"héllo\"; let t").unwrap();
-    assert_eq!(&text[s..e], "\"héllo\";\nlet t");
+    let (start, end) = locate_unique(text, "\"héllo\"; let t").unwrap();
+    assert_eq!(&text[start..end], "\"héllo\";\nlet t");
 }
 
 #[tokio::test]
@@ -333,7 +332,9 @@ async fn bash_times_out_on_long_command() {
     .await
     .expect("bash timeout cleanup must not hang");
     let err = outcome.unwrap_err();
-    assert!(matches!(&err, SandboxError::Io(e) if e.kind() == std::io::ErrorKind::TimedOut));
+    assert!(
+        matches!(&err, SandboxError::Io(io_error) if io_error.kind() == std::io::ErrorKind::TimedOut)
+    );
 }
 
 #[tokio::test]
@@ -591,8 +592,9 @@ async fn bash_cd_outside_the_workspace_is_not_remembered() {
 }
 
 /// The variables a command's environment removes (`env_remove`), by name.
-fn removed_variables(cmd: &tokio::process::Command) -> Vec<String> {
-    cmd.as_std()
+fn removed_variables(command: &tokio::process::Command) -> Vec<String> {
+    command
+        .as_std()
         .get_envs()
         .filter(|(_, value)| value.is_none())
         .map(|(name, _)| name.to_string_lossy().into_owned())
@@ -607,9 +609,9 @@ fn removed_variables(cmd: &tokio::process::Command) -> Vec<String> {
 fn bash_also_scrubs_the_variables_providers_name() {
     let (root, _g) = temp_workspace();
     let inner = inner_at(root);
-    let mut cmd = tokio::process::Command::new("true");
-    inner.scrub_secrets(&mut cmd);
-    assert!(!removed_variables(&cmd).contains(&"GROQ_KEY".to_string()));
+    let mut command = tokio::process::Command::new("true");
+    inner.scrub_secrets(&mut command);
+    assert!(!removed_variables(&command).contains(&"GROQ_KEY".to_string()));
 
     let mut cfg = config::Config::default();
     cfg.providers.insert(
@@ -621,9 +623,9 @@ fn bash_also_scrubs_the_variables_providers_name() {
         },
     );
     inner.set_secret_env(cfg.secret_env_vars());
-    let mut cmd = tokio::process::Command::new("true");
-    inner.scrub_secrets(&mut cmd);
-    let removed = removed_variables(&cmd);
+    let mut command = tokio::process::Command::new("true");
+    inner.scrub_secrets(&mut command);
+    let removed = removed_variables(&command);
     assert!(removed.contains(&"GROQ_KEY".to_string()), "{removed:?}");
     for variable in config::SECRET_ENV_VARS {
         assert!(removed.contains(&(*variable).to_string()), "{variable}");
@@ -649,14 +651,14 @@ fn configure_takes_the_names_from_the_config() {
         },
     );
     io.configure(&cfg);
-    let mut cmd = tokio::process::Command::new("true");
-    io.inner.scrub_secrets(&mut cmd);
-    assert!(removed_variables(&cmd).contains(&"GROQ_KEY".to_string()));
+    let mut command = tokio::process::Command::new("true");
+    io.inner.scrub_secrets(&mut command);
+    assert!(removed_variables(&command).contains(&"GROQ_KEY".to_string()));
     // A later config that no longer names it stops scrubbing it.
     io.configure(&config::Config::default());
-    let mut cmd = tokio::process::Command::new("true");
-    io.inner.scrub_secrets(&mut cmd);
-    assert!(!removed_variables(&cmd).contains(&"GROQ_KEY".to_string()));
+    let mut command = tokio::process::Command::new("true");
+    io.inner.scrub_secrets(&mut command);
+    assert!(!removed_variables(&command).contains(&"GROQ_KEY".to_string()));
 }
 
 // A repository's `api_key_env: PATH` (or a user typing one) must never strip a
@@ -683,9 +685,9 @@ fn a_project_naming_path_leaves_it_in_the_childs_environment() {
         },
     );
     inner.set_secret_env(cfg.secret_env_vars());
-    let mut cmd = tokio::process::Command::new("true");
-    inner.scrub_secrets(&mut cmd);
-    let removed = removed_variables(&cmd);
+    let mut command = tokio::process::Command::new("true");
+    inner.scrub_secrets(&mut command);
+    let removed = removed_variables(&command);
     for kept in ["PATH", "HOME"] {
         assert!(!removed.contains(&kept.to_string()), "{kept}: {removed:?}");
     }

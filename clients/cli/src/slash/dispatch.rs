@@ -11,8 +11,8 @@ use crate::panels::SettingsTab;
 use super::catalog::{agent_command_for_verb, builtin_for_verb, is_builtin_verb};
 use super::feedback::{error_msg, sys_msg};
 use super::{
-    aside, command_parts, compact, context, info, permissions, plugins, profile, project, sandbox,
-    session, skills, status,
+    aside_command, command_parts, compact, context_command, info, permissions, plugins_command,
+    profile_command, project, sandbox, session_commands, skills_command, status_command,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -22,16 +22,16 @@ pub(crate) enum SlashAction {
     ClearScreen,
 }
 
-pub(crate) async fn handle_slash(
+pub(crate) async fn run_slash(
     app: &mut App,
     op_tx: &mpsc::Sender<AgentOp>,
     pending_tx: &PendingReplySender,
-    cmd: &str,
+    line: &str,
 ) -> SlashAction {
-    // `cmd` is as typed, so a paste can never be the verb (§9.1); the
+    // `line` is as typed, so a paste can never be the verb (§9.1); the
     // arguments get their pastes back here, and `/aside` alone also keeps
     // what was typed, for its card (§9.17).
-    let (verb, typed_arg) = command_parts(cmd);
+    let (verb, typed_arg) = command_parts(line);
     let expanded = app.expand_pastes(typed_arg);
     let arg = expanded.trim();
     let verb = verb.to_lowercase();
@@ -109,27 +109,27 @@ async fn dispatch_builtin(
 ) -> SlashAction {
     match builtin {
         Builtin::Archive => {
-            if session::archive(app, op_tx).await {
+            if session_commands::archive(app, op_tx).await {
                 return SlashAction::ClearScreen;
             }
         }
-        Builtin::Aside => aside::aside(app, pending_tx, typed_arg),
+        Builtin::Aside => aside_command::aside(app, pending_tx, typed_arg),
         Builtin::Capabilities => info::capabilities(app),
         Builtin::Clear => {
-            session::clear(app, op_tx).await;
+            session_commands::clear(app, op_tx).await;
             return SlashAction::ClearScreen;
         }
         Builtin::Compact => compact::compact(app, op_tx, pending_tx).await,
-        Builtin::Context => context::context(app, op_tx, pending_tx).await,
-        Builtin::Copy => session::copy(app, arg),
+        Builtin::Context => context_command::context(app, op_tx, pending_tx).await,
+        Builtin::Copy => session_commands::copy(app, arg),
         Builtin::Effort => permissions::effort(app, op_tx, arg).await,
         Builtin::Exit => return SlashAction::Quit,
         Builtin::Expand => info::expand(app),
         Builtin::Keys => info::keys(app),
         Builtin::Logger => info::logger(app),
         Builtin::Mcp => info::mcp(app),
-        Builtin::Skills => skills::skills(app, op_tx, pending_tx, arg).await,
-        Builtin::Plugins => plugins::plugins(app, op_tx, pending_tx, arg).await,
+        Builtin::Skills => skills_command::skills(app, op_tx, pending_tx, arg).await,
+        Builtin::Plugins => plugins_command::plugins(app, op_tx, pending_tx, arg).await,
         Builtin::Sandbox => sandbox::sandbox(app, op_tx, pending_tx, arg).await,
         Builtin::Model => {
             if arg.is_empty() {
@@ -145,17 +145,17 @@ async fn dispatch_builtin(
             }
         }
         Builtin::Mode => permissions::mode(app, op_tx, arg).await,
-        Builtin::Profile => profile::profile(app, op_tx, arg).await,
+        Builtin::Profile => profile_command::profile(app, op_tx, arg).await,
         Builtin::Project => project::project(app, arg),
         Builtin::Provider => info::providers(app),
-        Builtin::Retry => session::retry(app, op_tx).await,
-        Builtin::Resume => session::resume(app, op_tx, pending_tx, arg).await,
+        Builtin::Retry => session_commands::retry(app, op_tx).await,
+        Builtin::Resume => session_commands::resume(app, op_tx, pending_tx, arg).await,
         Builtin::Security => info::security(app, arg),
         Builtin::Settings => info::settings(app),
-        Builtin::Status => status::status(app, op_tx).await,
+        Builtin::Status => status_command::status(app, op_tx).await,
         Builtin::Telemetry => info::telemetry(app),
         Builtin::Thinking => permissions::thinking(app, op_tx, arg).await,
-        Builtin::Title => session::title(app, arg).await,
+        Builtin::Title => session_commands::title(app, arg).await,
         Builtin::Websearch => info::websearch(app, op_tx, pending_tx, arg).await,
     }
     SlashAction::Continue

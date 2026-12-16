@@ -1,8 +1,8 @@
-//! R7 abstains where a private index may be in play: a package that is not on
-//! the public registry may be on one the model's project is set to use, which
-//! is not ours to check. The environment lulu runs in and the project's and
-//! the user's config files are looked at before any lookup, and only when a
-//! command names a package to look up.
+//! The install gate abstains where a private index may be in play: a package
+//! that is not on the public registry may be on one the model's project is set
+//! to use, which is not ours to check. The environment lulu runs in and the
+//! project's and the user's config files are looked at before any lookup, and
+//! only when a command names a package to look up.
 
 use std::ffi::OsStr;
 use std::io::Read as _;
@@ -132,10 +132,9 @@ fn head_of(path: &Path) -> Option<String> {
 /// holds `registry=` and not `registry.npmjs.org`. The line every logged-in
 /// user has (`//registry.npmjs.org/:_authToken=…`) and a registry that is
 /// npm's own are not a private one.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn npmrc_sets_a_private_registry(text: &str) -> bool {
     text.lines().any(|line| {
-        let line: String = line.chars().filter(|c| !c.is_whitespace()).collect();
+        let line: String = line.chars().filter(|ch| !ch.is_whitespace()).collect();
         !line.starts_with(['#', ';'])
             && line.contains("registry=")
             && !line.contains("registry.npmjs.org")

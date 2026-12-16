@@ -33,8 +33,8 @@ use crate::directory;
 use crate::icons::Chrome;
 use crate::project_dialog::Draft;
 use crate::settings::ProjectSave;
-use crate::theme::{mono, space, tokens, Slot, Tokens, Type as _};
-use crate::views::popover::{overlay, shell as panel, Place};
+use crate::theme::{mono, space, tokens, TextRole, Tokens, Type as _};
+use crate::views::popover::{overlay, shell as panel, PanelAnchor};
 use crate::views::sidebar::corner_button;
 use crate::views::transcript::{pill, pill_off};
 
@@ -462,7 +462,6 @@ impl Shell {
     /// dialog of Open project, `opens`, brings its primary to the front
     /// whether it was in the sidebar or not).
     #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn project_saved(
         &mut self,
         generation: u64,
@@ -480,7 +479,7 @@ impl Shell {
                 let words: String = why
                     .to_string()
                     .chars()
-                    .filter(|c| !c.is_control())
+                    .filter(|ch| !ch.is_control())
                     .collect();
                 self.say(&words, cx);
             }
@@ -540,21 +539,20 @@ impl Shell {
 
 /// The dialog, centred in the window on the scrim every overlay has; a press
 /// on the scrim cancels, as `esc` does.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn render(
     shell: &Shell,
     window: &Window,
     cx: &mut Context<Shell>,
 ) -> Option<AnyElement> {
     let dialog = shell.project_dialog.dialog()?;
-    let t = *tokens(cx);
+    let tokens = *tokens(cx);
     let draft = &dialog.draft;
     let form = if draft.opening {
-        open_form(shell, window, &t, cx).into_any_element()
+        open_form(shell, window, &tokens, cx).into_any_element()
     } else {
-        create_form(shell, &t, cx).into_any_element()
+        create_form(shell, &tokens, cx).into_any_element()
     };
-    let card = panel("project-dialog", WIDTH, &t)
+    let card = panel("project-dialog", WIDTH, &tokens)
         .test_support()
         .on_action(cx.listener(|shell, _: &Escape, window, cx| {
             shell.close_project_dialog(window, cx);
@@ -564,7 +562,7 @@ pub(super) fn render(
                 .px(px(16.))
                 .py(px(12.))
                 .border_b_1()
-                .border_color(t.line)
+                .border_color(tokens.line)
                 .strong()
                 .child(draft.title()),
         )
@@ -575,16 +573,16 @@ pub(super) fn render(
                 .px(px(16.))
                 .py(px(12.))
                 .border_t_1()
-                .border_color(t.line)
+                .border_color(tokens.line)
                 .child(div().flex_1())
-                .child(pill("project-cancel", "Cancel", false, &t, {
+                .child(pill("project-cancel", "Cancel", false, &tokens, {
                     let shell = cx.entity();
                     move |_, window, app| {
                         shell.update(app, |shell, cx| shell.close_project_dialog(window, cx));
                     }
                 }))
                 .child(if draft.can_confirm() {
-                    pill("project-save", draft.confirm(), true, &t, {
+                    pill("project-save", draft.confirm(), true, &tokens, {
                         let shell = cx.entity();
                         move |_, window, app| {
                             shell.update(app, |shell, cx| shell.save_project(window, cx));
@@ -592,14 +590,14 @@ pub(super) fn render(
                     })
                     .into_any_element()
                 } else {
-                    pill_off("project-save", draft.confirm(), true, &t).into_any_element()
+                    pill_off("project-save", draft.confirm(), true, &tokens).into_any_element()
                 }),
         );
     Some(overlay(
         "project",
-        Place::Centre,
+        PanelAnchor::Centre,
         card,
-        &t,
+        &tokens,
         window,
         cx.listener(|shell, _: &MouseDownEvent, window, cx| {
             shell.close_project_dialog(window, cx);
@@ -608,38 +606,36 @@ pub(super) fn render(
 }
 
 /// The Name field and what a refusal said, under it.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn name_field(dialog: &Dialog, t: &Tokens) -> impl IntoElement {
+fn name_field(dialog: &Dialog, tokens: &Tokens) -> impl IntoElement {
     v_flex()
         .gap(px(8.))
-        .child(label("Name", t))
+        .child(label("Name", tokens))
         .child(
             div()
                 .id("project-name")
                 .test_support()
-                .child(Input::new(&dialog.input).slot(Slot::Ui, t)),
+                .child(Input::new(&dialog.input).slot(TextRole::Ui, tokens)),
         )
         .children(dialog.draft.error.as_ref().map(|why| {
             div()
                 .id("project-error")
                 .test_support()
-                .slot(Slot::Ui, t)
-                .text_color(t.err)
+                .slot(TextRole::Ui, tokens)
+                .text_color(tokens.err)
                 .child(SharedString::from(why.clone()))
         }))
 }
 
 /// A button that asks for the folder chooser as `pick`.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn chooser_button(
     id: &'static str,
     words: &'static str,
     pick: Pick,
-    t: &Tokens,
+    tokens: &Tokens,
     cx: &mut Context<Shell>,
 ) -> impl IntoElement {
     let shell = cx.entity();
-    pill(id, words, false, t, move |_, window, app| {
+    pill(id, words, false, tokens, move |_, window, app| {
         shell.update(app, |shell, cx| {
             shell.choose_project_folder(pick, window, cx);
         });
@@ -648,8 +644,7 @@ fn chooser_button(
 
 /// Create project and Edit project: the name, then the folders, the first
 /// the primary.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn create_form(shell: &Shell, t: &Tokens, cx: &mut Context<Shell>) -> impl IntoElement {
+fn create_form(shell: &Shell, tokens: &Tokens, cx: &mut Context<Shell>) -> impl IntoElement {
     let Some(dialog) = shell.project_dialog.dialog() else {
         return div().into_any_element();
     };
@@ -661,15 +656,15 @@ fn create_form(shell: &Shell, t: &Tokens, cx: &mut Context<Shell>) -> impl IntoE
         .enumerate()
         .map(|(at, folder)| {
             let shown = agent::present::folder(folder, home.as_deref());
-            folder_row(at, shown, t, cx)
+            folder_row(at, shown, tokens, cx)
         })
         .collect();
     v_flex()
         .gap(px(8.))
         .p(px(16.))
-        .child(name_field(dialog, t))
+        .child(name_field(dialog, tokens))
         .child(div().h(px(4.)))
-        .child(label("Folders", t))
+        .child(label("Folders", tokens))
         .child(
             v_flex()
                 .id("project-folders")
@@ -682,7 +677,7 @@ fn create_form(shell: &Shell, t: &Tokens, cx: &mut Context<Shell>) -> impl IntoE
             "project-add",
             "Add folder…",
             Pick::Add,
-            t,
+            tokens,
             cx,
         )))
         .into_any_element()
@@ -690,11 +685,10 @@ fn create_form(shell: &Shell, t: &Tokens, cx: &mut Context<Shell>) -> impl IntoE
 
 /// Open project: the main folder with Choose… (nothing until it is chosen),
 /// the other folders with Add folder… (after it), then the name.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn open_form(
     shell: &Shell,
     window: &Window,
-    t: &Tokens,
+    tokens: &Tokens,
     cx: &mut Context<Shell>,
 ) -> impl IntoElement {
     let Some(dialog) = shell.project_dialog.dialog() else {
@@ -710,21 +704,21 @@ fn open_form(
         .skip(1)
         .map(|(at, folder)| {
             let shown = agent::present::folder(folder, home.as_deref());
-            folder_row(at, shown, t, cx)
+            folder_row(at, shown, tokens, cx)
         })
         .collect();
     let add = if chosen {
-        chooser_button("project-add", "Add folder…", Pick::Add, t, cx).into_any_element()
+        chooser_button("project-add", "Add folder…", Pick::Add, tokens, cx).into_any_element()
     } else {
-        pill_off("project-add", "Add folder…", false, t).into_any_element()
+        pill_off("project-add", "Add folder…", false, tokens).into_any_element()
     };
     v_flex()
         .gap(px(8.))
         .p(px(16.))
-        .child(label("Main folder", t))
-        .child(main_row(dialog, home.as_deref(), window, t, cx))
+        .child(label("Main folder", tokens))
+        .child(main_row(dialog, home.as_deref(), window, tokens, cx))
         .child(div().h(px(4.)))
-        .child(label("Other folders", t))
+        .child(label("Other folders", tokens))
         .child(
             v_flex()
                 .id("project-folders")
@@ -735,19 +729,18 @@ fn open_form(
         )
         .child(h_flex().child(add))
         .child(div().h(px(4.)))
-        .child(name_field(dialog, t))
+        .child(name_field(dialog, tokens))
         .into_any_element()
 }
 
 /// The main folder of Open project in mono, or what is missing, with the
 /// button that chooses it. The button has the keyboard until a folder is
 /// chosen: `enter` or space asks for the chooser.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn main_row(
     dialog: &Dialog,
     home: Option<&std::path::Path>,
     window: &Window,
-    t: &Tokens,
+    tokens: &Tokens,
     cx: &mut Context<Shell>,
 ) -> impl IntoElement {
     let chosen = dialog.draft.folders.first();
@@ -755,15 +748,15 @@ fn main_row(
     let (words, shown) = chosen.map_or(("Choose…", None), |folder| {
         ("Change…", Some(agent::present::folder(folder, home)))
     });
-    let button = chooser_button("project-choose", words, Pick::Main, t, cx);
+    let button = chooser_button("project-choose", words, Pick::Main, tokens, cx);
     h_flex()
         .id("project-main")
         .test_support()
-        .h(px(space::control(t.size) + 6.))
+        .h(px(space::control(tokens.size) + 6.))
         .gap(px(8.))
         .px(px(6.))
         .items_center()
-        .child(Chrome::Folder.painted(t.muted))
+        .child(Chrome::Folder.painted(tokens.muted))
         .child(match shown {
             Some(shown) => div()
                 .id("project-main-folder")
@@ -771,15 +764,15 @@ fn main_row(
                 .flex_1()
                 .min_w_0()
                 .truncate()
-                .code(Slot::Ui, t, mono(cx))
+                .code(TextRole::Ui, tokens, mono(cx))
                 .child(shown)
                 .into_any_element(),
             None => div()
                 .id("project-main-empty")
                 .test_support()
                 .flex_1()
-                .slot(Slot::Ui, t)
-                .text_color(t.hint)
+                .slot(TextRole::Ui, tokens)
+                .text_color(tokens.hint)
                 .child("No folder chosen")
                 .into_any_element(),
         })
@@ -789,7 +782,7 @@ fn main_row(
                 .flex_none()
                 .rounded(px(7.))
                 .p(px(1.))
-                .when(focused, |ring| ring.bg(t.accent))
+                .when(focused, |ring| ring.bg(tokens.accent))
                 .track_focus(&dialog.choose)
                 .on_key_down(cx.listener(|shell, event: &KeyDownEvent, window, cx| {
                     let stroke = &event.keystroke;
@@ -812,31 +805,37 @@ fn main_row(
 }
 
 /// A field's label, in `hint`.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn label(words: &'static str, t: &Tokens) -> impl IntoElement {
-    div().slot(Slot::Meta, t).text_color(t.hint).child(words)
+fn label(words: &'static str, tokens: &Tokens) -> impl IntoElement {
+    div()
+        .slot(TextRole::Meta, tokens)
+        .text_color(tokens.hint)
+        .child(words)
 }
 
 /// One folder of the list: its path in mono, `primary` after the first and a
 /// remove button on each other.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn folder_row(at: usize, shown: String, t: &Tokens, cx: &mut Context<Shell>) -> impl IntoElement {
+fn folder_row(
+    at: usize,
+    shown: String,
+    tokens: &Tokens,
+    cx: &mut Context<Shell>,
+) -> impl IntoElement {
     let shell = cx.entity();
     h_flex()
         .id(("project-folder", at))
         .test_support()
         .aria_label(SharedString::from(shown.clone()))
-        .h(px(space::control(t.size) + 2.))
+        .h(px(space::control(tokens.size) + 2.))
         .gap(px(8.))
         .px(px(6.))
         .items_center()
-        .child(Chrome::Folder.painted(t.muted))
+        .child(Chrome::Folder.painted(tokens.muted))
         .child(
             div()
                 .flex_1()
                 .min_w_0()
                 .truncate()
-                .code(Slot::Ui, t, mono(cx))
+                .code(TextRole::Ui, tokens, mono(cx))
                 .child(shown),
         )
         .child(if at == 0 {
@@ -844,8 +843,8 @@ fn folder_row(at: usize, shown: String, t: &Tokens, cx: &mut Context<Shell>) -> 
                 .id("project-primary")
                 .test_support()
                 .flex_none()
-                .slot(Slot::Meta, t)
-                .text_color(t.hint)
+                .slot(TextRole::Meta, tokens)
+                .text_color(tokens.hint)
                 .child("primary")
                 .into_any_element()
         } else {
@@ -854,7 +853,7 @@ fn folder_row(at: usize, shown: String, t: &Tokens, cx: &mut Context<Shell>) -> 
                 Chrome::Remove.icon(),
                 "Remove folder",
                 "Remove folder".to_string(),
-                t,
+                tokens,
                 move |_, _, app| {
                     shell.update(app, |shell, cx| shell.remove_project_folder(at, cx));
                 },

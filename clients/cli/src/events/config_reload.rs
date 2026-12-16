@@ -50,7 +50,7 @@ pub(super) fn maybe_reload_config(app: &mut App, pending_tx: &pending_reply::Pen
 }
 
 /// Read the config files and fetch the keys on a thread of its own, and hold the
-/// pending slot until it answers ([`handle_config_read`]). The keys come back
+/// pending slot until it answers ([`ship_config_read`]). The keys come back
 /// from the keyring in the same step (a config read from disk holds none), and
 /// keep what this process already held that the keyring could not give: a locked
 /// keychain must not take a working session's keys away. Neither the disk nor a
@@ -94,7 +94,7 @@ pub(super) fn start_config_read(
 
 /// The thread answered: ship what it read to the agent, once the guards below
 /// hold.
-pub(super) async fn handle_config_read(
+pub(super) async fn ship_config_read(
     app: &mut App,
     generation: u64,
     saves: u64,
@@ -220,14 +220,14 @@ fn reload_due(
 fn rehydrate(
     loaded: &mut agent::config::LoadedConfig,
     store: &dyn agent::credentials::CredentialStore,
-    held_runtime: &agent::Config,
-    held_global: &agent::Config,
+    held_runtime_cfg: &agent::Config,
+    held_global_cfg: &agent::Config,
 ) {
     agent::credentials::hydrate_pair(&mut loaded.merged, &mut loaded.global, store);
     // The user's own document first: it carries a key only while its address is
     // the one it had (`carry_keys_from`), so what it still holds was entered for
     // the address it has now.
-    loaded.global.carry_keys_from(held_global);
+    loaded.global.carry_keys_from(held_global_cfg);
     // Then the merged view, for providers the user's own config still has (one
     // deleted from it mid-session that a project file now defines, with an
     // address of its own, must not inherit the session's key for the old one).
@@ -247,9 +247,9 @@ fn rehydrate(
         .cloned()
         .collect();
     let global = &loaded.global;
-    loaded.merged.carry_keys_where(held_runtime, |name| {
+    loaded.merged.carry_keys_where(held_runtime_cfg, |name| {
         global.has_key_source(name)
-            && ((held_runtime.key_withheld(name).is_none() && !withheld_now.contains(name))
+            && ((held_runtime_cfg.key_withheld(name).is_none() && !withheld_now.contains(name))
                 || global.resolved_keys.contains_key(name))
     });
 }

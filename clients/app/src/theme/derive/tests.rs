@@ -4,8 +4,6 @@
     clippy::unreadable_literal,
     reason = "each colour reads as `app.md` §4 writes it, `#rrggbb`"
 )]
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use agent::config::ThemePreset;
 
 use super::super::presets;
@@ -115,8 +113,8 @@ fn degrees(colour: Hex) -> f32 {
     colour.colour().h * 360.
 }
 
-fn apart(a: f32, b: f32) -> f32 {
-    let gap = (a - b).abs();
+fn apart(first: f32, second: f32) -> f32 {
+    let gap = (first - second).abs();
     gap.min(360. - gap)
 }
 
@@ -125,7 +123,7 @@ fn apart(a: f32, b: f32) -> f32 {
 /// the ground, muted reads at 4.5:1 and the accent at 4.5:1 on the ground
 /// and on a card, each status colour at 3:1 on both with its hue kept,
 /// and the grounds rise.
-fn assert_reads(own: &Palette, adjust: &Adjust, dark: bool, what: &str) {
+fn assert_reads(own: &ModeColours, adjust: &Adjust, dark: bool, what: &str) {
     let out = adjusted(own, adjust, dark);
     let on = |hex: Hex, ground: Hex| contrast(hex.colour(), ground.colour());
     let (bg, surface) = (out.bg, out.surface);
@@ -254,7 +252,7 @@ fn an_accent_alone_moves_nothing_else() {
             );
             assert_ne!(out.accent, own.accent, "{preset:?}");
             assert_ne!(out.glint, own.glint, "{preset:?}");
-            let rest = |palette: Palette| Palette {
+            let rest = |palette: ModeColours| ModeColours {
                 accent: Hex::new(0),
                 glint: Hex::new(0),
                 ..palette
@@ -282,7 +280,7 @@ fn a_foreground_alone_keeps_the_grounds() {
             );
             assert_eq!(out.text, read(typed), "{preset:?}");
             assert_ne!(out.muted, own.muted);
-            let grounds = |palette: Palette| Palette {
+            let grounds = |palette: ModeColours| ModeColours {
                 text: Hex::new(0),
                 muted: Hex::new(0),
                 hint: Hex::new(0),

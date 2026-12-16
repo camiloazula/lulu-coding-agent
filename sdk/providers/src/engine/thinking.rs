@@ -112,7 +112,7 @@ fn seen_on(protocol: BackendProtocol, engine: Engine, mut profile: EngineProfile
 /// Whether the engine honours the effort hint over `protocol`: its own fact,
 /// except where one API drops the hint the other passes on. llama.cpp's
 /// Messages converter maps `thinking` only and never `output_config.effort`
-/// (measured 2026-10-29, #221: neither model's reasoning followed the level,
+/// (measured 2026-10-29: neither model's reasoning followed the level,
 /// and ornith's `none` thought), so a Messages provider to it is offered and
 /// sent no level.
 const fn effort_on(
@@ -134,7 +134,7 @@ const fn effort_on(
 /// the cached prefix over Chat Completions
 /// (`usage.prompt_tokens_details.cached_tokens`) and never over Messages,
 /// where `usage.cache_read_input_tokens` is 0 on every reply even though the
-/// cache is hit (measured 2026-10-10, #366; `messages-effort-*.json` against
+/// cache is hit (measured 2026-10-10; `messages-effort-*.json` against
 /// `chat-cached.json`). Its prompt count includes the cache on both. Nothing
 /// here changes what a request carries.
 const fn cost_on(protocol: BackendProtocol, engine: Engine, mut cost: TokenCost) -> TokenCost {
@@ -187,10 +187,10 @@ fn write_for(
 ) -> Written {
     match engine {
         Engine::Omlx => omlx(profile, protocol, reasoning, body),
-        // Measured (#226 and #221).
+        // Measured.
         Engine::MlxLm => template_flag(profile, protocol, reasoning, body),
         Engine::LlamaCpp => llama_cpp(profile, protocol, reasoning, body),
-        // Documented, run on one model (#224).
+        // Documented, run on one model.
         Engine::Sglang => effort_none(profile, protocol, reasoning, body),
         Engine::Vllm => vllm(profile, protocol, reasoning, body),
         // Documented, not run row by row (`docs/design/engines/splash.md`): the
@@ -198,7 +198,7 @@ fn write_for(
         // written.
         Engine::Splash => splash(profile, protocol, reasoning, body),
         // The two clouds whose model lists publish the control per model: the
-        // profile carries what the list said for this model (#323), and
+        // profile carries what the list said for this model, and
         // nothing for a model that is not listed.
         Engine::Anthropic => anthropic_model(profile, protocol, reasoning, body),
         Engine::OpenRouter => openrouter_model(profile, protocol, reasoning, body),
@@ -220,7 +220,7 @@ const ANTHROPIC_MIN_BUDGET: usize = 1_024;
 
 /// The smallest reasoning budget written to llama.cpp: on gpt-oss's template a
 /// budget of 64 answered HTTP 500 in 4 of 16 requests (the reply after the
-/// forced end of the reasoning did not parse), 256 in none of 20 (#221). The
+/// forced end of the reasoning did not parse), 256 in none of 20. The
 /// plan's allowance shrinks this small near the window's end.
 const LLAMA_CPP_MIN_BUDGET: usize = 256;
 
@@ -264,7 +264,7 @@ fn anthropic_model(
                 names: &["thinking"],
             }
         }
-        Reasoning::Capped { tokens, .. } if profile.thinking.cap.value() == Some(true) => {
+        Reasoning::Capped { tokens, .. } if profile.thinking.token_limit.value() == Some(true) => {
             // The API takes no budget under its minimum or at `max_tokens`,
             // nor with a setting it rejects beside `enabled` thinking: the
             // request is then today's, rather than a 400 and a retry on
@@ -372,7 +372,7 @@ fn write_template_flag(body: &mut Value) -> Written {
     }
 }
 
-/// `mlx_lm.server`, Chat Completions (measured, #226): thinking is turned off with
+/// `mlx_lm.server`, Chat Completions (measured): thinking is turned off with
 /// the chat-template flag `chat_template_kwargs.enable_thinking: false`, the
 /// only control (`server.py` 550-557; it ignores `reasoning_effort`). No cap exists
 /// (measured), and nothing is written on Messages.
@@ -392,7 +392,7 @@ fn template_flag(
 
 /// `SGLang`, Chat Completions (documented): `reasoning_effort: "none"` turns
 /// thinking off (it sets `enable_thinking=false`, `protocol.py` 899-911; it
-/// did on one model, #224). vLLM's `Off` writes it too. A person's own
+/// did on one model). vLLM's `Off` writes it too. A person's own
 /// `reasoning_effort` or thinking flag is left as they set it. The specs state
 /// no cap, and nothing is written on Messages.
 fn effort_none(
@@ -416,7 +416,7 @@ fn effort_none(
     }
 }
 
-/// llama.cpp b11960, measured 2026-10-29 (#221, two chat templates,
+/// llama.cpp b11960, measured 2026-10-29 (two chat templates,
 /// `docs/design/engines/llamacpp.md` "Measured"). `reasoning_effort: "none"`
 /// turns thinking off only where the template reads `enable_thinking` (a
 /// Qwen-style one); gpt-oss's harmony template ignores it and thinks. The
@@ -438,7 +438,7 @@ fn llama_cpp(
     body: &mut Value,
 ) -> Written {
     let can_turn_off = profile.thinking.off.value() == Some(true);
-    let can_cap = profile.thinking.cap.value() == Some(true);
+    let can_cap = profile.thinking.token_limit.value() == Some(true);
     let own_budget = body.get("thinking_budget_tokens").is_some()
         || body.get("reasoning_budget_tokens").is_some();
     match (protocol, reasoning) {
@@ -494,7 +494,7 @@ fn llama_cpp(
 ///
 /// A cap is written on both APIs. Messages takes `thinking: {type: enabled,
 /// budget_tokens}`; Chat Completions takes `thinking_budget: n`, measured
-/// live on 2026-10-10 (#375): the server stops the thinking at the budget and
+/// live on 2026-10-10: the server stops the thinking at the budget and
 /// the model closes its own think block, on Nemotron 3.5 Lightning, both
 /// Ornith sizes and Qwen3.8-27B. It is the clean way to bound thinking on a
 /// Nemotron-class template, whose `enable_thinking: false` sometimes writes a
@@ -515,7 +515,7 @@ fn omlx(
     body: &mut Value,
 ) -> Written {
     let can_turn_off = profile.thinking.off.value() == Some(true);
-    let can_cap = profile.thinking.cap.value() == Some(true);
+    let can_cap = profile.thinking.token_limit.value() == Some(true);
     match (protocol, reasoning) {
         (BackendProtocol::OpenAi, Reasoning::Off) if can_turn_off => write_template_flag(body),
         (BackendProtocol::OpenAi, Reasoning::Capped { tokens, .. })
@@ -577,7 +577,7 @@ fn vllm(
     body: &mut Value,
 ) -> Written {
     let can_turn_off = profile.thinking.off.value() == Some(true);
-    let can_cap = profile.thinking.cap.value() == Some(true);
+    let can_cap = profile.thinking.token_limit.value() == Some(true);
     match (protocol, reasoning) {
         (BackendProtocol::OpenAi, Reasoning::Off) if can_turn_off => {
             effort_none(profile, protocol, reasoning, body)

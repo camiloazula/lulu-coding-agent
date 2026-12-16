@@ -4,7 +4,7 @@ This is the design the `lulu` terminal UI follows: the rules every screen
 keeps. Code comments cite it by section ("design spec §9.12"). Where the
 code is the authority it is named: colours in `clients/cli/src/theme/`,
 glyphs in `glyph.rs`, value formats in `format.rs`, keys, hint rows and the
-status row's slot in `keymap.rs`, the status row in `tui/status.rs`, the one list component in `panels/sheet.rs`. Every screen of
+status row's slot in `keymap.rs`, the status row in `tui/status_row.rs`, the one list component in `panels/sheet.rs`. Every screen of
 §11 has a golden render test (`panels/render_tests/screens_tests.rs`); a
 change to what the TUI draws changes this file, the code and those goldens
 together. Paths below are under `clients/cli/src/`. How an editor sees the
@@ -54,7 +54,7 @@ focus, so folding in place is the detail view's job.
 
 Every colour is a token of `theme/`; nothing else constructs a
 `Color::Rgb` or `Color::Indexed` (a test enforces it; the screenshot
-rasteriser is the one exception). `theme/palette.rs` holds each token's
+rasteriser is the one exception). `theme/colours.rs` holds each token's
 value, dark and light, 24-bit and 256-colour, and the colour-blind diff set.
 
 | Token | Role |
@@ -112,7 +112,7 @@ border asks for attention and is not focus.
   idle at the prompt, it keeps blinking. A frame is one write: the cells,
   with any viewport change or lines printed into scrollback queued before
   them, then the cursor moved into place and shown, sent together
-  (`Terminal::send`). A terminal that paints between writes (Windows
+  (`InlineTerminal::send`). A terminal that paints between writes (Windows
   ConPTY does) would otherwise show the cursor on the cell being written,
   or gone while it is, twelve times a second while text streams. The
   cursor is hidden before the cells and shown after them, so a write too
@@ -217,7 +217,7 @@ so bare letters act there and nowhere else. The detail view: `↑↓` scroll,
 
 ### 6.2 The esc ladder
 
-`esc` does the first of these that applies (`events::keys::escape_step`):
+`esc` does the first of these that applies (`events::key_events::escape_step`):
 
 1. Cancel the field being edited.
 2. Close the detail view, the file picker, the palette or the sheet (one
@@ -297,7 +297,7 @@ The live area, top to bottom, each part only when present:
    keys row, under a question when one is open.
 6. Queued messages: `↳ …` (the words in `hint`, chips and tags in their
    colours, §9.1), then `… N more`. At most 100 wait
-   (`agent::typed::QUEUE_CAP`); one more is not queued, and the notice says
+   (`agent::input::typed::QUEUE_CAP`); one more is not queued, and the notice says
    `Queue full (100 messages pending) — message not queued.`
 7. The input box (rounded border): its text rows (1–8), a rule in the
    box's own border style (`├──┤`), and the status row (§9.3), or one
@@ -475,7 +475,7 @@ app's tray draws no `·`):
    work is drawn in `err` followed by `!` in `err` (`omlx !`); when the row
    is too narrow for the provider's name the `!` stays, after the model.
    What does not work is the SDK's verdict on the config,
-   `agent::model_ops::provider_problem` (no protocol, no key to send). The
+   `agent::settings::model_ops::provider_problem` (no protocol, no key to send). The
    TUI reads that alone; the app's tray reads it too, and also a failed
    model list, which the TUI keeps only inside the `/model` sheet. With no
    model configured there is no provider and the model slot reads `not set`
@@ -817,10 +817,10 @@ web_search for this project, so no plugin serves it here; your own config is
 unchanged.`), shown by the TUI, ACP and one-shot mode like the ignored-settings notice.
 An entry of the user's `projects:` that lulu cannot use (no name, no folders, a relative folder, a
 primary an earlier entry already has; [projects.md](projects.md)) is skipped, with one notice each in
-the same shape, sanitised, in `agent::project::unusable`'s words: `→ Project "lulu" in your config is
+the same shape, sanitised, in `agent::commands::project::unusable`'s words: `→ Project "lulu" in your config is
 skipped: it has no folders.` (`Project number 2 …` for one with no name). The TUI, ACP and one-shot
 mode show it like the others.
-The start's notices come in one order, written once in `agent::start_notices::gather`: the keys'
+The start's notices come in one order, written once in `agent::present::start_notices::gather`: the keys'
 notices, then the working directory's project file's (telemetry, settings, a slot it switches off),
 the unusable `projects:` entries, and telemetry that cannot export; a resumed session's notice and
 then the sandbox's follow. Each goes through the sanitiser.
@@ -840,7 +840,7 @@ Each a block of its own (`turn/render/problem.rs`):
 
 ### 9.11 Question card
 
-Approvals and confirmations (`tui/question.rs`), in the content column.
+Approvals and confirmations (`tui/question_card.rs`), in the content column.
 Rounded border in `warn`; title by verb (`⊘ Run a command?`, `Edit a
 file?`, `Create a file?`, `Use a skill?`, else the step's own words
 (§9.6) as a question, `Describe shot.png?`, warn bold) with the mode's reason
@@ -861,9 +861,9 @@ Confirmations (`⊘ Delete session 3fa2c1?` with its title in muted) carry
 ### 9.12 Sheet
 
 The one component for every setting, picker and list (`panels/sheet.rs`,
-drawn by `panels/sheet/render.rs`). A panel builds the rows and answers
+drawn by `panels/sheet/sheet_rows.rs`). A panel builds the rows and answers
 `SheetEvent`s; the sheet owns focus, filter, the field editor, scrolling
-and questions. Its rows, filter and focus are an `agent::sheet::List`,
+and questions. Its rows, filter and focus are an `agent::input::sheet::List`,
 where the filter's matching and the focus's rules are written. An open
 sheet, a sub-screen included, has the keyboard. It opens inside the input
 box in the status row's place (§7), so the box's rule and bottom border
@@ -931,8 +931,8 @@ row. A scrolled list never starts on a blank row. Short of rows, §7.
   io's own screen holds `bash_foreground_secs` alone and, under it, a link
   row `The sandbox's settings are on Security.` that opens Settings ›
   Security on the sandbox switch (the sandbox's five settings are drawn there
-  only, `capability_rows::capability_page_fields`).
-- Keys a server is owed (`agent::server_keys`, [plugins.md](plugins.md#where-a-person-sets-a-key)): under a plugin in `/plugins`, and on the form of a server in MCP servers (a server a plugin bundles is listed after the configured ones, by the name the model is shown and `/status` prints, `agent::mcp_config::server_name`: the name MCP gave a server that is loaded, else a plugin's main server, named like its plugin, by the plugin's name (`lulu-exa`), another by `redact-paths/notes`, and the main server by `plugin/plugin` when a configured server that MCP runs has the plugin's name; the row and the form's title say the name, what the form edits and its keys stay the server's id; its form its keys), each a value row drawn with the sensitive-field widget: the value column is the note (`key set: Tavily API key`), `err` while a key the server cannot be called without is missing, the detail line the address to get it at, the editor masked and empty, `enter` saves, `esc` leaves, an empty `enter` forgets the entry. Where the keyring is off by choice (`key_store: env`) a key is read from lulu's environment (the variable of its own name, or the one `secret_env` in the user's config maps it to) and its row is a fact (`Row::fixed`: the cursor stops on it and `enter` edits nothing, no masked field): the value column is where it comes from and whether it is set (`From $BRAVE_API_KEY · set`, or, in `err` while the server cannot be called without it, `From $BRAVE_API_KEY · not set — export it before starting lulu`), the detail line the address to get it at, and the plugin's own row says `key missing: <label> (export $VAR before starting lulu)`. A **plugin's** key is read from nothing until the user allows it: its value column says `Not read until you allow it: Use $BRAVE_API_KEY` (and the plugin's own row `key missing: <label> (not read until you allow it: use $VAR)`) and an action row under it, `  Use $BRAVE_API_KEY`, writes the identity mapping to the user's own config (`enter`; the agent reloads, `/mcp` reloads from MCP servers); once allowed, the action under it is `  Stop using $BRAVE_API_KEY`. Under a plugin in `/plugins` a quiet row `asks for` names the variables its servers declare (`<plugin>/<server>: BRAVE_API_KEY (Brave API key)`), whatever the state of the keyring. `lulu keys set` refuses and names the variable to export. A plugin that owns `web_search` and declares a key has `ctrl+e` on its row in Web search, which opens its server's form on the key. The plugin's own row also says a missing key in `/status`'s words.
+  only, `settings::capability_rows::capability_page_fields`).
+- Keys a server is owed (`agent::server_keys`, [plugins.md](plugins.md#where-a-person-sets-a-key)): under a plugin in `/plugins`, and on the form of a server in MCP servers (a server a plugin bundles is listed after the configured ones, by the name the model is shown and `/status` prints, `agent::settings::mcp_config::server_name`: the name MCP gave a server that is loaded, else a plugin's main server, named like its plugin, by the plugin's name (`lulu-exa`), another by `redact-paths/notes`, and the main server by `plugin/plugin` when a configured server that MCP runs has the plugin's name; the row and the form's title say the name, what the form edits and its keys stay the server's id; its form its keys), each a value row drawn with the sensitive-field widget: the value column is the note (`key set: Tavily API key`), `err` while a key the server cannot be called without is missing, the detail line the address to get it at, the editor masked and empty, `enter` saves, `esc` leaves, an empty `enter` forgets the entry. Where the keyring is off by choice (`key_store: env`) a key is read from lulu's environment (the variable of its own name, or the one `secret_env` in the user's config maps it to) and its row is a fact (`Row::fixed`: the cursor stops on it and `enter` edits nothing, no masked field): the value column is where it comes from and whether it is set (`From $BRAVE_API_KEY · set`, or, in `err` while the server cannot be called without it, `From $BRAVE_API_KEY · not set — export it before starting lulu`), the detail line the address to get it at, and the plugin's own row says `key missing: <label> (export $VAR before starting lulu)`. A **plugin's** key is read from nothing until the user allows it: its value column says `Not read until you allow it: Use $BRAVE_API_KEY` (and the plugin's own row `key missing: <label> (not read until you allow it: use $VAR)`) and an action row under it, `  Use $BRAVE_API_KEY`, writes the identity mapping to the user's own config (`enter`; the agent reloads, `/mcp` reloads from MCP servers); once allowed, the action under it is `  Stop using $BRAVE_API_KEY`. Under a plugin in `/plugins` a quiet row `asks for` names the variables its servers declare (`<plugin>/<server>: BRAVE_API_KEY (Brave API key)`), whatever the state of the keyring. `lulu keys set` refuses and names the variable to export. A plugin that owns `web_search` and declares a key has `ctrl+e` on its row in Web search, which opens its server's form on the key. The plugin's own row also says a missing key in `/status`'s words.
 - MCP servers (Settings › Integrations › MCP servers) is a list of the
   servers in `~/.lulu/config.yaml` (`agent::mcp_config` owns the list and the
   form; the app's window shows the same). A server that failed to connect, or
@@ -1189,7 +1189,7 @@ row. A scrolled list never starts on a blank row. Short of rows, §7.
   still restores the terminal while the TUI goes on.
 - `Test connection` (an action row after `Engine`, before `Create provider`
   or the end of an existing provider's form; `panels/providers/form/connection_test.rs`; the test is
-  `agent::provider_ops::connection_test`)
+  `agent::settings::provider_ops::connection_test`)
   asks the server for its models, the request `/model` makes, and says what
   came back on its detail line. It runs as a task of its own (the screen goes
   on drawing and answering keys) and takes no pending slot: it changes
@@ -1313,7 +1313,7 @@ until the text moves on (`enter` adds the space that ends it).
 
 ### 9.15 Detail view
 
-The alternate screen (`tui/detail.rs`, state in `app/detail.rs`), on the
+The alternate screen (`tui/detail_rows.rs`, state in `app/detail_view.rs`), on the
 last step, opened by `ctrl+o` or `/expand`, at once even while a turn runs;
 with no step yet `/expand` says `→ No step to open yet` instead. Title
 row: the step row (a thought or a draft with `▾`) and `step 3 of 7` on the
@@ -1426,7 +1426,7 @@ or a subcommand. The worktree stays when `lulu` exits, unless nothing was saved
 in it: a clean one is then removed with its branch, and one with a file the
 person made is kept and said (`lulu: 1 worktree with uncommitted files
 kept`). `/resume` delete (and the picker's `d`) takes the deleted session's
-worktree with it by the same rule as the app (`agent::worktree::plan`): a clean
+worktree with it by the same rule as the app (`agent::sessions::worktree::plan`): a clean
 one goes unasked, the branch kept; this terminal's own folder, or another saved
 session in it, keeps it and says so; with files not committed the question card
 asks (`Delete the worktree of 3fa2c1?` over `Uncommitted: a.rs. Remove deletes
@@ -1434,7 +1434,7 @@ them; the branch is kept.`, `enter` deletes, `esc` keeps). `/archive` keeps it:
 the agent stays in it.
 
 **`lulu --session <id>`** opens a saved session in the folder it was saved in,
-whatever folder `lulu` is started from (`agent::session_folder::start`,
+whatever folder `lulu` is started from (`agent::sessions::session_folder::start`,
 [sessions.md](sessions.md#a-saved-session-runs-where-it-was-saved)): before
 anything reads the working directory `lulu` moves there, as `--worktree` moves
 into its worktree, so the tools, shell, sandbox, project and its config, guide
@@ -1449,7 +1449,7 @@ no saved folder; it runs here, in <folder>.`).
 ### 9.17 Aside
 
 `/aside <question>`: a side question, answered once without touching the
-conversation (`tui/aside.rs`, state in `app/aside.rs`). It is for "what does
+conversation (`tui/aside_card.rs`, state in `app/aside_run.rs`). It is for "what does
 this flag do?" while a turn runs. The card is live-area only: it is never
 printed into scrollback, so it leaves nothing behind when it closes.
 
@@ -1517,15 +1517,15 @@ printed into scrollback, so it leaves nothing behind when it closes.
 ### 9.18 Shell card
 
 `!cmd` runs your own shell command (`events/submit.rs`) in the session's
-folder, where its `bash` starts (`agent::shell::run` takes it, so a frontend
+folder, where its `bash` starts (`agent::commands::shell::run` takes it, so a frontend
 with several sessions never runs it in the folder its process happens to have
 been started in). The run is its own process group, killed whole at the
 2-minute timeout: what the shell started (`sleep 30; echo done`, a dev server)
 goes with it, as with the `bash` tool. `esc` stops a run still going
 (rung 5 of the esc ladder, §6.2): the run is dropped, which kills the shell
-and what it started, and it ends as the stopped step (`agent::shell::stopped`:
+and what it started, and it ends as the stopped step (`agent::commands::shell::stopped`:
 `Run` and the command, `└ Stopped before it finished`, the words a stopped
-turn's step has). The stop is `agent::shell::Runs::stop`, the same in the app
+turn's step has). The stop is `agent::commands::shell::Runs::stop`, the same in the app
 and in the editor's `session/cancel`; a stopped run is printed like any run
 (during a turn, after the turn's rows) but asks nothing, since it kept no
 output: no card, nothing to save or skip, never sent with a message. A card
@@ -1533,7 +1533,7 @@ asking about earlier runs closes first (`esc` skips them), then the command
 stops. Each run that ends by itself
 ends with a choice, made with its output in front of you: `enter` saves it into the
 conversation, `esc` skips it. Save is the default (`app/shell.rs`,
-`tui/shell.rs`).
+`tui/shell_card.rs`).
 
 ```
   ╭ Shell ─────────────────────────────── goes with your next message ╮
@@ -1603,17 +1603,17 @@ command naming one). An entry may name the key that does the same
 | `/effort [level]` | Settings › Effort: the reasoning effort level, the provider's own levels (no `off`) |
 | `/thinking [on\|off]` | Settings › Effort: thinking on or off, apart from the effort level, which is kept while it is off and applies again when it is on. Only where the engine has an independent switch (its `EngineProfile`): elsewhere the sheet's Thinking row is locked and the command says so (`present::THINKING_UNSUPPORTED`) instead of mapping `on` or `off` onto an effort level |
 | `/profile [name]` | Settings › Profile |
-| `/project [add <path> \| remove <path> \| new <name>]` | The project of the folder lulu started in, in `agent::project::command`'s words (the app's `/project` opens its dialog instead and says so when typed with words, [app.md](app.md) §9.20; ACP does not list it, `CommandScope::TuiAndApp`). Alone it shows the project: its name, its folders (the first is the primary, `~` for the home) and, for a folder no project has, that it is its folder alone. `add <path>` and `remove <path>` change the folders and `new <name>` names the project (a folder with no record gets one), each saved to the user's own `config.yaml` through `project::set` (never a project file's) with the SDK's refusals (`The project is not saved: …`: a folder twice, the primary as a source, a folder inside another or containing one, a path that is not absolute or not a folder, `remove` of a folder the project does not have or of its primary); in a worktree the project is the owning primary's. A save says `Saved project "lulu". Restart lulu to use its folders.` (`present::project_saved_restart`): the running session's folders were fixed when it started, and `/project` alone says `In effect in this session:` beside the saved ones while the two differ (`present::project_report`). At start a project name another command already has is noticed once (`agent::project::hidden_command_notice`, in the app too) |
+| `/project [add <path> \| remove <path> \| new <name>]` | The project of the folder lulu started in, in `agent::commands::project::command`'s words (the app's `/project` opens its dialog instead and says so when typed with words, [app.md](app.md) §9.20; ACP does not list it, `CommandScope::TuiAndApp`). Alone it shows the project: its name, its folders (the first is the primary, `~` for the home) and, for a folder no project has, that it is its folder alone. `add <path>` and `remove <path>` change the folders and `new <name>` names the project (a folder with no record gets one), each saved to the user's own `config.yaml` through `commands::project::set` (never a project file's) with the SDK's refusals (`The project is not saved: …`: a folder twice, the primary as a source, a folder inside another or containing one, a path that is not absolute or not a folder, `remove` of a folder the project does not have or of its primary); in a worktree the project is the owning primary's. A save says `Saved project "lulu". Restart lulu to use its folders.` (`present::project_saved_restart`): the running session's folders were fixed when it started, and `/project` alone says `In effect in this session:` beside the saved ones while the two differ (`present::project_report`). At start a project name another command already has is noticed once (`agent::commands::project::hidden_command_notice`, in the app too) |
 | `/settings` | Settings, on the tab last shown (Model at first) |
 | `/capabilities` | Settings › Capabilities |
 | `/sandbox [on \| off \| network on\|off \| secrets on\|off \| processes on\|off]` | Bare, Settings › Security on the sandbox switch ([sandbox.md](sandbox.md)); in ACP, the page as a report and the usage. A form waits for a turn in flight, then sets one, saved as the default each session's next turn runs under, in `agent::commands::sandbox`'s words (`Sandbox network off. Applies from each session's next turn.`, or `Sandbox network off. Applies when Sandbox is on.` while the switch is off); on Windows every form, bare included, says `The sandbox is unavailable on Windows: commands run without it.` |
 | `/security [keys keyring\|env]` | Settings › Security; `keys keyring` or `keys env` saves where provider keys are kept in the user's own config and says it applies at the next start, the sheet not opened (`Usage: /security [keys keyring\|env]`, `agent::commands::security::USAGE`). The tab is `agent::commands::security::page` drawn as a sheet: **Sandbox** (io's five sandbox settings as toggle and value rows, each with its description on the detail line, under a note saying whether the sandbox is in force and by what; when it is on but refuses every command, the note says so in a few words and a first fact row, `Commands cannot run`, gives the reason with the fix on its detail line; while `sandbox` is off the four under the switch are dormant in the page's model (`Row::dormant`), so they are drawn dimmed (label `muted`, value `hint`), `enter` on one opens no field and changes nothing but answers `Turn Sandbox on first.` (`SheetEvent::Dormant`), and an inert row `Applies when Sandbox is on.` closes the group; the saved values are kept and are as saved when Sandbox is on again), **Permission mode** (the three modes, `enter` saves the choice as the Permissions tab does), **Guards** (what each guard reads and does in the mode in force, from the permission capability's own policy), **Protected places** (lulu's own folders, under a note that says what the mode in force does with a delete and a write there: both ask in Manual and Auto, and Bypass refuses a delete and runs a write) and **Keys** (two choice rows, `OS keyring` and `Environment`, the saved one chosen, `enter` saves it as `key_store` in the user's own config with a message that it applies at the next start and no reload of the agent; then an `In force now` fact only while this run differs from the saved choice, which is a change not yet started or `LULU_KEYRING`, which wins; then the keyring and its service as facts, `off (key_store: env; …)` where the keyring is off by choice); the sheet's note says sandbox changes apply from the next command and where keys are kept from the next start; a group's note is a row the cursor skips (`Row::inert`), while a fact (a guard, a protected place, the keyring) is a row the cursor stops on and `enter` does nothing with (`Row::fixed`, as on `/skills`' folders), because the list scrolls to the focused row and a skipped fact would keep the Keys' choices below it off the screen; the filter lists notes and facts alike (`Sheet::shown`), and only the command palette's list of every setting (`every_row`) leaves out the notes. In ACP the page is Markdown tables |
 | `/mcp` | Settings › Integrations, that row's sheet |
-| `/websearch [name]` | Settings › Integrations, the Web search section on the one in use: every installed plugin that declares a `web_search` alias, its value column saying where its claim stands (`plugin`, `plugin · off`, `plugin · shadowed by <plugin>`, `plugin · asks before it loads`). `enter` chooses one: the plugin is turned on and the other claimants off. `ctrl+e` opens the keys a plugin's server is owed (its key rows, as in Settings › Integrations › MCP servers › <plugin>/<server>). With no search plugin installed the section is one row, `Search plugins`, `none installed`, focused, and its detail line says `Lulu has no web search of its own. Add a plugin with `lulu plugin add lulu-tavily` (or lulu-brave, lulu-exa).` While the config switches web search off here (a project's `tools: { web_search: { enabled: false } }`), nothing is chosen and that row's detail says `The config switches web search off here, so no plugin serves it.` instead (`agent::capability_rows::web_search_notice`), and `/websearch <name>` says that as a failure. With a name (`/websearch lulu-tavily`), chooses it and reloads (`Web search uses lulu-tavily from the next turn.`), in `agent::capability_rows::web_search_ask`'s words, as ACP and the app do |
+| `/websearch [name]` | Settings › Integrations, the Web search section on the one in use: every installed plugin that declares a `web_search` alias, its value column saying where its claim stands (`plugin`, `plugin · off`, `plugin · shadowed by <plugin>`, `plugin · asks before it loads`). `enter` chooses one: the plugin is turned on and the other claimants off. `ctrl+e` opens the keys a plugin's server is owed (its key rows, as in Settings › Integrations › MCP servers › <plugin>/<server>). With no search plugin installed the section is one row, `Search plugins`, `none installed`, focused, and its detail line says `Lulu has no web search of its own. Add a plugin with `lulu plugin add lulu-tavily` (or lulu-brave, lulu-exa).` While the config switches web search off here (a project's `tools: { web_search: { enabled: false } }`), nothing is chosen and that row's detail says `The config switches web search off here, so no plugin serves it.` instead (`agent::settings::capability_rows::web_search_notice`), and `/websearch <name>` says that as a failure. With a name (`/websearch lulu-tavily`), chooses it and reloads (`Web search uses lulu-tavily from the next turn.`), in `agent::settings::capability_rows::web_search_ask`'s words, as ACP and the app do |
 | `/logger`, `/telemetry` | Settings › Logs |
-| `/resume [id \| --archived]` | Sessions sheet (`enter` load, `ctrl+d` delete), the pinned sessions first, in the order they were pinned and however old, each row marked `pinned`, then the newest; archived sessions left out (`--archived` lists those alone, see `/archive`; an archived session is never pinned). The terminal shows the pins but has no pin command: sessions are pinned in the desktop app (the sidebar's row menu and the palette). Aliases `/session`, `/sessions`. A session saved in another folder (a worktree of this one included) is not loaded: the agent works in the folder `lulu` started in, and the error says where the session runs and how to open it there (`Session <id> was saved in <folder> and runs there, not in <here>. Open it with lulu --session <id>.`, `agent::session_folder::load_here`); one that recorded no folder loads here, with a notice (`Session <id> has no saved folder; it runs here, in <here>.`). Until the load lands the status row shows the loading session's mode, effort and profile, and a message sent is queued (`↳`) and sent under it. A load that fails sends none: their text goes back in an empty input, each image under its chip, with an error; when the input holds text they stay in its history (`↑`) with their images, which `↑` brings back under their chips. A session being loaded is not deleted from the sheet (`ctrl+d` says it is being loaded), as the active one is not deleted mid-turn. `/clear` drops them, as it drops messages queued behind a turn. A loaded session leaves the notice `Session loaded: <id>.` and prints its last 10 turns under it, folded (§9.4, Resume); the reducer holds the session loaded and none of the one left, so `/copy`, `/copy N` and `ctrl+o` read the loaded turns ([sessions.md](sessions.md)); `lulu --session <id>` does the same at startup |
+| `/resume [id \| --archived]` | Sessions sheet (`enter` load, `ctrl+d` delete), the pinned sessions first, in the order they were pinned and however old, each row marked `pinned`, then the newest; archived sessions left out (`--archived` lists those alone, see `/archive`; an archived session is never pinned). The terminal shows the pins but has no pin command: sessions are pinned in the desktop app (the sidebar's row menu and the palette). Aliases `/session`, `/sessions`. A session saved in another folder (a worktree of this one included) is not loaded: the agent works in the folder `lulu` started in, and the error says where the session runs and how to open it there (`Session <id> was saved in <folder> and runs there, not in <here>. Open it with lulu --session <id>.`, `agent::sessions::session_folder::load_here`); one that recorded no folder loads here, with a notice (`Session <id> has no saved folder; it runs here, in <here>.`). Until the load lands the status row shows the loading session's mode, effort and profile, and a message sent is queued (`↳`) and sent under it. A load that fails sends none: their text goes back in an empty input, each image under its chip, with an error; when the input holds text they stay in its history (`↑`) with their images, which `↑` brings back under their chips. A session being loaded is not deleted from the sheet (`ctrl+d` says it is being loaded), as the active one is not deleted mid-turn. `/clear` drops them, as it drops messages queued behind a turn. A loaded session leaves the notice `Session loaded: <id>.` and prints its last 10 turns under it, folded (§9.4, Resume); the reducer holds the session loaded and none of the one left, so `/copy`, `/copy N` and `ctrl+o` read the loaded turns ([sessions.md](sessions.md)); `lulu --session <id>` does the same at startup |
 | `/archive` | Puts this session away and starts a new one, as `/clear` does: the screen is cleared and the agent reset, and the session is kept, marked archived, and left out of the sessions sheet, the palette and every frontend's list. The words are `agent::sessions::archive_current`'s (`Archived <title>. Started a new conversation.`; while its turn runs or waits, `Session <id> is in use; finish or cancel the turn first.`; before anything is saved, `Nothing is saved yet to archive; send a message first, then archive the session.`) ([sessions.md](sessions.md)). `/resume --archived` opens the sheet (titled `Archived sessions`) on the archived sessions alone, each row marked `archived`; loading one restores it (`Restored <title>`), as `lulu --session <id>` does at startup |
-| `/title <words>` | Names this session: the sessions sheet (`/resume`) and every frontend's session list show the name instead of the first message ([sessions.md](sessions.md)). The words and the notice are `agent::title::set`'s (`Session titled: <name>`; `Usage: /title <words>, or /title --clear for the first message` with none, and `/title --clear` takes the name back (`Session title cleared; it is called its first message again.`); before anything is saved, `Nothing is saved yet to title; send a message first, then name the session.`) |
+| `/title <words>` | Names this session: the sessions sheet (`/resume`) and every frontend's session list show the name instead of the first message ([sessions.md](sessions.md)). The words and the notice are `agent::sessions::title::set`'s (`Session titled: <name>`; `Usage: /title <words>, or /title --clear for the first message` with none, and `/title --clear` takes the name back (`Session title cleared; it is called its first message again.`); before anything is saved, `Nothing is saved yet to title; send a message first, then name the session.`) |
 | `/skills [text]` | Skills sheet: every skill a switch, on or off (a global one too, none locked; an off skill is in no index, no `/name` and no `use_skill`), its trust and folder on the detail line (`Asks before it loads · .lulu/skills`, `Always trusted · ~/.claude/skills · managed by Claude Code`), `ctrl+d` removing a skill in lulu's own folder after its question, then Folders (each folder the session lists, lulu's `~/.lulu/skills` and `.lulu/skills` first, then every convention's, then the ones the user added) and Reload. A convention's folder, or one the user added, is a toggle: `enter` turns it on or off and rereads the skills, its words (`2 skills`, `1 skill`, `none`, `missing`) after its name while it is on and `off` by its switch while it is off; lulu's own and a plugin's are quiet facts with their words on the right, and none of the three is deleted. `ctrl+d` on a folder the user added asks `Stop reading skills from <label>? The folder stays on disk.` and then forgets it (the folder is untouched), saying `No longer reading skills from <label>; the folder itself is untouched.`. The detail line under a folder row says how one is added, `Add a folder with /skills folder add <path>`: the sheet has no field to type it in. The sheet scrolls, so Reload is below the folders: arrow down to it, or `/skills reload`; `text` fills its filter, so `/skills reload` lands on Reload. The forms `new <name> [--project]` (lulu's global folder, or the workspace's `.lulu/skills`, trusted to the content it wrote), `remove <name>` (asks first; lulu never removes another agent's skill), `trust`, `untrust`, `on` and `off <name>`, and `folder add`, `remove`, `on` and `off <path>` (the folders skills are read from: every convention's is listed under every profile, and the user adds their own) act without the sheet, in the skills capability's words (`capability_skills::ops`), as ACP does |
 | `/plugins [text \| reload \| on \| off \| trust \| untrust \| remove <name>]` | The Plugins sheet ([plugins.md](plugins.md)): every plugin a switch, on or off, under Project and Global, with its description and, on the detail line while it has the focus, its state in the skills sheet's words and its folder (`Trusted: loads without asking · .lulu/plugins`, `Asks before it loads · .lulu/plugins`, `Off · .lulu/plugins`); a project plugin that asks has a `Trust` row under it; beneath each plugin one quiet line per hook it declares (`before_tool  bash\|write · 500 ms · passed in 4 ms`, `after_turn  async · not checked`; a failed check reads `failed: Protocol(IdMismatch) · …` in `err`), each entry the loader refused in `err` with what it does (`denies every call in its phase`, `skipped`), and `includes  1 skill · loads once trusted` (what would load its parts, said once: `loads when switched on` for a plugin that is off, `not loaded` where no switch of the plugin's would load them, as with the plugins capability off; a part alone is marked when the agent reads the others, `2 skills · 1 server (not loaded)`), then one `runs` line per server it bundles, read-only (`runs  chrome · npx -y chrome-devtools-mcp@1.12.0 --user-data-dir=${PLUGIN_DATA}/profile … · through lulu's egress proxy`), and one `note` line for each thing the loader found about its skills and servers (`note  type invalid: MCP is off: …`, in `err` for a rejected or invalid part). `enter` flips a plugin or runs Trust, `ctrl+d` removes a plugin's folder after its question (its data stays), and the last row is Reload. `text` fills the filter, and a hook line is found by its plugin's name. The rows are `capability_plugins::sheet::entries`, drawn by no mapping of the terminal's own. The forms `on` and `off <name>`, `trust` and `untrust <name>`, `remove <name>` (asks first) and `reload` act without the sheet in the capability's words (`capability_plugins::ops`), each ending with the skills' `Reloaded skills: N added, N removed.` |
 | `/context`, `/status` | Read-only sheets; `/status` has a `Limits` group, the same facts as `/model`'s `Engine and limits`, then what each part of a request may take, before the engine's own window setting (`Reply room`, `Thinking allowance`, `Tool result cap`: `present::plan_rows`); `/context` shows the same three rows in a `Plan` group under its window rows. One-shot `lulu -1 /status` prints the same report as Markdown |

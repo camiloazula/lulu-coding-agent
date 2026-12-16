@@ -14,7 +14,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use agent::present::{self, Problem};
+use agent::present::{self, TurnProblem};
 
 #[path = "../src/source_scan.rs"]
 mod source_scan;
@@ -75,11 +75,11 @@ fn literals(code: &str) -> Vec<String> {
 /// (`✗ The turn failed` too) or an approval choice, or it is the footer's
 /// `… in` / `… out` facts.
 fn copied_word(literal: &str) -> Option<&'static str> {
-    if Problem::ALL
+    if TurnProblem::ALL
         .iter()
         .any(|problem| literal.contains(problem.title()))
     {
-        return Some("a problem title (agent::present::Problem)");
+        return Some("a problem title (agent::present::TurnProblem)");
     }
     if [present::ALLOW_ONCE, present::DENY_AND_SAY_WHY]
         .iter()

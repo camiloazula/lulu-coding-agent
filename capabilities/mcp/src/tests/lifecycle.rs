@@ -163,7 +163,7 @@ async fn reload_epoch_cannot_cross_shutdown_and_reenable() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn configure_empty_mcp_state_inside_tokio_runtime_does_not_panic() {
-    let manager = Arc::new(McpManager::new());
+    let manager = Arc::new(McpServers::new());
     let state = Arc::new(RwLock::new(McpState::default()));
 
     // `force` so the unchanged empty config still schedules the detached
@@ -183,7 +183,7 @@ async fn configure_empty_mcp_state_inside_tokio_runtime_does_not_panic() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn run_mcp_on_manager_inside_tokio_runtime_does_not_panic() {
-    let manager = Arc::new(McpManager::new());
+    let manager = Arc::new(McpServers::new());
     let state = Arc::new(RwLock::new(McpState::default()));
     configure_mcp_state(&config::Config::default(), manager.clone(), state, false);
 
@@ -362,13 +362,13 @@ async fn default_and_empty_shutdown_keep_the_private_runtime_lazy() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn manager_can_be_dropped_inside_an_async_runtime() {
-    drop(McpManager::new());
+    drop(McpServers::new());
 }
 
 #[test]
 fn client_roots_are_scoped_to_the_owning_manager() {
-    let first = Arc::new(McpManager::new());
-    let second = Arc::new(McpManager::new());
+    let first = Arc::new(McpServers::new());
+    let second = Arc::new(McpServers::new());
     first.set_workspace_dirs(Arc::from([std::path::PathBuf::from("/work/first")]));
     second.set_workspace_dirs(Arc::from([std::path::PathBuf::from("/work/second")]));
 

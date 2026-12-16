@@ -3,8 +3,8 @@
 
 use capabilities_core::history::RunDigest;
 
-use crate::runtime::TurnIncomplete;
-use crate::text::trim_blank_lines;
+use crate::present::text::trim_blank_lines;
+use crate::run::TurnIncomplete;
 
 /// The assistant half of the durable pair a cancelled turn leaves behind, so a
 /// resumed conversation continues coherently without pretending a partial
@@ -39,7 +39,7 @@ pub(crate) fn stopped_job_sentence(command: &str) -> String {
     let command: String = command.split_whitespace().collect::<Vec<_>>().join(" ");
     // The journal's line is cut already; a command that came from the board
     // (a stop that landed late) is cut here, the same way.
-    let command = crate::runtime::truncate_job_command(&command);
+    let command = crate::run::truncate_job_command(&command);
     format!(
         "It had started a background job, `{}`; the stop killed it; do not wait for it.",
         capabilities_core::defang(&command)
@@ -74,7 +74,7 @@ pub(super) fn incomplete_turn_marker(incomplete: &TurnIncomplete) -> String {
 }
 
 /// The assistant half of the durable pair a turn leaves behind when it ended
-/// incomplete with a report (the step limit, a loop of refused calls): the
+/// incomplete with a report (the iteration limit, a loop of refused calls): the
 /// report, as the model wrote it, then the marker that says the request is
 /// still open.
 pub(super) fn incomplete_turn_with_report(report: &str, incomplete: &TurnIncomplete) -> String {

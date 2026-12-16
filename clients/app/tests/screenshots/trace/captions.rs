@@ -49,14 +49,21 @@ pub(crate) fn the_facts_never_break_a_word(mut cx: HeadlessAppContext) {
             let look = lulu_app::theme::look(cx).clone().with_size(size);
             lulu_app::theme::apply(look, None, cx);
         });
-        let (handle, ws) = trace_of(&mut cx, 1440., "which model is it?", long_names_turn());
-        cx.update(|cx| ws.update(cx, |ws, cx| ws.set_pane_width(width, cx)));
+        let (handle, session_view) =
+            trace_of(&mut cx, 1440., "which model is it?", long_names_turn());
+        cx.update(|cx| {
+            session_view.update(cx, |session_view, cx| {
+                session_view.set_pane_width(width, cx);
+            });
+        });
         for n in [1, 2] {
-            let request = node_of(&mut cx, &ws, request_node(n));
+            let request = node_of(&mut cx, &session_view, request_node(n));
             // As a click on its card does, wherever the card is: at the
             // largest size the second is under the plane's foot.
             cx.update_window(handle.into(), |_, window, cx| {
-                ws.update(cx, |ws, cx| ws.press_node(request, 1, window, cx));
+                session_view.update(cx, |session_view, cx| {
+                    session_view.press_node(request, 1, window, cx);
+                });
             })
             .unwrap();
             render(&mut cx, handle);
@@ -77,14 +84,14 @@ pub(crate) fn the_facts_never_break_a_word(mut cx: HeadlessAppContext) {
                 let bounds = bounds_of(&mut cx, handle, id);
                 let widest = cx
                     .update_window(handle.into(), |_, window, cx| {
-                        let t = *lulu_app::theme::tokens(cx);
+                        let tokens = *lulu_app::theme::tokens(cx);
                         value
                             .split_whitespace()
                             .map(|word| {
                                 lulu_app::theme::text_width(
                                     word,
-                                    lulu_app::theme::Slot::Meta,
-                                    &t,
+                                    lulu_app::theme::TextRole::Meta,
+                                    &tokens,
                                     window,
                                     cx,
                                 )
@@ -135,20 +142,22 @@ pub(crate) fn walk_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     if !dark {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
     }
-    let (handle, ws) = fan_sized(&mut cx, 1440., 1080.);
-    let you = node_of(&mut cx, &ws, |node| matches!(node.kind, NodeKind::You));
-    let sent = node_of(&mut cx, &ws, prompt_node);
-    let first = node_of(&mut cx, &ws, request_node(1));
+    let (handle, session_view) = fan_sized(&mut cx, 1440., 1080.);
+    let you = node_of(&mut cx, &session_view, |node| {
+        matches!(node.kind, NodeKind::You)
+    });
+    let sent = node_of(&mut cx, &session_view, prompt_node);
+    let first = node_of(&mut cx, &session_view, request_node(1));
     click(&mut cx, handle, card(you));
     click(&mut cx, handle, "pane-next");
     assert_eq!(
-        one_selection(&mut cx, &ws).node,
+        one_selection(&mut cx, &session_view).node,
         sent,
         "what it was sent first"
     );
     assert!(has(&mut cx, handle, "pane-views"), "the Prompt node's page");
     click(&mut cx, handle, "pane-next");
-    assert_eq!(one_selection(&mut cx, &ws).node, first);
+    assert_eq!(one_selection(&mut cx, &session_view).node, first);
     assert_eq!(selected(&mut cx, handle, card(first)), Some(true));
     first_title_clear(&mut cx, handle);
     capture(
@@ -166,14 +175,18 @@ pub(crate) fn thought_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) 
     if !dark {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
     }
-    let (handle, ws) = fan_session(&mut cx, 1440.);
-    let first = node_of(&mut cx, &ws, request_node(1));
+    let (handle, session_view) = fan_session(&mut cx, 1440.);
+    let first = node_of(&mut cx, &session_view, request_node(1));
     assert!(has(&mut cx, handle, "trace-thought"), "its card's mark");
     click(&mut cx, handle, card(first));
     assert_eq!(label_of(&mut cx, handle, ("pane-view", 1usize)), "Thinking");
     click(&mut cx, handle, ("pane-view", 1usize));
     assert_eq!(value_of(&mut cx, handle, "pane-views"), "Thinking");
-    assert_eq!(one_selection(&mut cx, &ws).node, first, "still the request");
+    assert_eq!(
+        one_selection(&mut cx, &session_view).node,
+        first,
+        "still the request"
+    );
     assert!(has(&mut cx, handle, ("pane-row", 0usize)), "the thought");
     capture(
         &mut cx,
@@ -196,9 +209,11 @@ pub(crate) fn facts_narrow_board(mut cx: HeadlessAppContext, out: &Path, dark: b
     if !dark {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
     }
-    let (handle, ws) = trace_of(&mut cx, 1440., "which model is it?", long_names_turn());
-    cx.update(|cx| ws.update(cx, |ws, cx| ws.set_pane_width(320., cx)));
-    let first = node_of(&mut cx, &ws, request_node(1));
+    let (handle, session_view) = trace_of(&mut cx, 1440., "which model is it?", long_names_turn());
+    cx.update(|cx| {
+        session_view.update(cx, |session_view, cx| session_view.set_pane_width(320., cx));
+    });
+    let first = node_of(&mut cx, &session_view, request_node(1));
     click(&mut cx, handle, card(first));
     assert!(has(&mut cx, handle, "pane-facts"));
     capture(
@@ -212,25 +227,35 @@ pub(crate) fn facts_narrow_board(mut cx: HeadlessAppContext, out: &Path, dark: b
 /// A session of two turns this launch ran: a short one, then one whose
 /// request was sent another system prompt and tool set.
 fn prompt_session(cx: &mut HeadlessAppContext) -> (WindowHandle<Root>, Entity<SessionView>) {
-    let mut ws = None;
-    let handle = open(cx, 1440., repo(), &mut ws);
-    let ws = ws.unwrap();
+    let mut session_view = None;
+    let handle = open(cx, 1440., repo(), &mut session_view);
+    let session_view = session_view.unwrap();
     for (prompt, beats) in [
         ("explain the turn reducer", short_turn()),
         ("and the trace?", updated_turn()),
     ] {
-        cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn(prompt, cx)));
-        play(cx, handle, &ws, beats);
+        cx.update(|cx| {
+            session_view.update(cx, |session_view, cx| session_view.begin_turn(prompt, cx));
+        });
+        play(cx, handle, &session_view, beats);
     }
-    cx.update(|cx| ws.update(cx, |ws, cx| ws.set_view(View::Trace, cx)));
+    cx.update(|cx| {
+        session_view.update(cx, |session_view, cx| {
+            session_view.set_view(CentreColumn::Trace, cx);
+        });
+    });
     render(cx, handle);
-    (handle, ws)
+    (handle, session_view)
 }
 
 /// The id of the Prompt node of turn `turn` (from 0).
-fn prompt_of(cx: &mut HeadlessAppContext, ws: &Entity<SessionView>, turn: usize) -> NodeId {
+fn prompt_of(
+    cx: &mut HeadlessAppContext,
+    session_view: &Entity<SessionView>,
+    turn: usize,
+) -> NodeId {
     cx.update(|cx| {
-        let trace = ws.read(cx).conversation.trace();
+        let trace = session_view.read(cx).conversation.trace();
         trace.turns[turn]
             .nodes
             .iter()
@@ -247,8 +272,8 @@ pub(crate) fn prompt_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     if !dark {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
     }
-    let (handle, ws) = trace_of(&mut cx, 1440., "explain the turn reducer", short_turn());
-    let sent = node_of(&mut cx, &ws, prompt_node);
+    let (handle, session_view) = trace_of(&mut cx, 1440., "explain the turn reducer", short_turn());
+    let sent = node_of(&mut cx, &session_view, prompt_node);
     assert_eq!(
         label_of(&mut cx, handle, card(sent)),
         "Prompt: Initial system prompt"
@@ -274,8 +299,8 @@ pub(crate) fn prompt_diff_board(mut cx: HeadlessAppContext, out: &Path, dark: bo
     if !dark {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
     }
-    let (handle, ws) = prompt_session(&mut cx);
-    let sent = prompt_of(&mut cx, &ws, 1);
+    let (handle, session_view) = prompt_session(&mut cx);
+    let sent = prompt_of(&mut cx, &session_view, 1);
     assert_eq!(
         label_of(&mut cx, handle, card(sent)),
         "Prompt: System prompt and tools updated"
@@ -297,8 +322,8 @@ pub(crate) fn prompt_tools_board(mut cx: HeadlessAppContext, out: &Path, dark: b
     if !dark {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
     }
-    let (handle, ws) = prompt_session(&mut cx);
-    let sent = prompt_of(&mut cx, &ws, 1);
+    let (handle, session_view) = prompt_session(&mut cx);
+    let sent = prompt_of(&mut cx, &session_view, 1);
     click(&mut cx, handle, card(sent));
     click(&mut cx, handle, ("pane-view", 2usize));
     assert_eq!(value_of(&mut cx, handle, "pane-views"), "Tools");
@@ -311,7 +336,8 @@ pub(crate) fn prompt_tools_board(mut cx: HeadlessAppContext, out: &Path, dark: b
     // Each tool folded to its name and the first line of its description;
     // a press opens it, and the search opens the tool a match is in.
     let rows: Vec<String> = cx.update(|cx| {
-        ws.read(cx)
+        session_view
+            .read(cx)
             .pane_lines()
             .iter()
             .map(|row| row.text.clone())
@@ -392,11 +418,15 @@ pub(crate) fn prompt_tools_board(mut cx: HeadlessAppContext, out: &Path, dark: b
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(crate) fn reading_what_was_sent(mut cx: HeadlessAppContext) {
     cx.update(lulu_app::keymap::bind);
-    let (handle, ws) = prompt_session(&mut cx);
-    let (initial, updated) = (prompt_of(&mut cx, &ws, 0), prompt_of(&mut cx, &ws, 1));
+    let (handle, session_view) = prompt_session(&mut cx);
+    let (initial, updated) = (
+        prompt_of(&mut cx, &session_view, 0),
+        prompt_of(&mut cx, &session_view, 1),
+    );
     let lines = |cx: &mut HeadlessAppContext| -> Vec<String> {
         cx.update(|cx| {
-            ws.read(cx)
+            session_view
+                .read(cx)
                 .pane_lines()
                 .iter()
                 .map(|row| row.text.clone())
@@ -406,7 +436,7 @@ pub(crate) fn reading_what_was_sent(mut cx: HeadlessAppContext) {
 
     // The Diff, searched and copied as it is shown.
     click(&mut cx, handle, card(updated));
-    assert_eq!(one_selection(&mut cx, &ws).node, updated);
+    assert_eq!(one_selection(&mut cx, &session_view).node, updated);
     let facts = value_of(&mut cx, handle, "pane-facts");
     assert!(
         facts.contains("Since: turn 1 · request 1")
@@ -453,8 +483,8 @@ pub(crate) fn reading_what_was_sent(mut cx: HeadlessAppContext) {
     // view stays.
     // (The first turn is above the plane's view: opened as a row of the
     // conversation opens it, through the one selection.)
-    open_node(&mut cx, handle, &ws, 0, initial);
-    assert_eq!(one_selection(&mut cx, &ws).node, initial);
+    open_node(&mut cx, handle, &session_view, 0, initial);
+    assert_eq!(one_selection(&mut cx, &session_view).node, initial);
     assert_eq!(value_of(&mut cx, handle, "pane-views"), "Tools");
     assert!(lines(&mut cx).iter().any(|line| line == "web_search"));
     click(&mut cx, handle, ("pane-view", 0usize));
@@ -465,7 +495,7 @@ pub(crate) fn reading_what_was_sent(mut cx: HeadlessAppContext) {
 
     // A request's page: what it was sent, a row opening its Prompt node.
     let second = cx.update(|cx| {
-        let trace = ws.read(cx).conversation.trace();
+        let trace = session_view.read(cx).conversation.trace();
         trace.turns[1]
             .nodes
             .iter()
@@ -475,7 +505,7 @@ pub(crate) fn reading_what_was_sent(mut cx: HeadlessAppContext) {
     });
     // (Below the view now, the first turn's Prompt node shown: opened as a
     // row opens it.)
-    open_node(&mut cx, handle, &ws, 1, second);
+    open_node(&mut cx, handle, &session_view, 1, second);
     assert!(has(&mut cx, handle, "pane-sent"));
     assert_eq!(
         value_of(&mut cx, handle, ("pane-sent-piece", 0usize)),
@@ -486,9 +516,13 @@ pub(crate) fn reading_what_was_sent(mut cx: HeadlessAppContext) {
     let tail = lines(&mut cx);
     assert!(tail[0].starts_with("memory · "), "{tail:#?}");
     click(&mut cx, handle, ("pane-sent-piece", 0usize));
-    assert_eq!(one_selection(&mut cx, &ws).node, updated, "its Prompt node");
     assert_eq!(
-        pane_step(&mut cx, &ws),
+        one_selection(&mut cx, &session_view).node,
+        updated,
+        "its Prompt node"
+    );
+    assert_eq!(
+        pane_step(&mut cx, &session_view),
         Some(StepKey::Node {
             turn: 1,
             id: updated
@@ -497,7 +531,7 @@ pub(crate) fn reading_what_was_sent(mut cx: HeadlessAppContext) {
     // The first turn's second... its only request: unchanged since? It is
     // the first: changed here, its row opening the initial node.
     let first = cx.update(|cx| {
-        let trace = ws.read(cx).conversation.trace();
+        let trace = session_view.read(cx).conversation.trace();
         trace.turns[0]
             .nodes
             .iter()
@@ -505,13 +539,13 @@ pub(crate) fn reading_what_was_sent(mut cx: HeadlessAppContext) {
             .expect("the first turn's request")
             .id
     });
-    open_node(&mut cx, handle, &ws, 0, first);
+    open_node(&mut cx, handle, &session_view, 0, first);
     click(&mut cx, handle, ("pane-sent-piece", 1usize));
-    assert_eq!(one_selection(&mut cx, &ws).node, initial);
+    assert_eq!(one_selection(&mut cx, &session_view).node, initial);
 
     // The walk: next from the second turn's message is its Prompt node.
     let you = cx.update(|cx| {
-        let trace = ws.read(cx).conversation.trace();
+        let trace = session_view.read(cx).conversation.trace();
         trace.turns[1]
             .nodes
             .iter()
@@ -521,9 +555,9 @@ pub(crate) fn reading_what_was_sent(mut cx: HeadlessAppContext) {
     });
     click(&mut cx, handle, card(you));
     click(&mut cx, handle, "pane-next");
-    assert_eq!(one_selection(&mut cx, &ws).node, updated);
+    assert_eq!(one_selection(&mut cx, &session_view).node, updated);
     click(&mut cx, handle, "pane-next");
-    assert_eq!(one_selection(&mut cx, &ws).node, second);
+    assert_eq!(one_selection(&mut cx, &session_view).node, second);
 
     // The caption: what changed, in a line.
     press_key(&mut cx, handle, "escape");

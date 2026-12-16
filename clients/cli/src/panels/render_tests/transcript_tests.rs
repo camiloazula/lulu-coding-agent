@@ -171,7 +171,7 @@ fn the_transcript_matches_the_working_mockup() {
 /// its time and tokens (§8, §9.8).
 #[tokio::test]
 async fn a_live_turns_footer_says_its_steps_and_lines() {
-    use crate::events::agent_events::handle_agent_event;
+    use crate::events::agent_events::apply_agent_event;
     use agent::AgentEvent;
     let mut app = status_app();
     app.start_stream();
@@ -201,7 +201,7 @@ async fn a_live_turns_footer_says_its_steps_and_lines() {
         },
         AgentEvent::TurnIdle,
     ] {
-        handle_agent_event(&mut app, event).await;
+        apply_agent_event(&mut app, event).await;
     }
     let rows = printed(&mut app);
     let footer = rows
@@ -449,7 +449,7 @@ fn the_status_slot_offers_ctrl_o_expand_once_there_is_a_step() {
     app.conversation
         .transcript
         .pending_blocks
-        .push(crate::app::detail::tests::run("cargo test", 3));
+        .push(crate::app::detail_view::tests::run("cargo test", 3));
     let status = slot(&mut app);
     assert!(status.ends_with("ctrl+o expand  ◑ 42%"), "{status}");
     assert!(!status.contains("? keys"), "{status}");
@@ -602,10 +602,10 @@ fn bg_in(lines: &[Line<'static>], row: &str, text: &str) -> Option<Color> {
 #[test]
 fn the_transcript_matches_the_diffs_mockup() {
     for (mode, diffs) in [
-        (Mode::Dark, DiffPalette::Standard),
-        (Mode::Light, DiffPalette::Standard),
-        (Mode::Dark, DiffPalette::ColourBlindSafe),
-        (Mode::Light, DiffPalette::ColourBlindSafe),
+        (Background::Dark, DiffPalette::Standard),
+        (Background::Light, DiffPalette::Standard),
+        (Background::Dark, DiffPalette::ColourBlindSafe),
+        (Background::Light, DiffPalette::ColourBlindSafe),
     ] {
         let theme = Theme::new(mode, Depth::TrueColor, diffs);
         let case = format!("{mode:?} {diffs:?}");
@@ -680,7 +680,7 @@ fn the_transcript_matches_the_diffs_mockup() {
 /// In 256-colour dark mode diff rows are not tinted; the changed words are.
 #[test]
 fn in_256_colour_dark_only_the_changed_words_are_tinted() {
-    let theme = Theme::new(Mode::Dark, Depth::Ansi256, DiffPalette::Standard);
+    let theme = Theme::new(Background::Dark, Depth::Ansi256, DiffPalette::Standard);
     let (_, lines) = with_theme(theme, diffs_mockup);
     assert_eq!(bg_in(&lines, "39 −", "let"), None);
     assert_eq!(bg_in(&lines, "39 +", "let"), None);

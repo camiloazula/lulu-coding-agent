@@ -1,5 +1,4 @@
 //! The conversation's tests: streamed answers, steps, questions, saved turns and images.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use agent::turn::ToolStatus;
 use agent::AgentErrorSource;
 
@@ -35,8 +34,8 @@ fn calling(verb: &str) -> AgentEvent {
 /// on; a new word begins its scene with the word.
 #[test]
 fn a_call_with_another_verb_starts_the_critters_scene_again() {
-    use crate::scene::{Scene, Tool};
-    let (read, edit) = (Scene::Calling(Tool::Read), Scene::Calling(Tool::Edit));
+    use crate::scene::{Prop, Scene};
+    let (read, edit) = (Scene::Calling(Prop::Read), Scene::Calling(Prop::Edit));
     let mut conversation = Conversation::default();
     conversation.set_clock(Clock::Still);
     conversation.begin("q".to_string());
@@ -171,10 +170,10 @@ fn the_trace_draws_this_sessions_settings_only() {
     conversation.apply(&kept("theirs", None));
     assert!(settings_drawn(&conversation).is_empty(), "still not theirs");
 
-    // On a model of provider `a`: a kept effort for `b` is not this
-    // session's, one for `a` is.
-    let a = agent::ProviderName::new("a").expect("a name");
-    conversation.follow(Some("mine"), Some(&a));
+    // On a model of provider `provider_a`: a kept effort for `b` is not this
+    // session's, one for `provider_a` is.
+    let provider_a = agent::ProviderName::new("a").expect("a name");
+    conversation.follow(Some("mine"), Some(&provider_a));
     conversation.apply(&kept("mine", Some("b")));
     conversation.apply(&kept("mine", Some("a")));
     assert_eq!(settings_drawn(&conversation), ["Effort kept"]);
@@ -394,7 +393,7 @@ fn a_saved_session_is_replayed_as_settled_turns() {
 
 /// A saved run, as the text it is sent in with the next message.
 fn saved_run(command: &str, output: &str) -> agent::model::Part {
-    let run = agent::shell::Run {
+    let run = agent::shell::ShellRun {
         block: agent::shell::local_tool_block(
             agent::turn::LOCAL_RUN,
             serde_json::json!({ "value": command }),
@@ -573,7 +572,7 @@ fn a_saved_session_gives_its_image_parts_back() {
 
     let home = tempfile::tempdir().unwrap();
     let storage = agent::StorageDirs::at(home.path());
-    let memory = capability_memory::MemoryCapability::in_storage(&storage).handle();
+    let memory = capability_memory::MemoryCapability::in_storage(&storage).session_memory();
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -609,7 +608,10 @@ fn a_question_asked_before_its_step_starts_survives_the_start() {
     conversation.apply(&ask("c", "src/lib.rs"));
     conversation.apply(&step("c"));
     assert_eq!(
-        conversation.question.as_ref().map(|q| q.approval_id),
+        conversation
+            .question
+            .as_ref()
+            .map(|question| question.approval_id),
         Some(1)
     );
     assert_eq!(conversation.waiting.as_deref(), Some("Read src/lib.rs"));

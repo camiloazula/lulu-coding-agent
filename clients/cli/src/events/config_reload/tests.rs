@@ -1,6 +1,5 @@
 //! A config reload: the watcher, the keys fetched and kept, and keys a project is not sent.
 
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 use agent::config::FileStamp;
 use agent::credentials::{ExposeSecret, MemoryStore, SecretString};
@@ -180,15 +179,15 @@ fn groq(base_url: &str, protocol: agent::BackendProtocol) -> agent::Config {
 /// the merged view holds the key WITHHELD. The user then follows the notice
 /// and edits their own file to the project's value: the reload reads both
 /// at P. The key was entered for A and must reach neither document.
-fn hand_edit_to_the_projects_value(project: agent::Config, hand_edited: agent::Config) {
+fn hand_edit_to_the_projects_value(project_cfg: agent::Config, hand_edited_cfg: agent::Config) {
     let groq_name = ProviderName::new("Groq").unwrap();
-    let a = groq("https://a.example/v1", agent::BackendProtocol::OpenAi);
+    let groq_a = groq("https://a.example/v1", agent::BackendProtocol::OpenAi);
     let store = MemoryStore::new();
-    agent::credentials::store_provider_key(&store, &a, &groq_name, key("sk-A")).unwrap();
+    agent::credentials::store_provider_key(&store, &groq_a, &groq_name, key("sk-A")).unwrap();
 
-    let mut held_global = a;
+    let mut held_global = groq_a;
     held_global.set_resolved_key(&groq_name, Some(key("sk-A")));
-    let mut held_runtime = project;
+    let mut held_runtime = project_cfg;
     held_runtime.set_resolved_key(&groq_name, Some(key("sk-A")));
     held_runtime
         .providers
@@ -205,8 +204,8 @@ fn hand_edit_to_the_projects_value(project: agent::Config, hand_edited: agent::C
     );
 
     let mut loaded = agent::config::LoadedConfig {
-        merged: hand_edited.clone(),
-        global: hand_edited,
+        merged: hand_edited_cfg.clone(),
+        global: hand_edited_cfg,
     };
     rehydrate(&mut loaded, &store, &held_runtime, &held_global);
     for config in [&loaded.merged, &loaded.global] {
@@ -238,8 +237,8 @@ fn a_hand_edit_to_the_projects_protocol_does_not_send_the_withheld_key_there() {
 #[test]
 fn an_unchanged_user_file_keeps_the_withheld_key_held() {
     let groq_name = ProviderName::new("Groq").unwrap();
-    let a = groq("https://a.example/v1", agent::BackendProtocol::OpenAi);
-    let mut held_global = a.clone();
+    let groq_a = groq("https://a.example/v1", agent::BackendProtocol::OpenAi);
+    let mut held_global = groq_a.clone();
     held_global.set_resolved_key(&groq_name, Some(key("sk-A")));
     let mut held_runtime = groq("https://p.example/v1", agent::BackendProtocol::OpenAi);
     held_runtime.set_resolved_key(&groq_name, Some(key("sk-A")));
@@ -257,7 +256,10 @@ fn an_unchanged_user_file_keeps_the_withheld_key_held() {
     let mut merged = groq("https://p.example/v1", agent::BackendProtocol::OpenAi);
     merged.providers.get_mut(&groq_name).unwrap().key_withheld =
         held_runtime.providers[&groq_name].key_withheld.clone();
-    let mut loaded = agent::config::LoadedConfig { merged, global: a };
+    let mut loaded = agent::config::LoadedConfig {
+        merged,
+        global: groq_a,
+    };
     rehydrate(
         &mut loaded,
         &MemoryStore::unavailable(),
@@ -290,9 +292,9 @@ fn withheld_at_p(cfg: &mut agent::Config) {
 #[test]
 fn a_section_deleted_and_added_again_does_not_get_the_old_key() {
     let groq_name = ProviderName::new("Groq").unwrap();
-    let a = groq("https://a.example/v1", agent::BackendProtocol::OpenAi);
+    let groq_a = groq("https://a.example/v1", agent::BackendProtocol::OpenAi);
     let store = MemoryStore::new();
-    let mut held = a;
+    let mut held = groq_a;
     held.set_resolved_key(&groq_name, Some(key("sk-A0")));
 
     // The file has no Groq now.
@@ -305,10 +307,10 @@ fn a_section_deleted_and_added_again_does_not_get_the_old_key() {
     assert!(gone.merged.resolved_keys.is_empty());
 
     // It comes back at B, marked (the keyring has nothing for it).
-    let b = groq("https://b.example/v1", agent::BackendProtocol::OpenAi);
+    let groq_b = groq("https://b.example/v1", agent::BackendProtocol::OpenAi);
     let mut back = agent::config::LoadedConfig {
-        merged: b.clone(),
-        global: b,
+        merged: groq_b.clone(),
+        global: groq_b,
     };
     rehydrate(&mut back, &store, &gone.merged, &gone.global);
     for config in [&back.merged, &back.global] {
@@ -325,10 +327,10 @@ fn a_key_another_process_deleted_does_not_come_back_with_a_new_section() {
     let store = MemoryStore::new();
     let mut held = groq("https://a.example/v1", agent::BackendProtocol::OpenAi);
     held.set_resolved_key(&groq_name, Some(key("sk-A0")));
-    let b = groq("https://b.example/v1", agent::BackendProtocol::OpenAi);
+    let groq_b = groq("https://b.example/v1", agent::BackendProtocol::OpenAi);
     let mut loaded = agent::config::LoadedConfig {
-        merged: b.clone(),
-        global: b,
+        merged: groq_b.clone(),
+        global: groq_b,
     };
     rehydrate(&mut loaded, &store, &held, &held);
     assert!(loaded.global.resolved_keys.is_empty());
@@ -343,16 +345,19 @@ fn a_key_another_process_deleted_does_not_come_back_with_a_new_section() {
 #[test]
 fn a_key_is_not_carried_into_a_view_that_withholds_it() {
     let groq_name = ProviderName::new("Groq").unwrap();
-    let p = groq("https://p.example/v1", agent::BackendProtocol::OpenAi);
+    let groq_p = groq("https://p.example/v1", agent::BackendProtocol::OpenAi);
     let store = MemoryStore::new();
-    agent::credentials::store_provider_key(&store, &p, &groq_name, key("sk-P")).unwrap();
-    let mut held = p.clone();
+    agent::credentials::store_provider_key(&store, &groq_p, &groq_name, key("sk-P")).unwrap();
+    let mut held = groq_p.clone();
     held.set_resolved_key(&groq_name, Some(key("sk-P")));
 
-    let b = groq("https://b.example/v1", agent::BackendProtocol::OpenAi);
-    let mut merged = p;
+    let groq_b = groq("https://b.example/v1", agent::BackendProtocol::OpenAi);
+    let mut merged = groq_p;
     withheld_at_p(&mut merged);
-    let mut loaded = agent::config::LoadedConfig { merged, global: b };
+    let mut loaded = agent::config::LoadedConfig {
+        merged,
+        global: groq_b,
+    };
     rehydrate(&mut loaded, &store, &held, &held);
     assert!(
         loaded.global.resolved_keys.is_empty(),
@@ -364,7 +369,7 @@ fn a_key_is_not_carried_into_a_view_that_withholds_it() {
     );
 }
 
-/// #275: this process (A) holds `K1` for `Y`, entered at `:2`; another
+/// This process (A) holds `K1` for `Y`, entered at `:2`; another
 /// process (B) deleted `Y` and made it again at `:3`. A reloads the file:
 /// the key is carried to neither document, whether B marked the new `Y`
 /// (the keyring's entry is bound to `:2`, so hydration refuses it) or left

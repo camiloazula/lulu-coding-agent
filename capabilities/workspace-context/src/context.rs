@@ -229,16 +229,15 @@ const TRUNCATION_MARKER: &str = "… (truncated)";
 /// [`TRUNCATION_MARKER`] when it truncates. The marker counts inside the cap,
 /// so the result never exceeds `max_bytes`; a cap too small for the marker
 /// yields an empty string.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(crate) fn truncate_guide(s: &str, max_bytes: usize) -> String {
-    if s.len() <= max_bytes {
-        return s.to_string();
+pub(crate) fn truncate_guide(guide: &str, max_bytes: usize) -> String {
+    if guide.len() <= max_bytes {
+        return guide.to_string();
     }
     let Some(max_lines) = max_bytes.checked_sub(TRUNCATION_MARKER.len()) else {
         return String::new();
     };
     let mut out = String::new();
-    for line in s.lines() {
+    for line in guide.lines() {
         if out.len() + line.len() + 1 > max_lines {
             break;
         }

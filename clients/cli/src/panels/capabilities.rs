@@ -16,8 +16,8 @@ use std::sync::Arc;
 
 use agent::capability_rows::{
     self, build_rows, cap_id, capability_page_fields, find_capability, slot_id, slot_on,
-    CapabilityNode, GroupState, Row as Node, SettingChange, SettingField, SettingFieldKind,
-    CAPABILITY, SETTING, SLOT, SLOT_DESCRIPTION,
+    CapabilityNode, CapabilityRow as Node, GroupState, SettingChange, SettingField,
+    SettingFieldKind, CAPABILITY, SETTING, SLOT, SLOT_DESCRIPTION,
 };
 use agent::config_writer::ConfigWriter;
 use agent::Config;
@@ -93,13 +93,13 @@ impl CapabilitiesSheet {
     fn sub_screen(&self, opened: &Opened) -> (String, Vec<Row>) {
         match opened {
             Opened::Capability(id) => match self.find(id) {
-                Some(cap) => {
-                    let mut rows = vec![toggle_row(cap)];
-                    rows.extend(settings_rows(cap));
-                    if capability_page_fields(cap).1.is_some() {
-                        rows.push(security_pointer(cap));
+                Some(capability) => {
+                    let mut rows = vec![toggle_row(capability)];
+                    rows.extend(settings_rows(capability));
+                    if capability_page_fields(capability).1.is_some() {
+                        rows.push(security_pointer(capability));
                     }
-                    (cap.name.clone(), rows)
+                    (capability.name.clone(), rows)
                 }
                 None => (id.clone(), Vec::new()),
             },
@@ -163,21 +163,29 @@ fn list_rows(nodes: &[Node]) -> Vec<Row> {
                 .describe(SLOT_DESCRIPTION)
                 .in_group(group.as_str()),
             ),
-            Node::Capability { level: 0, cap, .. } => Some(
-                if !cap.settings.is_empty() {
-                    let state = if cap.locked {
+            Node::Capability {
+                level: 0,
+                capability,
+                ..
+            } => Some(
+                if !capability.settings.is_empty() {
+                    let state = if capability.locked {
                         "locked"
                     } else {
-                        on_off(cap.enabled)
+                        on_off(capability.enabled)
                     };
-                    Row::link(&cap_id(&cap.id), &cap.name, state)
-                } else if cap.locked {
-                    Row::locked(&cap_id(&cap.id), &cap.name)
+                    Row::link(&cap_id(&capability.id), &capability.name, state)
+                } else if capability.locked {
+                    Row::locked(&cap_id(&capability.id), &capability.name)
                 } else {
-                    Row::toggle(&cap_id(&cap.id), &cap.name, cap.enabled)
+                    Row::toggle(
+                        &cap_id(&capability.id),
+                        &capability.name,
+                        capability.enabled,
+                    )
                 }
-                .describe(&cap.description)
-                .in_group(cap.group.as_str()),
+                .describe(&capability.description)
+                .in_group(capability.group.as_str()),
             ),
             // A slot's members are on the integrations page.
             Node::Capability { .. } => None,
@@ -194,22 +202,26 @@ const fn on_off(on: bool) -> &'static str {
 }
 
 /// A capability's own switch on its sub-screen.
-fn toggle_row(cap: &CapabilityNode) -> Row {
-    if cap.locked {
-        Row::locked(&cap_id(&cap.id), &cap.name)
+fn toggle_row(capability: &CapabilityNode) -> Row {
+    if capability.locked {
+        Row::locked(&cap_id(&capability.id), &capability.name)
     } else {
-        Row::toggle(&cap_id(&cap.id), &cap.name, cap.enabled)
+        Row::toggle(
+            &cap_id(&capability.id),
+            &capability.name,
+            capability.enabled,
+        )
     }
-    .describe(&cap.description)
+    .describe(&capability.description)
 }
 
 /// A capability's settings under its name: a value, a secret (never held
 /// here, only whether it is set), or a boolean toggle.
-fn settings_rows(cap: &CapabilityNode) -> Vec<Row> {
-    capability_page_fields(cap)
+fn settings_rows(capability: &CapabilityNode) -> Vec<Row> {
+    capability_page_fields(capability)
         .0
         .into_iter()
-        .map(|field| setting_row(field).in_group(&format!("{} settings", cap.name)))
+        .map(|field| setting_row(field).in_group(&format!("{} settings", capability.name)))
         .collect()
 }
 
@@ -218,9 +230,9 @@ const SECURITY_LINK: &str = "link:security";
 
 /// The line under a capability whose settings are on Security, with a link to
 /// the page ([`capability_page_fields`] says where there is one).
-fn security_pointer(cap: &CapabilityNode) -> Row {
-    let words = capability_page_fields(cap).1.unwrap_or_default();
-    Row::link(SECURITY_LINK, words, "Security").in_group(&format!("{} settings", cap.name))
+fn security_pointer(capability: &CapabilityNode) -> Row {
+    let words = capability_page_fields(capability).1.unwrap_or_default();
+    Row::link(SECURITY_LINK, words, "Security").in_group(&format!("{} settings", capability.name))
 }
 
 /// A setting's row.

@@ -83,20 +83,22 @@ impl KeyNotUsed {
     /// terminal's key, or nothing where the row beside the words (the app's
     /// `fix in Providers` link) is the action.
     #[must_use]
-    pub const fn pointer(self, frontend: Frontend) -> &'static str {
+    pub const fn pointer(self, frontend: ActionWords) -> &'static str {
         match (frontend, self) {
-            (Frontend::Tui, Self::ProjectConfig) => " ctrl+e for details.",
-            (Frontend::Tui, Self::OtherAddress | Self::Unreadable) => " ctrl+e to enter it again.",
-            (Frontend::Tui, Self::NewerLulu) => " Update lulu first.",
-            (Frontend::App, Self::NewerLulu) => " Update lulu first.",
-            (Frontend::App, _) => "",
+            (ActionWords::Tui, Self::ProjectConfig) => " ctrl+e for details.",
+            (ActionWords::Tui, Self::OtherAddress | Self::Unreadable) => {
+                " ctrl+e to enter it again."
+            }
+            (ActionWords::Tui, Self::NewerLulu) => " Update lulu first.",
+            (ActionWords::App, Self::NewerLulu) => " Update lulu first.",
+            (ActionWords::App, _) => "",
         }
     }
 
     /// The sentence the Model tab or popover gives in place of "No API key",
     /// for a provider whose model list is not asked for, in `frontend`'s words.
     #[must_use]
-    pub fn line(self, frontend: Frontend) -> String {
+    pub fn line(self, frontend: ActionWords) -> String {
         format!("{}{}", self.reason(), self.pointer(frontend))
     }
 }
@@ -105,14 +107,14 @@ impl KeyNotUsed {
 /// has a name of its own in each: a key in the terminal, a link or a window in
 /// the app. The SDK writes the sentence once and the table here says the action.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Frontend {
+pub enum ActionWords {
     /// The terminal UI: actions are keys (`ctrl+e`).
     Tui,
     /// The desktop app: actions are rows, links and windows beside the words.
     App,
 }
 
-impl Frontend {
+impl ActionWords {
     /// Every frontend, in a stable order, for the tests that walk the tables.
     pub const ALL: [Self; 2] = [Self::Tui, Self::App];
 
@@ -160,7 +162,7 @@ pub fn web_search_already(name: &str) -> String {
 /// What `/websearch <name>` says of a plugin that cannot serve web search
 /// (its alias was refused, or it asks before it loads), with why.
 #[must_use]
-pub fn web_search_refused(member: &crate::capability_rows::Member) -> String {
+pub fn web_search_refused(member: &crate::settings::capability_rows::Member) -> String {
     format!(
         "{} cannot serve web search: {}.",
         member.name,
@@ -171,7 +173,10 @@ pub fn web_search_refused(member: &crate::capability_rows::Member) -> String {
 /// What `/websearch <text>` says when no choice is named `text`, with the
 /// names there are.
 #[must_use]
-pub fn unknown_web_search(text: &str, members: &[crate::capability_rows::Member]) -> String {
+pub fn unknown_web_search(
+    text: &str,
+    members: &[crate::settings::capability_rows::Member],
+) -> String {
     let names: Vec<&str> = members.iter().map(|member| member.name.as_str()).collect();
     if names.is_empty() {
         format!(

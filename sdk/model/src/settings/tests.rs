@@ -1,6 +1,5 @@
 //! Model settings: serializing, merging and round trips, and the watchdog's fields.
 
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 
 #[test]
@@ -13,19 +12,19 @@ fn empty_settings_serialize_to_empty_object() {
 
 #[test]
 fn round_trips_only_set_fields() {
-    let s = ModelSettings {
+    let settings = ModelSettings {
         temperature: Some(0.2),
         max_tokens: Some(2048),
         ..ModelSettings::default()
     };
-    let json = serde_json::to_value(&s).unwrap();
+    let json = serde_json::to_value(&settings).unwrap();
     assert_eq!(
         json,
         serde_json::json!({ "temperature": 0.2, "max_tokens": 2048 })
     );
     let back: ModelSettings = serde_json::from_value(json).unwrap();
-    assert_eq!(back, s);
-    assert!(!s.is_empty());
+    assert_eq!(back, settings);
+    assert!(!settings.is_empty());
 }
 
 #[test]
@@ -102,19 +101,19 @@ fn watchdog_round_trips_and_is_skipped_when_unset() {
         serde_json::to_value(ModelSettings::default()).unwrap(),
         serde_json::json!({})
     );
-    let s: ModelSettings =
+    let settings: ModelSettings =
         serde_json::from_value(serde_json::json!({ "stream_watchdog": { "silence_secs": 0 } }))
             .unwrap();
     assert_eq!(
-        s.stream_watchdog,
+        settings.stream_watchdog,
         Some(StreamWatchdog {
             silence_secs: Some(0),
             hard_limit_secs: None
         })
     );
-    assert!(!s.is_empty());
+    assert!(!settings.is_empty());
     assert_eq!(
-        serde_json::to_value(&s).unwrap(),
+        serde_json::to_value(&settings).unwrap(),
         serde_json::json!({ "stream_watchdog": { "silence_secs": 0 } })
     );
 }

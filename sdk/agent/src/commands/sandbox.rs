@@ -17,7 +17,7 @@ use crate::commands::security::DORMANT_NOTE;
 
 /// What `/sandbox <arg>` asks of a frontend.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Ask {
+pub enum SandboxAsk {
     /// The bare command: Settings › Security on the sandbox's switches (an
     /// editor, which has no sheet, says the page's Markdown and [`USAGE`]).
     Open,
@@ -58,9 +58,9 @@ const SWITCHES: &[(&str, &str, &str)] = &[
 /// switch saved while `sandbox` is off says it applies when Sandbox is on
 /// ([`DORMANT_NOTE`]).
 #[must_use]
-pub fn parse(arg: &str, cfg: &Config) -> Ask {
+pub fn parse(arg: &str, cfg: &Config) -> SandboxAsk {
     if !PLATFORM_HAS_SANDBOX {
-        return Ask::Say(UNAVAILABLE.to_string());
+        return SandboxAsk::Say(UNAVAILABLE.to_string());
     }
     let words: Vec<String> = arg.split_whitespace().map(str::to_lowercase).collect();
     let words: Vec<&str> = words.iter().map(String::as_str).collect();
@@ -70,30 +70,30 @@ pub fn parse(arg: &str, cfg: &Config) -> Ask {
         _ => None,
     };
     match words.as_slice() {
-        [] => Ask::Open,
+        [] => SandboxAsk::Open,
         [word] => match on_off(word) {
             Some(on) => set(keys::SANDBOX, on, "Sandbox", cfg),
-            None => Ask::Error(USAGE.to_string()),
+            None => SandboxAsk::Error(USAGE.to_string()),
         },
         [name, word] => {
             let switch = SWITCHES.iter().find(|(switch, _, _)| switch == name);
             match (switch, on_off(word)) {
                 (Some((_, key, label)), Some(on)) => set(key, on, label, cfg),
-                _ => Ask::Error(USAGE.to_string()),
+                _ => SandboxAsk::Error(USAGE.to_string()),
             }
         }
-        _ => Ask::Error(USAGE.to_string()),
+        _ => SandboxAsk::Error(USAGE.to_string()),
     }
 }
 
-fn set(key: &'static str, on: bool, label: &str, cfg: &Config) -> Ask {
+fn set(key: &'static str, on: bool, label: &str, cfg: &Config) -> SandboxAsk {
     let said = if key != keys::SANDBOX && !Settings::from_config(cfg).enabled {
         // Saved all the same, and kept for when the sandbox is on again.
         format!("{label} {}. {DORMANT_NOTE}", if on { "on" } else { "off" })
     } else {
         saved(label, on)
     };
-    Ask::Set { key, on, said }
+    SandboxAsk::Set { key, on, said }
 }
 
 /// What a saved switch says: global, from each session's next turn (the

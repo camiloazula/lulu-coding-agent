@@ -1,12 +1,14 @@
 //! The palette's match: a word's start, the order of matches, an empty query, characters.
 
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 
 #[test]
 fn word_start_wants_the_query_at_a_words_start() {
     let text = "Open the last step in full: output, diff, reasoning";
-    assert_eq!(word_start(text, "open").map(|m| m.rank), Some(START));
+    assert_eq!(
+        word_start(text, "open").map(|found| found.rank),
+        Some(START)
+    );
     assert_eq!(
         word_start(text, "Diff"),
         Some(Match {
@@ -76,7 +78,7 @@ fn within_wants_the_query_whole() {
 #[test]
 fn hits_count_characters_not_bytes() {
     assert_eq!(
-        fuzzy("café au lait", "au").map(|m| m.hits),
+        fuzzy("café au lait", "au").map(|found| found.hits),
         Some(vec![5, 6])
     );
 }

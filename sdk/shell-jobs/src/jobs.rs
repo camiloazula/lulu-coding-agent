@@ -1,6 +1,6 @@
 //! A shell command that outlives the call that started it: the session's job.
 //!
-//! Every command the `bash` tool runs is a [`Run`]: a spawned process whose
+//! Every command the `bash` tool runs is a [`ShellProcess`]: a spawned process whose
 //! output is kept as it comes, in memory the call does not own. The call waits
 //! on it for its foreground budget and, when the command is still going, hands
 //! it to the session's [`JobBoard`], which keeps it as the session's one job.
@@ -11,7 +11,7 @@
 //! and the job of any run of the unfinished turn it resumes
 //! ([`JobBoard::end_run`], [`JobBoard::join_turn`]): stop means stop, and
 //! what that cannot reach is said there. A run that `wait`s on a job or sends its command again is
-//! recorded as interested in it ([`JobInfo::interested`]); the runs a run
+//! recorded as interested in it ([`JobReport::interested`]); the runs a run
 //! counts as its own (itself, and the runs of the unfinished turn it resumes)
 //! are told of the end of the jobs they started or took an interest in
 //! ([`JobBoard::take_news`]).
@@ -159,7 +159,7 @@ pub enum Phase {
     /// process group. `pipes_open` says that it holds the output pipes.
     Left { code: Option<i32>, pipes_open: bool },
     /// Nothing of the run is left. `code` is the shell's exit code (`None`
-    /// for a shell a signal ended); `killed` that [`Run::kill`] ended it.
+    /// for a shell a signal ended); `killed` that [`ShellProcess::kill`] ended it.
     Done { code: Option<i32>, killed: bool },
 }
 
@@ -169,13 +169,13 @@ struct Shared {
     phase: watch::Sender<Phase>,
     kill: Notify,
     killed: AtomicBool,
-    /// [`Run::release`]: the process is let go, and nothing watches it.
+    /// [`ShellProcess::release`]: the process is let go, and nothing watches it.
     released: AtomicBool,
     release: Notify,
     sink: Mutex<Option<Box<dyn Sink>>>,
     /// The run's own last word to its sink was said ([`Self::close_sink`]): no
     /// sink is shown anything after it. Written and read with `sink` locked,
-    /// so a sink [`Run::attach`] installs is either finished by the close or
+    /// so a sink [`ShellProcess::attach`] installs is either finished by the close or
     /// told of it, and never left holding on to a run that has ended.
     closed: AtomicBool,
     group: Option<i32>,
@@ -184,7 +184,7 @@ struct Shared {
 impl Shared {
     /// Keep `bytes`, and show them to the sink that is attached. The sink's
     /// lock is taken first and held across the capture, the order
-    /// [`Run::attach`] takes them in: a byte is either in what `attach`
+    /// [`ShellProcess::attach`] takes them in: a byte is either in what `attach`
     /// replays or sent to the sink after it, never both and never neither.
     fn push(&self, stream: Stream, bytes: &[u8]) {
         let capture = match stream {
@@ -236,7 +236,7 @@ struct Inner {
 
 impl Drop for Inner {
     /// Dropping the last handle kills the process group, unless the run was
-    /// let go ([`Run::release`]) or is over.
+    /// let go ([`ShellProcess::release`]) or is over.
     fn drop(&mut self) {
         if !self.shared.released.load(Ordering::Relaxed) {
             self.shared.kill();
@@ -249,9 +249,9 @@ impl Drop for Inner {
 /// the last handle is dropped before the run is over ([`Self::release`]
 /// leaves it running instead).
 #[derive(Clone)]
-pub struct Run(Arc<Inner>);
+pub struct ShellProcess(Arc<Inner>);
 
-impl Run {
+impl ShellProcess {
     /// Keep `child` as a run. Its pipes are read as it runs, and `sink`, when
     /// there is one, sees the bytes as they come. `group` is the process group
     /// the child leads ([`crate::process::process_group_id`]), which a kill
@@ -358,13 +358,13 @@ impl Run {
     }
 
     /// Show the output to a call that did not start the run (`wait`): what the
-    /// streams wrote from `from` on is given to `sink` at once, and what they
+    /// streams wrote from `from_cursor` on is given to `sink` at once, and what they
     /// write after that as it comes, until [`Self::detach`] or the end of the
     /// run. A run that is over gives what is left and finishes `sink`. A sink
     /// already attached is finished first.
-    pub fn attach(&self, mut sink: Box<dyn Sink>, mut from: Cursor) {
+    pub fn attach(&self, mut sink: Box<dyn Sink>, mut from_cursor: Cursor) {
         let mut slot = self.0.shared.sink.lock().recover_poisoned();
-        let seen = self.output_since(&mut from);
+        let seen = self.output_since(&mut from_cursor);
         if !seen.stdout.is_empty() {
             sink.bytes(Stream::Out, &seen.stdout);
         }
@@ -529,7 +529,7 @@ async fn drive(
 
 /// What the board says of a job.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct JobInfo {
+pub struct JobReport {
     pub id: u32,
     pub command: String,
     pub origin: JobOrigin,
@@ -547,7 +547,7 @@ pub struct JobInfo {
     pub interested: Vec<String>,
 }
 
-impl JobInfo {
+impl JobReport {
     /// Whether the job is news to a run that counts the runs `runs` as its
     /// own: one of them started it or took an interest in it.
     #[must_use]
@@ -585,8 +585,8 @@ impl JobOrigin {
 }
 
 struct Job {
-    info: JobInfo,
-    run: Run,
+    info: JobReport,
+    run: ShellProcess,
     started: Instant,
     /// How much of its output the model has been shown.
     cursor: Cursor,
@@ -607,7 +607,7 @@ pub struct EndedWithRun {
     pub command: String,
     /// How long it had run.
     pub elapsed: Duration,
-    run: Run,
+    run: ShellProcess,
 }
 
 impl EndedWithRun {
@@ -636,9 +636,9 @@ pub struct Finished {
     pub waited: bool,
     /// The run that started it.
     pub run_id: String,
-    /// The runs that took an interest in it ([`JobInfo::interested`]).
+    /// The runs that took an interest in it ([`JobReport::interested`]).
     pub interested: Vec<String>,
-    run: Run,
+    run: ShellProcess,
     /// Its result has been given to the model, whole.
     taken: bool,
     /// The next request has said that it ended.
@@ -647,7 +647,7 @@ pub struct Finished {
 
 impl Finished {
     /// Whether its end is news to a run that counts the runs `runs` as its
-    /// own ([`JobInfo::concerns`]).
+    /// own ([`JobReport::concerns`]).
     #[must_use]
     pub fn concerns(&self, runs: &[String]) -> bool {
         concerns(&self.run_id, &self.interested, runs)
@@ -703,7 +703,7 @@ pub struct JobBoard {
 }
 
 /// What a request to start a job was answered with when one already runs.
-pub type Busy = JobInfo;
+pub type Busy = JobReport;
 
 impl JobBoard {
     /// The session's board, made on first use.
@@ -771,18 +771,18 @@ impl JobBoard {
     /// The running job, when there is one.
     pub fn register(
         &self,
-        run: &Run,
+        run: &ShellProcess,
         command: &str,
         origin: JobOrigin,
         run_id: &str,
-    ) -> Result<JobInfo, Busy> {
+    ) -> Result<JobReport, Busy> {
         let mut state = self.lock();
         Self::retire(&mut state);
         if let Some(job) = &state.job {
             return Err(Self::info_of(job));
         }
         state.last_id += 1;
-        let info = JobInfo {
+        let info = JobReport {
             id: state.last_id,
             command: command.to_string(),
             origin,
@@ -802,8 +802,8 @@ impl JobBoard {
         Ok(info)
     }
 
-    fn info_of(job: &Job) -> JobInfo {
-        JobInfo {
+    fn info_of(job: &Job) -> JobReport {
+        JobReport {
             elapsed: job.started.elapsed(),
             ..job.info.clone()
         }
@@ -811,7 +811,7 @@ impl JobBoard {
 
     /// The running job.
     #[must_use]
-    pub fn running(&self) -> Option<JobInfo> {
+    pub fn running(&self) -> Option<JobReport> {
         let mut state = self.lock();
         Self::retire(&mut state);
         state.job.as_ref().map(Self::info_of)
@@ -819,7 +819,7 @@ impl JobBoard {
 
     /// The running job and its run, for a call that waits on it or stops it.
     #[must_use]
-    pub fn current(&self) -> Option<(JobInfo, Run)> {
+    pub fn current(&self) -> Option<(JobReport, ShellProcess)> {
         let mut state = self.lock();
         Self::retire(&mut state);
         state
@@ -847,7 +847,7 @@ impl JobBoard {
         }
     }
 
-    fn add_interest(info: &mut JobInfo, run_id: &str) {
+    fn add_interest(info: &mut JobReport, run_id: &str) {
         if info.run_id != run_id && !info.interested.iter().any(|run| run == run_id) {
             info.interested.push(run_id.to_string());
         }
@@ -957,7 +957,7 @@ impl JobBoard {
     /// The ended jobs the next request has not said so of, and said now, for
     /// a run that counts `runs` as its own: that run, and the runs of the
     /// unfinished turn it resumes. The jobs one of them started, or took an
-    /// interest in ([`JobInfo::interested`]), are its `own` news, and told to
+    /// interest in ([`JobReport::interested`]), are its `own` news, and told to
     /// the model; the rest are `other` (a job an earlier turn's run started
     /// and nobody was told of): the run records them and tells the model
     /// nothing, for the model has not asked, and a run that began after the
@@ -1060,7 +1060,7 @@ impl JobBoard {
     ///   (there is no Job Object; see `process.rs`).
     /// - A process that left the process group (`setsid`, `setpgid`, GNU
     ///   `timeout`) is not in the signal's reach.
-    /// - A run let go ([`Run::release`]: a build daemon a shell left, or an `&`
+    /// - A run let go ([`ShellProcess::release`]: a build daemon a shell left, or an `&`
     ///   line refused as a second job) is on no board and is not ended.
     /// - A job a run outside the stopped run's turn started (an earlier,
     ///   completed turn's), that this run only waited on, belongs to that

@@ -46,7 +46,6 @@ pub(crate) struct Description {
 }
 
 /// Ask `model` about `image`. `Err` carries the model-facing failure detail.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) async fn describe(
     model: &Arc<dyn Model>,
     image: Part,
@@ -68,7 +67,7 @@ pub(crate) async fn describe(
         // The provider's own error is the most useful thing to report: a model
         // that simply cannot see images answers with an InvalidRequest naming
         // that, which is exactly what the agent needs in order to stop trying.
-        Ok(Err(e)) => return Err(format!("vision request failed: {e}")),
+        Ok(Err(error)) => return Err(format!("vision request failed: {error}")),
         Err(_) => {
             return Err(format!(
                 "vision request timed out after {}s",
@@ -149,16 +148,19 @@ pub(crate) mod test_support {
         fn name(&self) -> &'static str {
             "scripted-vision"
         }
-        async fn complete(&self, req: CompletionRequest) -> Result<CompletionResponse, ModelError> {
+        async fn complete(
+            &self,
+            request: CompletionRequest,
+        ) -> Result<CompletionResponse, ModelError> {
             self.calls.fetch_add(1, Ordering::SeqCst);
-            *self.seen.lock().unwrap() = Some(req);
+            *self.seen.lock().unwrap() = Some(request);
             Ok(CompletionResponse {
                 message: Message::assistant_text(self.reply),
                 usage: Usage::default(),
                 stop_reason: self.stop_reason.clone(),
             })
         }
-        fn stream(&self, _req: CompletionRequest) -> model::BoxStream {
+        fn stream(&self, _request: CompletionRequest) -> model::BoxStream {
             unreachable!("the vision call never streams")
         }
     }

@@ -1,4 +1,3 @@
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 use crate::turn::{BlockKind, ToolStatus, TurnBlock};
 use serde_json::Value;
@@ -108,7 +107,7 @@ fn an_open_list_takes_the_status_rows_place_in_the_box() {
         let from = layout
             .sections
             .iter()
-            .position(|(s, _)| *s == Section::Input)
+            .position(|(listed, _)| *listed == Section::Input)
             .unwrap();
         layout.sections[from..from + 4].to_vec()
     };
@@ -145,7 +144,7 @@ fn an_open_list_takes_the_status_rows_place_in_the_box() {
             "{what}"
         );
         assert_eq!(
-            layout.sections.last().map(|(s, _)| *s),
+            layout.sections.last().map(|(listed, _)| *listed),
             Some(Section::SepBot),
             "{what}: nothing under the box"
         );
@@ -182,7 +181,7 @@ fn a_short_screen_shrinks_the_live_block_then_the_panel() {
         let at = layout
             .sections
             .iter()
-            .position(|(s, _)| *s == section)
+            .position(|(listed, _)| *listed == section)
             .unwrap();
         heights[at]
     };
@@ -213,7 +212,7 @@ fn a_short_screen_shrinks_the_command_list_first() {
         let at = layout
             .sections
             .iter()
-            .position(|(s, _)| *s == section)
+            .position(|(listed, _)| *listed == section)
             .unwrap();
         heights[at]
     };
@@ -269,7 +268,7 @@ fn a_short_screen_keeps_a_sheet_usable_before_the_rest_of_the_live_area() {
             layout
                 .sections
                 .iter()
-                .position(|(s, _)| *s == section)
+                .position(|(listed, _)| *listed == section)
                 .map_or(0, |at| heights[at])
         }
     };
@@ -322,14 +321,14 @@ fn a_short_screen_keeps_a_questions_title_and_choices() {
         serde_json::json!({ "command": "cargo test" }),
     ));
     let layout = compute_chrome(&app, 4, 0, 0);
-    let least = question::least_height(&app);
+    let least = question_card::least_height(&app);
     assert_eq!(least, 2 + 1 + 3, "borders, title, three choices");
     let heights = layout.heights_within(3 + 1 + least);
     let at = |section: Section| {
         layout
             .sections
             .iter()
-            .position(|(s, _)| *s == section)
+            .position(|(listed, _)| *listed == section)
             .map_or(0, |at| heights[at])
     };
     assert_eq!(at(Section::Question), least);
@@ -579,7 +578,12 @@ fn the_aside_sits_under_the_live_line_and_over_the_input() {
     assert_eq!(layout.height_of(Section::WorkingTailSep), 1);
     assert_eq!(layout.height_of(Section::InputMargin), 1);
     let sections = order(&layout);
-    let at = |section| sections.iter().position(|s| *s == section).unwrap();
+    let at = |section| {
+        sections
+            .iter()
+            .position(|listed| *listed == section)
+            .unwrap()
+    };
     assert!(at(Section::Working) < at(Section::WorkingTailSep));
     assert!(at(Section::WorkingTailSep) < at(Section::Aside));
     assert!(at(Section::Aside) < at(Section::InputMargin));
@@ -601,7 +605,12 @@ fn an_idle_aside_adds_its_blank_row_only_when_scrollback_has_none() {
     let layout = compute_chrome(&app, 1, 0, 6);
     assert_eq!(layout.height_of(Section::AsideSep), 1);
     let sections = order(&layout);
-    let at = |section| sections.iter().position(|s| *s == section).unwrap();
+    let at = |section| {
+        sections
+            .iter()
+            .position(|listed| *listed == section)
+            .unwrap()
+    };
     assert!(at(Section::AsideSep) < at(Section::Aside));
 }
 
@@ -621,20 +630,25 @@ fn an_aside_goes_under_a_question() {
     assert_eq!(layout.height_of(Section::AsideSep), 0);
     assert_eq!(layout.height_of(Section::WorkingTailSep), 0);
     let sections = order(&layout);
-    let at = |section| sections.iter().position(|s| *s == section).unwrap();
+    let at = |section| {
+        sections
+            .iter()
+            .position(|listed| *listed == section)
+            .unwrap()
+    };
     assert!(at(Section::Question) < at(Section::Aside));
 }
 
 /// On a short screen the card gives up its answer's rows after the blank rows
 /// and the rule, before the live line and the input, and keeps its
-/// borders, its keys row and its question (`aside::least_height`).
+/// borders, its keys row and its question (`aside_card::least_height`).
 #[test]
 fn a_short_screen_keeps_the_asides_question() {
     let mut app = test_app();
     app.start_stream();
     app.open_aside("why?");
     let layout = compute_chrome(&app, 1, 0, 8);
-    let least = aside::least_height(&app);
+    let least = aside_card::least_height(&app);
     assert_eq!(least, 4, "borders, keys row, the question");
     let wanted = layout.total;
     // The two blank rows, the rule and four of the card's eight: seven rows
@@ -645,7 +659,7 @@ fn a_short_screen_keeps_the_asides_question() {
             layout
                 .sections
                 .iter()
-                .position(|(s, _)| *s == section)
+                .position(|(listed, _)| *listed == section)
                 .map_or(0, |at| heights[at])
         };
         assert_eq!(at(Section::Aside), card, "{short} short");
@@ -670,7 +684,7 @@ fn the_reasoning_tail_gives_up_its_rows_before_the_thinking_row() {
         elapsed_ms: None,
     });
     let lines = active_lines(&app, 40);
-    let tail = active::tail_rows(&app, 40);
+    let tail = active_rows::tail_rows(&app, 40);
     assert_eq!(tail, 3);
     assert_eq!(lines.len(), 4);
 

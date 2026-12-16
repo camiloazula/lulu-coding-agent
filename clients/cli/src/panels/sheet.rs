@@ -19,11 +19,11 @@ use crossterm::event::{KeyCode, KeyEvent};
 use crate::keymap::{Action, Binding, Key, Keymap, Typing};
 use crate::panels::PanelAction;
 use agent::config_writer::ConfigWriter;
-use agent::field::{Edit, Field};
+use agent::field::{FieldEdit, TextField};
 use agent::sheet::{Filtering, List, ListRow};
 
-mod render;
-pub(crate) use render::MAX_LABEL;
+mod sheet_rows;
+pub(crate) use sheet_rows::MAX_LABEL;
 #[cfg(test)]
 mod tests;
 
@@ -483,14 +483,14 @@ pub(crate) enum SheetEvent {
 
 /// What the sheet is doing.
 #[derive(Clone, Debug, PartialEq, Eq)]
-enum Step {
+enum SheetActivity {
     List,
     /// The one field editor: the row being edited and its text, edited
     /// around a caret like every field (§6.1); an edit starts with the
     /// caret after the text.
     Editing {
         row: String,
-        field: Field,
+        field: TextField,
         /// A secret's text shown in clear, until the edit ends. Never carried
         /// to another edit: each one starts masked.
         revealed: bool,
@@ -556,20 +556,20 @@ pub(crate) struct Sheet {
     back: bool,
     /// No title row (nor the gap under it): the palette (§9.13).
     untitled: bool,
-    step: Step,
+    step: SheetActivity,
 }
 
 /// A secret field's text never reaches a log or a test's snapshot.
 impl std::fmt::Debug for Sheet {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let step = match &self.step {
-            Step::Editing {
+            SheetActivity::Editing {
                 row,
                 field,
                 revealed,
-            } if self.is_secret(row) && !field.is_empty() => Step::Editing {
+            } if self.is_secret(row) && !field.is_empty() => SheetActivity::Editing {
                 row: row.clone(),
-                field: Field::new("<redacted>"),
+                field: TextField::new("<redacted>"),
                 revealed: *revealed,
             },
             step => step.clone(),
@@ -694,7 +694,7 @@ impl Sheet {
             runs: RUN,
             back: false,
             untitled: false,
-            step: Step::List,
+            step: SheetActivity::List,
         }
     }
 
@@ -717,14 +717,14 @@ impl Sheet {
     }
 
     /// The filter, `None` for a sheet without one.
-    fn filter_field(&self) -> Option<&Field> {
+    fn filter_field(&self) -> Option<&TextField> {
         self.has_filter().then_some(self.list.filter())
     }
 
     /// What is typed in the filter, `None` for a sheet without one.
     #[cfg(test)]
     fn filter(&self) -> Option<&str> {
-        self.filter_field().map(Field::text)
+        self.filter_field().map(TextField::text)
     }
 
     /// Whether the sheet has a filter: letters type into it.
@@ -896,15 +896,15 @@ impl Sheet {
     /// The row the open question is about, if one is being asked.
     pub(crate) fn asked(&self) -> Option<&str> {
         match &self.step {
-            Step::Confirming { row, .. } => Some(row),
+            SheetActivity::Confirming { row, .. } => Some(row),
             _ => None,
         }
     }
 
     /// Drop the open question without answering it (the owner refuses instead).
     pub(crate) fn drop_question(&mut self) {
-        if matches!(self.step, Step::Confirming { .. }) {
-            self.step = Step::List;
+        if matches!(self.step, SheetActivity::Confirming { .. }) {
+            self.step = SheetActivity::List;
         }
     }
 
@@ -959,7 +959,7 @@ impl Sheet {
     fn has_detail(&self) -> bool {
         !self.note.is_empty()
             || self.deletes
-            || matches!(self.step, Step::Confirming { .. })
+            || matches!(self.step, SheetActivity::Confirming { .. })
             || self.list.rows().iter().any(|row| {
                 !row.detail.is_empty() || row.kind == RowKind::Action { destructive: true }
             })
@@ -1024,7 +1024,7 @@ impl Sheet {
     /// holds the cursor), one row of its list, its question while it asks,
     /// and the hint row.
     pub(crate) fn least_height(&self) -> u16 {
-        let asking = matches!(self.step, Step::Confirming { .. });
+        let asking = matches!(self.step, SheetActivity::Confirming { .. });
         let rows = 2 + usize::from(self.has_filter()) + 1 + usize::from(asking) + 1;
         u16::try_from(rows).unwrap_or(u16::MAX)
     }
@@ -1046,14 +1046,14 @@ impl Sheet {
     /// filter's letters; the field editor's keys while a value is edited; `enter` / `esc` while it asks.
     pub(crate) fn keymap(&self) -> Keymap {
         match &self.step {
-            Step::Editing { row, revealed, .. } if self.is_secret(row) => {
+            SheetActivity::Editing { row, revealed, .. } if self.is_secret(row) => {
                 secret_field_keymap(*revealed)
             }
-            Step::Editing { .. } => field_keymap(),
+            SheetActivity::Editing { .. } => field_keymap(),
             // While it asks, only the answer: `←→` switch no tab here, nor
             // in a field (design spec §10).
-            Step::Confirming { .. } => Keymap::sheet(vec![ASK, KEEP]),
-            Step::List => {
+            SheetActivity::Confirming { .. } => Keymap::sheet(vec![ASK, KEEP]),
+            SheetActivity::List => {
                 let mut bindings = Vec::new();
                 if self.list.cursor_rows().len() > 1 {
                     bindings.push(MOVE);
@@ -1100,7 +1100,7 @@ impl Sheet {
 
     /// Handle `key`: move, filter, switch tab, edit, ask, or hand the owner
     /// an event. A key the keymap neither binds nor types does nothing.
-    pub(crate) fn handle_key(&mut self, key: KeyEvent) -> SheetEvent {
+    pub(crate) fn apply_key(&mut self, key: KeyEvent) -> SheetEvent {
         let keymap = self.keymap();
         let Some(action) = keymap.resolve(key) else {
             if keymap.is_typing(key) {
@@ -1130,8 +1130,11 @@ impl Sheet {
                         !filter.at_start()
                     };
                     if inside {
-                        self.list
-                            .edit_filter(if right { Edit::Right } else { Edit::Left });
+                        self.list.edit_filter(if right {
+                            FieldEdit::Right
+                        } else {
+                            FieldEdit::Left
+                        });
                         return SheetEvent::None;
                     }
                 }
@@ -1141,29 +1144,35 @@ impl Sheet {
             (Action::Close, _) => return SheetEvent::Close,
             (Action::Back, _) => return SheetEvent::Back,
             (Action::SaveField, _) => return self.save_field(),
-            (Action::CancelEdit | Action::Keep, _) => self.step = Step::List,
+            (Action::CancelEdit | Action::Keep, _) => self.step = SheetActivity::List,
             (Action::ClearField, _) => {
-                if let Step::Editing { field, .. } = &mut self.step {
+                if let SheetActivity::Editing { field, .. } = &mut self.step {
                     field.clear();
                 }
             }
             (Action::RevealField | Action::HideField, _) => {
-                if let Step::Editing { revealed, .. } = &mut self.step {
+                if let SheetActivity::Editing { revealed, .. } = &mut self.step {
                     *revealed = action == Action::RevealField;
                 }
             }
             // The first `enter` or `ctrl+d` asks; the answer, `enter`, runs
             // the action or deletes the row.
-            (Action::Delete, focused) => match std::mem::replace(&mut self.step, Step::List) {
-                Step::Confirming { row, delete: true } => return SheetEvent::Delete(row),
-                Step::Confirming { row, delete: false } => return SheetEvent::Run(row),
-                _ => {
-                    if let Some(row) = focused {
-                        let delete = DELETE.matches(key);
-                        self.step = Step::Confirming { row, delete };
+            (Action::Delete, focused) => {
+                match std::mem::replace(&mut self.step, SheetActivity::List) {
+                    SheetActivity::Confirming { row, delete: true } => {
+                        return SheetEvent::Delete(row)
+                    }
+                    SheetActivity::Confirming { row, delete: false } => {
+                        return SheetEvent::Run(row)
+                    }
+                    _ => {
+                        if let Some(row) = focused {
+                            let delete = DELETE.matches(key);
+                            self.step = SheetActivity::Confirming { row, delete };
+                        }
                     }
                 }
-            },
+            }
             (Action::Edit, Some(row)) => {
                 // A secret's edit starts empty whatever the row holds: a stored
                 // secret is never put on screen, so there is nothing to show.
@@ -1178,9 +1187,9 @@ impl Sheet {
                     }) => value.clone(),
                     _ => String::new(),
                 };
-                self.step = Step::Editing {
+                self.step = SheetActivity::Editing {
                     row,
-                    field: Field::new(text),
+                    field: TextField::new(text),
                     revealed: false,
                 };
             }
@@ -1201,14 +1210,14 @@ impl Sheet {
     pub(crate) fn paste(&mut self, text: &str) {
         let on_secret = self.focused().is_some_and(|row| row.secret);
         match &mut self.step {
-            Step::Editing { field, .. } => field.paste(text),
-            Step::List if on_secret => {}
-            Step::List => {
+            SheetActivity::Editing { field, .. } => field.paste(text),
+            SheetActivity::List if on_secret => {}
+            SheetActivity::List => {
                 if self.list.paste_into_filter(text) {
                     self.list.pin_focus();
                 }
             }
-            Step::Confirming { .. } => {}
+            SheetActivity::Confirming { .. } => {}
         }
     }
 
@@ -1219,13 +1228,13 @@ impl Sheet {
             return;
         };
         match &mut self.step {
-            Step::Editing { field, .. } => field.apply(edit),
-            Step::List => {
+            SheetActivity::Editing { field, .. } => field.apply(edit),
+            SheetActivity::List => {
                 if self.list.edit_filter(edit) {
                     self.list.pin_focus();
                 }
             }
-            Step::Confirming { .. } => {}
+            SheetActivity::Confirming { .. } => {}
         }
     }
 
@@ -1252,7 +1261,9 @@ impl Sheet {
     /// Enter in the field editor: hand the text over and move to the next
     /// row (§9.12).
     fn save_field(&mut self) -> SheetEvent {
-        let Step::Editing { row, field, .. } = std::mem::replace(&mut self.step, Step::List) else {
+        let SheetActivity::Editing { row, field, .. } =
+            std::mem::replace(&mut self.step, SheetActivity::List)
+        else {
             return SheetEvent::None;
         };
         self.move_focus(false);
@@ -1289,17 +1300,18 @@ pub(crate) trait SheetOwner {
     /// A key write the sheet's form started (`PanelAction::WriteKey`) ended as
     /// `settled` says; `cfg` is the config after it. The form stops saying
     /// `saving…`, and a creation that went through closes it.
-    fn key_write_settled(&mut self, _settled: &crate::panels::providers::Settled, _cfg: &Config) {}
+    fn key_write_settled(&mut self, _settled: &crate::panels::providers::KeyJobEnd, _cfg: &Config) {
+    }
 
     /// Hand `key` to the sheet and answer what it did.
-    fn handle_key(
+    fn take_key(
         &mut self,
         key: KeyEvent,
         cfg: &mut Arc<Config>,
         global_cfg: &mut Arc<Config>,
         writer: &ConfigWriter,
     ) -> PanelAction {
-        let event = self.sheet_mut().handle_key(key);
+        let event = self.sheet_mut().apply_key(key);
         if event == SheetEvent::None {
             if let Some(refusal) = self.refuse_question(global_cfg) {
                 return refusal;

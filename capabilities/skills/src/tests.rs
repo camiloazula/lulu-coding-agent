@@ -6,12 +6,12 @@ use capabilities_core::RecoverPoisonedLock;
 use capabilities_core::{
     Capability, CapabilityContext, RequestHooks, SlashCommands, SlashOutcome, TurnHooks,
 };
-use model::{ApprovalDecision, ApprovalProvider, Decision, RiskFinding};
+use model::{ApprovalDecision, ApprovalProvider, ResumeDecision, RiskFinding};
 use serde_json::Value;
 
 use crate::policy::TrustMode;
 use crate::presentation::{parse_skills_subcommand, SkillsSubcommand};
-use crate::use_skill::UseSkillArgs;
+use crate::tools::use_skill::UseSkillArgs;
 use crate::{trust_key, Skill, SkillRoot, SkillsCapability, SkillsConfigExt, MAX_SKILL_BODY_BYTES};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -22,8 +22,8 @@ mod pins;
 mod use_skill;
 
 /// The Skills index a session that chose no profile gets.
-fn index(cap: &SkillsCapability) -> Option<String> {
-    crate::presentation::index(cap, &CapabilityContext::detached())
+fn index(capability: &SkillsCapability) -> Option<String> {
+    crate::presentation::index(capability, &CapabilityContext::detached())
 }
 
 fn skill(root: SkillRoot, workspace: &Path, name: &str, description: &str, hash: &str) -> Skill {

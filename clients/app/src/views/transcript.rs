@@ -10,7 +10,7 @@
 //! Content starts where the composer's box does, and is held to the same
 //! centred measure (`super::column::column_side`, `app.md` §15 "The column"): the
 //! composer's side margin (`COLUMN_MARGIN`) in a narrow column, and ends at
-//! the turn rail's gutter (`rail::Metrics::gutter`) at the most, so no dot of
+//! the turn rail's gutter (`rail::RailMetrics::gutter`) at the most, so no dot of
 //! the rail lands on a row's words, at every window width.
 
 mod button;
@@ -43,13 +43,13 @@ use gpui_kit::{
 };
 
 pub(in crate::views) use self::button::{icon_button, open_in_editor, openable};
-pub(in crate::views) use self::cards::button::{pill, pill_off};
+pub(in crate::views) use self::cards::card_button::{pill, pill_off};
 use self::diff::Edits;
 pub(in crate::views) use self::diff::{
     language_of, render as render_diff, DiffBlock, DiffRow, Marks,
 };
-use self::frame::Frame;
-use self::plan::{Opened, Place, Row};
+use self::frame::TranscriptFrame;
+use self::plan::{Opened, PlanRow, RowId};
 use self::prose::Linked;
 use self::scroller::Scroller;
 pub use self::scroller::ScrollerState;
@@ -68,8 +68,8 @@ pub struct TranscriptState {
     /// row's height depends on both, and the list keeps the heights it
     /// measured until it is told otherwise.
     measured: Option<(TextSize, SharedString)>,
-    frame: Rc<Frame>,
-    rows: Rc<Vec<Row>>,
+    frame: Rc<TranscriptFrame>,
+    rows: Rc<Vec<PlanRow>>,
     opened: Rc<Opened>,
     edits: Rc<RefCell<Edits>>,
     /// Each answer's text with its file spans made links, by turn and block,
@@ -108,7 +108,7 @@ impl TranscriptState {
         Self {
             list: cx.new(|cx| ScrollerState::new(0, cx)),
             measured: None,
-            frame: Rc::new(Frame::default()),
+            frame: Rc::new(TranscriptFrame::default()),
             rows: Rc::new(Vec::new()),
             opened: Rc::new(Opened::default()),
             edits: Rc::new(RefCell::new(Edits::new())),
@@ -165,7 +165,7 @@ impl TranscriptState {
     /// A new conversation: nothing read, opened or linked before belongs to
     /// it.
     pub(super) fn reset(&mut self) {
-        self.frame = Rc::new(Frame::default());
+        self.frame = Rc::new(TranscriptFrame::default());
         self.opened = Rc::new(Opened::default());
         self.edits.borrow_mut().clear();
         self.linked = Rc::new(HashMap::new());
@@ -259,9 +259,9 @@ impl TranscriptState {
 
     /// Which turn holds the middle of what the list shows, and which turns
     /// it shows (`rail::Seen`), read from where the reader is and the heights
-    /// the list measured; with what says where the reader is (`rail::Spot`).
+    /// the list measured; with what says where the reader is (`rail::ReadingSpot`).
     /// What the turn rail marks in the conversation.
-    pub(in crate::views) fn rail_seen(&self, cx: &App) -> (Option<rail::Seen>, rail::Spot) {
+    pub(in crate::views) fn rail_seen(&self, cx: &App) -> (Option<rail::Seen>, rail::ReadingSpot) {
         seen_in(self.list.read(cx), &self.rows)
     }
 
@@ -401,10 +401,10 @@ impl TranscriptState {
 }
 
 /// The turn (from 0) a row is part of; `None` for a notice.
-const fn turn_of(place: Place) -> Option<usize> {
+const fn turn_of(place: RowId) -> Option<usize> {
     match place {
-        Place::Work(at) | Place::Block(at, _) | Place::Member(at, _, _) => Some(at),
-        Place::Notice(_) | Place::Saved => None,
+        RowId::Work(at) | RowId::Block(at, _) | RowId::Member(at, _, _) => Some(at),
+        RowId::Notice(_) | RowId::Saved => None,
     }
 }
 
@@ -413,7 +413,7 @@ const IN_VIEW_MOST: usize = 400;
 
 /// What the list shows of `rows`, for the turn rail: the turn at its middle,
 /// the turns in view, and where the reader is.
-fn seen_in(list: &ScrollerState, rows: &[Row]) -> (Option<rail::Seen>, rail::Spot) {
+fn seen_in(list: &ScrollerState, rows: &[PlanRow]) -> (Option<rail::Seen>, rail::ReadingSpot) {
     let (spans, top, bottom) = list.in_view(IN_VIEW_MOST);
     let turns = spans.into_iter().filter_map(|(at, from, to)| {
         rows.get(at)
@@ -423,27 +423,30 @@ fn seen_in(list: &ScrollerState, rows: &[Row]) -> (Option<rail::Seen>, rail::Spo
     let (row, into) = list.spot();
     (
         rail::Seen::of(turns, top, bottom),
-        rail::Spot::List(row, into),
+        rail::ReadingSpot::List(row, into),
     )
 }
 
 /// Bring the transcript's frame up to the conversation without drawing the
 /// list: the pane reads the steps from it, and it is drawn in the transcript's
 /// place when the window is narrow.
-pub(super) fn keep_current(ws: &mut SessionView, cx: &mut Context<SessionView>) {
-    ws.transcript
-        .sync(&ws.conversation, ws.folders.folder(), ws.notices.len(), cx);
+pub(super) fn keep_current(session_view: &mut SessionView, cx: &mut Context<SessionView>) {
+    session_view.transcript.sync(
+        &session_view.conversation,
+        session_view.folders.folder(),
+        session_view.notices.len(),
+        cx,
+    );
 }
 
 /// What a row needs to be drawn, taken once per frame.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(super) struct Paint {
-    t: Tokens,
+pub(super) struct RowPaint {
+    tokens: Tokens,
     mono: SharedString,
     sans: SharedString,
     workspace: PathBuf,
     view: WeakEntity<SessionView>,
-    frame: Rc<Frame>,
+    frame: Rc<TranscriptFrame>,
     opened: Rc<Opened>,
     notices: Rc<Vec<String>>,
     /// The call a question waits on: its row says so.
@@ -474,7 +477,7 @@ pub(super) struct Paint {
     copied: Option<SharedString>,
 }
 
-impl Paint {
+impl RowPaint {
     /// A click handler that changes what is open and draws again. The rows
     /// in view stay where they are, the clicked one with them: a reader at
     /// the end is held there rather than taken to the new end, and the rows
@@ -485,10 +488,13 @@ impl Paint {
     ) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
         let view = self.view.clone();
         move |_, _, cx| {
-            let _ = view.update(cx, |ws, cx| {
-                ws.transcript.list.update(cx, |list, _| list.hold());
-                change(&mut ws.transcript);
-                ws.transcript.stale = true;
+            let _ = view.update(cx, |session_view, cx| {
+                session_view
+                    .transcript
+                    .list
+                    .update(cx, |list, _| list.hold());
+                change(&mut session_view.transcript);
+                session_view.transcript.stale = true;
                 cx.notify();
             });
         }
@@ -497,7 +503,7 @@ impl Paint {
     /// What draws the parts' copy controls (`button::Copier`).
     fn copier(&self) -> button::Copier {
         button::Copier {
-            t: self.t,
+            tokens: self.tokens,
             view: self.view.clone(),
             copied: self.copied.clone(),
         }
@@ -507,7 +513,9 @@ impl Paint {
     fn open_step(&self, key: StepKey) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
         let view = self.view.clone();
         move |_, window, cx| {
-            let _ = view.update(cx, |ws, cx| ws.open_step(key.clone(), window, cx));
+            let _ = view.update(cx, |session_view, cx| {
+                session_view.open_step(key.clone(), window, cx);
+            });
         }
     }
 
@@ -518,7 +526,9 @@ impl Paint {
     ) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
         let view = self.view.clone();
         move |_, window, cx| {
-            let _ = view.update(cx, |ws, cx| ws.open_picture(picture.clone(), window, cx));
+            let _ = view.update(cx, |session_view, cx| {
+                session_view.open_picture(picture.clone(), window, cx);
+            });
         }
     }
 
@@ -526,90 +536,104 @@ impl Paint {
     fn open_changes(&self) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
         let view = self.view.clone();
         move |_, window, cx| {
-            let _ = view.update(cx, |ws, cx| ws.open_changes(window, cx));
+            let _ = view.update(cx, |session_view, cx| session_view.open_changes(window, cx));
         }
     }
 
     /// The edit the successful step `call_id` made, if it made one; read
     /// from its result once.
-    fn edit(&self, call: &CallRef, name: &str, result: Option<&str>) -> Option<Rc<diff::EditInfo>> {
+    fn edit(
+        &self,
+        call: &CallRef,
+        name: &str,
+        result: Option<&str>,
+    ) -> Option<Rc<diff::EditFacts>> {
         self.edits
             .borrow_mut()
             .entry(call.clone())
-            .or_insert_with(|| result.and_then(|result| diff::EditInfo::of(name, result)))
+            .or_insert_with(|| result.and_then(|result| diff::EditFacts::of(name, result)))
             .clone()
     }
 }
 
 /// Before a frame: the question's preview, and who has the keyboard. Drawn
 /// whether the transcript is or the pane has taken its place.
-pub(super) fn sync_cards(ws: &mut SessionView, window: &mut Window, cx: &mut Context<SessionView>) {
-    cards::sync(ws, window, cx);
+pub(super) fn sync_cards(
+    session_view: &mut SessionView,
+    window: &mut Window,
+    cx: &mut Context<SessionView>,
+) {
+    cards::sync(session_view, window, cx);
 }
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn render(
-    ws: &mut SessionView,
+    session_view: &mut SessionView,
     window: &Window,
     cx: &mut Context<SessionView>,
 ) -> impl IntoElement {
-    keep_current(ws, cx);
-    let t = *tokens(cx);
+    keep_current(session_view, cx);
+    let tokens = *tokens(cx);
     // The reading column: the composer's side, held to the measure and
     // centred; at the right the rows end at the composer's too, or at the
     // rail's gutter where that is further in.
-    let column = ws.column_width(window.viewport_size().width.as_f32());
+    let column = session_view.column_width(window.viewport_size().width.as_f32());
     let side = super::column::column_side(column);
-    let right = side.max(rail::Metrics::at(t.size).gutter());
+    let right = side.max(rail::RailMetrics::at(tokens.size).gutter());
     let measure = (column - side - right).max(0.);
-    ws.transcript.measured_at(t.size, theme::sans(cx), cx);
+    session_view
+        .transcript
+        .measured_at(tokens.size, theme::sans(cx), cx);
     let mono = theme::mono(cx);
-    let running = ws.conversation.running_calls().into_iter().collect();
-    let paint = Paint {
-        t,
+    let running = session_view
+        .conversation
+        .running_calls()
+        .into_iter()
+        .collect();
+    let paint = RowPaint {
+        tokens,
         mono: mono.clone(),
         sans: theme::sans(cx),
-        workspace: ws.folder().to_path_buf(),
+        workspace: session_view.folder().to_path_buf(),
         view: cx.weak_entity(),
-        frame: ws.transcript.frame.clone(),
-        opened: ws.transcript.opened.clone(),
-        notices: Rc::new(ws.notices.clone()),
-        waiting: ws
+        frame: session_view.transcript.frame.clone(),
+        opened: session_view.transcript.opened.clone(),
+        notices: Rc::new(session_view.notices.clone()),
+        waiting: session_view
             .conversation
             .question
             .as_ref()
             .and_then(|asked| asked.call_id.clone()),
-        latest_problem: (!ws.conversation.running())
-            .then(|| cards::problem::latest(&ws.transcript.frame))
+        latest_problem: (!session_view.conversation.running())
+            .then(|| cards::problem::latest(&session_view.transcript.frame))
             .flatten(),
         running,
-        tick: ws.ticker().tick(),
-        linked: ws.transcript.linked.clone(),
-        edits: ws.transcript.edits.clone(),
+        tick: session_view.ticker().tick(),
+        linked: session_view.transcript.linked.clone(),
+        edits: session_view.transcript.edits.clone(),
         highlight: theme::highlight_theme(cx),
         text_style: theme::text_view_style(cx),
-        files_changed: ws.files_changed,
-        pane_shown: ws.pane.shown_key(),
+        files_changed: session_view.files_changed,
+        pane_shown: session_view.pane.shown_key(),
         measure,
-        turn_pictures: ws.conversation.pictures(),
-        pictures: ws.transcript.pictures.clone(),
-        copied: ws.transcript.copied.clone(),
+        turn_pictures: session_view.conversation.pictures(),
+        pictures: session_view.transcript.pictures.clone(),
+        copied: session_view.transcript.copied.clone(),
     };
-    let rows = ws.transcript.rows.clone();
-    let list = ws.transcript.list.clone();
-    let scroller = Scroller::new("transcript-list", list, &t, move |ix, _, cx| {
-        row_view(&paint, ix, &rows[ix], cx)
+    let rows = session_view.transcript.rows.clone();
+    let list = session_view.transcript.list.clone();
+    let scroller = Scroller::new("transcript-list", list, &tokens, move |row_index, _, cx| {
+        row_view(&paint, row_index, &rows[row_index], cx)
     })
-    // The rows carry their own spacing (`plan::Row::gap`); at the right they
+    // The rows carry their own spacing (`plan::PlanRow::gap`); at the right they
     // keep the turn rail's gutter, in every session, so a second turn
     // re-flows nothing.
     .sides(side, right)
     .ends(24., 16.);
     // The turn rail at the list's right edge, where the plane has it.
-    let (seen, spot) = ws.transcript.rail_seen(cx);
-    let recheck = ws.transcript.rail_recheck();
-    let rail = rail::render(ws, seen, spot, Some(recheck), cx);
-    let live = live::area(ws, &t, &mono, cx);
+    let (seen, spot) = session_view.transcript.rail_seen(cx);
+    let recheck = session_view.transcript.rail_recheck();
+    let rail = rail::render(session_view, seen, spot, Some(recheck), cx);
+    let live = live::area(session_view, &tokens, &mono, cx);
     v_flex()
         .id("transcript")
         .test_support()
@@ -629,38 +653,43 @@ pub(super) fn render(
 /// The live area alone (the question card, the line, the queued
 /// messages): what the Trace view keeps under its plane, as the transcript
 /// keeps it under its list.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(super) fn live_area(ws: &SessionView, cx: &mut Context<SessionView>) -> Option<AnyElement> {
-    let t = *tokens(cx);
+pub(super) fn live_area(
+    session_view: &SessionView,
+    cx: &mut Context<SessionView>,
+) -> Option<AnyElement> {
+    let tokens = *tokens(cx);
     let mono = theme::mono(cx);
-    live::area(ws, &t, &mono, cx)
+    live::area(session_view, &tokens, &mono, cx)
 }
 
 /// One row of the list, with the space above it.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn row_view(p: &Paint, ix: usize, row: &Row, cx: &mut App) -> AnyElement {
+fn row_view(paint: &RowPaint, row_index: usize, row: &PlanRow, cx: &mut App) -> AnyElement {
     let element = match row.place {
-        Place::Notice(at) => prose::notice(
+        RowId::Notice(at) => prose::notice(
             Glyph::Notice,
-            &p.t,
-            p.notices.get(at).cloned().unwrap_or_default(),
-            ix,
+            &paint.tokens,
+            paint.notices.get(at).cloned().unwrap_or_default(),
+            row_index,
         ),
-        Place::Saved => prose::notice(
+        RowId::Saved => prose::notice(
             Glyph::Notice,
-            &p.t,
+            &paint.tokens,
             agent::present::UNRECORDED.to_string(),
-            ix,
+            row_index,
         ),
-        Place::Work(at) => {
-            turn::work_row(p, ix, at, &p.frame.turns[at], p.opened.turns.contains(&at))
-        }
-        Place::Block(turn, block) => block_view(p, ix, turn, block, cx),
-        Place::Member(turn, block, member) => {
-            let entry = &p.frame.turns[turn].blocks[block];
+        RowId::Work(at) => turn::work_row(
+            paint,
+            row_index,
+            at,
+            &paint.frame.turns[at],
+            paint.opened.turns.contains(&at),
+        ),
+        RowId::Block(turn, block) => block_view(paint, row_index, turn, block, cx),
+        RowId::Member(turn, block, member) => {
+            let entry = &paint.frame.turns[turn].blocks[block];
             match (&*entry.block, entry.calls.get(member)) {
                 (Block::Steps { steps }, Some(call)) => {
-                    step::step_row(p, ix, call, &steps[member], true)
+                    step::step_row(paint, row_index, call, &steps[member], true)
                 }
                 _ => div().into_any_element(),
             }
@@ -674,7 +703,7 @@ fn row_view(p: &Paint, ix: usize, row: &Row, cx: &mut App) -> AnyElement {
             .pl(px(WORK_INDENT))
             .pt(px(row.gap))
             .border_l(px(1.))
-            .border_color(p.t.line)
+            .border_color(paint.tokens.line)
             .child(element)
             .into_any_element()
     } else {
@@ -688,45 +717,56 @@ const WORK_RULE_AT: f32 = 6.;
 /// How far the rows of an opened work are from the rule.
 const WORK_INDENT: f32 = 16.;
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn block_view(p: &Paint, ix: usize, turn: usize, at: usize, cx: &mut App) -> AnyElement {
-    let block = &*p.frame.turns[turn].blocks[at].block;
+fn block_view(
+    paint: &RowPaint,
+    row_index: usize,
+    turn: usize,
+    at: usize,
+    cx: &mut App,
+) -> AnyElement {
+    let block = &*paint.frame.turns[turn].blocks[at].block;
     match block {
         Block::UserBar { text, verb_len } => {
-            let whole = p.opened.messages.contains(&turn);
-            let pictures = p.turn_pictures.get(turn).map_or(&[][..], Vec::as_slice);
-            turn::user_bubble(p, ix, turn, text, *verb_len, whole, pictures, cx)
+            let whole = paint.opened.messages.contains(&turn);
+            let pictures = paint.turn_pictures.get(turn).map_or(&[][..], Vec::as_slice);
+            turn::user_bubble(paint, row_index, turn, text, *verb_len, whole, pictures, cx)
         }
         Block::Thinking { text, elapsed_ms } => {
-            step::thought_row(p, ix, turn, at, text, *elapsed_ms)
+            step::thought_row(paint, row_index, turn, at, text, *elapsed_ms)
         }
-        Block::Text { .. } => match p.linked.get(&(turn, at)) {
-            Some((_, linked)) => prose::answer(p, ix, turn, at, linked),
+        Block::Text { .. } => match paint.linked.get(&(turn, at)) {
+            Some((_, linked)) => prose::answer(paint, row_index, turn, at, linked),
             None => div().into_any_element(),
         },
-        Block::ToolCall { .. } => match p.frame.turns[turn].blocks[at].calls.first() {
-            Some(call) => step::step_row(p, ix, call, block, false),
+        Block::ToolCall { .. } => match paint.frame.turns[turn].blocks[at].calls.first() {
+            Some(call) => step::step_row(paint, row_index, call, block, false),
             None => div().into_any_element(),
         },
-        Block::Steps { steps } => step::fold_row(p, ix, turn, at, steps),
+        Block::Steps { steps } => step::fold_row(paint, row_index, turn, at, steps),
         // A rejected draft is a step of the pane too: a click opens it there.
         Block::RejectedDraft { .. } => div()
-            .id(("draft", ix))
+            .id(("draft", row_index))
             .test_support()
             .aria_label("Open the rejected draft")
             .cursor_pointer()
-            .on_click(p.open_step(StepKey::Block(turn, at)))
+            .on_click(paint.open_step(StepKey::Block(turn, at)))
             .child(
-                prose::aside(p, ix, block, turn + 1 == p.frame.turns.len(), false)
-                    .unwrap_or_else(|| div().into_any_element()),
+                prose::aside(
+                    paint,
+                    row_index,
+                    block,
+                    turn + 1 == paint.frame.turns.len(),
+                    false,
+                )
+                .unwrap_or_else(|| div().into_any_element()),
             )
             .into_any_element(),
         other => prose::aside(
-            p,
-            ix,
+            paint,
+            row_index,
             other,
-            turn + 1 == p.frame.turns.len(),
-            p.latest_problem == Some((turn, at)),
+            turn + 1 == paint.frame.turns.len(),
+            paint.latest_problem == Some((turn, at)),
         )
         .unwrap_or_else(|| div().into_any_element()),
     }

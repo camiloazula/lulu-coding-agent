@@ -79,7 +79,7 @@ fn the_lines_shown_are_said_as_a_sentence_says_them() {
 
 #[test]
 fn the_journal_gives_the_reads_and_the_writes_and_where_the_rest_looked() {
-    let ws = Path::new("/ws");
+    let workspace = Path::new("/ws");
     let event = |tool: &str, status: &str| {
         let mut event = HistoryEvent::new("s", "r", 1, HistoryKind::ToolCompleted);
         event.tool = Some(tool.to_string());
@@ -107,7 +107,7 @@ fn the_journal_gives_the_reads_and_the_writes_and_where_the_rest_looked() {
         write,
         search,
     ];
-    let shown = Shown::from_journal(Some(&journal(events)), ws);
+    let shown = Shown::from_journal(Some(&journal(events)), workspace);
     assert!(shown.covers("/ws/src/source.rs", 200, 270));
     assert!(!shown.covers("/ws/src/source.rs", 400, 420));
     assert!(shown.covers("/ws/src/head.rs", 440, 500));
@@ -128,14 +128,14 @@ fn the_journal_gives_the_reads_and_the_writes_and_where_the_rest_looked() {
     // A journal that could not be read, or may have lost its oldest
     // lines, may have held anything: it counts its lines, not the events
     // it could read.
-    assert!(Shown::from_journal(None, ws).may_have_shown_before("/ws/a.rs"));
+    assert!(Shown::from_journal(None, workspace).may_have_shown_before("/ws/a.rs"));
     let few = |lines| Journal {
         events: vec![read("src/source.rs", "ok", &[(1, 1)])],
         lines,
     };
-    let full = Shown::from_journal(Some(&few(JOURNAL_KEEP_LINES)), ws);
+    let full = Shown::from_journal(Some(&few(JOURNAL_KEEP_LINES)), workspace);
     assert!(full.may_have_shown_before("/ws/a.rs"));
-    let short = Shown::from_journal(Some(&few(JOURNAL_KEEP_LINES - 1)), ws);
+    let short = Shown::from_journal(Some(&few(JOURNAL_KEEP_LINES - 1)), workspace);
     assert!(!short.may_have_shown_before("/ws/a.rs"));
 }
 

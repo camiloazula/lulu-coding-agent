@@ -1,4 +1,3 @@
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -63,7 +62,10 @@ fn write_manifest(workspace: &Path, lines: &[String]) {
     std::fs::write(workspace.join(&layout.manifest), lines.join("\n")).unwrap();
 }
 
-async fn run_before_request(cap: &MemoryCapability, ctx: &CapabilityContext) -> Vec<Message> {
+async fn run_before_request(
+    capability: &MemoryCapability,
+    ctx: &CapabilityContext,
+) -> Vec<Message> {
     let mut messages = vec![Message::user("question")];
     let mut system_suffix = String::new();
     let mut tool_defs = Vec::new();
@@ -72,15 +74,19 @@ async fn run_before_request(cap: &MemoryCapability, ctx: &CapabilityContext) -> 
         system_suffix: &mut system_suffix,
         tool_defs: &mut tool_defs,
     };
-    cap.before_request(ctx, &mut edit).await;
+    capability.before_request(ctx, &mut edit).await;
     messages
 }
 
-fn session_ctx(cap: &MemoryCapability, workspace: &Path, session_id: &str) -> CapabilityContext {
+fn session_ctx(
+    capability: &MemoryCapability,
+    workspace: &Path,
+    session_id: &str,
+) -> CapabilityContext {
     let mut ctx = CapabilityContext::detached();
     ctx.session.id = Arc::from(session_id);
     ctx.session.workspace_dirs = Arc::from([workspace.to_path_buf()]);
-    ctx.session.memory = Some(cap.handle());
+    ctx.session.memory = Some(capability.session_memory());
     ctx.model.limits = model::ModelLimits::with_window(100_000, model::LimitSource::Engine);
     ctx
 }

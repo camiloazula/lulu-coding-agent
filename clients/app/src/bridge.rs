@@ -42,8 +42,8 @@ pub struct Bridge {
 }
 
 impl std::fmt::Debug for Bridge {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("Bridge")
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("Bridge")
     }
 }
 
@@ -65,30 +65,33 @@ impl Bridge {
         self.runtime.enter()
     }
 
-    /// Run `fut` on the tokio runtime; the returned future resolves on
-    /// whichever executor awaits it. A panic in `fut` is caught, logged and
+    /// Run `future` on the tokio runtime; the returned future resolves on
+    /// whichever executor awaits it. A panic in `future` is caught, logged and
     /// handed back as [`Failed::Panicked`] with its message.
-    pub fn run<F>(&self, fut: F) -> impl Future<Output = Result<F::Output, Failed>> + Send + 'static
+    pub fn run<F>(
+        &self,
+        future: F,
+    ) -> impl Future<Output = Result<F::Output, Failed>> + Send + 'static
     where
         F: Future + Send + 'static,
         F::Output: Send + 'static,
     {
         let (tx, mut rx) = channel();
         self.runtime.spawn(async move {
-            let _ = tx.send(caught(fut).await);
+            let _ = tx.send(caught(future).await);
         });
         async move { rx.next().await.unwrap_or(Err(Failed::Stopped)) }
     }
 
-    /// Run `fut` on the runtime and wait for it on this thread, for at most
+    /// Run `future` on the runtime and wait for it on this thread, for at most
     /// `limit`. For the few calls that must finish before the app goes on or
     /// goes away (the boot, the shutdown).
-    pub fn block_on_for<F>(&self, limit: Duration, fut: F) -> Result<F::Output, Failed>
+    pub fn block_on_for<F>(&self, limit: Duration, future: F) -> Result<F::Output, Failed>
     where
         F: Future + Send + 'static,
         F::Output: Send + 'static,
     {
-        let handle = self.runtime.spawn(caught(fut));
+        let handle = self.runtime.spawn(caught(future));
         match self
             .runtime
             .block_on(async { tokio::time::timeout(limit, handle).await })
@@ -295,20 +298,20 @@ pub enum Failed {
 }
 
 impl std::fmt::Display for Failed {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Panicked(message) => write!(f, "it panicked: {message}"),
-            Self::Stopped => f.write_str("the agent's runtime stopped"),
-            Self::TimedOut => f.write_str("it did not finish in time"),
+            Self::Panicked(message) => write!(formatter, "it panicked: {message}"),
+            Self::Stopped => formatter.write_str("the agent's runtime stopped"),
+            Self::TimedOut => formatter.write_str("it did not finish in time"),
         }
     }
 }
 
-/// `fut` with its panic caught (marked as handled, `agent::panics`) and
+/// `future` with its panic caught (marked as handled, `agent::panics`) and
 /// logged, so a window started from Finder, which has no stderr, still
 /// keeps the message.
-async fn caught<F: Future>(fut: F) -> Result<F::Output, Failed> {
-    agent::panics::catch_async(fut).await.map_err(|payload| {
+async fn caught<F: Future>(future: F) -> Result<F::Output, Failed> {
+    agent::panics::catch_async(future).await.map_err(|payload| {
         let message = panic_message(payload.as_ref());
         tracing::error!(panic = %message, "a task on the agent's runtime panicked");
         Failed::Panicked(message)

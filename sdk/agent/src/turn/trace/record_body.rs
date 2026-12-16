@@ -13,7 +13,7 @@ use serde_json::Value;
 use super::record::{AsideLog, ChangeLog, TraceLog};
 use super::saved::{spill_of, RecordWriter};
 use super::Unplaced;
-use crate::sent::Version;
+use crate::conversation::sent::Version;
 use crate::turn::{Block, Failure, Progress, ToolStatus, Transcript};
 use crate::{present, TurnIncomplete};
 
@@ -66,7 +66,7 @@ pub(super) struct RunRef {
 /// The last lines of a text the record kept the first lines of, when the
 /// two do not meet: `skipped` bytes lie between them.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub(super) struct Tail {
+pub(super) struct BodyTail {
     text: String,
     skipped: usize,
 }
@@ -131,20 +131,20 @@ pub(super) enum BlockRec {
         text: String,
         cut: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        tail: Option<Tail>,
+        tail: Option<BodyTail>,
     },
     Thinking {
         text: String,
         cut: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        tail: Option<Tail>,
+        tail: Option<BodyTail>,
         elapsed_ms: Option<u64>,
     },
     Draft {
         text: String,
         cut: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        tail: Option<Tail>,
+        tail: Option<BodyTail>,
         capability: String,
         reason: String,
         continues: bool,
@@ -397,7 +397,7 @@ fn last_lines(text: &str) -> &str {
 /// A text as the record keeps it: its first lines and whether it was cut,
 /// and, where `with_tail` and it was, its last lines (redacted before the
 /// cut, as [`head`] is). A text the two ends cover whole is kept whole.
-pub(super) fn ends(text: &str, with_tail: bool) -> (String, bool, Option<Tail>) {
+pub(super) fn ends(text: &str, with_tail: bool) -> (String, bool, Option<BodyTail>) {
     if !with_tail {
         let (first, cut) = head(text);
         return (first, cut, None);
@@ -417,7 +417,7 @@ pub(super) fn ends(text: &str, with_tail: bool) -> (String, bool, Option<Tail>) 
     (
         first,
         true,
-        Some(Tail {
+        Some(BodyTail {
             text: last.to_string(),
             skipped,
         }),
@@ -426,7 +426,7 @@ pub(super) fn ends(text: &str, with_tail: bool) -> (String, bool, Option<Tail>) 
 
 /// The text a record's ends make when read back: the first lines, a line
 /// saying how much lies between, and the last lines.
-pub(super) fn joined(head: String, tail: Option<Tail>) -> String {
+pub(super) fn joined(head: String, tail: Option<BodyTail>) -> String {
     match tail {
         Some(tail) => format!(
             "{}\n\n{}\n\n{}",

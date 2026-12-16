@@ -14,17 +14,16 @@ use gpui_kit::{
 use super::shell::Shell;
 use super::transcript::pill;
 use crate::icons::Glyph;
-use crate::notify::{Action, Kind, Notice};
-use crate::theme::{tokens, Slot, Tokens, Type as _};
+use crate::notify::{Action, NoticeReason, Notification};
+use crate::theme::{tokens, TextRole, Tokens, Type as _};
 
 /// The card's width.
 const WIDTH: f32 = 380.;
 
 /// The cards of the sessions that are not in front, newest at the bottom.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn render(shell: &Shell, cx: &mut Context<Shell>) -> Option<impl IntoElement> {
-    let t = *tokens(cx);
-    let notices: Vec<Notice> = shell
+    let tokens = *tokens(cx);
+    let notices: Vec<Notification> = shell
         .announcements()
         .toasts()
         .iter()
@@ -42,15 +41,14 @@ pub(super) fn render(shell: &Shell, cx: &mut Context<Shell>) -> Option<impl Into
             .right(px(20.))
             .w(px(WIDTH))
             .gap(px(10.))
-            .children(notices.into_iter().map(|notice| card(notice, &t, cx))),
+            .children(notices.into_iter().map(|notice| card(notice, &tokens, cx))),
     )
 }
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn card(notice: Notice, t: &Tokens, cx: &mut Context<Shell>) -> impl IntoElement {
-    let asks = matches!(notice.kind, Kind::Question { .. });
+fn card(notice: Notification, tokens: &Tokens, cx: &mut Context<Shell>) -> impl IntoElement {
+    let asks = matches!(notice.kind, NoticeReason::Question { .. });
     let glyph = if asks { Glyph::Waiting } else { Glyph::Done };
-    let paint = glyph.paint(t);
+    let paint = glyph.paint(tokens);
     let (session, kind) = (notice.session, notice.kind);
     let shell = cx.entity();
     let buttons = notice.actions().into_iter().map(|action| {
@@ -59,7 +57,7 @@ fn card(notice: Notice, t: &Tokens, cx: &mut Context<Shell>) -> impl IntoElement
             SharedString::from(format!("announce-{session}-{}", action.id())),
             action.label(),
             action == Action::AllowOnce,
-            t,
+            tokens,
             move |_, window, app| {
                 shell.update(app, |shell, cx| {
                     shell.respond(session, kind, action, window, cx);
@@ -82,10 +80,10 @@ fn card(notice: Notice, t: &Tokens, cx: &mut Context<Shell>) -> impl IntoElement
         .py(px(12.))
         .rounded(px(10.))
         .border_1()
-        .border_color(if asks { t.warn } else { t.line })
-        .bg(t.surface)
+        .border_color(if asks { tokens.warn } else { tokens.line })
+        .bg(tokens.surface)
         .shadow(vec![BoxShadow {
-            color: t.shadow,
+            color: tokens.shadow,
             offset: point(px(0.), px(16.)),
             blur_radius: px(40.),
             spread_radius: px(0.),
@@ -95,10 +93,10 @@ fn card(notice: Notice, t: &Tokens, cx: &mut Context<Shell>) -> impl IntoElement
             h_flex()
                 .gap(px(8.))
                 .items_center()
-                .slot(Slot::Ui, t)
+                .slot(TextRole::Ui, tokens)
                 .strong()
                 .text_color(paint)
-                .child(glyph.icon(t))
+                .child(glyph.icon(tokens))
                 .child(
                     div()
                         .min_w_0()
@@ -108,8 +106,8 @@ fn card(notice: Notice, t: &Tokens, cx: &mut Context<Shell>) -> impl IntoElement
         )
         .child(
             div()
-                .slot(Slot::Ui, t)
-                .text_color(t.muted)
+                .slot(TextRole::Ui, tokens)
+                .text_color(tokens.muted)
                 .child(SharedString::from(notice.body)),
         )
         .child(h_flex().gap(px(8.)).children(buttons))

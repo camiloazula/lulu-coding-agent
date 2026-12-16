@@ -41,16 +41,16 @@ async fn a_compaction_in_the_turn_reaches_the_editor_as_its_notice() {
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
-            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            let session_id = initialize_and_open(&cx, &harness.dir.0).await?;
             cx.send_request(PromptRequest::new(
-                sid.clone(),
+                session_id.clone(),
                 vec![ContentBlock::Text(TextContent::new("/compact"))],
             ))
             .block_task()
             .await?;
             let response = cx
                 .send_request(PromptRequest::new(
-                    sid,
+                    session_id,
                     vec![ContentBlock::Text(TextContent::new("answer, then compact"))],
                 ))
                 .block_task()
@@ -78,10 +78,10 @@ async fn a_compaction_inside_the_turn_reaches_the_editor_as_its_notice() {
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
-            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            let session_id = initialize_and_open(&cx, &harness.dir.0).await?;
             let response = cx
                 .send_request(PromptRequest::new(
-                    sid,
+                    session_id,
                     vec![ContentBlock::Text(TextContent::new("compact, then answer"))],
                 ))
                 .block_task()
@@ -122,10 +122,10 @@ async fn a_gone_agent_reads_as_its_problem() {
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
-            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            let session_id = initialize_and_open(&cx, &harness.dir.0).await?;
             let response = cx
                 .send_request(PromptRequest::new(
-                    sid,
+                    session_id,
                     vec![ContentBlock::Text(TextContent::new("stop the agent"))],
                 ))
                 .block_task()
@@ -157,10 +157,10 @@ async fn a_gone_agent_sends_nothing_it_held_back() {
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
-            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            let session_id = initialize_and_open(&cx, &harness.dir.0).await?;
             let _ = cx
                 .send_request(PromptRequest::new(
-                    sid,
+                    session_id,
                     vec![ContentBlock::Text(TextContent::new(
                         "stop the agent with text held",
                     ))],

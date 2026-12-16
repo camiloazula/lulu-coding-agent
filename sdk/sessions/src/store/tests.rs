@@ -1,4 +1,3 @@
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 
 fn lines(dir: &Path, id: &str) -> Vec<serde_json::Value> {
@@ -57,7 +56,7 @@ async fn saved_store(ids: &[&str]) -> (tempfile::TempDir, SessionStore) {
 }
 
 fn ids(metas: Vec<SessionMeta>) -> Vec<String> {
-    metas.into_iter().map(|m| m.id).collect()
+    metas.into_iter().map(|meta| meta.id).collect()
 }
 
 fn append_line(dir: &Path, id: &str, line: &str) {

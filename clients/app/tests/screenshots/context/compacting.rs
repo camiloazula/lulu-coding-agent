@@ -71,7 +71,7 @@ pub(crate) fn the_card_opens_the_context_page(mut cx: HeadlessAppContext) {
     let sheet = cx
         .update(|cx| settings::current(cx))
         .expect("it opened Settings");
-    cx.update(|cx| assert_eq!(sheet.read(cx).section(), Section::Context));
+    cx.update(|cx| assert_eq!(sheet.read(cx).section(), NavSection::Context));
 }
 
 /// With a session in front the page reads the agent's report: the card's

@@ -1,5 +1,5 @@
 //! Keyboard-action dispatch for the run loop, extracted from `mod.rs`.
-//! `run_loop` decodes a key into a [`KeyAction`] (via `keys::handle_key`)
+//! `run_loop` decodes a key into a [`KeyAction`] (via `keys::press_key`)
 //! and hands it here; the only control-flow signal back is
 //! [`ControlFlow::Break`] on quit.
 
@@ -15,12 +15,12 @@ use tokio::sync::mpsc;
 
 use crate::app::{App, PendingAgentReplyKind, PendingMsg};
 use crate::panels::PanelAction;
-use crate::runtime::terminal::Terminal;
+use crate::runtime::terminal::InlineTerminal;
 use crate::slash::{error_msg, outcome, sys_msg, SlashAction};
 
-use super::keys::KeyAction;
+use super::key_events::KeyAction;
 use super::pending_reply::{self, PendingReplySender};
-use super::submit::{handle_submit, is_local_submission};
+use super::submit::{is_local_submission, submit_input};
 
 /// Dispatch one decoded keyboard action. Returns [`ControlFlow::Break`] to
 /// tell the run loop to exit (quit); [`ControlFlow::Continue`] otherwise.
@@ -31,7 +31,7 @@ pub(crate) async fn dispatch_key_action(
     local_tx: &mpsc::UnboundedSender<Ended>,
     notice_tx: &mpsc::UnboundedSender<OperationResult>,
     pending_tx: &PendingReplySender,
-    terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
+    terminal: &mut InlineTerminal<CrosstermBackend<io::Stdout>>,
     action: KeyAction,
 ) -> Result<ControlFlow<()>> {
     match action {
@@ -102,7 +102,7 @@ pub(crate) async fn dispatch_key_action(
                     ),
                 ),
                 SubmitRoute::Run => {
-                    match handle_submit(app, op_tx, local_tx, pending_tx, text, images).await {
+                    match submit_input(app, op_tx, local_tx, pending_tx, text, images).await {
                         SlashAction::Continue => {}
                         SlashAction::ClearScreen => {
                             terminal.clear_and_anchor_top()?;
@@ -121,20 +121,20 @@ pub(crate) async fn dispatch_key_action(
         }
         KeyAction::ClearScreen => {
             // Full screen wipe + viewport reset to (0,0). Done
-            // here (not inside handle_key) because keys.rs has
+            // here (not inside press_key) because keys.rs has
             // no terminal handle. resize_viewport at the bottom
             // of the loop will re-grow the chrome from the
             // freshly-anchored top.
             terminal.clear_and_anchor_top()?;
         }
         KeyAction::OpenPalette => {
-            crate::slash::session::open_palette(app).await;
+            crate::slash::session_commands::open_palette(app).await;
         }
         KeyAction::CopyStep(text) => {
             // Scrubbed as `/copy` scrubs: the view drew no control
             // character, and the clipboard gets none.
             let text = crate::sanitize::sanitize_text(&text).into_owned();
-            let notice = match crate::slash::session::copy_to_clipboard(&text) {
+            let notice = match crate::slash::session_commands::copy_to_clipboard(&text) {
                 Ok(()) => (format!("Copied {} characters", text.chars().count()), false),
                 Err(error) => (format!("Copy failed: {error}"), true),
             };
@@ -151,16 +151,16 @@ pub(crate) async fn dispatch_key_action(
             }
         }
         KeyAction::Confirm(crate::app::question::Confirmed::DeleteSession(session_id)) => {
-            crate::slash::session::delete_session(app, op_tx, &session_id).await;
+            crate::slash::session_commands::delete_session(app, op_tx, &session_id).await;
         }
         KeyAction::Confirm(crate::app::question::Confirmed::RemoveWorktree { workspace, name }) => {
-            crate::slash::session::remove_worktree(app, workspace, name).await;
+            crate::slash::session_commands::remove_worktree(app, workspace, name).await;
         }
         KeyAction::Confirm(crate::app::question::Confirmed::RemoveSkill(removal)) => {
-            crate::slash::skills::remove(app, op_tx, pending_tx, &removal).await;
+            crate::slash::skills_command::remove(app, op_tx, pending_tx, &removal).await;
         }
         KeyAction::Confirm(crate::app::question::Confirmed::RemovePlugin(removal)) => {
-            crate::slash::plugins::remove(app, op_tx, pending_tx, &removal).await;
+            crate::slash::plugins_command::remove(app, op_tx, pending_tx, &removal).await;
         }
         KeyAction::None => {}
     }
@@ -236,7 +236,7 @@ pub(super) async fn dispatch_panel_action(
         | PanelAction::OpenSettings { .. }
         | PanelAction::CompleteInput(_) => {}
         PanelAction::DeleteSession(session_id) => {
-            crate::slash::session::delete_session(app, op_tx, &session_id).await;
+            crate::slash::session_commands::delete_session(app, op_tx, &session_id).await;
         }
         PanelAction::LoadSession(session_id) => {
             // Close the panel, then dispatch the load as a pending reply. The
@@ -269,7 +269,7 @@ pub(super) async fn dispatch_panel_action(
         PanelAction::SetProfile { profile } => {
             // Picking a profile in the panel IS `/profile <profile>`.
             app.panel = crate::panels::ActivePanel::None;
-            crate::slash::profile::set_profile(app, op_tx, profile).await;
+            crate::slash::profile_command::set_profile(app, op_tx, profile).await;
         }
         PanelAction::ReloadConfig => {
             // The panel just persisted a config change (api_key,

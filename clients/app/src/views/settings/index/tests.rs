@@ -4,12 +4,12 @@ use super::*;
 
 #[test]
 fn every_section_has_a_headline_row_the_palette_lists() {
-    let headlines: Vec<Section> = statics("~/.lulu")
+    let headlines: Vec<NavSection> = statics("~/.lulu")
         .into_iter()
         .filter(|setting| setting.listed.is_some())
         .map(|setting| setting.section)
         .collect();
-    assert_eq!(headlines, Section::ALL, "one for each section, in order");
+    assert_eq!(headlines, NavSection::ALL, "one for each section, in order");
 }
 
 #[test]
@@ -17,7 +17,7 @@ fn a_row_with_a_text_box_names_a_key_the_pages_use() {
     let keys: Vec<String> = statics("~/.lulu")
         .into_iter()
         .filter_map(|setting| match setting.show.place {
-            Place::Row(spot) => spot.field,
+            SettingsTarget::Row(spot) => spot.field,
             _ => None,
         })
         .collect();
@@ -28,11 +28,11 @@ fn a_row_with_a_text_box_names_a_key_the_pages_use() {
     assert!(keys.contains(&"i.mcp.primary".to_string()));
 }
 
-fn rows_named(all: &[Setting], name: &str) -> Vec<Spot> {
+fn rows_named(all: &[Setting], name: &str) -> Vec<PageRow> {
     all.iter()
         .filter(|setting| setting.name == name)
         .filter_map(|setting| match &setting.show.place {
-            Place::Row(spot) => Some(spot.clone()),
+            SettingsTarget::Row(spot) => Some(spot.clone()),
             _ => None,
         })
         .collect()
@@ -75,10 +75,10 @@ fn a_servers_field_is_listed_only_for_a_transport_the_config_holds() {
         &stdio,
         &stdio,
         None,
-        &skills::Found::default(),
-        &plugins::Found::default(),
+        &skills::FoundSkills::default(),
+        &plugins::FoundPlugins::default(),
         "~/.lulu",
-        Front::default(),
+        FrontSession::default(),
     );
     assert!(
         rows_named(&all, "Headers").is_empty(),
@@ -102,10 +102,10 @@ fn a_servers_field_is_listed_only_for_a_transport_the_config_holds() {
         &both,
         &both,
         None,
-        &skills::Found::default(),
-        &plugins::Found::default(),
+        &skills::FoundSkills::default(),
+        &plugins::FoundPlugins::default(),
         "~/.lulu",
-        Front::default(),
+        FrontSession::default(),
     );
     let headers = rows_named(&all, "Headers");
     assert_eq!(headers.len(), 1);
@@ -121,10 +121,10 @@ fn a_servers_field_is_listed_only_for_a_transport_the_config_holds() {
         &none,
         &none,
         None,
-        &skills::Found::default(),
-        &plugins::Found::default(),
+        &skills::FoundSkills::default(),
+        &plugins::FoundPlugins::default(),
         "~/.lulu",
-        Front::default(),
+        FrontSession::default(),
     );
     assert!(
         rows_named(&all, "Env").is_empty()
@@ -142,10 +142,10 @@ fn a_providers_rows_are_listed_only_where_a_form_draws_them() {
             &none,
             &none,
             None,
-            &skills::Found::default(),
-            &plugins::Found::default(),
+            &skills::FoundSkills::default(),
+            &plugins::FoundPlugins::default(),
             "~/.lulu",
-            Front::default(),
+            FrontSession::default(),
         ),
         "API key"
     )
@@ -159,10 +159,10 @@ fn a_providers_rows_are_listed_only_where_a_form_draws_them() {
         &config,
         &config,
         None,
-        &skills::Found::default(),
-        &plugins::Found::default(),
+        &skills::FoundSkills::default(),
+        &plugins::FoundPlugins::default(),
         "~/.lulu",
-        Front::default(),
+        FrontSession::default(),
     );
     assert_eq!(rows_named(&all, "API key").len(), 1);
     assert!(
@@ -177,10 +177,10 @@ fn a_providers_rows_are_listed_only_where_a_form_draws_them() {
         &config,
         &config,
         None,
-        &skills::Found::default(),
-        &plugins::Found::default(),
+        &skills::FoundSkills::default(),
+        &plugins::FoundPlugins::default(),
         "~/.lulu",
-        Front::default(),
+        FrontSession::default(),
     );
     let strict = rows_named(&all, "Strict tool calls");
     assert_eq!(strict.len(), 1);
@@ -199,10 +199,10 @@ fn a_new_providers_draft_leaves_out_what_would_replace_it_or_it_does_not_draw() 
             &config,
             &config,
             None,
-            &skills::Found::default(),
-            &plugins::Found::default(),
+            &skills::FoundSkills::default(),
+            &plugins::FoundPlugins::default(),
             "~/.lulu",
-            Front::default(),
+            FrontSession::default(),
         );
         over_draft(&mut all, openai);
         all
@@ -211,7 +211,7 @@ fn a_new_providers_draft_leaves_out_what_would_replace_it_or_it_does_not_draw() 
         let all = held(openai);
         assert!(
             all.iter()
-                .all(|setting| !matches!(setting.show.place, Place::Provider(_))),
+                .all(|setting| !matches!(setting.show.place, SettingsTarget::Provider(_))),
             "a provider's own row would replace the draft"
         );
         assert_eq!(rows_named(&all, "API key").len(), 1, "the draft draws it");
@@ -227,10 +227,10 @@ fn the_effort_groups_are_listed_only_for_a_model_that_has_them() {
         &none,
         &none,
         None,
-        &skills::Found::default(),
-        &plugins::Found::default(),
+        &skills::FoundSkills::default(),
+        &plugins::FoundPlugins::default(),
         "~/.lulu",
-        Front::default(),
+        FrontSession::default(),
     );
     assert!(rows_named(&all, THINKING_GROUP).is_empty());
     assert!(rows_named(&all, EFFORT_GROUP).is_empty());
@@ -242,18 +242,18 @@ fn the_effort_groups_are_listed_only_for_a_model_that_has_them() {
 
 #[test]
 fn the_context_pages_rows_are_listed_only_where_they_are_drawn() {
-    let found = |config: &Config, front: Front| {
+    let found = |cfg: &Config, front: FrontSession| {
         settings(
-            config,
-            config,
+            cfg,
+            cfg,
             None,
-            &skills::Found::default(),
-            &plugins::Found::default(),
+            &skills::FoundSkills::default(),
+            &plugins::FoundPlugins::default(),
             "~/.lulu",
             front,
         )
     };
-    let in_front = |model| Front {
+    let in_front = |model| FrontSession {
         session: true,
         model,
     };
@@ -274,7 +274,7 @@ fn the_context_pages_rows_are_listed_only_where_they_are_drawn() {
         model: Some("local:m".parse().unwrap()),
         ..Config::default()
     };
-    let all = found(&config, Front::default());
+    let all = found(&config, FrontSession::default());
     for name in limits {
         assert_eq!(rows_named(&all, name).len(), 1, "{name}");
     }
@@ -328,7 +328,7 @@ fn the_skills_pages_add_folder_row_and_folder_rows_are_listed() {
     use capability_skills::Folder;
 
     let none = Config::default();
-    let found = skills::Found {
+    let found = skills::FoundSkills {
         folders: vec![
             FolderRow {
                 label: "~/.lulu/skills".to_string(),
@@ -347,16 +347,16 @@ fn the_skills_pages_add_folder_row_and_folder_rows_are_listed() {
                 key: Some("~/shared".to_string()),
             },
         ],
-        ..skills::Found::default()
+        ..skills::FoundSkills::default()
     };
     let all = settings(
         &none,
         &none,
         None,
         &found,
-        &plugins::Found::default(),
+        &plugins::FoundPlugins::default(),
         "~/.lulu",
-        Front::default(),
+        FrontSession::default(),
     );
     let add = rows_named(&all, skills::ADD_FOLDER_LABEL);
     assert_eq!(add.len(), 1);

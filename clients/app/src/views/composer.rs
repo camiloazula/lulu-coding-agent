@@ -8,7 +8,7 @@
 //! `enter` sends, or queues while a turn runs; `⇧enter` is a new line; `↑`
 //! and `↓` walk what was sent; an image or a file dropped or pasted is
 //! attached, and a long paste becomes an attachment with its size, both
-//! reaching the model as the TUI's chips do ([`crate::composer::Held`]).
+//! reaching the model as the TUI's chips do ([`crate::composer_draft::ComposerHeld`]).
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use agent::capabilities_core::RecoverPoisonedLock;
 use agent::config::Profile;
 use agent::model_ops::ModelList;
-use agent::present::Frontend;
+use agent::present::ActionWords;
 use agent::typed::{Look, QUEUE_CAP};
 use agent::AgentOp;
 use capability_permission::{Mode, PermissionConfigExt as _};
@@ -40,13 +40,13 @@ use super::add_menu::Submenu;
 use super::column::{self, COLUMN_MARGIN};
 use super::outbox::Outbox;
 use super::{popover, settings, tray, Link, SessionView};
-use crate::composer::{self, Attached, Carried, Held, HeldPaste, Submission};
+use crate::composer_draft::{self, Attached, Carried, ComposerHeld, HeldPaste, Submission};
 use crate::icons::{self, Chrome};
 use crate::keymap::COMPOSER;
 use crate::pictures::Picture;
-use crate::popover::{Answer, Sheet};
-use crate::popovers;
-use crate::theme::{sans, tokens, Slot, TextSize, Tokens, Type as _, STRONG};
+use crate::popover_rows::{Answer, PopoverSheet};
+use crate::theme::{sans, tokens, TextRole, TextSize, Tokens, Type as _, STRONG};
+use crate::tray_popovers;
 
 /// The reservation of the window's session id, shared by whoever needs it first.
 pub(super) type Reserved =
@@ -61,13 +61,13 @@ const POLL: Duration = Duration::from_millis(150);
 
 /// The composer's text: Inter in the `Body` slot, so a row is its line.
 fn row(size: TextSize) -> f32 {
-    Slot::Body.line_at(size)
+    TextRole::Body.line_at(size)
 }
 
 /// One character of it, for estimating where a long line wraps: 7.5 px at the
 /// default size, in proportion to the text above and below it.
 fn char_width(size: TextSize) -> f32 {
-    7.5 * Slot::Body.size_at(size) / Slot::Body.size_at(TextSize::DEFAULT)
+    7.5 * TextRole::Body.size_at(size) / TextRole::Body.size_at(TextSize::DEFAULT)
 }
 /// The text's room beside the box's padding, the `+` and the send button; the
 /// column's width (`SessionView::column_width`) is the window less the sidebar and
@@ -86,7 +86,7 @@ pub(super) type FactBounds = std::rc::Rc<
 
 /// The facts of the tray that open a popover.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Which {
+pub enum TrayFact {
     Mode,
     /// The provider whose models the model menu lists.
     Provider,
@@ -106,9 +106,9 @@ pub enum Which {
 }
 
 /// A popover that is open.
-pub(super) struct Open {
-    pub(super) which: Which,
-    pub(super) sheet: Sheet,
+pub(super) struct OpenPopover {
+    pub(super) which: TrayFact,
+    pub(super) sheet: PopoverSheet,
     /// The model lists the Model popover reads, fetched live; dropping them
     /// ends the fetches.
     lists: Vec<ModelList>,
@@ -197,14 +197,14 @@ impl TrayWords {
 pub(super) struct Composer {
     pub(super) editor: Entity<EditorState>,
     decorations: TextDecorationCollection,
-    held: Held,
-    pub(super) open: Option<Open>,
+    held: ComposerHeld,
+    pub(super) open: Option<OpenPopover>,
     /// Where each tray fact was drawn, by its id: a fixed-choice popover
     /// (mode, effort, profile) hangs from its fact as a menu.
     pub(super) fact_bounds: FactBounds,
     /// The fact a press outside the menu landed on as it closed the menu:
     /// that press's click does not open the menu again at once.
-    pub(super) shut_by_press: Option<Which>,
+    pub(super) shut_by_press: Option<TrayFact>,
     /// The meter's card (`views::meter`).
     pub(super) meter: MeterCard,
     /// The platform's file chooser is up for the Add menu, and what for.
@@ -216,7 +216,7 @@ pub(super) struct Composer {
     pub(super) files_scroll: super::composer_list::Scroll,
     /// The `/` list, while the text is a command word being typed
     /// ([`super::slash_menu`]).
-    pub(super) slash: Option<super::slash_menu::Menu>,
+    pub(super) slash: Option<super::slash_menu::SlashMenu>,
     /// The text as of the last change, to tell what an edit changed.
     pub(super) before: String,
     /// Words the tray shows for a moment.
@@ -250,17 +250,17 @@ impl Composer {
         let events = cx.subscribe_in(
             &editor,
             window,
-            |ws, _, event: &InputEvent, _, cx| match event {
+            |session_view, _, event: &InputEvent, _, cx| match event {
                 InputEvent::Change => {
-                    let text = ws.composer.text(cx);
-                    let before = std::mem::replace(&mut ws.composer.before, text);
-                    ws.welcome.count_edit();
-                    ws.edited(cx);
-                    ws.files_follow(cx);
-                    ws.slash_after_edit(&before, cx);
+                    let text = session_view.composer.text(cx);
+                    let before = std::mem::replace(&mut session_view.composer.before, text);
+                    session_view.welcome.count_edit();
+                    session_view.edited(cx);
+                    session_view.files_follow(cx);
+                    session_view.slash_after_edit(&before, cx);
                 }
                 // The keyboard went back to the text: a popover is closed.
-                InputEvent::Focus => ws.close_popover_keeping_focus(cx),
+                InputEvent::Focus => session_view.close_popover_keeping_focus(cx),
                 _ => {}
             },
         );
@@ -268,7 +268,7 @@ impl Composer {
         Self {
             editor,
             decorations,
-            held: Held::default(),
+            held: ComposerHeld::default(),
             open: None,
             fact_bounds: FactBounds::default(),
             shut_by_press: None,
@@ -288,7 +288,7 @@ impl Composer {
     }
 
     /// The fact whose popover is open.
-    pub(super) fn open_kind(&self) -> Option<Which> {
+    pub(super) fn open_kind(&self) -> Option<TrayFact> {
         self.open.as_ref().map(|open| open.which)
     }
 
@@ -299,14 +299,14 @@ impl Composer {
 
     /// The words the tray's left side holds instead of the facts, if any: a
     /// saying, the armed `esc`, or what `enter` does now.
-    pub(super) fn transient(&self, ws: &SessionView, cx: &App) -> Option<String> {
+    pub(super) fn transient(&self, session_view: &SessionView, cx: &App) -> Option<String> {
         if let Some(words) = self.tray_words.words() {
             return Some(words.to_string());
         }
         if self.esc_armed.is_some() {
             return Some(agent::present::ESC_AGAIN_TO_CLEAR.to_string());
         }
-        (ws.conversation.running() && !self.text(cx).trim().is_empty()).then(|| {
+        (session_view.conversation.running() && !self.text(cx).trim().is_empty()).then(|| {
             if self.outbox.is_full() {
                 format!("the queue is full: {QUEUE_CAP} messages wait")
             } else {
@@ -362,8 +362,8 @@ impl SessionView {
         cx.notify();
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(SAY_FOR).await;
-            let _ = this.update(cx, |ws, cx| {
-                if ws.composer.tray_words.unsay(at) {
+            let _ = this.update(cx, |session_view, cx| {
+                if session_view.composer.tray_words.unsay(at) {
                     cx.notify();
                 }
             });
@@ -385,10 +385,9 @@ impl SessionView {
 
     /// Put the TUI's colours on the typed text (`agent::typed`), in this
     /// theme's tokens.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn restyle(&mut self, cx: &mut Context<Self>) {
-        let t = *tokens(cx);
-        self.composer.dark = t.dark;
+        let tokens = *tokens(cx);
+        self.composer.dark = tokens.dark;
         let text = self.composer.text(cx);
         let looks = self.composer.held.looks(&text);
         let bytes: Vec<usize> = text
@@ -399,7 +398,7 @@ impl SessionView {
         let decorations = agent::typed::runs(&looks)
             .into_iter()
             .filter_map(|(range, look)| {
-                let style = look_style(look, &t)?;
+                let style = look_style(look, &tokens)?;
                 Some(TextDecoration::new(
                     bytes[range.start]..bytes[range.end],
                     style,
@@ -616,7 +615,7 @@ impl SessionView {
             }
             .await;
             if let Err(why) = outcome {
-                let _ = this.update(cx, |ws, cx| ws.not_sent(why, cx));
+                let _ = this.update(cx, |session_view, cx| session_view.not_sent(why, cx));
             }
         })
         .detach();
@@ -649,11 +648,11 @@ impl SessionView {
         let watched = shared.clone();
         cx.spawn(async move |this, cx| {
             let reserved = watched.await;
-            let _ = this.update(cx, |ws, cx| {
-                ws.composer.outbox.reserve(None);
+            let _ = this.update(cx, |session_view, cx| {
+                session_view.composer.outbox.reserve(None);
                 if let Ok(id) = reserved {
-                    ws.current.get_or_insert(id);
-                    ws.follow_changes(cx);
+                    session_view.current.get_or_insert(id);
+                    session_view.follow_changes(cx);
                 }
                 cx.notify();
             });
@@ -726,7 +725,7 @@ impl SessionView {
                     let mention = mention_of(path, self.folder());
                     self.insert_text(&format!("{mention} "), window, cx);
                 }
-                Err(error) => self.say(composer::refusal(&error), cx),
+                Err(error) => self.say(composer_draft::refusal(&error), cx),
             }
         }
         self.restyle(cx);
@@ -741,7 +740,7 @@ impl SessionView {
     ) {
         match self.composer.held.attach_image("pasted image", bytes) {
             Ok(chip) => self.insert_text(&format!("{chip} "), window, cx),
-            Err(error) => self.say(composer::refusal(&error), cx),
+            Err(error) => self.say(composer_draft::refusal(&error), cx),
         }
         self.restyle(cx);
     }
@@ -889,13 +888,13 @@ impl SessionView {
                     cx.notify();
                     cx.spawn(async move |this, cx| {
                         cx.background_executor().timer(ESC_WINDOW).await;
-                        let _ = this.update(cx, |ws, cx| {
-                            let stale = ws
+                        let _ = this.update(cx, |session_view, cx| {
+                            let stale = session_view
                                 .composer
                                 .esc_armed
                                 .is_some_and(|at| at.elapsed() >= ESC_WINDOW);
                             if stale {
-                                ws.composer.esc_armed = None;
+                                session_view.composer.esc_armed = None;
                                 cx.notify();
                             }
                         });
@@ -935,7 +934,7 @@ impl SessionView {
     // -- popovers -------------------------------------------------------
 
     /// Open `which`'s popover over the session; it has the keyboard.
-    pub fn open_popover(&mut self, which: Which, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn open_popover(&mut self, which: TrayFact, window: &mut Window, cx: &mut Context<Self>) {
         let browsing = self.facts.provider().cloned();
         self.open_popover_on(which, browsing, Vec::new(), window, cx);
     }
@@ -948,16 +947,16 @@ impl SessionView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.open_popover_on(Which::Model, Some(provider), Vec::new(), window, cx);
+        self.open_popover_on(TrayFact::Model, Some(provider), Vec::new(), window, cx);
     }
 
-    /// Open `which`'s popover, the Model popover on `browsing`'s models;
+    /// Open `which`'s popover, the Model popover on `browsing_provider`'s models;
     /// `lists` are fetches already under way (the provider menu's), else the
     /// provider and model popovers start their own.
     fn open_popover_on(
         &mut self,
-        which: Which,
-        browsing: Option<agent::ProviderName>,
+        which: TrayFact,
+        browsing_provider: Option<agent::ProviderName>,
         lists: Vec<ModelList>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -966,43 +965,44 @@ impl SessionView {
         self.close_lightbox_keeping_focus(cx);
         self.drop_files(cx);
         let sheet = match which {
-            Which::Mode => popovers::mode(self.facts.mode()),
-            Which::Profile => popovers::profile(self.facts.profile()),
-            Which::Effort => popovers::effort(&self.facts),
-            Which::Provider => {
-                popovers::provider(self.facts.config(), self.facts.provider(), |provider| {
+            TrayFact::Mode => tray_popovers::mode(self.facts.mode()),
+            TrayFact::Profile => tray_popovers::profile(self.facts.profile()),
+            TrayFact::Effort => tray_popovers::effort(&self.facts),
+            TrayFact::Provider => {
+                tray_popovers::provider(self.facts.config(), self.facts.provider(), |provider| {
                     self.facts.provider_problem(provider)
                 })
             }
-            Which::Model => popovers::model(
+            TrayFact::Model => tray_popovers::model(
                 self.facts.config(),
                 self.facts.model_ref(),
-                browsing.as_ref(),
+                browsing_provider.as_ref(),
                 &[],
-                browsing
+                browsing_provider
                     .as_ref()
                     .and_then(|provider| self.facts.provider_problem(provider))
                     .as_ref(),
             ),
-            Which::Status => popovers::status_loading(),
-            Which::Clear => popovers::clear_ask(),
-            Which::Add => popovers::add(),
-            Which::Workspace => {
-                popovers::workspaces(&self.welcome.setup().menu_rows(), self.welcome.setup().at)
-            }
+            TrayFact::Status => tray_popovers::status_loading(),
+            TrayFact::Clear => tray_popovers::clear_ask(),
+            TrayFact::Add => tray_popovers::add(),
+            TrayFact::Workspace => tray_popovers::workspaces(
+                &self.welcome.setup().menu_rows(),
+                self.welcome.setup().at,
+            ),
         };
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
-        self.composer.open = Some(Open {
+        self.composer.open = Some(OpenPopover {
             which,
             sheet,
             lists: Vec::new(),
-            browsing,
+            browsing: browsing_provider,
             focus,
             scroll: ScrollHandle::new(),
             sub: None,
         });
-        if matches!(which, Which::Model | Which::Provider) {
+        if matches!(which, TrayFact::Model | TrayFact::Provider) {
             if lists.is_empty() {
                 self.start_model_lists(cx);
             } else {
@@ -1045,14 +1045,16 @@ impl SessionView {
             config
                 .provider_names()
                 .into_iter()
-                .map(|provider| ModelList::start(provider, &config, Frontend::App))
+                .map(|provider| ModelList::start(provider, &config, ActionWords::App))
                 .collect::<Vec<_>>()
         });
         cx.spawn(async move |this, cx| {
             let Ok(lists) = started.await else {
                 return;
             };
-            let _ = this.update(cx, |ws, cx| ws.show_model_lists(lists, cx));
+            let _ = this.update(cx, |session_view, cx| {
+                session_view.show_model_lists(lists, cx);
+            });
         })
         .detach();
     }
@@ -1065,7 +1067,7 @@ impl SessionView {
             .composer
             .open
             .as_mut()
-            .filter(|open| matches!(open.which, Which::Model | Which::Provider))
+            .filter(|open| matches!(open.which, TrayFact::Model | TrayFact::Provider))
         else {
             return;
         };
@@ -1091,7 +1093,7 @@ impl SessionView {
             .composer
             .open
             .as_mut()
-            .filter(|open| matches!(open.which, Which::Model | Which::Provider))
+            .filter(|open| matches!(open.which, TrayFact::Model | TrayFact::Provider))
         else {
             return false;
         };
@@ -1106,8 +1108,8 @@ impl SessionView {
             }
         }
         let facts = &self.facts;
-        let sheet = if open.which == Which::Provider {
-            popovers::provider(facts.config(), facts.provider(), |provider| {
+        let sheet = if open.which == TrayFact::Provider {
+            tray_popovers::provider(facts.config(), facts.provider(), |provider| {
                 facts.provider_problem(provider)
             })
         } else {
@@ -1115,7 +1117,7 @@ impl SessionView {
                 .browsing
                 .as_ref()
                 .and_then(|provider| facts.provider_problem(provider));
-            popovers::model(
+            tray_popovers::model(
                 facts.config(),
                 facts.model_ref(),
                 open.browsing.as_ref(),
@@ -1147,7 +1149,7 @@ impl SessionView {
         let config = self.facts.config().clone();
         let started = link
             .bridge
-            .run(async move { ModelList::start(provider, &config, Frontend::App) });
+            .run(async move { ModelList::start(provider, &config, ActionWords::App) });
         cx.spawn(async move |this, cx| {
             let Ok(list) = started.await else {
                 return;
@@ -1162,8 +1164,8 @@ impl SessionView {
                 };
                 if let Some(problem) = answered {
                     let provider = list.provider.clone();
-                    let _ = this.update(cx, |ws, cx| {
-                        ws.facts.heard_from(provider, problem);
+                    let _ = this.update(cx, |session_view, cx| {
+                        session_view.facts.heard_from(provider, problem);
                         cx.notify();
                     });
                     return;
@@ -1193,7 +1195,7 @@ impl SessionView {
             .sheet
             .shown_focus()
             .and_then(|row| Submenu::of_row(&row.id))
-            .filter(|_| open.which == Which::Add && event.keystroke.key == "right");
+            .filter(|_| open.which == TrayFact::Add && event.keystroke.key == "right");
         if let Some(kind) = submenu {
             cx.stop_propagation();
             self.open_submenu(kind, true, window, cx);
@@ -1248,73 +1250,76 @@ impl SessionView {
                 self.close_popover(window, cx);
                 settings::open(
                     settings::Show {
-                        section: Some(crate::sections::Section::Providers),
-                        place: popovers::provider_of(&id)
-                            .map_or(settings::Place::Top, settings::Place::Provider),
+                        section: Some(crate::nav_sections::NavSection::Providers),
+                        place: tray_popovers::provider_of(&id).map_or(
+                            settings::SettingsTarget::Top,
+                            settings::SettingsTarget::Provider,
+                        ),
                     },
                     cx,
                 );
             }
             // A provider chosen opens the Model popover on its models, with
             // the fetches the provider menu started.
-            Answer::Choose { id } if which == Which::Provider => {
+            Answer::Choose { id } if which == TrayFact::Provider => {
                 let lists = self
                     .composer
                     .open
                     .take()
                     .map(|open| open.lists)
                     .unwrap_or_default();
-                match popovers::provider_of(&id) {
+                match tray_popovers::provider_of(&id) {
                     Some(provider) => {
-                        self.open_popover_on(Which::Model, Some(provider), lists, window, cx);
+                        self.open_popover_on(TrayFact::Model, Some(provider), lists, window, cx);
                     }
                     None => self.composer_takes_keyboard(window, cx),
                 }
             }
             // Skills and Plugins open their submenu beside them, with the
             // keyboard; the Add menu stays.
-            Answer::Choose { id } if which == Which::Add && Submenu::of_row(&id).is_some() => {
+            Answer::Choose { id } if which == TrayFact::Add && Submenu::of_row(&id).is_some() => {
                 if let Some(kind) = Submenu::of_row(&id) {
                     self.open_submenu(kind, true, window, cx);
                 }
             }
-            Answer::Choose { id } if which == Which::Add => {
+            Answer::Choose { id } if which == TrayFact::Add => {
                 self.close_popover(window, cx);
                 self.add_chosen(&id, window, cx);
             }
-            Answer::Choose { id } if which == Which::Workspace => {
+            Answer::Choose { id } if which == TrayFact::Workspace => {
                 self.close_popover(window, cx);
                 self.workspace_chosen(&id, window, cx);
             }
             Answer::Choose { id } => {
                 self.close_popover(window, cx);
                 match which {
-                    Which::Mode => {
+                    TrayFact::Mode => {
                         if let Some(mode) = Mode::parse(&id) {
                             self.set_mode(mode, cx);
                         }
                     }
-                    Which::Profile => {
+                    TrayFact::Profile => {
                         if let Some(profile) = Profile::parse(&id) {
                             self.set_profile(profile, cx);
                         }
                     }
-                    Which::Effort => match id.strip_prefix(agent::choices::THINKING_ID) {
+                    TrayFact::Effort => match id.strip_prefix(agent::choices::THINKING_ID) {
                         Some(state) => self.set_thinking(state.to_string(), cx),
                         None => self.set_effort(id, cx),
                     },
-                    Which::Model => {
-                        if let Some(model) = popovers::model_of(&id) {
+                    TrayFact::Model => {
+                        if let Some(model) = tray_popovers::model_of(&id) {
                             self.set_model(model, cx);
                         }
                     }
-                    Which::Clear => {
-                        if id == popovers::CLEAR {
+                    TrayFact::Clear => {
+                        if id == tray_popovers::CLEAR {
                             self.clear_now(cx);
                         }
                     }
                     // Facts to read; the Add menu is answered above.
-                    Which::Status | Which::Provider | Which::Add | Which::Workspace => {}
+                    TrayFact::Status | TrayFact::Provider | TrayFact::Add | TrayFact::Workspace => {
+                    }
                 }
             }
         }
@@ -1393,12 +1398,12 @@ impl SessionView {
                     .map_err(|failed| failed.to_string())?
             }
             .await;
-            let _ = this.update(cx, |ws, cx| match outcome {
+            let _ = this.update(cx, |session_view, cx| match outcome {
                 Ok(canonical) => {
-                    ws.facts.setting_changed(name, &canonical);
+                    session_view.facts.setting_changed(name, &canonical);
                     cx.notify();
                 }
-                Err(why) => ws.setting_refused(name, previous, why, cx),
+                Err(why) => session_view.setting_refused(name, previous, why, cx),
             });
         })
         .detach();
@@ -1473,8 +1478,8 @@ impl SessionView {
                 Ok(Err(why)) => why,
                 Err(failed) => failed.to_string(),
             };
-            let _ = this.update(cx, |ws, cx| {
-                ws.say(format!("Could not save the default: {failure}"), cx);
+            let _ = this.update(cx, |session_view, cx| {
+                session_view.say(format!("Could not save the default: {failure}"), cx);
             });
         })
         .detach();
@@ -1514,16 +1519,16 @@ impl SessionView {
         });
         cx.spawn(async move |this, cx| {
             let outcome = asked.await;
-            let _ = this.update(cx, |ws, cx| match outcome {
+            let _ = this.update(cx, |session_view, cx| match outcome {
                 Ok(Ok(resolved)) => {
                     let adopted = resolved.unwrap_or(model);
-                    ws.facts.set_model(adopted.clone());
-                    ws.check_provider(cx);
-                    ws.save_default(move |cfg| cfg.model = Some(adopted.clone()), cx);
+                    session_view.facts.set_model(adopted.clone());
+                    session_view.check_provider(cx);
+                    session_view.save_default(move |cfg| cfg.model = Some(adopted.clone()), cx);
                     cx.notify();
                 }
-                Ok(Err(why)) => ws.say(format!("Model change: {why}"), cx),
-                Err(failed) => ws.say(format!("Model change: {failed}"), cx),
+                Ok(Err(why)) => session_view.say(format!("Model change: {why}"), cx),
+                Err(failed) => session_view.say(format!("Model change: {failed}"), cx),
             });
         })
         .detach();
@@ -1532,8 +1537,7 @@ impl SessionView {
 
 /// How a look is drawn in the input (`agent::typed::Look`): the TUI's colours
 /// as this theme's tokens.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn look_style(look: Look, t: &Tokens) -> Option<HighlightStyle> {
+fn look_style(look: Look, tokens: &Tokens) -> Option<HighlightStyle> {
     let coloured = |color| HighlightStyle {
         color: Some(color),
         ..HighlightStyle::default()
@@ -1544,12 +1548,12 @@ fn look_style(look: Look, t: &Tokens) -> Option<HighlightStyle> {
     };
     match look {
         Look::Plain => None,
-        Look::Verb => Some(bold(t.accent)),
-        Look::Shell => Some(coloured(t.err)),
-        Look::ShellWord => Some(bold(t.err)),
-        Look::Path => Some(coloured(t.tag_path)),
-        Look::ImageChip => Some(coloured(t.chip_image)),
-        Look::PasteChip => Some(coloured(t.chip_paste)),
+        Look::Verb => Some(bold(tokens.accent)),
+        Look::Shell => Some(coloured(tokens.err)),
+        Look::ShellWord => Some(bold(tokens.err)),
+        Look::Path => Some(coloured(tokens.tag_path)),
+        Look::ImageChip => Some(coloured(tokens.chip_image)),
+        Look::PasteChip => Some(coloured(tokens.chip_paste)),
     }
 }
 
@@ -1589,18 +1593,17 @@ fn rows_for(text: &str, columns: usize) -> usize {
 }
 
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn render(
-    ws: &mut SessionView,
+    session_view: &mut SessionView,
     window: &mut Window,
     cx: &mut Context<SessionView>,
 ) -> impl IntoElement {
-    let t = *tokens(cx);
+    let tokens = *tokens(cx);
     // A theme switch repaints the colours the text was given.
-    if ws.composer.dark != t.dark {
-        ws.restyle(cx);
+    if session_view.composer.dark != tokens.dark {
+        session_view.restyle(cx);
     }
-    let focused = ws
+    let focused = session_view
         .composer
         .editor
         .read(cx)
@@ -1608,30 +1611,30 @@ pub(super) fn render(
         .is_focused(window);
     // A revert or a commit from the review pane that waits on a question has
     // no turn to stop, and Stop is what cancels it.
-    let pane_waits = ws.pane_run_waits();
-    let running = ws.conversation.running() || pane_waits || ws.shell_running();
-    let waiting = ws.conversation.waiting.is_some();
-    sync_editor(ws, waiting, window, cx);
+    let pane_waits = session_view.pane_run_waits();
+    let running = session_view.conversation.running() || pane_waits || session_view.shell_running();
+    let waiting = session_view.conversation.waiting.is_some();
+    sync_editor(session_view, waiting, window, cx);
     // The caret may have moved without the text changing.
-    ws.slash_follow_caret(cx);
-    ws.files_follow(cx);
+    session_view.slash_follow_caret(cx);
+    session_view.files_follow(cx);
 
-    let text = ws.composer.text(cx);
+    let text = session_view.composer.text(cx);
     // The column the box is in.
-    let column = ws.column_width(window.viewport_size().width.as_f32());
+    let column = session_view.column_width(window.viewport_size().width.as_f32());
     // The box is held to the measure, in the welcome and under the transcript.
     let column = column.min(column::MEASURE + 2. * COLUMN_MARGIN);
-    let columns = ((column - CHROME) / char_width(t.size)) as usize;
-    let height = rows_for(&text, columns) as f32 * row(t.size) + 2. + 2. * EDITOR_PAD.1;
-    let images: Vec<Attached> = ws
+    let columns = ((column - CHROME) / char_width(tokens.size)) as usize;
+    let height = rows_for(&text, columns) as f32 * row(tokens.size) + 2. + 2. * EDITOR_PAD.1;
+    let images: Vec<Attached> = session_view
         .composer
         .held
         .images_in(&text)
         .into_iter()
         .cloned()
         .collect();
-    let pastes = ws.composer.held.pastes_in(&text);
-    let bounds = ws.composer.fact_bounds.clone();
+    let pastes = session_view.composer.held.pastes_in(&text);
+    let bounds = session_view.composer.fact_bounds.clone();
 
     column::centred(
         v_flex().px(px(COLUMN_MARGIN)).pb(px(16.)).pt(px(4.)).child(
@@ -1652,21 +1655,23 @@ pub(super) fn render(
                     .absolute()
                     .inset_0(),
                 )
-                .bg(t.surface)
+                .bg(tokens.surface)
                 .rounded(px(10.))
                 .border_1()
                 // The one box that has the keyboard draws its border in `hint`.
-                .border_color(if focused || ws.composer.open.is_some() {
-                    t.hint
+                .border_color(if focused || session_view.composer.open.is_some() {
+                    tokens.hint
                 } else {
-                    t.line
+                    tokens.line
                 })
-                .drag_over::<ExternalPaths>(move |style, _, _, _| style.border_color(t.hint))
-                .on_drop(cx.listener(|ws, paths: &ExternalPaths, window, cx| {
-                    ws.attach_paths(paths.paths(), window, cx);
-                }))
-                .when(!images.is_empty() || !pastes.is_empty(), |el| {
-                    el.child(attachments(&images, &pastes, &t, cx))
+                .drag_over::<ExternalPaths>(move |style, _, _, _| style.border_color(tokens.hint))
+                .on_drop(
+                    cx.listener(|session_view, paths: &ExternalPaths, window, cx| {
+                        session_view.attach_paths(paths.paths(), window, cx);
+                    }),
+                )
+                .when(!images.is_empty() || !pastes.is_empty(), |element| {
+                    element.child(attachments(&images, &pastes, &tokens, cx))
                 })
                 .child(
                     h_flex()
@@ -1674,111 +1679,131 @@ pub(super) fn render(
                         .gap(px(10.))
                         .px(px(10.))
                         .py(px(10.))
-                        .child(super::add_menu::button(ws, &t, cx))
+                        .child(super::add_menu::button(session_view, &tokens, cx))
                         .child(
                             div()
                                 // The composer's key context (Help's Composer keys).
                                 .key_context(COMPOSER)
                                 .flex_1()
                                 .min_w_0()
-                                .slot(Slot::Body, &t)
+                                .slot(TextRole::Body, &tokens)
                                 .mx(px(-EDITOR_PAD.0))
                                 .my(px(-EDITOR_PAD.1))
                                 // The keys the composer owns, ahead of the editor's.
                                 // `enter` sends: stopped here, so the editor never takes it for a
                                 // newline; `shift+enter` is the editor's own.
-                                .capture_action(cx.listener(|ws, action: &Enter, window, cx| {
-                                    if ws.slash_open() && !action.shift && !action.secondary {
-                                        ws.slash_pick(None, window, cx);
+                                .capture_action(cx.listener(
+                                    |session_view, action: &Enter, window, cx| {
+                                        if session_view.slash_open()
+                                            && !action.shift
+                                            && !action.secondary
+                                        {
+                                            session_view.slash_pick(None, window, cx);
+                                            cx.stop_propagation();
+                                            return;
+                                        }
+                                        if session_view.files_open()
+                                            && !action.shift
+                                            && !action.secondary
+                                        {
+                                            session_view.files_pick(true, window, cx);
+                                            cx.stop_propagation();
+                                            return;
+                                        }
+                                        // `shift+enter` and `⌘⏎` are the editor's own.
+                                        if !action.shift && !action.secondary {
+                                            session_view.send(window, cx);
+                                            cx.stop_propagation();
+                                        }
+                                    },
+                                ))
+                                .capture_action(cx.listener(
+                                    |session_view, _: &Paste, window, cx| {
+                                        if session_view.paste(window, cx) {
+                                            cx.stop_propagation();
+                                        }
+                                    },
+                                ))
+                                .capture_action(cx.listener(
+                                    |session_view, _: &Escape, window, cx| {
+                                        if session_view.slash_open() {
+                                            session_view.close_slash(cx);
+                                            cx.stop_propagation();
+                                            return;
+                                        }
+                                        if session_view.files_open() {
+                                            session_view.close_files(cx);
+                                            cx.stop_propagation();
+                                            return;
+                                        }
+                                        if session_view.escape(window, cx) {
+                                            cx.stop_propagation();
+                                        }
+                                    },
+                                ))
+                                .capture_action(cx.listener(
+                                    |session_view, _: &MoveUp, window, cx| {
+                                        if session_view.slash_open() {
+                                            session_view.slash_move(true, cx);
+                                            cx.stop_propagation();
+                                            return;
+                                        }
+                                        if session_view.files_open() {
+                                            session_view.files_move(-1, cx);
+                                            cx.stop_propagation();
+                                            return;
+                                        }
+                                        if session_view.walk_history(true, window, cx) {
+                                            cx.stop_propagation();
+                                        }
+                                    },
+                                ))
+                                .capture_action(cx.listener(
+                                    |session_view, _: &MoveDown, window, cx| {
+                                        if session_view.slash_open() {
+                                            session_view.slash_move(false, cx);
+                                            cx.stop_propagation();
+                                            return;
+                                        }
+                                        if session_view.files_open() {
+                                            session_view.files_move(1, cx);
+                                            cx.stop_propagation();
+                                            return;
+                                        }
+                                        if session_view.walk_history(false, window, cx) {
+                                            cx.stop_propagation();
+                                        }
+                                    },
+                                ))
+                                .capture_action(cx.listener(
+                                    |session_view, _: &OutdentInline, _, cx| {
+                                        session_view.cycle_mode(cx);
                                         cx.stop_propagation();
-                                        return;
-                                    }
-                                    if ws.files_open() && !action.shift && !action.secondary {
-                                        ws.files_pick(true, window, cx);
+                                    },
+                                ))
+                                .capture_action(cx.listener(
+                                    |session_view, _: &IndentInline, window, cx| {
+                                        if session_view.slash_open() {
+                                            session_view.slash_pick(None, window, cx);
+                                            cx.stop_propagation();
+                                            return;
+                                        }
+                                        if session_view.files_open() {
+                                            session_view.files_pick(false, window, cx);
+                                            cx.stop_propagation();
+                                            return;
+                                        }
+                                        // `tab` indents nothing in a message: in an
+                                        // empty session it goes to the chips.
+                                        session_view.enter_starters(window, cx);
                                         cx.stop_propagation();
-                                        return;
-                                    }
-                                    // `shift+enter` and `⌘⏎` are the editor's own.
-                                    if !action.shift && !action.secondary {
-                                        ws.send(window, cx);
-                                        cx.stop_propagation();
-                                    }
-                                }))
-                                .capture_action(cx.listener(|ws, _: &Paste, window, cx| {
-                                    if ws.paste(window, cx) {
-                                        cx.stop_propagation();
-                                    }
-                                }))
-                                .capture_action(cx.listener(|ws, _: &Escape, window, cx| {
-                                    if ws.slash_open() {
-                                        ws.close_slash(cx);
-                                        cx.stop_propagation();
-                                        return;
-                                    }
-                                    if ws.files_open() {
-                                        ws.close_files(cx);
-                                        cx.stop_propagation();
-                                        return;
-                                    }
-                                    if ws.escape(window, cx) {
-                                        cx.stop_propagation();
-                                    }
-                                }))
-                                .capture_action(cx.listener(|ws, _: &MoveUp, window, cx| {
-                                    if ws.slash_open() {
-                                        ws.slash_move(true, cx);
-                                        cx.stop_propagation();
-                                        return;
-                                    }
-                                    if ws.files_open() {
-                                        ws.files_move(-1, cx);
-                                        cx.stop_propagation();
-                                        return;
-                                    }
-                                    if ws.walk_history(true, window, cx) {
-                                        cx.stop_propagation();
-                                    }
-                                }))
-                                .capture_action(cx.listener(|ws, _: &MoveDown, window, cx| {
-                                    if ws.slash_open() {
-                                        ws.slash_move(false, cx);
-                                        cx.stop_propagation();
-                                        return;
-                                    }
-                                    if ws.files_open() {
-                                        ws.files_move(1, cx);
-                                        cx.stop_propagation();
-                                        return;
-                                    }
-                                    if ws.walk_history(false, window, cx) {
-                                        cx.stop_propagation();
-                                    }
-                                }))
-                                .capture_action(cx.listener(|ws, _: &OutdentInline, _, cx| {
-                                    ws.cycle_mode(cx);
-                                    cx.stop_propagation();
-                                }))
-                                .capture_action(cx.listener(|ws, _: &IndentInline, window, cx| {
-                                    if ws.slash_open() {
-                                        ws.slash_pick(None, window, cx);
-                                        cx.stop_propagation();
-                                        return;
-                                    }
-                                    if ws.files_open() {
-                                        ws.files_pick(false, window, cx);
-                                        cx.stop_propagation();
-                                        return;
-                                    }
-                                    // `tab` indents nothing in a message: in an
-                                    // empty session it goes to the chips.
-                                    ws.enter_starters(window, cx);
-                                    cx.stop_propagation();
-                                }))
+                                    },
+                                ))
                                 .child(
-                                    Editor::new(&ws.composer.editor)
+                                    Editor::new(&session_view.composer.editor)
                                         // The editor sets the code face for source; what you type is
                                         // prose, in the body slot (§9.1).
-                                        .sans(Slot::Body, &t, sans(cx))
+                                        .sans(TextRole::Body, &tokens, sans(cx))
                                         .appearance(false)
                                         .bordered(false)
                                         .disabled(waiting)
@@ -1786,10 +1811,10 @@ pub(super) fn render(
                                         .aria_label("Message"),
                                 ),
                         )
-                        .child(send_button(&t, running, waiting && !pane_waits, cx)),
+                        .child(send_button(&tokens, running, waiting && !pane_waits, cx)),
                 )
-                .child(div().h(px(1.)).bg(t.line))
-                .child(tray::render(ws, window, cx)),
+                .child(div().h(px(1.)).bg(tokens.line))
+                .child(tray::render(session_view, window, cx)),
         ),
     )
 }
@@ -1799,12 +1824,12 @@ pub(super) fn render(
 /// otherwise invites. Changed only when it differs, so a frame does not redraw
 /// itself.
 fn sync_editor(
-    ws: &mut SessionView,
+    session_view: &mut SessionView,
     waiting: bool,
     window: &mut Window,
     cx: &mut Context<SessionView>,
 ) {
-    let editor = ws.composer.editor.clone();
+    let editor = session_view.composer.editor.clone();
     let placeholder = editor.read(cx).presentation().placeholder().clone();
     let wanted: SharedString = if waiting {
         "Answer the question above to continue".into()
@@ -1818,11 +1843,10 @@ fn sync_editor(
 
 /// The row above the text: a thumbnail for each image and a card for each
 /// long paste, each with a remove (§9.1).
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn attachments(
     images: &[Attached],
     pastes: &[HeldPaste],
-    t: &Tokens,
+    tokens: &Tokens,
     cx: &mut Context<SessionView>,
 ) -> impl IntoElement {
     let card = |id: SharedString| {
@@ -1835,11 +1859,11 @@ fn attachments(
             .py(px(4.))
             .items_center()
             .border_1()
-            .border_color(t.line)
+            .border_color(tokens.line)
             .rounded(px(4.))
-            .bg(t.bg)
-            .slot(Slot::Meta, t)
-            .text_color(t.muted)
+            .bg(tokens.bg)
+            .slot(TextRole::Meta, tokens)
+            .text_color(tokens.muted)
     };
     let remove = |chip: String, cx: &mut Context<SessionView>| {
         div()
@@ -1847,14 +1871,14 @@ fn attachments(
             .test_support()
             .ml(px(4.))
             .cursor_pointer()
-            .text_color(t.hint)
-            .hover(|style| style.text_color(t.text))
+            .text_color(tokens.hint)
+            .hover(|style| style.text_color(tokens.text))
             .tooltip(|window, cx| {
                 gpui_kit::component::tooltip::Tooltip::new("Remove").build(window, cx)
             })
             // The card opens the image on a press; a press here only removes.
-            .on_click(cx.listener(move |ws, _, window, cx| {
-                ws.remove_chip(&chip, window, cx);
+            .on_click(cx.listener(move |session_view, _, window, cx| {
+                session_view.remove_chip(&chip, window, cx);
                 cx.stop_propagation();
             }))
             .child(Chrome::Remove.icon())
@@ -1866,10 +1890,10 @@ fn attachments(
         cards.push(
             card(SharedString::from(format!("attached-{}", attached.id)))
                 .cursor_pointer()
-                .hover(|style| style.border_color(t.hint))
+                .hover(|style| style.border_color(tokens.hint))
                 .aria_label("Open image")
-                .on_click(cx.listener(move |ws, _, window, cx| {
-                    ws.open_lightbox(&opened, window, cx);
+                .on_click(cx.listener(move |session_view, _, window, cx| {
+                    session_view.open_lightbox(&opened, window, cx);
                 }))
                 .child(
                     img(attached.thumbnail.clone())
@@ -1880,12 +1904,17 @@ fn attachments(
                 )
                 .child(
                     v_flex()
-                        .child(div().text_color(t.chip_image).child(chip.clone()))
-                        .child(div().slot(Slot::Meta, t).text_color(t.hint).child(format!(
-                            "{} · {}",
-                            attached.name,
-                            composer::size_words(attached.bytes)
-                        ))),
+                        .child(div().text_color(tokens.chip_image).child(chip.clone()))
+                        .child(
+                            div()
+                                .slot(TextRole::Meta, tokens)
+                                .text_color(tokens.hint)
+                                .child(format!(
+                                    "{} · {}",
+                                    attached.name,
+                                    composer_draft::size_words(attached.bytes)
+                                )),
+                        ),
                 )
                 .child(remove(chip, cx))
                 .into_any_element(),
@@ -1902,21 +1931,21 @@ fn attachments(
                         .items_center()
                         .justify_center()
                         .rounded(px(3.))
-                        .bg(t.accent_soft)
-                        .text_color(t.chip_paste)
+                        .bg(tokens.accent_soft)
+                        .text_color(tokens.chip_paste)
                         .child(Chrome::File.icon()),
                 )
                 .child(
                     v_flex()
                         .child(
                             div()
-                                .text_color(t.chip_paste)
+                                .text_color(tokens.chip_paste)
                                 .child(format!("Pasted text #{}", paste.id)),
                         )
                         .child(
                             div()
-                                .slot(Slot::Meta, t)
-                                .text_color(t.hint)
+                                .slot(TextRole::Meta, tokens)
+                                .text_color(tokens.hint)
                                 .child(format!("{} · {}", paste.size, paste.first_line)),
                         ),
                 )
@@ -1936,15 +1965,14 @@ fn attachments(
 
 /// The round `accent` send button with an up arrow; a square Stop while a
 /// turn runs; grey under a question (§5).
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn send_button(
-    t: &Tokens,
+    tokens: &Tokens,
     running: bool,
     waiting: bool,
     cx: &mut Context<SessionView>,
 ) -> impl IntoElement {
     let (chrome, role, label) = icons::send_look(running, waiting);
-    let fill = t.of(role);
+    let fill = tokens.of(role);
     div()
         .id("send")
         .test_support()
@@ -1955,7 +1983,7 @@ fn send_button(
         .flex()
         .items_center()
         .justify_center()
-        .child(chrome.painted(t.bg))
+        .child(chrome.painted(tokens.bg))
         // Under a question the button is grey and does nothing: the question
         // is answered on its card, and Stop is not how it ends.
         .when(!waiting, |button| {
@@ -1964,15 +1992,15 @@ fn send_button(
                 .tooltip(move |window, cx| {
                     gpui_kit::component::tooltip::Tooltip::new(label).build(window, cx)
                 })
-                .on_click(cx.listener(move |ws, _, window, cx| {
+                .on_click(cx.listener(move |session_view, _, window, cx| {
                     if running {
                         // The ladder's order (`esc`): a command going stops
                         // before the turn does.
-                        if !ws.stop_shell(cx) {
-                            ws.stop(cx);
+                        if !session_view.stop_shell(cx) {
+                            session_view.stop(cx);
                         }
                     } else {
-                        ws.send(window, cx);
+                        session_view.send(window, cx);
                     }
                 }))
         })

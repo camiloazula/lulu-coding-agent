@@ -28,7 +28,7 @@ use capability_io::LocalIo;
 use capability_plugins::check::HookCheck;
 use capability_plugins::install::{self, Installed};
 use capability_plugins::probe;
-use capability_plugins::{discover, Outcome, PluginsCapability, RootSpec, Roots, Scope, Source};
+use capability_plugins::{discover, Discovered, PluginsCapability, RootSpec, Roots, Scope, Source};
 use serde_json::{json, Value};
 use tempfile::TempDir;
 
@@ -116,12 +116,13 @@ impl Fx {
     }
 
     fn capability(&self) -> Arc<PluginsCapability> {
-        let cap = PluginsCapability::with_storage(StorageDirs::at(&self.home)).without_sandbox();
-        cap.bind_resources(
+        let capability =
+            PluginsCapability::with_storage(StorageDirs::at(&self.home)).without_sandbox();
+        capability.bind_resources(
             &CapabilityResources::new(None).with_workspace_dirs(vec![self.workspace.clone()]),
         );
-        cap.configure(&agent::Config::default());
-        Arc::new(cap)
+        capability.configure(&agent::Config::default());
+        Arc::new(capability)
     }
 
     fn context(&self) -> CapabilityContext {
@@ -198,7 +199,7 @@ impl Model for ScriptedModel {
 
     async fn complete(
         &self,
-        _req: CompletionRequest,
+        _request: CompletionRequest,
     ) -> Result<agent::model::CompletionResponse, agent::model::ModelError> {
         Err(agent::model::ModelError::stream(
             agent::model::StreamErrorKind::Provider,
@@ -207,8 +208,8 @@ impl Model for ScriptedModel {
         ))
     }
 
-    fn stream(&self, req: CompletionRequest) -> agent::model::BoxStream {
-        self.requests.lock().unwrap().push(req);
+    fn stream(&self, request: CompletionRequest) -> agent::model::BoxStream {
+        self.requests.lock().unwrap().push(request);
         let frames = self.turns.lock().unwrap().pop_front().unwrap_or_else(|| {
             vec![StreamEvent::Done {
                 usage: Usage::default(),
@@ -271,8 +272,8 @@ fn tool_results(requests: &[CompletionRequest]) -> Vec<String> {
 
 #[tokio::test]
 async fn the_example_installs_validates_and_passes_its_probe() {
-    let fx = Fx::new();
-    let report = fx.add().await;
+    let fixture = Fx::new();
+    let report = fixture.add().await;
 
     assert_eq!(report.installed, Installed::New);
     assert_eq!(report.version.as_deref(), Some("0.1.0"));
@@ -305,27 +306,27 @@ async fn the_example_installs_validates_and_passes_its_probe() {
     }
 
     // And the loader reads the installed folder the same way.
-    let found = discover(&fx.roots);
+    let found = discover(&fixture.roots);
     assert_eq!(found.len(), 1);
-    let Outcome::Loaded(plugin) = &found[0].outcome else {
-        panic!("the example did not load: {:?}", found[0].outcome);
+    let Discovered::Loaded(plugin) = &found[0].discovered else {
+        panic!("the example did not load: {:?}", found[0].discovered);
     };
     assert_eq!(plugin.name, "redact-paths");
 }
 
 #[tokio::test]
 async fn the_gate_denies_rm_rf_and_the_redaction_hides_the_home() {
-    let fx = Fx::new();
-    assert!(!fx.add().await.failed());
+    let fixture = Fx::new();
+    assert!(!fixture.add().await.failed());
 
-    std::fs::create_dir(fx.workspace.join("build")).unwrap();
-    std::fs::write(fx.workspace.join("build/out.o"), "object").unwrap();
+    std::fs::create_dir(fixture.workspace.join("build")).unwrap();
+    std::fs::write(fixture.workspace.join("build/out.o"), "object").unwrap();
     // The hook inherits lulu's environment, so its home is this process's.
     let home = std::env::home_dir().expect("a home folder");
     let home = home.to_str().expect("a UTF-8 home").trim_end_matches('/');
     assert!(home.len() > 1, "the test needs a home other than /: {home}");
     std::fs::write(
-        fx.workspace.join("note.txt"),
+        fixture.workspace.join("note.txt"),
         format!("saved in {home}/projects/app and /home/someone-else/tmp\n"),
     )
     .unwrap();
@@ -338,9 +339,9 @@ async fn the_gate_denies_rm_rf_and_the_redaction_hides_the_home() {
     ]);
     let requests = model.requests.clone();
 
-    let result = fx
-        .runner(model, &fx.capability())
-        .run_request(fx.context(), RunRequest::prompt("clean up"))
+    let result = fixture
+        .runner(model, &fixture.capability())
+        .run_request(fixture.context(), RunRequest::prompt("clean up"))
         .await
         .unwrap();
 
@@ -354,7 +355,7 @@ async fn the_gate_denies_rm_rf_and_the_redaction_hides_the_home() {
         "{}",
         results[0]
     );
-    assert!(fx.workspace.join("build/out.o").exists(), "rm ran");
+    assert!(fixture.workspace.join("build/out.o").exists(), "rm ran");
 
     // A harmless command went through, and `build` is still listed.
     assert!(
@@ -411,17 +412,22 @@ fn every_line_gets_exactly_one_line_back() {
 
 #[tokio::test]
 async fn the_gate_only_looks_at_bash() {
-    let fx = Fx::new();
-    assert!(!fx.add().await.failed());
-    std::fs::write(fx.workspace.join("a.txt"), "rm -rf build is in this file\n").unwrap();
+    let fixture = Fx::new();
+    assert!(!fixture.add().await.failed());
+    std::fs::write(
+        fixture.workspace.join("a.txt"),
+        "rm -rf build is in this file\n",
+    )
+    .unwrap();
 
     let model = ScriptedModel::new(vec![
         call("c1", "read", &json!({"path": "a.txt"})),
         text("done"),
     ]);
     let requests = model.requests.clone();
-    fx.runner(model, &fx.capability())
-        .run_request(fx.context(), RunRequest::prompt("read it"))
+    fixture
+        .runner(model, &fixture.capability())
+        .run_request(fixture.context(), RunRequest::prompt("read it"))
         .await
         .unwrap();
 

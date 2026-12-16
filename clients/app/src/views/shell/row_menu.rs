@@ -12,9 +12,9 @@ use gpui_kit::{Pixels, Point, Subscription};
 use super::closing::sessions;
 use super::rows::Mirror;
 use super::selecting::Picked;
-use crate::directory::View;
+use crate::directory::SidebarList;
 use crate::icons::Chrome;
-use crate::theme::{space, Slot, TextSize};
+use crate::theme::{space, TextRole, TextSize};
 
 /// What a menu's width holds besides its words, at any text size: the
 /// sheet's border (2) and padding (10), an item's padding (18), its icon (14)
@@ -100,9 +100,9 @@ impl Item {
             Self::NewWorktree => "New session in a worktree",
             Self::ArchiveAll => "Archive all done",
             Self::CloseWorkspace => "Close project",
-            Self::ViewWorkspaces => View::Workspaces.words(),
-            Self::ViewTime => View::Time.words(),
-            Self::ViewArchived => View::Archived.words(),
+            Self::ViewWorkspaces => SidebarList::Workspaces.words(),
+            Self::ViewTime => SidebarList::Time.words(),
+            Self::ViewArchived => SidebarList::Archived.words(),
             Self::ArchiveSelected => "Archive",
             Self::CloseSelected => "Close",
             Self::RestoreSelected => "Restore",
@@ -113,7 +113,7 @@ impl Item {
     /// The words on the item in the menu of `target`: its own, or for a
     /// selection's the verb and how many sessions it acts on (`Archive 3
     /// sessions`, `Close 2 sessions`, `Delete 3 sessions…`).
-    pub(in crate::views) fn label(self, target: &Target) -> String {
+    pub(in crate::views) fn label(self, target: &MenuTarget) -> String {
         let Some(picked) = &target.selection else {
             return self.words().to_string();
         };
@@ -131,11 +131,11 @@ impl Item {
     }
 
     /// The view this item of the view menu shows.
-    pub(super) const fn view(self) -> Option<View> {
+    pub(super) const fn view(self) -> Option<SidebarList> {
         match self {
-            Self::ViewWorkspaces => Some(View::Workspaces),
-            Self::ViewTime => Some(View::Time),
-            Self::ViewArchived => Some(View::Archived),
+            Self::ViewWorkspaces => Some(SidebarList::Workspaces),
+            Self::ViewTime => Some(SidebarList::Time),
+            Self::ViewArchived => Some(SidebarList::Archived),
             _ => None,
         }
     }
@@ -185,9 +185,9 @@ impl Item {
 
 /// The row a menu is for.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(in crate::views) struct Target {
+pub(in crate::views) struct MenuTarget {
     /// The folder of the workspace it is listed under, resolved
-    /// (`Group::key`): what it finds the workspace by when an item is chosen,
+    /// (`WorkspaceGroup::key`): what it finds the workspace by when an item is chosen,
     /// as the workspaces above it may close meanwhile. None for the view
     /// menu, which is under none.
     pub(super) folder: Option<PathBuf>,
@@ -231,8 +231,8 @@ pub(in crate::views) struct Chip {
 pub(in crate::views) const SWITCH_AFTER_FIRST: &str = "only before the first message";
 
 /// The menu while it is open.
-pub(super) struct Menu {
-    pub(super) target: Target,
+pub(super) struct RowMenu {
+    pub(super) target: MenuTarget,
     /// The row key it hangs from (see [`row_key`]): which of a session's rows
     /// the menu is for, when it is drawn more than once (Needs you, Pinned).
     pub(super) key: String,
@@ -244,12 +244,12 @@ pub(super) struct Menu {
     /// `at` is the sheet's top-right corner.
     pub(super) right: bool,
     /// The item the keyboard is on.
-    pub(super) cur: usize,
+    pub(super) current: usize,
 }
 
 /// A key of the open menu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Step {
+pub(super) enum MenuKey {
     Up,
     Down,
     Choose,
@@ -259,7 +259,7 @@ pub(super) enum Step {
 /// The items offered for `target`: an unsaved session can be revealed and
 /// closed and nothing more, since there is no session on disk to name,
 /// copy, archive or delete yet.
-pub(super) fn items(target: &Target) -> Vec<Item> {
+pub(super) fn items(target: &MenuTarget) -> Vec<Item> {
     if target.chip.is_some() {
         return vec![Item::SwitchProject, Item::EditProject, Item::Reveal];
     }
@@ -321,7 +321,7 @@ pub(super) fn items(target: &Target) -> Vec<Item> {
 
 /// The menu's width at the text `size`: its frame, and its words' room grown
 /// as far as `Ui` text has, so the longest item stays inside the sheet.
-pub(super) fn menu_width(target: &Target, size: TextSize) -> f32 {
+pub(super) fn menu_width(target: &MenuTarget, size: TextSize) -> f32 {
     let words = if target.chip.is_some() {
         CHIP_WORDS
     } else if target.workspace {
@@ -329,11 +329,11 @@ pub(super) fn menu_width(target: &Target, size: TextSize) -> f32 {
     } else {
         WORDS
     };
-    FRAME + words * Slot::Ui.size_at(size) / Slot::Ui.size_at(TextSize::DEFAULT)
+    FRAME + words * TextRole::Ui.size_at(size) / TextRole::Ui.size_at(TextSize::DEFAULT)
 }
 
 /// The menu's height: its items, the separator, the padding both sides.
-pub(super) fn menu_height(target: &Target, size: TextSize) -> f32 {
+pub(super) fn menu_height(target: &MenuTarget, size: TextSize) -> f32 {
     let list = items(target);
     let separator = list.iter().any(|item| item.ends()) && list.iter().any(|item| !item.ends());
     PADDING * 2. + space::control(size) * list.len() as f32 + if separator { SEPARATOR } else { 0. }
@@ -343,7 +343,7 @@ pub(super) fn menu_height(target: &Target, size: TextSize) -> f32 {
 /// while it is.
 #[derive(Default)]
 pub struct RowMenus {
-    menu: Option<Menu>,
+    menu: Option<RowMenu>,
     keys: Option<Subscription>,
 }
 
@@ -355,7 +355,7 @@ impl RowMenus {
     }
 
     /// The menu that is open.
-    pub(super) fn menu(&self) -> Option<&Menu> {
+    pub(super) fn menu(&self) -> Option<&RowMenu> {
         self.menu.as_ref()
     }
 
@@ -426,7 +426,7 @@ impl RowMenus {
     }
 
     /// `menu` is open, its keys heard by `keys`.
-    pub(super) fn put_up(&mut self, menu: Menu, keys: Subscription) {
+    pub(super) fn put_up(&mut self, menu: RowMenu, keys: Subscription) {
         self.keys = Some(keys);
         self.menu = Some(menu);
     }
@@ -442,15 +442,15 @@ impl RowMenus {
 
     /// `↑` or `↓` on the open menu: the keyboard moves to the item before or
     /// after, round the ends. Whether a menu was open to move in.
-    pub(super) fn step(&mut self, step: Step) -> bool {
+    pub(super) fn step(&mut self, step: MenuKey) -> bool {
         let Some(menu) = self.menu.as_mut() else {
             return false;
         };
         let count = items(&menu.target).len().max(1);
         match step {
-            Step::Up => menu.cur = (menu.cur + count - 1) % count,
-            Step::Down => menu.cur = (menu.cur + 1) % count,
-            Step::Choose | Step::Leave => {}
+            MenuKey::Up => menu.current = (menu.current + count - 1) % count,
+            MenuKey::Down => menu.current = (menu.current + 1) % count,
+            MenuKey::Choose | MenuKey::Leave => {}
         }
         true
     }
@@ -458,11 +458,11 @@ impl RowMenus {
     /// The item the keyboard is on in the open menu.
     pub(super) fn current(&self) -> Option<Item> {
         let menu = self.menu.as_ref()?;
-        items(&menu.target).get(menu.cur).copied()
+        items(&menu.target).get(menu.current).copied()
     }
 
     /// The target of the open menu.
-    pub(super) fn target(&self) -> Option<&Target> {
+    pub(super) fn target(&self) -> Option<&MenuTarget> {
         self.menu.as_ref().map(|menu| &menu.target)
     }
 }

@@ -133,10 +133,10 @@ impl AcpState {
         }
     }
 
-    /// The folders `/skills` acts in for thread `sid`: the agent's own; a
+    /// The folders `/skills` acts in for thread `session_id`: the agent's own; a
     /// server started without them (the protocol tests) reads the folder
     /// the thread was opened in.
-    pub(crate) fn skills_folders(&self, sid: &SessionId) -> Vec<std::path::PathBuf> {
+    pub(crate) fn skills_folders(&self, session_id: &SessionId) -> Vec<std::path::PathBuf> {
         let held = self
             .workspace_dirs
             .lock()
@@ -145,7 +145,7 @@ impl AcpState {
         if !held.is_empty() {
             return held;
         }
-        self.cwd_for(sid)
+        self.cwd_for(session_id)
             .or_else(|| std::env::current_dir().ok())
             .into_iter()
             .collect()
@@ -165,9 +165,8 @@ impl AcpState {
             .unwrap_or_default()
     }
 
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn current_model(&self) -> Option<ModelRef> {
-        self.model.lock().ok().and_then(|m| m.clone())
+        self.model.lock().ok().and_then(|model| model.clone())
     }
 
     pub(super) fn current_config(&self) -> Config {
@@ -362,11 +361,10 @@ impl AcpState {
     /// provider name then model id, for a stable order. On the wire a model is
     /// its `provider:id` STRING; `set_config_option` parses the chosen one back
     /// into a [`ModelRef`].
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn configured_models(
         &self,
         cfg: &Config,
-        current: Option<&ModelRef>,
+        current_model: Option<&ModelRef>,
     ) -> Vec<ModelRef> {
         let mut models: Vec<ModelRef> = cfg
             .providers
@@ -386,11 +384,12 @@ impl AcpState {
                 );
             }
         }
-        if let Some(current) = current {
-            models.push(current.clone());
+        if let Some(current_model) = current_model {
+            models.push(current_model.clone());
         }
-        models.sort_by(|a, b| {
-            (a.provider.as_str(), a.id.as_str()).cmp(&(b.provider.as_str(), b.id.as_str()))
+        models.sort_by(|first, second| {
+            (first.provider.as_str(), first.id.as_str())
+                .cmp(&(second.provider.as_str(), second.id.as_str()))
         });
         models.dedup();
         models
@@ -539,13 +538,13 @@ impl AcpState {
 
     pub(super) async fn switch_model(
         &self,
-        requested: ModelRef,
+        requested_model: ModelRef,
     ) -> std::result::Result<String, String> {
         let _settings = self.settings.lock().await;
         let (tx, rx) = oneshot::channel();
         self.op_tx
             .send(AgentOp::SetModel {
-                model: requested.clone(),
+                model: requested_model.clone(),
                 // Carry ACP's current runtime state so permission/profile/
                 // thinking changes are not reset by the rebuild.
                 cfg: Some(self.current_config()),
@@ -559,10 +558,10 @@ impl AcpState {
         let resolved = rx
             .await
             .map_err(|_| "agent dropped the reply".to_string())??
-            .unwrap_or_else(|| requested.clone());
+            .unwrap_or_else(|| requested_model.clone());
 
         // Store what the agent ADOPTED, not what we asked for. Storing
-        // `requested` while returning `resolved` let the two diverge silently:
+        // `requested_model` while returning `resolved` let the two diverge silently:
         // the reply is the agent's authority on which bundle is live, so
         // persisting anything else would leave ACP's state, the config on disk
         // and the running agent disagreeing.
@@ -585,22 +584,22 @@ impl AcpState {
             .unwrap_or_else(|| self.current_config().default_permission_mode())
     }
 
-    /// Tell the editor thread `sid` its mode changed from a command or a
+    /// Tell the editor thread `session_id` its mode changed from a command or a
     /// session boundary, so the mode picker (and the `mode` config option)
     /// follow it.
     pub(super) fn announce_mode(
         &self,
         cx: &ConnectionTo<Client>,
-        sid: &SessionId,
+        session_id: &SessionId,
         conversation: &str,
     ) -> Result<()> {
         let mode = self.session_mode(conversation);
         self.chunk(
             cx,
-            sid,
+            session_id,
             SessionUpdate::CurrentModeUpdate(CurrentModeUpdate::new(mode.as_str())),
         )?;
-        self.announce_config_options(cx, sid, conversation)
+        self.announce_config_options(cx, session_id, conversation)
     }
 
     /// The options as they go to the editor: [`Self::config_options`], their
@@ -649,17 +648,17 @@ impl AcpState {
         }
     }
 
-    /// Tell the editor thread `sid` its config options changed from a
+    /// Tell the editor thread `session_id` its config options changed from a
     /// command, so its pickers (the effort selector among them) follow.
     pub(super) fn announce_config_options(
         &self,
         cx: &ConnectionTo<Client>,
-        sid: &SessionId,
+        session_id: &SessionId,
         conversation: &str,
     ) -> Result<()> {
         self.chunk(
             cx,
-            sid,
+            session_id,
             SessionUpdate::ConfigOptionUpdate(ConfigOptionUpdate::new(
                 self.options_for_client(conversation),
             )),
@@ -903,24 +902,25 @@ impl AcpState {
         Ok((provider, state))
     }
 
-    /// Save the user-global config after `f`. The save may wait up to a second
+    /// Save the user-global config after `edit`. The save may wait up to a second
     /// for another process's save of the file, so it runs on a blocking thread,
     /// never on a runtime worker. A failure is logged: a setting that is only a
     /// default for the next thread is not worth a message
     /// ([`Self::try_persist_global_config`] says it, for the one that is).
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    async fn persist_global_config(&self, f: impl FnOnce(&mut Config)) {
-        let _ = self.try_persist_global_config(f).await;
+    async fn persist_global_config(&self, edit: impl FnOnce(&mut Config)) {
+        let _ = self.try_persist_global_config(edit).await;
     }
 
     /// [`Self::persist_global_config`] saying how it went: the words of the
     /// failure, for a command whose answer must not claim a save that did not
     /// happen.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    async fn try_persist_global_config(&self, f: impl FnOnce(&mut Config)) -> Result<(), String> {
+    async fn try_persist_global_config(
+        &self,
+        edit: impl FnOnce(&mut Config),
+    ) -> Result<(), String> {
         let mut saved = None;
         if let Ok(mut cfg) = self.global_config.lock() {
-            f(&mut cfg);
+            edit(&mut cfg);
             saved = Some(cfg.clone());
         }
         let Some(cfg) = saved else {
@@ -1000,25 +1000,23 @@ impl AcpState {
 
     /// Make a setting the configured default, as the TUI does: every switch
     /// of a mode, profile, effort or thinking is saved, so a new thread
-    /// starts with it. `f` writes it into the runtime config and the user-global one, which
+    /// starts with it. `edit` writes it into the runtime config and the user-global one, which
     /// is saved, and the agent takes the new config at its next idle
     /// boundary, so later sessions start with it. `conversation` is the
     /// thread whose gauge the agent republishes. Waits out a model switch in
     /// flight, as the TUI's save waits out a rebuild, so the config it hands
     /// the agent carries the model the agent is switching to.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    pub(super) async fn save_default(&self, conversation: &str, f: impl Fn(&mut Config)) {
+    pub(super) async fn save_default(&self, conversation: &str, edit: impl Fn(&mut Config)) {
         let _settings = self.settings.lock().await;
-        self.save_default_holding(conversation, f).await;
+        self.save_default_holding(conversation, edit).await;
     }
 
     /// [`Self::save_default`] for a caller that already holds `settings`.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    async fn save_default_holding(&self, conversation: &str, f: impl Fn(&mut Config)) {
+    async fn save_default_holding(&self, conversation: &str, edit: impl Fn(&mut Config)) {
         if let Ok(mut cfg) = self.config.lock() {
-            f(&mut cfg);
+            edit(&mut cfg);
         }
-        self.persist_global_config(&f).await;
+        self.persist_global_config(&edit).await;
         let _ = self
             .op_tx
             .send(AgentOp::RefreshConfig {

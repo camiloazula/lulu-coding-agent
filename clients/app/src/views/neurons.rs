@@ -1,4 +1,4 @@
-//! The neurons behind an empty session (`app.md` §9.16): [`crate::neurons`]'s
+//! The neurons behind an empty session (`app.md` §9.16): [`crate::neuron_field`]'s
 //! field painted as a ghost under the welcome, in the theme's own colours: the
 //! cells in `muted` over `sunk` (the ground, the sidebar's colour), the light of a signal in `accent` and `glint`.
 //!
@@ -29,8 +29,8 @@ use gpui_kit::{
 };
 
 use super::{empty, SessionView};
-use crate::neurons::{fan, At, Field, DEPTHS, GLOW, PRESENCE, SPEED};
-use crate::theme::neurons::Look;
+use crate::neuron_field::{fan, At, NeuronField, DEPTHS, GLOW, PRESENCE, SPEED};
+use crate::theme::neuron_colours::NeuronColours;
 use crate::theme::tokens;
 
 /// How long a frame of the field is: thirty a second, enough for light
@@ -61,14 +61,14 @@ const FOG_SOFT: f32 = 80.;
 /// How soon after waking a cell the pointer may wake another.
 const POKE_EVERY: Duration = Duration::from_millis(160);
 
-/// Whether the field lies under `ws`: it is drawn as the empty session.
+/// Whether the field lies under `session_view`: it is drawn as the empty session.
 #[must_use]
-pub fn shows(ws: &SessionView) -> bool {
-    empty::applies(ws) && !ws.pane_expanded()
+pub fn shows(session_view: &SessionView) -> bool {
+    empty::applies(session_view) && !session_view.pane_expanded()
 }
 
 /// How strong the light of depth `depth` is in `look`.
-fn glow(look: Look, depth: usize) -> f32 {
+fn glow(look: NeuronColours, depth: usize) -> f32 {
     let lift = if look.dark {
         0.
     } else {
@@ -78,7 +78,7 @@ fn glow(look: Look, depth: usize) -> f32 {
 }
 
 /// One depth's resting cells, built once for a field and a look.
-struct Layer {
+struct CellLayer {
     /// The membranes, the dendrites and the axons, as a few large shapes.
     rim: Vec<Path<Pixels>>,
     rim_colour: Hsla,
@@ -86,12 +86,12 @@ struct Layer {
     body: Vec<Path<Pixels>>,
     body_colour: Hsla,
     /// The nuclei and the light on the membranes.
-    marks: Vec<Mark>,
+    marks: Vec<CellMark>,
 }
 
 /// A round mark on a cell: a nucleus or the light on its membrane.
 #[derive(Debug, Clone, Copy)]
-struct Mark {
+struct CellMark {
     at: At,
     radius: f32,
     colour: Hsla,
@@ -99,7 +99,7 @@ struct Mark {
 }
 
 /// One thing to paint, in order.
-enum Op {
+enum PaintOp {
     /// The ground.
     Ground(Bounds<Pixels>, Hsla),
     /// A shape.
@@ -116,9 +116,8 @@ enum Op {
 type Drift = [At; 3];
 
 /// Each depth's drift from `field`, to the nearest [`DRIFT_STEP`].
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn drift_of(field: &Field) -> Drift {
-    let near = |v: f32| (v / DRIFT_STEP).round() * DRIFT_STEP;
+fn drift_of(field: &NeuronField) -> Drift {
+    let near = |offset: f32| (offset / DRIFT_STEP).round() * DRIFT_STEP;
     std::array::from_fn(|depth| {
         let [x, y] = field.drift(depth);
         [near(x), near(y)]
@@ -131,7 +130,7 @@ fn drift_of(field: &Field) -> Drift {
 /// light.
 pub struct Resting {
     /// Each depth's cells, and the look and the size they were built for.
-    layers: Option<(Look, (f32, f32), Vec<Layer>)>,
+    layers: Option<(NeuronColours, (f32, f32), Vec<CellLayer>)>,
     drift: Drift,
     renders: u64,
     builds: u64,
@@ -163,8 +162,7 @@ impl Resting {
     /// What to paint in `bounds`: the ground, then each depth's cells moved
     /// by its drift. The cells are built for the size rounded up to [`STEP`],
     /// from the same field the light runs on.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    fn scene(&mut self, bounds: Bounds<Pixels>, look: Look) -> Vec<Op> {
+    fn scene(&mut self, bounds: Bounds<Pixels>, look: NeuronColours) -> Vec<PaintOp> {
         let built = (
             stepped(bounds.size.width.as_f32()),
             stepped(bounds.size.height.as_f32()),
@@ -174,12 +172,14 @@ impl Resting {
             .as_ref()
             .is_none_or(|(was, size, _)| *was != look || *size != built)
         {
-            let field = Field::new(built.0, built.1);
-            let layers = (0..DEPTHS.len()).map(|d| layer(&field, d, look)).collect();
+            let field = NeuronField::new(built.0, built.1);
+            let layers = (0..DEPTHS.len())
+                .map(|depth| layer(&field, depth, look))
+                .collect();
             self.layers = Some((look, built, layers));
             self.builds += 1;
         }
-        let mut ops = vec![Op::Ground(bounds, look.ground())];
+        let mut ops = vec![PaintOp::Ground(bounds, look.ground())];
         if let Some((_, _, layers)) = self.layers.as_ref() {
             for (depth, layer) in layers.iter().enumerate() {
                 let [x, y] = self.drift[depth];
@@ -193,7 +193,7 @@ impl Resting {
 impl Render for Resting {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.renders += 1;
-        let look = Look::of(tokens(cx));
+        let look = NeuronColours::of(tokens(cx));
         let this = cx.entity().downgrade();
         canvas(
             move |bounds, _, cx| {
@@ -214,7 +214,7 @@ impl Render for Resting {
 
 /// The field, its paint, and what drives it.
 pub struct Neurons {
-    field: Option<Field>,
+    field: Option<NeuronField>,
     /// The resting cells, under the light.
     resting: Entity<Resting>,
     /// The drift the resting cells were last given.
@@ -260,13 +260,20 @@ impl Neurons {
     /// Follow `front`, the session now in front: what it does decides
     /// whether the field moves, and a key typed in its composer lights it.
     pub fn follow(&mut self, front: Option<Entity<SessionView>>, cx: &mut Context<Self>) {
-        if self.front.as_ref().map(|ws| ws.entity_id()) == front.as_ref().map(Entity::entity_id) {
+        if self
+            .front
+            .as_ref()
+            .map(|session_view| session_view.entity_id())
+            == front.as_ref().map(Entity::entity_id)
+        {
             return;
         }
-        self.edits = front.as_ref().map_or(0, |ws| ws.read(cx).welcome().edits());
-        self.watch = front.as_ref().map(|ws| {
-            cx.observe(ws, |neurons, ws, cx| {
-                let edits = ws.read(cx).welcome().edits();
+        self.edits = front
+            .as_ref()
+            .map_or(0, |session_view| session_view.read(cx).welcome().edits());
+        self.watch = front.as_ref().map(|session_view| {
+            cx.observe(session_view, |neurons, session_view, cx| {
+                let edits = session_view.read(cx).welcome().edits();
                 if edits != neurons.edits {
                     neurons.edits = edits;
                     if neurons.moving {
@@ -312,7 +319,7 @@ impl Neurons {
 
     /// The field as last drawn, once it has been.
     #[must_use]
-    pub const fn field(&self) -> Option<&Field> {
+    pub const fn field(&self) -> Option<&NeuronField> {
         self.field.as_ref()
     }
 
@@ -324,9 +331,11 @@ impl Neurons {
                 .front
                 .as_ref()
                 .and_then(WeakEntity::upgrade)
-                .is_some_and(|ws| {
-                    let ws = ws.read(cx);
-                    shows(ws) && ws.attention().is_looking() && !ws.ticker().is_still()
+                .is_some_and(|session_view| {
+                    let session_view = session_view.read(cx);
+                    shows(session_view)
+                        && session_view.attention().is_looking()
+                        && !session_view.ticker().is_still()
                 })
     }
 
@@ -357,13 +366,13 @@ impl Neurons {
         }
         // The executor's clock: the system's, or a test's.
         let now = cx.background_executor().now();
-        let dt = self
+        let delta = self
             .last
             .map_or(0., |last| now.duration_since(last).as_secs_f32())
             .min(LONGEST);
         self.last = Some(now);
         if let Some(field) = self.field.as_mut() {
-            field.step(dt * SPEED);
+            field.step(delta * SPEED);
         }
         self.sync_drift(cx);
         cx.notify();
@@ -405,7 +414,7 @@ impl Neurons {
     /// for the size rounded up to [`STEP`] and clipped to `bounds`, so a
     /// window being resized builds it again only now and then, and goes on
     /// from the old one's time.
-    fn scene(&mut self, bounds: Bounds<Pixels>, look: Look) -> Vec<Op> {
+    fn scene(&mut self, bounds: Bounds<Pixels>, look: NeuronColours) -> Vec<PaintOp> {
         let (width, height) = (bounds.size.width.as_f32(), bounds.size.height.as_f32());
         self.shown = (width, height);
         let built = (stepped(width), stepped(height));
@@ -414,7 +423,7 @@ impl Neurons {
             .as_ref()
             .is_none_or(|field| (field.width, field.height) != built);
         if stale {
-            let mut field = Field::new(built.0, built.1);
+            let mut field = NeuronField::new(built.0, built.1);
             match self.field.as_ref() {
                 Some(old) => field.carry(old),
                 None if !self.moving => field.still(),
@@ -441,7 +450,7 @@ impl Neurons {
             bounds.origin + point(px((middle_x - reach).max(0.)), px(middle_y - up)),
             size(px((2. * reach).min(width)), px(up + FOG_DOWN)),
         );
-        ops.push(Op::Fog(fog, FOG_SOFT, look.fog()));
+        ops.push(PaintOp::Fog(fog, FOG_SOFT, look.fog()));
         ops
     }
 }
@@ -449,7 +458,7 @@ impl Neurons {
 impl Render for Neurons {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.renders += 1;
-        let look = Look::of(tokens(cx));
+        let look = NeuronColours::of(tokens(cx));
         self.moving = self.should_move(cx);
         self.keep_moving(cx);
         self.sync_drift(cx);
@@ -482,43 +491,42 @@ impl Render for Neurons {
 }
 
 /// Depth `depth`'s resting cells in `look`.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn layer(field: &Field, depth: usize, look: Look) -> Layer {
-    let d = DEPTHS[depth];
-    let strength = d.alpha * PRESENCE;
+fn layer(field: &NeuronField, depth: usize, look: NeuronColours) -> CellLayer {
+    let style = DEPTHS[depth];
+    let strength = style.alpha * PRESENCE;
     let neurons = field.neurons.iter().filter(|n| n.depth == depth);
-    let fibres = field.fibres.iter().filter(|f| f.depth == depth);
+    let fibres = field.fibres.iter().filter(|fibre| fibre.depth == depth);
     let rim = shape(
         fibres.clone().map(|fibre| fibre.triangles(0.)),
         neurons.clone().map(|n| body(n.at, n.radius, n.turn, 0.)),
     );
-    let body_shape = if d.edge > 0. {
+    let body_shape = if style.edge > 0. {
         shape(
             // Inside the fibres only for the near cells: on the others it would
             // not show, and would double what a frame draws.
             fibres
                 .filter(|fibre| !fibre.is_axon() && depth + 1 == DEPTHS.len())
-                .map(|fibre| fibre.triangles(d.edge)),
+                .map(|fibre| fibre.triangles(style.edge)),
             neurons
                 .clone()
-                .map(|n| body(n.at, n.radius, n.turn, d.edge)),
+                .map(|n| body(n.at, n.radius, n.turn, style.edge)),
         )
     } else {
         Vec::new()
     };
     let mut marks = Vec::new();
-    if d.edge > 0. {
+    if style.edge > 0. {
         let nucleus = look.nucleus((if look.dark { 0.3 } else { 0.23 }) * strength);
         let shine = look.shine((if look.dark { 0.28 } else { 0.6 }) * strength);
         for n in neurons {
-            let inner = n.radius - d.edge;
-            marks.push(Mark {
+            let inner = n.radius - style.edge;
+            marks.push(CellMark {
                 at: [n.at[0] - inner * 0.3, n.at[1] - inner * 0.35],
                 radius: inner * 1.1,
                 colour: shine,
                 soft: true,
             });
-            marks.push(Mark {
+            marks.push(CellMark {
                 at: [
                     n.at[0] + n.nucleus[0] * inner * 0.4,
                     n.at[1] + n.nucleus[1] * inner * 0.4,
@@ -529,11 +537,11 @@ fn layer(field: &Field, depth: usize, look: Look) -> Layer {
             });
         }
     }
-    Layer {
+    CellLayer {
         rim,
-        rim_colour: look.cells(d.rim * strength),
+        rim_colour: look.cells(style.rim * strength),
         body: body_shape,
-        body_colour: look.cells(d.body * strength),
+        body_colour: look.cells(style.body * strength),
         marks,
     }
 }
@@ -559,7 +567,6 @@ fn body(at: At, radius: f32, turn: f32, inset: f32) -> Vec<At> {
 /// Fibres as triangles and bodies as convex polygons, as one solid shape:
 /// its triangles are drawn as they are, with no tessellation, and where they
 /// overlap it does not show, since the colour is solid. Empty, no shape.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn shape(
     fibres: impl Iterator<Item = Vec<[At; 3]>>,
     bodies: impl Iterator<Item = Vec<At>>,
@@ -571,11 +578,18 @@ fn shape(
     let Some(first) = triangles.first() else {
         return Vec::new();
     };
-    let p = |a: At| point(px(a[0]), px(a[1]));
+    let to_point = |spot: At| point(px(spot[0]), px(spot[1]));
     let solid = point(0., 1.);
-    let mut path = Path::new(p(first[0]));
-    for [a, b, c] in triangles {
-        path.push_triangle((p(a), p(b), p(c)), (solid, solid, solid));
+    let mut path = Path::new(to_point(first[0]));
+    for [first_corner, second_corner, third_corner] in triangles {
+        path.push_triangle(
+            (
+                to_point(first_corner),
+                to_point(second_corner),
+                to_point(third_corner),
+            ),
+            (solid, solid, solid),
+        );
     }
     vec![path]
 }
@@ -595,25 +609,24 @@ fn moved(path: &Path<Pixels>, by: Point<Pixels>) -> Path<Pixels> {
     path
 }
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn at(p: At, by: Point<Pixels>) -> Point<Pixels> {
-    by + point(px(p[0]), px(p[1]))
+fn at(spot: At, by: Point<Pixels>) -> Point<Pixels> {
+    by + point(px(spot[0]), px(spot[1]))
 }
 
 /// One depth's resting cells, moved by `by`.
-fn paint_layer(ops: &mut Vec<Op>, layer: &Layer, by: Point<Pixels>) {
+fn paint_layer(ops: &mut Vec<PaintOp>, layer: &CellLayer, by: Point<Pixels>) {
     for rim in &layer.rim {
-        ops.push(Op::Shape(moved(rim, by), layer.rim_colour));
+        ops.push(PaintOp::Shape(moved(rim, by), layer.rim_colour));
     }
     for body in &layer.body {
-        ops.push(Op::Shape(moved(body, by), layer.body_colour));
+        ops.push(PaintOp::Shape(moved(body, by), layer.body_colour));
     }
     for mark in &layer.marks {
         let centre = at(mark.at, by);
         ops.push(if mark.soft {
-            Op::Glow(centre, mark.radius, mark.colour)
+            PaintOp::Glow(centre, mark.radius, mark.colour)
         } else {
-            Op::Dot(centre, mark.radius, mark.colour)
+            PaintOp::Dot(centre, mark.radius, mark.colour)
         });
     }
 }
@@ -621,63 +634,80 @@ fn paint_layer(ops: &mut Vec<Op>, layer: &Layer, by: Point<Pixels>) {
 /// One depth's light, moved by `by`: the fibres a signal crossed, the
 /// signals with their streaks, the flashes at dendrites' ends, and the
 /// bodies that fired.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn paint_light(ops: &mut Vec<Op>, field: &Field, depth: usize, by: Point<Pixels>, look: Look) {
-    let d = DEPTHS[depth];
+fn paint_light(
+    ops: &mut Vec<PaintOp>,
+    field: &NeuronField,
+    depth: usize,
+    by: Point<Pixels>,
+    look: NeuronColours,
+) {
+    let style = DEPTHS[depth];
     let glow = glow(look, depth);
     let hot = if look.dark { 0.4 } else { 0.75 };
     for fibre in field
         .fibres
         .iter()
-        .filter(|f| f.depth == depth && f.heat > 0.03)
+        .filter(|fibre| fibre.depth == depth && fibre.heat > 0.03)
     {
-        let mut line = PathBuilder::stroke(px(d.line));
+        let mut line = PathBuilder::stroke(px(style.line));
         let mut points = fibre.points.iter();
         let Some(first) = points.next() else {
             continue;
         };
         line.move_to(at(*first, by));
-        for p in points {
-            line.line_to(at(*p, by));
+        for point in points {
+            line.line_to(at(*point, by));
         }
         if let Ok(line) = line.build() {
-            ops.push(Op::Shape(line, look.halo(fibre.heat * hot * glow)));
+            ops.push(PaintOp::Shape(line, look.halo(fibre.heat * hot * glow)));
         }
     }
     let (trail, head) = if look.dark { (0.8, 0.6) } else { (1.2, 0.75) };
     for pulse in field
         .pulses
         .iter()
-        .filter(|p| field.fibres[p.fibre].depth == depth)
+        .filter(|pulse| field.fibres[pulse.fibre].depth == depth)
     {
         let fibre = &field.fibres[pulse.fibre];
-        let s = pulse.strength;
+        let strength = pulse.strength;
         for step in 1..=8 {
-            let back = pulse.at - step as f32 * d.bead * 2.5;
+            let back = pulse.at - step as f32 * style.bead * 2.5;
             if back < 0. {
                 break;
             }
             let fade = 1. - step as f32 / 9.;
-            ops.push(Op::Dot(
+            ops.push(PaintOp::Dot(
                 at(fibre.point_at(back), by),
-                f32::midpoint(d.bead * 1.7 * fade, 0.4),
-                look.halo(fade * fade * s * glow * trail),
+                f32::midpoint(style.bead * 1.7 * fade, 0.4),
+                look.halo(fade * fade * strength * glow * trail),
             ));
         }
         let centre = at(fibre.point_at(pulse.at), by);
-        ops.push(Op::Glow(centre, d.halo, look.halo(head * s * glow)));
-        ops.push(Op::Dot(centre, d.bead, look.core(s * 1.2 * glow)));
+        ops.push(PaintOp::Glow(
+            centre,
+            style.halo,
+            look.halo(head * strength * glow),
+        ));
+        ops.push(PaintOp::Dot(
+            centre,
+            style.bead,
+            look.core(strength * 1.2 * glow),
+        ));
     }
     let flash = if look.dark { 0.7 } else { 0.85 };
-    for spark in field.sparks.iter().filter(|s| s.depth == depth) {
+    for spark in field.sparks.iter().filter(|spark| spark.depth == depth) {
         let centre = at(spark.at, by);
-        let s = spark.strength;
-        ops.push(Op::Glow(
+        let strength = spark.strength;
+        ops.push(PaintOp::Glow(
             centre,
-            d.halo * (0.7 + s),
-            look.halo(flash * s * glow),
+            style.halo * (0.7 + strength),
+            look.halo(flash * strength * glow),
         ));
-        ops.push(Op::Dot(centre, d.bead * 0.9, look.core(s * glow)));
+        ops.push(PaintOp::Dot(
+            centre,
+            style.bead * 0.9,
+            look.core(strength * glow),
+        ));
     }
     let (halo, core) = if look.dark { (0.55, 0.85) } else { (0.7, 0.7) };
     for n in field
@@ -686,12 +716,12 @@ fn paint_light(ops: &mut Vec<Op>, field: &Field, depth: usize, by: Point<Pixels>
         .filter(|n| n.depth == depth && n.lit > 0.03)
     {
         let centre = at(n.at, by);
-        ops.push(Op::Glow(
+        ops.push(PaintOp::Glow(
             centre,
-            n.radius * 2.4 + d.halo * n.lit,
+            n.radius * 2.4 + style.halo * n.lit,
             look.halo(n.lit * halo * glow),
         ));
-        ops.push(Op::Glow(
+        ops.push(PaintOp::Glow(
             centre,
             n.radius * 0.95,
             look.core(n.lit * core * glow),
@@ -722,19 +752,19 @@ fn soft(window: &mut Window, bounds: Bounds<Pixels>, corner: f32, blur: f32, col
     );
 }
 
-fn paint(op: Op, window: &mut Window) {
+fn paint(op: PaintOp, window: &mut Window) {
     match op {
-        Op::Ground(bounds, colour) => window.paint_quad(gpui_kit::fill(bounds, colour)),
-        Op::Shape(path, colour) => window.paint_path(path, colour),
-        Op::Dot(centre, radius, colour) => {
+        PaintOp::Ground(bounds, colour) => window.paint_quad(gpui_kit::fill(bounds, colour)),
+        PaintOp::Shape(path, colour) => window.paint_path(path, colour),
+        PaintOp::Dot(centre, radius, colour) => {
             window
                 .paint_quad(gpui_kit::fill(round(centre, radius), colour).corner_radii(px(radius)));
         }
-        Op::Glow(centre, radius, colour) => {
+        PaintOp::Glow(centre, radius, colour) => {
             let core = radius * 0.3;
             soft(window, round(centre, core), core, radius * 0.7, colour);
         }
-        Op::Fog(bounds, blur, colour) => {
+        PaintOp::Fog(bounds, blur, colour) => {
             let corner = bounds.size.height.as_f32() / 2.;
             soft(window, bounds, corner, blur, colour);
         }
@@ -743,7 +773,6 @@ fn paint(op: Op, window: &mut Window) {
 
 #[cfg(test)]
 mod tests {
-    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
     use crate::theme::Tokens;
 
@@ -751,7 +780,7 @@ mod tests {
         polygon
             .iter()
             .zip(polygon.iter().cycle().skip(1))
-            .map(|(a, b)| a[0] * b[1] - b[0] * a[1])
+            .map(|(here, next)| here[0] * next[1] - next[0] * here[1])
             .sum::<f32>()
             / 2.
     }
@@ -760,16 +789,16 @@ mod tests {
     fn every_depth_is_drawn_on_a_large_screen() {
         // A 4K column: every depth is one shape of its triangles as they are,
         // three points each.
-        let field = Field::new(3840., 2160.);
-        let look = Look::of(&Tokens::dark());
+        let field = NeuronField::new(3840., 2160.);
+        let look = NeuronColours::of(&Tokens::dark());
         for depth in 0..DEPTHS.len() {
             let built = layer(&field, depth, look);
             assert_eq!(built.rim.len(), 1, "depth {depth}");
             let triangles: usize = field
                 .fibres
                 .iter()
-                .filter(|f| f.depth == depth)
-                .map(|f| f.triangles(0.).len())
+                .filter(|fibre| fibre.depth == depth)
+                .map(|fibre| fibre.triangles(0.).len())
                 .sum();
             assert!(
                 built.rim[0].vertices.len() > 3 * triangles,
@@ -784,7 +813,10 @@ mod tests {
         let mut triangles = Vec::new();
         fan(&mut triangles, &body([0., 0.], 10., 0., 0.));
         assert_eq!(triangles.len(), 18);
-        let covered: f32 = triangles.iter().map(|t| signed_area(t).abs()).sum();
+        let covered: f32 = triangles
+            .iter()
+            .map(|triangle| signed_area(triangle).abs())
+            .sum();
         assert!((covered - signed_area(&body([0., 0.], 10., 0., 0.)).abs()).abs() < 0.01);
     }
 

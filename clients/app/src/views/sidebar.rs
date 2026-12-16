@@ -49,19 +49,21 @@ use gpui_kit::{
     StyledText, TestSupportExt as _, Window,
 };
 
-use agent::worktree::Status;
+use agent::worktree::WorktreeStatus;
 
 use super::shell::{
     archived_key, mirror_key, Hit, Mirror, Shell, TopRow, BACK, NEW_BUTTON, PINNED_HEADER,
     VIEW_MENU,
 };
-use crate::directory::{ArchivedRow, Day, Entry, Listing, State, View};
+use crate::directory::{
+    ArchivedRow, Day, DirectoryEntry, SessionActivity, SidebarList, WorkspaceListing,
+};
 use crate::glint;
 use crate::history::Way;
 use crate::icons::{self, Chrome, Glyph};
 use crate::keymap::{self, Act, Do};
 use crate::sessions::Age;
-use crate::theme::{mono, space, tokens, Slot, Tokens, Type as _};
+use crate::theme::{mono, space, tokens, TextRole, Tokens, Type as _};
 
 /// The sidebar's width until its right edge is dragged, and what a double
 /// click on the edge puts it back to.
@@ -82,18 +84,17 @@ struct Ghost {
 }
 
 impl Render for Ghost {
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let t = *tokens(cx);
+        let tokens = *tokens(cx);
         div()
             .px(px(10.))
             .py(px(space::XS))
             .rounded(px(4.))
             .border_1()
-            .border_color(t.line)
-            .bg(t.raised)
-            .slot(Slot::Ui, &t)
-            .text_color(t.text)
+            .border_color(tokens.line)
+            .bg(tokens.raised)
+            .slot(TextRole::Ui, &tokens)
+            .text_color(tokens.text)
             .child(self.label.clone())
     }
 }
@@ -106,8 +107,12 @@ const CONTROLS_ROOM: f32 = if cfg!(target_os = "macos") { 80. } else { 12. };
 /// own window move never starts; the shell's does, only while the press is
 /// held (`TopRow::moves_window`). The row runs from the window's edge to the
 /// sidebar's.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn top_row(id: &'static str, content: AnyElement, t: &Tokens, cx: &mut Context<Shell>) -> TitleBar {
+fn top_row(
+    id: &'static str,
+    content: AnyElement,
+    tokens: &Tokens,
+    cx: &mut Context<Shell>,
+) -> TitleBar {
     let row = h_flex()
         .id(id)
         .h_full()
@@ -116,7 +121,7 @@ fn top_row(id: &'static str, content: AnyElement, t: &Tokens, cx: &mut Context<S
         .flex_1()
         .pl(px(CONTROLS_ROOM));
     TitleBar::new()
-        .bg(t.sunk)
+        .bg(tokens.sunk)
         .border_b_0()
         .child(TopRow::moves_window(row, cx).test_support().child(content))
 }
@@ -167,9 +172,8 @@ pub(super) fn floating(
 }
 
 /// The sidebar, docked beside the session or floating over the window.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn render(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) -> AnyElement {
-    let t = *tokens(cx);
+    let tokens = *tokens(cx);
     let width = if shell.dock().floats() {
         shell.dock().float_width()
     } else {
@@ -177,13 +181,13 @@ pub(super) fn render(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>
     };
     let searching = !shell.search().query().trim().is_empty();
     let body = if searching {
-        results(shell, &t, cx)
+        results(shell, &tokens, cx)
     } else if shell.lists().archived_shown() {
-        archived_view(shell, window, &t, cx)
+        archived_view(shell, window, &tokens, cx)
     } else if shell.lists().time_shown() {
-        time_view(shell, window, &t, cx)
+        time_view(shell, window, &tokens, cx)
     } else {
-        groups(shell, window, &t, cx)
+        groups(shell, window, &tokens, cx)
     };
     v_flex()
         .id("sidebar")
@@ -194,18 +198,18 @@ pub(super) fn render(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>
         .w(px(width))
         .h_full()
         .flex_none()
-        .bg(t.sunk)
+        .bg(tokens.sunk)
         .border_r_1()
-        .border_color(t.line)
+        .border_color(tokens.line)
         // The window controls sit in the sidebar's top row, the sidebar's
         // toggle, Back and Forward after them; the row moves the window.
         .child(top_row(
             "sidebar-top",
-            title_buttons(shell, Some(("sidebar-toggle", false)), &t).into_any_element(),
-            &t,
+            title_buttons(shell, Some(("sidebar-toggle", false)), &tokens).into_any_element(),
+            &tokens,
             cx,
         ))
-        .child(search_field(shell, window, &t, cx))
+        .child(search_field(shell, window, &tokens, cx))
         .child(
             v_flex()
                 .id("sessions")
@@ -222,11 +226,10 @@ pub(super) fn render(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>
 
 /// The search row: a field in the shape of the board's, with its key at the
 /// right, and the view menu's button after it.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn search_field(
     shell: &Shell,
     window: &Window,
-    t: &Tokens,
+    tokens: &Tokens,
     cx: &mut Context<Shell>,
 ) -> impl IntoElement {
     h_flex()
@@ -243,15 +246,15 @@ fn search_field(
                 .test_support()
                 .flex_1()
                 .min_w_0()
-                .h(px(space::control(t.size)))
+                .h(px(space::control(tokens.size)))
                 .px(px(8.))
                 .gap(px(6.))
                 .items_center()
                 .border_1()
-                .border_color(t.line)
+                .border_color(tokens.line)
                 .rounded(px(4.))
-                .bg(t.bg)
-                .slot(Slot::Meta, t)
+                .bg(tokens.bg)
+                .slot(TextRole::Meta, tokens)
                 // `⇥` and `↓` go on to the rows below: the field's own actions
                 // for them (indent, move down) are taken before it does.
                 .capture_action(cx.listener(|shell, _: &IndentInline, window, cx| {
@@ -262,7 +265,7 @@ fn search_field(
                     shell.enter_rows(window, cx);
                     cx.stop_propagation();
                 }))
-                .child(Chrome::Search.painted(t.hint))
+                .child(Chrome::Search.painted(tokens.hint))
                 .child(
                     div().flex_1().min_w_0().child(
                         Input::new(shell.search().input())
@@ -276,9 +279,9 @@ fn search_field(
             shell
                 .lists()
                 .time_shown()
-                .then(|| new_button(shell, window, t, cx)),
+                .then(|| new_button(shell, window, tokens, cx)),
         )
-        .child(view_button(shell, window, t, cx))
+        .child(view_button(shell, window, tokens, cx))
         // Open workspace adds a workspace to this list, so it is the list's,
         // not the window corner's.
         .child(panel_toggle(
@@ -286,7 +289,7 @@ fn search_field(
             Chrome::OpenWorkspace,
             OPEN_WORKSPACE,
             Act::OpenWorkspace,
-            t,
+            tokens,
         ))
 }
 
@@ -296,14 +299,13 @@ const OPEN_WORKSPACE: &str = "Open project…";
 /// The `+` at the search row in the By time view, where no workspace header
 /// has one: a session in the workspace of the one in front (`⌘N`). A stop of
 /// the keyboard before the view button.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn new_button(
     shell: &Shell,
     window: &Window,
-    t: &Tokens,
+    tokens: &Tokens,
     cx: &mut Context<Shell>,
 ) -> impl IntoElement {
-    let (raised, muted, text) = (t.raised, t.hint, t.text);
+    let (raised, muted, text) = (tokens.raised, tokens.hint, tokens.text);
     let handle = shell.rows().row_handle(NEW_BUTTON).cloned();
     let focused = handle
         .as_ref()
@@ -363,20 +365,19 @@ fn new_button(
 
 /// The view menu's button (a sliders icon) at the search row's right: `raised`
 /// while its menu is open, `accent` while the column is not the workspaces'.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn view_button(
     shell: &Shell,
     window: &Window,
-    t: &Tokens,
+    tokens: &Tokens,
     cx: &mut Context<Shell>,
 ) -> impl IntoElement {
-    let (raised, muted, text) = (t.raised, t.hint, t.text);
+    let (raised, muted, text) = (tokens.raised, tokens.hint, tokens.text);
     let focused = shell
         .rows()
         .row_handle(VIEW_MENU)
         .is_some_and(|handle| handle.is_focused(window));
     let open = shell.menus().is_for_view() || focused;
-    let away = shell.lists().view() != View::Workspaces;
+    let away = shell.lists().view() != SidebarList::Workspaces;
     let handle = shell.rows().row_handle(VIEW_MENU).cloned();
     div()
         .id("view-menu")
@@ -389,7 +390,7 @@ fn view_button(
         .size(px(28.))
         .rounded(px(4.))
         .cursor_pointer()
-        .text_color(if away { t.accent } else { muted })
+        .text_color(if away { tokens.accent } else { muted })
         .when(open, |button| button.bg(raised).text_color(text))
         .hover(move |button| button.bg(raised).text_color(text))
         .aria_label("View")
@@ -438,33 +439,44 @@ fn view_button(
 }
 
 /// Needs you, then the workspaces and their sessions.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn groups(shell: &Shell, window: &Window, t: &Tokens, cx: &mut Context<Shell>) -> Vec<AnyElement> {
+fn groups(
+    shell: &Shell,
+    window: &Window,
+    tokens: &Tokens,
+    cx: &mut Context<Shell>,
+) -> Vec<AnyElement> {
     let sidebar = shell.sidebar(cx);
     let mut out = Vec::new();
     if !sidebar.needs.is_empty() {
-        out.push(needs_heading(sidebar.needs.len(), t).into_any_element());
+        out.push(needs_heading(sidebar.needs.len(), tokens).into_any_element());
         for (number, (at, entry)) in sidebar.needs.iter().enumerate() {
-            let place = Place {
+            let place = RowPlace {
                 group: *at,
                 number,
                 mirror: Some(Mirror::NeedsYou),
                 pinned: false,
             };
-            out.push(session(place, entry.clone(), shell, window, t, cx).into_any_element());
+            out.push(session(place, entry.clone(), shell, window, tokens, cx).into_any_element());
         }
         out.push(gap(sidebar.groups.len()).into_any_element());
     }
     if !sidebar.pinned.is_empty() {
         let first = out.is_empty();
-        out.extend(pinned_section(&sidebar.pinned, first, shell, window, t, cx));
+        out.extend(pinned_section(
+            &sidebar.pinned,
+            first,
+            shell,
+            window,
+            tokens,
+            cx,
+        ));
         out.push(gap(sidebar.groups.len() + 1).into_any_element());
     }
     let mut number = 0_usize;
     for (at, listing) in &sidebar.groups {
         let at = *at;
         let group = &shell.lists().groups()[at];
-        out.push(header(at, group, out.is_empty(), shell, window, t, cx).into_any_element());
+        out.push(header(at, group, out.is_empty(), shell, window, tokens, cx).into_any_element());
         // A collapsed workspace is its header alone: no rows, no fold row.
         let rows = if group.collapsed {
             &[][..]
@@ -472,17 +484,17 @@ fn groups(shell: &Shell, window: &Window, t: &Tokens, cx: &mut Context<Shell>) -
             listing.shown()
         };
         for entry in rows {
-            let place = Place {
+            let place = RowPlace {
                 group: at,
                 number,
                 mirror: None,
                 pinned: false,
             };
-            out.push(session(place, entry.clone(), shell, window, t, cx).into_any_element());
+            out.push(session(place, entry.clone(), shell, window, tokens, cx).into_any_element());
             number += 1;
         }
         if listing.can_fold() && !group.collapsed {
-            out.push(fold(at, listing, t, cx).into_any_element());
+            out.push(fold(at, listing, tokens, cx).into_any_element());
         }
         out.push(gap(at).into_any_element());
     }
@@ -491,8 +503,7 @@ fn groups(shell: &Shell, window: &Window, t: &Tokens, cx: &mut Context<Shell>) -
 
 /// The heading of the Needs you section: `Needs you` in `hint`, as every
 /// heading, and how many rows it mirrors in an `accent_soft` pill.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn needs_heading(count: usize, t: &Tokens) -> impl IntoElement {
+fn needs_heading(count: usize, tokens: &Tokens) -> impl IntoElement {
     h_flex()
         .id("needs-you")
         .test_support()
@@ -503,16 +514,16 @@ fn needs_heading(count: usize, t: &Tokens) -> impl IntoElement {
         .items_center()
         .pl(px(12.))
         .pr(px(4.))
-        .pt(px(space::L))
-        .pb(px(space::S))
+        .pt(px(space::LARGE))
+        .pb(px(space::SMALL))
         .child(
             div()
-                .slot(Slot::Meta, t)
+                .slot(TextRole::Meta, tokens)
                 .strong()
-                .text_color(t.hint)
+                .text_color(tokens.hint)
                 .child("Needs you"),
         )
-        .child(count_pill(count, t))
+        .child(count_pill(count, tokens))
 }
 
 /// The Pinned section (`app.md` §7): its heading, then, unless it is
@@ -520,29 +531,28 @@ fn needs_heading(count: usize, t: &Tokens) -> impl IntoElement {
 /// here from its workspace, so this is its own row: it names its workspace,
 /// as a row of Needs you does, and carries the `accent` bar when it is in
 /// front.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn pinned_section(
-    rows: &[(usize, Entry)],
+    rows: &[(usize, DirectoryEntry)],
     first: bool,
     shell: &Shell,
     window: &Window,
-    t: &Tokens,
+    tokens: &Tokens,
     cx: &mut Context<Shell>,
 ) -> Vec<AnyElement> {
     let collapsed = shell.lists().pinned_collapsed();
-    let heading = pinned_heading(rows.len(), collapsed, first, shell, window, t, cx);
+    let heading = pinned_heading(rows.len(), collapsed, first, shell, window, tokens, cx);
     let mut out = vec![heading.into_any_element()];
     if collapsed {
         return out;
     }
     for (number, (at, entry)) in rows.iter().enumerate() {
-        let place = Place {
+        let place = RowPlace {
             group: *at,
             number,
             mirror: None,
             pinned: true,
         };
-        out.push(session(place, entry.clone(), shell, window, t, cx).into_any_element());
+        out.push(session(place, entry.clone(), shell, window, tokens, cx).into_any_element());
     }
     out
 }
@@ -553,18 +563,17 @@ fn pinned_section(
 /// on it, collapses the section to it or opens it, as a workspace's header
 /// does; it has no menu. `first` is the topmost thing in the column.
 #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn pinned_heading(
     count: usize,
     collapsed: bool,
     first: bool,
     shell: &Shell,
     window: &Window,
-    t: &Tokens,
+    tokens: &Tokens,
     cx: &mut Context<Shell>,
 ) -> impl IntoElement {
     let handle = shell.rows().row_handle(PINNED_HEADER).cloned();
-    let raised = t.raised;
+    let raised = tokens.raised;
     let focused = handle
         .as_ref()
         .is_some_and(|handle| handle.is_focused(window));
@@ -614,15 +623,15 @@ fn pinned_heading(
                 .id("pinned-icon")
                 .test_support()
                 .flex_none()
-                .child(Chrome::Pin.painted(t.hint)),
+                .child(Chrome::Pin.painted(tokens.hint)),
         )
         .child(
             div()
                 .flex_1()
                 .min_w_0()
-                .slot(Slot::Meta, t)
+                .slot(TextRole::Meta, tokens)
                 .strong()
-                .text_color(t.hint)
+                .text_color(tokens.hint)
                 .child("Pinned"),
         )
         // The heading is a workspace header's height: 24 px, the `+`'s.
@@ -634,8 +643,8 @@ fn pinned_heading(
                 .h(px(24.))
                 .flex()
                 .items_center()
-                .slot(Slot::Meta, t)
-                .text_color(t.hint)
+                .slot(TextRole::Meta, tokens)
+                .text_color(tokens.hint)
                 .when(collapsed, |count_box| {
                     count_box
                         .aria_label(SharedString::from(format!("{count} pinned")))
@@ -651,8 +660,7 @@ fn pinned_heading(
 }
 
 /// How many rows Needs you has, in a small `accent_soft` pill.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn count_pill(count: usize, t: &Tokens) -> impl IntoElement {
+fn count_pill(count: usize, tokens: &Tokens) -> impl IntoElement {
     let words: SharedString = if count > 99 {
         "99+".into()
     } else {
@@ -662,26 +670,30 @@ fn count_pill(count: usize, t: &Tokens) -> impl IntoElement {
         .id("needs-count")
         .test_support()
         .flex_none()
-        .h(px(Slot::Meta.line_at(t.size)))
-        .min_w(px(Slot::Meta.line_at(t.size)))
+        .h(px(TextRole::Meta.line_at(tokens.size)))
+        .min_w(px(TextRole::Meta.line_at(tokens.size)))
         .px(px(5.))
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(Slot::Meta.line_at(t.size) / 2.))
-        .bg(t.accent_soft)
-        .slot(Slot::Meta, t)
+        .rounded(px(TextRole::Meta.line_at(tokens.size) / 2.))
+        .bg(tokens.accent_soft)
+        .slot(TextRole::Meta, tokens)
         .strong()
-        .text_color(t.accent)
+        .text_color(tokens.accent)
         .aria_label(SharedString::from(format!("{count} need you")))
         .child(words)
 }
 
 /// The row that lists the rest of a workspace's sessions (`▸ N more`), or
 /// folds them away again (`▾ Show fewer`).
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn fold(at: usize, listing: &Listing, t: &Tokens, cx: &mut Context<Shell>) -> impl IntoElement {
-    let (raised, muted, text) = (t.raised, t.muted, t.text);
+fn fold(
+    at: usize,
+    listing: &WorkspaceListing,
+    tokens: &Tokens,
+    cx: &mut Context<Shell>,
+) -> impl IntoElement {
+    let (raised, muted, text) = (tokens.raised, tokens.muted, tokens.text);
     let words: SharedString = if listing.all {
         "Show fewer".into()
     } else {
@@ -692,19 +704,19 @@ fn fold(at: usize, listing: &Listing, t: &Tokens, cx: &mut Context<Shell>) -> im
         .test_support()
         .flex_none()
         .aria_label(words.clone())
-        .h(px(space::control(t.size)))
+        .h(px(space::control(tokens.size)))
         .pl(px(11.))
         .pr(px(8.))
         .gap(px(8.))
         .items_center()
         .rounded(px(4.))
         .cursor_pointer()
-        .slot(Slot::Ui, t)
+        .slot(TextRole::Ui, tokens)
         .text_color(muted)
         .hover(move |row| row.bg(raised).text_color(text))
         // Folded while it lists the newest few, unfolded once it lists all
         // (§5: the turn's chevrons).
-        .child(Glyph::fold(listing.all).element(t))
+        .child(Glyph::fold(listing.all).element(tokens))
         .child(words)
         .on_click(cx.listener(move |shell, _, _, cx| shell.toggle_fold(at, cx)))
 }
@@ -729,21 +741,20 @@ fn gap(at: usize) -> impl IntoElement {
 /// the column.
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn header(
     at: usize,
-    group: &crate::directory::Group,
+    group: &crate::directory::WorkspaceGroup,
     first: bool,
     shell: &Shell,
     window: &Window,
-    t: &Tokens,
+    tokens: &Tokens,
     cx: &mut Context<Shell>,
 ) -> impl IntoElement {
     let path = group.path.clone();
     let name = group.name.clone();
     let label: SharedString = format!("New session in {name}").into();
     let more_label: SharedString = format!("More for {name}").into();
-    let (raised, muted, text) = (t.raised, t.muted, t.text);
+    let (raised, muted, text) = (tokens.raised, tokens.muted, tokens.text);
     let ghost: SharedString = name.clone().into();
     let key = super::shell::group_key(at);
     let handle = shell.rows().row_handle(&key).cloned();
@@ -851,7 +862,7 @@ fn header(
                     } else {
                         Chrome::FolderOpen
                     }
-                    .painted(if front { t.accent } else { t.muted }),
+                    .painted(if front { tokens.accent } else { tokens.muted }),
                 ),
         )
         .child(
@@ -859,9 +870,9 @@ fn header(
                 .flex_1()
                 .min_w_0()
                 .truncate()
-                .slot(Slot::Meta, t)
+                .slot(TextRole::Meta, tokens)
                 .strong()
-                .text_color(if front { t.text } else { t.muted })
+                .text_color(if front { tokens.text } else { tokens.muted })
                 .child(name),
         )
         .children(group.branch.clone().filter(|_| !shown).map(|branch| {
@@ -871,13 +882,13 @@ fn header(
                 .flex_none()
                 .max_w(px(90.))
                 .truncate()
-                .code(Slot::Meta, t, mono(cx))
-                .text_color(t.hint)
+                .code(TextRole::Meta, tokens, mono(cx))
+                .text_color(tokens.hint)
                 .child(branch)
         }))
         // In the branch's place: the workspace's menu.
         .children(shown.then(|| {
-            more_button("group-more", at, menu_here, more_label, t).on_click(cx.listener(
+            more_button("group-more", at, menu_here, more_label, tokens).on_click(cx.listener(
                 move |shell, _: &ClickEvent, window, cx| {
                     cx.stop_propagation();
                     shell.open_group_menu(at, None, window, cx);
@@ -919,14 +930,13 @@ fn header(
 /// archived sessions of the open workspaces by time under the day groups, each
 /// row with its workspace's name and the time for its tooltip. Needs you is not
 /// drawn here.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn archived_view(
     shell: &Shell,
     window: &Window,
-    t: &Tokens,
+    tokens: &Tokens,
     cx: &mut Context<Shell>,
 ) -> Vec<AnyElement> {
-    let mut out = vec![back_row(shell, window, t, cx).into_any_element()];
+    let mut out = vec![back_row(shell, window, tokens, cx).into_any_element()];
     let days = shell.lists().archived_view();
     if days.is_empty() {
         out.push(
@@ -935,8 +945,8 @@ fn archived_view(
                 .test_support()
                 .px(px(12.))
                 .py(px(8.))
-                .slot(Slot::Meta, t)
-                .text_color(t.hint)
+                .slot(TextRole::Meta, tokens)
+                .text_color(tokens.hint)
                 .child("Nothing is archived")
                 .into_any_element(),
         );
@@ -944,9 +954,9 @@ fn archived_view(
     }
     let mut number = 0_usize;
     for (at, (age, rows)) in days.iter().enumerate() {
-        out.push(age_heading(at, *age, t).into_any_element());
+        out.push(age_heading(at, *age, tokens).into_any_element());
         for row in rows {
-            out.push(archived_row(number, row, shell, window, t, cx).into_any_element());
+            out.push(archived_row(number, row, shell, window, tokens, cx).into_any_element());
             number += 1;
         }
     }
@@ -954,19 +964,18 @@ fn archived_view(
 }
 
 /// The heading of a day group, in `hint` as every heading.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn age_heading(at: usize, age: Age, t: &Tokens) -> impl IntoElement {
+fn age_heading(at: usize, age: Age, tokens: &Tokens) -> impl IntoElement {
     div()
         .id(("age", at))
         .test_support()
         .flex_none()
         .aria_label(SharedString::from(age.heading()))
         .pl(px(12.))
-        .pt(px(space::L))
-        .pb(px(space::S))
-        .slot(Slot::Meta, t)
+        .pt(px(space::LARGE))
+        .pb(px(space::SMALL))
+        .slot(TextRole::Meta, tokens)
         .strong()
-        .text_color(t.hint)
+        .text_color(tokens.hint)
         .child(age.heading())
 }
 
@@ -974,46 +983,52 @@ fn age_heading(at: usize, age: Age, t: &Tokens) -> impl IntoElement {
 /// every workspace's rows together under the day groups, newest first, the
 /// workspace named in each row and no workspace header. Each group folds at six
 /// on its own.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn time_view(
     shell: &Shell,
     window: &Window,
-    t: &Tokens,
+    tokens: &Tokens,
     cx: &mut Context<Shell>,
 ) -> Vec<AnyElement> {
     let sidebar = shell.sidebar(cx);
     let mut out = Vec::new();
     if !sidebar.needs.is_empty() {
-        out.push(needs_heading(sidebar.needs.len(), t).into_any_element());
+        out.push(needs_heading(sidebar.needs.len(), tokens).into_any_element());
         for (number, (at, entry)) in sidebar.needs.iter().enumerate() {
-            let place = Place {
+            let place = RowPlace {
                 group: *at,
                 number,
                 mirror: Some(Mirror::NeedsYou),
                 pinned: false,
             };
-            out.push(session(place, entry.clone(), shell, window, t, cx).into_any_element());
+            out.push(session(place, entry.clone(), shell, window, tokens, cx).into_any_element());
         }
     }
     if !sidebar.pinned.is_empty() {
         let first = out.is_empty();
-        out.extend(pinned_section(&sidebar.pinned, first, shell, window, t, cx));
+        out.extend(pinned_section(
+            &sidebar.pinned,
+            first,
+            shell,
+            window,
+            tokens,
+            cx,
+        ));
     }
     let mut number = 0_usize;
     for (at, day) in sidebar.days.iter().enumerate() {
-        out.push(age_heading(at, day.age, t).into_any_element());
+        out.push(age_heading(at, day.age, tokens).into_any_element());
         for (group, entry) in day.shown() {
-            let place = Place {
+            let place = RowPlace {
                 group: *group,
                 number,
                 mirror: None,
                 pinned: false,
             };
-            out.push(session(place, entry.clone(), shell, window, t, cx).into_any_element());
+            out.push(session(place, entry.clone(), shell, window, tokens, cx).into_any_element());
             number += 1;
         }
         if day.can_fold() {
-            out.push(day_fold(at, day, t, cx).into_any_element());
+            out.push(day_fold(at, day, tokens, cx).into_any_element());
         }
     }
     out
@@ -1021,9 +1036,8 @@ fn time_view(
 
 /// The row that lists the rest of a day group (`▸ N more`), or folds it away
 /// again (`▾ Show fewer`).
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn day_fold(at: usize, day: &Day, t: &Tokens, cx: &mut Context<Shell>) -> impl IntoElement {
-    let (raised, muted, text) = (t.raised, t.muted, t.text);
+fn day_fold(at: usize, day: &Day, tokens: &Tokens, cx: &mut Context<Shell>) -> impl IntoElement {
+    let (raised, muted, text) = (tokens.raised, tokens.muted, tokens.text);
     let words: SharedString = if day.all {
         "Show fewer".into()
     } else {
@@ -1035,45 +1049,44 @@ fn day_fold(at: usize, day: &Day, t: &Tokens, cx: &mut Context<Shell>) -> impl I
         .test_support()
         .flex_none()
         .aria_label(words.clone())
-        .h(px(space::control(t.size)))
+        .h(px(space::control(tokens.size)))
         .pl(px(11.))
         .pr(px(8.))
         .gap(px(8.))
         .items_center()
         .rounded(px(4.))
         .cursor_pointer()
-        .slot(Slot::Ui, t)
+        .slot(TextRole::Ui, tokens)
         .text_color(muted)
         .hover(move |row| row.bg(raised).text_color(text))
-        .child(Glyph::fold(day.all).element(t))
+        .child(Glyph::fold(day.all).element(tokens))
         .child(words)
         .on_click(cx.listener(move |shell, _, _, cx| shell.toggle_day(age, cx)))
 }
 
 /// The way back from the Archived view: `←`, `Back to sessions` and `esc`.
 /// `⏎`, space and a click go back; so does `esc`.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn back_row(
     shell: &Shell,
     window: &Window,
-    t: &Tokens,
+    tokens: &Tokens,
     cx: &mut Context<Shell>,
 ) -> impl IntoElement {
     let handle = shell.rows().row_handle(BACK).cloned();
-    let (raised, muted, text) = (t.raised, t.muted, t.text);
+    let (raised, muted, text) = (tokens.raised, tokens.muted, tokens.text);
     h_flex()
         .id("archived-back")
         .test_support()
         .flex_none()
         .aria_label("Back to sessions")
-        .h(px(space::row(t.size)))
+        .h(px(space::row(tokens.size)))
         .px(px(12.))
         .mt(px(8.))
         .gap(px(8.))
         .items_center()
         .rounded(px(4.))
         .cursor_pointer()
-        .slot(Slot::Ui, t)
+        .slot(TextRole::Ui, tokens)
         .text_color(muted)
         .when(
             handle
@@ -1107,18 +1120,27 @@ fn back_row(
         .on_click(cx.listener(|shell, _, _, cx| shell.leave_archived(cx)))
 }
 
+/// The 3 px mark at a row's left end: the accent on the current session's
+/// row, clear on any other, so every title starts at one place.
+fn current_mark(current: bool, tokens: &Tokens) -> gpui_kit::Div {
+    div().w(px(3.)).h(px(16.)).rounded(px(2.)).bg(if current {
+        tokens.accent
+    } else {
+        tokens.clear()
+    })
+}
+
 /// One archived session's row: 30 px as every row, its title, its workspace's
 /// name and an empty slot at the right end (every row of the view is archived,
 /// so no icon says it), which under the pointer or with the keyboard on the row
 /// gives way to `…` (its menu holds Restore). Its tooltip is the time. A click
 /// opens it, which restores it.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn archived_row(
     number: usize,
     row: &ArchivedRow,
     shell: &Shell,
     window: &Window,
-    t: &Tokens,
+    tokens: &Tokens,
     cx: &mut Context<Shell>,
 ) -> impl IntoElement {
     let key = archived_key(row);
@@ -1130,8 +1152,8 @@ fn archived_row(
         || shell.rows().is_hovered(&key)
         || shell.menus().is_for(&key);
     let menu_here = shell.menus().is_for(&key);
-    let raised = t.raised;
-    let accent_soft = t.accent_soft;
+    let raised = tokens.raised;
+    let accent_soft = tokens.accent_soft;
     let selected = shell.rows().selection().holds(Some(&row.id));
     let (opened, menu_row, keyed) = (row.clone(), row.clone(), row.clone());
     h_flex()
@@ -1141,23 +1163,24 @@ fn archived_row(
         .relative()
         .aria_label(SharedString::from(row.title.clone()))
         .aria_value(SharedString::from(row.meta.clone()))
-        .h(px(space::row(t.size)))
+        .h(px(space::row(tokens.size)))
         .pr(px(8.))
         .gap(px(8.))
         .rounded(px(4.))
         .cursor_pointer()
-        .when(!menu_here && !row.meta.is_empty(), |el| {
-            el.tooltip(tooltip(&row.meta))
+        .when(!menu_here && !row.meta.is_empty(), |element| {
+            element.tooltip(tooltip(&row.meta))
         })
-        .when(selected, |el| el.bg(accent_soft))
-        .when(!selected && menu_here, |el| el.bg(raised))
+        .when(selected, |element| element.bg(accent_soft))
+        .when(!selected && menu_here, |element| element.bg(raised))
         .hover(move |row| row.bg(if selected { accent_soft } else { raised }))
         .on_hover(cx.listener({
             let key = key.clone();
             move |shell, on: &bool, _, cx| shell.hover_row(&key, *on, cx)
         }))
-        .when_some(handle, |el, handle| {
-            el.track_focus(&handle)
+        .when_some(handle, |element, handle| {
+            element
+                .track_focus(&handle)
                 .tab_stop(true)
                 .on_key_down(cx.listener({
                     let key = key.clone();
@@ -1212,7 +1235,7 @@ fn archived_row(
             .absolute()
             .size_full(),
         )
-        .child(div().w(px(3.)).h(px(16.)).rounded(px(2.)).bg(t.clear()))
+        .child(current_mark(false, tokens))
         .child(
             div()
                 .id(("archived-title", number))
@@ -1220,19 +1243,19 @@ fn archived_row(
                 .flex_1()
                 .min_w(px(TITLE_FLOOR))
                 .truncate()
-                .slot(Slot::Ui, t)
-                .text_color(t.muted)
+                .slot(TextRole::Ui, tokens)
+                .text_color(tokens.muted)
                 .child(SharedString::from(row.title.clone())),
         )
         .child(workspace_label(
             ARCHIVED.workspace,
             number,
             &row.workspace,
-            t,
+            tokens,
         ))
         // The empty slot, or in its place, in the same box, the `…`.
         .children((!shown).then(|| state_slot(None).id((ARCHIVED.state, number)).test_support()))
-        .children(shown.then(|| archived_actions(number, row, menu_here, t, cx)))
+        .children(shown.then(|| archived_actions(number, row, menu_here, tokens, cx)))
         .on_click(cx.listener(move |shell, event: &ClickEvent, window, cx| {
             if event.is_right_click()
                 || select_click(shell, event, &click_key, Some(&opened.id), cx)
@@ -1246,12 +1269,11 @@ fn archived_row(
 
 /// The `…` that replaces an archived row's empty slot under the pointer or with
 /// the keyboard on it, in the same place: its menu holds Restore.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn archived_actions(
     number: usize,
     row: &ArchivedRow,
     menu_here: bool,
-    t: &Tokens,
+    tokens: &Tokens,
     cx: &mut Context<Shell>,
 ) -> impl IntoElement {
     let menu_row = row.clone();
@@ -1260,7 +1282,7 @@ fn archived_actions(
         .test_support()
         .flex_none()
         .child(
-            more_button(ARCHIVED.more, number, menu_here, "More", t).on_click(cx.listener(
+            more_button(ARCHIVED.more, number, menu_here, "More", tokens).on_click(cx.listener(
                 move |shell, _: &ClickEvent, window, cx| {
                     cx.stop_propagation();
                     shell.open_archived_menu(&menu_row, None, window, cx);
@@ -1274,14 +1296,13 @@ fn archived_actions(
 /// session's ring standing still (`Glyph::Running`) there because the rail has
 /// no title to light; a row's slot draws only the states that need you
 /// ([`slot_icon`]).
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn state_icon(state: State, t: &Tokens) -> Option<AnyElement> {
+fn state_icon(state: SessionActivity, tokens: &Tokens) -> Option<AnyElement> {
     match state {
-        State::Idle => None,
-        State::Running => Some(Glyph::Running.element(t)),
-        State::Waiting => Some(Glyph::Waiting.element(t)),
-        State::Stopped => Some(Glyph::StoppedEarly.element(t)),
-        State::Done => Some(Glyph::Done.element(t)),
+        SessionActivity::Idle => None,
+        SessionActivity::Running => Some(Glyph::Running.element(tokens)),
+        SessionActivity::Waiting => Some(Glyph::Waiting.element(tokens)),
+        SessionActivity::Stopped => Some(Glyph::StoppedEarly.element(tokens)),
+        SessionActivity::Done => Some(Glyph::Done.element(tokens)),
     }
 }
 
@@ -1289,17 +1310,20 @@ fn state_icon(state: State, t: &Tokens) -> Option<AnyElement> {
 /// stopped early, done), else the git icon of the folder the session works in
 /// (`hint`, `warn` or `ahead`), else nothing. A running or idle session has no
 /// state icon here: a running one is told by the light on its title.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(super) fn slot_icon(state: State, git: Option<&Status>, t: &Tokens) -> Option<AnyElement> {
+pub(super) fn slot_icon(
+    state: SessionActivity,
+    git: Option<&WorktreeStatus>,
+    tokens: &Tokens,
+) -> Option<AnyElement> {
     if state.needs_you() {
-        return state_icon(state, t);
+        return state_icon(state, tokens);
     }
-    git.map(|git| icons::git(git.standing(), t))
+    git.map(|git| icons::git(git.standing(), tokens))
 }
 
 /// Whether [`slot_icon`] gives the git icon: no state needs you, and the folder
 /// is a repository.
-pub(super) fn slot_holds_git(state: State, git: Option<&Status>) -> bool {
+pub(super) fn slot_holds_git(state: SessionActivity, git: Option<&WorktreeStatus>) -> bool {
     !state.needs_you() && git.is_some()
 }
 
@@ -1318,12 +1342,11 @@ pub(super) fn state_slot(content: Option<AnyElement>) -> gpui_kit::Div {
 /// A row's workspace, in `hint`, between its title and its slot. The title
 /// keeps [`TITLE_FLOOR`], so the label takes what is left and no more than
 /// [`WORKSPACE_LABEL`], cut to `…` (a name that fits in that room shows whole).
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn workspace_label(
     id: &'static str,
     number: usize,
     name: &str,
-    t: &Tokens,
+    tokens: &Tokens,
 ) -> impl IntoElement {
     div()
         .id((id, number))
@@ -1332,8 +1355,8 @@ pub(super) fn workspace_label(
         .min_w_0()
         .max_w(px(WORKSPACE_LABEL))
         .truncate()
-        .slot(Slot::Meta, t)
-        .text_color(t.hint)
+        .slot(TextRole::Meta, tokens)
+        .text_color(tokens.hint)
         .aria_label(SharedString::from(name.to_string()))
         .child(SharedString::from(name.to_string()))
 }
@@ -1357,7 +1380,7 @@ fn tooltip(words: &str) -> impl Fn(&mut Window, &mut App) -> gpui_kit::AnyView +
 /// place in its section) and the section whose mirror of the row it is, if
 /// any (Needs you, Pinned).
 #[derive(Clone, Copy)]
-struct Place {
+struct RowPlace {
     group: usize,
     number: usize,
     mirror: Option<Mirror>,
@@ -1371,7 +1394,7 @@ struct Ids {
     row: &'static str,
     title: &'static str,
     /// The slot at the right end when it holds a state's icon or nothing
-    /// ([`Place::git_id`] when it holds the git icon).
+    /// ([`RowPlace::git_id`] when it holds the git icon).
     state: &'static str,
     /// The workspace's name, on a row away from its workspace's header.
     workspace: &'static str,
@@ -1415,7 +1438,7 @@ const ARCHIVED: Ids = Ids {
     more: "archived-more",
 };
 
-impl Place {
+impl RowPlace {
     const fn ids(self) -> &'static Ids {
         match (self.mirror, self.pinned) {
             (Some(Mirror::NeedsYou), _) => &MIRROR,
@@ -1435,7 +1458,7 @@ impl Place {
     }
 
     /// The key the row's handle, bounds and hover are kept under.
-    fn key(self, entry: &Entry) -> String {
+    fn key(self, entry: &DirectoryEntry) -> String {
         mirror_key(self.mirror, entry)
     }
 }
@@ -1497,16 +1520,15 @@ fn select_key(
 /// it is renamed the title is a field. A mirrored row (in Needs you) is not renamed: the title is
 /// edited in the row of its workspace.
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn session(
-    place: Place,
-    entry: Entry,
+    place: RowPlace,
+    entry: DirectoryEntry,
     shell: &Shell,
     window: &Window,
-    t: &Tokens,
+    tokens: &Tokens,
     cx: &mut Context<Shell>,
 ) -> impl IntoElement {
-    let Place {
+    let RowPlace {
         group,
         number,
         mirror,
@@ -1514,8 +1536,8 @@ fn session(
     } = place;
     let ids = place.ids();
     let (slot, id) = (entry.slot, entry.id.clone());
-    let raised = t.raised;
-    let accent_soft = t.accent_soft;
+    let raised = tokens.raised;
+    let accent_soft = tokens.accent_soft;
     let key = place.key(&entry);
     let click_key = key.clone();
     let renaming = mirror.is_none()
@@ -1535,7 +1557,7 @@ fn session(
         shell
             .rows()
             .renaming()
-            .map(|renaming| rename_field(number, renaming, t, cx).into_any_element())
+            .map(|renaming| rename_field(number, renaming, tokens, cx).into_any_element())
     } else {
         None
     }
@@ -1546,14 +1568,18 @@ fn session(
             .flex_1()
             .min_w(px(TITLE_FLOOR))
             .truncate()
-            .slot(Slot::Ui, t)
-            .text_color(if entry.current { t.text } else { t.muted });
+            .slot(TextRole::Ui, tokens)
+            .text_color(if entry.current {
+                tokens.text
+            } else {
+                tokens.muted
+            });
         // The light on a running session's title, where the shell last put it.
         match slot.and_then(|slot| shell.glow(slot)) {
-            Some(head) if entry.state == State::Running => name
+            Some(head) if entry.state == SessionActivity::Running => name
                 .child(
                     StyledText::new(SharedString::from(entry.title.clone()))
-                        .with_highlights(glint::marks(&entry.title, head, t)),
+                        .with_highlights(glint::marks(&entry.title, head, tokens)),
                 )
                 .into_any_element(),
             _ => name
@@ -1570,19 +1596,20 @@ fn session(
         .aria_label(SharedString::from(entry.title.clone()))
         .aria_value(SharedString::from(entry.meta.clone()))
         .aria_selected(entry.current)
-        .h(px(space::row(t.size)))
+        .h(px(space::row(tokens.size)))
         .pr(px(8.))
         .gap(px(8.))
         .rounded(px(4.))
         .cursor_pointer()
-        .when(!renaming && !menu_here && !entry.meta.is_empty(), |el| {
-            el.tooltip(tooltip(&entry.meta))
-        })
+        .when(
+            !renaming && !menu_here && !entry.meta.is_empty(),
+            |element| element.tooltip(tooltip(&entry.meta)),
+        )
         // The current row is `raised` alone (§5: no glyph for focus); a
         // selected row is `accent_soft`, current or not.
-        .when(selected, |el| el.bg(accent_soft))
-        .when(!selected && (entry.current || menu_here), |el| {
-            el.bg(t.raised)
+        .when(selected, |element| element.bg(accent_soft))
+        .when(!selected && (entry.current || menu_here), |element| {
+            element.bg(tokens.raised)
         })
         .hover(move |row| row.bg(if selected { accent_soft } else { raised }))
         .on_hover(cx.listener({
@@ -1654,20 +1681,14 @@ fn session(
             .absolute()
             .size_full(),
         )
-        .child(
-            div()
-                .w(px(3.))
-                .h(px(16.))
-                .rounded(px(2.))
-                .bg(if entry.current { t.accent } else { t.clear() }),
-        )
+        .child(current_mark(entry.current, tokens))
         .child(title)
         .children(
             entry
                 .workspace
                 .as_deref()
                 .filter(|_| !renaming)
-                .map(|name| workspace_label(ids.workspace, number, name, t)),
+                .map(|name| workspace_label(ids.workspace, number, name, tokens)),
         )
         // The slot, or in its place, in the same box, the `…`.
         .children((!renaming && !acts_shown).then(|| {
@@ -1677,17 +1698,17 @@ fn session(
             } else {
                 ids.state
             };
-            state_slot(slot_icon(entry.state, git, t))
+            state_slot(slot_icon(entry.state, git, tokens))
                 .id((id, number))
                 .test_support()
         }))
-        .children((acts_shown && !renaming).then(|| actions(place, &entry, menu_here, t, cx)))
+        .children((acts_shown && !renaming).then(|| actions(place, &entry, menu_here, tokens, cx)))
         .on_click(cx.listener(move |shell, event: &ClickEvent, window, cx| {
             if event.is_right_click()
                 || shell
                     .rows()
                     .renaming()
-                    .is_some_and(|r| id.as_deref() == Some(r.id()))
+                    .is_some_and(|renamed_row| id.as_deref() == Some(renamed_row.id()))
             {
                 return;
             }
@@ -1706,11 +1727,10 @@ fn session(
 
 /// The title as a field in its row, with an `accent` border: `⏎` saves it,
 /// `esc` leaves it as it was.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn rename_field(
     number: usize,
     renaming: &super::shell::Renaming,
-    t: &Tokens,
+    tokens: &Tokens,
     cx: &mut Context<Shell>,
 ) -> impl IntoElement {
     div()
@@ -1718,16 +1738,16 @@ fn rename_field(
         .test_support()
         .flex_1()
         .min_w_0()
-        .h(px(space::compact(t.size)))
+        .h(px(space::compact(tokens.size)))
         .px(px(6.))
         .flex()
         .items_center()
         .border_1()
-        .border_color(t.accent)
+        .border_color(tokens.accent)
         .rounded(px(4.))
-        .bg(t.bg)
-        .slot(Slot::Ui, t)
-        .text_color(t.text)
+        .bg(tokens.bg)
+        .slot(TextRole::Ui, tokens)
+        .text_color(tokens.text)
         .aria_label("Session title")
         .on_action(cx.listener(|shell, _: &Escape, window, cx| {
             shell.finish_rename(false, window, cx);
@@ -1745,15 +1765,14 @@ fn rename_field(
 /// The `…` that takes a row's slot's place under the pointer or with the
 /// keyboard on it, or while its menu is open: the same 22 px box, one button,
 /// the row's menu (Rename among its items, and on `F2`).
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn actions(
-    place: Place,
-    entry: &Entry,
+    place: RowPlace,
+    entry: &DirectoryEntry,
     menu_here: bool,
-    t: &Tokens,
+    tokens: &Tokens,
     cx: &mut Context<Shell>,
 ) -> impl IntoElement {
-    let Place {
+    let RowPlace {
         group,
         number,
         mirror,
@@ -1766,7 +1785,7 @@ fn actions(
         .test_support()
         .flex_none()
         .child(
-            more_button(ids.more, number, menu_here, "More", t).on_click(cx.listener(
+            more_button(ids.more, number, menu_here, "More", tokens).on_click(cx.listener(
                 move |shell, _: &ClickEvent, window, cx| {
                     cx.stop_propagation();
                     shell.open_menu(group, &menu_entry, mirror, None, window, cx);
@@ -1778,15 +1797,14 @@ fn actions(
 /// A `…`: 22 px, in `muted` (`text` on `raised` while its menu is open or under
 /// the pointer), named `label` to a screen reader. A row's and a workspace
 /// header's are this one.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn more_button(
     id: &'static str,
     number: usize,
     on: bool,
     label: impl Into<SharedString>,
-    t: &Tokens,
+    tokens: &Tokens,
 ) -> impl gpui_kit::StatefulInteractiveElement + IntoElement {
-    let (raised, muted, text) = (t.raised, t.muted, t.text);
+    let (raised, muted, text) = (tokens.raised, tokens.muted, tokens.text);
     div()
         .id((id, number))
         .test_support()
@@ -1806,8 +1824,7 @@ fn more_button(
 
 /// What the search found: each session with its title, when it was used and
 /// the words around the match in its transcript.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn results(shell: &Shell, t: &Tokens, cx: &mut Context<Shell>) -> Vec<AnyElement> {
+fn results(shell: &Shell, tokens: &Tokens, cx: &mut Context<Shell>) -> Vec<AnyElement> {
     let hits = shell.results(cx);
     if hits.is_empty() {
         return vec![div()
@@ -1815,22 +1832,21 @@ fn results(shell: &Shell, t: &Tokens, cx: &mut Context<Shell>) -> Vec<AnyElement
             .test_support()
             .px(px(12.))
             .py(px(8.))
-            .slot(Slot::Meta, t)
-            .text_color(t.hint)
+            .slot(TextRole::Meta, tokens)
+            .text_color(tokens.hint)
             .child("No session says that")
             .into_any_element()];
     }
     hits.into_iter()
         .enumerate()
-        .map(|(at, hit)| result(at, hit, t, cx).into_any_element())
+        .map(|(at, hit)| result(at, hit, tokens, cx).into_any_element())
         .collect()
 }
 
 /// One match of the search; the words the memory capability matched in its
 /// quote (`TranscriptHit::matched`) carry `accent_soft`.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn result(at: usize, hit: Hit, t: &Tokens, cx: &mut Context<Shell>) -> impl IntoElement {
-    let raised = t.raised;
+fn result(at: usize, hit: Hit, tokens: &Tokens, cx: &mut Context<Shell>) -> impl IntoElement {
+    let raised = tokens.raised;
     let folder = hit
         .cwd
         .file_name()
@@ -1855,8 +1871,8 @@ fn result(at: usize, hit: Hit, t: &Tokens, cx: &mut Context<Shell>) -> impl Into
                         .flex_1()
                         .min_w_0()
                         .truncate()
-                        .slot(Slot::Ui, t)
-                        .text_color(t.text)
+                        .slot(TextRole::Ui, tokens)
+                        .text_color(tokens.text)
                         .child(hit.title),
                 )
                 .child({
@@ -1869,8 +1885,8 @@ fn result(at: usize, hit: Hit, t: &Tokens, cx: &mut Context<Shell>) -> impl Into
                         .id(("result-meta", at))
                         .test_support()
                         .flex_none()
-                        .slot(Slot::Meta, t)
-                        .text_color(t.hint)
+                        .slot(TextRole::Meta, tokens)
+                        .text_color(tokens.hint)
                         .aria_label(meta.clone())
                         .child(meta)
                 }),
@@ -1891,15 +1907,15 @@ fn result(at: usize, hit: Hit, t: &Tokens, cx: &mut Context<Shell>) -> impl Into
                 .collect::<Vec<_>>()
                 .join(", ");
             let mark = HighlightStyle {
-                background_color: Some(t.accent_soft),
-                color: Some(t.text),
+                background_color: Some(tokens.accent_soft),
+                color: Some(tokens.text),
                 ..HighlightStyle::default()
             };
             div()
                 .id(("quote", at))
                 .test_support()
-                .slot(Slot::Meta, t)
-                .text_color(t.muted)
+                .slot(TextRole::Meta, tokens)
+                .text_color(tokens.muted)
                 .line_clamp(2)
                 .aria_label(SharedString::from(quote.clone()))
                 .aria_value(SharedString::from(words))
@@ -1944,20 +1960,19 @@ pub(super) fn edge(width: f32, cx: &mut Context<Shell>) -> impl IntoElement {
 /// A 24 px toggle of a panel in the window's corner: a `hint` icon, `raised`
 /// under the pointer, a tooltip that says what it does (never its key); a
 /// press asks for what the key asks for.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn panel_toggle(
     id: &'static str,
     chrome: Chrome,
     label: &'static str,
     act: Act,
-    t: &Tokens,
+    tokens: &Tokens,
 ) -> impl IntoElement {
     corner_button(
         id,
         chrome.icon(),
         label,
         label.to_string(),
-        t,
+        tokens,
         move |_, window, cx| {
             window.dispatch_action(Box::new(Do(act)), cx);
         },
@@ -1973,28 +1988,26 @@ const CORNER_ICON: f32 = 16.;
 
 /// The button of [`panel_toggle`] with a press of its own: the sheet's close
 /// `×` is one.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn corner_button(
     id: &'static str,
     icon: Icon,
     label: &'static str,
     tip: String,
-    t: &Tokens,
+    tokens: &Tokens,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
-    corner_control(id, icon, label, tip, Corner::Button, t, on_click)
+    corner_control(id, icon, label, tip, Corner::Button, tokens, on_click)
 }
 
 /// One of a set of corner buttons, of which one is on (the strip's view
 /// switch): the same button, and the one in use is on `raised` with its icon
 /// painted by the caller in `accent`.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn corner_choice(
     id: &'static str,
     icon: Icon,
     label: &'static str,
     on: bool,
-    t: &Tokens,
+    tokens: &Tokens,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
     corner_control(
@@ -2003,7 +2016,7 @@ pub(super) fn corner_choice(
         label,
         label.to_string(),
         Corner::Choice(on),
-        t,
+        tokens,
         on_click,
     )
 }
@@ -2020,17 +2033,16 @@ enum Corner {
 /// pointer cursor, no hover and no click, and keeps its tooltip and its label.
 /// Its press still never starts a drag of the window.
 #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn corner_control(
     id: &'static str,
     icon: Icon,
     label: &'static str,
     tip: String,
     kind: Corner,
-    t: &Tokens,
+    tokens: &Tokens,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
-    let (raised, text) = (t.raised, t.text);
+    let (raised, text) = (tokens.raised, tokens.text);
     let enabled = kind != Corner::Dead;
     div()
         .id(id)
@@ -2041,7 +2053,7 @@ fn corner_control(
         .justify_center()
         .size(px(CORNER))
         .rounded(px(5.))
-        .text_color(if enabled { t.hint } else { t.line })
+        .text_color(if enabled { tokens.hint } else { tokens.line })
         .when(kind == Corner::Choice(true), |button| button.bg(raised))
         .when_some(
             match kind {
@@ -2071,24 +2083,22 @@ fn corner_control(
 
 /// The sidebar's toggle (`⌘B`): in the sidebar's top row, beside the window
 /// controls, and, once it is hidden, in the gutter where they stay.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(super) fn toggle_sidebar(id: &'static str, hidden: bool, t: &Tokens) -> impl IntoElement {
+pub(super) fn toggle_sidebar(id: &'static str, hidden: bool, tokens: &Tokens) -> impl IntoElement {
     let words = if hidden {
         "Show sidebar"
     } else {
         "Hide sidebar"
     };
-    panel_toggle(id, Chrome::Sidebar, words, Act::ToggleSidebar, t)
+    panel_toggle(id, Chrome::Sidebar, words, Act::ToggleSidebar, tokens)
 }
 
 /// The top row's buttons after the window controls: the sidebar's toggle where
 /// this row holds it (`toggle` is its id and whether it shows the sidebar
 /// hidden), then Back and Forward.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn title_buttons(
     shell: &Shell,
     toggle: Option<(&'static str, bool)>,
-    t: &Tokens,
+    tokens: &Tokens,
 ) -> impl IntoElement {
     h_flex()
         .id("title-buttons")
@@ -2096,15 +2106,14 @@ pub(super) fn title_buttons(
         .gap(px(4.))
         .items_center()
         .flex_none()
-        .children(toggle.map(|(id, hidden)| toggle_sidebar(id, hidden, t).into_any_element()))
-        .child(history_button(shell, Way::Back, t))
-        .child(history_button(shell, Way::Forward, t))
+        .children(toggle.map(|(id, hidden)| toggle_sidebar(id, hidden, tokens).into_any_element()))
+        .child(history_button(shell, Way::Back, tokens))
+        .child(history_button(shell, Way::Forward, tokens))
 }
 
 /// Back or Forward (`⌘[`, `⌘]`): a `hint` chevron that asks for what the key
 /// asks for, `line` and dead while there is nowhere to go.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn history_button(shell: &Shell, way: Way, t: &Tokens) -> impl IntoElement {
+fn history_button(shell: &Shell, way: Way, tokens: &Tokens) -> impl IntoElement {
     let (id, chrome) = match way {
         Way::Back => ("history-back", Chrome::HistoryBack),
         Way::Forward => ("history-forward", Chrome::HistoryForward),
@@ -2119,7 +2128,7 @@ fn history_button(shell: &Shell, way: Way, t: &Tokens) -> impl IntoElement {
         } else {
             Corner::Dead
         },
-        t,
+        tokens,
         move |_, window, cx| {
             window.dispatch_action(Box::new(Do(Act::Go(way))), cx);
         },

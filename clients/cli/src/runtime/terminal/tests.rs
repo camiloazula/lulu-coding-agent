@@ -1,4 +1,3 @@
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 use ratatui::backend::WindowSize;
 use ratatui::buffer::Cell;
@@ -7,7 +6,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
-use agent::turn::Stop;
+use agent::turn::TurnStop;
 
 /// A backend with a screen size that keeps what is written to it and draws
 /// nothing: enough to drive the viewport's bookkeeping in tests.
@@ -37,7 +36,7 @@ pub(crate) enum CursorCall {
 fn cursor_calls_in(bytes: &[u8]) -> Vec<CursorCall> {
     let mut calls = Vec::new();
     let mut rest = bytes;
-    while let Some(at) = rest.iter().position(|&b| b == 0x1b) {
+    while let Some(at) = rest.iter().position(|&byte| byte == 0x1b) {
         rest = &rest[at + 1..];
         if rest.starts_with(b"[?25l") {
             calls.push(CursorCall::Hide);
@@ -46,7 +45,7 @@ fn cursor_calls_in(bytes: &[u8]) -> Vec<CursorCall> {
         } else if let Some(cup) = rest.strip_prefix(b"[") {
             let end = cup
                 .iter()
-                .position(|b| !b.is_ascii_digit() && *b != b';')
+                .position(|byte| !byte.is_ascii_digit() && *byte != b';')
                 .unwrap_or(cup.len());
             if cup.get(end) == Some(&b'H') {
                 let body = std::str::from_utf8(&cup[..end]).unwrap_or_default();
@@ -170,7 +169,7 @@ impl Backend for CaptureBackend {
 /// was queued for it. Read off the backend itself: `backend_mut` counts as
 /// a write and would send it again.
 fn draw_with(
-    term: &mut Terminal<CaptureBackend>,
+    term: &mut InlineTerminal<CaptureBackend>,
     text: &str,
     cursor: Option<(u16, u16)>,
 ) -> Vec<CursorCall> {
@@ -187,8 +186,8 @@ fn draw_with(
 }
 
 /// A prompt at the bottom of the screen, as lulu sits idle.
-fn idle_terminal() -> Terminal<CaptureBackend> {
-    let mut term = Terminal::with_options(CaptureBackend::new(40, 10)).unwrap();
+fn idle_terminal() -> InlineTerminal<CaptureBackend> {
+    let mut term = InlineTerminal::with_options(CaptureBackend::new(40, 10)).unwrap();
     term.set_viewport_area(Rect::new(0, 7, 40, 3));
     term
 }

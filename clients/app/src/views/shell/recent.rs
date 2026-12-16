@@ -31,8 +31,8 @@ use gpui_kit::{
 
 use super::Shell;
 use crate::history::{History, Way};
-use crate::theme::{space, tokens, Slot, Type as _};
-use crate::views::popover::{overlay, shell, Place};
+use crate::theme::{space, tokens, TextRole, Type as _};
+use crate::views::popover::{overlay, shell, PanelAnchor};
 use crate::views::sidebar::{slot_icon, state_slot, workspace_label, TITLE_FLOOR};
 
 /// The chooser's width.
@@ -171,10 +171,10 @@ impl FrontHistory {
     /// copy, so the cursor stays on the session in front when none is left to
     /// reach, and drops them whatever happens.
     pub(super) fn walk(&mut self, way: Way, open: &[u64]) -> Option<u64> {
-        let mut walk = self.history.clone();
+        let mut copy = self.history.clone();
         let mut stale = Vec::new();
         let reached = loop {
-            let Some(key) = walk.go(way) else {
+            let Some(key) = copy.walk(way) else {
                 break None;
             };
             if open.contains(&key) {
@@ -183,7 +183,7 @@ impl FrontHistory {
             stale.push(key);
         };
         if reached.is_some() {
-            self.history = walk;
+            self.history = copy;
         }
         self.history.forget(&stale);
         reached
@@ -234,7 +234,7 @@ impl Shell {
 
     /// Back or Forward: the session one step `way` along the history comes to
     /// the front ([`FrontHistory::walk`]). Nowhere to go does nothing.
-    pub fn go(&mut self, way: Way, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn walk_history(&mut self, way: Way, window: &mut Window, cx: &mut Context<Self>) {
         self.end_cycle(cx);
         self.close_menu(cx);
         let reached = self.history.walk(way, &self.open_keys());
@@ -247,25 +247,25 @@ impl Shell {
 
 /// The chooser's rows: for each session in the order of the cycle, its
 /// title, its workspace and its state, and which one the cycle stands on.
-fn chooser_rows(shell_view: &Shell, cx: &gpui_kit::App) -> Option<(Vec<Chosen>, usize)> {
-    let cycle = shell_view.history.cycle()?;
+fn chooser_rows(shell: &Shell, cx: &gpui_kit::App) -> Option<(Vec<RecentRow>, usize)> {
+    let cycle = shell.history.cycle()?;
     let rows = cycle
         .order
         .iter()
         .filter_map(|key| {
-            let at = shell_view.sessions.of_key(*key)?;
-            let slot = &shell_view.sessions.open[at];
-            let ws = slot.ws.read(cx);
+            let at = shell.sessions.of_key(*key)?;
+            let slot = &shell.sessions.open[at];
+            let session_view = slot.session_view.read(cx);
             // The folder it works in: its worktree, else its workspace.
             let folder = slot.tree.as_ref().map_or_else(
-                || shell_view.lists.groups[slot.group].path.as_path(),
+                || shell.lists.groups[slot.group].path.as_path(),
                 |tree| tree.folder.as_path(),
             );
-            Some(Chosen {
-                title: shell_view.sessions.title_of(at, &shell_view.lists, cx),
-                workspace: shell_view.lists.groups[slot.group].name.clone(),
-                state: ws.state(),
-                git: shell_view.git.states().get(folder).cloned(),
+            Some(RecentRow {
+                title: shell.sessions.title_of(at, &shell.lists, cx),
+                workspace: shell.lists.groups[slot.group].name.clone(),
+                state: session_view.state(),
+                git: shell.git.states().get(folder).cloned(),
             })
         })
         .collect();
@@ -273,16 +273,16 @@ fn chooser_rows(shell_view: &Shell, cx: &gpui_kit::App) -> Option<(Vec<Chosen>, 
 }
 
 /// One row of the chooser: what a sidebar row of the session draws.
-struct Chosen {
+struct RecentRow {
     title: String,
     workspace: String,
-    state: crate::directory::State,
+    state: crate::directory::SessionActivity,
     /// Where the folder it works in stands with git, for the icon of its slot
     /// when no state needs you.
-    git: Option<agent::worktree::Status>,
+    git: Option<agent::worktree::WorktreeStatus>,
 }
 
-impl Chosen {
+impl RecentRow {
     /// What the row says to a screen reader: the state's words and the
     /// workspace after them, or the workspace alone while the session is idle.
     fn words(&self) -> String {
@@ -298,14 +298,13 @@ impl Chosen {
 /// were last in front, the one reached marked with the `accent` bar and
 /// `raised`. A press on the scrim closes it and leaves the session reached in
 /// front.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(in crate::views) fn chooser(
-    shell_view: &Shell,
+    root_shell: &Shell,
     window: &Window,
     cx: &mut Context<Shell>,
 ) -> Option<AnyElement> {
-    let (rows, current) = chooser_rows(shell_view, cx)?;
-    let t = *tokens(cx);
+    let (rows, current) = chooser_rows(root_shell, cx)?;
+    let tokens = *tokens(cx);
     let list = rows.iter().enumerate().map(|(at, row)| {
         let on = at == current;
         h_flex()
@@ -314,29 +313,34 @@ pub(in crate::views) fn chooser(
             .aria_label(SharedString::from(row.title.clone()))
             .aria_value(SharedString::from(row.words()))
             .aria_selected(on)
-            .h(px(space::control(t.size) + 2.))
+            .h(px(space::control(tokens.size) + 2.))
             .pr(px(8.))
             .gap(px(8.))
             .rounded(px(4.))
-            .when(on, |row| row.bg(t.raised))
+            .when(on, |row| row.bg(tokens.raised))
             .child(div().w(px(3.)).h(px(16.)).rounded(px(2.)).bg(if on {
-                t.accent
+                tokens.accent
             } else {
-                t.clear()
+                tokens.clear()
             }))
             .child(
                 div()
                     .flex_1()
                     .min_w(px(TITLE_FLOOR))
                     .truncate()
-                    .slot(Slot::Ui, &t)
-                    .text_color(if on { t.text } else { t.muted })
+                    .slot(TextRole::Ui, &tokens)
+                    .text_color(if on { tokens.text } else { tokens.muted })
                     .child(SharedString::from(row.title.clone())),
             )
-            .child(workspace_label("recent-workspace", at, &row.workspace, &t))
-            .child(state_slot(slot_icon(row.state, row.git.as_ref(), &t)))
+            .child(workspace_label(
+                "recent-workspace",
+                at,
+                &row.workspace,
+                &tokens,
+            ))
+            .child(state_slot(slot_icon(row.state, row.git.as_ref(), &tokens)))
     });
-    let panel = shell("recent", WIDTH, &t)
+    let panel = shell("recent", WIDTH, &tokens)
         .test_support()
         .aria_label("Recent sessions")
         .child(
@@ -344,9 +348,9 @@ pub(in crate::views) fn chooser(
                 .px(px(12.))
                 .pt(px(10.))
                 .pb(px(4.))
-                .slot(Slot::Meta, &t)
+                .slot(TextRole::Meta, &tokens)
                 .strong()
-                .text_color(t.hint)
+                .text_color(tokens.hint)
                 .child("RECENT SESSIONS"),
         )
         .child(
@@ -360,9 +364,9 @@ pub(in crate::views) fn chooser(
         );
     Some(overlay(
         "recent",
-        Place::Centre,
+        PanelAnchor::Centre,
         panel,
-        &t,
+        &tokens,
         window,
         cx.listener(|shell, _: &MouseDownEvent, _, cx| shell.end_cycle(cx)),
     ))

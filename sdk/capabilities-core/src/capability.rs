@@ -20,8 +20,9 @@ pub enum CapabilityKind {
     /// Always loaded; not affected by `capabilities_active` or per-capability
     /// toggles. Use only for structural safety barriers.
     Mandatory,
-    /// Mutex slot. e.g. `Slot("sandbox")` — one sandbox backend active
-    /// per session: local, docker, remote, etc.
+    /// Mutex slot: of the capabilities that fill one, one is loaded per
+    /// session. `Slot("io")` is the files and shell (`io-local`),
+    /// `Slot("approval")` the gate that asks for a decision.
     Slot(&'static str),
     /// No mutex; coexists with everything. Default for most capabilities.
     Open,
@@ -65,6 +66,11 @@ impl CapabilityGroup {
 /// it names in [`Capability::hooks`]; [`Hooks`] says the order they run in.
 pub trait Capability: Send + Sync + 'static {
     // What it is.
+    /// The capability's id (`io-local`, `web-fetch-direct`): the name a
+    /// config file writes it under (`capabilities.<id>`) and the one the
+    /// set and its frontends key it by. Its crate declares it as `ID`, and
+    /// the type is named from it (GUIDELINES.md, "Structure"), never the
+    /// other way: it is in people's config files, so it does not change.
     fn name(&self) -> &str;
 
     /// The capability's kind — defaults to `Open` (coexists freely).
@@ -121,9 +127,10 @@ pub trait Capability: Send + Sync + 'static {
 
     /// This capability's own config keys + default values, materialized into
     /// `capabilities.<name>.configurations` at boot (see [`crate::materialize_defaults`]).
-    /// Default: no config. A capability that owns settings (e.g. permission's
-    /// `mode`, thinking's `depth`/`display`) returns them here so the defaults
-    /// live with the capability rather than scattered as hard-coded fallbacks.
+    /// Default: the default of each of its [`settings`](Self::settings). A
+    /// capability that owns settings (e.g. permission's `mode`, io's sandbox
+    /// settings) has their defaults here, with the capability rather than
+    /// scattered as hard-coded fallbacks.
     fn default_config(&self) -> serde_json::Map<String, Value> {
         self.settings()
             .iter()
@@ -203,12 +210,10 @@ pub trait Capability: Send + Sync + 'static {
     }
 }
 
-// A discovered capability is just its trait object — `Arc<dyn Capability>`.
-// There is no separate "loaded" wrapper: the trait already provides name/kind/
-// description/tools/etc., and capability construction is infallible today, so
-// nothing needs to model a failed load. (If a fallible backend — docker/remote/
-// MCP — ever lands, model that as a `Result` at the discovery boundary, not a
-// snapshot wrapper.)
+// A loaded capability is its trait object, `Arc<dyn Capability>`, with no
+// wrapper: the trait gives its name, kind, description and tools, and
+// building one cannot fail, so no failed load is modelled. A backend that
+// fails after it loads (an MCP server) says so in its own status rows.
 
 /// Validate that every tool carries a non-empty description and that every
 /// JSON-schema parameter does too. The `#[tool]` macro enforces the *tool*-level
@@ -220,29 +225,28 @@ pub trait Capability: Send + Sync + 'static {
 /// remain because they point the failure at the owning capability before a full
 /// bundle is assembled. Returns the first problem found, or `Ok(())` when all
 /// tool + parameter descriptions are present.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn check_tool_metadata(tools: &[Tool<CapabilityContext>]) -> Result<(), String> {
-    for t in tools {
-        if t.def.description.trim().is_empty() {
-            return Err(format!("tool '{}' has an empty description", t.def.name));
+    for tool in tools {
+        if tool.def.description.trim().is_empty() {
+            return Err(format!("tool '{}' has an empty description", tool.def.name));
         }
-        let Some(props) = t
+        let Some(props) = tool
             .def
             .parameters
             .get("properties")
-            .and_then(|v| v.as_object())
+            .and_then(|parameters| parameters.as_object())
         else {
             continue;
         };
         for (field, schema) in props {
             let has_desc = schema
                 .get("description")
-                .and_then(|d| d.as_str())
-                .is_some_and(|s| !s.trim().is_empty());
+                .and_then(|description| description.as_str())
+                .is_some_and(|text| !text.trim().is_empty());
             if !has_desc {
                 return Err(format!(
                     "tool '{}' parameter '{}' has no description",
-                    t.def.name, field
+                    tool.def.name, field
                 ));
             }
         }
@@ -257,11 +261,10 @@ pub fn check_tool_metadata(tools: &[Tool<CapabilityContext>]) -> Result<(), Stri
 /// it over its tools, and the `lulu` binary over every tool it registers;
 /// agent assembly does not, so a tool built by hand without a display still
 /// loads (its name made readable stands in). Returns the first problem.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn check_tool_display(tools: &[Tool<CapabilityContext>]) -> Result<(), String> {
-    for t in tools {
-        let name = &t.def.name;
-        let Some(display) = &t.def.display else {
+    for tool in tools {
+        let name = &tool.def.name;
+        let Some(display) = &tool.def.display else {
             return Err(format!("tool '{name}' declares no display verb"));
         };
         if !model::tool_display::is_one_word_verb(&display.verb) {
@@ -270,7 +273,7 @@ pub fn check_tool_display(tools: &[Tool<CapabilityContext>]) -> Result<(), Strin
                 display.verb
             ));
         }
-        let properties = t
+        let properties = tool
             .def
             .parameters
             .get("properties")

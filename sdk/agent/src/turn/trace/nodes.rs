@@ -5,8 +5,8 @@ use std::time::Instant;
 use super::layout::{Clock, Layout};
 use super::record::{self, AsideKind, CallLog, PartKind, Placed, TraceLog};
 use super::{
-    first_line_of, is_own_card, steps, Asked, Block, CallRef, Cell, Lane, NodeId, NodeKind,
-    NodeStatus, Outcome, RequestFacts, StepRef, ToolFacts, TraceNode, TraceTurn, TurnView,
+    first_line_of, is_own_card, steps, Asked, Block, CallRef, Lane, NodeCell, NodeId, NodeKind,
+    NodeStatus, RequestFacts, StepRef, ToolFacts, TraceNode, TraceTurn, TurnStatus, TurnView,
     Unplaced,
 };
 use crate::turn::detail;
@@ -21,7 +21,7 @@ fn plain(id: NodeId, kind: NodeKind, label: String) -> TraceNode {
         elapsed_ms: 0,
         status: NodeStatus::Done,
         request: None,
-        cell: Cell {
+        cell: NodeCell {
             row: 0,
             lane: Lane::Spine,
         },
@@ -94,7 +94,7 @@ fn local_node(
         elapsed_ms: local.elapsed_ms,
         status: local.status,
         request: None,
-        cell: Cell {
+        cell: NodeCell {
             row: 0,
             lane: Lane::Spine,
         },
@@ -148,7 +148,7 @@ fn beside(
                     NodeStatus::Running
                 },
                 request: aside.request,
-                cell: Cell {
+                cell: NodeCell {
                     row: 0,
                     lane: Lane::Spine,
                 },
@@ -196,7 +196,7 @@ fn after(
             .filter(|node| node.cell.row == row && matches!(node.cell.lane, Lane::Aside { .. }))
             .count();
         layout.nodes.push(TraceNode {
-            cell: Cell {
+            cell: NodeCell {
                 row,
                 lane: Lane::Aside { at },
             },
@@ -282,7 +282,7 @@ fn call_node(turn: usize, log: &TraceLog, call: &CallLog, clock: Clock) -> Trace
         elapsed_ms,
         status,
         request: call.request,
-        cell: Cell {
+        cell: NodeCell {
             row: 0,
             lane: Lane::Spine,
         },
@@ -417,7 +417,7 @@ pub(super) fn live(
             .map(|part| clock.took(part.began, part.ended))
             .sum();
         let text = first_line_of(&request.head);
-        let answer = built.outcome == Outcome::Done
+        let answer = built.outcome == TurnStatus::Done
             && Some(request.id) == last
             && calls.is_empty()
             && request.drafted.is_none()
@@ -427,7 +427,7 @@ pub(super) fn live(
             (Some(RequestEnding::Failed), _, _) => NodeStatus::Failed,
             (Some(RequestEnding::Stopped), _, _) => NodeStatus::Stopped,
             (None, None, _) => NodeStatus::Running,
-            (None, Some(_), Outcome::Cancelled) => NodeStatus::Stopped,
+            (None, Some(_), TurnStatus::Cancelled) => NodeStatus::Stopped,
             (None, Some(_), _) => NodeStatus::Failed,
         };
         // What it was sent, where that changed, just before it: found by the
@@ -446,7 +446,7 @@ pub(super) fn live(
                 elapsed_ms: 0,
                 status: NodeStatus::Done,
                 request: Some(request.n),
-                cell: Cell {
+                cell: NodeCell {
                     row: 0,
                     lane: Lane::Spine,
                 },
@@ -482,7 +482,7 @@ pub(super) fn live(
             status,
             request: Some(request.n),
             // The spine places it.
-            cell: Cell {
+            cell: NodeCell {
                 row: 0,
                 lane: Lane::Spine,
             },
@@ -514,7 +514,7 @@ pub(super) fn live(
                     NodeStatus::Running
                 },
                 request: part.request,
-                cell: Cell {
+                cell: NodeCell {
                     row,
                     lane: Lane::Beside { at: beside },
                 },
@@ -580,7 +580,7 @@ pub(super) fn live(
             elapsed_ms: clock.took(wait.began, wait.ended),
             status,
             request: held.request,
-            cell: Cell {
+            cell: NodeCell {
                 row: held.cell.row,
                 lane: Lane::OnEdge,
             },
@@ -600,7 +600,7 @@ pub(super) fn live(
         let at = per_row[row];
         per_row[row] += 1;
         asides.push(TraceNode {
-            cell: Cell {
+            cell: NodeCell {
                 row,
                 lane: Lane::Aside { at },
             },
@@ -608,7 +608,7 @@ pub(super) fn live(
         });
     }
     layout.nodes.extend(asides);
-    if built.outcome != Outcome::Running {
+    if built.outcome != TurnStatus::Running {
         let label = view.problem.map_or_else(
             || {
                 present::footer(
@@ -622,8 +622,8 @@ pub(super) fn live(
         layout.spine(TraceNode {
             began_ms: built.elapsed_ms,
             status: match built.outcome {
-                Outcome::Done => NodeStatus::Done,
-                Outcome::Cancelled => NodeStatus::Stopped,
+                TurnStatus::Done => NodeStatus::Done,
+                TurnStatus::Cancelled => NodeStatus::Stopped,
                 _ => NodeStatus::Failed,
             },
             ..plain(log.end, NodeKind::End(built.outcome), label)

@@ -2,8 +2,8 @@
 
 use super::*;
 
-fn target(id: Option<&str>, key: Option<u64>) -> Target {
-    Target {
+fn target(id: Option<&str>, key: Option<u64>) -> MenuTarget {
+    MenuTarget {
         folder: None,
         workspace: false,
         strip: false,
@@ -23,17 +23,17 @@ fn target(id: Option<&str>, key: Option<u64>) -> Target {
 #[test]
 fn the_keyboard_steps_round_the_open_menu_and_a_close_ends_it() {
     let mut menus = RowMenus::default();
-    assert!(!menus.is_open() && !menus.step(Step::Down) && menus.current().is_none());
+    assert!(!menus.is_open() && !menus.step(MenuKey::Down) && menus.current().is_none());
     assert!(menus.words().is_empty() && !menus.close());
     let mut header = target(None, None);
     header.workspace = true;
     header.folder = Some(PathBuf::from("/c"));
-    menus.menu = Some(Menu {
+    menus.menu = Some(RowMenu {
         target: header,
         key: "group-2".to_string(),
         at: Point::default(),
         right: true,
-        cur: 0,
+        current: 0,
     });
     assert!(menus.is_open() && menus.is_for_workspace(Path::new("/c")));
     assert!(!menus.is_for_workspace(Path::new("/b")));
@@ -42,9 +42,9 @@ fn the_keyboard_steps_round_the_open_menu_and_a_close_ends_it() {
     assert!(!menus.is_for_view() && !menus.is_for_project());
     assert_eq!(menus.words()[0], "New session");
     assert_eq!(menus.current(), Some(Item::NewSession));
-    assert!(menus.step(Step::Up));
+    assert!(menus.step(MenuKey::Up));
     assert_eq!(menus.current(), Some(Item::CloseWorkspace), "round the top");
-    assert!(menus.step(Step::Down) && menus.step(Step::Down));
+    assert!(menus.step(MenuKey::Down) && menus.step(MenuKey::Down));
     assert_eq!(menus.current(), Some(Item::NewWorktree));
     assert!(menus.disabled().is_empty());
     assert!(menus.close());
@@ -154,9 +154,9 @@ fn an_archived_row_restores_and_the_view_menu_lists_the_views() {
     assert_eq!(
         [Item::ViewWorkspaces, Item::ViewTime, Item::ViewArchived].map(Item::view),
         [
-            Some(View::Workspaces),
-            Some(View::Time),
-            Some(View::Archived)
+            Some(SidebarList::Workspaces),
+            Some(SidebarList::Time),
+            Some(SidebarList::Archived)
         ]
     );
     assert_eq!(Item::Archive.view(), None);
@@ -195,7 +195,7 @@ fn the_menu_is_as_tall_as_its_items_and_one_separator() {
     view.view = true;
     assert!((menu_height(&view, TextSize::DEFAULT) - (10. + 3. * 28. + 11.)).abs() < f32::EPSILON);
 }
-fn selected(ids: &[&str], open: usize) -> Target {
+fn selected(ids: &[&str], open: usize) -> MenuTarget {
     let mut picked = target(Some(ids[0]), None);
     picked.selection = Some(Picked {
         ids: ids.iter().map(ToString::to_string).collect(),

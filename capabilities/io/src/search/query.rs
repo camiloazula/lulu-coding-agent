@@ -28,28 +28,26 @@ pub(crate) struct Query {
 }
 
 impl Query {
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(crate) fn new(language: Language, pattern: &str) -> Result<Self, QueryError> {
         let inner = GrepPattern::try_new(pattern, language)
-            .map_err(|e| QueryError::Compile(format!("{e:?}")))?;
+            .map_err(|error| QueryError::Compile(format!("{error:?}")))?;
         Ok(Self { language, inner })
     }
 }
 
 #[cfg(test)]
 mod tests {
-    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
 
     #[test]
     fn compiles_simple_function_pattern() {
-        let q = Query::new(Language::Rust, "fn $NAME() { $$$ }");
-        assert!(q.is_ok(), "expected compile success");
+        let query = Query::new(Language::Rust, "fn $NAME() { $$$ }");
+        assert!(query.is_ok(), "expected compile success");
     }
 
     #[test]
     fn compiles_method_call_pattern() {
-        let q = Query::new(Language::Rust, "$X.unwrap()");
-        assert!(q.is_ok());
+        let query = Query::new(Language::Rust, "$X.unwrap()");
+        assert!(query.is_ok());
     }
 }

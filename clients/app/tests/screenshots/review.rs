@@ -4,8 +4,6 @@
 //! session created and shows as a step in the transcript; Commit commits only
 //! the files checked, through the shell backend, and shows as a `Run` step.
 //! It continues the live test's session (one agent per process).
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use crate::Settle as _;
 use std::path::Path;
 use std::process::Command;
@@ -107,9 +105,9 @@ pub(crate) fn stream(step: Step) -> String {
 }
 
 /// What the transcript and the record hold, for a timeout to say.
-fn describe(cx: &mut HeadlessAppContext, ws: &Entity<SessionView>) -> String {
+fn describe(cx: &mut HeadlessAppContext, session_view: &Entity<SessionView>) -> String {
     cx.update(|cx| {
-        let state = ws.read(cx);
+        let state = session_view.read(cx);
         let turns = state.conversation.turns();
         let last: Vec<String> = turns
             .last()
@@ -127,7 +125,7 @@ fn describe(cx: &mut HeadlessAppContext, ws: &Entity<SessionView>) -> String {
                                 "{name} {status:?} {:?}",
                                 result
                                     .as_deref()
-                                    .map(|r| r.chars().take(160).collect::<String>())
+                                    .map(|row| row.chars().take(160).collect::<String>())
                             )
                         }
                         other => format!("{other:?}").chars().take(120).collect(),
@@ -148,7 +146,7 @@ fn describe(cx: &mut HeadlessAppContext, ws: &Entity<SessionView>) -> String {
 pub(crate) fn then_review_the_changes(live: &mut LiveWindow<'_>) {
     let cx = &mut *live.cx;
     let handle = live.handle;
-    let ws = &live.ws;
+    let session_view = &live.session_view;
     let workspace = live.workspace.as_path();
     // A repository holding two files the model will then change.
     git(workspace, &["init", "-q"]);
@@ -167,34 +165,44 @@ pub(crate) fn then_review_the_changes(live: &mut LiveWindow<'_>) {
     git(workspace, &["commit", "-q", "-m", "start"]);
 
     // The agent asks nothing: Bypass never asks.
-    cx.update(|cx| ws.update(cx, |ws, cx| ws.set_mode(Mode::Bypass, cx)));
-    let turns = cx.update(|cx| ws.read(cx).conversation.turns().len());
+    cx.update(|cx| {
+        session_view.update(cx, |session_view, cx| {
+            session_view.set_mode(Mode::Bypass, cx);
+        });
+    });
+    let turns = cx.update(|cx| session_view.read(cx).conversation.turns().len());
     // The meter's card the last step left open is closed first (the meter
     // toggles it), and the message is put in the composer as typing would, so it
     // does not depend on where the keyboard is.
-    if cx.update(|cx| ws.read(cx).meter_card_open()) {
+    if cx.update(|cx| session_view.read(cx).meter_card_open()) {
         click(cx, handle, "meter");
     }
     cx.update_window(handle, |_, window, cx| {
-        ws.update(cx, |ws, cx| {
-            ws.set_composer_text("write the files", window, cx);
+        session_view.update(cx, |session_view, cx| {
+            session_view.set_composer_text("write the files", window, cx);
         });
         window.render_frame(cx);
         window.click("send", cx);
         window.render_frame(cx);
     })
     .unwrap();
-    wait(cx, handle, "the files to be written and recorded", ws, {
-        let ws = ws.clone();
-        move |cx| {
-            cx.update(|cx| {
-                let state = ws.read(cx);
-                !state.conversation.running()
-                    && state.conversation.turns().len() == turns + 1
-                    && state.change_rows().len() == 3
-            })
-        }
-    });
+    wait(
+        cx,
+        handle,
+        "the files to be written and recorded",
+        session_view,
+        {
+            let session_view = session_view.clone();
+            move |cx| {
+                cx.update(|cx| {
+                    let state = session_view.read(cx);
+                    !state.conversation.running()
+                        && state.conversation.turns().len() == turns + 1
+                        && state.change_rows().len() == 3
+                })
+            }
+        },
+    );
     assert_eq!(
         std::fs::read_to_string(workspace.join("a.txt")).unwrap(),
         "two\n"
@@ -204,9 +212,13 @@ pub(crate) fn then_review_the_changes(live: &mut LiveWindow<'_>) {
     cx.update_window(handle, |_, window, cx| window.render_frame(cx))
         .unwrap();
     click(cx, handle, "files-changed");
-    assert_eq!(cx.update(|cx| ws.read(cx).pane_tab()), Tab::Changes);
+    assert_eq!(
+        cx.update(|cx| session_view.read(cx).pane_tab()),
+        Tab::Changes
+    );
     let rows: Vec<(char, String)> = cx.update(|cx| {
-        ws.read(cx)
+        session_view
+            .read(cx)
             .change_rows()
             .iter()
             .map(|row| (row.letter, row.path.clone()))
@@ -214,7 +226,7 @@ pub(crate) fn then_review_the_changes(live: &mut LiveWindow<'_>) {
     });
     assert!(rows.contains(&('A', "b.txt".to_string())), "{rows:?}");
     assert!(rows.contains(&('M', "a.txt".to_string())), "{rows:?}");
-    wait(cx, handle, "the chosen file's diff", ws, |cx| {
+    wait(cx, handle, "the chosen file's diff", session_view, |cx| {
         cx.update_window(handle, |_, window, _| {
             window.try_find(("pane-diff", 0usize)).is_some()
         })
@@ -224,32 +236,36 @@ pub(crate) fn then_review_the_changes(live: &mut LiveWindow<'_>) {
     // In manual mode the revert asks, and the question names the pane's step.
     // This window has no card to answer it with, so `esc` cancels it: nothing
     // is removed, and the window is not stuck.
-    cx.update(|cx| ws.update(cx, |ws, cx| ws.set_mode(Mode::Manual, cx)));
+    cx.update(|cx| {
+        session_view.update(cx, |session_view, cx| {
+            session_view.set_mode(Mode::Manual, cx);
+        });
+    });
     settle(cx, handle);
-    menu_of(cx, handle, ws, "b.txt");
+    menu_of(cx, handle, session_view, "b.txt");
     click(cx, handle, "revert-file");
     click(cx, handle, "revert-confirm");
-    wait(cx, handle, "the revert's question", ws, {
-        let ws = ws.clone();
-        move |cx| cx.update(|cx| ws.read(cx).conversation.waiting.is_some())
+    wait(cx, handle, "the revert's question", session_view, {
+        let session_view = session_view.clone();
+        move |cx| cx.update(|cx| session_view.read(cx).conversation.waiting.is_some())
     });
     assert_eq!(
-        cx.update(|cx| ws.read(cx).conversation.waiting.clone()),
+        cx.update(|cx| session_view.read(cx).conversation.waiting.clone()),
         Some("Revert b.txt".to_string()),
         "the question carries the id of the step the pane added"
     );
     // Each revert puts back a different file, so the question offers no
     // "allow for this session": the two choices only.
     assert_eq!(
-        cx.update(|cx| ws
+        cx.update(|cx| session_view
             .read(cx)
             .conversation
             .question
             .as_ref()
             .map(agent::question::Prompt::choices)),
         Some(vec![
-            agent::question::Choice::AllowOnce,
-            agent::question::Choice::Deny
+            agent::question::ApprovalChoice::AllowOnce,
+            agent::question::ApprovalChoice::Deny
         ]),
     );
     assert!(
@@ -261,11 +277,11 @@ pub(crate) fn then_review_the_changes(live: &mut LiveWindow<'_>) {
         window.render_frame(cx);
     })
     .unwrap();
-    wait(cx, handle, "the question to be cancelled", ws, {
-        let ws = ws.clone();
+    wait(cx, handle, "the question to be cancelled", session_view, {
+        let session_view = session_view.clone();
         move |cx| {
-            step_named(cx, &ws, "revert") == Some(ToolStatus::Error)
-                && cx.update(|cx| ws.read(cx).conversation.waiting.is_none())
+            step_named(cx, &session_view, "revert") == Some(ToolStatus::Error)
+                && cx.update(|cx| session_view.read(cx).conversation.waiting.is_none())
         }
     });
     assert!(
@@ -275,16 +291,20 @@ pub(crate) fn then_review_the_changes(live: &mut LiveWindow<'_>) {
 
     // Allowed, it asks nothing: the file is gone, the transcript shows the
     // step and the record forgets the file.
-    cx.update(|cx| ws.update(cx, |ws, cx| ws.set_mode(Mode::Bypass, cx)));
+    cx.update(|cx| {
+        session_view.update(cx, |session_view, cx| {
+            session_view.set_mode(Mode::Bypass, cx);
+        });
+    });
     settle(cx, handle);
-    menu_of(cx, handle, ws, "b.txt");
+    menu_of(cx, handle, session_view, "b.txt");
     click(cx, handle, "revert-file");
     click(cx, handle, "revert-confirm");
-    wait(cx, handle, "the revert", ws, {
-        let ws = ws.clone();
+    wait(cx, handle, "the revert", session_view, {
+        let session_view = session_view.clone();
         move |cx| {
-            step_named(cx, &ws, "revert") == Some(ToolStatus::Done)
-                && cx.update(|cx| ws.read(cx).change_rows().len() == 2)
+            step_named(cx, &session_view, "revert") == Some(ToolStatus::Done)
+                && cx.update(|cx| session_view.read(cx).change_rows().len() == 2)
         }
     });
     assert!(
@@ -300,23 +320,24 @@ pub(crate) fn then_review_the_changes(live: &mut LiveWindow<'_>) {
             .is_some())
         .unwrap());
     let order: Vec<String> = cx.update(|cx| {
-        ws.read(cx)
+        session_view
+            .read(cx)
             .change_rows()
             .iter()
             .map(|row| row.path.clone())
             .collect()
     });
-    let d = order.iter().position(|path| path == "d.txt").unwrap();
-    click(cx, handle, ("commit-file", d));
+    let d_at = order.iter().position(|path| path == "d.txt").unwrap();
+    click(cx, handle, ("commit-file", d_at));
     cx.update_window(handle, |_, window, cx| {
         window.input("Say two", cx);
         window.render_frame(cx);
     })
     .unwrap();
     click(cx, handle, "commit-go");
-    wait(cx, handle, "the commit", ws, {
-        let ws = ws.clone();
-        move |cx| step_named(cx, &ws, "bash") == Some(ToolStatus::Done)
+    wait(cx, handle, "the commit", session_view, {
+        let session_view = session_view.clone();
+        move |cx| step_named(cx, &session_view, "bash") == Some(ToolStatus::Done)
     });
     assert_eq!(git(workspace, &["log", "-1", "--format=%s"]), "Say two");
     assert_eq!(
@@ -335,9 +356,12 @@ pub(crate) fn then_review_the_changes(live: &mut LiveWindow<'_>) {
 }
 
 /// How many `revert` steps the transcript holds, and the status of the last.
-fn reverts(cx: &mut HeadlessAppContext, ws: &Entity<SessionView>) -> (usize, Option<ToolStatus>) {
+fn reverts(
+    cx: &mut HeadlessAppContext,
+    session_view: &Entity<SessionView>,
+) -> (usize, Option<ToolStatus>) {
     cx.update(|cx| {
-        let steps: Vec<ToolStatus> = ws
+        let steps: Vec<ToolStatus> = session_view
             .read(cx)
             .conversation
             .turns()
@@ -360,45 +384,51 @@ fn reverts(cx: &mut HeadlessAppContext, ws: &Entity<SessionView>) -> (usize, Opt
 pub(crate) fn then_queue_a_revert_during_a_turn(live: &mut LiveWindow<'_>) {
     let cx = &mut *live.cx;
     let handle = live.handle;
-    let ws = &live.ws;
+    let session_view = &live.session_view;
     let workspace = live.workspace.as_path();
     // The commit left `d.txt` changed: the session wrote `y`, it first saw `x`.
     assert_eq!(
         std::fs::read_to_string(workspace.join("d.txt")).unwrap(),
         "y\n"
     );
-    cx.update(|cx| ws.update(cx, |ws, cx| ws.set_mode(Mode::Bypass, cx)));
+    cx.update(|cx| {
+        session_view.update(cx, |session_view, cx| {
+            session_view.set_mode(Mode::Bypass, cx);
+        });
+    });
     settle(cx, handle);
-    let (before, _) = reverts(cx, ws);
-    let turns = cx.update(|cx| ws.read(cx).conversation.turns().len());
+    let (before, _) = reverts(cx, session_view);
+    let turns = cx.update(|cx| session_view.read(cx).conversation.turns().len());
 
     // A turn that takes its time (the fake model waits before it answers).
     cx.update_window(handle, |_, window, cx| {
-        ws.update(cx, |ws, cx| {
-            ws.set_composer_text("a slow answer please", window, cx);
+        session_view.update(cx, |session_view, cx| {
+            session_view.set_composer_text("a slow answer please", window, cx);
         });
         window.render_frame(cx);
         window.click("send", cx);
         window.render_frame(cx);
     })
     .unwrap();
-    wait(cx, handle, "the slow turn to start", ws, {
-        let ws = ws.clone();
-        move |cx| cx.update(|cx| ws.read(cx).conversation.running())
+    wait(cx, handle, "the slow turn to start", session_view, {
+        let session_view = session_view.clone();
+        move |cx| cx.update(|cx| session_view.read(cx).conversation.running())
     });
 
     // Asked mid-turn: the question is the same, the answer queues it.
-    menu_of(cx, handle, ws, "d.txt");
+    menu_of(cx, handle, session_view, "d.txt");
     click(cx, handle, "revert-file");
     click(cx, handle, "revert-confirm");
     assert_eq!(
-        cx.update(|cx| ws.read(cx).queued_run()),
+        cx.update(|cx| session_view.read(cx).queued_run()),
         Some("Revert d.txt".to_string()),
         "held for the end of the turn"
     );
     // Closing the session now asks, and says the held revert goes with it
     // (it is not run: nothing was touched on disk).
-    let shell = cx.update(|cx| ws.read(cx).shell()).expect("in a window");
+    let shell = cx
+        .update(|cx| session_view.read(cx).shell())
+        .expect("in a window");
     cx.update_window(handle, |_, window, cx| {
         shell.update(cx, |shell, cx| shell.close_front_session(window, cx));
     })
@@ -415,7 +445,7 @@ pub(crate) fn then_queue_a_revert_during_a_turn(live: &mut LiveWindow<'_>) {
     })
     .unwrap();
     assert_eq!(
-        cx.update(|cx| ws.read(cx).queued_run()),
+        cx.update(|cx| session_view.read(cx).queued_run()),
         Some("Revert d.txt".to_string()),
         "kept: it is still held"
     );
@@ -430,7 +460,7 @@ pub(crate) fn then_queue_a_revert_during_a_turn(live: &mut LiveWindow<'_>) {
             .unwrap();
     };
     cx.update(lulu_app::keymap::bind);
-    cx.update(|cx| lulu_app::views::help::open(lulu_app::help::Section::Keys, cx));
+    cx.update(|cx| lulu_app::views::help::open(lulu_app::help_sections::HelpSection::Keys, cx));
     tick(cx);
     cx.update(|cx| assert!(lulu_app::views::help::current(cx).is_some(), "Help is up"));
     cx.update_window(handle, |_, window, cx| window.press("cmd-q", cx))
@@ -442,20 +472,24 @@ pub(crate) fn then_queue_a_revert_during_a_turn(live: &mut LiveWindow<'_>) {
             "the sheet went"
         );
         assert!(
-            ws.read(cx)
+            session_view
+                .read(cx)
                 .notices
                 .iter()
                 .any(|notice| notice.contains("quitting drops it: quit again to quit")),
             "the guard spoke: {:?}",
-            ws.read(cx).notices
+            session_view.read(cx).notices
         );
-        assert_eq!(ws.read(cx).queued_run(), Some("Revert d.txt".to_string()));
+        assert_eq!(
+            session_view.read(cx).queued_run(),
+            Some("Revert d.txt".to_string())
+        );
     });
     // A message written after the revert was confirmed goes behind it: its
     // turn never runs on the file the person asked to have put back.
     cx.update(|cx| {
-        ws.update(cx, |ws, cx| {
-            ws.queue_message("and then say hello".to_string(), cx);
+        session_view.update(cx, |session_view, cx| {
+            session_view.queue_message("and then say hello".to_string(), cx);
         });
     });
     cx.update_window(handle, |_, window, cx| window.render_frame(cx))
@@ -480,7 +514,7 @@ pub(crate) fn then_queue_a_revert_during_a_turn(live: &mut LiveWindow<'_>) {
         "nothing is touched while the turn runs"
     );
     assert_eq!(
-        reverts(cx, ws).0,
+        reverts(cx, session_view).0,
         before,
         "no step joins the turn that is running"
     );
@@ -490,20 +524,20 @@ pub(crate) fn then_queue_a_revert_during_a_turn(live: &mut LiveWindow<'_>) {
         cx,
         handle,
         "the queued revert and the message behind it",
-        ws,
+        session_view,
         {
-            let ws = ws.clone();
+            let session_view = session_view.clone();
             move |cx| {
-                reverts(cx, &ws).0 == before + 1
-                    && cx.update(|cx| ws.read(cx).queued_run().is_none())
-                    && cx.update(|cx| ws.read(cx).conversation.turns().len() == turns + 2)
-                    && !cx.update(|cx| ws.read(cx).conversation.running())
+                reverts(cx, &session_view).0 == before + 1
+                    && cx.update(|cx| session_view.read(cx).queued_run().is_none())
+                    && cx.update(|cx| session_view.read(cx).conversation.turns().len() == turns + 2)
+                    && !cx.update(|cx| session_view.read(cx).conversation.running())
             }
         },
     );
-    wait(cx, handle, "the revert to settle", ws, {
-        let ws = ws.clone();
-        move |cx| reverts(cx, &ws).1 == Some(ToolStatus::Done)
+    wait(cx, handle, "the revert to settle", session_view, {
+        let session_view = session_view.clone();
+        move |cx| reverts(cx, &session_view).1 == Some(ToolStatus::Done)
     });
     assert_eq!(
         std::fs::read_to_string(workspace.join("d.txt")).unwrap(),
@@ -511,7 +545,7 @@ pub(crate) fn then_queue_a_revert_during_a_turn(live: &mut LiveWindow<'_>) {
         "the file is back to what the session first saw"
     );
     cx.update(|cx| {
-        let state = ws.read(cx);
+        let state = session_view.read(cx);
         let turns_now = state.conversation.turns();
         assert_eq!(
             turns_now.len(),
@@ -542,9 +576,9 @@ pub(crate) fn then_queue_a_revert_during_a_turn(live: &mut LiveWindow<'_>) {
 fn pane_rows_with(cx: &mut HeadlessAppContext, handle: AnyWindowHandle, text: &str) -> usize {
     cx.update_window(handle, |_, window, _| {
         (0..40_usize)
-            .filter(|ix| {
+            .filter(|index| {
                 window
-                    .try_find(("pane-row", *ix))
+                    .try_find(("pane-row", *index))
                     .and_then(|found| found.label().map(|label| label == text))
                     .unwrap_or(false)
             })
@@ -559,21 +593,25 @@ fn pane_rows_with(cx: &mut HeadlessAppContext, handle: AnyWindowHandle, text: &s
 pub(crate) fn then_see_a_command_print_before_it_ends(live: &mut LiveWindow<'_>) {
     let cx = &mut *live.cx;
     let handle = live.handle;
-    let ws = &live.ws;
-    cx.update(|cx| ws.update(cx, |ws, cx| ws.set_mode(Mode::Bypass, cx)));
+    let session_view = &live.session_view;
+    cx.update(|cx| {
+        session_view.update(cx, |session_view, cx| {
+            session_view.set_mode(Mode::Bypass, cx);
+        });
+    });
     settle(cx, handle);
     cx.update_window(handle, |_, window, cx| {
-        ws.update(cx, |ws, cx| {
-            ws.set_composer_text("run the slow command", window, cx);
+        session_view.update(cx, |session_view, cx| {
+            session_view.set_composer_text("run the slow command", window, cx);
         });
         window.render_frame(cx);
         window.click("send", cx);
         window.render_frame(cx);
     })
     .unwrap();
-    wait(cx, handle, "the command to start", ws, {
-        let ws = ws.clone();
-        move |cx| step_named(cx, &ws, "bash") == Some(ToolStatus::Running)
+    wait(cx, handle, "the command to start", session_view, {
+        let session_view = session_view.clone();
+        move |cx| step_named(cx, &session_view, "bash") == Some(ToolStatus::Running)
     });
     // The Steps tab shows the last step: the command that runs.
     click(cx, handle, "tab-steps");
@@ -581,11 +619,11 @@ pub(crate) fn then_see_a_command_print_before_it_ends(live: &mut LiveWindow<'_>)
         cx,
         handle,
         "the first line to reach the pane",
-        ws,
+        session_view,
         move |cx| pane_rows_with(cx, handle, "first-line") == 1,
     );
     assert_eq!(
-        step_named(cx, ws, "bash"),
+        step_named(cx, session_view, "bash"),
         Some(ToolStatus::Running),
         "the line is in the pane before the command ends"
     );
@@ -595,13 +633,17 @@ pub(crate) fn then_see_a_command_print_before_it_ends(live: &mut LiveWindow<'_>)
         "and not the one it has not printed yet"
     );
 
-    wait(cx, handle, "the command to end", ws, {
-        let ws = ws.clone();
-        move |cx| step_named(cx, &ws, "bash") == Some(ToolStatus::Done)
+    wait(cx, handle, "the command to end", session_view, {
+        let session_view = session_view.clone();
+        move |cx| step_named(cx, &session_view, "bash") == Some(ToolStatus::Done)
     });
-    wait(cx, handle, "the result to reach the pane", ws, move |cx| {
-        pane_rows_with(cx, handle, "last-line") == 1
-    });
+    wait(
+        cx,
+        handle,
+        "the result to reach the pane",
+        session_view,
+        move |cx| pane_rows_with(cx, handle, "last-line") == 1,
+    );
     assert_eq!(
         pane_rows_with(cx, handle, "first-line"),
         1,
@@ -615,24 +657,28 @@ pub(crate) fn then_see_a_command_print_before_it_ends(live: &mut LiveWindow<'_>)
 pub(crate) fn then_queue_a_commit_during_a_turn(live: &mut LiveWindow<'_>) {
     let cx = &mut *live.cx;
     let handle = live.handle;
-    let ws = &live.ws;
+    let session_view = &live.session_view;
     let workspace = live.workspace.as_path();
-    cx.update(|cx| ws.update(cx, |ws, cx| ws.set_mode(Mode::Bypass, cx)));
+    cx.update(|cx| {
+        session_view.update(cx, |session_view, cx| {
+            session_view.set_mode(Mode::Bypass, cx);
+        });
+    });
     settle(cx, handle);
-    let turns = cx.update(|cx| ws.read(cx).conversation.turns().len());
+    let turns = cx.update(|cx| session_view.read(cx).conversation.turns().len());
     let commits = git(workspace, &["rev-list", "--count", "HEAD"]);
     cx.update_window(handle, |_, window, cx| {
-        ws.update(cx, |ws, cx| {
-            ws.set_composer_text("another slow answer please", window, cx);
+        session_view.update(cx, |session_view, cx| {
+            session_view.set_composer_text("another slow answer please", window, cx);
         });
         window.render_frame(cx);
         window.click("send", cx);
         window.render_frame(cx);
     })
     .unwrap();
-    wait(cx, handle, "the slow turn to start", ws, {
-        let ws = ws.clone();
-        move |cx| cx.update(|cx| ws.read(cx).conversation.running())
+    wait(cx, handle, "the slow turn to start", session_view, {
+        let session_view = session_view.clone();
+        move |cx| cx.update(|cx| session_view.read(cx).conversation.running())
     });
 
     // The dialog opens during the turn; `d.txt` alone is checked.
@@ -643,14 +689,15 @@ pub(crate) fn then_queue_a_commit_during_a_turn(live: &mut LiveWindow<'_>) {
             .is_some())
         .unwrap());
     let order: Vec<String> = cx.update(|cx| {
-        ws.read(cx)
+        session_view
+            .read(cx)
             .change_rows()
             .iter()
             .map(|row| row.path.clone())
             .collect()
     });
-    let a = order.iter().position(|path| path == "a.txt").unwrap();
-    click(cx, handle, ("commit-file", a));
+    let a_at = order.iter().position(|path| path == "a.txt").unwrap();
+    click(cx, handle, ("commit-file", a_at));
     cx.update_window(handle, |_, window, cx| {
         window.input("Queued commit", cx);
         window.render_frame(cx);
@@ -658,7 +705,7 @@ pub(crate) fn then_queue_a_commit_during_a_turn(live: &mut LiveWindow<'_>) {
     .unwrap();
     click(cx, handle, "commit-go");
     assert_eq!(
-        cx.update(|cx| ws.read(cx).queued_run()),
+        cx.update(|cx| session_view.read(cx).queued_run()),
         Some("Commit 1 file".to_string())
     );
     cx.update_window(handle, |_, window, cx| window.render_frame(cx))
@@ -678,13 +725,14 @@ pub(crate) fn then_queue_a_commit_during_a_turn(live: &mut LiveWindow<'_>) {
     );
 
     let workspace_dir = workspace.to_path_buf();
-    wait(cx, handle, "the queued commit", ws, {
-        let ws = ws.clone();
+    wait(cx, handle, "the queued commit", session_view, {
+        let session_view = session_view.clone();
         move |cx| {
             cx.update(|cx| {
-                ws.read(cx).queued_run().is_none() && !ws.read(cx).conversation.running()
+                session_view.read(cx).queued_run().is_none()
+                    && !session_view.read(cx).conversation.running()
             }) && git(&workspace_dir, &["rev-list", "--count", "HEAD"]) != commits
-                && step_named(cx, &ws, "bash") == Some(ToolStatus::Done)
+                && step_named(cx, &session_view, "bash") == Some(ToolStatus::Done)
         }
     });
     assert_eq!(
@@ -697,7 +745,7 @@ pub(crate) fn then_queue_a_commit_during_a_turn(live: &mut LiveWindow<'_>) {
         "the checked file, as it was reviewed"
     );
     cx.update(|cx| {
-        let state = ws.read(cx);
+        let state = session_view.read(cx);
         let turns_now = state.conversation.turns();
         assert_eq!(turns_now.len(), turns + 1, "no turn of its own");
         let blocks = &turns_now.last().unwrap().blocks;

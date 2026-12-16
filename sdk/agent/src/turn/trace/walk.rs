@@ -55,7 +55,7 @@ pub enum Opens {
 
 /// One place of the walk.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Stop {
+pub struct WalkStop {
     /// Its turn, from 0.
     pub turn: usize,
     /// The node it is.
@@ -66,7 +66,7 @@ pub struct Stop {
     pub opens: Opens,
 }
 
-impl Stop {
+impl WalkStop {
     /// It has no card of its own: a call in its fold, a draft's piece
     /// carried on into the next request.
     #[must_use]
@@ -90,7 +90,7 @@ pub fn stop_place(at: usize, count: usize, turn: usize) -> String {
 impl Trace {
     /// Every stop of the conversation, oldest turn first.
     #[must_use]
-    pub fn walk(&self) -> Vec<Stop> {
+    pub fn walk(&self) -> Vec<WalkStop> {
         self.turns.iter().flat_map(TraceTurn::walk).collect()
     }
 }
@@ -136,8 +136,8 @@ impl TraceTurn {
 
     /// The stop `node` (one of this turn's) is, when it is one.
     #[must_use]
-    pub fn stop(&self, node: &TraceNode) -> Option<Stop> {
-        Some(Stop {
+    pub fn stop(&self, node: &TraceNode) -> Option<WalkStop> {
+        Some(WalkStop {
             turn: self.n - 1,
             node: node.id,
             drawn_as: self.drawn_as(node),
@@ -148,7 +148,7 @@ impl TraceTurn {
     /// The turn's stops, in the order they are read (the module's head says
     /// it).
     #[must_use]
-    pub fn walk(&self) -> Vec<Stop> {
+    pub fn walk(&self) -> Vec<WalkStop> {
         let mut cards: Vec<&TraceNode> = Vec::new();
         let mut asides: Vec<&TraceNode> = Vec::new();
         let mut riders: HashMap<NodeId, Vec<&TraceNode>> = HashMap::new();
@@ -216,7 +216,7 @@ impl TraceTurn {
 /// call is one node).
 struct Walker<'a> {
     turn: &'a TraceTurn,
-    stops: Vec<Stop>,
+    stops: Vec<WalkStop>,
     blocks: HashSet<(usize, usize)>,
 }
 

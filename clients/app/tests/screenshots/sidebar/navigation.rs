@@ -24,7 +24,7 @@ pub(crate) fn plus_on_the_search_row_starts_a_session_in_the_workspace_in_front(
     cx.update_window(handle.into(), |_, window, cx| {
         rig.shell.update(cx, |shell, cx| {
             shell.run(
-                lulu_app::keymap::Act::View(lulu_app::directory::View::Time),
+                lulu_app::keymap::Act::View(lulu_app::directory::SidebarList::Time),
                 window,
                 cx,
             );
@@ -76,7 +76,7 @@ pub(crate) fn plus_on_the_search_row_starts_a_session_in_the_workspace_in_front(
     cx.update_window(none.handle.into(), |_, window, cx| {
         none.shell.update(cx, |shell, cx| {
             shell.run(
-                lulu_app::keymap::Act::View(lulu_app::directory::View::Time),
+                lulu_app::keymap::Act::View(lulu_app::directory::SidebarList::Time),
                 window,
                 cx,
             );
@@ -459,9 +459,9 @@ pub(crate) fn back_and_forward_walk_the_sessions_that_were_in_front(mut cx: Head
     press(&mut cx, handle, "cmd-[");
     assert_eq!(rig.front(&mut cx), 1);
     cx.update_window(handle.into(), |_, window, cx| {
-        rig.sessions[1].update(cx, |ws, cx| {
-            ws.set_composer_text("hello", window, cx);
-            ws.composer_takes_keyboard(window, cx);
+        rig.sessions[1].update(cx, |session_view, cx| {
+            session_view.set_composer_text("hello", window, cx);
+            session_view.composer_takes_keyboard(window, cx);
         });
     })
     .unwrap();

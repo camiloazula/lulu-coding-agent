@@ -110,14 +110,14 @@ async fn lulu_chrome_installs_from_the_registry_and_every_navigation_is_guarded(
     let io = LocalIo::with_workspace(vec![workspace.path().to_path_buf()])
         .expect("a workspace root")
         .without_sandbox();
-    let mcp = capability_mcp::register();
+    let mcp = capability_mcp::McpCapability::shared();
     // A test binary cannot be the sandbox's launcher; the plugin declares its
     // server outside the sandbox all the same (`outside_sandbox`).
     let plugins =
         Arc::new(PluginsCapability::with_storage(StorageDirs::at(home.path())).without_sandbox());
     let _bundle: AgentBundle = agent::AgentBuilder::new()
         .config(cfg)
-        .model_impl(Arc::new(NoModel))
+        .own_model(Arc::new(NoModel))
         .storage(StorageDirs::at(home.path()))
         .capability_arc(Arc::new(io))
         .capability_arc(mcp.clone())

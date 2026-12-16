@@ -161,7 +161,7 @@ fn the_ctrl_k_palette_finds_a_setting_by_its_value() {
         );
 
         for ch in "8000".chars() {
-            app.panel.handle_key(
+            app.panel.send_key(
                 KeyEvent::from(KeyCode::Char(ch)),
                 &mut app.settings.config,
                 &mut app.settings.global_config,
@@ -207,7 +207,7 @@ fn the_ctrl_k_palette_finds_expand_by_its_words_and_shows_its_key() {
         let mut app = status_app();
         app.open_palette(&[]);
         for ch in query.chars() {
-            app.panel.handle_key(
+            app.panel.send_key(
                 KeyEvent::from(KeyCode::Char(ch)),
                 &mut app.settings.config,
                 &mut app.settings.global_config,
@@ -275,7 +275,6 @@ pub(super) fn picker_app() -> crate::app::App {
 /// ending in `/` with `folder` on the right, the folder a path sits in in
 /// `muted`, the typed part bold, and the picker's keys.
 #[test]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn the_file_picker_is_a_sheet_titled_files() {
     for width in WIDTHS {
         let mut app = picker_app();
@@ -303,13 +302,33 @@ fn the_file_picker_is_a_sheet_titled_files() {
         assert_eq!(inner[5], "", "{width}: {inner:#?}");
         assert_eq!(inner.len(), 7, "{width}: {inner:#?}");
         assert!(inner[inner.len() - 1].trim().ends_with("esc close"));
-        let t = crate::theme::theme();
+        let current_theme = crate::theme::theme();
         let (x, y) = cell_of(&buffer, "clients/cli/src/setup.rs");
-        assert_eq!(look(&buffer, x, y), (Some(t.muted), false), "its folder");
-        assert_eq!(look(&buffer, x + 16, y), (Some(t.text), false), "`se`");
-        assert_eq!(look(&buffer, x + 18, y), (Some(t.text), true), "`tu` typed");
-        assert_eq!(look(&buffer, x + 19, y), (Some(t.text), true), "`tu` typed");
-        assert_eq!(look(&buffer, x + 20, y), (Some(t.text), false), "the rest");
+        assert_eq!(
+            look(&buffer, x, y),
+            (Some(current_theme.muted), false),
+            "its folder"
+        );
+        assert_eq!(
+            look(&buffer, x + 16, y),
+            (Some(current_theme.text), false),
+            "`se`"
+        );
+        assert_eq!(
+            look(&buffer, x + 18, y),
+            (Some(current_theme.text), true),
+            "`tu` typed"
+        );
+        assert_eq!(
+            look(&buffer, x + 19, y),
+            (Some(current_theme.text), true),
+            "`tu` typed"
+        );
+        assert_eq!(
+            look(&buffer, x + 20, y),
+            (Some(current_theme.text), false),
+            "the rest"
+        );
         assert!(!rows(&buffer).iter().any(|row| row.contains("‖ Manual")));
     }
 }

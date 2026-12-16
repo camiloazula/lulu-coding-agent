@@ -49,7 +49,7 @@ pub(crate) fn archived_board(mut cx: HeadlessAppContext, out: &Path, dark: bool)
     assert!(has(&mut cx, handle, ("session", 0_usize)));
     assert_eq!(
         cx.update(|cx| rig.shell.read(cx).lists().view()),
-        lulu_app::directory::View::Workspaces
+        lulu_app::directory::SidebarList::Workspaces
     );
 
     // The view menu at the search field: By workspace (checked), a separator,
@@ -72,7 +72,7 @@ pub(crate) fn archived_board(mut cx: HeadlessAppContext, out: &Path, dark: bool)
     assert!(!cx.update(|cx| rig.shell.read(cx).menus().is_open()));
     assert_eq!(
         cx.update(|cx| rig.shell.read(cx).lists().view()),
-        lulu_app::directory::View::Archived
+        lulu_app::directory::SidebarList::Archived
     );
 
     // The way back on top; Needs you and the workspaces are not drawn.
@@ -284,7 +284,7 @@ pub(crate) fn archiving_from_the_menu_and_the_key(mut cx: HeadlessAppContext) {
     );
 
     // A question waiting on you refuses it too, with the same notice.
-    cx.update(|cx| rig.sessions[1].update(cx, |ws, _| ws.notices.clear()));
+    cx.update(|cx| rig.sessions[1].update(cx, |session_view, _| session_view.notices.clear()));
     rig.play(&mut cx, 1, bridge_question(3));
     assert!(has(&mut cx, handle, ("needs-session", 0_usize)));
     press(&mut cx, handle, "cmd-shift-a");

@@ -10,7 +10,7 @@
 //!   the default text size), on one vertical line, evenly spaced and centred
 //!   down the content. The current turn's is in `text`, the others on screen
 //!   in `muted`, the rest in `hint`; a turn that runs, waits on you or failed
-//!   in its colour (the SDK says which, `agent::turn::trace::Standing`).
+//!   in its colour (the SDK says which, `agent::turn::trace::TurnStanding`).
 //! - A long session tightens the spacing down to a floor, then shows a
 //!   window of dots round the current turn, its open ends fading in steps.
 //! - Under the pointer nothing grows and nothing is painted behind the
@@ -30,7 +30,7 @@ use std::cell::Cell;
 use std::ops::Range;
 use std::rc::Rc;
 
-use agent::turn::trace::{Standing, TurnSummary};
+use agent::turn::trace::{TurnStanding, TurnSummary};
 use gpui_kit::component::scroll::Scrollbar;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -41,11 +41,11 @@ use gpui_kit::{
     TestSupportExt as _, Window,
 };
 
-use super::trace::geometry::{self, Pt, Rect, View, CAPTION_GAP};
-use super::trace::View as Shown;
+use super::trace::geometry::{self, Pt, Rect, Viewport, CAPTION_GAP};
+use super::trace::CentreColumn as Shown;
 use super::SessionView;
 use crate::conversation::Conversation;
-use crate::theme::{space, tokens, Colour, Slot, TextSize, Tokens, Type as _};
+use crate::theme::{space, tokens, Colour, TextRole, TextSize, Tokens, Type as _};
 
 /// The fewest turns the rail is drawn for: one turn has nowhere to go.
 pub const LEAST: usize = 2;
@@ -63,12 +63,12 @@ pub const WINDOW: usize = 41;
 
 /// How far a transcript row's hover tint, and the rule of an opened work,
 /// reach past the row's words: what the rail's zone at rest keeps clear of.
-pub const ROW_REACH: f32 = space::S;
+pub const ROW_REACH: f32 = space::SMALL;
 
 /// The rail's sizes at one text size: each from the chrome's letter (13 px
 /// at the default size) or the space scale, so the rail grows with the text.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Metrics {
+pub struct RailMetrics {
     /// A dot's row, the height a dot is centred in.
     pub thick: f32,
     /// A dot's diameter, every dot's: always even.
@@ -95,11 +95,11 @@ pub struct Metrics {
     pub caption_w: f32,
 }
 
-impl Metrics {
+impl RailMetrics {
     /// The sizes for text of `size`.
     #[must_use]
     pub fn at(size: TextSize) -> Self {
-        let letter = Slot::Ui.size_at(size) / Slot::Ui.size_at(TextSize::DEFAULT);
+        let letter = TextRole::Ui.size_at(size) / TextRole::Ui.size_at(TextSize::DEFAULT);
         let scaled = |at_default: f32| (at_default * letter).round();
         // A dot's diameter is even, so its centre is on a whole pixel and
         // its edge stays crisp.
@@ -111,10 +111,10 @@ impl Metrics {
             reach_hover: scaled(32.),
             pitch: scaled(12.),
             floor: scaled(8.),
-            pad: space::S,
-            reserve: space::M + space::control(size) + space::S,
+            pad: space::SMALL,
+            reserve: space::MEDIUM + space::control(size) + space::SMALL,
             right: Scrollbar::width().as_f32() + space::XS,
-            caption_w: geometry::Metrics::letters(21., size),
+            caption_w: geometry::TraceMetrics::letters(21., size),
         }
     }
 
@@ -139,7 +139,7 @@ impl Metrics {
     /// plane places its content clear of when the rail is drawn.
     #[must_use]
     pub fn room(&self) -> f32 {
-        self.right + self.ground_w() + space::S
+        self.right + self.ground_w() + space::SMALL
     }
 
     /// The transcript's rows' right margin, from the column's right edge:
@@ -229,13 +229,13 @@ impl Seen {
 /// how far into it. A turn gone to by the rail stays the current one until
 /// this moves.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Spot {
+pub enum ReadingSpot {
     List(usize, f32),
 }
 
 /// What a view says again once it is laid out, for the rail's check:
-/// [`Seen`] and [`Spot`] as the frame placed them.
-pub type Recheck = Box<dyn FnOnce(&App) -> (Option<Seen>, Spot)>;
+/// [`Seen`] and [`ReadingSpot`] as the frame placed them.
+pub type Recheck = Box<dyn FnOnce(&App) -> (Option<Seen>, ReadingSpot)>;
 
 /// Where the dots are in the content, `area` (from its top left).
 #[derive(Debug, Clone, PartialEq)]
@@ -256,7 +256,7 @@ pub struct Layout {
     /// The turn at the middle of the view: its dot never fades.
     pub current: usize,
     /// The zone that hears the pointer at rest, inside the transcript's
-    /// gutter ([`Metrics::rest_zone_w`]).
+    /// gutter ([`RailMetrics::rest_zone_w`]).
     pub zone: Rect,
     /// The zone that hears the pointer while it is on the rail, wider than
     /// the one at rest. It is never painted.
@@ -265,32 +265,31 @@ pub struct Layout {
 
 impl Layout {
     /// The dots of `count` turns in `area`, round `current`: as far apart
-    /// as fits in the area and in [`Metrics::tallest`], at most the pitch and
+    /// as fits in the area and in [`RailMetrics::tallest`], at most the pitch and
     /// at least the floor; past the floor a window of at most [`WINDOW`]
     /// round `current`, or held where it starts at `keep` (while the pointer
     /// is on the rail, so the dots do not move under it). `None` for fewer
     /// than [`LEAST`] turns, or an area with no room for two.
     #[must_use]
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn of(
         count: usize,
         current: usize,
         keep: Option<usize>,
-        area: View,
-        m: &Metrics,
+        area: Viewport,
+        metrics: &RailMetrics,
     ) -> Option<Self> {
         if count < LEAST {
             return None;
         }
-        let room = area.h - 2. * (m.reserve + m.pad) - m.thick;
-        let ground_x = area.w - m.right - m.ground_w();
-        if room < m.floor || ground_x < 0. {
+        let room = area.height - 2. * (metrics.reserve + metrics.pad) - metrics.thick;
+        let ground_x = area.width - metrics.right - metrics.ground_w();
+        if room < metrics.floor || ground_x < 0. {
             return None;
         }
-        let room = room.min(m.tallest() - m.thick);
+        let room = room.min(metrics.tallest() - metrics.thick);
         let even = (room / (count - 1) as f32).floor();
-        let (pitch, dots) = if even >= m.floor {
-            (even.min(m.pitch), count)
+        let (pitch, dots) = if even >= metrics.floor {
+            (even.min(metrics.pitch), count)
         } else {
             // Truncation: whole dots that fit.
             #[expect(
@@ -298,36 +297,36 @@ impl Layout {
                 clippy::cast_sign_loss,
                 reason = "a small count of dots, from a positive room"
             )]
-            let fit = (room / m.floor).floor() as usize + 1;
-            (m.floor, fit.min(count))
+            let fit = (room / metrics.floor).floor() as usize + 1;
+            (metrics.floor, fit.min(count))
         };
         let most = count - dots;
         let start = keep
             .unwrap_or_else(|| current.saturating_sub(dots / 2))
             .min(most);
-        let span = (dots - 1) as f32 * pitch + m.thick;
-        let top = ((area.h - span) / 2.).round();
-        let column = ground_x + m.ground_w() / 2.;
-        let (y, h) = (top - m.pad, span + 2. * m.pad);
+        let span = (dots - 1) as f32 * pitch + metrics.thick;
+        let top = ((area.height - span) / 2.).round();
+        let column = ground_x + metrics.ground_w() / 2.;
+        let (y, height) = (top - metrics.pad, span + 2. * metrics.pad);
         Some(Self {
             count,
             shown: start..start + dots,
             top,
             pitch,
-            thick: m.thick,
+            thick: metrics.thick,
             column,
             current,
             zone: Rect {
-                x: area.w - m.right - m.rest_zone_w(),
+                x: area.width - metrics.right - metrics.rest_zone_w(),
                 y,
-                w: m.rest_zone_w(),
-                h,
+                width: metrics.rest_zone_w(),
+                height,
             },
             ground: Rect {
                 x: ground_x,
                 y,
-                w: m.ground_w(),
-                h,
+                width: metrics.ground_w(),
+                height,
             },
         })
     }
@@ -360,7 +359,6 @@ impl Layout {
     /// and in a rail that shows every turn. The current turn's dot never
     /// fades, even at an end of a window held under the pointer.
     #[must_use]
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn fade(&self, turn: usize) -> Option<usize> {
         if !self.shown.contains(&turn) || turn == self.current {
             return None;
@@ -370,7 +368,7 @@ impl Layout {
         let start = (self.shown.start > 0 && from_start < FADE).then_some(from_start);
         let end = (self.shown.end < self.count && from_end < FADE).then_some(from_end);
         match (start, end) {
-            (Some(a), Some(b)) => Some(a.min(b)),
+            (Some(first), Some(second)) => Some(first.min(second)),
             (one, other) => one.or(other),
         }
     }
@@ -394,14 +392,14 @@ pub enum Ink {
 
 /// How a turn standing as `standing` is inked, `current` or `on_screen`.
 #[must_use]
-pub const fn ink(standing: Standing, current: bool, on_screen: bool) -> Ink {
+pub const fn ink(standing: TurnStanding, current: bool, on_screen: bool) -> Ink {
     match standing {
-        Standing::Running => Ink::Running,
-        Standing::Waiting => Ink::Waiting,
-        Standing::Failed => Ink::Failed,
-        Standing::Quiet if current => Ink::Current,
-        Standing::Quiet if on_screen => Ink::Seen,
-        Standing::Quiet => Ink::Rest,
+        TurnStanding::Running => Ink::Running,
+        TurnStanding::Waiting => Ink::Waiting,
+        TurnStanding::Failed => Ink::Failed,
+        TurnStanding::Quiet if current => Ink::Current,
+        TurnStanding::Quiet if on_screen => Ink::Seen,
+        TurnStanding::Quiet => Ink::Rest,
     }
 }
 
@@ -415,15 +413,14 @@ impl Ink {
 
     /// Its colour.
     #[must_use]
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    pub const fn colour(self, t: &Tokens) -> Colour {
+    pub const fn colour(self, tokens: &Tokens) -> Colour {
         match self {
-            Self::Current => t.text,
-            Self::Seen => t.muted,
-            Self::Rest => t.hint,
-            Self::Running => t.accent,
-            Self::Waiting => t.warn,
-            Self::Failed => t.err,
+            Self::Current => tokens.text,
+            Self::Seen => tokens.muted,
+            Self::Rest => tokens.hint,
+            Self::Running => tokens.accent,
+            Self::Waiting => tokens.warn,
+            Self::Failed => tokens.err,
         }
     }
 }
@@ -433,29 +430,28 @@ impl Ink {
 #[must_use]
 pub fn caption_h(message: bool, size: TextSize) -> f32 {
     let lines = if message { CAPTION_LINES } else { 1 };
-    2. * space::M
+    2. * space::MEDIUM
         + 2.
-        + lines as f32 * Slot::Ui.line_at(size)
+        + lines as f32 * TextRole::Ui.line_at(size)
         + space::XS
-        + Slot::Meta.line_at(size)
+        + TextRole::Meta.line_at(size)
 }
 
 /// How wide a caption is, in a rail whose ground is `ground`: as wide as it
 /// is, or as the room left of the ground less a gap each side, so it never
 /// covers the rail or leaves the column. `None` when that room is under
-/// [`Metrics::caption_least`].
+/// [`RailMetrics::caption_least`].
 #[must_use]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub fn caption_across(ground: Rect, m: &Metrics) -> Option<f32> {
-    let across = m.caption_w.min(ground.x - 2. * CAPTION_GAP);
-    (across >= m.caption_least()).then_some(across)
+pub fn caption_across(ground: Rect, metrics: &RailMetrics) -> Option<f32> {
+    let across = metrics.caption_w.min(ground.x - 2. * CAPTION_GAP);
+    (across >= metrics.caption_least()).then_some(across)
 }
 
 /// Which edge of its box a caption holds to, when its words are shorter than
 /// the tallest it can be ([`caption_h`]): the box's top when the box was held
 /// at the area's top, its foot when held at the foot, else level with the dot.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Hold {
+pub enum CaptionEdge {
     Top,
     Middle,
     Foot,
@@ -465,16 +461,15 @@ pub enum Hold {
 /// `y` in an area of `area`: its middle level with the dot, held between the
 /// rows kept free at the area's top and foot (never over the controls there),
 /// and which edge that held it to.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn caption_top(y: f32, high: f32, area: View, m: &Metrics) -> (f32, Hold) {
-    let foot = (area.h - m.reserve - high).max(m.reserve);
-    let top = y + m.thick / 2. - high / 2.;
-    if top < m.reserve {
-        (m.reserve, Hold::Top)
+fn caption_top(y: f32, high: f32, area: Viewport, metrics: &RailMetrics) -> (f32, CaptionEdge) {
+    let foot = (area.height - metrics.reserve - high).max(metrics.reserve);
+    let top = y + metrics.thick / 2. - high / 2.;
+    if top < metrics.reserve {
+        (metrics.reserve, CaptionEdge::Top)
     } else if top > foot {
-        (foot, Hold::Foot)
+        (foot, CaptionEdge::Foot)
     } else {
-        (top, Hold::Middle)
+        (top, CaptionEdge::Middle)
     }
 }
 
@@ -484,11 +479,16 @@ fn caption_top(y: f32, high: f32, area: View, m: &Metrics) -> (f32, Hold) {
 /// at the area's top and foot (never over the controls there), `CAPTION_GAP`
 /// clear of the ground. `None` when there is no room ([`caption_across`]).
 #[must_use]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub fn caption_at(y: f32, ground: Rect, high: f32, area: View, m: &Metrics) -> Option<(Pt, f32)> {
-    let across = caption_across(ground, m)?;
+pub fn caption_at(
+    y: f32,
+    ground: Rect,
+    high: f32,
+    area: Viewport,
+    metrics: &RailMetrics,
+) -> Option<(Pt, f32)> {
+    let across = caption_across(ground, metrics)?;
     let left = ground.x - CAPTION_GAP - across;
-    let (top, _) = caption_top(y, high, area, m);
+    let (top, _) = caption_top(y, high, area, metrics);
     Some((
         Pt {
             x: left.round(),
@@ -498,23 +498,22 @@ pub fn caption_at(y: f32, ground: Rect, high: f32, area: View, m: &Metrics) -> O
     ))
 }
 
-/// How a card shorter than its box holds in it: see [`Hold`].
+/// How a card shorter than its box holds in it: see [`CaptionEdge`].
 #[must_use]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub fn caption_hold(y: f32, high: f32, area: View, m: &Metrics) -> Hold {
-    caption_top(y, high, area, m).1
+pub fn caption_hold(y: f32, high: f32, area: Viewport, metrics: &RailMetrics) -> CaptionEdge {
+    caption_top(y, high, area, metrics).1
 }
 
 /// A turn gone to by the rail, and where the view was once it got there.
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct Aim {
+struct RailAim {
     turn: usize,
-    at: Option<Spot>,
+    at: Option<ReadingSpot>,
 }
 
 /// The rail as last drawn: what a pointer on it is read against.
 #[derive(Debug, Clone, PartialEq)]
-struct Drawn {
+struct DrawnRail {
     layout: Layout,
     seen: Seen,
 }
@@ -534,10 +533,10 @@ pub struct RailState {
     /// A press on the rail is held: the pointer scrubs.
     scrubbing: bool,
     /// A turn the rail went to: the current one while the view stays.
-    aim: Rc<Cell<Option<Aim>>>,
+    aim: Rc<Cell<Option<RailAim>>>,
     /// Where the content area is in the window, as last laid out.
     area: Rc<Cell<Option<Rect>>>,
-    drawn: Option<Drawn>,
+    drawn: Option<DrawnRail>,
 }
 
 impl Default for RailState {
@@ -632,7 +631,7 @@ impl RailState {
     /// The turn the rail marks as current: the one it went to, while the
     /// view has not moved since and the turn is on screen; else the one at
     /// the middle. Where the view is now is `spot`.
-    fn current(&self, seen: &Seen, spot: Spot) -> usize {
+    fn current(&self, seen: &Seen, spot: ReadingSpot) -> usize {
         match self.aim.get() {
             Some(aim) if aim.at.is_some_and(|at| at != spot) => {
                 self.aim.set(None);
@@ -647,7 +646,7 @@ impl RailState {
     /// and the view has not moved since: it was gone to, or a stop of it was
     /// walked to.
     pub(super) fn mark(&self, turn: usize) {
-        self.aim.set(Some(Aim { turn, at: None }));
+        self.aim.set(Some(RailAim { turn, at: None }));
     }
 
     /// The turn under the pointer at `y` down the window, on the rail as it
@@ -830,73 +829,77 @@ impl SessionView {
 /// and `recheck` says both again once the frame is laid out, so the rail is
 /// drawn once more when they changed. `None` for a session of fewer than
 /// [`LEAST`] turns.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn render(
-    ws: &mut SessionView,
+    session_view: &mut SessionView,
     seen: Option<Seen>,
-    spot: Spot,
+    spot: ReadingSpot,
     recheck: Option<Recheck>,
     cx: &mut Context<SessionView>,
 ) -> Option<AnyElement> {
     // Not drawn at the frame before: no pointer is on it, whatever it
     // last heard.
-    if ws.rail.drawn.is_none() {
-        ws.rail.hovered = false;
-        ws.rail.pointer = None;
+    if session_view.rail.drawn.is_none() {
+        session_view.rail.hovered = false;
+        session_view.rail.pointer = None;
     }
-    let revision = ws.transcript.revision();
-    ws.rail.refresh(&ws.conversation, revision);
-    let summaries = ws.rail.summaries.clone();
+    let revision = session_view.transcript.revision();
+    session_view
+        .rail
+        .refresh(&session_view.conversation, revision);
+    let summaries = session_view.rail.summaries.clone();
     let count = summaries.len();
     if count < LEAST {
-        ws.rail.drawn = None;
-        ws.rail.hovered = false;
-        ws.rail.pointer = None;
+        session_view.rail.drawn = None;
+        session_view.rail.hovered = false;
+        session_view.rail.pointer = None;
         return None;
     }
-    let t = *tokens(cx);
-    let m = Metrics::at(t.size);
+    let tokens = *tokens(cx);
+    let metrics = RailMetrics::at(tokens.size);
     let raw = seen.unwrap_or_else(|| Seen::last_of(count));
     let seen = Seen {
-        current: ws.rail.current(&raw, spot).min(count - 1),
+        current: session_view.rail.current(&raw, spot).min(count - 1),
         on_screen: raw.on_screen.start.min(count)..raw.on_screen.end.min(count),
     };
     // The dots hold still under a pointer on the rail.
-    let held = ws.rail.hovered || ws.rail.scrubbing;
-    let keep = ws
+    let held = session_view.rail.hovered || session_view.rail.scrubbing;
+    let keep = session_view
         .rail
         .drawn
         .as_ref()
         .filter(|_| held)
         .map(|drawn| drawn.layout.shown.start);
-    let area = ws.rail.area.get();
+    let area = session_view.rail.area.get();
     let layout = area.and_then(|area| {
         Layout::of(
             count,
             seen.current,
             keep,
-            View {
-                w: area.w,
-                h: area.h,
+            Viewport {
+                width: area.width,
+                height: area.height,
             },
-            &m,
+            &metrics,
         )
     });
-    ws.rail.drawn = layout.clone().map(|layout| Drawn {
+    session_view.rail.drawn = layout.clone().map(|layout| DrawnRail {
         layout,
         seen: seen.clone(),
     });
     if layout.is_none() {
-        ws.rail.hovered = false;
-        ws.rail.pointer = None;
+        session_view.rail.hovered = false;
+        session_view.rail.pointer = None;
     }
-    let measure = measure(ws, raw, spot, recheck);
+    let measure = measure(session_view, raw, spot, recheck);
     let rail = layout.map(|layout| {
-        let pointer = ws.rail.pointer.filter(|turn| layout.shown.contains(turn));
+        let pointer = session_view
+            .rail
+            .pointer
+            .filter(|turn| layout.shown.contains(turn));
         let caption = pointer.zip(area).and_then(|(turn, area)| {
             let summary = summaries.get(turn)?;
             let y = layout.y_of(turn)?;
-            caption(summary, count, y, &layout, area, &m, &t)
+            caption(summary, count, y, &layout, area, &metrics, &tokens)
         });
         (
             dots(
@@ -904,9 +907,9 @@ pub(super) fn render(
                 &layout,
                 &seen,
                 pointer,
-                ws.rail.hovered,
-                &m,
-                &t,
+                session_view.rail.hovered,
+                &metrics,
+                &tokens,
                 cx,
             ),
             caption,
@@ -931,15 +934,23 @@ pub(super) fn render(
 /// what the view shows against what the rail was drawn from: a change of
 /// either draws the rail once more. A turn the rail just went to takes the
 /// place the view came to as its own (`spot`, or what `recheck` says).
-fn measure(ws: &SessionView, drawn: Seen, spot: Spot, recheck: Option<Recheck>) -> AnyElement {
-    let (area, aim) = (ws.rail.area.clone(), ws.rail.aim.clone());
+fn measure(
+    session_view: &SessionView,
+    drawn: Seen,
+    spot: ReadingSpot,
+    recheck: Option<Recheck>,
+) -> AnyElement {
+    let (area, aim) = (
+        session_view.rail.area.clone(),
+        session_view.rail.aim.clone(),
+    );
     canvas(
         move |bounds, window, cx| {
             let now = Rect {
                 x: bounds.origin.x.as_f32(),
                 y: bounds.origin.y.as_f32(),
-                w: bounds.size.width.as_f32(),
-                h: bounds.size.height.as_f32(),
+                width: bounds.size.width.as_f32(),
+                height: bounds.size.height.as_f32(),
             };
             let mut again = area.get() != Some(now);
             area.set(Some(now));
@@ -968,15 +979,14 @@ fn measure(ws: &SessionView, drawn: Seen, spot: Spot, recheck: Option<Recheck>) 
 /// one size, each its turn's ink, faded near an open end; the one under the
 /// pointer (`under`) in `text` unless its turn has a colour of its own.
 #[expect(clippy::too_many_arguments, reason = "the rail's one drawing")]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn dots(
     summaries: &[TurnSummary],
     layout: &Layout,
     seen: &Seen,
     under: Option<usize>,
     hovered: bool,
-    m: &Metrics,
-    t: &Tokens,
+    metrics: &RailMetrics,
+    tokens: &Tokens,
     cx: &mut Context<SessionView>,
 ) -> AnyElement {
     let zone = if hovered { layout.ground } else { layout.zone };
@@ -986,11 +996,11 @@ fn dots(
         let current = turn == seen.current;
         let ink = ink(summary.standing, current, seen.on_screen.contains(&turn));
         let colour = match layout.fade(turn) {
-            Some(step) => t.rail_fade(ink.colour(t), step),
-            None => ink.colour(t),
+            Some(step) => tokens.rail_fade(ink.colour(tokens), step),
+            None => ink.colour(tokens),
         };
         let colour = if under == Some(turn) && ink.is_grey() {
-            t.text
+            tokens.text
         } else {
             colour
         };
@@ -1003,9 +1013,9 @@ fn dots(
                 .aria_value(SharedString::from(summary.standing.words()))
                 .aria_selected(current)
                 .absolute()
-                .left(px(layout.column - m.dot / 2. - zone.x))
-                .top(px(y + layout.thick / 2. - m.dot / 2. - zone.y))
-                .size(px(m.dot))
+                .left(px(layout.column - metrics.dot / 2. - zone.x))
+                .top(px(y + layout.thick / 2. - metrics.dot / 2. - zone.y))
+                .size(px(metrics.dot))
                 .rounded_full()
                 .bg(colour),
         )
@@ -1017,24 +1027,26 @@ fn dots(
         .absolute()
         .left(px(zone.x))
         .top(px(zone.y))
-        .w(px(zone.w))
-        .h(px(zone.h))
+        .w(px(zone.width))
+        .h(px(zone.height))
         .cursor_pointer()
         // What is under it neither hovers nor takes a press; the wheel still
         // reaches the plane or the list.
         .block_mouse_except_scroll()
-        .on_hover(cx.listener(|ws, on: &bool, _, cx| ws.rail_hover(*on, cx)))
-        .on_mouse_move(cx.listener(|ws, event: &MouseMoveEvent, window, cx| {
-            ws.rail_pointer(event, window, cx);
-        }))
+        .on_hover(cx.listener(|session_view, on: &bool, _, cx| session_view.rail_hover(*on, cx)))
+        .on_mouse_move(
+            cx.listener(|session_view, event: &MouseMoveEvent, window, cx| {
+                session_view.rail_pointer(event, window, cx);
+            }),
+        )
         .on_mouse_down(
             MouseButton::Left,
-            cx.listener(|ws, event: &MouseDownEvent, window, cx| {
+            cx.listener(|session_view, event: &MouseDownEvent, window, cx| {
                 // Not the plane's or the list's: no pan, no choice, and
                 // nothing under it takes the keyboard.
                 cx.stop_propagation();
                 window.prevent_default();
-                ws.rail_press(event, cx);
+                session_view.rail_press(event, cx);
             }),
         )
         // A release over it ends whatever was held: the scrub, the pane's
@@ -1042,15 +1054,15 @@ fn dots(
         // here); a release anywhere else ends the scrub.
         .on_mouse_up(
             MouseButton::Left,
-            cx.listener(|ws, _, _, cx| {
-                ws.rail.release();
-                ws.drop_pane_edge(cx);
-                ws.trace_mouse_up(cx);
+            cx.listener(|session_view, _, _, cx| {
+                session_view.rail.release();
+                session_view.drop_pane_edge(cx);
+                session_view.trace_mouse_up(cx);
             }),
         )
         .on_mouse_up_out(
             MouseButton::Left,
-            cx.listener(|ws, _, _, _| ws.rail.release()),
+            cx.listener(|session_view, _, _, _| session_view.rail.release()),
         )
         .children(dots)
         .into_any_element()
@@ -1065,27 +1077,26 @@ fn dots(
 /// `Turn N` (`1.2s · 19k → 140`). It takes no press and no hover; a column
 /// too narrow for it shows none.
 #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn caption(
     summary: &TurnSummary,
     count: usize,
     y: f32,
     layout: &Layout,
     area: Rect,
-    m: &Metrics,
-    t: &Tokens,
+    metrics: &RailMetrics,
+    tokens: &Tokens,
 ) -> Option<AnyElement> {
     let message = !summary.message.is_empty();
-    let h = caption_h(message, t.size);
+    let height = caption_h(message, tokens.size);
     let (at, across) = caption_at(
         y,
         layout.ground,
-        h,
-        View {
-            w: area.w,
-            h: area.h,
+        height,
+        Viewport {
+            width: area.width,
+            height: area.height,
         },
-        m,
+        metrics,
     )?;
     let said = said_of(summary.standing);
     let label = match said {
@@ -1093,24 +1104,24 @@ fn caption(
         None => summary.title.clone(),
     };
     let words = if message {
-        message_words(&summary.message, t)
+        message_words(&summary.message, tokens)
     } else {
         div()
-            .slot(Slot::Ui, t)
-            .text_color(t.muted)
+            .slot(TextRole::Ui, tokens)
+            .text_color(tokens.muted)
             .truncate()
             .child(SharedString::from(format!("Turn {}", summary.n)))
     };
     let right: Option<(&str, Colour)> = match said {
-        Some(words) => Some((words, ink(summary.standing, false, false).colour(t))),
-        None => facts_of(&summary.title).map(|facts| (facts, t.muted)),
+        Some(words) => Some((words, ink(summary.standing, false, false).colour(tokens))),
+        None => facts_of(&summary.title).map(|facts| (facts, tokens.muted)),
     };
     let foot = h_flex()
         .min_w_0()
         .justify_between()
-        .gap(px(space::M))
-        .slot(Slot::Meta, t)
-        .text_color(t.muted)
+        .gap(px(space::MEDIUM))
+        .slot(TextRole::Meta, tokens)
+        .text_color(tokens.muted)
         .child(
             div()
                 .flex_none()
@@ -1126,7 +1137,7 @@ fn caption(
                     .child(SharedString::from(words.to_string())),
             )
         });
-    let card = super::trace::card_look(v_flex(), t)
+    let card = super::trace::card_look(v_flex(), tokens)
         .id("rail-caption")
         .test_support()
         .aria_label(SharedString::from(label))
@@ -1138,19 +1149,19 @@ fn caption(
     // The card is as tall as its words, in a box the tallest it can be: level
     // with the dot whether its message takes one line or two, and at the
     // edge the box was held to when it was held (so never below its dot).
-    let held = v_flex().w(px(across)).h(px(h));
+    let held = v_flex().w(px(across)).h(px(height));
     let held = match caption_hold(
         y,
-        h,
-        View {
-            w: area.w,
-            h: area.h,
+        height,
+        Viewport {
+            width: area.width,
+            height: area.height,
         },
-        m,
+        metrics,
     ) {
-        Hold::Top => held,
-        Hold::Middle => held.justify_center(),
-        Hold::Foot => held.justify_end(),
+        CaptionEdge::Top => held,
+        CaptionEdge::Middle => held.justify_center(),
+        CaptionEdge::Foot => held.justify_end(),
     }
     .child(card);
     Some(
@@ -1166,11 +1177,10 @@ fn caption(
 
 /// A turn's message in a caption: `text`, at most [`CAPTION_LINES`] lines,
 /// the last cut with `…` (`line_clamp` alone cuts with none).
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn message_words(message: &str, t: &Tokens) -> gpui_kit::Div {
+fn message_words(message: &str, tokens: &Tokens) -> gpui_kit::Div {
     div()
-        .slot(Slot::Ui, t)
-        .text_color(t.text)
+        .slot(TextRole::Ui, tokens)
+        .text_color(tokens.text)
         .line_clamp(CAPTION_LINES)
         .text_ellipsis()
         .child(SharedString::from(message.to_string()))
@@ -1189,10 +1199,10 @@ fn facts_of(title: &str) -> Option<&str> {
 /// of its facts: the SDK's words for a turn that waits on you or failed;
 /// nothing for a quiet turn, or one that runs (its title says `running`).
 #[must_use]
-pub const fn said_of(standing: Standing) -> Option<&'static str> {
+pub const fn said_of(standing: TurnStanding) -> Option<&'static str> {
     match standing {
-        Standing::Waiting | Standing::Failed => Some(standing.words()),
-        Standing::Running | Standing::Quiet => None,
+        TurnStanding::Waiting | TurnStanding::Failed => Some(standing.words()),
+        TurnStanding::Running | TurnStanding::Quiet => None,
     }
 }
 

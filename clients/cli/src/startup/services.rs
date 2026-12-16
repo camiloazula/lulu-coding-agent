@@ -17,7 +17,6 @@ pub(crate) struct Services {
 
 /// Load the config, start telemetry and build the MCP capability and the
 /// capability registry, which holds `memory_capability`.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) async fn load(
     storage: &agent::StorageDirs,
     memory_capability: &std::sync::Arc<capability_memory::MemoryCapability>,
@@ -35,17 +34,17 @@ pub(crate) async fn load(
     // OTLP export to MLflow. No stderr layer — the TUI owns the terminal.
     // The guard must outlive every span we want flushed; binding it to `_`
     // would drop it immediately. An exporter that cannot be built is not
-    // fatal: the run goes on without export and says so (#776). The services
+    // fatal: the run goes on without export and says so. The services
     // then seed the model-call prompt/completion capture flag and the opt-in
     // raw capture of every model response (off by default) from config.
     let telemetry = lulu_sdk::boot::services(storage, &cfg)
-        .map_err(|e| anyhow::anyhow!("telemetry init failed: {e}"))?
+        .map_err(|error| anyhow::anyhow!("telemetry init failed: {error}"))?
         .telemetry;
     if let Some(signal) = poll_pending_termination(termination).await {
         hard_exit(signal.exit_code());
     }
 
-    let mcp_capability = capability_mcp::register();
+    let mcp_capability = capability_mcp::McpCapability::shared();
 
     // Build lulu's capability registry before the agent: there is no
     // process-global one, so this registry goes to the agent and to the

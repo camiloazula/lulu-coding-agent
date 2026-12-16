@@ -1,8 +1,8 @@
-//! R14 in a resumed session: the record of what the tools showed is rebuilt
-//! from the session's journal. Session 1ead766d read `source.rs:200-270` in
-//! its second turn; resumed in a new process, its fourth turn's `grep` showed
-//! line 493 of the file, and the answer's honest `source.rs:200-270` was sent
-//! back as never shown.
+//! The unshown-citation rule in a resumed session: the record of what the tools
+//! showed is rebuilt from the session's journal. Session 1ead766d read
+//! `source.rs:200-270` in its second turn; resumed in a new process, its fourth
+//! turn's `grep` showed line 493 of the file, and the answer's honest
+//! `source.rs:200-270` was sent back as never shown.
 
 use super::*;
 use async_trait::async_trait;
@@ -123,10 +123,12 @@ fn the_earlier_turn(dir: &Path) {
 
 /// The resumed turn's search, which shows line 493 of `source.rs` and line
 /// 277 of `review.rs`.
-async fn the_resumed_search(cap: &GroundingCapability, ctx: &CapabilityContext) {
-    cap.before_turn(ctx).await.unwrap();
+async fn the_resumed_search(capability: &GroundingCapability, ctx: &CapabilityContext) {
+    capability.before_turn(ctx).await.unwrap();
     let mut args = json!({ "pattern": "Command::new" });
-    let _ = cap.before_tool(ctx, "text_search", true, &mut args).await;
+    let _ = capability
+        .before_tool(ctx, "text_search", true, &mut args)
+        .await;
     let hits = format!(
         "{SOURCE}:493:        let mut quick = Command::new(\"sh\");\n\
          {REVIEW}:277:        Command::new(\"git\")"
@@ -137,7 +139,9 @@ async fn the_resumed_search(cap: &GroundingCapability, ctx: &CapabilityContext) 
         "data": {"hits": hits, "total": 2}
     })
     .to_string();
-    cap.after_tool(ctx, "text_search", &args, &mut result).await;
+    capability
+        .after_tool(ctx, "text_search", &args, &mut result)
+        .await;
 }
 
 #[tokio::test]
@@ -145,15 +149,18 @@ async fn a_read_before_the_resume_backs_its_citation() {
     let dir = workspace();
     the_earlier_turn(dir.path());
     let ctx = context(dir.path());
-    let cap = GroundingCapability::new();
-    the_resumed_search(&cap, &ctx).await;
+    let capability = GroundingCapability::new();
+    the_resumed_search(&capability, &ctx).await;
     let answer = "The plugin source is fetched with a pinned revision (`source.rs:200-270`), \
                   and a quick check spawns `sh` (`source.rs:493`).";
     assert!(
-        matches!(cap.before_finish(&ctx, answer).await, OutputVerdict::Accept),
+        matches!(
+            capability.before_finish(&ctx, answer).await,
+            OutputVerdict::Accept
+        ),
         "the read before the resume shows 200-270"
     );
-    assert_eq!(cap.finish_note(&ctx, answer).await, None);
+    assert_eq!(capability.finish_note(&ctx, answer).await, None);
 }
 
 #[tokio::test]
@@ -161,19 +168,19 @@ async fn lines_no_call_showed_are_still_sent_back_after_a_resume() {
     let dir = workspace();
     the_earlier_turn(dir.path());
     let ctx = context(dir.path());
-    let cap = GroundingCapability::new();
-    the_resumed_search(&cap, &ctx).await;
+    let capability = GroundingCapability::new();
+    the_resumed_search(&capability, &ctx).await;
     let answer = "A fallback runs the source's build script (`source.rs:400-420`).";
-    let msg = match cap.before_finish(&ctx, answer).await {
-        OutputVerdict::Retry(msg) => msg,
+    let message = match capability.before_finish(&ctx, answer).await {
+        OutputVerdict::Retry(message) => message,
         OutputVerdict::Accept => panic!("400-420 was never shown"),
     };
     assert!(
-        msg.contains(
+        message.contains(
             "`source.rs:400-420` (the answer): the tools showed you only lines 200-270 and 493 \
              of `capabilities/plugins/src/source.rs`."
         ),
-        "{msg}"
+        "{message}"
     );
 }
 
@@ -188,16 +195,19 @@ async fn lines_a_call_before_the_resume_may_have_shown_are_not_sent_back() {
     search.path = Some("clients".to_string());
     journal(dir.path(), &search);
     let ctx = context(dir.path());
-    let cap = GroundingCapability::new();
-    the_resumed_search(&cap, &ctx).await;
+    let capability = GroundingCapability::new();
+    the_resumed_search(&capability, &ctx).await;
     let answer = "The review card commits with `git` (`review.rs:260-300`).";
     assert!(
-        matches!(cap.before_finish(&ctx, answer).await, OutputVerdict::Accept),
+        matches!(
+            capability.before_finish(&ctx, answer).await,
+            OutputVerdict::Accept
+        ),
         "the search of clients/ may have shown 260-300"
     );
     let unsearched = "A fallback runs the source's build script (`source.rs:400-420`).";
     assert!(matches!(
-        cap.before_finish(&ctx, unsearched).await,
+        capability.before_finish(&ctx, unsearched).await,
         OutputVerdict::Retry(_)
     ));
 
@@ -207,10 +217,10 @@ async fn lines_a_call_before_the_resume_may_have_shown_are_not_sent_back() {
     grep.command = Some("grep -rn 'Command::new' capabilities".to_string());
     journal(dir.path(), &grep);
     let ctx = context(dir.path());
-    let cap = GroundingCapability::new();
-    the_resumed_search(&cap, &ctx).await;
+    let capability = GroundingCapability::new();
+    the_resumed_search(&capability, &ctx).await;
     assert!(matches!(
-        cap.before_finish(&ctx, unsearched).await,
+        capability.before_finish(&ctx, unsearched).await,
         OutputVerdict::Accept
     ));
 }
@@ -247,10 +257,10 @@ async fn a_shell_line_before_the_resume_counts_for_what_it_may_have_printed() {
         shell.command = Some(command.to_string());
         journal(dir.path(), &shell);
         let ctx = context(dir.path());
-        let cap = GroundingCapability::new();
-        the_resumed_search(&cap, &ctx).await;
+        let capability = GroundingCapability::new();
+        the_resumed_search(&capability, &ctx).await;
         for answer in [unread, head] {
-            let verdict = cap.before_finish(&ctx, answer).await;
+            let verdict = capability.before_finish(&ctx, answer).await;
             if may_have_shown {
                 assert!(matches!(verdict, OutputVerdict::Accept), "{command}");
             } else {
@@ -267,14 +277,15 @@ async fn a_shell_line_before_the_resume_counts_for_what_it_may_have_printed() {
 async fn the_record_is_rebuilt_once_a_process() {
     let dir = workspace();
     let ctx = context(dir.path());
-    let cap = GroundingCapability::new();
-    cap.before_turn(&ctx).await.unwrap();
-    read(&cap, &ctx, SOURCE, 529).await;
+    let capability = GroundingCapability::new();
+    capability.before_turn(&ctx).await.unwrap();
+    read(&capability, &ctx, SOURCE, 529).await;
     the_earlier_turn(dir.path());
-    cap.before_turn(&ctx).await.unwrap();
+    capability.before_turn(&ctx).await.unwrap();
     assert!(
         matches!(
-            cap.before_finish(&ctx, "The quick check spawns `sh` (`source.rs:440-460`).")
+            capability
+                .before_finish(&ctx, "The quick check spawns `sh` (`source.rs:440-460`).")
                 .await,
             OutputVerdict::Accept
         ),
@@ -282,7 +293,8 @@ async fn the_record_is_rebuilt_once_a_process() {
     );
     assert!(
         matches!(
-            cap.before_finish(&ctx, "It pins the revision (`source.rs:200-270`).")
+            capability
+                .before_finish(&ctx, "It pins the revision (`source.rs:200-270`).")
                 .await,
             OutputVerdict::Retry(_)
         ),
@@ -291,14 +303,14 @@ async fn the_record_is_rebuilt_once_a_process() {
 }
 
 /// A read of lines 430-470 of `path`, this process's own.
-async fn read(cap: &GroundingCapability, ctx: &CapabilityContext, path: &str, total: usize) {
+async fn read(capability: &GroundingCapability, ctx: &CapabilityContext, path: &str, total: usize) {
     let mut args = json!({ "path": path });
-    let _ = cap.before_tool(ctx, "read", true, &mut args).await;
+    let _ = capability.before_tool(ctx, "read", true, &mut args).await;
     let mut result = json!({
         "code": "ok",
         "summary": format!("FILE {path}"),
         "data": {"path": path, "lines": total, "excerpt_ranges": [[430, 470]]}
     })
     .to_string();
-    cap.after_tool(ctx, "read", &args, &mut result).await;
+    capability.after_tool(ctx, "read", &args, &mut result).await;
 }

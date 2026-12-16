@@ -12,11 +12,11 @@ use capabilities_core::{PluginMcpServer, PluginMcpTransport};
 use config::StorageDirs;
 
 use crate::hooks::{
-    is_gate, parse_hooks, parse_hooks_text, EgressStanza, GateRefusals, Hooks, GATES,
+    is_gate, parse_hooks, parse_hooks_text, EgressStanza, GateRefusals, PluginHooks, GATES,
 };
 use crate::manifest::{is_namespace_like, Manifest, LULU_NAMESPACE, MAX_MANIFEST_BYTES};
 use crate::mcp;
-use crate::plugin::{Component, Finding, Found, Outcome, Plugin, Rejection, Rung, Scope};
+use crate::plugin::{Component, Discovered, Finding, Found, Plugin, Rejection, Rung, Scope};
 
 /// The most plugins read from one root; the rest are ignored.
 pub const MAX_PLUGINS: usize = 100;
@@ -84,7 +84,7 @@ impl Roots {
 }
 
 /// Every plugin in `roots`, global before project, each root by name. A
-/// project plugin whose folder name a global plugin has is [`Outcome::Shadowed`]
+/// project plugin whose folder name a global plugin has is [`Discovered::Shadowed`]
 /// and is not read.
 #[must_use]
 pub fn discover(roots: &Roots) -> Vec<Found> {
@@ -97,13 +97,13 @@ pub fn discover(roots: &Roots) -> Vec<Found> {
             if name.starts_with('.') || (root.scope == Scope::Global && name == DATA_FOLDER) {
                 continue;
             }
-            let outcome = if root.scope == Scope::Project
+            let discovered = if root.scope == Scope::Project
                 && found
                     .iter()
                     .any(|other| other.scope == Scope::Global && other.name == name)
             {
                 tracing::warn!(plugin = %name, "project plugin shadows a global plugin of the same name; keeping the global one");
-                Outcome::Shadowed
+                Discovered::Shadowed
             } else if root.scope == Scope::Project
                 && found
                     .iter()
@@ -119,7 +119,7 @@ pub fn discover(roots: &Roots) -> Vec<Found> {
                 name,
                 dir,
                 scope: root.scope,
-                outcome,
+                discovered,
             });
         }
     }
@@ -157,7 +157,8 @@ fn list_root(root: &RootSpec) -> Vec<PathBuf> {
     if dirs.len() > MAX_PLUGINS {
         tracing::warn!(
             count = dirs.len(),
-            cap = MAX_PLUGINS,
+            // The log field stays `cap`: a log label is read outside the code.
+            "cap" = MAX_PLUGINS,
             "plugins folder exceeds cap; ignoring the rest"
         );
         dirs.truncate(MAX_PLUGINS);
@@ -167,10 +168,10 @@ fn list_root(root: &RootSpec) -> Vec<PathBuf> {
 
 /// Load the plugin in `dir`, a child of `root`.
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-fn load(root: &RootSpec, dir: &Path, name: &str, data_root: &Path) -> Outcome {
+fn load(root: &RootSpec, dir: &Path, name: &str, data_root: &Path) -> Discovered {
     let reject = |reason: String| {
         tracing::warn!(plugin = %name, reason = %reason, "plugin rejected");
-        Outcome::Rejected(Rejection { reason })
+        Discovered::Rejected(Rejection { reason })
     };
 
     // Rung 1: the manifest. Nothing else of the plugin is looked at until it
@@ -272,7 +273,7 @@ fn load(root: &RootSpec, dir: &Path, name: &str, data_root: &Path) -> Outcome {
                 .to_owned(),
         );
     }
-    let parsed: Option<Result<Hooks, String>> = if manifest.lulu_extension_ignored {
+    let parsed: Option<Result<PluginHooks, String>> = if manifest.lulu_extension_ignored {
         // `extensions` was ignored whole, and it held lulu's own namespace: a
         // declaration nobody can read may have held gates.
         Some(Err(
@@ -305,7 +306,7 @@ fn load(root: &RootSpec, dir: &Path, name: &str, data_root: &Path) -> Outcome {
             None => Ok(loaded),
         })
     });
-    let mut hooks = Hooks::default();
+    let mut hooks = PluginHooks::default();
     let mut gate_refusals = GateRefusals::default();
     match parsed {
         None => {}
@@ -476,7 +477,7 @@ fn load(root: &RootSpec, dir: &Path, name: &str, data_root: &Path) -> Outcome {
     let content_hash = None;
     let pin_seen = None;
 
-    Outcome::Loaded(Box::new(Plugin {
+    Discovered::Loaded(Box::new(Plugin {
         name: name.to_owned(),
         dir: dir.to_path_buf(),
         scope: root.scope,
@@ -499,7 +500,7 @@ fn load(root: &RootSpec, dir: &Path, name: &str, data_root: &Path) -> Outcome {
 /// a remote one (lulu sets a secret in the environment of a program it
 /// spawns), or a variable that server's `env` already sets, or the one its
 /// `egress_proxy` sets.
-fn secrets_problem(hooks: &Hooks, servers: &[PluginMcpServer]) -> Option<String> {
+fn secrets_problem(hooks: &PluginHooks, servers: &[PluginMcpServer]) -> Option<String> {
     hooks.secrets.iter().find_map(|declared| {
         let name = &declared.server;
         match servers.iter().find(|server| &server.name == name) {

@@ -55,7 +55,7 @@ fn a_withheld_tool_is_refused_under_every_spelling_of_its_name() {
 /// under the long one.
 #[test]
 fn a_plugins_server_joins_the_configured_ones_and_never_shadows_one() {
-    let manager = McpManager::new();
+    let manager = McpServers::new();
     manager.set_plugin_servers(Some(Arc::new(StubPlugins(vec![
         plugin_http("acme", "acme"),
         plugin_http("acme", "other"),
@@ -329,7 +329,7 @@ async fn a_plugin_server_is_kept_in_its_folders_each_time_it_spawns() {
     let started = crate::transport::connect_client(
         "p/s",
         &server,
-        McpManager::new().client_handler(),
+        McpServers::new().client_handler(),
         &crate::secrets::ServerKeys::default(),
         false,
     )

@@ -10,8 +10,8 @@ use serde_json::{json, Value};
 /// Sent verbatim.
 pub(crate) const OPENAI_EFFORTS: &[&str] = &["none", "low", "medium", "high", "xhigh"];
 
+mod openai_stream;
 pub(crate) mod request;
-mod stream_decoder;
 mod strict_schema;
 pub(crate) mod thinking_split;
 
@@ -43,7 +43,7 @@ pub struct OpenAIModel {
     extra_body: serde_json::Map<String, Value>,
     /// The effort levels the person declared for this provider (config's
     /// `effort_levels`): with the model's published list and the engine's row,
-    /// what decides whether a reasoning effort is sent at all (#356).
+    /// what decides whether a reasoning effort is sent at all.
     declared_effort_levels: Vec<String>,
 }
 
@@ -113,14 +113,14 @@ impl OpenAIProvider {
 
     /// `GET {base_url}/models` — list every model the endpoint advertises,
     /// preserving any context-window metadata present on each item.
-    pub async fn list_model_infos(&self) -> Result<Vec<crate::ModelInfo>, ModelError> {
+    pub async fn list_model_infos(&self) -> Result<Vec<crate::ListedModel>, ModelError> {
         if self.official_cloud && self.api_key.is_none() {
             return Err(ModelError::request("no API key configured for openai"));
         }
         let url = format!("{}/models", self.base_url);
         // Route through the shared retry/backoff wrapper so a transient 429 or
         // 5xx on the model-list endpoint is retried rather than surfaced as an
-        // immediate hard failure (M17).
+        // immediate hard failure.
         let raw = crate::http::send_with_retry(|| {
             crate::engine::adapter::authorize(
                 BackendProtocol::OpenAi,
@@ -167,7 +167,7 @@ impl OpenAIProvider {
     async fn list_native_model_infos(
         &self,
         default_id: Option<&str>,
-    ) -> Result<Vec<crate::ModelInfo>, ModelError> {
+    ) -> Result<Vec<crate::ListedModel>, ModelError> {
         let native_base = self
             .base_url
             .strip_suffix("/v1")
@@ -188,7 +188,7 @@ impl OpenAIProvider {
         &self,
         url: &str,
         default_id: Option<&str>,
-    ) -> Result<Vec<crate::ModelInfo>, ModelError> {
+    ) -> Result<Vec<crate::ListedModel>, ModelError> {
         let raw = crate::http::send_with_retry(|| {
             crate::engine::adapter::authorize(
                 BackendProtocol::OpenAi,
@@ -213,7 +213,7 @@ impl OpenAIProvider {
 /// window over one that does not (a server that answers `/api/tags` with no
 /// window before its `/props` names one, as `KoboldCpp` does), and an enforced
 /// window over a training maximum, whatever order the probes answered in.
-fn merge_context_windows(base: &mut [crate::ModelInfo], discovered: Vec<crate::ModelInfo>) {
+fn merge_context_windows(base: &mut [crate::ListedModel], discovered: Vec<crate::ListedModel>) {
     for info in base {
         let found = discovered
             .iter()
@@ -267,8 +267,8 @@ impl OpenAIModel {
     /// (the chosen reasoning effort) follows its name. Driven from config via
     /// `resolve_model`.
     #[must_use]
-    pub fn with_provider_name(mut self, name: model::ProviderName) -> Self {
-        self.provider_name = Some(name);
+    pub fn with_provider_name(mut self, provider: model::ProviderName) -> Self {
+        self.provider_name = Some(provider);
         self
     }
 
@@ -288,16 +288,15 @@ impl OpenAIModel {
         self
     }
 
-    fn build_messages(&self, msgs: &[Message]) -> Vec<Value> {
-        request::encode_messages(msgs)
+    fn build_messages(&self, messages: &[Message]) -> Vec<Value> {
+        request::encode_messages(messages)
     }
 
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn build_tools(&self, tools: &[ToolDef]) -> Vec<Value> {
         tools
             .iter()
-            .map(|t| {
-                let mut parameters = model::with_object_properties(t.parameters.clone());
+            .map(|tool| {
+                let mut parameters = model::with_object_properties(tool.parameters.clone());
                 // Strict mode demands a schema that declares `additionalProperties:
                 // false` and lists EVERY property in `required`. schemars emits
                 // optional fields by omitting them from `required`, which strict
@@ -307,8 +306,8 @@ impl OpenAIModel {
                     strictify_schema(&mut parameters);
                 }
                 let mut func = json!({
-                    "name": t.name,
-                    "description": t.description,
+                    "name": tool.name,
+                    "description": tool.description,
                     "parameters": parameters,
                 });
                 if self.strict_tools {
@@ -320,7 +319,7 @@ impl OpenAIModel {
     }
 }
 
-mod model_impl;
+mod openai_model;
 #[cfg(test)]
 mod stream_tests;
 #[cfg(test)]

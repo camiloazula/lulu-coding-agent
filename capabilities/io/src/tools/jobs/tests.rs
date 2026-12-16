@@ -1,8 +1,6 @@
 //! The job model end to end through the tools' own runs: a command that
 //! outlives its foreground budget, `background`, `wait`, `stop`, and what a
 //! cancel, a session's end and a shell's `&` do to what they started.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -11,7 +9,7 @@ use capabilities_core::ToolCode;
 
 use super::*;
 use crate::state::Timing;
-use crate::tools::bash::{run_bash, Mode};
+use crate::tools::bash::{run_bash, BashCaller};
 
 mod carrying_on;
 mod left_behind;
@@ -47,7 +45,7 @@ impl Env {
             &self.inner,
             &self.ctx,
             command.to_string(),
-            Mode::Model { background: false },
+            BashCaller::Model { background: false },
         )
         .await
     }
@@ -57,7 +55,7 @@ impl Env {
             &self.inner,
             &self.ctx,
             command.to_string(),
-            Mode::Model { background: true },
+            BashCaller::Model { background: true },
         )
         .await
     }

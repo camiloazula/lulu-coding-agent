@@ -1,8 +1,6 @@
 //! What each server is called: the names the model is shown and passes back
 //! (`ServerNames`), the names of the tools, and a configured server whose name
 //! breaks the rule.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 
@@ -14,9 +12,9 @@ use super::{
     fixture_config, plugin_http, run_json, scratch_folder, tool_named, wait_for_refresh,
     StubPlugins,
 };
-use crate::manager::{configure_mcp_state, McpManager};
 use crate::names::ServerNames;
 use crate::server_config::{parse_server_configs, ServerConfig};
+use crate::servers::{configure_mcp_state, McpServers};
 use crate::McpCapability;
 
 pub(super) fn names(entries: &[(&'static str, Option<&'static str>)]) -> ServerNames {
@@ -179,7 +177,7 @@ fn no_two_servers_tools_share_a_name() {
                 name.len() <= 64
                     && name
                         .bytes()
-                        .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-'),
+                        .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-'),
                 "{name}"
             );
             let rest = name.strip_prefix("mcp__").unwrap();
@@ -297,7 +295,7 @@ fn a_configured_server_with_a_bad_name_is_refused_with_its_reason() {
 /// is never handed to it, and the row says to rename the user's.
 #[test]
 fn a_refused_entry_keeps_its_key_and_the_plugins_server_is_not_started() {
-    let manager = McpManager::new();
+    let manager = McpServers::new();
     manager.set_plugin_servers(Some(Arc::new(StubPlugins(vec![plugin_http(
         "acme", "search",
     )]))));

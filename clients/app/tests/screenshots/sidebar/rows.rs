@@ -401,7 +401,7 @@ pub(crate) fn one_reading_of_the_lists_is_one_listing_whatever_the_folders(
     ));
     let fleet = lulu_app::fleet::Fleet::new(
         memory_capability,
-        capability_mcp::register(),
+        capability_mcp::McpCapability::shared(),
         Arc::clone(&saver),
         agent::StorageDirs::at(store.path()),
         &folders[0],

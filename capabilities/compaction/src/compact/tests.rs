@@ -1,6 +1,5 @@
 //! Mechanical compaction: truncation, the summary, the split, and no orphaned tool result.
 
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 
 fn tool_call_msg(id: &str) -> Message {
@@ -86,7 +85,7 @@ fn mechanical_compaction_reduces_estimated_tokens_for_long_text() {
 #[test]
 fn split_walks_back_off_orphaned_tool_result() {
     // [user, asst(call c1), user(result c1), asst, user]
-    let msgs = vec![
+    let messages = vec![
         Message::user("hi"),
         tool_call_msg("c1"),
         tool_result_msg("c1"),
@@ -95,36 +94,36 @@ fn split_walks_back_off_orphaned_tool_result() {
     ];
     // A split landing on the result message (index 2) must move back to
     // the call message (index 1) so the pair stays together in the tail.
-    assert_eq!(split_keeping_tool_pairs(&msgs, 2), 1);
+    assert_eq!(split_keeping_tool_pairs(&messages, 2), 1);
 }
 
 #[test]
 fn split_unchanged_when_tail_starts_clean() {
-    let msgs = vec![
+    let messages = vec![
         Message::user("hi"),
         Message::assistant_text("a"),
         Message::user("b"),
     ];
-    assert_eq!(split_keeping_tool_pairs(&msgs, 2), 2);
+    assert_eq!(split_keeping_tool_pairs(&messages, 2), 2);
 }
 
-fn role_run_is_clean(msgs: &[Message]) -> bool {
-    msgs.windows(2).all(|w| w[0].role != w[1].role)
+fn role_run_is_clean(messages: &[Message]) -> bool {
+    messages.windows(2).all(|pair| pair[0].role != pair[1].role)
 }
 
 /// Every `ToolResult` must sit in a message whose immediate predecessor
 /// is an assistant message carrying the matching `ToolCall` id — the
 /// API's tool-pairing rule. (After coalescing, the matching `ToolCall`
 /// may share its assistant message with other parts, e.g. summary text.)
-fn no_orphaned_tool_results(msgs: &[Message]) -> bool {
-    msgs.iter().enumerate().all(|(i, m)| {
-        m.parts.iter().all(|p| match p {
+fn no_orphaned_tool_results(messages: &[Message]) -> bool {
+    messages.iter().enumerate().all(|(i, message)| {
+        message.parts.iter().all(|part| match part {
             Part::ToolResult { call_id, .. } => {
                 i > 0
-                    && msgs[i - 1]
+                    && messages[i - 1]
                         .parts
                         .iter()
-                        .any(|q| matches!(q, Part::ToolCall { id, .. } if id == call_id))
+                        .any(|earlier_part| matches!(earlier_part, Part::ToolCall { id, .. } if id == call_id))
             }
             _ => true,
         })
@@ -135,12 +134,12 @@ fn no_orphaned_tool_results(msgs: &[Message]) -> bool {
 fn compact_does_not_orphan_tool_result_in_tail() {
     // Head will be summarized; ensure the tail it keeps never strands a
     // tool-result whose call got summarized away.
-    let mut msgs = vec![Message::user("start")];
+    let mut messages = vec![Message::user("start")];
     for i in 0..6 {
-        msgs.push(tool_call_msg(&format!("c{i}")));
-        msgs.push(tool_result_msg(&format!("c{i}")));
+        messages.push(tool_call_msg(&format!("c{i}")));
+        messages.push(tool_result_msg(&format!("c{i}")));
     }
-    let out = compact(msgs);
+    let out = compact(messages);
     assert!(out.len() > 2);
     assert!(role_run_is_clean(&out), "alternation must hold");
     assert!(
@@ -151,13 +150,13 @@ fn compact_does_not_orphan_tool_result_in_tail() {
 
 #[test]
 fn coalesce_merges_adjacent_same_role() {
-    let msgs = vec![
+    let messages = vec![
         Message::user("u1"),
         Message::assistant_text("a1"),
         Message::assistant_text("a2"),
         Message::user("u2"),
     ];
-    let out = coalesce_consecutive_roles(msgs);
+    let out = coalesce_consecutive_roles(messages);
     // The two assistant messages fold into one; alternation restored.
     assert_eq!(out.len(), 3);
     assert!(role_run_is_clean(&out));
@@ -170,7 +169,7 @@ fn compact_keeps_alternation_when_tail_starts_assistant() {
     // H6: an assistant tool-call sitting at the tail's front lands right
     // after the assistant summary message. Without coalescing that's two
     // consecutive assistant messages → Anthropic HTTP 400.
-    let msgs = vec![
+    let messages = vec![
         Message::user("start"),
         Message::assistant_text("a"),
         Message::user("b"),
@@ -181,16 +180,16 @@ fn compact_keeps_alternation_when_tail_starts_assistant() {
         Message::assistant_text("e"),
         Message::user("f"),
     ];
-    let out = compact(msgs);
+    let out = compact(messages);
     assert!(
         role_run_is_clean(&out),
         "no two consecutive messages may share a role: {:?}",
-        out.iter().map(|m| &m.role).collect::<Vec<_>>()
+        out.iter().map(|message| &message.role).collect::<Vec<_>>()
     );
     // The summary text and the pulled-in tool-call must coexist in one
     // assistant message so the tool_use stays paired with its result.
     assert!(out[1]
         .parts
         .iter()
-        .any(|p| matches!(p, Part::ToolCall { .. })));
+        .any(|part| matches!(part, Part::ToolCall { .. })));
 }

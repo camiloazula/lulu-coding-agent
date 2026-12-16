@@ -1,4 +1,4 @@
-//! #38: a piece of the stream the reader does not know is skipped, never
+//! A piece of the stream the reader does not know is skipped, never
 //! silently, and never at the cost of the pieces around it; the stop reason
 //! reaches the call span as sent and as mapped.
 
@@ -49,11 +49,11 @@ async fn unknown_pieces_are_logged_and_the_rest_still_decodes() {
     let model = AnthropicProvider::with_base_url(base_url, "k").model("m");
     let events = stream_events(&model).await;
 
-    let mut acc = crate::http::StreamAccumulator::default();
+    let mut accumulator = crate::http::StreamAccumulator::default();
     for event in events {
-        acc.push(event);
+        accumulator.push(event);
     }
-    let response = acc.response().expect("the stream decodes");
+    let response = accumulator.response().expect("the stream decodes");
     assert_eq!(response.message.text_content(), "Reading:");
     assert!(response.message.parts.iter().any(|part| matches!(
         part,
@@ -239,7 +239,7 @@ fn args_of(events: &[Result<StreamEvent, model::ModelError>], id: &str) -> Strin
         .collect()
 }
 
-/// #889: a reply cut at `max_tokens` inside a third call keeps the two whole
+/// A reply cut at `max_tokens` inside a third call keeps the two whole
 /// calls and the partial arguments, and ends in `MaxTokens`, not `Truncated`.
 #[tokio::test]
 async fn a_max_tokens_cut_inside_a_call_keeps_the_whole_calls_and_ends_in_max_tokens() {
@@ -276,7 +276,7 @@ async fn a_max_tokens_cut_inside_a_call_keeps_the_whole_calls_and_ends_in_max_to
     ));
 }
 
-/// #889: an end inside a call with no stop reason is a dropped connection.
+/// An end inside a call with no stop reason is a dropped connection.
 #[tokio::test]
 async fn an_end_inside_a_call_with_no_stop_reason_is_still_truncated() {
     let body = [
@@ -297,7 +297,7 @@ async fn an_end_inside_a_call_with_no_stop_reason_is_still_truncated() {
     );
 }
 
-/// #889: pings and empty deltas are not output.
+/// Pings and empty deltas are not output.
 #[tokio::test]
 async fn pings_and_empty_deltas_are_not_output() {
     let body = [

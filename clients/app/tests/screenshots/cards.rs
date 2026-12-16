@@ -4,8 +4,6 @@
 //! settled as `Denied by you`, a saved `!cmd` going with the next message as
 //! the TUI sends it, an aside kept or dismissed, the esc ladder in the spec's
 //! order, and the buttons after a problem.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use crate::Settle as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -243,7 +241,7 @@ enum Seen {
 /// reservation and the compaction and writes down everything else.
 struct Linked {
     handle: WindowHandle<Root>,
-    ws: Entity<SessionView>,
+    session_view: Entity<SessionView>,
     seen: Arc<Mutex<Vec<Seen>>>,
     _bridge: Bridge,
     _dir: tempfile::TempDir,
@@ -287,7 +285,7 @@ fn linked(cx: &mut HeadlessAppContext, workspace: PathBuf) -> Linked {
     let link = Link {
         bridge: bridge.clone(),
         op_tx,
-        memory: memory.handle(),
+        memory: memory.session_memory(),
         saver: Arc::new(Saver::new(
             agent::Config::default(),
             agent::Config::default(),
@@ -299,20 +297,21 @@ fn linked(cx: &mut HeadlessAppContext, workspace: PathBuf) -> Linked {
     let mut entity = None;
     let handle = cx
         .open_window(size(px(1100.), px(900.)), |window, cx| {
-            let ws = cx.new(|cx| {
-                let mut ws = SessionView::new(Some(link), None, facts, workspace, window, cx);
-                ws.hold_clock_still();
-                ws
+            let session_view = cx.new(|cx| {
+                let mut session_view =
+                    SessionView::new(Some(link), None, facts, workspace, window, cx);
+                session_view.hold_clock_still();
+                session_view
             });
-            entity = Some(ws.clone());
-            let shell = lulu_app::views::Shell::over(ws, window, cx);
+            entity = Some(session_view.clone());
+            let shell = lulu_app::views::Shell::over(session_view, window, cx);
             cx.new(|cx| Root::new(shell, window, cx))
         })
         .unwrap();
     render(cx, handle);
     Linked {
         handle,
-        ws: entity.unwrap(),
+        session_view: entity.unwrap(),
         seen,
         _bridge: bridge,
         _dir: dir,
@@ -325,12 +324,18 @@ impl Linked {
     }
 
     fn apply(&self, cx: &mut HeadlessAppContext, events: Vec<AgentEvent>) {
-        cx.update(|cx| self.ws.update(cx, |ws, cx| ws.apply_events(events, cx)));
+        cx.update(|cx| {
+            self.session_view
+                .update(cx, |session_view, cx| session_view.apply_events(events, cx));
+        });
         render(cx, self.handle);
     }
 
     fn begin(&self, cx: &mut HeadlessAppContext, prompt: &str) {
-        cx.update(|cx| self.ws.update(cx, |ws, cx| ws.begin_turn(prompt, cx)));
+        cx.update(|cx| {
+            self.session_view
+                .update(cx, |session_view, cx| session_view.begin_turn(prompt, cx));
+        });
         render(cx, self.handle);
     }
 
@@ -346,7 +351,7 @@ impl Linked {
     /// The reducer's blocks of every turn, after each message.
     fn blocks(&self, cx: &mut HeadlessAppContext) -> Vec<Block> {
         cx.update(|cx| {
-            self.ws
+            self.session_view
                 .read(cx)
                 .conversation
                 .turns()

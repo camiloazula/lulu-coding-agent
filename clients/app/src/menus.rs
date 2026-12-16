@@ -9,16 +9,16 @@
 use agent::commands::Builtin;
 use gpui_kit::{Menu, MenuItem};
 
-use crate::directory::View;
+use crate::directory::SidebarList;
 use crate::history::Way;
 use crate::keymap::{Act, Do, TextStep};
 use crate::APP_NAME;
 
 /// One entry of a menu.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Entry {
+pub enum MenuEntry {
     Item { name: String, act: Act },
-    Submenu { name: String, items: Vec<Entry> },
+    Submenu { name: String, items: Vec<MenuEntry> },
     Separator,
 }
 
@@ -26,20 +26,20 @@ pub enum Entry {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MenuModel {
     pub name: String,
-    pub items: Vec<Entry>,
+    pub items: Vec<MenuEntry>,
 }
 
 /// An item under the one name its act has.
-fn item(act: Act) -> Entry {
-    Entry::Item {
+fn item(act: Act) -> MenuEntry {
+    MenuEntry::Item {
         name: act.name(),
         act,
     }
 }
 
 /// An item the platform names its own way (`Settings…`, `Quit Lulu`).
-fn titled(name: impl Into<String>, act: Act) -> Entry {
-    Entry::Item {
+fn titled(name: impl Into<String>, act: Act) -> MenuEntry {
+    MenuEntry::Item {
         name: name.into(),
         act,
     }
@@ -64,7 +64,7 @@ pub fn commands() -> impl Iterator<Item = Builtin> {
 /// The bar: the app's menu, File, View, Help.
 #[must_use]
 pub fn model() -> Vec<MenuModel> {
-    let menu = |name: &str, items: Vec<Entry>| MenuModel {
+    let menu = |name: &str, items: Vec<MenuEntry>| MenuModel {
         name: name.to_string(),
         items,
     };
@@ -73,9 +73,9 @@ pub fn model() -> Vec<MenuModel> {
             APP_NAME,
             vec![
                 item(Act::About),
-                Entry::Separator,
+                MenuEntry::Separator,
                 titled("Settings…", Act::Command(Builtin::Settings)),
-                Entry::Separator,
+                MenuEntry::Separator,
                 titled(format!("Quit {APP_NAME}"), Act::Command(Builtin::Exit)),
             ],
         ),
@@ -87,7 +87,7 @@ pub fn model() -> Vec<MenuModel> {
                 item(Act::OpenWorkspace),
                 item(Act::CreateProject),
                 item(Act::SearchSessions),
-                Entry::Submenu {
+                MenuEntry::Submenu {
                     name: "Sessions".to_string(),
                     items: (1..=9).map(|n| item(Act::Switch(n))).collect(),
                 },
@@ -95,11 +95,11 @@ pub fn model() -> Vec<MenuModel> {
                 item(Act::RecentPrevious),
                 item(Act::Go(Way::Back)),
                 item(Act::Go(Way::Forward)),
-                Entry::Separator,
+                MenuEntry::Separator,
                 item(Act::AttachFiles),
-                Entry::Separator,
+                MenuEntry::Separator,
                 item(Act::ArchiveSession),
-                Entry::Separator,
+                MenuEntry::Separator,
                 item(Act::CloseTop),
                 item(Act::CloseWorkspace),
             ],
@@ -108,21 +108,21 @@ pub fn model() -> Vec<MenuModel> {
             "View",
             vec![
                 item(Act::Palette),
-                Entry::Separator,
+                MenuEntry::Separator,
                 item(Act::ToggleSidebar),
                 item(Act::ReviewPane),
                 item(Act::Terminal),
                 item(Act::TraceView),
                 item(Act::Commit),
-                Entry::Separator,
+                MenuEntry::Separator,
                 item(Act::TextSize(TextStep::Larger)),
                 item(Act::TextSize(TextStep::Smaller)),
                 item(Act::TextSize(TextStep::Reset)),
-                Entry::Separator,
-                item(Act::View(View::Workspaces)),
-                item(Act::View(View::Time)),
-                item(Act::View(View::Archived)),
-                Entry::Separator,
+                MenuEntry::Separator,
+                item(Act::View(SidebarList::Workspaces)),
+                item(Act::View(SidebarList::Time)),
+                item(Act::View(SidebarList::Archived)),
+                MenuEntry::Separator,
                 item(Act::CycleMode),
             ],
         ),
@@ -139,10 +139,10 @@ pub fn model() -> Vec<MenuModel> {
 /// The name of the first item that asks for `act`.
 #[must_use]
 pub fn name_of(act: Act) -> Option<String> {
-    fn find(entries: &[Entry], act: Act) -> Option<String> {
+    fn find(entries: &[MenuEntry], act: Act) -> Option<String> {
         entries.iter().find_map(|entry| match entry {
-            Entry::Item { name, act: found } if *found == act => Some(name.clone()),
-            Entry::Submenu { items, .. } => find(items, act),
+            MenuEntry::Item { name, act: found } if *found == act => Some(name.clone()),
+            MenuEntry::Submenu { items, .. } => find(items, act),
             _ => None,
         })
     }
@@ -150,12 +150,12 @@ pub fn name_of(act: Act) -> Option<String> {
 }
 
 /// Every [`Act`] some item of `entries` asks for.
-fn collect(entries: &[Entry], into: &mut Vec<Act>) {
+fn collect(entries: &[MenuEntry], into: &mut Vec<Act>) {
     for entry in entries {
         match entry {
-            Entry::Item { act, .. } => into.push(*act),
-            Entry::Submenu { items, .. } => collect(items, into),
-            Entry::Separator => {}
+            MenuEntry::Item { act, .. } => into.push(*act),
+            MenuEntry::Submenu { items, .. } => collect(items, into),
+            MenuEntry::Separator => {}
         }
     }
 }
@@ -170,17 +170,17 @@ pub fn acts() -> Vec<Act> {
     acts
 }
 
-fn native(entries: Vec<Entry>) -> Vec<MenuItem> {
+fn native(entries: Vec<MenuEntry>) -> Vec<MenuItem> {
     entries
         .into_iter()
         .map(|entry| match entry {
-            Entry::Item { name, act } => MenuItem::action(name, Do(act)),
-            Entry::Submenu { name, items } => MenuItem::submenu(Menu {
+            MenuEntry::Item { name, act } => MenuItem::action(name, Do(act)),
+            MenuEntry::Submenu { name, items } => MenuItem::submenu(Menu {
                 name: name.into(),
                 items: native(items),
                 disabled: false,
             }),
-            Entry::Separator => MenuItem::separator(),
+            MenuEntry::Separator => MenuItem::separator(),
         })
         .collect()
 }
@@ -239,7 +239,7 @@ mod tests {
             menu.items
                 .iter()
                 .filter_map(|entry| match entry {
-                    Entry::Item { name, .. } => Some(name.clone()),
+                    MenuEntry::Item { name, .. } => Some(name.clone()),
                     _ => None,
                 })
                 .collect()
@@ -249,8 +249,8 @@ mod tests {
         assert!(view.contains(&"By project".to_string()));
         assert!(view.contains(&"By time".to_string()));
         assert!(view.contains(&"Archived".to_string()));
-        assert!(acts().contains(&Act::View(View::Archived)));
-        assert!(acts().contains(&Act::View(View::Time)));
+        assert!(acts().contains(&Act::View(SidebarList::Archived)));
+        assert!(acts().contains(&Act::View(SidebarList::Time)));
         assert!(items("File").contains(&"Next recent session".to_string()));
         assert!(items("File").contains(&"Previous recent session".to_string()));
         assert!(items("File").contains(&"Back".to_string()));

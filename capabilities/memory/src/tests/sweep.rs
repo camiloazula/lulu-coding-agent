@@ -82,19 +82,24 @@ async fn orphan_sweep_keeps_a_reserved_session_and_tolerates_no_sessions_dir() {
 #[tokio::test]
 async fn letting_go_and_shutdown_drop_the_locks_a_boundary_keeps() {
     let home = tempfile::TempDir::new().unwrap();
-    let cap = MemoryCapability::with_file_backend(home.path().to_path_buf());
-    let id = cap
-        .handle()
+    let capability = MemoryCapability::with_file_backend(home.path().to_path_buf());
+    let id = capability
+        .session_memory()
         .reserve_session_id(Path::new("/tmp/p"))
         .await
         .unwrap();
-    assert_eq!(cap.unsaved_claims(), 1);
+    assert_eq!(capability.unsaved_claims(), 1);
 
-    cap.reset_session(capabilities_core::SessionSource::New)
+    capability
+        .reset_session(capabilities_core::SessionSource::New)
         .await;
-    assert_eq!(cap.unsaved_claims(), 1, "a boundary lets go of nothing");
-    cap.handle().let_go_sessions(None);
-    assert_eq!(cap.unsaved_claims(), 0);
+    assert_eq!(
+        capability.unsaved_claims(),
+        1,
+        "a boundary lets go of nothing"
+    );
+    capability.session_memory().let_go_sessions(None);
+    assert_eq!(capability.unsaved_claims(), 0);
     let other = FileMemory::at(home.path().to_path_buf());
     assert!(
         other.hold_session(&id).await.unwrap(),
@@ -102,13 +107,15 @@ async fn letting_go_and_shutdown_drop_the_locks_a_boundary_keeps() {
     );
     drop(other);
 
-    cap.handle()
+    capability
+        .session_memory()
         .reserve_session_id(Path::new("/tmp/p"))
         .await
         .unwrap();
-    cap.shutdown(capabilities_core::SessionEndReason::AgentShutdown)
+    capability
+        .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
         .await;
-    assert_eq!(cap.unsaved_claims(), 0);
+    assert_eq!(capability.unsaved_claims(), 0);
 }
 
 /// One agent writes a session: a second memory over the same store (another

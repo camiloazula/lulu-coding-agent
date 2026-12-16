@@ -25,7 +25,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, StyledText, TestSupportExt as _, Window,
 };
 
-use crate::theme::{Slot, Tokens, Type as _};
+use crate::theme::{TextRole, Tokens, Type as _};
 
 /// A file longer than this is drawn without syntax colours: the parse would
 /// cost more than the diff is worth.
@@ -33,7 +33,7 @@ const HIGHLIGHT_LIMIT: usize = 400_000;
 
 /// One line of code in the block.
 #[derive(Debug, Clone)]
-pub(in crate::views) struct Line {
+pub(in crate::views) struct CodeLine {
     /// Its number in the new file, or in the old one for a removed line.
     pub number: usize,
     pub sign: Sign,
@@ -47,7 +47,7 @@ pub(in crate::views) struct Line {
 pub(in crate::views) enum DiffRow {
     /// `⋯ fn client · lines 38–43`.
     Hunk(String),
-    Line(Line),
+    Line(CodeLine),
 }
 
 /// The rows of a diff, and what its fold left out.
@@ -62,7 +62,7 @@ pub(in crate::views) struct DiffBlock {
 type Drawn = RefCell<Option<(bool, Rc<DiffBlock>)>>;
 
 /// An edit or a new file, as its call reported it.
-pub(super) struct EditInfo {
+pub(super) struct EditFacts {
     pub added: usize,
     pub removed: usize,
     /// The call created the file: it has no removed lines and says `+N`.
@@ -74,9 +74,9 @@ pub(super) struct EditInfo {
 
 /// The edits of the transcript, by turn and call id: the lines they changed,
 /// and their diff once it is asked for. A call that is not one is `None`.
-pub(super) type Edits = HashMap<agent::turn::trace::CallRef, Option<Rc<EditInfo>>>;
+pub(super) type Edits = HashMap<agent::turn::trace::CallRef, Option<Rc<EditFacts>>>;
 
-impl EditInfo {
+impl EditFacts {
     /// The edit the successful call `name` reported in `result`.
     pub(super) fn of(name: &str, result: &str) -> Option<Rc<Self>> {
         let tool = ToolIdentity::parse(name)?;
@@ -272,7 +272,7 @@ fn make_line(
     syntax: Option<&Vec<(Range<usize>, HighlightStyle)>>,
     words: &[Range<usize>],
     tokens: &Tokens,
-) -> Line {
+) -> CodeLine {
     let tint = HighlightStyle {
         background_color: Some(match sign {
             Sign::Removed => tokens.sign_remove,
@@ -288,7 +288,7 @@ fn make_line(
     } else {
         text.to_string()
     };
-    Line {
+    CodeLine {
         number,
         sign,
         text: text.into(),
@@ -297,17 +297,16 @@ fn make_line(
 }
 
 /// A tab is four spaces; the ranges follow.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn expand_tabs(text: &str, highlights: &mut [(Range<usize>, HighlightStyle)]) -> String {
     // `moved[b]`: where byte `b` of the line lands in the output.
     let mut moved = vec![0; text.len() + 1];
     let mut out = String::with_capacity(text.len() + 8);
-    for (at, c) in text.char_indices() {
-        moved[at..at + c.len_utf8()].fill(out.len());
-        if c == '\t' {
+    for (at, ch) in text.char_indices() {
+        moved[at..at + ch.len_utf8()].fill(out.len());
+        if ch == '\t' {
             out.push_str("    ");
         } else {
-            out.push(c);
+            out.push(ch);
         }
     }
     moved[text.len()] = out.len();
@@ -329,7 +328,6 @@ fn glyph(sign: Sign) -> &'static str {
 
 /// The block as the transcript draws it. `on_more` opens the rows folded
 /// away.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(in crate::views) fn render(
     id: impl Into<ElementId>,
     block: &DiffBlock,
@@ -337,28 +335,28 @@ pub(in crate::views) fn render(
     mono: &SharedString,
     on_more: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
-    let t = *tokens;
+    let tokens = *tokens;
     v_flex()
         .id(id)
         .test_support()
-        .code(Slot::Ui, &t, mono.clone())
-        .bg(t.surface)
+        .code(TextRole::Ui, &tokens, mono.clone())
+        .bg(tokens.surface)
         .border_1()
-        .border_color(t.line)
+        .border_color(tokens.line)
         .rounded(px(8.))
         .overflow_hidden()
         .children(block.rows.iter().map(|row| {
             match row {
                 DiffRow::Hunk(words) => div()
                     .px(px(12.))
-                    .text_color(t.hint)
+                    .text_color(tokens.hint)
                     .child(words.clone())
                     .into_any_element(),
                 DiffRow::Line(line) => {
                     let (tint, sign_colour) = match line.sign {
-                        Sign::Context => (None, t.hint),
-                        Sign::Added => (Some(t.diff_add), t.ok),
-                        Sign::Removed => (Some(t.diff_remove), t.err),
+                        Sign::Context => (None, tokens.hint),
+                        Sign::Added => (Some(tokens.diff_add), tokens.ok),
+                        Sign::Removed => (Some(tokens.diff_remove), tokens.err),
                     };
                     h_flex()
                         .when_some(tint, gpui_kit::Styled::bg)
@@ -368,7 +366,7 @@ pub(in crate::views) fn render(
                                 .flex_none()
                                 .pr(px(10.))
                                 .text_right()
-                                .text_color(t.hint)
+                                .text_color(tokens.hint)
                                 .child(line.number.to_string()),
                         )
                         .child(
@@ -386,7 +384,7 @@ pub(in crate::views) fn render(
                                 .pr(px(12.))
                                 .whitespace_nowrap()
                                 .overflow_hidden()
-                                .text_color(t.text)
+                                .text_color(tokens.text)
                                 .child(
                                     StyledText::new(line.text.clone())
                                         .with_highlights(line.highlights.clone()),
@@ -403,8 +401,8 @@ pub(in crate::views) fn render(
                     .cursor_pointer()
                     .px(px(12.))
                     .pl(px(60.))
-                    .text_color(t.hint)
-                    .hover(|row| row.bg(t.raised))
+                    .text_color(tokens.hint)
+                    .hover(|row| row.bg(tokens.raised))
                     .on_click(on_more)
                     .child(words),
             )

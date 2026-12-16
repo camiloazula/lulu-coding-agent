@@ -35,7 +35,7 @@ pub enum Phase {
     /// `resume` the phase the turn goes back to when the hook ends.
     Hook { label: String, resume: Box<Phase> },
     /// The open request has delivered no output for a while
-    /// (`AgentEvent::StreamQuiet`, #889): `since` is when it last did, and
+    /// (`AgentEvent::StreamQuiet`): `since` is when it last did, and
     /// `resume` the phase the turn goes back to when output comes again.
     /// Never entered from [`Phase::Reading`]: before the first output the
     /// engine is reading the request, which is not a silence to report.
@@ -107,7 +107,7 @@ impl Phase {
                 (None, Self::Quiet { resume, .. }) => *resume,
                 (None, other) => other,
                 // Before the first output of a request the engine reads it,
-                // which `Reading` says (#889).
+                // which `Reading` says.
                 (Some(_), Self::Reading) => Self::Reading,
                 (Some(ms), Self::Quiet { resume, .. }) => Self::quiet(*ms, *resume),
                 (Some(ms), other) => Self::quiet(*ms, other),

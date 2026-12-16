@@ -123,7 +123,7 @@ launches (the tab the pane was on is).
   result replaces the lines when the command ends with its output. A step that
   settles without it (stopped, denied, timed out) keeps what it printed: its
   content says why, then `What it printed before it ended:` in `hint` and the
-  lines. The transcript's row still says `output in the pane`. A `wait` streams the lines of the job it waits on in the same way, from where the model's view of the job's output ends (`tool-metadata.md`, "What a wait and a stop show"), and its content opens on `$ <the job's command>` as a `Run`'s does. A `wait` or a `stop` has a row under its title, `Started by`, that opens the `Run` that started its job (the row of a call a page lists, `pane-call-N`), and a `Run` that started a job has `Waited on by` and its first three `wait` and `stop` steps, then `+N more`; the ties are `agent::turn::job`'s, read once per frame (`Frame::jobs`). The same
+  lines. The transcript's row still says `output in the pane`. A `wait` streams the lines of the job it waits on in the same way, from where the model's view of the job's output ends (`tool-metadata.md`, "What a wait and a stop show"), and its content opens on `$ <the job's command>` as a `Run`'s does. A `wait` or a `stop` has a row under its title, `Started by`, that opens the `Run` that started its job (the row of a call a page lists, `pane-call-N`), and a `Run` that started a job has `Waited on by` and its first three `wait` and `stop` steps, then `+N more`; the ties are `agent::turn::job`'s, read once per frame (`TranscriptFrame::jobs`). The same
   content is in the TUI's detail view, which lists a running step too and
   follows it by its call id (a parallel call that settles ahead of it does not
   move the view); ACP does not send it.
@@ -303,7 +303,7 @@ a paste and the wheel, and nothing else of what a terminal application does.
   one above it, and black, bright black, white and bright white each at 3:1 or
   more, in that order from dark to light and far apart.
 - **Type.** The theme's mono face (Geist Mono) at the code size of the `Ui`
-  slot at the text size in force (`theme::terminal::Metrics`: 12 to 16 px),
+  slot at the text size in force (`theme::terminal::TerminalMetrics`: 12 to 16 px),
   on a row 1.4 times as tall, rounded to whole pixels. A bold cell is the
   `STRONG` weight the embedded faces have; italic, underline (any of the
   styles) and strikethrough are drawn. The cell's width is the face's advance,
@@ -311,9 +311,9 @@ a paste and the wheel, and nothing else of what a terminal application does.
   (`force_width`), so a character is a column wherever it stands, a wide one
   takes two and the mark that combines with a letter stays on it.
 - **Drawing** is one element in the tab's body (`terminal/mod.rs`): it
-  measures a cell, fits the grid to its box (`Size::fit`: whole cells, never
+  measures a cell, fits the grid to its box (`GridSize::fit`: whole cells, never
   under 2 columns by 1 row), tells the emulator and the PTY when the grid
-  changed, reads the emulator's grid under its lock into a frame (`frame.rs`:
+  changed, reads the emulator's grid under its lock into a frame (`grid.rs`:
   rows of text, the styles that run along them, the fills behind them, the
   cursor, every colour resolved through the palette) and paints it: the
   fills as one quad for each run of cells with a ground of its own, the text a
@@ -328,7 +328,7 @@ a paste and the wheel, and nothing else of what a terminal application does.
   (10,000 lines) and any key, a paste included, returns to the bottom; on the
   alternate screen of `less` or an editor, where the program has asked for it
   (`ALTERNATE_SCROLL`), the wheel is the up and down arrows.
-- **Keys** (`terminal/keys.rs`, xterm's), in two ways. **What a key types is
+- **Keys** (`terminal/key_bytes.rs`, xterm's), in two ways. **What a key types is
   the platform's text input's**: the grid registers an input handler as it
   paints (`ElementInputHandler`, with `Terminal` as its `EntityInputHandler`)
   while it has the keyboard, and the text that arrives there is written to the
@@ -337,7 +337,7 @@ a paste and the wheel, and nothing else of what a terminal application does.
   layout), with `Option` on a Mac, with a dead key, or committed by an input
   method is typed as the layout and the input method made it, and is written
   once: `key_down` leaves such a key alone (it does not stop it) and only
-  the named keys and the chords below are encoded. **The rest is `keys.rs`**:
+  the named keys and the chords below are encoded. **The rest is `key_bytes.rs`**:
   Return `CR`, Backspace `DEL`, Tab, `⇧⇥` as `CSI Z`, `esc`; the arrows, Home and
   End as `CSI` or, when the program asked for application cursor keys, `SS3`,
   and with a modifier as `CSI 1;m`; Insert, Delete, `⇞` and `⇟`; `F1` to `F12`
@@ -383,9 +383,9 @@ a paste and the wheel, and nothing else of what a terminal application does.
   the app never does: a terminal with bytes fed starts no pty and no process
   as it first draws, at the size its grid fits, where a shell would start).
 - **Tests.** `theme/terminal.rs`: every preset in both modes; the 256-colour
-  table; the metrics. `terminal/keys.rs`: the bytes of each kind of key and of
+  table; the metrics. `terminal/key_bytes.rs`: the bytes of each kind of key and of
   a paste, and that a character made with `AltGr` or `Option` is no bytes of
-  the key's (it is text). `terminal/frame.rs`: a `Term` fed a fixed byte fixture and read
+  the key's (it is text). `terminal/grid.rs`: a `Term` fed a fixed byte fixture and read
   back through the palette (the sixteen colours, 256 and truecolor, inverse,
   styles, a wide character, the cursor in each state, a program's own palette)
   and the cols and rows a box fits. `terminal/session.rs`: a session fed

@@ -17,8 +17,8 @@
 //! `Option` characters, dead keys and an input method's commits come out as
 //! the person typed them.
 
-mod frame;
-mod keys;
+mod grid;
+mod key_bytes;
 mod session;
 
 use std::ops::Range;
@@ -39,13 +39,13 @@ use gpui_kit::{
     TestSupportExt as _, TextAlign, TextRun, UTF16Selection, UnderlineStyle, Window,
 };
 
-use self::frame::{Frame, Size};
-use self::session::{Session, Start};
+use self::grid::{GridSize, TerminalFrame};
+use self::session::{Start, TerminalShell};
 use super::widgets;
 use crate::bridge::{drain_ready, Receiver};
 use crate::keymap;
-use crate::theme::terminal::{face, Ansi, Metrics};
-use crate::theme::{space, tokens, Slot, Type as _};
+use crate::theme::terminal::{face, Ansi, TerminalMetrics};
+use crate::theme::{space, tokens, TextRole, Type as _};
 
 /// How far the text is from the edge of the pane's body, in pixels.
 const INSET: (f32, f32) = (10., 6.);
@@ -75,10 +75,10 @@ pub(super) struct Terminal {
     focus: FocusHandle,
     /// Where the shell starts: the session's folder.
     folder: PathBuf,
-    session: Option<Session>,
+    session: Option<TerminalShell>,
     phase: Phase,
     /// The grid and the cell, in pixels, the shell was last told it has.
-    fitted: Option<(Size, (u16, u16))>,
+    fitted: Option<(GridSize, (u16, u16))>,
     /// The cell last measured, width and height in pixels.
     cell: (f32, f32),
     /// The wheel's pixels not yet a whole line.
@@ -201,9 +201,9 @@ impl Terminal {
     }
 
     /// Start the shell with a grid of `size`, or say why it did not start.
-    fn start(&mut self, size: Size, cell: (u16, u16), cx: &mut Context<Self>) {
+    fn start(&mut self, size: GridSize, cell: (u16, u16), cx: &mut Context<Self>) {
         if let Some(bytes) = &self.fed {
-            self.session = Some(Session::fed(size, bytes));
+            self.session = Some(TerminalShell::fed(size, bytes));
             self.phase = Phase::Running;
             self.fitted = Some((size, cell));
             return;
@@ -213,7 +213,7 @@ impl Terminal {
             size,
             cell,
         };
-        match Session::start(&start) {
+        match TerminalShell::start(&start) {
             Ok((session, events)) => {
                 self.session = Some(session);
                 self.phase = Phase::Running;
@@ -247,7 +247,6 @@ impl Terminal {
     /// What the shell's thread said: a program asking the terminal a
     /// question is answered, the shell ending is noted, and the grid is drawn
     /// again.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn hear(&mut self, events: Vec<Event>, cx: &mut Context<Self>) {
         for event in events {
             match event {
@@ -262,12 +261,19 @@ impl Terminal {
                         258 => ansi.cursor,
                         _ => ansi.foreground,
                     };
-                    let [r, g, b] = Ansi::bytes(colour);
-                    self.write(answer(Rgb { r, g, b }).into_bytes());
+                    let [red, green, blue] = Ansi::bytes(colour);
+                    self.write(
+                        answer(Rgb {
+                            r: red,
+                            g: green,
+                            b: blue,
+                        })
+                        .into_bytes(),
+                    );
                 }
                 Event::TextAreaSizeRequest(answer) => {
                     if let Some((size, cell)) = self.fitted {
-                        self.write(answer(Session::window(size, cell)).into_bytes());
+                        self.write(answer(TerminalShell::window(size, cell)).into_bytes());
                     }
                 }
                 Event::ClipboardStore(_, text) => {
@@ -285,7 +291,10 @@ impl Terminal {
     /// A thread that ended without saying the shell is gone (an error in the
     /// event loop) is the shell ending.
     fn check_alive(&mut self) {
-        let finished = self.session.as_ref().is_some_and(Session::is_finished);
+        let finished = self
+            .session
+            .as_ref()
+            .is_some_and(TerminalShell::is_finished);
         if finished && matches!(self.phase, Phase::Running) {
             self.phase = Phase::Exited;
         }
@@ -352,9 +361,9 @@ impl Terminal {
         ansi: &Ansi,
         (focused, lit): (bool, bool),
         cx: &mut Context<Self>,
-    ) -> Frame {
+    ) -> TerminalFrame {
         self.cell = cell;
-        let size = Size::fit(
+        let size = GridSize::fit(
             bounds.size.width.as_f32(),
             bounds.size.height.as_f32(),
             cell,
@@ -372,14 +381,14 @@ impl Terminal {
             self.marked = None;
         }
         let Some(session) = &self.session else {
-            return Frame::default();
+            return TerminalFrame::default();
         };
         if room && self.fitted != Some((size, pixels)) {
             session.resize(size, pixels);
             self.fitted = Some((size, pixels));
         }
         let term = session.term.lock();
-        let frame = frame::frame(&term, ansi, focused && lit);
+        let frame = grid::frame(&term, ansi, focused && lit);
         drop(term);
         self.cursor = frame.cursor.map(|cursor| (cursor.row, cursor.column));
         frame
@@ -405,7 +414,7 @@ impl Terminal {
         if is_paste(keystroke) {
             let text = cx.read_from_clipboard().and_then(|item| item.text());
             if let Some(text) = text {
-                let bytes = keys::paste(&text, self.mode());
+                let bytes = key_bytes::paste(&text, self.mode());
                 self.type_bytes(bytes, cx);
             }
             cx.stop_propagation();
@@ -417,7 +426,7 @@ impl Terminal {
             cx.stop_propagation();
             return;
         }
-        if let Some(bytes) = keys::encode(keystroke, self.mode()) {
+        if let Some(bytes) = key_bytes::encode(keystroke, self.mode()) {
             self.type_bytes(bytes, cx);
             cx.stop_propagation();
         }
@@ -444,7 +453,7 @@ impl Terminal {
         {
             let key = if lines > 0 { "up" } else { "down" };
             if let Ok(stroke) = gpui_kit::Keystroke::parse(key) {
-                if let Some(bytes) = keys::encode(&stroke, mode) {
+                if let Some(bytes) = key_bytes::encode(&stroke, mode) {
                     for _ in 0..lines.unsigned_abs() {
                         session.write(bytes.clone());
                     }
@@ -500,7 +509,7 @@ impl EntityInputHandler for Terminal {
 
     fn paste(&mut self, item: ClipboardItem, _: &mut Window, cx: &mut Context<Self>) {
         if let Some(text) = item.text() {
-            let bytes = keys::paste(&text, self.mode());
+            let bytes = key_bytes::paste(&text, self.mode());
             self.type_bytes(bytes, cx);
         }
     }
@@ -567,27 +576,33 @@ impl EntityInputHandler for Terminal {
 
 /// Whether `keystroke` is a paste: `⌘V` on a Mac, `Ctrl+Shift+V` and
 /// `Shift+Insert` elsewhere (`Ctrl+V` is the shell's).
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn is_paste(keystroke: &gpui_kit::Keystroke) -> bool {
-    let m = keystroke.modifiers;
+    let modifiers = keystroke.modifiers;
     match keystroke.key.as_str() {
-        "v" if cfg!(target_os = "macos") => m.platform && !m.control && !m.alt && !m.shift,
-        "v" => m.control && m.shift && !m.alt,
-        "insert" => !cfg!(target_os = "macos") && m.shift && !m.control && !m.alt,
+        "v" if cfg!(target_os = "macos") => {
+            modifiers.platform && !modifiers.control && !modifiers.alt && !modifiers.shift
+        }
+        "v" => modifiers.control && modifiers.shift && !modifiers.alt,
+        "insert" => {
+            !cfg!(target_os = "macos") && modifiers.shift && !modifiers.control && !modifiers.alt
+        }
         _ => false,
     }
 }
 
 /// `Ctrl+Shift+C`, off a Mac, the key that copies in a terminal.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn is_copy(keystroke: &gpui_kit::Keystroke) -> bool {
-    let m = keystroke.modifiers;
-    !cfg!(target_os = "macos") && m.control && m.shift && !m.alt && keystroke.key == "c"
+    let modifiers = keystroke.modifiers;
+    !cfg!(target_os = "macos")
+        && modifiers.control
+        && modifiers.shift
+        && !modifiers.alt
+        && keystroke.key == "c"
 }
 
 /// What the grid's canvas hands from measuring to painting.
 struct Painted {
-    frame: Frame,
+    frame: TerminalFrame,
     lines: Vec<Option<gpui_kit::ShapedLine>>,
     cell: (f32, f32),
     ansi: Ansi,
@@ -597,10 +612,9 @@ struct Painted {
 }
 
 impl Render for Terminal {
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let t = *tokens(cx);
-        let ansi = Ansi::of(&t);
+        let tokens = *tokens(cx);
+        let ansi = Ansi::of(&tokens);
         let this = cx.entity();
         let focused = self.focus.is_focused(window);
         let blinks = self.blinks(focused);
@@ -613,9 +627,13 @@ impl Render for Terminal {
                     Some(0) | None => "[process exited]".to_string(),
                     Some(code) => format!("[process exited with code {code}]"),
                 };
-                Some(ended(words, &t, cx))
+                Some(ended(words, &tokens, cx))
             }
-            Phase::Failed(why) => Some(ended(format!("Could not start the shell: {why}"), &t, cx)),
+            Phase::Failed(why) => Some(ended(
+                format!("Could not start the shell: {why}"),
+                &tokens,
+                cx,
+            )),
         };
         v_flex()
             .id("pane-terminal")
@@ -650,29 +668,28 @@ impl Render for Terminal {
 
 /// The line under the grid when the shell is gone: what happened, and a way
 /// to start another.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn ended(words: String, t: &crate::theme::Tokens, cx: &mut Context<Terminal>) -> AnyElement {
-    let t = *t;
+fn ended(words: String, tokens: &crate::theme::Tokens, cx: &mut Context<Terminal>) -> AnyElement {
+    let tokens = *tokens;
     h_flex()
         .id("pane-terminal-ended")
         .test_support()
         .flex_none()
         .items_center()
-        .gap(px(space::M))
-        .px(px(space::L))
-        .py(px(space::S))
+        .gap(px(space::MEDIUM))
+        .px(px(space::LARGE))
+        .py(px(space::SMALL))
         .border_t_1()
-        .border_color(t.line)
-        .bg(t.surface)
-        .slot(Slot::Ui, &t)
-        .text_color(t.muted)
+        .border_color(tokens.line)
+        .bg(tokens.surface)
+        .slot(TextRole::Ui, &tokens)
+        .text_color(tokens.muted)
         .child(div().flex_1().min_w_0().child(SharedString::from(words)))
         .child(widgets::button(
             "pane-terminal-restart",
             "Restart",
-            widgets::Look::Plain,
+            widgets::ButtonLook::Plain,
             true,
-            &t,
+            &tokens,
             cx.listener(|terminal, _, window, cx| terminal.restart(window, cx)),
         ))
         .into_any_element()
@@ -681,7 +698,6 @@ fn ended(words: String, t: &crate::theme::Tokens, cx: &mut Context<Terminal>) ->
 /// The grid: measures a cell in the mono face, fits the shell's window to
 /// its box, reads the frame and paints it. The palette is read from the
 /// theme as it paints, so a change of theme is the next frame.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn grid(
     terminal: Entity<Terminal>,
     focus: FocusHandle,
@@ -691,9 +707,9 @@ fn grid(
     let typing = terminal.clone();
     canvas(
         move |bounds, window, cx| {
-            let t = *tokens(cx);
-            let ansi = Ansi::of(&t);
-            let metrics = Metrics::at(t.size);
+            let tokens = *tokens(cx);
+            let ansi = Ansi::of(&tokens);
+            let metrics = TerminalMetrics::at(tokens.size);
             let regular = face(false, false, cx);
             let text = window.text_system();
             let advance = text
@@ -729,15 +745,14 @@ fn grid(
 
 /// A row as a shaped line, its cells held to the grid; `None` for a row with
 /// nothing to draw.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn shape(
-    row: &frame::Row,
+    row: &grid::GridRow,
     font: f32,
     advance: f32,
     window: &mut Window,
     cx: &mut App,
 ) -> Option<gpui_kit::ShapedLine> {
-    let blank = row.text.chars().all(|c| c == ' ')
+    let blank = row.text.chars().all(|ch| ch == ' ')
         && row
             .spans
             .iter()

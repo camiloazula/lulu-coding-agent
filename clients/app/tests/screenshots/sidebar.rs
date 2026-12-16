@@ -3,8 +3,6 @@
 //! session with nothing else redrawing, Needs you and the fold, the drag that arranges
 //! workspaces and what the window keeps of it, the branch of a worktree, and
 //! the words of a search marked in their quote.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use crate::Settle as _;
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
@@ -203,7 +201,7 @@ const WORKTREE_AHEAD: &str = "ef56ab78";
 /// and the other has two commits of its own. Every state of a row's git icon is
 /// on the board.
 pub(crate) fn board_git(shell: &mut Shell, lulu: &Path, coco: &Path) {
-    let status = |branch: &str, changed: usize, ahead: usize| agent::worktree::Status {
+    let status = |branch: &str, changed: usize, ahead: usize| agent::worktree::WorktreeStatus {
         branch: Some(branch.to_string()),
         changed,
         ahead,
@@ -257,8 +255,8 @@ pub(crate) fn design_rig(cx: &mut HeadlessAppContext) -> Rig {
     );
     // The light on the running title is caught mid-sweep, on a few letters.
     cx.update(|cx| {
-        rig.sessions[1].update(cx, |ws, cx| {
-            ws.hold_light(LIGHT_AT);
+        rig.sessions[1].update(cx, |session_view, cx| {
+            session_view.hold_light(LIGHT_AT);
             cx.notify();
         });
     });
@@ -361,7 +359,7 @@ fn memory_with(extra: usize) -> Memory {
     let capability = Arc::new(capability_memory::MemoryCapability::with_file_backend(
         store.path().join("sessions"),
     ));
-    let memory = capability.handle();
+    let memory = capability.session_memory();
     // Oldest first, a second apart, so that the list is in this order.
     for (id, asked, answered, cwd) in [
         (
@@ -416,7 +414,7 @@ fn memory_with(extra: usize) -> Memory {
     ));
     let fleet = lulu_app::fleet::Fleet::new(
         capability,
-        capability_mcp::register(),
+        capability_mcp::McpCapability::shared(),
         Arc::clone(&saver),
         agent::StorageDirs::at(store.path()),
         &worktree,
@@ -621,7 +619,7 @@ fn shown_notices(cx: &mut HeadlessAppContext, rig: &Rig) -> Vec<String> {
         let shell = rig.shell.read(cx);
         (0..shell.sessions().count())
             .filter_map(|at| shell.sessions().session(at))
-            .flat_map(|ws| ws.read(cx).notices.clone())
+            .flat_map(|session_view| session_view.read(cx).notices.clone())
             .collect()
     })
 }

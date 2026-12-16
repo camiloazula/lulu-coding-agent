@@ -9,8 +9,6 @@
 //! bundle", has the script a person runs for those).
 
 #![expect(clippy::unwrap_used, reason = "a test fails by panicking")]
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -19,7 +17,7 @@ use agent::{AgentEvent, AgentOp, ApprovalAnswer};
 use gpui::{AppContext as _, SystemNotificationResponse, TestAppContext};
 use lulu_app::bridge::Bridge;
 use lulu_app::facts::Facts;
-use lulu_app::notify::{self, Action, Kind};
+use lulu_app::notify::{self, Action, NoticeReason};
 use lulu_app::settings::Saver;
 use lulu_app::views::{Link, SessionView, Shell};
 use lulu_app::window_state::WindowState;
@@ -56,7 +54,7 @@ fn stand_in(bridge: &Bridge, dir: &Path) -> (Link, Heard) {
     let link = Link {
         bridge: bridge.clone(),
         op_tx,
-        memory: memory.handle(),
+        memory: memory.session_memory(),
         saver,
     };
     (link, heard)
@@ -114,9 +112,10 @@ fn a_notification_button_answers_the_question_it_names_and_no_other(cx: &mut Tes
     let window = cx.add_window(|window, cx| {
         let mut shell = Shell::new(None, WindowState::default(), window, cx);
         for link in [None, Some(link)] {
-            let ws = cx.new(|cx| SessionView::new(link, None, facts(), folder.clone(), window, cx));
-            shell.adopt(ws.clone(), folder.clone(), window, cx);
-            sessions.push(ws);
+            let session_view =
+                cx.new(|cx| SessionView::new(link, None, facts(), folder.clone(), window, cx));
+            shell.adopt(session_view.clone(), folder.clone(), window, cx);
+            sessions.push(session_view);
         }
         shell.switch_to(0, window, cx);
         shell
@@ -126,9 +125,9 @@ fn a_notification_button_answers_the_question_it_names_and_no_other(cx: &mut Tes
     cx.update(|cx| shell.update(cx, |shell, cx| shell.set_active(false, cx)));
 
     cx.update(|cx| {
-        sessions[1].update(cx, |ws, cx| {
-            ws.begin_turn("run it", cx);
-            ws.apply_events(question(5), cx);
+        sessions[1].update(cx, |session_view, cx| {
+            session_view.begin_turn("run it", cx);
+            session_view.apply_events(question(5), cx);
         });
     });
     settle(cx);
@@ -136,9 +135,16 @@ fn a_notification_button_answers_the_question_it_names_and_no_other(cx: &mut Tes
     let shown = cx.shown_system_notifications();
     assert_eq!(shown.len(), 1, "{shown:?}");
     let tag = shown[0].tag.to_string();
-    assert_eq!(tag, notify::tag(2, Kind::Question { approval_id: 5 }));
+    assert_eq!(
+        tag,
+        notify::tag(2, NoticeReason::Question { approval_id: 5 })
+    );
     assert!(shown[0].body.contains("echo bundle-check"), "{shown:?}");
-    let buttons: Vec<_> = shown[0].actions.iter().map(|a| a.id.to_string()).collect();
+    let buttons: Vec<_> = shown[0]
+        .actions
+        .iter()
+        .map(|action| action.id.to_string())
+        .collect();
     assert_eq!(buttons, [Action::AllowOnce.id(), Action::Deny.id()]);
 
     // A press on a banner an earlier launch left (same session, same approval

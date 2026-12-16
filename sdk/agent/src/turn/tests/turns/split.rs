@@ -20,7 +20,7 @@ fn a_turn_splits_into_its_work_and_what_follows_its_last_step() {
 
     let turns = turn.turns();
     let view = &turns[0];
-    let work = view.work();
+    let work = view.work_blocks();
     assert!(
         matches!(
             work,
@@ -75,10 +75,10 @@ fn a_turn_with_no_step_has_no_work_and_a_problem_is_never_work() {
     turn.apply(&AgentEvent::TurnIdle);
 
     let turns = turn.turns();
-    assert!(turns[0].work().is_empty());
+    assert!(turns[0].work_blocks().is_empty());
     assert_eq!(turns[0].after_work().len(), turns[0].blocks.len() - 1);
     let failed = &turns[1];
-    assert_eq!(failed.work().len(), 1, "the step");
+    assert_eq!(failed.work_blocks().len(), 1, "the step");
     assert!(
         failed
             .after_work()
@@ -112,11 +112,11 @@ fn a_thought_after_the_last_step_is_work() {
     let view = &turns[0];
     assert!(
         matches!(
-            view.work(),
+            view.work_blocks(),
             [Block::ToolCall { .. }, Block::Thinking { .. }]
         ),
         "{:?}",
-        view.work()
+        view.work_blocks()
     );
     assert!(
         matches!(view.after_work().first(), Some(Block::Text { text }) if text == "Done: a is b."),
@@ -149,7 +149,7 @@ fn the_work_runs_up_to_the_answer_and_no_further() {
     let call = || Block::ToolCall {
         call_id: "c1".to_string(),
         name: "edit".to_string(),
-        label: crate::shell::local_run_label("x"),
+        label: crate::commands::shell::local_run_label("x"),
         args: serde_json::json!({}),
         status: crate::turn::ToolStatus::Done,
         result: None,
@@ -201,7 +201,7 @@ fn a_turn_of_only_a_thought_has_no_work() {
         "{:?}",
         view.blocks
     );
-    assert!(view.work().is_empty());
+    assert!(view.work_blocks().is_empty());
     assert_eq!(view.after_work().len(), view.blocks.len() - 1);
     assert_eq!(
         crate::turn::work_end(&view.blocks[..view.body]),
@@ -224,7 +224,7 @@ fn a_command_printed_after_a_turn_is_not_its_work() {
     turn.push(Block::ToolCall {
         call_id: "local-command-1".to_string(),
         name: crate::turn::LOCAL_RUN.to_string(),
-        label: crate::shell::local_run_label("git status"),
+        label: crate::commands::shell::local_run_label("git status"),
         args: serde_json::json!({ "value": "git status" }),
         status: crate::turn::ToolStatus::Done,
         result: Some(r#"{"code":"ok","summary":"clean"}"#.to_string()),
@@ -235,9 +235,9 @@ fn a_command_printed_after_a_turn_is_not_its_work() {
     let turns = turn.turns();
     let view = &turns[0];
     assert!(
-        matches!(view.work(), [Block::ToolCall { name, .. }] if name == "edit"),
+        matches!(view.work_blocks(), [Block::ToolCall { name, .. }] if name == "edit"),
         "the edit alone: {:?}",
-        view.work()
+        view.work_blocks()
     );
     assert!(
         matches!(view.after_work().first(), Some(Block::Text { text }) if text == "Done: a is b."),
@@ -276,7 +276,7 @@ fn a_command_after_a_turn_with_no_footer_is_not_its_work() {
     turn.push(Block::ToolCall {
         call_id: "local-command-1".to_string(),
         name: crate::turn::LOCAL_RUN.to_string(),
-        label: crate::shell::local_run_label("git status"),
+        label: crate::commands::shell::local_run_label("git status"),
         args: serde_json::json!({ "value": "git status" }),
         status: crate::turn::ToolStatus::Done,
         result: Some(r#"{"code":"ok","summary":"clean"}"#.to_string()),
@@ -295,9 +295,9 @@ fn a_command_after_a_turn_with_no_footer_is_not_its_work() {
         view.blocks
     );
     assert!(
-        matches!(view.work(), [Block::ToolCall { name, .. }] if name == "edit"),
+        matches!(view.work_blocks(), [Block::ToolCall { name, .. }] if name == "edit"),
         "the edit alone: {:?}",
-        view.work()
+        view.work_blocks()
     );
     assert_eq!(view.steps, 1);
     assert_eq!(view.body, view.blocks.len() - 1);

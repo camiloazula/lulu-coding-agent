@@ -246,33 +246,38 @@ fn platform_error(text: &str) -> Box<dyn std::error::Error + Send + Sync> {
 /// An error nobody typed is told by its words; the cases the ticket names.
 #[test]
 fn untyped_backend_errors_are_classified_by_their_words() {
-    use keyring_core::Error as E;
+    use keyring_core::Error as KeyringError;
     let unavailable = |error| matches!(classify(error), CredentialError::Unavailable(_));
     let denied = |error| matches!(classify(error), CredentialError::Denied(_));
     let backend = |error| matches!(classify(error), CredentialError::Backend(_));
 
-    assert!(unavailable(E::NoDefaultStore));
-    assert!(unavailable(E::NoStorageAccess(platform_error(
+    assert!(unavailable(KeyringError::NoDefaultStore));
+    assert!(unavailable(KeyringError::NoStorageAccess(platform_error(
         "the keychain is locked"
     ))));
-    assert!(unavailable(E::PlatformFailure(platform_error(
+    assert!(unavailable(KeyringError::PlatformFailure(platform_error(
         "The name org.freedesktop.secrets was not provided by any .service files"
     ))));
-    assert!(unavailable(E::PlatformFailure(platform_error(
+    assert!(unavailable(KeyringError::PlatformFailure(platform_error(
         "User interaction is not allowed."
     ))));
-    assert!(denied(E::NoStorageAccess(platform_error(
+    assert!(denied(KeyringError::NoStorageAccess(platform_error(
         "User canceled the operation"
     ))));
-    assert!(denied(E::NoStorageAccess(platform_error(
+    assert!(denied(KeyringError::NoStorageAccess(platform_error(
         "prompt dismissed"
     ))));
-    assert!(denied(E::PlatformFailure(platform_error(
+    assert!(denied(KeyringError::PlatformFailure(platform_error(
         "Access is denied"
     ))));
-    assert!(backend(E::PlatformFailure(platform_error("disk on fire"))));
-    assert!(backend(E::TooLong("account".into(), 64)));
-    assert!(backend(E::Invalid("service".into(), "empty".into())));
+    assert!(backend(KeyringError::PlatformFailure(platform_error(
+        "disk on fire"
+    ))));
+    assert!(backend(KeyringError::TooLong("account".into(), 64)));
+    assert!(backend(KeyringError::Invalid(
+        "service".into(),
+        "empty".into()
+    )));
 }
 
 /// The stores' typed errors decide before any words do (a locale changes the
@@ -280,13 +285,13 @@ fn untyped_backend_errors_are_classified_by_their_words() {
 #[cfg(target_os = "macos")]
 #[test]
 fn macos_statuses_are_classified_by_code() {
-    use keyring_core::Error as E;
+    use keyring_core::Error as KeyringError;
     let status = |code: i32| -> Box<dyn std::error::Error + Send + Sync> {
         Box::new(security_framework::base::Error::from_code(code))
     };
     // Locked keychain with no way to prompt (an SSH or launchd session).
     assert!(matches!(
-        classify(E::PlatformFailure(status(-25308))),
+        classify(KeyringError::PlatformFailure(status(-25308))),
         CredentialError::Unavailable(_)
     ));
     // The user cancelled, or authorization failed, or `set` met the duplicate
@@ -294,7 +299,7 @@ fn macos_statuses_are_classified_by_code() {
     for code in [-128, -25293, -25299] {
         assert!(
             matches!(
-                classify(E::PlatformFailure(status(code))),
+                classify(KeyringError::PlatformFailure(status(code))),
                 CredentialError::Denied(_)
             ),
             "{code}"
@@ -302,7 +307,7 @@ fn macos_statuses_are_classified_by_code() {
     }
     // Any other status is the backend's.
     assert!(matches!(
-        classify(E::PlatformFailure(status(-50))),
+        classify(KeyringError::PlatformFailure(status(-50))),
         CredentialError::Backend(_)
     ));
 }
@@ -316,37 +321,43 @@ fn macos_statuses_are_classified_by_code() {
 ))]
 #[test]
 fn secret_service_errors_are_classified_by_type() {
-    use keyring_core::Error as E;
-    use secret_service::Error as S;
-    let boxed = |error: S| -> Box<dyn std::error::Error + Send + Sync> { Box::new(error) };
+    use keyring_core::Error as KeyringError;
+    use secret_service::Error as SecretServiceError;
+    let boxed =
+        |error: SecretServiceError| -> Box<dyn std::error::Error + Send + Sync> { Box::new(error) };
 
     // The platform module decides by type, before any words are read.
     assert!(matches!(
-        platform::refine(boxed(S::Prompt).as_ref(), "x"),
+        platform::refine(boxed(SecretServiceError::Prompt).as_ref(), "x"),
         Some(CredentialError::Denied(_))
     ));
     for error in [
-        S::Locked,
-        S::NoResult,
-        S::Unavailable,
-        S::PromptDisconnected,
+        SecretServiceError::Locked,
+        SecretServiceError::NoResult,
+        SecretServiceError::Unavailable,
+        SecretServiceError::PromptDisconnected,
     ] {
         assert!(matches!(
             platform::refine(boxed(error).as_ref(), "x"),
             Some(CredentialError::Unavailable(_))
         ));
     }
-    assert!(platform::refine(boxed(S::Crypto("x")).as_ref(), "x").is_none());
+    assert!(platform::refine(boxed(SecretServiceError::Crypto("x")).as_ref(), "x").is_none());
 
     // And end to end, wrapped as the real store wraps them: a dismissed prompt
     // arrives as `NoStorageAccess`, a vanished service as `PlatformFailure`.
     assert!(matches!(
-        classify(E::NoStorageAccess(boxed(S::Prompt))),
+        classify(KeyringError::NoStorageAccess(boxed(
+            SecretServiceError::Prompt
+        ))),
         CredentialError::Denied(_)
     ));
-    for error in [S::Unavailable, S::PromptDisconnected] {
+    for error in [
+        SecretServiceError::Unavailable,
+        SecretServiceError::PromptDisconnected,
+    ] {
         assert!(matches!(
-            classify(E::PlatformFailure(boxed(error))),
+            classify(KeyringError::PlatformFailure(boxed(error))),
             CredentialError::Unavailable(_)
         ));
     }
@@ -355,13 +366,13 @@ fn secret_service_errors_are_classified_by_type() {
 #[cfg(target_os = "windows")]
 #[test]
 fn windows_codes_are_classified() {
-    use keyring_core::Error as E;
+    use keyring_core::Error as KeyringError;
     for (text, denied) in [
         ("Windows error code 5", true),
         ("Windows error code 1223", true),
         ("Windows error code 87", false),
     ] {
-        let error = classify(E::PlatformFailure(platform_error(text)));
+        let error = classify(KeyringError::PlatformFailure(platform_error(text)));
         assert_eq!(
             matches!(error, CredentialError::Denied(_)),
             denied,

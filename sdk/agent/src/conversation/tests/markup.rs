@@ -4,7 +4,7 @@ use capabilities_core::{Hooks, Provided, RecoverPoisonedLock, RequestHooks};
 
 use super::*;
 
-/// #38: the recorded answer is filtered for leaked meta-tags, and a line that
+/// The recorded answer is filtered for leaked meta-tags, and a line that
 /// held only a tag survives as a blank line. A run of blank lines in a saved
 /// answer can therefore be stripped markup, which is why the strip is logged.
 #[test]
@@ -107,7 +107,7 @@ fn tag_names(text: &str) -> std::collections::BTreeSet<String> {
         .map(|rest| {
             rest.trim_start_matches('/')
                 .chars()
-                .take_while(|c| c.is_ascii_lowercase() || *c == '_')
+                .take_while(|ch| ch.is_ascii_lowercase() || *ch == '_')
                 .collect::<String>()
         })
         .filter(|name| !name.is_empty())
@@ -146,7 +146,7 @@ fn the_markers_a_turn_leaves_behind_use_only_the_listed_tags() {
         .map(ToString::to_string)
         .collect();
     let incomplete = incomplete_turn_marker(&TurnIncomplete {
-        reason: crate::runtime::IncompleteReason::Stalled,
+        reason: crate::run::IncompleteReason::Stalled,
         promised: String::new(),
         recovery_spent: false,
     });

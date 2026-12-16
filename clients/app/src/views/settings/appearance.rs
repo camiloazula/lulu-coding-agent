@@ -3,7 +3,7 @@
 //! and foreground as `#rrggbb` boxes for the mode on show, and the window's
 //! font and text size. The mode is `ui.theme`, which the terminal reads too; the rest is
 //! `app.appearance`, the user's own (a project's config cannot set it). Every
-//! change is one [`Look`] put in force (`theme::apply`) and saved, through
+//! change is one [`AppearanceLook`] put in force (`theme::apply`) and saved, through
 //! [`SettingsSheet::set_look`].
 
 use std::cell::Cell;
@@ -25,10 +25,10 @@ use super::picker;
 use super::SettingsSheet;
 use crate::icons::Chrome;
 use crate::keymap::TextStep;
-use crate::sections::Section;
+use crate::nav_sections::NavSection;
 use crate::settings::Saver;
 use crate::theme::presets::{self, Swatch};
-use crate::theme::{self, Colour, Font, Hex, Look, Refusal, TextSize, Tokens, Type as _};
+use crate::theme::{self, AppearanceLook, Colour, Font, Hex, Refusal, TextSize, Tokens, Type as _};
 
 /// The page's group heading.
 pub(super) const VISUAL_STYLE: &str = "Visual style";
@@ -59,13 +59,13 @@ const SIZE_WIDTH: f32 = 160.;
 /// The colours a person adjusts, each a box on the page (`a.accent`,
 /// `a.background`, `a.foreground`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Which {
+pub(super) enum AdjustedColour {
     Accent,
     Background,
     Foreground,
 }
 
-impl Which {
+impl AdjustedColour {
     pub(super) const fn label(self) -> &'static str {
         match self {
             Self::Accent => "Accent",
@@ -121,7 +121,7 @@ impl Which {
 
     /// The text this colour's box shows in one mode: what the person gave, or
     /// the preset's own colour.
-    pub(super) fn shown(self, look: &Look, dark: bool) -> String {
+    pub(super) fn shown(self, look: &AppearanceLook, dark: bool) -> String {
         let own = presets::palette(look.preset(), dark);
         let adjust = look.adjustment(dark);
         match self {
@@ -134,7 +134,12 @@ impl Which {
 
     /// `look` with `taken` (`None` clears it) as this colour in `dark`'s mode:
     /// a background that mode cannot serve is refused.
-    pub(super) fn put(self, look: Look, dark: bool, taken: Option<Hex>) -> Result<Look, Refusal> {
+    pub(super) fn put(
+        self,
+        look: AppearanceLook,
+        dark: bool,
+        taken: Option<Hex>,
+    ) -> Result<AppearanceLook, Refusal> {
         match self {
             Self::Accent => Ok(look.with_accent(dark, taken)),
             Self::Foreground => Ok(look.with_foreground(dark, taken)),
@@ -354,7 +359,7 @@ type Chooser<D> = (Entity<SelectState<D>>, Subscription);
 /// first time it is drawn (the font list is read then, never at boot), and
 /// what their items were made for.
 #[derive(Default)]
-pub(super) struct State {
+pub(super) struct AppearancePageState {
     preset: Option<Chooser<Presets>>,
     /// The mode and `line` the preset items were drawn for.
     preset_for: Option<(bool, Colour)>,
@@ -368,8 +373,8 @@ pub(super) struct State {
     font_trigger: Option<FocusHandle>,
     size: Option<Chooser<Sizes>>,
     /// The colour picker, while it is open.
-    pub(super) picker: Option<picker::Open>,
-    /// Where each colour's dot was last drawn, in [`Which::index`] order: a
+    pub(super) picker: Option<picker::OpenPicker>,
+    /// Where each colour's dot was last drawn, in [`AdjustedColour::index`] order: a
     /// press on one is that dot's, not a press outside the picker.
     dots: [Rc<Cell<Option<Bounds<Pixels>>>>; 3],
     /// Where each colour's pill (its dot and its box) was last drawn, in the
@@ -378,7 +383,7 @@ pub(super) struct State {
     pills: [Rc<Cell<Option<Bounds<Pixels>>>>; 3],
 }
 
-impl State {
+impl AppearancePageState {
     /// Whether `at` is on one of the colours' dots.
     pub(super) fn on_a_dot(&self, at: Point<Pixels>) -> bool {
         self.dots
@@ -387,12 +392,12 @@ impl State {
     }
 
     /// Where `which`'s pill was last drawn.
-    pub(super) fn pill_of(&self, which: Which) -> Option<Bounds<Pixels>> {
+    pub(super) fn pill_of(&self, which: AdjustedColour) -> Option<Bounds<Pixels>> {
         self.pills[which.index()].get()
     }
 
     /// Whether `at` is on `which`'s own pill.
-    pub(super) fn on_its_pill(&self, which: Which, at: Point<Pixels>) -> bool {
+    pub(super) fn on_its_pill(&self, which: AdjustedColour, at: Point<Pixels>) -> bool {
         self.pill_of(which)
             .is_some_and(|bounds| bounds.contains(&at))
     }
@@ -400,12 +405,11 @@ impl State {
 
 // -- the art ----------------------------------------------------------------
 
-/// The art of a picture: the room of a window in `t`, drawn small. A sidebar
+/// The art of a picture: the room of a window in `tokens`, drawn small. A sidebar
 /// strip in `sunk` with two `line` bars, the room in `bg` with a `muted` and
 /// two `line` bars, and a `surface` box with a `line` border and an `accent`
 /// dot.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn room(t: &Tokens) -> Div {
+fn room(tokens: &Tokens) -> Div {
     let bar = |colour: Colour, width: f32| {
         div()
             .h(px(3.))
@@ -418,17 +422,17 @@ fn room(t: &Tokens) -> Div {
         .w(px(ART.0))
         .h(px(ART.1))
         .flex_none()
-        .bg(t.bg)
+        .bg(tokens.bg)
         .child(
             v_flex()
                 .flex_none()
                 .w(px(20.))
                 .h_full()
-                .bg(t.sunk)
+                .bg(tokens.sunk)
                 .p(px(4.))
                 .gap(px(3.))
-                .child(bar(t.line, 12.))
-                .child(bar(t.line, 9.)),
+                .child(bar(tokens.line, 12.))
+                .child(bar(tokens.line, 9.)),
         )
         .child(
             v_flex()
@@ -439,9 +443,9 @@ fn room(t: &Tokens) -> Div {
                 .child(
                     v_flex()
                         .gap(px(4.))
-                        .child(bar(t.muted, 24.))
-                        .child(bar(t.line, 40.))
-                        .child(bar(t.line, 32.)),
+                        .child(bar(tokens.muted, 24.))
+                        .child(bar(tokens.line, 40.))
+                        .child(bar(tokens.line, 32.)),
                 )
                 .child(
                     h_flex()
@@ -450,9 +454,9 @@ fn room(t: &Tokens) -> Div {
                         .items_center()
                         .rounded(px(3.))
                         .border_1()
-                        .border_color(t.line)
-                        .bg(t.surface)
-                        .child(div().size(px(6.)).rounded_full().bg(t.accent)),
+                        .border_color(tokens.line)
+                        .bg(tokens.surface)
+                        .child(div().size(px(6.)).rounded_full().bg(tokens.accent)),
                 ),
         )
 }
@@ -462,7 +466,7 @@ const ART: (f32, f32) = (kit::PICTURE_SIZE.0 - 2., kit::PICTURE_SIZE.1 - 2.);
 
 /// The System picture: the left half of the light room beside the right half
 /// of the dark one.
-fn halves(light: &Tokens, dark: &Tokens) -> Div {
+fn halves(light_tokens: &Tokens, dark_tokens: &Tokens) -> Div {
     let half = ART.0 / 2.;
     h_flex()
         .w(px(ART.0))
@@ -473,7 +477,7 @@ fn halves(light: &Tokens, dark: &Tokens) -> Div {
                 .w(px(half))
                 .h(px(ART.1))
                 .overflow_hidden()
-                .child(room(light)),
+                .child(room(light_tokens)),
         )
         .child(
             div()
@@ -481,11 +485,11 @@ fn halves(light: &Tokens, dark: &Tokens) -> Div {
                 .w(px(half))
                 .h(px(ART.1))
                 .overflow_hidden()
-                .child(room(dark).ml(px(-half))),
+                .child(room(dark_tokens).ml(px(-half))),
         )
 }
 
-impl State {
+impl AppearancePageState {
     /// The accent box was left holding what it showed: `Custom` was chosen
     /// and nothing typed, so the select goes back to the accent in force.
     pub(super) fn custom_left_unchanged(&mut self) -> bool {
@@ -498,37 +502,36 @@ impl State {
 impl SettingsSheet {
     /// The Theme select, made the first time and moved to the look's preset
     /// after, its items redrawn when the mode or the page's `line` changed.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn preset_select(
         &mut self,
-        look: &Look,
-        t: &Tokens,
+        look: &AppearanceLook,
+        tokens: &Tokens,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Entity<SelectState<Presets>> {
-        let items = |t: &Tokens| -> Presets {
+        let items = |tokens: &Tokens| -> Presets {
             ThemePreset::ALL
                 .into_iter()
                 .map(|preset| PresetItem {
                     preset,
-                    swatch: presets::swatch(preset, t.dark),
-                    line: t.line,
+                    swatch: presets::swatch(preset, tokens.dark),
+                    line: tokens.line,
                 })
                 .collect()
         };
         let want = look.preset();
         if let Some((state, _)) = &self.appearance.preset {
             let state = state.clone();
-            if self.appearance.preset_for != Some((t.dark, t.line)) {
-                state.update(cx, |state, cx| state.set_items(items(t), window, cx));
-                self.appearance.preset_for = Some((t.dark, t.line));
+            if self.appearance.preset_for != Some((tokens.dark, tokens.line)) {
+                state.update(cx, |state, cx| state.set_items(items(tokens), window, cx));
+                self.appearance.preset_for = Some((tokens.dark, tokens.line));
             }
             if state.read(cx).selected_value() != Some(&want) {
                 state.update(cx, |state, cx| state.set_selected_value(&want, window, cx));
             }
             return state;
         }
-        let items = items(t);
+        let items = items(tokens);
         let at = items.iter().position(|item| item.preset == want);
         let state = cx.new(|cx| SelectState::new(items, at.map(IndexPath::new), window, cx));
         let subscription = cx.subscribe_in(
@@ -540,36 +543,42 @@ impl SettingsSheet {
                 }
             },
         );
-        self.appearance.preset_for = Some((t.dark, t.line));
+        self.appearance.preset_for = Some((tokens.dark, tokens.line));
         self.appearance.preset = Some((state.clone(), subscription));
         state
     }
 
     /// The Accent select: the preset's accents and `Custom`.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn accent_select(
         &mut self,
-        look: &Look,
-        t: &Tokens,
+        look: &AppearanceLook,
+        tokens: &Tokens,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Entity<SelectState<Accents>> {
-        let items = |preset: ThemePreset, t: &Tokens| -> Accents {
+        let items = |preset: ThemePreset, tokens: &Tokens| -> Accents {
             let mut items: Accents = presets::accents(preset)
                 .iter()
                 .enumerate()
                 .map(|(at, accent)| AccentItem {
                     which: Accented::Named(at),
                     name: accent.name,
-                    dot: Some(if t.dark { accent.dark } else { accent.light }.colour()),
-                    ring: t.line,
+                    dot: Some(
+                        if tokens.dark {
+                            accent.dark
+                        } else {
+                            accent.light
+                        }
+                        .colour(),
+                    ),
+                    ring: tokens.line,
                 })
                 .collect();
             items.push(AccentItem {
                 which: Accented::Custom,
                 name: "Custom",
                 dot: None,
-                ring: t.hint,
+                ring: tokens.hint,
             });
             items
         };
@@ -578,7 +587,7 @@ impl SettingsSheet {
         } else {
             named_accent(look)
         };
-        let key = (look.preset(), t.dark, t.line);
+        let key = (look.preset(), tokens.dark, tokens.line);
         if let Some((state, _)) = &self.appearance.accent {
             let state = state.clone();
             // `set_items` keeps the selected *index*, and the shown title is
@@ -587,7 +596,7 @@ impl SettingsSheet {
             let renewed = self.appearance.accent_for != Some(key);
             if renewed {
                 state.update(cx, |state, cx| {
-                    state.set_items(items(look.preset(), t), window, cx);
+                    state.set_items(items(look.preset(), tokens), window, cx);
                 });
                 self.appearance.accent_for = Some(key);
             }
@@ -596,7 +605,7 @@ impl SettingsSheet {
             }
             return state;
         }
-        let items = items(look.preset(), t);
+        let items = items(look.preset(), tokens);
         let at = items.iter().position(|item| item.which == want);
         let state = cx.new(|cx| SelectState::new(items, at.map(IndexPath::new), window, cx));
         let subscription = cx.subscribe_in(
@@ -625,7 +634,7 @@ impl SettingsSheet {
     /// read the first time.
     fn font_select(
         &mut self,
-        look: &Look,
+        look: &AppearanceLook,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Entity<SelectState<Fonts>> {
@@ -679,7 +688,7 @@ impl SettingsSheet {
     /// the selected item follows the look at every draw.
     fn size_select(
         &mut self,
-        look: &Look,
+        look: &AppearanceLook,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Entity<SelectState<Sizes>> {
@@ -735,15 +744,14 @@ impl SettingsSheet {
     }
 
     #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn appearance_page(
         &mut self,
-        t: &Tokens,
+        tokens: &Tokens,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let look = theme::look(cx).clone();
-        let dark = t.dark;
+        let dark = tokens.dark;
         self.keep_picker(dark, window, cx);
         let drawn = look.drawn(dark);
         let (light_room, dark_room) = (look.tokens(false), look.tokens(true));
@@ -768,7 +776,7 @@ impl SettingsSheet {
                 label,
                 chosen == choice,
                 art,
-                t,
+                tokens,
                 cx.listener(move |settings, _, window, cx| {
                     settings
                         .backend
@@ -786,25 +794,25 @@ impl SettingsSheet {
             "Colour mode",
             h_flex().gap(px(8.)).children(pictures),
             Some(MODE_DESCRIPTION),
-            t,
+            tokens,
         );
 
         // The theme: a preset, and what is done with a look as a whole.
-        let preset = self.preset_select(&look, t, window, cx);
+        let preset = self.preset_select(&look, tokens, window, cx);
         let name = presets::name(look.preset());
         let mut buttons = vec![
             kit::icon_button(
                 "appearance-import",
                 Chrome::Import,
                 "Import a theme from the clipboard",
-                t,
+                tokens,
                 cx.listener(|settings, _, window, cx| settings.import_theme(window, cx)),
             ),
             kit::icon_button(
                 "appearance-copy",
                 Chrome::Copy,
                 "Copy this theme",
-                t,
+                tokens,
                 cx.listener(|settings, _, _, cx| settings.copy_theme(cx)),
             ),
         ];
@@ -813,7 +821,7 @@ impl SettingsSheet {
                 "appearance-reset",
                 Chrome::Revert,
                 format!("Put {name}'s colours back"),
-                t,
+                tokens,
                 cx.listener(|settings, _, window, cx| settings.reset_theme(window, cx)),
             ));
         }
@@ -831,7 +839,7 @@ impl SettingsSheet {
                 )
                 .children(buttons),
             Some(THEME_DESCRIPTION),
-            t,
+            tokens,
         );
 
         let (this, other) = if dark {
@@ -845,61 +853,67 @@ impl SettingsSheet {
                 "Accent, background and foreground are {this} mode's here; {other} mode keeps its own."
             ),
             Tone::Hint,
-            t,
+            tokens,
         );
 
         // The three colours, each a box for the mode on show.
-        let mut colour_box = |which: Which| {
+        let mut colour_box = |which: AdjustedColour| {
             let text = which.shown(&look, dark);
             self.field(which.key(), &text, "#rrggbb", false, window, cx)
         };
-        let accent_box = colour_box(Which::Accent);
-        let background_box = colour_box(Which::Background);
-        let foreground_box = colour_box(Which::Foreground);
-        let shown = |which: Which| match which {
-            Which::Accent => drawn.accent,
-            Which::Background => drawn.background,
-            Which::Foreground => drawn.foreground,
+        let accent_box = colour_box(AdjustedColour::Accent);
+        let background_box = colour_box(AdjustedColour::Background);
+        let foreground_box = colour_box(AdjustedColour::Foreground);
+        let shown = |which: AdjustedColour| match which {
+            AdjustedColour::Accent => drawn.accent,
+            AdjustedColour::Background => drawn.background,
+            AdjustedColour::Foreground => drawn.foreground,
         };
-        let accent = self.accent_select(&look, t, window, cx);
+        let accent = self.accent_select(&look, tokens, window, cx);
         let dots = self.appearance.dots.clone();
         let pills = self.appearance.pills.clone();
-        let mut panels = [Which::Accent, Which::Background, Which::Foreground]
-            .map(|which| self.picker_panel(which, t, window, cx));
-        let mut colour_row =
-            |which: Which, state: &Entity<InputState>, words: &str, leading: Option<AnyElement>| {
-                kit::row(
-                    which.row(),
-                    which.label(),
-                    h_flex()
-                        .gap(px(8.))
-                        .items_center()
-                        .children(leading)
-                        .child(kit::hex_field(
-                            state,
-                            which.label(),
-                            kit::Dot {
-                                id: which.dot(),
-                                label: which.pick(),
-                                colour: shown(which).colour.colour(),
-                                expanded: panels[which.index()].is_some(),
-                                sensed: Rc::clone(&dots[which.index()]),
-                                pill: Rc::clone(&pills[which.index()]),
-                                on_click: Box::new(cx.listener(move |settings, _, window, cx| {
-                                    settings.toggle_picker(which, window, cx);
-                                })),
-                            },
-                            panels[which.index()].take(),
-                            t,
-                            window,
-                            cx,
-                        )),
-                    Some(words),
-                    t,
-                )
-            };
+        let mut panels = [
+            AdjustedColour::Accent,
+            AdjustedColour::Background,
+            AdjustedColour::Foreground,
+        ]
+        .map(|which| self.picker_panel(which, tokens, window, cx));
+        let mut colour_row = |which: AdjustedColour,
+                              state: &Entity<InputState>,
+                              words: &str,
+                              leading: Option<AnyElement>| {
+            kit::row(
+                which.row(),
+                which.label(),
+                h_flex()
+                    .gap(px(8.))
+                    .items_center()
+                    .children(leading)
+                    .child(kit::hex_field(
+                        state,
+                        which.label(),
+                        kit::Dot {
+                            id: which.dot(),
+                            label: which.pick(),
+                            colour: shown(which).colour.colour(),
+                            expanded: panels[which.index()].is_some(),
+                            sensed: Rc::clone(&dots[which.index()]),
+                            pill: Rc::clone(&pills[which.index()]),
+                            on_click: Box::new(cx.listener(move |settings, _, window, cx| {
+                                settings.toggle_picker(which, window, cx);
+                            })),
+                        },
+                        panels[which.index()].take(),
+                        tokens,
+                        window,
+                        cx,
+                    )),
+                Some(words),
+                tokens,
+            )
+        };
         let accent_row = colour_row(
-            Which::Accent,
+            AdjustedColour::Accent,
             &accent_box,
             ACCENT_DESCRIPTION,
             Some(
@@ -911,13 +925,13 @@ impl SettingsSheet {
             ),
         );
         let background_row = colour_row(
-            Which::Background,
+            AdjustedColour::Background,
             &background_box,
             BACKGROUND_DESCRIPTION,
             None,
         );
         let foreground_row = colour_row(
-            Which::Foreground,
+            AdjustedColour::Foreground,
             &foreground_box,
             FOREGROUND_DESCRIPTION,
             None,
@@ -933,7 +947,7 @@ impl SettingsSheet {
                 .search_placeholder("Find a font")
                 .w(px(FONT_WIDTH)),
             Some(FONT_DESCRIPTION),
-            t,
+            tokens,
         );
 
         let size = self.size_select(&look, window, cx);
@@ -945,12 +959,12 @@ impl SettingsSheet {
                 .accessibility_label("Font size")
                 .w(px(SIZE_WIDTH)),
             Some(FONT_SIZE_DESCRIPTION),
-            t,
+            tokens,
         );
 
         let body = vec![
-            kit::heading(VISUAL_STYLE, t).into_any_element(),
-            kit::rows(vec![mode, theme_row], t),
+            kit::heading(VISUAL_STYLE, tokens).into_any_element(),
+            kit::rows(vec![mode, theme_row], tokens),
             note,
             kit::rows(
                 vec![
@@ -960,15 +974,15 @@ impl SettingsSheet {
                     font_row,
                     size_row,
                 ],
-                t,
+                tokens,
             ),
         ];
         kit::page(
             &self.scroll,
             "appearance",
-            Section::Appearance.name(),
+            NavSection::Appearance.name(),
             body,
-            t,
+            tokens,
         )
     }
 
@@ -979,7 +993,7 @@ impl SettingsSheet {
     /// look holds.
     fn set_look(
         &mut self,
-        look: Look,
+        look: AppearanceLook,
         message: Option<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -992,7 +1006,7 @@ impl SettingsSheet {
     /// size): a `Custom` accent being edited stays what the select shows.
     fn keep_look(
         &mut self,
-        look: Look,
+        look: AppearanceLook,
         message: Option<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -1084,7 +1098,7 @@ impl SettingsSheet {
     /// refused in the status line and the box shows the saved colour again.
     pub(super) fn save_colour(
         &mut self,
-        which: Which,
+        which: AdjustedColour,
         text: &str,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -1110,7 +1124,7 @@ impl SettingsSheet {
     /// and saved with its status words.
     pub(super) fn take_colour(
         &mut self,
-        which: Which,
+        which: AdjustedColour,
         dark: bool,
         taken: Option<Hex>,
         window: &mut Window,
@@ -1150,7 +1164,8 @@ impl SettingsSheet {
             return self.say(Tone::Err, "The clipboard holds no text.", cx);
         };
         let current = theme::look(cx).clone();
-        let taken = Look::from_share(&text, &current, |name| theme::font_installed(name, cx));
+        let taken =
+            AppearanceLook::from_share(&text, &current, |name| theme::font_installed(name, cx));
         match taken {
             Ok((look, missing)) => {
                 let mut message = format!("Theme imported: {}.", presets::name(look.preset()));
@@ -1177,7 +1192,12 @@ impl SettingsSheet {
 /// Put `look` in force and hand it to `saver` as `app.appearance`, to be
 /// written by [`Saver::flush`]: what a choice on this page and a text-size key
 /// pressed anywhere in the window both do.
-pub(in crate::views) fn put_in_force(look: Look, saver: &Saver, window: &mut Window, cx: &mut App) {
+pub(in crate::views) fn put_in_force(
+    look: AppearanceLook,
+    saver: &Saver,
+    window: &mut Window,
+    cx: &mut App,
+) {
     let settings = look.settings();
     saver.change(move |cfg| cfg.app.appearance.clone_from(&settings));
     theme::apply(look, Some(window), cx);
@@ -1187,19 +1207,19 @@ pub(in crate::views) fn put_in_force(look: Look, saver: &Saver, window: &mut Win
 /// Put `look` in force in every window without saving it: what a colour being
 /// picked shows while the pointer is still down. The pick is saved when it is
 /// let go ([`SettingsSheet::commit_pick`]).
-pub(in crate::views) fn preview_look(look: Look, window: &mut Window, cx: &mut App) {
+pub(in crate::views) fn preview_look(look: AppearanceLook, window: &mut Window, cx: &mut App) {
     theme::apply(look, Some(window), cx);
     cx.refresh_windows();
 }
 
 /// The look in force after `step`, or `None` when the step goes nowhere (an
 /// end of the range, Reset at the default).
-pub(in crate::views) fn stepped(look: &Look, step: TextStep) -> Option<Look> {
+pub(in crate::views) fn stepped(look: &AppearanceLook, step: TextStep) -> Option<AppearanceLook> {
     Some(look.clone().with_size(step.from(look.size())?))
 }
 
 /// The named accent of the preset the look draws in both modes, or `Custom`.
-fn named_accent(look: &Look) -> Accented {
+fn named_accent(look: &AppearanceLook) -> Accented {
     let own = |dark: bool| presets::palette(look.preset(), dark).accent;
     let held = |dark: bool| look.adjustment(dark).accent.unwrap_or_else(|| own(dark));
     presets::accents(look.preset())
@@ -1215,7 +1235,7 @@ mod tests {
     #[test]
     fn the_preset_accent_is_the_named_one_and_a_typed_one_is_custom() {
         for preset in ThemePreset::ALL {
-            let look = Look::of(preset);
+            let look = AppearanceLook::of(preset);
             assert_eq!(named_accent(&look), Accented::Named(0), "{preset:?}");
             for (at, accent) in presets::accents(preset).iter().enumerate() {
                 assert_eq!(
@@ -1232,14 +1252,14 @@ mod tests {
 
     #[test]
     fn a_box_shows_what_was_given_or_the_presets_own_colour() {
-        let look = Look::of(ThemePreset::TokyoNight);
-        assert_eq!(Which::Accent.shown(&look, true), "#7aa2f7");
-        assert_eq!(Which::Background.shown(&look, true), "#1a1b26");
-        assert_eq!(Which::Foreground.shown(&look, false), "#343b58");
+        let look = AppearanceLook::of(ThemePreset::TokyoNight);
+        assert_eq!(AdjustedColour::Accent.shown(&look, true), "#7aa2f7");
+        assert_eq!(AdjustedColour::Background.shown(&look, true), "#1a1b26");
+        assert_eq!(AdjustedColour::Foreground.shown(&look, false), "#343b58");
         let typed = look.with_accent(true, Some(Hex::read("#3D59A1").unwrap()));
-        assert_eq!(Which::Accent.shown(&typed, true), "#3d59a1");
+        assert_eq!(AdjustedColour::Accent.shown(&typed, true), "#3d59a1");
         assert_eq!(
-            Which::Accent.shown(&typed, false),
+            AdjustedColour::Accent.shown(&typed, false),
             "#2959aa",
             "light keeps its own"
         );

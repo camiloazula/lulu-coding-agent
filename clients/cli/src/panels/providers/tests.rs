@@ -1,4 +1,3 @@
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use super::*;
@@ -108,7 +107,7 @@ impl Setup {
 
     /// A key as the run loop gets it, a key write left for it to run.
     fn press_raw(&mut self, code: KeyCode, modifiers: KeyModifiers) -> PanelAction {
-        SheetOwner::handle_key(
+        SheetOwner::take_key(
             &mut self.sheet,
             KeyEvent::new(code, modifiers),
             &mut self.cfg,
@@ -317,7 +316,7 @@ impl Setup {
     }
 }
 
-// --- A key is bound to the address it was entered for (#281) -----------------
+// --- A key is bound to the address it was entered for -----------------
 
 /// A keyring that answers reads and deletes and refuses every write.
 struct NoWrites(Arc<dyn CredentialStore>);

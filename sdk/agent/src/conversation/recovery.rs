@@ -19,7 +19,7 @@
 use capabilities_core::history::{self, LastTurn, TurnEnding};
 use model::{Message, Part, Role};
 
-use crate::runtime::{IncompleteReason, Recovery};
+use crate::run::{IncompleteReason, Recovery};
 use crate::AgentBundle;
 
 /// How a turn starts from the conversation it continues.
@@ -71,7 +71,7 @@ impl AgentBundle {
         let mut event =
             history::HistoryEvent::new(session_id, run_id, 0, history::HistoryKind::TurnCancelled);
         event.summary = Some("turn cancelled before completion".to_string());
-        event.command = Some(crate::runtime::truncate_job_command(command));
+        event.command = Some(crate::run::truncate_job_command(command));
         event.status = Some(history::JOB_STOPPED.to_string());
         let _ = tokio::task::spawn_blocking(move || {
             if let Err(error) = history::append_event_nofollow(&workspace, &layout, &event) {
@@ -165,9 +165,9 @@ impl AgentBundle {
 
 /// The words that only ask to go on with the unfinished turn, compared after
 /// trimming, lowercasing and dropping trailing punctuation. The first is what
-/// the frontends' resume affordances send ([`crate::ladder::RESUME_MESSAGE`]).
+/// the frontends' resume affordances send ([`crate::input::ladder::RESUME_MESSAGE`]).
 const CONTINUE_WORDS: [&str; 8] = [
-    crate::ladder::RESUME_MESSAGE,
+    crate::input::ladder::RESUME_MESSAGE,
     "go on",
     "keep going",
     "carry on",
@@ -180,7 +180,6 @@ const CONTINUE_WORDS: [&str; 8] = [
 /// Whether a message continues the unfinished turn rather than starting
 /// another: it is empty, or it is only one of [`CONTINUE_WORDS`], and carries
 /// no image. Any other message is a new one, whatever it is about.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn continues(text: &str, images: &[Part]) -> bool {
     if !images.is_empty() {
         return false;
@@ -190,7 +189,7 @@ fn continues(text: &str, images: &[Part]) -> bool {
     }
     let words = text
         .trim()
-        .trim_end_matches(|c: char| c.is_ascii_punctuation() || c.is_whitespace())
+        .trim_end_matches(|ch: char| ch.is_ascii_punctuation() || ch.is_whitespace())
         .to_lowercase();
     CONTINUE_WORDS.contains(&words.as_str())
 }
@@ -222,17 +221,20 @@ fn split_message(message: &Message) -> (String, Vec<Part>) {
     (message.text_content(), images)
 }
 
-/// The report the turn ended on, when its ending has one (the step limit, a
+/// The report the turn ended on, when its ending has one (the iteration limit, a
 /// loop of refused calls): the text its last run saved as the answer, without
 /// the marker that follows it. The view of the next turn leaves the turn's
 /// messages out, so the note carries the report: the user read it, and the
 /// model must too, or it answers "go on" without knowing what was found.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn report_of(history: &[Message], turn: &LastTurn) -> Option<String> {
     let TurnEnding::Incomplete { summary } = &turn.ending else {
         return None;
     };
-    let reason = IncompleteReason::parse(summary.split_once(": ").map_or(summary, |(r, _)| r))?;
+    let reason = IncompleteReason::parse(
+        summary
+            .split_once(": ")
+            .map_or(summary, |(reason_word, _)| reason_word),
+    )?;
     if !reason.has_report() {
         return None;
     }
@@ -251,11 +253,10 @@ fn report_of(history: &[Message], turn: &LastTurn) -> Option<String> {
 }
 
 /// `history` without the messages any of `runs` saved.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn without_runs(history: &[Message], runs: &[String]) -> Vec<Message> {
     history
         .iter()
-        .filter(|message| !run_of(message).is_some_and(|run| runs.iter().any(|r| r == run)))
+        .filter(|message| !run_of(message).is_some_and(|run| runs.iter().any(|kept| kept == run)))
         .cloned()
         .collect()
 }
@@ -356,7 +357,7 @@ fn how_it_ended(ending: &TurnEnding) -> String {
 /// The durable user message of a resumed turn: the user's own words and
 /// images, under the ids the run stamped on the message it sent.
 pub(super) fn own_words(sent: &Message, text: &str, images: Vec<Part>) -> Message {
-    crate::text::user_message("", text, images)
+    crate::present::text::user_message("", text, images)
         .stamped(sent.run_id.as_ref(), sent.conversation_id.as_ref())
 }
 

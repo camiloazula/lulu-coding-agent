@@ -9,7 +9,7 @@ use gpui_kit::{
 };
 
 use crate::icons::Chrome;
-use crate::theme::{space, Slot, TextSize, Tokens, Type as _};
+use crate::theme::{space, TextRole, TextSize, Tokens, Type as _};
 
 /// An icon-only toolbar button, and the icon in it: the size of every
 /// icon-only button of the window (the corner's too,
@@ -22,28 +22,27 @@ const TOOL_ICON: f32 = 16.;
 /// How a button reads: the primary one is `accent`, the dangerous one
 /// colours its words `err`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Look {
+pub(super) enum ButtonLook {
     Plain,
     Primary,
     Danger,
 }
 
 /// A button (§4: 30 px tall, 6 px radius). A disabled one answers no click.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn button(
     id: impl Into<ElementId>,
     label: impl Into<SharedString>,
-    look: Look,
+    look: ButtonLook,
     enabled: bool,
-    t: &Tokens,
+    tokens: &Tokens,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
     let label: SharedString = label.into();
-    let t = *t;
+    let tokens = *tokens;
     let (fill, border, words) = match look {
-        Look::Primary => (t.accent, t.accent, t.bg),
-        Look::Danger => (t.surface, t.line, t.err),
-        Look::Plain => (t.surface, t.line, t.text),
+        ButtonLook::Primary => (tokens.accent, tokens.accent, tokens.bg),
+        ButtonLook::Danger => (tokens.surface, tokens.line, tokens.err),
+        ButtonLook::Plain => (tokens.surface, tokens.line, tokens.text),
     };
     h_flex()
         .id(id)
@@ -51,22 +50,22 @@ pub(super) fn button(
         .aria_label(label.clone())
         .flex_none()
         .items_center()
-        .h(px(space::control(t.size)))
+        .h(px(space::control(tokens.size)))
         .px(px(12.))
         .rounded(px(6.))
         .border_1()
         .border_color(border)
         .bg(fill)
-        .text_color(if enabled { words } else { t.hint })
+        .text_color(if enabled { words } else { tokens.hint })
         .strong()
-        .slot(Slot::Ui, &t)
+        .slot(TextRole::Ui, &tokens)
         .when(enabled, |button| {
             button
                 .cursor_pointer()
                 // The primary button keeps its fill: `raised` is a tint of
                 // white or black and would grey it.
-                .when(look != Look::Primary, |button| {
-                    button.hover(move |button| button.bg(t.raised))
+                .when(look != ButtonLook::Primary, |button| {
+                    button.hover(move |button| button.bg(tokens.raised))
                 })
                 .on_click(on_click)
         })
@@ -76,8 +75,7 @@ pub(super) fn button(
 /// The row of controls between the tabs and what the tab shows, over a `line` rule: what can be done to
 /// what the tab shows, each a button you can see and press. It never says
 /// which key does the same; Help and the palette tell that.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(super) fn toolbar(controls: Vec<gpui_kit::AnyElement>, t: &Tokens) -> impl IntoElement {
+pub(super) fn toolbar(controls: Vec<gpui_kit::AnyElement>, tokens: &Tokens) -> impl IntoElement {
     h_flex()
         .id("pane-toolbar")
         .test_support()
@@ -87,7 +85,7 @@ pub(super) fn toolbar(controls: Vec<gpui_kit::AnyElement>, t: &Tokens) -> impl I
         .px(px(12.))
         .py(px(4.))
         .border_b_1()
-        .border_color(t.line)
+        .border_color(tokens.line)
         .children(controls)
 }
 
@@ -95,17 +93,16 @@ pub(super) fn toolbar(controls: Vec<gpui_kit::AnyElement>, t: &Tokens) -> impl I
 /// accessible label. `on` draws it held (the search field is open); a
 /// disabled one is `hint` and answers no click.
 #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn tool(
     id: &'static str,
     chrome: Chrome,
     label: impl Into<SharedString>,
     enabled: bool,
     on: bool,
-    t: &Tokens,
+    tokens: &Tokens,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> gpui_kit::AnyElement {
-    let (raised, muted, text, hint) = (t.raised, t.muted, t.text, t.hint);
+    let (raised, muted, text, hint) = (tokens.raised, tokens.muted, tokens.text, tokens.hint);
     let label: SharedString = label.into();
     let tip = label.clone();
     div()
@@ -135,26 +132,25 @@ pub(super) fn tool(
 }
 
 /// The toolbar's labelled button: an icon and its words (`← Back to steps`).
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn tool_with_words(
     id: &'static str,
     chrome: Chrome,
     label: &'static str,
-    t: &Tokens,
+    tokens: &Tokens,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> gpui_kit::AnyElement {
-    let (raised, muted, text) = (t.raised, t.muted, t.text);
+    let (raised, muted, text) = (tokens.raised, tokens.muted, tokens.text);
     h_flex()
         .id(id)
         .test_support()
         .aria_label(label)
         .items_center()
         .gap(px(6.))
-        .h(px(space::control(t.size)))
+        .h(px(space::control(tokens.size)))
         .px(px(8.))
         .rounded(px(5.))
         .cursor_pointer()
-        .slot(Slot::Ui, t)
+        .slot(TextRole::Ui, tokens)
         .text_color(muted)
         .hover(move |button| button.bg(raised).text_color(text))
         .on_click(on_click)
@@ -175,13 +171,12 @@ pub(in crate::views) struct Named {
     pub label: &'static str,
 }
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(in crate::views) fn search_box(
     named: Named,
     input: &gpui_kit::Entity<gpui_kit::component::input::InputState>,
     value: String,
     place: Option<String>,
-    t: &Tokens,
+    tokens: &Tokens,
     on_escape: impl Fn(&gpui_kit::component::input::Escape, &mut Window, &mut App) + 'static,
 ) -> gpui_kit::AnyElement {
     let Named {
@@ -196,20 +191,20 @@ pub(in crate::views) fn search_box(
         .aria_value(value)
         .flex_1()
         .min_w_0()
-        .h(px(space::control(t.size)))
+        .h(px(space::control(tokens.size)))
         .px(px(8.))
         .gap(px(6.))
         .items_center()
         .border_1()
-        .border_color(t.line)
+        .border_color(tokens.line)
         .rounded(px(4.))
-        .bg(t.bg)
-        .slot(Slot::Meta, t)
+        .bg(tokens.bg)
+        .slot(TextRole::Meta, tokens)
         .on_mouse_down(gpui_kit::MouseButton::Left, |_, _, cx| {
             cx.stop_propagation();
         })
         .on_action(on_escape)
-        .child(Chrome::Search.painted(t.hint))
+        .child(Chrome::Search.painted(tokens.hint))
         .child(
             div().flex_1().min_w_0().child(
                 gpui_kit::component::input::Input::new(input)
@@ -224,7 +219,7 @@ pub(in crate::views) fn search_box(
                 .test_support()
                 .aria_value(place.clone())
                 .flex_none()
-                .text_color(t.hint)
+                .text_color(tokens.hint)
                 .child(place)
         }))
         .into_any_element()

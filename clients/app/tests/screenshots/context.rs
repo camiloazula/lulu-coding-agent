@@ -26,7 +26,7 @@ use gpui_kit::component::Root;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{px, size, AppContext as _, Entity, HeadlessAppContext, WindowHandle};
 use lulu_app::facts::Facts;
-use lulu_app::sections::Section;
+use lulu_app::nav_sections::NavSection;
 use lulu_app::sessions::SessionRow;
 use lulu_app::settings::Saver;
 use lulu_app::views::settings::{self, kit, SettingsSheet, Show};
@@ -148,7 +148,7 @@ struct Rig {
 
 /// A window with the reference's count in its meter and a link whose agent
 /// end answers as the module says. Settings is not open.
-fn rig(cx: &mut HeadlessAppContext, setup: &Setup) -> (Rig, settings::Backend) {
+fn rig(cx: &mut HeadlessAppContext, setup: &Setup) -> (Rig, settings::SettingsBackend) {
     cx.update(lulu_app::keymap::bind);
     let dir = tempfile::tempdir().unwrap();
     let window = (setup.window > 0).then_some(setup.window);
@@ -156,7 +156,7 @@ fn rig(cx: &mut HeadlessAppContext, setup: &Setup) -> (Rig, settings::Backend) {
     let model = cfg.model.clone().unwrap();
     let (mut backend, saver) = with_registry(&cfg, dir.path());
     let storage = agent::StorageDirs::at(dir.path());
-    let memory = capability_memory::MemoryCapability::in_storage(&storage).handle();
+    let memory = capability_memory::MemoryCapability::in_storage(&storage).session_memory();
     let (op_tx, mut ops) = tokio::sync::mpsc::channel::<AgentOp>(16);
     let seen = Arc::new(Seen::default());
     seen.drop_next_report
@@ -199,7 +199,7 @@ fn rig(cx: &mut HeadlessAppContext, setup: &Setup) -> (Rig, settings::Backend) {
     let handle = cx
         .open_window(size(px(1280.), px(820.)), |window, cx| {
             let workspace = cx.new(|cx| {
-                let mut ws = SessionView::new(
+                let mut session_view = SessionView::new(
                     setup.linked.then_some(link),
                     None,
                     facts,
@@ -207,8 +207,8 @@ fn rig(cx: &mut HeadlessAppContext, setup: &Setup) -> (Rig, settings::Backend) {
                     window,
                     cx,
                 );
-                ws.hold_clock_still();
-                ws.set_sessions(
+                session_view.hold_clock_still();
+                session_view.set_sessions(
                     vec![SessionRow {
                         tree: None,
                         id: "s-1".to_string(),
@@ -220,7 +220,7 @@ fn rig(cx: &mut HeadlessAppContext, setup: &Setup) -> (Rig, settings::Backend) {
                     }],
                     setup.session.then(|| "s-1".to_string()),
                 );
-                ws.apply_events(
+                session_view.apply_events(
                     vec![AgentEvent::ContextUsage {
                         used_tokens: SPLIT.total(),
                         window_tokens: setup.window,
@@ -228,7 +228,7 @@ fn rig(cx: &mut HeadlessAppContext, setup: &Setup) -> (Rig, settings::Backend) {
                     }],
                     cx,
                 );
-                ws
+                session_view
             });
             entity = Some(workspace.clone());
             let shell = lulu_app::views::Shell::over(workspace, window, cx);
@@ -250,8 +250,8 @@ fn rig(cx: &mut HeadlessAppContext, setup: &Setup) -> (Rig, settings::Backend) {
 }
 
 /// Open Settings on the Context page over `rig`'s window.
-fn open(cx: &mut HeadlessAppContext, backend: settings::Backend) -> Entity<SettingsSheet> {
-    cx.update(|cx| settings::open_with(backend, Show::section(Section::Context), cx))
+fn open(cx: &mut HeadlessAppContext, backend: settings::SettingsBackend) -> Entity<SettingsSheet> {
+    cx.update(|cx| settings::open_with(backend, Show::section(NavSection::Context), cx))
         .expect("Settings opens on the window")
 }
 
@@ -321,7 +321,7 @@ fn finds(
             .read(cx)
             .found()
             .into_iter()
-            .filter(|hit| hit.section == Section::Context)
+            .filter(|hit| hit.section == NavSection::Context)
             .map(|hit| hit.row)
             .collect()
     });

@@ -35,7 +35,7 @@ use capabilities_core::{
     is_error_result, CapabilityContext, GuideFiles, Held, ToolGate, ToolIdentity,
 };
 use config::GuideScope;
-use model::Decision;
+use model::ResumeDecision;
 use serde_json::Value;
 
 use crate::guides::{
@@ -104,7 +104,7 @@ pub(crate) fn gate(
     }
     if matches!(
         ctx.call.decision,
-        Some(Decision::Approve | Decision::ApproveWith { .. })
+        Some(ResumeDecision::Approve | ResumeDecision::ApproveWith { .. })
     ) {
         return ToolGate::Proceed;
     }

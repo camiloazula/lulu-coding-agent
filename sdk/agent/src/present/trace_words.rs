@@ -169,7 +169,6 @@ pub const INITIAL_PROMPT: &str = "Initial system prompt";
 /// prompt updated`, `Tools updated`, `Context updated` (the blocks added to
 /// the system prompt), or a combination, `System prompt and tools updated`.
 #[must_use]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn prompt_updated(system: bool, tools: bool, context: bool) -> String {
     let parts: Vec<&str> = [
         (system, "system prompt"),
@@ -187,7 +186,7 @@ pub fn prompt_updated(system: bool, tools: bool, context: bool) -> String {
     let mut chars = joined.chars();
     let head: String = chars
         .next()
-        .map(|c| c.to_uppercase().collect())
+        .map(|first_char| first_char.to_uppercase().collect())
         .unwrap_or_default();
     format!("{head}{} updated", chars.as_str())
 }
@@ -225,16 +224,16 @@ pub fn reasoning_words(reasoning: Option<&model::Reasoning>) -> String {
         Some(model::Reasoning::Off) => "off".to_string(),
         Some(model::Reasoning::Effort(level)) => level.clone(),
         Some(model::Reasoning::Capped {
-            tokens: cap,
+            tokens: limit,
             effort,
         }) => {
-            let cap = format!(
+            let limit_words = format!(
                 "up to {} tokens",
-                tokens(u64::try_from(*cap).unwrap_or(u64::MAX))
+                tokens(u64::try_from(*limit).unwrap_or(u64::MAX))
             );
             match effort {
-                Some(level) => format!("{cap}{FACT_SEPARATOR}{level}"),
-                None => cap,
+                Some(level) => format!("{limit_words}{FACT_SEPARATOR}{level}"),
+                None => limit_words,
             }
         }
     }

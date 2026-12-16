@@ -1,10 +1,8 @@
 //! What the detail view shows of each kind of step, and how it is searched.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use serde_json::{json, Value};
 
 use super::*;
-use crate::field::Edit;
+use crate::input::field::FieldEdit;
 use crate::turn::job::JobLink;
 use crate::turn::steps::LOCAL_RUN;
 
@@ -25,9 +23,12 @@ fn texts(content: &Content) -> Vec<String> {
     content.lines().into_iter().map(|row| row.text).collect()
 }
 
-fn pieces(content: Content) -> Vec<(String, Tone)> {
+fn pieces(content: Content) -> Vec<(String, PieceTone)> {
     match content {
-        Content::Pieces(pieces) => pieces.into_iter().map(|p| (p.text, p.tone)).collect(),
+        Content::Pieces(pieces) => pieces
+            .into_iter()
+            .map(|piece| (piece.text, piece.tone))
+            .collect(),
         other => panic!("not pieces: {other:?}"),
     }
 }
@@ -145,11 +146,11 @@ fn a_run_shows_its_whole_command_and_output() {
     assert_eq!(
         found,
         [
-            ("$ cargo test\n  --workspace".to_string(), Tone::Strong),
-            (String::new(), Tone::Text),
-            ("the command failed".to_string(), Tone::Err),
-            (String::new(), Tone::Text),
-            (output, Tone::Text),
+            ("$ cargo test\n  --workspace".to_string(), PieceTone::Strong),
+            (String::new(), PieceTone::Text),
+            ("the command failed".to_string(), PieceTone::Err),
+            (String::new(), PieceTone::Text),
+            (output, PieceTone::Text),
         ]
     );
 }
@@ -171,9 +172,9 @@ fn a_read_shows_its_excerpt_and_other_tools_their_data() {
     assert_eq!(
         pieces(content(&read)),
         [
-            ("Read 2 lines".to_string(), Tone::Muted),
-            (String::new(), Tone::Text),
-            ("1: a\n2: b".to_string(), Tone::Text),
+            ("Read 2 lines".to_string(), PieceTone::Muted),
+            (String::new(), PieceTone::Text),
+            ("1: a\n2: b".to_string(), PieceTone::Text),
         ]
     );
     let search = tool(
@@ -224,7 +225,7 @@ fn a_read_shows_its_excerpt_and_other_tools_their_data() {
     let plain = tool("mcp_x", Value::Null, ToolStatus::Done, Value::Null);
     assert_eq!(
         pieces(content(&plain)),
-        [("No output".to_string(), Tone::Hint)]
+        [("No output".to_string(), PieceTone::Hint)]
     );
 }
 
@@ -244,9 +245,9 @@ fn a_running_run_shows_its_command_and_no_output_yet() {
     assert_eq!(
         pieces(content(&running)),
         [
-            ("$ sleep 9".to_string(), Tone::Strong),
-            (String::new(), Tone::Text),
-            ("No output yet".to_string(), Tone::Hint),
+            ("$ sleep 9".to_string(), PieceTone::Strong),
+            (String::new(), PieceTone::Text),
+            ("No output yet".to_string(), PieceTone::Hint),
         ]
     );
 }
@@ -274,14 +275,14 @@ fn a_running_wait_shows_its_jobs_command_and_the_lines_it_streams() {
         elapsed_ms: None,
     };
     let head = [
-        ("$ just verify".to_string(), Tone::Strong),
-        (String::new(), Tone::Text),
+        ("$ just verify".to_string(), PieceTone::Strong),
+        (String::new(), PieceTone::Text),
     ];
     assert_eq!(
         pieces(content_in(&waiting(""), Some(&job))),
         [
             head.as_slice(),
-            &[("No output yet".to_string(), Tone::Hint)]
+            &[("No output yet".to_string(), PieceTone::Hint)]
         ]
         .concat()
     );
@@ -289,14 +290,14 @@ fn a_running_wait_shows_its_jobs_command_and_the_lines_it_streams() {
         pieces(content_in(&waiting("compiling\nlinking\n"), Some(&job))),
         [
             head.as_slice(),
-            &[("compiling\nlinking".to_string(), Tone::Text)]
+            &[("compiling\nlinking".to_string(), PieceTone::Text)]
         ]
         .concat()
     );
     // No link: the page is what it was.
     assert_eq!(
         pieces(content(&waiting(""))),
-        [("No output yet".to_string(), Tone::Hint)]
+        [("No output yet".to_string(), PieceTone::Hint)]
     );
 }
 
@@ -318,11 +319,11 @@ fn a_settled_wait_and_stop_open_on_the_command_then_what_they_returned() {
         assert_eq!(
             pieces(content_in(&step, Some(&job))),
             [
-                ("$ npm start\n  --port 80".to_string(), Tone::Strong),
-                (String::new(), Tone::Text),
-                ("stopped job 1 after 9s".to_string(), Tone::Muted),
-                (String::new(), Tone::Text),
-                ("listening".to_string(), Tone::Text),
+                ("$ npm start\n  --port 80".to_string(), PieceTone::Strong),
+                (String::new(), PieceTone::Text),
+                ("stopped job 1 after 9s".to_string(), PieceTone::Muted),
+                (String::new(), PieceTone::Text),
+                ("listening".to_string(), PieceTone::Text),
             ],
             "{name}"
         );
@@ -354,9 +355,9 @@ fn the_users_own_command_shows_what_it_printed() {
     assert_eq!(
         pieces(content(&local)),
         [
-            ("$ ls".to_string(), Tone::Strong),
-            (String::new(), Tone::Text),
-            ("a.rs\nb.rs".to_string(), Tone::Text),
+            ("$ ls".to_string(), PieceTone::Strong),
+            (String::new(), PieceTone::Text),
+            ("a.rs\nb.rs".to_string(), PieceTone::Text),
         ]
     );
 }
@@ -381,7 +382,7 @@ fn an_edit_and_a_new_file_show_their_whole_diff() {
     assert_eq!(rows[0].text, "− line 1");
     assert_eq!(rows[20].text, "+ new 1");
     assert_eq!(rows[42].text, "  line 23");
-    assert!(rows.iter().all(|row| row.tone == Tone::Text));
+    assert!(rows.iter().all(|row| row.tone == PieceTone::Text));
 
     let created = tool(
         "write",
@@ -406,7 +407,7 @@ fn an_edit_and_a_new_file_show_their_whole_diff() {
     );
     assert_eq!(
         pieces(content(&failed)),
-        [("no match".to_string(), Tone::Err)]
+        [("no match".to_string(), PieceTone::Err)]
     );
 }
 
@@ -416,7 +417,7 @@ fn a_diff_hunk_header_is_a_hint_row() {
     let before = numbered(40);
     let after = before.replace("line 30\n", "line THIRTY\n");
     let rows = content(&edit(&before, &after)).lines();
-    assert_eq!(rows[0].tone, Tone::Hint);
+    assert_eq!(rows[0].tone, PieceTone::Hint);
     assert!(rows[0].text.starts_with("⋯ "), "{rows:#?}");
     assert_eq!(rows[1].text, "  line 27");
 }
@@ -433,7 +434,7 @@ fn a_thought_and_a_draft_show_their_words() {
     assert!(matches!(&found, Content::Markdown(text) if text == "First **this**.\n\nThen that."));
     assert_eq!(found.plain(), "First **this**.\n\nThen that.");
     assert_eq!(texts(&found), ["First **this**.", "", "Then that."]);
-    assert!(found.lines().iter().all(|row| row.tone == Tone::Muted));
+    assert!(found.lines().iter().all(|row| row.tone == PieceTone::Muted));
 
     let draft = Block::RejectedDraft {
         text: "All in src.".to_string(),
@@ -450,7 +451,12 @@ fn a_thought_and_a_draft_show_their_words() {
     let rows = found.lines();
     assert_eq!(
         rows.iter().map(|row| row.tone).collect::<Vec<_>>(),
-        [Tone::Muted, Tone::Muted, Tone::Text, Tone::Text]
+        [
+            PieceTone::Muted,
+            PieceTone::Muted,
+            PieceTone::Text,
+            PieceTone::Text
+        ]
     );
 }
 
@@ -481,7 +487,7 @@ fn the_copy_is_the_content_as_plain_text() {
         },
         Content::Pieces(vec![Piece {
             text: "a\n".to_string(),
-            tone: Tone::Text,
+            tone: PieceTone::Text,
         }]),
     ] {
         let joined = found
@@ -515,10 +521,10 @@ fn occurrences_ignore_case_and_come_in_reading_order() {
 fn the_search_field_edits_and_steps() {
     let mut search = Search::default();
     for ch in "ab".chars() {
-        search.query.apply(Edit::Insert(ch));
+        search.query.apply(FieldEdit::Insert(ch));
     }
     assert_eq!(search.query, "ab");
-    search.query.apply(Edit::Backspace);
+    search.query.apply(FieldEdit::Backspace);
     assert_eq!(search.query, "a");
     assert_eq!(search.place(3), "1 of 3");
 
@@ -536,7 +542,7 @@ fn the_search_field_edits_and_steps() {
     assert_eq!(search, Search::default());
     assert_eq!(search.place(5), "", "an empty query says nothing");
 
-    search.query.apply(Edit::Insert('z'));
+    search.query.apply(FieldEdit::Insert('z'));
     assert_eq!(search.place(0), "no matches");
 }
 
@@ -580,14 +586,14 @@ fn a_running_run_shows_the_lines_it_has_printed() {
     assert_eq!(
         pieces(content(&running)),
         [
-            ("$ make".to_string(), Tone::Strong),
-            (String::new(), Tone::Text),
-            ("compiling a\ncompiling b".to_string(), Tone::Text),
+            ("$ make".to_string(), PieceTone::Strong),
+            (String::new(), PieceTone::Text),
+            ("compiling a\ncompiling b".to_string(), PieceTone::Text),
         ]
     );
     // A run that has printed nothing keeps its hint.
     if let Block::ToolCall { progress, .. } = &mut running {
         progress.text.clear();
     }
-    assert_eq!(pieces(content(&running))[2].1, Tone::Hint);
+    assert_eq!(pieces(content(&running))[2].1, PieceTone::Hint);
 }

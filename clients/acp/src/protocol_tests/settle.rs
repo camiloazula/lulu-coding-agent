@@ -62,10 +62,10 @@ async fn a_stop_settles_the_call_still_running() {
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
-            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            let session_id = initialize_and_open(&cx, &harness.dir.0).await?;
             let response = cx
                 .send_request(PromptRequest::new(
-                    sid,
+                    session_id,
                     vec![ContentBlock::Text(TextContent::new("stop while it runs"))],
                 ))
                 .block_task()
@@ -113,9 +113,9 @@ async fn prompted(prompt: &'static str, turn: Turn, decision: &'static str) -> H
         decision,
         Some("openai:alpha"),
         async move |cx, harness| {
-            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            let session_id = initialize_and_open(&cx, &harness.dir.0).await?;
             cx.send_request(PromptRequest::new(
-                sid,
+                session_id,
                 vec![ContentBlock::Text(TextContent::new(prompt))],
             ))
             .block_task()
@@ -226,7 +226,8 @@ async fn a_turn_that_ends_settles_the_call_that_lost_its_end() {
         let after = if incomplete {
             // The problem the turn ends on.
             let ending = lost_end_ending();
-            let problem = agent::present::Problem::incomplete(&ending).text(&ending.detail(), true);
+            let problem =
+                agent::present::TurnProblem::incomplete(&ending).text(&ending.detail(), true);
             client.updates.iter().position(|update| match update {
                 SessionUpdate::AgentMessageChunk(chunk) => {
                     matches!(&chunk.content, ContentBlock::Text(text) if text.text == problem)
@@ -262,10 +263,10 @@ async fn a_gone_agent_settles_the_call_still_running() {
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
-            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            let session_id = initialize_and_open(&cx, &harness.dir.0).await?;
             let _ = cx
                 .send_request(PromptRequest::new(
-                    sid,
+                    session_id,
                     vec![ContentBlock::Text(TextContent::new(
                         "stop the agent mid call",
                     ))],

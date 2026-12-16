@@ -84,7 +84,7 @@ pub(super) fn env_in(home: &Path) -> Env {
     ));
     let fleet = Fleet::new(
         Arc::clone(&memory),
-        capability_mcp::register(),
+        capability_mcp::McpCapability::shared(),
         Arc::clone(&saver),
         agent::StorageDirs::at(home),
         home,
@@ -92,7 +92,7 @@ pub(super) fn env_in(home: &Path) -> Env {
     Env {
         fleet,
         bridge: Bridge::new().unwrap(),
-        memory: memory.handle(),
+        memory: memory.session_memory(),
         saver,
         state_path: Some(home.join(crate::window_state::FILE)),
     }
@@ -130,14 +130,15 @@ pub(super) fn window_with(
             }
             for (at, id) in open {
                 let folder = folders[*at].clone();
-                let ws = cx.new(|cx| {
-                    let mut ws = SessionView::new(None, None, facts(), folder.clone(), window, cx);
-                    ws.hold_clock_still();
-                    ws.set_sessions(Vec::new(), id.map(str::to_string));
-                    ws
+                let session_view = cx.new(|cx| {
+                    let mut session_view =
+                        SessionView::new(None, None, facts(), folder.clone(), window, cx);
+                    session_view.hold_clock_still();
+                    session_view.set_sessions(Vec::new(), id.map(str::to_string));
+                    session_view
                 });
-                shell.adopt(ws.clone(), folder, window, cx);
-                sessions.push(ws);
+                shell.adopt(session_view.clone(), folder, window, cx);
+                sessions.push(session_view);
             }
             shell
         });
@@ -206,7 +207,9 @@ impl Opened {
     /// Which of [`Self::sessions`] is in front.
     pub(super) fn front(&self, cx: &mut TestAppContext) -> Option<usize> {
         let front = self.read(cx, |shell, _| shell.sessions.front().cloned())?;
-        self.sessions.iter().position(|ws| *ws == front)
+        self.sessions
+            .iter()
+            .position(|session_view| *session_view == front)
     }
 
     /// Which of [`Self::sessions`] are open, in the window's order.
@@ -216,11 +219,11 @@ impl Opened {
                 .sessions
                 .open
                 .iter()
-                .map(|slot| slot.ws.clone())
+                .map(|slot| slot.session_view.clone())
                 .collect()
         });
         open.iter()
-            .filter_map(|ws| self.sessions.iter().position(|known| known == ws))
+            .filter_map(|session_view| self.sessions.iter().position(|known| known == session_view))
             .collect()
     }
 }

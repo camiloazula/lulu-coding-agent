@@ -3,7 +3,8 @@
 use std::time::Instant;
 
 use super::{
-    ms, steps, Cell, EdgeKind, Lane, NodeId, NodeKind, NodeStatus, TraceEdge, TraceNode, FAN_MAX,
+    ms, steps, EdgeKind, Lane, NodeCell, NodeId, NodeKind, NodeStatus, TraceEdge, TraceNode,
+    FAN_MAX,
 };
 use crate::present;
 
@@ -39,7 +40,7 @@ pub(super) struct Layout {
     /// When each row was first under way, from the turn's start: never
     /// before the row above it.
     pub(super) rows: Vec<u64>,
-    prev: Prev,
+    previous: Prev,
 }
 
 impl Layout {
@@ -48,7 +49,7 @@ impl Layout {
             nodes: Vec::new(),
             edges: Vec::new(),
             rows: Vec::new(),
-            prev: Prev::None,
+            previous: Prev::None,
         }
     }
 
@@ -59,12 +60,12 @@ impl Layout {
     /// `node` alone on the spine, in a row of its own, joined to the row
     /// before.
     pub(super) fn spine(&mut self, mut node: TraceNode) {
-        node.cell = Cell {
+        node.cell = NodeCell {
             row: self.rows.len(),
             lane: Lane::Spine,
         };
         let id = node.id;
-        match std::mem::replace(&mut self.prev, Prev::Spine(id)) {
+        match std::mem::replace(&mut self.previous, Prev::Spine(id)) {
             Prev::None => {}
             Prev::Spine(from) => self.edge(from, id, EdgeKind::Next),
             Prev::Fan(from) => {
@@ -111,7 +112,7 @@ impl Layout {
                 elapsed_ms: ended - began,
                 status: fold_status(&calls),
                 request: calls[0].request,
-                cell: Cell {
+                cell: NodeCell {
                     row,
                     lane: Lane::Spine,
                 },
@@ -120,7 +121,7 @@ impl Layout {
             };
             for (at, call) in calls.iter_mut().enumerate() {
                 call.inside = Some(fold);
-                call.cell = Cell {
+                call.cell = NodeCell {
                     row,
                     lane: Lane::Fan { at, of },
                 };
@@ -129,7 +130,7 @@ impl Layout {
             vec![fold]
         } else {
             for (at, call) in calls.iter_mut().enumerate() {
-                call.cell = Cell {
+                call.cell = NodeCell {
                     row,
                     lane: if of == 1 {
                         Lane::Spine
@@ -140,12 +141,12 @@ impl Layout {
             }
             calls.iter().map(|call| call.id).collect()
         };
-        if let Prev::Spine(from) = self.prev {
+        if let Prev::Spine(from) = self.previous {
             for to in &shown {
                 self.edge(from, *to, EdgeKind::Call);
             }
         }
-        self.prev = Prev::Fan(shown);
+        self.previous = Prev::Fan(shown);
         self.open_row(opened_ms);
         self.nodes.extend(calls);
     }
@@ -166,7 +167,7 @@ impl Layout {
     /// `node` on the spine in a row of its own, joined to nothing: what
     /// happened before the turn's first message, or after its end.
     pub(super) fn loose(&mut self, mut node: TraceNode) {
-        node.cell = Cell {
+        node.cell = NodeCell {
             row: self.rows.len(),
             lane: Lane::Spine,
         };
@@ -180,7 +181,7 @@ impl Layout {
 fn common_noun(calls: &[TraceNode]) -> Option<(&'static str, &'static str)> {
     let verb = |node: &TraceNode| match &node.kind {
         NodeKind::Tool(facts) => match facts.family {
-            present::Step::Call(Some(identity)) => {
+            present::StepSource::Call(Some(identity)) => {
                 steps::Verb::of(identity.as_str()).and_then(steps::Verb::fold_noun)
             }
             _ => None,

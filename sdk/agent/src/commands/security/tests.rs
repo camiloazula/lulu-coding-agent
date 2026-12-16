@@ -73,7 +73,7 @@ fn the_mode_group_has_a_choice_for_each_mode_and_marks_the_one_in_force() {
         let chosen: Vec<&str> = group
             .rows
             .iter()
-            .filter(|row| row.kind == Kind::Choice { chosen: true })
+            .filter(|row| row.kind == SecurityRowKind::Choice { chosen: true })
             .map(|row| row.id.as_str())
             .collect();
         assert_eq!(chosen, [format!("{MODE_ROW}{}", mode.as_str())]);
@@ -90,7 +90,7 @@ fn the_guards_say_what_the_mode_does_and_seven_rules_deny_in_bypass() {
         assert_eq!(group.note.as_deref(), Some(GUARDS_NOTE));
         for name in ["shell", "file", "secrets", "url"] {
             let row = page.row(&format!("guard:{name}")).unwrap();
-            let Kind::Fact(value) = &row.kind else {
+            let SecurityRowKind::Fact(value) = &row.kind else {
                 panic!("{row:?}");
             };
             let expected = if mode == Mode::Bypass {
@@ -105,7 +105,7 @@ fn the_guards_say_what_the_mode_does_and_seven_rules_deny_in_bypass() {
             assert!(value.starts_with(expected), "{mode:?} {name}: {value}");
         }
         let denied = page.row("guard:denied").unwrap();
-        let Kind::Fact(names) = &denied.kind else {
+        let SecurityRowKind::Fact(names) = &denied.kind else {
             panic!("{denied:?}");
         };
         assert_eq!(names.split(", ").count(), 7, "{names}");
@@ -127,7 +127,10 @@ fn the_protected_places_are_listed_once_each() {
     assert_eq!(labels.len(), 2);
     assert!(group.rows.iter().any(|row| row.label.contains(".lulu")));
     for row in &group.rows {
-        assert_eq!(row.kind, Kind::Fact("lulu's settings".to_string()));
+        assert_eq!(
+            row.kind,
+            SecurityRowKind::Fact("lulu's settings".to_string())
+        );
     }
 }
 
@@ -228,10 +231,13 @@ fn the_key_rows_are_the_words_status_uses() {
     cfg.set_keyring_unavailable(true);
     let page = page_for(&cfg, None, Mode::Auto, &[]);
     let keyring = page.row("fact:keyring").unwrap();
-    assert_eq!(keyring.kind, Kind::Fact(keyring_label(&cfg).to_string()));
+    assert_eq!(
+        keyring.kind,
+        SecurityRowKind::Fact(keyring_label(&cfg).to_string())
+    );
     assert_eq!(keyring.label, "Keyring");
     let service = page.row("fact:keyring-service").unwrap();
-    assert_eq!(service.kind, Kind::Fact("lulu-test".to_string()));
+    assert_eq!(service.kind, SecurityRowKind::Fact("lulu-test".to_string()));
     assert_eq!(service.label, "Keyring service");
 }
 
@@ -240,7 +246,7 @@ fn the_key_rows_are_the_words_status_uses() {
 #[test]
 fn the_keys_group_offers_each_store_and_marks_the_saved_one() {
     let mut cfg = Config::default();
-    let ids = |page: &Page| -> Vec<(String, Kind)> {
+    let ids = |page: &Page| -> Vec<(String, SecurityRowKind)> {
         page.group(KEYS_GROUP)
             .unwrap()
             .rows
@@ -253,8 +259,14 @@ fn the_keys_group_offers_each_store_and_marks_the_saved_one() {
     assert_eq!(
         ids(&page),
         [
-            ("keys:keyring".to_string(), Kind::Choice { chosen: true }),
-            ("keys:env".to_string(), Kind::Choice { chosen: false }),
+            (
+                "keys:keyring".to_string(),
+                SecurityRowKind::Choice { chosen: true }
+            ),
+            (
+                "keys:env".to_string(),
+                SecurityRowKind::Choice { chosen: false }
+            ),
         ]
     );
     assert!(page.row("fact:keys-in-force").is_none());
@@ -264,8 +276,14 @@ fn the_keys_group_offers_each_store_and_marks_the_saved_one() {
     assert_eq!(
         ids(&page),
         [
-            ("keys:keyring".to_string(), Kind::Choice { chosen: false }),
-            ("keys:env".to_string(), Kind::Choice { chosen: true }),
+            (
+                "keys:keyring".to_string(),
+                SecurityRowKind::Choice { chosen: false }
+            ),
+            (
+                "keys:env".to_string(),
+                SecurityRowKind::Choice { chosen: true }
+            ),
         ]
     );
     // Nothing has stamped what this process does: no claim about it.
@@ -283,7 +301,7 @@ fn the_page_shows_what_is_in_force_when_it_differs_from_the_saved_value() {
         let page = page_for(&cfg, None, Mode::Auto, &[]);
         page.row("fact:keys-in-force").map(|row| row.kind.clone())
     };
-    let words = |now| Some(Kind::Fact(in_force_words(now).to_string()));
+    let words = |now| Some(SecurityRowKind::Fact(in_force_words(now).to_string()));
     let env_now = KeysInForce::Env { by_variable: false };
     // The setting is what runs.
     assert_eq!(in_force(KeyStore::Keyring, KeysInForce::Keyring), None);
@@ -325,7 +343,7 @@ fn keys_keyring_and_env_are_the_forms_that_save_the_store() {
         ("  KEYS   Env ", KeyStore::Env),
     ] {
         match parse(arg) {
-            Ask::SetKeyStore { store: got, said } => {
+            SecurityAsk::SetKeyStore { store: got, said } => {
                 assert_eq!(got, store, "{arg}");
                 assert!(said.contains("next start"), "{said}");
             }
@@ -333,7 +351,7 @@ fn keys_keyring_and_env_are_the_forms_that_save_the_store() {
         }
     }
     for bad in ["keys", "keys memory", "keys env now", "env", "keyring"] {
-        assert_eq!(parse(bad), Ask::Error(USAGE.to_string()), "{bad}");
+        assert_eq!(parse(bad), SecurityAsk::Error(USAGE.to_string()), "{bad}");
     }
     let mut cfg = Config::default();
     apply_key_store(&mut cfg, KeyStore::Env);
@@ -354,9 +372,9 @@ fn a_fact_carries_no_terminal_control() {
 
 #[test]
 fn the_bare_command_opens_the_page() {
-    assert_eq!(parse(""), Ask::Open);
-    assert_eq!(parse("  "), Ask::Open);
-    assert_eq!(parse("on"), Ask::Error(USAGE.to_string()));
+    assert_eq!(parse(""), SecurityAsk::Open);
+    assert_eq!(parse("  "), SecurityAsk::Open);
+    assert_eq!(parse("on"), SecurityAsk::Error(USAGE.to_string()));
 }
 
 #[test]
@@ -405,7 +423,7 @@ fn launcher_refusal() -> Refusal {
 }
 
 #[cfg(all(unix, not(lulu_no_sandbox)))]
-fn group_for(refusal: Option<&Refusal>) -> Group {
+fn group_for(refusal: Option<&Refusal>) -> SecurityGroup {
     let permission = facts(Mode::Auto);
     let registry = registry();
     let cfg = Config::default();
@@ -422,7 +440,7 @@ fn group_for(refusal: Option<&Refusal>) -> Group {
 #[cfg(all(unix, not(lulu_no_sandbox)))]
 mod with_a_sandbox {
     use super::*;
-    use crate::capability_rows::{setting_id, setting_of};
+    use crate::settings::capability_rows::{setting_id, setting_of};
     use capabilities_core::sandbox::{NETWORK, PROCESSES, SANDBOX, SECRETS, WRITABLE};
 
     #[test]
@@ -446,7 +464,7 @@ mod with_a_sandbox {
         assert_eq!(group.rows[0].label, "Sandbox");
         assert_eq!(
             group.rows[0].kind,
-            Kind::Setting(SettingFieldKind::Boolean { on: true })
+            SecurityRowKind::Setting(SettingFieldKind::Boolean { on: true })
         );
         // The foreground budget is io's own row on Capabilities.
         assert!(!ids.iter().any(|id| id.ends_with(keys::FOREGROUND_SECS)));
@@ -469,7 +487,7 @@ mod with_a_sandbox {
         let first = &group.rows[0];
         assert_eq!(first.id, BLOCKED_ROW);
         assert_eq!(first.label, "Commands cannot run");
-        assert_eq!(first.kind, Kind::Fact(refusal.why.clone()));
+        assert_eq!(first.kind, SecurityRowKind::Fact(refusal.why.clone()));
         assert_eq!(Some(first.description.as_str()), refusal.fix.as_deref());
         // The five settings follow, unchanged.
         assert_eq!(group.rows.len(), group_for(None).rows.len() + 1);
@@ -504,7 +522,7 @@ mod with_a_sandbox {
         let network = page.row("set:io-local/sandbox_network").unwrap();
         assert_eq!(
             network.kind,
-            Kind::Setting(SettingFieldKind::Boolean { on: false })
+            SecurityRowKind::Setting(SettingFieldKind::Boolean { on: false })
         );
         assert!(group.note.as_deref().unwrap().contains("network off"));
     }
@@ -562,7 +580,7 @@ mod with_a_sandbox {
         assert!(network.dormant);
         assert_eq!(
             network.kind,
-            Kind::Setting(SettingFieldKind::Boolean { on: false })
+            SecurityRowKind::Setting(SettingFieldKind::Boolean { on: false })
         );
         crate::commands::sandbox::apply(&mut cfg, SANDBOX, true);
         let page = page_for(&cfg, Some(&registry()), Mode::Auto, &[]);
@@ -570,7 +588,7 @@ mod with_a_sandbox {
         assert!(!network.dormant);
         assert_eq!(
             network.kind,
-            Kind::Setting(SettingFieldKind::Boolean { on: false })
+            SecurityRowKind::Setting(SettingFieldKind::Boolean { on: false })
         );
         assert_eq!(page.group(SANDBOX_GROUP).unwrap().footnote, None);
     }
@@ -603,7 +621,7 @@ mod with_a_sandbox {
         );
         let page = page_for(&cfg, Some(&registry()), Mode::Auto, &[]);
         let skips = page.row("fact:sandbox-skips").unwrap();
-        let Kind::Fact(why) = &skips.kind else {
+        let SecurityRowKind::Fact(why) = &skips.kind else {
             panic!("{skips:?}");
         };
         assert!(why.contains("not an absolute path"), "{why}");

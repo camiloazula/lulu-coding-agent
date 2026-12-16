@@ -1,5 +1,4 @@
 //! The rail's tests: its sizes, the dots and their window, the pointer and the caption.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 
 /// A table of the pointer's steps on a rail not drawn, and what changed.
@@ -18,11 +17,14 @@ fn the_pointer_on_the_rail_changes_it_once() {
     assert!(!rail.is_scrubbing());
 }
 
-fn m() -> Metrics {
-    Metrics::at(TextSize::DEFAULT)
+fn default_metrics() -> RailMetrics {
+    RailMetrics::at(TextSize::DEFAULT)
 }
 
-const AREA: View = View { w: 900., h: 600. };
+const AREA: Viewport = Viewport {
+    width: 900.,
+    height: 600.,
+};
 
 /// At the default size: every dot is 6 px, 12 px apart with an 8 px
 /// floor; every size grows with the text, and the floor always clears
@@ -30,21 +32,27 @@ const AREA: View = View { w: 900., h: 600. };
 /// old ticks took, at every size.
 #[test]
 fn the_sizes_follow_the_text() {
-    let m = m();
-    assert_eq!((m.dot, m.pitch, m.floor), (6., 12., 8.));
-    assert_eq!(m.gutter(), 66., "the transcript's right margin");
-    assert_eq!(m.room(), 76., "the plane's room");
-    assert_eq!(m.ground_w(), 48.);
-    assert_eq!(m.caption_w, 274.);
-    assert!(Metrics::at(TextSize::MAX).gutter() > m.gutter());
-    let (small, large) = (Metrics::at(TextSize::MIN), Metrics::at(TextSize::MAX));
-    assert!(small.dot <= m.dot && m.dot <= large.dot);
-    assert!(small.pitch <= m.pitch && m.pitch < large.pitch);
-    assert!(small.caption_w < m.caption_w && m.caption_w < large.caption_w);
-    for m in [small, m, large] {
-        assert!(m.dot < m.floor && m.floor <= m.pitch, "{m:?}: no overlap");
+    let metrics = default_metrics();
+    assert_eq!((metrics.dot, metrics.pitch, metrics.floor), (6., 12., 8.));
+    assert_eq!(metrics.gutter(), 66., "the transcript's right margin");
+    assert_eq!(metrics.room(), 76., "the plane's room");
+    assert_eq!(metrics.ground_w(), 48.);
+    assert_eq!(metrics.caption_w, 274.);
+    assert!(RailMetrics::at(TextSize::MAX).gutter() > metrics.gutter());
+    let (small, large) = (
+        RailMetrics::at(TextSize::MIN),
+        RailMetrics::at(TextSize::MAX),
+    );
+    assert!(small.dot <= metrics.dot && metrics.dot <= large.dot);
+    assert!(small.pitch <= metrics.pitch && metrics.pitch < large.pitch);
+    assert!(small.caption_w < metrics.caption_w && metrics.caption_w < large.caption_w);
+    for metrics in [small, metrics, large] {
         assert!(
-            m.right >= Scrollbar::width().as_f32(),
+            metrics.dot < metrics.floor && metrics.floor <= metrics.pitch,
+            "{metrics:?}: no overlap"
+        );
+        assert!(
+            metrics.right >= Scrollbar::width().as_f32(),
             "clear of the scrollbar"
         );
     }
@@ -57,19 +65,19 @@ fn the_sizes_follow_the_text() {
 fn the_gutter_and_the_room_are_what_they_were() {
     for px in TextSize::RANGE {
         let size = TextSize::new(px).expect("in range");
-        let m = Metrics::at(size);
-        let letter = Slot::Ui.size_at(size) / Slot::Ui.size_at(TextSize::DEFAULT);
+        let metrics = RailMetrics::at(size);
+        let letter = TextRole::Ui.size_at(size) / TextRole::Ui.size_at(TextSize::DEFAULT);
         let right = Scrollbar::width().as_f32() + space::XS;
         let reach = (26. * letter).round();
         let grown = (32. * letter).round();
         assert_eq!(
-            m.gutter(),
-            right + reach + space::XS + space::S + ROW_REACH,
+            metrics.gutter(),
+            right + reach + space::XS + space::SMALL + ROW_REACH,
             "{px} px text: the gutter"
         );
         assert_eq!(
-            m.room(),
-            right + grown + 2. * space::S + space::S,
+            metrics.room(),
+            right + grown + 2. * space::SMALL + space::SMALL,
             "{px} px: the room"
         );
     }
@@ -80,10 +88,21 @@ fn the_gutter_and_the_room_are_what_they_were() {
 #[test]
 fn the_diameter_is_even_at_every_size() {
     for px in TextSize::RANGE {
-        let m = Metrics::at(TextSize::new(px).expect("in range"));
-        assert!(m.dot > 0. && m.dot % 2. == 0., "{px} px text: {}", m.dot);
-        assert!(m.caption_w % 2. == 0., "{px} px text: {}", m.caption_w);
-        assert!(m.dot < m.floor, "{px} px text: dots clear each other");
+        let metrics = RailMetrics::at(TextSize::new(px).expect("in range"));
+        assert!(
+            metrics.dot > 0. && metrics.dot % 2. == 0.,
+            "{px} px text: {}",
+            metrics.dot
+        );
+        assert!(
+            metrics.caption_w % 2. == 0.,
+            "{px} px text: {}",
+            metrics.caption_w
+        );
+        assert!(
+            metrics.dot < metrics.floor,
+            "{px} px text: dots clear each other"
+        );
     }
 }
 
@@ -93,24 +112,24 @@ fn the_diameter_is_even_at_every_size() {
 #[test]
 fn the_rail_at_rest_lies_inside_the_gutter() {
     for size in [TextSize::MIN, TextSize::DEFAULT, TextSize::MAX] {
-        let m = Metrics::at(size);
-        let layout = Layout::of(5, 2, None, AREA, &m).unwrap();
-        let rows_reach = AREA.w - m.gutter() + ROW_REACH;
+        let metrics = RailMetrics::at(size);
+        let layout = Layout::of(5, 2, None, AREA, &metrics).unwrap();
+        let rows_reach = AREA.width - metrics.gutter() + ROW_REACH;
         assert!(
             layout.zone.x >= rows_reach,
             "{size:?}: the zone at {}",
             layout.zone.x
         );
         assert!(
-            layout.column - m.dot / 2. > layout.zone.x,
+            layout.column - metrics.dot / 2. > layout.zone.x,
             "{size:?}: the dot in its zone"
         );
         assert!(
-            layout.column + m.dot / 2. < layout.zone.right(),
+            layout.column + metrics.dot / 2. < layout.zone.right(),
             "{size:?}: the dot in its zone's right"
         );
-        assert!(layout.zone.right() <= AREA.w - Scrollbar::width().as_f32());
-        assert!(layout.ground.right() <= AREA.w - Scrollbar::width().as_f32());
+        assert!(layout.zone.right() <= AREA.width - Scrollbar::width().as_f32());
+        assert!(layout.ground.right() <= AREA.width - Scrollbar::width().as_f32());
         assert!(
             layout.ground.x < layout.zone.x,
             "{size:?}: under the pointer the hit area is wider"
@@ -122,18 +141,21 @@ fn the_rail_at_rest_lies_inside_the_gutter() {
 /// one line clear of the scrollbar; one turn has no rail.
 #[test]
 fn a_few_turns_are_evenly_spaced_and_centred() {
-    let m = m();
-    assert!(Layout::of(1, 0, None, AREA, &m).is_none(), "one turn");
-    let layout = Layout::of(5, 2, None, AREA, &m).unwrap();
+    let metrics = default_metrics();
+    assert!(Layout::of(1, 0, None, AREA, &metrics).is_none(), "one turn");
+    let layout = Layout::of(5, 2, None, AREA, &metrics).unwrap();
     assert_eq!(layout.shown, 0..5);
     assert_eq!(layout.pitch, 12.);
     let span = 4. * 12. + 2.;
-    assert_eq!(layout.top, ((AREA.h - span) / 2.).round());
+    assert_eq!(layout.top, ((AREA.height - span) / 2.).round());
     assert_eq!(layout.y_of(1), Some(layout.top + 12.));
-    assert!(layout.zone.right() <= AREA.w - Scrollbar::width().as_f32());
-    assert_eq!(layout.column, layout.ground.x + layout.ground.w / 2.);
-    assert!(layout.zone.y >= m.reserve, "under the controls");
-    assert!(layout.zone.bottom() <= AREA.h - m.reserve, "over the foot");
+    assert!(layout.zone.right() <= AREA.width - Scrollbar::width().as_f32());
+    assert_eq!(layout.column, layout.ground.x + layout.ground.width / 2.);
+    assert!(layout.zone.y >= metrics.reserve, "under the controls");
+    assert!(
+        layout.zone.bottom() <= AREA.height - metrics.reserve,
+        "over the foot"
+    );
     assert_eq!(layout.fade(0), None, "nothing fades in a whole rail");
 }
 
@@ -141,12 +163,22 @@ fn a_few_turns_are_evenly_spaced_and_centred() {
 /// window held under the pointer, or in a very short area.
 #[test]
 fn the_current_dot_never_fades() {
-    let m = m();
-    let held = Layout::of(400, 10, Some(10), AREA, &m).unwrap();
+    let metrics = default_metrics();
+    let held = Layout::of(400, 10, Some(10), AREA, &metrics).unwrap();
     assert_eq!(held.shown.start, 10, "held where it starts");
     assert_eq!(held.fade(10), None, "current, at the open end");
     assert_eq!(held.fade(11), Some(1));
-    let short = Layout::of(400, 50, None, View { w: 900., h: 140. }, &m).unwrap();
+    let short = Layout::of(
+        400,
+        50,
+        None,
+        Viewport {
+            width: 900.,
+            height: 140.,
+        },
+        &metrics,
+    )
+    .unwrap();
     assert!(short.shown.len() < 2 * FADE, "{:?}", short.shown);
     assert_eq!(short.fade(50), None);
 }
@@ -156,16 +188,16 @@ fn the_current_dot_never_fades() {
 /// ends fading in three steps.
 #[test]
 fn a_long_session_tightens_then_shows_a_window() {
-    let m = m();
-    let short = Layout::of(12, 0, None, AREA, &m).unwrap();
-    assert_eq!(short.pitch, m.pitch, "a few turns keep their spacing");
-    let tight = Layout::of(30, 0, None, AREA, &m).unwrap();
-    assert!(tight.pitch < m.pitch && tight.pitch >= m.floor);
+    let metrics = default_metrics();
+    let short = Layout::of(12, 0, None, AREA, &metrics).unwrap();
+    assert_eq!(short.pitch, metrics.pitch, "a few turns keep their spacing");
+    let tight = Layout::of(30, 0, None, AREA, &metrics).unwrap();
+    assert!(tight.pitch < metrics.pitch && tight.pitch >= metrics.floor);
     assert_eq!(tight.shown, 0..30);
-    assert!(29. * tight.pitch + m.thick <= m.tallest());
+    assert!(29. * tight.pitch + metrics.thick <= metrics.tallest());
 
-    let long = Layout::of(400, 200, None, AREA, &m).unwrap();
-    assert_eq!(long.pitch, m.floor);
+    let long = Layout::of(400, 200, None, AREA, &metrics).unwrap();
+    assert_eq!(long.pitch, metrics.floor);
     assert_eq!(
         long.shown,
         180..221,
@@ -174,11 +206,14 @@ fn a_long_session_tightens_then_shows_a_window() {
     // Never taller than the window, however long the session or tall
     // the area.
     for count in [2, 30, 41, 42, 400] {
-        let tall = View { w: 900., h: 2_000. };
-        let layout = Layout::of(count, count / 2, None, tall, &m).unwrap();
-        let span = (layout.shown.len() - 1) as f32 * layout.pitch + m.thick;
+        let tall = Viewport {
+            width: 900.,
+            height: 2_000.,
+        };
+        let layout = Layout::of(count, count / 2, None, tall, &metrics).unwrap();
+        let span = (layout.shown.len() - 1) as f32 * layout.pitch + metrics.thick;
         assert!(
-            span <= m.tallest() && layout.shown.len() <= WINDOW,
+            span <= metrics.tallest() && layout.shown.len() <= WINDOW,
             "{count}"
         );
     }
@@ -190,15 +225,15 @@ fn a_long_session_tightens_then_shows_a_window() {
     assert_eq!(long.fade(200), None);
     // At the session's start the window starts there: no fade at the
     // top, which is not open.
-    let first = Layout::of(400, 0, None, AREA, &m).unwrap();
+    let first = Layout::of(400, 0, None, AREA, &metrics).unwrap();
     assert_eq!(first.shown.start, 0);
     assert_eq!(first.fade(0), None);
     assert_eq!(first.fade(first.shown.end - 1), Some(0));
     // And at its end, the window ends there.
-    let last = Layout::of(400, 399, None, AREA, &m).unwrap();
+    let last = Layout::of(400, 399, None, AREA, &metrics).unwrap();
     assert_eq!(last.shown.end, 400);
     // Held where it starts while the pointer is on it.
-    let held = Layout::of(400, 399, Some(10), AREA, &m).unwrap();
+    let held = Layout::of(400, 399, Some(10), AREA, &metrics).unwrap();
     assert_eq!(held.shown.start, 10);
 }
 
@@ -206,17 +241,17 @@ fn a_long_session_tightens_then_shows_a_window() {
 /// nearer, past either end the end's, in a window from its start.
 #[test]
 fn a_pointer_finds_the_nearest_dot() {
-    let m = m();
-    let layout = Layout::of(5, 0, None, AREA, &m).unwrap();
+    let metrics = default_metrics();
+    let layout = Layout::of(5, 0, None, AREA, &metrics).unwrap();
     let at = |turn: usize| layout.y_of(turn).unwrap() + 1.;
     assert_eq!(layout.turn_at(at(3)), 3);
     assert_eq!(layout.turn_at(at(1) + 5.), 1, "nearer the first");
     assert_eq!(layout.turn_at(at(1) + 7.), 2, "nearer the second");
     assert_eq!(layout.turn_at(-100.), 0, "over the rail");
     assert_eq!(layout.turn_at(5_000.), 4, "under it");
-    let long = Layout::of(400, 200, None, AREA, &m).unwrap();
+    let long = Layout::of(400, 200, None, AREA, &metrics).unwrap();
     assert_eq!(long.turn_at(0.), long.shown.start);
-    assert_eq!(long.turn_at(AREA.h), long.shown.end - 1);
+    assert_eq!(long.turn_at(AREA.height), long.shown.end - 1);
     let mid = long.y_of(200).unwrap() + 1.;
     assert_eq!(long.turn_at(mid), 200);
 }
@@ -256,14 +291,32 @@ fn the_middle_turn_is_current_and_the_met_ones_on_screen() {
 /// turn is `text`, the others on screen `muted`, the rest `hint`.
 #[test]
 fn a_dot_is_inked_by_its_standing_then_by_where_it_is() {
-    let t = Tokens::dark();
-    assert_eq!(ink(Standing::Quiet, true, true).colour(&t), t.text);
-    assert_eq!(ink(Standing::Quiet, false, true).colour(&t), t.muted);
-    assert_eq!(ink(Standing::Quiet, false, false).colour(&t), t.hint);
+    let tokens = Tokens::dark();
+    assert_eq!(
+        ink(TurnStanding::Quiet, true, true).colour(&tokens),
+        tokens.text
+    );
+    assert_eq!(
+        ink(TurnStanding::Quiet, false, true).colour(&tokens),
+        tokens.muted
+    );
+    assert_eq!(
+        ink(TurnStanding::Quiet, false, false).colour(&tokens),
+        tokens.hint
+    );
     for current in [true, false] {
-        assert_eq!(ink(Standing::Running, current, true).colour(&t), t.accent);
-        assert_eq!(ink(Standing::Waiting, current, false).colour(&t), t.warn);
-        assert_eq!(ink(Standing::Failed, current, true).colour(&t), t.err);
+        assert_eq!(
+            ink(TurnStanding::Running, current, true).colour(&tokens),
+            tokens.accent
+        );
+        assert_eq!(
+            ink(TurnStanding::Waiting, current, false).colour(&tokens),
+            tokens.warn
+        );
+        assert_eq!(
+            ink(TurnStanding::Failed, current, true).colour(&tokens),
+            tokens.err
+        );
     }
 }
 
@@ -271,22 +324,38 @@ fn a_dot_is_inked_by_its_standing_then_by_where_it_is() {
 /// column and between the rows kept free at the top and foot.
 #[test]
 fn the_caption_sits_left_of_the_rail_and_inside() {
-    let m = m();
-    let layout = Layout::of(5, 0, None, AREA, &m).unwrap();
-    let h = caption_h(true, TextSize::DEFAULT);
+    let metrics = default_metrics();
+    let layout = Layout::of(5, 0, None, AREA, &metrics).unwrap();
+    let caption_height = caption_h(true, TextSize::DEFAULT);
     let y = layout.y_of(2).unwrap();
-    let (at, w) = caption_at(y, layout.ground, h, AREA, &m).unwrap();
-    assert_eq!(w, m.caption_w, "its own width where there is room");
-    assert_eq!(at.x + w + CAPTION_GAP, layout.ground.x, "to its left");
-    assert!((at.y + h / 2. - (y + 1.)).abs() <= 1., "level with the dot");
+    let (at, caption_width) = caption_at(y, layout.ground, caption_height, AREA, &metrics).unwrap();
+    assert_eq!(
+        caption_width, metrics.caption_w,
+        "its own width where there is room"
+    );
+    assert_eq!(
+        at.x + caption_width + CAPTION_GAP,
+        layout.ground.x,
+        "to its left"
+    );
+    assert!(
+        (at.y + caption_height / 2. - (y + 1.)).abs() <= 1.,
+        "level with the dot"
+    );
     // At the top and the foot of a short area: held between the rows
     // kept free.
-    let short = View { w: 900., h: 200. };
-    let (top, _) = caption_at(-50., layout.ground, h, short, &m).unwrap();
-    assert_eq!(top.y, m.reserve);
-    let tall = View { w: 900., h: 400. };
-    let (foot, _) = caption_at(500., layout.ground, h, tall, &m).unwrap();
-    assert_eq!(foot.y + h, 400. - m.reserve);
+    let short = Viewport {
+        width: 900.,
+        height: 200.,
+    };
+    let (top, _) = caption_at(-50., layout.ground, caption_height, short, &metrics).unwrap();
+    assert_eq!(top.y, metrics.reserve);
+    let tall = Viewport {
+        width: 900.,
+        height: 400.,
+    };
+    let (foot, _) = caption_at(500., layout.ground, caption_height, tall, &metrics).unwrap();
+    assert_eq!(foot.y + caption_height, 400. - metrics.reserve);
 }
 
 /// In the narrowest column at the largest text size the caption gives
@@ -294,22 +363,36 @@ fn the_caption_sits_left_of_the_rail_and_inside() {
 /// room than half its width it is not shown.
 #[test]
 fn a_narrow_column_narrows_the_caption_or_drops_it() {
-    let m = Metrics::at(TextSize::MAX);
-    let least = View { w: 360., h: 600. };
-    let layout = Layout::of(5, 0, None, least, &m).unwrap();
-    let h = caption_h(true, TextSize::MAX);
+    let metrics = RailMetrics::at(TextSize::MAX);
+    let least = Viewport {
+        width: 360.,
+        height: 600.,
+    };
+    let layout = Layout::of(5, 0, None, least, &metrics).unwrap();
+    let caption_height = caption_h(true, TextSize::MAX);
     let y = layout.y_of(1).unwrap();
-    let (at, w) = caption_at(y, layout.ground, h, least, &m).unwrap();
-    assert!(w < m.caption_w, "narrowed: {w} of {}", m.caption_w);
+    let (at, caption_width) =
+        caption_at(y, layout.ground, caption_height, least, &metrics).unwrap();
+    assert!(
+        caption_width < metrics.caption_w,
+        "narrowed: {caption_width} of {}",
+        metrics.caption_w
+    );
     assert!(at.x >= CAPTION_GAP, "inside the column");
     assert!(
-        at.x + w + CAPTION_GAP <= layout.ground.x,
+        at.x + caption_width + CAPTION_GAP <= layout.ground.x,
         "clear of the rail"
     );
-    let narrower = View { w: 220., h: 600. };
-    let layout = Layout::of(5, 0, None, narrower, &m).unwrap();
+    let narrower = Viewport {
+        width: 220.,
+        height: 600.,
+    };
+    let layout = Layout::of(5, 0, None, narrower, &metrics).unwrap();
     let y = layout.y_of(1).unwrap();
-    assert_eq!(caption_at(y, layout.ground, h, narrower, &m), None);
+    assert_eq!(
+        caption_at(y, layout.ground, caption_height, narrower, &metrics),
+        None
+    );
 }
 
 /// A message that runs past its two lines is cut with `…`: GPUI draws the
@@ -317,8 +400,8 @@ fn a_narrow_column_narrows_the_caption_or_drops_it() {
 /// alone sets none.
 #[test]
 fn a_long_message_is_cut_with_an_ellipsis() {
-    let t = Tokens::dark();
-    let mut words = message_words("a long message", &t);
+    let tokens = Tokens::dark();
+    let mut words = message_words("a long message", &tokens);
     let style = words.text_style();
     assert_eq!(style.line_clamp, Some(CAPTION_LINES));
     let overflow = format!("{:?}", style.text_overflow);
@@ -333,26 +416,29 @@ fn a_long_message_is_cut_with_an_ellipsis() {
 /// foot, and is level with the dot otherwise: never below its dot.
 #[test]
 fn a_short_card_holds_to_the_edge_its_box_was_held_at() {
-    let m = m();
-    let h = caption_h(true, TextSize::DEFAULT);
-    let layout = Layout::of(5, 0, None, AREA, &m).unwrap();
-    let hold = |y: f32, area: View| caption_hold(y, h, area, &m);
+    let metrics = default_metrics();
+    let caption_height = caption_h(true, TextSize::DEFAULT);
+    let layout = Layout::of(5, 0, None, AREA, &metrics).unwrap();
+    let hold = |y: f32, area: Viewport| caption_hold(y, caption_height, area, &metrics);
     let mid = layout.y_of(2).unwrap();
-    assert_eq!(hold(mid, AREA), Hold::Middle);
+    assert_eq!(hold(mid, AREA), CaptionEdge::Middle);
     // A dot whose level box would reach into the rows kept free at the top.
-    let near = m.reserve + 2.;
-    assert_eq!(hold(near, AREA), Hold::Top);
-    let (top, _) = caption_at(near, layout.ground, h, AREA, &m).unwrap();
-    assert_eq!(top.y, m.reserve, "the box is held at the top");
+    let near = metrics.reserve + 2.;
+    assert_eq!(hold(near, AREA), CaptionEdge::Top);
+    let (top, _) = caption_at(near, layout.ground, caption_height, AREA, &metrics).unwrap();
+    assert_eq!(top.y, metrics.reserve, "the box is held at the top");
     // A one-line card is a line shorter than its box: centred it would
     // start half a line below the box's top, under its dot; held to the
     // top it starts at the box's top, level with or above the dot.
-    let line = Slot::Ui.line_at(TextSize::DEFAULT);
+    let line = TextRole::Ui.line_at(TextSize::DEFAULT);
     assert!(top.y + line / 2. > near, "a centred card starts too low");
     assert!(top.y <= near, "held to the top it does not");
-    let tall = View { w: 900., h: 400. };
-    assert_eq!(hold(500., tall), Hold::Foot);
-    assert_eq!(hold(200., tall), Hold::Middle);
+    let tall = Viewport {
+        width: 900.,
+        height: 400.,
+    };
+    assert_eq!(hold(500., tall), CaptionEdge::Foot);
+    assert_eq!(hold(200., tall), CaptionEdge::Middle);
 }
 
 /// A caption's footer says a turn failed or waits on you, in the SDK's
@@ -360,13 +446,19 @@ fn a_short_card_holds_to_the_edge_its_box_was_held_at() {
 /// there but its facts.
 #[test]
 fn a_caption_says_a_failed_or_waiting_turn() {
-    assert_eq!(said_of(Standing::Failed), Some("failed"));
-    assert_eq!(said_of(Standing::Waiting), Some("waiting on you"));
-    assert_eq!(said_of(Standing::Running), None);
-    assert_eq!(said_of(Standing::Quiet), None);
-    let t = Tokens::dark();
-    assert_eq!(ink(Standing::Failed, false, false).colour(&t), t.err);
-    assert_eq!(ink(Standing::Waiting, false, false).colour(&t), t.warn);
+    assert_eq!(said_of(TurnStanding::Failed), Some("failed"));
+    assert_eq!(said_of(TurnStanding::Waiting), Some("waiting on you"));
+    assert_eq!(said_of(TurnStanding::Running), None);
+    assert_eq!(said_of(TurnStanding::Quiet), None);
+    let tokens = Tokens::dark();
+    assert_eq!(
+        ink(TurnStanding::Failed, false, false).colour(&tokens),
+        tokens.err
+    );
+    assert_eq!(
+        ink(TurnStanding::Waiting, false, false).colour(&tokens),
+        tokens.warn
+    );
 }
 
 /// The footer's facts are the title's after `Turn N`, whole; a title that
@@ -387,12 +479,12 @@ fn the_facts_follow_the_turns_number() {
 #[test]
 fn only_a_grey_dot_takes_text_under_the_pointer() {
     for (standing, current, on_screen, grey) in [
-        (Standing::Quiet, true, true, true),
-        (Standing::Quiet, false, true, true),
-        (Standing::Quiet, false, false, true),
-        (Standing::Running, false, true, false),
-        (Standing::Waiting, true, true, false),
-        (Standing::Failed, false, false, false),
+        (TurnStanding::Quiet, true, true, true),
+        (TurnStanding::Quiet, false, true, true),
+        (TurnStanding::Quiet, false, false, true),
+        (TurnStanding::Running, false, true, false),
+        (TurnStanding::Waiting, true, true, false),
+        (TurnStanding::Failed, false, false, false),
     ] {
         assert_eq!(ink(standing, current, on_screen).is_grey(), grey);
     }
@@ -407,13 +499,16 @@ fn the_caption_is_short() {
     let (long, none) = (caption_h(true, size), caption_h(false, size));
     assert_eq!(
         long - none,
-        Slot::Ui.line_at(size),
+        TextRole::Ui.line_at(size),
         "a second line of the message"
     );
     assert!(long < 100., "two lines and a footer, in a card: {long} px");
-    assert!((260. ..=280.).contains(&m().caption_w));
-    let layout = Layout::of(5, 0, None, AREA, &m()).unwrap();
-    assert_eq!(caption_across(layout.ground, &m()), Some(m().caption_w));
+    assert!((260. ..=280.).contains(&default_metrics().caption_w));
+    let layout = Layout::of(5, 0, None, AREA, &default_metrics()).unwrap();
+    assert_eq!(
+        caption_across(layout.ground, &default_metrics()),
+        Some(default_metrics().caption_w)
+    );
 }
 
 /// A turn the rail went to is current while the view stays where it
@@ -425,11 +520,11 @@ fn a_turn_gone_to_stays_current_until_the_view_moves() {
         current: 5,
         on_screen: 2..7,
     };
-    let here = Spot::List(10, 0.);
+    let here = ReadingSpot::List(10, 0.);
     assert_eq!(state.current(&seen, here), 5);
-    state.aim.set(Some(Aim { turn: 3, at: None }));
+    state.aim.set(Some(RailAim { turn: 3, at: None }));
     assert_eq!(state.current(&seen, here), 3, "on its way");
-    state.aim.set(Some(Aim {
+    state.aim.set(Some(RailAim {
         turn: 3,
         at: Some(here),
     }));
@@ -439,7 +534,11 @@ fn a_turn_gone_to_stays_current_until_the_view_moves() {
         on_screen: 4..7,
     };
     assert_eq!(state.current(&off, here), 5, "no longer on screen");
-    assert_eq!(state.current(&seen, Spot::List(11, 0.)), 5, "it moved");
+    assert_eq!(
+        state.current(&seen, ReadingSpot::List(11, 0.)),
+        5,
+        "it moved"
+    );
     assert_eq!(state.aim.get(), None);
     assert_eq!(state.current(&seen, here), 5);
 }

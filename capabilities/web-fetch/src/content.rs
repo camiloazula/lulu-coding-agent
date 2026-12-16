@@ -8,10 +8,9 @@ use super::fetch::{FetchError, DEFAULT_MAX_CHARS};
 /// formatted content and a `truncated` flag (true when the cap fired). The flag
 /// is what the typed envelope surfaces — the body itself is no longer suffixed
 /// with a prose truncation marker.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn dispatch(content_type: &str, bytes: &[u8]) -> Result<(String, bool), FetchError> {
     let raw_text = match std::str::from_utf8(bytes) {
-        Ok(s) => s.to_string(),
+        Ok(text) => text.to_string(),
         Err(_) => {
             return Err(FetchError::UnsupportedContentType(format!(
                 "{content_type} (non-utf8 body)"

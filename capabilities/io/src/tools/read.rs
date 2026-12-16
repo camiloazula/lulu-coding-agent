@@ -33,7 +33,6 @@ pub(crate) async fn run_read(
 
 /// [`run_read`], reading a missing module's twin in its place when
 /// `follow_twin` (and never the twin's own twin: that is the path asked).
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn read_at(
     inner: &Arc<Inner>,
     record: &ChangeRecord,
@@ -42,11 +41,11 @@ async fn read_at(
     end_line: Option<i64>,
     follow_twin: bool,
 ) -> ToolResponse<ReadData> {
-    let p = Path::new(&path);
+    let requested = Path::new(&path);
     // The file as a shell line names it: `bash` keeps the directory of an
     // earlier `cd`, so a path relative to the workspace root may not be one
     // there, and an absolute path never reads as an option.
-    let on_disk = inner.resolve(p).display().to_string();
+    let on_disk = inner.resolve(requested).display().to_string();
     // Without a range a large file is refused on its size alone, before any
     // byte is read; with a range the whole file is still needed to count
     // lines, under the hard ceiling.
@@ -56,11 +55,11 @@ async fn read_at(
     } else {
         MAX_UNRANGED_READ_BYTES
     };
-    let result = match inner.read(p, max_bytes).await {
-        Ok(r) => r,
+    let result = match inner.read(requested, max_bytes).await {
+        Ok(output) => output,
         Err(SandboxError::NotFound) => {
             let summary = err_summary(&SandboxError::NotFound);
-            return match near(inner, p).await {
+            return match near(inner, requested).await {
                 Some(Near::Twin(twin)) if follow_twin => {
                     read_twin(inner, record, &twin, start_line, end_line).await
                 }
@@ -70,7 +69,7 @@ async fn read_at(
                 Some(Near::Said(said)) => ToolResponse::error(summary, said),
             };
         }
-        Err(e) => return ToolResponse::error(err_summary(&e), e.to_string()),
+        Err(error) => return ToolResponse::error(err_summary(&error), error.to_string()),
     };
     match result {
         ReadOutput::TooLarge(size) if ranged => ToolResponse::error(
@@ -152,7 +151,7 @@ async fn read_at(
         }
         ReadOutput::File(bytes) => {
             // What the session saw, for the base of a later write.
-            record.saw(&inner.resolve(p), &bytes);
+            record.saw(&inner.resolve(requested), &bytes);
             format_file(path, &on_disk, bytes, start_line, end_line)
         }
     }
@@ -330,10 +329,9 @@ fn through_the_shell(path: &str) -> String {
 }
 
 /// The `read` result's `N: ` prefix of an excerpt line: its line number.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn line_number(line: &str) -> Option<usize> {
     let (digits, _) = line.split_once(": ")?;
-    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+    if digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
         return None;
     }
     digits.parse().ok()
@@ -376,7 +374,6 @@ fn shown_ranges(excerpt: &str) -> Vec<(usize, usize)> {
 }
 
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn format_file(
     path: String,
     on_disk: &str,
@@ -386,8 +383,8 @@ fn format_file(
 ) -> ToolResponse<ReadData> {
     let size = bytes.len();
     let text = match String::from_utf8(bytes) {
-        Ok(t) => t,
-        Err(e) => return ToolResponse::error("utf-8 decode", e.to_string()),
+        Ok(text) => text,
+        Err(error) => return ToolResponse::error("utf-8 decode", error.to_string()),
     };
     let lines: Vec<&str> = text.lines().collect();
     let total = lines.len();
@@ -397,13 +394,13 @@ fn format_file(
         let head_str: String = head
             .iter()
             .enumerate()
-            .map(|(i, l)| format!("{}: {l}", i + 1))
+            .map(|(i, line)| format!("{}: {line}", i + 1))
             .collect::<Vec<_>>()
             .join("\n");
         let tail_str: String = tail
             .iter()
             .enumerate()
-            .map(|(i, l)| format!("{}: {l}", total - LARGE_FILE_TAIL + i + 1))
+            .map(|(i, line)| format!("{}: {line}", total - LARGE_FILE_TAIL + i + 1))
             .collect::<Vec<_>>()
             .join("\n");
         let elided = total - LARGE_FILE_HEAD - LARGE_FILE_TAIL;
@@ -477,22 +474,22 @@ fn format_file(
             ),
         );
     }
-    let s = start_line.map_or(1, |n| (n.max(1) as usize).min(total));
-    let e = end_line.map_or(total, |n| (n.max(1) as usize).min(total));
+    let start = start_line.map_or(1, |n| (n.max(1) as usize).min(total));
+    let end = end_line.map_or(total, |n| (n.max(1) as usize).min(total));
     // An inverted request (`start_line > end_line`) or a start past EOF would
     // panic a bare slice. Clamp so `lo <= hi <= total` and use `get`, which
-    // yields an empty view instead of blowing up the read tool (M11).
-    let lo = s.saturating_sub(1).min(total);
-    let hi = e.min(total).max(lo);
+    // yields an empty view instead of blowing up the read tool.
+    let lo = start.saturating_sub(1).min(total);
+    let hi = end.min(total).max(lo);
     let sliced = lines.get(lo..hi).unwrap_or(&[]);
     let numbered: Vec<String> = sliced
         .iter()
         .enumerate()
-        .map(|(i, l)| format!("{}: {l}", s + i))
+        .map(|(i, line)| format!("{}: {line}", start + i))
         .collect();
     let whole = numbered.join("\n");
     // A range whose text is over the excerpt budget stops at the last line
-    // that fits: the excerpt is lines `s` to `k`, with no hole in them, and
+    // that fits: the excerpt is lines `start` to `last_shown`, with no hole in them, and
     // the next call starts at `k + 1`. One line over the budget alone is
     // clamped, and says how to get it.
     if whole.chars().count() <= MAX_EXCERPT_CHARS {
@@ -502,39 +499,42 @@ fn format_file(
             bytes: size,
             excerpt_ranges: shown_ranges(&whole),
             excerpt: whole,
-            excerpt_range: (s, e),
+            excerpt_range: (start, end),
         };
-        return ToolResponse::ok(format!("FILE {path} (lines {s}-{e} of {total})"), data);
+        return ToolResponse::ok(
+            format!("FILE {path} (lines {start}-{end} of {total})"),
+            data,
+        );
     }
     let fits = fitting_count(&numbered);
     if fits > 0 {
-        let k = s + fits - 1;
+        let last_shown = start + fits - 1;
         let excerpt = numbered[..fits].join("\n");
-        let next_end = fitting_end(&lines, k + 1, e);
+        let next_end = fitting_end(&lines, last_shown + 1, end);
         let data = ReadData {
             path: path.clone(),
             lines: total,
             bytes: size,
             excerpt_ranges: shown_ranges(&excerpt),
             excerpt,
-            excerpt_range: (s, k),
+            excerpt_range: (start, last_shown),
         };
         return ToolResponse::truncated(
             format!(
-                "FILE {path} (lines {s}-{k} of {total}; asked {s}-{e}, stopped at \
+                "FILE {path} (lines {start}-{last_shown} of {total}; asked {start}-{end}, stopped at \
                  {MAX_EXCERPT_CHARS} characters)"
             ),
             data,
             format!(
-                "Lines {s} to {e} are more than {MAX_EXCERPT_CHARS} characters, so the excerpt \
-                 stops at line {k}; lines {} to {e} were not shown. Call `read` again with \
+                "Lines {start} to {end} are more than {MAX_EXCERPT_CHARS} characters, so the excerpt \
+                 stops at line {last_shown}; lines {} to {end} were not shown. Call `read` again with \
                  `start_line` {} and `end_line` {next_end}.",
-                k + 1,
-                k + 1
+                last_shown + 1,
+                last_shown + 1
             ),
         );
     }
-    // Line `s` alone is over the budget. `text_search` shows the start of a
+    // Line `start` alone is over the budget. `text_search` shows the start of a
     // matching line and no more, so the rest of one long line is cut out with
     // the shell, a piece small enough to come back whole and not as a spill.
     // With `head` and `tail` alone: the manual mode runs those without a
@@ -546,18 +546,18 @@ fn format_file(
         bytes: size,
         excerpt_ranges: shown_ranges(&body),
         excerpt: body,
-        excerpt_range: (s, e),
+        excerpt_range: (start, end),
     };
     let upto = EXCERPT_HEAD_CHARS - 100 + LONG_LINE_PIECE_BYTES;
     let next = format!(
-        "Line {s} alone is more than {MAX_EXCERPT_CHARS} characters, so `read` cannot show it \
-         whole and a narrower range does not exist. For the next part of it, run `head -n {s} \
+        "Line {start} alone is more than {MAX_EXCERPT_CHARS} characters, so `read` cannot show it \
+         whole and a narrower range does not exist. For the next part of it, run `head -n {start} \
          {} | tail -n 1 | head -c {upto} | tail -c {LONG_LINE_PIECE_BYTES}` with `bash`, then \
          raise the `head -c` number by {LONG_LINE_PIECE_BYTES} each time.",
         shell_word(on_disk)
     );
     ToolResponse::truncated(
-        format!("FILE {path} (lines {s}-{e} of {total}; excerpt capped, narrow the range)"),
+        format!("FILE {path} (lines {start}-{end} of {total}; excerpt capped, narrow the range)"),
         data,
         next,
     )
@@ -579,7 +579,6 @@ fn fitting_count(numbered: &[String]) -> usize {
 /// The last line of `start..=end` (1-based, of `lines`) a range from `start`
 /// can end at and still fit one excerpt; `start` itself when even it does not
 /// fit (its own remedy says how to get it), and `end` when all of it fits.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn fitting_end(lines: &[&str], start: usize, end: usize) -> usize {
     let end = end.min(lines.len());
     if start > end {
@@ -588,7 +587,7 @@ fn fitting_end(lines: &[&str], start: usize, end: usize) -> usize {
     let numbered: Vec<String> = lines[start - 1..end]
         .iter()
         .enumerate()
-        .map(|(i, l)| format!("{}: {l}", start + i))
+        .map(|(i, line)| format!("{}: {line}", start + i))
         .collect();
     start + fitting_count(&numbered).max(1) - 1
 }

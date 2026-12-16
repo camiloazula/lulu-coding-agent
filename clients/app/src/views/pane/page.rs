@@ -17,9 +17,9 @@
 use std::rc::Rc;
 
 use agent::present;
-use agent::turn::detail::{Row, Tone};
+use agent::turn::detail::{DetailRow, PieceTone};
 use agent::turn::trace::{
-    Fact, FactTone, NodeKind, Outcome, PageRead, PageTab, SentWith, Share, TraceTurn, Track,
+    Fact, FactTone, NodeKind, PageRead, PageTab, SentWith, Share, TraceTurn, Track, TurnStatus,
 };
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -29,11 +29,11 @@ use gpui_kit::{
     TestSupportExt as _, Window,
 };
 
-use super::sections::{self, Section};
-use super::{Drawn, StepKey};
+use super::sections::{self, PaneSection};
+use super::{DrawnStep, StepKey};
 use crate::conversation::Conversation;
-use crate::icons::Kind;
-use crate::theme::{highlight_theme, space, text_width, Colour, Slot, Tokens, Type as _};
+use crate::icons::TraceNodeKind;
+use crate::theme::{highlight_theme, space, text_width, Colour, TextRole, Tokens, Type as _};
 use crate::views::transcript::{DiffBlock, DiffRow};
 use crate::views::{SessionView, TraceState};
 
@@ -43,7 +43,7 @@ const TRACED: usize = 2;
 /// A call a page lists: a row that opens its step.
 pub(super) struct CallRow {
     pub key: StepKey,
-    pub kind: Kind,
+    pub kind: TraceNodeKind,
     pub word: String,
     pub title: String,
     pub meta: Option<String>,
@@ -51,7 +51,7 @@ pub(super) struct CallRow {
 
 /// A page, read: its type, title and facts, and what it holds.
 pub(super) struct PageView {
-    pub kind: Kind,
+    pub kind: TraceNodeKind,
     pub word: String,
     pub title: String,
     pub turn: usize,
@@ -131,7 +131,7 @@ fn call_rows<'a>(
             let words = turn.words(node);
             Some(CallRow {
                 key: StepKey::Call(facts.call.clone()),
-                kind: Kind::of(&node.kind),
+                kind: TraceNodeKind::of(&node.kind),
                 word: words.word,
                 title: words.title,
                 meta: words.meta,
@@ -265,7 +265,7 @@ impl PageReads {
         }
         self.traced.push(Traced {
             turn,
-            ended: read.outcome != Outcome::Running,
+            ended: read.outcome != TurnStatus::Running,
             revision,
             tick,
             read: read.clone(),
@@ -301,7 +301,7 @@ impl PageReads {
                 let read = self.trace_turn(*turn, source)?;
                 let caption = read.turn_caption();
                 Some(PageView {
-                    kind: Kind::of(&NodeKind::End(read.outcome)),
+                    kind: TraceNodeKind::of(&NodeKind::End(read.outcome)),
                     word: caption.word,
                     title: caption.title,
                     turn: *turn,
@@ -395,7 +395,7 @@ impl PageReads {
                     _ => return None,
                 };
                 Some(PageView {
-                    kind: Kind::of(&node.kind),
+                    kind: TraceNodeKind::of(&node.kind),
                     word: words.word,
                     title: words.title,
                     turn: *turn,
@@ -417,17 +417,23 @@ impl PageReads {
 
 /// One fact (number `at` of its block): its name in `hint` in a column
 /// `name_w` wide, its value in its tone, its box never under `least` wide.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn fact(fact: &Fact, at: usize, name_w: f32, least: f32, one_line: bool, t: &Tokens) -> AnyElement {
+fn fact(
+    fact: &Fact,
+    at: usize,
+    name_w: f32,
+    least: f32,
+    one_line: bool,
+    tokens: &Tokens,
+) -> AnyElement {
     let colour = match fact.tone {
-        FactTone::Plain => t.text,
-        FactTone::Quiet => t.hint,
-        FactTone::Warn => t.warn,
-        FactTone::Err => t.err,
+        FactTone::Plain => tokens.text,
+        FactTone::Quiet => tokens.hint,
+        FactTone::Warn => tokens.warn,
+        FactTone::Err => tokens.err,
     };
     h_flex()
         .min_w_0()
-        .gap(px(space::S))
+        .gap(px(space::SMALL))
         .items_start()
         .child(
             div()
@@ -435,7 +441,7 @@ fn fact(fact: &Fact, at: usize, name_w: f32, least: f32, one_line: bool, t: &Tok
                 .test_support()
                 .flex_none()
                 .w(px(name_w))
-                .text_color(t.hint)
+                .text_color(tokens.hint)
                 .truncate()
                 .child(fact.name),
         )
@@ -455,18 +461,16 @@ fn fact(fact: &Fact, at: usize, name_w: f32, least: f32, one_line: bool, t: &Tok
 
 /// The facts as a caption sets them: one under the other, the names in a
 /// column, each value on one line cut with `…` (a list says how many).
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(in crate::views) fn fact_rows(facts: &[Fact], t: &Tokens) -> AnyElement {
-    let name_w = names_width(t);
+pub(in crate::views) fn fact_rows(facts: &[Fact], tokens: &Tokens) -> AnyElement {
+    let name_w = names_width(tokens);
     v_flex()
         .gap(px(space::XS))
-        .slot(Slot::Meta, t)
-        .children(
-            facts
-                .iter()
-                .enumerate()
-                .map(|(at, one)| div().min_w_0().child(fact(one, at, name_w, 0., true, t))),
-        )
+        .slot(TextRole::Meta, tokens)
+        .children(facts.iter().enumerate().map(|(at, one)| {
+            div()
+                .min_w_0()
+                .child(fact(one, at, name_w, 0., true, tokens))
+        }))
         .into_any_element()
 }
 
@@ -476,24 +480,26 @@ const LONG_VALUE: usize = 16;
 
 /// The room a caption's fact name takes: the longest name, `Waited on you`
 /// (a caption is as wide at every text size, and holds few facts).
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn names_width(t: &Tokens) -> f32 {
-    (7.5 * Slot::Meta.size_at(t.size)).round()
+fn names_width(tokens: &Tokens) -> f32 {
+    (7.5 * TextRole::Meta.size_at(tokens.size)).round()
 }
 
 /// A kind's tile and its type's word in the kind's colour.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(in crate::views) fn kind_word(kind: Kind, word: &str, t: &Tokens) -> AnyElement {
+pub(in crate::views) fn kind_word(kind: TraceNodeKind, word: &str, tokens: &Tokens) -> AnyElement {
     h_flex()
         .flex_none()
-        .gap(px(space::S))
+        .gap(px(space::SMALL))
         .items_center()
-        .child(crate::views::trace::tile(kind, space::compact(t.size), t))
+        .child(crate::views::trace::tile(
+            kind,
+            space::compact(tokens.size),
+            tokens,
+        ))
         .child(
             div()
-                .slot(Slot::Meta, t)
+                .slot(TextRole::Meta, tokens)
                 .strong()
-                .text_color(kind.paint(t))
+                .text_color(kind.paint(tokens))
                 .child(SharedString::from(word.to_string())),
         )
         .into_any_element()
@@ -517,7 +523,7 @@ pub(in crate::views) struct FactsLayout {
 }
 
 /// The room between a fact's name and its value, and after its value.
-const FACT_GAP: f32 = space::S;
+const FACT_GAP: f32 = space::SMALL;
 
 impl FactsLayout {
     pub(in crate::views) fn of(facts: &[Fact], room: f32, width: impl Fn(&str) -> f32) -> Self {
@@ -561,13 +567,12 @@ impl FactsLayout {
 /// two to a row where they fit whole ([`facts_block`]), then a section for
 /// each fact that is a long list, which the details leave out.
 #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn fact_sections(
-    ws: &SessionView,
+    session_view: &SessionView,
     word: &str,
     facts: &[Fact],
     width: f32,
-    t: &Tokens,
+    tokens: &Tokens,
     window: &Window,
     cx: &mut Context<SessionView>,
 ) -> Vec<AnyElement> {
@@ -577,32 +582,32 @@ pub(super) fn fact_sections(
     let mut out = Vec::new();
     if !short.is_empty() {
         let copy = sections::facts_text(&short);
-        let block = facts_block(word, &short, width, t, window, cx);
+        let block = facts_block(word, &short, width, tokens, window, cx);
         out.push(sections::section(
-            ws,
+            session_view,
             sections::Head {
-                section: Section::Details,
+                section: PaneSection::Details,
                 title: present::DETAILS,
                 summary: None,
                 copy,
             },
             move || block,
-            t,
+            tokens,
             cx,
         ));
     }
     for fact in lists {
-        let body = sections::list(ws, fact, t, cx);
+        let body = sections::list(session_view, fact, tokens, cx);
         out.push(sections::section(
-            ws,
+            session_view,
             sections::Head {
-                section: Section::List(fact.name),
+                section: PaneSection::List(fact.name),
                 title: fact.name,
                 summary: Some(sections::list_summary(fact)),
                 copy: fact.items.join("\n"),
             },
             move || body,
-            t,
+            tokens,
             cx,
         ));
     }
@@ -612,19 +617,18 @@ pub(super) fn fact_sections(
 /// The facts of a step or a page (`pane-facts`) in a pane `width` wide,
 /// two to a row where they fit whole, so the step under it keeps its room
 /// ([`FactsLayout`]); its section names it.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn facts_block(
     word: &str,
     facts: &[Fact],
     width: f32,
-    t: &Tokens,
+    tokens: &Tokens,
     window: &Window,
     cx: &App,
 ) -> AnyElement {
     // The pane's padding at each side and its rule at the left.
-    let room = width - 2. * space::L - 1.;
+    let room = width - 2. * space::LARGE - 1.;
     let layout = FactsLayout::of(facts, room, |text| {
-        text_width(text, Slot::Meta, t, window, cx)
+        text_width(text, TextRole::Meta, tokens, window, cx)
     });
     v_flex()
         .id("pane-facts")
@@ -638,14 +642,14 @@ fn facts_block(
                 .join(present::FACT_SEPARATOR),
         ))
         .flex_none()
-        .px(px(space::L))
-        .pb(px(space::M))
+        .px(px(space::LARGE))
+        .pb(px(space::MEDIUM))
         .child(
             div()
                 .flex()
                 .flex_wrap()
                 .gap_y(px(space::XS))
-                .slot(Slot::Meta, t)
+                .slot(TextRole::Meta, tokens)
                 .children(facts.iter().enumerate().map(|(at, one)| {
                     let least = layout.least[at];
                     let cell = div().min_w(px(least)).pr(px(FACT_GAP));
@@ -662,7 +666,7 @@ fn facts_block(
                         layout.name_w,
                         (least - layout.name_w - 2. * FACT_GAP).max(0.),
                         false,
-                        t,
+                        tokens,
                     ))
                 })),
         )
@@ -670,60 +674,58 @@ fn facts_block(
 }
 
 /// A lane's colour, as the Far block paints it.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn share_colour(track: Track, t: &Tokens) -> Colour {
+fn share_colour(track: Track, tokens: &Tokens) -> Colour {
     match track {
-        Track::You => t.muted,
-        Track::Model => t.ahead,
-        Track::Tools => t.tag_path,
-        Track::Waiting => t.warn,
+        Track::You => tokens.muted,
+        Track::Model => tokens.ahead,
+        Track::Tools => tokens.tag_path,
+        Track::Waiting => tokens.warn,
     }
 }
 
 /// Where a turn's time went: a row a lane, its name, a bar of its share and
 /// its words (`36% · 2.2s`).
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn shares(shares: &[Share], t: &Tokens) -> AnyElement {
-    let name_w = names_width(t);
+fn shares(shares: &[Share], tokens: &Tokens) -> AnyElement {
+    let name_w = names_width(tokens);
     v_flex()
         .id("pane-shares")
         .test_support()
         .flex_none()
         .gap(px(space::XS))
-        .px(px(space::L))
-        .pb(px(space::M))
-        .slot(Slot::Meta, t)
+        .px(px(space::LARGE))
+        .pb(px(space::MEDIUM))
+        .slot(TextRole::Meta, tokens)
         .children(shares.iter().map(|share| {
             let filled = f32::from(share.percent) / 100.;
             h_flex()
-                .gap(px(space::S))
+                .gap(px(space::SMALL))
                 .items_center()
                 .child(
                     div()
                         .flex_none()
                         .w(px(name_w))
-                        .text_color(t.hint)
+                        .text_color(tokens.hint)
                         .truncate()
                         .child(share.name()),
                 )
                 .child(
                     div()
                         .flex_1()
-                        .h(px(space::S))
+                        .h(px(space::SMALL))
                         .rounded(px(2.))
-                        .bg(t.raised)
+                        .bg(tokens.raised)
                         .child(
                             div()
                                 .h_full()
                                 .w(relative(filled))
                                 .rounded(px(2.))
-                                .bg(share_colour(share.track, t)),
+                                .bg(share_colour(share.track, tokens)),
                         ),
                 )
                 .child(
                     div()
                         .flex_none()
-                        .text_color(t.text)
+                        .text_color(tokens.text)
                         .child(SharedString::from(share.words())),
                 )
         }))
@@ -732,8 +734,7 @@ fn shares(shares: &[Share], t: &Tokens) -> AnyElement {
 
 /// A page's head: its type's tile and word, its title, and at its right
 /// end where it is in the walk (`7 of 27 · turn 2`), as a step's says.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn head(page: &PageView, place: &str, t: &Tokens) -> AnyElement {
+fn head(page: &PageView, place: &str, tokens: &Tokens) -> AnyElement {
     h_flex()
         .id("pane-head")
         .test_support()
@@ -744,18 +745,18 @@ fn head(page: &PageView, place: &str, t: &Tokens) -> AnyElement {
         .px(px(16.))
         .py(px(12.))
         .border_b_1()
-        .border_color(t.line)
-        .slot(Slot::Ui, t)
+        .border_color(tokens.line)
+        .slot(TextRole::Ui, tokens)
         .child(crate::views::trace::tile(
             page.kind,
-            space::compact(t.size),
-            t,
+            space::compact(tokens.size),
+            tokens,
         ))
         .child(
             div()
                 .flex_none()
                 .strong()
-                .text_color(t.text)
+                .text_color(tokens.text)
                 .child(SharedString::from(page.word.clone())),
         )
         .child(
@@ -763,7 +764,7 @@ fn head(page: &PageView, place: &str, t: &Tokens) -> AnyElement {
                 .flex_1()
                 .min_w_0()
                 .truncate()
-                .text_color(t.muted)
+                .text_color(tokens.muted)
                 .child(SharedString::from(page.title.clone())),
         )
         .child(
@@ -771,8 +772,8 @@ fn head(page: &PageView, place: &str, t: &Tokens) -> AnyElement {
                 .id("pane-counter")
                 .test_support()
                 .flex_none()
-                .slot(Slot::Meta, t)
-                .text_color(t.hint)
+                .slot(TextRole::Meta, tokens)
+                .text_color(tokens.hint)
                 .child(SharedString::from(place.to_string())),
         )
         .into_any_element()
@@ -780,11 +781,10 @@ fn head(page: &PageView, place: &str, t: &Tokens) -> AnyElement {
 
 /// The calls a page lists, a row each: its tile and word, its title and
 /// what qualifies it; a press opens its step.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn calls(
     title: &'static str,
     rows: Vec<CallRow>,
-    t: &Tokens,
+    tokens: &Tokens,
     cx: &mut Context<SessionView>,
 ) -> AnyElement {
     v_flex()
@@ -793,65 +793,64 @@ fn calls(
         .flex_1()
         .min_h_0()
         .overflow_y_scroll()
-        .px(px(space::L))
-        .py(px(space::M))
+        .px(px(space::LARGE))
+        .py(px(space::MEDIUM))
         .gap(px(space::XS))
         .child(
             div()
-                .slot(Slot::Meta, t)
+                .slot(TextRole::Meta, tokens)
                 .strong()
-                .text_color(t.muted)
+                .text_color(tokens.muted)
                 .child(title),
         )
         .children(
             rows.into_iter()
                 .enumerate()
-                .map(|(at, row)| call_row(at, row, t, cx)),
+                .map(|(at, row)| call_row(at, row, tokens, cx)),
         )
         .into_any_element()
 }
 
 /// One call a page lists (`pane-call-N`): its tile and word, its title and
 /// what qualifies it; a press opens its step.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn call_row(
     at: usize,
     row: CallRow,
-    t: &Tokens,
+    tokens: &Tokens,
     cx: &mut Context<SessionView>,
 ) -> AnyElement {
-    let raised = t.raised;
+    let raised = tokens.raised;
     let key = row.key.clone();
     h_flex()
         .id(("pane-call", at))
         .test_support()
         .aria_label(SharedString::from(format!("{}: {}", row.word, row.title)))
         .flex_none()
-        .gap(px(space::S))
+        .gap(px(space::SMALL))
         .items_center()
-        .px(px(space::S))
+        .px(px(space::SMALL))
         .py(px(space::XS))
         .rounded(px(6.))
         .cursor_pointer()
         .hover(move |row| row.bg(raised))
-        .on_click(cx.listener(move |ws, _, window, cx| {
-            ws.open_step(key.clone(), window, cx);
+        .on_click(cx.listener(move |session_view, _, window, cx| {
+            session_view.open_step(key.clone(), window, cx);
         }))
-        .child(kind_word(row.kind, &row.word, t))
+        .child(kind_word(row.kind, &row.word, tokens))
         .child(
             div()
                 .flex_1()
                 .min_w_0()
                 .truncate()
-                .slot(Slot::Ui, t)
-                .text_color(t.text)
+                .slot(TextRole::Ui, tokens)
+                .text_color(tokens.text)
                 .child(SharedString::from(row.title)),
         )
         .children(row.meta.map(|meta| {
             div()
                 .flex_none()
-                .slot(Slot::Meta, t)
-                .text_color(t.muted)
+                .slot(TextRole::Meta, tokens)
+                .text_color(tokens.muted)
                 .child(SharedString::from(meta))
         }))
         .into_any_element()
@@ -860,15 +859,15 @@ pub(super) fn call_row(
 /// A Prompt node's Diff as one block: each section under its title, its
 /// change drawn as a step's whole diff is, or why there is none; its rows
 /// line up one for one with the view's rows, which the search reads.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn diff_of(read: &PageRead, t: &Tokens, cx: &App) -> DiffBlock {
+fn diff_of(read: &PageRead, tokens: &Tokens, cx: &App) -> DiffBlock {
     let theme = highlight_theme(cx);
     let mut rows = Vec::new();
     for section in &read.diff {
         rows.push(DiffRow::Hunk(section.title.clone()));
         match (&section.change, section.note) {
-            (Some(change), _) => rows
-                .extend(DiffBlock::build(change, agent::turn::diff::Extent::Whole, &theme, t).rows),
+            (Some(change), _) => rows.extend(
+                DiffBlock::build(change, agent::turn::diff::Extent::Whole, &theme, tokens).rows,
+            ),
             (None, Some(note)) => rows.push(DiffRow::Hunk(note.to_string())),
             (None, None) => {}
         }
@@ -879,24 +878,23 @@ fn diff_of(read: &PageRead, t: &Tokens, cx: &App) -> DiffBlock {
 /// A page's views as tabs (`pane-view-0`…): the one shown underlined; a
 /// press shows another, and the pane keeps the choice for the next page of
 /// the kind.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn views_bar(
     tabs: &'static [PageTab],
     shown: PageTab,
-    t: &Tokens,
+    tokens: &Tokens,
     cx: &mut Context<SessionView>,
 ) -> AnyElement {
-    let t = *t;
+    let tokens = *tokens;
     h_flex()
         .id("pane-views")
         .test_support()
         .aria_value(SharedString::from(shown.words()))
         .flex_none()
         .gap(px(space::XS))
-        .px(px(space::L))
+        .px(px(space::LARGE))
         .border_b_1()
-        .border_color(t.line)
-        .slot(Slot::Meta, &t)
+        .border_color(tokens.line)
+        .slot(TextRole::Meta, &tokens)
         .children(tabs.iter().enumerate().map(|(at, tab)| {
             let tab = *tab;
             let on = tab == shown;
@@ -906,17 +904,17 @@ fn views_bar(
                 .aria_label(SharedString::from(tab.words()))
                 .aria_selected(on)
                 .flex_none()
-                .px(px(space::S))
+                .px(px(space::SMALL))
                 .py(px(space::XS))
                 .mb(px(-1.))
                 .cursor_pointer()
                 .border_b_2()
-                .border_color(if on { t.chip_paste } else { t.sunk })
-                .text_color(if on { t.text } else { t.muted })
+                .border_color(if on { tokens.chip_paste } else { tokens.sunk })
+                .text_color(if on { tokens.text } else { tokens.muted })
                 .emphasis(on)
-                .on_click(cx.listener(move |ws, _, _, cx| {
-                    ws.pane.pages.show_tab(tab);
-                    ws.pane.scroll = gpui_kit::ScrollHandle::new();
+                .on_click(cx.listener(move |session_view, _, _, cx| {
+                    session_view.pane.pages.show_tab(tab);
+                    session_view.pane.scroll = gpui_kit::ScrollHandle::new();
                     cx.notify();
                 }))
                 .child(tab.words())
@@ -928,32 +926,31 @@ fn views_bar(
 /// blocks, each changed here or unchanged since an earlier request, a press
 /// on one opening the Prompt node that says it changed; then how it asked
 /// to be answered and what was added at its end.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn sent_part(sent: &SentWith, t: &Tokens, cx: &mut Context<SessionView>) -> AnyElement {
-    let name_w = names_width(t);
-    let raised = t.raised;
+fn sent_part(sent: &SentWith, tokens: &Tokens, cx: &mut Context<SessionView>) -> AnyElement {
+    let name_w = names_width(tokens);
+    let raised = tokens.raised;
     v_flex()
         .id("pane-sent")
         .test_support()
         .flex_none()
         .gap(px(space::XS))
-        .px(px(space::L))
-        .pb(px(space::M))
-        .slot(Slot::Meta, t)
+        .px(px(space::LARGE))
+        .pb(px(space::MEDIUM))
+        .slot(TextRole::Meta, tokens)
         .children(sent.pieces.iter().enumerate().map(|(at, piece)| {
             let row = h_flex()
                 .id(("pane-sent-piece", at))
                 .test_support()
                 .aria_label(SharedString::from(piece.name))
                 .aria_value(SharedString::from(piece.words.clone()))
-                .gap(px(space::S))
+                .gap(px(space::SMALL))
                 .items_start()
                 .rounded(px(4.))
                 .child(
                     div()
                         .flex_none()
                         .w(px(name_w))
-                        .text_color(t.hint)
+                        .text_color(tokens.hint)
                         .truncate()
                         .child(piece.name),
                 )
@@ -962,9 +959,9 @@ fn sent_part(sent: &SentWith, t: &Tokens, cx: &mut Context<SessionView>) -> AnyE
                         .flex_1()
                         .min_w_0()
                         .text_color(if piece.prompt.is_some() {
-                            t.chip_paste
+                            tokens.chip_paste
                         } else {
-                            t.text
+                            tokens.text
                         })
                         .child(SharedString::from(piece.words.clone())),
                 );
@@ -972,8 +969,8 @@ fn sent_part(sent: &SentWith, t: &Tokens, cx: &mut Context<SessionView>) -> AnyE
                 Some((id, turn)) => row
                     .cursor_pointer()
                     .hover(move |row| row.bg(raised))
-                    .on_click(cx.listener(move |ws, _, window, cx| {
-                        ws.open_step(StepKey::Node { turn, id }, window, cx);
+                    .on_click(cx.listener(move |session_view, _, window, cx| {
+                        session_view.open_step(StepKey::Node { turn, id }, window, cx);
                     }))
                     .into_any_element(),
                 None => row.into_any_element(),
@@ -981,13 +978,13 @@ fn sent_part(sent: &SentWith, t: &Tokens, cx: &mut Context<SessionView>) -> AnyE
         }))
         .children(sent.facts.iter().enumerate().map(|(at, fact)| {
             h_flex()
-                .gap(px(space::S))
+                .gap(px(space::SMALL))
                 .items_start()
                 .child(
                     div()
                         .flex_none()
                         .w(px(name_w))
-                        .text_color(t.hint)
+                        .text_color(tokens.hint)
                         .truncate()
                         .child(fact.name),
                 )
@@ -1000,8 +997,8 @@ fn sent_part(sent: &SentWith, t: &Tokens, cx: &mut Context<SessionView>) -> AnyE
                         .flex_1()
                         .min_w_0()
                         .text_color(match fact.tone {
-                            FactTone::Quiet => t.hint,
-                            _ => t.text,
+                            FactTone::Quiet => tokens.hint,
+                            _ => tokens.text,
                         })
                         // A long list a row an item, all of it: what a
                         // request was sent at its end is a few blocks.
@@ -1024,30 +1021,29 @@ fn sent_part(sent: &SentWith, t: &Tokens, cx: &mut Context<SessionView>) -> AnyE
 }
 
 /// The text a page holds as the rows the search looks in and `y` copies.
-fn rows_of(text: &str) -> Vec<Row> {
+fn rows_of(text: &str) -> Vec<DetailRow> {
     text.split('\n')
-        .map(|line| Row {
+        .map(|line| DetailRow {
             text: line.to_string(),
-            tone: Tone::Text,
+            tone: PieceTone::Text,
         })
         .collect()
 }
 
 /// The Steps tab on a page: its head, its facts, and its text (searched and
 /// copied as a step's content), its calls or where its time went.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn tab(
-    ws: &mut SessionView,
+    session_view: &mut SessionView,
     key: &StepKey,
-    t: &Tokens,
+    tokens: &Tokens,
     window: &Window,
     cx: &mut Context<SessionView>,
 ) -> AnyElement {
-    let (pages, source) = ws.page_reads();
+    let (pages, source) = session_view.page_reads();
     let Some(page) = pages.page_view(key, &source) else {
         // Nothing of the step shown before stays to be searched or copied.
-        ws.pane.drawn = None;
-        return super::empty(present::NODE_GONE, t);
+        session_view.pane.drawn = None;
+        return super::empty(present::NODE_GONE, tokens);
     };
     // The text, or the view shown, drawn again only when it changed: the
     // search reads it, and `y` copies it.
@@ -1056,34 +1052,45 @@ pub(super) fn tab(
         .read
         .as_ref()
         .map_or(text.len(), |read| read.rows.len());
-    let same = ws.pane.drawn.as_ref().is_some_and(|drawn| {
-        drawn.key == *key && drawn.block == size && drawn.tab == page.tab && drawn.dark == t.dark
+    let same = session_view.pane.drawn.as_ref().is_some_and(|drawn| {
+        drawn.key == *key
+            && drawn.block == size
+            && drawn.tab == page.tab
+            && drawn.dark == tokens.dark
     });
     if !same {
         let (lines, diff) = match &page.read {
             Some(read) => (
                 read.rows.clone(),
-                (!read.diff.is_empty()).then(|| Rc::new(diff_of(read, t, cx))),
+                (!read.diff.is_empty()).then(|| Rc::new(diff_of(read, tokens, cx))),
             ),
             None if text.is_empty() => (Vec::new(), None),
             None => (rows_of(&text), None),
         };
-        ws.pane.drawn = Some(Drawn {
+        session_view.pane.drawn = Some(DrawnStep {
             key: key.clone(),
             block: size,
             progress: None,
             link: None,
-            dark: t.dark,
+            dark: tokens.dark,
             lines: Rc::new(lines),
             diff,
             tab: page.tab,
             folds: page.read.clone().filter(|read| !read.folds.is_empty()),
         });
     }
-    let place = ws.place_of(key, Some(page.turn));
-    let head = head(&page, &place, t);
-    let width = ws.pane_room(window);
-    let mut parts = fact_sections(ws, &page.word, &page.facts, width, t, window, cx);
+    let place = session_view.place_of(key, Some(page.turn));
+    let head = head(&page, &place, tokens);
+    let width = session_view.pane_room(window);
+    let mut parts = fact_sections(
+        session_view,
+        &page.word,
+        &page.facts,
+        width,
+        tokens,
+        window,
+        cx,
+    );
     if !page.shares.is_empty() {
         let copy = page
             .shares
@@ -1091,17 +1098,17 @@ pub(super) fn tab(
             .map(|share| format!("{}: {}", share.name(), share.words()))
             .collect::<Vec<_>>()
             .join("\n");
-        let body = shares(&page.shares, t);
+        let body = shares(&page.shares, tokens);
         parts.push(sections::section(
-            ws,
+            session_view,
             sections::Head {
-                section: Section::Shares,
+                section: PaneSection::Shares,
                 title: present::TIME_WENT,
                 summary: None,
                 copy,
             },
             move || body,
-            t,
+            tokens,
             cx,
         ));
     }
@@ -1113,30 +1120,32 @@ pub(super) fn tab(
             .chain(std::iter::once(sections::facts_text(&sent.facts)))
             .collect::<Vec<_>>()
             .join("\n");
-        let body = sent_part(sent, t, cx);
+        let body = sent_part(sent, tokens, cx);
         parts.push(sections::section(
-            ws,
+            session_view,
             sections::Head {
-                section: Section::Sent,
+                section: PaneSection::Sent,
                 title: present::SENT_WITH,
                 summary: None,
                 copy,
             },
             move || body,
-            t,
+            tokens,
             cx,
         ));
     }
-    let upper = sections::upper(parts, upper_most(window), &ws.pane.upper_scroll);
-    let views = page.tab.map(|shown| views_bar(page.tabs, shown, t, cx));
+    let upper = sections::upper(parts, upper_most(window), &session_view.pane.upper_scroll);
+    let views = page
+        .tab
+        .map(|shown| views_bar(page.tabs, shown, tokens, cx));
     let held = if page.text.is_some() || page.read.is_some() {
-        Some(super::steps::content(&mut ws.pane, t, cx))
+        Some(super::steps::content(&mut session_view.pane, tokens, cx))
     } else if !page.calls.is_empty() {
-        Some(calls(page.calls_title, page.calls, t, cx))
+        Some(calls(page.calls_title, page.calls, tokens, cx))
     } else {
         None
     };
-    let lower = super::steps::notice(&ws.pane, t);
+    let lower = super::steps::notice(&session_view.pane, tokens);
     v_flex()
         .id("pane-page")
         .test_support()

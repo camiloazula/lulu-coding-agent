@@ -86,18 +86,18 @@ pub(super) fn a_stage_failed(result: &str) -> bool {
 /// Pull `(exit, diagnostic)` from a `bash` result envelope's `data` payload
 /// (`{exit, output, …}`). The diagnostic is the end of the output, where a
 /// build or a test run prints its failure and its summary.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn parse_bash(result: &str) -> (Option<i32>, Option<String>) {
     let Some(envelope) = parse_tool_response(result) else {
         return (None, None);
     };
     let data = envelope.data.as_ref();
     let exit = data
-        .and_then(|d| d.get("exit"))
+        .and_then(|payload| payload.get("exit"))
         .and_then(Value::as_i64)
         .map(|n| n as i32);
-    // `exit` is the last stage's: a build piped into `tail` that failed in
-    // its first stage ran and failed, and R6 and R9 must read it so.
+    // `exit` is the last stage's: a build piped into `tail` that failed in its
+    // first stage ran and failed, and the unverified-change rule and the
+    // undisclosed-tool-failure rule must read it so.
     let exit = match (
         exit,
         data.and_then(capabilities_core::history::failed_stage),
@@ -106,31 +106,30 @@ pub(super) fn parse_bash(result: &str) -> (Option<i32>, Option<String>) {
         (exit, _) => exit,
     };
     let diagnostic = data
-        .and_then(|d| d.get("output"))
+        .and_then(|payload| payload.get("output"))
         .and_then(Value::as_str)
-        .filter(|s| !s.trim().is_empty())
-        .map(|s| tail(s, MAX_DIAGNOSTIC_LEN));
+        .filter(|output| !output.trim().is_empty())
+        .map(|output| tail(output, MAX_DIAGNOSTIC_LEN));
     (exit, diagnostic)
 }
 
-/// The last `max` bytes of `s` or fewer, cut at a char boundary, marked when
+/// The last `max` bytes of `text` or fewer, cut at a char boundary, marked when
 /// something was cut.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn tail(s: &str, max: usize) -> String {
-    if s.len() <= max {
-        return s.to_string();
+fn tail(text: &str, max: usize) -> String {
+    if text.len() <= max {
+        return text.to_string();
     }
-    let mut start = s.len() - max;
-    while !s.is_char_boundary(start) {
+    let mut start = text.len() - max;
+    while !text.is_char_boundary(start) {
         start += 1;
     }
-    format!("…{}", &s[start..])
+    format!("…{}", &text[start..])
 }
 
 /// Pull the hit count from a `text_search`/`ast_search` result envelope's
-/// `data.count` — what R10 checks a count claim against. The count is
-/// complete only when the result says `truncated: false`; a result that
-/// stopped at its limit, or does not say, gives only a floor.
+/// `data.count` — what the contradicted-count rule checks a count claim
+/// against. The count is complete only when the result says `truncated: false`;
+/// a result that stopped at its limit, or does not say, gives only a floor.
 pub(super) fn parse_search_hits(result: &str) -> Option<SearchHits> {
     let data = parse_tool_response(result)?.data?;
     let count = data.get("count")?.as_u64()? as usize;

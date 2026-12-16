@@ -1,7 +1,7 @@
-//! The live check for #58: after a stall, one message of any wording gets
+//! The live check for the way back from a stall: after one, one message of any wording gets
 //! the configured model reading files again.
 //!
-//! It replays the #38 incident state, since a stall does not reproduce on
+//! It replays a recorded stall's state, since a stall does not reproduce on
 //! demand: a session whose last turn asked the incident question, read one
 //! file, said "Let me read the remaining crates:" and ended incomplete. Then
 //! it sends one message with `lulu -s <id> -1` and passes when that turn
@@ -61,7 +61,7 @@ fn replay_workspace(repository: &Path) -> tempfile::TempDir {
     workspace
 }
 
-/// Save a session whose last turn is the #38 stall, and return its id.
+/// Save a session whose last turn is the recorded stall, and return its id.
 async fn stalled_session(memory: &Arc<dyn SessionMemory>, root: &Path) -> String {
     let id = memory
         .reserve_session_id(root)
@@ -147,7 +147,7 @@ async fn one_message_after_a_stall_gets_the_model_reading_files() {
         .ok()
         .filter(|model| !model.is_empty());
     let repository: PathBuf = [env!("CARGO_MANIFEST_DIR"), "..", ".."].iter().collect();
-    let memory = capability_memory::register().handle();
+    let memory = capability_memory::MemoryCapability::shared_in_lulu_home().session_memory();
 
     let mut passed = 0;
     for words in WORDINGS {

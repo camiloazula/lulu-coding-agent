@@ -13,7 +13,7 @@ fn drive(owner: &mut impl SheetOwner, cfg: &mut Arc<Config>, keys: &[KeyEvent]) 
     let writer = ConfigWriter::test_sink();
     let mut last = PanelAction::None;
     for key in keys {
-        let event = owner.sheet_mut().handle_key(*key);
+        let event = owner.sheet_mut().apply_key(*key);
         last = owner.answer(event, cfg, &mut global, &writer);
     }
     last
@@ -262,7 +262,7 @@ fn the_thinking_group_is_a_locked_row_where_the_engine_has_no_switch() {
     assert!(none.sheet().rows().is_empty());
 }
 
-/// #356: for an engine that ignores an effort hint the tab shows a locked
+/// For an engine that ignores an effort hint the tab shows a locked
 /// effort row in place of the levels, and the thinking rows still show (a model
 /// is known); nothing in it can be chosen as a level.
 #[test]

@@ -18,27 +18,33 @@ async fn a_session_is_deleted_unless_a_turn_of_it_runs_and_each_outcome_has_its_
         .unwrap();
 
     let busy = delete(&memory, &id, true).await;
-    assert_eq!(busy, Outcome::Said(present::session_in_use(&id)));
+    assert_eq!(busy, SessionChange::Said(present::session_in_use(&id)));
     assert!(memory.session_meta(&id).await.is_some(), "left alone");
 
     // Another lulu process (another memory on the store) holds it.
     let elsewhere = FileMemory::at(home.path().to_path_buf());
     assert_eq!(
         delete(&elsewhere, &id, false).await,
-        Outcome::Failed(present::session_open_elsewhere().to_string())
+        SessionChange::Failed(present::session_open_elsewhere().to_string())
     );
     assert!(memory.session_meta(&id).await.is_some(), "left alone");
 
     let gone = delete(&memory, &id, false).await;
-    assert_eq!(gone, Outcome::Deleted(format!("Session deleted: {id}")));
+    assert_eq!(
+        gone,
+        SessionChange::Deleted(format!("Session deleted: {id}"))
+    );
     assert!(memory.session_meta(&id).await.is_none());
 
     let again = delete(&memory, &id, false).await;
-    assert_eq!(again, Outcome::Said(format!("Session not found: {id}")));
+    assert_eq!(
+        again,
+        SessionChange::Said(format!("Session not found: {id}"))
+    );
     assert_eq!(again.words(), format!("Session not found: {id}"));
 
     let bad = delete(&memory, "../escape", false).await;
-    assert!(matches!(&bad, Outcome::Failed(words) if words.starts_with("Delete failed: ")));
+    assert!(matches!(&bad, SessionChange::Failed(words) if words.starts_with("Delete failed: ")));
 }
 
 async fn saved(memory: &FileMemory, first: &str) -> String {
@@ -56,31 +62,34 @@ async fn a_session_is_archived_and_restored_by_title_unless_a_turn_of_it_runs() 
     let memory = FileMemory::at(home.path().to_path_buf());
     let id = saved(&memory, "fix the bridge").await;
 
-    let busy = archive(&memory, &id, true, true).await;
-    assert_eq!(busy, Outcome::Said(present::session_in_use(&id)));
+    let busy = archive(&memory, &id, true).await;
+    assert_eq!(busy, SessionChange::Said(present::session_in_use(&id)));
     assert!(
         !memory.session_meta(&id).await.unwrap().archived,
         "left alone"
     );
 
-    let put_away = archive(&memory, &id, true, false).await;
+    let put_away = archive(&memory, &id, false).await;
     assert_eq!(
         put_away,
-        Outcome::Archived("Archived fix the bridge".into())
+        SessionChange::Archived("Archived fix the bridge".into())
     );
     assert_eq!(put_away.words(), "Archived fix the bridge");
     assert!(memory.session_meta(&id).await.unwrap().archived);
 
-    let busy = archive(&memory, &id, false, true).await;
-    assert_eq!(busy, Outcome::Said(present::session_in_use(&id)));
+    let busy = restore(&memory, &id, true).await;
+    assert_eq!(busy, SessionChange::Said(present::session_in_use(&id)));
     assert!(
         memory.session_meta(&id).await.unwrap().archived,
         "left alone"
     );
 
     memory.set_title(&id, "Bridge rewrite").await.unwrap();
-    let back = archive(&memory, &id, false, false).await;
-    assert_eq!(back, Outcome::Restored("Restored Bridge rewrite".into()));
+    let back = restore(&memory, &id, false).await;
+    assert_eq!(
+        back,
+        SessionChange::Restored("Restored Bridge rewrite".into())
+    );
     assert!(!memory.session_meta(&id).await.unwrap().archived);
 }
 
@@ -88,13 +97,16 @@ async fn a_session_is_archived_and_restored_by_title_unless_a_turn_of_it_runs() 
 async fn archiving_what_is_not_saved_says_so_and_a_failure_says_why() {
     let home = tempfile::tempdir().unwrap();
     let memory = FileMemory::at(home.path().to_path_buf());
-    let again = archive(&memory, "never-saved", true, false).await;
+    let again = archive(&memory, "never-saved", false).await;
     assert_eq!(
         again,
-        Outcome::Said("Session not found: never-saved".to_string())
+        SessionChange::Said("Session not found: never-saved".to_string())
     );
-    let bad = archive(&memory, "../escape", true, false).await;
-    assert!(matches!(&bad, Outcome::Said(_) | Outcome::Failed(_)));
+    let bad = archive(&memory, "../escape", false).await;
+    assert!(matches!(
+        &bad,
+        SessionChange::Said(_) | SessionChange::Failed(_)
+    ));
     assert_eq!(
         present::session_archive_failed(false, "disk full"),
         "Restore failed: disk full"
@@ -105,7 +117,7 @@ async fn archiving_what_is_not_saved_says_so_and_a_failure_says_why() {
 async fn the_current_session_is_archived_once_something_is_saved_and_before_that_says_so() {
     let home = tempfile::tempdir().unwrap();
     let memory = FileMemory::at(home.path().to_path_buf());
-    let nothing = Outcome::Said(present::ARCHIVE_NOTHING_SAVED.to_string());
+    let nothing = SessionChange::Said(present::ARCHIVE_NOTHING_SAVED.to_string());
     assert_eq!(archive_current(&memory, None, false).await, nothing);
     let reserved = memory.reserve_session_id(Path::new("/w")).await.unwrap();
     assert_eq!(
@@ -117,11 +129,11 @@ async fn the_current_session_is_archived_once_something_is_saved_and_before_that
     let id = saved(&memory, "fix the bridge").await;
     assert_eq!(
         archive_current(&memory, Some(&id), true).await,
-        Outcome::Said(present::session_in_use(&id))
+        SessionChange::Said(present::session_in_use(&id))
     );
     assert_eq!(
         archive_current(&memory, Some(&id), false).await,
-        Outcome::Archived("Archived fix the bridge".into())
+        SessionChange::Archived("Archived fix the bridge".into())
     );
 }
 
@@ -133,10 +145,10 @@ async fn opening_an_archived_session_restores_it_and_any_other_says_nothing() {
     assert_eq!(restore_if_archived(&memory, &id).await, None);
     assert_eq!(restore_if_archived(&memory, "never-saved").await, None);
 
-    archive(&memory, &id, true, false).await;
+    archive(&memory, &id, false).await;
     assert_eq!(
         restore_if_archived(&memory, &id).await,
-        Some(Outcome::Restored("Restored fix the bridge".into()))
+        Some(SessionChange::Restored("Restored fix the bridge".into()))
     );
     assert!(!memory.session_meta(&id).await.unwrap().archived);
 }
@@ -148,7 +160,7 @@ async fn a_list_leaves_archived_sessions_out_or_shows_them_alone() {
     let kept = saved(&memory, "kept").await;
     tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     let away = saved(&memory, "away").await;
-    archive(&memory, &away, true, false).await;
+    archive(&memory, &away, false).await;
 
     let ids = |sessions: Vec<SessionMeta>| -> Vec<String> {
         sessions.into_iter().map(|meta| meta.id).collect()
@@ -172,7 +184,7 @@ async fn archived_sessions_at_the_top_do_not_eat_the_limit() {
     }
     // The newest four are put away; the two oldest are not.
     for id in &ids[2..] {
-        archive(&memory, id, true, false).await;
+        archive(&memory, id, false).await;
     }
     let ids_of = |sessions: Vec<SessionMeta>| -> Vec<String> {
         sessions.into_iter().map(|meta| meta.id).collect()
@@ -193,18 +205,24 @@ async fn a_session_is_pinned_and_unpinned_by_title_in_use_or_not() {
     let id = saved(&memory, "fix the bridge").await;
 
     let pinned = pin(&memory, &id, true).await;
-    assert_eq!(pinned, Outcome::Pinned("Pinned fix the bridge".into()));
+    assert_eq!(
+        pinned,
+        SessionChange::Pinned("Pinned fix the bridge".into())
+    );
     assert_eq!(pinned.words(), "Pinned fix the bridge");
     assert!(memory.session_meta(&id).await.unwrap().pinned.is_some());
 
     memory.set_title(&id, "Bridge rewrite").await.unwrap();
     let off = pin(&memory, &id, false).await;
-    assert_eq!(off, Outcome::Unpinned("Unpinned Bridge rewrite".into()));
+    assert_eq!(
+        off,
+        SessionChange::Unpinned("Unpinned Bridge rewrite".into())
+    );
     assert_eq!(memory.session_meta(&id).await.unwrap().pinned, None);
 
     assert_eq!(
         pin(&memory, "never-saved", true).await,
-        Outcome::Said("Session not found: never-saved".into())
+        SessionChange::Said("Session not found: never-saved".into())
     );
     assert_eq!(
         present::session_pin_failed(false, "disk full"),
@@ -216,14 +234,14 @@ async fn a_session_is_pinned_and_unpinned_by_title_in_use_or_not() {
 async fn the_current_session_is_pinned_once_something_is_saved_and_before_that_says_so() {
     let home = tempfile::tempdir().unwrap();
     let memory = FileMemory::at(home.path().to_path_buf());
-    let nothing = Outcome::Said(present::PIN_NOTHING_SAVED.to_string());
+    let nothing = SessionChange::Said(present::PIN_NOTHING_SAVED.to_string());
     assert_eq!(pin_current(&memory, None, true).await, nothing);
     let reserved = memory.reserve_session_id(Path::new("/w")).await.unwrap();
     assert_eq!(pin_current(&memory, Some(&reserved), true).await, nothing);
     let id = saved(&memory, "fix the bridge").await;
     assert_eq!(
         pin_current(&memory, Some(&id), true).await,
-        Outcome::Pinned("Pinned fix the bridge".into())
+        SessionChange::Pinned("Pinned fix the bridge".into())
     );
 }
 
@@ -240,7 +258,7 @@ async fn a_list_puts_the_pinned_first_in_pin_order() {
     }
     pin(&memory, &ids[3], true).await;
     pin(&memory, &ids[0], true).await;
-    archive(&memory, &ids[4], true, false).await;
+    archive(&memory, &ids[4], false).await;
 
     let ids_of = |sessions: Vec<SessionMeta>| -> Vec<String> {
         sessions.into_iter().map(|meta| meta.id).collect()
@@ -437,7 +455,7 @@ async fn a_workspaces_list_puts_its_own_pins_first_and_holds_its_worktrees() {
     let newest = save(here.path()).await;
     pin(&memory, &pinned, true).await;
     pin(&memory, &away, true).await;
-    archive(&memory, &put_away, true, false).await;
+    archive(&memory, &put_away, false).await;
 
     let ids_of = |sessions: Vec<SessionMeta>| -> Vec<String> {
         sessions.into_iter().map(|meta| meta.id).collect()

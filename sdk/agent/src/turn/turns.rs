@@ -14,7 +14,7 @@ use std::time::Instant;
 use capabilities_core::ToolIdentity;
 
 use super::{Block, ToolStatus, Transcript};
-use crate::present::{self, Problem};
+use crate::present::{self, TurnProblem};
 
 /// One turn, as the app lists it.
 #[derive(Debug)]
@@ -30,7 +30,7 @@ pub struct TurnView<'a> {
     /// How many of `blocks` are the turn's own: all of them while it runs,
     /// and once it has ended the ones it held then. What follows (your
     /// `!cmd`, printed once the turn is over) is kept with the turn but is
-    /// not part of it: it bounds the work ([`Self::work`]) and its facts.
+    /// not part of it: it bounds the work ([`Self::work_blocks`]) and its facts.
     pub body: usize,
     /// How many steps its work ran, those folded into one block included.
     pub steps: usize,
@@ -218,7 +218,7 @@ impl TurnView<'_> {
     /// (design spec §15, Folding). Empty for a turn that ran no step: its
     /// thoughts and text are what it says, not work.
     #[must_use]
-    pub fn work(&self) -> &[&Block] {
+    pub fn work_blocks(&self) -> &[&Block] {
         let end = self.work_end();
         &self.blocks[work_start(&self.blocks).min(end)..end]
     }
@@ -309,7 +309,6 @@ fn elapsed_ms(began: Instant, ended: Instant) -> u64 {
 }
 
 #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn view<'a>(
     turn: usize,
     message: Option<&'a str>,
@@ -363,9 +362,9 @@ fn view<'a>(
                 }
                 lines
             });
-            if let Some((a, r)) = lines {
-                added += a;
-                removed += r;
+            if let Some((added_lines, removed_lines)) = lines {
+                added += added_lines;
+                removed += removed_lines;
             }
         }
     };
@@ -403,10 +402,10 @@ fn view<'a>(
 /// The title of the problem a turn ended on (§9.10).
 pub(super) fn problem_title(block: &Block) -> String {
     match block {
-        Block::Incomplete { ending } => Problem::incomplete(ending).title().to_string(),
-        Block::Failed { failure, .. } => Problem::of_failure(*failure).title().to_string(),
+        Block::Incomplete { ending } => TurnProblem::incomplete(ending).title().to_string(),
+        Block::Failed { failure, .. } => TurnProblem::of_failure(*failure).title().to_string(),
         Block::Cancelled { .. } => present::STOPPED_BY_YOU.to_string(),
-        _ => Problem::AgentGone.title().to_string(),
+        _ => TurnProblem::AgentGone.title().to_string(),
     }
 }
 
@@ -426,7 +425,6 @@ fn answer_summary(blocks: &[&Block]) -> String {
 /// `text` up to the end of its first sentence: its first paragraph, its
 /// whitespace folded, cut after the first `.`, `!` or `?` that ends a word.
 #[must_use]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn first_sentence(text: &str) -> String {
     let paragraph = text
         .split("\n\n")
@@ -436,9 +434,9 @@ pub fn first_sentence(text: &str) -> String {
     let folded = paragraph.split_whitespace().collect::<Vec<_>>().join(" ");
     let mut end = folded.len();
     let chars: Vec<(usize, char)> = folded.char_indices().collect();
-    for (at, (index, c)) in chars.iter().enumerate() {
-        if matches!(c, '.' | '!' | '?') && chars.get(at + 1).is_none_or(|(_, next)| *next == ' ') {
-            end = index + c.len_utf8();
+    for (at, (index, ch)) in chars.iter().enumerate() {
+        if matches!(ch, '.' | '!' | '?') && chars.get(at + 1).is_none_or(|(_, next)| *next == ' ') {
+            end = index + ch.len_utf8();
             break;
         }
     }

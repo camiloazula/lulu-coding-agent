@@ -1,4 +1,4 @@
-//! Why a search stage of a `bash` line failed (#889).
+//! Why a search stage of a `bash` line failed.
 //!
 //! `grep -E 'eval(' -rn . 2>/dev/null | head` exits 2 with nothing printed:
 //! grep could not read its pattern, and the `2>/dev/null` threw its words
@@ -324,13 +324,12 @@ pub(crate) fn missing_paths(words: &[String], started_in: &Path) -> Vec<String> 
 
 /// Whether `raw`, a word as the line spells it, expands: a `$` or a backtick
 /// outside single quotes (`'foo$'` does not, `"$HOME"` does).
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn expands(raw: &str) -> bool {
     let mut single = false;
     let mut double = false;
     let mut chars = raw.chars();
-    while let Some(c) = chars.next() {
-        match c {
+    while let Some(ch) = chars.next() {
+        match ch {
             '\\' if !single => {
                 chars.next();
             }
@@ -358,20 +357,21 @@ const RUNS_PROGRAMS: [&str; 2] = ["--pre", "--pre-glob"];
 /// the stage is not a search by a plain name (`sudo grep`, `$GREP`), when a
 /// word of it expands (`$` or a backtick outside single quotes: a value that
 /// may be another now), or when a program option would run another program.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) fn probe_command(raw: &[String], started_in: &Path) -> Option<String> {
     let assignment = |word: &str| {
         word.split_once('=').is_some_and(|(name, _)| {
             !name.is_empty()
-                && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
-                && !name.starts_with(|c: char| c.is_ascii_digit())
+                && name
+                    .chars()
+                    .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+                && !name.starts_with(|ch: char| ch.is_ascii_digit())
         })
     };
     let program = raw.iter().find(|word| !assignment(word))?;
     let plain = !program.is_empty()
         && program
             .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '/' | '+' | '-'));
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '.' | '/' | '+' | '-'));
     let name = program.rsplit('/').next().unwrap_or(program);
     if !plain || !is_search(name) {
         return None;
@@ -454,7 +454,6 @@ pub(crate) fn pattern_fix(
 /// is then the backslash's). A bare one pairs with a bare one and an escaped
 /// one with an escaped one. A bracket that closes (`[(]`) holds its
 /// characters as letters.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn unmatched(pattern: &str, (open, close): (char, char), extended: bool) -> Option<(usize, bool)> {
     let chars: Vec<(usize, char)> = pattern.char_indices().collect();
     let mut bare: Vec<usize> = Vec::new();
@@ -462,8 +461,8 @@ fn unmatched(pattern: &str, (open, close): (char, char), extended: bool) -> Opti
     let mut stray: Vec<(usize, bool)> = Vec::new();
     let mut i = 0;
     while i < chars.len() {
-        let (at, c) = chars[i];
-        if c == '\\' {
+        let (at, ch) = chars[i];
+        if ch == '\\' {
             let next = chars.get(i + 1).map(|&(_, next)| next);
             if next == Some(open) {
                 escaped.push(at);
@@ -473,13 +472,13 @@ fn unmatched(pattern: &str, (open, close): (char, char), extended: bool) -> Opti
             i += 2;
             continue;
         }
-        if c == '[' && open != '[' {
+        if ch == '[' && open != '[' {
             // A bracket expression: its characters are letters.
             let mut end = i + 1;
-            if chars.get(end).is_some_and(|(_, c)| *c == '^') {
+            if chars.get(end).is_some_and(|(_, letter)| *letter == '^') {
                 end += 1;
             }
-            if chars.get(end).is_some_and(|(_, c)| *c == ']') {
+            if chars.get(end).is_some_and(|(_, letter)| *letter == ']') {
                 end += 1;
             }
             while end < chars.len() && chars[end].1 != ']' {
@@ -490,9 +489,9 @@ fn unmatched(pattern: &str, (open, close): (char, char), extended: bool) -> Opti
                 continue;
             }
         }
-        if c == open {
+        if ch == open {
             bare.push(at);
-        } else if c == close && bare.pop().is_none() && open == '(' {
+        } else if ch == close && bare.pop().is_none() && open == '(' {
             stray.push((at, false));
         }
         i += 1;
@@ -514,14 +513,13 @@ fn unmatched(pattern: &str, (open, close): (char, char), extended: bool) -> Opti
 
 /// `fixed` as a note shows it: whole when short, else the part between the
 /// `|`s around `at`, else a window of it.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn fragment(fixed: &str, at: usize) -> String {
     if fixed.chars().count() <= PATTERN_CHARS {
         return fixed.to_string();
     }
     let bars: Vec<usize> = fixed
         .char_indices()
-        .filter(|&(i, c)| c == '|' && !fixed[..i].ends_with('\\'))
+        .filter(|&(i, ch)| ch == '|' && !fixed[..i].ends_with('\\'))
         .map(|(i, _)| i)
         .collect();
     let start = bars.iter().rev().find(|&&i| i < at).map_or(0, |&i| i + 1);

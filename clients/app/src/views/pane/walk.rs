@@ -11,7 +11,7 @@
 
 use std::rc::Rc;
 
-use agent::turn::trace::{stop_place, Outcome, Stop};
+use agent::turn::trace::{stop_place, TurnStatus, WalkStop};
 use gpui_kit::{Context, ScrollHandle, Window};
 
 use super::{StepKey, Tab};
@@ -19,14 +19,14 @@ use crate::views::SessionView;
 
 /// The conversation's stops, a turn at a time.
 pub(in crate::views) struct Walk {
-    turns: Vec<Rc<Vec<Stop>>>,
+    turns: Vec<Rc<Vec<WalkStop>>>,
     /// Where each turn's first stop is in the walk.
     starts: Vec<usize>,
     count: usize,
 }
 
 impl Walk {
-    fn of(turns: Vec<Rc<Vec<Stop>>>) -> Self {
+    fn of(turns: Vec<Rc<Vec<WalkStop>>>) -> Self {
         let mut starts = Vec::with_capacity(turns.len());
         let mut count = 0;
         for stops in &turns {
@@ -46,7 +46,7 @@ impl Walk {
     }
 
     /// Stop `at` of the walk.
-    pub(in crate::views) fn get(&self, at: usize) -> Option<&Stop> {
+    pub(in crate::views) fn get(&self, at: usize) -> Option<&WalkStop> {
         let turn = self
             .starts
             .partition_point(|start| *start <= at)
@@ -86,7 +86,7 @@ impl Walk {
 /// conversation's revision.
 #[derive(Default)]
 pub(super) struct Walked {
-    kept: Vec<Rc<Vec<Stop>>>,
+    kept: Vec<Rc<Vec<WalkStop>>>,
     made: Option<(u64, Rc<Walk>)>,
     /// Where the last stop asked for is in the walk made: a frame asks
     /// for the pane's a few times.
@@ -155,7 +155,7 @@ impl SessionView {
                 break;
             };
             let stops = Rc::new(read.walk());
-            if read.outcome != Outcome::Running && self.pane.walked.kept.len() == at {
+            if read.outcome != TurnStatus::Running && self.pane.walked.kept.len() == at {
                 self.pane.walked.kept.push(stops.clone());
             }
             turns.push(stops);
@@ -180,7 +180,7 @@ impl SessionView {
     }
 
     /// The stop `key` opens, when it is one.
-    pub(in crate::views) fn stop_of(&mut self, key: &StepKey) -> Option<Stop> {
+    pub(in crate::views) fn stop_of(&mut self, key: &StepKey) -> Option<WalkStop> {
         let (walk, at) = self.walk_at(key);
         at.and_then(|at| walk.get(at)).cloned()
     }
@@ -199,7 +199,7 @@ impl SessionView {
 
     /// The stops before and after the pane's (`key`): whether previous and
     /// next have somewhere to go, and where.
-    pub(super) fn neighbours(&mut self, key: &StepKey) -> (Option<Stop>, Option<Stop>) {
+    pub(super) fn neighbours(&mut self, key: &StepKey) -> (Option<WalkStop>, Option<WalkStop>) {
         let (walk, at) = self.walk_at(key);
         let (before, after) = if let Some(at) = at {
             (at.checked_sub(1), Some(at + 1))
@@ -337,7 +337,7 @@ impl SessionView {
     /// keyboard when it opens with it.
     pub(in crate::views) fn choose_stop(
         &mut self,
-        stop: &Stop,
+        stop: &WalkStop,
         how: Choosing,
         window: Option<&mut Window>,
         cx: &mut Context<Self>,

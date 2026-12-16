@@ -1,5 +1,4 @@
 //! The transcript plan's tests: the work row, its folds, thoughts, spacing, the last turn.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use agent::AgentEvent;
 
 use super::*;
@@ -59,7 +58,7 @@ fn ran(conversation: &mut Conversation, steps: usize) {
 
 /// A finished turn whose work is `reads` single steps (alternating verbs
 /// so none fold) before its answer, then another that is still running.
-fn worked(reads: usize) -> Frame {
+fn worked(reads: usize) -> TranscriptFrame {
     let mut conversation = Conversation::default();
     conversation.begin("first".to_string());
     for n in 0..reads {
@@ -77,7 +76,7 @@ fn worked(reads: usize) -> Frame {
     finish(&mut conversation);
     conversation.begin("second".to_string());
     conversation.apply(&text("Working."));
-    let mut frame = Frame::default();
+    let mut frame = TranscriptFrame::default();
     frame.sync(&conversation.turns());
     frame
 }
@@ -86,16 +85,16 @@ fn worked(reads: usize) -> Frame {
 fn the_work_of_a_finished_turn_that_is_not_the_last_is_one_row() {
     let frame = worked(4);
     let rows = plan(&frame, 0, &Opened::default());
-    let places: Vec<Place> = rows.iter().map(|row| row.place).collect();
+    let places: Vec<RowId> = rows.iter().map(|row| row.place).collect();
     assert_eq!(
         places,
         [
-            Place::Block(0, 0),
-            Place::Work(0),
-            Place::Block(0, 5),
-            Place::Block(0, 6),
-            Place::Block(1, 0),
-            Place::Block(1, 1)
+            RowId::Block(0, 0),
+            RowId::Work(0),
+            RowId::Block(0, 5),
+            RowId::Block(0, 6),
+            RowId::Block(1, 0),
+            RowId::Block(1, 1)
         ],
         "the message, the work, the answer and the footer; the last turn open"
     );
@@ -109,10 +108,10 @@ fn a_reveal_opens_work_that_folds_and_forgets_a_turn_that_has_none() {
     assert!(opened.turns.contains(&0), "its work folds, so it is opened");
     let rows = plan(&frame, 0, &opened);
     assert!(
-        rows.iter().any(|row| row.place == Place::Block(0, 1)),
+        rows.iter().any(|row| row.place == RowId::Block(0, 1)),
         "the work's rows are drawn in place"
     );
-    assert_eq!(rows[0].place, Place::Block(0, 0), "its message is first");
+    assert_eq!(rows[0].place, RowId::Block(0, 0), "its message is first");
     // The last turn is still running: it is drawn open, nothing to
     // remember.
     let mut opened = Opened::default();
@@ -123,7 +122,7 @@ fn a_reveal_opens_work_that_folds_and_forgets_a_turn_that_has_none() {
     conversation.begin("only".to_string());
     ran(&mut conversation, 4);
     conversation.apply(&text("Answered."));
-    let mut frame = Frame::default();
+    let mut frame = TranscriptFrame::default();
     frame.sync(&conversation.turns());
     let mut opened = Opened::default();
     opened.reveal(&frame, 0);
@@ -148,27 +147,27 @@ fn the_work_opens_in_place_and_shuts_again() {
     let shut = plan(&frame, 0, &opened);
     opened.turns.insert(0);
     let open = plan(&frame, 0, &opened);
-    let places: Vec<Place> = open.iter().map(|row| row.place).collect();
-    assert_eq!(places[1], Place::Work(0));
+    let places: Vec<RowId> = open.iter().map(|row| row.place).collect();
+    assert_eq!(places[1], RowId::Work(0));
     assert_eq!(
         places[2..6],
         [
-            Place::Block(0, 1),
-            Place::Block(0, 2),
-            Place::Block(0, 3),
-            Place::Block(0, 4)
+            RowId::Block(0, 1),
+            RowId::Block(0, 2),
+            RowId::Block(0, 3),
+            RowId::Block(0, 4)
         ],
         "its own rows, in place"
     );
     assert!(
         open.iter()
-            .filter(|row| matches!(row.place, Place::Block(0, 1..=4)))
+            .filter(|row| matches!(row.place, RowId::Block(0, 1..=4)))
             .all(|row| row.inside),
         "behind the rule"
     );
     assert!(
         open.iter()
-            .filter(|row| !matches!(row.place, Place::Block(0, 1..=4)))
+            .filter(|row| !matches!(row.place, RowId::Block(0, 1..=4)))
             .all(|row| !row.inside),
         "and nothing else"
     );
@@ -189,7 +188,7 @@ fn work_of_fewer_than_three_rows_and_a_running_turn_are_left_as_they_are() {
     let frame = worked(2);
     assert_eq!(foldable_work(&frame, 0), None, "two steps are two rows");
     let rows = plan(&frame, 0, &Opened::default());
-    assert!(rows.iter().all(|row| !matches!(row.place, Place::Work(_))));
+    assert!(rows.iter().all(|row| !matches!(row.place, RowId::Work(_))));
     let frame = worked(4);
     assert_eq!(foldable_work(&frame, 1), None, "the turn that runs");
     assert!(foldable_work(&frame, 0).is_some());
@@ -209,17 +208,17 @@ fn a_turn_with_no_step_has_no_work_row_and_a_saved_one_neither() {
     conversation.apply(&text("Answered."));
     finish(&mut conversation);
     conversation.begin("second".to_string());
-    let mut frame = Frame::default();
+    let mut frame = TranscriptFrame::default();
     frame.sync(&conversation.turns());
     let rows = plan(&frame, 0, &Opened::default());
-    let places: Vec<Place> = rows.iter().map(|row| row.place).collect();
+    let places: Vec<RowId> = rows.iter().map(|row| row.place).collect();
     assert_eq!(
         places,
         [
-            Place::Block(0, 0),
-            Place::Block(0, 1),
-            Place::Block(0, 2),
-            Place::Block(1, 0)
+            RowId::Block(0, 0),
+            RowId::Block(0, 1),
+            RowId::Block(0, 2),
+            RowId::Block(1, 0)
         ]
     );
 }
@@ -237,23 +236,23 @@ fn a_saved_session_says_what_it_keeps_once_above_its_turns() {
         &agent::turn::trace::Recorded::default(),
     );
     conversation.begin("now".to_string());
-    let mut frame = Frame::default();
+    let mut frame = TranscriptFrame::default();
     frame.sync(&conversation.turns());
     let rows = plan(&frame, 1, &Opened::default());
-    let places: Vec<Place> = rows.iter().map(|row| row.place).collect();
+    let places: Vec<RowId> = rows.iter().map(|row| row.place).collect();
     assert_eq!(
         places[..4],
         [
-            Place::Notice(0),
-            Place::Saved,
-            Place::Block(0, 0),
-            Place::Block(0, 1)
+            RowId::Notice(0),
+            RowId::Saved,
+            RowId::Block(0, 0),
+            RowId::Block(0, 1)
         ]
     );
     assert_eq!(
         places
             .iter()
-            .filter(|place| **place == Place::Saved)
+            .filter(|place| **place == RowId::Saved)
             .count(),
         1
     );
@@ -277,14 +276,14 @@ fn a_failed_turn_keeps_its_message_and_problem_and_folds_only_its_work() {
     });
     conversation.apply(&AgentEvent::TurnIdle);
     conversation.begin("second".to_string());
-    let mut frame = Frame::default();
+    let mut frame = TranscriptFrame::default();
     frame.sync(&conversation.turns());
     assert!(frame.turns[0].done && frame.turns[0].problem);
     let rows = plan(&frame, 0, &Opened::default());
-    let places: Vec<Place> = rows.iter().map(|row| row.place).collect();
+    let places: Vec<RowId> = rows.iter().map(|row| row.place).collect();
     assert_eq!(
         places[..3],
-        [Place::Block(0, 0), Place::Work(0), Place::Block(0, 4)],
+        [RowId::Block(0, 0), RowId::Work(0), RowId::Block(0, 4)],
         "message, work, then the problem where the answer would be"
     );
     assert!(matches!(
@@ -303,24 +302,24 @@ fn three_reads_are_one_row_and_unfold_into_three() {
     }
     conversation.apply(&text("Read."));
     finish(&mut conversation);
-    let mut frame = Frame::default();
+    let mut frame = TranscriptFrame::default();
     frame.sync(&conversation.turns());
     let shut = plan(&frame, 0, &Opened::default());
-    let places: Vec<Place> = shut.iter().map(|row| row.place).collect();
+    let places: Vec<RowId> = shut.iter().map(|row| row.place).collect();
     assert_eq!(
         places,
         [
-            Place::Block(0, 0),
-            Place::Block(0, 1),
-            Place::Block(0, 2),
-            Place::Block(0, 3)
+            RowId::Block(0, 0),
+            RowId::Block(0, 1),
+            RowId::Block(0, 2),
+            RowId::Block(0, 3)
         ]
     );
     let mut opened = Opened::default();
     opened.folds.insert((0, 1));
     let open = plan(&frame, 0, &opened);
     assert_eq!(open.len(), 7);
-    assert_eq!(open[2].place, Place::Member(0, 1, 0));
+    assert_eq!(open[2].place, RowId::Member(0, 1, 0));
     assert_ne!(open[1].stamp, shut[1].stamp, "the fold row changed");
     // The fold's row stays a row, measured again, so a reader whose view
     // starts inside it keeps their place; its reads come in below it.
@@ -351,7 +350,7 @@ fn rows_are_spaced_by_what_they_are() {
 
 /// A finished turn of `reads` alternating steps, a thought after the last
 /// one, then its answer; another turn is running after it.
-fn thought_after(reads: usize) -> Frame {
+fn thought_after(reads: usize) -> TranscriptFrame {
     let mut conversation = Conversation::default();
     conversation.begin("first".to_string());
     for n in 0..reads {
@@ -371,7 +370,7 @@ fn thought_after(reads: usize) -> Frame {
     finish(&mut conversation);
     conversation.begin("second".to_string());
     conversation.apply(&text("Working."));
-    let mut frame = Frame::default();
+    let mut frame = TranscriptFrame::default();
     frame.sync(&conversation.turns());
     frame
 }
@@ -385,7 +384,7 @@ fn a_thought_after_the_last_step_folds_and_opens_with_the_work() {
     let turn = &frame.turns[0];
     assert!(matches!(&*turn.blocks[5].block, Block::Thinking { .. }));
     assert_eq!(turn.work, 1..6, "the four steps and the thought");
-    let places = |opened: &Opened| -> Vec<Place> {
+    let places = |opened: &Opened| -> Vec<RowId> {
         plan(&frame, 0, opened)
             .iter()
             .map(|row| row.place)
@@ -394,10 +393,10 @@ fn a_thought_after_the_last_step_folds_and_opens_with_the_work() {
     assert_eq!(
         places(&Opened::default())[..4],
         [
-            Place::Block(0, 0),
-            Place::Work(0),
-            Place::Block(0, 6),
-            Place::Block(0, 7)
+            RowId::Block(0, 0),
+            RowId::Work(0),
+            RowId::Block(0, 6),
+            RowId::Block(0, 7)
         ],
         "the thought is folded away: message, work, answer, footer"
     );
@@ -405,7 +404,7 @@ fn a_thought_after_the_last_step_folds_and_opens_with_the_work() {
     opened.reveal(&frame, 0);
     assert!(opened.turns.contains(&0));
     let rows = plan(&frame, 0, &opened);
-    let inside: Vec<Place> = rows
+    let inside: Vec<RowId> = rows
         .iter()
         .filter(|row| row.inside)
         .map(|row| row.place)
@@ -413,27 +412,27 @@ fn a_thought_after_the_last_step_folds_and_opens_with_the_work() {
     assert_eq!(
         inside,
         [
-            Place::Block(0, 1),
-            Place::Block(0, 2),
-            Place::Block(0, 3),
-            Place::Block(0, 4),
-            Place::Block(0, 5)
+            RowId::Block(0, 1),
+            RowId::Block(0, 2),
+            RowId::Block(0, 3),
+            RowId::Block(0, 4),
+            RowId::Block(0, 5)
         ],
         "behind the rule up to the thought"
     );
-    let at = |place: Place| rows.iter().find(|row| row.place == place).unwrap();
+    let at = |place: RowId| rows.iter().find(|row| row.place == place).unwrap();
     assert_eq!(
-        at(Place::Block(0, 5)).gap.to_bits(),
+        at(RowId::Block(0, 5)).gap.to_bits(),
         BETWEEN_STEPS.to_bits(),
         "a thought is a step"
     );
     assert_eq!(
-        at(Place::Block(0, 6)).gap.to_bits(),
+        at(RowId::Block(0, 6)).gap.to_bits(),
         BETWEEN.to_bits(),
         "the answer under the work"
     );
     assert!(
-        !at(Place::Block(0, 6)).inside,
+        !at(RowId::Block(0, 6)).inside,
         "the answer is outside the rule"
     );
     // The answer is drawn whether the work is open or not, so it is linked.
@@ -450,7 +449,7 @@ fn a_thought_counts_toward_the_rule_of_three() {
     let frame = thought_after(2);
     assert_eq!(frame.turns[0].work, 1..4);
     let rows = plan(&frame, 0, &Opened::default());
-    assert!(rows.iter().any(|row| row.place == Place::Work(0)));
+    assert!(rows.iter().any(|row| row.place == RowId::Work(0)));
     let frame = thought_after(1);
     assert_eq!(foldable_work(&frame, 0), None, "a step and a thought");
 
@@ -462,11 +461,11 @@ fn a_thought_counts_toward_the_rule_of_three() {
     conversation.apply(&text("Answered."));
     finish(&mut conversation);
     conversation.begin("second".to_string());
-    let mut frame = Frame::default();
+    let mut frame = TranscriptFrame::default();
     frame.sync(&conversation.turns());
     assert!(frame.turns[0].work.is_empty(), "a lone thought is no work");
     let rows = plan(&frame, 0, &Opened::default());
-    assert!(rows.iter().all(|row| !matches!(row.place, Place::Work(_))));
+    assert!(rows.iter().all(|row| !matches!(row.place, RowId::Work(_))));
 }
 
 #[test]
@@ -474,26 +473,26 @@ fn an_event_changes_only_the_rows_it_touched() {
     let mut conversation = Conversation::default();
     conversation.begin("q".to_string());
     conversation.apply(&call("a", "Read", "a.rs"));
-    let mut frame = Frame::default();
+    let mut frame = TranscriptFrame::default();
     frame.sync(&conversation.turns());
     let before = plan(&frame, 0, &Opened::default());
     conversation.apply(&end("a"));
     frame.sync(&conversation.turns());
     let settled = plan(&frame, 0, &Opened::default());
-    let c = change(&before, &settled);
-    assert!(c.splices.is_empty());
-    assert_eq!(c.remeasure, [1], "the step settled");
+    let change_set = change(&before, &settled);
+    assert!(change_set.splices.is_empty());
+    assert_eq!(change_set.remeasure, [1], "the step settled");
     conversation.apply(&text("Done."));
     frame.sync(&conversation.turns());
     let answered = plan(&frame, 0, &Opened::default());
-    let c = change(&settled, &answered);
-    assert_eq!(c.splices, [(2..2, 1)], "one row appended");
-    assert!(c.remeasure.is_empty());
+    let change_set = change(&settled, &answered);
+    assert_eq!(change_set.splices, [(2..2, 1)], "one row appended");
+    assert!(change_set.remeasure.is_empty());
     assert_eq!(change(&answered, &answered).splices, []);
 }
 
 /// The places of the rows of `frame`, for what the list shows.
-fn places(frame: &Frame, opened: &Opened) -> Vec<Place> {
+fn places(frame: &TranscriptFrame, opened: &Opened) -> Vec<RowId> {
     plan(frame, 0, opened).iter().map(|row| row.place).collect()
 }
 
@@ -505,14 +504,14 @@ fn the_last_turn_folds_once_it_is_done_and_not_while_it_runs() {
     let mut conversation = Conversation::default();
     conversation.begin("only".to_string());
     ran(&mut conversation, 4);
-    let mut frame = Frame::default();
+    let mut frame = TranscriptFrame::default();
     frame.sync(&conversation.turns());
     assert!(!frame.turns[0].done);
     assert_eq!(foldable_work(&frame, 0), None, "its steps stay visible");
     conversation.apply(&text("Answered."));
     frame.sync(&conversation.turns());
     assert_eq!(foldable_work(&frame, 0), None, "answering is not done");
-    assert!(places(&frame, &Opened::default()).contains(&Place::Block(0, 1)));
+    assert!(places(&frame, &Opened::default()).contains(&RowId::Block(0, 1)));
     // The footer is written, but the turn is over at its idle.
     conversation.apply(&AgentEvent::Done {
         input_tokens: 10,
@@ -526,10 +525,10 @@ fn the_last_turn_folds_once_it_is_done_and_not_while_it_runs() {
     assert_eq!(
         places(&frame, &Opened::default()),
         [
-            Place::Block(0, 0),
-            Place::Work(0),
-            Place::Block(0, 5),
-            Place::Block(0, 6)
+            RowId::Block(0, 0),
+            RowId::Work(0),
+            RowId::Block(0, 5),
+            RowId::Block(0, 6)
         ],
         "message, work row, answer, footer"
     );
@@ -546,22 +545,26 @@ fn a_turn_that_finishes_swaps_its_steps_for_the_work_row() {
     conversation.begin("only".to_string());
     ran(&mut conversation, 4);
     conversation.apply(&text("Answered"));
-    let mut frame = Frame::default();
+    let mut frame = TranscriptFrame::default();
     frame.sync(&conversation.turns());
     let running = plan(&frame, 0, &Opened::default());
     conversation.apply(&text("."));
     finish(&mut conversation);
     frame.sync(&conversation.turns());
     let done = plan(&frame, 0, &Opened::default());
-    let c = change(&running, &done);
+    let change_set = change(&running, &done);
     assert_eq!(running.len(), 6, "message, four steps, answer");
     assert_eq!(done.len(), 4, "message, work, answer, footer");
     assert_eq!(
-        c.splices,
+        change_set.splices,
         [(1..5, 1), (6..6, 1)],
         "the steps go for the work row, the footer comes in under the answer"
     );
-    assert_eq!(c.remeasure, [2], "the answer, grown, is measured again");
+    assert_eq!(
+        change_set.remeasure,
+        [2],
+        "the answer, grown, is measured again"
+    );
 }
 
 /// A last turn that ended in a problem keeps its steps in view, for the
@@ -592,12 +595,12 @@ fn a_last_turn_that_ended_in_a_problem_stays_open() {
         ran(&mut conversation, 4);
         conversation.apply(&event);
         conversation.apply(&AgentEvent::TurnIdle);
-        let mut frame = Frame::default();
+        let mut frame = TranscriptFrame::default();
         frame.sync(&conversation.turns());
         assert!(frame.turns[0].done && frame.turns[0].problem, "{name}");
         assert_eq!(foldable_work(&frame, 0), None, "{name}: open");
         assert!(
-            places(&frame, &Opened::default()).contains(&Place::Block(0, 2)),
+            places(&frame, &Opened::default()).contains(&RowId::Block(0, 2)),
             "{name}: its steps are in view"
         );
         conversation.begin("next".to_string());
@@ -620,13 +623,13 @@ fn the_last_turn_opened_by_the_person_stays_open() {
     ran(&mut conversation, 4);
     conversation.apply(&text("Answered."));
     finish(&mut conversation);
-    let mut frame = Frame::default();
+    let mut frame = TranscriptFrame::default();
     frame.sync(&conversation.turns());
-    assert!(places(&frame, &Opened::default()).contains(&Place::Work(0)));
+    assert!(places(&frame, &Opened::default()).contains(&RowId::Work(0)));
     let mut opened = Opened::default();
     opened.turns.insert(0);
     let open = places(&frame, &opened);
-    assert!(open.contains(&Place::Block(0, 1)), "its steps are in place");
+    assert!(open.contains(&RowId::Block(0, 1)), "its steps are in place");
     // Redrawn after a command's output lands in the turn.
     conversation.push_blocks([Block::ToolCall {
         call_id: "local-command-1".to_string(),
@@ -642,18 +645,18 @@ fn the_last_turn_opened_by_the_person_stays_open() {
     assert_eq!(frame.turns[0].work, 1..5, "the `!cmd` is not work");
     let again = places(&frame, &opened);
     assert_eq!(again[..open.len()], open[..], "still open");
-    assert_eq!(again.last(), Some(&Place::Block(0, 7)), "the `!cmd`");
+    assert_eq!(again.last(), Some(&RowId::Block(0, 7)), "the `!cmd`");
     // Shut by a second click, it folds, with the `!cmd` after the footer.
     opened.turns.remove(&0);
     let shut = places(&frame, &opened);
     assert_eq!(
         shut,
         [
-            Place::Block(0, 0),
-            Place::Work(0),
-            Place::Block(0, 5),
-            Place::Block(0, 6),
-            Place::Block(0, 7)
+            RowId::Block(0, 0),
+            RowId::Work(0),
+            RowId::Block(0, 5),
+            RowId::Block(0, 6),
+            RowId::Block(0, 7)
         ]
     );
     // The next turn begins: what the person opened stays as they left it.
@@ -670,28 +673,28 @@ fn the_last_turn_opened_by_the_person_stays_open() {
 /// another.
 #[test]
 fn a_change_made_on_the_old_rows_gives_the_new() {
-    fn made(old: &[Row], new: &[Row]) {
-        let c = change(old, new);
+    fn made(old: &[PlanRow], new: &[PlanRow]) {
+        let change_set = change(old, new);
         // A row the list measures anew is `None` until it is drawn.
-        let mut rows: Vec<Option<Row>> = old.iter().copied().map(Some).collect();
-        for (range, count) in c.splices.iter().rev() {
+        let mut rows: Vec<Option<PlanRow>> = old.iter().copied().map(Some).collect();
+        for (range, count) in change_set.splices.iter().rev() {
             rows.splice(range.clone(), std::iter::repeat_n(None, *count));
         }
-        assert_eq!(rows.len(), new.len(), "{c:?}");
-        for at in &c.remeasure {
+        assert_eq!(rows.len(), new.len(), "{change_set:?}");
+        for at in &change_set.remeasure {
             rows[*at] = None;
         }
         for (at, (row, new)) in rows.iter().zip(new).enumerate() {
             if let Some(row) = row {
-                assert_eq!(row, new, "row {at} is kept as it is: {c:?}");
+                assert_eq!(row, new, "row {at} is kept as it is: {change_set:?}");
             }
         }
     }
     let mut conversation = Conversation::default();
     conversation.begin("first".to_string());
-    let mut frame = Frame::default();
-    let mut shown: Vec<Row> = Vec::new();
-    let mut step = |conversation: &Conversation, opened: &Opened, shown: &mut Vec<Row>| {
+    let mut frame = TranscriptFrame::default();
+    let mut shown: Vec<PlanRow> = Vec::new();
+    let mut step = |conversation: &Conversation, opened: &Opened, shown: &mut Vec<PlanRow>| {
         frame.sync(&conversation.turns());
         let rows = plan(&frame, 0, opened);
         made(shown, &rows);

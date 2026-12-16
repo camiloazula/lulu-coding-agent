@@ -3,8 +3,6 @@
     clippy::unreadable_literal,
     reason = "each colour reads as `app.md` §4 writes it, `#rrggbb`"
 )]
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use std::path::Path;
 
 use super::*;
@@ -55,8 +53,8 @@ fn every_set() -> impl Iterator<Item = (ThemePreset, Tokens)> {
     })
 }
 
-fn mode(t: &Tokens) -> &'static str {
-    if t.dark {
+fn mode(tokens: &Tokens) -> &'static str {
+    if tokens.dark {
         "dark"
     } else {
         "light"
@@ -85,24 +83,24 @@ fn each_role_means_the_same_in_every_set() {
         (Role::ChipImage, 15., 35.),
         (Role::ChipPaste, 165., 190.),
     ] {
-        for (preset, t) in every_set() {
-            let degrees = hue(t.of(role));
+        for (preset, tokens) in every_set() {
+            let degrees = hue(tokens.of(role));
             assert!(
                 within(degrees, from, to),
                 "{role:?} is {degrees:.0}° in {preset:?} {}, not {from}..{to}",
-                mode(&t)
+                mode(&tokens)
             );
         }
     }
     // Lulu's own accent is orange; the other presets' is their identity.
     for dark in [true, false] {
-        let t = presets::tokens(ThemePreset::Lulu, dark);
-        let degrees = hue(t.accent);
+        let tokens = presets::tokens(ThemePreset::Lulu, dark);
+        let degrees = hue(tokens.accent);
         assert!(within(degrees, 10., 30.), "Lulu's accent is {degrees:.0}°");
     }
-    for (preset, t) in every_set() {
-        let name = format!("{preset:?} {}", mode(&t));
-        let away = |role: Role| (t.of(role).l - t.bg.l).abs();
+    for (preset, tokens) in every_set() {
+        let name = format!("{preset:?} {}", mode(&tokens));
+        let away = |role: Role| (tokens.of(role).l - tokens.bg.l).abs();
         assert!(
             away(Role::Text) > away(Role::Muted) && away(Role::Muted) > away(Role::Hint),
             "text, muted and hint fade towards the ground in {name}"
@@ -112,7 +110,7 @@ fn each_role_means_the_same_in_every_set() {
             "a line is quieter than hint in {name}"
         );
         assert!(
-            t.sunk.l < t.bg.l && t.bg.l < t.surface.l,
+            tokens.sunk.l < tokens.bg.l && tokens.bg.l < tokens.surface.l,
             "sunk, bg, surface rise in {name}"
         );
     }
@@ -126,12 +124,12 @@ fn each_role_means_the_same_in_every_set() {
 #[test]
 fn every_set_reads() {
     use derive::contrast;
-    for (preset, t) in every_set() {
-        let name = format!("{preset:?} {}", mode(&t));
+    for (preset, tokens) in every_set() {
+        let name = format!("{preset:?} {}", mode(&tokens));
         assert!(
-            contrast(t.text, t.bg) >= 7.0,
+            contrast(tokens.text, tokens.bg) >= 7.0,
             "{name}: text on bg is {:.2}",
-            contrast(t.text, t.bg)
+            contrast(tokens.text, tokens.bg)
         );
         for (role, floor) in [
             (Role::Muted, 4.5),
@@ -147,8 +145,8 @@ fn every_set_reads() {
             (Role::ChipImage, 3.0),
             (Role::ChipPaste, 3.0),
         ] {
-            for (ground, on) in [(t.bg, "bg"), (t.surface, "surface")] {
-                let ratio = contrast(t.of(role), ground);
+            for (ground, on) in [(tokens.bg, "bg"), (tokens.surface, "surface")] {
+                let ratio = contrast(tokens.of(role), ground);
                 assert!(
                     ratio >= floor,
                     "{name}: {role:?} on {on} is {ratio:.2}, under {floor}"
@@ -163,19 +161,19 @@ fn every_set_reads() {
 /// spec's (`the_tokens_are_the_spec_values`), in Inter.
 #[test]
 fn lulu_untouched_is_todays_tokens() {
-    let look = Look::default();
+    let look = AppearanceLook::default();
     assert_eq!(look.preset(), ThemePreset::Lulu);
     assert_eq!(look.font(), &Font::Inter);
     assert_eq!(look.tokens(true), Tokens::dark());
     assert_eq!(look.tokens(false), Tokens::light());
-    assert_eq!(Look::of(ThemePreset::Lulu), look);
+    assert_eq!(AppearanceLook::of(ThemePreset::Lulu), look);
     assert_eq!(look.settings(), None, "the default look writes nothing");
 }
 
 /// A look with something adjusted in each mode and a font.
-fn adjusted_look(preset: ThemePreset) -> Look {
+fn adjusted_look(preset: ThemePreset) -> AppearanceLook {
     let hex = |text: &str| Hex::read(text).expect("a colour");
-    Look::of(preset)
+    AppearanceLook::of(preset)
         .with_font(Font::Family("Avenir Next".into()))
         .with_accent(true, Some(hex("#3D59A1")))
         .with_background(true, Some(hex("#0b0c10")))
@@ -192,17 +190,17 @@ fn adjusted_look(preset: ThemePreset) -> Look {
 #[test]
 fn the_config_is_read_and_written() {
     let installed = |name: &str| name == "Avenir Next";
-    let (default, said) = Look::read(None, installed);
-    assert_eq!((default, said), (Look::default(), Vec::new()));
+    let (default, said) = AppearanceLook::read(None, installed);
+    assert_eq!((default, said), (AppearanceLook::default(), Vec::new()));
     for preset in ThemePreset::ALL {
         for look in [
-            Look::of(preset),
-            Look::of(preset).with_font(Font::System),
+            AppearanceLook::of(preset),
+            AppearanceLook::of(preset).with_font(Font::System),
             adjusted_look(preset),
         ] {
             let written = look.settings();
-            assert_eq!(written.is_none(), look == Look::default());
-            let (read, said) = Look::read(written.as_ref(), installed);
+            assert_eq!(written.is_none(), look == AppearanceLook::default());
+            let (read, said) = AppearanceLook::read(written.as_ref(), installed);
             assert_eq!(read, look, "{preset:?}");
             assert!(said.is_empty(), "{preset:?}: {said:?}");
         }
@@ -231,7 +229,7 @@ fn the_config_is_read_and_written() {
             foreground: Some("#220011".to_string()),
         },
     };
-    let (look, said) = Look::read(Some(&settings), installed);
+    let (look, said) = AppearanceLook::read(Some(&settings), installed);
     assert_eq!(look.font(), &Font::Inter, "the font is dropped");
     assert_eq!(look.adjustment(true).accent, None);
     assert_eq!(look.adjustment(true).foreground, None);
@@ -263,7 +261,10 @@ fn the_config_is_read_and_written() {
         },
         ..AppearanceSettings::default()
     };
-    assert_eq!(Look::read(Some(&own), installed).0, Look::default());
+    assert_eq!(
+        AppearanceLook::read(Some(&own), installed).0,
+        AppearanceLook::default()
+    );
 }
 
 /// A family the config names that is not installed at start is drawn as
@@ -276,7 +277,7 @@ fn a_font_missing_at_launch_is_kept_in_the_config_until_another_is_chosen() {
         font: Some("Avenir Next".to_string()),
         ..AppearanceSettings::default()
     };
-    let (look, said) = Look::read(Some(&settings), |_| false);
+    let (look, said) = AppearanceLook::read(Some(&settings), |_| false);
     assert_eq!(look.font(), &Font::Inter, "drawn as Inter");
     assert_eq!(said.len(), 1, "{said:?}");
     assert_eq!(look.settings(), Some(settings.clone()), "and still written");
@@ -310,7 +311,7 @@ fn a_font_missing_at_launch_is_kept_in_the_config_until_another_is_chosen() {
         Some("system")
     );
     // A font that is installed is the font, and nothing is left over.
-    let (found, said) = Look::read(
+    let (found, said) = AppearanceLook::read(
         Some(&AppearanceSettings {
             font: Some("Avenir Next".to_string()),
             ..AppearanceSettings::default()
@@ -341,11 +342,11 @@ fn every_size() -> impl Iterator<Item = TextSize> {
 /// left out of the next write.
 #[test]
 fn the_size_is_read_and_written() {
-    let (look, said) = Look::read(None, |_| false);
+    let (look, said) = AppearanceLook::read(None, |_| false);
     assert_eq!((look.size(), said.len()), (TextSize::DEFAULT, 0));
     assert_eq!(look.settings(), None, "the default size writes nothing");
     for px in TextSize::RANGE {
-        let (look, said) = Look::read(Some(&size_setting(px)), |_| false);
+        let (look, said) = AppearanceLook::read(Some(&size_setting(px)), |_| false);
         assert_eq!(look.size(), size_of(px), "{px}");
         assert!(said.is_empty(), "{px}: {said:?}");
         let written = look.settings();
@@ -356,11 +357,11 @@ fn the_size_is_read_and_written() {
         }
     }
     // The size is written beside whatever else is held.
-    let look = Look::of(ThemePreset::Flexoki).with_size(size_of(16));
+    let look = AppearanceLook::of(ThemePreset::Flexoki).with_size(size_of(16));
     let written = look.settings().expect("written");
     assert_eq!(written.font_size, Some(16));
     assert_eq!(written.preset, Some(ThemePreset::Flexoki));
-    assert_eq!(Look::read(Some(&written), |_| false).0, look);
+    assert_eq!(AppearanceLook::read(Some(&written), |_| false).0, look);
 }
 
 /// A size outside the scale is taken as the nearest bound and named in the
@@ -368,7 +369,7 @@ fn the_size_is_read_and_written() {
 #[test]
 fn a_size_out_of_range_is_the_nearest_bound_and_named() {
     for (px, bound) in [(0, 13), (12, 13), (18, 17), (40, 17), (u32::MAX, 17)] {
-        let (look, said) = Look::read(Some(&size_setting(px)), |_| false);
+        let (look, said) = AppearanceLook::read(Some(&size_setting(px)), |_| false);
         assert_eq!(look.size(), size_of(bound), "{px}");
         assert_eq!(said.len(), 1, "{px}: {said:?}");
         assert_eq!(
@@ -383,7 +384,7 @@ fn a_size_out_of_range_is_the_nearest_bound_and_named() {
         font_size: Some(99),
         ..AppearanceSettings::default()
     };
-    let (look, said) = Look::read(Some(&settings), |_| false);
+    let (look, said) = AppearanceLook::read(Some(&settings), |_| false);
     assert_eq!(look.size(), TextSize::MAX);
     assert_eq!(said.len(), 2, "{said:?}");
 }
@@ -393,7 +394,7 @@ fn a_size_out_of_range_is_the_nearest_bound_and_named() {
 #[test]
 fn the_size_survives_every_change_but_its_own() {
     let large = size_of(17);
-    let look = Look::default().with_size(large);
+    let look = AppearanceLook::default().with_size(large);
     let hex = Hex::read("#3d59a1").expect("a colour");
     for changed in [
         look.clone().with_preset(ThemePreset::Flexoki),
@@ -407,17 +408,23 @@ fn the_size_survives_every_change_but_its_own() {
         assert_eq!(changed.size(), large);
     }
     assert_eq!(look.clone().with_size(size_of(13)).size().px(), 13);
-    assert_eq!(Look::of(ThemePreset::Flexoki).size(), TextSize::DEFAULT);
+    assert_eq!(
+        AppearanceLook::of(ThemePreset::Flexoki).size(),
+        TextSize::DEFAULT
+    );
     for dark in [true, false] {
         assert_eq!(look.tokens(dark).size, large, "dark {dark}");
-        assert_eq!(Look::default().tokens(dark).size, TextSize::DEFAULT);
+        assert_eq!(
+            AppearanceLook::default().tokens(dark).size,
+            TextSize::DEFAULT
+        );
     }
     assert_eq!(
         Tokens {
             size: TextSize::DEFAULT,
             ..look.tokens(true)
         },
-        Look::default().tokens(true),
+        AppearanceLook::default().tokens(true),
         "only the size differs from the default look's tokens"
     );
 }
@@ -427,12 +434,12 @@ fn the_size_survives_every_change_but_its_own() {
 #[test]
 fn the_library_theme_follows_the_size() {
     for size in every_size() {
-        let look = Look::default().with_size(size);
+        let look = AppearanceLook::default().with_size(size);
         let json = theme_config("t", &look.tokens(true), UI_FONT, MONO_FONT);
         assert_eq!(json["font.size"], serde_json::json!(size.rem()), "{size:?}");
         assert_eq!(
             json["mono_font.size"],
-            serde_json::json!(Slot::Ui.code_size_at(size)),
+            serde_json::json!(TextRole::Ui.code_size_at(size)),
             "{size:?}"
         );
     }
@@ -486,7 +493,7 @@ fn a_colour_is_read_as_rrggbb() {
 #[test]
 fn adjustments_are_per_mode_and_a_background_can_be_refused() {
     let blue = Hex::read("#3d59a1").unwrap();
-    let look = Look::of(ThemePreset::Lulu).with_accent(true, Some(blue));
+    let look = AppearanceLook::of(ThemePreset::Lulu).with_accent(true, Some(blue));
     assert_eq!(look.adjustment(true).accent, Some(blue));
     assert_eq!(
         look.adjustment(false),
@@ -498,30 +505,34 @@ fn adjustments_are_per_mode_and_a_background_can_be_refused() {
     assert!(look.is_adjusted());
     assert!(!look.with_accent(true, None).is_adjusted());
     let own = presets::palette(ThemePreset::Lulu, true);
-    assert!(!Look::default()
+    assert!(!AppearanceLook::default()
         .with_accent(true, Some(own.accent))
         .is_adjusted());
-    assert!(!Look::default()
+    assert!(!AppearanceLook::default()
         .with_foreground(true, Some(own.text))
         .is_adjusted());
     let light_own = presets::palette(ThemePreset::Lulu, false);
-    assert!(!Look::default()
+    assert!(!AppearanceLook::default()
         .with_background(false, Some(light_own.bg))
         .unwrap()
         .is_adjusted());
 
     let white = Hex::new(0xffffff);
     assert_eq!(
-        Look::default().with_background(true, Some(white)),
+        AppearanceLook::default().with_background(true, Some(white)),
         Err(Refusal::Background { dark: true })
     );
     assert_eq!(
-        Look::default().with_background(false, Some(Hex::new(0x1a1b26))),
+        AppearanceLook::default().with_background(false, Some(Hex::new(0x1a1b26))),
         Err(Refusal::Background { dark: false })
     );
-    assert!(Look::default().with_background(false, Some(white)).is_ok());
+    assert!(AppearanceLook::default()
+        .with_background(false, Some(white))
+        .is_ok());
     assert!(
-        Look::default().with_background(true, None).is_ok(),
+        AppearanceLook::default()
+            .with_background(true, None)
+            .is_ok(),
         "clearing"
     );
     let said = Refusal::Background { dark: true }.to_string();
@@ -537,11 +548,13 @@ fn adjustments_are_per_mode_and_a_background_can_be_refused() {
         ThemePreset::Lulu
     );
     let teal = presets::accents(ThemePreset::Lulu)[3];
-    let named = Look::default().with_named_accent(&teal);
+    let named = AppearanceLook::default().with_named_accent(&teal);
     assert_eq!(named.adjustment(true).accent, Some(teal.dark));
     assert_eq!(named.adjustment(false).accent, Some(teal.light));
     let first = presets::accents(ThemePreset::Lulu)[0];
-    assert!(!Look::default().with_named_accent(&first).is_adjusted());
+    assert!(!AppearanceLook::default()
+        .with_named_accent(&first)
+        .is_adjusted());
 }
 
 /// The page knows when a typed colour is drawn as another: the reference
@@ -549,7 +562,7 @@ fn adjustments_are_per_mode_and_a_background_can_be_refused() {
 /// drawn as typed.
 #[test]
 fn the_page_is_told_when_a_colour_was_stepped() {
-    let look = Look::of(ThemePreset::TokyoNight)
+    let look = AppearanceLook::of(ThemePreset::TokyoNight)
         .with_accent(true, Hex::read("#3D59A1").ok())
         .with_foreground(true, Hex::read("#ffffff").ok());
     let drawn = look.drawn(true);
@@ -579,11 +592,15 @@ fn a_colour_is_written_as_rrggbb() {
 
 #[test]
 fn a_role_is_not_a_value() {
-    let t = Tokens::dark();
-    assert_eq!(t.of(Role::ModeBypass), t.of(Role::Err), "same red");
+    let tokens = Tokens::dark();
+    assert_eq!(
+        tokens.of(Role::ModeBypass),
+        tokens.of(Role::Err),
+        "same red"
+    );
     assert_ne!(Role::ModeBypass, Role::Err, "two roles");
     for role in Role::ALL {
-        let _ = t.of(role);
+        let _ = tokens.of(role);
     }
 }
 
@@ -591,12 +608,15 @@ fn a_role_is_not_a_value() {
 /// gpui-kit reads: the colours the library draws, the face, the mode.
 #[test]
 fn both_sets_reach_gpui_kit() {
-    for (preset, t) in every_set() {
-        let config = theme_config("t", &t, UI_FONT, MONO_FONT);
-        assert_eq!(config["colors"]["background"], hex(t.bg));
-        assert_eq!(config["colors"]["primary.background"], hex(t.accent));
-        assert_eq!(config["colors"]["sidebar.background"], hex(t.sunk));
-        assert_eq!(config["highlight"]["editor.background"], hex(t.surface));
+    for (preset, tokens) in every_set() {
+        let config = theme_config("t", &tokens, UI_FONT, MONO_FONT);
+        assert_eq!(config["colors"]["background"], hex(tokens.bg));
+        assert_eq!(config["colors"]["primary.background"], hex(tokens.accent));
+        assert_eq!(config["colors"]["sidebar.background"], hex(tokens.sunk));
+        assert_eq!(
+            config["highlight"]["editor.background"],
+            hex(tokens.surface)
+        );
         assert_eq!(config["font.family"], UI_FONT);
         assert_eq!(config["mono_font.family"], MONO_FONT);
         for font in [
@@ -604,17 +624,17 @@ fn both_sets_reach_gpui_kit() {
             Font::System,
             Font::Family("Avenir Next".into()),
         ] {
-            let look = Look::of(preset).with_font(font.clone());
-            let config = config_of(&look, t.dark).expect("gpui-kit reads the theme");
+            let look = AppearanceLook::of(preset).with_font(font.clone());
+            let config = config_of(&look, tokens.dark).expect("gpui-kit reads the theme");
             assert_eq!(config.font_family.as_deref(), Some(font.family()));
             assert_eq!(config.mono_font_family.as_deref(), Some(MONO_FONT));
-            assert_eq!(config.mode.is_dark(), t.dark);
+            assert_eq!(config.mode.is_dark(), tokens.dark);
             assert_eq!(
                 config.name.as_ref(),
                 format!(
                     "{} {}",
                     presets::name(preset),
-                    if t.dark { "Dark" } else { "Light" }
+                    if tokens.dark { "Dark" } else { "Light" }
                 )
             );
         }
@@ -622,7 +642,9 @@ fn both_sets_reach_gpui_kit() {
     assert_eq!(Font::System.family(), ".SystemUIFont");
     assert_eq!(BUNDLED_FONTS.len(), 4);
     assert!(
-        BUNDLED_FONTS.iter().all(|f| f.starts_with(b"\0\x01\0\0")),
+        BUNDLED_FONTS
+            .iter()
+            .all(|bundled| bundled.starts_with(b"\0\x01\0\0")),
         "TrueType"
     );
 }

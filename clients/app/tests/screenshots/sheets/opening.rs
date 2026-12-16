@@ -55,7 +55,7 @@ pub(super) fn cmd_comma_opens_settings_on_the_main_window(mut cx: HeadlessAppCon
     // The sheet has the keyboard, not the composer: letters go nowhere near it.
     cx.update_window(rig.handle.into(), |_, window, cx| window.input("hello", cx))
         .unwrap();
-    cx.update(|cx| assert_eq!(rig.ws.read(cx).composer_text(cx), ""));
+    cx.update(|cx| assert_eq!(rig.session_view.read(cx).composer_text(cx), ""));
     // The sheet is the window's, and the session is told.
     cx.update(|cx| assert!(rig.shell.read(cx).sheet_open()));
 }
@@ -91,10 +91,11 @@ pub(super) fn a_sheet_closes_four_ways(mut cx: HeadlessAppContext) {
         // The window is as it was: the session, and the keys back with it.
         cx.update_window(rig.handle.into(), |_, window, cx| window.input("x", cx))
             .unwrap();
-        cx.update(|cx| assert_eq!(rig.ws.read(cx).composer_text(cx), "x", "{way}"));
+        cx.update(|cx| assert_eq!(rig.session_view.read(cx).composer_text(cx), "x", "{way}"));
         cx.update_window(rig.handle.into(), |_, window, cx| {
-            rig.ws
-                .update(cx, |ws, cx| ws.set_composer_text("", window, cx));
+            rig.session_view.update(cx, |session_view, cx| {
+                session_view.set_composer_text("", window, cx);
+            });
         })
         .unwrap();
     }
@@ -132,23 +133,23 @@ pub(super) fn one_sheet_at_a_time(mut cx: HeadlessAppContext) {
     assert!(rig.settings_up(&mut cx) && !rig.help_up(&mut cx));
     // Settings asked for again on another section shows that section.
     cx.update(|cx| {
-        settings::open(Show::section(Section::Appearance), cx);
+        settings::open(Show::section(NavSection::Appearance), cx);
     });
     rig.frame(&mut cx);
     cx.update(|cx| {
         assert_eq!(
             settings::current(cx).unwrap().read(cx).section(),
-            Section::Appearance
+            NavSection::Appearance
         );
     });
     cx.update(|cx| {
-        settings::open(Show::section(Section::Logs), cx);
+        settings::open(Show::section(NavSection::Logs), cx);
     });
     rig.frame(&mut cx);
     cx.update(|cx| {
         assert_eq!(
             settings::current(cx).unwrap().read(cx).section(),
-            Section::Logs
+            NavSection::Logs
         );
     });
     assert_eq!(Rig::windows(&mut cx), 1);
@@ -164,7 +165,7 @@ fn changes_of(rig: &Rig, cx: &mut HeadlessAppContext) -> (usize, usize, Vec<Vec<
         let shell = rig.shell.read(cx);
         let notices = (0..shell.sessions().count())
             .filter_map(|at| shell.sessions().session(at))
-            .map(|ws| ws.read(cx).notices.clone())
+            .map(|session_view| session_view.read(cx).notices.clone())
             .collect();
         (
             shell.sessions().front_index(),
@@ -205,7 +206,10 @@ pub(super) fn the_windows_chords_are_not_heard_under_a_sheet(mut cx: HeadlessApp
         "no session switched, started or said anything"
     );
     cx.update(|cx| {
-        assert!(rig.ws.read(cx).palette().is_none(), "⌘K opened no palette");
+        assert!(
+            rig.session_view.read(cx).palette().is_none(),
+            "⌘K opened no palette"
+        );
         assert!(!rig.shell.read(cx).dock().is_hidden(), "⌘B hid nothing");
         assert!(
             !rig.shell.read(cx).project_dialog().opening(),
@@ -226,23 +230,23 @@ pub(super) fn the_windows_chords_are_not_heard_under_a_sheet(mut cx: HeadlessApp
     rig.press(&mut cx, "shift-cmd-a");
     cx.update(|cx| {
         assert!(
-            rig.ws
+            rig.session_view
                 .read(cx)
                 .notices
                 .contains(&agent::present::ARCHIVE_NOTHING_SAVED.to_string()),
             "⇧⌘A is heard: {:?}",
-            rig.ws.read(cx).notices
+            rig.session_view.read(cx).notices
         );
     });
     rig.press(&mut cx, "alt-cmd-n");
     cx.update(|cx| {
         assert!(
-            rig.ws
+            rig.session_view
                 .read(cx)
                 .notices
                 .contains(&NO_AGENTS_TO_START_WITH.to_string()),
             "⌥⌘N is heard: {:?}",
-            rig.ws.read(cx).notices
+            rig.session_view.read(cx).notices
         );
     });
     rig.press(&mut cx, "cmd-b");
@@ -255,7 +259,7 @@ pub(super) fn the_windows_chords_are_not_heard_under_a_sheet(mut cx: HeadlessApp
         );
     });
     rig.press(&mut cx, "cmd-k");
-    cx.update(|cx| assert!(rig.ws.read(cx).palette().is_some(), "⌘K is heard"));
+    cx.update(|cx| assert!(rig.session_view.read(cx).palette().is_some(), "⌘K is heard"));
 }
 
 /// Overlays show one at a time (§9.12): a sheet that opens over the palette or
@@ -269,20 +273,26 @@ pub(super) fn a_sheet_closes_the_overlays_of_the_session_first(mut cx: HeadlessA
         rig.frame(cx);
         cx.update_window(rig.handle.into(), |_, window, cx| window.input("x", cx))
             .unwrap();
-        cx.update(|cx| assert_eq!(rig.ws.read(cx).composer_text(cx), "x", "{why}"));
+        cx.update(|cx| assert_eq!(rig.session_view.read(cx).composer_text(cx), "x", "{why}"));
         cx.update_window(rig.handle.into(), |_, window, cx| {
-            rig.ws
-                .update(cx, |ws, cx| ws.set_composer_text("", window, cx));
+            rig.session_view.update(cx, |session_view, cx| {
+                session_view.set_composer_text("", window, cx);
+            });
         })
         .unwrap();
     };
 
     // The palette, with the keyboard in its input.
     rig.press(&mut cx, "cmd-k");
-    cx.update(|cx| assert!(rig.ws.read(cx).palette().is_some()));
+    cx.update(|cx| assert!(rig.session_view.read(cx).palette().is_some()));
     rig.press(&mut cx, "cmd-,");
     assert!(rig.settings_up(&mut cx));
-    cx.update(|cx| assert!(rig.ws.read(cx).palette().is_none(), "the palette went"));
+    cx.update(|cx| {
+        assert!(
+            rig.session_view.read(cx).palette().is_none(),
+            "the palette went"
+        );
+    });
     assert!(!rig.has(&mut cx, "palette"), "and is not drawn");
     typed_after(&rig, &mut cx, "palette");
 
@@ -292,7 +302,7 @@ pub(super) fn a_sheet_closes_the_overlays_of_the_session_first(mut cx: HeadlessA
     })
     .unwrap();
     rig.frame(&mut cx);
-    cx.update(|cx| assert!(rig.ws.read(cx).open_popover_kind().is_some()));
+    cx.update(|cx| assert!(rig.session_view.read(cx).open_popover_kind().is_some()));
     cx.update_window(rig.handle.into(), |_, window, cx| {
         window.dispatch_action(Box::new(Do(Act::Command(Builtin::Keys))), cx);
     })
@@ -301,7 +311,7 @@ pub(super) fn a_sheet_closes_the_overlays_of_the_session_first(mut cx: HeadlessA
     assert!(rig.help_up(&mut cx));
     cx.update(|cx| {
         assert!(
-            rig.ws.read(cx).open_popover_kind().is_none(),
+            rig.session_view.read(cx).open_popover_kind().is_none(),
             "the popover went"
         );
     });
@@ -323,15 +333,20 @@ pub(super) fn a_sheet_closes_the_overlays_of_the_session_first(mut cx: HeadlessA
     };
     typed(&mut cx, "/");
     typed(&mut cx, "mo");
-    cx.update(|cx| assert!(rig.ws.read(cx).slash_open()));
+    cx.update(|cx| assert!(rig.session_view.read(cx).slash_open()));
     left_for_the_sheet(&mut cx, "the / list");
     cx.update(|cx| {
-        assert!(!rig.ws.read(cx).slash_open(), "the / list went");
-        assert_eq!(rig.ws.read(cx).composer_text(cx), "/mo", "the text is kept");
+        assert!(!rig.session_view.read(cx).slash_open(), "the / list went");
+        assert_eq!(
+            rig.session_view.read(cx).composer_text(cx),
+            "/mo",
+            "the text is kept"
+        );
     });
     cx.update_window(rig.handle.into(), |_, window, cx| {
-        rig.ws
-            .update(cx, |ws, cx| ws.set_composer_text("", window, cx));
+        rig.session_view.update(cx, |session_view, cx| {
+            session_view.set_composer_text("", window, cx);
+        });
     })
     .unwrap();
     // A file in the workspace for the `@` list to show: the window reads the
@@ -342,7 +357,7 @@ pub(super) fn a_sheet_closes_the_overlays_of_the_session_first(mut cx: HeadlessA
     typed(&mut cx, "READ");
     // The files are read off the window's thread; the row shows when they land.
     let started = std::time::Instant::now();
-    while !cx.update(|cx| rig.ws.read(cx).files_open()) {
+    while !cx.update(|cx| rig.session_view.read(cx).files_open()) {
         assert!(
             started.elapsed() < std::time::Duration::from_secs(10),
             "the @ list shows README.md"
@@ -353,9 +368,9 @@ pub(super) fn a_sheet_closes_the_overlays_of_the_session_first(mut cx: HeadlessA
     }
     left_for_the_sheet(&mut cx, "the @ list");
     cx.update(|cx| {
-        assert!(!rig.ws.read(cx).files_open());
+        assert!(!rig.session_view.read(cx).files_open());
         assert_eq!(
-            rig.ws.read(cx).composer_text(cx),
+            rig.session_view.read(cx).composer_text(cx),
             "@READ",
             "the text is kept"
         );
@@ -398,8 +413,8 @@ pub(super) fn a_sheet_closes_the_windows_transients_first(mut cx: HeadlessAppCon
     assert!(!rig.up(&mut cx));
 
     // A Close ask over a running turn: kept, the session still open.
-    let ws = front(&mut cx);
-    cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn("work", cx)));
+    let session_view = front(&mut cx);
+    cx.update(|cx| session_view.update(cx, |session_view, cx| session_view.begin_turn("work", cx)));
     rig.frame(&mut cx);
     rig.press(&mut cx, "cmd-w");
     cx.update(|cx| assert!(rig.shell.read(cx).closing().asked().is_some(), "it asks"));
@@ -464,7 +479,7 @@ pub(super) fn a_rename_in_hand_does_not_take_the_keyboard_from_a_sheet(mut cx: H
 pub(super) fn a_field_in_hand_is_saved_when_the_sheet_closes(mut cx: HeadlessAppContext) {
     let rig = rig(&mut cx);
     let typed = |cx: &mut HeadlessAppContext, text: &str| {
-        cx.update(|cx| settings::open(Show::section(Section::Editor), cx));
+        cx.update(|cx| settings::open(Show::section(NavSection::Editor), cx));
         rig.frame(cx);
         let settings = cx.update(|cx| settings::current(cx)).expect("up");
         let input = cx

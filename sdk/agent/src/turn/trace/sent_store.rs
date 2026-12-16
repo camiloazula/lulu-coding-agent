@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
-use crate::sent::{ToolText, Version};
+use crate::conversation::sent::{ToolText, Version};
 
 /// The most bytes the reducer keeps of what requests were sent; past it,
 /// the versions no request referred to for longest go first.

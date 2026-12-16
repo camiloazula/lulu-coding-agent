@@ -51,7 +51,7 @@ fn saved_accent_is(cx: &mut HeadlessAppContext, saver: &Saver, hex: Hex) {
 /// saves once, when it is let go. `tab` goes from the square to the strip;
 /// `enter` closes the picker, saving what is in force.
 pub(crate) fn the_arrows_move_the_picker_and_save_on_key_up(mut cx: HeadlessAppContext) {
-    use lulu_app::theme::picker::Hsv;
+    use lulu_app::theme::colour_model::Hsv;
 
     let dir = tempfile::tempdir().unwrap();
     let (handle, settings, saver) = open(&mut cx, dir.path());
@@ -76,7 +76,7 @@ pub(crate) fn the_arrows_move_the_picker_and_save_on_key_up(mut cx: HeadlessAppC
     }
     let (ring, _) = centre_of(&mut cx, handle, "colour-picker-ring");
     let (_, square) = centre_of(&mut cx, handle, "colour-picker-square");
-    let at = on(square, want.s, 1. - want.v);
+    let at = on(square, want.saturation, 1. - want.value);
     assert!(
         (ring.x - at.x).as_f32().abs() < 1. && (ring.y - at.y).as_f32().abs() < 1.,
         "the ring follows the keys: {ring:?}, not {at:?}"
@@ -107,7 +107,7 @@ pub(crate) fn the_arrows_move_the_picker_and_save_on_key_up(mut cx: HeadlessAppC
         saved_accent_is(&mut cx, &saver, now);
         let (hue, _) = centre_of(&mut cx, handle, "colour-picker-hue-handle");
         assert!(
-            (hue.x - on(strip, want.h, 0.).x).as_f32().abs() < 0.5,
+            (hue.x - on(strip, want.hue, 0.).x).as_f32().abs() < 0.5,
             "{key}: the hue handle is at {hue:?}"
         );
     }
@@ -132,7 +132,7 @@ pub(crate) fn the_arrows_move_the_picker_and_save_on_key_up(mut cx: HeadlessAppC
 /// one shown, and saved. Light mode moves up and then left instead of down.
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(crate) fn a_background_stops_where_its_mode_stops(mut cx: HeadlessAppContext) {
-    use lulu_app::theme::picker::Hsv;
+    use lulu_app::theme::colour_model::Hsv;
 
     let dir = tempfile::tempdir().unwrap();
     let (handle, settings, saver) = open(&mut cx, dir.path());
@@ -141,7 +141,7 @@ pub(crate) fn a_background_stops_where_its_mode_stops(mut cx: HeadlessAppContext
         |cx: &mut HeadlessAppContext, dark: bool| look(cx).adjustment(dark).background;
     let ring_is_at = |cx: &mut HeadlessAppContext, square, at: Hsv| {
         let (ring, _) = centre_of(cx, handle, "colour-picker-ring");
-        let want = on(square, at.s, 1. - at.v);
+        let want = on(square, at.saturation, 1. - at.value);
         assert!(
             (ring.x - want.x).as_f32().abs() < 1. && (ring.y - want.y).as_f32().abs() < 1.,
             "the ring is at {ring:?}, not {want:?}"
@@ -196,17 +196,23 @@ pub(crate) fn a_background_stops_where_its_mode_stops(mut cx: HeadlessAppContext
     // A hue the colour is too light in re-clamps it, and the hue it was served
     // in gives it back while the pointer is down.
     let held = Hsv::of(shown);
-    let green = Hsv { h: 1. / 3., ..held };
+    let green = Hsv {
+        hue: 1. / 3.,
+        ..held
+    };
     assert!(!derive::serves(green.hex(), true), "the test's premise");
-    let green_at = (strip.size.width * green.h).as_f32() / strip.size.width.as_f32();
+    let green_at = (strip.size.width * green.hue).as_f32() / strip.size.width.as_f32();
     pointer(&mut cx, handle, on(strip, green_at, 0.5), FREE);
     pointer(&mut cx, handle, on(strip, green_at, 0.5), Pointer::Down);
     let greener = picked_as_near(&mut cx, &settings, "Background", green.served(true).hex());
     assert!(derive::serves(greener, true));
-    assert!(Hsv::of(greener).v < held.v, "darker: {greener} for {shown}");
+    assert!(
+        Hsv::of(greener).value < held.value,
+        "darker: {greener} for {shown}"
+    );
     assert_eq!(status(&mut cx, &settings), Some(refused(true)));
     assert_eq!(background_in_force(&mut cx, true), Some(greener));
-    pointer(&mut cx, handle, on(strip, held.h, 0.5), HELD);
+    pointer(&mut cx, handle, on(strip, held.hue, 0.5), HELD);
     picked_as_near(&mut cx, &settings, "Background", shown);
     assert_eq!(
         background_in_force(&mut cx, true),
@@ -223,15 +229,19 @@ pub(crate) fn a_background_stops_where_its_mode_stops(mut cx: HeadlessAppContext
     // The colour let go is where the handle is: another hue starts from there,
     // not from where the pointer had been.
     let from = Hsv::of(greener);
-    pointer(&mut cx, handle, on(strip, held.h, 0.5), FREE);
-    pointer(&mut cx, handle, on(strip, held.h, 0.5), Pointer::Down);
+    pointer(&mut cx, handle, on(strip, held.hue, 0.5), FREE);
+    pointer(&mut cx, handle, on(strip, held.hue, 0.5), Pointer::Down);
     let back = picked_as_near(
         &mut cx,
         &settings,
         "Background",
-        Hsv { h: held.h, ..from }.hex(),
+        Hsv {
+            hue: held.hue,
+            ..from
+        }
+        .hex(),
     );
-    pointer(&mut cx, handle, on(strip, held.h, 0.5), Pointer::Up);
+    pointer(&mut cx, handle, on(strip, held.hue, 0.5), Pointer::Up);
     wait_until(&mut cx, "the first hue is saved again", |_| {
         saved(&saver).and_then(|saved| saved.dark.background) == Some(back.to_string())
     });
@@ -254,7 +264,7 @@ pub(crate) fn a_background_stops_where_its_mode_stops(mut cx: HeadlessAppContext
         &settings,
         "Background",
         Hsv {
-            v: edge.v - 0.01,
+            value: edge.value - 0.01,
             ..edge
         }
         .hex(),
@@ -420,7 +430,7 @@ pub(crate) fn moving_the_picker_saves_the_pick_in_force(mut cx: HeadlessAppConte
 /// colour typed there moves the handles to it. A press in another colour's box
 /// is outside, and closes it.
 pub(crate) fn a_press_in_its_own_box_keeps_the_picker_open(mut cx: HeadlessAppContext) {
-    use lulu_app::theme::picker::Hsv;
+    use lulu_app::theme::colour_model::Hsv;
 
     let dir = tempfile::tempdir().unwrap();
     let (handle, settings, _) = open(&mut cx, dir.path());
@@ -457,7 +467,7 @@ pub(crate) fn a_press_in_its_own_box_keeps_the_picker_open(mut cx: HeadlessAppCo
     assert!(has(&mut cx, handle, "colour-picker"), "and it stays open");
     let at = Hsv::of(typed);
     let (ring, _) = centre_of(&mut cx, handle, "colour-picker-ring");
-    let want = on(square, at.s, 1. - at.v);
+    let want = on(square, at.saturation, 1. - at.value);
     assert!(
         (ring.x - want.x).as_f32().abs() < 1. && (ring.y - want.y).as_f32().abs() < 1.,
         "the ring follows what was typed: {ring:?}, not {want:?}"

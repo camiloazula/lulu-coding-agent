@@ -1,6 +1,5 @@
 //! An export failure said once: the endpoint shown, failures again, recovery, a 403.
 
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 use opentelemetry_sdk::error::OTelSdkError;
 use std::fmt::Write as _;
@@ -213,12 +212,15 @@ fn a_collector_that_answers_403_costs_one_line_not_one_error_per_export() {
 
     assert!(exports >= 2, "the exporter kept trying: {exports} requests");
     let logged = lines.0.lock().unwrap().clone();
-    let ours: Vec<_> = logged.iter().filter(|l| l.contains(&endpoint)).collect();
+    let ours: Vec<_> = logged
+        .iter()
+        .filter(|line| line.contains(&endpoint))
+        .collect();
     assert_eq!(ours.len(), 1, "{logged:?}");
     assert!(ours[0].contains("403"), "{ours:?}");
     let sdk_errors: Vec<_> = logged
         .iter()
-        .filter(|l| l.contains("event=BatchSpanProcessor.ExportError"))
+        .filter(|line| line.contains("event=BatchSpanProcessor.ExportError"))
         .collect();
     assert!(sdk_errors.is_empty(), "{sdk_errors:?}");
 }

@@ -9,7 +9,6 @@ use crate::changes::{ChangeRecord, Content, Seen};
 use crate::response::{capture_for_diff, ToolResponse, WriteData};
 use crate::state::{err_summary, Inner, ReadOutput, MAX_FILE_BYTES};
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) async fn run_write(
     inner: &Arc<Inner>,
     record: &ChangeRecord,
@@ -47,15 +46,15 @@ pub(crate) async fn run_write(
     // An over-ceiling file existed even though its content is not captured.
     let existed = matches!(before, Ok(ReadOutput::File(_) | ReadOutput::TooLarge(_)));
     let before_str: Option<String> = match before {
-        Ok(ReadOutput::File(b)) => Some(String::from_utf8_lossy(&b).into_owned()),
+        Ok(ReadOutput::File(bytes)) => Some(String::from_utf8_lossy(&bytes).into_owned()),
         // Any read failure (dir, missing, unreadable, …) → treat as "no prior
         // content" so the diff renderer shows a fresh-file (all-green) write.
         Ok(ReadOutput::Dir(_) | ReadOutput::TooLarge(_)) | Err(_) => None,
     };
 
-    if let Err(e) = inner.write(Path::new(&path), content.as_bytes()).await {
+    if let Err(error) = inner.write(Path::new(&path), content.as_bytes()).await {
         record.undo(&key, began).await;
-        return ToolResponse::error(err_summary(&e), e.to_string());
+        return ToolResponse::error(err_summary(&error), error.to_string());
     }
     record
         .settle(&key, Seen::of_bytes(content.as_bytes()))
@@ -78,9 +77,9 @@ pub(crate) async fn run_write(
         .unwrap_or_default();
 
     let (before_capture, before_truncated) = match before_str {
-        Some(s) => {
-            let (cap, t) = capture_for_diff(&s);
-            (Some(cap), t)
+        Some(text) => {
+            let (capture, truncated) = capture_for_diff(&text);
+            (Some(capture), truncated)
         }
         None => (None, false),
     };

@@ -1,4 +1,3 @@
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::{
     classify_http_error, classify_sse_error_event, complete_from_stream, is_context_overflow,
     is_out_of_memory, is_permanent_request_error, is_transient_overload, retry_wait,
@@ -28,9 +27,9 @@ fn auth_error_mentioning_token_is_not_overflow() {
 
 #[test]
 fn rate_limit_classified_with_retry_after() {
-    let mut h = HeaderMap::new();
-    h.insert(reqwest::header::RETRY_AFTER, "30".parse().unwrap());
-    match classify_http_error(429, &h, "slow down") {
+    let mut headers = HeaderMap::new();
+    headers.insert(reqwest::header::RETRY_AFTER, "30".parse().unwrap());
+    match classify_http_error(429, &headers, "slow down") {
         ModelError::RateLimited { retry_after_secs } => assert_eq!(retry_after_secs, Some(30)),
         other => panic!("expected RateLimited, got {other:?}"),
     }
@@ -38,9 +37,9 @@ fn rate_limit_classified_with_retry_after() {
 
 #[test]
 fn retry_after_is_capped() {
-    let mut h = HeaderMap::new();
-    h.insert(reqwest::header::RETRY_AFTER, "86400".parse().unwrap());
-    match classify_http_error(429, &h, "slow down") {
+    let mut headers = HeaderMap::new();
+    headers.insert(reqwest::header::RETRY_AFTER, "86400".parse().unwrap());
+    match classify_http_error(429, &headers, "slow down") {
         ModelError::RateLimited { retry_after_secs } => {
             assert_eq!(retry_after_secs, Some(MAX_RETRY_AFTER_SECS));
         }
@@ -50,10 +49,10 @@ fn retry_after_is_capped() {
 
 #[test]
 fn auth_and_invalid_request_are_typed() {
-    let h = HeaderMap::new();
+    let headers = HeaderMap::new();
     match classify_http_error(
         401,
-        &h,
+        &headers,
         r#"{"error":{"code":"invalid_api_key","message":"bad key"}}"#,
     ) {
         ModelError::Auth { status, .. } => assert_eq!(status, 401),
@@ -61,7 +60,7 @@ fn auth_and_invalid_request_are_typed() {
     }
     match classify_http_error(
         400,
-        &h,
+        &headers,
         r#"{"error":{"type":"invalid_request_error","message":"bad request"}}"#,
     ) {
         ModelError::InvalidRequest { status, .. } => assert_eq!(status, 400),
@@ -149,8 +148,8 @@ fn sse_error_event_classifies_provider_errors() {
 
 #[test]
 fn plain_http_error_passthrough() {
-    let h = HeaderMap::new();
-    match classify_http_error(503, &h, "upstream down") {
+    let headers = HeaderMap::new();
+    match classify_http_error(503, &headers, "upstream down") {
         ModelError::Http { status, .. } => assert_eq!(status, 503),
         other => panic!("expected Http, got {other:?}"),
     }
@@ -405,11 +404,11 @@ async fn a_read_timeout_is_attempted_once_and_not_retried() {
 async fn an_unterminated_sse_line_over_the_cap_fails_the_stream() {
     use futures::StreamExt as _;
     assert_eq!(crate::http::SSE_MAX_LINE_BYTES, 16 * 1024 * 1024);
-    let cap = 64;
-    let body = format!("data: ok\n\ndata: {}", "x".repeat(cap * 4));
+    let capability = 64;
+    let body = format!("data: ok\n\ndata: {}", "x".repeat(capability * 4));
     let base_url = crate::http::serve_sse_once(body).await;
     let response = reqwest::get(&base_url).await.expect("fixture answers");
-    let mut data = std::pin::pin!(crate::http::sse_data_capped(response, cap, "test"));
+    let mut data = std::pin::pin!(crate::http::sse_data_capped(response, capability, "test"));
     assert_eq!(data.next().await.expect("first event").unwrap(), "ok");
     match data.next().await.expect("the runaway line errors") {
         Err(ModelError::Stream {
@@ -429,7 +428,7 @@ async fn an_unterminated_sse_line_over_the_cap_fails_the_stream() {
     let body = "data: a\n\ndata: b\n\n";
     let base_url = crate::http::serve_sse_once(body).await;
     let response = reqwest::get(&base_url).await.expect("fixture answers");
-    let data = crate::http::sse_data_capped(response, cap, "test");
+    let data = crate::http::sse_data_capped(response, capability, "test");
     let payloads: Vec<String> = data.map(|item| item.unwrap()).collect().await;
     assert_eq!(payloads, ["a", "b"]);
 }
@@ -437,7 +436,7 @@ async fn an_unterminated_sse_line_over_the_cap_fails_the_stream() {
 /// The transport's idle timeout is a safety net above the longest budget the
 /// stream watchdog can allow by default, so a server that sends no bytes while
 /// it reads a large prompt is cut by the watchdog (which says why) and not by
-/// the transport after two minutes. #889.
+/// the transport after two minutes.
 #[test]
 fn the_transport_idle_timeout_outlasts_every_default_watchdog_budget() {
     use std::time::Duration;
@@ -540,8 +539,8 @@ const OMLX_MODEL_DOES_NOT_FIT_507: &str = r#"{"error":{"message":"Model 'Ornith-
 
 #[test]
 fn a_memory_guard_rejection_is_out_of_memory_with_the_servers_words() {
-    let h = HeaderMap::new();
-    match classify_http_error(400, &h, OMLX_PREFILL_GUARD_400) {
+    let headers = HeaderMap::new();
+    match classify_http_error(400, &headers, OMLX_PREFILL_GUARD_400) {
         ModelError::ServerOutOfMemory { status, message } => {
             assert_eq!(status, 400);
             assert!(
@@ -551,7 +550,7 @@ fn a_memory_guard_rejection_is_out_of_memory_with_the_servers_words() {
         }
         other => panic!("expected ServerOutOfMemory, got {other:?}"),
     }
-    match classify_http_error(507, &h, OMLX_MODEL_DOES_NOT_FIT_507) {
+    match classify_http_error(507, &headers, OMLX_MODEL_DOES_NOT_FIT_507) {
         ModelError::ServerOutOfMemory { status, message } => {
             assert_eq!(status, 507);
             assert!(message.contains("does not fit under the dynamic memory ceiling"));
@@ -591,11 +590,11 @@ fn engine_overflow_bodies_stay_overflows() {
         // oMLX's own window check.
         r#"{"error":{"message":"Prompt too long: 40000 tokens exceeds max context window of 32768 tokens","type":"invalid_request_error","param":null,"code":null}}"#,
     ];
-    let h = HeaderMap::new();
+    let headers = HeaderMap::new();
     for body in bodies {
         assert!(
             matches!(
-                classify_http_error(400, &h, body),
+                classify_http_error(400, &headers, body),
                 ModelError::ContextOverflow { .. }
             ),
             "not classified as an overflow: {body}"
@@ -660,20 +659,20 @@ async fn out_of_memory_is_not_retried() {
 /// An error's cause is the server's words, not its JSON envelope.
 #[test]
 fn an_errors_cause_is_the_servers_message() {
-    let h = HeaderMap::new();
+    let headers = HeaderMap::new();
     match classify_http_error(
         400,
-        &h,
+        &headers,
         r#"{"error":{"type":"invalid_request_error","message":"tools[0] is not valid"}}"#,
     ) {
         ModelError::InvalidRequest { body, .. } => assert_eq!(body, "tools[0] is not valid"),
         other => panic!("expected InvalidRequest, got {other:?}"),
     }
-    match classify_http_error(502, &h, r#"{"detail":"upstream unavailable"}"#) {
+    match classify_http_error(502, &headers, r#"{"detail":"upstream unavailable"}"#) {
         ModelError::Http { body, .. } => assert_eq!(body, "upstream unavailable"),
         other => panic!("expected Http, got {other:?}"),
     }
-    match classify_http_error(503, &h, "  plain text down  ") {
+    match classify_http_error(503, &headers, "  plain text down  ") {
         ModelError::Http { body, .. } => assert_eq!(body, "plain text down"),
         other => panic!("expected Http, got {other:?}"),
     }
@@ -691,13 +690,17 @@ fn an_input_check_is_an_overflow_and_an_overflow_names_its_window() {
         )
         .expect("read a fixture")
     };
-    let h = HeaderMap::new();
+    let headers = HeaderMap::new();
     assert!(matches!(
-        classify_http_error(422, &h, &fixture("generic/tgi-error-overflow-input.json")),
+        classify_http_error(
+            422,
+            &headers,
+            &fixture("generic/tgi-error-overflow-input.json")
+        ),
         ModelError::ContextOverflow { .. }
     ));
     assert!(matches!(
-        classify_http_error(400, &h, &fixture("vllm/error-overflow.json")),
+        classify_http_error(400, &headers, &fixture("vllm/error-overflow.json")),
         ModelError::ContextOverflow {
             window: Some(32_768)
         }

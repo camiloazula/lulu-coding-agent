@@ -7,7 +7,7 @@ use agent::Config;
 use crossterm::event::KeyEvent;
 use ratatui::layout::Rect;
 
-use super::providers::Settled;
+use super::providers::KeyJobEnd;
 use super::sheet::SheetOwner;
 use super::{
     ContextSheet, KeysSheet, PaletteSheet, PanelAction, PluginsSheet, SessionsSheet, SettingsSheet,
@@ -67,33 +67,31 @@ impl ActivePanel {
         matches!(self, ActivePanel::Settings(settings) if settings.edits_mcp())
     }
 
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn owner(&self) -> Option<&dyn SheetOwner> {
         match self {
             ActivePanel::None => None,
-            ActivePanel::Settings(p) => Some(&**p),
-            ActivePanel::Status(p) => Some(p),
-            ActivePanel::Context(p) => Some(p),
-            ActivePanel::Keys(p) => Some(p),
-            ActivePanel::Session(p) => Some(p),
-            ActivePanel::Skills(p) => Some(p),
-            ActivePanel::Plugins(p) => Some(p),
-            ActivePanel::Palette(p) => Some(p),
+            ActivePanel::Settings(panel) => Some(&**panel),
+            ActivePanel::Status(panel) => Some(panel),
+            ActivePanel::Context(panel) => Some(panel),
+            ActivePanel::Keys(panel) => Some(panel),
+            ActivePanel::Session(panel) => Some(panel),
+            ActivePanel::Skills(panel) => Some(panel),
+            ActivePanel::Plugins(panel) => Some(panel),
+            ActivePanel::Palette(panel) => Some(panel),
         }
     }
 
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn owner_mut(&mut self) -> Option<&mut dyn SheetOwner> {
         match self {
             ActivePanel::None => None,
-            ActivePanel::Settings(p) => Some(&mut **p),
-            ActivePanel::Status(p) => Some(p),
-            ActivePanel::Context(p) => Some(p),
-            ActivePanel::Keys(p) => Some(p),
-            ActivePanel::Session(p) => Some(p),
-            ActivePanel::Skills(p) => Some(p),
-            ActivePanel::Plugins(p) => Some(p),
-            ActivePanel::Palette(p) => Some(p),
+            ActivePanel::Settings(panel) => Some(&mut **panel),
+            ActivePanel::Status(panel) => Some(panel),
+            ActivePanel::Context(panel) => Some(panel),
+            ActivePanel::Keys(panel) => Some(panel),
+            ActivePanel::Session(panel) => Some(panel),
+            ActivePanel::Skills(panel) => Some(panel),
+            ActivePanel::Plugins(panel) => Some(panel),
+            ActivePanel::Palette(panel) => Some(panel),
         }
     }
 
@@ -147,7 +145,7 @@ impl ActivePanel {
     /// A key write a form started ended as `settled` says (see
     /// [`SheetOwner::key_write_settled`]); a form that is gone has nothing to
     /// update.
-    pub(crate) fn key_write_settled(&mut self, settled: &Settled, cfg: &Config) {
+    pub(crate) fn key_write_settled(&mut self, settled: &KeyJobEnd, cfg: &Config) {
         if let Some(owner) = self.owner_mut() {
             owner.key_write_settled(settled, cfg);
         }
@@ -164,7 +162,7 @@ impl ActivePanel {
     /// and `esc` on a list closes it here. While a field is edited or a
     /// sub-screen is open, the sheet binds `esc` itself: cancel the edit, or
     /// go back one level.
-    pub(crate) fn handle_key(
+    pub(crate) fn send_key(
         &mut self,
         key: KeyEvent,
         cfg: &mut Arc<Config>,
@@ -184,7 +182,7 @@ impl ActivePanel {
             None => return PanelAction::None,
         }
         self.owner_mut().map_or(PanelAction::None, |owner| {
-            owner.handle_key(key, cfg, global_cfg, writer)
+            owner.take_key(key, cfg, global_cfg, writer)
         })
     }
 
@@ -194,10 +192,9 @@ impl ActivePanel {
     /// through to the chat composer hidden behind the sheet. The caller
     /// forwards a paste here whenever a sheet is open, so it is also the
     /// swallow point.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    pub(crate) fn paste(&mut self, s: &str) {
+    pub(crate) fn paste(&mut self, text: &str) {
         if let Some(owner) = self.owner_mut() {
-            owner.sheet_mut().paste(s);
+            owner.sheet_mut().paste(text);
         }
     }
 }

@@ -6,16 +6,17 @@ use super::*;
 /// next scan, and a reload says so.
 #[test]
 fn a_changed_hook_file_flips_a_trusted_project_plugin_to_untrusted_on_reload() {
-    let fx = Fx::new();
-    let dir = fx.full_plugin(true, "proj");
+    let fixture = Fx::new();
+    let dir = fixture.full_plugin(true, "proj");
     let mut cfg = config();
-    saved(fx.run(trust("proj", true), &cfg), &mut cfg);
-    fx.plugins.bind_resources(
-        &capabilities_core::CapabilityResources::new(None).with_workspace_dirs(fx.dirs.clone()),
+    saved(fixture.run(trust("proj", true), &cfg), &mut cfg);
+    fixture.plugins.bind_resources(
+        &capabilities_core::CapabilityResources::new(None)
+            .with_workspace_dirs(fixture.dirs.clone()),
     );
-    fx.plugins.configure(&cfg);
-    let found = fx.plugins.found();
-    assert_eq!(fx.plugins.state_of(&found[0]), PluginState::On);
+    fixture.plugins.configure(&cfg);
+    let found = fixture.plugins.found();
+    assert_eq!(fixture.plugins.state_of(&found[0]), PluginState::On);
 
     // The hook file is edited (a longer timeout).
     write(
@@ -33,7 +34,7 @@ fn a_changed_hook_file_flips_a_trusted_project_plugin_to_untrusted_on_reload() {
     );
 
     // The reload form says which plugin changed...
-    let Step::Save(reloaded) = fx.run(Command::Reload, &cfg) else {
+    let PluginFormNext::Save(reloaded) = fixture.run(Command::Reload, &cfg) else {
         panic!("a reload saves");
     };
     assert!(
@@ -42,11 +43,11 @@ fn a_changed_hook_file_flips_a_trusted_project_plugin_to_untrusted_on_reload() {
         reloaded.words
     );
     // ...and the scan it triggers leaves it untrusted, on the rows too.
-    fx.plugins.configure(&cfg);
-    let found = fx.plugins.found();
-    assert_eq!(fx.plugins.state_of(&found[0]), PluginState::Untrusted);
-    assert_eq!(fx.state(&cfg, "proj"), PluginState::Untrusted);
-    let rows = fx.plugins.status_rows(&CapabilityContext::detached());
+    fixture.plugins.configure(&cfg);
+    let found = fixture.plugins.found();
+    assert_eq!(fixture.plugins.state_of(&found[0]), PluginState::Untrusted);
+    assert_eq!(fixture.state(&cfg, "proj"), PluginState::Untrusted);
+    let rows = fixture.plugins.status_rows(&CapabilityContext::detached());
     assert!(
         rows.iter()
             .any(|row| row.field == "plugin proj (project)" && row.value.starts_with("untrusted")),
@@ -54,8 +55,8 @@ fn a_changed_hook_file_flips_a_trusted_project_plugin_to_untrusted_on_reload() {
     );
 
     // Trusting it again pins the new content.
-    saved(fx.run(trust("proj", true), &cfg), &mut cfg);
-    assert_eq!(fx.state(&cfg, "proj"), PluginState::On);
+    saved(fixture.run(trust("proj", true), &cfg), &mut cfg);
+    assert_eq!(fixture.state(&cfg, "proj"), PluginState::On);
 }
 
 /// `/plugins off <name>` is one step for all three parts: in the very rebuild
@@ -63,19 +64,19 @@ fn a_changed_hook_file_flips_a_trusted_project_plugin_to_untrusted_on_reload() {
 /// server is closed; `on` brings them back.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn off_stops_the_hooks_the_skills_and_the_servers_in_one_step() {
-    let fx = Fx::new();
-    fx.full_plugin(false, "bundle");
+    let fixture = Fx::new();
+    fixture.full_plugin(false, "bundle");
     let mut cfg = config();
 
-    let bundle = fx.build(&cfg);
-    fx.settled();
+    let bundle = fixture.build(&cfg);
+    fixture.settled();
     assert!(
-        matches!(fx.bash_gate(&bundle).await, ToolGate::Deny { .. }),
+        matches!(fixture.bash_gate(&bundle).await, ToolGate::Deny { .. }),
         "the plugin's hook refuses bash"
     );
-    assert_eq!(fx.skill_names(&bundle), ["bundle-skill"]);
+    assert_eq!(fixture.skill_names(&bundle), ["bundle-skill"]);
     assert_eq!(
-        fx.server_tools(),
+        fixture.server_tools(),
         [
             "mcp__bundle__local__getenv",
             "mcp__bundle__local__lookup",
@@ -84,34 +85,44 @@ async fn off_stops_the_hooks_the_skills_and_the_servers_in_one_step() {
         ]
     );
 
-    let off = saved(fx.run(switch("bundle", false), &cfg), &mut cfg);
+    let off = saved(fixture.run(switch("bundle", false), &cfg), &mut cfg);
     assert!(
         off.words.contains("Reloaded skills: 0 added, 1 removed."),
         "{}",
         off.words
     );
-    let bundle = fx.build(&cfg);
+    let bundle = fixture.build(&cfg);
     assert!(
-        matches!(fx.bash_gate(&bundle).await, ToolGate::Proceed),
+        matches!(fixture.bash_gate(&bundle).await, ToolGate::Proceed),
         "no hook runs"
     );
-    assert!(fx.skill_names(&bundle).is_empty(), "no skill is offered");
-    assert!(fx.server_tools().is_empty(), "no server tool is offered");
-    fx.settled();
-    assert!(fx.mcp.server_statuses().is_empty(), "no server runs");
+    assert!(
+        fixture.skill_names(&bundle).is_empty(),
+        "no skill is offered"
+    );
+    assert!(
+        fixture.server_tools().is_empty(),
+        "no server tool is offered"
+    );
+    fixture.settled();
+    assert!(fixture.mcp.server_statuses().is_empty(), "no server runs");
 
-    let on = saved(fx.run(switch("bundle", true), &cfg), &mut cfg);
+    let on = saved(fixture.run(switch("bundle", true), &cfg), &mut cfg);
     assert!(
         on.words.contains("Reloaded skills: 1 added, 0 removed."),
         "{}",
         on.words
     );
-    let bundle = fx.build(&cfg);
-    fx.settled();
-    assert!(matches!(fx.bash_gate(&bundle).await, ToolGate::Deny { .. }));
-    assert_eq!(fx.skill_names(&bundle), ["bundle-skill"]);
-    assert_eq!(fx.server_tools().len(), 4);
-    fx.mcp
+    let bundle = fixture.build(&cfg);
+    fixture.settled();
+    assert!(matches!(
+        fixture.bash_gate(&bundle).await,
+        ToolGate::Deny { .. }
+    ));
+    assert_eq!(fixture.skill_names(&bundle), ["bundle-skill"]);
+    assert_eq!(fixture.server_tools().len(), 4);
+    fixture
+        .mcp
         .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
         .await;
 }
@@ -119,29 +130,39 @@ async fn off_stops_the_hooks_the_skills_and_the_servers_in_one_step() {
 /// Trust and untrust reach all three parts of a project plugin the same way.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn trust_and_untrust_reach_the_hooks_the_skills_and_the_servers_in_one_step() {
-    let fx = Fx::new();
-    fx.full_plugin(true, "proj");
+    let fixture = Fx::new();
+    fixture.full_plugin(true, "proj");
     let mut cfg = config();
 
-    let bundle = fx.build(&cfg);
-    fx.settled();
-    assert!(matches!(fx.bash_gate(&bundle).await, ToolGate::Proceed));
-    assert!(fx.skill_names(&bundle).is_empty());
-    assert!(fx.server_tools().is_empty());
+    let bundle = fixture.build(&cfg);
+    fixture.settled();
+    assert!(matches!(
+        fixture.bash_gate(&bundle).await,
+        ToolGate::Proceed
+    ));
+    assert!(fixture.skill_names(&bundle).is_empty());
+    assert!(fixture.server_tools().is_empty());
 
-    saved(fx.run(trust("proj", true), &cfg), &mut cfg);
-    let bundle = fx.build(&cfg);
-    fx.settled();
-    assert!(matches!(fx.bash_gate(&bundle).await, ToolGate::Deny { .. }));
-    assert_eq!(fx.skill_names(&bundle), ["proj-skill"]);
-    assert_eq!(fx.server_tools().len(), 4);
+    saved(fixture.run(trust("proj", true), &cfg), &mut cfg);
+    let bundle = fixture.build(&cfg);
+    fixture.settled();
+    assert!(matches!(
+        fixture.bash_gate(&bundle).await,
+        ToolGate::Deny { .. }
+    ));
+    assert_eq!(fixture.skill_names(&bundle), ["proj-skill"]);
+    assert_eq!(fixture.server_tools().len(), 4);
 
-    saved(fx.run(trust("proj", false), &cfg), &mut cfg);
-    let bundle = fx.build(&cfg);
-    assert!(matches!(fx.bash_gate(&bundle).await, ToolGate::Proceed));
-    assert!(fx.skill_names(&bundle).is_empty());
-    assert!(fx.server_tools().is_empty());
-    fx.mcp
+    saved(fixture.run(trust("proj", false), &cfg), &mut cfg);
+    let bundle = fixture.build(&cfg);
+    assert!(matches!(
+        fixture.bash_gate(&bundle).await,
+        ToolGate::Proceed
+    ));
+    assert!(fixture.skill_names(&bundle).is_empty());
+    assert!(fixture.server_tools().is_empty());
+    fixture
+        .mcp
         .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
         .await;
 }
@@ -150,31 +171,35 @@ async fn trust_and_untrust_reach_the_hooks_the_skills_and_the_servers_in_one_ste
 /// three parts, and the skills words say what went.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn remove_takes_the_three_parts_with_the_folder() {
-    let fx = Fx::new();
-    fx.full_plugin(false, "bundle");
+    let fixture = Fx::new();
+    fixture.full_plugin(false, "bundle");
     let mut cfg = config();
-    let _bundle = fx.build(&cfg);
-    fx.settled();
-    assert_eq!(fx.server_tools().len(), 4);
+    let _bundle = fixture.build(&cfg);
+    fixture.settled();
+    assert_eq!(fixture.server_tools().len(), 4);
 
-    let Step::Ask(removal) = fx.run(remove("bundle"), &cfg) else {
+    let PluginFormNext::Ask(removal) = fixture.run(remove("bundle"), &cfg) else {
         panic!("a removal asks first");
     };
-    let gone = saved(removal.confirm(&fx.place(&cfg)), &mut cfg);
+    let gone = saved(removal.confirm(&fixture.place(&cfg)), &mut cfg);
     assert!(
         gone.words.contains("Reloaded skills: 0 added, 1 removed."),
         "{}",
         gone.words
     );
-    let bundle = fx.build(&cfg);
-    assert!(matches!(fx.bash_gate(&bundle).await, ToolGate::Proceed));
-    assert!(fx.skill_names(&bundle).is_empty());
-    assert!(fx.server_tools().is_empty());
+    let bundle = fixture.build(&cfg);
+    assert!(matches!(
+        fixture.bash_gate(&bundle).await,
+        ToolGate::Proceed
+    ));
+    assert!(fixture.skill_names(&bundle).is_empty());
+    assert!(fixture.server_tools().is_empty());
     assert!(
-        fx.data("bundle").is_dir(),
+        fixture.data("bundle").is_dir(),
         "the plugin's data folder stays after its removal"
     );
-    fx.mcp
+    fixture
+        .mcp
         .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
         .await;
 }
@@ -184,19 +209,19 @@ async fn remove_takes_the_three_parts_with_the_folder() {
 #[tokio::test]
 async fn the_capabilitys_slash_command_lists_reloads_and_leaves_the_forms_to_clients() {
     use capabilities_core::SlashOutcome;
-    let fx = Fx::new();
-    fx.skill_plugin(false, "notes");
-    fx.skill_plugin(true, "proj");
+    let fixture = Fx::new();
+    fixture.skill_plugin(false, "notes");
+    fixture.skill_plugin(true, "proj");
     let cfg = config();
-    let bundle = fx.build(&cfg);
+    let bundle = fixture.build(&cfg);
     let ctx = bundle.session_context("s");
     let say = |outcome: SlashOutcome| match outcome {
         SlashOutcome::SysMsg(text) => text,
         other => panic!("a message, got {other:?}"),
     };
 
-    assert_eq!(fx.plugins.slash_commands()[0].name, "plugins");
-    let list = say(fx.plugins.handle_slash("plugins", "", &ctx).await);
+    assert_eq!(fixture.plugins.slash_commands()[0].name, "plugins");
+    let list = say(fixture.plugins.run_slash("plugins", "", &ctx).await);
     assert!(
         list.contains("| notes |") && list.contains("| on |"),
         "{list}"
@@ -206,22 +231,25 @@ async fn the_capabilitys_slash_command_lists_reloads_and_leaves_the_forms_to_cli
         "{list}"
     );
     assert!(list.contains(".lulu/plugins"), "{list}");
-    let filtered = say(fx.plugins.handle_slash("plugins", "pro", &ctx).await);
+    let filtered = say(fixture.plugins.run_slash("plugins", "pro", &ctx).await);
     assert!(
         filtered.contains("| proj |") && !filtered.contains("| notes |"),
         "{filtered}"
     );
-    let none = say(fx.plugins.handle_slash("plugins", "zzz", &ctx).await);
+    let none = say(fixture.plugins.run_slash("plugins", "zzz", &ctx).await);
     assert!(none.contains("No plugin has"), "{none}");
 
-    fx.skill_plugin(false, "late");
-    let reloaded = say(fx.plugins.handle_slash("plugins", "reload", &ctx).await);
+    fixture.skill_plugin(false, "late");
+    let reloaded = say(fixture.plugins.run_slash("plugins", "reload", &ctx).await);
     assert_eq!(reloaded, "Reloaded plugins: 3 found, 2 on.");
 
-    let elsewhere = say(fx.plugins.handle_slash("plugins", "off notes", &ctx).await);
+    let elsewhere = say(fixture
+        .plugins
+        .run_slash("plugins", "off notes", &ctx)
+        .await);
     assert!(elsewhere.starts_with("Usage: /plugins"), "{elsewhere}");
     assert!(matches!(
-        fx.plugins.handle_slash("other", "", &ctx).await,
+        fixture.plugins.run_slash("other", "", &ctx).await,
         SlashOutcome::Unhandled
     ));
 }

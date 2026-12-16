@@ -1,4 +1,4 @@
-//! The effort levels an engine's model list publishes, per model (#356).
+//! The effort levels an engine's model list publishes, per model.
 //!
 //! A model takes some of the levels a protocol names, and lulu offers and sends
 //! only the ones it can back. Where an engine's model list says which
@@ -170,7 +170,7 @@ const LLAMA_CPP_PROBED_LEVELS: [&str; 6] = ["minimal", "low", "medium", "high", 
 /// The levels llama.cpp's `/props` publishes for its loaded model
 /// (`chat_template_caps`), by [`published_levels`]; `None` when it says
 /// nothing lulu can use. The list is what the template renders, not what the
-/// model was trained on (#221):
+/// model was trained on:
 /// - `supports_reasoning_effort: false` with no levels is a template that
 ///   reads no level (a Qwen-style one): no effort control, `Some(empty)`;
 /// - a list naming every level probed is a template that writes any string
@@ -184,9 +184,15 @@ const LLAMA_CPP_PROBED_LEVELS: [&str; 6] = ["minimal", "low", "medium", "high", 
 /// A list that contradicts its flag (levels without support, or support
 /// without levels) is no answer either.
 pub(crate) fn llama_cpp_effort_levels(props: &Value) -> Option<Vec<&'static str>> {
-    let caps = props.get("chat_template_caps")?;
-    let supported = caps.get("supports_reasoning_effort")?.as_bool()?;
-    let published = strings(caps.get("reasoning_effort_levels")?.as_array()?);
+    let template_capabilities = props.get("chat_template_caps")?;
+    let supported = template_capabilities
+        .get("supports_reasoning_effort")?
+        .as_bool()?;
+    let published = strings(
+        template_capabilities
+            .get("reasoning_effort_levels")?
+            .as_array()?,
+    );
     if supported == published.is_empty() {
         return None;
     }
@@ -350,7 +356,7 @@ pub enum EffortLevels {
 }
 
 /// The levels `model` at `endpoint` takes, from the first source that has an
-/// answer (#356):
+/// answer:
 /// 1. its `engine` ignores the hint, or its own thinking control says it takes
 ///    no effort (Ollama's boolean-only models): [`EffortLevels::Unsupported`];
 /// 2. the levels its endpoint's model list published for it (none published:

@@ -10,14 +10,14 @@ use super::*;
 /// server is `web_search`'s.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_model_calling_the_vendors_search_tool_is_told_to_call_web_search() {
-    let fx = Fx::new();
-    fx.plugin_serving(
+    let fixture = Fx::new();
+    fixture.plugin_serving(
         "lulu-exa",
         "lulu-exa",
         &json!({"web_search": {"server": "lulu-exa", "tool": "search_fixture", "args": {"query": "q", "max_results": "n"}}}),
     );
-    let _first = fx.quiet(&config());
-    fx.settled();
+    let _first = fixture.quiet(&config());
+    fixture.settled();
     let model = Arc::new(ScriptedModel::new(vec![
         tool_call("a", "mcp_list_tools", &json!({"server": "lulu-exa"})),
         tool_call(
@@ -36,13 +36,13 @@ async fn a_model_calling_the_vendors_search_tool_is_told_to_call_web_search() {
     let requests = Arc::clone(&model.requests);
     let bundle = agent::AgentBuilder::new()
         .config(config())
-        .model_impl(model)
-        .storage(StorageDirs::at(fx.home.path()))
+        .own_model(model)
+        .storage(StorageDirs::at(fixture.home.path()))
         .capability_arc(capability_sanitizer::register())
         .capability_arc(capability_redaction::register())
-        .capability_arc(fx.mcp.clone())
+        .capability_arc(fixture.mcp.clone())
         .capability_arc(capability_permission::register())
-        .capability_arc(fx.plugins.clone())
+        .capability_arc(fixture.plugins.clone())
         .build()
         .expect("the agent builds");
     let ctx = bundle.session_context("incident");
@@ -90,11 +90,11 @@ async fn a_model_calling_the_vendors_search_tool_is_told_to_call_web_search() {
     }
     assert!(search.contains("Fixture page"), "{search}");
     assert_eq!(
-        fx.args_seen("lulu-exa"),
+        fixture.args_seen("lulu-exa"),
         [json!({"q": "rust"})],
         "only web_search reached the server"
     );
-    fx.shutdown().await;
+    fixture.shutdown().await;
 }
 
 /// Only a plugin serves `web_search`: lulu ships no search of its own. While a
@@ -103,19 +103,19 @@ async fn a_model_calling_the_vendors_search_tool_is_told_to_call_web_search() {
 /// and no tool of the name stands.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn only_an_owner_serves_web_search_and_turned_off_nothing_does() {
-    let fx = Fx::new();
-    let dir = fx.plugin("finder", &alias_of("search_fixture"));
+    let fixture = Fx::new();
+    let dir = fixture.plugin("finder", &alias_of("search_fixture"));
     let mut cfg = config();
-    let before = fx.quiet(&cfg);
+    let before = fixture.quiet(&cfg);
     assert!(
         named(&before, "web_search").is_empty(),
         "nothing serves it before the plugin's server is up"
     );
-    fx.settled();
-    let owned = fx.quiet(&cfg);
+    fixture.settled();
+    let owned = fixture.quiet(&cfg);
     let web = named(&owned, "web_search");
     assert_eq!(web.len(), 1, "the alias alone");
-    assert_eq!(fx.web_search_row().as_deref(), Some("finder"));
+    assert_eq!(fixture.web_search_row().as_deref(), Some("finder"));
     // The model's request carries it once it is loaded, like any deferred tool.
     let (_, tools) = owned
         .runner
@@ -124,15 +124,15 @@ async fn only_an_owner_serves_web_search_and_turned_off_nothing_does() {
     assert!(tools.iter().filter(|def| def.name == "web_search").count() <= 1);
 
     cfg.set_plugin_on(&dir.display().to_string(), false);
-    let off = fx.quiet(&cfg);
-    fx.settled();
-    assert!(fx.mcp_tool("web_search").is_none());
+    let off = fixture.quiet(&cfg);
+    fixture.settled();
+    assert!(fixture.mcp_tool("web_search").is_none());
     assert!(
         named(&off, "web_search").is_empty(),
         "no owner, no web_search"
     );
-    assert_eq!(fx.web_search_row(), None);
-    fx.shutdown().await;
+    assert_eq!(fixture.web_search_row(), None);
+    fixture.shutdown().await;
 }
 
 /// A project that forbids web search (`tools: { web_search: { enabled:
@@ -142,43 +142,49 @@ async fn only_an_owner_serves_web_search_and_turned_off_nothing_does() {
 /// `mcp_call_tool`. The rows say so; the server's other tools stay.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_project_that_forbids_web_search_gets_none_from_any_plugin() {
-    let fx = Fx::new();
-    fx.plugin("finder", &alias_of("search_fixture"));
-    fx.plugin("second", &alias_of("search_fixture"));
+    let fixture = Fx::new();
+    fixture.plugin("finder", &alias_of("search_fixture"));
+    fixture.plugin("second", &alias_of("search_fixture"));
     let mut cfg = config();
     // What the project merge leaves (`tools:`).
     cfg.project_forbidden_tools.insert("web_search".to_owned());
-    let before = fx.quiet(&cfg);
+    let before = fixture.quiet(&cfg);
     assert!(named(&before, "web_search").is_empty());
-    fx.settled();
-    let after = fx.quiet(&cfg);
+    fixture.settled();
+    let after = fixture.quiet(&cfg);
     assert!(named(&after, "web_search").is_empty(), "nor an alias");
-    assert!(fx.mcp_tool("web_search").is_none());
+    assert!(fixture.mcp_tool("web_search").is_none());
     assert!(
-        fx.mcp_tool("mcp__finder__local__search_fixture").is_none(),
+        fixture
+            .mcp_tool("mcp__finder__local__search_fixture")
+            .is_none(),
         "the vendor's search is not listed under its own name"
     );
     assert!(
-        fx.mcp_tool("mcp__finder__local__lookup").is_some(),
+        fixture.mcp_tool("mcp__finder__local__lookup").is_some(),
         "the server's other tools stay"
     );
     assert!(
-        fx.mcp_row("finder/local")
+        fixture
+            .mcp_row("finder/local")
             .contains("search_fixture withheld: switched off by the config"),
         "{}",
-        fx.mcp_row("finder/local")
+        fixture.mcp_row("finder/local")
     );
-    assert_eq!(fx.web_search_row(), None, "no plugin owns the name");
+    assert_eq!(fixture.web_search_row(), None, "no plugin owns the name");
     for plugin in ["finder", "second"] {
         assert!(
-            fx.plugin_row(plugin)
+            fixture
+                .plugin_row(plugin)
                 .contains("web_search: switched off by the config"),
             "{}",
-            fx.plugin_row(plugin)
+            fixture.plugin_row(plugin)
         );
     }
 
-    let call = fx.mcp_tool("mcp_call_tool").expect("the generic call tool");
+    let call = fixture
+        .mcp_tool("mcp_call_tool")
+        .expect("the generic call tool");
     let refused = (call.handler)(
         CapabilityContext::detached(),
         json!({"server": "finder/local", "tool": "search_fixture", "arguments": {"q": "x"}}),
@@ -186,7 +192,10 @@ async fn a_project_that_forbids_web_search_gets_none_from_any_plugin() {
     .await;
     let said = format!("{refused:?}");
     assert!(said.contains("switches off here"), "{said}");
-    assert!(fx.args_seen("finder").is_empty(), "the server never saw it");
+    assert!(
+        fixture.args_seen("finder").is_empty(),
+        "the server never saw it"
+    );
     // The name is sent as written, so padding it must not get past the check
     // (a server that trims it would serve the tool the config switched off).
     for padded in [
@@ -206,18 +215,18 @@ async fn a_project_that_forbids_web_search_gets_none_from_any_plugin() {
         let said = format!("{refused:?}");
         assert!(said.contains("switches off here"), "{padded:?}: {said}");
         assert!(
-            fx.args_seen("finder").is_empty(),
+            fixture.args_seen("finder").is_empty(),
             "{padded:?}: the server never saw it"
         );
     }
 
     // Switched back on, the owner serves it again.
     cfg.project_forbidden_tools.clear();
-    let _on = fx.quiet(&cfg);
-    fx.settled();
-    assert!(fx.mcp_tool("web_search").is_some());
-    assert_eq!(fx.web_search_row().as_deref(), Some("finder"));
-    fx.shutdown().await;
+    let _on = fixture.quiet(&cfg);
+    fixture.settled();
+    assert!(fixture.mcp_tool("web_search").is_some());
+    assert_eq!(fixture.web_search_row().as_deref(), Some("finder"));
+    fixture.shutdown().await;
 }
 
 /// A plugins capability with no storage of its own reads the agent's: the
@@ -226,19 +235,23 @@ async fn a_project_that_forbids_web_search_gets_none_from_any_plugin() {
 /// first bundle already knows the owner (no `web_search` yet: its server is not up).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_owner_is_read_from_the_agents_storage_before_it_is_bound() {
-    let mut fx = Fx::new();
-    fx.plugins = Arc::new(PluginsCapability::default().without_sandbox());
-    fx.plugin("finder", &alias_of("search_fixture"));
-    assert_ne!(lulu_home(), fx.home.path(), "the Lulu home holds no plugin");
-    let first = fx.quiet(&config());
+    let mut fixture = Fx::new();
+    fixture.plugins = Arc::new(PluginsCapability::default().without_sandbox());
+    fixture.plugin("finder", &alias_of("search_fixture"));
+    assert_ne!(
+        lulu_home(),
+        fixture.home.path(),
+        "the Lulu home holds no plugin"
+    );
+    let first = fixture.quiet(&config());
     assert!(
         named(&first, "web_search").is_empty(),
         "the alias is published only once the owner's server is up"
     );
-    fx.settled();
-    let owned = fx.quiet(&config());
+    fixture.settled();
+    let owned = fixture.quiet(&config());
     assert_eq!(named(&owned, "web_search").len(), 1, "the alias alone");
-    fx.shutdown().await;
+    fixture.shutdown().await;
 }
 
 /// A rebuild without the plugins capability, while MCP still holds the
@@ -247,20 +260,20 @@ async fn the_owner_is_read_from_the_agents_storage_before_it_is_bound() {
 /// there is no `web_search`, and the alias is left out.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_rebuild_without_the_plugins_capability_leaves_no_web_search() {
-    let fx = Fx::new();
-    fx.plugin("finder", &alias_of("search_fixture"));
-    let _owned = fx.quiet(&config());
-    fx.settled();
-    assert!(fx.mcp_tool("web_search").is_some(), "the alias stands");
+    let fixture = Fx::new();
+    fixture.plugin("finder", &alias_of("search_fixture"));
+    let _owned = fixture.quiet(&config());
+    fixture.settled();
+    assert!(fixture.mcp_tool("web_search").is_some(), "the alias stands");
     let without = agent::AgentBuilder::new()
         .config(config())
-        .model_impl(Arc::new(ScriptedModel::new(Vec::new())))
-        .storage(StorageDirs::at(fx.home.path()))
-        .capability_arc(fx.mcp.clone())
+        .own_model(Arc::new(ScriptedModel::new(Vec::new())))
+        .storage(StorageDirs::at(fixture.home.path()))
+        .capability_arc(fixture.mcp.clone())
         .build()
         .expect("no name collision");
     assert!(named(&without, "web_search").is_empty());
-    fx.shutdown().await;
+    fixture.shutdown().await;
 }
 
 /// The chooser says web search is switched off here, and `/websearch
@@ -270,12 +283,12 @@ fn the_chooser_says_web_search_is_switched_off_here() {
     use agent::capability_rows::{
         web_search_ask, web_search_members, web_search_notice, WebSearchAsk,
     };
-    let fx = Fx::new();
-    fx.plugin("finder", &alias_of("search_fixture"));
+    let fixture = Fx::new();
+    fixture.plugin("finder", &alias_of("search_fixture"));
     let registry = agent::Registry::new();
-    let plugins = Arc::clone(&fx.plugins);
+    let plugins = Arc::clone(&fixture.plugins);
     registry.register(move |_| plugins.clone() as Arc<dyn Capability>);
-    let folders = [fx.workspace.path().to_path_buf()];
+    let folders = [fixture.workspace.path().to_path_buf()];
     let mut cfg = config();
     cfg.tools.insert(
         "web_search".to_owned(),
@@ -304,13 +317,13 @@ fn websearch_lists_the_claimants_and_switches_between_them() {
     use agent::capability_rows::{
         apply_web_search_choice, web_search_member_named, web_search_members,
     };
-    let fx = Fx::new();
-    let alpha = fx.plugin("alpha-search", &alias_of("search_fixture"));
-    let beta = fx.plugin("beta-search", &alias_of("search_fixture"));
+    let fixture = Fx::new();
+    let alpha = fixture.plugin("alpha-search", &alias_of("search_fixture"));
+    let beta = fixture.plugin("beta-search", &alias_of("search_fixture"));
     let registry = agent::Registry::new();
-    let plugins = Arc::clone(&fx.plugins);
+    let plugins = Arc::clone(&fixture.plugins);
     registry.register(move |_| plugins.clone() as Arc<dyn Capability>);
-    let folders = [fx.workspace.path().to_path_buf()];
+    let folders = [fixture.workspace.path().to_path_buf()];
 
     let mut cfg = config();
     let (members, on) = web_search_members(&cfg, &registry, &folders);
@@ -358,8 +371,8 @@ fn websearch_lists_the_claimants_and_switches_between_them() {
 #[test]
 fn an_untrusted_project_claimant_is_listed_and_cannot_be_chosen() {
     use agent::capability_rows::{apply_web_search_choice, web_search_members};
-    let fx = Fx::new();
-    let dir = fx.plugin_dir(true, "proj-search");
+    let fixture = Fx::new();
+    let dir = fixture.plugin_dir(true, "proj-search");
     std::fs::create_dir_all(dir.join("dev.lulu")).unwrap();
     std::fs::write(
         dir.join("plugin.json"),
@@ -378,9 +391,9 @@ fn an_untrusted_project_claimant_is_listed_and_cannot_be_chosen() {
     )
     .unwrap();
     let registry = agent::Registry::new();
-    let plugins = Arc::clone(&fx.plugins);
+    let plugins = Arc::clone(&fixture.plugins);
     registry.register(move |_| plugins.clone() as Arc<dyn Capability>);
-    let folders = [fx.workspace.path().to_path_buf()];
+    let folders = [fixture.workspace.path().to_path_buf()];
     let mut cfg = config();
     let (members, _) = web_search_members(&cfg, &registry, &folders);
     assert_eq!(members.len(), 1);

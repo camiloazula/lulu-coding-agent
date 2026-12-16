@@ -6,8 +6,6 @@
     clippy::panic,
     reason = "tests: a failed step should fail the test loudly"
 )]
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -73,9 +71,9 @@ fn behaviour(name: &str) -> HookSpec {
     spec(&[HOOK, name], Duration::from_secs(10))
 }
 
-async fn run(fx: &Fx, hook: &HookSpec) -> HookOutcome<Value> {
+async fn run(fixture: &Fx, hook: &HookSpec) -> HookOutcome<Value> {
     run_hook(
-        &fx.ctx,
+        &fixture.ctx,
         HookPoint::BeforeFinish,
         hook,
         json!({"protocol": 1, "draft": "Done."}),
@@ -121,11 +119,11 @@ async fn wait_for(path: &Path) {
 
 #[tokio::test]
 async fn a_valid_reply_is_the_reply() {
-    let fx = Fx::new();
-    let reply = run(&fx, &behaviour("ack")).await.reply().unwrap();
+    let fixture = Fx::new();
+    let reply = run(&fixture, &behaviour("ack")).await.reply().unwrap();
     assert_eq!(reply, json!({"protocol": 1}));
     let typed: HookOutcome<AckReply> = run_hook(
-        &fx.ctx,
+        &fixture.ctx,
         HookPoint::AfterTurn,
         &behaviour("ack"),
         json!({"protocol": 1}),
@@ -136,14 +134,14 @@ async fn a_valid_reply_is_the_reply() {
 
 #[tokio::test]
 async fn the_input_comes_back_on_stdin() {
-    let fx = Fx::new();
-    let reply = run(&fx, &behaviour("echo")).await.reply().unwrap();
+    let fixture = Fx::new();
+    let reply = run(&fixture, &behaviour("echo")).await.reply().unwrap();
     assert_eq!(reply["draft"], "Done.");
 }
 
 #[tokio::test]
 async fn every_failure_mode_has_its_reason_and_none_is_a_reply() {
-    let fx = Fx::new();
+    let fixture = Fx::new();
     let cases = [
         ("exit3", Reason::Exit(3)),
         ("nothing", Reason::NoReply),
@@ -169,15 +167,19 @@ async fn every_failure_mode_has_its_reason_and_none_is_a_reply() {
         ("stderr_reply", Reason::NoReply),
     ];
     for (name, reason) in cases {
-        assert_eq!(failed(run(&fx, &behaviour(name)).await), reason, "{name}");
+        assert_eq!(
+            failed(run(&fixture, &behaviour(name)).await),
+            reason,
+            "{name}"
+        );
     }
     for name in ["garbage"] {
-        let reason = failed(run(&fx, &behaviour(name)).await);
+        let reason = failed(run(&fixture, &behaviour(name)).await);
         assert!(matches!(reason, Reason::BadJson(_)), "{name}: {reason:?}");
     }
     // Replies refuse unknown fields: the typed parse is the last step.
     let typed: HookOutcome<AckReply> = run_hook(
-        &fx.ctx,
+        &fixture.ctx,
         HookPoint::AfterTurn,
         &behaviour("unknown_field"),
         json!({"protocol": 1}),
@@ -186,7 +188,7 @@ async fn every_failure_mode_has_its_reason_and_none_is_a_reply() {
     assert!(matches!(typed.failure(), Some(Reason::BadJson(_))));
     // The reply type is the last step: a good line that is not the type.
     let typed: HookOutcome<capabilities_core::plugin_wire::BeforeTurnReply> = run_hook(
-        &fx.ctx,
+        &fixture.ctx,
         HookPoint::BeforeTurn,
         &behaviour("ack"),
         json!({"protocol": 1}),
@@ -195,55 +197,58 @@ async fn every_failure_mode_has_its_reason_and_none_is_a_reply() {
     assert!(matches!(typed.failure(), Some(Reason::BadJson(_))));
     // An unknown behaviour exits 64, a program that is simply broken.
     assert_eq!(
-        failed(run(&fx, &behaviour("no_such")).await),
+        failed(run(&fixture, &behaviour("no_such")).await),
         Reason::Exit(64)
     );
 }
 
 #[tokio::test]
 async fn a_program_that_cannot_start_is_spawn() {
-    let fx = Fx::new();
+    let fixture = Fx::new();
     let missing = spec(&["no-such-program-lulu-test"], Duration::from_secs(5));
-    assert_eq!(failed(run(&fx, &missing).await), Reason::Spawn);
+    assert_eq!(failed(run(&fixture, &missing).await), Reason::Spawn);
     let missing_relative = spec(&["./dev.lulu/absent"], Duration::from_secs(5));
-    assert_eq!(failed(run(&fx, &missing_relative).await), Reason::Spawn);
+    assert_eq!(
+        failed(run(&fixture, &missing_relative).await),
+        Reason::Spawn
+    );
 }
 
 #[tokio::test]
 async fn a_relative_command_runs_from_the_plugin_folder() {
-    let fx = Fx::new();
-    fx.hook_in_plugin();
+    let fixture = Fx::new();
+    fixture.hook_in_plugin();
     let hook = spec(&["./dev.lulu/hook", "dump"], Duration::from_secs(10));
-    run(&fx, &hook).await.reply().unwrap();
+    run(&fixture, &hook).await.reply().unwrap();
     let dump: Value =
-        serde_json::from_str(&std::fs::read_to_string(fx.data("dump.json")).unwrap()).unwrap();
+        serde_json::from_str(&std::fs::read_to_string(fixture.data("dump.json")).unwrap()).unwrap();
     let cwd = PathBuf::from(dump["cwd"].as_str().unwrap())
         .canonicalize()
         .unwrap();
-    assert_eq!(cwd, fx.ctx.dir.canonicalize().unwrap());
+    assert_eq!(cwd, fixture.ctx.dir.canonicalize().unwrap());
 }
 
 #[tokio::test]
 async fn a_command_that_leaves_the_plugin_is_spawn() {
-    let fx = Fx::new();
+    let fixture = Fx::new();
     // The loader marks `./../x`; the runner refuses it on every run.
     let mut outside = spec(&["./../hook", "ack"], Duration::from_secs(5));
     outside.command_outside_root = true;
-    assert_eq!(failed(run(&fx, &outside).await), Reason::Spawn);
+    assert_eq!(failed(run(&fixture, &outside).await), Reason::Spawn);
     // A `..` the loader did not see through a link: a symlink out of the folder.
-    std::os::unix::fs::symlink(HOOK, fx.ctx.dir.join("dev.lulu").join("linked")).unwrap();
+    std::os::unix::fs::symlink(HOOK, fixture.ctx.dir.join("dev.lulu").join("linked")).unwrap();
     let linked = spec(&["./dev.lulu/linked", "ack"], Duration::from_secs(5));
-    assert_eq!(failed(run(&fx, &linked).await), Reason::Spawn);
+    assert_eq!(failed(run(&fixture, &linked).await), Reason::Spawn);
 }
 
 #[tokio::test]
 async fn the_environment_has_the_plugin_variables_and_no_keys() {
-    let fx = Fx::new();
+    let fixture = Fx::new();
     // Safe in edition 2021; unique names, so no other test reads them.
     std::env::set_var("LULU_RUNNER_PROBE", "leak");
     std::env::set_var("OPENAI_API_KEY", "sk-leak");
     std::env::set_var("RUNNER_PROBE_STORE_KEY", "leak");
-    let mut ctx = fx.ctx.clone();
+    let mut ctx = fixture.ctx.clone();
     ctx.secret_env = vec!["RUNNER_PROBE_STORE_KEY".to_owned()];
     let hook = spec(
         &[HOOK, "dump", "${PLUGIN_DATA}/arg", "x/${PLUGIN_ROOT}"],
@@ -256,7 +261,7 @@ async fn the_environment_has_the_plugin_variables_and_no_keys() {
         .unwrap();
 
     let dump: Value =
-        serde_json::from_str(&std::fs::read_to_string(fx.data("dump.json")).unwrap()).unwrap();
+        serde_json::from_str(&std::fs::read_to_string(fixture.data("dump.json")).unwrap()).unwrap();
     let env = dump["env"].as_object().unwrap();
     for gone in [
         "LULU_RUNNER_PROBE",
@@ -272,18 +277,18 @@ async fn the_environment_has_the_plugin_variables_and_no_keys() {
     assert_eq!(env["LULU_PLUGIN"], "probe");
     assert_eq!(env["LULU_SESSION"], "s-1");
     assert_eq!(env["LULU_HOOK"], "before_finish");
-    assert_eq!(env["PLUGIN_ROOT"], fx.ctx.dir.to_str().unwrap());
-    assert_eq!(env["PLUGIN_DATA"], fx.ctx.data_dir.to_str().unwrap());
+    assert_eq!(env["PLUGIN_ROOT"], fixture.ctx.dir.to_str().unwrap());
+    assert_eq!(env["PLUGIN_DATA"], fixture.ctx.data_dir.to_str().unwrap());
 
     // The placeholders expand in the arguments after `command[0]`.
     let argv: Vec<&str> = dump["argv"]
         .as_array()
         .unwrap()
         .iter()
-        .map(|a| a.as_str().unwrap())
+        .map(|arg| arg.as_str().unwrap())
         .collect();
-    assert_eq!(argv[2], format!("{}/arg", fx.ctx.data_dir.display()));
-    assert_eq!(argv[3], format!("x/{}", fx.ctx.dir.display()));
+    assert_eq!(argv[2], format!("{}/arg", fixture.ctx.data_dir.display()));
+    assert_eq!(argv[3], format!("x/{}", fixture.ctx.dir.display()));
 
     // The input is on stdin, and nowhere in argv or the environment.
     assert!(dump["stdin"]
@@ -300,11 +305,14 @@ async fn the_environment_has_the_plugin_variables_and_no_keys() {
 
 #[tokio::test]
 async fn the_data_folder_exists_and_is_writable_before_the_first_spawn() {
-    let fx = Fx::new();
-    assert!(!fx.ctx.data_dir.exists());
-    run(&fx, &behaviour("write_data")).await.reply().unwrap();
+    let fixture = Fx::new();
+    assert!(!fixture.ctx.data_dir.exists());
+    run(&fixture, &behaviour("write_data"))
+        .await
+        .reply()
+        .unwrap();
     assert_eq!(
-        std::fs::read_to_string(fx.data("written.txt")).unwrap(),
+        std::fs::read_to_string(fixture.data("written.txt")).unwrap(),
         "hello"
     );
     // Even a program that cannot start leaves the folder made.
@@ -316,33 +324,33 @@ async fn the_data_folder_exists_and_is_writable_before_the_first_spawn() {
 
 #[tokio::test]
 async fn stderr_never_reaches_the_reply() {
-    let fx = Fx::new();
+    let fixture = Fx::new();
     // Stderr is drained to the debug log; stdout alone is parsed.
-    let reply = run(&fx, &behaviour("stderr")).await.reply().unwrap();
+    let reply = run(&fixture, &behaviour("stderr")).await.reply().unwrap();
     assert_eq!(reply, json!({"protocol": 1}));
 }
 
 #[tokio::test]
 async fn a_timeout_returns_timeout_and_the_child_is_gone() {
-    let fx = Fx::new();
+    let fixture = Fx::new();
     let hook = spec(&[HOOK, "sleep"], Duration::from_millis(1500));
-    let outcome = run(&fx, &hook).await;
+    let outcome = run(&fixture, &hook).await;
     assert_eq!(failed(outcome), Reason::Timeout);
-    let pid = pid_of(&fx.data("hook.pid"));
+    let pid = pid_of(&fixture.data("hook.pid"));
     assert!(gone(pid), "the child {pid} outlived its timeout");
 }
 
 #[tokio::test]
 async fn a_fifty_millisecond_timeout_is_cut_short() {
-    let fx = Fx::new();
+    let fixture = Fx::new();
     let hook = spec(&[HOOK, "sleep"], Duration::from_millis(50));
     let start = Instant::now();
-    assert_eq!(failed(run(&fx, &hook).await), Reason::Timeout);
+    assert_eq!(failed(run(&fixture, &hook).await), Reason::Timeout);
     assert!(start.elapsed() < Duration::from_secs(5));
     // Killed this early it may not have written its pid; a child still
     // alive would within this pause, and one that did must be gone.
     tokio::time::sleep(Duration::from_millis(500)).await;
-    let pid_file = fx.data("hook.pid");
+    let pid_file = fixture.data("hook.pid");
     if pid_file.exists() {
         let pid = pid_of(&pid_file);
         assert!(gone(pid), "the child {pid} outlived its 50 ms timeout");
@@ -364,12 +372,12 @@ async fn assert_goes(pid: u32, what: &str) {
 
 #[tokio::test]
 async fn a_grandchild_that_holds_stdout_open_is_cut_off_and_killed() {
-    let fx = Fx::new();
+    let fixture = Fx::new();
     // The program answers and exits; the grandchild it started keeps the
     // output open, so the reply never ends and the timeout fires.
     let hook = spec(&[HOOK, "orphan"], Duration::from_millis(1500));
-    assert_eq!(failed(run(&fx, &hook).await), Reason::Timeout);
-    let pid = pid_of(&fx.data("grandchild.pid"));
+    assert_eq!(failed(run(&fixture, &hook).await), Reason::Timeout);
+    let pid = pid_of(&fixture.data("grandchild.pid"));
     assert_goes(pid, "the grandchild").await;
 }
 
@@ -380,12 +388,12 @@ fn large_input() -> Value {
 
 #[tokio::test]
 async fn a_large_request_is_written_while_the_reply_is_read() {
-    let fx = Fx::new();
+    let fixture = Fx::new();
     // It writes before it reads: written first and read after, the two
     // pipes fill and each side waits on the other until the timeout.
     let hook = spec(&[HOOK, "write_then_read"], Duration::from_secs(10));
     let start = Instant::now();
-    let reply = run_hook::<Value>(&fx.ctx, HookPoint::BeforeFinish, &hook, large_input())
+    let reply = run_hook::<Value>(&fixture.ctx, HookPoint::BeforeFinish, &hook, large_input())
         .await
         .reply()
         .unwrap();
@@ -393,7 +401,7 @@ async fn a_large_request_is_written_while_the_reply_is_read() {
     assert!(start.elapsed() < Duration::from_secs(5));
     // The large request comes back whole on stdin.
     let echoed = run_hook::<Value>(
-        &fx.ctx,
+        &fixture.ctx,
         HookPoint::BeforeFinish,
         &behaviour("echo"),
         json!({"protocol": 1, "draft": "y".repeat(512 * 1024)}),
@@ -406,11 +414,11 @@ async fn a_large_request_is_written_while_the_reply_is_read() {
 
 #[tokio::test]
 async fn a_large_request_the_program_never_reads_fails_without_a_panic() {
-    let fx = Fx::new();
+    let fixture = Fx::new();
     // The program exits without reading: the write fails on a closed pipe,
     // and the outcome is what the program did (no line), never a panic.
     let outcome = run_hook::<Value>(
-        &fx.ctx,
+        &fixture.ctx,
         HookPoint::BeforeFinish,
         &behaviour("never_read"),
         large_input(),
@@ -419,15 +427,16 @@ async fn a_large_request_the_program_never_reads_fails_without_a_panic() {
     assert_eq!(failed(outcome), Reason::NoReply);
     // One that holds its stdin open without reading times out.
     let hook = spec(&[HOOK, "sleep_unread"], Duration::from_millis(1500));
-    let outcome = run_hook::<Value>(&fx.ctx, HookPoint::BeforeFinish, &hook, large_input()).await;
+    let outcome =
+        run_hook::<Value>(&fixture.ctx, HookPoint::BeforeFinish, &hook, large_input()).await;
     assert_eq!(failed(outcome), Reason::Timeout);
-    assert!(gone(pid_of(&fx.data("hook.pid"))));
+    assert!(gone(pid_of(&fixture.data("hook.pid"))));
 }
 
 #[tokio::test]
 async fn describe_answers_the_hook_points() {
-    let fx = Fx::new();
-    let reply = describe(&fx.ctx, &behaviour("describe"))
+    let fixture = Fx::new();
+    let reply = describe(&fixture.ctx, &behaviour("describe"))
         .await
         .reply()
         .unwrap();
@@ -435,13 +444,13 @@ async fn describe_answers_the_hook_points() {
         reply.hooks,
         vec![HookPoint::BeforeTool, HookPoint::AfterTool]
     );
-    let wrong = describe(&fx.ctx, &behaviour("garbage")).await;
+    let wrong = describe(&fixture.ctx, &behaviour("garbage")).await;
     assert!(matches!(wrong.failure(), Some(Reason::BadJson(_))));
 }
 
 #[tokio::test]
 async fn async_hooks_are_capped_at_eight_and_killed_together() {
-    let fx = Fx::new();
+    let fixture = Fx::new();
     let set = AsyncProcesses::new();
     let input = json!({"protocol": 1});
     for index in 0..MAX_ASYNC {
@@ -449,25 +458,28 @@ async fn async_hooks_are_capped_at_eight_and_killed_together() {
             &[HOOK, "sleep", &format!("a{index}")],
             Duration::from_secs(1),
         );
-        let started = set.start(&fx.ctx, HookPoint::AfterTurn, &hook, &input);
+        let started = set.start(&fixture.ctx, HookPoint::AfterTurn, &hook, &input);
         assert_eq!(started, AsyncStart::Started, "process {index}");
     }
     assert_eq!(set.running(), MAX_ASYNC);
     // The ninth is dropped, never queued.
     let ninth = spec(&[HOOK, "sleep", "a8"], Duration::from_secs(1));
     assert_eq!(
-        set.start(&fx.ctx, HookPoint::AfterTurn, &ninth, &input),
+        set.start(&fixture.ctx, HookPoint::AfterTurn, &ninth, &input),
         AsyncStart::Dropped
     );
     assert_eq!(set.running(), MAX_ASYNC);
 
     let mut pids = Vec::new();
     for index in 0..MAX_ASYNC {
-        let path = fx.data(&format!("a{index}.pid"));
+        let path = fixture.data(&format!("a{index}.pid"));
         wait_for(&path).await;
         pids.push(pid_of(&path));
     }
-    assert!(!fx.data("a8.pid").exists(), "a dropped hook never started");
+    assert!(
+        !fixture.data("a8.pid").exists(),
+        "a dropped hook never started"
+    );
 
     set.kill_all().await;
     assert_eq!(set.running(), 0);
@@ -477,7 +489,7 @@ async fn async_hooks_are_capped_at_eight_and_killed_together() {
     // A slot is free again.
     let again = spec(&[HOOK, "ack"], Duration::from_secs(1));
     assert_eq!(
-        set.start(&fx.ctx, HookPoint::AfterTurn, &again, &input),
+        set.start(&fixture.ctx, HookPoint::AfterTurn, &again, &input),
         AsyncStart::Started
     );
     set.kill_all().await;
@@ -485,19 +497,19 @@ async fn async_hooks_are_capped_at_eight_and_killed_together() {
 
 #[tokio::test]
 async fn an_async_hook_is_killed_after_its_lifetime() {
-    let fx = Fx::new();
+    let fixture = Fx::new();
     let set = AsyncProcesses::new();
     let hook = spec(&[HOOK, "sleep", "life"], Duration::from_secs(1));
     let started = set.start_for(
-        &fx.ctx,
+        &fixture.ctx,
         HookPoint::AfterTurn,
         &hook,
         json!({"protocol": 1}),
         Duration::from_millis(1500),
     );
     assert_eq!(started, AsyncStart::Started);
-    wait_for(&fx.data("life.pid")).await;
-    let pid = pid_of(&fx.data("life.pid"));
+    wait_for(&fixture.data("life.pid")).await;
+    let pid = pid_of(&fixture.data("life.pid"));
     let start = Instant::now();
     while set.running() > 0 {
         assert!(start.elapsed() < Duration::from_secs(20), "never killed");
@@ -508,20 +520,20 @@ async fn an_async_hook_is_killed_after_its_lifetime() {
 
 #[tokio::test]
 async fn an_async_hook_that_never_reads_a_large_request_is_still_killed() {
-    let fx = Fx::new();
+    let fixture = Fx::new();
     let set = AsyncProcesses::new();
     // Blocked on writing the request, it must still meet its lifetime.
     let hook = spec(&[HOOK, "sleep_unread", "unread"], Duration::from_secs(1));
     let started = set.start_for(
-        &fx.ctx,
+        &fixture.ctx,
         HookPoint::AfterTool,
         &hook,
         large_input(),
         Duration::from_millis(1500),
     );
     assert_eq!(started, AsyncStart::Started);
-    wait_for(&fx.data("unread.pid")).await;
-    let pid = pid_of(&fx.data("unread.pid"));
+    wait_for(&fixture.data("unread.pid")).await;
+    let pid = pid_of(&fixture.data("unread.pid"));
     let start = Instant::now();
     while set.running() > 0 {
         assert!(start.elapsed() < Duration::from_secs(20), "never killed");
@@ -532,11 +544,11 @@ async fn an_async_hook_that_never_reads_a_large_request_is_still_killed() {
     // And `kill_all` ends one that is blocked the same way.
     let hook = spec(&[HOOK, "sleep_unread", "held"], Duration::from_secs(1));
     assert_eq!(
-        set.start(&fx.ctx, HookPoint::AfterTool, &hook, large_input()),
+        set.start(&fixture.ctx, HookPoint::AfterTool, &hook, large_input()),
         AsyncStart::Started
     );
-    wait_for(&fx.data("held.pid")).await;
-    let pid = pid_of(&fx.data("held.pid"));
+    wait_for(&fixture.data("held.pid")).await;
+    let pid = pid_of(&fixture.data("held.pid"));
     tokio::time::timeout(Duration::from_secs(10), set.kill_all())
         .await
         .expect("kill_all waits on a blocked write");
@@ -545,17 +557,22 @@ async fn an_async_hook_that_never_reads_a_large_request_is_still_killed() {
 
 #[tokio::test]
 async fn what_an_async_hook_started_dies_when_it_ends() {
-    let fx = Fx::new();
+    let fixture = Fx::new();
     let set = AsyncProcesses::new();
     let hook = spec(&[HOOK, "orphan"], Duration::from_secs(1));
     assert_eq!(
-        set.start(&fx.ctx, HookPoint::AfterTurn, &hook, json!({"protocol": 1})),
+        set.start(
+            &fixture.ctx,
+            HookPoint::AfterTurn,
+            &hook,
+            json!({"protocol": 1})
+        ),
         AsyncStart::Started
     );
-    wait_for(&fx.data("grandchild.pid")).await;
+    wait_for(&fixture.data("grandchild.pid")).await;
     // The pid file exists before its text: wait for the text too.
     let start = Instant::now();
-    while std::fs::read_to_string(fx.data("grandchild.pid"))
+    while std::fs::read_to_string(fixture.data("grandchild.pid"))
         .unwrap()
         .trim()
         .is_empty()
@@ -563,7 +580,7 @@ async fn what_an_async_hook_started_dies_when_it_ends() {
         assert!(start.elapsed() < Duration::from_secs(5));
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
-    let pid = pid_of(&fx.data("grandchild.pid"));
+    let pid = pid_of(&fixture.data("grandchild.pid"));
     let start = Instant::now();
     while set.running() > 0 {
         assert!(start.elapsed() < Duration::from_secs(20), "never ended");
@@ -574,11 +591,11 @@ async fn what_an_async_hook_started_dies_when_it_ends() {
 
 #[tokio::test]
 async fn an_async_hook_that_cannot_start_fails_and_takes_no_slot() {
-    let fx = Fx::new();
+    let fixture = Fx::new();
     let set = AsyncProcesses::new();
     let missing = spec(&["no-such-program-lulu-test"], Duration::from_secs(1));
     let started = set.start(
-        &fx.ctx,
+        &fixture.ctx,
         HookPoint::AfterTurn,
         &missing,
         json!({"protocol": 1}),
@@ -592,25 +609,25 @@ async fn an_async_hook_that_cannot_start_fails_and_takes_no_slot() {
 /// sandbox is why. With the sandbox off it runs as it is.
 #[tokio::test]
 async fn a_hook_the_sandbox_cannot_be_applied_to_does_not_run() {
-    let mut fx = Fx::new();
-    let marker = fx.ctx.data_dir.join("ran");
+    let mut fixture = Fx::new();
+    let marker = fixture.ctx.data_dir.join("ran");
     let hook = spec(
         &[HOOK, "write", marker.to_str().unwrap()],
         Duration::from_secs(10),
     );
-    fx.ctx.sandbox = Some(capability_io::sandbox::Settings::default());
+    fixture.ctx.sandbox = Some(capability_io::sandbox::Settings::default());
     if capability_io::sandbox::PLATFORM_HAS_SANDBOX {
-        match failed(run(&fx, &hook).await) {
+        match failed(run(&fixture, &hook).await) {
             Reason::Sandbox(why) => assert!(why.contains("launcher"), "{why}"),
             other => panic!("expected the sandbox's refusal, got {other:?}"),
         }
         assert!(!marker.exists(), "the hook ran without its sandbox");
     }
-    fx.ctx.sandbox = Some(capability_io::sandbox::Settings {
+    fixture.ctx.sandbox = Some(capability_io::sandbox::Settings {
         enabled: false,
         ..capability_io::sandbox::Settings::default()
     });
-    assert!(matches!(run(&fx, &hook).await, HookOutcome::Reply(_)));
+    assert!(matches!(run(&fixture, &hook).await, HookOutcome::Reply(_)));
     assert!(
         marker.exists(),
         "with the sandbox off the hook runs as it is"

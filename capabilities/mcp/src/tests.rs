@@ -1,4 +1,3 @@
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use std::collections::{BTreeMap, HashSet};
 use std::future::Future;
 use std::path::Path;
@@ -18,9 +17,9 @@ use serde_json::json;
 
 use crate::dynamic_tools::{dedupe_exposed_tool_names, discovered_tool, sanitize_name};
 use crate::inventory::DiscoveredTool;
-use crate::manager::{configure_mcp_state, publish_refresh_result, McpManager, McpState};
 use crate::names::ServerNames;
 use crate::server_config::{file_uri, parse_server_configs, ServerConfig};
+use crate::servers::{configure_mcp_state, publish_refresh_result, McpServers, McpState};
 use crate::transport::{http_transport_config, run_mcp_on_manager};
 use crate::McpCapability;
 use capabilities_core::MAX_TOOL_NAME_LEN;

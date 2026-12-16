@@ -12,7 +12,7 @@ pub struct SlashCmd {
     /// Verb without the leading slash. e.g. `"model"` for `/model`.
     pub name: &'static str,
     /// One-line description shown in the palette + `/help`.
-    pub desc: &'static str,
+    pub description: &'static str,
     /// Additional accepted verbs, without a leading slash.
     pub aliases: &'static [&'static str],
     /// Optional hint for the free-form text accepted after the verb.
@@ -143,7 +143,7 @@ impl SlashCmd {
 impl From<&SlashCmd> for SlashCommandSpec {
     fn from(command: &SlashCmd) -> Self {
         let mut spec =
-            Self::new(command.name, command.desc).aliases(command.aliases.iter().copied());
+            Self::new(command.name, command.description).aliases(command.aliases.iter().copied());
         if let Some(hint) = command.input_hint {
             spec = spec.input_hint(hint);
         }
@@ -173,7 +173,7 @@ pub enum SlashOutcome {
 pub trait SlashCommands: Send + Sync {
     /// Slash commands this capability contributes to the palette. The
     /// CLI merges these with the built-in commands; the same capability
-    /// receives the invocation via `handle_slash`.
+    /// receives the invocation via `run_slash`.
     fn slash_commands(&self) -> &[SlashCmd] {
         &[]
     }
@@ -189,12 +189,7 @@ pub trait SlashCommands: Send + Sync {
     /// Handle a slash invocation. `verb` is the bare verb (no leading
     /// slash). Default returns `Unhandled` so capabilities only need to
     /// override if they claimed verbs via `slash_commands`.
-    async fn handle_slash(
-        &self,
-        _verb: &str,
-        _arg: &str,
-        _ctx: &CapabilityContext,
-    ) -> SlashOutcome {
+    async fn run_slash(&self, _verb: &str, _arg: &str, _ctx: &CapabilityContext) -> SlashOutcome {
         SlashOutcome::Unhandled
     }
 }

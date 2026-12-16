@@ -107,10 +107,14 @@ pub(super) fn type_text(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>,
 /// The labels of the rows the open palette lists, group by group.
 pub(super) fn listed(
     cx: &mut HeadlessAppContext,
-    ws: &Entity<SessionView>,
-) -> Vec<(Group, String)> {
+    session_view: &Entity<SessionView>,
+) -> Vec<(PaletteGroup, String)> {
     cx.update(|cx| {
-        let palette = ws.read(cx).palette().expect("the palette is open").clone();
+        let palette = session_view
+            .read(cx)
+            .palette()
+            .expect("the palette is open")
+            .clone();
         palette
             .read(cx)
             .rows()
@@ -123,11 +127,13 @@ pub(super) fn listed(
 pub(super) fn composer(
     cx: &mut HeadlessAppContext,
     handle: WindowHandle<Root>,
-    ws: &Entity<SessionView>,
+    session_view: &Entity<SessionView>,
     text: &str,
 ) {
     cx.update_window(handle.into(), |_, window, cx| {
-        ws.update(cx, |ws, cx| ws.set_composer_text(text, window, cx));
+        session_view.update(cx, |session_view, cx| {
+            session_view.set_composer_text(text, window, cx);
+        });
     })
     .unwrap();
 }

@@ -1,4 +1,3 @@
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 use config::Config;
 use std::sync::Arc;
@@ -43,10 +42,10 @@ impl Capability for CfgCap {
         "cfgcap-test"
     }
     fn default_config(&self) -> serde_json::Map<String, serde_json::Value> {
-        let mut m = serde_json::Map::new();
-        m.insert("k".into(), serde_json::Value::String("v".into()));
-        m.insert("k2".into(), serde_json::Value::String("d2".into()));
-        m
+        let mut map = serde_json::Map::new();
+        map.insert("k".into(), serde_json::Value::String("v".into()));
+        map.insert("k2".into(), serde_json::Value::String("d2".into()));
+        map
     }
 }
 
@@ -82,10 +81,14 @@ fn materialize_fills_missing_keys_without_overwriting() {
         "nothing left to add -> not dirty"
     );
 
-    let conf = &cfg.capabilities["cfgcap-test"].configurations;
-    assert_eq!(conf["k"], serde_json::json!("user"), "user value preserved");
+    let configurations = &cfg.capabilities["cfgcap-test"].configurations;
     assert_eq!(
-        conf["k2"],
+        configurations["k"],
+        serde_json::json!("user"),
+        "user value preserved"
+    );
+    assert_eq!(
+        configurations["k2"],
         serde_json::json!("d2"),
         "missing default filled"
     );
@@ -108,7 +111,7 @@ fn mandatory_capability_survives_master_and_per_capability_disable() {
     assert!(
         discovered
             .iter()
-            .any(|cap| cap.name() == "mandatory-cap-test"),
+            .any(|capability| capability.name() == "mandatory-cap-test"),
         "mandatory capabilities must not be disabled by /capabilities or the master switch"
     );
 }
@@ -207,7 +210,9 @@ fn unknown_configured_slot_pick_leaves_slot_unfilled() {
 
     let discovered = discover_external(&cfg, &registry);
     assert!(
-        discovered.iter().all(|cap| cap.name() != "local-io"),
+        discovered
+            .iter()
+            .all(|capability| capability.name() != "local-io"),
         "a configured-but-unknown io slot pick must not fall back to local io"
     );
     assert!(discovered.is_empty(), "the io slot should be left unfilled");
@@ -682,7 +687,7 @@ async fn a_detached_context_is_empty() {
     assert_eq!(&*ctx.run.id, "");
     assert_eq!(ctx.run.usage.input_tokens, 0);
     assert_eq!(ctx.run.usage.output_tokens, 0);
-    assert_eq!(ctx.run.step, 0);
+    assert_eq!(ctx.run.iteration, 0);
     assert!(ctx.run.stop_reason.is_none());
     assert!(matches!(
         ctx.run

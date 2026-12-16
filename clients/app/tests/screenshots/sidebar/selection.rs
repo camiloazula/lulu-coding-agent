@@ -202,7 +202,7 @@ pub(crate) fn selecting_rows_with_the_pointer_and_the_keyboard(mut cx: HeadlessA
     );
     cx.update_window(handle.into(), |_, window, cx| {
         rig.shell.update(cx, |shell, cx| {
-            shell.show_view(lulu_app::directory::View::Time, window, cx);
+            shell.show_view(lulu_app::directory::SidebarList::Time, window, cx);
         });
     })
     .unwrap();
@@ -214,7 +214,7 @@ pub(crate) fn selecting_rows_with_the_pointer_and_the_keyboard(mut cx: HeadlessA
     );
     cx.update_window(handle.into(), |_, window, cx| {
         rig.shell.update(cx, |shell, cx| {
-            shell.show_view(lulu_app::directory::View::Workspaces, window, cx);
+            shell.show_view(lulu_app::directory::SidebarList::Workspaces, window, cx);
         });
     })
     .unwrap();

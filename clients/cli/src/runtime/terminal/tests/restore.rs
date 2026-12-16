@@ -11,7 +11,7 @@ const BAR_WORKING: &str = "\x1b]9;4;3;\x1b\\";
 const BAR_WAITING: &str = "\x1b]9;4;4;100\x1b\\";
 
 /// A prompt at the bottom of the screen on a terminal known to draw the bar.
-fn bar_terminal() -> Terminal<CaptureBackend> {
+fn bar_terminal() -> InlineTerminal<CaptureBackend> {
     let mut term = idle_terminal().with_progress_flag(own_progress_flag());
     term.enable_progress_bar();
     term
@@ -54,7 +54,7 @@ fn the_progress_bar_shows_what_the_conversation_does() {
     let at = |ms| start + Duration::from_millis(ms);
     term.report_activity(Activity::Working, at(0));
     term.report_activity(Activity::Waiting, at(10));
-    term.report_activity(Activity::Stopped(Stop::Failed), at(20));
+    term.report_activity(Activity::Stopped(TurnStop::Failed), at(20));
     term.report_activity(Activity::Idle, at(30));
     term.draw(|_| {}).unwrap();
     let written = term.backend().written();
@@ -109,9 +109,10 @@ fn a_quit_takes_the_progress_bar_down_once_and_only_when_it_was_up() {
 #[test]
 fn dropping_a_terminal_takes_its_progress_bar_down() {
     let sink = Rc::new(RefCell::new(Vec::new()));
-    let mut term = Terminal::with_options(CaptureBackend::new(40, 10).with_sink(sink.clone()))
-        .unwrap()
-        .with_progress_flag(own_progress_flag());
+    let mut term =
+        InlineTerminal::with_options(CaptureBackend::new(40, 10).with_sink(sink.clone()))
+            .unwrap()
+            .with_progress_flag(own_progress_flag());
     term.set_viewport_area(Rect::new(0, 7, 40, 3));
     term.enable_progress_bar();
     term.report_activity(Activity::Working, Instant::now());
@@ -122,15 +123,16 @@ fn dropping_a_terminal_takes_its_progress_bar_down() {
     assert_eq!(after.matches(BAR_OFF).count(), 1, "{after:?}");
 
     let sink = Rc::new(RefCell::new(Vec::new()));
-    let mut never = Terminal::with_options(CaptureBackend::new(40, 10).with_sink(sink.clone()))
-        .unwrap()
-        .with_progress_flag(own_progress_flag());
+    let mut never =
+        InlineTerminal::with_options(CaptureBackend::new(40, 10).with_sink(sink.clone()))
+            .unwrap()
+            .with_progress_flag(own_progress_flag());
     never.enable_progress_bar();
     drop(never);
     assert!(!String::from_utf8_lossy(&sink.borrow()).contains("\x1b]9;4"));
 }
 
-/// What the ways out that hold no `Terminal` read: the flag is up while a bar
+/// What the ways out that hold no `InlineTerminal` read: the flag is up while a bar
 /// may be showing and down once it is taken down.
 #[test]
 fn the_flag_follows_the_progress_bar() {
@@ -151,7 +153,7 @@ fn the_flag_follows_the_progress_bar() {
     assert!(!flag.load(Ordering::Relaxed), "taken down by the way out");
 }
 
-/// The signal path and the panic hook have no `Terminal`: they take the bar
+/// The signal path and the panic hook have no `InlineTerminal`: they take the bar
 /// down when the flag says one may be showing, once, and send nothing
 /// otherwise.
 #[test]

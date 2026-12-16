@@ -3,8 +3,8 @@
 //! outside this module constructs a `Color::Rgb` or `Color::Indexed`; a test
 //! fails if anything does (the screenshot rasteriser is the one exception).
 
+mod colours;
 mod detect;
-mod palette;
 #[cfg(test)]
 mod tests;
 
@@ -13,7 +13,7 @@ use std::sync::OnceLock;
 use agent::config::DiffPalette;
 use ratatui::style::Color;
 
-pub(crate) use detect::{ask_background, detect, Terminal};
+pub(crate) use detect::{ask_background, detect, TerminalFacts};
 
 /// Declares the tokens once: the [`Token`] enum (the single source of truth
 /// for their names) and the [`Theme`] with one resolved colour per token.
@@ -105,7 +105,7 @@ tokens! {
 
 /// The terminal's background, which picks the dark or the light token set.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Mode {
+pub(crate) enum Background {
     Dark,
     Light,
 }
@@ -122,11 +122,11 @@ pub(crate) enum Depth {
 }
 
 impl Theme {
-    pub(crate) fn new(mode: Mode, depth: Depth, diffs: DiffPalette) -> Self {
+    pub(crate) fn new(mode: Background, depth: Depth, diffs: DiffPalette) -> Self {
         let accent_rgb =
-            (depth != Depth::None).then(|| palette::swatch(mode, diffs, Token::Accent).rgb);
+            (depth != Depth::None).then(|| colours::swatch(mode, diffs, Token::Accent).rgb);
         Self::from_fn(
-            |token| palette::swatch(mode, diffs, token).resolve(depth),
+            |token| colours::swatch(mode, diffs, token).resolve(depth),
             accent_rgb,
         )
     }
@@ -163,7 +163,7 @@ impl Default for Theme {
     /// Dark, 24-bit, standard diffs: what a render draws before (or without)
     /// detection, and what the tests draw unless they pick another theme.
     fn default() -> Self {
-        Self::new(Mode::Dark, Depth::TrueColor, DiffPalette::Standard)
+        Self::new(Background::Dark, Depth::TrueColor, DiffPalette::Standard)
     }
 }
 

@@ -207,9 +207,8 @@ pub(crate) async fn serve_sse_after_silence(
     format!("http://{addr}")
 }
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn find_header_end(request: &[u8]) -> Option<usize> {
-    request.windows(4).position(|w| w == b"\r\n\r\n")
+    request.windows(4).position(|window| window == b"\r\n\r\n")
 }
 
 fn content_length(headers: &[u8]) -> Option<usize> {

@@ -1,8 +1,6 @@
 //! Settings › Appearance (`app.md` §10): the colour mode as three pictures,
 //! a preset with its adjustments, a colour typed for the mode on show, the
 //! theme copied and imported, the font; and the page's boards.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use crate::Settle as _;
 use std::path::Path;
 use std::sync::Arc;
@@ -11,10 +9,10 @@ use agent::config::{AppearanceSettings, ThemeChoice, ThemePreset};
 use gpui_kit::component::Root;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{ClipboardItem, Entity, HeadlessAppContext, WindowHandle};
-use lulu_app::sections::Section;
+use lulu_app::nav_sections::NavSection;
 use lulu_app::settings::Saver;
 use lulu_app::theme::{
-    self, derive, presets, space, Font, Hex, Look, Refusal, Slot, TextSize, Tokens,
+    self, derive, presets, space, AppearanceLook, Font, Hex, Refusal, TextRole, TextSize, Tokens,
 };
 use lulu_app::views::settings::kit::Tone;
 use lulu_app::views::settings::{SettingsSheet, Show};
@@ -47,7 +45,7 @@ fn open(
     dir: &Path,
 ) -> (WindowHandle<Root>, Entity<SettingsSheet>, Arc<Saver>) {
     let (backend, saver) = backend(&board_config(), dir);
-    let (handle, settings) = open_settings(cx, backend, Show::section(Section::Appearance));
+    let (handle, settings) = open_settings(cx, backend, Show::section(NavSection::Appearance));
     frame(cx, handle);
     (handle, settings, saver)
 }
@@ -85,7 +83,7 @@ fn said(cx: &mut HeadlessAppContext, settings: &Entity<SettingsSheet>, words: &s
     });
 }
 
-fn look(cx: &mut HeadlessAppContext) -> Look {
+fn look(cx: &mut HeadlessAppContext) -> AppearanceLook {
     cx.update(|cx| theme::look(cx).clone())
 }
 

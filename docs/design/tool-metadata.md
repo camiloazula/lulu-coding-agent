@@ -327,7 +327,7 @@ A flag in `data` may repeat the code where a consumer or the model reads it
 clamped result for each tool that can clamp. A frontend (TUI, ACP, one-shot)
 shows `truncated` as it shows `ok`: a success, with the `data` it carries.
 
-The system prompt's `# Tool results` section (`sdk/agent/src/prompts/SYSTEM_INSTRUCTIONS.md`) explains these codes once, before the model's first call, so no tool's description has to; a test pins it to the `ToolCode` variants.
+The system prompt's `# Tool results` section (`sdk/agent/src/bundle/prompts/SYSTEM_INSTRUCTIONS.md`) explains these codes once, before the model's first call, so no tool's description has to; a test pins it to the `ToolCode` variants.
 
 Tools that can cap their payload, and what they return when they do:
 
@@ -745,7 +745,7 @@ passed on to the program, not refused as zsh does. On macOS that is bash 3.2
 The shell is started with `-c`, not as a login or interactive shell, so the
 user's `~/.zshenv`, `~/.zshrc` and profile files are not read. The user's own
 `!cmd` is not this shell: the frontends run it with `sh -c` in the session's
-folder (`agent::shell::run`). `exit` is the last command's
+folder (`agent::commands::shell::run`). `exit` is the last command's
 status, and a shell line hides three things the result therefore says in
 `data.notes` (one sentence each, absent when there is nothing to say):
 
@@ -913,12 +913,12 @@ by a request that could not be a job.
 
 **A job knows its run.** `JobBoard::register` takes the id of the run that
 started it (`RunScope::id`: the agent's run loop for one model
-turn's pass), and the board's `JobInfo` and `Finished` keep it as `run_id`.
+turn's pass), and the board's `JobReport` and `Finished` keep it as `run_id`.
 It is how a job is tied to who asked for it: what the board says of it
 (whether the next request is told of its end, and what a stopped turn takes
 with it) depends on it, below. A run that `wait`s on the job (even when it
 times out) or sends its command again is recorded on it as interested
-(`JobInfo::interested`, `JobBoard::note_waited` and `note_interest`); the job
+(`JobReport::interested`, `JobBoard::note_waited` and `note_interest`); the job
 stays the starter's, and only a stop of that run ends it.
 
 **The same command again is the job.** A `bash` call whose command, as
@@ -1039,7 +1039,7 @@ one runs, the poll of its log ([weak-model guards](weak-model-guards.md#polling-
 Only for a job **the run counts as its own**: one it started, one that a run of
 the unfinished turn it resumes started (a failed turn keeps its job, and the
 next message runs under a new id), or one it took an interest in by waiting on
-it or sending its command again (`JobInfo::run_id` and `interested`). The news
+it or sending its command again (`JobReport::run_id` and `interested`). The news
 of any other job, which ended while no one looked, is never a message to the
 model and never reopens a finished answer (`JobBoard::take_news` takes the
 run's own ids and splits the news as `own` and `other`); the run records it as
@@ -1077,7 +1077,7 @@ running, news split by run),
 tests (the hard limit keeps the partial output, the user's shell is not told
 of `background`), the golden schema
 `tests/golden/io.json` and `golden_schemas.rs` (`background` and no `timeout`),
-and the run-loop side by `runtime/tests/bad_model/jobs/` (a stopped turn
+and the run-loop side by `run/tests/bad_model/jobs/` (a stopped turn
 ends its job; an earlier run's job is no news, after an answer or a tool call,
 and `wait` still gives it) and `bad_model/recovery/jobs.rs` (the journal names it; stopping the resumed run
 ends the job the failed run left, in the guard and in the late call).
@@ -1100,13 +1100,13 @@ step names it, in three places that each take it from one source:
   job, and for a run with no capabilities. With no job the label is the static
   `Wait for the background job`.
 - **The output while it waits.** `wait` attaches a line reporter to the job's
-  run (`Run::attach`, the reporter `bash` uses) for the time it blocks, from the
+  run (`ShellProcess::attach`, the reporter `bash` uses) for the time it blocks, from the
   end of what the model has been shown (`JobBoard::unseen_cursor`, which does
   not move it), so the step streams the job's lines as `bash` did and a line the
   model was given before is not shown again across two waits. The stream is
   display only: the result clamps a large output to a head and a tail, and a
   line it cuts may have been shown as it came. The reporter is let go when the call returns or is cancelled
-  (`Run::detach`); the run then keeps writing to its own record. `stop` has
+  (`ShellProcess::detach`); the run then keeps writing to its own record. `stop` has
   nothing to stream: the job ends in the call.
 - **The link.** `data.of_job` of a result, and `data.job` of the `bash` result
   that started the job, tie a `wait` or a `stop` to its `bash` step
@@ -1134,6 +1134,6 @@ The model sees none of it: the result is still the one record of the output, and
 shows the lines until the result replaces them
 ([frontends](frontends.md)). Pinned by `state/progress.rs` and
 `state::tests::bash_reports_a_line_before_the_command_ends` (io),
-`tools/jobs/tests/carrying_on.rs` (`wait` reports a job's lines once), `runtime/tests/streamed_tool_output.rs` (the order of events, and a secret
+`tools/jobs/tests/carrying_on.rs` (`wait` reports a job's lines once), `run/tests/streamed_tool_output.rs` (the order of events, and a secret
 printed mid-run never shown raw) and
 `turn/tests/progress.rs` (the reducer).

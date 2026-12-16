@@ -44,7 +44,7 @@ Part of [the app design](../app.md).
   room, then 4 px before the rail's 26 px reach) and the 8 px a
   row's hover tint reaches past its words, 66 px at the default
   text size and more with the text, derived from the rail's own sizes
-  (`rail::Metrics::gutter`) so the two cannot drift and the rail at rest
+  (`rail::RailMetrics::gutter`) so the two cannot drift and the rail at rest
   takes no row's pointer. In a wider column the centred measure ends further
   in than that and the gutter is empty room ("The column", below). It is
   there in every session, with one turn or
@@ -79,7 +79,7 @@ Part of [the app design](../app.md).
   parts; history keeps image parts as they were, and a turn that compaction
   replaced by its summary is one turn of words, so it has no thumbnail.
 - **Folding.** What folds is a turn's work, never the turn. A done turn
-  splits where its answer begins (`agent::turn::TurnView::work`):
+  splits where its answer begins (`agent::turn::TurnView::work_blocks`):
   your message first, then the work, everything between your message and the
   answer: the thoughts, steps and narration up to the last step, and the
   thoughts, blank text and rejected drafts that directly follow it, so a thought
@@ -96,7 +96,7 @@ Part of [the app design](../app.md).
   steps), between your message and the answer. A click opens the work in
   place: the row turns `▾` and the work's own rows, the ones the turn
   showed while it ran, stand under it behind a 1 px `line` rule 6 px from the column's edge
-  (`Row::inside`; the rule runs through the space above each row so it is one
+  (`PlanRow::inside`; the rule runs through the space above each row so it is one
   line), the answer under them; another click shuts it. It is
   `Opened.turns`, "work open", so a search hit in the turn opens the work
   (`reveal_turn`). Work of fewer rows is left as it is, and a turn with no
@@ -217,7 +217,7 @@ Part of [the app design](../app.md).
   tables are drawn inside the Markdown library and cannot follow.
 - **The bubble.** Your message is a bubble at the column's right edge
   (`turn::user_bubble`): as wide as its words and no wider than 78% of the
-  column's content (`Paint::measure`, the width the rows have between the
+  column's content (`RowPaint::measure`, the width the rows have between the
   column's side and the gutter), on `surface`, 12 px round, 14 px across and
   8 px down inside, no accent bar: the side and the ground say whose words
   they are, and the right edge is an index of the turns. The `@path`s in it
@@ -233,7 +233,7 @@ Part of [the app design](../app.md).
   its words and not what was a paste.
 - **The Markdown scale.** The app owns it, in `theme::text_view_style`
   (and `theme_config` for what is a colour of the theme), and no view names a
-  size: body Inter 14 px on a 22 px line (`Slot::Body`), blocks 10 px
+  size: body Inter 14 px on a 22 px line (`TextRole::Body`), blocks 10 px
   apart, h1 18 px, h2 16 px, h3 to h6 14 px (the library draws every heading
   semibold in `text` and puts about a line above and a little under it),
   inline code on `raised` in `text` (the library draws it in the theme's mono
@@ -264,7 +264,7 @@ Part of [the app design](../app.md).
   an empty composer; when something is written the draft stays and the
   message, typed or not, is in the history for `↑`) and remove. `SessionView::queue_message`
   holds one, and the composer sends the queue when the turn ends. At most 100
-  wait (`agent::typed::QUEUE_CAP`, the TUI's number); at the cap `enter` takes
+  wait (`agent::input::typed::QUEUE_CAP`, the TUI's number); at the cap `enter` takes
   nothing, the words, images and pastes stay in the composer and the tray says
   `The queue is full (100 messages wait); your message stays here.` A prompt
   nobody typed (a skill's, Resume) is not queued at the cap, and the tray says
@@ -293,19 +293,19 @@ Part of [the app design](../app.md).
   the rows by id, on their `aria` label, value and expanded state, and on what
   a click does.
 - **The palette's and the Files dialog's filter.** Both are 15 px
-  (`Slot::Filter`). `Command` fixes the size of the field it draws, so
+  (`TextRole::Filter`). `Command` fixes the size of the field it draws, so
   the palette turns its own field off (`searchable(false)`) and draws an
   `Input` of its own in the header, which feeds the same query to the same
   rows and clears on `esc` before it closes. The Files dialog shows the
   project in its footer and the current folder in the filter as a muted
   prefix; a file's row shows its size (`FileEntry::len`, read by the walk).
-- **Only open-ended overlays have a filter.** `popover::Sheet` has a
+- **Only open-ended overlays have a filter.** `popover_rows::PopoverSheet` has a
   `filterable` the builder sets (Model), and `views::popover` draws the row
   only for those. On
   the others a letter jumps to the next choosable row whose label starts with
-  it (`Sheet::type_char`), and `space` does nothing. Help's
+  it (`PopoverSheet::type_char`), and `space` does nothing. Help's
   Popovers rows list `letters`; a popover's own keys row leaves it out. The
-  choice is an argument of `Sheet::new` (`popover::Filter`). The Mode,
+  choice is an argument of `PopoverSheet::new` (`popover::Filter`). The Mode,
   Profile, Effort, Clear and Status sheets have no filter row; the
   `app-effort-popover` board pins one without it (and its 8 px of list
   padding), `app-model-popover` keeps its own (the headless `commands` flow
@@ -316,7 +316,7 @@ Part of [the app design](../app.md).
   under a search field, and the row in use is ticked in `accent`.
   A provider that does not work is marked in `err` with the alert icon,
   from SDK state the TUI and ACP can read too
-  (`agent::model_ops::provider_problem`, `ModelListState::problem`). The
+  (`agent::settings::model_ops::provider_problem`, `ModelListState::problem`). The
   reasoning fact is one or two words behind a brain
   (`agent::reasoning_brief_shown`, `present::effort_title`: `xhigh` is
   `Extra`), and its menu names its levels by their titles and leaves out a

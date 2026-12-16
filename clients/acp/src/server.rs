@@ -111,7 +111,6 @@ pub async fn serve(
 /// in the protocol tests, which speak the same JSON-RPC to the same
 /// handlers.
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) async fn serve_on(
     transport: impl agent_client_protocol::ConnectTo<Agent> + 'static,
     state: Arc<AcpState>,
@@ -146,8 +145,8 @@ pub(crate) async fn serve_on(
             on_receive_request!(),
         )
         .on_receive_request(
-            async move |req: NewSessionRequest, responder, cx: ConnectionTo<Client>| {
-                let (id, commands) = s_new.new_session(&req.cwd).await;
+            async move |request: NewSessionRequest, responder, cx: ConnectionTo<Client>| {
+                let (id, commands) = s_new.new_session(&request.cwd).await;
                 s_new.read_server_keys().await;
                 let conversation = id.0.to_string();
                 responder.respond(
@@ -155,13 +154,13 @@ pub(crate) async fn serve_on(
                         .modes(permission_mode_state(s_new.session_mode(&conversation)))
                         .config_options(s_new.options_for_client(&conversation)),
                 )?;
-                s_new.activate_session(id.clone(), req.cwd, cx.clone());
+                s_new.activate_session(id.clone(), request.cwd, cx.clone());
                 s_new.advertise_commands(&cx, &id, commands)
             },
             on_receive_request!(),
         )
         .on_receive_request(
-            async move |req: LoadSessionRequest, responder, cx: ConnectionTo<Client>| {
+            async move |request: LoadSessionRequest, responder, cx: ConnectionTo<Client>| {
                 // Reopen a saved session: every later op for the thread names
                 // its id and the agent reads the conversation from session
                 // memory each turn, the client gets the messages replayed as
@@ -170,13 +169,13 @@ pub(crate) async fn serve_on(
                 // state a new session starts with. Spawned off the dispatch
                 // loop like a prompt, since it waits behind a running turn.
                 let state = s_load.clone();
-                let sid = req.session_id;
-                let cwd = req.cwd;
+                let session_id = request.session_id;
+                let cwd = request.cwd;
                 let load_cx = cx.clone();
                 cx.spawn(async move {
                     let cx = load_cx;
                     let _prompt = state.prompt.lock().await;
-                    let id = sid.0.to_string();
+                    let id = session_id.0.to_string();
                     // A session the editor remembers but the store never
                     // saved (no turn happened, or the id predates persistent
                     // ids) reopens empty under that id rather than as a dead
@@ -215,19 +214,25 @@ pub(crate) async fn serve_on(
                         .await
                         .map(|meta| PathBuf::from(meta.cwd))
                         .filter(|cwd| cwd.is_absolute());
-                    state.activate_session(sid.clone(), cwd, cx.clone());
+                    state.activate_session(session_id.clone(), cwd, cx.clone());
                     // What each turn did is in the session's trace record, not in
                     // the transcript: the replay shows a recorded turn's steps.
                     let recorded =
                         agent::turn::trace::Recorded::read(&state.memory.load_trace(&id).await);
-                    state.replay_history(&cx, &sid, &messages, saved_cwd.as_deref(), &recorded)?;
+                    state.replay_history(
+                        &cx,
+                        &session_id,
+                        &messages,
+                        saved_cwd.as_deref(),
+                        &recorded,
+                    )?;
                     // An editor reopening the thread of an archived
                     // conversation takes it out of the archive, and is told.
                     if let Some(said) = restored {
-                        state.emit_agent_text(&cx, &sid, said)?;
+                        state.emit_agent_text(&cx, &session_id, said)?;
                     }
                     let commands = state.refresh_commands(&id).await;
-                    state.advertise_commands(&cx, &sid, commands)?;
+                    state.advertise_commands(&cx, &session_id, commands)?;
                     state.read_server_keys().await;
                     state.refresh_live_models().await;
                     responder.respond(
@@ -240,14 +245,14 @@ pub(crate) async fn serve_on(
             on_receive_request!(),
         )
         .on_receive_request(
-            async move |req: ListSessionsRequest, responder, _cx: ConnectionTo<Client>| {
+            async move |request: ListSessionsRequest, responder, _cx: ConnectionTo<Client>| {
                 // Saved sessions, archived ones left out: the pinned first, in
                 // pin order, then the newest. An editor that names its
                 // directory gets that workspace's, its worktrees' with them,
                 // however many newer sessions other workspaces have. The
                 // cursor is unused: the list is short enough to send whole.
                 let memory = s_list.memory.as_ref();
-                let sessions = match req.cwd.as_deref() {
+                let sessions = match request.cwd.as_deref() {
                     Some(wanted) => {
                         agent::sessions::pinned_first_in(memory, wanted, SESSION_LIST_LIMIT).await
                     }
@@ -266,13 +271,13 @@ pub(crate) async fn serve_on(
             on_receive_request!(),
         )
         .on_receive_request(
-            async move |req: SetSessionModeRequest, responder, cx: ConnectionTo<Client>| {
+            async move |request: SetSessionModeRequest, responder, cx: ConnectionTo<Client>| {
                 // Keep the dispatch loop free while the agent confirms the
                 // change. It applies mid-turn, so this waits for no prompt:
                 // permission replies and session/cancel stay routable.
                 let state = s_mode.clone();
-                let requested = req.mode_id.0.to_string();
-                let conversation = state.conversation_for(&req.session_id);
+                let requested = request.mode_id.0.to_string();
+                let conversation = state.conversation_for(&request.session_id);
                 cx.spawn(async move {
                     let Some(mode) = Mode::parse(&requested) else {
                         return responder.respond_with_error(
@@ -289,14 +294,16 @@ pub(crate) async fn serve_on(
             on_receive_request!(),
         )
         .on_receive_request(
-            async move |req: SetSessionConfigOptionRequest, responder, cx: ConnectionTo<Client>| {
-                let session_id = req.session_id.clone();
-                let value = match req.value {
+            async move |request: SetSessionConfigOptionRequest,
+                        responder,
+                        cx: ConnectionTo<Client>| {
+                let session_id = request.session_id.clone();
+                let value = match request.value {
                     SessionConfigOptionValue::ValueId { value } => value.0.to_string(),
                     SessionConfigOptionValue::Boolean { value } => value.to_string(),
                     _ => String::new(),
                 };
-                let config_id = req.config_id.0.to_string();
+                let config_id = request.config_id.0.to_string();
                 let state = s_config.clone();
                 let config_cx = cx.clone();
                 let conversation = state.conversation_for(&session_id);
@@ -334,7 +341,7 @@ pub(crate) async fn serve_on(
             on_receive_request!(),
         )
         .on_receive_request(
-            async move |req: PromptRequest, responder, cx: ConnectionTo<Client>| {
+            async move |request: PromptRequest, responder, cx: ConnectionTo<Client>| {
                 // Run the turn OFF the single serial dispatch loop. A prompt is
                 // long-running and awaits the client's `session/request_permission`
                 // responses; awaiting it inline would block the very loop that
@@ -349,11 +356,11 @@ pub(crate) async fn serve_on(
                 // before it is polled.
                 let state = s_prompt.clone();
                 let turn_cx = cx.clone();
-                let waiting = state.queue_prompt(&req.session_id);
+                let waiting = state.queue_prompt(&request.session_id);
                 cx.spawn(async move {
-                    match state.run_prompt(&req, &turn_cx, waiting).await {
+                    match state.run_prompt(&request, &turn_cx, waiting).await {
                         Ok(stop) => responder.respond(PromptResponse::new(stop)),
-                        Err(e) => responder.respond_with_error(e),
+                        Err(error) => responder.respond_with_error(error),
                     }
                 })
             },

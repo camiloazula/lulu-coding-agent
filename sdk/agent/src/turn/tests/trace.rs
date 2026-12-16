@@ -9,10 +9,10 @@ use super::support::{
     ask_bash, done, end_ok, request_end, request_start, start_bash, start_read, stopped,
     text_delta, thinking, wall, Held,
 };
-use crate::question::{Choice, Prompt};
+use crate::input::question::{ApprovalChoice, Prompt};
 use crate::turn::trace::{
-    CallRef, Cell, EdgeKind, Lane, NodeId, NodeKind, NodeStatus, Outcome, StepRef, TraceEdge,
-    TraceNode, TraceTurn,
+    CallRef, EdgeKind, Lane, NodeCell, NodeId, NodeKind, NodeStatus, StepRef, TraceEdge, TraceNode,
+    TraceTurn, TurnStatus,
 };
 use crate::turn::Block;
 use crate::AgentEvent;
@@ -71,8 +71,8 @@ fn edge(from: NodeId, to: NodeId, kind: EdgeKind) -> TraceEdge {
     TraceEdge { from, to, kind }
 }
 
-fn spine(row: usize) -> Cell {
-    Cell {
+fn spine(row: usize) -> NodeCell {
+    NodeCell {
         row,
         lane: Lane::Spine,
     }

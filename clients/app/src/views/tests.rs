@@ -50,7 +50,7 @@ fn silent_link(home: &std::path::Path) -> (Link, tokio::sync::mpsc::Receiver<Age
     let link = Link {
         bridge: Bridge::new().unwrap(),
         op_tx,
-        memory: memory.handle(),
+        memory: memory.session_memory(),
         saver,
     };
     (link, op_rx)
@@ -72,11 +72,11 @@ pub(super) fn session_of(cx: &mut TestAppContext, time: Time, linked: bool) -> S
         crate::theme::install(cx);
     });
     let window = cx.add_window(|window, cx| {
-        let mut ws = SessionView::new(link, None, facts(), folder, window, cx);
+        let mut session_view = SessionView::new(link, None, facts(), folder, window, cx);
         if time == Time::Held {
-            ws.hold_clock_still();
+            session_view.hold_clock_still();
         }
-        ws
+        session_view
     });
     settle(cx);
     Session {
@@ -104,12 +104,16 @@ impl Session {
         cx: &mut TestAppContext,
         look: impl FnOnce(&SessionView, &gpui::App) -> R,
     ) -> R {
-        self.window.update(cx, |ws, _, cx| look(ws, cx)).unwrap()
+        self.window
+            .update(cx, |session_view, _, cx| look(session_view, cx))
+            .unwrap()
     }
 
     /// Apply the agent's `events`.
     pub(super) fn apply(&self, cx: &mut TestAppContext, events: Vec<AgentEvent>) {
-        self.update(cx, |ws, _, cx| ws.apply_events(events, cx));
+        self.update(cx, |session_view, _, cx| {
+            session_view.apply_events(events, cx);
+        });
     }
 
     /// Let `by` pass on the test platform's clock.

@@ -46,7 +46,7 @@ async fn the_first_turn_reserves_its_session_before_it_chats() {
         op_rx.recv().await
     });
 
-    handle_submit(
+    submit_input(
         &mut app,
         &op_tx,
         &local_tx,
@@ -71,7 +71,7 @@ async fn slash_command_does_not_create_user_bar() {
     let (local_tx, _local_rx) = mpsc::unbounded_channel();
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
 
-    let action = handle_submit(
+    let action = submit_input(
         &mut app,
         &op_tx,
         &local_tx,
@@ -97,7 +97,7 @@ async fn slash_text_with_an_image_is_a_model_turn() {
         data: "encoded".into(),
     };
 
-    handle_submit(
+    submit_input(
         &mut app,
         &op_tx,
         &local_tx,
@@ -129,7 +129,7 @@ async fn shell_text_with_an_image_is_a_model_turn() {
         data: "encoded".into(),
     };
 
-    handle_submit(
+    submit_input(
         &mut app,
         &op_tx,
         &local_tx,
@@ -154,7 +154,7 @@ async fn chat_send_failure_finishes_stream_with_a_typed_error() {
     let (local_tx, _local_rx) = mpsc::unbounded_channel();
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
 
-    handle_submit(
+    submit_input(
         &mut app,
         &op_tx,
         &local_tx,
@@ -214,7 +214,7 @@ async fn shell_command_does_not_create_user_bar() {
     let (local_tx, mut local_rx) = mpsc::unbounded_channel();
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
 
-    let action = handle_submit(
+    let action = submit_input(
         &mut app,
         &op_tx,
         &local_tx,
@@ -256,7 +256,7 @@ async fn shell_command_runs_in_the_sessions_workspace_folder() {
     let (local_tx, mut local_rx) = mpsc::unbounded_channel();
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
 
-    handle_submit(
+    submit_input(
         &mut app,
         &op_tx,
         &local_tx,
@@ -377,7 +377,7 @@ async fn chat_submit_still_creates_user_bar() {
     let (local_tx, _local_rx) = mpsc::unbounded_channel();
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
 
-    let action = handle_submit(
+    let action = submit_input(
         &mut app,
         &op_tx,
         &local_tx,

@@ -49,7 +49,7 @@ fn press(owner: &mut impl SheetOwner, key: KeyEvent) -> crate::panels::PanelActi
     let mut global = std::sync::Arc::clone(&cfg);
     let writer = agent::config_writer::ConfigWriter::test_sink();
     let mut cfg = cfg;
-    SheetOwner::handle_key(owner, key, &mut cfg, &mut global, &writer)
+    SheetOwner::take_key(owner, key, &mut cfg, &mut global, &writer)
 }
 
 fn session(id: &str, title: Option<&str>, turns: usize) -> agent::capabilities_core::SessionMeta {
@@ -335,7 +335,7 @@ fn the_status_sheet_groups_facts_and_opens_on_a_warning() {
     );
 }
 
-/// `/status` shows how many files the session's tools changed (#459): the
+/// `/status` shows how many files the session's tools changed: the
 /// io capability's own row for a session that wrote two files and edited one,
 /// drawn in the Capabilities group.
 #[tokio::test]
@@ -391,7 +391,7 @@ async fn the_status_sheet_counts_the_files_the_session_changed() {
 fn the_keys_sheet_names_the_clear_and_esc_keys() {
     let mut sheet = KeysSheet::new(&[crate::slash::Cmd {
         name: "status".to_string(),
-        desc: "Show workspace, model, and configuration status".to_string(),
+        description: "Show workspace, model, and configuration status".to_string(),
         usage: String::new(),
         aliases: vec!["st".to_string()],
         shortcut: None,

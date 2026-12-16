@@ -12,8 +12,6 @@
     clippy::expect_used,
     reason = "test setup and I/O helpers: a failed step should fail the test loudly"
 )]
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -85,7 +83,7 @@ async fn read_request(socket: &mut TcpStream) -> Option<(String, Vec<u8>)> {
             return None;
         }
         raw.extend_from_slice(&buf[..n]);
-        let Some(end) = raw.windows(4).position(|w| w == b"\r\n\r\n") else {
+        let Some(end) = raw.windows(4).position(|window| window == b"\r\n\r\n") else {
             continue;
         };
         let head = String::from_utf8_lossy(&raw[..end]).into_owned();
@@ -234,7 +232,7 @@ async fn the_example_runs_a_turn_through_its_own_tool() {
     let role_text = |request: &Value, role: &str| {
         request["messages"]
             .as_array()
-            .and_then(|messages| messages.iter().find(|m| m["role"] == role))
+            .and_then(|messages| messages.iter().find(|message| message["role"] == role))
             .and_then(|message| message["content"].as_str())
             .unwrap_or_default()
             .to_string()

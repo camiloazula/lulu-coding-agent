@@ -64,7 +64,6 @@ struct Frontmatter {
 ///
 /// The file has no frontmatter, its YAML is invalid, the name or the
 /// description is missing, the name is not a valid one or is not the folder's.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn parse(bytes: &[u8], dir_name: Option<&str>) -> Result<SkillMd, SkillMdError> {
     // Normalize CRLF before fence detection so a skill authored on Windows
     // (or checked out with `core.autocrlf`) still parses; the fence match is
@@ -87,8 +86,8 @@ pub fn parse(bytes: &[u8], dir_name: Option<&str>) -> Result<SkillMd, SkillMdErr
 
     let name = frontmatter
         .name
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
+        .map(|raw| raw.trim().to_string())
+        .filter(|trimmed| !trimmed.is_empty())
         .ok_or(SkillMdError::MissingName)?;
     validate_name(&name)?;
 
@@ -102,8 +101,8 @@ pub fn parse(bytes: &[u8], dir_name: Option<&str>) -> Result<SkillMd, SkillMdErr
 
     let mut description = frontmatter
         .description
-        .map(|s| sanitize_description(&s))
-        .filter(|s| !s.is_empty())
+        .map(|raw| sanitize_description(&raw))
+        .filter(|sanitized| !sanitized.is_empty())
         .ok_or(SkillMdError::MissingDescription)?;
     if description.chars().count() > MAX_DESCRIPTION_CHARS {
         tracing::warn!(
@@ -148,14 +147,13 @@ fn sanitize_description(raw: &str) -> String {
 /// # Errors
 ///
 /// The name is not one a skill may have.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn validate_name(name: &str) -> Result<(), SkillMdError> {
     let char_count = name.chars().count();
     if char_count == 0
         || char_count > MAX_NAME_CHARS
         || !name
             .chars()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+            .all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '-')
     {
         return Err(SkillMdError::InvalidName);
     }

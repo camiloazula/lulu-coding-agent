@@ -1,4 +1,3 @@
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use super::*;
@@ -12,7 +11,7 @@ use agent::config::BackendProtocol;
 use agent::credentials::ExposeSecret;
 use agent::model::{Engine, EngineChoice};
 use agent::model_ops::{spawn_models_fetch, spawn_models_fetch_within};
-use agent::present::Frontend;
+use agent::present::ActionWords;
 use std::sync::Mutex;
 
 fn sheet(cfg: &Config) -> ModelSheet {
@@ -47,13 +46,13 @@ fn press_with(
     code: KeyCode,
     modifiers: KeyModifiers,
     cfg: &mut Arc<Config>,
-    global: &mut Arc<Config>,
+    global_cfg: &mut Arc<Config>,
     writer: &ConfigWriter,
 ) -> PanelAction {
-    match press_raw(sheet, code, modifiers, cfg, global, writer) {
+    match press_raw(sheet, code, modifiers, cfg, global_cfg, writer) {
         PanelAction::WriteKey(job) => {
             let store = Arc::clone(writer.credentials());
-            let (settled, next) = job.run_to_end(store.as_ref(), cfg, global, writer);
+            let (settled, next) = job.run_to_end(store.as_ref(), cfg, global_cfg, writer);
             sheet.key_write_settled(&settled, cfg);
             next.into_action()
         }
@@ -67,31 +66,37 @@ fn press_raw(
     code: KeyCode,
     modifiers: KeyModifiers,
     cfg: &mut Arc<Config>,
-    global: &mut Arc<Config>,
+    global_cfg: &mut Arc<Config>,
     writer: &ConfigWriter,
 ) -> PanelAction {
-    SheetOwner::handle_key(sheet, KeyEvent::new(code, modifiers), cfg, global, writer)
+    SheetOwner::take_key(
+        sheet,
+        KeyEvent::new(code, modifiers),
+        cfg,
+        global_cfg,
+        writer,
+    )
 }
 
 fn press(
     sheet: &mut ModelSheet,
     code: KeyCode,
     cfg: &mut Arc<Config>,
-    global: &mut Arc<Config>,
+    global_cfg: &mut Arc<Config>,
     writer: &ConfigWriter,
 ) -> PanelAction {
-    press_with(sheet, code, KeyModifiers::NONE, cfg, global, writer)
+    press_with(sheet, code, KeyModifiers::NONE, cfg, global_cfg, writer)
 }
 
 fn type_text(
     sheet: &mut ModelSheet,
     text: &str,
     cfg: &mut Arc<Config>,
-    global: &mut Arc<Config>,
+    global_cfg: &mut Arc<Config>,
     writer: &ConfigWriter,
 ) {
     for ch in text.chars() {
-        press(sheet, KeyCode::Char(ch), cfg, global, writer);
+        press(sheet, KeyCode::Char(ch), cfg, global_cfg, writer);
     }
 }
 

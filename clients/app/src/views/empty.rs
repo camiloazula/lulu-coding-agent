@@ -18,10 +18,10 @@ use gpui_kit::{
 use super::column::COLUMN_MARGIN;
 use super::{brand, composer, setup, SessionView, Setup};
 use crate::icons::{Chrome, Glyph};
-use crate::neurons::At;
+use crate::neuron_field::At;
 use crate::starters::Starters;
-use crate::theme::brand::Mark;
-use crate::theme::{tokens, Slot, Tokens, Type as _};
+use crate::theme::brand_colours::BrandColours;
+use crate::theme::{tokens, TextRole, Tokens, Type as _};
 
 /// How wide the block's composer gets.
 pub(super) const WIDTH: f32 = 760.;
@@ -72,12 +72,12 @@ pub(super) fn composer_half(width: f32) -> f32 {
 /// runs or waits, and nothing else holds the live area. The pane beside does
 /// not end it: the welcome keeps the column left of the pane (the pane
 /// expanded takes the column's place, [`super::neurons::shows`]).
-pub(super) fn applies(ws: &SessionView) -> bool {
-    !ws.conversation.has_turns()
-        && !ws.conversation.running()
-        && ws.conversation.question.is_none()
-        && !ws.transcript.has_cards()
-        && ws.queued_messages().is_empty()
+pub(super) fn applies(session_view: &SessionView) -> bool {
+    !session_view.conversation.has_turns()
+        && !session_view.conversation.running()
+        && session_view.conversation.question.is_none()
+        && !session_view.transcript.has_cards()
+        && session_view.queued_messages().is_empty()
 }
 
 /// The keyboard's place in the room: the starter's focus.
@@ -228,19 +228,18 @@ impl SessionView {
 /// The welcome: the mark, the setup row, the composer and the chips in one block, in
 /// the middle of the centre column and a little above (`views/mod.rs` builds
 /// the column around it).
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn welcome(
-    ws: &mut SessionView,
+    session_view: &mut SessionView,
     window: &mut Window,
     cx: &mut Context<SessionView>,
 ) -> impl IntoElement {
-    let t = *tokens(cx);
-    let notices: Vec<String> = ws.notices.clone();
-    let chips = ws.welcome().starters().chips.clone();
+    let tokens = *tokens(cx);
+    let notices: Vec<String> = session_view.notices.clone();
+    let chips = session_view.welcome().starters().chips.clone();
     // The chip the keyboard is on, while it holds the keyboard.
-    let lit = ws.welcome().room().focused(window).then_some(0);
-    let setup = setup::render(ws, &t, cx);
-    let composer = composer::render(ws, window, cx);
+    let lit = session_view.welcome().room().focused(window).then_some(0);
+    let setup = setup::render(session_view, &tokens, cx);
+    let composer = composer::render(session_view, window, cx);
     v_flex()
         .id("empty-session")
         .test_support()
@@ -263,9 +262,9 @@ pub(super) fn welcome(
                         .children(notices.into_iter().map(|text| {
                             h_flex()
                                 .gap(px(8.))
-                                .slot(Slot::Ui, &t)
-                                .text_color(t.muted)
-                                .child(Glyph::Notice.icon(&t))
+                                .slot(TextRole::Ui, &tokens)
+                                .text_color(tokens.muted)
+                                .child(Glyph::Notice.icon(&tokens))
                                 .child(text)
                         }))
                 }))
@@ -277,7 +276,7 @@ pub(super) fn welcome(
                         .child(brand::mark(
                             "welcome-mark",
                             MARK_WIDTH,
-                            Mark::outlined(t.sunk, &t),
+                            BrandColours::outlined(tokens.sunk, &tokens),
                         )),
                 )
                 .children(setup)
@@ -287,10 +286,12 @@ pub(super) fn welcome(
                         .id("starters")
                         .test_support()
                         .key_context("Starters")
-                        .track_focus(&ws.welcome().room().keys)
-                        .on_key_down(cx.listener(|ws, event: &KeyDownEvent, window, cx| {
-                            ws.starters_key(event, window, cx);
-                        }))
+                        .track_focus(&session_view.welcome().room().keys)
+                        .on_key_down(cx.listener(
+                            |session_view, event: &KeyDownEvent, window, cx| {
+                                session_view.starters_key(event, window, cx);
+                            },
+                        ))
                         .flex_wrap()
                         .justify_center()
                         .px(px(COLUMN_MARGIN))
@@ -298,13 +299,13 @@ pub(super) fn welcome(
                         .children(chips.into_iter().enumerate().map(|(at, one)| {
                             chip(
                                 ("starter", at),
-                                Chrome::Begin.painted(t.accent),
+                                Chrome::Begin.painted(tokens.accent),
                                 one.text,
                                 lit == Some(at),
-                                &t,
+                                &tokens,
                             )
-                            .on_click(cx.listener(move |ws, _, window, cx| {
-                                ws.run_starter(at, window, cx);
+                            .on_click(cx.listener(move |session_view, _, window, cx| {
+                                session_view.run_starter(at, window, cx);
                             }))
                             .into_any_element()
                         }))
@@ -315,15 +316,14 @@ pub(super) fn welcome(
 /// One starter, a chip: content-wide, on `surface` with a `line` border and
 /// `raised` under the pointer; the one the keyboard is on has a `hint`
 /// border (§4's focus).
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn chip(
     id: impl Into<gpui_kit::ElementId>,
     icon: Icon,
     body: impl IntoElement,
     lit: bool,
-    t: &Tokens,
+    tokens: &Tokens,
 ) -> impl gpui_kit::StatefulInteractiveElement + IntoElement {
-    let raised = t.raised;
+    let raised = tokens.raised;
     h_flex()
         .id(id)
         .test_support()
@@ -335,10 +335,10 @@ fn chip(
         .py(px(6.))
         .rounded(px(16.))
         .border_1()
-        .border_color(if lit { t.hint } else { t.line })
-        .bg(if lit { t.raised } else { t.surface })
-        .slot(Slot::Ui, t)
-        .text_color(t.text)
+        .border_color(if lit { tokens.hint } else { tokens.line })
+        .bg(if lit { tokens.raised } else { tokens.surface })
+        .slot(TextRole::Ui, tokens)
+        .text_color(tokens.text)
         .cursor_pointer()
         .hover(move |chip| chip.bg(raised))
         .child(div().flex_none().child(icon))

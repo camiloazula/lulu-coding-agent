@@ -41,7 +41,7 @@ const STOPS: [f32; 5] = [0., 0.35, 0.5, 0.65, 1.];
 
 /// What the line draws.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Look {
+pub enum RunLineLook {
     /// Nothing: the strip's plain rule.
     Nothing,
     /// The band that crosses.
@@ -56,13 +56,13 @@ pub enum Look {
 
 /// What the line draws for `signal`, moving or not ([`moves`]).
 #[must_use]
-pub const fn look(signal: Signal, moving: bool) -> Look {
+pub const fn look(signal: Signal, moving: bool) -> RunLineLook {
     match signal {
-        Signal::Off => Look::Nothing,
-        Signal::Working if moving => Look::Band,
-        Signal::Working => Look::Still,
-        Signal::Waiting => Look::Waiting,
-        Signal::Failed => Look::Failed,
+        Signal::Off => RunLineLook::Nothing,
+        Signal::Working if moving => RunLineLook::Band,
+        Signal::Working => RunLineLook::Still,
+        Signal::Waiting => RunLineLook::Waiting,
+        Signal::Failed => RunLineLook::Failed,
     }
 }
 
@@ -102,7 +102,7 @@ pub struct RunLine {
     /// shell's and the session's.
     renders: u64,
     /// What it drew last.
-    shown: Look,
+    shown: RunLineLook,
 }
 
 impl RunLine {
@@ -114,19 +114,24 @@ impl RunLine {
             out: None,
             waking: None,
             renders: 0,
-            shown: Look::Nothing,
+            shown: RunLineLook::Nothing,
         }
     }
 
     /// Follow `front`, the session now in front: the line is drawn again each
     /// time it changes.
     pub fn follow(&mut self, front: Option<Entity<SessionView>>, cx: &mut Context<Self>) {
-        if self.front.as_ref().map(|ws| ws.entity_id()) == front.as_ref().map(Entity::entity_id) {
+        if self
+            .front
+            .as_ref()
+            .map(|session_view| session_view.entity_id())
+            == front.as_ref().map(Entity::entity_id)
+        {
             return;
         }
         self.watch = front
             .as_ref()
-            .map(|ws| cx.observe(ws, |_, _, cx| cx.notify()));
+            .map(|session_view| cx.observe(session_view, |_, _, cx| cx.notify()));
         self.front = front.as_ref().map(Entity::downgrade);
         self.out = None;
         self.waking = None;
@@ -148,12 +153,14 @@ impl RunLine {
     /// Whether the line follows a session (one is in front and still open).
     #[must_use]
     pub fn follows(&self) -> bool {
-        self.front.as_ref().is_some_and(|ws| ws.upgrade().is_some())
+        self.front
+            .as_ref()
+            .is_some_and(|session_view| session_view.upgrade().is_some())
     }
 
     /// What the line drew last.
     #[must_use]
-    pub const fn shown(&self) -> Look {
+    pub const fn shown(&self) -> RunLineLook {
         self.shown
     }
 
@@ -183,29 +190,28 @@ impl Default for RunLine {
 }
 
 impl Render for RunLine {
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.renders += 1;
-        let t = *tokens(cx);
+        let tokens = *tokens(cx);
         let Some(front) = self.front.as_ref().and_then(WeakEntity::upgrade) else {
-            self.shown = Look::Nothing;
-            return line(Look::Nothing, 0, &t);
+            self.shown = RunLineLook::Nothing;
+            return line(RunLineLook::Nothing, 0, &tokens);
         };
         let (signal, moving, elapsed, still, goes_out) = {
-            let ws = front.read(cx);
-            let signal = ws.signal();
-            let still = ws.ticker().is_still();
+            let session_view = front.read(cx);
+            let signal = session_view.signal();
+            let still = session_view.ticker().is_still();
             (
                 signal,
                 moves(
                     signal,
-                    ws.attention().is_looking(),
+                    session_view.attention().is_looking(),
                     still,
                     cx.reduce_motion(),
                 ),
-                ws.conversation.turn_elapsed_ms().unwrap_or(0),
+                session_view.conversation.turn_elapsed_ms().unwrap_or(0),
                 still,
-                ws.ticker().goes_out_at(),
+                session_view.ticker().goes_out_at(),
             )
         };
         // A failure shows until its 5 s are up: nothing else may draw the
@@ -219,37 +225,35 @@ impl Render for RunLine {
         }
         let look = look(signal, moving);
         self.shown = look;
-        if look == Look::Band {
+        if look == RunLineLook::Band {
             // The next frame draws this view again, and only this view of the
             // session's: the line is mounted cached beside it.
             window.request_animation_frame();
         }
-        line(look, elapsed, &t)
+        line(look, elapsed, &tokens)
     }
 }
 
 /// The line, named for a test that reads where it is.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn line(look: Look, elapsed: u64, t: &Tokens) -> gpui_kit::AnyElement {
+fn line(look: RunLineLook, elapsed: u64, tokens: &Tokens) -> gpui_kit::AnyElement {
     div()
         .id("run-line")
         .test_support()
         .size_full()
-        .child(paint(look, elapsed, t))
+        .child(paint(look, elapsed, tokens))
         .into_any_element()
 }
 
 /// The line as drawn: nothing, a full-width colour, or the band at `elapsed`.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn paint(look: Look, elapsed: u64, t: &Tokens) -> gpui_kit::AnyElement {
+fn paint(look: RunLineLook, elapsed: u64, tokens: &Tokens) -> gpui_kit::AnyElement {
     let full = |colour| div().size_full().bg(colour).into_any_element();
     match look {
-        Look::Nothing => div().size_full().into_any_element(),
-        Look::Still => full(t.still_line()),
-        Look::Waiting => full(t.warn),
-        Look::Failed => full(t.err),
-        Look::Band => {
-            let pieces = t.running_band();
+        RunLineLook::Nothing => div().size_full().into_any_element(),
+        RunLineLook::Still => full(tokens.still_line()),
+        RunLineLook::Waiting => full(tokens.warn),
+        RunLineLook::Failed => full(tokens.err),
+        RunLineLook::Band => {
+            let pieces = tokens.running_band();
             canvas(
                 |_, _, _| {},
                 move |bounds, (), window, _| {
@@ -276,11 +280,10 @@ fn paint(look: Look, elapsed: u64, t: &Tokens) -> gpui_kit::AnyElement {
 
 #[cfg(test)]
 mod tests {
-    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
 
-    fn close(a: f32, b: f32) -> bool {
-        (a - b).abs() < 0.01
+    fn close(actual: f32, expected: f32) -> bool {
+        (actual - expected).abs() < 0.01
     }
 
     /// The band is a third of the column, enters with its right edge at the
@@ -334,12 +337,12 @@ mod tests {
     /// move, the full width for a question and a failure, nothing when off.
     #[test]
     fn each_signal_draws_its_look() {
-        assert_eq!(look(Signal::Working, true), Look::Band);
-        assert_eq!(look(Signal::Working, false), Look::Still);
+        assert_eq!(look(Signal::Working, true), RunLineLook::Band);
+        assert_eq!(look(Signal::Working, false), RunLineLook::Still);
         for moving in [true, false] {
-            assert_eq!(look(Signal::Off, moving), Look::Nothing);
-            assert_eq!(look(Signal::Waiting, moving), Look::Waiting);
-            assert_eq!(look(Signal::Failed, moving), Look::Failed);
+            assert_eq!(look(Signal::Off, moving), RunLineLook::Nothing);
+            assert_eq!(look(Signal::Waiting, moving), RunLineLook::Waiting);
+            assert_eq!(look(Signal::Failed, moving), RunLineLook::Failed);
         }
     }
 }

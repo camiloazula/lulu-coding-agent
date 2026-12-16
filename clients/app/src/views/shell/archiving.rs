@@ -20,16 +20,16 @@ use gpui_kit::{App, Context, Window};
 use super::closing::{in_use_stay, sessions, Ask, Closing};
 use super::trees::{self, Departure, Removal};
 use super::Shell;
-use crate::directory::{self, View};
+use crate::directory::{self, SidebarList};
 use crate::sessions::SessionRow;
 
 /// What many archives came to, in one line: the SDK's own words for one
 /// session, how many for several, and the first thing that went wrong when
 /// something did.
-fn archived_words(outcomes: &[agent::sessions::Outcome]) -> String {
+fn archived_words(outcomes: &[agent::sessions::SessionChange]) -> String {
     many_words(
         outcomes,
-        |outcome| matches!(outcome, agent::sessions::Outcome::Archived(_)),
+        |outcome| matches!(outcome, agent::sessions::SessionChange::Archived(_)),
         "Archived",
     )
 }
@@ -38,8 +38,8 @@ fn archived_words(outcomes: &[agent::sessions::Outcome]) -> String {
 /// words for one, `verb` and how many for several, and the first outcome that
 /// is not `done` when there is one.
 pub(super) fn many_words(
-    outcomes: &[agent::sessions::Outcome],
-    done: impl Fn(&agent::sessions::Outcome) -> bool,
+    outcomes: &[agent::sessions::SessionChange],
+    done: impl Fn(&agent::sessions::SessionChange) -> bool,
     verb: &str,
 ) -> String {
     if let Some(trouble) = outcomes.iter().find(|outcome| !done(outcome)) {
@@ -84,10 +84,10 @@ pub(super) fn delete_body(titles: &[String], staying: usize) -> String {
 /// What many deletes came to, in one line: the SDK's own words for one
 /// session, how many for several, and the first thing that went wrong when
 /// something did.
-pub(super) fn deleted_words(outcomes: &[agent::sessions::Outcome]) -> String {
+pub(super) fn deleted_words(outcomes: &[agent::sessions::SessionChange]) -> String {
     many_words(
         outcomes,
-        |outcome| matches!(outcome, agent::sessions::Outcome::Deleted(_)),
+        |outcome| matches!(outcome, agent::sessions::SessionChange::Deleted(_)),
         "Deleted",
     )
 }
@@ -112,13 +112,13 @@ impl Shell {
     /// launches, the Archived view is not. By time has no headers, so a
     /// workspace may have been collapsed under the session in front: coming
     /// back to By workspace opens its workspace, and its row is in sight.
-    pub fn show_view(&mut self, view: View, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn show_view(&mut self, view: SidebarList, window: &mut Window, cx: &mut Context<Self>) {
         self.close_menu(cx);
         self.clear_selection(cx);
-        if view == View::Workspaces && self.lists.view() != View::Workspaces {
+        if view == SidebarList::Workspaces && self.lists.view() != SidebarList::Workspaces {
             let front = self.sessions.in_front();
             let pinned = front
-                .and_then(|slot| slot.ws.read(cx).current.clone())
+                .and_then(|slot| slot.session_view.read(cx).current.clone())
                 .is_some_and(|id| self.lists.is_pinned(&id));
             // A pinned session's row is in Pinned, not in its workspace.
             if let Some(group) = front.map(|slot| slot.group).filter(|_| !pinned) {
@@ -129,7 +129,7 @@ impl Shell {
         self.keep_soon(cx);
         self.dock.show();
         self.clear_search(window, cx);
-        if view == View::Archived {
+        if view == SidebarList::Archived {
             self.refresh_groups(cx);
         }
         cx.notify();
@@ -149,7 +149,7 @@ impl Shell {
         let id = self
             .sessions
             .front()
-            .and_then(|ws| ws.read(cx).current.clone());
+            .and_then(|session_view| session_view.read(cx).current.clone());
         match id {
             Some(id) => self.archive_session(&id, window, cx),
             // Nothing is saved to put away yet: the SDK's words.
@@ -241,7 +241,7 @@ impl Shell {
             // The worktree goes with the session once it is put away, its
             // agent stopped; the branch stays.
             let freed = match (&outcome, removal) {
-                (agent::sessions::Outcome::Archived(_), Some(removal)) if !in_use => {
+                (agent::sessions::SessionChange::Archived(_), Some(removal)) if !in_use => {
                     trees::discard(removal).await
                 }
                 _ => None,
@@ -290,7 +290,7 @@ impl Shell {
         let restored = env.bridge.run(async move {
             let mut outcomes = Vec::new();
             for id in &wanted {
-                outcomes.push(agent::sessions::archive(memory.as_ref(), id, false, false).await);
+                outcomes.push(agent::sessions::restore(memory.as_ref(), id, false).await);
             }
             outcomes
         });
@@ -298,7 +298,7 @@ impl Shell {
             let said = match restored.await {
                 Ok(outcomes) => many_words(
                     &outcomes,
-                    |outcome| matches!(outcome, agent::sessions::Outcome::Restored(_)),
+                    |outcome| matches!(outcome, agent::sessions::SessionChange::Restored(_)),
                     "Restored",
                 ),
                 Err(failed) => agent::present::session_archive_failed(false, &failed.to_string()),
@@ -349,7 +349,12 @@ impl Shell {
 
     /// The sessions of the workspace at `group` as the sidebar would list them
     /// if it listed every one: `rows` with what is open in it.
-    fn every_entry(&self, group: usize, rows: &[SessionRow], cx: &App) -> Vec<directory::Entry> {
+    fn every_entry(
+        &self,
+        group: usize,
+        rows: &[SessionRow],
+        cx: &App,
+    ) -> Vec<directory::DirectoryEntry> {
         let opens = self.sessions.opens(&self.lists, cx);
         let folder = self
             .lists
@@ -505,12 +510,12 @@ impl Shell {
             }
             let mut outcomes = Vec::new();
             for id in &wanted {
-                outcomes.push(agent::sessions::archive(memory.as_ref(), id, true, false).await);
+                outcomes.push(agent::sessions::archive(memory.as_ref(), id, false).await);
             }
             // Only once every session is put away.
             let all = outcomes
                 .iter()
-                .all(|outcome| matches!(outcome, agent::sessions::Outcome::Archived(_)));
+                .all(|outcome| matches!(outcome, agent::sessions::SessionChange::Archived(_)));
             let trouble = if all {
                 trees::leave_all(Arc::clone(&memory), trees, open).await
             } else {
@@ -655,17 +660,17 @@ fn archive_all_body(staying: usize) -> String {
 
 #[cfg(test)]
 mod tests {
-    use agent::sessions::Outcome;
+    use agent::sessions::SessionChange;
 
     use super::*;
 
     #[test]
     fn one_archive_says_the_sdks_words_and_many_say_how_many() {
-        let one = [Outcome::Archived("Archived fix the bridge".into())];
+        let one = [SessionChange::Archived("Archived fix the bridge".into())];
         assert_eq!(archived_words(&one), "Archived fix the bridge");
         let many = [
-            Outcome::Archived("Archived a".into()),
-            Outcome::Archived("Archived b".into()),
+            SessionChange::Archived("Archived a".into()),
+            SessionChange::Archived("Archived b".into()),
         ];
         assert_eq!(archived_words(&many), "Archived 2 sessions");
     }
@@ -680,9 +685,9 @@ mod tests {
     #[test]
     fn the_first_thing_that_went_wrong_is_what_is_said() {
         let outcomes = [
-            Outcome::Archived("Archived a".into()),
-            Outcome::Failed("Could not archive b: disk full".into()),
-            Outcome::Said("Session c not found".into()),
+            SessionChange::Archived("Archived a".into()),
+            SessionChange::Failed("Could not archive b: disk full".into()),
+            SessionChange::Said("Session c not found".into()),
         ];
         assert_eq!(archived_words(&outcomes), "Could not archive b: disk full");
     }
@@ -720,14 +725,14 @@ mod tests {
     #[test]
     fn many_deletes_say_how_many_and_the_first_thing_that_went_wrong() {
         let two = [
-            Outcome::Deleted("Session a deleted".into()),
-            Outcome::Deleted("Session b deleted".into()),
+            SessionChange::Deleted("Session a deleted".into()),
+            SessionChange::Deleted("Session b deleted".into()),
         ];
         assert_eq!(deleted_words(&two), "Deleted 2 sessions");
         assert_eq!(deleted_words(&two[..1]), "Session a deleted");
         let trouble = [
-            Outcome::Deleted("Session a deleted".into()),
-            Outcome::Failed("Could not delete b".into()),
+            SessionChange::Deleted("Session a deleted".into()),
+            SessionChange::Failed("Could not delete b".into()),
         ];
         assert_eq!(deleted_words(&trouble), "Could not delete b");
     }

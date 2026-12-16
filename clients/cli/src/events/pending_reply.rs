@@ -8,7 +8,7 @@ mod key_write;
 pub(crate) mod off_loop;
 mod start;
 
-pub(crate) use complete::handle_pending_reply;
+pub(crate) use complete::settle_pending_reply;
 pub(crate) use key_write::start_key_write;
 pub(crate) use start::{
     start_aside, start_compact, start_config_reload, start_context_report, start_mcp_reload,
@@ -82,7 +82,7 @@ pub(super) enum PendingReplyPayload {
     /// state from the book; `said` is what to tell the person, when there is
     /// something to. It takes no pending slot.
     ServerKeys {
-        said: Option<agent::server_keys::Said>,
+        said: Option<agent::server_keys::KeyNotice>,
     },
 }
 
@@ -100,10 +100,14 @@ pub(crate) struct ConfigCommit {
 impl ConfigCommit {
     /// Documents read from disk when the config writer had been handed
     /// `saves_at_read` saves (`ConfigWriter::saves`).
-    pub(crate) fn new(runtime: agent::Config, global: agent::Config, saves_at_read: u64) -> Self {
+    pub(crate) fn new(
+        runtime_cfg: agent::Config,
+        global_cfg: agent::Config,
+        saves_at_read: u64,
+    ) -> Self {
         Self {
-            runtime,
-            global,
+            runtime: runtime_cfg,
+            global: global_cfg,
             saves_at_read,
         }
     }
@@ -142,7 +146,7 @@ impl PendingReplyEvent {
     /// The credential store changed what it holds for a server's key, or a
     /// write of one ended: wake the loop so the open sheet draws it, saying
     /// what the write said.
-    pub(crate) fn server_keys(said: Option<agent::server_keys::Said>) -> Self {
+    pub(crate) fn server_keys(said: Option<agent::server_keys::KeyNotice>) -> Self {
         Self::new(0, PendingReplyPayload::ServerKeys { said })
     }
 

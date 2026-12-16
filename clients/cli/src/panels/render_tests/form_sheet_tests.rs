@@ -83,7 +83,7 @@ pub(super) fn integrations(cfg: &Config, id: &str) -> ActivePanel {
         capability_mcp::register(),
     ));
     let mut page = crate::panels::integrations::IntegrationsSheet::new(
-        capability_mcp::register(),
+        capability_mcp::McpCapability::shared(),
         registry,
         Arc::from([]),
         cfg,
@@ -96,7 +96,7 @@ pub(super) fn integrations(cfg: &Config, id: &str) -> ActivePanel {
 /// The MCP sheet on [`model_cfg`], with the `github` server's form open.
 pub(super) fn mcp_with_server() -> McpSheet {
     let cfg = Arc::new(model_cfg());
-    let mut sheet = McpSheet::new(capability_mcp::register(), &cfg);
+    let mut sheet = McpSheet::new(capability_mcp::McpCapability::shared(), &cfg);
     sheet.sheet_mut().set_focus("server:github");
     press(&mut sheet, &cfg, KeyEvent::from(KeyCode::Enter));
     sheet
@@ -105,7 +105,7 @@ pub(super) fn mcp_with_server() -> McpSheet {
 fn press(owner: &mut impl SheetOwner, cfg: &Arc<Config>, key: KeyEvent) -> PanelAction {
     let writer = agent::config_writer::ConfigWriter::test_sink();
     let mut global = Arc::clone(cfg);
-    SheetOwner::handle_key(owner, key, &mut Arc::clone(cfg), &mut global, &writer)
+    SheetOwner::take_key(owner, key, &mut Arc::clone(cfg), &mut global, &writer)
 }
 
 /// `owner`'s sheet drawn `WIDTH` wide at the height it asks for: the buffer,

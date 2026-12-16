@@ -37,11 +37,11 @@ pub(super) fn a_held_call_is_a_notice_not_a_failure(mut cx: HeadlessAppContext) 
         Some(agent::turn::ToolStatus::Held(agent::Held::NoProgress)),
         "a held call is not an error"
     );
-    let count = cx.update(|cx| agent.ws.read(cx).transcript.row_count());
+    let count = cx.update(|cx| agent.session_view.read(cx).transcript.row_count());
     let steps = rows_of(&mut cx, agent.handle, "step", count);
     let metas: Vec<_> = steps
         .iter()
-        .map(|ix| value_of(&mut cx, agent.handle, ("step", *ix)))
+        .map(|index| value_of(&mut cx, agent.handle, ("step", *index)))
         .collect();
     assert!(
         metas.iter().any(|meta| meta == agent::present::HELD_META),
@@ -50,7 +50,7 @@ pub(super) fn a_held_call_is_a_notice_not_a_failure(mut cx: HeadlessAppContext) 
     let outputs = rows_of(&mut cx, agent.handle, "output", count);
     let lines: Vec<_> = outputs
         .iter()
-        .map(|ix| value_of(&mut cx, agent.handle, ("output", *ix)))
+        .map(|index| value_of(&mut cx, agent.handle, ("output", *index)))
         .collect();
     assert!(
         lines
@@ -68,7 +68,7 @@ pub(super) fn a_held_call_is_a_notice_not_a_failure(mut cx: HeadlessAppContext) 
     );
     // ... the icon in the pane's head, ...
     click(&mut cx, agent.handle, ("step", steps[0]));
-    assert!(cx.update(|cx| agent.ws.read(cx).pane_open()));
+    assert!(cx.update(|cx| agent.session_view.read(cx).pane_open()));
     crate::theme::drawn_in_roles(
         &mut cx,
         agent.handle,
@@ -79,14 +79,14 @@ pub(super) fn a_held_call_is_a_notice_not_a_failure(mut cx: HeadlessAppContext) 
     // where it has no edge (`views/trace/node.rs`) and its bar in the lanes
     // is `muted` (`views/trace/lanes.rs`; both pinned beside their code).
     cx.update(|cx| {
-        agent
-            .ws
-            .update(cx, |ws, cx| ws.set_view(lulu_app::views::View::Trace, cx));
+        agent.session_view.update(cx, |session_view, cx| {
+            session_view.set_view(lulu_app::views::CentreColumn::Trace, cx);
+        });
     });
     render(&mut cx, agent.handle);
     let held_nodes: Vec<usize> = rows_of(&mut cx, agent.handle, "trace-node", 64)
         .into_iter()
-        .filter(|ix| value_of(&mut cx, agent.handle, ("trace-node", *ix)) == "Held by lulu")
+        .filter(|index| value_of(&mut cx, agent.handle, ("trace-node", *index)) == "Held by lulu")
         .collect();
     assert_eq!(held_nodes.len(), 1, "the held call's card: {held_nodes:?}");
     crate::theme::drawn_in_roles(
@@ -165,11 +165,11 @@ pub(super) fn answers_reach_the_agent(mut cx: HeadlessAppContext) {
     let (status, result) = denied.expect("the edit's step");
     assert_eq!(status, agent::turn::ToolStatus::Error);
     assert!(result.contains(agent::present::STEP_DENIED), "{result}");
-    let count = cx.update(|cx| agent.ws.read(cx).transcript.row_count());
+    let count = cx.update(|cx| agent.session_view.read(cx).transcript.row_count());
     let outputs = rows_of(&mut cx, agent.handle, "output", count);
     let reasons: Vec<_> = outputs
         .iter()
-        .map(|ix| value_of(&mut cx, agent.handle, ("output", *ix)))
+        .map(|index| value_of(&mut cx, agent.handle, ("output", *index)))
         .collect();
     assert!(
         reasons.iter().any(|reason| reason == "Denied by you"),
@@ -185,8 +185,8 @@ pub(super) fn answers_reach_the_agent(mut cx: HeadlessAppContext) {
         }],
     );
     cx.update(|cx| {
-        let ws = agent.ws.read(cx);
-        assert!(ws.question().is_none());
+        let session_view = agent.session_view.read(cx);
+        assert!(session_view.question().is_none());
     });
 
     // A click on a button is the same answer.
@@ -208,7 +208,7 @@ pub(super) fn answers_reach_the_agent(mut cx: HeadlessAppContext) {
 pub(super) fn shell_runs_go_with_the_next_message(mut cx: HeadlessAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let agent = linked(&mut cx, dir.path().to_path_buf());
-    let ws = &agent.ws;
+    let session_view = &agent.session_view;
 
     cx.update_window(agent.handle.into(), |_, window, cx| {
         window.input("!printf 'one\\ntwo\\n'", cx);
@@ -217,7 +217,7 @@ pub(super) fn shell_runs_go_with_the_next_message(mut cx: HeadlessAppContext) {
     .unwrap();
     press(&mut cx, agent.handle, "enter");
     wait_for(&mut cx, agent.handle, "the run's card", |cx| {
-        cx.update(|cx| ws.read(cx).shell_runs().is_asking())
+        cx.update(|cx| session_view.read(cx).shell_runs().is_asking())
     });
     assert!(has(&mut cx, agent.handle, "shell-card"));
     assert_eq!(
@@ -240,9 +240,9 @@ pub(super) fn shell_runs_go_with_the_next_message(mut cx: HeadlessAppContext) {
     );
     assert!(!has(&mut cx, agent.handle, ("shell-output-row", 2_usize)));
     // The run's row is in the conversation.
-    let block = cx.update(|cx| ws.read(cx).shell_runs().asking()[0].block.clone());
-    assert!(agent.blocks(&mut cx).iter().any(|b| matches!(
-        b,
+    let block = cx.update(|cx| session_view.read(cx).shell_runs().asking()[0].block.clone());
+    assert!(agent.blocks(&mut cx).iter().any(|shown| matches!(
+        shown,
         Block::ToolCall { name, .. } if name == "run"
     )));
 
@@ -284,7 +284,7 @@ pub(super) fn shell_runs_go_with_the_next_message(mut cx: HeadlessAppContext) {
         "{images:?}"
     );
     cx.update(|cx| {
-        let state = ws.read(cx);
+        let state = session_view.read(cx);
         assert!(!state.shell_runs().is_asking(), "sending is saving");
         assert_eq!(
             state.conversation.turns().last().unwrap().message,
@@ -302,12 +302,12 @@ pub(super) fn shell_runs_go_with_the_next_message(mut cx: HeadlessAppContext) {
     .unwrap();
     press(&mut cx, agent.handle, "enter");
     wait_for(&mut cx, agent.handle, "the second run", |cx| {
-        cx.update(|cx| ws.read(cx).shell_runs().is_asking())
+        cx.update(|cx| session_view.read(cx).shell_runs().is_asking())
     });
     press(&mut cx, agent.handle, "escape");
-    cx.update(|cx| assert!(!ws.read(cx).shell_runs().is_asking()));
-    assert!(agent.blocks(&mut cx).iter().any(|b| matches!(
-        b,
+    cx.update(|cx| assert!(!session_view.read(cx).shell_runs().is_asking()));
+    assert!(agent.blocks(&mut cx).iter().any(|shown| matches!(
+        shown,
         Block::System { text } if text == "!echo secret skipped, not saved into the conversation"
     )));
     cx.update_window(agent.handle.into(), |_, window, cx| {
@@ -335,11 +335,11 @@ pub(super) fn shell_runs_go_with_the_next_message(mut cx: HeadlessAppContext) {
     .unwrap();
     press(&mut cx, agent.handle, "enter");
     wait_for(&mut cx, agent.handle, "the third run", |cx| {
-        cx.update(|cx| ws.read(cx).shell_runs().is_asking())
+        cx.update(|cx| session_view.read(cx).shell_runs().is_asking())
     });
     press(&mut cx, agent.handle, "enter");
     cx.update(|cx| {
-        let runs = ws.read(cx).shell_runs();
+        let runs = session_view.read(cx).shell_runs();
         assert!(!runs.is_asking());
         assert_eq!(runs.saved().len(), 1, "saved for the next message");
     });
@@ -354,13 +354,13 @@ pub(super) fn shell_runs_go_with_the_next_message(mut cx: HeadlessAppContext) {
     .unwrap();
     press(&mut cx, agent.handle, "enter");
     wait_for(&mut cx, agent.handle, "the run during the turn", |cx| {
-        cx.update(|cx| ws.read(cx).shell_runs().asking().len() == 1)
+        cx.update(|cx| session_view.read(cx).shell_runs().asking().len() == 1)
     });
     let runs_in_conversation = |cx: &mut HeadlessAppContext| {
         agent
             .blocks(cx)
             .iter()
-            .filter(|b| matches!(b, Block::ToolCall { name, .. } if name == "run"))
+            .filter(|shown| matches!(shown, Block::ToolCall { name, .. } if name == "run"))
             .count()
     };
     // The earlier two (the first and the third run) are there; this one is not.
@@ -406,7 +406,7 @@ pub(super) fn shell_runs_go_with_the_next_message(mut cx: HeadlessAppContext) {
     .unwrap();
     press(&mut cx, agent.handle, "enter");
     wait_for(&mut cx, agent.handle, "the queued run", |cx| {
-        cx.update(|cx| ws.read(cx).shell_runs().is_asking())
+        cx.update(|cx| session_view.read(cx).shell_runs().is_asking())
     });
     cx.update_window(agent.handle.into(), |_, window, cx| {
         window.input("then this", cx);
@@ -415,7 +415,7 @@ pub(super) fn shell_runs_go_with_the_next_message(mut cx: HeadlessAppContext) {
     .unwrap();
     press(&mut cx, agent.handle, "enter");
     cx.update(|cx| {
-        let state = ws.read(cx);
+        let state = session_view.read(cx);
         assert!(!state.shell_runs().is_asking(), "queueing is sending");
         assert_eq!(state.queued_messages(), ["then this"]);
     });
@@ -428,15 +428,21 @@ pub(super) fn shell_runs_go_with_the_next_message(mut cx: HeadlessAppContext) {
 pub(super) fn the_aside_is_kept_or_dismissed(mut cx: HeadlessAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let agent = linked(&mut cx, dir.path().to_path_buf());
-    let ws = &agent.ws;
+    let session_view = &agent.session_view;
     let ask = |cx: &mut HeadlessAppContext, question: &str| {
         cx.update(|cx| {
-            ws.update(cx, |ws, cx| {
-                ws.ask_aside(question, question.to_string(), cx);
+            session_view.update(cx, |session_view, cx| {
+                session_view.ask_aside(question, question.to_string(), cx);
             });
         });
         render(cx, agent.handle);
-        cx.update(|cx| ws.read(cx).aside_card().map(|card| card.id).unwrap())
+        cx.update(|cx| {
+            session_view
+                .read(cx)
+                .aside_card()
+                .map(|card| card.id)
+                .unwrap()
+        })
     };
     let first = ask(&mut cx, "what does --no-verify do?");
     assert!(has(&mut cx, agent.handle, "aside-card"));
@@ -449,15 +455,15 @@ pub(super) fn the_aside_is_kept_or_dismissed(mut cx: HeadlessAppContext) {
     // A newer question replaces the card; the older answer is dropped.
     let second = ask(&mut cx, "and --amend?");
     cx.update(|cx| {
-        ws.update(cx, |ws, cx| {
-            ws.aside_replied(first, Ok("late".to_string()), cx);
+        session_view.update(cx, |session_view, cx| {
+            session_view.aside_replied(first, Ok("late".to_string()), cx);
         });
     });
     render(&mut cx, agent.handle);
     assert!(has(&mut cx, agent.handle, "aside-thinking"));
     cx.update(|cx| {
-        ws.update(cx, |ws, cx| {
-            ws.aside_replied(second, Ok("It rewrites the last commit.".to_string()), cx);
+        session_view.update(cx, |session_view, cx| {
+            session_view.aside_replied(second, Ok("It rewrites the last commit.".to_string()), cx);
         });
     });
     render(&mut cx, agent.handle);
@@ -484,8 +490,8 @@ pub(super) fn the_aside_is_kept_or_dismissed(mut cx: HeadlessAppContext) {
     // A failure is its reason; a click on Dismiss closes it and keeps nothing.
     let third = ask(&mut cx, "why?");
     cx.update(|cx| {
-        ws.update(cx, |ws, cx| {
-            ws.aside_replied(third, Err("The model gave no answer.".to_string()), cx);
+        session_view.update(cx, |session_view, cx| {
+            session_view.aside_replied(third, Err("The model gave no answer.".to_string()), cx);
         });
     });
     render(&mut cx, agent.handle);

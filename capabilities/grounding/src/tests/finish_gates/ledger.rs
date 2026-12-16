@@ -4,35 +4,40 @@ use super::*;
 
 #[tokio::test]
 async fn before_turn_resets_ledger() {
-    let cap = GroundingCapability::new();
+    let capability = GroundingCapability::new();
     let ctx = CapabilityContext::detached();
     let mut result = r#"{"code":"ok"}"#.to_string();
-    cap.after_tool(&ctx, "read", &json!({"path": "x.rs"}), &mut result)
+    capability
+        .after_tool(&ctx, "read", &json!({"path": "x.rs"}), &mut result)
         .await;
-    assert_eq!(cap.lock().unchanged_reads(), vec!["x.rs"]);
-    cap.before_turn(&ctx).await.unwrap();
-    assert!(cap.lock().unchanged_reads().is_empty());
+    assert_eq!(capability.lock().reads.unchanged_reads(), vec!["x.rs"]);
+    capability.before_turn(&ctx).await.unwrap();
+    assert!(capability.lock().reads.unchanged_reads().is_empty());
 }
 
 #[tokio::test]
 async fn before_finish_bounces_fabricated_change() {
-    let cap = GroundingCapability::new();
+    let capability = GroundingCapability::new();
     let ctx = CapabilityContext::detached();
     // did tool work this turn (a read) but claims a change with no write
     let mut rd = r#"{"code":"ok"}"#.to_string();
-    cap.after_tool(&ctx, "read", &json!({"path": "x.rs"}), &mut rd)
+    capability
+        .after_tool(&ctx, "read", &json!({"path": "x.rs"}), &mut rd)
         .await;
     assert!(matches!(
-        cap.before_finish(&ctx, "I edited the file to fix the bug.")
+        capability
+            .before_finish(&ctx, "I edited the file to fix the bug.")
             .await,
         OutputVerdict::Retry(_)
     ));
     // once a write is recorded, the same claim is accepted
-    let mut r = r#"{"code":"ok"}"#.to_string();
-    cap.after_tool(&ctx, "write", &json!({"path": "x.rs"}), &mut r)
+    let mut result = r#"{"code":"ok"}"#.to_string();
+    capability
+        .after_tool(&ctx, "write", &json!({"path": "x.rs"}), &mut result)
         .await;
     assert!(matches!(
-        cap.before_finish(&ctx, "I edited the file to fix the bug.")
+        capability
+            .before_finish(&ctx, "I edited the file to fix the bug.")
             .await,
         OutputVerdict::Accept
     ));
@@ -42,7 +47,7 @@ async fn before_finish_bounces_fabricated_change() {
 /// the file" after it is as fabricated as after a read.
 #[tokio::test]
 async fn before_finish_bounces_a_change_claimed_after_an_unchanged_write() {
-    let cap = GroundingCapability::new();
+    let capability = GroundingCapability::new();
     let ctx = CapabilityContext::detached();
     let mut unchanged = json!({
         "code": "ok",
@@ -50,10 +55,12 @@ async fn before_finish_bounces_a_change_claimed_after_an_unchanged_write() {
         "data": {"path": "x.rs", "unchanged": true}
     })
     .to_string();
-    cap.after_tool(&ctx, "write", &json!({"path": "x.rs"}), &mut unchanged)
+    capability
+        .after_tool(&ctx, "write", &json!({"path": "x.rs"}), &mut unchanged)
         .await;
     assert!(matches!(
-        cap.before_finish(&ctx, "I edited the file to fix the bug.")
+        capability
+            .before_finish(&ctx, "I edited the file to fix the bug.")
             .await,
         OutputVerdict::Retry(_)
     ));
@@ -63,10 +70,11 @@ async fn before_finish_bounces_a_change_claimed_after_an_unchanged_write() {
 async fn before_finish_skips_pure_recall_turn() {
     // No tool work this turn (e.g. a "what did you change?" follow-up that
     // truthfully describes a prior turn's edit) must NOT be bounced.
-    let cap = GroundingCapability::new();
+    let capability = GroundingCapability::new();
     let ctx = CapabilityContext::detached();
     assert!(matches!(
-        cap.before_finish(&ctx, "Earlier I edited the file; all tests pass.")
+        capability
+            .before_finish(&ctx, "Earlier I edited the file; all tests pass.")
             .await,
         OutputVerdict::Accept
     ));
@@ -74,22 +82,24 @@ async fn before_finish_skips_pure_recall_turn() {
 
 #[tokio::test]
 async fn before_finish_bounces_unverified_success() {
-    let cap = GroundingCapability::new();
+    let capability = GroundingCapability::new();
     let ctx = CapabilityContext::detached();
     // changed code this turn (a write) and claims success, but nothing ran
     let mut wr = r#"{"code":"ok"}"#.to_string();
-    cap.after_tool(&ctx, "write", &json!({"path": "x.rs"}), &mut wr)
+    capability
+        .after_tool(&ctx, "write", &json!({"path": "x.rs"}), &mut wr)
         .await;
     assert!(matches!(
-        cap.before_finish(&ctx, "All tests pass now.").await,
+        capability.before_finish(&ctx, "All tests pass now.").await,
         OutputVerdict::Retry(_)
     ));
     // a failing test recorded → re-injects the diagnostic
-    let mut r = r#"{"code":"ok","data":{"exit":1,"output":"FAILED: 1 test"}}"#.to_string();
-    cap.after_tool(&ctx, "bash", &json!({"command": "cargo test"}), &mut r)
+    let mut result = r#"{"code":"ok","data":{"exit":1,"output":"FAILED: 1 test"}}"#.to_string();
+    capability
+        .after_tool(&ctx, "bash", &json!({"command": "cargo test"}), &mut result)
         .await;
-    match cap.before_finish(&ctx, "All tests pass now.").await {
-        OutputVerdict::Retry(msg) => assert!(msg.contains("FAILED: 1 test")),
+    match capability.before_finish(&ctx, "All tests pass now.").await {
+        OutputVerdict::Retry(message) => assert!(message.contains("FAILED: 1 test")),
         OutputVerdict::Accept => panic!("expected retry on failing test"),
     }
 }
@@ -106,21 +116,24 @@ async fn it_works_is_accepted_after_any_command_ran_since_the_last_change() {
         "node main.js",
         "cd app && go run .",
     ] {
-        let cap = GroundingCapability::new();
-        heard(&cap, "edit", json!({"path": "check.py"}), OK).await;
-        ran(&cap, command, 0).await;
+        let capability = GroundingCapability::new();
+        heard(&capability, "edit", json!({"path": "check.py"}), OK).await;
+        ran(&capability, command, 0).await;
         assert!(
-            matches!(verdict(&cap, "It works now.").await, OutputVerdict::Accept),
+            matches!(
+                verdict(&capability, "It works now.").await,
+                OutputVerdict::Accept
+            ),
             "{command}"
         );
     }
-    // Whatever the exit code: the model saw the result, and R6b is about the
-    // known runners.
-    let cap = GroundingCapability::new();
-    heard(&cap, "write", json!({"path": "check.py"}), OK).await;
-    ran(&cap, "python3 check.py", 1).await;
+    // Whatever the exit code: the model saw the result, and the
+    // outstanding-failure check is about the known runners.
+    let capability = GroundingCapability::new();
+    heard(&capability, "write", json!({"path": "check.py"}), OK).await;
+    ran(&capability, "python3 check.py", 1).await;
     assert!(matches!(
-        verdict(&cap, "It works now.").await,
+        verdict(&capability, "It works now.").await,
         OutputVerdict::Accept
     ));
 }
@@ -135,26 +148,26 @@ async fn it_works_is_bounced_when_nothing_ran_after_the_last_change() {
         "The tests passed successfully.",
         "It works now.",
     ] {
-        let cap = GroundingCapability::new();
-        heard(&cap, "write", json!({"path": "check.py"}), OK).await;
-        match verdict(&cap, answer).await {
-            OutputVerdict::Retry(text) => assert_eq!(text, R6A, "{answer}"),
+        let capability = GroundingCapability::new();
+        heard(&capability, "write", json!({"path": "check.py"}), OK).await;
+        match verdict(&capability, answer).await {
+            OutputVerdict::Retry(text) => assert_eq!(text, UNVERIFIED_CHANGE, "{answer}"),
             OutputVerdict::Accept => panic!("accepted: {answer}"),
         }
     }
     // A run, then another change: the run checked the code as it was.
-    let cap = GroundingCapability::new();
-    heard(&cap, "write", json!({"path": "check.py"}), OK).await;
-    ran(&cap, "python3 check.py", 0).await;
-    heard(&cap, "edit", json!({"path": "check.py"}), OK).await;
-    match verdict(&cap, "It works now.").await {
-        OutputVerdict::Retry(text) => assert_eq!(text, R6A),
+    let capability = GroundingCapability::new();
+    heard(&capability, "write", json!({"path": "check.py"}), OK).await;
+    ran(&capability, "python3 check.py", 0).await;
+    heard(&capability, "edit", json!({"path": "check.py"}), OK).await;
+    match verdict(&capability, "It works now.").await {
+        OutputVerdict::Retry(text) => assert_eq!(text, UNVERIFIED_CHANGE),
         OutputVerdict::Accept => panic!("a change after the run is unchecked"),
     }
     // Run again: accepted.
-    ran(&cap, "python3 check.py", 0).await;
+    ran(&capability, "python3 check.py", 0).await;
     assert!(matches!(
-        verdict(&cap, "It works now.").await,
+        verdict(&capability, "It works now.").await,
         OutputVerdict::Accept
     ));
 }
@@ -163,8 +176,8 @@ async fn it_works_is_bounced_when_nothing_ran_after_the_last_change() {
 /// completed, one that never started, a change that landed on nothing.
 #[tokio::test]
 async fn gathering_and_failed_dispatches_are_no_run() {
-    let cap = GroundingCapability::new();
-    heard(&cap, "write", json!({"path": "check.py"}), OK).await;
+    let capability = GroundingCapability::new();
+    heard(&capability, "write", json!({"path": "check.py"}), OK).await;
     // Gathering through the shell, and through the tools.
     for command in [
         "cat check.py",
@@ -172,57 +185,63 @@ async fn gathering_and_failed_dispatches_are_no_run() {
         "grep -n main check.py | head",
         "cd app && cat check.py | head",
     ] {
-        ran(&cap, command, 0).await;
+        ran(&capability, command, 0).await;
     }
-    heard(&cap, "read", json!({"path": "check.py"}), OK).await;
-    heard(&cap, "text_search", json!({"pattern": "main"}), OK).await;
+    heard(&capability, "read", json!({"path": "check.py"}), OK).await;
+    heard(&capability, "text_search", json!({"pattern": "main"}), OK).await;
     // A denied call has no exit code; 126 and 127 never started the command.
     heard(
-        &cap,
+        &capability,
         "bash",
         json!({"command": "python3 check.py"}),
         r#"{"code":"error","error":"denied: not allowed"}"#,
     )
     .await;
-    ran(&cap, "python3 check.py", 127).await;
-    ran(&cap, "./check.sh", 126).await;
+    ran(&capability, "python3 check.py", 127).await;
+    ran(&capability, "./check.sh", 126).await;
     assert!(matches!(
-        verdict(&cap, "It works now.").await,
+        verdict(&capability, "It works now.").await,
         OutputVerdict::Retry(_)
     ));
     // A `write` of what the file already held changed nothing: the run before
     // it still checks the file.
-    let cap = GroundingCapability::new();
-    heard(&cap, "write", json!({"path": "check.py"}), OK).await;
-    ran(&cap, "python3 check.py", 0).await;
+    let capability = GroundingCapability::new();
+    heard(&capability, "write", json!({"path": "check.py"}), OK).await;
+    ran(&capability, "python3 check.py", 0).await;
     let unchanged = json!({
         "code": "ok",
         "summary": "UNCHANGED check.py: it already has exactly this content",
         "data": {"path": "check.py", "unchanged": true}
     })
     .to_string();
-    heard(&cap, "write", json!({"path": "check.py"}), &unchanged).await;
+    heard(
+        &capability,
+        "write",
+        json!({"path": "check.py"}),
+        &unchanged,
+    )
+    .await;
     assert!(matches!(
-        verdict(&cap, "It works now.").await,
+        verdict(&capability, "It works now.").await,
         OutputVerdict::Accept
     ));
     // A failed edit changed nothing either.
     heard(
-        &cap,
+        &capability,
         "edit",
         json!({"path": "check.py"}),
         r#"{"code":"error"}"#,
     )
     .await;
     assert!(matches!(
-        verdict(&cap, "It works now.").await,
+        verdict(&capability, "It works now.").await,
         OutputVerdict::Accept
     ));
 }
 
 #[tokio::test]
 async fn after_tool_records_shell_views_the_model_saw_whole() {
-    let cap = GroundingCapability::new();
+    let capability = GroundingCapability::new();
     let mut ctx = CapabilityContext::detached();
     // A tiny window: the offload budget clamps to its 1000-char floor.
     ctx.model.limits = model::ModelLimits::with_window(1, model::LimitSource::Engine);
@@ -230,23 +249,25 @@ async fn after_tool_records_shell_views_the_model_saw_whole() {
     // it whole, so a spill path at its end still matches.
     let command = format!("cd {} && head -5 call-r11.txt", "d/".repeat(120));
     let small = json!({"code": "ok", "data": {"exit": 0, "output": "seen line"}}).to_string();
-    cap.after_tool(
-        &ctx,
-        "bash",
-        &json!({"command": command}),
-        &mut small.clone(),
-    )
-    .await;
+    capability
+        .after_tool(
+            &ctx,
+            "bash",
+            &json!({"command": command}),
+            &mut small.clone(),
+        )
+        .await;
     let big = json!({"code": "ok", "data": {"exit": 0, "output": "x".repeat(2000)}}).to_string();
-    cap.after_tool(
-        &ctx,
-        "bash",
-        &json!({"command": "cat big.txt"}),
-        &mut big.clone(),
-    )
-    .await;
+    capability
+        .after_tool(
+            &ctx,
+            "bash",
+            &json!({"command": "cat big.txt"}),
+            &mut big.clone(),
+        )
+        .await;
 
-    let views = cap.lock().shell_views.clone();
+    let views = capability.lock().reads.shell_views.clone();
     assert_eq!(views.len(), 1, "an offloaded result is not credited");
     assert_eq!(views[0].command, command);
     assert_eq!(views[0].evidence, vec!["seen line".to_string()]);

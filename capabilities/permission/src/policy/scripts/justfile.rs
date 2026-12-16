@@ -21,7 +21,7 @@ use milo_guards::shell::{Shell, UnitExplanation};
 use milo_guards::Paths;
 
 use super::{
-    find_up, known, place, program_key, quote, read, unknown_value, Run, Script, Text,
+    find_up, known, place, program_key, quote, read, unknown_value, RunnerTarget, ScriptLine, Text,
     UNKNOWN_VALUE,
 };
 
@@ -152,7 +152,11 @@ struct Line {
 }
 
 /// What `unit` runs from a justfile: `None` when it is not `just`.
-pub(super) fn runs(unit: &UnitExplanation, folder: &Path, paths: &Paths) -> Option<Vec<Run>> {
+pub(super) fn runs(
+    unit: &UnitExplanation,
+    folder: &Path,
+    paths: &Paths,
+) -> Option<Vec<RunnerTarget>> {
     if unit.key.as_deref().map(program_key).as_deref() != Some("just") {
         return None;
     }
@@ -225,7 +229,7 @@ struct Context<'a> {
     overrides: HashMap<String, Value>,
 }
 
-fn recipes_run(line: &Line, folder: &Path, paths: &Paths) -> Option<Vec<Run>> {
+fn recipes_run(line: &Line, folder: &Path, paths: &Paths) -> Option<Vec<RunnerTarget>> {
     let path = match &line.file {
         Some(file) => place(file, folder, paths)?,
         None => find_up(folder, &NAMES)?,
@@ -280,7 +284,7 @@ fn recipes_run(line: &Line, folder: &Path, paths: &Paths) -> Option<Vec<Run>> {
     };
     let mut out = Vec::new();
     if let Some(command) = &line.command {
-        out.push(Run::Script(Script {
+        out.push(RunnerTarget::Script(ScriptLine {
             label: "the command".to_string(),
             line: command.clone(),
             shell,
@@ -383,7 +387,7 @@ fn visit(
     recipe: &Recipe,
     values: &HashMap<String, Value>,
     seen: &mut HashSet<String>,
-    out: &mut Vec<Run>,
+    out: &mut Vec<RunnerTarget>,
 ) {
     if !seen.insert(recipe.name.clone()) {
         return;
@@ -399,7 +403,11 @@ fn visit(
 }
 
 /// The scripts `recipe`'s body runs.
-fn lines_of(context: &Context<'_>, recipe: &Recipe, values: &HashMap<String, Value>) -> Vec<Run> {
+fn lines_of(
+    context: &Context<'_>,
+    recipe: &Recipe,
+    values: &HashMap<String, Value>,
+) -> Vec<RunnerTarget> {
     let value = |name: &str| -> Value {
         values
             .get(name)
@@ -449,7 +457,7 @@ fn lines_of(context: &Context<'_>, recipe: &Recipe, values: &HashMap<String, Val
     if let Some((program, script)) = interpreter {
         let text = script.join("\n");
         let script = if let Some(shell) = Shell::for_program(&program) {
-            Script {
+            ScriptLine {
                 label,
                 line: interpolate(&text, &value, shell),
                 shell,
@@ -467,14 +475,14 @@ fn lines_of(context: &Context<'_>, recipe: &Recipe, values: &HashMap<String, Val
                 return Vec::new();
             };
             let code = interpolate(&text, &value, Shell::Cmd);
-            Script {
+            ScriptLine {
                 label,
                 line: format!("{key} {flag} {}", quote(&code, Shell::Posix)),
                 shell: Shell::Posix,
                 cwd,
             }
         };
-        return vec![Run::Script(script)];
+        return vec![RunnerTarget::Script(script)];
     }
     let mut out = Vec::new();
     let mut joined = String::new();
@@ -493,7 +501,7 @@ fn lines_of(context: &Context<'_>, recipe: &Recipe, values: &HashMap<String, Val
                 .unwrap_or(text);
         }
         if !text.trim().is_empty() {
-            out.push(Run::Script(Script {
+            out.push(RunnerTarget::Script(ScriptLine {
                 label: label.clone(),
                 line: interpolate(text, &value, context.shell),
                 shell: context.shell,
@@ -568,15 +576,14 @@ fn interpolate(text: &str, value: &impl Fn(&str) -> Value, shell: Shell) -> Stri
 }
 
 /// The POSIX quote `text` leaves open, from `quoted`.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn track(quoted: &mut Option<char>, text: &str) {
     let mut escaped = false;
-    for c in text.chars() {
-        match (*quoted, c) {
+    for ch in text.chars() {
+        match (*quoted, ch) {
             (_, _) if escaped => escaped = false,
             (None | Some('"'), '\\') => escaped = true,
-            (None, '\'' | '"') => *quoted = Some(c),
-            (Some(open), c) if c == open => *quoted = None,
+            (None, '\'' | '"') => *quoted = Some(ch),
+            (Some(open), ch) if ch == open => *quoted = None,
             _ => {}
         }
     }
@@ -594,12 +601,11 @@ fn evaluate(expression: &str, value: &impl Fn(&str) -> Value) -> Value {
     Value::Unknown
 }
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn is_name(text: &str) -> bool {
     !text.is_empty()
         && text
             .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '-')
         && !text.starts_with('-')
 }
 
@@ -631,7 +637,7 @@ fn first_string(text: &str) -> Option<String> {
 
 /// The justfile at `path` and its imports. `Ok(None)` when it is not there
 /// or not text; `Err` with a finding when one is too large to read.
-fn load(path: &Path, paths: &Paths) -> Result<Option<Justfile>, Run> {
+fn load(path: &Path, paths: &Paths) -> Result<Option<Justfile>, RunnerTarget> {
     let mut main = match read(path) {
         Text::Read(text) => parse(&text),
         Text::TooLarge => return Err(too_large(path)),
@@ -683,8 +689,8 @@ fn canonical(path: &Path) -> PathBuf {
     std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
-fn too_large(path: &Path) -> Run {
-    Run::Unknown {
+fn too_large(path: &Path) -> RunnerTarget {
+    RunnerTarget::Unknown {
         reason: "runs a recipe from a justfile too large to read".to_string(),
         target: Some(path.display().to_string()),
     }
@@ -767,10 +773,9 @@ fn parse(text: &str) -> Justfile {
 }
 
 /// A `name := value` line, recorded; whether `line` was one.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn assignment(line: &str, file: &mut Justfile) -> bool {
     let name_end = line
-        .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '-'))
+        .find(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_' || ch == '-'))
         .unwrap_or(line.len());
     let Some(value) = line[name_end..].trim_start().strip_prefix(":=") else {
         return false;
@@ -821,11 +826,10 @@ fn read_attrs(line: &str, attrs: &mut Attrs) {
 }
 
 /// A recipe's header line: `@name param='x' +rest: dep (other "a") && after`.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn header(line: &str, attrs: Attrs) -> Option<Recipe> {
     let line = line.strip_prefix('@').unwrap_or(line);
     let name_end = line
-        .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '-'))
+        .find(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_' || ch == '-'))
         .unwrap_or(line.len());
     if name_end == 0 {
         return None;
@@ -876,15 +880,14 @@ fn header(line: &str, attrs: Attrs) -> Option<Recipe> {
 
 /// `text` split at its first `:` outside quotes and parentheses that is not
 /// `:=`.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn split_colon(text: &str) -> Option<(&str, &str)> {
     let mut quoted: Option<char> = None;
     let mut depth = 0_usize;
-    for (at, c) in text.char_indices() {
-        match (quoted, c) {
-            (Some(open), c) if c == open => quoted = None,
+    for (at, ch) in text.char_indices() {
+        match (quoted, ch) {
+            (Some(open), ch) if ch == open => quoted = None,
             (Some(_), _) => {}
-            (None, '\'' | '"' | '`') => quoted = Some(c),
+            (None, '\'' | '"' | '`') => quoted = Some(ch),
             (None, '(') => depth += 1,
             (None, ')') => depth = depth.saturating_sub(1),
             (None, ':') if depth == 0 => {
@@ -900,22 +903,21 @@ fn split_colon(text: &str) -> Option<(&str, &str)> {
 }
 
 /// `text` split at each `separator` outside quotes and parentheses.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn split_outside(text: &str, separator: char) -> Vec<&str> {
     let mut parts = Vec::new();
     let mut quoted: Option<char> = None;
     let mut depth = 0_usize;
     let mut start = 0;
-    for (at, c) in text.char_indices() {
-        match (quoted, c) {
-            (Some(open), c) if c == open => quoted = None,
+    for (at, ch) in text.char_indices() {
+        match (quoted, ch) {
+            (Some(open), ch) if ch == open => quoted = None,
             (Some(_), _) => {}
-            (None, '\'' | '"' | '`') => quoted = Some(c),
+            (None, '\'' | '"' | '`') => quoted = Some(ch),
             (None, '(') => depth += 1,
             (None, ')') => depth = depth.saturating_sub(1),
-            (None, c) if c == separator && depth == 0 => {
+            (None, ch) if ch == separator && depth == 0 => {
                 parts.push(&text[start..at]);
-                start = at + c.len_utf8();
+                start = at + ch.len_utf8();
             }
             _ => {}
         }

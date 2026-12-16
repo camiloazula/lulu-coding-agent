@@ -18,8 +18,8 @@ use config::Config;
 use crate::config_access::PluginsConfigExt as _;
 use crate::discovery::{discover, RootSpec, Roots, DATA_FOLDER};
 use crate::manifest::{valid_name, MCP_SCHEMA_ID, SCHEMA_ID};
-use crate::ops::{self, Change, Place, Removal, Step};
-use crate::plugin::{Found, Outcome, Scope};
+use crate::ops::{self, Change, Place, PluginFormNext, Removal};
+use crate::plugin::{Discovered, Found, Scope};
 use crate::probe::{self, Report};
 use crate::semver::is_greater;
 use crate::sheet;
@@ -266,15 +266,15 @@ pub async fn add(
     let Some(candidate) = discover(&stage_roots).into_iter().next() else {
         return Err(format!("{folder} holds no plugin"));
     };
-    let incoming_version = match &candidate.outcome {
-        Outcome::Loaded(plugin) => plugin.manifest.version.clone(),
-        Outcome::Rejected(rejection) => {
+    let incoming_version = match &candidate.discovered {
+        Discovered::Loaded(plugin) => plugin.manifest.version.clone(),
+        Discovered::Rejected(rejection) => {
             return Err(format!(
                 "{folder} is not a plugin lulu can install: {}",
                 rejection.reason
             ));
         }
-        Outcome::Shadowed => return Err(format!("{folder} holds no plugin")),
+        Discovered::Shadowed => return Err(format!("{folder} holds no plugin")),
     };
     let name = candidate.name.clone();
     if scope == Scope::Project {
@@ -332,7 +332,7 @@ pub async fn add(
     };
     let run_hooks = scope == Scope::Global;
     let check = probe::check(&found, roots, run_hooks, secret_env, sandbox).await;
-    let Outcome::Loaded(plugin) = &found.outcome else {
+    let Discovered::Loaded(plugin) = &found.discovered else {
         return Err(format!("{name} was installed but cannot be loaded"));
     };
     Ok(AddReport {
@@ -655,9 +655,9 @@ impl Pending {
     /// in words to show.
     pub fn of(name: &str, place: &Place<'_>) -> Result<Self, String> {
         match ops::run(ops::Command::Remove(name.to_owned()), place) {
-            Step::Ask(removal) => Ok(Self { removal }),
-            Step::Refuse(words) => Err(words),
-            Step::Open(_) | Step::Save(_) => Err(ops::unknown(name)),
+            PluginFormNext::Ask(removal) => Ok(Self { removal }),
+            PluginFormNext::Refuse(words) => Err(words),
+            PluginFormNext::Open(_) | PluginFormNext::Save(_) => Err(ops::unknown(name)),
         }
     }
 
@@ -686,9 +686,9 @@ impl Pending {
     /// nothing was removed then.
     pub fn confirm(&self, place: &Place<'_>, roots: &Roots, data: bool) -> Result<Removed, String> {
         let saved = match self.removal.confirm(place) {
-            Step::Save(saved) => saved,
-            Step::Refuse(words) => return Err(words),
-            Step::Ask(_) | Step::Open(_) => {
+            PluginFormNext::Save(saved) => saved,
+            PluginFormNext::Refuse(words) => return Err(words),
+            PluginFormNext::Ask(_) | PluginFormNext::Open(_) => {
                 return Err(
                     "nothing was removed: the plugin changed since it was asked about".to_owned(),
                 );
@@ -757,7 +757,7 @@ fn remove_data(data_root: &Path, name: &str) -> Result<bool, String> {
     })
 }
 
-/// Write `changes` into the user-global config `global` (and `save` it) when they would change
+/// Write `changes` into the user-global config `global_cfg` (and `save` it) when they would change
 /// it (a plugin that was never switched off or pinned leaves the file alone).
 ///
 /// # Errors
@@ -765,11 +765,11 @@ fn remove_data(data_root: &Path, name: &str) -> Result<bool, String> {
 /// The config cannot be saved.
 pub fn apply_removal_changes(
     changes: &[Change],
-    global: &mut Config,
+    global_cfg: &mut Config,
     save: impl FnOnce(&Config) -> Result<(), String>,
 ) -> Result<(), String> {
-    let off: HashSet<String> = global.plugins_off();
-    let pins = global.plugins_trusted_pins();
+    let off: HashSet<String> = global_cfg.plugins_off();
+    let pins = global_cfg.plugins_trusted_pins();
     let needed = changes.iter().any(|change| match change {
         Change::On { key } => off.contains(key),
         Change::Unpin { key } => pins.contains_key(key),
@@ -779,9 +779,9 @@ pub fn apply_removal_changes(
         return Ok(());
     }
     for change in changes {
-        change.apply(global);
+        change.apply(global_cfg);
     }
-    save(global)
+    save(global_cfg)
 }
 
 /// The plugins found, one block each: what `/status` says of the plugin,

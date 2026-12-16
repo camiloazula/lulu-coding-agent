@@ -19,7 +19,7 @@ use tokio::sync::mpsc;
 
 use crate::app::{App, PendingAgentReplyKind};
 use crate::slash::{error_msg, sys_msg};
-use agent::provider_ops::{KeyAnswer, KeyJob, Next, Settled};
+use agent::provider_ops::{KeyAnswer, KeyJob, KeyJobEnd, Next};
 
 use super::off_loop::on_thread;
 use super::start::start_config_reload;
@@ -37,7 +37,7 @@ pub(crate) fn start_key_write(app: &mut App, pending_tx: &PendingReplySender, jo
             app,
             format!("Still waiting for {label}; {}", job.not_started()),
         );
-        let settled = Settled::new(job.provider().clone(), false, false);
+        let settled = KeyJobEnd::nothing_saved(job.provider().clone());
         app.panel.key_write_settled(&settled, &app.settings.config);
         return;
     };
@@ -65,7 +65,7 @@ pub(crate) fn start_key_write(app: &mut App, pending_tx: &PendingReplySender, jo
 /// form, then reload the agent or say why not. A step the keyring still owes (the
 /// key out again after a creation whose file could not be written, a rename's old
 /// entry) is a second job, started in its place.
-pub(super) async fn handle_key_write(
+pub(super) async fn finish_key_write(
     app: &mut App,
     generation: u64,
     job: KeyJob,

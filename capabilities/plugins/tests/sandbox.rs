@@ -146,7 +146,7 @@ impl Model for NoModel {
 
     async fn complete(
         &self,
-        _req: CompletionRequest,
+        _request: CompletionRequest,
     ) -> Result<model::CompletionResponse, model::ModelError> {
         Err(model::ModelError::stream(
             model::StreamErrorKind::Provider,
@@ -155,7 +155,7 @@ impl Model for NoModel {
         ))
     }
 
-    fn stream(&self, _req: CompletionRequest) -> model::BoxStream {
+    fn stream(&self, _request: CompletionRequest) -> model::BoxStream {
         Box::pin(futures::stream::empty())
     }
 }
@@ -239,7 +239,7 @@ async fn a_plugins_server_runs_in_the_sandbox_unless_declared_out() {
     cfg.set_profile(Profile::Off);
     let _bundle = agent::AgentBuilder::new()
         .config(cfg)
-        .model_impl(Arc::new(NoModel))
+        .own_model(Arc::new(NoModel))
         .storage(StorageDirs::at(lulu_home()))
         .capability_arc(Arc::new(io))
         .capability_arc(mcp.clone())

@@ -56,7 +56,7 @@ fn a_new_sessions_chrome_is_the_box_and_a_short_terminal_drops_its_rule_first() 
 fn each_mode_draws_in_its_own_token_and_a_full_context_shows_warn() {
     for theme in [
         Theme::default(),
-        Theme::new(Mode::Light, Depth::TrueColor, DiffPalette::Standard),
+        Theme::new(Background::Light, Depth::TrueColor, DiffPalette::Standard),
     ] {
         with_theme(theme, || {
             let mut app = status_app();
@@ -91,7 +91,7 @@ fn each_mode_draws_in_its_own_token_and_a_full_context_shows_warn() {
 /// apart by their glyphs alone, at every width.
 #[test]
 fn without_colour_each_mode_keeps_its_own_glyph() {
-    let theme = Theme::new(Mode::Dark, Depth::None, DiffPalette::Standard);
+    let theme = Theme::new(Background::Dark, Depth::None, DiffPalette::Standard);
     with_theme(theme, || {
         let mut app = status_app();
         app.session_id = Some("s-1".to_string());
@@ -279,7 +279,7 @@ fn a_multi_line_input_indents_its_continuation_rows() {
 fn a_question_disables_the_input() {
     for theme in [
         Theme::default(),
-        Theme::new(Mode::Light, Depth::TrueColor, DiffPalette::Standard),
+        Theme::new(Background::Light, Depth::TrueColor, DiffPalette::Standard),
     ] {
         with_theme(theme, || {
             let mut app = status_app();
@@ -328,8 +328,8 @@ fn a_message_sent_during_a_turn_is_queued_above_the_input() {
     assert_eq!(top + 4, buffer.area.height - 1, "nothing under the box");
 
     // `enter` hands the text over; the run loop parks it while the turn runs.
-    let crate::events::keys::KeyAction::Submit(text) =
-        crate::events::keys::handle_key(&mut app, KeyEvent::from(KeyCode::Enter))
+    let crate::events::key_events::KeyAction::Submit(text) =
+        crate::events::key_events::press_key(&mut app, KeyEvent::from(KeyCode::Enter))
     else {
         panic!("enter did not send");
     };
@@ -371,7 +371,7 @@ async fn the_live_line_only_ever_says_working() {
     let mut app = status_app();
     app.start_stream();
     // The answer has rendered; the agent is not idle yet.
-    crate::events::agent_events::handle_agent_event(
+    crate::events::agent_events::apply_agent_event(
         &mut app,
         agent::AgentEvent::Done {
             input_tokens: 1,
@@ -393,11 +393,11 @@ async fn the_live_line_only_ever_says_working() {
 /// crate's tests); the TUI formats nothing.
 #[tokio::test]
 async fn a_slow_hooks_status_message_is_the_live_lines_word_until_it_ends() {
-    use crate::events::agent_events::handle_agent_event;
+    use crate::events::agent_events::apply_agent_event;
     let mut app = status_app();
     app.start_stream();
     let args = serde_json::json!({ "command": "ls" });
-    handle_agent_event(
+    apply_agent_event(
         &mut app,
         agent::AgentEvent::ToolStart {
             name: "bash".to_string(),
@@ -415,7 +415,7 @@ async fn a_slow_hooks_status_message_is_the_live_lines_word_until_it_ends() {
         ("Checking the call", "Checking the call"),
         ("careful · before_tool", "careful · before_tool"),
     ] {
-        handle_agent_event(
+        apply_agent_event(
             &mut app,
             agent::AgentEvent::HookRunning {
                 label: Some(label.to_string()),
@@ -436,7 +436,7 @@ async fn a_slow_hooks_status_message_is_the_live_lines_word_until_it_ends() {
             .add_modifier
             .contains(ratatui::style::Modifier::BOLD));
 
-        handle_agent_event(&mut app, agent::AgentEvent::HookRunning { label: None }).await;
+        apply_agent_event(&mut app, agent::AgentEvent::HookRunning { label: None }).await;
         let drawn = draw_live_area(&mut app, 100).join("\n");
         assert!(
             drawn.contains(" Running  "),
@@ -450,7 +450,6 @@ async fn a_slow_hooks_status_message_is_the_live_lines_word_until_it_ends() {
 /// `hint`, a chip in its own colour, and a row cut to the width ends in a
 /// `…` that is the row's, not the chip's.
 #[test]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn a_queued_row_colours_its_chips() {
     let mut app = status_app();
     app.start_stream();
@@ -466,11 +465,23 @@ fn a_queued_row_colours_its_chips() {
         row_at(&buffer, top - 2),
         "  ↳ fix [Pasted text #1 · 212 lines] please"
     );
-    let t = crate::theme::theme();
-    assert_eq!(buffer[(4, top - 2)].fg, t.hint, "the words");
-    assert_eq!(buffer[(8, top - 2)].fg, t.chip_paste, "the chip's `[`");
-    assert_eq!(buffer[(35, top - 2)].fg, t.chip_paste, "the chip's `]`");
-    assert_eq!(buffer[(37, top - 2)].fg, t.hint, "the words after it");
+    let current_theme = crate::theme::theme();
+    assert_eq!(buffer[(4, top - 2)].fg, current_theme.hint, "the words");
+    assert_eq!(
+        buffer[(8, top - 2)].fg,
+        current_theme.chip_paste,
+        "the chip's `[`"
+    );
+    assert_eq!(
+        buffer[(35, top - 2)].fg,
+        current_theme.chip_paste,
+        "the chip's `]`"
+    );
+    assert_eq!(
+        buffer[(37, top - 2)].fg,
+        current_theme.hint,
+        "the words after it"
+    );
 
     let (buffer, _) = live_area(&mut app, 30);
     let (top, _) = input_box(&buffer);
@@ -479,7 +490,7 @@ fn a_queued_row_colours_its_chips() {
     let last = u16::try_from(row.chars().count() - 1).unwrap();
     assert_eq!(
         buffer[(last, top - 2)].fg,
-        t.hint,
+        current_theme.hint,
         "the ellipsis is the row's"
     );
 }
@@ -544,7 +555,7 @@ fn typing_shows_a_shell_command_in_red_and_a_held_chip_in_its_colour() {
 fn the_empty_input_is_a_rounded_box_with_its_placeholder() {
     for theme in [
         Theme::default(),
-        Theme::new(Mode::Light, Depth::TrueColor, DiffPalette::Standard),
+        Theme::new(Background::Light, Depth::TrueColor, DiffPalette::Standard),
     ] {
         with_theme(theme, || {
             let mut app = status_app();

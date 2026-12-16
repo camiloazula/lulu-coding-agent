@@ -9,8 +9,9 @@
 //! turn of the session runs, because its save would bring it back
 //! (`docs/design/sessions.md`). Close stops the agent of an open session and
 //! leaves it saved; it is not delete. Archive puts a session away through
-//! `agent::sessions::archive` (`archiving.rs`), and the same menu code serves
-//! the Archived view's ro (Restore) and the view menu at the search. Pin and
+//! `agent::sessions::archive` and Restore takes it back through
+//! `agent::sessions::restore` (`archiving.rs`), and the same menu code serves
+//! the Archived view's row (Restore) and the view menu at the search. Pin and
 //! Unpin are the memory capability's pin through `agent::sessions::pin`
 //! (`pinning.rs`). On a
 //! row that is one of several selected (`selecting.rs`) the menu is the
@@ -31,11 +32,11 @@ use gpui_kit::{
 
 use super::archiving::{delete_body, deleted_words};
 use super::closing::{in_use_stay, sessions, Ask, Closing};
-use super::row_menu::{Chip, Item, Menu, Step, Target, SWITCH_AFTER_FIRST};
+use super::row_menu::{Chip, Item, MenuKey, MenuTarget, RowMenu, SWITCH_AFTER_FIRST};
 use super::selecting::{Pickable, Picked, Selection};
 use super::trees::{self, Departure, Removal};
 use super::{Shell, Sidebar};
-use crate::directory::{self, ArchivedRow, Entry, View};
+use crate::directory::{self, ArchivedRow, DirectoryEntry, SidebarList};
 use crate::sessions;
 
 /// How far the `…` button's right edge is inside its row's.
@@ -236,7 +237,7 @@ impl Rows {
 
 /// The key a row's handle is kept under: its session's id, or `open-n` for an
 /// open session that is not saved yet.
-pub(in crate::views) fn row_key(entry: &Entry) -> String {
+pub(in crate::views) fn row_key(entry: &DirectoryEntry) -> String {
     entry
         .id
         .clone()
@@ -255,7 +256,7 @@ pub(in crate::views) enum Mirror {
 /// The key the row of a session in a mirroring section is kept under: the
 /// session's own row (in its workspace, or in Pinned) keeps [`row_key`], so a
 /// session shown in Needs you too has two.
-pub(in crate::views) fn mirror_key(mirror: Option<Mirror>, entry: &Entry) -> String {
+pub(in crate::views) fn mirror_key(mirror: Option<Mirror>, entry: &DirectoryEntry) -> String {
     match mirror {
         None => row_key(entry),
         Some(Mirror::NeedsYou) => format!("needs-{}", row_key(entry)),
@@ -268,7 +269,7 @@ pub(in crate::views) const PINNED_HEADER: &str = "pinned-heading";
 
 /// A session's row as the sidebar draws it (see [`Shell::drawn_rows`]).
 #[derive(Debug, Clone)]
-pub(in crate::views) struct Drawn {
+pub(in crate::views) struct DrawnRow {
     /// The key its handle is kept under ([`mirror_key`]).
     pub key: String,
     /// The workspace that lists the session.
@@ -278,7 +279,7 @@ pub(in crate::views) struct Drawn {
     pub mirror: Option<Mirror>,
     /// The row is in the Pinned section: the pinned session's own row.
     pub pinned: bool,
-    pub entry: Entry,
+    pub entry: DirectoryEntry,
 }
 
 /// The key the strip's title's bounds are kept under.
@@ -323,21 +324,21 @@ impl Shell {
     /// "the rows drawn" is enumerated: the keyboard's stops, `⌘1…9` and the
     /// selection all derive from it. The Archived view's rows are
     /// [`Shell::archived_view`]'s.
-    pub(in crate::views) fn drawn_rows(&self, sidebar: &Sidebar) -> Vec<Drawn> {
-        let drawn = |group: usize, entry: &Entry, mirror: Option<Mirror>| Drawn {
+    pub(in crate::views) fn drawn_rows(&self, sidebar: &Sidebar) -> Vec<DrawnRow> {
+        let drawn = |group: usize, entry: &DirectoryEntry, mirror: Option<Mirror>| DrawnRow {
             key: mirror_key(mirror, entry),
             group,
             mirror,
             pinned: false,
             entry: entry.clone(),
         };
-        let mut rows: Vec<Drawn> = sidebar
+        let mut rows: Vec<DrawnRow> = sidebar
             .needs
             .iter()
             .map(|(at, entry)| drawn(*at, entry, Some(Mirror::NeedsYou)))
             .collect();
         if !self.lists.pinned_collapsed() {
-            rows.extend(sidebar.pinned.iter().map(|(at, entry)| Drawn {
+            rows.extend(sidebar.pinned.iter().map(|(at, entry)| DrawnRow {
                 pinned: true,
                 ..drawn(*at, entry, None)
             }));
@@ -362,8 +363,8 @@ impl Shell {
 
     /// The row `entry`, listed under the workspace at `group`, as a menu's
     /// target.
-    fn target_of(&self, group: usize, entry: &Entry) -> Target {
-        Target {
+    fn target_of(&self, group: usize, entry: &DirectoryEntry) -> MenuTarget {
+        MenuTarget {
             folder: self.folder_at(group),
             workspace: false,
             strip: false,
@@ -396,7 +397,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let target = Target {
+        let target = MenuTarget {
             folder: None,
             workspace: false,
             strip: false,
@@ -422,7 +423,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let mut target = Target {
+        let mut target = MenuTarget {
             folder: self.folder_at(row.group),
             workspace: false,
             strip: false,
@@ -469,7 +470,7 @@ impl Shell {
             return;
         };
         let why_not = (!self.still_empty(key, cx)).then_some(SWITCH_AFTER_FIRST);
-        let target = Target {
+        let target = MenuTarget {
             folder: Some(found.key.clone()),
             workspace: false,
             strip: false,
@@ -498,7 +499,7 @@ impl Shell {
         let Some(found) = self.lists.groups.get(group) else {
             return;
         };
-        let target = Target {
+        let target = MenuTarget {
             folder: Some(found.key.clone()),
             workspace: true,
             strip: false,
@@ -512,7 +513,7 @@ impl Shell {
             key: None,
             title: found.name.clone(),
         };
-        // `Menu::key` is `group_key`, not a row's: harmless, `is_for` skips workspaces.
+        // `RowMenu::key` is `group_key`, not a row's: harmless, `is_for` skips workspaces.
         self.show_menu(target, group_key(group), pointer, window, cx);
     }
 
@@ -524,7 +525,7 @@ impl Shell {
     pub(in crate::views) fn open_menu(
         &mut self,
         group: usize,
-        entry: &Entry,
+        entry: &DirectoryEntry,
         mirror: Option<Mirror>,
         pointer: Option<Point<Pixels>>,
         window: &mut Window,
@@ -541,7 +542,7 @@ impl Shell {
     /// unless a pointer says where.
     fn show_menu(
         &mut self,
-        target: Target,
+        target: MenuTarget,
         key: String,
         pointer: Option<Point<Pixels>>,
         window: &mut Window,
@@ -584,21 +585,21 @@ impl Shell {
                 return;
             }
             let step = match key.key.as_str() {
-                "escape" => Step::Leave,
-                "up" => Step::Up,
-                "down" => Step::Down,
-                "enter" => Step::Choose,
+                "escape" => MenuKey::Leave,
+                "up" => MenuKey::Up,
+                "down" => MenuKey::Down,
+                "enter" => MenuKey::Choose,
                 _ => return,
             };
             let _ = this.update(cx, |shell, cx| shell.menu_key(step, window, cx));
             cx.stop_propagation();
         });
-        let menu = Menu {
+        let menu = RowMenu {
             target,
             key,
             at,
             right,
-            cur: 0,
+            current: 0,
         };
         self.menus.put_up(menu, keys);
         cx.notify();
@@ -620,19 +621,19 @@ impl Shell {
         }
     }
 
-    fn menu_key(&mut self, step: Step, window: &mut Window, cx: &mut Context<Self>) {
+    fn menu_key(&mut self, step: MenuKey, window: &mut Window, cx: &mut Context<Self>) {
         match step {
-            Step::Up | Step::Down => {
+            MenuKey::Up | MenuKey::Down => {
                 if self.menus.step(step) {
                     cx.notify();
                 }
             }
-            Step::Choose => {
+            MenuKey::Choose => {
                 if let Some(item) = self.menus.current() {
                     self.choose(item, window, cx);
                 }
             }
-            Step::Leave => self.close_menu(cx),
+            MenuKey::Leave => self.close_menu(cx),
         }
     }
 
@@ -715,9 +716,9 @@ impl Shell {
                     self.archive_all_done(at, window, cx);
                 }
             }
-            (Item::ViewWorkspaces, _) => self.show_view(View::Workspaces, window, cx),
-            (Item::ViewTime, _) => self.show_view(View::Time, window, cx),
-            (Item::ViewArchived, _) => self.show_view(View::Archived, window, cx),
+            (Item::ViewWorkspaces, _) => self.show_view(SidebarList::Workspaces, window, cx),
+            (Item::ViewTime, _) => self.show_view(SidebarList::Time, window, cx),
+            (Item::ViewArchived, _) => self.show_view(SidebarList::Archived, window, cx),
             (Item::NewSession, _) => {
                 if let Some(path) = path {
                     self.new_session(path, window, cx);
@@ -950,7 +951,7 @@ impl Shell {
     pub(super) fn session_in_use(&self, id: &str, cx: &App) -> bool {
         self.sessions
             .of_id(id, cx)
-            .is_some_and(|at| self.sessions.open[at].ws.read(cx).state().busy())
+            .is_some_and(|at| self.sessions.open[at].session_view.read(cx).state().busy())
     }
 
     /// The answer was Delete: stop the session's agent if it is open (so
@@ -1000,7 +1001,7 @@ impl Shell {
             let outcome = agent::sessions::delete(memory.as_ref(), &wanted, false).await;
             // The worktree goes with the session; the branch stays.
             let freed = match (&outcome, removal) {
-                (agent::sessions::Outcome::Deleted(_), Some(removal)) => {
+                (agent::sessions::SessionChange::Deleted(_), Some(removal)) => {
                     trees::discard(removal).await
                 }
                 _ => None,
@@ -1393,7 +1394,7 @@ impl Shell {
             }
             let all = outcomes
                 .iter()
-                .all(|outcome| matches!(outcome, agent::sessions::Outcome::Deleted(_)));
+                .all(|outcome| matches!(outcome, agent::sessions::SessionChange::Deleted(_)));
             let trouble = if all {
                 trees::leave_all(Arc::clone(&memory), trees, open).await
             } else {

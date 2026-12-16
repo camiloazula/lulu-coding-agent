@@ -40,7 +40,7 @@ async fn a_save_settles_the_global_document() {
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_nanos())
+            .map_or(0, |since_epoch| since_epoch.as_nanos())
     ));
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("config.yaml");
@@ -148,9 +148,9 @@ async fn websearch_lists_the_search_plugins_and_chooses_one_by_name() {
         test_memory(),
         Arc::new(registry),
     );
-    let sid = SessionId::new("websearch");
+    let session_id = SessionId::new("websearch");
 
-    let shown = state.websearch_command(&sid, "websearch", "").await;
+    let shown = state.websearch_command(&session_id, "websearch", "").await;
     assert!(shown.contains("| plugin | alpha-search |"), "{shown}");
     assert!(shown.contains("| alpha-search | plugin |"), "{shown}");
     assert!(
@@ -163,7 +163,7 @@ async fn websearch_lists_the_search_plugins_and_chooses_one_by_name() {
     );
 
     let said = state
-        .websearch_command(&sid, "websearch", "beta-search")
+        .websearch_command(&session_id, "websearch", "beta-search")
         .await;
     assert_eq!(said, present::web_search_chosen("beta-search"));
     assert!(state
@@ -171,10 +171,12 @@ async fn websearch_lists_the_search_plugins_and_chooses_one_by_name() {
         .plugins_off()
         .contains(&alpha.display().to_string()));
     let again = state
-        .websearch_command(&sid, "websearch", "beta-search")
+        .websearch_command(&session_id, "websearch", "beta-search")
         .await;
     assert_eq!(again, present::web_search_already("beta-search"));
-    let unknown = state.websearch_command(&sid, "websearch", "brave").await;
+    let unknown = state
+        .websearch_command(&session_id, "websearch", "brave")
+        .await;
     assert!(
         unknown.contains("No web search choice is named brave"),
         "{unknown}"

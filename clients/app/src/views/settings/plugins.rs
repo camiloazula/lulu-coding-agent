@@ -34,7 +34,7 @@
 //! registry's index (a `git clone`) and an install are awaited off the UI
 //! thread through the bridge.
 //!
-//! The plugins are read once ([`Found`]) and kept until the page changes
+//! The plugins are read once ([`FoundPlugins`]) and kept until the page changes
 //! them, the session in front changes, or the page is opened again: discovery
 //! reads every manifest, too much for each draw. The registry's index is kept
 //! for the page's life.
@@ -54,7 +54,7 @@ use gpui_kit::{
     Window,
 };
 use lulu_sdk::capabilities::plugins::install::{self, AddReport};
-use lulu_sdk::capabilities::plugins::ops::{self, Command, Place, Removal, Step};
+use lulu_sdk::capabilities::plugins::ops::{self, Command, Place, PluginFormNext, Removal};
 use lulu_sdk::capabilities::plugins::registry::{self, Index};
 use lulu_sdk::capabilities::plugins::sheet::{
     self, AvailableRow, Entry, PillTone, GLOBAL_GROUP, PROJECT_GROUP, REGISTRY_GROUP,
@@ -63,12 +63,12 @@ use lulu_sdk::capabilities::plugins::{
     PluginsConfigExt as _, Roots, Scope, Source, DEFAULT_REGISTRY,
 };
 
-use super::kit::{self, Kind, Part, Tone};
+use super::kit::{self, ButtonPurpose, PagePart, Tone};
 use super::skills::SkillsAt;
 use super::SettingsSheet;
 use crate::icons::{Chrome, Glyph};
 use crate::platform::{run, Platform};
-use crate::theme::{space, Slot, TextSize, Tokens, Type as _};
+use crate::theme::{space, TextRole, TextSize, Tokens, Type as _};
 
 /// The page's headings.
 pub const PROJECT: &str = PROJECT_GROUP;
@@ -100,12 +100,12 @@ const PLUGIN_GUARD_ID: &str = "plugin-guard";
 const TILE: f32 = 32.;
 /// What the detail under a row is indented by: the row's own padding, the
 /// tile and the gap after it, so its labels start under the plugin's name.
-const DETAIL_INDENT: f32 = space::M + TILE + space::M;
+const DETAIL_INDENT: f32 = space::MEDIUM + TILE + space::MEDIUM;
 /// The width of the detail's label column.
 const LABEL: f32 = 72.;
 /// The space between two rows of a list, opened or closed: one gap, so two
 /// opened cards stand as far apart as two closed rows.
-pub const ROW_GAP: f32 = space::S;
+pub const ROW_GAP: f32 = space::SMALL;
 
 /// Where the registry's index comes from. The app sets [`Self::Network`] when
 /// it starts; a test sets [`Self::fixed`], so nothing it draws touches the
@@ -130,7 +130,7 @@ impl Global for RegistryFeed {}
 
 /// What the page knows of the registry's index.
 #[derive(Debug, Default)]
-enum Registry {
+enum RegistryIndex {
     /// Not asked for: there is no feed, or the page was not shown yet.
     #[default]
     Off,
@@ -139,7 +139,7 @@ enum Registry {
     Failed(String),
 }
 
-impl Registry {
+impl RegistryIndex {
     fn of(answer: Result<Index, String>) -> Self {
         match answer {
             Ok(index) => Self::Ready(Rc::new(index)),
@@ -169,32 +169,32 @@ enum Report {
 /// What the page lists, read at once: the plugins `at` finds under a config,
 /// global ones first, as the capability lists them.
 #[derive(Debug, Clone, Default)]
-pub struct Found {
+pub struct FoundPlugins {
     pub at: SkillsAt,
     pub entries: Vec<Entry>,
 }
 
-impl Found {
-    /// Read the plugins `at` finds under `config`.
+impl FoundPlugins {
+    /// Read the plugins `at` finds under `cfg`.
     #[must_use]
-    pub fn read(config: &agent::Config, at: SkillsAt) -> Self {
-        let entries = sheet::entries(config, &at.folders);
+    pub fn read(cfg: &agent::Config, at: SkillsAt) -> Self {
+        let entries = sheet::entries(cfg, &at.folders);
         Self { at, entries }
     }
 }
 
 /// The page's own state.
 #[derive(Debug, Default)]
-pub struct State {
+pub struct PluginsPageState {
     /// The removal being asked on its plugin's row: the plugin by its folder.
     removing: Option<Removal>,
     /// What the page lists, as last read.
-    found: Rc<Found>,
+    found: Rc<FoundPlugins>,
     /// What the page lists was read since anything changed it; until then
     /// the next draw reads it again.
     fresh: bool,
     /// The registry's index, as last asked for.
-    registry: Registry,
+    registry: RegistryIndex,
     /// Which ask for the index is the latest: an older answer is dropped.
     epoch: u64,
     panel: Panel,
@@ -223,7 +223,7 @@ enum Install {
     Offered(String),
 }
 
-impl State {
+impl PluginsPageState {
     /// Read the plugins again before the next draw.
     pub(super) fn forget(&mut self) {
         self.fresh = false;
@@ -240,7 +240,7 @@ impl State {
     }
 
     /// What the page lists, as last read: what the sheet's search finds.
-    pub(super) fn found(&self) -> &Found {
+    pub(super) fn found(&self) -> &FoundPlugins {
         &self.found
     }
 }
@@ -248,10 +248,10 @@ impl State {
 impl SettingsSheet {
     /// What the page lists: read again when it went stale or the session in
     /// front reads plugins elsewhere, else as last read.
-    pub(super) fn plugins_found(&mut self, cx: &gpui_kit::App) -> Rc<Found> {
+    pub(super) fn plugins_found(&mut self, cx: &gpui_kit::App) -> Rc<FoundPlugins> {
         let at = self.skills_at(cx);
         if !self.plugins.fresh || self.plugins.found.at != at {
-            self.plugins.found = Rc::new(Found::read(&self.backend.saver.config(), at));
+            self.plugins.found = Rc::new(FoundPlugins::read(&self.backend.saver.config(), at));
             self.plugins.fresh = true;
         }
         Rc::clone(&self.plugins.found)
@@ -262,7 +262,7 @@ impl SettingsSheet {
     pub(super) fn plugins_enter(&mut self, cx: &mut Context<Self>) {
         self.plugins.forget();
         self.plugins.menu = false;
-        if matches!(self.plugins.registry, Registry::Off) {
+        if matches!(self.plugins.registry, RegistryIndex::Off) {
             self.registry_fetch(cx);
         }
     }
@@ -284,7 +284,7 @@ impl SettingsSheet {
             return;
         };
         if matches!(feed, RegistryFeed::Network)
-            && matches!(self.plugins.registry, Registry::Loading)
+            && matches!(self.plugins.registry, RegistryIndex::Loading)
         {
             return;
         }
@@ -292,10 +292,10 @@ impl SettingsSheet {
         let epoch = self.plugins.epoch;
         match feed {
             RegistryFeed::Fixed(answer) => {
-                self.plugins.registry = Registry::of((*answer).clone());
+                self.plugins.registry = RegistryIndex::of((*answer).clone());
             }
             RegistryFeed::Network => {
-                self.plugins.registry = Registry::Loading;
+                self.plugins.registry = RegistryIndex::Loading;
                 let roots = Roots::lulu(&self.skills_at(cx).folders);
                 let work = self
                     .backend
@@ -308,8 +308,8 @@ impl SettingsSheet {
                             return;
                         }
                         settings.plugins.registry = match outcome {
-                            Ok(answer) => Registry::of(answer),
-                            Err(failed) => Registry::Failed(failed.to_string()),
+                            Ok(answer) => RegistryIndex::of(answer),
+                            Err(failed) => RegistryIndex::Failed(failed.to_string()),
                         };
                         cx.notify();
                     });
@@ -369,7 +369,7 @@ impl SettingsSheet {
             },
         );
         match step {
-            Step::Ask(removal) => {
+            PluginFormNext::Ask(removal) => {
                 self.plugins.removing = Some(removal);
                 self.confirm_plugin_removal(cx);
             }
@@ -398,10 +398,10 @@ impl SettingsSheet {
     /// Do what the plugins capability says comes next: write and reload, ask
     /// on the plugin's row (opened and brought into view), or say why nothing
     /// was done.
-    fn plugins_follow(&mut self, step: Step, cx: &mut Context<Self>) {
+    fn plugins_follow(&mut self, step: PluginFormNext, cx: &mut Context<Self>) {
         match step {
-            Step::Open(_) => {}
-            Step::Save(saved) => {
+            PluginFormNext::Open(_) => {}
+            PluginFormNext::Save(saved) => {
                 self.backend.saver.with_docs(|cfg, global, writer| {
                     agent::config_writer::apply_config_change(cfg, global, writer, |doc| {
                         for change in &saved.changes {
@@ -414,20 +414,20 @@ impl SettingsSheet {
                 self.status = None;
                 self.saved(Some(saved.words), Vec::new(), cx);
             }
-            Step::Ask(removal) => {
+            PluginFormNext::Ask(removal) => {
                 let found = self.plugins_found(cx);
                 if let Some(row) = found
                     .entries
                     .iter()
                     .position(|entry| entry.dir == removal.dir)
                 {
-                    self.aim = Some(kit::Aim::new((PLUGIN_ID, row).into()));
+                    self.aim = Some(kit::SearchAim::new((PLUGIN_ID, row).into()));
                 }
                 self.plugins.open.insert(removal.dir.clone());
                 self.plugins.removing = Some(removal);
                 cx.notify();
             }
-            Step::Refuse(words) => self.say(Tone::Err, words, cx),
+            PluginFormNext::Refuse(words) => self.say(Tone::Err, words, cx),
         }
     }
 
@@ -482,7 +482,7 @@ impl SettingsSheet {
         if self.plugins.installing.is_some() {
             return;
         }
-        let Registry::Ready(index) = &self.plugins.registry else {
+        let RegistryIndex::Ready(index) = &self.plugins.registry else {
             return;
         };
         match index.source_of(name, None, &self.registry_url()) {
@@ -579,7 +579,7 @@ impl SettingsSheet {
                 self.plugins.forget();
                 let found = self.plugins_found(cx);
                 if let Some(row) = found.entries.iter().position(|entry| entry.dir == dir) {
-                    self.aim = Some(kit::Aim::new((PLUGIN_ID, row).into()));
+                    self.aim = Some(kit::SearchAim::new((PLUGIN_ID, row).into()));
                 }
                 self.plugins.open.insert(dir.clone());
                 self.say(
@@ -630,28 +630,27 @@ impl SettingsSheet {
 
     // -- drawing --------------------------------------------------------
 
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn plugins_page(
         &mut self,
-        t: &Tokens,
+        tokens: &Tokens,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let found = self.plugins_found(cx);
-        let header = self.plugins_header(t, cx);
+        let header = self.plugins_header(tokens, cx);
         let mut body = Vec::new();
         match self.plugins.panel {
-            Panel::Add => body.push(self.add_panel(t, window, cx)),
-            Panel::New => body.push(self.new_panel(t, window, cx)),
+            Panel::Add => body.push(self.add_panel(tokens, window, cx)),
+            Panel::New => body.push(self.new_panel(tokens, window, cx)),
             Panel::Closed => {
                 if let Some(report) = self.plugins.report.clone() {
-                    body.push(report_lines(&report, t));
+                    body.push(report_lines(&report, tokens));
                 }
             }
         }
 
         if found.entries.is_empty() {
-            body.push(kit::note("plugins-none", sheet::EMPTY, Tone::Hint, t));
+            body.push(kit::note("plugins-none", sheet::EMPTY, Tone::Hint, tokens));
         }
         for (heading, scope) in [(PROJECT, Scope::Project), (GLOBAL, Scope::Global)] {
             let mut listed: Vec<AnyElement> = Vec::new();
@@ -661,12 +660,12 @@ impl SettingsSheet {
                 .enumerate()
                 .filter(|(_, entry)| entry.scope == scope)
             {
-                listed.push(self.plugin_entry(at, entry, t, window, cx));
+                listed.push(self.plugin_entry(at, entry, tokens, window, cx));
             }
             if listed.is_empty() {
                 continue;
             }
-            body.push(section_title(heading, None, t));
+            body.push(section_title(heading, None, tokens));
             body.push(
                 v_flex()
                     .gap(px(ROW_GAP))
@@ -678,31 +677,35 @@ impl SettingsSheet {
         body.push(section_title(
             REGISTRY,
             Some(registry::label(&self.registry_url())),
-            t,
+            tokens,
         ));
-        body.extend(self.registry_rows(&found, t, cx));
-        body.push(kit::note("plugins-trust-note", sheet::NOTE, Tone::Hint, t));
+        body.extend(self.registry_rows(&found, tokens, cx));
+        body.push(kit::note(
+            "plugins-trust-note",
+            sheet::NOTE,
+            Tone::Hint,
+            tokens,
+        ));
         body.push(kit::note(
             "plugins-note",
             "Changes apply from the next turn.",
             Tone::Hint,
-            t,
+            tokens,
         ));
         kit::page_with(&self.scroll, "plugins", header, body)
     }
 
     /// The title, **Refresh**, and the **Add plugin** split button with its
     /// menu.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    fn plugins_header(&mut self, t: &Tokens, cx: &mut Context<Self>) -> AnyElement {
+    fn plugins_header(&mut self, tokens: &Tokens, cx: &mut Context<Self>) -> AnyElement {
         let refresh = labelled_button(
             "plugins-refresh",
-            Some(Chrome::Refresh.painted(t.muted)),
+            Some(Chrome::Refresh.painted(tokens.muted)),
             "Refresh",
-            t,
+            tokens,
             cx.listener(|settings, _, _, cx| settings.plugins_command(Command::Reload, cx)),
         );
-        let hover = t.on_accent_hover();
+        let hover = tokens.on_accent_hover();
         let face = h_flex()
             .id("plugins-add")
             .test_support()
@@ -714,7 +717,7 @@ impl SettingsSheet {
             .cursor_pointer()
             .hover(move |face| face.bg(hover))
             .aria_label("Add plugin")
-            .child(Chrome::Add.painted(t.bg))
+            .child(Chrome::Add.painted(tokens.bg))
             .child("Add plugin")
             .on_click(cx.listener(|settings, _, _, cx| {
                 settings.plugins.menu = false;
@@ -736,7 +739,7 @@ impl SettingsSheet {
             .cursor_pointer()
             .hover(move |face| face.bg(hover))
             .aria_label("More ways to add a plugin")
-            .child(Glyph::Unfolded.icon(t).text_color(t.bg))
+            .child(Glyph::Unfolded.icon(tokens).text_color(tokens.bg))
             .child(
                 gpui_kit::canvas(move |at, _, _| sensed.set(Some(at)), |_, (), _, _| {})
                     .absolute()
@@ -748,14 +751,14 @@ impl SettingsSheet {
             }));
         let split = h_flex()
             .flex_none()
-            .h(px(space::control(t.size)))
+            .h(px(space::control(tokens.size)))
             .rounded(px(6.))
             .overflow_hidden()
-            .bg(t.accent)
-            .text_color(t.bg)
+            .bg(tokens.accent)
+            .text_color(tokens.bg)
             .strong()
             .child(face)
-            .child(div().w(px(1.)).h_full().bg(t.on_accent_rule()))
+            .child(div().w(px(1.)).h_full().bg(tokens.on_accent_rule()))
             .child(chevron);
         // The menu hangs from the split button's bottom right corner, so it
         // opens leftwards, inside the page's margin.
@@ -764,19 +767,19 @@ impl SettingsSheet {
                 .absolute()
                 .top_full()
                 .right_0()
-                .child(self.add_menu(t, cx))
+                .child(self.add_menu(tokens, cx))
         });
         // Clear of the sheet's close button in the corner.
         h_flex()
             .items_center()
             .justify_between()
-            .gap(px(space::M))
+            .gap(px(space::MEDIUM))
             .pr(px(space::XL))
-            .child(kit::title("Plugins", t))
+            .child(kit::title("Plugins", tokens))
             .child(
                 h_flex()
                     .items_center()
-                    .gap(px(space::S))
+                    .gap(px(space::SMALL))
                     .child(refresh)
                     .child(div().relative().child(split).children(menu)),
             )
@@ -784,21 +787,20 @@ impl SettingsSheet {
     }
 
     /// The chevron's menu, under the split button, right edges aligned.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    fn add_menu(&mut self, t: &Tokens, cx: &mut Context<Self>) -> AnyElement {
-        let raised = t.raised;
+    fn add_menu(&mut self, tokens: &Tokens, cx: &mut Context<Self>) -> AnyElement {
+        let raised = tokens.raised;
         let item = |id: &'static str, label: &'static str| {
             h_flex()
                 .id(id)
                 .test_support()
                 .items_center()
-                .h(px(space::row(t.size)))
+                .h(px(space::row(tokens.size)))
                 .px(px(10.))
                 .rounded(px(4.))
                 .cursor_pointer()
                 .hover(move |item| item.bg(raised))
                 .aria_label(label)
-                .text_color(t.text)
+                .text_color(tokens.text)
                 .child(label)
         };
         let menu = v_flex()
@@ -808,17 +810,17 @@ impl SettingsSheet {
             .p(px(space::XS))
             .rounded(px(8.))
             .border_1()
-            .border_color(t.line)
-            .bg(t.surface)
+            .border_color(tokens.line)
+            .bg(tokens.surface)
             .shadow(vec![BoxShadow {
-                color: t.shadow,
+                color: tokens.shadow,
                 offset: point(px(0.), px(10.)),
                 blur_radius: px(30.),
                 spread_radius: px(0.),
                 inset: false,
             }])
             .occlude()
-            .slot(Slot::Ui, t)
+            .slot(TextRole::Ui, tokens)
             .child(item("plugins-new", "New plugin…").on_click(cx.listener(
                 |settings, _, _, cx| {
                     settings.plugins.menu = false;
@@ -863,8 +865,7 @@ impl SettingsSheet {
     }
 
     /// Where the plugin goes: Global, and Project when there is a workspace.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    fn where_choices(&self, t: &Tokens, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    fn where_choices(&self, tokens: &Tokens, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let workspace = !self.skills_at(cx).folders.is_empty();
         let project = self.plugins.project && workspace;
         let mut choices = vec![kit::choice(
@@ -872,7 +873,7 @@ impl SettingsSheet {
             "Global",
             "Every project; always trusted",
             !project,
-            t,
+            tokens,
             cx.listener(|settings, _, _, cx| {
                 settings.plugins.project = false;
                 cx.notify();
@@ -884,7 +885,7 @@ impl SettingsSheet {
                 "Project",
                 "This project only; asks before it loads",
                 project,
-                t,
+                tokens,
                 cx.listener(|settings, _, _, cx| {
                     settings.plugins.project = true;
                     cx.notify();
@@ -896,8 +897,12 @@ impl SettingsSheet {
 
     /// The panel that installs: a text box, where it goes, **Install**, and
     /// the install's report under it.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    fn add_panel(&mut self, t: &Tokens, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn add_panel(
+        &mut self,
+        tokens: &Tokens,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let input = self.field(
             ADD_KEY,
             "",
@@ -915,18 +920,18 @@ impl SettingsSheet {
                 "Install"
             },
             if installing {
-                Kind::Plain
+                ButtonPurpose::Plain
             } else {
-                Kind::Primary
+                ButtonPurpose::Primary
             },
-            t,
+            tokens,
             cx.listener(|settings, _, _, cx| settings.plugins_install_typed(cx)),
         );
         let cancel = kit::button(
             "plugins-add-cancel",
             "Close",
-            Kind::Plain,
-            t,
+            ButtonPurpose::Plain,
+            tokens,
             cx.listener(|settings, _, _, cx| {
                 settings.plugins.panel = Panel::Closed;
                 cx.notify();
@@ -936,40 +941,44 @@ impl SettingsSheet {
             .plugins
             .report
             .as_ref()
-            .map(|report| report_lines(report, t));
+            .map(|report| report_lines(report, tokens));
         panel(
             "plugins-add-panel",
             "Add plugin",
             kit::field(
                 "plugin-add-field",
                 "Plugin",
-                kit::input_box(&input, "plugin-add-field", t),
+                kit::input_box(&input, "plugin-add-field", tokens),
                 None,
-                t,
+                tokens,
             ),
-            self.where_choices(t, cx),
-            h_flex().gap(px(space::S)).child(install).child(cancel),
+            self.where_choices(tokens, cx),
+            h_flex().gap(px(space::SMALL)).child(install).child(cancel),
             report,
-            t,
+            tokens,
         )
     }
 
     /// The panel that makes a plugin to write: a name and where it goes.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    fn new_panel(&mut self, t: &Tokens, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn new_panel(
+        &mut self,
+        tokens: &Tokens,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let input = self.field(NEW_KEY, "", "my-plugin", false, window, cx);
         let create = kit::button(
             "plugins-create",
             "Create plugin",
-            Kind::Primary,
-            t,
+            ButtonPurpose::Primary,
+            tokens,
             cx.listener(|settings, _, _, cx| settings.plugins_create(cx)),
         );
         let cancel = kit::button(
             "plugins-new-cancel",
             "Close",
-            Kind::Plain,
-            t,
+            ButtonPurpose::Plain,
+            tokens,
             cx.listener(|settings, _, _, cx| {
                 settings.plugins.panel = Panel::Closed;
                 cx.notify();
@@ -981,43 +990,47 @@ impl SettingsSheet {
             kit::field(
                 "plugin-new-field",
                 "Name",
-                kit::input_box(&input, "plugin-new-field", t),
+                kit::input_box(&input, "plugin-new-field", tokens),
                 Some((
                     "Lower-case letters, digits, `-` and `.`. It opens in the list when it is made."
                         .to_string(),
                     Tone::Hint,
                 )),
-                t,
+                tokens,
             ),
-            self.where_choices(t, cx),
-            h_flex().gap(px(space::S)).child(create).child(cancel),
+            self.where_choices(tokens, cx),
+            h_flex().gap(px(space::SMALL)).child(create).child(cancel),
             None,
-            t,
+            tokens,
         )
     }
 
     /// The registry's rows: what it is doing, why it failed, or the plugins it
     /// offers that are not installed.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    fn registry_rows(&self, found: &Found, t: &Tokens, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let words = |id: &'static str, text: String, tone| vec![kit::note(id, text, tone, t)];
+    fn registry_rows(
+        &self,
+        found: &FoundPlugins,
+        tokens: &Tokens,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        let words = |id: &'static str, text: String, tone| vec![kit::note(id, text, tone, tokens)];
         match &self.plugins.registry {
-            Registry::Off => words(
+            RegistryIndex::Off => words(
                 "plugins-registry-off",
                 "The registry is not read here.".to_string(),
                 Tone::Hint,
             ),
-            Registry::Loading => words(
+            RegistryIndex::Loading => words(
                 "plugins-registry-loading",
                 sheet::REGISTRY_LOADING.to_string(),
                 Tone::Muted,
             ),
-            Registry::Failed(why) => words(
+            RegistryIndex::Failed(why) => words(
                 "plugins-registry-failed",
                 sheet::registry_failed(why),
                 Tone::Hint,
             ),
-            Registry::Ready(index) => {
+            RegistryIndex::Ready(index) => {
                 let offered = sheet::available(&found.entries, index);
                 if offered.is_empty() {
                     return words(
@@ -1029,7 +1042,7 @@ impl SettingsSheet {
                 let rows = offered
                     .iter()
                     .enumerate()
-                    .map(|(at, row)| self.offer_row(at, row, t, cx))
+                    .map(|(at, row)| self.offer_row(at, row, tokens, cx))
                     .collect::<Vec<_>>();
                 // Inset by the edge an opened plugin's card has, so the tiles
                 // of both lists share a column.
@@ -1044,12 +1057,11 @@ impl SettingsSheet {
 
     /// A plugin the registry offers: its tile, name and version, description
     /// and **Install**.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn offer_row(
         &self,
         at: usize,
         row: &AvailableRow,
-        t: &Tokens,
+        tokens: &Tokens,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let running = self.plugins.installing == Some(Install::Offered(row.name.clone()));
@@ -1057,27 +1069,33 @@ impl SettingsSheet {
         let button = kit::button(
             (INSTALL_ID, at),
             if running { "Installing…" } else { "Install" },
-            Kind::Plain,
-            t,
+            ButtonPurpose::Plain,
+            tokens,
             cx.listener(move |settings, _, _, cx| settings.plugins_install_offered(&name, cx)),
         );
         let pill = row
             .version
             .as_deref()
-            .map(|version| pill_element(("plugin-version", at), version, PillTone::Quiet, t));
-        let raised = t.raised;
+            .map(|version| pill_element(("plugin-version", at), version, PillTone::Quiet, tokens));
+        let raised = tokens.raised;
         h_flex()
             .id((OFFER_ID, at))
             .test_support()
             .items_center()
-            .gap(px(space::M))
-            .px(px(space::M))
-            .py(px(space::S))
+            .gap(px(space::MEDIUM))
+            .px(px(space::MEDIUM))
+            .py(px(space::SMALL))
             .rounded(px(10.))
             .hover(move |row| row.bg(raised))
             .aria_label(row.name.clone())
-            .child(tile(&row.name, t))
-            .child(titles(&row.name, t.text, pill, &row.description, t))
+            .child(tile(&row.name, tokens))
+            .child(titles(
+                &row.name,
+                tokens.text,
+                pill,
+                &row.description,
+                tokens,
+            ))
             .child(div().flex_none().child(button))
             .into_any_element()
     }
@@ -1085,12 +1103,11 @@ impl SettingsSheet {
     /// A plugin's row: tile, name with its state, description and switch; a
     /// click opens its lines and what can be done with it under it, the row
     /// and its lines one card.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn plugin_entry(
         &mut self,
         at: usize,
         entry: &Entry,
-        t: &Tokens,
+        tokens: &Tokens,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -1101,7 +1118,7 @@ impl SettingsSheet {
                 ("plugin-switch", at),
                 entry.on,
                 &entry.name,
-                t,
+                tokens,
                 SettingsSheet::on_switch(cx, move |settings, on, cx| {
                     settings.plugins_command(command.switch_command(on), cx);
                 }),
@@ -1112,9 +1129,9 @@ impl SettingsSheet {
         let uninstall = entry.remove_command().filter(|_| opened).map(|command| {
             labelled_button(
                 (UNINSTALL_ID, at),
-                Some(Chrome::Delete.painted(t.muted)),
+                Some(Chrome::Delete.painted(tokens.muted)),
                 "Uninstall",
-                t,
+                tokens,
                 cx.listener(move |settings, _, _, cx| {
                     settings.plugins_uninstall(command.clone(), cx);
                 }),
@@ -1124,21 +1141,21 @@ impl SettingsSheet {
         let control = h_flex()
             .flex_none()
             .items_center()
-            .gap(px(space::M))
+            .gap(px(space::MEDIUM))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .children(uninstall)
             .children(switch)
             .into_any_element();
         let dir = entry.dir.clone();
         let id: gpui_kit::ElementId = (PLUGIN_ID, at).into();
-        let raised = t.raised;
+        let raised = tokens.raised;
         // A key one of its servers needs and lacks is the row's pill: beside
         // the name, where a long description cannot push it out of sight.
         let keys = self.keys_of(&entry.secrets);
         let needs_key = agent::server_keys::missing_notice(&keys).is_some();
         let pill = entry
             .pill(needs_key)
-            .map(|pill| pill_element(("plugin-pill", at), pill.text, pill.tone, t));
+            .map(|pill| pill_element(("plugin-pill", at), pill.text, pill.tone, tokens));
         let words = if entry.can_switch {
             entry.description.clone()
         } else {
@@ -1146,34 +1163,40 @@ impl SettingsSheet {
         };
         // The switch says on and off; the name of one that is off steps back.
         let name = if entry.can_switch && !entry.on {
-            t.muted
+            tokens.muted
         } else {
-            t.text
+            tokens.text
         };
-        let header = kit::reach(h_flex().id(id.clone()), &id, Part::Row, &entry.name, t)
-            .test_support()
-            .items_center()
-            .gap(px(space::M))
-            .px(px(space::M))
-            .py(px(space::S))
-            .rounded(px(10.))
-            .cursor_pointer()
-            .hover(move |row| row.bg(raised))
-            .aria_label(entry.name.clone())
-            .aria_value(if opened { "open" } else { "closed" })
-            .child(tile(&entry.name, t))
-            .child(titles(&entry.name, name, pill, &words, t))
-            .child(control)
-            .on_click(cx.listener(move |settings, _: &ClickEvent, _, cx| {
-                settings.plugins_toggle(&dir, cx);
-            }));
+        let header = kit::reach(
+            h_flex().id(id.clone()),
+            &id,
+            PagePart::Row,
+            &entry.name,
+            tokens,
+        )
+        .test_support()
+        .items_center()
+        .gap(px(space::MEDIUM))
+        .px(px(space::MEDIUM))
+        .py(px(space::SMALL))
+        .rounded(px(10.))
+        .cursor_pointer()
+        .hover(move |row| row.bg(raised))
+        .aria_label(entry.name.clone())
+        .aria_value(if opened { "open" } else { "closed" })
+        .child(tile(&entry.name, tokens))
+        .child(titles(&entry.name, name, pill, &words, tokens))
+        .child(control)
+        .on_click(cx.listener(move |settings, _: &ClickEvent, _, cx| {
+            settings.plugins_toggle(&dir, cx);
+        }));
         let asked = self
             .plugins
             .removing
             .as_ref()
             .is_some_and(|removal| removal.dir == entry.dir);
         let shown = opened || asked;
-        let detail = shown.then(|| self.plugin_detail(at, entry, &keys, t, window, cx));
+        let detail = shown.then(|| self.plugin_detail(at, entry, &keys, tokens, window, cx));
         // An opened plugin has an edge; a closed one keeps the edge's room, so
         // its tile and name stay where they were. Every row stands
         // [`ROW_GAP`] off the next, opened or closed.
@@ -1181,7 +1204,7 @@ impl SettingsSheet {
             .rounded(px(10.))
             .map(|card| {
                 if shown {
-                    card.border_1().border_color(t.line).bg(t.surface)
+                    card.border_1().border_color(tokens.line).bg(tokens.surface)
                 } else {
                     card.p(px(1.))
                 }
@@ -1197,13 +1220,12 @@ impl SettingsSheet {
     /// is about, and the removal's question while one is asked.
     #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
     #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn plugin_detail(
         &mut self,
         at: usize,
         entry: &Entry,
         keys: &[agent::server_keys::KeyRow],
-        t: &Tokens,
+        tokens: &Tokens,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -1211,7 +1233,7 @@ impl SettingsSheet {
         let mut grid = v_flex()
             .id(("plugin-detail", at))
             .test_support()
-            .gap(px(space::M));
+            .gap(px(space::MEDIUM));
 
         // A plugin with no switch: why, in full. Its row says it on one line,
         // which a long reason does not fit.
@@ -1224,11 +1246,11 @@ impl SettingsSheet {
                     .id(("plugin-state", at))
                     .test_support()
                     .aria_label(why.clone())
-                    .slot(Slot::Meta, t)
-                    .text_color(t.text)
+                    .slot(TextRole::Meta, tokens)
+                    .text_color(tokens.text)
                     .child(why)
                     .into_any_element(),
-                t,
+                tokens,
             ));
         }
 
@@ -1237,49 +1259,54 @@ impl SettingsSheet {
             let button = kit::button(
                 ("plugin-trust", at),
                 entry.trust_label(),
-                Kind::Plain,
-                t,
+                ButtonPurpose::Plain,
+                tokens,
                 cx.listener(move |settings, _, _, cx| {
                     settings.plugins_command(command.clone(), cx);
                 }),
             );
             grid = grid.child(line(
                 "Trust",
-                control_lead(t.size),
+                control_lead(tokens.size),
                 beside(
-                    kit::note(("plugin-trusted", at), entry.trust_words(), Tone::Text, t),
+                    kit::note(
+                        ("plugin-trusted", at),
+                        entry.trust_words(),
+                        Tone::Text,
+                        tokens,
+                    ),
                     vec![button],
-                    t,
+                    tokens,
                 ),
-                t,
+                tokens,
             ));
         }
 
         // The keys its servers are owed, a masked box each.
-        for key in self.key_boxes(keys, t, window, cx) {
-            grid = grid.child(line("Key", control_lead(t.size), key, t));
+        for key in self.key_boxes(keys, tokens, window, cx) {
+            grid = grid.child(line("Key", control_lead(tokens.size), key, tokens));
         }
 
         // The hooks and the refused entries, one line each.
         let mut hooks = Vec::new();
-        for (k, hook) in entry.hooks.iter().enumerate() {
+        for (line_at, hook) in entry.hooks.iter().enumerate() {
             hooks.push(kit::note(
-                (PLUGIN_HOOK_ID, at * 100 + k),
+                (PLUGIN_HOOK_ID, at * 100 + line_at),
                 hook.words(),
                 if hook.check.failed() {
                     Tone::Err
                 } else {
                     Tone::Muted
                 },
-                t,
+                tokens,
             ));
         }
-        for (k, refused) in entry.refused.iter().enumerate() {
+        for (line_at, refused) in entry.refused.iter().enumerate() {
             hooks.push(kit::note(
-                (PLUGIN_HOOK_ID, at * 100 + 50 + k),
+                (PLUGIN_HOOK_ID, at * 100 + 50 + line_at),
                 refused.words(),
                 Tone::Err,
-                t,
+                tokens,
             ));
         }
         if !hooks.is_empty() {
@@ -1287,24 +1314,29 @@ impl SettingsSheet {
                 "Hooks",
                 0.,
                 v_flex().gap(px(2.)).children(hooks).into_any_element(),
-                t,
+                tokens,
             ));
         }
 
         // Each server it bundles: its name and how lulu guards it, then the
         // command line that starts it, in the code face, read-only.
-        for (k, server) in entry.server_rows.iter().enumerate() {
-            let n = at * 100 + k;
-            let guard = server
-                .guarded
-                .then(|| pill_element((PLUGIN_GUARD_ID, n), "egress proxy", PillTone::Quiet, t));
+        for (line_at, server) in entry.server_rows.iter().enumerate() {
+            let n = at * 100 + line_at;
+            let guard = server.guarded.then(|| {
+                pill_element(
+                    (PLUGIN_GUARD_ID, n),
+                    "egress proxy",
+                    PillTone::Quiet,
+                    tokens,
+                )
+            });
             let name = h_flex()
                 .items_center()
-                .gap(px(space::S))
+                .gap(px(space::SMALL))
                 .child(
                     div()
-                        .slot(Slot::Meta, t)
-                        .text_color(t.text)
+                        .slot(TextRole::Meta, tokens)
+                        .text_color(tokens.text)
                         .child(server.name.clone()),
                 )
                 .children(guard);
@@ -1312,16 +1344,16 @@ impl SettingsSheet {
                 .id(("plugin-server", n))
                 .test_support()
                 .aria_label(server.starts.clone())
-                .px(px(space::S))
+                .px(px(space::SMALL))
                 .py(px(6.))
                 .rounded(px(6.))
-                .bg(t.sunk)
-                .code(Slot::Meta, t, mono.clone())
-                .text_color(t.muted)
+                .bg(tokens.sunk)
+                .code(TextRole::Meta, tokens, mono.clone())
+                .text_color(tokens.muted)
                 .child(server.starts.clone());
             let outside = server
                 .outside_words()
-                .map(|words| kit::note(("plugin-outside", n), words, Tone::Muted, t));
+                .map(|words| kit::note(("plugin-outside", n), words, Tone::Muted, tokens));
             grid = grid.child(line(
                 "Runs",
                 0.,
@@ -1331,7 +1363,7 @@ impl SettingsSheet {
                     .child(command)
                     .children(outside)
                     .into_any_element(),
-                t,
+                tokens,
             ));
         }
 
@@ -1342,12 +1374,12 @@ impl SettingsSheet {
                 .secrets
                 .iter()
                 .enumerate()
-                .map(|(k, secrets)| {
+                .map(|(line_at, secrets)| {
                     kit::note(
-                        ("plugin-asks-for", at * 100 + k),
+                        ("plugin-asks-for", at * 100 + line_at),
                         secrets.asks_for(),
                         Tone::Muted,
-                        t,
+                        tokens,
                     )
                 })
                 .collect();
@@ -1355,7 +1387,7 @@ impl SettingsSheet {
                 "Asks for",
                 0.,
                 v_flex().gap(px(2.)).children(asked).into_any_element(),
-                t,
+                tokens,
             ));
         }
 
@@ -1365,17 +1397,18 @@ impl SettingsSheet {
         if !parts.is_empty() || !entry.notes.is_empty() {
             let mut contains = v_flex().gap(px(2.));
             if !parts.is_empty() {
-                contains = contains.child(kit::note(("plugin-parts", at), parts, Tone::Text, t));
+                contains =
+                    contains.child(kit::note(("plugin-parts", at), parts, Tone::Text, tokens));
             }
-            for (k, note) in entry.notes.iter().enumerate() {
+            for (line_at, note) in entry.notes.iter().enumerate() {
                 contains = contains.child(kit::note(
-                    ("plugin-finding", at * 100 + k),
+                    ("plugin-finding", at * 100 + line_at),
                     note.clone(),
                     Tone::Muted,
-                    t,
+                    tokens,
                 ));
             }
-            grid = grid.child(line("Contains", 0., contains.into_any_element(), t));
+            grid = grid.child(line("Contains", 0., contains.into_any_element(), tokens));
         }
 
         // Its folder.
@@ -1386,11 +1419,11 @@ impl SettingsSheet {
                 .id(("plugin-folder", at))
                 .test_support()
                 .aria_label(entry.folder.clone())
-                .code(Slot::Meta, t, mono)
-                .text_color(t.muted)
+                .code(TextRole::Meta, tokens, mono)
+                .text_color(tokens.muted)
                 .child(entry.folder.clone())
                 .into_any_element(),
-            t,
+            tokens,
         ));
 
         let asking = self
@@ -1401,7 +1434,7 @@ impl SettingsSheet {
             .map(|removal| {
                 let keep = removal.dir.clone();
                 h_flex()
-                    .gap(px(space::S))
+                    .gap(px(space::SMALL))
                     .flex_wrap()
                     .items_center()
                     .justify_end()
@@ -1409,20 +1442,20 @@ impl SettingsSheet {
                         ("plugin-asking", at),
                         removal.question.clone(),
                         Tone::Err,
-                        t,
+                        tokens,
                     ))
                     .child(kit::button(
                         ("plugin-remove-yes", at),
                         "Remove",
-                        Kind::Danger,
-                        t,
+                        ButtonPurpose::Danger,
+                        tokens,
                         cx.listener(|settings, _, _, cx| settings.confirm_plugin_removal(cx)),
                     ))
                     .child(kit::button(
                         ("plugin-remove-keep", at),
                         "Keep",
-                        Kind::Plain,
-                        t,
+                        ButtonPurpose::Plain,
+                        tokens,
                         cx.listener(move |settings, _, _, cx| {
                             if settings
                                 .plugins
@@ -1437,11 +1470,11 @@ impl SettingsSheet {
                     ))
             });
         v_flex()
-            .gap(px(space::M))
+            .gap(px(space::MEDIUM))
             .pl(px(DETAIL_INDENT))
-            .pr(px(space::M))
-            .pt(px(space::S))
-            .pb(px(space::M))
+            .pr(px(space::MEDIUM))
+            .pt(px(space::SMALL))
+            .pb(px(space::MEDIUM))
             .child(grid)
             .children(asking)
             .into_any_element()
@@ -1451,18 +1484,17 @@ impl SettingsSheet {
 // -- pieces -------------------------------------------------------------
 
 /// A section's title row: its heading, and a quiet note at the right.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn section_title(heading: &str, aside: Option<String>, t: &Tokens) -> AnyElement {
+fn section_title(heading: &str, aside: Option<String>, tokens: &Tokens) -> AnyElement {
     h_flex()
         .items_baseline()
         .justify_between()
-        .gap(px(space::M))
-        .child(div().flex_none().child(kit::heading(heading, t)))
+        .gap(px(space::MEDIUM))
+        .child(div().flex_none().child(kit::heading(heading, tokens)))
         .children(aside.map(|aside| {
             div()
                 .min_w_0()
-                .slot(Slot::Meta, t)
-                .text_color(t.hint)
+                .slot(TextRole::Meta, tokens)
+                .text_color(tokens.hint)
                 .truncate()
                 .child(aside)
         }))
@@ -1483,24 +1515,23 @@ fn tint_index(name: &str, of: usize) -> usize {
 /// What a label is lowered by beside a value that starts with a control (a
 /// box, a button), so the label's words sit level with the control's.
 fn control_lead(size: TextSize) -> f32 {
-    (space::control(size) - Slot::Meta.line_at(size)) / 2.
+    (space::control(size) - TextRole::Meta.line_at(size)) / 2.
 }
 
 /// One line of a plugin's opened row: its label in `hint` in a column of its
 /// own, lowered by `lead`, then what it says, which takes the rest of the
 /// width and wraps there.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn line(label: &str, lead: f32, value: AnyElement, t: &Tokens) -> AnyElement {
+fn line(label: &str, lead: f32, value: AnyElement, tokens: &Tokens) -> AnyElement {
     h_flex()
         .items_start()
-        .gap(px(space::M))
+        .gap(px(space::MEDIUM))
         .child(
             div()
                 .w(px(LABEL))
                 .flex_none()
                 .pt(px(lead))
-                .slot(Slot::Meta, t)
-                .text_color(t.hint)
+                .slot(TextRole::Meta, tokens)
+                .text_color(tokens.hint)
                 .child(label.to_string()),
         )
         .child(div().flex_1().min_w_0().child(value))
@@ -1510,17 +1541,16 @@ fn line(label: &str, lead: f32, value: AnyElement, t: &Tokens) -> AnyElement {
 /// Words with the buttons that act on them at the right of the same line; in
 /// a narrow window the buttons go under the words. The words keep a
 /// control's height either way, so the line's label sits level with them.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn beside(words: AnyElement, buttons: Vec<AnyElement>, t: &Tokens) -> AnyElement {
+fn beside(words: AnyElement, buttons: Vec<AnyElement>, tokens: &Tokens) -> AnyElement {
     h_flex()
         .items_center()
         .justify_between()
         .flex_wrap()
-        .gap(px(space::S))
+        .gap(px(space::SMALL))
         .child(
             h_flex()
                 .min_w_0()
-                .min_h(px(space::control(t.size)))
+                .min_h(px(space::control(tokens.size)))
                 .items_center()
                 .child(words),
         )
@@ -1528,7 +1558,7 @@ fn beside(words: AnyElement, buttons: Vec<AnyElement>, t: &Tokens) -> AnyElement
             h_flex()
                 .flex_none()
                 .items_center()
-                .gap(px(space::S))
+                .gap(px(space::SMALL))
                 .children(buttons),
         )
         .into_any_element()
@@ -1556,9 +1586,8 @@ fn initials(name: &str) -> String {
 }
 
 /// A plugin's tile: its [`initials`] on a square tinted by its name.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn tile(name: &str, t: &Tokens) -> AnyElement {
-    let tint = t.tint(tint_index(name, Tokens::TINTS));
+fn tile(name: &str, tokens: &Tokens) -> AnyElement {
+    let tint = tokens.tint(tint_index(name, Tokens::TINTS));
     div()
         .flex_none()
         .size(px(TILE))
@@ -1566,28 +1595,32 @@ fn tile(name: &str, t: &Tokens) -> AnyElement {
         .items_center()
         .justify_center()
         .rounded(px(8.))
-        .bg(t.wash(tint))
+        .bg(tokens.wash(tint))
         .text_color(tint)
-        .slot(Slot::Meta, t)
+        .slot(TextRole::Meta, tokens)
         .strong()
         .child(initials(name))
         .into_any_element()
 }
 
 /// A small badge: a state beside a name, or a version.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn pill_element(id: (&'static str, usize), text: &str, tone: PillTone, t: &Tokens) -> AnyElement {
+fn pill_element(
+    id: (&'static str, usize),
+    text: &str,
+    tone: PillTone,
+    tokens: &Tokens,
+) -> AnyElement {
     let (word, fill) = match tone {
-        PillTone::Quiet => (t.muted, t.raised),
-        PillTone::Attention => (t.warn, t.wash(t.warn)),
-        PillTone::Failed => (t.err, t.wash(t.err)),
+        PillTone::Quiet => (tokens.muted, tokens.raised),
+        PillTone::Attention => (tokens.warn, tokens.wash(tokens.warn)),
+        PillTone::Failed => (tokens.err, tokens.wash(tokens.err)),
     };
     div()
         .id(id)
         .test_support()
         .aria_label(text.to_string())
         .flex_none()
-        .slot(Slot::Meta, t)
+        .slot(TextRole::Meta, tokens)
         .px(px(8.))
         .rounded(px(10.))
         .bg(fill)
@@ -1598,13 +1631,12 @@ fn pill_element(id: (&'static str, usize), text: &str, tone: PillTone, t: &Token
 
 /// The name, in `colour`, with its badge, over a one-line description that
 /// ends in an ellipsis when it is long.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn titles(
     name: &str,
     colour: Paint,
     pill: Option<AnyElement>,
     description: &str,
-    t: &Tokens,
+    tokens: &Tokens,
 ) -> AnyElement {
     v_flex()
         .flex_1()
@@ -1613,7 +1645,7 @@ fn titles(
         .child(
             h_flex()
                 .items_center()
-                .gap(px(space::S))
+                .gap(px(space::SMALL))
                 .child(
                     div()
                         .text_color(colour)
@@ -1626,8 +1658,8 @@ fn titles(
         .when(!description.is_empty(), |titles| {
             titles.child(
                 div()
-                    .slot(Slot::Meta, t)
-                    .text_color(t.muted)
+                    .slot(TextRole::Meta, tokens)
+                    .text_color(tokens.muted)
                     .truncate()
                     .child(description.to_string()),
             )
@@ -1636,15 +1668,14 @@ fn titles(
 }
 
 /// A 30 px button with an icon before its label.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn labelled_button(
     id: impl Into<gpui_kit::ElementId>,
     icon: Option<gpui_kit::component::Icon>,
     label: &str,
-    t: &Tokens,
+    tokens: &Tokens,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut gpui_kit::App) + 'static,
 ) -> AnyElement {
-    let raised = t.raised;
+    let raised = tokens.raised;
     h_flex()
         .id(id)
         .test_support()
@@ -1652,13 +1683,13 @@ fn labelled_button(
         .items_center()
         .justify_center()
         .gap(px(6.))
-        .h(px(space::control(t.size)))
+        .h(px(space::control(tokens.size)))
         .px(px(12.))
         .rounded(px(6.))
         .border_1()
-        .border_color(t.line)
-        .bg(t.surface)
-        .text_color(t.text)
+        .border_color(tokens.line)
+        .bg(tokens.surface)
+        .text_color(tokens.text)
         .strong()
         .cursor_pointer()
         .hover(move |button| button.bg(raised))
@@ -1671,8 +1702,7 @@ fn labelled_button(
 
 /// The lines of an install's report: what the capability says, in `err` when
 /// the plugin's check failed or nothing was installed.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn report_lines(report: &Report, t: &Tokens) -> AnyElement {
+fn report_lines(report: &Report, tokens: &Tokens) -> AnyElement {
     // A report quotes the plugin and git: what a reader would obey goes.
     let shown = |line: &str| agent::capabilities_core::sanitize_text(line).into_owned();
     let (lines, tone) = match report {
@@ -1690,7 +1720,7 @@ fn report_lines(report: &Report, t: &Tokens) -> AnyElement {
             lines
                 .into_iter()
                 .enumerate()
-                .map(|(at, line)| kit::note((REPORT_ID, at), line, tone, t)),
+                .map(|(at, line)| kit::note((REPORT_ID, at), line, tone, tokens)),
         )
         .into_any_element()
 }
@@ -1701,7 +1731,6 @@ fn report_lines(report: &Report, t: &Tokens) -> AnyElement {
     clippy::too_many_arguments,
     reason = "a panel is its parts; two callers"
 )]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn panel(
     id: &'static str,
     title: &str,
@@ -1709,17 +1738,17 @@ fn panel(
     choices: Vec<AnyElement>,
     buttons: gpui_kit::Div,
     report: Option<AnyElement>,
-    t: &Tokens,
+    tokens: &Tokens,
 ) -> AnyElement {
     v_flex()
         .id(id)
         .test_support()
-        .gap(px(space::M))
-        .p(px(space::L))
+        .gap(px(space::MEDIUM))
+        .p(px(space::LARGE))
         .rounded(px(10.))
         .border_1()
-        .border_color(t.line)
-        .bg(t.surface)
+        .border_color(tokens.line)
+        .bg(tokens.surface)
         .child(div().strong().child(title.to_string()))
         .child(field)
         .child(v_flex().gap(px(2.)).children(choices))

@@ -20,14 +20,13 @@ pub(super) struct Harness {
 pub(super) struct TempDir(pub(super) PathBuf);
 
 impl TempDir {
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn new() -> Self {
         use std::sync::atomic::{AtomicU64, Ordering};
         // The clock alone is not unique: macOS reports microseconds, so
         // two tests starting together would share (and delete) one dir.
         static SEQ: AtomicU64 = AtomicU64::new(0);
-        let mut p = std::env::temp_dir();
-        p.push(format!(
+        let mut path = std::env::temp_dir();
+        path.push(format!(
             "lulu-acp-proto-{}-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
@@ -36,8 +35,8 @@ impl TempDir {
                 .as_nanos(),
             SEQ.fetch_add(1, Ordering::Relaxed)
         ));
-        std::fs::create_dir_all(&p).unwrap();
-        Self(p)
+        std::fs::create_dir_all(&path).unwrap();
+        Self(path)
     }
 }
 
@@ -145,8 +144,10 @@ pub(super) async fn run_registered<R: Send + 'static>(
                 on_receive_request!(),
             )
             .on_receive_request(
-                async move |req: RequestPermissionRequest, responder, _cx: ConnectionTo<Agent>| {
-                    answer_permission(&requests_sink, decision, req, responder).await
+                async move |request: RequestPermissionRequest,
+                            responder,
+                            _cx: ConnectionTo<Agent>| {
+                    answer_permission(&requests_sink, decision, request, responder).await
                 },
                 on_receive_request!(),
             )
@@ -223,10 +224,14 @@ pub(super) async fn initialize_and_open(cx: &ConnectionTo<Agent>, cwd: &Path) ->
     Ok(session.session_id)
 }
 
-/// Send `text` as a prompt in thread `sid` and wait for its answer.
-pub(super) async fn prompt(cx: &ConnectionTo<Agent>, sid: &SessionId, text: &str) -> Result<()> {
+/// Send `text` as a prompt in thread `session_id` and wait for its answer.
+pub(super) async fn prompt(
+    cx: &ConnectionTo<Agent>,
+    session_id: &SessionId,
+    text: &str,
+) -> Result<()> {
     cx.send_request(PromptRequest::new(
-        sid.clone(),
+        session_id.clone(),
         vec![ContentBlock::Text(TextContent::new(text.to_string()))],
     ))
     .block_task()
@@ -235,14 +240,13 @@ pub(super) async fn prompt(cx: &ConnectionTo<Agent>, sid: &SessionId, text: &str
 }
 
 /// Save a one-message transcript in `harness`'s store; returns its id.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) async fn saved_session(harness: &Harness) -> Result<String> {
     let cwd = harness.dir.0.clone();
     let id = harness
         .store
         .reserve_session_id(&cwd)
         .await
-        .map_err(|e| util::internal_error(e.to_string()))?;
+        .map_err(|error| util::internal_error(error.to_string()))?;
     harness
         .store
         .save_transcript(
@@ -252,7 +256,7 @@ pub(super) async fn saved_session(harness: &Harness) -> Result<String> {
             &cwd.to_string_lossy(),
         )
         .await
-        .map_err(|e| util::internal_error(e.to_string()))?;
+        .map_err(|error| util::internal_error(error.to_string()))?;
     Ok(id)
 }
 
@@ -271,7 +275,7 @@ pub(super) fn write_project_plugin(workspace: &Path, name: &str) -> PathBuf {
 }
 
 /// The `OpenAI` protocol's levels, declared by the test providers: lulu offers
-/// and sends an effort only for levels it can back (#356).
+/// and sends an effort only for levels it can back.
 pub(super) fn openai_levels() -> Vec<String> {
     agent::providers::effort_level_names(agent::BackendProtocol::OpenAi)
         .into_iter()

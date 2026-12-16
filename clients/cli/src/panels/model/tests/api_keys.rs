@@ -13,7 +13,7 @@ async fn a_key_typed_in_the_sheet_goes_to_the_keyring_and_not_the_file() {
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_nanos())
+            .map_or(0, |since_epoch| since_epoch.as_nanos())
     ));
     let writer = ConfigWriter::new(path.clone());
     let mut offline = in_use("anthropic:claude-test");
@@ -94,7 +94,7 @@ async fn a_key_the_keyring_refuses_is_reported_and_saved_nowhere() {
     assert_eq!(global.resolved_key_names().count(), 0);
     assert!(!global.providers[&ProviderName::anthropic()].has_keyring_secret);
     assert!(
-        matches!(sheet.sub, Some(Sub::Provider(..))),
+        matches!(sheet.sub, Some(ModelSubScreen::Provider(..))),
         "the sheet stays open"
     );
 }
@@ -169,7 +169,7 @@ fn the_note_for_a_custom_provider_says_it_has_no_key_source() {
 /// The words of the list for `provider` when the fetch does not start.
 fn not_asked(provider: &ProviderName, cfg: &Config) -> String {
     let state = Arc::new(Mutex::new(ModelListState::Loading));
-    assert!(spawn_models_fetch(Arc::clone(&state), provider, cfg, Frontend::Tui).is_none());
+    assert!(spawn_models_fetch(Arc::clone(&state), provider, cfg, ActionWords::Tui).is_none());
     let words = match &*state.lock().unwrap() {
         ModelListState::Error(problem) => problem.summary.clone(),
         other => panic!("not an error: {other:?}"),
@@ -198,7 +198,7 @@ fn withheld_openai() -> Config {
 }
 
 /// The Model tab used to say `No API key: ctrl+e to add one.` for a key lulu
-/// would not use (#310): it names why.
+/// would not use: it names why.
 #[test]
 fn a_key_a_project_took_away_is_named_not_called_missing() {
     let cfg = withheld_openai();

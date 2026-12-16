@@ -84,11 +84,11 @@ fn enter_toggles_in_place_and_space_is_filter_text() {
         SheetEvent::Toggle("enabled".to_string())
     );
     assert_eq!(focus(&sheet), "enabled", "the focus stays on the toggle");
-    assert_eq!(sheet.step, Step::List);
+    assert_eq!(sheet.step, SheetActivity::List);
     assert_eq!(sheet.filter(), Some("en"));
     let space = KeyEvent::from(KeyCode::Char(' '));
     assert_eq!(sheet.keymap().resolve(space), None, "space on a toggle");
-    assert_eq!(sheet.handle_key(space), SheetEvent::None);
+    assert_eq!(sheet.apply_key(space), SheetEvent::None);
     assert_eq!(sheet.filter(), Some("en "));
     // The filter is matched trimmed: a space between words narrows, one at
     // the end does not yet.
@@ -103,7 +103,7 @@ fn a_sheet_without_a_filter_ignores_letters_and_space() {
     for ch in ['h', ' '] {
         let event = KeyEvent::from(KeyCode::Char(ch));
         assert!(!sheet.keymap().is_typing(event), "{ch:?}");
-        assert_eq!(sheet.handle_key(event), SheetEvent::None, "{ch:?}");
+        assert_eq!(sheet.apply_key(event), SheetEvent::None, "{ch:?}");
     }
     assert_eq!(labels(&sheet).len(), 9);
 }
@@ -221,9 +221,9 @@ fn the_field_editor_edits_clears_cancels_and_saves() {
     assert_eq!(press(&mut sheet, KeyCode::Enter), SheetEvent::None);
     assert_eq!(
         sheet.step,
-        Step::Editing {
+        SheetActivity::Editing {
             row: "timeout".into(),
-            field: Field::new("45"),
+            field: TextField::new("45"),
             revealed: false
         }
     );
@@ -241,7 +241,7 @@ fn the_field_editor_edits_clears_cancels_and_saves() {
     type_text(&mut sheet, "0 s");
     press(&mut sheet, KeyCode::Backspace);
     press(&mut sheet, KeyCode::Backspace);
-    assert!(matches!(&sheet.step, Step::Editing { field, .. } if field == "450"));
+    assert!(matches!(&sheet.step, SheetActivity::Editing { field, .. } if field == "450"));
     assert_eq!(
         press(&mut sheet, KeyCode::Up),
         SheetEvent::None,
@@ -251,12 +251,12 @@ fn the_field_editor_edits_clears_cancels_and_saves() {
 
     // esc cancels: no event, the stored value is untouched.
     assert_eq!(press(&mut sheet, KeyCode::Esc), SheetEvent::None);
-    assert_eq!(sheet.step, Step::List);
+    assert_eq!(sheet.step, SheetActivity::List);
     assert_eq!(focus(&sheet), "timeout");
 
     press(&mut sheet, KeyCode::Enter);
     ctrl(&mut sheet, 'u');
-    assert!(matches!(&sheet.step, Step::Editing { field, .. } if field.is_empty()));
+    assert!(matches!(&sheet.step, SheetActivity::Editing { field, .. } if field.is_empty()));
     sheet.paste("30\nsec");
     type_text(&mut sheet, "s");
     assert_eq!(
@@ -266,11 +266,11 @@ fn the_field_editor_edits_clears_cancels_and_saves() {
             value: "30secs".into()
         }
     );
-    assert_eq!(sheet.step, Step::List);
+    assert_eq!(sheet.step, SheetActivity::List);
     assert_eq!(focus(&sheet), "token", "enter moves to the next row");
 
     // An unset value starts empty; the filter is left alone meanwhile.
     press(&mut sheet, KeyCode::Enter);
-    assert!(matches!(&sheet.step, Step::Editing { field, .. } if field.is_empty()));
+    assert!(matches!(&sheet.step, SheetActivity::Editing { field, .. } if field.is_empty()));
     assert_eq!(sheet.filter(), Some(""));
 }

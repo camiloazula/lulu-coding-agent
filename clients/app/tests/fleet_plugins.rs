@@ -19,8 +19,6 @@
     clippy::print_stdout,
     reason = "a test: a failed step fails it loudly; as the plugin's server it answers on stdout"
 )]
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use std::io::{BufRead, Write};
 use std::path::Path;
 use std::sync::Arc;
@@ -175,7 +173,7 @@ fn proxy_in(argv: &str) -> String {
         .unwrap_or_else(|| panic!("no proxy in {argv}"))
         + after.len()..];
     rest.chars()
-        .take_while(|c| c.is_ascii_digit() || *c == '.' || *c == ':')
+        .take_while(|ch| ch.is_ascii_digit() || *ch == '.' || *ch == ':')
         .collect()
 }
 
@@ -257,7 +255,7 @@ fn rebuilding_one_session_leaves_the_others_plugin_server_and_proxy_alone() {
     ));
     let fleet = Fleet::new(
         Arc::new(capability_memory::MemoryCapability::in_storage(&storage)),
-        capability_mcp::register(),
+        capability_mcp::McpCapability::shared(),
         saver,
         storage,
         &folder,

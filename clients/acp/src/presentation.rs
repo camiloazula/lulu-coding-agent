@@ -23,12 +23,12 @@ impl AcpState {
         let rows = listed
             .into_iter()
             .map(|status| {
-                let cap = status.capability();
+                let capability = status.capability();
                 vec![
-                    cap.display_name().to_string(),
-                    cap.group().as_str().to_string(),
+                    capability.display_name().to_string(),
+                    capability.group().as_str().to_string(),
                     capability_state_label(status).to_string(),
-                    cap.description().to_string(),
+                    capability.description().to_string(),
                 ]
             })
             .collect::<Vec<_>>();

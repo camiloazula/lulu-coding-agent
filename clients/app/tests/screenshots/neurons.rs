@@ -29,11 +29,11 @@ fn window(
     let handle = cx
         .open_window(size(px(1440.), px(900.)), |window, cx| {
             let workspace = cx.new(|cx| {
-                let mut ws = SessionView::new(None, None, facts, folder, window, cx);
+                let mut session_view = SessionView::new(None, None, facts, folder, window, cx);
                 if still {
-                    ws.hold_clock_still();
+                    session_view.hold_clock_still();
                 }
-                ws
+                session_view
             });
             let shell = Shell::over(workspace.clone(), window, cx);
             if still {
@@ -43,8 +43,8 @@ fn window(
             cx.new(|cx| Root::new(shell, window, cx))
         })
         .unwrap();
-    let (ws, shell) = made.unwrap();
-    (handle, ws, shell)
+    let (session_view, shell) = made.unwrap();
+    (handle, session_view, shell)
 }
 
 fn render(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>) {
@@ -61,7 +61,7 @@ fn render(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>) {
 /// the resting cells drawn and built.
 fn counts(
     cx: &mut HeadlessAppContext,
-    ws: &Entity<SessionView>,
+    session_view: &Entity<SessionView>,
     shell: &Entity<Shell>,
 ) -> [u64; 5] {
     cx.update(|cx| {
@@ -70,7 +70,7 @@ fn counts(
         [
             neurons.renders(),
             shell.read(cx).renders(),
-            ws.read(cx).renders(),
+            session_view.read(cx).renders(),
             resting.renders(),
             resting.builds(),
         ]
@@ -116,16 +116,16 @@ fn lit(cx: &mut HeadlessAppContext, shell: &Entity<Shell>) -> usize {
 /// at a time, drawing itself and the shell and never the session; behind
 /// another window it stands still and asks for nothing.
 pub(crate) fn the_neurons_move_alone(mut cx: HeadlessAppContext) {
-    let (handle, ws, shell) = window(&mut cx, false);
+    let (handle, session_view, shell) = window(&mut cx, false);
     cx.update(|cx| shell.update(cx, |shell, cx| shell.set_active(true, cx)));
     render(&mut cx, handle);
     assert!(
         moving(&mut cx, &shell),
         "empty, in front, on a moving clock"
     );
-    let before = counts(&mut cx, &ws, &shell);
+    let before = counts(&mut cx, &session_view, &shell);
     let worst = run(&mut cx, handle, 30);
-    let after = counts(&mut cx, &ws, &shell);
+    let after = counts(&mut cx, &session_view, &shell);
     let [neurons, shell_drawn, session, resting, builds] =
         [0, 1, 2, 3, 4].map(|at| after[at] - before[at]);
     eprintln!(
@@ -200,20 +200,22 @@ pub(crate) fn the_neurons_move_alone(mut cx: HeadlessAppContext) {
     cx.update(|cx| shell.update(cx, |shell, cx| shell.set_active(false, cx)));
     render(&mut cx, handle);
     assert!(!moving(&mut cx, &shell), "behind another window");
-    let before = counts(&mut cx, &ws, &shell);
+    let before = counts(&mut cx, &session_view, &shell);
     run(&mut cx, handle, 10);
-    let after = counts(&mut cx, &ws, &shell);
+    let after = counts(&mut cx, &session_view, &shell);
     assert_eq!(before[0], after[0], "the field is not drawn again");
 }
 
 /// The field lies under the session only while it is empty: the first message
 /// takes it away, and its frames stop.
 pub(crate) fn the_neurons_go_with_the_first_message(mut cx: HeadlessAppContext) {
-    let (handle, ws, shell) = window(&mut cx, false);
+    let (handle, session_view, shell) = window(&mut cx, false);
     cx.update(|cx| shell.update(cx, |shell, cx| shell.set_active(true, cx)));
     render(&mut cx, handle);
     assert!(moving(&mut cx, &shell));
-    cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn("hello", cx)));
+    cx.update(|cx| {
+        session_view.update(cx, |session_view, cx| session_view.begin_turn("hello", cx));
+    });
     render(&mut cx, handle);
     run(&mut cx, handle, 2);
     assert!(

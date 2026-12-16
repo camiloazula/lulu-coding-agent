@@ -130,7 +130,7 @@ fn each_mode_has_its_glyph_and_token() {
     use agent::config::DiffPalette;
     use capability_permission::Mode;
 
-    use crate::theme::{with_theme, Depth, Mode as Background, Theme};
+    use crate::theme::{with_theme, Background, Depth, Theme};
     let table = [
         (Mode::Manual, Glyph::ModeManual, "‖", Token::ModeManual),
         (Mode::Auto, Glyph::ModeAuto, "ϟ", Token::ModeAuto),

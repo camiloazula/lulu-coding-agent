@@ -1,6 +1,5 @@
 //! The terminal's colours: sixteen per look, contrast, the 256 table, truecolor, rows.
 
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use agent::config::ThemePreset;
 
 use super::*;
@@ -14,22 +13,23 @@ fn every_set() -> impl Iterator<Item = (ThemePreset, Tokens)> {
     })
 }
 
-fn name(preset: ThemePreset, t: &Tokens) -> String {
-    format!("{preset:?} {}", if t.dark { "dark" } else { "light" })
+fn name(preset: ThemePreset, tokens: &Tokens) -> String {
+    format!("{preset:?} {}", if tokens.dark { "dark" } else { "light" })
 }
 
 /// How far apart two colours are, as the distance of their red, green and
 /// blue (each 0 to 1).
-fn apart(a: Colour, b: Colour) -> f32 {
-    let (a, b) = (a.to_rgb(), b.to_rgb());
-    ((a.r - b.r).powi(2) + (a.g - b.g).powi(2) + (a.b - b.b).powi(2)).sqrt()
+fn apart(first: Colour, second: Colour) -> f32 {
+    let (first, second) = (first.to_rgb(), second.to_rgb());
+    ((first.r - second.r).powi(2) + (first.g - second.g).powi(2) + (first.b - second.b).powi(2))
+        .sqrt()
 }
 
 #[test]
 fn every_preset_in_both_modes_has_sixteen_colours_that_differ() {
-    for (preset, t) in every_set() {
-        let ansi = Ansi::of(&t);
-        let at = name(preset, &t);
+    for (preset, tokens) in every_set() {
+        let ansi = Ansi::of(&tokens);
+        let at = name(preset, &tokens);
         for first in 0..16 {
             for second in first + 1..16 {
                 let gap = apart(ansi.base(first), ansi.base(second));
@@ -44,9 +44,9 @@ fn every_preset_in_both_modes_has_sixteen_colours_that_differ() {
 
 #[test]
 fn the_text_reads_on_the_ground_and_the_cursor_is_seen() {
-    for (preset, t) in every_set() {
-        let ansi = Ansi::of(&t);
-        let at = name(preset, &t);
+    for (preset, tokens) in every_set() {
+        let ansi = Ansi::of(&tokens);
+        let at = name(preset, &tokens);
         assert_ne!(ansi.foreground, ansi.background, "{at}");
         assert!(contrast(ansi.foreground, ansi.background) >= READS, "{at}");
         assert!(contrast(ansi.cursor, ansi.background) >= 3., "{at}");
@@ -61,9 +61,9 @@ fn the_text_reads_on_the_ground_and_the_cursor_is_seen() {
 
 #[test]
 fn the_six_hues_read_on_the_ground_and_a_bright_one_reads_more() {
-    for (preset, t) in every_set() {
-        let ansi = Ansi::of(&t);
-        let at = name(preset, &t);
+    for (preset, tokens) in every_set() {
+        let ansi = Ansi::of(&tokens);
+        let at = name(preset, &tokens);
         for hue in 1..=6 {
             let (plain, bright) = (ansi.base(hue), ansi.base(hue + 8));
             assert!(
@@ -80,9 +80,9 @@ fn the_six_hues_read_on_the_ground_and_a_bright_one_reads_more() {
 
 #[test]
 fn black_white_and_their_bright_twins_read_as_text_and_keep_their_order() {
-    for (preset, t) in every_set() {
-        let ansi = Ansi::of(&t);
-        let at = name(preset, &t);
+    for (preset, tokens) in every_set() {
+        let ansi = Ansi::of(&tokens);
+        let at = name(preset, &tokens);
         // Black, bright black, white and bright white: 0, 8, 7, 15.
         for n in [0, 8, 7, 15] {
             let seen = contrast(ansi.base(n), ansi.background);
@@ -91,7 +91,7 @@ fn black_white_and_their_bright_twins_read_as_text_and_keep_their_order() {
         // Still the dark end and the light end: black, bright black,
         // white, bright white go from dark to light.
         let lightness = [0, 8, 7, 15].map(|n| ansi.base(n).to_rgb());
-        let sum = |c: gpui_kit::Rgba| c.r + c.g + c.b;
+        let sum = |colour: gpui_kit::Rgba| colour.r + colour.g + colour.b;
         for pair in lightness.windows(2) {
             assert!(sum(pair[0]) < sum(pair[1]), "{at}: not dark to light");
         }
@@ -144,7 +144,7 @@ fn a_row_is_a_whole_number_of_pixels_and_grows_with_the_size() {
     let mut last = 0.;
     for px in TextSize::MIN.px()..=TextSize::MAX.px() {
         let size = TextSize::new(px).expect("in range");
-        let metrics = Metrics::at(size);
+        let metrics = TerminalMetrics::at(size);
         assert_eq!(metrics.line.fract(), 0.);
         assert!(metrics.line >= metrics.font, "{px}");
         assert!(metrics.line >= last, "{px}");

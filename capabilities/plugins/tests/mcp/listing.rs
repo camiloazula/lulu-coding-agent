@@ -8,13 +8,13 @@ use super::*;
 /// source, and is never trusted to say a tool is read-only.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_bundled_server_lists_its_tools_under_the_plugins_name() {
-    let fx = Fx::new();
-    let dir = fx.plugin(false, "notes", &good());
-    let _bundle = fx.build(&config());
-    fx.settled();
+    let fixture = Fx::new();
+    let dir = fixture.plugin(false, "notes", &good());
+    let _bundle = fixture.build(&config());
+    fixture.settled();
 
     assert_eq!(
-        fx.tool_names(),
+        fixture.tool_names(),
         [
             "mcp__notes__local__getenv",
             "mcp__notes__local__lookup",
@@ -22,7 +22,7 @@ async fn a_bundled_server_lists_its_tools_under_the_plugins_name() {
             "mcp__notes__local__where"
         ]
     );
-    let statuses = fx.mcp.server_statuses();
+    let statuses = fixture.mcp.server_statuses();
     assert_eq!(statuses.len(), 1, "{statuses:?}");
     assert_eq!(statuses[0].id, "notes/local");
     assert_eq!(statuses[0].source.as_deref(), Some("notes"));
@@ -31,7 +31,7 @@ async fn a_bundled_server_lists_its_tools_under_the_plugins_name() {
 
     // The server says `lookup` is read-only; a plugin's server is not
     // believed, so the call still goes through the permission gate.
-    let lookup = fx
+    let lookup = fixture
         .mcp
         .tools()
         .into_iter()
@@ -40,7 +40,7 @@ async fn a_bundled_server_lists_its_tools_under_the_plugins_name() {
     assert!(!lookup.read_only);
 
     // It started in the plugin's folder, with its data folder made.
-    let said = fx.call("mcp__notes__local__where", json!({})).await;
+    let said = fixture.call("mcp__notes__local__where", json!({})).await;
     let root = dir.canonicalize().unwrap();
     assert!(said.contains(&root.display().to_string()), "{said}");
     // Its environment is lulu's safe few plus the plugin's folders: none of
@@ -51,12 +51,12 @@ async fn a_bundled_server_lists_its_tools_under_the_plugins_name() {
     assert!(said.contains("[PLUGIN_ROOT]"), "{said}");
     assert!(said.contains("[PLUGIN_DATA]"), "{said}");
     assert!(!said.contains("[CARGO_MANIFEST_DIR]"), "{said}");
-    let data = fx.data_dir("notes");
+    let data = fixture.data_dir("notes");
     assert!(data.is_dir());
     assert!(pid_in(&data) > 0, "the server wrote into its data folder");
 
     // `${PLUGIN_DATA}` in `args` is that existing, writable folder.
-    let servers = capabilities_core::PluginMcpServers::mcp_servers(&*fx.plugins, &config());
+    let servers = capabilities_core::PluginMcpServers::mcp_servers(&*fixture.plugins, &config());
     let capabilities_core::PluginMcpTransport::Stdio { args, .. } = &servers[0].transport else {
         panic!("stdio");
     };
@@ -64,15 +64,16 @@ async fn a_bundled_server_lists_its_tools_under_the_plugins_name() {
     std::fs::write(Path::new(&args[1]).join("probe"), "x").unwrap();
 
     // `/status` and the `mcp_list_servers` tool name the plugin.
-    let rows = fx.mcp.status_rows(&CapabilityContext::detached());
+    let rows = fixture.mcp.status_rows(&CapabilityContext::detached());
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].field, "mcp notes/local");
     assert_eq!(rows[0].value, "plugin notes · stdio · ok");
-    let listed = fx.call("mcp_list_servers", json!({})).await;
+    let listed = fixture.call("mcp_list_servers", json!({})).await;
     let listed: Value = serde_json::from_str(&listed).unwrap();
     assert_eq!(listed["data"]["servers"][0]["source"], "notes", "{listed}");
 
-    fx.mcp
+    fixture
+        .mcp
         .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
         .await;
 }
@@ -84,18 +85,18 @@ async fn a_bundled_server_lists_its_tools_under_the_plugins_name() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 async fn a_main_server_goes_by_its_plugins_name_and_a_second_by_both() {
-    let fx = Fx::new();
+    let fixture = Fx::new();
     let server =
         json!({"type": "stdio", "command": "./bin/server", "args": ["serve", "${PLUGIN_DATA}"]});
-    fx.plugin(
+    fixture.plugin(
         false,
         "notes",
         &json!({"notes": server.clone(), "local": server}),
     );
-    let _bundle = fx.build(&config());
-    fx.settled();
+    let _bundle = fixture.build(&config());
+    fixture.settled();
 
-    let names = fx.tool_names();
+    let names = fixture.tool_names();
     for tool in ["getenv", "lookup", "search_fixture", "where"] {
         assert!(names.contains(&format!("mcp__notes__{tool}")), "{names:?}");
         assert!(
@@ -105,7 +106,7 @@ async fn a_main_server_goes_by_its_plugins_name_and_a_second_by_both() {
     }
 
     let listed: Value =
-        serde_json::from_str(&fx.call("mcp_list_servers", json!({})).await).unwrap();
+        serde_json::from_str(&fixture.call("mcp_list_servers", json!({})).await).unwrap();
     let mut shown: Vec<&str> = listed["data"]["servers"]
         .as_array()
         .unwrap()
@@ -117,7 +118,7 @@ async fn a_main_server_goes_by_its_plugins_name_and_a_second_by_both() {
 
     // A person reads the same names: the statuses carry the name beside the
     // id they are keyed by, and `/status` rows say the name.
-    let statuses: Vec<(String, String)> = fx
+    let statuses: Vec<(String, String)> = fixture
         .mcp
         .server_statuses()
         .into_iter()
@@ -130,7 +131,7 @@ async fn a_main_server_goes_by_its_plugins_name_and_a_second_by_both() {
             ("notes/notes".to_owned(), "notes".to_owned()),
         ]
     );
-    let rows: Vec<String> = fx
+    let rows: Vec<String> = fixture
         .mcp
         .status_rows(&CapabilityContext::detached())
         .into_iter()
@@ -141,9 +142,12 @@ async fn a_main_server_goes_by_its_plugins_name_and_a_second_by_both() {
     // The short name and the full id reach the same server, and the answer
     // says the name.
     for given in ["notes", "notes/notes"] {
-        let tools: Value =
-            serde_json::from_str(&fx.call("mcp_list_tools", json!({"server": given})).await)
-                .unwrap();
+        let tools: Value = serde_json::from_str(
+            &fixture
+                .call("mcp_list_tools", json!({"server": given}))
+                .await,
+        )
+        .unwrap();
         let listing = tools["data"]["servers"].as_object().unwrap();
         assert_eq!(
             listing.keys().collect::<Vec<_>>(),
@@ -158,17 +162,19 @@ async fn a_main_server_goes_by_its_plugins_name_and_a_second_by_both() {
             "{tools}"
         );
         let called: Value = serde_json::from_str(
-            &fx.call(
-                "mcp_call_tool",
-                json!({"server": given, "tool": "where", "arguments": {}}),
-            )
-            .await,
+            &fixture
+                .call(
+                    "mcp_call_tool",
+                    json!({"server": given, "tool": "where", "arguments": {}}),
+                )
+                .await,
         )
         .unwrap();
         assert_eq!(called["data"]["server"], "notes", "{given}: {called}");
     }
     let second: Value = serde_json::from_str(
-        &fx.call("mcp_list_tools", json!({"server": "notes/local"}))
+        &fixture
+            .call("mcp_list_tools", json!({"server": "notes/local"}))
             .await,
     )
     .unwrap();
@@ -178,7 +184,7 @@ async fn a_main_server_goes_by_its_plugins_name_and_a_second_by_both() {
     );
 
     // A wrong guess is told the name to pass.
-    let error = fx
+    let error = fixture
         .try_call("mcp_call_tool", json!({"server": "local", "tool": "where"}))
         .await
         .unwrap_err();
@@ -188,7 +194,7 @@ async fn a_main_server_goes_by_its_plugins_name_and_a_second_by_both() {
     );
 
     // A pasted tool name points at the server it belongs to.
-    let error = fx
+    let error = fixture
         .try_call(
             "mcp_call_tool",
             json!({"server": "mcp__notes__local__where", "tool": "where"}),
@@ -204,7 +210,7 @@ async fn a_main_server_goes_by_its_plugins_name_and_a_second_by_both() {
     for given in ["notes", "notes/notes"] {
         for tool in ["mcp_list_resources", "mcp_list_prompts"] {
             let listed: Value =
-                serde_json::from_str(&fx.call(tool, json!({"server": given})).await).unwrap();
+                serde_json::from_str(&fixture.call(tool, json!({"server": given})).await).unwrap();
             let keys: Vec<&String> = listed["data"]["servers"]
                 .as_object()
                 .unwrap()
@@ -213,26 +219,29 @@ async fn a_main_server_goes_by_its_plugins_name_and_a_second_by_both() {
             assert_eq!(keys, ["notes"], "{tool} {given}: {listed}");
         }
         let read: Value = serde_json::from_str(
-            &fx.call(
-                "mcp_read_resource",
-                json!({"server": given, "uri": "note://one"}),
-            )
-            .await,
+            &fixture
+                .call(
+                    "mcp_read_resource",
+                    json!({"server": given, "uri": "note://one"}),
+                )
+                .await,
         )
         .unwrap();
         assert_eq!(read["data"]["server"], "notes", "{given}: {read}");
         let prompt: Value = serde_json::from_str(
-            &fx.call(
-                "mcp_get_prompt",
-                json!({"server": given, "prompt": "greet"}),
-            )
-            .await,
+            &fixture
+                .call(
+                    "mcp_get_prompt",
+                    json!({"server": given, "prompt": "greet"}),
+                )
+                .await,
         )
         .unwrap();
         assert_eq!(prompt["data"]["server"], "notes", "{given}: {prompt}");
     }
     let second: Value = serde_json::from_str(
-        &fx.call("mcp_list_prompts", json!({"server": "notes/local"}))
+        &fixture
+            .call("mcp_list_prompts", json!({"server": "notes/local"}))
             .await,
     )
     .unwrap();
@@ -243,7 +252,7 @@ async fn a_main_server_goes_by_its_plugins_name_and_a_second_by_both() {
 
     // A person reads a tool on its server by name; the key never shows.
     let label = |tool: &str| {
-        let tool = fx
+        let tool = fixture
             .mcp
             .tools()
             .into_iter()
@@ -262,7 +271,8 @@ async fn a_main_server_goes_by_its_plugins_name_and_a_second_by_both() {
         label("mcp__notes__local__lookup")
     );
 
-    fx.mcp
+    fixture
+        .mcp
         .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
         .await;
 }

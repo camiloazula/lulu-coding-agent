@@ -1,6 +1,5 @@
 //! Messages: a user message with images, and the ids stamped on a message.
 
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 
 fn img() -> Part {
@@ -12,36 +11,36 @@ fn img() -> Part {
 
 #[test]
 fn user_with_images_no_images_matches_user() {
-    let a = Message::user_with_images("hello", vec![]);
-    let b = Message::user("hello");
-    assert_eq!(a.role, Role::User);
-    assert_eq!(a.parts.len(), 1);
-    assert!(matches!(&a.parts[0], Part::Text { content } if content.as_ref() == "hello"));
-    assert_eq!(a.parts.len(), b.parts.len());
+    let first = Message::user_with_images("hello", vec![]);
+    let second = Message::user("hello");
+    assert_eq!(first.role, Role::User);
+    assert_eq!(first.parts.len(), 1);
+    assert!(matches!(&first.parts[0], Part::Text { content } if content.as_ref() == "hello"));
+    assert_eq!(first.parts.len(), second.parts.len());
 }
 
 #[test]
 fn user_with_images_text_leads_then_images() {
-    let m = Message::user_with_images("describe", vec![img(), img()]);
-    assert_eq!(m.parts.len(), 3);
-    assert!(matches!(&m.parts[0], Part::Text { content } if content.as_ref() == "describe"));
-    assert!(matches!(m.parts[1], Part::Image { .. }));
-    assert!(matches!(m.parts[2], Part::Image { .. }));
+    let message = Message::user_with_images("describe", vec![img(), img()]);
+    assert_eq!(message.parts.len(), 3);
+    assert!(matches!(&message.parts[0], Part::Text { content } if content.as_ref() == "describe"));
+    assert!(matches!(message.parts[1], Part::Image { .. }));
+    assert!(matches!(message.parts[2], Part::Image { .. }));
 }
 
 #[test]
 fn user_with_images_empty_text_is_image_only() {
     // No empty text part (some vision providers reject it) when only images.
-    let m = Message::user_with_images("", vec![img()]);
-    assert_eq!(m.parts.len(), 1);
-    assert!(matches!(m.parts[0], Part::Image { .. }));
+    let message = Message::user_with_images("", vec![img()]);
+    assert_eq!(message.parts.len(), 1);
+    assert!(matches!(message.parts[0], Part::Image { .. }));
 }
 
 #[test]
 fn user_with_images_empty_text_no_images_keeps_text_part() {
-    let m = Message::user_with_images("", vec![]);
-    assert_eq!(m.parts.len(), 1);
-    assert!(matches!(&m.parts[0], Part::Text { content } if content.is_empty()));
+    let message = Message::user_with_images("", vec![]);
+    assert_eq!(message.parts.len(), 1);
+    assert!(matches!(&message.parts[0], Part::Text { content } if content.is_empty()));
 }
 
 #[test]

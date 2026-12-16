@@ -6,7 +6,7 @@ use super::{glyph, FACT_SEPARATOR};
 /// fix it. Each frontend adds the cause and its own way to redo the turn
 /// (the TUI's `enter`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Problem {
+pub enum TurnProblem {
     /// The model stopped before finishing; `again` on the second strike,
     /// when nothing resumes the turn on its own any more.
     Incomplete { again: bool },
@@ -52,7 +52,7 @@ const EXIT_QUIT: Hint = Hint {
     words: "quit",
 };
 
-impl Problem {
+impl TurnProblem {
     /// Every problem, the second strike included.
     pub const ALL: [Self; 6] = [
         Self::Incomplete { again: false },
@@ -100,8 +100,8 @@ impl Problem {
     #[must_use]
     pub const fn title(self) -> &'static str {
         match self {
-            Self::Incomplete { again: false } => crate::runtime::INCOMPLETE_TITLE,
-            Self::Incomplete { again: true } => crate::runtime::INCOMPLETE_TITLE_AGAIN,
+            Self::Incomplete { again: false } => crate::run::INCOMPLETE_TITLE,
+            Self::Incomplete { again: true } => crate::run::INCOMPLETE_TITLE_AGAIN,
             Self::Failed => "The turn failed",
             Self::OutOfMemory => "The server ran out of memory",
             Self::NotRun => "Lulu could not run the turn",

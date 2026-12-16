@@ -160,7 +160,6 @@ pub fn finish_provenance(
 /// Finish provenance while retaining the observation identities used to
 /// synthesize a derived assistant deliverable.
 #[must_use]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn finish_provenance_with_lineage(
     before: FreshnessBasis,
     after: FreshnessBasis,
@@ -184,7 +183,8 @@ pub fn finish_provenance_with_lineage(
     SpillProvenance {
         captured_at_ms: now_ms(),
         content_sha256: sha256(content.as_bytes()),
-        input_sha256: input.and_then(|value| serde_json::to_vec(value).ok().map(|v| sha256(&v))),
+        input_sha256: input
+            .and_then(|value| serde_json::to_vec(value).ok().map(|bytes| sha256(&bytes))),
         basis,
         derived_from,
     }
@@ -451,7 +451,7 @@ fn hash_tree(
 }
 
 fn hash_file(path: &Path, max_bytes: u64) -> std::io::Result<(String, u64)> {
-    let mut file = workspace_fs::open_nofollow(path, true, false, false, false)?;
+    let mut file = workspace_fs::open_read_nofollow(path)?;
     let mut hasher = Sha256::new();
     let mut bytes = 0u64;
     let mut buffer = vec![0u8; 64 * 1024].into_boxed_slice();

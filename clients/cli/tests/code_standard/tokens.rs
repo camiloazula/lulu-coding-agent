@@ -16,7 +16,7 @@ pub(crate) const STANDARD_LINTS: &[&str] = &[
     "wildcard_imports",
 ];
 
-/// The keywords after which a bare rule number (`mod r11;`, `const R12`) is
+/// The keywords after which a bare rule number (`mod r11;`, `const r12`) is
 /// a declaration rather than a local binding such as `let r1`.
 const DECLARING: &[&str] = &[
     "mod", "fn", "const", "static", "struct", "enum", "type", "trait",
@@ -131,7 +131,7 @@ fn ident_name(tree: &TokenTree) -> Option<String> {
     }
 }
 
-/// A rule number: `r11`, `R12` (one or two digits).
+/// A rule number: `r` or `R` and one or two digits (`r11`).
 pub(crate) fn is_rule_number(word: &str) -> bool {
     let mut chars = word.chars();
     matches!(chars.next(), Some('r' | 'R'))
@@ -141,7 +141,7 @@ pub(crate) fn is_rule_number(word: &str) -> bool {
 
 /// A name that carries a rule number as one of its `_` words beside
 /// others (`r11_feedback`, `R11_MAX_SPANS`), or a bare rule number right
-/// after a declaring keyword (`mod r12`, `const R12`). A bare `r1` bound by
+/// after a declaring keyword (`mod r12`, `const r12`). A bare `r1` bound by
 /// `let` is a local name, not a reference to a rule.
 fn rule_numbers(level: &[TokenTree]) -> usize {
     level

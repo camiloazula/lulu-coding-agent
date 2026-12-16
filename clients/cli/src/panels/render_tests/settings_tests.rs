@@ -50,7 +50,7 @@ fn registry() -> Arc<agent::Registry> {
 #[test]
 fn the_settings_mockup_is_the_capabilities_tab() {
     const WIDE: u16 = 120;
-    for mode in [Mode::Dark, Mode::Light] {
+    for mode in [Background::Dark, Background::Light] {
         let theme = Theme::new(mode, Depth::TrueColor, DiffPalette::Standard);
         with_theme(theme, || {
             let cfg = Config::default();
@@ -164,7 +164,7 @@ fn the_settings_mockup_is_the_capabilities_tab() {
 /// then its own title in bold; `esc back`.
 #[test]
 fn the_form_mockup_states_its_trail() {
-    for mode in [Mode::Dark, Mode::Light] {
+    for mode in [Background::Dark, Background::Light] {
         let theme = Theme::new(mode, Depth::TrueColor, DiffPalette::Standard);
         with_theme(theme, || {
             let cfg = Arc::new(model_cfg());
@@ -172,8 +172,8 @@ fn the_form_mockup_states_its_trail() {
                 crate::app::App::new(None, Arc::clone(&cfg), Arc::clone(&cfg), None, Vec::new());
             app.panel = integrations(&cfg, "mcp");
             let enter = KeyEvent::from(KeyCode::Enter);
-            crate::events::keys::handle_key(&mut app, enter);
-            crate::events::keys::handle_key(&mut app, enter);
+            crate::events::key_events::press_key(&mut app, enter);
+            crate::events::key_events::press_key(&mut app, enter);
             let (buffer, rows) = drawn(&app.panel);
             let title = &rows[1];
             assert!(
@@ -207,7 +207,7 @@ fn the_form_mockup_states_its_trail() {
 /// that adds one. Lulu ships no provider of its own. Dark and light alike.
 #[test]
 fn the_web_search_section_says_when_no_plugin_is_installed() {
-    for mode in [Mode::Dark, Mode::Light] {
+    for mode in [Background::Dark, Background::Light] {
         let theme = Theme::new(mode, Depth::TrueColor, DiffPalette::Standard);
         with_theme(theme, || {
             let cfg = Config::default();
@@ -261,7 +261,7 @@ fn a_narrow_title_row_drops_the_trail() {
     let writer = agent::config_writer::ConfigWriter::test_sink();
     let mut shared = Arc::new(cfg.clone());
     let mut global = Arc::new(cfg);
-    panel.handle_key(
+    panel.send_key(
         KeyEvent::from(KeyCode::Enter),
         &mut shared,
         &mut global,
@@ -363,7 +363,7 @@ fn the_cursor_walks_the_security_tab_to_its_keys_with_each_row_on_screen() {
                 rows(&buffer).join("\n")
             );
             walked.push(focused.id.clone());
-            page.sheet_mut().handle_key(KeyEvent::from(KeyCode::Down));
+            page.sheet_mut().apply_key(KeyEvent::from(KeyCode::Down));
             if page.sheet().focused().map(|row| &row.id) == Some(&focused.id) {
                 break;
             }

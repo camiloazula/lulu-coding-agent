@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 /// `xhigh`/`max` are Anthropic-only. Sent verbatim.
 pub(crate) const ANTHROPIC_EFFORTS: &[&str] = &["low", "medium", "high", "xhigh", "max"];
 
-mod stream_decoder;
+mod anthropic_stream;
 
 pub struct AnthropicModel {
     client: reqwest::Client,
@@ -26,7 +26,7 @@ pub struct AnthropicModel {
     /// `max_tokens` wire floor.
     settings: ModelSettings,
     /// The effort levels the person declared for this provider (config's
-    /// `effort_levels`), as for the `OpenAI` backend (#356).
+    /// `effort_levels`), as for the `OpenAI` backend.
     declared_effort_levels: Vec<String>,
 }
 
@@ -92,14 +92,14 @@ impl AnthropicProvider {
 
     /// `GET {base_url}/v1/models` — list available Claude models, preserving
     /// any context-window metadata the endpoint advertises.
-    pub async fn list_model_infos(&self) -> Result<Vec<crate::ModelInfo>, ModelError> {
+    pub async fn list_model_infos(&self) -> Result<Vec<crate::ListedModel>, ModelError> {
         if self.official_cloud && self.api_key.is_none() {
             return Err(ModelError::request("no API key configured for anthropic"));
         }
         let url = format!("{}/v1/models", self.base_url);
         // Route through the shared retry/backoff wrapper so a transient 429 or
         // 5xx on the model-list endpoint is retried rather than surfaced as an
-        // immediate hard failure (M17).
+        // immediate hard failure.
         let raw = crate::http::send_with_retry(|| {
             crate::engine::adapter::authorize(
                 BackendProtocol::Anthropic,
@@ -138,8 +138,8 @@ impl AnthropicModel {
     /// (the chosen reasoning effort) follows its name. Driven from config via
     /// `resolve_model`.
     #[must_use]
-    pub fn with_provider_name(mut self, name: model::ProviderName) -> Self {
-        self.provider_name = Some(name);
+    pub fn with_provider_name(mut self, provider: model::ProviderName) -> Self {
+        self.provider_name = Some(provider);
         self
     }
 
@@ -168,27 +168,26 @@ impl AnthropicModel {
         self
     }
 
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    fn build_messages(&self, msgs: &[Message]) -> (Option<String>, Vec<Value>) {
+    fn build_messages(&self, messages: &[Message]) -> (Option<String>, Vec<Value>) {
         let mut system: Option<String> = None;
         let mut out: Vec<Value> = Vec::new();
 
-        for msg in msgs {
-            match msg.role {
+        for message in messages {
+            match message.role {
                 Role::System => {
-                    let text = msg.text_content();
+                    let text = message.text_content();
                     system = Some(match system {
-                        Some(s) => format!("{s}\n\n{text}"),
+                        Some(earlier) => format!("{earlier}\n\n{text}"),
                         None => text,
                     });
                 }
                 Role::User | Role::Assistant => {
-                    let role_str = if msg.role == Role::User {
+                    let role_str = if message.role == Role::User {
                         "user"
                     } else {
                         "assistant"
                     };
-                    let mut content = self.parts_to_anthropic_content(&msg.parts);
+                    let mut content = self.parts_to_anthropic_content(&message.parts);
                     // A step that was only unsigned thinking (a local engine's
                     // reply cut off mid-reasoning) encodes to nothing, since
                     // the API takes only signed blocks back. It still takes
@@ -196,8 +195,11 @@ impl AnthropicModel {
                     // after it makes two user messages in a row, which chat
                     // templates that demand alternating roles reject.
                     if content.is_empty()
-                        && msg.role == Role::Assistant
-                        && msg.parts.iter().any(|p| matches!(p, Part::Thinking { .. }))
+                        && message.role == Role::Assistant
+                        && message
+                            .parts
+                            .iter()
+                            .any(|part| matches!(part, Part::Thinking { .. }))
                     {
                         content.push(json!({ "type": "text", "text": model::NO_OUTPUT }));
                     }
@@ -255,15 +257,14 @@ impl AnthropicModel {
         out
     }
 
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn build_tools(&self, tools: &[ToolDef]) -> Vec<Value> {
         tools
             .iter()
-            .map(|t| {
+            .map(|tool| {
                 json!({
-                    "name": t.name,
-                    "description": t.description,
-                    "input_schema": model::with_object_properties(t.parameters.clone()),
+                    "name": tool.name,
+                    "description": tool.description,
+                    "input_schema": model::with_object_properties(tool.parameters.clone()),
                 })
             })
             .collect()
@@ -275,16 +276,15 @@ impl AnthropicModel {
 /// `max_tokens` is handled separately by the caller (it's a required wire field
 /// that also interacts with the thinking budget). `seed`/penalties are
 /// OpenAI-only and intentionally omitted.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn apply_anthropic_settings(body: &mut Value, settings: &ModelSettings) {
-    if let Some(t) = settings.temperature {
-        body["temperature"] = json!(t);
+    if let Some(temperature) = settings.temperature {
+        body["temperature"] = json!(temperature);
     }
-    if let Some(p) = settings.top_p {
-        body["top_p"] = json!(p);
+    if let Some(top_p) = settings.top_p {
+        body["top_p"] = json!(top_p);
     }
-    if let Some(k) = settings.top_k {
-        body["top_k"] = json!(k);
+    if let Some(top_k) = settings.top_k {
+        body["top_k"] = json!(top_k);
     }
     if let Some(stop) = &settings.stop_sequences {
         if !stop.is_empty() {
@@ -340,7 +340,7 @@ fn has_prompt_usage(usage: &Usage) -> bool {
     usage.input_tokens > 0 || usage.cache_read_tokens > 0 || usage.cache_creation_tokens > 0
 }
 
-mod model_impl;
+mod anthropic_model;
 #[cfg(test)]
 mod stream_tests;
 #[cfg(test)]

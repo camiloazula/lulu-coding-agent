@@ -195,23 +195,22 @@ impl Logo {
 
 /// The glyph and style of the cell whose top half is the pixel `top` and
 /// bottom half `bottom` (`#`, `a`, `b`, or anything else for empty).
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn half_block(top: char, bottom: char) -> (&'static str, Style) {
-    let t = theme();
+    let theme = theme();
     let colour = |pixel| match pixel {
-        '#' => Some(t.accent),
-        'a' => Some(t.axon_mid),
-        'b' => Some(t.axon_far),
+        '#' => Some(theme.accent),
+        'a' => Some(theme.axon_mid),
+        'b' => Some(theme.axon_far),
         _ => None,
     };
     // Under `NO_COLOR` every token is the terminal's own colour: `text`.
-    let ink = |colour| if t.paints() { colour } else { t.text };
+    let ink = |colour| if theme.paints() { colour } else { theme.text };
     match (colour(top), colour(bottom)) {
         (None, None) => (" ", Style::default()),
         (Some(colour), None) => ("▀", Style::default().fg(ink(colour))),
         (None, Some(colour)) => ("▄", Style::default().fg(ink(colour))),
         // No background shows: a whole block, of one kind or two.
-        (Some(_), Some(_)) if !t.paints() => ("█", Style::default().fg(t.text)),
+        (Some(_), Some(_)) if !theme.paints() => ("█", Style::default().fg(theme.text)),
         // A solid cell is its background, which fills the whole cell.
         (Some(colour), Some(_)) if top == bottom => (" ", Style::default().bg(colour)),
         // Two kinds: the top's token over the bottom's.
@@ -338,14 +337,15 @@ impl Welcome {
 
     /// `lulu` in accent bold and the version, then what it is: the tagline
     /// only when the whole row fits in `room` columns, never cut.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn identity(&self, room: usize) -> Vec<Span<'static>> {
-        let t = theme();
-        let hint = Style::default().fg(t.hint);
+        let theme = theme();
+        let hint = Style::default().fg(theme.hint);
         let mut spans = vec![
             Span::styled(
                 "lulu",
-                Style::default().fg(t.accent).add_modifier(Modifier::BOLD),
+                Style::default()
+                    .fg(theme.accent)
+                    .add_modifier(Modifier::BOLD),
             ),
             Span::styled(format!("  {}", self.version), hint),
         ];
@@ -363,9 +363,8 @@ impl Welcome {
 
     /// The workspace in `room` columns: the path gives up its leading
     /// folders first. A defined project's name leads it.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn folder(&self, room: usize) -> Vec<Span<'static>> {
-        let t = theme();
+        let theme = theme();
         // A defined project's name leads, in `text`: `lulu · ~/Development/…`.
         // It takes at most half the row (cut with `…`), so a long name still
         // leaves the path its room.
@@ -376,9 +375,9 @@ impl Welcome {
                 [
                     Span::styled(
                         crate::ui_text::truncate_to_width(name, room / 2),
-                        Style::default().fg(t.text),
+                        Style::default().fg(theme.text),
                     ),
-                    Span::styled(FACT_SEPARATOR, Style::default().fg(t.hint)),
+                    Span::styled(FACT_SEPARATOR, Style::default().fg(theme.hint)),
                 ]
             })
             .collect();
@@ -391,7 +390,7 @@ impl Welcome {
             .into_iter()
             .chain(std::iter::once(Span::styled(
                 path,
-                Style::default().fg(t.muted),
+                Style::default().fg(theme.muted),
             )))
             .collect()
     }
@@ -413,10 +412,12 @@ impl Welcome {
     /// The branch (`text`), the languages and the guide file or files (`hint`),
     /// joined by `  ·  `; a part there is none of is left out with its
     /// separator, and with none the row is empty.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn facts(&self) -> Vec<Span<'static>> {
-        let t = theme();
-        let (text, hint) = (Style::default().fg(t.text), Style::default().fg(t.hint));
+        let theme = theme();
+        let (text, hint) = (
+            Style::default().fg(theme.text),
+            Style::default().fg(theme.hint),
+        );
         let parts = [
             self.branch.clone().map(|branch| (branch, text)),
             (!self.languages.is_empty()).then(|| (self.languages.join(", "), hint)),

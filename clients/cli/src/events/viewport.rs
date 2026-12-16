@@ -6,7 +6,7 @@ use ratatui::{
 };
 
 use crate::app::App;
-use crate::runtime::terminal::Terminal;
+use crate::runtime::terminal::InlineTerminal;
 use crate::tui;
 
 /// Sample the terminal's current size, record it on the reflow
@@ -16,7 +16,7 @@ use crate::tui;
 /// into a single rebuild at the final size — `ReflowState::schedule`
 /// always pushes the deadline forward to "now + debounce".
 pub(super) fn schedule_reflow_if_needed(
-    terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
+    terminal: &mut InlineTerminal<CrosstermBackend<io::Stdout>>,
     app: &mut App,
 ) -> io::Result<()> {
     let size = terminal.size()?;
@@ -61,23 +61,22 @@ pub(super) fn schedule_reflow_if_needed(
 /// viewport changes go through `set_viewport_area`, which invalidates
 /// the previous buffer on every actual rect change so leftover chrome
 /// rules from a prior position can't survive as ghosts.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(super) fn resize_viewport<B>(terminal: &mut Terminal<B>, app: &mut App) -> io::Result<()>
+pub(super) fn resize_viewport<B>(terminal: &mut InlineTerminal<B>, app: &mut App) -> io::Result<()>
 where
     B: Backend<Error = io::Error> + Write,
 {
     let prev_screen = terminal.last_known_screen_size();
     let screen = terminal.size()?;
     let screen_changed = screen != prev_screen;
-    let h = viewport_height(app, screen);
+    let height = viewport_height(app, screen);
     let current = terminal.viewport_area();
     let top = current.y;
-    let y = if top.saturating_add(h) <= screen.height {
+    let y = if top.saturating_add(height) <= screen.height {
         top
     } else {
-        screen.height.saturating_sub(h)
+        screen.height.saturating_sub(height)
     };
-    let area = Rect::new(0, y, screen.width, h);
+    let area = Rect::new(0, y, screen.width, height);
     if screen_changed {
         terminal.reanchor_for_resize(area)?;
     } else {
@@ -120,13 +119,13 @@ pub(crate) fn desired_chrome_height(app: &mut App, width: u16) -> u16 {
     // same struct to lay out chunks inside the viewport we size here. The
     // composer's height depends on how many visual rows it soft-wraps to at
     // this width, so the viewport grows/shrinks in lock-step with the input.
-    let active_rows =
-        u16::try_from(tui::active::active_lines(app, width as usize).len()).unwrap_or(u16::MAX);
+    let active_rows = u16::try_from(tui::active_rows::active_lines(app, width as usize).len())
+        .unwrap_or(u16::MAX);
     tui::compute_chrome(
         app,
-        tui::input::visual_row_count(app, width),
+        tui::input_box::visual_row_count(app, width),
         active_rows,
-        tui::aside::height(app, width as usize),
+        tui::aside_card::height(app, width as usize),
     )
     .total
 }

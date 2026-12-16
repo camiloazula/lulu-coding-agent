@@ -27,9 +27,9 @@ const SAVED: [(&str, &str); 4] = [
 fn waiting_window(cx: &mut TestAppContext) -> Opened {
     let opened = window_of(cx, &[&SAVED], &[(0, Some("s2")), (0, None)]);
     cx.update(|cx| {
-        opened.sessions[0].update(cx, |ws, cx| {
-            ws.begin_turn("Two", cx);
-            ws.apply_events(vec![question(7, "rm -r target")], cx);
+        opened.sessions[0].update(cx, |session_view, cx| {
+            session_view.begin_turn("Two", cx);
+            session_view.apply_events(vec![question(7, "rm -r target")], cx);
         });
     });
     settle(cx);
@@ -338,7 +338,7 @@ fn the_row_focus_follows_the_rows_drawn(cx: &mut TestAppContext) {
     opened.update(cx, |shell, _, cx| shell.set_collapsed(0, true, cx));
     assert_eq!(keys(cx), ["view-menu", "needs-s2", "group-0"]);
     opened.update(cx, |shell, window, cx| {
-        shell.show_view(crate::directory::View::Time, window, cx);
+        shell.show_view(crate::directory::SidebarList::Time, window, cx);
     });
     assert_eq!(
         keys(cx),

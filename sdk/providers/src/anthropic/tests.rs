@@ -1,4 +1,3 @@
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 use futures::StreamExt;
 use model::{
@@ -20,7 +19,7 @@ mod settings_tests {
 
     #[test]
     fn emits_anthropic_subset_not_openai_only_knobs() {
-        let s = ModelSettings {
+        let settings = ModelSettings {
             temperature: Some(0.2),
             top_p: Some(0.8),
             top_k: Some(40),
@@ -38,7 +37,7 @@ mod settings_tests {
             }), // config-only, never on the wire
         };
         let mut body = json!({});
-        apply_anthropic_settings(&mut body, &s);
+        apply_anthropic_settings(&mut body, &settings);
         assert_eq!(body["temperature"], json!(0.2));
         assert_eq!(body["top_p"], json!(0.8));
         assert_eq!(body["top_k"], json!(40));
@@ -91,19 +90,19 @@ mod settings_tests {
     /// request asks for, and the ceiling of the default reply.
     #[test]
     fn official_cloud_output_caps_by_model() {
-        let cap = |name: &str| {
+        let capability = |name: &str| {
             AnthropicProvider::with_base_url_and_official_cloud("http://localhost", "k", true)
                 .model(name)
                 .limits()
                 .output_cap
-                .map(|cap| cap.tokens)
+                .map(|capability| capability.tokens)
         };
-        assert_eq!(cap("claude-opus-5-5"), Some(128_000));
-        assert_eq!(cap("claude-haiku-4-5"), Some(64_000));
-        assert_eq!(cap("claude-sonnet-4-5"), Some(64_000));
-        assert_eq!(cap("claude-opus-4-5"), Some(64_000));
-        assert_eq!(cap("claude-opus-4-1"), Some(32_000));
-        assert_eq!(cap("claude-3-5-sonnet"), Some(8_192));
+        assert_eq!(capability("claude-opus-5-5"), Some(128_000));
+        assert_eq!(capability("claude-haiku-4-5"), Some(64_000));
+        assert_eq!(capability("claude-sonnet-4-5"), Some(64_000));
+        assert_eq!(capability("claude-opus-4-5"), Some(64_000));
+        assert_eq!(capability("claude-opus-4-1"), Some(32_000));
+        assert_eq!(capability("claude-3-5-sonnet"), Some(8_192));
         let custom =
             AnthropicProvider::with_base_url_and_official_cloud("http://localhost", "k", false)
                 .model("claude-opus-5-5");
@@ -163,7 +162,7 @@ mod settings_tests {
         );
         let base_url = crate::http::serve_sse_once(body).await;
         let model = AnthropicProvider::with_base_url(base_url, "k").model("m");
-        let req = CompletionRequest {
+        let request = CompletionRequest {
             messages: vec![Message::user("hi")],
             tools: Vec::new(),
             reasoning: None,
@@ -172,7 +171,7 @@ mod settings_tests {
         };
 
         let events: Vec<StreamEvent> = model
-            .stream(req)
+            .stream(request)
             .map(|event| event.expect("stream event"))
             .collect()
             .await;
@@ -206,7 +205,7 @@ mod settings_tests {
         );
         let base_url = crate::http::serve_sse_once(body).await;
         let model = AnthropicProvider::with_base_url(base_url, "k").model("m");
-        let req = CompletionRequest {
+        let request = CompletionRequest {
             messages: vec![Message::user("hi")],
             tools: Vec::new(),
             reasoning: None,
@@ -215,7 +214,7 @@ mod settings_tests {
         };
 
         let events: Vec<StreamEvent> = model
-            .stream(req)
+            .stream(request)
             .map(|event| event.expect("stream event"))
             .collect()
             .await;
@@ -242,7 +241,7 @@ mod settings_tests {
     #[tokio::test]
     async fn invalid_thinking_effort_fails_before_http() {
         let model = AnthropicProvider::with_base_url("http://127.0.0.1:9", "k").model("m");
-        let req = CompletionRequest {
+        let request = CompletionRequest {
             messages: vec![Message::user("hi")],
             tools: Vec::new(),
             reasoning: Some(model::Reasoning::Effort("turbo".into())),
@@ -250,7 +249,7 @@ mod settings_tests {
             tool_choice: model::ToolChoice::Auto,
         };
 
-        let mut stream = model.stream(req);
+        let mut stream = model.stream(request);
         let err = stream
             .next()
             .await
@@ -277,7 +276,7 @@ mod settings_tests {
             official_cloud,
         )
         .model("m");
-        let req = CompletionRequest {
+        let request = CompletionRequest {
             messages: vec![Message::system("system prompt"), Message::user("hi")],
             tools: Vec::new(),
             reasoning: None,
@@ -286,7 +285,7 @@ mod settings_tests {
         };
 
         let events: Vec<StreamEvent> = model
-            .stream(req)
+            .stream(request)
             .map(|event| event.expect("stream event"))
             .collect()
             .await;
@@ -345,11 +344,11 @@ fn a_model_that_declares_no_provider_reports_none_and_unknown() {
         }
         async fn complete(
             &self,
-            _req: CompletionRequest,
+            _request: CompletionRequest,
         ) -> Result<CompletionResponse, ModelError> {
             unreachable!("metadata-only test")
         }
-        fn stream(&self, _req: CompletionRequest) -> BoxStream {
+        fn stream(&self, _request: CompletionRequest) -> BoxStream {
             unreachable!("metadata-only test")
         }
     }
@@ -367,7 +366,7 @@ fn a_model_that_declares_no_provider_reports_none_and_unknown() {
 #[test]
 fn image_parts_are_sent_as_base64_source_blocks() {
     let model = AnthropicProvider::with_base_url("http://127.0.0.1:9", "k").model("m");
-    let msgs = vec![Message::new(
+    let messages = vec![Message::new(
         Role::User,
         vec![
             Part::Text {
@@ -380,7 +379,7 @@ fn image_parts_are_sent_as_base64_source_blocks() {
         ],
     )];
 
-    let (system, out) = model.build_messages(&msgs);
+    let (system, out) = model.build_messages(&messages);
     assert!(system.is_none(), "no system block was supplied");
     let content = out[0]["content"]
         .as_array()
@@ -439,15 +438,18 @@ fn a_step_that_was_only_unsigned_thinking_still_takes_its_turn() {
             }],
         )
     };
-    let msgs = vec![
+    let messages = vec![
         Message::user("fix a.rs"),
         thinking(""),
         Message::user("answer now"),
     ];
 
-    let (_, out) = model.build_messages(&msgs);
+    let (_, out) = model.build_messages(&messages);
     let sent = serde_json::to_string(&out).expect("json");
-    let roles: Vec<&str> = out.iter().filter_map(|m| m["role"].as_str()).collect();
+    let roles: Vec<&str> = out
+        .iter()
+        .filter_map(|message| message["role"].as_str())
+        .collect();
     assert_eq!(roles, ["user", "assistant", "user"], "{sent}");
     assert_eq!(
         out[1]["content"],
@@ -479,14 +481,14 @@ mod learning_tests {
         let (base_url, _) = crate::http::serve_status_counting(400, body).await;
         let model = AnthropicProvider::with_base_url(base_url, "k").model("learns");
         assert_eq!(model.limits().window, None, "nothing advertised");
-        let req = CompletionRequest {
+        let request = CompletionRequest {
             messages: vec![Message::user("hi")],
             tools: Vec::new(),
             reasoning: None,
             max_tokens: None,
             tool_choice: model::ToolChoice::Auto,
         };
-        let first = model.stream(req).next().await.expect("one event");
+        let first = model.stream(request).next().await.expect("one event");
         assert!(
             matches!(
                 first,

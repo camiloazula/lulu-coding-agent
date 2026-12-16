@@ -77,12 +77,12 @@ pub(super) struct Shot {
 
 impl Rasterizer {
     /// Load Regular + Bold from `dir` (the vendored `docs/assets/fonts`).
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn load(dir: &Path) -> Result<Self, String> {
         let load = |name: &str| -> Result<FontVec, String> {
             let path = dir.join(name);
-            let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-            FontVec::try_from_vec(bytes).map_err(|e| format!("{}: {e}", path.display()))
+            let bytes =
+                std::fs::read(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+            FontVec::try_from_vec(bytes).map_err(|error| format!("{}: {error}", path.display()))
         };
         let regular = load("JetBrainsMono-Regular.ttf")?;
         let bold = load("JetBrainsMono-Bold.ttf")?;
@@ -200,11 +200,15 @@ impl Rasterizer {
     }
 
     /// Primitive drawings for the symbols `JetBrains Mono` does not carry.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn draw_fallback(&self, img: &mut RgbImage, ch: char, px: u32, py: u32, fg: Rgb<u8>) {
-        let w = self.cell_w as f32;
-        let h = self.cell_h as f32;
-        let at = |fx: f32, fy: f32| (px as f32 + w * fx, py as f32 + h * fy);
+        let cell_width = self.cell_w as f32;
+        let cell_height = self.cell_h as f32;
+        let at = |fraction_x: f32, fraction_y: f32| {
+            (
+                px as f32 + cell_width * fraction_x,
+                py as f32 + cell_height * fraction_y,
+            )
+        };
         match ch {
             '\u{2800}'..='\u{28FF}' => {
                 let bits = u32::from(ch) - BRAILLE_BASE;
@@ -230,10 +234,10 @@ impl Rasterizer {
                 // Three quarters of a circle, clockwise from the top, and
                 // an arrowhead where it ends.
                 let (cx, cy) = at(0.5, 0.5);
-                let r = w * 0.32;
+                let radius = cell_width * 0.32;
                 let point = |deg: f32| {
                     let rad = deg.to_radians();
-                    (cx + r * rad.sin(), cy - r * rad.cos())
+                    (cx + radius * rad.sin(), cy - radius * rad.cos())
                 };
                 for step in 0..12 {
                     let (x0, y0) = point(90.0 + 22.5 * step as f32);
@@ -243,9 +247,9 @@ impl Rasterizer {
                 let (tip_x, tip_y) = point(90.0);
                 triangle(
                     img,
-                    (tip_x - w * 0.18, tip_y - h * 0.12),
-                    (tip_x + w * 0.04, tip_y),
-                    (tip_x - w * 0.18, tip_y + h * 0.12),
+                    (tip_x - cell_width * 0.18, tip_y - cell_height * 0.12),
+                    (tip_x + cell_width * 0.04, tip_y),
+                    (tip_x - cell_width * 0.18, tip_y + cell_height * 0.12),
                     fg,
                 );
             }
@@ -264,14 +268,14 @@ impl Rasterizer {
                 // The ring with its right half filled, as the font draws
                 // `◔` and `◕` with a quarter.
                 let (cx, cy) = at(0.5, 0.58);
-                let r = w * 0.42;
-                ring(img, cx, cy, r, 1.3, fg);
-                fill_right_half(img, cx, cy, r, fg);
+                let radius = cell_width * 0.42;
+                ring(img, cx, cy, radius, 1.3, fg);
+                fill_right_half(img, cx, cy, radius, fg);
             }
             '♙' => {
                 // A pawn in outline: the head, the body, the foot.
                 let (cx, head) = at(0.5, 0.3);
-                ring(img, cx, head, w * 0.2, 1.2, fg);
+                ring(img, cx, head, cell_width * 0.2, 1.2, fg);
                 let (nl, neck) = at(0.36, 0.45);
                 let (nr, _) = at(0.64, 0.45);
                 let (bl, foot) = at(0.22, 0.78);
@@ -287,10 +291,10 @@ impl Rasterizer {
             '✻' => {
                 // Six spokes through the cell's middle.
                 let (cx, cy) = at(0.5, 0.5);
-                let r = w * 0.46;
+                let radius = cell_width * 0.46;
                 for spoke in 0..3 {
                     let rad = (spoke as f32 * 60.0).to_radians();
-                    let (dx, dy) = (r * rad.sin(), -r * rad.cos());
+                    let (dx, dy) = (radius * rad.sin(), -radius * rad.cos());
                     line(img, cx - dx, cy - dy, cx + dx, cy + dy, 1.5, fg);
                 }
             }
@@ -350,12 +354,11 @@ fn block_rows(ch: char, cell_h: u32) -> Option<(u32, u32)> {
 /// Resolve a cell's (fg, bg) to concrete pixels: terminal defaults for
 /// `Reset`, the dark palette for indexed colours, `Rgb` straight through;
 /// then `DIM` darkens the foreground and `REVERSED` swaps the pair.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn cell_colors(fg: Color, bg: Color, modifier: Modifier) -> (Rgb<u8>, Rgb<u8>) {
     let mut fg = to_rgb(fg, terminal(Token::Text));
     let mut bg = to_rgb(bg, terminal(Token::Bg));
     if modifier.contains(Modifier::DIM) {
-        fg = Rgb(fg.0.map(|c| (u16::from(c) * 7 / 10) as u8));
+        fg = Rgb(fg.0.map(|channel| (u16::from(channel) * 7 / 10) as u8));
     }
     if modifier.contains(Modifier::REVERSED) {
         std::mem::swap(&mut fg, &mut bg);
@@ -363,11 +366,10 @@ fn cell_colors(fg: Color, bg: Color, modifier: Modifier) -> (Rgb<u8>, Rgb<u8>) {
     (fg, bg)
 }
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn to_rgb(color: Color, default: Rgb<u8>) -> Rgb<u8> {
     match color {
         Color::Reset => default,
-        Color::Rgb(r, g, b) => Rgb([r, g, b]),
+        Color::Rgb(red, green, blue) => Rgb([red, green, blue]),
         Color::Black => ANSI[0],
         Color::Red => ANSI[1],
         Color::Green => ANSI[2],
@@ -390,23 +392,21 @@ fn to_rgb(color: Color, default: Rgb<u8>) -> Rgb<u8> {
 
 /// The xterm 256-colour table beyond the first 16: a 6×6×6 cube, then a
 /// 24-step grey ramp.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn indexed(i: u8) -> Rgb<u8> {
     match i {
         0..=15 => ANSI[usize::from(i)],
         16..=231 => {
             let n = i - 16;
-            let level = |v: u8| if v == 0 { 0 } else { 55 + v * 40 };
+            let level = |step: u8| if step == 0 { 0 } else { 55 + step * 40 };
             Rgb([level(n / 36), level((n / 6) % 6), level(n % 6)])
         }
         232..=255 => {
-            let v = 8 + (i - 232) * 10;
-            Rgb([v, v, v])
+            let grey = 8 + (i - 232) * 10;
+            Rgb([grey, grey, grey])
         }
     }
 }
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn blend(img: &mut RgbImage, x: i64, y: i64, fg: Rgb<u8>, coverage: f32) {
     if coverage <= 0.0 || x < 0 || y < 0 {
         return;
@@ -415,47 +415,44 @@ fn blend(img: &mut RgbImage, x: i64, y: i64, fg: Rgb<u8>, coverage: f32) {
     if x >= img.width() || y >= img.height() {
         return;
     }
-    let a = coverage.clamp(0.0, 1.0);
+    let alpha = coverage.clamp(0.0, 1.0);
     let under = img.get_pixel(x, y).0;
     let mixed = [0, 1, 2].map(|i| {
         let over = f32::from(fg.0[i]);
         let base = f32::from(under[i]);
-        (base + (over - base) * a).round() as u8
+        (base + (over - base) * alpha).round() as u8
     });
     img.put_pixel(x, y, Rgb(mixed));
 }
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn fill_rect(img: &mut RgbImage, x: u32, y: u32, w: u32, h: u32, color: Rgb<u8>) {
-    for py in y..(y + h).min(img.height()) {
-        for px in x..(x + w).min(img.width()) {
+fn fill_rect(img: &mut RgbImage, x: u32, y: u32, width: u32, height: u32, color: Rgb<u8>) {
+    for py in y..(y + height).min(img.height()) {
+        for px in x..(x + width).min(img.width()) {
             img.put_pixel(px, py, color);
         }
     }
 }
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn fill_disc(img: &mut RgbImage, cx: f32, cy: f32, r: f32, color: Rgb<u8>) {
-    let x0 = (cx - r - 1.0).floor().max(0.0) as i64;
-    let y0 = (cy - r - 1.0).floor().max(0.0) as i64;
-    let x1 = (cx + r + 1.0).ceil() as i64;
-    let y1 = (cy + r + 1.0).ceil() as i64;
+fn fill_disc(img: &mut RgbImage, cx: f32, cy: f32, radius: f32, color: Rgb<u8>) {
+    let x0 = (cx - radius - 1.0).floor().max(0.0) as i64;
+    let y0 = (cy - radius - 1.0).floor().max(0.0) as i64;
+    let x1 = (cx + radius + 1.0).ceil() as i64;
+    let y1 = (cy + radius + 1.0).ceil() as i64;
     for y in y0..=y1 {
         for x in x0..=x1 {
             let dx = x as f32 + 0.5 - cx;
             let dy = y as f32 + 0.5 - cy;
-            let d = (dx * dx + dy * dy).sqrt();
-            blend(img, x, y, color, (r + 0.5 - d).clamp(0.0, 1.0));
+            let distance = (dx * dx + dy * dy).sqrt();
+            blend(img, x, y, color, (radius + 0.5 - distance).clamp(0.0, 1.0));
         }
     }
 }
 
-/// A circle's outline: a stroke of `thickness` pixels at radius `r`.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn ring(img: &mut RgbImage, cx: f32, cy: f32, r: f32, thickness: f32, color: Rgb<u8>) {
+/// A circle's outline: a stroke of `thickness` pixels at radius `radius`.
+fn ring(img: &mut RgbImage, cx: f32, cy: f32, radius: f32, thickness: f32, color: Rgb<u8>) {
     let point = |deg: f32| {
         let rad = deg.to_radians();
-        (cx + r * rad.sin(), cy - r * rad.cos())
+        (cx + radius * rad.sin(), cy - radius * rad.cos())
     };
     for step in 0..24 {
         let (x0, y0) = point(15.0 * step as f32);
@@ -465,16 +462,18 @@ fn ring(img: &mut RgbImage, cx: f32, cy: f32, r: f32, thickness: f32, color: Rgb
 }
 
 /// The right half of a disc: the pixels at or right of its centre line.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn fill_right_half(img: &mut RgbImage, cx: f32, cy: f32, r: f32, color: Rgb<u8>) {
-    let (y0, y1) = ((cy - r).floor().max(0.0) as i64, (cy + r).ceil() as i64);
+fn fill_right_half(img: &mut RgbImage, cx: f32, cy: f32, radius: f32, color: Rgb<u8>) {
+    let (y0, y1) = (
+        (cy - radius).floor().max(0.0) as i64,
+        (cy + radius).ceil() as i64,
+    );
     for y in y0..=y1 {
-        for x in cx.floor() as i64..=(cx + r).ceil() as i64 {
+        for x in cx.floor() as i64..=(cx + radius).ceil() as i64 {
             let dx = x as f32 + 0.5 - cx;
             let dy = y as f32 + 0.5 - cy;
-            let d = (dx * dx + dy * dy).sqrt();
+            let distance = (dx * dx + dy * dy).sqrt();
             if dx >= 0.0 {
-                blend(img, x, y, color, (r + 0.5 - d).clamp(0.0, 1.0));
+                blend(img, x, y, color, (radius + 0.5 - distance).clamp(0.0, 1.0));
             }
         }
     }
@@ -482,7 +481,6 @@ fn fill_right_half(img: &mut RgbImage, cx: f32, cy: f32, r: f32, color: Rgb<u8>)
 
 /// An anti-aliased stroke of `thickness` pixels from (x0, y0) to (x1, y1).
 #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn line(img: &mut RgbImage, x0: f32, y0: f32, x1: f32, y1: f32, thickness: f32, color: Rgb<u8>) {
     let (dx, dy) = (x1 - x0, y1 - y0);
     let len = (dx * dx + dy * dy).sqrt().max(0.001);
@@ -495,28 +493,37 @@ fn line(img: &mut RgbImage, x0: f32, y0: f32, x1: f32, y1: f32, thickness: f32, 
         for x in min_x..=max_x {
             let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
             // Distance from the pixel centre to the segment.
-            let t = (((px - x0) * dx + (py - y0) * dy) / (len * len)).clamp(0.0, 1.0);
-            let (cx, cy) = (x0 + t * dx, y0 + t * dy);
-            let d = ((px - cx).powi(2) + (py - cy).powi(2)).sqrt();
-            blend(img, x, y, color, (half + 0.5 - d).clamp(0.0, 1.0));
+            let share = (((px - x0) * dx + (py - y0) * dy) / (len * len)).clamp(0.0, 1.0);
+            let (cx, cy) = (x0 + share * dx, y0 + share * dy);
+            let distance = ((px - cx).powi(2) + (py - cy).powi(2)).sqrt();
+            blend(img, x, y, color, (half + 0.5 - distance).clamp(0.0, 1.0));
         }
     }
 }
 
 /// A filled triangle, one sample per pixel centre.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn triangle(img: &mut RgbImage, a: (f32, f32), b: (f32, f32), c: (f32, f32), color: Rgb<u8>) {
-    let min_x = a.0.min(b.0).min(c.0).floor().max(0.0) as i64;
-    let max_x = a.0.max(b.0).max(c.0).ceil() as i64;
-    let min_y = a.1.min(b.1).min(c.1).floor().max(0.0) as i64;
-    let max_y = a.1.max(b.1).max(c.1).ceil() as i64;
-    let edge = |p: (f32, f32), q: (f32, f32), r: (f32, f32)| {
-        (q.0 - p.0) * (r.1 - p.1) - (q.1 - p.1) * (r.0 - p.0)
+fn triangle(
+    img: &mut RgbImage,
+    first: (f32, f32),
+    second: (f32, f32),
+    third: (f32, f32),
+    color: Rgb<u8>,
+) {
+    let min_x = first.0.min(second.0).min(third.0).floor().max(0.0) as i64;
+    let max_x = first.0.max(second.0).max(third.0).ceil() as i64;
+    let min_y = first.1.min(second.1).min(third.1).floor().max(0.0) as i64;
+    let max_y = first.1.max(second.1).max(third.1).ceil() as i64;
+    let edge = |from: (f32, f32), to: (f32, f32), point: (f32, f32)| {
+        (to.0 - from.0) * (point.1 - from.1) - (to.1 - from.1) * (point.0 - from.0)
     };
     for y in min_y..=max_y {
         for x in min_x..=max_x {
-            let p = (x as f32 + 0.5, y as f32 + 0.5);
-            let (w0, w1, w2) = (edge(a, b, p), edge(b, c, p), edge(c, a, p));
+            let pixel = (x as f32 + 0.5, y as f32 + 0.5);
+            let (w0, w1, w2) = (
+                edge(first, second, pixel),
+                edge(second, third, pixel),
+                edge(third, first, pixel),
+            );
             let inside =
                 (w0 >= 0.0 && w1 >= 0.0 && w2 >= 0.0) || (w0 <= 0.0 && w1 <= 0.0 && w2 <= 0.0);
             if inside {
@@ -528,7 +535,6 @@ fn triangle(img: &mut RgbImage, a: (f32, f32), b: (f32, f32), c: (f32, f32), col
 
 #[cfg(test)]
 mod tests {
-    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use ratatui::layout::Rect;
 
     use super::super::rasterizer;
@@ -542,7 +548,7 @@ mod tests {
     fn block_elements_fill_exact_halves_of_their_cells() {
         use ratatui::style::{Color, Style};
         let raster = rasterizer();
-        let (w, h) = (raster.cell_w, raster.cell_h);
+        let (cell_width, cell_height) = (raster.cell_w, raster.cell_h);
         // Two rows: `▀▄█` over `█▀▄`, in a colour no theme paints.
         let ink = Color::Rgb(250, 10, 120);
         let mut buffer = Buffer::empty(Rect::new(0, 0, 3, 2));
@@ -553,8 +559,8 @@ mod tests {
             cursor: None,
         });
         let (ink, back) = (Rgb([250, 10, 120]), img.get_pixel(0, 0).to_owned());
-        let origin = |col: u32, row: u32| (PADDING + col * w, PADDING + row * h);
-        let half = block_rows('▀', h).unwrap().1;
+        let origin = |col: u32, row: u32| (PADDING + col * cell_width, PADDING + row * cell_height);
+        let half = block_rows('▀', cell_height).unwrap().1;
         // Every pixel of a cell is the ink or the background, per its glyph:
         // `(upper half, lower half)` filled.
         let cells = [
@@ -567,8 +573,8 @@ mod tests {
         ];
         for ((col, row), (upper, lower)) in cells {
             let (x0, y0) = origin(col, row);
-            for y in 0..h {
-                for x in 0..w {
+            for y in 0..cell_height {
+                for x in 0..cell_width {
                     let filled = if y < half { upper } else { lower };
                     let want = if filled { ink } else { back };
                     assert_eq!(
@@ -585,6 +591,6 @@ mod tests {
             let (offset, lower) = block_rows('▄', height).unwrap();
             assert_eq!((offset, upper + lower), (upper, height));
         }
-        assert_eq!(block_rows('a', h), None);
+        assert_eq!(block_rows('a', cell_height), None);
     }
 }

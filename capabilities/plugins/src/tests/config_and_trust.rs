@@ -40,14 +40,14 @@ fn the_config_keys_read_and_write_what_skills_do() {
 
 #[test]
 fn a_fixture_home_and_a_shadowing_workspace_show_three_rows_in_status() {
-    let fx = Fx::new();
-    fx.full_plugin(Scope::Global, "redact");
-    fx.plugin(Scope::Global, "notes");
+    let fixture = Fx::new();
+    fixture.full_plugin(Scope::Global, "redact");
+    fixture.plugin(Scope::Global, "notes");
     // The project's `redact` is shadowed by the global one.
-    fx.plugin(Scope::Project, "redact");
-    let cap = fx.capability();
-    cap.configure(&config::Config::default());
-    let rows = cap.status_rows(&CapabilityContext::detached());
+    fixture.plugin(Scope::Project, "redact");
+    let capability = fixture.capability();
+    capability.configure(&config::Config::default());
+    let rows = capability.status_rows(&CapabilityContext::detached());
     let rows: Vec<(&str, &str)> = rows
         .iter()
         .map(|row| (row.field.as_str(), row.value.as_str()))
@@ -67,28 +67,28 @@ fn a_fixture_home_and_a_shadowing_workspace_show_three_rows_in_status() {
 
 #[test]
 fn every_state_has_its_row() {
-    let fx = Fx::new();
-    fx.plugin(Scope::Global, "running");
-    fx.plugin(Scope::Global, "switched-off");
-    write(&fx.dir(Scope::Global, "broken"), "plugin.json", "{");
-    let trusted = fx.plugin(Scope::Project, "trusted");
-    fx.plugin(Scope::Project, "asks");
-    fx.plugin(Scope::Project, "running");
-    let cap = fx.capability();
+    let fixture = Fx::new();
+    fixture.plugin(Scope::Global, "running");
+    fixture.plugin(Scope::Global, "switched-off");
+    write(&fixture.dir(Scope::Global, "broken"), "plugin.json", "{");
+    let trusted = fixture.plugin(Scope::Project, "trusted");
+    fixture.plugin(Scope::Project, "asks");
+    fixture.plugin(Scope::Project, "running");
+    let capability = fixture.capability();
     let mut cfg = config::Config::default();
     cfg.set_plugin_on(
-        &crate::trust::switch_key(&fx.dir(Scope::Global, "switched-off")),
+        &crate::trust::switch_key(&fixture.dir(Scope::Global, "switched-off")),
         false,
     );
     cfg.set_plugin_trust_pin(
         crate::trust::trust_key(Scope::Project, &trusted, "trusted").unwrap(),
         content_hash(&trusted).unwrap(),
     );
-    cap.configure(&cfg);
-    let states: Vec<(String, &str)> = cap
+    capability.configure(&cfg);
+    let states: Vec<(String, &str)> = capability
         .found()
         .iter()
-        .map(|found| (found.name.clone(), cap.state_of(found).as_str()))
+        .map(|found| (found.name.clone(), capability.state_of(found).as_str()))
         .collect();
     assert_eq!(
         states,
@@ -101,7 +101,7 @@ fn every_state_has_its_row() {
             ("trusted".to_owned(), "on"),
         ]
     );
-    let rows = cap.status_rows(&CapabilityContext::detached());
+    let rows = capability.status_rows(&CapabilityContext::detached());
     let value = |field: &str| {
         rows.iter()
             .find(|row| row.field == field)
@@ -119,31 +119,31 @@ fn every_state_has_its_row() {
 
 #[test]
 fn changing_a_project_plugins_file_drops_its_pin() {
-    let fx = Fx::new();
-    let dir = fx.full_plugin(Scope::Project, "proj");
+    let fixture = Fx::new();
+    let dir = fixture.full_plugin(Scope::Project, "proj");
     let key = crate::trust::trust_key(Scope::Project, &dir, "proj").unwrap();
     let mut cfg = config::Config::default();
     cfg.set_plugin_trust_pin(key, content_hash(&dir).unwrap());
-    let cap = fx.capability();
-    cap.configure(&cfg);
+    let capability = fixture.capability();
+    capability.configure(&cfg);
     assert_eq!(
-        cap.state_of(get(&cap.found(), Scope::Project, "proj")),
+        capability.state_of(get(&capability.found(), Scope::Project, "proj")),
         PluginState::On
     );
     // A hook program changes: the pin no longer holds.
     write(&dir, "dev.lulu/gate", "changed");
-    cap.configure(&cfg);
+    capability.configure(&cfg);
     assert_eq!(
-        cap.state_of(get(&cap.found(), Scope::Project, "proj")),
+        capability.state_of(get(&capability.found(), Scope::Project, "proj")),
         PluginState::Untrusted
     );
 }
 
 #[test]
 fn a_global_plugin_is_trusted_and_has_no_pin() {
-    let fx = Fx::new();
-    fx.plugin(Scope::Global, "mine");
-    let found = fx.discover();
+    let fixture = Fx::new();
+    fixture.plugin(Scope::Global, "mine");
+    let found = fixture.discover();
     assert!(loaded(&found, Scope::Global, "mine").content_hash.is_none());
     assert_eq!(
         plugin_state(get(&found, Scope::Global, "mine")),

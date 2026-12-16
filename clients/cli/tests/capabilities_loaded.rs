@@ -1,8 +1,6 @@
 //! Integration check: the permission and compaction capabilities register and
 //! are discovered, and the compaction capability contributes a history
 //! maintainer.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use agent::capabilities_core::{discover_external, register_capability, Registry};
 use capability_permission::PermissionConfigExt;
 
@@ -13,8 +11,11 @@ fn permission_and_compaction_capabilities_are_discovered() {
     register_capability(&registry, |_cfg| capability_compaction::register());
 
     let cfg = agent::config::load_config();
-    let caps = discover_external(&cfg, &registry);
-    let names: Vec<&str> = caps.iter().map(|c| c.name()).collect();
+    let capabilities = discover_external(&cfg, &registry);
+    let names: Vec<&str> = capabilities
+        .iter()
+        .map(|capability| capability.name())
+        .collect();
 
     assert!(
         names.contains(&"permission"),
@@ -25,8 +26,8 @@ fn permission_and_compaction_capabilities_are_discovered() {
         "the compaction capability must be discovered; got {names:?}"
     );
     assert!(
-        caps.iter().any(|c| {
-            agent::capabilities_core::Provided::of(c.as_ref())
+        capabilities.iter().any(|capability| {
+            agent::capabilities_core::Provided::of(capability.as_ref())
                 .take::<dyn agent::capabilities_core::HistoryMaintainer>()
                 .is_some()
         }),

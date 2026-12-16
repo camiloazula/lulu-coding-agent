@@ -22,9 +22,9 @@ use gpui_kit::{
 use super::popover::Side;
 use super::{settings, Link, SessionView};
 use crate::icons::Chrome;
-use crate::meter::Card;
-use crate::sections::Section;
-use crate::theme::{space, tokens, Slot, Tokens, Type as _};
+use crate::nav_sections::NavSection;
+use crate::request_parts::Card;
+use crate::theme::{space, tokens, TextRole, Tokens, Type as _};
 
 /// The card's width.
 pub(super) const WIDTH: f32 = 300.;
@@ -92,9 +92,9 @@ impl SessionView {
     /// What the Settings sheet and the palette know of the session in front,
     /// for the rows drawn only for one: its model counts only with a session.
     #[must_use]
-    pub fn settings_front(&self) -> settings::index::Front {
+    pub fn settings_front(&self) -> settings::index::FrontSession {
         let session = self.current.is_some();
-        settings::index::Front {
+        settings::index::FrontSession {
             session,
             model: session && self.facts.model_ref().is_some(),
         }
@@ -115,7 +115,7 @@ impl SessionView {
     /// Context page.
     pub fn open_context_details(&mut self, cx: &mut Context<Self>) {
         self.close_meter_card(cx);
-        settings::open(settings::Show::section(Section::Context), cx);
+        settings::open(settings::Show::section(NavSection::Context), cx);
     }
 
     /// Take the card away.
@@ -146,7 +146,7 @@ impl SessionView {
         let this = cx.weak_entity();
         self.compact_then(cx, move |outcome, app| {
             if let Err(why) = outcome {
-                let _ = this.update(app, |ws, cx| ws.notice(why, cx));
+                let _ = this.update(app, |session_view, cx| session_view.notice(why, cx));
             }
         });
     }
@@ -181,18 +181,22 @@ impl SessionView {
 }
 
 /// The card, while it is open.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn render(
-    ws: &SessionView,
+    session_view: &SessionView,
     window: &Window,
     cx: &mut Context<SessionView>,
 ) -> Option<AnyElement> {
-    if !ws.meter_card_open() {
+    if !session_view.meter_card_open() {
         return None;
     }
-    let meter = ws.composer.fact_bounds.borrow().get("meter").copied()?;
-    let t = *tokens(cx);
-    let card = ws.meter_card();
+    let meter = session_view
+        .composer
+        .fact_bounds
+        .borrow()
+        .get("meter")
+        .copied()?;
+    let tokens = *tokens(cx);
+    let card = session_view.meter_card();
     let panel = v_flex()
         .id("meter-card")
         .test_support()
@@ -200,32 +204,37 @@ pub(super) fn render(
         .pb(px(FOOT))
         .rounded(px(10.))
         .border_1()
-        .border_color(t.line)
-        .bg(t.surface)
+        .border_color(tokens.line)
+        .bg(tokens.surface)
         .shadow(vec![BoxShadow {
-            color: t.shadow,
+            color: tokens.shadow,
             offset: point(px(0.), px(10.)),
             blur_radius: px(30.),
             spread_radius: px(0.),
             inset: false,
         }])
         .occlude()
-        .slot(Slot::Ui, &t)
+        .slot(TextRole::Ui, &tokens)
         .child(
             v_flex()
                 .p(px(INSET))
                 .gap(px(12.))
-                .child(head(&card, &t))
-                .child(bar(&card, &t, BAR_ID))
-                .child(rows(&card, &t)),
+                .child(head(&card, &tokens))
+                .child(bar(&card, &tokens, BAR_ID))
+                .child(rows(&card, &tokens)),
         )
-        .child(details(&card, &t, cx))
+        .child(details(&card, &tokens, cx))
         // A press outside closes it; when that press is on the meter, the
         // meter's click does not open it again.
-        .on_mouse_down_out(cx.listener(move |ws, event: &MouseDownEvent, _, cx| {
-            ws.composer.meter.shut_by(meter.contains(&event.position));
-            ws.close_meter_card(cx);
-        }));
+        .on_mouse_down_out(
+            cx.listener(move |session_view, event: &MouseDownEvent, _, cx| {
+                session_view
+                    .composer
+                    .meter
+                    .shut_by(meter.contains(&event.position));
+                session_view.close_meter_card(cx);
+            }),
+        );
     let above = meter.top().as_f32() - GAP - MARGIN;
     let below = window.viewport_size().height.as_f32() - meter.bottom().as_f32() - GAP - MARGIN;
     let side = Side::of(above, below, TALL);
@@ -248,8 +257,7 @@ pub(super) fn render(
 /// `15% of context used`, the percent strong and the words muted, and the
 /// used count of the window on the right. An unknown window has no percent:
 /// the count takes its place.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn head(card: &Card, t: &Tokens) -> impl IntoElement {
+fn head(card: &Card, tokens: &Tokens) -> impl IntoElement {
     let (figure, right) = match card.percent {
         Some(percent) => (format!("{percent}%"), card.used.clone()),
         None => (card.used.clone(), String::new()),
@@ -268,12 +276,12 @@ fn head(card: &Card, t: &Tokens) -> impl IntoElement {
                         .id("meter-card-percent")
                         .test_support()
                         .strong()
-                        .text_color(if card.warn { t.warn } else { t.text })
+                        .text_color(if card.warn { tokens.warn } else { tokens.text })
                         .child(figure),
                 )
                 .child(
                     div()
-                        .text_color(t.muted)
+                        .text_color(tokens.muted)
                         .child(agent::present::OF_CONTEXT_USED),
                 ),
         )
@@ -282,7 +290,7 @@ fn head(card: &Card, t: &Tokens) -> impl IntoElement {
                 .id("meter-card-used")
                 .test_support()
                 .flex_none()
-                .text_color(t.text)
+                .text_color(tokens.text)
                 .child(right),
         )
 }
@@ -290,8 +298,7 @@ fn head(card: &Card, t: &Tokens) -> impl IntoElement {
 /// The thin bar: each part its share of the window in its colour, from the
 /// left, on the `raised` track. The Context page draws the same bar under
 /// ids of its own (`id`).
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(super) fn bar(card: &Card, t: &Tokens, id: &'static str) -> impl IntoElement {
+pub(super) fn bar(card: &Card, tokens: &Tokens, id: &'static str) -> impl IntoElement {
     h_flex()
         .id(id)
         .test_support()
@@ -301,7 +308,7 @@ pub(super) fn bar(card: &Card, t: &Tokens, id: &'static str) -> impl IntoElement
         .gap(px(2.))
         .rounded(px(BAR / 2.))
         .overflow_hidden()
-        .bg(t.raised)
+        .bg(tokens.raised)
         .children(
             card.parts
                 .iter()
@@ -315,7 +322,7 @@ pub(super) fn bar(card: &Card, t: &Tokens, id: &'static str) -> impl IntoElement
                         .h_full()
                         .w(relative(part.share))
                         .rounded(px(BAR / 2.))
-                        .bg(t.of(part.role))
+                        .bg(tokens.of(part.role))
                 }),
         )
 }
@@ -323,26 +330,31 @@ pub(super) fn bar(card: &Card, t: &Tokens, id: &'static str) -> impl IntoElement
 /// The footer: a rule, and `Context details…` behind the gear in `hint`,
 /// `raised` under the pointer, as the provider menu's `Providers…` is (§9.12),
 /// inset `FOOT` from the card's sides and foot as a menu item is.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn details(card: &Card, t: &Tokens, cx: &mut Context<SessionView>) -> impl IntoElement {
-    let raised = t.raised;
+fn details(card: &Card, tokens: &Tokens, cx: &mut Context<SessionView>) -> impl IntoElement {
+    let raised = tokens.raised;
     v_flex()
         .id("meter-card-footer")
         .test_support()
         .px(px(FOOT))
         .gap(px(FOOT))
-        .child(div().flex_none().h(px(1.)).mx(px(INSET - FOOT)).bg(t.line))
+        .child(
+            div()
+                .flex_none()
+                .h(px(1.))
+                .mx(px(INSET - FOOT))
+                .bg(tokens.line),
+        )
         .child(
             h_flex()
                 .id("meter-card-details")
                 .test_support()
                 .aria_label(card.details)
-                .min_h(px(space::row(t.size)))
+                .min_h(px(space::row(tokens.size)))
                 .px(px(INSET - FOOT))
                 .gap(px(8.))
                 .items_center()
                 .rounded(px(5.))
-                .text_color(t.hint)
+                .text_color(tokens.hint)
                 .cursor_pointer()
                 .hover(move |row| row.bg(raised))
                 .child(
@@ -350,16 +362,17 @@ fn details(card: &Card, t: &Tokens, cx: &mut Context<SessionView>) -> impl IntoE
                         .id("meter-card-details-gear")
                         .test_support()
                         .flex()
-                        .child(Chrome::Settings.painted(t.hint)),
+                        .child(Chrome::Settings.painted(tokens.hint)),
                 )
                 .child(div().min_w_0().truncate().child(card.details))
-                .on_click(cx.listener(|ws, _, _, cx| ws.open_context_details(cx))),
+                .on_click(
+                    cx.listener(|session_view, _, _, cx| session_view.open_context_details(cx)),
+                ),
         )
 }
 
 /// A row for each part: its swatch, its name, and its count on the right.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn rows(card: &Card, t: &Tokens) -> impl IntoElement {
+fn rows(card: &Card, tokens: &Tokens) -> impl IntoElement {
     v_flex()
         .id("meter-card-rows")
         .test_support()
@@ -375,15 +388,15 @@ fn rows(card: &Card, t: &Tokens) -> impl IntoElement {
                         .flex_none()
                         .size(px(10.))
                         .rounded(px(2.))
-                        .bg(t.of(part.role)),
+                        .bg(tokens.of(part.role)),
                 )
-                .child(div().flex_1().text_color(t.text).child(part.label))
+                .child(div().flex_1().text_color(tokens.text).child(part.label))
                 .child(
                     div()
                         .id(SharedString::from(format!("meter-card-tokens-{index}")))
                         .test_support()
                         .flex_none()
-                        .text_color(t.text)
+                        .text_color(tokens.text)
                         .child(part.tokens.clone()),
                 )
         }))

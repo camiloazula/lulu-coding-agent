@@ -11,9 +11,9 @@ use gpui_kit::component::Root;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{point, px, size, AppContext as _, Entity, HeadlessAppContext, WindowHandle};
 use lulu_app::facts::Facts;
-use lulu_app::help::Section as HelpSection;
+use lulu_app::help_sections::HelpSection;
 use lulu_app::keymap::{Act, Do};
-use lulu_app::sections::Section;
+use lulu_app::nav_sections::NavSection;
 use lulu_app::settings::Saver;
 use lulu_app::views::help as help_sheet;
 use lulu_app::views::settings::{self, Show};
@@ -44,7 +44,7 @@ pub(crate) use skills::*;
 /// Settings has the app to reach), and the folder it keeps its files in.
 struct Rig {
     handle: WindowHandle<Root>,
-    ws: Entity<SessionView>,
+    session_view: Entity<SessionView>,
     /// A second session, in front, when the rig has two.
     _other: Option<Entity<SessionView>>,
     shell: Entity<Shell>,
@@ -78,7 +78,7 @@ fn build(
         (temp.path().to_path_buf(), temp)
     });
     let storage = agent::StorageDirs::at(&dir);
-    let memory = capability_memory::MemoryCapability::in_storage(&storage).handle();
+    let memory = capability_memory::MemoryCapability::in_storage(&storage).session_memory();
     let (backend, saver) = backend(&board_config(), &dir);
     let (op_tx, _ops) = tokio::sync::mpsc::channel(8);
     let link = Link {
@@ -96,7 +96,7 @@ fn build(
     let mut made = None;
     let handle = cx
         .open_window(size(px(1280.), px(820.)), |window, cx| {
-            let ws = cx.new(|cx| {
+            let session_view = cx.new(|cx| {
                 SessionView::new(
                     Some(link),
                     None,
@@ -106,7 +106,7 @@ fn build(
                     cx,
                 )
             });
-            let shell = Shell::over(ws.clone(), window, cx);
+            let shell = Shell::over(session_view.clone(), window, cx);
             let other = two.then(|| {
                 let other = cx.new(|cx| {
                     SessionView::new(
@@ -124,14 +124,14 @@ fn build(
                 });
                 other
             });
-            made = Some((ws, other, shell.clone()));
+            made = Some((session_view, other, shell.clone()));
             cx.new(|cx| Root::new(shell, window, cx))
         })
         .unwrap();
-    let (ws, other, shell) = made.unwrap();
+    let (session_view, other, shell) = made.unwrap();
     let rig = Rig {
         handle,
-        ws,
+        session_view,
         _other: other,
         shell,
         saver,

@@ -1,4 +1,3 @@
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use capabilities_core::RecoverPoisonedLock;
 
 use super::*;
@@ -11,10 +10,10 @@ fn reset_options() {
     set_options(Options::default());
 }
 
-fn scrub(s: &str) -> String {
-    let mut t = s.to_string();
-    redact(&mut t);
-    t
+fn scrub(text: &str) -> String {
+    let mut scrubbed = text.to_string();
+    redact(&mut scrubbed);
+    scrubbed
 }
 
 fn fixture(parts: &[&str]) -> String {
@@ -233,11 +232,11 @@ fn entropy_on_redacts_high_entropy_token() {
 
 #[test]
 fn redact_part_scrubs_text_not_thinking() {
-    let mut t = Part::Text {
+    let mut text_part = Part::Text {
         content: format!("key {}", fake_anthropic_key()).into(),
     };
-    redact_part(&mut t);
-    if let Part::Text { content } = &t {
+    redact_part(&mut text_part);
+    if let Part::Text { content } = &text_part {
         assert!(content.contains("[redacted:api_key]"));
     }
     // Thinking is left intact (signature would break).

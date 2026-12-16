@@ -14,8 +14,8 @@ use gpui_kit::{
     TestSupportExt as _, WeakEntity,
 };
 
-use super::geometry::{Metrics, Zoom};
-use crate::theme::{space, Slot, Tokens, Type as _};
+use super::geometry::{TraceMetrics, Zoom};
+use crate::theme::{space, TextRole, Tokens, Type as _};
 use crate::views::SessionView;
 
 /// Which way a step of zoom goes.
@@ -119,22 +119,23 @@ fn press_control(
     let view = view.clone();
     move |_, window, cx| {
         cx.stop_propagation();
-        let _ = view.update(cx, |ws, cx| ws.trace_takes_keys(window, cx));
+        let _ = view.update(cx, |session_view, cx| {
+            session_view.trace_takes_keys(window, cx);
+        });
     }
 }
 
 /// One button of the zoom control: `−` or `+`, inert at its end of the
 /// steps, its tooltip its name.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn step_button(
     (id, glyph, name, toward): (&'static str, &'static str, &'static str, Toward),
     zoom: Zoom,
-    m: &Metrics,
-    t: &Tokens,
+    metrics: &TraceMetrics,
+    tokens: &Tokens,
     view: &WeakEntity<SessionView>,
 ) -> AnyElement {
     let live = toward.from(zoom).is_some();
-    let (text, raised) = (t.text, t.raised);
+    let (text, raised) = (tokens.text, tokens.raised);
     let view = view.clone();
     div()
         .id(id)
@@ -142,17 +143,19 @@ fn step_button(
         .flex_none()
         .items_center()
         .justify_center()
-        .w(px(m.control_h))
+        .w(px(metrics.control_h))
         .h_full()
-        .slot(Slot::Ui, t)
-        .text_color(if live { t.muted } else { t.line })
+        .slot(TextRole::Ui, tokens)
+        .text_color(if live { tokens.muted } else { tokens.line })
         .aria_label(name)
         .when(live, |button| {
             button
                 .cursor_pointer()
                 .hover(move |button| button.bg(raised).text_color(text))
                 .on_click(move |_: &ClickEvent, _, cx| {
-                    let _ = view.update(cx, |ws, cx| ws.zoom_trace(toward, None, cx));
+                    let _ = view.update(cx, |session_view, cx| {
+                        session_view.zoom_trace(toward, None, cx);
+                    });
                 })
         })
         .tooltip(move |window, cx| {
@@ -166,30 +169,29 @@ fn step_button(
 /// The zoom control and Fit, one row at the top right of the plane: `Fit
 /// turn`, then `−`, the step's name and `+`. A press on them is
 /// never a press on the plane.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn control(
     zoom: Zoom,
-    m: &Metrics,
-    t: &Tokens,
+    metrics: &TraceMetrics,
+    tokens: &Tokens,
     view: &WeakEntity<SessionView>,
 ) -> AnyElement {
-    let (text, raised) = (t.text, t.raised);
+    let (text, raised) = (tokens.text, tokens.raised);
     let fit_view = view.clone();
     let steps = h_flex()
         .id("trace-zoom")
         .test_support()
-        .h(px(m.control_h))
+        .h(px(metrics.control_h))
         .items_center()
         .rounded(px(8.))
         .border_1()
-        .border_color(t.line)
-        .bg(t.surface)
+        .border_color(tokens.line)
+        .bg(tokens.surface)
         .overflow_hidden()
         .child(step_button(
             ("trace-zoom-out", "−", "Zoom out", Toward::Farther),
             zoom,
-            m,
-            t,
+            metrics,
+            tokens,
             view,
         ))
         .child(
@@ -199,16 +201,16 @@ pub(super) fn control(
                 .aria_label("Zoom")
                 .aria_value(SharedString::from(zoom.name()))
                 .px(px(space::XS))
-                .slot(Slot::Meta, t)
-                .text_color(t.text)
+                .slot(TextRole::Meta, tokens)
+                .text_color(tokens.text)
                 .whitespace_nowrap()
                 .child(zoom.name()),
         )
         .child(step_button(
             ("trace-zoom-in", "+", "Zoom in", Toward::Nearer),
             zoom,
-            m,
-            t,
+            metrics,
+            tokens,
             view,
         ));
     let fit = div()
@@ -216,20 +218,20 @@ pub(super) fn control(
         .flex()
         .items_center()
         .justify_center()
-        .h(px(m.control_h))
-        .px(px(space::S))
+        .h(px(metrics.control_h))
+        .px(px(space::SMALL))
         .rounded(px(8.))
         .border_1()
-        .border_color(t.line)
-        .bg(t.surface)
-        .slot(Slot::Meta, t)
-        .text_color(t.muted)
+        .border_color(tokens.line)
+        .bg(tokens.surface)
+        .slot(TextRole::Meta, tokens)
+        .text_color(tokens.muted)
         .whitespace_nowrap()
         .aria_label("Fit turn")
         .cursor_pointer()
         .hover(move |button| button.bg(raised).text_color(text))
         .on_click(move |_: &ClickEvent, _, cx| {
-            let _ = fit_view.update(cx, |ws, cx| ws.fit_trace(None, cx));
+            let _ = fit_view.update(cx, |session_view, cx| session_view.fit_trace(None, cx));
         })
         .test_support()
         .child("Fit turn");
@@ -237,10 +239,10 @@ pub(super) fn control(
     // safe part of the plane keeps clear of.
     h_flex()
         .absolute()
-        .top(px(space::M))
-        .right(px(space::M))
+        .top(px(space::MEDIUM))
+        .right(px(space::MEDIUM))
         .items_center()
-        .gap(px(space::S))
+        .gap(px(space::SMALL))
         // The cards under it neither hover nor take a press.
         .block_mouse_except_scroll()
         .on_mouse_down(MouseButton::Left, press_control(view))
@@ -252,29 +254,32 @@ pub(super) fn control(
 /// The `Follow` chip at the plane's foot, while a turn runs and the plane
 /// does not follow it with its newest out of view: a press brings the newest
 /// into view and the plane follows again.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(super) fn follow_chip(m: &Metrics, t: &Tokens, view: &WeakEntity<SessionView>) -> AnyElement {
-    let (text, raised) = (t.text, t.raised);
+pub(super) fn follow_chip(
+    metrics: &TraceMetrics,
+    tokens: &Tokens,
+    view: &WeakEntity<SessionView>,
+) -> AnyElement {
+    let (text, raised) = (tokens.text, tokens.raised);
     let view = view.clone();
     h_flex()
         .absolute()
         .left_0()
         .right_0()
-        .bottom(px(space::M))
+        .bottom(px(space::MEDIUM))
         .justify_center()
         .child(
             div()
                 .id("trace-follow")
                 .flex()
                 .items_center()
-                .h(px(m.control_h))
-                .px(px(space::M))
+                .h(px(metrics.control_h))
+                .px(px(space::MEDIUM))
                 .rounded_full()
                 .border_1()
-                .border_color(t.line)
-                .bg(t.surface)
-                .slot(Slot::Ui, t)
-                .text_color(t.muted)
+                .border_color(tokens.line)
+                .bg(tokens.surface)
+                .slot(TextRole::Ui, tokens)
+                .text_color(tokens.muted)
                 .aria_label("Follow")
                 .cursor_pointer()
                 .hover(move |chip| chip.bg(raised).text_color(text))

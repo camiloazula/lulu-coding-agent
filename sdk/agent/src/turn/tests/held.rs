@@ -2,10 +2,8 @@
 //! own outcome beside `Denied`: not a failure, and its words for a person
 //! are lulu's, never the guard's text for the model. The marker is typed, on
 //! the call's end; no text is ever read for it.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use super::support::{request_end, request_start, start_read, turn, Held as Harness};
-use crate::turn::trace::{NodeKind, NodeStatus, Tone, ToolFacts};
+use crate::turn::trace::{BarTone, NodeKind, NodeStatus, ToolFacts};
 use crate::turn::{detail, steps, Block, ToolStatus};
 use crate::{present, AgentEvent, Held};
 
@@ -46,13 +44,13 @@ fn step_of(blocks: &[Block], call_id: &str) -> (ToolStatus, Option<String>) {
 /// the text, tells them apart, and the text is the model's, untouched.
 #[test]
 fn a_held_call_settles_held_and_keeps_the_models_text() {
-    let mut t = turn();
-    t.apply(&start_read("c1", "a.rs"));
-    t.apply(&end("c1", refusal(), Some(Held::Repeated)));
-    t.apply(&start_read("c2", "a.rs"));
-    t.apply(&end("c2", refusal(), None));
+    let mut turn_now = turn();
+    turn_now.apply(&start_read("c1", "a.rs"));
+    turn_now.apply(&end("c1", refusal(), Some(Held::Repeated)));
+    turn_now.apply(&start_read("c2", "a.rs"));
+    turn_now.apply(&end("c2", refusal(), None));
 
-    let blocks: Vec<Block> = t.pending_blocks.clone();
+    let blocks: Vec<Block> = turn_now.pending_blocks.clone();
     let (held, text) = step_of(&blocks, "c1");
     assert_eq!(held, ToolStatus::Held(Held::Repeated));
     assert_eq!(text.as_deref(), Some(refusal().as_str()));
@@ -93,7 +91,7 @@ fn a_held_step_reads_as_a_notice_for_the_person() {
             detail::Content::Pieces(pieces) => {
                 assert_eq!(pieces.len(), 1);
                 assert_eq!(pieces[0].text, held.notice());
-                assert_ne!(pieces[0].tone, detail::Tone::Err);
+                assert_ne!(pieces[0].tone, detail::PieceTone::Err);
             }
             other => panic!("pieces expected, got {other:?}"),
         }
@@ -107,18 +105,18 @@ fn a_held_step_reads_as_a_notice_for_the_person() {
 /// for the person; a failure that reads the same stays a failure.
 #[test]
 fn the_trace_says_held_and_why() {
-    let mut h = Harness::new();
-    h.begin(0, "read it");
-    h.on(10, &request_start(1));
-    h.on(500, &request_end(1, 900, 60, 0, 120));
-    h.on(1_000, &start_read("c1", "a.rs"));
-    h.on(1_001, &end("c1", refusal(), Some(Held::NoProgress)));
-    h.on(1_100, &start_read("c2", "b.rs"));
-    h.on(1_101, &end("c2", refusal(), None));
-    h.on(1_200, &super::support::done());
-    h.on(1_201, &AgentEvent::TurnIdle);
+    let mut harness = Harness::new();
+    harness.begin(0, "read it");
+    harness.on(10, &request_start(1));
+    harness.on(500, &request_end(1, 900, 60, 0, 120));
+    harness.on(1_000, &start_read("c1", "a.rs"));
+    harness.on(1_001, &end("c1", refusal(), Some(Held::NoProgress)));
+    harness.on(1_100, &start_read("c2", "b.rs"));
+    harness.on(1_101, &end("c2", refusal(), None));
+    harness.on(1_200, &super::support::done());
+    harness.on(1_201, &AgentEvent::TurnIdle);
 
-    let trace = h.trace(1_300);
+    let trace = harness.trace(1_300);
     let turn = &trace.turns[0];
     let node = |id: &str| {
         turn.nodes
@@ -151,11 +149,11 @@ fn the_trace_says_held_and_why() {
 
     // Its bar is the held tone, not the failure's.
     let lanes = turn.lanes();
-    let tones: Vec<Tone> = lanes
+    let tones: Vec<BarTone> = lanes
         .bars
         .iter()
         .filter(|bar| bar.node == held.id)
         .map(|bar| bar.tone)
         .collect();
-    assert_eq!(tones, vec![Tone::Held]);
+    assert_eq!(tones, vec![BarTone::Held]);
 }

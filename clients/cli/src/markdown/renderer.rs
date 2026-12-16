@@ -27,18 +27,18 @@ use crate::markdown::table::TableBuilder;
 use crate::theme::theme;
 
 pub(crate) fn render_markdown_block(text: &str, width: u16) -> Vec<Line<'static>> {
-    let mut opts = Options::empty();
-    opts.insert(Options::ENABLE_TABLES);
-    opts.insert(Options::ENABLE_STRIKETHROUGH);
-    opts.insert(Options::ENABLE_TASKLISTS);
-    opts.insert(Options::ENABLE_FOOTNOTES);
+    let mut options = Options::empty();
+    options.insert(Options::ENABLE_TABLES);
+    options.insert(Options::ENABLE_STRIKETHROUGH);
+    options.insert(Options::ENABLE_TASKLISTS);
+    options.insert(Options::ENABLE_FOOTNOTES);
 
     let cleaned = strip_tldr_sections(text);
     let cleaned = normalize_decorative_digits(&cleaned);
     let mut renderer = Renderer::new(width);
-    let parser = Parser::new_ext(&cleaned, opts);
+    let parser = Parser::new_ext(&cleaned, options);
     for event in parser {
-        renderer.handle(event);
+        renderer.render_event(event);
     }
     renderer.finish();
     renderer.out
@@ -95,13 +95,12 @@ impl Renderer {
         }
     }
 
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    fn handle(&mut self, event: Event<'_>) {
+    fn render_event(&mut self, event: Event<'_>) {
         // While inside a code block, collect text/code events verbatim and
         // do nothing else until we get the End(CodeBlock).
         if let Some(frame) = self.code_block.as_mut() {
             match event {
-                Event::Text(t) => frame.push_text(&t),
+                Event::Text(text) => frame.push_text(&text),
                 Event::End(TagEnd::CodeBlock) => {
                     #[expect(
                         clippy::unwrap_used,
@@ -121,19 +120,19 @@ impl Renderer {
         // While inside a table, route events into the table builder until
         // we see End(Table).
         if self.table.is_some() {
-            self.handle_in_table(event);
+            self.render_table_event(event);
             return;
         }
 
         match event {
             Event::Start(tag) => self.start_tag(tag),
             Event::End(tag) => self.end_tag(tag),
-            Event::Text(t) => self.push_text(t.as_ref()),
-            Event::Code(t) => self.push_span(t.to_string(), code_style()),
-            Event::Html(t) | Event::InlineHtml(t) => {
+            Event::Text(text) => self.push_text(text.as_ref()),
+            Event::Code(text) => self.push_span(text.to_string(), code_style()),
+            Event::Html(text) | Event::InlineHtml(text) => {
                 // Render literal — no execution. Dim it so it visually
                 // reads as something other than prose.
-                self.push_span(t.to_string(), Style::default().fg(theme().hint));
+                self.push_span(text.to_string(), Style::default().fg(theme().hint));
             }
             Event::FootnoteReference(label) => {
                 self.push_span(format!("[^{label}]"), Style::default().fg(theme().muted));
@@ -161,13 +160,12 @@ impl Renderer {
                 let marker = if checked { "[x] " } else { "[ ] " };
                 self.push_span(marker.to_string(), Style::default().fg(theme().hint));
             }
-            Event::DisplayMath(t) | Event::InlineMath(t) => {
-                self.push_span(t.to_string(), Style::default().fg(theme().accent));
+            Event::DisplayMath(text) | Event::InlineMath(text) => {
+                self.push_span(text.to_string(), Style::default().fg(theme().accent));
             }
         }
     }
 
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn start_tag(&mut self, tag: Tag<'_>) {
         match tag {
             Tag::Paragraph => {
@@ -181,7 +179,7 @@ impl Renderer {
             }
             Tag::CodeBlock(kind) => {
                 let lang = match &kind {
-                    CodeBlockKind::Fenced(s) => Some(s.to_string()),
+                    CodeBlockKind::Fenced(info) => Some(info.to_string()),
                     CodeBlockKind::Indented => None,
                 };
                 self.code_block = Some(CodeBlockFrame::new(lang));
@@ -246,7 +244,7 @@ impl Renderer {
                 self.table = Some(TableBuilder::new());
             }
             Tag::TableHead | Tag::TableRow | Tag::TableCell => {
-                // Routed via handle_in_table when self.table is Some.
+                // Routed via render_table_event when self.table is Some.
             }
             Tag::FootnoteDefinition(_) => {}
             _ => {}
@@ -311,8 +309,7 @@ impl Renderer {
         }
     }
 
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    fn handle_in_table(&mut self, event: Event<'_>) {
+    fn render_table_event(&mut self, event: Event<'_>) {
         let Some(builder) = self.table.as_mut() else {
             return;
         };
@@ -323,8 +320,8 @@ impl Renderer {
             Event::End(TagEnd::TableRow) => builder.end_row(),
             Event::Start(Tag::TableCell) => builder.begin_cell(),
             Event::End(TagEnd::TableCell) => builder.end_cell(),
-            Event::Text(t) => builder.push_text(t.as_ref()),
-            Event::Code(t) => builder.push_styled(t.to_string(), code_style()),
+            Event::Text(text) => builder.push_text(text.as_ref()),
+            Event::Code(text) => builder.push_styled(text.to_string(), code_style()),
             Event::Start(tag @ (Tag::Strong | Tag::Emphasis | Tag::Strikethrough)) => {
                 if let Some(style) = inline_style(&tag) {
                     builder.push_style(style);
@@ -340,10 +337,9 @@ impl Renderer {
 
     // ── inline helpers ────────────────────────────────────────────────────
 
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    fn push_text(&mut self, t: &str) {
+    fn push_text(&mut self, text: &str) {
         let style = self.merged_style();
-        self.cur_spans.push(Span::styled(t.to_string(), style));
+        self.cur_spans.push(Span::styled(text.to_string(), style));
     }
 
     fn push_span(&mut self, content: String, style: Style) {
@@ -351,9 +347,8 @@ impl Renderer {
         self.cur_spans.push(Span::styled(content, merged));
     }
 
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    fn push_style(&mut self, s: Style) {
-        self.style_stack.push(s);
+    fn push_style(&mut self, style: Style) {
+        self.style_stack.push(style);
     }
 
     fn pop_style(&mut self) {
@@ -364,13 +359,12 @@ impl Renderer {
         self.merge_into(Style::default())
     }
 
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn merge_into(&self, base: Style) -> Style {
-        let mut s = base;
+        let mut style = base;
         for layer in &self.style_stack {
-            s = s.patch(*layer);
+            style = style.patch(*layer);
         }
-        s
+        style
     }
 
     // ── line-flushing helpers ─────────────────────────────────────────────
@@ -387,7 +381,6 @@ impl Renderer {
         self.out.push(Line::from(prefixed));
     }
 
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn flush_heading(&mut self, level: HeadingLevel) {
         let spans = std::mem::take(&mut self.cur_spans);
         let (modifier, fg) = match level {
@@ -402,9 +395,9 @@ impl Renderer {
         let mut prefixed: Vec<Span<'static>> = Vec::new();
         for span in spans {
             let mut new_style = span.style.add_modifier(modifier);
-            if let Some(c) = fg {
+            if let Some(colour) = fg {
                 if new_style.fg.is_none() {
-                    new_style = new_style.fg(c);
+                    new_style = new_style.fg(colour);
                 }
             }
             prefixed.push(Span::styled(span.content, new_style));
@@ -416,7 +409,7 @@ impl Renderer {
 /// The inline modifier style for the three pure inline-formatting tags
 /// (`Strong` → bold, `Emphasis` → italic, `Strikethrough` → crossed-out);
 /// `None` for any other tag. The single truth table shared by both the
-/// block sink (`start_tag`) and the table sink (`handle_in_table`) so the two
+/// block sink (`start_tag`) and the table sink (`render_table_event`) so the two
 /// can't drift in what bold/italic/strike mean.
 fn inline_style(tag: &Tag<'_>) -> Option<Style> {
     let modifier = match tag {

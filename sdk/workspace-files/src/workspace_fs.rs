@@ -168,32 +168,33 @@ pub fn set_nofollow(options: &mut std::fs::OpenOptions) {
     let _ = options;
 }
 
-/// Open an absolute file path without following a symlink final component.
-/// A file this call creates is owner-private (`0600` on Unix): the only
-/// creating callers are the session journal / manifest stores and their
-/// lock files under `.lulu/`.
-#[expect(
-    clippy::fn_params_excessive_bools,
-    reason = "small internal wrapper mirrors std::fs::OpenOptions flags at the no-follow choke point"
-)]
-pub fn open_nofollow(
+/// Open an absolute file path for reading, without following a symlink
+/// final component.
+pub fn open_read_nofollow(path: &Path) -> std::io::Result<std::fs::File> {
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    open_regular_nofollow(path, options)
+}
+
+/// Open an absolute file path for reading and writing, creating it when it
+/// is missing, without following a symlink final component. A file this call
+/// creates is owner-private (`0600` on Unix): the only callers are the
+/// session journal / manifest stores and their lock files under `.lulu/`.
+pub fn open_or_create_nofollow(path: &Path) -> std::io::Result<std::fs::File> {
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true).write(true).create(true).truncate(false);
+    set_private_mode(&mut options);
+    open_regular_nofollow(path, options)
+}
+
+/// Open `path` with `options` and no-follow, once it is no symlink, and
+/// only as a regular file.
+fn open_regular_nofollow(
     path: &Path,
-    read: bool,
-    write: bool,
-    create: bool,
-    truncate: bool,
+    mut options: std::fs::OpenOptions,
 ) -> std::io::Result<std::fs::File> {
     reject_symlink(path, "workspace")?;
-    let mut options = std::fs::OpenOptions::new();
-    options
-        .read(read)
-        .write(write)
-        .create(create)
-        .truncate(truncate);
     set_nofollow(&mut options);
-    if create {
-        set_private_mode(&mut options);
-    }
     let file = options.open(path)?;
     if !file.metadata()?.is_file() {
         return Err(std::io::Error::new(
@@ -209,7 +210,7 @@ pub fn read_to_string_nofollow(path: &Path, label: &str) -> std::io::Result<Stri
     use std::io::Read as _;
 
     let _ = metadata_nofollow(path, label)?;
-    let mut file = open_nofollow(path, true, false, false, false)?;
+    let mut file = open_read_nofollow(path)?;
     let mut content = String::new();
     file.read_to_string(&mut content)?;
     Ok(content)
@@ -384,7 +385,7 @@ pub fn open_file_nofollow(
             format!("{label} target is not a regular file"),
         ));
     }
-    open_nofollow(&path, true, false, false, false)
+    open_read_nofollow(&path)
 }
 
 /// Write an absolute file path without following a symlink final target. The

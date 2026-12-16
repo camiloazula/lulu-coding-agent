@@ -17,11 +17,11 @@ use gpui_kit::{
 };
 
 use super::actions::Queued;
-use super::widgets::{button, tool, Look};
+use super::widgets::{button, tool, ButtonLook};
 use super::{Asking, Compared};
 use crate::icons::{Chrome, Glyph};
 use crate::review::ChangeRow;
-use crate::theme::{highlight_theme, mono, space, Slot, Tokens, Type as _};
+use crate::theme::{highlight_theme, mono, space, TextRole, Tokens, Type as _};
 use crate::views::transcript::{render_diff, DiffBlock};
 use crate::views::SessionView;
 
@@ -31,28 +31,27 @@ use agent::turn::diff::Extent;
 const MENU_WIDTH: f32 = 180.;
 
 /// The tab's body: the question of a revert, then the files.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn tab(
-    ws: &mut SessionView,
+    session_view: &mut SessionView,
     _window: &mut Window,
-    t: &Tokens,
+    tokens: &Tokens,
     cx: &mut Context<SessionView>,
 ) -> AnyElement {
-    let rows = ws.pane.changes.rows().to_vec();
+    let rows = session_view.pane.changes.rows().to_vec();
     if rows.is_empty() {
         return super::empty(
             "No files changed. The files this session's tools write or edit are listed here.",
-            t,
+            tokens,
         );
     }
-    let chosen = ws.pane.changes.chosen().map(str::to_string);
+    let chosen = session_view.pane.changes.chosen().map(str::to_string);
     let mono = mono(cx);
-    let words = ws.pane.filter_words().map(str::to_string);
+    let words = session_view.pane.filter_words().map(str::to_string);
     let mut list = v_flex().id("changes").test_support().gap(px(2.));
     let mut shown = 0;
     // A row keeps its place in the whole list as its id, so a filter never
     // renames a row.
-    for (ix, row) in rows.iter().enumerate() {
+    for (row_index, row) in rows.iter().enumerate() {
         if words
             .as_deref()
             .is_some_and(|words| !matches(&row.path, words))
@@ -60,20 +59,20 @@ pub(super) fn tab(
             continue;
         }
         shown += 1;
-        let open = ws.pane.changes.is_expanded(&row.path);
+        let open = session_view.pane.changes.is_expanded(&row.path);
         let current = chosen.as_deref() == Some(row.path.as_str());
-        list = list.child(file_row(ix, row, open, current, t, cx));
+        list = list.child(file_row(row_index, row, open, current, tokens, cx));
         if open {
-            let diff: AnyElement = match ws.pane.changes.diff(&row.path) {
+            let diff: AnyElement = match session_view.pane.changes.diff(&row.path) {
                 Some(compared) => {
-                    let block = drawn(compared, t, cx);
+                    let block = drawn(compared, tokens, cx);
                     div()
                         .pl(px(22.))
                         .pb(px(8.))
                         .child(render_diff(
-                            ("pane-diff", ix),
+                            ("pane-diff", row_index),
                             &block,
-                            t,
+                            tokens,
                             &mono,
                             |_, _, _| {},
                         ))
@@ -82,7 +81,7 @@ pub(super) fn tab(
                 None => div()
                     .pl(px(30.))
                     .py(px(6.))
-                    .text_color(t.hint)
+                    .text_color(tokens.hint)
                     .child("Reading…")
                     .into_any_element(),
             };
@@ -96,7 +95,7 @@ pub(super) fn tab(
                 .test_support()
                 .px(px(6.))
                 .py(px(8.))
-                .text_color(t.muted)
+                .text_color(tokens.muted)
                 .child(format!(
                     "No changed file matches “{}”.",
                     words.as_deref().unwrap_or_default()
@@ -113,12 +112,12 @@ pub(super) fn tab(
                 .test_support()
                 .size_full()
                 .overflow_y_scroll()
-                .px(px(space::L))
-                .py(px(space::S))
-                .children(question(ws, t, cx))
+                .px(px(space::LARGE))
+                .py(px(space::SMALL))
+                .children(question(session_view, tokens, cx))
                 .child(list),
         )
-        .children(menu(ws, t, cx))
+        .children(menu(session_view, tokens, cx))
         .into_any_element()
 }
 
@@ -135,17 +134,16 @@ fn matches(path: &str, words: &str) -> bool {
 /// search, with `2 of 5` at its end while it holds words), then Revert all…
 /// and Commit N files…, or what each waits for while one is queued for the
 /// end of the turn. Those two act on every file, the filter or not.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn toolbar_buttons(
-    ws: &SessionView,
-    t: &Tokens,
+    session_view: &SessionView,
+    tokens: &Tokens,
     cx: &mut Context<SessionView>,
 ) -> Vec<AnyElement> {
-    let count = ws.pane.changes.rows().len();
+    let count = session_view.pane.changes.rows().len();
     if count == 0 {
         return Vec::new();
     }
-    let field = ws
+    let field = session_view
         .pane
         .filter
         .as_ref()
@@ -153,8 +151,8 @@ pub(super) fn toolbar_buttons(
         .map_or_else(
             || div().flex_1().into_any_element(),
             |(input, query)| {
-                let place = ws.pane.filter_words().map(|words| {
-                    let shown = ws
+                let place = session_view.pane.filter_words().map(|words| {
+                    let shown = session_view
                         .pane
                         .changes
                         .rows()
@@ -172,15 +170,17 @@ pub(super) fn toolbar_buttons(
                     input,
                     query.to_string(),
                     place,
-                    t,
-                    cx.listener(|ws, _: &gpui_kit::component::input::Escape, window, cx| {
-                        ws.pane.clear_filter(window, cx);
-                    }),
+                    tokens,
+                    cx.listener(
+                        |session_view, _: &gpui_kit::component::input::Escape, window, cx| {
+                            session_view.pane.clear_filter(window, cx);
+                        },
+                    ),
                 )
             },
         );
-    let busy = ws.pane_run_blocked();
-    let queued = ws.pane.changes.queued();
+    let busy = session_view.pane_run_blocked();
+    let queued = session_view.pane.changes.queued();
     let revert_label = if queued.is_some_and(Queued::is_revert) {
         "Revert queued"
     } else {
@@ -204,8 +204,8 @@ pub(super) fn toolbar_buttons(
             revert_label,
             !busy,
             revert_held,
-            t,
-            cx.listener(|ws, _, _, cx| ws.ask_revert_all(cx)),
+            tokens,
+            cx.listener(|session_view, _, _, cx| session_view.ask_revert_all(cx)),
         ),
         tool(
             "commit",
@@ -213,8 +213,8 @@ pub(super) fn toolbar_buttons(
             commit_label,
             !busy,
             commit_held,
-            t,
-            cx.listener(|ws, _, window, cx| ws.open_commit(window, cx)),
+            tokens,
+            cx.listener(|session_view, _, window, cx| session_view.open_commit(window, cx)),
         ),
     ]
 }
@@ -222,24 +222,23 @@ pub(super) fn toolbar_buttons(
 /// One file: a chevron that says whether its diff is open, its letter in its
 /// colour, its path, its counts, and its `…` menu. A press on it opens or
 /// shuts its diff.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn file_row(
-    ix: usize,
+    row_index: usize,
     row: &ChangeRow,
     open: bool,
     current: bool,
-    t: &Tokens,
+    tokens: &Tokens,
     cx: &mut Context<SessionView>,
 ) -> AnyElement {
-    let t = *t;
+    let tokens = *tokens;
     let colour = match row.kind {
-        ChangeKind::Modified => t.warn,
-        ChangeKind::Added => t.ok,
-        ChangeKind::Deleted => t.err,
+        ChangeKind::Modified => tokens.warn,
+        ChangeKind::Added => tokens.ok,
+        ChangeKind::Deleted => tokens.err,
     };
     let (path, menu_path) = (row.path.clone(), row.path.clone());
     h_flex()
-        .id(("change", ix))
+        .id(("change", row_index))
         .test_support()
         .aria_label(row.path.clone())
         .aria_value(format!("{} {}", row.letter, row.counts()))
@@ -247,17 +246,17 @@ fn file_row(
         .items_center()
         .gap(px(8.))
         .px(px(6.))
-        .h(px(space::row(t.size)))
+        .h(px(space::row(tokens.size)))
         .rounded(px(4.))
         .cursor_pointer()
-        .code(Slot::Ui, &t, mono(cx))
-        .hover(move |row| row.bg(t.raised))
-        .when(current, |row| row.bg(t.raised))
-        .on_click(cx.listener(move |ws, _, _, cx| ws.toggle_file(&path, cx)))
+        .code(TextRole::Ui, &tokens, mono(cx))
+        .hover(move |row| row.bg(tokens.raised))
+        .when(current, |row| row.bg(tokens.raised))
+        .on_click(cx.listener(move |session_view, _, _, cx| session_view.toggle_file(&path, cx)))
         .child(if open {
-            Glyph::Unfolded.icon(&t)
+            Glyph::Unfolded.icon(&tokens)
         } else {
-            Glyph::Folded.icon(&t)
+            Glyph::Folded.icon(&tokens)
         })
         .child(
             div()
@@ -272,15 +271,19 @@ fn file_row(
             h_flex()
                 .flex_none()
                 .gap(px(6.))
-                .text_color(t.hint)
-                .child(div().text_color(t.ok).child(format!("+{}", row.added)))
+                .text_color(tokens.hint)
+                .child(div().text_color(tokens.ok).child(format!("+{}", row.added)))
                 .when(row.kind != ChangeKind::Added, |counts| {
-                    counts.child(div().text_color(t.err).child(format!("−{}", row.removed)))
+                    counts.child(
+                        div()
+                            .text_color(tokens.err)
+                            .child(format!("−{}", row.removed)),
+                    )
                 }),
         )
         .child(
             div()
-                .id(("change-menu", ix))
+                .id(("change-menu", row_index))
                 .test_support()
                 .aria_label("More actions")
                 .flex()
@@ -289,8 +292,8 @@ fn file_row(
                 .justify_center()
                 .size(px(24.))
                 .rounded(px(4.))
-                .text_color(t.muted)
-                .hover(move |button| button.bg(t.surface).text_color(t.text))
+                .text_color(tokens.muted)
+                .hover(move |button| button.bg(tokens.surface).text_color(tokens.text))
                 .tooltip(|window, cx| {
                     gpui_kit::component::tooltip::Tooltip::new("More actions").build(window, cx)
                 })
@@ -298,11 +301,13 @@ fn file_row(
                 // the button's.
                 .on_mouse_down(
                     MouseButton::Left,
-                    cx.listener(move |ws, event: &gpui_kit::MouseDownEvent, _, cx| {
-                        cx.stop_propagation();
-                        let at = point(event.position.x + px(12.), event.position.y + px(14.));
-                        ws.open_file_menu(&menu_path, Some(at), cx);
-                    }),
+                    cx.listener(
+                        move |session_view, event: &gpui_kit::MouseDownEvent, _, cx| {
+                            cx.stop_propagation();
+                            let at = point(event.position.x + px(12.), event.position.y + px(14.));
+                            session_view.open_file_menu(&menu_path, Some(at), cx);
+                        },
+                    ),
                 )
                 .on_click(|_, _, cx| cx.stop_propagation())
                 .child(Chrome::More.icon()),
@@ -311,10 +316,9 @@ fn file_row(
 }
 
 /// A file's diff for the theme in force, built once.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn drawn(compared: &Compared, t: &Tokens, cx: &Context<SessionView>) -> Rc<DiffBlock> {
+fn drawn(compared: &Compared, tokens: &Tokens, cx: &Context<SessionView>) -> Rc<DiffBlock> {
     if let Some((dark, block)) = &*compared.drawn.borrow() {
-        if *dark == t.dark {
+        if *dark == tokens.dark {
             return block.clone();
         }
     }
@@ -322,20 +326,24 @@ fn drawn(compared: &Compared, t: &Tokens, cx: &Context<SessionView>) -> Rc<DiffB
         &compared.change,
         Extent::Whole,
         &highlight_theme(cx),
-        t,
+        tokens,
     ));
-    *compared.drawn.borrow_mut() = Some((t.dark, block.clone()));
+    *compared.drawn.borrow_mut() = Some((tokens.dark, block.clone()));
     block
 }
 
 /// The question of a revert, over the list: what it puts back, what it would
 /// also discard, and its two buttons.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn question(ws: &SessionView, t: &Tokens, cx: &mut Context<SessionView>) -> Option<AnyElement> {
-    let asking = ws.pane.changes.asking()?;
-    let t = *t;
+fn question(
+    session_view: &SessionView,
+    tokens: &Tokens,
+    cx: &mut Context<SessionView>,
+) -> Option<AnyElement> {
+    let asking = session_view.pane.changes.asking()?;
+    let tokens = *tokens;
     let kind_of = |path: &str| {
-        ws.pane
+        session_view
+            .pane
             .changes
             .rows()
             .iter()
@@ -343,7 +351,8 @@ fn question(ws: &SessionView, t: &Tokens, cx: &mut Context<SessionView>) -> Opti
             .map(|row| row.kind)
     };
     let discards = |path: &str| {
-        ws.pane
+        session_view
+            .pane
             .changes
             .diff(path)
             .and_then(|compared| crate::review::discards(compared.outside))
@@ -368,12 +377,12 @@ fn question(ws: &SessionView, t: &Tokens, cx: &mut Context<SessionView>) -> Opti
             )
         }
         Asking::All => {
-            let count = ws.pane.changes.rows().len();
+            let count = session_view.pane.changes.rows().len();
             let words = format!(
                 "Put {count} file{} back to what the session first saw? The files it created are removed.",
                 if count == 1 { "" } else { "s" }
             );
-            let warnings = ws
+            let warnings = session_view
                 .pane
                 .changes
                 .rows()
@@ -392,15 +401,15 @@ fn question(ws: &SessionView, t: &Tokens, cx: &mut Context<SessionView>) -> Opti
             .p(px(12.))
             .rounded(px(6.))
             .border_1()
-            .border_color(t.warn)
-            .bg(t.surface)
-            .child(div().text_color(t.text).child(words))
+            .border_color(tokens.warn)
+            .bg(tokens.surface)
+            .child(div().text_color(tokens.text).child(words))
             .children((!warnings.is_empty()).then(|| {
                 v_flex()
                     .id("revert-discards")
                     .test_support()
                     .gap(px(4.))
-                    .text_color(t.warn)
+                    .text_color(tokens.warn)
                     .children(warnings.into_iter().map(|words| div().child(words)))
             }))
             .child(
@@ -409,19 +418,19 @@ fn question(ws: &SessionView, t: &Tokens, cx: &mut Context<SessionView>) -> Opti
                     .child(button(
                         "revert-confirm",
                         confirm,
-                        Look::Danger,
+                        ButtonLook::Danger,
                         true,
-                        &t,
-                        cx.listener(|ws, _, _, cx| ws.revert_asked(cx)),
+                        &tokens,
+                        cx.listener(|session_view, _, _, cx| session_view.revert_asked(cx)),
                     ))
                     .child(button(
                         "revert-cancel",
                         "Cancel",
-                        Look::Plain,
+                        ButtonLook::Plain,
                         true,
-                        &t,
-                        cx.listener(|ws, _, _, cx| {
-                            ws.pane.changes.close_asking();
+                        &tokens,
+                        cx.listener(|session_view, _, _, cx| {
+                            session_view.pane.changes.close_asking();
                             cx.notify();
                         }),
                     )),
@@ -432,19 +441,27 @@ fn question(ws: &SessionView, t: &Tokens, cx: &mut Context<SessionView>) -> Opti
 
 /// The `…` menu of a file, over the window: Open in editor (not for a file
 /// the session deleted), Revert file… (or `Revert queued`) and Copy path.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn menu(ws: &SessionView, t: &Tokens, cx: &mut Context<SessionView>) -> Option<AnyElement> {
-    let (path, at) = ws.pane.changes.menu().cloned()?;
-    let t = *t;
-    let kind = ws
+fn menu(
+    session_view: &SessionView,
+    tokens: &Tokens,
+    cx: &mut Context<SessionView>,
+) -> Option<AnyElement> {
+    let (path, at) = session_view.pane.changes.menu().cloned()?;
+    let tokens = *tokens;
+    let kind = session_view
         .pane
         .changes
         .rows()
         .iter()
         .find(|row| row.path == path)
         .map(|row| row.kind)?;
-    let busy = ws.pane_run_blocked();
-    let revert_label = if ws.pane.changes.queued().is_some_and(Queued::is_revert) {
+    let busy = session_view.pane_run_blocked();
+    let revert_label = if session_view
+        .pane
+        .changes
+        .queued()
+        .is_some_and(Queued::is_revert)
+    {
         "Revert queued"
     } else if kind == ChangeKind::Added {
         "Remove file…"
@@ -458,31 +475,31 @@ fn menu(ws: &SessionView, t: &Tokens, cx: &mut Context<SessionView>) -> Option<A
                 danger: bool,
                 on: fn(&mut SessionView, &mut Window, &mut Context<SessionView>)| {
         let paint = if !enabled {
-            t.hint
+            tokens.hint
         } else if danger {
-            t.err
+            tokens.err
         } else {
-            t.text
+            tokens.text
         };
         h_flex()
             .id(id)
             .test_support()
             .aria_label(label)
-            .h(px(space::control(t.size)))
-            .px(px(space::S))
-            .gap(px(space::S))
+            .h(px(space::control(tokens.size)))
+            .px(px(space::SMALL))
+            .gap(px(space::SMALL))
             .items_center()
             .rounded(px(5.))
             .text_color(paint)
-            .child(chrome.painted(if enabled { t.muted } else { t.hint }))
+            .child(chrome.painted(if enabled { tokens.muted } else { tokens.hint }))
             .child(label)
             .when(enabled, |row| {
                 row.cursor_pointer()
-                    .hover(move |row| row.bg(t.raised))
-                    .on_click(cx.listener(move |ws, _, window, cx| {
+                    .hover(move |row| row.bg(tokens.raised))
+                    .on_click(cx.listener(move |session_view, _, window, cx| {
                         cx.stop_propagation();
-                        ws.pane.changes.close_menu();
-                        on(ws, window, cx);
+                        session_view.pane.changes.close_menu();
+                        on(session_view, window, cx);
                     }))
             })
     };
@@ -493,24 +510,24 @@ fn menu(ws: &SessionView, t: &Tokens, cx: &mut Context<SessionView>) -> Option<A
         .p(px(4.))
         .rounded(px(8.))
         .border_1()
-        .border_color(t.line)
-        .bg(t.surface)
+        .border_color(tokens.line)
+        .bg(tokens.surface)
         .shadow(vec![BoxShadow {
-            color: t.shadow,
+            color: tokens.shadow,
             offset: point(px(0.), px(10.)),
             blur_radius: px(30.),
             spread_radius: px(0.),
             inset: false,
         }])
         .occlude()
-        .slot(Slot::Ui, &t)
+        .slot(TextRole::Ui, &tokens)
         .child(item(
             "open-in-editor",
             Chrome::OpenInEditor,
             "Open in editor",
             kind != ChangeKind::Deleted,
             false,
-            |ws, _, cx| ws.open_chosen(cx),
+            |session_view, _, cx| session_view.open_chosen(cx),
         ))
         .child(item(
             "revert-file",
@@ -518,7 +535,7 @@ fn menu(ws: &SessionView, t: &Tokens, cx: &mut Context<SessionView>) -> Option<A
             revert_label,
             !busy,
             true,
-            |ws, _, cx| ws.ask_revert(cx),
+            |session_view, _, cx| session_view.ask_revert(cx),
         ))
         .child(item(
             "copy-path",
@@ -526,9 +543,9 @@ fn menu(ws: &SessionView, t: &Tokens, cx: &mut Context<SessionView>) -> Option<A
             "Copy path",
             true,
             false,
-            |ws, _, cx| ws.copy_chosen_path(cx),
+            |session_view, _, cx| session_view.copy_chosen_path(cx),
         ))
-        .on_mouse_down_out(cx.listener(|ws, _, _, cx| ws.close_file_menu(cx)));
+        .on_mouse_down_out(cx.listener(|session_view, _, _, cx| session_view.close_file_menu(cx)));
     Some(
         deferred(
             anchored()

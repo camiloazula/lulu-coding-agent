@@ -2,7 +2,7 @@
 
 ## Each fact is stated once, in the section that owns it
 
-- `sdk/agent/src/prompts/SYSTEM_PROMPT.md` is the identity.
+- `sdk/agent/src/bundle/prompts/SYSTEM_PROMPT.md` is the identity.
 - `SYSTEM_INSTRUCTIONS.md` is the Workflow (Inspect, Modify, Test, Report) and
   the Rules, and names no tool.
   Two lines are about evidence and cost: the Test step prefers the narrowest
@@ -48,7 +48,7 @@
   there is changed ([projects](projects.md#guide-files)).
 - Lists that change go in the tool-search note, the skills index or the tail.
 
-`sdk/agent/src/system_prompt.rs` pins it.
+`sdk/agent/src/bundle/system_prompt.rs` pins it.
 
 ## Every sentence is true of the run it is sent to
 

@@ -12,14 +12,14 @@
 //! shown and the rest behind a fold ([`listing`]); [`needs_you`] mirrors, across
 //! every workspace, the rows that wait on you. The archived sessions are not
 //! in those lists: [`archived`] lists them alone, by time across workspaces,
-//! for the Archived view ([`View`]). The By time view ([`by_time`]) lists every
+//! for the Archived view ([`SidebarList`]). The By time view ([`by_time`]) lists every
 //! workspace's rows together under the day groups of [`Age`], the choice
 //! between it and the workspaces being [`GroupBy`].
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use agent::worktree::{Standing, Status};
+use agent::worktree::{WorktreeStanding, WorktreeStatus};
 use chrono::{DateTime, Utc};
 
 use crate::clock::Zone;
@@ -27,7 +27,7 @@ use crate::sessions::{Age, SessionRow, Tree};
 
 /// What a session is doing, from its agent's state (`app.md` §5, §13).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum State {
+pub enum SessionActivity {
     /// Nothing: it shows when it was last used.
     Idle,
     /// A turn runs: `⠋`.
@@ -40,7 +40,7 @@ pub enum State {
     Done,
 }
 
-impl State {
+impl SessionActivity {
     /// The words beside the name, in place of when it was last used.
     #[must_use]
     pub const fn words(self) -> Option<&'static str> {
@@ -80,7 +80,7 @@ pub fn resolve(path: &Path) -> PathBuf {
 /// A workspace in the sidebar: a folder, the project it is the primary of,
 /// and the branch it is on now.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Group {
+pub struct WorkspaceGroup {
     pub path: PathBuf,
     /// What its header, the rail and the rows away from it call it: its
     /// project's name (`agent::project`), the folder's for a folder no project
@@ -108,11 +108,11 @@ pub struct Group {
     pub collapsed: bool,
 }
 
-impl Group {
-    /// The workspace of `path`, named as `config`'s projects name it.
+impl WorkspaceGroup {
+    /// The workspace of `path`, named as `cfg`'s projects name it.
     #[must_use]
-    pub fn new(path: PathBuf, config: &agent::Config) -> Self {
-        let project = agent::project::Project::find(config, &path);
+    pub fn new(path: PathBuf, cfg: &agent::Config) -> Self {
+        let project = agent::project::Project::find(cfg, &path);
         Self {
             key: resolve(&path),
             name: project.name,
@@ -149,25 +149,25 @@ impl Group {
     }
 }
 
-/// What a workspace in `folder` is called: the name of the project `config`
+/// What a workspace in `folder` is called: the name of the project `cfg`
 /// has for it, else the folder's own (`agent::project::Project::find`). It
 /// may ask the file system, so it is called as the lists are read, never
 /// while drawing.
 #[must_use]
-pub fn project_name(config: &agent::Config, folder: &Path) -> String {
-    agent::project::Project::find(config, folder).name
+pub fn project_name(cfg: &agent::Config, folder: &Path) -> String {
+    agent::project::Project::find(cfg, folder).name
 }
 
 /// A session the app has open: its agent's state.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Open {
+pub struct LiveSession {
     /// Which of the app's open sessions it is.
     pub slot: usize,
     /// The id it is saved under, once its first message is.
     pub id: Option<String>,
     /// What to call it until it is saved: its first message.
     pub title: String,
-    pub state: State,
+    pub state: SessionActivity,
     /// When its agent last did something that is yours to see: a turn
     /// started, a question arrived. `None` for a session only clicked open
     /// (it keeps its place), and for one not saved yet, which is as new as the
@@ -180,7 +180,7 @@ pub struct Open {
 
 /// One row of the sidebar.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Entry {
+pub struct DirectoryEntry {
     /// The id it is saved under; `None` for a session not saved yet.
     pub id: Option<String>,
     /// The worktree the session runs or ran in, with the branch last read from
@@ -190,7 +190,7 @@ pub struct Entry {
     /// its worktree's, else its workspace's, as last read; `None` until read,
     /// and for a folder that is not a repository. The icon of the row's slot,
     /// and the counts of its tooltip.
-    pub git: Option<Status>,
+    pub git: Option<WorktreeStatus>,
     /// Which open session it is, when it is open.
     pub slot: Option<usize>,
     pub title: String,
@@ -203,7 +203,7 @@ pub struct Entry {
     /// workspace's list, the workspace's name on a row of Needs you or of the
     /// By time view, which are drawn away from their workspace's header.
     pub workspace: Option<String>,
-    pub state: State,
+    pub state: SessionActivity,
     /// The session in front.
     pub current: bool,
     /// Its last activity: the newer of when it was saved and when its agent
@@ -216,11 +216,11 @@ pub struct Entry {
 
 /// Where each folder stands with git, by the folder as the sidebar lists it: a
 /// workspace's own path, or a worktree's folder.
-pub type GitMap = HashMap<PathBuf, Status>;
+pub type GitMap = HashMap<PathBuf, WorktreeStatus>;
 
 /// Where the folder a session works in stands with git: its worktree's, else
 /// its workspace's `workspace`.
-fn git_of(git: &GitMap, workspace: &Path, tree: Option<&Tree>) -> Option<Status> {
+fn git_of(git: &GitMap, workspace: &Path, tree: Option<&Tree>) -> Option<WorktreeStatus> {
     git.get(tree.map_or(workspace, |tree| tree.folder.as_path()))
         .cloned()
 }
@@ -230,7 +230,7 @@ fn git_of(git: &GitMap, workspace: &Path, tree: Option<&Tree>) -> Option<Status>
 /// read from it, else the folder's own), then `3 files changed` while
 /// something is changed and not committed, or `2 commits ahead` once it is
 /// clean with commits not pushed.
-fn tooltip_words(words: String, tree: Option<&Tree>, git: Option<&Status>) -> String {
+fn tooltip_words(words: String, tree: Option<&Tree>, git: Option<&WorktreeStatus>) -> String {
     let branch = tree
         .and_then(|tree| tree.branch.as_deref())
         .or_else(|| git.and_then(|git| git.branch.as_deref()));
@@ -241,9 +241,9 @@ fn tooltip_words(words: String, tree: Option<&Tree>, git: Option<&Status>) -> St
     }
     if let Some(git) = git {
         let (count, what) = match git.standing() {
-            Standing::Clean => return out,
-            Standing::Dirty => (git.changed, ("file changed", "files changed")),
-            Standing::Ahead => (git.ahead, ("commit ahead", "commits ahead")),
+            WorktreeStanding::Clean => return out,
+            WorktreeStanding::Dirty => (git.changed, ("file changed", "files changed")),
+            WorktreeStanding::Ahead => (git.ahead, ("commit ahead", "commits ahead")),
         };
         let noun = if count == 1 { what.0 } else { what.1 };
         out = format!("{out} · {count} {noun}");
@@ -277,9 +277,9 @@ pub fn entries(
     workspace: &Path,
     git: &GitMap,
     saved: &[SessionRow],
-    open: &[Open],
+    open: &[LiveSession],
     front: Option<usize>,
-) -> Vec<Entry> {
+) -> Vec<DirectoryEntry> {
     let is_open = |row: &SessionRow| {
         open.iter()
             .find(|open| open.id.as_deref() == Some(row.id.as_str()))
@@ -294,7 +294,7 @@ pub fn entries(
         })
         .map(|open| {
             let here = git_of(git, workspace, open.tree.as_ref());
-            Entry {
+            DirectoryEntry {
                 id: open.id.clone(),
                 slot: Some(open.slot),
                 title: open.title.clone(),
@@ -316,10 +316,10 @@ pub fn entries(
         });
     let listed = saved.iter().map(|row| {
         let open = is_open(row);
-        let state = open.map_or(State::Idle, |open| open.state);
+        let state = open.map_or(SessionActivity::Idle, |open| open.state);
         let tree = merged(row.tree.as_ref(), open.and_then(|open| open.tree.as_ref()));
         let here = git_of(git, workspace, tree.as_ref());
-        Entry {
+        DirectoryEntry {
             id: Some(row.id.clone()),
             slot: open.map(|open| open.slot),
             title: row.title.clone(),
@@ -341,7 +341,7 @@ pub fn entries(
             pinned: row.pinned,
         }
     });
-    let mut rows: Vec<Entry> = unsaved.chain(listed).collect();
+    let mut rows: Vec<DirectoryEntry> = unsaved.chain(listed).collect();
     rows.sort_by_key(|entry| std::cmp::Reverse(entry.at));
     rows
 }
@@ -353,22 +353,22 @@ pub const SHOWN: usize = 6;
 /// newest [`SHOWN`] of them unless the fold is open. A pinned session is not
 /// in it: it is drawn in the Pinned section instead ([`pinned`]).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct Listing {
+pub struct WorkspaceListing {
     /// Every session of the workspace that is not pinned, newest activity
     /// first.
-    pub entries: Vec<Entry>,
+    pub entries: Vec<DirectoryEntry>,
     /// Its pinned sessions, newest activity first: drawn in the Pinned
     /// section, not here. The rail lists the open ones with the rest
     /// ([`Self::by_activity`]).
-    pub pinned: Vec<Entry>,
+    pub pinned: Vec<DirectoryEntry>,
     /// The fold is open: all of them are shown.
     pub all: bool,
 }
 
-impl Listing {
+impl WorkspaceListing {
     /// The rows drawn, in order.
     #[must_use]
-    pub fn shown(&self) -> &[Entry] {
+    pub fn shown(&self) -> &[DirectoryEntry] {
         if self.all {
             &self.entries
         } else {
@@ -400,8 +400,9 @@ impl Listing {
     /// Every session of the workspace, pinned or not, newest activity first:
     /// what the rail lists the open ones of.
     #[must_use]
-    pub fn by_activity(&self) -> Vec<Entry> {
-        let mut rows: Vec<Entry> = self.entries.iter().chain(&self.pinned).cloned().collect();
+    pub fn by_activity(&self) -> Vec<DirectoryEntry> {
+        let mut rows: Vec<DirectoryEntry> =
+            self.entries.iter().chain(&self.pinned).cloned().collect();
         rows.sort_by_key(|entry| std::cmp::Reverse(entry.at));
         rows
     }
@@ -410,11 +411,11 @@ impl Listing {
 /// The listing of one workspace from its `entries`: the pinned ones are set
 /// apart, since the Pinned section draws them.
 #[must_use]
-pub fn listing(entries: Vec<Entry>, all: bool) -> Listing {
+pub fn listing(entries: Vec<DirectoryEntry>, all: bool) -> WorkspaceListing {
     let (pinned, entries) = entries
         .into_iter()
         .partition(|entry| entry.pinned.is_some());
-    Listing {
+    WorkspaceListing {
         entries,
         pinned,
         all,
@@ -430,9 +431,9 @@ pub fn listing(entries: Vec<Entry>, all: bool) -> Listing {
 /// name and every row.
 #[must_use]
 pub fn needs_you<'a>(
-    groups: impl IntoIterator<Item = (usize, &'a str, &'a [Entry])>,
-) -> Vec<(usize, Entry)> {
-    let mut rows: Vec<(usize, Entry)> = groups
+    groups: impl IntoIterator<Item = (usize, &'a str, &'a [DirectoryEntry])>,
+) -> Vec<(usize, DirectoryEntry)> {
+    let mut rows: Vec<(usize, DirectoryEntry)> = groups
         .into_iter()
         .flat_map(|(at, name, entries)| {
             entries
@@ -460,11 +461,10 @@ pub fn needs_you<'a>(
 /// the workspace's name in the row's `workspace`, as Needs you's are.
 /// `groups` gives each workspace's place, name and every row.
 #[must_use]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn pinned<'a>(
-    groups: impl IntoIterator<Item = (usize, &'a str, &'a [Entry])>,
-) -> Vec<(usize, Entry)> {
-    let mut rows: Vec<(usize, Entry)> = groups
+    groups: impl IntoIterator<Item = (usize, &'a str, &'a [DirectoryEntry])>,
+) -> Vec<(usize, DirectoryEntry)> {
+    let mut rows: Vec<(usize, DirectoryEntry)> = groups
         .into_iter()
         .flat_map(|(at, name, entries)| {
             entries
@@ -477,7 +477,9 @@ pub fn pinned<'a>(
                 })
         })
         .collect();
-    rows.sort_by(|(_, a), (_, b)| (a.pinned, &a.id).cmp(&(b.pinned, &b.id)));
+    rows.sort_by(|(_, first), (_, second)| {
+        (first.pinned, &first.id).cmp(&(second.pinned, &second.id))
+    });
     rows
 }
 
@@ -488,7 +490,7 @@ pub fn pinned<'a>(
 pub struct Day {
     pub age: Age,
     /// `(its workspace, the row)`, newest activity first.
-    pub rows: Vec<(usize, Entry)>,
+    pub rows: Vec<(usize, DirectoryEntry)>,
     /// The fold is open: every row is shown, not the newest [`SHOWN`].
     pub all: bool,
 }
@@ -496,7 +498,7 @@ pub struct Day {
 impl Day {
     /// The rows drawn, in order.
     #[must_use]
-    pub fn shown(&self) -> &[(usize, Entry)] {
+    pub fn shown(&self) -> &[(usize, DirectoryEntry)] {
         if self.all {
             &self.rows
         } else {
@@ -538,12 +540,12 @@ impl Day {
 /// section above the day groups draws it.
 #[must_use]
 pub fn by_time<'a, S: std::hash::BuildHasher>(
-    groups: impl IntoIterator<Item = (usize, &'a str, &'a [Entry])>,
+    groups: impl IntoIterator<Item = (usize, &'a str, &'a [DirectoryEntry])>,
     unfolded: &HashSet<Age, S>,
     now: DateTime<Utc>,
     zone: Zone,
 ) -> Vec<Day> {
-    let mut rows: Vec<(Age, usize, Entry)> = groups
+    let mut rows: Vec<(Age, usize, DirectoryEntry)> = groups
         .into_iter()
         .flat_map(|(at, name, entries)| {
             // A pinned session is drawn in the Pinned section, not here.
@@ -564,7 +566,7 @@ pub fn by_time<'a, S: std::hash::BuildHasher>(
     Age::ALL
         .into_iter()
         .filter_map(|age| {
-            let of_age: Vec<(usize, Entry)> = rows
+            let of_age: Vec<(usize, DirectoryEntry)> = rows
                 .iter()
                 .filter(|(found, _, _)| *found == age)
                 .map(|(_, at, entry)| (*at, entry.clone()))
@@ -597,7 +599,7 @@ pub enum GroupBy {
 /// their sessions, every workspace's sessions by time, or the archived
 /// sessions alone. Only the first two are kept between launches ([`GroupBy`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
-pub enum View {
+pub enum SidebarList {
     /// Needs you, then each workspace's sessions.
     #[default]
     Workspaces,
@@ -607,7 +609,7 @@ pub enum View {
     Archived,
 }
 
-impl View {
+impl SidebarList {
     /// The words of the view in the view menu, the View menu and the palette.
     #[must_use]
     pub const fn words(self) -> &'static str {
@@ -759,7 +761,7 @@ pub fn archived<'a>(
 /// §7): those saved (a session with nothing said has nothing to archive) and
 /// not in use. A session that runs or waits stays.
 #[must_use]
-pub fn archivable(entries: &[Entry]) -> Vec<&Entry> {
+pub fn archivable(entries: &[DirectoryEntry]) -> Vec<&DirectoryEntry> {
     entries
         .iter()
         .filter(|entry| entry.id.is_some() && !entry.state.busy())
@@ -768,23 +770,23 @@ pub fn archivable(entries: &[Entry]) -> Vec<&Entry> {
 
 /// How many sessions wait on you: what the dock badge counts.
 #[must_use]
-pub fn waiting(open: &[Open]) -> usize {
+pub fn waiting(open: &[LiveSession]) -> usize {
     open.iter()
-        .filter(|open| open.state == State::Waiting)
+        .filter(|open| open.state == SessionActivity::Waiting)
         .count()
 }
 
 /// Which group is the folder `key` (already resolved), by the keys read when
 /// the groups were made: no file-system call.
 #[must_use]
-pub fn position_of(groups: &[Group], key: &Path) -> Option<usize> {
+pub fn position_of(groups: &[WorkspaceGroup], key: &Path) -> Option<usize> {
     groups.iter().position(|group| group.key == key)
 }
 
 /// Whether `path` is one of the groups already (the same folder once both are
 /// resolved). It resolves `path`: for a folder just chosen, not for drawing.
 #[must_use]
-pub fn position(groups: &[Group], path: &Path) -> Option<usize> {
+pub fn position(groups: &[WorkspaceGroup], path: &Path) -> Option<usize> {
     position_of(groups, &resolve(path))
 }
 

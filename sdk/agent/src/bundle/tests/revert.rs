@@ -14,7 +14,7 @@ use config::Config;
 use model::{ApprovalDecision, ApprovalProvider, RiskFinding};
 use serde_json::{json, Value};
 
-use super::{build_agent, AgentBundle, BuildAgentError, BuildAgentOptions, RevertError};
+use super::{build_bundle, AgentBundle, BundleBuildError, BundleOptions, RevertError};
 
 /// An approval channel with a fixed answer that remembers what it was asked.
 struct Answer {
@@ -81,12 +81,12 @@ impl Session {
                 capability_permission::register()
             });
         }
-        let bundle = build_agent(BuildAgentOptions {
+        let bundle = build_bundle(BundleOptions {
             model: None,
             config: Some(manual_config()),
             registry: Some(registry),
             existing_capabilities: None,
-            ..BuildAgentOptions::default()
+            ..BundleOptions::default()
         })
         .expect("valid bundle");
         Self { dir, io, bundle }
@@ -285,7 +285,7 @@ async fn a_revert_is_asked_every_time_and_a_stale_allow_for_the_session_keeps_no
         )
         .await;
     assert!(
-        matches!(outcome, crate::runtime::GateOutcome::Deferred(_)),
+        matches!(outcome, crate::run::GateOutcome::Deferred(_)),
         "{outcome:?}"
     );
 }
@@ -315,12 +315,12 @@ async fn a_revert_with_nothing_to_revert_is_not_asked_about() {
     );
     assert!(channel.asked().is_empty());
 
-    let bare = build_agent(BuildAgentOptions {
+    let bare = build_bundle(BundleOptions {
         model: None,
         config: Some(Config::default()),
         registry: Some(Arc::new(Registry::new())),
         existing_capabilities: None,
-        ..BuildAgentOptions::default()
+        ..BundleOptions::default()
     })
     .expect("valid bundle");
     assert_eq!(
@@ -361,18 +361,18 @@ fn two_working_set_providers_are_refused() {
             Arc::new(Records(name, set.clone())) as Arc<dyn Capability>
         });
     }
-    let error = build_agent(BuildAgentOptions {
+    let error = build_bundle(BundleOptions {
         model: None,
         config: Some(Config::default()),
         registry: Some(registry),
         existing_capabilities: None,
-        ..BuildAgentOptions::default()
+        ..BundleOptions::default()
     })
     .err()
     .expect("two providers must fail assembly");
     assert!(matches!(
         error,
-        BuildAgentError::SingletonResourceCollision {
+        BundleBuildError::SingletonResourceCollision {
             resource: "working_set",
             ..
         }

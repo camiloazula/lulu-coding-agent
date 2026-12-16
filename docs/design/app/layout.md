@@ -245,7 +245,7 @@ by default.
   never touch). The turn at the middle of what is on screen is the current
   one, its dot in `text`; the other turns on screen are `muted`, the rest
   `hint`. A turn that runs is `accent`, one that waits on you `warn`, one that
-  failed or ended unfinished `err` (the SDK's `Standing`, from
+  failed or ended unfinished `err` (the SDK's `TurnStanding`, from
   `Transcript::turn_summary`); that colour wins over the greys. As
   turns come the spacing tightens to an 8 px floor; past it the rail shows a window of the dots round the current
   turn, which follows it, its open ends fading over three dots to 75 %,
@@ -262,7 +262,7 @@ by default.
   control's row at the content's top and foot (12 px, a control's height and
   8 px): the list's `Latest`.
   At rest the part that hears the pointer is 38 px across (a 26 px reach,
-  `Metrics::reach`, and 4 px before and 8 px after it), inside the
+  `RailMetrics::reach`, and 4 px before and 8 px after it), inside the
   transcript's gutter (§15); the gutter and the plane's room are counted from
   that reach and the 32 px the hit area widens to, whatever the dots' sizes.
   Under the pointer the hit area is 48 px across, the 32 px reach and 8 px
@@ -320,7 +320,7 @@ by default.
   and a new-session button, its sessions under it (or, in the By time view
   below, every project's sessions under the day groups). A project is a
   **project** ([projects.md](../projects.md)): its name is the project's, from
-  the user's `projects:` (`agent::project::Project::find` on its folder), and
+  the user's `projects:` (`agent::commands::project::Project::find` on its folder), and
   the folder's own for a folder no project has, so with no `projects:` entry
   nothing changes. Needs you, Pinned and By time name it the same
   way; the strip keeps the folder and the branch is the primary's. The name is
@@ -517,7 +517,7 @@ by default.
     (below), `esc` goes back to the composer; with the menu up, `esc` closes it
     first, and with rows selected it clears them first. Help names each.
   - **Rename** edits the title in the row: it becomes a field with an `accent`
-    border, `⏎` saves it through `/title`'s own code (`agent::title::set`),
+    border, `⏎` saves it through `/title`'s own code (`agent::sessions::title::set`),
     `esc` leaves it, and the keyboard goes back to the row. **Delete…** asks
     once on the Close ask's card, centred in the window on a scrim, with the TUI's words,
     `Delete session <id>?` over the title, Delete and Keep, and only its button
@@ -623,7 +623,7 @@ by default.
     branch is the session's (`Shell::front_branch`) and the project header's
     stays the folder's. The branch of an open session and of each saved row is
     read from its worktree off the window's thread every few seconds and after
-    a title. **Titling renames the branch**: `agent::title::set` (Rename,
+    a title. **Titling renames the branch**: `agent::sessions::title::set` (Rename,
     `/title`) renames `lulu/<name>` to `lulu/<title-slug>` (letters, digits and
     `-`, 40 at most) while the branch is one lulu made, has no commit of its own
     and is not pushed, with no model call and no word said when it may not.
@@ -844,7 +844,7 @@ by default.
   composer's box end on the same line too; the transcript's rows end at the
   same place, or earlier, at the turn rail's gutter (66 px from the column's
   right edge at the default text size, more with the text:
-  `rail::Metrics::gutter`) where the centred column leaves less room than
+  `rail::RailMetrics::gutter`) where the centred column leaves less room than
   that, so no dot of the rail lands on their words. The rail itself stays at
   the list's right edge, by the scrollbar, not at the column's. A test
   measures all of them at 1100 and at 1800 px.
@@ -864,7 +864,7 @@ by default.
   card (§9.19). A provider
   that does not work is drawn in `err` with the alert icon (`Glyph::Faulty`,
   a circled `!`) after its name, its tooltip the reason: what the config
-  alone says (`agent::model_ops::provider_problem`: no protocol, or the
+  alone says (`agent::settings::model_ops::provider_problem`: no protocol, or the
   official cloud with no key to send, a key not used among the reasons), or
   what its model list said the last time one was read
   (`ModelListState::problem`: the server did not answer, refused the key).
@@ -901,7 +901,7 @@ by default.
 - **Review pane** (480 px, or as dragged, `sunk`, `⇧⌘O`, or a click on any row): four
   tabs, Steps, Changes, Files and Terminal (§14), the counts beside the first three (the strip's
   Hide Side Panel closes it); the tabs share the row, and where they are wider than the pane
-  they give up one thing at a time (`Strip::of`, from the labels measured in the
+  they give up one thing at a time (`TabStripFit::of`, from the labels measured in the
   strong weight, so a tab made active moves no other, and the pane's width, never
   from a guess): first the counts (the tab keeps its count as its accessible
   value), then the spacing (8 px in from the words instead of 12, and no gap
@@ -946,7 +946,7 @@ the other facts keep their widths (the tray, above).
 
 tui.md §8, unchanged: the same formatters, from `agent::present` and the
 SDK. A turn's work and its answer are told apart by the SDK too
-(`agent::turn::TurnView::work`: everything between your message and the
+(`agent::turn::TurnView::work_blocks`: everything between your message and the
 answer, a thought after the last step included; the answer is what follows
 it), and the window draws no summary of a
 turn in the list. The answer's first sentence, or the problem's title when it

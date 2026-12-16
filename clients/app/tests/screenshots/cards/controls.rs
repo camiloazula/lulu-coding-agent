@@ -10,7 +10,7 @@ use super::*;
 pub(super) fn esc_walks_the_ladder(mut cx: HeadlessAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let agent = linked(&mut cx, dir.path().to_path_buf());
-    let ws = &agent.ws;
+    let session_view = &agent.session_view;
     agent.begin(&mut cx, "work");
     agent.apply(&mut cx, vec![edit("e1", SHELL_RS), approval(1, "e1")]);
     let run = agent::shell::local_tool_block(
@@ -21,9 +21,9 @@ pub(super) fn esc_walks_the_ladder(mut cx: HeadlessAppContext) {
         Some(4),
     );
     cx.update(|cx| {
-        ws.update(cx, |ws, cx| {
-            ws.shell_finished(run, cx);
-            ws.ask_aside("what is a hook?", "what is a hook?".to_string(), cx);
+        session_view.update(cx, |session_view, cx| {
+            session_view.shell_finished(run, cx);
+            session_view.ask_aside("what is a hook?", "what is a hook?".to_string(), cx);
         });
     });
     render(&mut cx, agent.handle);
@@ -56,13 +56,19 @@ pub(super) fn esc_walks_the_ladder(mut cx: HeadlessAppContext) {
     // 4. Then the turn (the typed text stays).
     press(&mut cx, agent.handle, "escape");
     assert_eq!(agent.wait_for_seen(&mut cx, 3)[2], Seen::Cancel);
-    cx.update(|cx| assert_eq!(ws.read(cx).draft(cx), "a draft"));
+    cx.update(|cx| assert_eq!(session_view.read(cx).draft(cx), "a draft"));
     // 5. Then the text, on the second press.
     agent.apply(&mut cx, vec![AgentEvent::TurnIdle]);
     press(&mut cx, agent.handle, "escape");
-    cx.update(|cx| assert_eq!(ws.read(cx).draft(cx), "a draft", "the first only arms"));
+    cx.update(|cx| {
+        assert_eq!(
+            session_view.read(cx).draft(cx),
+            "a draft",
+            "the first only arms"
+        );
+    });
     press(&mut cx, agent.handle, "escape");
-    cx.update(|cx| assert_eq!(ws.read(cx).draft(cx), ""));
+    cx.update(|cx| assert_eq!(session_view.read(cx).draft(cx), ""));
 }
 
 // -- the keyboard under a question -------------------------------------------
@@ -75,15 +81,15 @@ pub(super) fn the_keyboard_is_never_the_questions_while_something_is_open(
 ) {
     let dir = tempfile::tempdir().unwrap();
     let agent = linked(&mut cx, dir.path().to_path_buf());
-    let ws = &agent.ws;
+    let session_view = &agent.session_view;
     cx.update(lulu_app::keymap::bind);
     agent.begin(&mut cx, "work");
 
     // The palette is open; the question arrives; keys typed there do nothing
     // to it, and `enter` picks nothing for it.
     cx.update_window(agent.handle.into(), |_, window, cx| {
-        ws.update(cx, |ws, cx| {
-            ws.open_palette(window, cx);
+        session_view.update(cx, |session_view, cx| {
+            session_view.open_palette(window, cx);
         });
         window.render_frame(cx);
     })
@@ -95,16 +101,16 @@ pub(super) fn the_keyboard_is_never_the_questions_while_something_is_open(
     std::thread::sleep(Duration::from_millis(100));
     assert!(agent.seen().is_empty(), "nothing reached the agent");
     cx.update(|cx| {
-        assert!(ws.read(cx).question().is_some(), "still waiting");
+        assert!(session_view.read(cx).question().is_some(), "still waiting");
     });
     // `esc` closes the palette before it answers anything: the first clears
     // the filter the letters went into, the second closes it.
     press(&mut cx, agent.handle, "escape");
     press(&mut cx, agent.handle, "escape");
     cx.update(|cx| {
-        let ws = ws.read(cx);
-        assert!(ws.palette().is_none(), "closed first");
-        assert!(ws.question().is_some(), "not denied");
+        let session_view = session_view.read(cx);
+        assert!(session_view.palette().is_none(), "closed first");
+        assert!(session_view.question().is_some(), "not denied");
     });
     assert!(agent.seen().is_empty());
     // Closed, the card has the keyboard back: a letter answers.
@@ -120,8 +126,8 @@ pub(super) fn the_keyboard_is_never_the_questions_while_something_is_open(
     // closed by `esc`, leaves the keys working.
     agent.apply(&mut cx, vec![edit("e2", SHELL_RS), approval(2, "e2")]);
     cx.update_window(agent.handle.into(), |_, window, cx| {
-        ws.update(cx, |ws, cx| {
-            ws.open_popover(lulu_app::views::Which::Mode, window, cx);
+        session_view.update(cx, |session_view, cx| {
+            session_view.open_popover(lulu_app::views::TrayFact::Mode, window, cx);
         });
         window.render_frame(cx);
     })
@@ -133,7 +139,7 @@ pub(super) fn the_keyboard_is_never_the_questions_while_something_is_open(
         "a letter in the popover answers nothing"
     );
     press(&mut cx, agent.handle, "escape");
-    cx.update(|cx| assert!(ws.read(cx).open_popover_kind().is_none()));
+    cx.update(|cx| assert!(session_view.read(cx).open_popover_kind().is_none()));
     render(&mut cx, agent.handle);
     render(&mut cx, agent.handle);
     press(&mut cx, agent.handle, "n");
@@ -149,24 +155,24 @@ pub(super) fn the_keyboard_is_never_the_questions_while_something_is_open(
 pub(super) fn a_question_never_takes_the_keyboard_from_a_sheet(mut cx: HeadlessAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let agent = linked(&mut cx, dir.path().to_path_buf());
-    let ws = &agent.ws;
+    let session_view = &agent.session_view;
     cx.update(lulu_app::keymap::bind);
     agent.begin(&mut cx, "work");
     for help in [false, true] {
         // The review pane is open under the sheet, and gives way to the
         // question: it must not take the keyboard from the sheet on its way out.
         cx.update_window(agent.handle.into(), |_, window, cx| {
-            ws.update(cx, |ws, cx| {
-                ws.open_pane(lulu_app::views::Tab::Steps, window, cx);
+            session_view.update(cx, |session_view, cx| {
+                session_view.open_pane(lulu_app::views::Tab::Steps, window, cx);
             });
             window.render_frame(cx);
         })
         .unwrap();
-        cx.update(|cx| assert!(ws.read(cx).pane_open(), "the pane is open"));
+        cx.update(|cx| assert!(session_view.read(cx).pane_open(), "the pane is open"));
         // The sheet goes up with the turn running; the question arrives under it.
         cx.update(|cx| {
             if help {
-                lulu_app::views::help::open(lulu_app::help::Section::Keys, cx);
+                lulu_app::views::help::open(lulu_app::help_sections::HelpSection::Keys, cx);
             } else {
                 lulu_app::views::settings::open(lulu_app::views::settings::Show::default(), cx);
             }
@@ -188,10 +194,10 @@ pub(super) fn a_question_never_takes_the_keyboard_from_a_sheet(mut cx: HeadlessA
         std::thread::sleep(Duration::from_millis(100));
         let before = agent.seen().len();
         cx.update(|cx| {
-            assert!(ws.read(cx).question().is_some(), "still waiting");
-            assert!(!ws.read(cx).pane_open(), "the pane gave way");
+            assert!(session_view.read(cx).question().is_some(), "still waiting");
+            assert!(!session_view.read(cx).pane_open(), "the pane gave way");
             assert_eq!(
-                ws.read(cx).composer_text(cx),
+                session_view.read(cx).composer_text(cx),
                 "",
                 "the composer took no letters"
             );
@@ -217,7 +223,7 @@ pub(super) fn a_question_never_takes_the_keyboard_from_a_sheet(mut cx: HeadlessA
             assert!(lulu_app::views::settings::current(cx).is_none());
             assert!(lulu_app::views::help::current(cx).is_none());
         });
-        cx.update(|cx| assert!(ws.read(cx).question().is_some(), "not denied"));
+        cx.update(|cx| assert!(session_view.read(cx).question().is_some(), "not denied"));
         assert_eq!(agent.seen().len(), before, "nothing reached the agent");
         render(&mut cx, agent.handle);
         render(&mut cx, agent.handle);
@@ -236,10 +242,10 @@ pub(super) fn a_question_never_takes_the_keyboard_from_a_sheet(mut cx: HeadlessA
 pub(super) fn a_question_outside_a_turn_and_the_pane(mut cx: HeadlessAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let agent = linked(&mut cx, dir.path().to_path_buf());
-    let ws = &agent.ws;
+    let session_view = &agent.session_view;
     agent.apply(&mut cx, vec![edit("p1", SHELL_RS), approval(1, "p1")]);
     assert!(has(&mut cx, agent.handle, "question"), "shown on the card");
-    cx.update(|cx| assert!(!ws.read(cx).conversation.running()));
+    cx.update(|cx| assert!(!session_view.read(cx).conversation.running()));
     press(&mut cx, agent.handle, "n");
     assert_eq!(
         agent.wait_for_seen(&mut cx, 2),
@@ -258,22 +264,22 @@ pub(super) fn a_question_outside_a_turn_and_the_pane(mut cx: HeadlessAppContext)
     // it is reopened over one.
     agent.begin(&mut cx, "work");
     cx.update_window(agent.handle.into(), |_, window, cx| {
-        ws.update(cx, |ws, cx| {
-            ws.open_pane(lulu_app::views::Tab::Steps, window, cx);
+        session_view.update(cx, |session_view, cx| {
+            session_view.open_pane(lulu_app::views::Tab::Steps, window, cx);
         });
         window.render_frame(cx);
     })
     .unwrap();
     agent.apply(&mut cx, vec![edit("p2", SHELL_RS), approval(2, "p2")]);
-    cx.update(|cx| assert!(!ws.read(cx).pane_open(), "the pane gave way"));
+    cx.update(|cx| assert!(!session_view.read(cx).pane_open(), "the pane gave way"));
     cx.update_window(agent.handle.into(), |_, window, cx| {
-        ws.update(cx, |ws, cx| {
-            ws.open_pane(lulu_app::views::Tab::Steps, window, cx);
+        session_view.update(cx, |session_view, cx| {
+            session_view.open_pane(lulu_app::views::Tab::Steps, window, cx);
         });
         window.render_frame(cx);
     })
     .unwrap();
-    cx.update(|cx| assert!(ws.read(cx).pane_open(), "reopened"));
+    cx.update(|cx| assert!(session_view.read(cx).pane_open(), "reopened"));
     press(&mut cx, agent.handle, "y");
     assert_eq!(
         agent.seen().len(),
@@ -283,9 +289,9 @@ pub(super) fn a_question_outside_a_turn_and_the_pane(mut cx: HeadlessAppContext)
     );
     press(&mut cx, agent.handle, "escape");
     cx.update(|cx| {
-        let ws = ws.read(cx);
-        assert!(!ws.pane_open(), "esc closed the pane first");
-        assert!(ws.question().is_some(), "and did not deny");
+        let session_view = session_view.read(cx);
+        assert!(!session_view.pane_open(), "esc closed the pane first");
+        assert!(session_view.question().is_some(), "and did not deny");
     });
 }
 
@@ -297,7 +303,7 @@ pub(super) fn problem_buttons_do_what_the_tui_offers(mut cx: HeadlessAppContext)
     let ways = |cx: &mut HeadlessAppContext| -> Vec<String> {
         (0..4_usize)
             .filter_map(|at| {
-                (0..8_usize).find_map(|ix| label_of(cx, agent.handle, ("way", ix * 8 + at)))
+                (0..8_usize).find_map(|index| label_of(cx, agent.handle, ("way", index * 8 + at)))
             })
             .collect()
     };
@@ -366,7 +372,7 @@ pub(super) fn problem_buttons_do_what_the_tui_offers(mut cx: HeadlessAppContext)
     let base = way_base(&mut cx, &agent).expect("the buttons are still there");
     click(&mut cx, agent.handle, ("way", base));
     assert_eq!(agent.wait_for_seen(&mut cx, 3)[2], Seen::Retry);
-    cx.update(|cx| assert!(agent.ws.read(cx).conversation.running()));
+    cx.update(|cx| assert!(agent.session_view.read(cx).conversation.running()));
     assert!(agent.blocks(&mut cx).iter().any(|block| matches!(
         block,
         Block::System { text } if text == agent::present::RETRYING
@@ -394,8 +400,8 @@ pub(super) fn problem_buttons_do_what_the_tui_offers(mut cx: HeadlessAppContext)
     click(&mut cx, agent.handle, ("way", base + 1));
     cx.update(|cx| {
         assert_eq!(
-            agent.ws.read(cx).open_popover_kind(),
-            Some(lulu_app::views::Which::Model)
+            agent.session_view.read(cx).open_popover_kind(),
+            Some(lulu_app::views::TrayFact::Model)
         );
     });
 }
@@ -405,7 +411,7 @@ fn way_base(cx: &mut HeadlessAppContext, agent: &Linked) -> Option<usize> {
     let handle = agent.handle;
     cx.update_window(handle.into(), |_, window, _| {
         (0..400_usize)
-            .map(|ix| ix * 8)
+            .map(|index| index * 8)
             .find(|base| window.try_find(("way", *base)).is_some())
     })
     .unwrap()
@@ -434,7 +440,7 @@ pub(super) fn a_shell_command_runs_in_the_sessions_own_folder(mut cx: HeadlessAp
     for _ in 0..2 {
         let dir = tempfile::tempdir().unwrap();
         let agent = linked(&mut cx, dir.path().to_path_buf());
-        let ws = &agent.ws;
+        let session_view = &agent.session_view;
         cx.update_window(agent.handle.into(), |_, window, cx| {
             window.input("!pwd", cx);
             window.render_frame(cx);
@@ -442,9 +448,9 @@ pub(super) fn a_shell_command_runs_in_the_sessions_own_folder(mut cx: HeadlessAp
         .unwrap();
         press(&mut cx, agent.handle, "enter");
         wait_for(&mut cx, agent.handle, "the run's card", |cx| {
-            cx.update(|cx| ws.read(cx).shell_runs().is_asking())
+            cx.update(|cx| session_view.read(cx).shell_runs().is_asking())
         });
-        let block = cx.update(|cx| ws.read(cx).shell_runs().asking()[0].block.clone());
+        let block = cx.update(|cx| session_view.read(cx).shell_runs().asking()[0].block.clone());
         let printed = PathBuf::from(shell_output(&block));
         assert_eq!(printed, dir.path().canonicalize().unwrap());
         assert_ne!(printed, started_in, "not the folder the app started in");
@@ -475,11 +481,18 @@ pub(super) fn the_composers_stop_ends_a_running_turn_in_both_views(mut cx: Headl
     let dir = tempfile::tempdir().unwrap();
     let agent = linked(&mut cx, dir.path().to_path_buf());
     agent.begin(&mut cx, "work");
-    for (n, view) in [lulu_app::views::View::Chat, lulu_app::views::View::Trace]
-        .into_iter()
-        .enumerate()
+    for (n, view) in [
+        lulu_app::views::CentreColumn::Chat,
+        lulu_app::views::CentreColumn::Trace,
+    ]
+    .into_iter()
+    .enumerate()
     {
-        cx.update(|cx| agent.ws.update(cx, |ws, cx| ws.set_view(view, cx)));
+        cx.update(|cx| {
+            agent
+                .session_view
+                .update(cx, |session_view, cx| session_view.set_view(view, cx));
+        });
         render(&mut cx, agent.handle);
         assert!(
             has(&mut cx, agent.handle, "liveline"),
@@ -497,7 +510,7 @@ pub(super) fn the_composers_stop_ends_a_running_turn_in_both_views(mut cx: Headl
             "{view:?}: the composer's Stop cancels the turn"
         );
         agent.apply(&mut cx, vec![AgentEvent::TurnIdle]);
-        cx.update(|cx| assert!(!agent.ws.read(cx).conversation.running()));
+        cx.update(|cx| assert!(!agent.session_view.read(cx).conversation.running()));
         // The next turn, for the other view.
         agent.begin(&mut cx, "again");
     }
@@ -516,7 +529,7 @@ pub(super) fn stop_stops_a_running_command(mut cx: HeadlessAppContext) {
     ] {
         let dir = tempfile::tempdir().unwrap();
         let agent = linked(&mut cx, dir.path().to_path_buf());
-        let ws = &agent.ws;
+        let session_view = &agent.session_view;
         let press_stop = |cx: &mut HeadlessAppContext| {
             if stop == "send" {
                 click(cx, agent.handle, "send");
@@ -539,7 +552,7 @@ pub(super) fn stop_stops_a_running_command(mut cx: HeadlessAppContext) {
         });
         let shell = pid_in(&dir.path().join("shell")).unwrap();
         let child = pid_in(&dir.path().join("child")).unwrap();
-        cx.update(|cx| assert!(ws.read(cx).shell_running()));
+        cx.update(|cx| assert!(session_view.read(cx).shell_running()));
 
         press_stop(&mut cx);
         // A run is going until its end is handed in, so this is the stopped
@@ -548,7 +561,7 @@ pub(super) fn stop_stops_a_running_command(mut cx: HeadlessAppContext) {
             &mut cx,
             agent.handle,
             "the stopped step to be delivered",
-            |cx| cx.update(|cx| !ws.read(cx).shell_running()),
+            |cx| cx.update(|cx| !session_view.read(cx).shell_running()),
         );
         wait_for(
             &mut cx,
@@ -573,7 +586,7 @@ pub(super) fn stop_stops_a_running_command(mut cx: HeadlessAppContext) {
             // The turn goes on, nothing was sent to the agent, and the run
             // waits out the turn instead of landing between its steps (it was
             // delivered above).
-            cx.update(|cx| assert!(ws.read(cx).conversation.running()));
+            cx.update(|cx| assert!(session_view.read(cx).conversation.running()));
             assert!(agent.seen().is_empty(), "{:?}", agent.seen());
             assert_eq!(stopped_rows(&mut cx), 0);
             press_stop(&mut cx);
@@ -587,7 +600,12 @@ pub(super) fn stop_stops_a_running_command(mut cx: HeadlessAppContext) {
         wait_for(&mut cx, agent.handle, "the stopped step", |cx| {
             stopped_rows(cx) == 1
         });
-        cx.update(|cx| assert!(!ws.read(cx).shell_runs().is_asking(), "nothing to save"));
+        cx.update(|cx| {
+            assert!(
+                !session_view.read(cx).shell_runs().is_asking(),
+                "nothing to save"
+            );
+        });
     }
 }
 
@@ -616,9 +634,9 @@ pub(crate) fn the_trace_plane_hears_esc_and_leaves_the_question_its_keys(
         ],
     );
     cx.update(|cx| {
-        agent
-            .ws
-            .update(cx, |ws, cx| ws.set_view(lulu_app::views::View::Trace, cx));
+        agent.session_view.update(cx, |session_view, cx| {
+            session_view.set_view(lulu_app::views::CentreColumn::Trace, cx);
+        });
     });
     render(&mut cx, agent.handle);
     let ground = |cx: &mut HeadlessAppContext| {
@@ -646,7 +664,7 @@ pub(crate) fn the_trace_plane_hears_esc_and_leaves_the_question_its_keys(
     agent.apply(&mut cx, vec![edit("e1", SHELL_RS), approval(1, "e1")]);
     assert!(has(&mut cx, agent.handle, "question"));
     let pan = cx
-        .update(|cx| agent.ws.read(cx).trace_state().pan())
+        .update(|cx| agent.session_view.read(cx).trace_state().pan())
         .unwrap();
     let at = ground(&mut cx);
     cx.update_window(agent.handle.into(), |_, window, cx| {
@@ -655,7 +673,7 @@ pub(crate) fn the_trace_plane_hears_esc_and_leaves_the_question_its_keys(
     .unwrap();
     render(&mut cx, agent.handle);
     assert_ne!(
-        cx.update(|cx| agent.ws.read(cx).trace_state().pan())
+        cx.update(|cx| agent.session_view.read(cx).trace_state().pan())
             .unwrap(),
         pan,
         "the press pans"

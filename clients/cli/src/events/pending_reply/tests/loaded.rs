@@ -7,7 +7,7 @@ use super::*;
 /// touched by it, and the stale-reply check never sees it.
 #[tokio::test]
 async fn an_aside_answer_settles_its_card_beside_a_pending_operation() {
-    use agent::aside::Status as AsideStatus;
+    use agent::aside::AsideStatus;
 
     let mut app = test_app();
     let generation = app

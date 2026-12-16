@@ -7,7 +7,7 @@
 //! each one the session finds, saved as Settings saves one and the agent
 //! rebuilt, then `Manage skills…` or `Manage plugins…`, which opens that page.
 //!
-//! The menu is the composer's popover ([`Which::Add`]); the submenu rides on
+//! The menu is the composer's popover ([`TrayFact::Add`]); the submenu rides on
 //! it ([`Sub`]) and goes when it closes. `views::popover` draws both. One row
 //! shows the focus, nothing until a key or the pointer picks one; the
 //! pointer moves it, and on its way to the submenu across the rows between,
@@ -25,13 +25,13 @@ use gpui_kit::{
 };
 use lulu_sdk::capabilities::plugins::{self as plugins, session_skill_roots};
 
-use super::composer::{FactBounds, Which};
+use super::composer::{FactBounds, TrayFact};
 use super::{popover, settings, SessionView};
 use crate::icons::Chrome;
 use crate::platform::{Choose, Choosers};
-use crate::popover::{Answer, Kind, Sheet};
-use crate::popovers;
+use crate::popover_rows::{Answer, PopoverRowKind, PopoverSheet};
 use crate::theme::Tokens;
+use crate::tray_popovers;
 
 /// Where the `+` is drawn, in the composer's fact bounds.
 pub(super) const BUTTON: &str = "composer-add";
@@ -61,8 +61,8 @@ impl Submenu {
     #[must_use]
     pub const fn row(self) -> &'static str {
         match self {
-            Self::Skills => popovers::ADD_SKILLS,
-            Self::Plugins => popovers::ADD_PLUGINS,
+            Self::Skills => tray_popovers::ADD_SKILLS,
+            Self::Plugins => tray_popovers::ADD_PLUGINS,
         }
     }
 
@@ -96,18 +96,18 @@ impl Submenu {
 /// The Add menu's rows, each drawn under its own id in the fact bounds: the
 /// pointer finds its row by them.
 pub(super) const ROWS: [&str; 5] = [
-    popovers::ADD_FILES,
-    popovers::ADD_FOLDER,
-    popovers::ADD_COMMANDS,
-    popovers::ADD_SKILLS,
-    popovers::ADD_PLUGINS,
+    tray_popovers::ADD_FILES,
+    tray_popovers::ADD_FOLDER,
+    tray_popovers::ADD_COMMANDS,
+    tray_popovers::ADD_SKILLS,
+    tray_popovers::ADD_PLUGINS,
 ];
 
 /// A submenu that is open: which, its rows, its keyboard and what each switch
 /// turns on or off.
 pub(super) struct Sub {
     pub(super) kind: Submenu,
-    pub(super) sheet: Sheet,
+    pub(super) sheet: PopoverSheet,
     pub(super) focus: FocusHandle,
     pub(super) scroll: ScrollHandle,
     /// Each switch row's skill or plugin, by the row's id.
@@ -122,7 +122,7 @@ impl SessionView {
     /// The Add menu is up.
     #[must_use]
     pub fn add_menu_open(&self) -> bool {
-        self.composer.open_kind() == Some(Which::Add)
+        self.composer.open_kind() == Some(TrayFact::Add)
     }
 
     /// The Add menu's submenu that is up, and whether it has the keyboard.
@@ -166,9 +166,9 @@ impl SessionView {
     /// A row of the Add menu chosen, the menu closed: what it asks for.
     pub(super) fn add_chosen(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         match id {
-            popovers::ADD_FILES => self.choose_attachments(Choose::Files, window, cx),
-            popovers::ADD_FOLDER => self.choose_attachments(Choose::Folders, window, cx),
-            popovers::ADD_COMMANDS => self.open_slash(window, cx),
+            tray_popovers::ADD_FILES => self.choose_attachments(Choose::Files, window, cx),
+            tray_popovers::ADD_FOLDER => self.choose_attachments(Choose::Folders, window, cx),
+            tray_popovers::ADD_COMMANDS => self.open_slash(window, cx),
             _ => {}
         }
     }
@@ -205,8 +205,8 @@ impl SessionView {
                 Ok(Ok(Some(paths))) => paths,
                 _ => Vec::new(),
             };
-            let _ = this.update_in(cx, |ws, window, cx| {
-                ws.chosen_attachments(paths, window, cx);
+            let _ = this.update_in(cx, |session_view, window, cx| {
+                session_view.chosen_attachments(paths, window, cx);
             });
         })
         .detach();
@@ -456,7 +456,7 @@ impl SessionView {
                         .iter()
                         .find(|row| row.id == id)
                         .map(|row| &row.kind),
-                    Some(Kind::Toggle { on: true })
+                    Some(PopoverRowKind::Toggle { on: true })
                 );
                 self.switch(kind, name, on, cx);
             }
@@ -465,7 +465,7 @@ impl SessionView {
 
     /// The submenu's rows from what the session finds now, and each switch
     /// row's skill or plugin.
-    fn submenu_sheet(&self, kind: Submenu) -> (Sheet, HashMap<String, String>) {
+    fn submenu_sheet(&self, kind: Submenu) -> (PopoverSheet, HashMap<String, String>) {
         let at = self.skills_at();
         let config = self.switches_config();
         match kind {
@@ -474,9 +474,9 @@ impl SessionView {
                 let names = entries
                     .iter()
                     .filter(|entry| entry.can_switch)
-                    .map(|entry| (popovers::plugin_id(&entry.dir), entry.name.clone()))
+                    .map(|entry| (tray_popovers::plugin_id(&entry.dir), entry.name.clone()))
                     .collect();
-                (popovers::plugins(&entries), names)
+                (tray_popovers::plugins(&entries), names)
             }
             Submenu::Skills => {
                 let roots = session_skill_roots(&config, &at.folders);
@@ -484,9 +484,9 @@ impl SessionView {
                     capability_skills::sheet::entries(&config, at.profile, &at.folders, &roots);
                 let names = entries
                     .iter()
-                    .map(|entry| (popovers::skill_id(entry), entry.skill.name.clone()))
+                    .map(|entry| (tray_popovers::skill_id(entry), entry.skill.name.clone()))
                     .collect();
-                (popovers::skills(&entries), names)
+                (tray_popovers::skills(&entries), names)
             }
         }
     }
@@ -517,11 +517,12 @@ impl SessionView {
                     },
                 );
                 match step {
-                    plugins::ops::Step::Save(saved) => Ok(Box::new(move |cfg| {
+                    plugins::ops::PluginFormNext::Save(saved) => Ok(Box::new(move |cfg| {
                         saved.changes.iter().for_each(|change| change.apply(cfg));
                     })),
-                    plugins::ops::Step::Refuse(words) => Err(words),
-                    plugins::ops::Step::Open(_) | plugins::ops::Step::Ask(_) => Err(String::new()),
+                    plugins::ops::PluginFormNext::Refuse(words) => Err(words),
+                    plugins::ops::PluginFormNext::Open(_)
+                    | plugins::ops::PluginFormNext::Ask(_) => Err(String::new()),
                 }
             }
             Submenu::Skills => {
@@ -536,12 +537,14 @@ impl SessionView {
                     },
                 );
                 match step {
-                    capability_skills::ops::Step::Save(saved) => Ok(Box::new(move |cfg| {
-                        saved.changes.iter().for_each(|change| change.apply(cfg));
-                    })),
-                    capability_skills::ops::Step::Refuse(words) => Err(words),
-                    capability_skills::ops::Step::Open(_)
-                    | capability_skills::ops::Step::Ask(_) => Err(String::new()),
+                    capability_skills::ops::SkillFormNext::Save(saved) => {
+                        Ok(Box::new(move |cfg| {
+                            saved.changes.iter().for_each(|change| change.apply(cfg));
+                        }))
+                    }
+                    capability_skills::ops::SkillFormNext::Refuse(words) => Err(words),
+                    capability_skills::ops::SkillFormNext::Open(_)
+                    | capability_skills::ops::SkillFormNext::Ask(_) => Err(String::new()),
                 }
             }
         };
@@ -585,16 +588,20 @@ impl SessionView {
             let Ok(reloaded) = work.await else {
                 return;
             };
-            let _ = this.update(cx, |ws, cx| {
+            let _ = this.update(cx, |session_view, cx| {
                 if let Err(why) = &reloaded.flushed {
-                    ws.say(agent::present::config_not_saved(why), cx);
+                    session_view.say(agent::present::config_not_saved(why), cx);
                 }
                 match reloaded.agent {
                     Some(Ok(model)) => {
-                        ws.facts.reloaded(reloaded.config, &reloaded.renames, model);
+                        session_view
+                            .facts
+                            .reloaded(reloaded.config, &reloaded.renames, model);
                         cx.notify();
                     }
-                    Some(Err(why)) => ws.say(format!("The agent could not use it: {why}"), cx),
+                    Some(Err(why)) => {
+                        session_view.say(format!("The agent could not use it: {why}"), cx);
+                    }
                     None => {}
                 }
             });
@@ -606,13 +613,13 @@ impl SessionView {
 /// Whether `position` is on the way from `apex` (where the pointer left the
 /// submenu's row) to the submenu `to`: inside the triangle of `apex` and the
 /// submenu's near edge, a little past its corners.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn heading_for(position: Point<Pixels>, apex: Point<Pixels>, to: Bounds<Pixels>) -> bool {
     let slack = px(AIM_SLACK);
     let top = gpui_kit::point(to.left(), to.top() - slack);
     let bottom = gpui_kit::point(to.left(), to.bottom() + slack);
-    let side = |a: Point<Pixels>, b: Point<Pixels>, p: Point<Pixels>| {
-        (b.x - a.x).as_f32() * (p.y - a.y).as_f32() - (b.y - a.y).as_f32() * (p.x - a.x).as_f32()
+    let side = |start: Point<Pixels>, end: Point<Pixels>, point: Point<Pixels>| {
+        (end.x - start.x).as_f32() * (point.y - start.y).as_f32()
+            - (end.y - start.y).as_f32() * (point.x - start.x).as_f32()
     };
     let (one, two, three) = (
         side(apex, top, position),
@@ -628,16 +635,15 @@ fn heading_for(position: Point<Pixels>, apex: Point<Pixels>, to: Bounds<Pixels>)
 /// tooltip `Add files and more` while its menu is closed, `raised` under the
 /// pointer and while its menu is open. A press opens the Add menu over the
 /// composer; a press that closed it does not open it again.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn button(
-    ws: &SessionView,
-    t: &Tokens,
+    session_view: &SessionView,
+    tokens: &Tokens,
     cx: &mut Context<SessionView>,
 ) -> impl IntoElement {
-    let open = ws.add_menu_open();
-    let raised = t.raised;
-    let text = t.text;
-    let bounds: FactBounds = ws.composer.fact_bounds.clone();
+    let open = session_view.add_menu_open();
+    let raised = tokens.raised;
+    let text = tokens.text;
+    let bounds: FactBounds = session_view.composer.fact_bounds.clone();
     div()
         .id(BUTTON)
         .test_support()
@@ -649,7 +655,7 @@ pub(super) fn button(
         .size(px(SIZE))
         .rounded(px(8.))
         .cursor_pointer()
-        .text_color(if open { t.text } else { t.muted })
+        .text_color(if open { tokens.text } else { tokens.muted })
         .when(open, |button| button.bg(raised))
         .hover(move |button| button.bg(raised).text_color(text))
         .aria_label("Add")
@@ -660,11 +666,11 @@ pub(super) fn button(
                 gpui_kit::component::tooltip::Tooltip::new("Add files and more").build(window, cx)
             })
         })
-        .on_click(cx.listener(|ws, _, window, cx| {
-            if ws.composer.shut_by_press.take() == Some(Which::Add) {
+        .on_click(cx.listener(|session_view, _, window, cx| {
+            if session_view.composer.shut_by_press.take() == Some(TrayFact::Add) {
                 return;
             }
-            ws.open_popover(Which::Add, window, cx);
+            session_view.open_popover(TrayFact::Add, window, cx);
         }))
         .child(
             gpui_kit::canvas(

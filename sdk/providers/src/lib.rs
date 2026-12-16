@@ -33,7 +33,7 @@ mod unconfigured;
 mod withheld_key_wire_tests;
 
 pub use anthropic::AnthropicProvider;
-pub use context_window::{plausible_context_window, ModelInfo, MAX_REASONABLE_CONTEXT_WINDOW};
+pub use context_window::{plausible_context_window, ListedModel, MAX_REASONABLE_CONTEXT_WINDOW};
 pub use engine::{detected_engine, ensure_detected};
 pub use http::{raw_stream_capture_on, set_raw_stream_sink, RawStreamSink};
 pub use instrumented::{set_trace_payloads, trace_payloads_enabled, InstrumentedModel};
@@ -52,8 +52,8 @@ use model::{BackendProtocol, Part, StopReason};
 /// provider's own list, the same one `Model::effort_levels` returns. Thinking
 /// off is not a level (a separate setting); a provider's own `none` is.
 #[must_use]
-pub fn effort_levels(provider: BackendProtocol) -> &'static [&'static str] {
-    match provider {
+pub fn effort_levels(protocol: BackendProtocol) -> &'static [&'static str] {
+    match protocol {
         BackendProtocol::Anthropic => anthropic::ANTHROPIC_EFFORTS,
         BackendProtocol::OpenAi => openai::OPENAI_EFFORTS,
     }
@@ -62,8 +62,8 @@ pub fn effort_levels(provider: BackendProtocol) -> &'static [&'static str] {
 /// The reasoning-effort level names the effort picker shows for a provider, in
 /// display order: the provider's own supported efforts, nothing else.
 #[must_use]
-pub fn effort_level_names(provider: BackendProtocol) -> Vec<&'static str> {
-    effort_levels(provider).to_vec()
+pub fn effort_level_names(protocol: BackendProtocol) -> Vec<&'static str> {
+    effort_levels(protocol).to_vec()
 }
 
 /// The error for an official-cloud provider with no key. When the OS keyring
@@ -103,10 +103,12 @@ pub(crate) fn validate_effort(
 /// Resolve a completion's stop reason: prefer the provider-reported value (it
 /// alone distinguishes a token-limit truncation from a clean stop) and fall
 /// back to a content-based guess when the stream reported none.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) fn infer_stop_reason(reported: Option<StopReason>, parts: &[Part]) -> StopReason {
     reported.unwrap_or_else(|| {
-        if parts.iter().any(|p| matches!(p, Part::ToolCall { .. })) {
+        if parts
+            .iter()
+            .any(|part| matches!(part, Part::ToolCall { .. }))
+        {
             StopReason::ToolUse
         } else {
             StopReason::EndTurn

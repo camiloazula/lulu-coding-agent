@@ -17,10 +17,10 @@ fn event(kind: HistoryKind, tool: &str, status: &str, path: &str) -> HistoryEven
 #[test]
 fn a_journal_gives_the_guides_that_were_read() {
     let dir = tempfile::tempdir().unwrap();
-    let ws = dir.path().canonicalize().unwrap();
-    std::fs::create_dir(ws.join("svc")).unwrap();
+    let workspace = dir.path().canonicalize().unwrap();
+    std::fs::create_dir(workspace.join("svc")).unwrap();
     for guide in ["AGENTS.md", "svc/AGENTS.md", "README.md"] {
-        std::fs::write(ws.join(guide), "text").unwrap();
+        std::fs::write(workspace.join(guide), "text").unwrap();
     }
     let done = || HistoryKind::ToolCompleted;
     let events = vec![
@@ -35,10 +35,10 @@ fn a_journal_gives_the_guides_that_were_read() {
         lines: events.len(),
         events,
     };
-    let read = read_in(&journal, &ws);
+    let read = read_in(&journal, &workspace);
     assert_eq!(
         read,
-        HashSet::from([ws.join("AGENTS.md"), ws.join("svc/AGENTS.md")])
+        HashSet::from([workspace.join("AGENTS.md"), workspace.join("svc/AGENTS.md")])
     );
 }
 
@@ -64,11 +64,15 @@ async fn a_rebuild_leaves_a_session_with_a_record_alone() {
 #[test]
 fn a_guide_under_another_name_is_read_as_a_guide() {
     let dir = tempfile::tempdir().unwrap();
-    let ws = dir.path().canonicalize().unwrap();
-    std::fs::write(ws.join("CONVENTIONS.md"), "text").unwrap();
+    let workspace = dir.path().canonicalize().unwrap();
+    std::fs::write(workspace.join("CONVENTIONS.md"), "text").unwrap();
     #[cfg(unix)]
-    std::os::unix::fs::symlink(ws.join("CONVENTIONS.md"), ws.join("AGENTS.md")).unwrap();
-    std::fs::write(ws.join("NOTES.md"), "text").unwrap();
+    std::os::unix::fs::symlink(
+        workspace.join("CONVENTIONS.md"),
+        workspace.join("AGENTS.md"),
+    )
+    .unwrap();
+    std::fs::write(workspace.join("NOTES.md"), "text").unwrap();
     let done = || HistoryKind::ToolCompleted;
     let events = vec![
         event(done(), "read", "ok", "CONVENTIONS.md"),
@@ -78,9 +82,9 @@ fn a_guide_under_another_name_is_read_as_a_guide() {
         lines: events.len(),
         events,
     };
-    let read = read_in(&journal, &ws);
+    let read = read_in(&journal, &workspace);
     #[cfg(unix)]
-    assert_eq!(read, HashSet::from([ws.join("CONVENTIONS.md")]));
+    assert_eq!(read, HashSet::from([workspace.join("CONVENTIONS.md")]));
     #[cfg(not(unix))]
     assert!(read.is_empty());
     // The read result's own path is the real file's, as a call records it.
@@ -88,15 +92,15 @@ fn a_guide_under_another_name_is_read_as_a_guide() {
     {
         let result = format!(
             r#"{{"code":"ok","data":{{"path":"{}"}}}}"#,
-            ws.join("CONVENTIONS.md").display()
+            workspace.join("CONVENTIONS.md").display()
         );
         let place = guide_read(
             "read",
             &serde_json::json!({}),
             &result,
-            std::slice::from_ref(&ws),
+            std::slice::from_ref(&workspace),
         );
-        assert_eq!(place, Some(ws.join("CONVENTIONS.md")));
+        assert_eq!(place, Some(workspace.join("CONVENTIONS.md")));
     }
 }
 
@@ -105,16 +109,16 @@ fn a_guide_under_another_name_is_read_as_a_guide() {
 #[test]
 fn a_guide_on_a_case_folding_disk_is_read_as_a_guide() {
     let dir = tempfile::tempdir().unwrap();
-    let ws = dir.path().canonicalize().unwrap();
-    std::fs::write(ws.join("agents.md"), "text").unwrap();
-    if !ws.join("AGENTS.md").exists() {
+    let workspace = dir.path().canonicalize().unwrap();
+    std::fs::write(workspace.join("agents.md"), "text").unwrap();
+    if !workspace.join("AGENTS.md").exists() {
         return;
     }
     let place = guide_read(
         "read",
         &serde_json::json!({ "path": "AGENTS.md" }),
         r#"{"code":"ok","data":{}}"#,
-        std::slice::from_ref(&ws),
+        std::slice::from_ref(&workspace),
     );
-    assert_eq!(place, Some(ws.join("agents.md")));
+    assert_eq!(place, Some(workspace.join("agents.md")));
 }

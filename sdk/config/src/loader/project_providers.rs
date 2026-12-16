@@ -59,12 +59,12 @@ pub(crate) const MODEL_GLOBAL_ONLY: &[&str] = &[
     "stream_watchdog",
 ];
 
-/// Reduce a project's `overlay` to what a project may set on a provider, before
+/// Reduce a project's `overlay_cfg` to what a project may set on a provider, before
 /// it is merged (see the module docs). A model the project lists keeps its entry,
 /// even with no setting left (the model pickers list a provider's model keys): only
 /// its fields are filtered.
-pub(super) fn keep_project_providers(overlay: &mut Config) {
-    for section in overlay.providers.values_mut() {
+pub(super) fn keep_project_providers(overlay_cfg: &mut Config) {
+    for section in overlay_cfg.providers.values_mut() {
         let ProviderConfig {
             protocol,
             has_keyring_secret,

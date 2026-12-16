@@ -1,5 +1,3 @@
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use serde::{Deserialize, Serialize};
 
 use crate::prelude::*;
@@ -425,9 +423,9 @@ async fn a_turns_record_costs_little_with_a_real_prompt_and_tool_set() {
                 data: "Read the module, then its tests.\n".to_string(),
             };
             transcript.apply_at(&thought, at(ms + 1));
-            for k in 0..2 {
-                let id = format!("call_{k}");
-                let args = serde_json::json!({ "path": format!("src/module_{n}_{k}.rs") });
+            for index in 0..2 {
+                let id = format!("call_{index}");
+                let args = serde_json::json!({ "path": format!("src/module_{n}_{index}.rs") });
                 transcript.apply_at(
                     &AgentEvent::ToolStart {
                         name: "read".to_string(),

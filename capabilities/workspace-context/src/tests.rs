@@ -1,4 +1,3 @@
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use capabilities_core::{Capability, CapabilityContext, RequestHooks, TurnHooks};
 
 use std::path::{Path, PathBuf};
@@ -50,7 +49,7 @@ async fn rendered_block(root: &Path, profile: config::Profile, window: usize) ->
 /// The block `before_request` adds to the system prompt for a session whose
 /// context is `ctx`.
 pub(super) async fn injected_block(
-    cap: &WorkspaceContextCapability,
+    capability: &WorkspaceContextCapability,
     ctx: &CapabilityContext,
 ) -> String {
     let mut messages = Vec::new();
@@ -61,7 +60,7 @@ pub(super) async fn injected_block(
         system_suffix: &mut suffix,
         tool_defs: &mut tool_defs,
     };
-    cap.before_request(ctx, &mut edit).await;
+    capability.before_request(ctx, &mut edit).await;
     assert!(messages.is_empty(), "nothing is added to the conversation");
     suffix
 }

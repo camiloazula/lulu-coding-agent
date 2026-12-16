@@ -8,7 +8,7 @@
 //! section. About shows the mark, the version and the tagline, and is not
 //! searched.
 //!
-//! What it lists is `crate::help`'s, read from the keymap, the command enum
+//! What it lists is `crate::help_sections`'s, read from the keymap, the command enum
 //! and the started agent's tools; this draws it.
 
 use gpui_kit::component::input::InputState;
@@ -24,10 +24,10 @@ use super::brand;
 use super::keycap::keycap;
 use super::shell::{self, Close, SECTIONS_WIDTH};
 use crate::catalog::Catalog;
-use crate::help::{self, Section};
-use crate::icons::Page;
+use crate::help_sections::{self, HelpSection};
+use crate::icons::PageIcon;
 use crate::platform::Platform;
-use crate::theme::{mono, space, tokens, Slot, Tokens, Type as _};
+use crate::theme::{mono, space, tokens, TextRole, Tokens, Type as _};
 
 /// How big About's picture of the app icon is.
 const ICON_SIZE: f32 = 72.;
@@ -36,7 +36,7 @@ const KEY_WIDTH: f32 = 64.;
 /// Open the Help sheet on `section` over the main window, or show `section`
 /// in the one that is up (replacing Settings if it is the sheet up). Done once
 /// the update that asked is over: the asking may be the window's own.
-pub fn open(section: Section, cx: &mut App) {
+pub fn open(section: HelpSection, cx: &mut App) {
     cx.defer(move |cx| shell::open_help(section, cx));
 }
 
@@ -48,7 +48,7 @@ pub fn current(cx: &App) -> Option<Entity<HelpSheet>> {
 
 /// The Help page, drawn inside the sheet.
 pub struct HelpSheet {
-    section: Section,
+    section: HelpSection,
     search: Entity<InputState>,
     query: String,
     _subscription: Subscription,
@@ -57,7 +57,7 @@ pub struct HelpSheet {
 impl EventEmitter<Close> for HelpSheet {}
 
 impl HelpSheet {
-    pub fn new(section: Section, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(section: HelpSection, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search"));
         let subscription = cx.observe(&search, |this, search, cx| {
             this.query = search.read(cx).value().to_string();
@@ -89,7 +89,7 @@ impl HelpSheet {
 
     /// Show `section`, with the search cleared. The search keeps the keyboard
     /// it took when the sheet opened: clicking a section does not move it.
-    pub fn show(&mut self, section: Section, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn show(&mut self, section: HelpSection, window: &mut Window, cx: &mut Context<Self>) {
         self.section = section;
         if !self.query.is_empty() {
             self.set_search("", window, cx);
@@ -127,7 +127,7 @@ impl HelpSheet {
 
     /// The section on show, for a test.
     #[must_use]
-    pub fn section(&self) -> Section {
+    pub fn section(&self) -> HelpSection {
         self.section
     }
 
@@ -141,68 +141,65 @@ impl HelpSheet {
 }
 
 /// A group's heading: `Meta`, medium, in `hint`.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn heading(text: &str, t: &Tokens) -> impl IntoElement {
+fn heading(text: &str, tokens: &Tokens) -> impl IntoElement {
     div()
         .pt(px(10.))
         .pb(px(4.))
-        .slot(Slot::Meta, t)
+        .slot(TextRole::Meta, tokens)
         .strong()
-        .text_color(t.hint)
+        .text_color(tokens.hint)
         .child(text.to_string())
 }
 
 /// One row: the key first (blank when it has none), the name, the
 /// description, and a value at the right.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn row(
     id: impl Into<gpui_kit::ElementId>,
     key: Option<&str>,
     name: impl IntoElement,
     description: impl IntoElement,
     value: &str,
-    t: &Tokens,
+    tokens: &Tokens,
 ) -> AnyElement {
     h_flex()
         .id(id)
         .test_support()
         .items_start()
         .gap(px(10.))
-        .px(px(space::M))
-        .py(px(space::S))
+        .px(px(space::MEDIUM))
+        .py(px(space::SMALL))
         .rounded(px(4.))
-        .hover(|row| row.bg(t.raised))
+        .hover(|row| row.bg(tokens.raised))
         .child(
             div()
                 .flex_none()
                 .w(px(KEY_WIDTH))
                 .flex()
                 .justify_center()
-                .children(key.map(|key| keycap(key.to_string(), t, true))),
+                .children(key.map(|key| keycap(key.to_string(), tokens, true))),
         )
         .child(div().flex_none().w(px(190.)).strong().child(name))
         .child(
             div()
                 .flex_1()
                 .min_w_0()
-                .text_color(t.muted)
+                .text_color(tokens.muted)
                 .child(description),
         )
         .child(
             div()
                 .flex_none()
-                .slot(Slot::Meta, t)
-                .text_color(t.hint)
+                .slot(TextRole::Meta, tokens)
+                .text_color(tokens.hint)
                 .child(value.to_string()),
         )
         .into_any_element()
 }
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn key_rows(query: &str, t: &Tokens) -> Vec<AnyElement> {
+fn key_rows(query: &str, tokens: &Tokens) -> Vec<AnyElement> {
     let mut rows = Vec::new();
-    for (context, keys) in help::key_groups(query) {
-        rows.push(heading(context.name(), t).into_any_element());
+    for (context, keys) in help_sections::key_groups(query) {
+        rows.push(heading(context.name(), tokens).into_any_element());
         for (at, binding) in keys.into_iter().enumerate() {
             rows.push(row(
                 (context.name(), at),
@@ -210,16 +207,15 @@ fn key_rows(query: &str, t: &Tokens) -> Vec<AnyElement> {
                 binding.word(),
                 binding.detail,
                 "",
-                t,
+                tokens,
             ));
         }
     }
     rows
 }
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn command_rows(query: &str, t: &Tokens) -> Vec<AnyElement> {
-    help::command_rows(query)
+fn command_rows(query: &str, tokens: &Tokens) -> Vec<AnyElement> {
+    help_sections::command_rows(query)
         .into_iter()
         .enumerate()
         .map(|(at, command)| {
@@ -233,20 +229,19 @@ fn command_rows(query: &str, t: &Tokens) -> Vec<AnyElement> {
                 name,
                 command.description,
                 &command.aliases,
-                t,
+                tokens,
             )
         })
         .collect()
 }
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn tool_rows(
     catalog: &Catalog,
     query: &str,
-    t: &Tokens,
+    tokens: &Tokens,
     family: gpui_kit::SharedString,
 ) -> Vec<AnyElement> {
-    help::tool_rows(&catalog.tools, query)
+    help_sections::tool_rows(&catalog.tools, query)
         .into_iter()
         .enumerate()
         .map(|(at, tool)| {
@@ -255,10 +250,10 @@ fn tool_rows(
                 .test_support()
                 .items_start()
                 .gap(px(10.))
-                .px(px(space::M))
-                .py(px(space::S))
+                .px(px(space::MEDIUM))
+                .py(px(space::SMALL))
                 .rounded(px(4.))
-                .hover(|row| row.bg(t.raised))
+                .hover(|row| row.bg(tokens.raised))
                 .child(
                     div()
                         .flex_none()
@@ -270,14 +265,14 @@ fn tool_rows(
                     div()
                         .flex_1()
                         .min_w_0()
-                        .text_color(t.muted)
+                        .text_color(tokens.muted)
                         .child(tool.description.clone()),
                 )
                 .child(
                     div()
                         .flex_none()
-                        .code(Slot::Meta, t, family.clone())
-                        .text_color(t.hint)
+                        .code(TextRole::Meta, tokens, family.clone())
+                        .text_color(tokens.hint)
                         .child(tool.name.clone()),
                 )
                 .into_any_element()
@@ -287,9 +282,8 @@ fn tool_rows(
 
 /// About: the app icon, the name and version, the tagline, and
 /// the licence line, which opens the third-party notices in the browser.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn about(t: &Tokens) -> AnyElement {
-    let about = help::about();
+fn about(tokens: &Tokens) -> AnyElement {
+    let about = help_sections::about();
     v_flex()
         .id("about")
         .test_support()
@@ -298,33 +292,37 @@ fn about(t: &Tokens) -> AnyElement {
         .gap(px(10.))
         .pt(px(20.))
         .child(brand::icon("mark", ICON_SIZE))
-        .child(div().slot(Slot::Title, t).strong().child(about.name))
         .child(
             div()
-                .slot(Slot::Meta, t)
-                .text_color(t.hint)
+                .slot(TextRole::Title, tokens)
+                .strong()
+                .child(about.name),
+        )
+        .child(
+            div()
+                .slot(TextRole::Meta, tokens)
+                .text_color(tokens.hint)
                 .child(format!("Version {}", about.version)),
         )
-        .child(div().text_color(t.muted).child(about.tagline))
+        .child(div().text_color(tokens.muted).child(about.tagline))
         .child(div().flex_1())
-        .child(licence_line(t))
+        .child(licence_line(tokens))
         .into_any_element()
 }
 
 /// The licence line: what the app is under, and the notices of the crates it
 /// is built from, which the line opens in the browser.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn licence_line(t: &Tokens) -> AnyElement {
-    let (muted, fg) = (t.muted, t.text);
+fn licence_line(tokens: &Tokens) -> AnyElement {
+    let (muted, fg) = (tokens.muted, tokens.text);
     div()
         .id("third-party-notices")
         .test_support()
         .mt(px(14.))
         .pb(px(18.))
-        .slot(Slot::Meta, t)
+        .slot(TextRole::Meta, tokens)
         .text_color(muted)
         .cursor_pointer()
-        .hover(move |s| s.text_color(fg))
+        .hover(move |style| style.text_color(fg))
         .on_click(|_, _, _| open_notices())
         .child("MIT OR Apache-2.0 · Third-party notices")
         .into_any_element()
@@ -332,21 +330,20 @@ fn licence_line(t: &Tokens) -> AnyElement {
 
 /// Open the notices in the browser.
 fn open_notices() {
-    let url = help::notices_url();
+    let url = help_sections::notices_url();
     if let Some(launch) = Platform::current().open_url(&url) {
         crate::platform::run("the third-party notices", &[launch]);
     }
 }
 
 /// A section's heading over the rows a search found in it.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn found_heading(text: &str, t: &Tokens) -> AnyElement {
+fn found_heading(text: &str, tokens: &Tokens) -> AnyElement {
     div()
         .mt(px(14.))
         .pb(px(5.))
         .border_b_1()
-        .border_color(t.line)
-        .slot(Slot::Ui, t)
+        .border_color(tokens.line)
+        .slot(TextRole::Ui, tokens)
         .strong()
         .child(text.to_string())
         .into_any_element()
@@ -355,21 +352,23 @@ fn found_heading(text: &str, t: &Tokens) -> AnyElement {
 /// What a search found, Keys, Commands and What each tool does together, each
 /// under its section's heading and only if it kept a row; nothing, as a line
 /// saying so. About is not searched.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn found_rows(
     catalog: &Catalog,
     query: &str,
-    t: &Tokens,
+    tokens: &Tokens,
     family: &gpui_kit::SharedString,
 ) -> Vec<AnyElement> {
     let mut rows = Vec::new();
     for (section, found) in [
-        (Section::Keys, key_rows(query, t)),
-        (Section::Commands, command_rows(query, t)),
-        (Section::Tools, tool_rows(catalog, query, t, family.clone())),
+        (HelpSection::Keys, key_rows(query, tokens)),
+        (HelpSection::Commands, command_rows(query, tokens)),
+        (
+            HelpSection::Tools,
+            tool_rows(catalog, query, tokens, family.clone()),
+        ),
     ] {
         if !found.is_empty() {
-            rows.push(found_heading(section.name(), t));
+            rows.push(found_heading(section.name(), tokens));
             rows.extend(found);
         }
     }
@@ -380,7 +379,7 @@ fn found_rows(
                 .test_support()
                 .pt(px(14.))
                 .px(px(12.))
-                .text_color(t.hint)
+                .text_color(tokens.hint)
                 .child("No key, command or tool matches")
                 .into_any_element(),
         );
@@ -389,9 +388,8 @@ fn found_rows(
 }
 
 impl Render for HelpSheet {
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let t = *tokens(cx);
+        let tokens = *tokens(cx);
         let family = mono(cx);
         let section = self.section;
         let searching = !self.query.trim().is_empty();
@@ -405,31 +403,30 @@ impl Render for HelpSheet {
         // A sheet opened where no agent has started lists no tools.
         let catalog = cx.try_global::<Catalog>().cloned().unwrap_or_default();
         let list = if searching {
-            found_rows(&catalog, &self.query, &t, &family)
+            found_rows(&catalog, &self.query, &tokens, &family)
         } else {
             match section {
-                Section::Keys => key_rows("", &t),
-                Section::Commands => command_rows("", &t),
-                Section::Tools => tool_rows(&catalog, "", &t, family),
-                Section::About => vec![about(&t)],
+                HelpSection::Keys => key_rows("", &tokens),
+                HelpSection::Commands => command_rows("", &tokens),
+                HelpSection::Tools => tool_rows(&catalog, "", &tokens, family),
+                HelpSection::About => vec![about(&tokens)],
             }
         };
-        let sections = v_flex()
-            .id("help-sections")
-            .test_support()
-            .w(px(SECTIONS_WIDTH))
-            .flex_none()
-            .h_full()
-            .bg(t.sunk)
-            .border_r_1()
-            .border_color(t.line)
-            .child(shell::search_field("help-search", &self.search, &t))
-            .child(
-                v_flex()
-                    .py(px(10.))
-                    .children(Section::ALL.into_iter().enumerate().map(|(at, item)| {
+        let sections =
+            v_flex()
+                .id("help-sections")
+                .test_support()
+                .w(px(SECTIONS_WIDTH))
+                .flex_none()
+                .h_full()
+                .bg(tokens.sunk)
+                .border_r_1()
+                .border_color(tokens.line)
+                .child(shell::search_field("help-search", &self.search, &tokens))
+                .child(v_flex().py(px(10.)).children(
+                    HelpSection::ALL.into_iter().enumerate().map(|(at, item)| {
                         let current = item == section && !searching;
-                        let paint = if current { t.text } else { t.muted };
+                        let paint = if current { tokens.text } else { tokens.muted };
                         h_flex()
                             .id(("help-section", at))
                             .test_support()
@@ -440,15 +437,19 @@ impl Render for HelpSheet {
                             .cursor_pointer()
                             .text_color(paint)
                             .border_l_2()
-                            .border_color(if current { t.accent } else { t.clear() })
-                            .when(current, |item| item.bg(t.raised))
-                            .child(Page::Help(item).painted(paint).flex_none())
+                            .border_color(if current {
+                                tokens.accent
+                            } else {
+                                tokens.clear()
+                            })
+                            .when(current, |item| item.bg(tokens.raised))
+                            .child(PageIcon::Help(item).painted(paint).flex_none())
                             .child(div().min_w_0().truncate().child(item.name()))
                             .on_click(
                                 cx.listener(move |help, _, window, cx| help.show(item, window, cx)),
                             )
-                    })),
-            );
+                    }),
+                ));
         let panel = v_flex()
             .id("help-panel")
             .test_support()
@@ -474,9 +475,9 @@ impl Render for HelpSheet {
                         .px(px(28.))
                         .py(px(10.))
                         .border_t_1()
-                        .border_color(t.line)
-                        .slot(Slot::Meta, &t)
-                        .text_color(t.hint)
+                        .border_color(tokens.line)
+                        .slot(TextRole::Meta, &tokens)
+                        .text_color(tokens.hint)
                         .child(foot.clone()),
                 )
             });
@@ -486,8 +487,8 @@ impl Render for HelpSheet {
             .id("help")
             .test_support()
             .size_full()
-            .text_color(t.text)
-            .slot(Slot::Ui, &t)
+            .text_color(tokens.text)
+            .slot(TextRole::Ui, &tokens)
             .child(sections)
             .child(panel)
     }

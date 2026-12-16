@@ -384,10 +384,10 @@ fn only_the_launchers_own_failure_reads_as_one() {
 #[test]
 fn each_plan_has_its_own_nonce() {
     let dirs = dirs();
-    let a = plan(&dirs, &Settings::default());
-    let b = plan(&dirs, &Settings::default());
-    assert_ne!(a.nonce, b.nonce);
-    assert_eq!(a.nonce.len(), 16);
+    let first = plan(&dirs, &Settings::default());
+    let second = plan(&dirs, &Settings::default());
+    assert_ne!(first.nonce, second.nonce);
+    assert_eq!(first.nonce.len(), 16);
 }
 
 #[cfg(all(unix, not(lulu_no_sandbox)))]

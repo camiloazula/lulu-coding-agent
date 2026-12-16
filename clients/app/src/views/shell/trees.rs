@@ -25,7 +25,7 @@ use crate::fleet::{Fleet, Started};
 
 /// Where an agent starts for a session of a workspace.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum Place {
+pub(super) enum StartFolder {
     /// The workspace's own folder.
     Folder,
     /// The worktree a saved session ran in. A worktree whose folder is gone
@@ -43,11 +43,11 @@ pub(super) enum Place {
 pub(super) async fn launch(
     fleet: Fleet,
     workspace: PathBuf,
-    place: Place,
+    place: StartFolder,
 ) -> Result<(Started, Option<String>), String> {
     let (folder, note, made) = match place {
-        Place::Folder => (workspace, None, None),
-        Place::Tree(folder) => {
+        StartFolder::Folder => (workspace, None, None),
+        StartFolder::Tree(folder) => {
             if tokio::fs::metadata(&folder)
                 .await
                 .is_ok_and(|found| found.is_dir())
@@ -58,7 +58,7 @@ pub(super) async fn launch(
                 (workspace, Some(note), None)
             }
         }
-        Place::New => {
+        StartFolder::New => {
             let wanted = workspace.clone();
             let made = tokio::task::spawn_blocking(move || {
                 agent::worktree::add(&wanted, &agent::worktree::fresh_name())
@@ -106,7 +106,7 @@ pub(super) struct Removal {
 
 /// A session leaving, waiting for your word about its worktree.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct Pending {
+pub(super) struct PendingLeave {
     pub id: String,
     pub how: Departure,
     pub workspace: PathBuf,
@@ -114,7 +114,7 @@ pub(super) struct Pending {
 }
 
 /// Remove a worktree as `removal` says; the words to say when something is to
-/// be said (`agent::worktree::Outcome::words`).
+/// be said (`agent::worktree::LeaveOutcome::words`).
 pub(super) async fn discard(removal: Removal) -> Option<String> {
     let Removal {
         workspace,
@@ -134,7 +134,7 @@ pub(super) async fn discard(removal: Removal) -> Option<String> {
 
 /// A plan that could not be made.
 fn failed(why: &str) -> agent::worktree::Plan {
-    agent::worktree::Plan::Failed(agent::worktree::Refusal::Failed(why.to_string()))
+    agent::worktree::Plan::Failed(agent::worktree::WorktreeRefusal::Failed(why.to_string()))
 }
 
 /// Whether the worktree is one `open` sessions work in, or a saved session
@@ -164,7 +164,7 @@ pub(super) async fn leave_all(
     for (workspace, name) in trees {
         let used = in_use(memory.as_ref(), &open, &workspace, &name, &[]).await;
         let done = tokio::task::spawn_blocking(move || {
-            agent::worktree::leave(&workspace, &name, used, agent::worktree::Answer::Keep)
+            agent::worktree::leave(&workspace, &name, used, agent::worktree::LeaveAnswer::Keep)
         })
         .await;
         if let Ok(outcome) = done {
@@ -190,7 +190,7 @@ pub(super) async fn abandon_all(
                 .await;
         if let Ok(outcome) = done {
             // A worktree another session works in staying is nothing to say.
-            if !matches!(outcome, agent::worktree::Outcome::InUse) {
+            if !matches!(outcome, agent::worktree::LeaveOutcome::InUse) {
                 outcomes.push(outcome);
             }
         }
@@ -206,7 +206,7 @@ impl Shell {
             .sessions
             .open
             .iter()
-            .find(|slot| slot.ws.read(cx).current.as_deref() == Some(id))
+            .find(|slot| slot.session_view.read(cx).current.as_deref() == Some(id))
             .and_then(|slot| slot.tree.as_ref());
         let saved = || {
             self.lists
@@ -255,7 +255,7 @@ impl Shell {
             let Some((workspace, name)) = slot
                 .tree
                 .as_ref()
-                .filter(|_| slot.ws.read(cx).current.is_none())
+                .filter(|_| slot.session_view.read(cx).current.is_none())
                 .and_then(|tree| agent::worktree::of_cwd(&tree.folder))
             else {
                 continue;
@@ -306,7 +306,7 @@ impl Shell {
             let used = in_use(memory.as_ref(), &open, &wanted, &called, &leaving).await;
             tokio::task::spawn_blocking(move || agent::worktree::plan(&wanted, &called, used)).await
         });
-        let pending = Pending {
+        let pending = PendingLeave {
             id: id.to_string(),
             how,
             workspace,
@@ -329,13 +329,13 @@ impl Shell {
     /// `pending.id`.
     fn tree_decided(
         &mut self,
-        pending: Pending,
+        pending: PendingLeave,
         planned: agent::worktree::Plan,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        use agent::worktree::{Outcome, Plan};
-        let silent = |pending: Pending| Removal {
+        use agent::worktree::{LeaveOutcome, Plan};
+        let silent = |pending: PendingLeave| Removal {
             workspace: pending.workspace,
             name: pending.name,
             force: false,
@@ -364,7 +364,7 @@ impl Shell {
             // Another session works in it: it stays, whatever it holds, and
             // that is said; the session leaves.
             Plan::InUse => {
-                if let Some(words) = Outcome::InUse.words() {
+                if let Some(words) = LeaveOutcome::InUse.words() {
                     self.say(&words, cx);
                 }
                 self.leave_by(pending.how, &pending.id, None, window, cx);
@@ -382,7 +382,7 @@ impl Shell {
     /// leaves either way.
     pub(super) fn answer_tree(
         &mut self,
-        pending: Pending,
+        pending: PendingLeave,
         remove: bool,
         window: &mut Window,
         cx: &mut Context<Self>,

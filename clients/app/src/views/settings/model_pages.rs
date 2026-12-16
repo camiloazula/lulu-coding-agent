@@ -10,8 +10,8 @@ use agent::capabilities_core::RecoverPoisonedLock;
 use agent::choices::{self, EFFORT_GROUP, THINKING_GROUP, THINKING_ID};
 use agent::config::Profile;
 use agent::model_ops::{problem_in, ModelList, ModelListState};
-use agent::present::{saved_as_default, Frontend, Setting};
-use agent::provider_ops::Problem;
+use agent::present::{saved_as_default, ActionWords, SessionSetting};
+use agent::provider_ops::ProviderProblem;
 use agent::{ModelRef, ProviderName};
 use capability_permission::{Mode, PermissionConfigExt as _};
 use gpui_kit::component::h_flex;
@@ -23,7 +23,7 @@ use gpui_kit::{
     IntoElement, ParentElement as _, SharedString, Styled as _, Subscription, Window,
 };
 
-use super::kit::{self, Kind, Tone};
+use super::kit::{self, ButtonPurpose, Tone};
 use super::SettingsSheet;
 use crate::facts::Facts;
 use crate::icons::Glyph;
@@ -37,7 +37,7 @@ const SELECT_WIDTH: f32 = 320.;
 
 /// What the model pages keep between draws.
 #[derive(Default)]
-pub(super) struct State {
+pub(super) struct ModelPagesState {
     /// One live fetch per provider, for the default model's list.
     lists: Vec<ModelList>,
     /// The lists were handed in (a scripted window): no fetch replaces them.
@@ -134,7 +134,7 @@ struct ModelSelect {
 }
 
 /// Where the browsed provider's list stands, for the page.
-enum Listing {
+enum ModelListing {
     /// Asked, not answered.
     Loading,
     /// Answered with these models.
@@ -164,7 +164,7 @@ impl SettingsSheet {
             config
                 .provider_names()
                 .into_iter()
-                .map(|provider| ModelList::start(provider, &config, Frontend::App))
+                .map(|provider| ModelList::start(provider, &config, ActionWords::App))
                 .collect::<Vec<_>>()
         });
         cx.spawn(async move |this, cx| {
@@ -236,13 +236,13 @@ impl SettingsSheet {
     fn listing_of(
         &self,
         provider: Option<&ProviderName>,
-        config: &agent::Config,
-    ) -> (Listing, Option<Problem>) {
+        cfg: &agent::Config,
+    ) -> (ModelListing, Option<ProviderProblem>) {
         let Some(provider) = provider else {
-            return (Listing::Empty, None);
+            return (ModelListing::Empty, None);
         };
-        if let Some(problem) = problem_in(&self.models.lists, provider, config, Frontend::App) {
-            return (Listing::Failed, Some(problem));
+        if let Some(problem) = problem_in(&self.models.lists, provider, cfg, ActionWords::App) {
+            return (ModelListing::Failed, Some(problem));
         }
         let list = self
             .models
@@ -250,23 +250,22 @@ impl SettingsSheet {
             .iter()
             .find(|list| &list.provider == provider);
         let Some(list) = list else {
-            return (Listing::Loading, None);
+            return (ModelListing::Loading, None);
         };
         let state = list.state.lock().recover_poisoned();
         match &*state {
-            ModelListState::Loading => (Listing::Loading, None),
-            ModelListState::Loaded(models) if models.is_empty() => (Listing::Empty, None),
-            ModelListState::Loaded(models) => (Listing::Models(models.clone()), None),
+            ModelListState::Loading => (ModelListing::Loading, None),
+            ModelListState::Loaded(models) if models.is_empty() => (ModelListing::Empty, None),
+            ModelListState::Loaded(models) => (ModelListing::Models(models.clone()), None),
             // A failed list is the problem above.
-            ModelListState::Error(_) => (Listing::Failed, None),
+            ModelListState::Error(_) => (ModelListing::Failed, None),
         }
     }
 
     #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn defaults_page(
         &mut self,
-        t: &Tokens,
+        tokens: &Tokens,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -296,34 +295,35 @@ impl SettingsSheet {
             .filter(|model| Some(&model.provider) == browsing.as_ref())
             .map(|model| model.id.clone());
         let mut ids = match &listing {
-            Listing::Models(models) => models.clone(),
-            Listing::Loading | Listing::Empty | Listing::Failed => Vec::new(),
+            ModelListing::Models(models) => models.clone(),
+            ModelListing::Loading | ModelListing::Empty | ModelListing::Failed => Vec::new(),
         };
         if let Some(id) = &default_id {
             if !ids.contains(id) {
                 ids.insert(0, id.clone());
             }
         }
-        let listed = matches!(listing, Listing::Models(_));
-        let needs_fix = browsing.is_some() && matches!(listing, Listing::Empty | Listing::Failed);
+        let listed = matches!(listing, ModelListing::Models(_));
+        let needs_fix =
+            browsing.is_some() && matches!(listing, ModelListing::Empty | ModelListing::Failed);
         let placeholder = match listing {
-            Listing::Loading => "loading models…",
-            Listing::Models(_) => "Choose a model",
-            Listing::Empty | Listing::Failed => "no models",
+            ModelListing::Loading => "loading models…",
+            ModelListing::Models(_) => "Choose a model",
+            ModelListing::Empty | ModelListing::Failed => "no models",
         };
 
         let failing: Vec<bool> = names
             .iter()
             .map(|provider| {
-                problem_in(&self.models.lists, provider, &config, Frontend::App).is_some()
+                problem_in(&self.models.lists, provider, &config, ActionWords::App).is_some()
             })
             .collect();
         let provider_state =
-            self.provider_select(&names, failing, browsing.as_ref(), t, window, cx);
+            self.provider_select(&names, failing, browsing.as_ref(), tokens, window, cx);
         let model_state =
             self.model_select(browsing.as_ref(), ids, default_id.as_deref(), window, cx);
 
-        let hint = t.hint;
+        let hint = tokens.hint;
         let provider_row = kit::row(
             "defaults-provider",
             "Provider",
@@ -334,7 +334,7 @@ impl SettingsSheet {
                 .disabled(names.is_empty())
                 .w(px(SELECT_WIDTH)),
             None,
-            t,
+            tokens,
         );
         let model_control = Select::new(&model_state)
             .id("defaults-model-select")
@@ -350,27 +350,27 @@ impl SettingsSheet {
                     .child("no models")
             })
             .w(px(SELECT_WIDTH));
-        let model_row = kit::row("defaults-model", "Model", model_control, None, t);
+        let model_row = kit::row("defaults-model", "Model", model_control, None, tokens);
 
         let mut body = vec![
             kit::note(
                 "defaults-note",
                 "The model a new session starts with. The tray's model popover changes the model of the session in front of you.",
                 Tone::Muted,
-                t,
+                tokens,
             ),
-            kit::rows(vec![provider_row, model_row], t),
+            kit::rows(vec![provider_row, model_row], tokens),
         ];
         if names.is_empty() {
             body.push(kit::note(
                 "defaults-empty",
                 "no providers yet: add one in Providers",
                 Tone::Hint,
-                t,
+                tokens,
             ));
         }
         if !needs_fix {
-            return kit::page(&self.scroll, "defaults", "Defaults", body, t);
+            return kit::page(&self.scroll, "defaults", "Defaults", body, tokens);
         }
         let open = problem
             .as_ref()
@@ -382,8 +382,8 @@ impl SettingsSheet {
                 "defaults-problem",
                 problem.summary.clone(),
                 open,
-                t.err,
-                t,
+                tokens.err,
+                tokens,
                 cx.listener(|settings, _, _, cx| {
                     settings.models.details_open = !settings.models.details_open;
                     cx.notify();
@@ -396,10 +396,14 @@ impl SettingsSheet {
                 .child(kit::button(
                     "default-fix",
                     "Fix in Providers",
-                    Kind::Plain,
-                    t,
+                    ButtonPurpose::Plain,
+                    tokens,
                     cx.listener(move |settings, _, window, cx| {
-                        settings.go(crate::sections::Section::Providers, window, cx);
+                        settings.open_section(
+                            crate::nav_sections::NavSection::Providers,
+                            window,
+                            cx,
+                        );
                         if let Some(target) = target.clone() {
                             settings.select_provider(target, cx);
                         }
@@ -416,24 +420,23 @@ impl SettingsSheet {
                 "defaults-problem-details",
                 words,
                 mono(cx),
-                t,
+                tokens,
             ));
         }
-        kit::page(&self.scroll, "defaults", "Defaults", body, t)
+        kit::page(&self.scroll, "defaults", "Defaults", body, tokens)
     }
 
     /// The Provider select for `names`, made the first time and kept after:
     /// its items are made again when the providers, which of them fail, or the
-    /// colour they fail in changed, and it shows `want` (the provider browsed)
+    /// colour they fail in changed, and it shows `wanted_provider` (the provider browsed)
     /// whatever it showed.
     #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn provider_select(
         &mut self,
         names: &[ProviderName],
         failing: Vec<bool>,
-        want: Option<&ProviderName>,
-        t: &Tokens,
+        wanted_provider: Option<&ProviderName>,
+        tokens: &Tokens,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Entity<SelectState<Vec<ProviderItem>>> {
@@ -444,11 +447,11 @@ impl SettingsSheet {
                 .map(|(name, failing)| ProviderItem {
                     name: name.clone(),
                     failing: *failing,
-                    tokens: *t,
+                    tokens: *tokens,
                 })
                 .collect()
         };
-        let made_for = (names.to_vec(), failing.clone(), t.err);
+        let made_for = (names.to_vec(), failing.clone(), tokens.err);
         if let Some(kept) = &mut self.models.provider {
             let state = kept.state.clone();
             // Which providers fail changes on the poll, as a slow server gives
@@ -464,15 +467,16 @@ impl SettingsSheet {
             }
             // The committed provider, not the menu's cursor, which the arrows
             // move while it is open.
-            if renamed || state.read(cx).selected_value() != want {
-                state.update(cx, |state, cx| match want {
+            if renamed || state.read(cx).selected_value() != wanted_provider {
+                state.update(cx, |state, cx| match wanted_provider {
                     Some(provider) => state.set_selected_value(provider, window, cx),
                     None => state.set_selected_index(None, window, cx),
                 });
             }
             return state;
         }
-        let at = want.and_then(|want| names.iter().position(|name| name == want));
+        let at = wanted_provider
+            .and_then(|wanted_provider| names.iter().position(|name| name == wanted_provider));
         let list = items(names, &failing);
         let state = cx.new(|cx| SelectState::new(list, at.map(IndexPath::new), window, cx));
         let changed = cx.subscribe_in(
@@ -580,10 +584,9 @@ impl SettingsSheet {
     /// left and its control on the right, as a capability's row: Thinking a
     /// switch, Effort a select of the levels. Either says `locked`, with the
     /// reason as its description, where the engine or model offers none.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn effort_page(
         &mut self,
-        t: &Tokens,
+        tokens: &Tokens,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -595,9 +598,9 @@ impl SettingsSheet {
                 "effort-empty",
                 agent::present::NO_MODEL_YET,
                 Tone::Hint,
-                t,
+                tokens,
             )];
-            return kit::page(&self.scroll, "effort", "Effort and thinking", body, t);
+            return kit::page(&self.scroll, "effort", "Effort and thinking", body, tokens);
         };
         let reasoning = choices::reasoning(
             &facts.effort_levels(),
@@ -611,7 +614,7 @@ impl SettingsSheet {
         let mut rows = Vec::new();
         if let Some(first) = thinking.first() {
             let (control, words) = if let Some(why) = first.locked {
-                (kit::locked_word(t), why)
+                (kit::locked_word(tokens), why)
             } else {
                 let on = thinking
                     .iter()
@@ -621,7 +624,7 @@ impl SettingsSheet {
                     "effort-thinking-switch",
                     on,
                     THINKING_GROUP,
-                    t,
+                    tokens,
                     SettingsSheet::on_switch(cx, move |settings, on, cx| {
                         let state = if on { "on" } else { "off" };
                         settings.save_reasoning(&provider, &format!("{THINKING_ID}{state}"), cx);
@@ -634,13 +637,13 @@ impl SettingsSheet {
                 THINKING_GROUP,
                 control,
                 Some(words),
-                t,
+                tokens,
             ));
         }
         if let Some(first) = effort.first() {
             let (control, words) = if let Some(why) = first.locked {
                 self.models.effort = None;
-                (kit::locked_word(t), why)
+                (kit::locked_word(tokens), why)
             } else {
                 let levels: Vec<&'static str> = facts.effort_levels();
                 let chosen = effort
@@ -661,11 +664,11 @@ impl SettingsSheet {
                 EFFORT_GROUP,
                 control,
                 Some(words),
-                t,
+                tokens,
             ));
         }
-        let body = vec![kit::rows(rows, t)];
-        kit::page(&self.scroll, "effort", "Effort and thinking", body, t)
+        let body = vec![kit::rows(rows, tokens)];
+        kit::page(&self.scroll, "effort", "Effort and thinking", body, tokens)
     }
 
     /// The Effort select for `provider`'s `levels`, made again when either
@@ -685,7 +688,7 @@ impl SettingsSheet {
                 // The committed level, not the menu's cursor, which the
                 // arrows move while it is open.
                 let shown = state.read(cx).selected_value().copied();
-                if shown != at.map(|ix| levels[ix]) {
+                if shown != at.map(|level_index| levels[level_index]) {
                     state.update(cx, |state, cx| {
                         state.set_selected_index(at.map(IndexPath::new), window, cx);
                     });
@@ -741,14 +744,17 @@ impl SettingsSheet {
         }
     }
 
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    pub(super) fn permissions_page(&mut self, t: &Tokens, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn permissions_page(
+        &mut self,
+        tokens: &Tokens,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let current = Facts::new(self.backend.saver.config(), None).mode();
         let mut body = vec![kit::note(
             "permissions-note",
             "What lulu asks before it changes your files or machine, or reads beyond the workspace. ⇧⇥ in the composer cycles the mode for the session in front of you.",
             Tone::Muted,
-            t,
+            tokens,
         )];
         for mode in Mode::ALL {
             body.push(kit::choice(
@@ -756,9 +762,9 @@ impl SettingsSheet {
                 mode.as_str(),
                 mode.blurb(),
                 mode == current,
-                t,
+                tokens,
                 cx.listener(move |settings, _, _, cx| {
-                    let message = saved_as_default(Setting::Mode, mode.as_str(), None);
+                    let message = saved_as_default(SessionSetting::Mode, mode.as_str(), None);
                     settings.save_default(
                         Some(message),
                         move |cfg| cfg.set_permission_mode(mode.as_str()),
@@ -767,17 +773,16 @@ impl SettingsSheet {
                 }),
             ));
         }
-        kit::page(&self.scroll, "permissions", "Permissions", body, t)
+        kit::page(&self.scroll, "permissions", "Permissions", body, tokens)
     }
 
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    pub(super) fn profiles_page(&mut self, t: &Tokens, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn profiles_page(&mut self, tokens: &Tokens, cx: &mut Context<Self>) -> AnyElement {
         let current = self.backend.saver.config().profile();
         let mut body = vec![kit::note(
             "profiles-note",
             "Which convention files lulu reads, and the skills it loads.",
             Tone::Muted,
-            t,
+            tokens,
         )];
         for profile in Profile::ALL {
             body.push(kit::choice(
@@ -789,13 +794,13 @@ impl SettingsSheet {
                     choices::profile_reads(profile)
                 ),
                 profile == current,
-                t,
+                tokens,
                 cx.listener(move |settings, _, _, cx| {
                     let message = agent::commands::plan::profile_message(profile);
                     settings.save_default(Some(message), move |cfg| cfg.set_profile(profile), cx);
                 }),
             ));
         }
-        kit::page(&self.scroll, "profiles", "Profiles", body, t)
+        kit::page(&self.scroll, "profiles", "Profiles", body, tokens)
     }
 }

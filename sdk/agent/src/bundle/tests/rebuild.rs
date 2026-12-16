@@ -5,8 +5,8 @@ use capabilities_core::RecoverPoisonedLock;
 use super::*;
 
 /// The former `build_agent_propagates_model_resolution_errors` test is gone:
-/// `BuildAgentOptions::model` is a `ModelRef`, so a malformed selection
-/// cannot reach `build_agent`: its shape is checked where the string is
+/// `BundleOptions::model` is a `ModelRef`, so a malformed selection
+/// cannot reach `build_bundle`: its shape is checked where the string is
 /// accepted (`model::provider`'s parse tests), and a provider nothing
 /// configures resolves to a handle that says so on every request.
 #[test]
@@ -37,18 +37,18 @@ fn build_agent_configures_reused_capabilities_on_reload() {
 
     let mut cfg1 = Config::default();
     cfg1.set_capability_config_str("configure-test-cap", "value", "first");
-    let bundle1 = build_agent(BuildAgentOptions {
+    let bundle1 = build_bundle(BundleOptions {
         model: Some("openai:test-model".parse().unwrap()),
         config: Some(cfg1),
         registry: Some(registry.clone()),
         existing_capabilities: None,
-        ..BuildAgentOptions::default()
+        ..BundleOptions::default()
     })
     .expect("valid first bundle");
 
     let mut cfg2 = (*bundle1.config).clone();
     cfg2.set_capability_config_str("configure-test-cap", "value", "second");
-    let _bundle2 = build_agent(BuildAgentOptions {
+    let _bundle2 = build_bundle(BundleOptions {
         model: Some("openai:test-model".parse().unwrap()),
         config: Some(cfg2),
         registry: Some(registry),
@@ -57,7 +57,7 @@ fn build_agent_configures_reused_capabilities_on_reload() {
             bundle1.capability_set(),
             bundle1.session_states(),
         )),
-        ..BuildAgentOptions::default()
+        ..BundleOptions::default()
     })
     .expect("valid rebuilt bundle");
 
@@ -95,16 +95,16 @@ fn a_rebuild_binds_the_secret_store_again() {
         }) as Arc<dyn Capability>
     });
     let store: Arc<dyn CredentialStore> = Arc::new(config::credentials::MemoryStore::new());
-    let first = build_agent(BuildAgentOptions {
+    let first = build_bundle(BundleOptions {
         model: Some("openai:test-model".parse().unwrap()),
         config: Some(Config::default()),
         registry: Some(registry),
         secret_store: Some(store),
-        ..BuildAgentOptions::default()
+        ..BundleOptions::default()
     })
     .expect("valid first bundle");
     let cfg = (*first.config).clone();
-    build_agent(crate::session::support::build_main_agent_options(
+    build_bundle(crate::op_loop::build_main_agent_options(
         Some("openai:other-model".parse().unwrap()),
         cfg,
         Some(&first),
@@ -181,12 +181,12 @@ fn build_agent_binds_typed_resources_before_configuration() {
         }) as Arc<dyn Capability>
     });
 
-    build_agent(BuildAgentOptions {
+    build_bundle(BundleOptions {
         model: Some("openai:test-model".parse().unwrap()),
         config: Some(Config::default()),
         registry: Some(registry),
         existing_capabilities: None,
-        ..BuildAgentOptions::default()
+        ..BundleOptions::default()
     })
     .expect("valid bundle with typed resource provider");
 
@@ -265,12 +265,12 @@ fn failed_rebuild_does_not_mutate_reused_capability_bindings() {
     capabilities_core::register_capability(&registry, move |_| probe.clone());
     capabilities_core::register_capability(&registry, move |_| conditional_tool.clone());
 
-    let bundle = build_agent(BuildAgentOptions {
+    let bundle = build_bundle(BundleOptions {
         model: Some("openai:test-model".parse().unwrap()),
         config: Some(Config::default()),
         registry: Some(registry.clone()),
         existing_capabilities: None,
-        ..BuildAgentOptions::default()
+        ..BundleOptions::default()
     })
     .expect("initial bundle should bind the original workspace");
     assert_eq!(
@@ -280,7 +280,7 @@ fn failed_rebuild_does_not_mutate_reused_capability_bindings() {
 
     *root.lock().recover_poisoned() = std::path::PathBuf::from("candidate-root");
     invalid.store(true, Ordering::SeqCst);
-    let error = build_agent(BuildAgentOptions {
+    let error = build_bundle(BundleOptions {
         model: Some("openai:test-model".parse().unwrap()),
         config: Some((*bundle.config).clone()),
         registry: Some(registry),
@@ -289,12 +289,12 @@ fn failed_rebuild_does_not_mutate_reused_capability_bindings() {
             bundle.capability_set(),
             bundle.session_states(),
         )),
-        ..BuildAgentOptions::default()
+        ..BundleOptions::default()
     })
     .err()
     .expect("invalid candidate metadata must reject the rebuild");
 
-    assert!(matches!(error, BuildAgentError::InvalidToolMetadata(_)));
+    assert!(matches!(error, BundleBuildError::InvalidToolMetadata(_)));
     assert_eq!(
         *bindings.lock().recover_poisoned(),
         [std::path::PathBuf::from("old-root")],
@@ -316,12 +316,12 @@ fn bundle_capabilities_are_agent_owned_allocation() {
         Arc::new(MarkerCap) as Arc<dyn Capability>
     });
 
-    let bundle = build_agent(BuildAgentOptions {
+    let bundle = build_bundle(BundleOptions {
         model: Some("openai:test-model".parse().unwrap()),
         config: Some(Config::default()),
         registry: Some(registry),
         existing_capabilities: None,
-        ..BuildAgentOptions::default()
+        ..BundleOptions::default()
     })
     .expect("valid bundle");
 

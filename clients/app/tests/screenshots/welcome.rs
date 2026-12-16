@@ -14,7 +14,7 @@ use gpui_kit::component::Root;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{px, size, AppContext as _, Entity, HeadlessAppContext, WindowHandle};
 use lulu_app::facts::Facts;
-use lulu_app::views::{SessionView, Shell, Which};
+use lulu_app::views::{SessionView, Shell, TrayFact};
 
 use super::boards::{capture, has};
 use super::cards::{click, press, render, wait_for};

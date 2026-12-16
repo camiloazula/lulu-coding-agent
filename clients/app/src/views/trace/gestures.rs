@@ -13,7 +13,7 @@ const CLICK_SLOP: f32 = 4.;
 /// whether it began on a node (a press there that does not move chooses the
 /// node; one that moves pans, as on the ground).
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct Hold {
+struct PlanePress {
     from: (f32, f32),
     pan: Pan,
     moved: bool,
@@ -26,14 +26,14 @@ pub(super) struct Gestures {
     /// A `⌘` and wheel, and a pinch, on their way to a step.
     wheel: Gesture,
     pinch: Gesture,
-    hold: Option<Hold>,
+    hold: Option<PlanePress>,
 }
 
 impl Gestures {
     /// A press at `at` (window pixels) with the plane at `pan`, on a node or
     /// on the ground.
     pub(super) const fn press(&mut self, at: (f32, f32), pan: Pan, on_node: bool) {
-        self.hold = Some(Hold {
+        self.hold = Some(PlanePress {
             from: at,
             pan,
             moved: false,

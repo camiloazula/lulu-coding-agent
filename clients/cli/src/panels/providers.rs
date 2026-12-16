@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use agent::config::ProviderName;
 use agent::model_ops::provider_note;
-use agent::present::{provider_summaries, Frontend, ProviderKey};
+use agent::present::{provider_summaries, ActionWords, ProviderKey};
 use agent::provider_ops::{delete_consequence, delete_provider, not_yours_words};
 use agent::Config;
 
@@ -22,7 +22,7 @@ use agent::config_writer::ConfigWriter;
 
 pub(crate) mod form;
 
-pub(crate) use agent::provider_ops::Settled;
+pub(crate) use agent::provider_ops::KeyJobEnd;
 use form::Outcome;
 pub(crate) use form::ProviderForm;
 
@@ -160,7 +160,7 @@ impl SheetOwner for ProvidersSheet {
         Some(PanelAction::Message(not_yours_words(&provider)))
     }
 
-    fn key_write_settled(&mut self, settled: &Settled, cfg: &Config) {
+    fn key_write_settled(&mut self, settled: &KeyJobEnd, cfg: &Config) {
         let outcome = self
             .details
             .as_mut()
@@ -222,7 +222,7 @@ impl SheetOwner for ProvidersSheet {
             }
             SheetEvent::Delete(row) => match row.strip_prefix(PROVIDER).map(ProviderName::new) {
                 Some(Ok(provider)) => PanelAction::from(
-                    delete_provider(&provider, cfg, global_cfg, writer, Frontend::Tui).0,
+                    delete_provider(&provider, cfg, global_cfg, writer, ActionWords::Tui).0,
                 ),
                 _ => PanelAction::None,
             },

@@ -3,7 +3,8 @@
 //! small lexer finds each `mod name {` and its closing brace, past comments,
 //! strings and character literals. The lexer passes over a macro's body, as
 //! `syn` does; what the two read otherwise must agree, module for module, or
-//! the file cannot be read and the scan fails.
+//! the file cannot be read and the scan fails. The same lexer gives the
+//! rules that read comments each comment's text.
 
 use super::items::InlineModule;
 
@@ -159,6 +160,46 @@ pub(crate) fn lex(text: &str) -> Result<Vec<Lexed>, String> {
         )),
         None => Ok(found),
     }
+}
+
+/// Every comment of `text`, doc comments included, each from its `//` or
+/// `/*` to the end of its line or its `*/`, past strings, character literals
+/// and raw strings; an error when a comment or a string is left open.
+pub(crate) fn comments(text: &str) -> Result<Vec<String>, String> {
+    let chars: Vec<char> = text.chars().collect();
+    let mut found = Vec::new();
+    let mut at = 0;
+    while let Some(&next) = chars.get(at) {
+        let end = skip_quiet(&chars, at);
+        if end == at {
+            at = if is_word(next) {
+                word(&chars, at).1
+            } else {
+                at + 1
+            };
+            continue;
+        }
+        if next.is_whitespace() {
+            at = end;
+            continue;
+        }
+        let quiet: String = chars[at..end].iter().collect();
+        let open = match next {
+            '/' if quiet.starts_with("/*") => !quiet.ends_with("*/") || quiet.len() < 4,
+            '"' => quiet.len() < 2 || !quiet.ends_with('"'),
+            'r' | 'b' | 'c' => !quiet.ends_with(['"', '#']),
+            _ => false,
+        };
+        if open {
+            let line = 1 + chars[..at].iter().filter(|&&ch| ch == '\n').count();
+            return Err(format!("line {line}: a comment or a string left open"));
+        }
+        if next == '/' {
+            found.push(quiet);
+        }
+        at = end;
+    }
+    Ok(found)
 }
 
 /// Whether a delimiter after `recent` opens a macro's body: `name!(`,

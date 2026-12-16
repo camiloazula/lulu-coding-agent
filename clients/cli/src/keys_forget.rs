@@ -308,7 +308,7 @@ pub(crate) fn forget(inputs: &Inputs<'_>, input: &mut dyn BufRead, out: &mut dyn
     let (candidates, left_alone) = candidates(inputs, listing.as_deref());
     // With a listing the keyring says which entries exist; without one every
     // candidate is asked to go, and the report says it cannot tell.
-    let exists = |entry: &Entry| {
+    let exists = |entry: &ForgetEntry| {
         listing
             .as_ref()
             .map(|accounts| accounts.contains(&entry.account()))
@@ -365,12 +365,12 @@ pub(crate) fn forget(inputs: &Inputs<'_>, input: &mut dyn BufRead, out: &mut dyn
     }
     if !inputs.yes {
         match confirmed(input, out) {
-            Answer::Yes => {}
-            Answer::No => {
+            ConfirmAnswer::Yes => {}
+            ConfirmAnswer::No => {
                 say(out, "Nothing was removed.");
                 return 1;
             }
-            Answer::Silent => {
+            ConfirmAnswer::Silent => {
                 say(
                     out,
                     "No answer: nothing was removed. Pass --yes to remove entries without asking.",
@@ -423,13 +423,13 @@ pub(crate) fn forget(inputs: &Inputs<'_>, input: &mut dyn BufRead, out: &mut dyn
 
 /// One entry to forget: a provider's key, or an MCP server's secret.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-enum Entry {
+enum ForgetEntry {
     Provider(ProviderName),
     /// `mcp:<server>:<variable>`.
     Server(String),
 }
 
-impl Entry {
+impl ForgetEntry {
     fn account(&self) -> String {
         match self {
             Self::Provider(name) => provider_account(name.as_str()),
@@ -451,23 +451,38 @@ impl Entry {
 /// like neither a provider nor a server's secret). What the command line names
 /// is exactly the set; with nothing named it is the config's marks and the
 /// keyring's own `provider:<name>` and `mcp:<server>:<variable>` entries.
-fn candidates(inputs: &Inputs<'_>, listing: Option<&[String]>) -> (BTreeSet<Entry>, usize) {
+fn candidates(inputs: &Inputs<'_>, listing: Option<&[String]>) -> (BTreeSet<ForgetEntry>, usize) {
     if !inputs.named.is_empty() || !inputs.named_accounts.is_empty() {
-        let mut named: BTreeSet<Entry> =
-            inputs.named.iter().cloned().map(Entry::Provider).collect();
-        named.extend(inputs.named_accounts.iter().cloned().map(Entry::Server));
+        let mut named: BTreeSet<ForgetEntry> = inputs
+            .named
+            .iter()
+            .cloned()
+            .map(ForgetEntry::Provider)
+            .collect();
+        named.extend(
+            inputs
+                .named_accounts
+                .iter()
+                .cloned()
+                .map(ForgetEntry::Server),
+        );
         return (named, 0);
     }
-    let mut entries: BTreeSet<Entry> = inputs.marked.iter().cloned().map(Entry::Provider).collect();
+    let mut entries: BTreeSet<ForgetEntry> = inputs
+        .marked
+        .iter()
+        .cloned()
+        .map(ForgetEntry::Provider)
+        .collect();
     let mut left_alone = 0;
     for account in listing.unwrap_or_default() {
         if parse_mcp_server_account(account).is_some() {
-            entries.insert(Entry::Server(account.clone()));
+            entries.insert(ForgetEntry::Server(account.clone()));
             continue;
         }
         match account.strip_prefix("provider:").map(ProviderName::new) {
             Some(Ok(name)) => {
-                entries.insert(Entry::Provider(name));
+                entries.insert(ForgetEntry::Provider(name));
             }
             _ => left_alone += 1,
         }
@@ -475,7 +490,7 @@ fn candidates(inputs: &Inputs<'_>, listing: Option<&[String]>) -> (BTreeSet<Entr
     (entries, left_alone)
 }
 
-pub(crate) enum Answer {
+pub(crate) enum ConfirmAnswer {
     Yes,
     No,
     /// End of input with nothing said: there is nobody to ask.
@@ -483,13 +498,13 @@ pub(crate) enum Answer {
 }
 
 /// Ask once and read one line: `y` or `yes` (any case) is a yes.
-fn confirmed(input: &mut dyn BufRead, out: &mut dyn Write) -> Answer {
+fn confirmed(input: &mut dyn BufRead, out: &mut dyn Write) -> ConfirmAnswer {
     ask(input, out, "Remove them?")
 }
 
 /// Ask `question` with `[y/N]` after it and read one line: `y` or `yes` (any
 /// case) is a yes. The one question every command that deletes asks.
-pub(crate) fn ask(input: &mut dyn BufRead, out: &mut dyn Write, question: &str) -> Answer {
+pub(crate) fn ask(input: &mut dyn BufRead, out: &mut dyn Write, question: &str) -> ConfirmAnswer {
     let _ = write!(out, "{question} [y/N] ");
     let _ = out.flush();
     let mut line = String::new();
@@ -497,7 +512,7 @@ pub(crate) fn ask(input: &mut dyn BufRead, out: &mut dyn Write, question: &str) 
         Ok(0) | Err(_) => {
             // The prompt has no newline of its own.
             let _ = writeln!(out);
-            Answer::Silent
+            ConfirmAnswer::Silent
         }
         Ok(_) => {
             // The answer is not echoed into `out`: end the prompt's line so the
@@ -505,9 +520,9 @@ pub(crate) fn ask(input: &mut dyn BufRead, out: &mut dyn Write, question: &str) 
             let _ = writeln!(out);
             let answer = line.trim();
             if answer.eq_ignore_ascii_case("y") || answer.eq_ignore_ascii_case("yes") {
-                Answer::Yes
+                ConfirmAnswer::Yes
             } else {
-                Answer::No
+                ConfirmAnswer::No
             }
         }
     }

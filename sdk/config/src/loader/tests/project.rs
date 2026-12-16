@@ -13,7 +13,7 @@ fn a_global_config_is_never_found_as_a_project_config() {
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_nanos())
+            .map_or(0, |since_epoch| since_epoch.as_nanos())
     ));
     let global = root.join(".lulu").join("config.yaml");
     std::fs::create_dir_all(global.parent().unwrap()).unwrap();
@@ -51,7 +51,7 @@ fn telemetry_test_dir(tag: &str) -> PathBuf {
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_nanos())
+            .map_or(0, |since_epoch| since_epoch.as_nanos())
     ));
     std::fs::create_dir_all(&root).unwrap();
     root

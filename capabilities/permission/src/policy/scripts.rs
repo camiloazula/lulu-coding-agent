@@ -1,4 +1,4 @@
-//! What a project's own scripts run (lulu#608): `npm run clean` runs the
+//! What a project's own scripts run: `npm run clean` runs the
 //! `clean` script of the nearest `package.json`, and `just clean` runs the
 //! `clean` recipe of the nearest justfile.
 //!
@@ -48,9 +48,9 @@ const MAX_ANCESTORS: usize = 64;
 const UNKNOWN_VALUE: &str = "${LULU_UNKNOWN_VALUE}";
 
 /// One thing a runner would run.
-enum Run {
+enum RunnerTarget {
     /// A script line, judged as a line of its own.
-    Script(Script),
+    Script(ScriptLine),
     /// Something lulu cannot read, which is a finding of its own.
     Unknown {
         reason: String,
@@ -59,7 +59,7 @@ enum Run {
 }
 
 /// A script line a runner would run.
-struct Script {
+struct ScriptLine {
     /// What its findings are prefixed with: `the script "clean"`.
     label: String,
     /// The line, with what the runner passes on appended.
@@ -113,10 +113,10 @@ impl Walk {
         }
     }
 
-    fn run(&mut self, run: Run, paths: &Paths, depth: usize) {
+    fn run(&mut self, run: RunnerTarget, paths: &Paths, depth: usize) {
         let script = match run {
-            Run::Script(script) => script,
-            Run::Unknown { reason, target } => {
+            RunnerTarget::Script(script) => script,
+            RunnerTarget::Unknown { reason, target } => {
                 self.found.push(unknown(reason, target));
                 return;
             }
@@ -270,12 +270,11 @@ fn unknown_value(shell: Shell) -> &'static str {
 }
 
 /// `text` as one word of `shell`, quoted where it needs to be.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn quote(text: &str, shell: Shell) -> String {
     let plain = !text.is_empty()
         && text
             .chars()
-            .all(|c| c.is_ascii_alphanumeric() || "_-./=:,+@".contains(c));
+            .all(|ch| ch.is_ascii_alphanumeric() || "_-./=:,+@".contains(ch));
     if plain {
         return text.to_string();
     }

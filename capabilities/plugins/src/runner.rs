@@ -113,12 +113,12 @@ pub enum Reason {
 
 /// What a hook run came to: its reply, or why it has none.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Outcome<R> {
+pub enum HookOutcome<R> {
     Reply(R),
     Failed(Reason),
 }
 
-impl<R> Outcome<R> {
+impl<R> HookOutcome<R> {
     /// The reply, if there is one.
     #[must_use]
     pub fn reply(self) -> Option<R> {
@@ -361,10 +361,10 @@ async fn drain_to_log<R: AsyncRead + Unpin>(
 
 /// What the stdout of a finished program holds, checked in the wire's order
 /// from step 1 to step 8.
-fn validate<R: DeserializeOwned>(stdout: &[u8]) -> Outcome<R> {
+fn validate<R: DeserializeOwned>(stdout: &[u8]) -> HookOutcome<R> {
     match check::<R>(stdout) {
-        Ok(reply) => Outcome::Reply(reply),
-        Err(reason) => Outcome::Failed(reason),
+        Ok(reply) => HookOutcome::Reply(reply),
+        Err(reason) => HookOutcome::Failed(reason),
     }
 }
 
@@ -432,12 +432,11 @@ fn bad_json(error: serde_json::Error) -> Reason {
 /// A hook's own text, made fit for a log line or a row: at most
 /// [`MAX_DETAIL`] characters, every control character a `?`, so a program
 /// can neither flood the log nor write escape codes to a screen.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn bounded(text: &str) -> String {
     let mut out: String = text
         .chars()
         .take(MAX_DETAIL)
-        .map(|c| if c.is_control() { '?' } else { c })
+        .map(|ch| if ch.is_control() { '?' } else { ch })
         .collect();
     if text.chars().nth(MAX_DETAIL).is_some() {
         out.push('…');
@@ -492,12 +491,12 @@ async fn converse(child: &mut Child, line: String) -> Result<Vec<u8>, Reason> {
 /// Start `prepared`, drain its stderr, and run the conversation under
 /// `timeout`. When this returns, or is dropped, the child and every process
 /// it started are dead, and the child is reaped.
-async fn execute<R: DeserializeOwned>(
+async fn run_conversation<R: DeserializeOwned>(
     ctx: &RunContext,
     method: &str,
     prepared: Prepared,
     timeout: Duration,
-) -> Outcome<R> {
+) -> HookOutcome<R> {
     let Prepared {
         mut command,
         line,
@@ -507,7 +506,7 @@ async fn execute<R: DeserializeOwned>(
         Ok(child) => child,
         Err(error) => {
             tracing::debug!(plugin = %ctx.plugin, hook = %method, "spawn failed: {error}");
-            return Outcome::Failed(Reason::Spawn);
+            return HookOutcome::Failed(Reason::Spawn);
         }
     };
     let group = process_group_id(&child);
@@ -535,13 +534,13 @@ async fn execute<R: DeserializeOwned>(
     guard.disarm();
     match result {
         Ok(stdout) => validate(&stdout),
-        Err(reason) => Outcome::Failed(reason),
+        Err(reason) => HookOutcome::Failed(reason),
     }
 }
 
 /// Log a failure once at warn, naming the plugin, the hook and the reason.
-fn log_failure<R>(ctx: &RunContext, method: &str, outcome: &Outcome<R>) {
-    if let Outcome::Failed(reason) = outcome {
+fn log_failure<R>(ctx: &RunContext, method: &str, outcome: &HookOutcome<R>) {
+    if let HookOutcome::Failed(reason) = outcome {
         tracing::warn!(plugin = %ctx.plugin, hook = %method, "plugin hook failed: {reason}");
     }
 }
@@ -551,10 +550,12 @@ async fn run_request<R: DeserializeOwned>(
     method: &str,
     spec: &HookSpec,
     request: HookRequest,
-) -> Outcome<R> {
+) -> HookOutcome<R> {
     let outcome = match prepare(ctx, method, spec, &request) {
-        Ok(prepared) => execute(ctx, method, prepared, spec.timeout.min(MAX_TIMEOUT)).await,
-        Err(why) => Outcome::Failed(why.reason(ctx, method)),
+        Ok(prepared) => {
+            run_conversation(ctx, method, prepared, spec.timeout.min(MAX_TIMEOUT)).await
+        }
+        Err(why) => HookOutcome::Failed(why.reason(ctx, method)),
     };
     log_failure(ctx, method, &outcome);
     outcome
@@ -567,12 +568,12 @@ pub async fn run_hook<R: DeserializeOwned>(
     point: HookPoint,
     spec: &HookSpec,
     input: impl Serialize,
-) -> Outcome<R> {
+) -> HookOutcome<R> {
     let params = match serde_json::to_value(input) {
         Ok(params) => params,
         Err(error) => {
             tracing::warn!(plugin = %ctx.plugin, hook = %point.as_str(), "plugin hook input is not JSON: {error}");
-            return Outcome::Failed(Reason::BadJson(error.to_string()));
+            return HookOutcome::Failed(Reason::BadJson(error.to_string()));
         }
     };
     run_request(
@@ -586,7 +587,7 @@ pub async fn run_hook<R: DeserializeOwned>(
 
 /// Ask `spec`'s command `plugin/describe`: which protocol it speaks and which
 /// hook points it implements.
-pub async fn describe(ctx: &RunContext, spec: &HookSpec) -> Outcome<DescribeReply> {
+pub async fn describe(ctx: &RunContext, spec: &HookSpec) -> HookOutcome<DescribeReply> {
     run_request(ctx, "plugin/describe", spec, HookRequest::describe()).await
 }
 
@@ -602,7 +603,7 @@ pub enum AsyncStart {
     Failed(Reason),
 }
 
-struct Slot {
+struct RunningHook {
     kill: oneshot::Sender<()>,
     handle: JoinHandle<()>,
 }
@@ -610,7 +611,7 @@ struct Slot {
 /// One plugin's running `async` processes.
 #[derive(Default)]
 pub struct AsyncProcesses {
-    slots: Mutex<Vec<Slot>>,
+    slots: Mutex<Vec<RunningHook>>,
 }
 
 impl AsyncProcesses {
@@ -699,7 +700,7 @@ impl AsyncProcesses {
         let handle = tokio::spawn(async move {
             supervise(child, guard, line, &plugin, &hook, lifetime, killed).await;
         });
-        slots.push(Slot { kill, handle });
+        slots.push(RunningHook { kill, handle });
         AsyncStart::Started
     }
 
@@ -707,7 +708,7 @@ impl AsyncProcesses {
     /// `session_end`, and when the plugin is turned off.
     pub async fn kill_all(&self) {
         let slots = std::mem::take(&mut *self.slots.lock().recover_poisoned());
-        for Slot { kill, handle } in slots {
+        for RunningHook { kill, handle } in slots {
             let _ = kill.send(());
             let _ = handle.await;
         }
@@ -719,7 +720,7 @@ impl AsyncProcesses {
     /// kills it at once: nothing is left running.
     pub async fn wait_all(&self) {
         let slots = std::mem::take(&mut *self.slots.lock().recover_poisoned());
-        for Slot { kill, handle } in slots {
+        for RunningHook { kill, handle } in slots {
             let _ = handle.await;
             drop(kill);
         }

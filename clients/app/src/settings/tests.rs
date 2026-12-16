@@ -1,6 +1,5 @@
 //! The window's config saver: a change in both documents and the file, and projects.
 
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 
 fn saver(path: &std::path::Path) -> Saver {
@@ -64,9 +63,9 @@ fn a_project_is_saved_to_the_file_and_a_refused_one_changes_nothing() {
 #[test]
 fn a_save_reads_the_files_projects_so_one_removed_by_hand_stays_removed() {
     let dir = tempfile::tempdir().unwrap();
-    let (a, b) = (dir.path().join("a"), dir.path().join("b"));
-    std::fs::create_dir_all(&a).unwrap();
-    std::fs::create_dir_all(&b).unwrap();
+    let (folder_a, folder_b) = (dir.path().join("a"), dir.path().join("b"));
+    std::fs::create_dir_all(&folder_a).unwrap();
+    std::fs::create_dir_all(&folder_b).unwrap();
     let path = dir.path().join("config.yaml");
     let saver = saver(&path).reading(path.clone());
     let project = |name: &str, folder: &std::path::Path| agent::config::ProjectConfig {
@@ -74,7 +73,7 @@ fn a_save_reads_the_files_projects_so_one_removed_by_hand_stays_removed() {
         folders: vec![folder.to_path_buf()],
         guides: None,
     };
-    saver.save_project(&project("first", &a)).unwrap();
+    saver.save_project(&project("first", &folder_a)).unwrap();
     // The person takes it out of the file by hand while the app runs.
     std::fs::write(&path, "projects: []\n").unwrap();
     assert_eq!(
@@ -82,9 +81,13 @@ fn a_save_reads_the_files_projects_so_one_removed_by_hand_stays_removed() {
         1,
         "the window still holds it"
     );
-    let global = saver.save_project(&project("second", &b)).unwrap();
-    assert_eq!(global.projects, [project("second", &b)], "not brought back");
-    assert_eq!(saver.config().projects, [project("second", &b)]);
+    let global = saver.save_project(&project("second", &folder_b)).unwrap();
+    assert_eq!(
+        global.projects,
+        [project("second", &folder_b)],
+        "not brought back"
+    );
+    assert_eq!(saver.config().projects, [project("second", &folder_b)]);
     let written = std::fs::read_to_string(&path).unwrap();
     assert!(!written.contains("first"), "{written}");
     assert!(written.contains("second"), "{written}");

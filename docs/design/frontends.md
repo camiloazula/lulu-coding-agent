@@ -17,7 +17,7 @@ a rule it wants changed is changed there (below).
   `Transcript::turns()` groups the blocks under it with what a done turn says
   of itself (the answer's first sentence, or the problem's title when it ended
   in one; its steps, `+A −D` and time) and where its work ends and its answer
-  begins (`TurnView::work`, `work_end`: everything between your message and
+  begins (`TurnView::work_blocks`, `work_end`: everything between your message and
   the answer, the thoughts, steps and narration up to its last step and the
   thoughts and rejected drafts right after it, then the answer; both stop
   where the turn ended, `body`,
@@ -132,7 +132,7 @@ a rule it wants changed is changed there (below).
   `NodeStatus::words`); one turn reads alone (`Transcript::trace_turn_at`),
   so a drawing keeps the turns that ended and reads again the one that
   runs. A turn in one line, without its nodes, is `Transcript::turn_summary`:
-  where it stands (`Standing`: quiet, running, waiting on you, failed, with
+  where it stands (`TurnStanding`: quiet, running, waiting on you, failed, with
   its `words`), its frame's title and the first line of your message. Every
   place a reader can land on is one sequence, the walk (`Trace::walk`,
   `TraceTurn::walk`): your message, a Prompt node before its request, each
@@ -157,7 +157,7 @@ a rule it wants changed is changed there (below).
   its id alone; the model and ACP are sent the id alone. A call a hook
   rewrote keeps what the model sent beside what ran, both redacted. Your own
   `!cmd` is a node once the frontend that ran it says so
-  (`Transcript::ran_locally`, with the step `shell::Runs` gave an id of its
+  (`Transcript::ran_locally`, with the step `commands::shell::Runs` gave an id of its
   own), and so is a run the window starts between turns through its events
   (a revert, a commit) and says is its own (`Transcript::window_run`); a
   call's start with no turn open that no frontend said is its own is
@@ -214,12 +214,12 @@ down, which is the proof it moved rather than changed.
   `agent::choices`): which characters of a line are a command, a path, an
   image chip or a held paste; what a long paste is swapped for when sent; the
   messages sent that `↑` and `↓` walk, with the attachments each brings back
-  (`typed::SentHistory`: a repeat of the newest is kept once, the last 2,000
+  (`input::typed::SentHistory`: a repeat of the newest is kept once, the last 2,000
   are kept, and an entry's attachments are found by its exact text; both
   composers walk it); a
   one-line field edited around its caret (a sheet's filter and field editor,
   the detail view's search); the list inside a sheet, how its filter matches
-  and where its focus rests and moves (`agent::sheet::List`, behind each
+  and where its focus rests and moves (`agent::input::sheet::List`, behind each
   client's own row type; the TUI's sheet and the app's popovers each hold
   one); the effort groups and their
   locked rows; `agent::commands::fuzzy`, the palette's matching;
@@ -247,9 +247,9 @@ down, which is the proof it moved rather than changed.
 - **Words** (`agent::present`, `agent::text`): every sentence, title, footer and
   notice a client says. Where an action has a name of its own in each
   frontend (a key in the terminal, a link beside the words in the app), the
-  sentence is written once and `present::Frontend` says the action or the
+  sentence is written once and `present::ActionWords` says the action or the
   place: the model list and the key lines (`KeyNotUsed::line`,
-  `Frontend::no_api_key`) take the frontend that asks, the TUI's `ctrl+e` and
+  `ActionWords::no_api_key`) take the frontend that asks, the TUI's `ctrl+e` and
   the app's nothing but `Update lulu first.`, since its `fix in Providers` row
   is the action; `model_place` names the TUI's tab or
   the app's popover and Settings section, and the delete-provider note takes it. A slash command that does the same in both
@@ -299,22 +299,22 @@ did is kept beside the transcript"). The SDK writes it for every frontend: the
 session layer folds every event it sends into a reducer of its own for the
 session (`EventSink`, a `Recorder` running the same `Transcript`), an
 approval's answer settles it as a frontend's does
-(`Transcript::answer_question`, which `question::Prompt::settle` uses), and a
+(`Transcript::answer_question`, which `input::question::Prompt::settle` uses), and a
 saved turn's line is written through the memory capability before its
 `TurnIdle` goes out. The events reach a frontend in the same order and at the
 same time, except `TurnIdle` (and a change between turns, written as it
 happens), which waits for the line, never longer than two seconds. Your own `!cmd` and the window's own runs never reach the session
 layer, so they are not in it.
 
-One reader opens a saved transcript for every frontend: `agent::turn::saved`
+One reader opens a saved transcript for every frontend: `agent::turn::saved_turn`
 reads its messages into turns (`saved::turns`), and takes a user message apart
 (`saved::said`) into the words typed, the images that went with them and the
-`!cmd` runs saved into it (`shell::SavedRun`, read back from the text part each
-was sent as, `Run::for_model`). A saved run is no part of what you said: live,
+`!cmd` runs saved into it (`commands::shell::SavedRun`, read back from the text part each
+was sent as, `ShellRun::for_model`). A saved run is no part of what you said: live,
 the app prints its step after the turn before it and above the message, and ACP
 sends it as a call of its own, so a replay shows each the same way
 (`SavedRun::block` is the step). The runs are numbered over the transcript, so
-each step has an id of its own (`shell::saved_call_id`), as a live run's does:
+each step has an id of its own (`commands::shell::saved_call_id`), as a live run's does:
 the trace and the detail view never take one run for another. A frontend never
 joins a message's text parts itself.
 
@@ -382,7 +382,7 @@ from a string:
 | `Nudge` | `Nudged` (a guard's own message to the model, by its `NudgeKind`) | `Lulu asked again` and why: `Announced an action, made no call`; what lulu sent, as the model was sent it |
 | `Setting` | `ModelChanged`, `ToolsChanged`, `SessionSettingChanged`, `SessionSettingKept` | `Model changed`, `Mode changed`, `Tool removed`, `Tools added`, `Mode kept`; was and is |
 | `Unplaced` | what the reducer could not place, counted by kind | `2 events could not be placed`, the kinds on its page |
-| `End` | the turn's last block: `Block::Stats`, `Block::Cancelled`, `Block::Incomplete`, `Block::Failed`, `Block::AgentGone` | How the turn ended (`Outcome`) |
+| `End` | the turn's last block: `Block::Stats`, `Block::Cancelled`, `Block::Incomplete`, `Block::Failed`, `Block::AgentGone` | How the turn ended (`TurnStatus`) |
 
 What the trace holds that the transcript alone does not:
 
@@ -391,7 +391,7 @@ What the trace holds that the transcript alone does not:
   `agent.iteration` and `gen_ai.call`. `usage` carries the cache read and
   creation counts. Every block between the two belongs to request `n`.
 - **What a request was sent.** `RequestStart` carries it after redaction
-  (`agent::sent::RequestSent`): the system prompt, the blocks the capabilities
+  (`agent::conversation::sent::RequestSent`): the system prompt, the blocks the capabilities
   added to it and at the request's end, each by who added it, the tools, the
   reasoning, max tokens and tool choice. Each piece is known by a version (128
   bits of its SHA-256) and carries its text only when the session's last

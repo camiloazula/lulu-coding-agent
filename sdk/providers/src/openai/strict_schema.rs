@@ -27,7 +27,6 @@ const STRICT_SUPPORTED_FORMATS: &[&str] = &[
 /// emits (`default`, integer `format`s) are stripped on every node. Recurses
 /// through nested objects, array items, combinators (`anyOf`/`oneOf`/`allOf`),
 /// and `$defs`/`definitions` so referenced subschemas conform too.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) fn strictify_schema(schema: &mut Value) {
     let Some(map) = schema.as_object_mut() else {
         return;
@@ -42,30 +41,30 @@ pub(crate) fn strictify_schema(schema: &mut Value) {
     let drop_format = map
         .get("format")
         .and_then(Value::as_str)
-        .is_some_and(|f| !STRICT_SUPPORTED_FORMATS.contains(&f));
+        .is_some_and(|format| !STRICT_SUPPORTED_FORMATS.contains(&format));
     if drop_format {
         map.remove("format");
     }
 
     // Recurse into single-subschema holders.
     for key in ["items", "additionalItems", "contains"] {
-        if let Some(v) = map.get_mut(key) {
-            strictify_schema(v);
+        if let Some(subschema) = map.get_mut(key) {
+            strictify_schema(subschema);
         }
     }
     // Recurse into subschema arrays.
     for key in ["anyOf", "oneOf", "allOf", "prefixItems"] {
         if let Some(arr) = map.get_mut(key).and_then(Value::as_array_mut) {
-            for v in arr.iter_mut() {
-                strictify_schema(v);
+            for subschema in arr.iter_mut() {
+                strictify_schema(subschema);
             }
         }
     }
     // Recurse into named definitions.
     for key in ["$defs", "definitions"] {
         if let Some(defs) = map.get_mut(key).and_then(Value::as_object_mut) {
-            for v in defs.values_mut() {
-                strictify_schema(v);
+            for subschema in defs.values_mut() {
+                strictify_schema(subschema);
             }
         }
     }
@@ -78,25 +77,28 @@ pub(crate) fn strictify_schema(schema: &mut Value) {
     let originally_required: std::collections::HashSet<String> = map
         .get("required")
         .and_then(Value::as_array)
-        .map(|a| {
-            a.iter()
-                .filter_map(|v| v.as_str().map(str::to_owned))
+        .map(|required| {
+            required
+                .iter()
+                .filter_map(|name| name.as_str().map(str::to_owned))
                 .collect()
         })
         .unwrap_or_default();
 
     if let Some(props_mut) = map.get_mut("properties").and_then(Value::as_object_mut) {
-        for (k, v) in props_mut.iter_mut() {
+        for (key, property) in props_mut.iter_mut() {
             // Capture before strictify_schema strips `default`. A field with a
             // concrete serde default has a concrete (non-null) Rust type (e.g. a
             // `Vec<String>`), so advertising `null` would make the model send
             // null and fail decode. It still becomes `required` below; strict
             // then forces the model to send a concrete value. A `default` of
             // `null` is an `Option<T>` with `#[serde(default)]`: it stays nullable.
-            let serde_defaulted = v.get("default").is_some_and(|d| !d.is_null());
-            strictify_schema(v);
-            if !originally_required.contains(k) && !serde_defaulted {
-                make_nullable(v);
+            let serde_defaulted = property
+                .get("default")
+                .is_some_and(|declared| !declared.is_null());
+            strictify_schema(property);
+            if !originally_required.contains(key) && !serde_defaulted {
+                make_nullable(property);
             }
         }
     }
@@ -112,7 +114,6 @@ pub(crate) fn strictify_schema(schema: &mut Value) {
 /// field be listed in `required` (as strict mode demands) while still modelling
 /// "absent". Adds `"null"` to a `type`, or wraps a ref/combinator schema in an
 /// `anyOf` with a null branch.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn make_nullable(schema: &mut Value) {
     let Some(map) = schema.as_object_mut() else {
         return;
@@ -126,14 +127,14 @@ fn make_nullable(schema: &mut Value) {
         }
     }
     match map.get_mut("type") {
-        Some(Value::String(s)) => {
-            if s != "null" {
-                let widened = vec![Value::String(s.clone()), Value::String("null".into())];
+        Some(Value::String(kind)) => {
+            if kind != "null" {
+                let widened = vec![Value::String(kind.clone()), Value::String("null".into())];
                 map.insert("type".into(), Value::Array(widened));
             }
         }
         Some(Value::Array(types)) => {
-            if !types.iter().any(|v| v.as_str() == Some("null")) {
+            if !types.iter().any(|kind| kind.as_str() == Some("null")) {
                 types.push(Value::String("null".into()));
             }
         }
@@ -166,21 +167,20 @@ fn branch_is_null(branch: &Value) -> bool {
 
 #[cfg(test)]
 mod tests {
-    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
 
     #[test]
     fn make_nullable_merges_into_existing_anyof() {
         // schemars renders Option<Enum>/Option<Struct> as anyOf:[{$ref},{null}];
         // make_nullable must not nest a second anyOf or add a duplicate null.
-        let mut v = serde_json::json!({
+        let mut schema = serde_json::json!({
             "anyOf": [ { "$ref": "#/$defs/Kind" }, { "type": "null" } ]
         });
-        make_nullable(&mut v);
-        let branches = v["anyOf"].as_array().unwrap();
+        make_nullable(&mut schema);
+        let branches = schema["anyOf"].as_array().unwrap();
         assert_eq!(branches.len(), 2, "no duplicate null branch");
         assert!(
-            branches.iter().all(|b| b.get("anyOf").is_none()),
+            branches.iter().all(|branch| branch.get("anyOf").is_none()),
             "must not nest a second anyOf"
         );
     }
@@ -190,7 +190,7 @@ mod tests {
     /// be null.
     #[test]
     fn a_slimmed_optional_field_becomes_required_and_nullable() {
-        let mut v = serde_json::json!({
+        let mut schema = serde_json::json!({
             "type": "object",
             "properties": {
                 "path": { "type": "string" },
@@ -198,12 +198,15 @@ mod tests {
             },
             "required": ["path"]
         });
-        strictify_schema(&mut v);
-        assert_eq!(v["required"], serde_json::json!(["path", "start_line"]));
-        assert_eq!(v["additionalProperties"], false);
-        assert_eq!(v["properties"]["path"]["type"], "string");
+        strictify_schema(&mut schema);
         assert_eq!(
-            v["properties"]["start_line"]["type"],
+            schema["required"],
+            serde_json::json!(["path", "start_line"])
+        );
+        assert_eq!(schema["additionalProperties"], false);
+        assert_eq!(schema["properties"]["path"]["type"], "string");
+        assert_eq!(
+            schema["properties"]["start_line"]["type"],
             serde_json::json!(["integer", "null"])
         );
     }
@@ -212,29 +215,29 @@ mod tests {
     /// slimmed it is a bare `string`, and strict mode must still let it be null.
     #[test]
     fn an_optional_field_with_a_null_default_stays_nullable() {
-        let mut v = serde_json::json!({
+        let mut schema = serde_json::json!({
             "type": "object",
             "properties": {
                 "prompt": { "type": "string", "default": null },
                 "tags": { "type": "array", "items": { "type": "string" }, "default": [] }
             }
         });
-        strictify_schema(&mut v);
+        strictify_schema(&mut schema);
         assert_eq!(
-            v["properties"]["prompt"]["type"],
+            schema["properties"]["prompt"]["type"],
             serde_json::json!(["string", "null"])
         );
         assert_eq!(
-            v["properties"]["tags"]["type"], "array",
+            schema["properties"]["tags"]["type"], "array",
             "a concrete default is not nullable"
         );
     }
 
     #[test]
     fn make_nullable_adds_null_to_sibling_enum() {
-        let mut v = serde_json::json!({ "type": "string", "enum": ["a", "b"] });
-        make_nullable(&mut v);
-        assert_eq!(v["type"], serde_json::json!(["string", "null"]));
-        assert_eq!(v["enum"], serde_json::json!(["a", "b", null]));
+        let mut schema = serde_json::json!({ "type": "string", "enum": ["a", "b"] });
+        make_nullable(&mut schema);
+        assert_eq!(schema["type"], serde_json::json!(["string", "null"]));
+        assert_eq!(schema["enum"], serde_json::json!(["a", "b", null]));
     }
 }

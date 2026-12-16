@@ -3,12 +3,12 @@ use std::fmt::Write as _;
 
 use crate::capability::SkillsCapability;
 use crate::skill::Skill;
+use crate::tools::use_skill::first_chars;
 use crate::trust::{off_words, SkillTrustState};
-use crate::use_skill::first_chars;
 
 pub(crate) const SKILLS_SLASH: [SlashCmd; 1] = [SlashCmd {
     name: "skills",
-    desc: "List or reload Agent Skills",
+    description: "List or reload Agent Skills",
     aliases: &[],
     input_hint: Some(
         "text | new | remove | trust | untrust | on | off <name> | folder add | remove | on | off <path>",
@@ -66,7 +66,7 @@ pub(crate) fn index(capability: &SkillsCapability, ctx: &CapabilityContext) -> O
 const ELSEWHERE: &str = "Usage: /skills [list | reload]. To turn a skill on or off, trust, \
      add or remove one, use /skills in lulu's terminal, app or editor session.";
 
-pub(crate) fn handle_slash(
+pub(crate) fn run_slash(
     capability: &SkillsCapability,
     verb: &str,
     arg: &str,

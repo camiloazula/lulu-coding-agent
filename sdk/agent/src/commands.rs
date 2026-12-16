@@ -7,13 +7,22 @@
 //! editor and the terminal list the same commands. The enum is the single
 //! source of its variants: [`Builtin::ALL`] lists each once, and its tests
 //! pin every name and alias unique.
+//!
+//! The group also holds what the commands do that every frontend shares: the
+//! side agent of `/aside`, your own shell command (`shell`), the `/context` and
+//! `/status` reports, and which project a folder is (`project`).
 
 use capabilities_core::{CommandScope, SlashCommandSpec};
 
+pub mod aside;
+pub mod context_report;
 pub mod fuzzy;
 pub mod plan;
+pub mod project;
 pub mod sandbox;
 pub mod security;
+pub mod shell;
+pub mod status_report;
 
 /// A command line split at its first whitespace: the verb and the rest,
 /// trimmed (`"/mode  auto"` is `("/mode", "auto")`).

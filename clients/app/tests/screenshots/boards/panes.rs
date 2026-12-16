@@ -6,7 +6,7 @@ use super::*;
 fn pane_lines(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>) -> Vec<String> {
     cx.update_window(handle.into(), |_, window, _| {
         (0..200usize)
-            .map_while(|ix| window.try_find(("pane-row", ix)))
+            .map_while(|index| window.try_find(("pane-row", index)))
             .map(|row| row.label().unwrap_or_default().to_string())
             .collect()
     })
@@ -75,9 +75,9 @@ pub(crate) fn job_wait(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     if !dark {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
     }
-    let (handle, ws) = session(&mut cx, job_wait_turn());
+    let (handle, session_view) = session(&mut cx, job_wait_turn());
     render_twice(&mut cx, handle);
-    let count = cx.update(|cx| ws.read(cx).transcript.row_count());
+    let count = cx.update(|cx| session_view.read(cx).transcript.row_count());
     let steps = rows_of(&mut cx, handle, "step", count);
     assert_eq!(steps.len(), 2, "the run and the wait: {steps:?}");
     assert_eq!(
@@ -119,12 +119,12 @@ pub(crate) fn job_wait_pane(mut cx: HeadlessAppContext, out: &Path, dark: bool) 
     if !dark {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
     }
-    let (handle, ws) = session_at(&mut cx, 1440., repo(), job_wait_turn(), &[]);
+    let (handle, session_view) = session_at(&mut cx, 1440., repo(), job_wait_turn(), &[]);
     render_twice(&mut cx, handle);
-    let count = cx.update(|cx| ws.read(cx).transcript.row_count());
+    let count = cx.update(|cx| session_view.read(cx).transcript.row_count());
     let steps = rows_of(&mut cx, handle, "step", count);
     click_on(&mut cx, handle, ("step", steps[1]));
-    assert!(cx.update(|cx| ws.read(cx).pane_open()));
+    assert!(cx.update(|cx| session_view.read(cx).pane_open()));
     assert!(
         value_of(&mut cx, handle, "pane-head").ends_with("· turn 3"),
         "the wait is the last step of the third turn"
@@ -197,15 +197,15 @@ pub(crate) fn working_pane(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         "c6",
         "\nrunning 3 tests\ntest tui::shell::tests::shell_card_keys_row ... ok\ntest tui::shell::tests::shell_card_title ... ok\n",
     )]));
-    let (handle, ws) = session_at(&mut cx, 1440., repo(), beats, &[]);
+    let (handle, session_view) = session_at(&mut cx, 1440., repo(), beats, &[]);
     render_twice(&mut cx, handle);
     assert!(!has(&mut cx, handle, "pane"), "closed until asked");
 
     // A click on the running Run opens it in the pane.
-    let count = cx.update(|cx| ws.read(cx).transcript.row_count());
+    let count = cx.update(|cx| session_view.read(cx).transcript.row_count());
     let steps = rows_of(&mut cx, handle, "step", count);
     click_on(&mut cx, handle, ("step", steps[2]));
-    assert!(cx.update(|cx| ws.read(cx).pane_open()));
+    assert!(cx.update(|cx| session_view.read(cx).pane_open()));
     assert!(has(&mut cx, handle, "pane"));
     assert!(
         has(&mut cx, handle, "transcript"),
@@ -298,8 +298,8 @@ pub(crate) fn working_pane(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     // The run ends: its result takes the place of the lines, to read and to
     // search.
     cx.update(|cx| {
-        ws.update(cx, |ws, cx| {
-            ws.apply_events(vec![run_end("c6")], cx);
+        session_view.update(cx, |session_view, cx| {
+            session_view.apply_events(vec![run_end("c6")], cx);
         });
     });
     render_twice(&mut cx, handle);
@@ -334,7 +334,10 @@ pub(crate) fn working_pane(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         "esc clears the search first"
     );
     assert!(!has(&mut cx, handle, "pane-place"));
-    assert!(cx.update(|cx| ws.read(cx).pane_open()), "and not the pane");
+    assert!(
+        cx.update(|cx| session_view.read(cx).pane_open()),
+        "and not the pane"
+    );
 
     // y copies the content as plain text.
     press(&mut cx, handle, "y");
@@ -351,7 +354,10 @@ pub(crate) fn working_pane(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
 
     // Under 1280 px the pane takes the transcript's place.
     press(&mut cx, handle, "escape");
-    assert!(!cx.update(|cx| ws.read(cx).pane_open()), "esc closes it");
+    assert!(
+        !cx.update(|cx| session_view.read(cx).pane_open()),
+        "esc closes it"
+    );
     assert!(!has(&mut cx, handle, "pane"));
 }
 
@@ -366,17 +372,17 @@ pub(crate) fn done_pane(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     }
     let mut beats = third_turn_to_the_run();
     beats.extend(answer_beats());
-    let (handle, ws) = session_at(&mut cx, 1440., repo(), beats, &[]);
+    let (handle, session_view) = session_at(&mut cx, 1440., repo(), beats, &[]);
     cx.update_window(handle.into(), |_, window, cx| {
-        ws.update(cx, |ws, cx| {
-            ws.set_changes(
+        session_view.update(cx, |session_view, cx| {
+            session_view.set_changes(
                 vec![
                     changed("clients/cli/src/tui/shell.rs", 1, 1),
                     changed("clients/cli/src/tui/tests.rs", 2, 2),
                 ],
                 cx,
             );
-            ws.set_sides(
+            session_view.set_sides(
                 &agent::capabilities_core::FileSides {
                     path: "clients/cli/src/tui/shell.rs".to_string(),
                     base: Some(KEYS_BEFORE.as_bytes().to_vec()),
@@ -394,11 +400,11 @@ pub(crate) fn done_pane(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
 
     click_on(&mut cx, handle, "files-changed");
     assert!(
-        cx.update(|cx| ws.read(cx).pane_open()),
+        cx.update(|cx| session_view.read(cx).pane_open()),
         "the footer's link opens the pane"
     );
     assert_eq!(
-        cx.update(|cx| ws.read(cx).pane_tab()),
+        cx.update(|cx| session_view.read(cx).pane_tab()),
         lulu_app::views::Tab::Changes
     );
     assert_eq!(value_of(&mut cx, handle, "tab-changes"), "2");
@@ -435,15 +441,21 @@ pub(crate) fn done_pane(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     // A press on a row opens its diff too: two at once; again, it shuts.
     click_on(&mut cx, handle, ("change", 1usize));
     assert!(has(&mut cx, handle, ("change", 1usize)));
-    assert!(cx.update(|cx| ws.read(cx).file_expanded("clients/cli/src/tui/tests.rs")));
-    assert!(cx.update(|cx| ws.read(cx).file_expanded("clients/cli/src/tui/shell.rs")));
+    assert!(cx.update(|cx| session_view
+        .read(cx)
+        .file_expanded("clients/cli/src/tui/tests.rs")));
+    assert!(cx.update(|cx| session_view
+        .read(cx)
+        .file_expanded("clients/cli/src/tui/shell.rs")));
     click_on(&mut cx, handle, ("change", 1usize));
-    assert!(!cx.update(|cx| ws.read(cx).file_expanded("clients/cli/src/tui/tests.rs")));
+    assert!(!cx.update(|cx| session_view
+        .read(cx)
+        .file_expanded("clients/cli/src/tui/tests.rs")));
 
     // ↓ chooses the next file for the keys and the menu.
     press(&mut cx, handle, "down");
     assert_eq!(
-        cx.update(|cx| ws.read(cx).chosen_file().map(ToString::to_string)),
+        cx.update(|cx| session_view.read(cx).chosen_file().map(ToString::to_string)),
         Some("clients/cli/src/tui/tests.rs".to_string())
     );
     press(&mut cx, handle, "up");
@@ -484,7 +496,7 @@ pub(crate) fn done_pane(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         "every file is back"
     );
     assert!(
-        cx.update(|cx| ws.read(cx).pane_open()),
+        cx.update(|cx| session_view.read(cx).pane_open()),
         "and the pane stays"
     );
 
@@ -509,8 +521,8 @@ pub(crate) fn done_pane(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     // A change made in an editor between the session's read and its first
     // write goes with the revert: the question says so before it asks.
     cx.update_window(handle.into(), |_, window, cx| {
-        ws.update(cx, |ws, cx| {
-            ws.set_sides(
+        session_view.update(cx, |session_view, cx| {
+            session_view.set_sides(
                 &agent::capabilities_core::FileSides {
                     path: "clients/cli/src/tui/shell.rs".to_string(),
                     base: Some(KEYS_BEFORE.as_bytes().to_vec()),
@@ -575,17 +587,17 @@ pub(crate) fn done_pane(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         "esc cancels the dialog"
     );
     assert!(
-        cx.update(|cx| ws.read(cx).pane_open()),
+        cx.update(|cx| session_view.read(cx).pane_open()),
         "and leaves the pane"
     );
 
     // ⇧⌘O closes the pane, and opens it again where it was.
     cx.update(lulu_app::keymap::bind);
     press(&mut cx, handle, "cmd-shift-o");
-    assert!(!cx.update(|cx| ws.read(cx).pane_open()));
+    assert!(!cx.update(|cx| session_view.read(cx).pane_open()));
     press(&mut cx, handle, "cmd-shift-o");
     assert_eq!(
-        cx.update(|cx| ws.read(cx).pane_tab()),
+        cx.update(|cx| session_view.read(cx).pane_tab()),
         lulu_app::views::Tab::Changes
     );
 }
@@ -594,13 +606,13 @@ pub(crate) fn done_pane(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
 pub(crate) fn narrow_pane(mut cx: HeadlessAppContext) {
     let mut beats = third_turn_to_the_run();
     beats.extend(answer_beats());
-    let (handle, ws) = session_at(&mut cx, 1100., repo(), beats, &[]);
+    let (handle, session_view) = session_at(&mut cx, 1100., repo(), beats, &[]);
     render_twice(&mut cx, handle);
     assert!(has(&mut cx, handle, "transcript"));
     cx.update_window(handle.into(), |_, window, cx| {
-        ws.update(cx, |ws, cx| {
-            ws.expand(window, cx);
-            ws.set_pane_expanded(true, window, cx);
+        session_view.update(cx, |session_view, cx| {
+            session_view.expand(window, cx);
+            session_view.set_pane_expanded(true, window, cx);
         });
         window.render_frame(cx);
         window.render_frame(cx);

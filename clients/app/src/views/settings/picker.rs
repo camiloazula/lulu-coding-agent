@@ -3,7 +3,7 @@
 //! square over a hue strip, each with a round handle at the colour it shows.
 //!
 //! This file is layout and events; it names no colour. What a place on the
-//! square or the strip means is `theme::picker`'s (`Hsv`, `square`, `strip`,
+//! square or the strip means is `theme::colour_model`'s (`Hsv`, `square`, `strip`,
 //! `ring`, `pure`), and the colours of the panel are the tokens.
 
 use gpui_kit::component::{h_flex, v_flex};
@@ -16,10 +16,10 @@ use gpui_kit::{
     WeakEntity, Window,
 };
 
-use super::appearance::{preview_look, Which};
+use super::appearance::{preview_look, AdjustedColour};
 use super::kit::Tone;
 use super::SettingsSheet;
-use crate::theme::picker::{self, Hsv};
+use crate::theme::colour_model::{self, Hsv};
 use crate::theme::{self, Hex, Refusal, Tokens};
 
 /// The panel's width, and the room round what it holds.
@@ -59,13 +59,13 @@ pub(super) enum Surface {
 
 /// The picker while it is open: for which colour, in which mode, where its
 /// handles are, and what the keyboard can reach.
-pub(super) struct Open {
-    pub(super) which: Which,
+pub(super) struct OpenPicker {
+    pub(super) which: AdjustedColour,
     /// The mode on show when it opened; the picker is for that mode's colour,
     /// and goes when the mode changes.
     pub(super) dark: bool,
     /// Where the pointer or the keys took the colour. A background can only
-    /// be the nearest colour its mode serves ([`Open::shown`]); this keeps the
+    /// be the nearest colour its mode serves ([`OpenPicker::shown`]); this keeps the
     /// place that was asked for, so that a hue that serves it again gives it
     /// back, and is that colour once the drag is over.
     pub(super) hsv: Hsv,
@@ -85,10 +85,10 @@ pub(super) struct Open {
     pub(super) hue: FocusHandle,
 }
 
-impl Open {
+impl OpenPicker {
     /// The picker for `which` in `dark` mode, its handles on `hex`.
     pub(super) fn new(
-        which: Which,
+        which: AdjustedColour,
         dark: bool,
         hex: Hex,
         offset: Point<Pixels>,
@@ -111,7 +111,7 @@ impl Open {
     /// Where the handles are, and what is put in force: the picked place, or
     /// for a background the nearest place its mode serves.
     fn shown(&self) -> Hsv {
-        if self.which == Which::Background {
+        if self.which == AdjustedColour::Background {
             self.hsv.served(self.dark)
         } else {
             self.hsv
@@ -119,7 +119,7 @@ impl Open {
     }
 
     /// The keyboard's place on `surface`.
-    fn handle(&self, surface: Surface) -> &FocusHandle {
+    fn focus_of(&self, surface: Surface) -> &FocusHandle {
         match surface {
             Surface::Square => &self.square,
             Surface::Hue => &self.hue,
@@ -139,7 +139,7 @@ impl SettingsSheet {
     /// and what the one it leaves put in force is saved.
     pub(super) fn toggle_picker(
         &mut self,
-        which: Which,
+        which: AdjustedColour,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -160,7 +160,7 @@ impl SettingsSheet {
         // The picker that was open goes first, with what it put in force
         // saved, not dropped.
         self.close_picker(window, cx);
-        let open = Open::new(which, dark, hex, self.scroll.offset(), cx);
+        let open = OpenPicker::new(which, dark, hex, self.scroll.offset(), cx);
         window.focus(&open.square, cx);
         self.appearance.picker = Some(open);
         cx.notify();
@@ -219,7 +219,7 @@ impl SettingsSheet {
         };
         open.drag = Some(surface);
         open.told = false;
-        window.focus(open.handle(surface), cx);
+        window.focus(open.focus_of(surface), cx);
         self.pick_at(surface, at, window, cx);
     }
 
@@ -401,11 +401,10 @@ impl SettingsSheet {
     }
 
     /// The panel for `which`, when the picker is open on it.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn picker_panel(
         &self,
-        which: Which,
-        t: &Tokens,
+        which: AdjustedColour,
+        tokens: &Tokens,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
@@ -416,7 +415,7 @@ impl SettingsSheet {
             .filter(|open| open.which == which)?;
         // The pill was drawn before its dot could be pressed.
         let pill = self.appearance.pill_of(which)?;
-        Some(panel(open, pill, t, window, cx))
+        Some(panel(open, pill, tokens, window, cx))
     }
 }
 
@@ -433,11 +432,10 @@ fn hangs_below(pill: Bounds<Pixels>, view: f32) -> bool {
 /// The panel: a raised, rounded surface with the square, then the strip. Its
 /// right edge is on the pill's, and it hangs 4 px under it, or 4 px over it
 /// where the window has no room under (it never covers the pill).
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn panel(
-    open: &Open,
+    open: &OpenPicker,
     pill: Bounds<Pixels>,
-    t: &Tokens,
+    tokens: &Tokens,
     window: &Window,
     cx: &mut Context<SettingsSheet>,
 ) -> AnyElement {
@@ -451,10 +449,10 @@ fn panel(
         .gap(px(GAP))
         .rounded(px(10.))
         .border_1()
-        .border_color(t.hint)
-        .bg(t.surface)
+        .border_color(tokens.hint)
+        .bg(tokens.surface)
         .shadow(vec![BoxShadow {
-            color: t.shadow,
+            color: tokens.shadow,
             offset: point(px(0.), px(10.)),
             blur_radius: px(30.),
             spread_radius: px(0.),
@@ -503,16 +501,19 @@ fn panel(
 
 /// The saturation and value square at the picker's hue, its handle where the
 /// colour is.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn square(
-    open: &Open,
+    open: &OpenPicker,
     window: &Window,
     this: &WeakEntity<SettingsSheet>,
     cx: &mut Context<SettingsSheet>,
 ) -> AnyElement {
     let shown = open.shown();
-    let Hsv { h, s, v } = shown;
-    let [under, over] = picker::square(h);
+    let Hsv {
+        hue,
+        saturation,
+        value,
+    } = shown;
+    let [under, over] = colour_model::square(hue);
     let size = HANDLE
         + if open.square.is_focused(window) {
             FOCUSED_GROWTH
@@ -539,8 +540,8 @@ fn square(
         .aria_label("Saturation and brightness")
         .aria_value(format!(
             "Saturation {}%, brightness {}%",
-            percent(s),
-            percent(v)
+            percent(saturation),
+            percent(value)
         ))
         .child(div().absolute().size_full().rounded(px(6.)).bg(under))
         .child(div().absolute().size_full().rounded(px(6.)).bg(over))
@@ -550,33 +551,32 @@ fn square(
                 .id("colour-picker-ring")
                 .test_support()
                 .absolute()
-                .left(px(s * SQUARE.0 - size / 2.))
-                .top(px((1. - v) * SQUARE.1 - size / 2.))
+                .left(px(saturation * SQUARE.0 - size / 2.))
+                .top(px((1. - value) * SQUARE.1 - size / 2.))
                 .size(px(size))
                 .rounded_full()
                 .border_2()
-                .border_color(picker::ring(colour))
+                .border_color(colour_model::ring(colour))
                 .bg(colour.colour()),
         )
         .into_any_element()
 }
 
 /// The hue strip, its handle at the picker's hue, filled with that hue.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn strip(
-    open: &Open,
+    open: &OpenPicker,
     window: &Window,
     this: &WeakEntity<SettingsSheet>,
     cx: &mut Context<SettingsSheet>,
 ) -> AnyElement {
-    let h = open.hsv.h;
+    let hue = open.hsv.hue;
     let size = HUE_HANDLE
         + if open.hue.is_focused(window) {
             FOCUSED_GROWTH
         } else {
             0.
         };
-    let pure = picker::pure(h);
+    let pure = colour_model::pure(hue);
     h_flex()
         .id("colour-picker-hue")
         .test_support()
@@ -594,28 +594,33 @@ fn strip(
         }))
         .role(Role::Slider)
         .aria_label("Hue")
-        .aria_value(format!("{}°", (h * 360.).round()))
-        .children(picker::strip().into_iter().enumerate().map(|(at, paint)| {
-            div()
-                .flex_none()
-                .w(px(SIXTH))
-                .h_full()
-                .bg(paint)
-                .when(at == 0, |ramp| ramp.rounded_l(px(STRIP.1 / 2.)))
-                .when(at == 5, |ramp| ramp.rounded_r(px(STRIP.1 / 2.)))
-        }))
+        .aria_value(format!("{}°", (hue * 360.).round()))
+        .children(
+            colour_model::strip()
+                .into_iter()
+                .enumerate()
+                .map(|(at, paint)| {
+                    div()
+                        .flex_none()
+                        .w(px(SIXTH))
+                        .h_full()
+                        .bg(paint)
+                        .when(at == 0, |ramp| ramp.rounded_l(px(STRIP.1 / 2.)))
+                        .when(at == 5, |ramp| ramp.rounded_r(px(STRIP.1 / 2.)))
+                }),
+        )
         .child(tracker(Surface::Hue, this))
         .child(
             div()
                 .id("colour-picker-hue-handle")
                 .test_support()
                 .absolute()
-                .left(px(h * STRIP.0 - size / 2.))
+                .left(px(hue * STRIP.0 - size / 2.))
                 .top(px((STRIP.1 - size) / 2.))
                 .size(px(size))
                 .rounded_full()
                 .border_2()
-                .border_color(picker::ring(Hex::of(pure)))
+                .border_color(colour_model::ring(Hex::of(pure)))
                 .bg(pure),
         )
         .into_any_element()

@@ -22,6 +22,33 @@ fn press_key(cx: &mut HeadlessAppContext, handle: gpui_kit::AnyWindowHandle, key
     .unwrap();
 }
 
+/// Tells the tray how the provider in use, ollama, last answered: `problem`
+/// when it failed.
+fn ollama_answered(
+    cx: &mut HeadlessAppContext,
+    session_view: &Entity<SessionView>,
+    problem: Option<&str>,
+) {
+    cx.update(|cx| {
+        session_view.update(cx, |session_view, cx| {
+            session_view.facts.heard_from(
+                ProviderName::new("ollama").unwrap(),
+                problem.map(Into::into),
+            );
+            cx.notify();
+        });
+    });
+}
+
+/// Whether the tray marks the provider in use as failing.
+fn provider_marked(cx: &mut HeadlessAppContext, handle: gpui_kit::AnyWindowHandle) -> bool {
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.try_find("fact-provider-alert").is_some()
+    })
+    .unwrap()
+}
+
 /// The switchers by hand: the model list searched and a model chosen from
 /// it, a provider chosen opening its models, a provider that fails marked
 /// in the tray and the model list saying why, and a level chosen on the
@@ -29,10 +56,14 @@ fn press_key(cx: &mut HeadlessAppContext, handle: gpui_kit::AnyWindowHandle, key
 pub(super) fn the_switchers_search_choose_and_mark(mut cx: HeadlessAppContext) {
     let config = effort_config();
     let model = config.model.clone();
-    let (handle, ws) = window(&mut cx, Facts::new(config, model), true);
+    let (handle, session_view) = window(&mut cx, Facts::new(config, model), true);
     let row = |id: &str| gpui_kit::SharedString::from(format!("popover-row-{id}"));
     let lists = |cx: &mut HeadlessAppContext, openai: ModelListState| {
-        cx.update(|cx| ws.update(cx, |ws, cx| ws.show_model_lists(board_lists(openai), cx)));
+        cx.update(|cx| {
+            session_view.update(cx, |session_view, cx| {
+                session_view.show_model_lists(board_lists(openai), cx);
+            });
+        });
     };
 
     // Search: letters narrow the list, and `enter` takes the first left.
@@ -59,7 +90,7 @@ pub(super) fn the_switchers_search_choose_and_mark(mut cx: HeadlessAppContext) {
         assert!(window.try_find("popover").is_none(), "choosing closes it");
     })
     .unwrap();
-    cx.update(|cx| assert_eq!(ws.read(cx).facts.model(), "qwen3.8-35b-a3b"));
+    cx.update(|cx| assert_eq!(session_view.read(cx).facts.model(), "qwen3.8-35b-a3b"));
 
     // A provider chosen opens the model menu on its models.
     cx.update_window(handle, |_, window, cx| {
@@ -82,9 +113,9 @@ pub(super) fn the_switchers_search_choose_and_mark(mut cx: HeadlessAppContext) {
     })
     .unwrap();
     cx.update(|cx| {
-        let ws = ws.read(cx);
-        assert_eq!(ws.facts.model(), "gemma3:27b");
-        assert_eq!(ws.facts.provider().unwrap().as_str(), "ollama");
+        let session_view = session_view.read(cx);
+        assert_eq!(session_view.facts.model(), "gemma3:27b");
+        assert_eq!(session_view.facts.provider().unwrap().as_str(), "ollama");
     });
 
     // Groq's key is not used: chosen, its model list says why in `err` and
@@ -117,36 +148,18 @@ pub(super) fn the_switchers_search_choose_and_mark(mut cx: HeadlessAppContext) {
 
     // The provider in use stops answering: the tray marks it once a list
     // says so, and clears it when one answers again.
-    cx.update(|cx| {
-        ws.update(cx, |ws, cx| {
-            ws.facts.heard_from(
-                ProviderName::new("ollama").unwrap(),
-                Some("connection refused".into()),
-            );
-            cx.notify();
-        });
-    });
-    let marked = |cx: &mut HeadlessAppContext| {
-        cx.update_window(handle, |_, window, cx| {
-            window.render_frame(cx);
-            window.try_find("fact-provider-alert").is_some()
-        })
-        .unwrap()
-    };
-    assert!(marked(&mut cx), "a provider that fails is marked");
-    cx.update(|cx| {
-        ws.update(cx, |ws, cx| {
-            ws.facts
-                .heard_from(ProviderName::new("ollama").unwrap(), None);
-            cx.notify();
-        });
-    });
-    assert!(!marked(&mut cx), "and not once it answers");
+    ollama_answered(&mut cx, &session_view, Some("connection refused"));
+    assert!(
+        provider_marked(&mut cx, handle),
+        "a provider that fails is marked"
+    );
+    ollama_answered(&mut cx, &session_view, None);
+    assert!(!provider_marked(&mut cx, handle), "and not once it answers");
 
     // The effort menu: a level chosen moves the tray's words.
     cx.update(|cx| {
-        ws.update(cx, |ws, cx| {
-            ws.set_model("openai:nemotron-3.5-lightning".parse().unwrap(), cx);
+        session_view.update(cx, |session_view, cx| {
+            session_view.set_model("openai:nemotron-3.5-lightning".parse().unwrap(), cx);
         });
     });
     cx.update_window(handle, |_, window, cx| {
@@ -158,14 +171,14 @@ pub(super) fn the_switchers_search_choose_and_mark(mut cx: HeadlessAppContext) {
         assert!(window.try_find("popover").is_none(), "choosing closes it");
     })
     .unwrap();
-    cx.update(|cx| assert_eq!(ws.read(cx).facts.reasoning_brief(), "High"));
+    cx.update(|cx| assert_eq!(session_view.read(cx).facts.reasoning_brief(), "High"));
 }
 
 /// Choosing a row changes the tray; escape closes the popover.
 pub(super) fn choosing_changes_the_tray(mut cx: HeadlessAppContext) {
     let config = board_config();
     let model = config.model.clone();
-    let (handle, ws) = window(&mut cx, Facts::new(config, model), true);
+    let (handle, session_view) = window(&mut cx, Facts::new(config, model), true);
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
         window.click("fact-model", cx);
@@ -173,8 +186,8 @@ pub(super) fn choosing_changes_the_tray(mut cx: HeadlessAppContext) {
     })
     .unwrap();
     cx.update(|cx| {
-        ws.update(cx, |ws, cx| {
-            ws.show_model_lists(
+        session_view.update(cx, |session_view, cx| {
+            session_view.show_model_lists(
                 vec![loaded("openai", &["nemotron-3.5-lightning", "gpt-oss-20b"])],
                 cx,
             );
@@ -190,7 +203,7 @@ pub(super) fn choosing_changes_the_tray(mut cx: HeadlessAppContext) {
         assert!(window.try_find("popover").is_none(), "choosing closes it");
     })
     .unwrap();
-    cx.update(|cx| assert_eq!(ws.read(cx).facts.model(), "gpt-oss-20b"));
+    cx.update(|cx| assert_eq!(session_view.read(cx).facts.model(), "gpt-oss-20b"));
 
     // ⇧⇥ cycles the mode and the tray shows it at once.
     cx.update_window(handle, |_, window, cx| {
@@ -201,7 +214,7 @@ pub(super) fn choosing_changes_the_tray(mut cx: HeadlessAppContext) {
     .unwrap();
     cx.update(|cx| {
         assert_eq!(
-            ws.read(cx).facts.mode(),
+            session_view.read(cx).facts.mode(),
             Mode::Bypass,
             "from auto, the default"
         );
@@ -211,7 +224,7 @@ pub(super) fn choosing_changes_the_tray(mut cx: HeadlessAppContext) {
         window.render_frame(cx);
     })
     .unwrap();
-    cx.update(|cx| assert_eq!(ws.read(cx).facts.mode(), Mode::Manual));
+    cx.update(|cx| assert_eq!(session_view.read(cx).facts.mode(), Mode::Manual));
 
     // The mode fact opens its menu: a press on a row chooses, a press on the
     // fact again closes it without opening it anew, and `escape` closes it.
@@ -223,7 +236,7 @@ pub(super) fn choosing_changes_the_tray(mut cx: HeadlessAppContext) {
         assert!(window.try_find("popover").is_none(), "choosing closes it");
     })
     .unwrap();
-    cx.update(|cx| assert_eq!(ws.read(cx).facts.mode(), Mode::Auto));
+    cx.update(|cx| assert_eq!(session_view.read(cx).facts.mode(), Mode::Auto));
     cx.update_window(handle, |_, window, cx| {
         window.click("fact-mode", cx);
         window.render_frame(cx);
@@ -250,11 +263,13 @@ pub(super) fn choosing_changes_the_tray(mut cx: HeadlessAppContext) {
 pub(super) fn the_queue_and_a_question(mut cx: HeadlessAppContext) {
     let config = board_config();
     let model = config.model.clone();
-    let (handle, ws) = window(&mut cx, Facts::new(config, model), true);
+    let (handle, session_view) = window(&mut cx, Facts::new(config, model), true);
     let dir = tempfile::tempdir().unwrap();
     let shot = dir.path().join("shot.png");
     std::fs::write(&shot, png(32, 24, |x, y| [x as u8 * 8, y as u8 * 10, 99])).unwrap();
-    cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn("first", cx)));
+    cx.update(|cx| {
+        session_view.update(cx, |session_view, cx| session_view.begin_turn("first", cx));
+    });
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
         window.input("second", cx);
@@ -262,8 +277,8 @@ pub(super) fn the_queue_and_a_question(mut cx: HeadlessAppContext) {
         window.press("enter", cx);
         window.render_frame(cx);
         assert!(window.try_find(("queued", 0usize)).is_some(), "queued");
-        ws.update(cx, |ws, cx| {
-            ws.attach_paths(std::slice::from_ref(&shot), window, cx);
+        session_view.update(cx, |session_view, cx| {
+            session_view.attach_paths(std::slice::from_ref(&shot), window, cx);
         });
         window.input("third", cx);
         window.press("enter", cx);
@@ -286,8 +301,8 @@ pub(super) fn the_queue_and_a_question(mut cx: HeadlessAppContext) {
     // A question: the grey button does nothing; `esc` is the question's safe
     // choice, answered on its card.
     cx.update(|cx| {
-        ws.update(cx, |ws, cx| {
-            ws.apply_events(
+        session_view.update(cx, |session_view, cx| {
+            session_view.apply_events(
                 vec![agent::AgentEvent::ApprovalRequest {
                     approval_id: 1,
                     tool_name: "write".to_string(),
@@ -308,10 +323,13 @@ pub(super) fn the_queue_and_a_question(mut cx: HeadlessAppContext) {
     })
     .unwrap();
     cx.update(|cx| {
-        let ws = ws.read(cx);
-        assert!(ws.conversation.running(), "the turn was not stopped");
+        let session_view = session_view.read(cx);
         assert!(
-            ws.conversation.waiting.is_some(),
+            session_view.conversation.running(),
+            "the turn was not stopped"
+        );
+        assert!(
+            session_view.conversation.waiting.is_some(),
             "the grey button is not an answer"
         );
     });
@@ -321,9 +339,9 @@ pub(super) fn the_queue_and_a_question(mut cx: HeadlessAppContext) {
     })
     .unwrap();
     cx.update(|cx| {
-        let ws = ws.read(cx);
+        let session_view = session_view.read(cx);
         assert!(
-            ws.conversation.waiting.is_none(),
+            session_view.conversation.waiting.is_none(),
             "esc answered the question"
         );
     });
@@ -335,7 +353,7 @@ pub(super) fn the_queue_and_a_question(mut cx: HeadlessAppContext) {
 pub(crate) fn attachments(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     let config = board_config();
     let model = config.model.clone();
-    let (handle, ws) = window(&mut cx, Facts::new(config, model), dark);
+    let (handle, session_view) = window(&mut cx, Facts::new(config, model), dark);
     let dir = tempfile::tempdir().unwrap();
     let shot = dir.path().join("shot.png");
     std::fs::write(
@@ -355,13 +373,18 @@ pub(crate) fn attachments(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     })
     .unwrap();
     cx.update(|cx| {
-        ws.update(cx, |ws, cx| ws.set_mode(Mode::Bypass, cx));
+        session_view.update(cx, |session_view, cx| {
+            session_view.set_mode(Mode::Bypass, cx);
+        });
     });
     cx.update_window(handle, |_, window, cx| {
-        let ws = ws.clone();
-        ws.update(cx, |ws, cx| {
-            ws.attach_paths(&[shot.clone(), diagram.clone()], window, cx);
-            assert!(ws.paste_text(&log, window, cx), "a long paste is held");
+        let session_view = session_view.clone();
+        session_view.update(cx, |session_view, cx| {
+            session_view.attach_paths(&[shot.clone(), diagram.clone()], window, cx);
+            assert!(
+                session_view.paste_text(&log, window, cx),
+                "a long paste is held"
+            );
         });
         window.render_frame(cx);
         window.render_frame(cx);
@@ -378,7 +401,7 @@ pub(crate) fn attachments(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     })
     .unwrap();
     cx.update(|cx| {
-        assert_eq!(ws.read(cx).facts.mode(), Mode::Bypass);
+        assert_eq!(session_view.read(cx).facts.mode(), Mode::Bypass);
     });
     cx.settle();
     save(
@@ -453,7 +476,8 @@ pub(crate) fn attachments(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     })
     .unwrap();
     assert!(
-        cx.update(|cx| ws.read(cx).draft(cx)).contains('!'),
+        cx.update(|cx| session_view.read(cx).draft(cx))
+            .contains('!'),
         "the composer has the keyboard again"
     );
     // `⌘K` over it: the palette takes its place, and esc closes the palette
@@ -478,12 +502,12 @@ pub(crate) fn attachments(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         "⇧⌘O closes the lightbox"
     );
     assert!(
-        cx.update(|cx| ws.read(cx).pane_open()),
+        cx.update(|cx| session_view.read(cx).pane_open()),
         "and opens the pane"
     );
     press_key(&mut cx, handle, "cmd-shift-o");
     assert!(
-        !cx.update(|cx| ws.read(cx).pane_open()),
+        !cx.update(|cx| session_view.read(cx).pane_open()),
         "and a second press closes the pane"
     );
 

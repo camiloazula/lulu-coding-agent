@@ -1,6 +1,4 @@
 //! Steps from start to end, and who settles one that has none.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use super::support::*;
 use crate::turn::{Block, ToolStatus};
 use crate::{present, AgentEvent};
@@ -23,7 +21,9 @@ fn a_step_pushed_out_by_text_settles_once() {
     turn.apply(&text_delta("Running it now.\n\n"));
     assert_eq!(turn.running_steps.len(), 1, "the step waits running");
     assert!(
-        turn.pending_blocks.iter().all(|b| !b.is_running_step()),
+        turn.pending_blocks
+            .iter()
+            .all(|block| !block.is_running_step()),
         "a running step is never taken"
     );
 
@@ -91,7 +91,7 @@ fn a_call_the_gate_refused_ends_as_a_failed_step_that_says_why() {
     assert_eq!(steps[0].1, ToolStatus::Error);
     assert_eq!(steps[0].2.as_deref(), Some(result));
     assert!(!present::is_unfinished_step(result), "not a user's deny");
-    let rows = present::output(present::Step::Shell, true, result);
+    let rows = present::output(present::StepSource::Shell, true, result);
     assert!(
         rows.iter()
             .any(|row| row.error && row.text.contains("denied: deletes your home directory (~)")),
@@ -229,7 +229,7 @@ fn ask_call(turn: &mut Turn, call_id: &str, command: &str, ago_ms: u64) {
 fn a_denied_announced_call_keeps_its_time() {
     let mut turn = turn();
     ask_call(&mut turn, "c1", "make", 250);
-    turn.settle_unfinished("c1", crate::turn::Unfinished::Denied, None);
+    turn.settle_unfinished("c1", crate::turn::UnfinishedStep::Denied, None);
     let Some(Block::ToolCall {
         elapsed_ms: Some(ms),
         status,

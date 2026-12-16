@@ -22,7 +22,7 @@ and opens the dialog. A worktree's dialog is its owning primary's. A skill or pl
 the tray's popovers. `/settings`, `/provider`, `/capabilities`, `/mcp`,
 `/websearch`, `/logger`, `/telemetry`, `/skills`, `/security` and `/sandbox` open the **Settings
 sheet** on their section (`/websearch <name>` chooses that one instead, saved
-as the default, through `agent::capability_rows::web_search_ask`, the terminal's
+as the default, through `agent::settings::capability_rows::web_search_ask`, the terminal's
 and the editor's flow): a sheet over the window (`⌘,`, §9.12), sections on the left in four groups, each with its icon (§5) (Model: Providers, Defaults,
 Effort and thinking, Context; Agent: Permissions, Security, Profiles, Capabilities, Skills;
 Integrations: MCP servers, Web search; App: Editor and
@@ -56,7 +56,7 @@ to an HTTP one (their ids are shared, so the kind decides which form is open),
 and the other form fields to any server; the Effort page's Thinking and
 Effort rows to a default model that has them; the Context page's three limits to a model (the session in front's, or the
 config's default) and its Compact the conversation row to a session in front
-(`index::Needs`, `index::Front`). Landing opens one of that kind (the
+(`index::Needs`, `index::FrontSession`). Landing opens one of that kind (the
 open one if it is, else the first in the config), and a config with none of that
 kind does not list the row. Landing never replaces a new provider's unsaved draft
 (Add provider): while one is up the search lists no provider's own row, a form
@@ -69,7 +69,7 @@ row or field, a heading, a list of choices) that the table does not name, with a
 short list of exceptions it states, on a table row no page draws, and on a row
 with a text box whose box is not drawn. Matching is the palette's
 (`agent::commands::fuzzy`: starts with, holds, letters apart, and a word of the
-description; `palette::find_settings` is `palette::matching` over the index)
+description; `palette_entries::find_settings` is `palette_entries::matching` over the index)
 over the section, the name and the description; the sheet holds none of the
 values the palette shows at the right of a row (`none` for an empty effort is
 not a row's name), so it matches words only. While the field holds text the
@@ -82,7 +82,7 @@ clears the field, and then goes the rest of the way: a provider or a server
 opens its form; a row of a page (the index's id) is marked (a 2 px `accent` bar
 at its left and no fill, so a switch's off track stays readable, the words kept
 where they were) and the page scrolls the least it takes to show it
-(`kit::Aim`: the element reports where it was laid out, and the next frame
+(`kit::SearchAim`: the element reports where it was laid out, and the next frame
 moves the page's `ScrollHandle`; a row taller than the page shows its top);
 a text box (Name, API key, Editor, Endpoint, an MCP server's Command and so
 on) takes the keyboard, a switch, a field with no box and a list cannot, so
@@ -106,7 +106,7 @@ asking for Settings replaces it. Its search field heads the section list and
 has the keyboard whichever section is on show (About too), so letters narrow
 the lists at once; it takes `esc` (clear the search, then close). The one field
 narrows Keys, Commands and What each tool does together, by the words of a
-row (`help::keeps`: every word of the query somewhere in the row, without
+row (`help_sections::keeps`: every word of the query somewhere in the row, without
 case), and with text in it the list is what the three kept, each under its
 section's heading and only if it kept a row, so `⌘O` finds its binding and
 `/settings` its command from the same field (the Keys rows still under their
@@ -127,7 +127,7 @@ them, reached through the SDK and the one dispatcher
 palette:
 
 - **`/title <words>`** names the session the sidebar lists: the
-  words and the notice are `agent::title::set`'s, as the TUI's and an editor's
+  words and the notice are `agent::sessions::title::set`'s, as the TUI's and an editor's
   (`Session titled: <name>`); with nothing saved yet it says to send a message
   first. The sidebar's Rename is the same call.
 - **`/archive`** puts the session away as the terminal's does
@@ -229,12 +229,12 @@ palette:
   `sheet::available`, and the installs are `install::add`; the page maps
   nothing itself. The app sets `RegistryFeed::Network` when it starts, and a
   test sets `RegistryFeed::fixed`, so no test reads the network. It follows
-  the settings pages' scale (`Slot`, `Type`, `space`) and its sentence-case
+  the settings pages' scale (`TextRole`, `Type`, `space`) and its sentence-case
   headings. A crowded list keeps each plugin's lines apart
   (`a_crowded_plugins_page_keeps_its_lines_apart`), and the boards
   `app-plugins` (three project plugins in three states, a global one,
   `redact-paths` opened, and the registry's rows) and `app-plugins-empty` (no
-  plugin, the registry's rows) show it in both themes. A plugin whose server is owed a key (`agent::server_keys`) shows it in its opened row, on a **Key** line: a masked box that names the key while it is empty, under it the key's state in a word (`KeyRow::state_words`: `Set`, `Missing`, `Optional: none set`) and the address to get it at, in `err` when the server cannot be called without it or the keyring cannot be read, and **Forget** beside a kept key. Where the keyring is off by choice (`key_store: env`) the Key line is one read-only line instead, `KeyRow::state_words` (`From $BRAVE_API_KEY · set`, `From $BRAVE_API_KEY · not set — export it before starting lulu`, in `err` while the server cannot be called without it), with the address to get it at under it, and no box, no eye and no Forget: the variable is the key's own name (for a server the user configured), or the one `capabilities.mcp.configurations.secret_env` maps it to in the user's own config, and a server reads it once, when it starts. A **plugin's** key is read from no variable until the user allows it: the line says `Not read until you allow it: Use $BRAVE_API_KEY` and the button of that name beside it (`KeyRow::use_label`) writes the mapping to the user's own config and rebuilds the agent; once allowed the button reads `Stop using $BRAVE_API_KEY` and takes it back. The plugin's opened row also has an **Asks for** line (`ServerSecrets::asks_for`: `lulu-exa/local: EXA_API_KEY (Exa API key)`) naming the variables its servers declare, before anything reads one. The flow is checked by `a_plugins_key_under_env_waits_for_use` (no board). A missing one is the row's `Needs key` pill (`warn`; quiet while the plugin is off, since it calls nothing, and behind `Asks before it loads` for a plugin not yet trusted). The board `app-plugins-keys` has one plugin with a key set and one without. The same boxes are on the MCP servers page (a plugin's server is listed after the configured ones, by the name the model is shown and `/status` prints, `agent::mcp_config::server_name`: the name MCP gave a server that is loaded, else a plugin's main server by the plugin's name, another by `plugin/server`, the main server by `plugin/plugin` when a configured server that MCP runs has the plugin's name; the row and its accessible label say the name, while what the row opens and the keys it holds stay the server's id; its form its keys) and under a plugin on Web search, each under a label that names the key, so the empty box says what to do with it (`Paste the key`, `Paste a new key`). The words `/status` and the terminal print (`key missing: <label>`) are for where nothing names the key beside them. `Chrome::Refresh`
+  plugin, the registry's rows) show it in both themes. A plugin whose server is owed a key (`agent::server_keys`) shows it in its opened row, on a **Key** line: a masked box that names the key while it is empty, under it the key's state in a word (`KeyRow::state_words`: `Set`, `Missing`, `Optional: none set`) and the address to get it at, in `err` when the server cannot be called without it or the keyring cannot be read, and **Forget** beside a kept key. Where the keyring is off by choice (`key_store: env`) the Key line is one read-only line instead, `KeyRow::state_words` (`From $BRAVE_API_KEY · set`, `From $BRAVE_API_KEY · not set — export it before starting lulu`, in `err` while the server cannot be called without it), with the address to get it at under it, and no box, no eye and no Forget: the variable is the key's own name (for a server the user configured), or the one `capabilities.mcp.configurations.secret_env` maps it to in the user's own config, and a server reads it once, when it starts. A **plugin's** key is read from no variable until the user allows it: the line says `Not read until you allow it: Use $BRAVE_API_KEY` and the button of that name beside it (`KeyRow::use_label`) writes the mapping to the user's own config and rebuilds the agent; once allowed the button reads `Stop using $BRAVE_API_KEY` and takes it back. The plugin's opened row also has an **Asks for** line (`ServerSecrets::asks_for`: `lulu-exa/local: EXA_API_KEY (Exa API key)`) naming the variables its servers declare, before anything reads one. The flow is checked by `a_plugins_key_under_env_waits_for_use` (no board). A missing one is the row's `Needs key` pill (`warn`; quiet while the plugin is off, since it calls nothing, and behind `Asks before it loads` for a plugin not yet trusted). The board `app-plugins-keys` has one plugin with a key set and one without. The same boxes are on the MCP servers page (a plugin's server is listed after the configured ones, by the name the model is shown and `/status` prints, `agent::settings::mcp_config::server_name`: the name MCP gave a server that is loaded, else a plugin's main server by the plugin's name, another by `plugin/server`, the main server by `plugin/plugin` when a configured server that MCP runs has the plugin's name; the row and its accessible label say the name, while what the row opens and the keys it holds stay the server's id; its form its keys) and under a plugin on Web search, each under a label that names the key, so the empty box says what to do with it (`Paste the key`, `Paste a new key`). The words `/status` and the terminal print (`key missing: <label>`) are for where nothing names the key beside them. `Chrome::Refresh`
   (Lucide's `refresh-cw`) is the Refresh button's icon; the plus is
   `Chrome::Add`'s and the chevron `Glyph::Unfolded`'s.
 - **`/clear`** sends `AgentOp::NewSession`, as the terminal does (it stops a

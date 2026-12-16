@@ -1,6 +1,5 @@
 //! A conversation's images: their hash, decoding once, cutting down, and the cache.
 
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use std::io::Cursor;
 
 use super::*;
@@ -44,37 +43,53 @@ fn only_an_image_part_is_a_picture() {
 
 #[test]
 fn a_picture_has_no_hash_until_it_is_taken_and_clones_share_it() {
-    let a = picture(8, 8, 10);
-    let clone = a.clone();
-    assert_eq!(a.known_hash(), None, "making a picture reads no bytes");
+    let image = picture(8, 8, 10);
+    let clone = image.clone();
+    assert_eq!(image.known_hash(), None, "making a picture reads no bytes");
     let taken = hash(&clone);
-    assert_eq!(a.known_hash(), Some(taken));
+    assert_eq!(image.known_hash(), Some(taken));
 }
 
 #[test]
 fn the_same_image_has_the_same_hash_wherever_it_was_sent() {
-    let a = picture(8, 8, 10);
-    assert_eq!(hash(&a), hash(&picture(8, 8, 10)));
-    assert_ne!(hash(&a), hash(&picture(8, 8, 11)));
-    assert_eq!(a.format(), "PNG");
+    let image = picture(8, 8, 10);
+    assert_eq!(hash(&image), hash(&picture(8, 8, 10)));
+    assert_ne!(hash(&image), hash(&picture(8, 8, 11)));
+    assert_eq!(image.format(), "PNG");
 }
 
 #[test]
 fn an_image_is_decoded_once_however_often_it_is_asked_for() {
     let mut cache = Cache::default();
-    let a = picture(8, 8, 10);
-    let h = hash(&a);
-    assert!(cache.claim(h, Size::Thumb), "the first asks for the decode");
-    assert!(!cache.claim(h, Size::Thumb), "the second finds it running");
-    assert!(matches!(cache.get(h, Size::Thumb), Some(Slot::Decoding)));
-    let gone = cache.settle(h, Size::Thumb, decode(&a, Size::Thumb));
+    let image = picture(8, 8, 10);
+    let digest = hash(&image);
+    assert!(
+        cache.claim(digest, PictureSize::Thumb),
+        "the first asks for the decode"
+    );
+    assert!(
+        !cache.claim(digest, PictureSize::Thumb),
+        "the second finds it running"
+    );
+    assert!(matches!(
+        cache.get(digest, PictureSize::Thumb),
+        Some(CachedPicture::Decoding)
+    ));
+    let gone = cache.settle(
+        digest,
+        PictureSize::Thumb,
+        decode(&image, PictureSize::Thumb),
+    );
     assert!(gone.is_empty());
-    assert!(matches!(cache.get(h, Size::Thumb), Some(Slot::Ready(_))));
+    assert!(matches!(
+        cache.get(digest, PictureSize::Thumb),
+        Some(CachedPicture::Ready(_))
+    ));
     // The same image sent in another message is the same copy.
-    assert!(!cache.claim(hash(&picture(8, 8, 10)), Size::Thumb));
+    assert!(!cache.claim(hash(&picture(8, 8, 10)), PictureSize::Thumb));
     // Another size is another copy.
-    assert!(cache.claim(h, Size::Full));
-    assert!(cache.claim(hash(&picture(8, 8, 11)), Size::Thumb));
+    assert!(cache.claim(digest, PictureSize::Full));
+    assert!(cache.claim(hash(&picture(8, 8, 11)), PictureSize::Thumb));
 }
 
 #[test]
@@ -85,27 +100,30 @@ fn a_picture_that_would_not_decode_is_not_tried_again() {
         data: "not an image".into(),
     })
     .unwrap();
-    let h = hash(&bad);
-    assert!(cache.claim(h, Size::Thumb));
-    let _ = cache.settle(h, Size::Thumb, decode(&bad, Size::Thumb));
-    assert!(matches!(cache.get(h, Size::Thumb), Some(Slot::Failed(_))));
-    assert!(!cache.claim(h, Size::Thumb));
+    let digest = hash(&bad);
+    assert!(cache.claim(digest, PictureSize::Thumb));
+    let _ = cache.settle(digest, PictureSize::Thumb, decode(&bad, PictureSize::Thumb));
+    assert!(matches!(
+        cache.get(digest, PictureSize::Thumb),
+        Some(CachedPicture::Failed(_))
+    ));
+    assert!(!cache.claim(digest, PictureSize::Thumb));
 }
 
 #[test]
 fn an_image_is_cut_down_to_the_size_it_is_shown_at_and_keeps_its_own() {
     let wide = picture(1280, 640, 3);
-    let thumb = decode(&wide, Size::Thumb).unwrap();
+    let thumb = decode(&wide, PictureSize::Thumb).unwrap();
     assert_eq!((thumb.width, thumb.height), (1280, 640));
     let shown = thumb.image.size(0);
     assert_eq!((shown.width.0, shown.height.0), (320, 160));
-    let full = decode(&wide, Size::Full).unwrap();
+    let full = decode(&wide, PictureSize::Full).unwrap();
     assert_eq!(
         full.image.size(0).width.0,
         1280,
         "a small image is not enlarged"
     );
-    let tiny = decode(&picture(10, 5, 3), Size::Thumb).unwrap();
+    let tiny = decode(&picture(10, 5, 3), PictureSize::Thumb).unwrap();
     assert_eq!(tiny.image.size(0).width.0, 10);
 }
 
@@ -116,27 +134,30 @@ fn the_oldest_copies_go_when_the_cache_holds_too_much_and_are_handed_back() {
     let mut kept = Vec::new();
     let mut handed_back = Vec::new();
     for picture in &pictures {
-        let h = hash(picture);
-        assert!(cache.claim(h, Size::Thumb));
-        let mut decoded = decode(picture, Size::Thumb).unwrap();
+        let digest = hash(picture);
+        assert!(cache.claim(digest, PictureSize::Thumb));
+        let mut decoded = decode(picture, PictureSize::Thumb).unwrap();
         kept.push(decoded.image.clone());
         // Each stands for a third of what the cache keeps.
         decoded.bytes = KEEP_BYTES / 3;
-        handed_back.extend(cache.settle(h, Size::Thumb, Ok(decoded)));
+        handed_back.extend(cache.settle(digest, PictureSize::Thumb, Ok(decoded)));
     }
     assert!(cache.bytes() <= KEEP_BYTES);
     let first = hash(&pictures[0]);
-    assert!(cache.get(first, Size::Thumb).is_none(), "the oldest went");
+    assert!(
+        cache.get(first, PictureSize::Thumb).is_none(),
+        "the oldest went"
+    );
     assert!(
         matches!(
-            cache.get(hash(&pictures[1]), Size::Thumb),
-            Some(Slot::Ready(_))
+            cache.get(hash(&pictures[1]), PictureSize::Thumb),
+            Some(CachedPicture::Ready(_))
         ),
         "only as many go as it takes to fit"
     );
     assert!(matches!(
-        cache.get(hash(&pictures[3]), Size::Thumb),
-        Some(Slot::Ready(_))
+        cache.get(hash(&pictures[3]), PictureSize::Thumb),
+        Some(CachedPicture::Ready(_))
     ));
     assert_eq!(handed_back.len(), 1, "the one that went is given back");
     assert!(
@@ -144,19 +165,23 @@ fn the_oldest_copies_go_when_the_cache_holds_too_much_and_are_handed_back() {
         "it is the oldest's image, to be released from the GPU"
     );
     // One that went is wanted, so it is decoded again.
-    assert!(cache.claim(first, Size::Thumb));
+    assert!(cache.claim(first, PictureSize::Thumb));
 }
 
 #[test]
 fn a_cache_that_goes_away_gives_every_decoded_image_back() {
     let mut cache = Cache::default();
     for shade in 0..3 {
-        let a = picture(4, 4, shade);
-        let h = hash(&a);
-        cache.claim(h, Size::Thumb);
-        let _ = cache.settle(h, Size::Thumb, decode(&a, Size::Thumb));
+        let image = picture(4, 4, shade);
+        let digest = hash(&image);
+        cache.claim(digest, PictureSize::Thumb);
+        let _ = cache.settle(
+            digest,
+            PictureSize::Thumb,
+            decode(&image, PictureSize::Thumb),
+        );
     }
-    cache.claim(99, Size::Thumb); // still decoding: nothing to give back
+    cache.claim(99, PictureSize::Thumb); // still decoding: nothing to give back
     assert_eq!(cache.drain().len(), 3);
     assert_eq!(cache.bytes(), 0);
 }
@@ -164,12 +189,20 @@ fn a_cache_that_goes_away_gives_every_decoded_image_back() {
 #[test]
 fn a_copy_decoded_again_is_counted_once_and_the_old_image_is_given_back() {
     let mut cache = Cache::default();
-    let a = picture(4, 4, 1);
-    let h = hash(&a);
-    cache.claim(h, Size::Thumb);
-    let _ = cache.settle(h, Size::Thumb, decode(&a, Size::Thumb));
+    let image = picture(4, 4, 1);
+    let digest = hash(&image);
+    cache.claim(digest, PictureSize::Thumb);
+    let _ = cache.settle(
+        digest,
+        PictureSize::Thumb,
+        decode(&image, PictureSize::Thumb),
+    );
     let once = cache.bytes();
-    let gone = cache.settle(h, Size::Thumb, decode(&a, Size::Thumb));
+    let gone = cache.settle(
+        digest,
+        PictureSize::Thumb,
+        decode(&image, PictureSize::Thumb),
+    );
     assert_eq!(cache.bytes(), once);
     assert_eq!(cache.order.len(), 1);
     assert_eq!(gone.len(), 1);

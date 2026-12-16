@@ -1,4 +1,3 @@
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 use crate::app::{App, PendingMsg};
 use crate::panels;
@@ -11,7 +10,7 @@ use std::sync::Arc;
 use tokio::sync::mpsc;
 
 use super::dispatch::apply_outcome;
-use super::session::{delete_session, remove_worktree};
+use super::session_commands::{delete_session, remove_worktree};
 
 fn write_project_skill(workspace: &std::path::Path, name: &str, description: &str) {
     let dir = workspace.join(".agents/skills").join(name);
@@ -50,7 +49,7 @@ async fn app_with_sessions(
         vec![],
         Arc::from([]),
         crate::app::CapabilityHandles::new(
-            capability_mcp::register(),
+            capability_mcp::McpCapability::shared(),
             memory.clone(),
             Arc::default(),
         ),

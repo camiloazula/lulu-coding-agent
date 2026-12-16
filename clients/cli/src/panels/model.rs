@@ -19,16 +19,16 @@
 use std::sync::Arc;
 
 use super::providers::form::{self, ProviderForm};
-use super::providers::Settled;
+use super::providers::KeyJobEnd;
 use super::sheet::{Row, Scope, Sheet, SheetEvent, SheetOwner};
 use super::PanelAction;
 use agent::capabilities_core::RecoverPoisonedLock;
 use agent::config::{Config, ModelRef, ProviderName};
 use agent::config_writer::ConfigWriter;
 use agent::model_ops::{problem_of, provider_note, sync_lists, ModelList, ModelListState};
-use agent::present::Frontend;
+use agent::present::ActionWords;
 
-mod settings;
+mod sampling;
 
 /// A model row's id starts with this, then the model (`openai:gpt-4o`).
 const MODEL: &str = "model:";
@@ -41,7 +41,7 @@ const LIMITS: &str = "limits";
 
 /// The sub-screen open over the list.
 #[derive(Debug)]
-enum Sub {
+enum ModelSubScreen {
     /// A provider's form (`ctrl+e`).
     Provider(Box<ProviderForm>),
     /// The sampling settings of this model.
@@ -55,7 +55,7 @@ enum Sub {
 pub(crate) struct ModelSheet {
     providers: Vec<ModelList>,
     list: Sheet,
-    sub: Option<Sub>,
+    sub: Option<ModelSubScreen>,
 }
 
 impl ModelSheet {
@@ -63,7 +63,7 @@ impl ModelSheet {
         let providers = cfg
             .provider_names()
             .into_iter()
-            .map(|provider| ModelList::start(provider, cfg, Frontend::Tui))
+            .map(|provider| ModelList::start(provider, cfg, ActionWords::Tui))
             .collect();
         Self::with_providers(providers, cfg)
     }
@@ -86,7 +86,7 @@ impl ModelSheet {
                     provider,
                     state: Arc::new(std::sync::Mutex::new(ModelListState::Loaded(loaded))),
                     fetch: None,
-                    words: Frontend::Tui,
+                    words: ActionWords::Tui,
                 }
             })
             .collect();
@@ -105,7 +105,7 @@ impl ModelSheet {
                     Arc::clone(&entry.state),
                     &entry.provider,
                     cfg,
-                    Frontend::Tui,
+                    ActionWords::Tui,
                 );
                 assert!(none.is_none(), "an unasked list spawns no fetch");
             }
@@ -126,7 +126,7 @@ impl ModelSheet {
                 provider,
                 state: Arc::new(std::sync::Mutex::new(ModelListState::Loading)),
                 fetch: None,
-                words: Frontend::Tui,
+                words: ActionWords::Tui,
             })
             .collect();
         Self::with_providers(providers, cfg)
@@ -135,9 +135,12 @@ impl ModelSheet {
     /// `provider`'s list came in with `models`, as a fetch writes it: the
     /// rows are not read again here, only on the next refresh.
     #[cfg(test)]
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(crate) fn arrive(&self, provider: &ProviderName, models: &[&str]) {
-        if let Some(entry) = self.providers.iter().find(|e| e.provider == *provider) {
+        if let Some(entry) = self
+            .providers
+            .iter()
+            .find(|error| error.provider == *provider)
+        {
             *entry.state.lock().recover_poisoned() =
                 ModelListState::Loaded(models.iter().map(ToString::to_string).collect());
         }
@@ -145,9 +148,12 @@ impl ModelSheet {
 
     /// `provider`'s list failed with `message`, as a fetch reports it.
     #[cfg(test)]
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(crate) fn fail(&mut self, provider: &ProviderName, message: &str, cfg: &Config) {
-        if let Some(entry) = self.providers.iter().find(|e| e.provider == *provider) {
+        if let Some(entry) = self
+            .providers
+            .iter()
+            .find(|error| error.provider == *provider)
+        {
             *entry.state.lock().recover_poisoned() = ModelListState::Error(message.into());
         }
         self.refresh_list(cfg);
@@ -170,7 +176,6 @@ impl ModelSheet {
     }
 
     /// Every provider's group as its fetch and `cfg` stand now.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn refresh_list(&mut self, cfg: &Config) {
         let mut rows = Vec::new();
         for entry in &self.providers {
@@ -188,7 +193,7 @@ impl ModelSheet {
                 ModelListState::Error(_) => true,
             };
             let problem = settled
-                .then(|| problem_of(provider, cfg, Frontend::Tui, Some(&state)))
+                .then(|| problem_of(provider, cfg, ActionWords::Tui, Some(&state)))
                 .flatten();
             let (words, failed) = match (&problem, &*state) {
                 (Some(problem), _) => (problem.summary.clone(), true),
@@ -206,7 +211,11 @@ impl ModelSheet {
                     }
                     // The settings are the model in use's: linked from its
                     // provider's group.
-                    if let Some(model) = cfg.model.as_ref().filter(|m| m.provider == *provider) {
+                    if let Some(model) = cfg
+                        .model
+                        .as_ref()
+                        .filter(|candidate| candidate.provider == *provider)
+                    {
                         rows.push(
                             Row::link(SETTINGS, "Model settings", &model.id)
                                 .in_group(group)
@@ -266,7 +275,7 @@ impl ModelSheet {
             }
         }
         if let Some(model) = &cfg.model {
-            for row in settings::rows(model, cfg) {
+            for row in sampling::rows(model, cfg) {
                 let id = format!("{SETTINGS}/{}", row.id);
                 rows.push(Row { id, ..row }.describe(&model.id));
             }
@@ -303,8 +312,8 @@ impl ModelSheet {
     fn open_settings(&mut self, cfg: &Config) {
         if let Some(model) = cfg.model.clone() {
             let title = format!("{} settings", model.id);
-            let sheet = Sheet::new(&title, Scope::Saved, settings::rows(&model, cfg)).going_back();
-            self.sub = Some(Sub::Settings(model, sheet));
+            let sheet = Sheet::new(&title, Scope::Saved, sampling::rows(&model, cfg)).going_back();
+            self.sub = Some(ModelSubScreen::Settings(model, sheet));
         }
     }
 
@@ -312,14 +321,14 @@ impl ModelSheet {
     fn open_provider(&mut self, provider: ProviderName, cfg: &Config) {
         // The trail names where the settings live, whichever tab it was opened from.
         let form = ProviderForm::edit(provider, cfg).under_tab(super::SettingsTab::Providers);
-        self.sub = Some(Sub::Provider(Box::new(form)));
+        self.sub = Some(ModelSubScreen::Provider(Box::new(form)));
     }
 
     /// Open what is known of the model in use's engine and limits.
     fn open_limits(&mut self, cfg: &Config) {
         if let Some(model) = &cfg.model {
             let facts = agent::model_facts::ModelFacts::for_model(model, cfg);
-            self.sub = Some(Sub::Limits(limits_sheet(model, &facts), None));
+            self.sub = Some(ModelSubScreen::Limits(limits_sheet(model, &facts), None));
         }
     }
 
@@ -329,7 +338,10 @@ impl ModelSheet {
     pub(crate) fn showing_limits(cfg: &Config, facts: &agent::model_facts::ModelFacts) -> Self {
         let mut sheet = Self::with_loaded_models(cfg, &[]);
         if let Some(model) = &cfg.model {
-            sheet.sub = Some(Sub::Limits(limits_sheet(model, facts), Some(*facts)));
+            sheet.sub = Some(ModelSubScreen::Limits(
+                limits_sheet(model, facts),
+                Some(*facts),
+            ));
         }
         sheet
     }
@@ -337,7 +349,7 @@ impl ModelSheet {
     /// Keep the providers listed as `cfg` has them: one deleted or renamed
     /// elsewhere goes, one the config gained starts its model-list fetch.
     fn sync_providers(&mut self, cfg: &Config) {
-        sync_lists(&mut self.providers, cfg, Frontend::Tui);
+        sync_lists(&mut self.providers, cfg, ActionWords::Tui);
     }
 
     /// Restart one provider's model-list fetch after its details changed: a
@@ -403,16 +415,16 @@ fn limits_summary(model: &ModelRef, cfg: &Config) -> String {
 impl SheetOwner for ModelSheet {
     fn sheet(&self) -> &Sheet {
         match &self.sub {
-            Some(Sub::Provider(form)) => form.sheet(),
-            Some(Sub::Settings(_, sheet) | Sub::Limits(sheet, _)) => sheet,
+            Some(ModelSubScreen::Provider(form)) => form.sheet(),
+            Some(ModelSubScreen::Settings(_, sheet) | ModelSubScreen::Limits(sheet, _)) => sheet,
             None => &self.list,
         }
     }
 
     fn sheet_mut(&mut self) -> &mut Sheet {
         match &mut self.sub {
-            Some(Sub::Provider(form)) => form.sheet_mut(),
-            Some(Sub::Settings(_, sheet) | Sub::Limits(sheet, _)) => sheet,
+            Some(ModelSubScreen::Provider(form)) => form.sheet_mut(),
+            Some(ModelSubScreen::Settings(_, sheet) | ModelSubScreen::Limits(sheet, _)) => sheet,
             None => &mut self.list,
         }
     }
@@ -420,26 +432,28 @@ impl SheetOwner for ModelSheet {
     fn refresh(&mut self, cfg: &Config, _global_cfg: &Config) {
         self.sync_providers(cfg);
         self.refresh_list(cfg);
-        if matches!(&self.sub, Some(Sub::Provider(form)) if form.gone(cfg)) {
+        if matches!(&self.sub, Some(ModelSubScreen::Provider(form)) if form.gone(cfg)) {
             self.sub = None;
         }
         match &mut self.sub {
-            Some(Sub::Provider(form)) => form.refresh(cfg),
-            Some(Sub::Settings(model, sheet)) => sheet.set_rows(settings::rows(model, cfg)),
+            Some(ModelSubScreen::Provider(form)) => form.refresh(cfg),
+            Some(ModelSubScreen::Settings(model, sheet)) => {
+                sheet.set_rows(sampling::rows(model, cfg));
+            }
             // The facts are the model in use's now, so the title names it too.
-            Some(Sub::Limits(sheet, None)) => {
+            Some(ModelSubScreen::Limits(sheet, None)) => {
                 if let Some(model) = &cfg.model {
                     sheet.set_title(&limits_title(model));
                     sheet.set_rows(limits_rows(model, cfg));
                 }
             }
-            Some(Sub::Limits(_, Some(_))) | None => {}
+            Some(ModelSubScreen::Limits(_, Some(_))) | None => {}
         }
     }
 
-    fn key_write_settled(&mut self, settled: &Settled, cfg: &Config) {
+    fn key_write_settled(&mut self, settled: &KeyJobEnd, cfg: &Config) {
         // A provider deleted from its form leaves it, as `esc` does.
-        if let Some(Sub::Provider(form)) = &mut self.sub {
+        if let Some(ModelSubScreen::Provider(form)) = &mut self.sub {
             if form.settle(settled) == form::Outcome::Deleted {
                 self.sub = None;
             }
@@ -448,7 +462,7 @@ impl SheetOwner for ModelSheet {
         if settled.saved {
             self.refetch(&settled.provider, cfg);
         }
-        if let Some(Sub::Provider(form)) = &mut self.sub {
+        if let Some(ModelSubScreen::Provider(form)) = &mut self.sub {
             form.refresh(cfg);
         }
     }
@@ -463,8 +477,8 @@ impl SheetOwner for ModelSheet {
         let action = match (&self.sub, event) {
             (_, SheetEvent::Close) => return PanelAction::Close,
             // A provider's form answers its own events, pickers included.
-            (Some(Sub::Provider(_)), event) => {
-                let Some(Sub::Provider(form)) = &mut self.sub else {
+            (Some(ModelSubScreen::Provider(_)), event) => {
+                let Some(ModelSubScreen::Provider(form)) = &mut self.sub else {
                     return PanelAction::None;
                 };
                 let provider = form.provider().cloned();
@@ -482,8 +496,8 @@ impl SheetOwner for ModelSheet {
                 self.sub = None;
                 PanelAction::None
             }
-            (Some(Sub::Settings(model, _)), SheetEvent::Save { row, value }) => {
-                settings::save(&model.clone(), &row, &value, cfg, global_cfg, writer)
+            (Some(ModelSubScreen::Settings(model, _)), SheetEvent::Save { row, value }) => {
+                sampling::save(&model.clone(), &row, &value, cfg, global_cfg, writer)
             }
             (None, SheetEvent::Choose(row)) => row
                 .strip_prefix(MODEL)

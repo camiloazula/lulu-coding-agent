@@ -170,5 +170,5 @@ This is an example, not a server to deploy.
   show the flow; a real host would use a server library. The part worth
   reading is `src/lib.rs`: one `AgentBundle`, a fresh
   `AgentBundle::stateless_context` per run, `Runner::run_request` with a
-  `RunRequest::prompt` or `RunRequest::resume`, and the `AgentResult`
+  `RunRequest::prompt` or `RunRequest::resume`, and the `RunResult`
   turned into the terminal frame.

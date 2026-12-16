@@ -1,5 +1,4 @@
 //! The context budget's tests: the window plan, the reply's room and shedding old results.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 use model::Role;
 
@@ -42,31 +41,34 @@ fn the_caller_chooses_the_stub_and_is_told_what_was_shed() {
         "head\n\n{}\n\ntail",
         crate::spill::offload_marker(9000, ".lulu/sessions/s/tool-cache/call-1.txt")
     );
-    let mut h = vec![
+    let mut history = vec![
         tool_result("a", "first body"),
         tool_result("b", "second body"),
         tool_result("c", &spilled),
         tool_result("d", "recent"),
     ];
-    h[1].run_id = Some(Arc::from("run-1"));
+    history[1].run_id = Some(Arc::from("run-1"));
     let mut seen = Vec::new();
-    let shed =
-        super::shed_stale_tool_results(ToolResultShedTarget::TurnTail(&mut h), 1, &mut |shed| {
+    let shed = super::shed_stale_tool_results(
+        ToolResultShedTarget::TurnTail(&mut history),
+        1,
+        &mut |shed| {
             seen.push(shed.call_id.clone());
             if shed.call_id == "a" {
                 ShedKind::First
             } else {
                 ShedKind::Again
             }
-        });
+        },
+    );
     assert_eq!(seen, ["a", "b", "c"]);
     assert_eq!(shed.len(), 3);
     assert_eq!(shed[1].run_id.as_deref(), Some("run-1"));
     assert_eq!(shed[0].run_id, None);
     assert_eq!(shed[1].body.as_ref(), "second body");
-    let bodies: Vec<String> = h
+    let bodies: Vec<String> = history
         .iter()
-        .map(|m| match &m.parts[0] {
+        .map(|message| match &message.parts[0] {
             Part::ToolResult { content, .. } => content.to_string(),
             _ => unreachable!(),
         })
@@ -80,7 +82,7 @@ fn the_caller_chooses_the_stub_and_is_told_what_was_shed() {
     assert!(bodies[2].contains("call-1.txt") && !bodies[2].contains("elided again"));
     assert_eq!(bodies[3], "recent");
     assert!(is_stub(&bodies[1]));
-    assert!(shed_stale_tool_results(ToolResultShedTarget::TurnTail(&mut h), 1).is_empty());
+    assert!(shed_stale_tool_results(ToolResultShedTarget::TurnTail(&mut history), 1).is_empty());
 }
 
 /// How many spilled outputs recall lists is the count it had when the
@@ -112,22 +114,24 @@ fn recall_entries_keep_the_counts_recall_always_had() {
 
 #[test]
 fn shed_keeps_recent_and_stubs_old() {
-    let mut h = vec![
+    let mut history = vec![
         tool_result("a", &"x".repeat(5000)),
         tool_result("b", &"y".repeat(5000)),
         tool_result("c", &"z".repeat(5000)),
     ];
-    let shed = shed_stale_tool_results(ToolResultShedTarget::RequestWorkingCopy(&mut h), 1);
+    let shed = shed_stale_tool_results(ToolResultShedTarget::RequestWorkingCopy(&mut history), 1);
     // The calls whose results were shed, oldest first.
     assert_eq!(shed, ["a", "b"]);
     // Oldest two stubbed, newest intact.
     assert!(
-        matches!(&h[0].parts[0], Part::ToolResult { content, .. } if content.as_ref() == SHED_STUB)
+        matches!(&history[0].parts[0], Part::ToolResult { content, .. } if content.as_ref() == SHED_STUB)
     );
     assert!(
-        matches!(&h[1].parts[0], Part::ToolResult { content, .. } if content.as_ref() == SHED_STUB)
+        matches!(&history[1].parts[0], Part::ToolResult { content, .. } if content.as_ref() == SHED_STUB)
     );
-    assert!(matches!(&h[2].parts[0], Part::ToolResult { content, .. } if content.len() == 5000));
+    assert!(
+        matches!(&history[2].parts[0], Part::ToolResult { content, .. } if content.len() == 5000)
+    );
 }
 
 #[test]
@@ -261,7 +265,7 @@ fn compaction_fires_before_context_full() {
 
 /// Under an input limit below the window the shares are of the limit:
 /// shedding and compaction keep their headroom before it, in the order a
-/// plain window gives, instead of all landing on the limit itself (#304).
+/// plain window gives, instead of all landing on the limit itself.
 #[test]
 fn an_input_limit_below_the_window_keeps_the_headroom_before_it() {
     let limited = ModelLimits {
@@ -372,44 +376,45 @@ fn max_tokens_shrink_near_the_end_of_the_window() {
 fn a_superseded_read_or_a_cut_failure_is_not_stubbed_over() {
     let superseded = superseded_stub("a.rs", 2);
     let cut = r#"{"code":"error","summary":"pattern not found"}"#;
-    let mut h = vec![
+    let mut history = vec![
         tool_result("a", &"x".repeat(5000)),
         tool_result("b", &superseded),
         tool_result("c", cut),
         tool_result("d", "recent"),
     ];
     assert_eq!(
-        shed_stale_tool_results(ToolResultShedTarget::TurnTail(&mut h), 1),
+        shed_stale_tool_results(ToolResultShedTarget::TurnTail(&mut history), 1),
         ["a"]
     );
-    let bodies: Vec<String> = h
+    let bodies: Vec<String> = history
         .iter()
-        .map(|m| match &m.parts[0] {
+        .map(|message| match &message.parts[0] {
             Part::ToolResult { content, .. } => content.to_string(),
             _ => unreachable!(),
         })
         .collect();
     assert_eq!(bodies, [SHED_STUB, superseded.as_str(), cut, "recent"]);
-    assert!(shed_stale_tool_results(ToolResultShedTarget::TurnTail(&mut h), 1).is_empty());
+    assert!(shed_stale_tool_results(ToolResultShedTarget::TurnTail(&mut history), 1).is_empty());
 }
 
 #[test]
 fn shed_is_idempotent_returns_nothing_when_nothing_new() {
-    let mut h = vec![tool_result("a", "big"), tool_result("b", "big")];
+    let mut history = vec![tool_result("a", "big"), tool_result("b", "big")];
     assert_eq!(
-        shed_stale_tool_results(ToolResultShedTarget::RequestWorkingCopy(&mut h), 1),
+        shed_stale_tool_results(ToolResultShedTarget::RequestWorkingCopy(&mut history), 1),
         ["a"]
     );
     // Second pass: the only sheddable one is already a stub.
     assert!(
-        shed_stale_tool_results(ToolResultShedTarget::RequestWorkingCopy(&mut h), 1).is_empty()
+        shed_stale_tool_results(ToolResultShedTarget::RequestWorkingCopy(&mut history), 1)
+            .is_empty()
     );
 }
 
 #[test]
 fn shed_noop_when_within_keep() {
-    let mut h = vec![tool_result("a", "big")];
-    assert!(shed_stale_tool_results(ToolResultShedTarget::TurnTail(&mut h), 3).is_empty());
+    let mut history = vec![tool_result("a", "big")];
+    assert!(shed_stale_tool_results(ToolResultShedTarget::TurnTail(&mut history), 3).is_empty());
 }
 
 #[test]
@@ -417,16 +422,16 @@ fn shed_preserves_spill_path_from_offload_marker() {
     let marker =
         crate::spill::offload_marker(9000, ".lulu/sessions/test-session/tool-cache/call-3.txt");
     let offloaded = format!("head bytes\n\n{marker}\n\ntail bytes");
-    let mut h = vec![
+    let mut history = vec![
         tool_result("a", &offloaded),
         tool_result("b", "recent"),
         tool_result("c", "recent"),
     ];
     assert_eq!(
-        shed_stale_tool_results(ToolResultShedTarget::RequestWorkingCopy(&mut h), 2),
+        shed_stale_tool_results(ToolResultShedTarget::RequestWorkingCopy(&mut history), 2),
         ["a"]
     );
-    let Part::ToolResult { content, .. } = &h[0].parts[0] else {
+    let Part::ToolResult { content, .. } = &history[0].parts[0] else {
         panic!("expected tool result");
     };
     // The stub keeps the spill path (the full output stays reachable)…
@@ -436,7 +441,8 @@ fn shed_preserves_spill_path_from_offload_marker() {
     );
     // …and is itself recognized as shed, so a second pass is a no-op.
     assert!(
-        shed_stale_tool_results(ToolResultShedTarget::RequestWorkingCopy(&mut h), 2).is_empty()
+        shed_stale_tool_results(ToolResultShedTarget::RequestWorkingCopy(&mut history), 2)
+            .is_empty()
     );
 }
 

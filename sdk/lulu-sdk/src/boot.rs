@@ -22,21 +22,21 @@ pub struct Services {
 }
 
 impl fmt::Debug for Services {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Services").finish_non_exhaustive()
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.debug_struct("Services").finish_non_exhaustive()
     }
 }
 
 /// Start the log file and span export under `storage.logs()`, then apply
-/// what `config` saved for capture ([`apply_capture`]). Once per process:
+/// what `cfg` saved for capture ([`apply_capture`]). Once per process:
 /// the tracing subscriber is process-wide.
 ///
 /// # Errors
 /// When the log folder cannot be made or a subscriber is installed already
 /// (`agent::telemetry::init`). Nothing is captured then.
-pub fn services(storage: &StorageDirs, config: &Config) -> anyhow::Result<Services> {
-    let telemetry = agent::telemetry::init(config, &storage.logs())?;
-    apply_capture(config);
+pub fn services(storage: &StorageDirs, cfg: &Config) -> anyhow::Result<Services> {
+    let telemetry = agent::telemetry::init(cfg, &storage.logs())?;
+    apply_capture(cfg);
     Ok(Services { telemetry })
 }
 
@@ -44,9 +44,9 @@ pub fn services(storage: &StorageDirs, config: &Config) -> anyhow::Result<Servic
 /// `telemetry.capture_payloads` (the prompt and completion on each model
 /// call's span) and `logger.capture_raw_streams` (every response's raw
 /// stream, to a file under the logs; [`raw_stream_sink`]).
-pub fn apply_capture(config: &Config) {
-    agent::providers::set_trace_payloads(config.telemetry.capture_payloads());
-    agent::providers::set_raw_stream_sink(raw_stream_sink(&config.logger));
+pub fn apply_capture(cfg: &Config) {
+    agent::providers::set_trace_payloads(cfg.telemetry.capture_payloads());
+    agent::providers::set_raw_stream_sink(raw_stream_sink(&cfg.logger));
 }
 
 /// The raw model stream sink `logger.capture_raw_streams` asks for: the
@@ -61,13 +61,13 @@ pub fn raw_stream_sink(logger: &LoggerSettings) -> Option<RawStreamSink> {
 }
 
 /// Make the user's config explicit: fill each capability's declared
-/// defaults into `global` and, when that added something, save it to the
-/// path `file` gives and settle `global` on what was written. Steady-state
+/// defaults into `global_cfg` and, when that added something, save it to the
+/// path `file` gives and settle `global_cfg` on what was written. Steady-state
 /// starts add nothing and so do not rewrite the file. `file` is called only
 /// when the save is due, so a start that saves nothing makes no folder (as
 /// `agent::config::user_config_path` would, for the Lulu home).
 ///
-/// `global` is the user's own document, never the merged config a session
+/// `global_cfg` is the user's own document, never the merged config a session
 /// runs on, so a project's provider keys or capability picks never reach the
 /// user's file. Sampling and the context window have no universal default
 /// and stay unset.
@@ -78,23 +78,23 @@ pub fn raw_stream_sink(logger: &LoggerSettings) -> Option<RawStreamSink> {
 /// user asks for, or a start without the line, writes the defaults. A save
 /// that fails is let go: the start goes on with the defaults in memory.
 ///
-/// Returns whether `global` changed. It builds every capability in
+/// Returns whether `global_cfg` changed. It builds every capability in
 /// `registry` once to read its defaults.
 pub fn write_capability_defaults(
-    global: &mut Config,
+    global_cfg: &mut Config,
     registry: &Registry,
     file: impl FnOnce() -> PathBuf,
     ignored: &[IgnoredApiKeys],
 ) -> bool {
     let keeps_file = ignored.iter().any(|ignored| ignored.global);
-    let filled = agent::capabilities_core::materialize_defaults(global, registry);
+    let filled = agent::capabilities_core::materialize_defaults(global_cfg, registry);
     if filled && !keeps_file {
         // The document takes what the save wrote, which also gives a first
         // start (no file to read) the record of the file later saves merge by.
         if let Ok(settled) =
-            agent::config::save_config_to_path_settling(&file(), global, Removal::NONE)
+            agent::config::save_config_to_path_settling(&file(), global_cfg, Removal::NONE)
         {
-            global.settle(&settled);
+            global_cfg.settle(&settled);
         }
     }
     filled

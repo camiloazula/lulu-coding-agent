@@ -3,16 +3,16 @@
 //! kept, the caption, and what each kind of node opens.
 
 use super::*;
-use agent::turn::trace::Outcome;
+use agent::turn::trace::TurnStatus;
 
 /// The view starts on the chat; the switch puts the trace on and back,
 /// and the trace opens following its turn until the reader moves it.
 #[test]
 fn the_view_switches_and_the_plane_follows_until_it_is_moved() {
     let mut state = TraceState::new();
-    assert_eq!(state.view(), View::Chat);
+    assert_eq!(state.view(), CentreColumn::Chat);
     state.toggle();
-    assert_eq!(state.view(), View::Trace);
+    assert_eq!(state.view(), CentreColumn::Trace);
     assert!(state.is_following());
     assert_eq!(state.pan(), None, "it opens where the last turn is");
     state.pan_by(0., -120.);
@@ -21,10 +21,10 @@ fn the_view_switches_and_the_plane_follows_until_it_is_moved() {
     state.follow_again();
     assert!(state.is_following(), "a message sent follows again");
     state.toggle();
-    assert_eq!(state.view(), View::Chat);
+    assert_eq!(state.view(), CentreColumn::Chat);
     // Back to the trace: it opens again, following.
     state.pan_by(10., 10.);
-    state.set_view(View::Trace);
+    state.set_view(CentreColumn::Trace);
     assert!(state.is_following());
     assert_eq!(state.pan(), None);
 }
@@ -34,7 +34,7 @@ fn the_view_switches_and_the_plane_follows_until_it_is_moved() {
 #[test]
 fn a_press_on_the_ground_pans_or_clears_the_choice() {
     let mut state = TraceState::new();
-    state.set_view(View::Trace);
+    state.set_view(CentreColumn::Trace);
     state.choose(Some(NodeId(7)));
     state.press((100., 100.), false);
     assert!(!state.drag((102., 101.)), "within the slop");
@@ -55,7 +55,7 @@ fn a_press_on_the_ground_pans_or_clears_the_choice() {
 #[test]
 fn a_press_on_a_node_pans_when_it_moves() {
     let mut state = TraceState::new();
-    state.set_view(View::Trace);
+    state.set_view(CentreColumn::Trace);
     state.press((10., 10.), true);
     assert!(!state.is_panning());
     assert!(state.drag((10., 60.)));
@@ -68,11 +68,8 @@ fn a_press_on_a_node_pans_when_it_moves() {
     assert_eq!(state.chosen(), Some(NodeId(3)), "the node's click chose");
 }
 
-fn view(width: f32, height: f32) -> geometry::View {
-    geometry::View {
-        w: width,
-        h: height,
-    }
+fn view(width: f32, height: f32) -> geometry::Viewport {
+    geometry::Viewport { width, height }
 }
 
 /// A plane of one frame from the top of the plane to `foot`.
@@ -80,8 +77,8 @@ fn plane_to(foot: f32) -> Plane {
     let rect = geometry::Rect {
         x: -150.,
         y: 0.,
-        w: 300.,
-        h: foot,
+        width: 300.,
+        height: foot,
     };
     let mut plane = Plane {
         frames: vec![geometry::FramePlace {
@@ -95,8 +92,8 @@ fn plane_to(foot: f32) -> Plane {
             rect: geometry::Rect {
                 x: -100.,
                 y: 40.,
-                w: 200.,
-                h: 60.,
+                width: 200.,
+                height: 60.,
             },
             has_in: false,
             has_out: false,
@@ -109,10 +106,10 @@ fn plane_to(foot: f32) -> Plane {
 }
 
 fn show(state: &mut TraceState, plane: Plane) {
-    state.placing.set_drawn(Drawn {
+    state.placing.set_drawn(LaidOutTrace {
         turns: Vec::new(),
         plane: Rc::new(plane),
-        metrics: Metrics::at(Zoom::Near, TextSize::DEFAULT),
+        metrics: TraceMetrics::at(Zoom::Near, TextSize::DEFAULT),
     });
 }
 
@@ -122,9 +119,9 @@ fn show(state: &mut TraceState, plane: Plane) {
 /// left it; at a new size it is placed as it was placed.
 #[test]
 fn the_plane_moves_by_itself_only_for_a_node_out_of_view() {
-    let metrics = Metrics::at(Zoom::Near, TextSize::DEFAULT);
+    let metrics = TraceMetrics::at(Zoom::Near, TextSize::DEFAULT);
     let mut state = TraceState::new();
-    state.set_view(View::Trace);
+    state.set_view(CentreColumn::Trace);
     show(&mut state, plane_to(300.));
     let size = view(800., 600.);
     let opened = state.settle(size);
@@ -138,7 +135,7 @@ fn the_plane_moves_by_itself_only_for_a_node_out_of_view() {
     // It grows out of view: the plane comes up just so far.
     show(&mut state, plane_to(900.));
     let followed = state.settle(size);
-    assert_eq!(900. + followed.y, size.h - metrics.frame_pad);
+    assert_eq!(900. + followed.y, size.height - metrics.frame_pad);
     // The reader moves it; the turn grows again: it stays where it was put.
     state.pan_by(0., 100.);
     let moved = state.pan().unwrap();
@@ -148,16 +145,16 @@ fn the_plane_moves_by_itself_only_for_a_node_out_of_view() {
     state.follow_again();
     show(&mut state, plane_to(1_500.));
     let again = state.settle(size);
-    assert_eq!(1_500. + again.y, size.h - metrics.frame_pad);
+    assert_eq!(1_500. + again.y, size.height - metrics.frame_pad);
 }
 
 /// At a new size a plane that only opened opens again; one with a node
 /// chosen keeps that node where it was on screen as the column narrows.
 #[test]
 fn a_new_size_places_the_plane_again() {
-    let metrics = Metrics::at(Zoom::Near, TextSize::DEFAULT);
+    let metrics = TraceMetrics::at(Zoom::Near, TextSize::DEFAULT);
     let mut state = TraceState::new();
-    state.set_view(View::Trace);
+    state.set_view(CentreColumn::Trace);
     show(&mut state, plane_to(300.));
     state.settle(view(800., 600.));
     let small = view(800., 200.);
@@ -194,18 +191,18 @@ fn a_new_size_places_the_plane_again() {
 #[test]
 fn a_turn_asked_for_comes_into_view() {
     let mut state = TraceState::new();
-    state.set_view(View::Trace);
+    state.set_view(CentreColumn::Trace);
     let mut plane = plane_to(300.);
     plane.frames.push(geometry::FramePlace::bare(
         1,
         geometry::Rect {
             x: -150.,
             y: 2_000.,
-            w: 300.,
-            h: 300.,
+            width: 300.,
+            height: 300.,
         },
     ));
-    plane.bounds.h = 2_300.;
+    plane.bounds.height = 2_300.;
     show(&mut state, plane);
     state.settle(view(800., 600.));
     state.reveal(0);
@@ -244,7 +241,7 @@ fn a_choice_goes_with_its_node() {
         conversation.apply(&read(id));
     }
     let mut state = TraceState::new();
-    state.set_view(View::Trace);
+    state.set_view(CentreColumn::Trace);
     state.sync(&conversation, true, TextSize::DEFAULT);
     let call = state.turns()[0]
         .nodes
@@ -287,7 +284,7 @@ fn a_turn_that_ended_is_kept() {
     conversation.apply(&AgentEvent::TurnIdle);
     conversation.begin("second".to_string());
     let mut state = TraceState::new();
-    state.set_view(View::Trace);
+    state.set_view(CentreColumn::Trace);
     state.sync(&conversation, true, TextSize::DEFAULT);
     assert_eq!(state.cache.kept().len(), 1, "the first turn ended");
     let first = state.turns()[0].clone();
@@ -343,9 +340,9 @@ fn session(turns: usize, reads: usize, running: bool) -> Conversation {
 }
 
 /// The state on the trace of `conversation`, drawn once in `size`.
-fn drawn(conversation: &Conversation, size: geometry::View) -> TraceState {
+fn drawn(conversation: &Conversation, size: geometry::Viewport) -> TraceState {
     let mut state = TraceState::new();
-    state.set_view(View::Trace);
+    state.set_view(CentreColumn::Trace);
     state.placing.seen_cell().set(Some(size));
     state.sync(conversation, conversation.running(), TextSize::DEFAULT);
     state.settle(size);
@@ -353,7 +350,7 @@ fn drawn(conversation: &Conversation, size: geometry::View) -> TraceState {
 }
 
 /// Draw `state` again at `size`, as a frame does.
-fn frame(state: &mut TraceState, conversation: &Conversation, size: geometry::View) -> Pan {
+fn frame(state: &mut TraceState, conversation: &Conversation, size: geometry::Viewport) -> Pan {
     state.sync(conversation, conversation.running(), TextSize::DEFAULT);
     state.settle(size)
 }
@@ -370,12 +367,12 @@ fn a_step_of_zoom_keeps_the_readers_place() {
     let fourth = state.plane().unwrap().frames[3].rect;
     state.pan_by(
         0.,
-        -(fourth.y + fourth.h / 2. - size.h / 2.) - state.pan().unwrap().y,
+        -(fourth.y + fourth.height / 2. - size.height / 2.) - state.pan().unwrap().y,
     );
     frame(&mut state, &conversation, size);
     let at_middle = |state: &TraceState| {
         let plane = state.plane().unwrap();
-        plane.frame_at(size.h / 2. - state.pan().unwrap().y)
+        plane.frame_at(size.height / 2. - state.pan().unwrap().y)
     };
     assert_eq!(at_middle(&state), Some(3));
     assert!(
@@ -402,7 +399,7 @@ fn a_step_of_zoom_keeps_the_readers_place() {
     frame(&mut state, &conversation, size);
     let rect = state.plane().unwrap().rect_of(first).unwrap();
     let pan = state.pan().unwrap();
-    assert!(rect.y + pan.y >= 0. && rect.bottom() + pan.y <= size.h);
+    assert!(rect.y + pan.y >= 0. && rect.bottom() + pan.y <= size.height);
 }
 
 /// Fit takes the turn of the node chosen (else the one at the middle) to
@@ -423,7 +420,7 @@ fn fit_takes_the_turn_to_the_nearest_step_it_fits() {
     assert_eq!(state.zoom(), Zoom::Near, "a short turn fits at Near");
     let frame_rect = state.plane().unwrap().frames[1].rect;
     let top = frame_rect.y + state.pan().unwrap().y;
-    assert!((top - (size.h - frame_rect.h - top)).abs() <= 1.);
+    assert!((top - (size.height - frame_rect.height - top)).abs() <= 1.);
     // A long turn in a short view: Mid.
     let long = session(1, 30, false);
     let mut state = drawn(&long, view(1_200., 500.));
@@ -547,13 +544,13 @@ fn the_timeline_window_is_the_part_of_the_plane_in_view() {
     let fourth = plane.frames[3].rect;
     let pan = Pan {
         x: 0.,
-        y: (size.h / 2. - (fourth.y + fourth.h / 2.)).round(),
+        y: (size.height / 2. - (fourth.y + fourth.height / 2.)).round(),
     };
     let window = timeline::window(&map, pan, size, &metrics, 600.);
-    let middle = window.x + window.w / 2.;
+    let middle = window.x + window.width / 2.;
     let block = blocks[3];
     assert!(
-        (block.x..=block.x + block.w).contains(&middle),
+        (block.x..=block.x + block.width).contains(&middle),
         "{window:?} in {block:?}"
     );
     let lower = Pan {
@@ -569,10 +566,10 @@ fn the_timeline_window_is_the_part_of_the_plane_in_view() {
 #[test]
 fn a_reset_goes_back_to_the_chat() {
     let mut state = TraceState::new();
-    state.set_view(View::Trace);
+    state.set_view(CentreColumn::Trace);
     state.choose(Some(NodeId(1)));
     state.reset();
-    assert_eq!(state.view(), View::Chat);
+    assert_eq!(state.view(), CentreColumn::Chat);
     assert_eq!(state.chosen(), None);
     assert!(state.is_following());
 }
@@ -587,19 +584,19 @@ fn a_caption_goes_on_a_press_a_pan_or_a_zoom() {
         |state| {
             state.step_zoom(Toward::Farther, None);
         },
-        |state| state.set_view(View::Chat),
+        |state| state.set_view(CentreColumn::Chat),
     ];
     for act in acts {
         let mut state = TraceState::new();
-        state.set_view(View::Trace);
-        state.hover.put(Target::Node(NodeId(1)), false);
+        state.set_view(CentreColumn::Trace);
+        state.hover.put(CaptionTarget::Node(NodeId(1)), false);
         act(&mut state);
         assert_eq!(state.caption(), None);
     }
     // A node folded away takes its caption with it.
     let conversation = session(1, 2, false);
     let mut state = drawn(&conversation, view(1_000., 700.));
-    state.hover.put(Target::Node(NodeId(9_999)), false);
+    state.hover.put(CaptionTarget::Node(NodeId(9_999)), false);
     state.touch();
     frame(&mut state, &conversation, view(1_000., 700.));
     assert_eq!(state.caption(), None);
@@ -612,7 +609,7 @@ fn a_caption_goes_on_a_press_a_pan_or_a_zoom() {
 /// request's page is the screenshot suite's, with its facts).
 #[test]
 fn each_kind_opens_its_step_or_its_page() {
-    use agent::turn::trace::{Cell, Lane, NodeKind, NodeStatus, StepRef, ToolFacts, TraceNode};
+    use agent::turn::trace::{Lane, NodeCell, NodeKind, NodeStatus, StepRef, ToolFacts, TraceNode};
     let node = |kind: NodeKind, step: Option<StepRef>| TraceNode {
         id: NodeId(7),
         kind,
@@ -621,7 +618,7 @@ fn each_kind_opens_its_step_or_its_page() {
         elapsed_ms: 0,
         status: NodeStatus::Done,
         request: None,
-        cell: Cell {
+        cell: NodeCell {
             row: 0,
             lane: Lane::Spine,
         },
@@ -635,7 +632,7 @@ fn each_kind_opens_its_step_or_its_page() {
         tokens_in: 0,
         tokens_out: 0,
         unreported: 0,
-        outcome: Outcome::Done,
+        outcome: TurnStatus::Done,
         saved: false,
         nodes: Vec::new(),
         edges: Vec::new(),
@@ -659,12 +656,15 @@ fn each_kind_opens_its_step_or_its_page() {
         })
     };
     assert_eq!(
-        key(node(tool(agent::present::Step::Shell), Some(call.clone()))),
+        key(node(
+            tool(agent::present::StepSource::Shell),
+            Some(call.clone())
+        )),
         Some(StepKey::Call(call_ref.clone()))
     );
     // Your own run whose row is not in the conversation has a page.
     assert_eq!(
-        key(node(tool(agent::present::Step::Shell), None)),
+        key(node(tool(agent::present::StepSource::Shell), None)),
         Some(StepKey::Node {
             turn: 2,
             id: NodeId(7),
@@ -688,7 +688,7 @@ fn each_kind_opens_its_step_or_its_page() {
         "a thought is read on its request's Thinking tab"
     );
     assert_eq!(
-        key(node(NodeKind::End(Outcome::Done), None)),
+        key(node(NodeKind::End(TurnStatus::Done), None)),
         Some(StepKey::Turn(2))
     );
     let page = Some(StepKey::Node {
@@ -717,7 +717,7 @@ fn each_kind_opens_its_step_or_its_page() {
             calls: Vec::new(),
         }),
         NodeKind::Setting(agent::turn::trace::Change::Kept {
-            setting: agent::turn::trace::Setting::Mode,
+            setting: agent::turn::trace::SettingName::Mode,
             value: "auto".to_string(),
         }),
         NodeKind::Unplaced(Vec::new()),

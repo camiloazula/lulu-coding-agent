@@ -11,7 +11,7 @@ use tokio::sync::futures::Notified;
 use tokio::sync::Notify;
 
 use agent::shell::{Ended, Runs};
-use agent::turn::{Block, Transcript, Unfinished, Unstarted};
+use agent::turn::{Block, Transcript, UnfinishedStep, Unstarted};
 use agent::{first_line, present, IncompleteReason};
 
 use super::{
@@ -178,9 +178,9 @@ impl Drop for Running {
 }
 
 impl AcpState {
-    /// `session/cancel` for thread `sid`: stop the turn in flight (the session
+    /// `session/cancel` for thread `session_id`: stop the turn in flight (the session
     /// agent's `Cancel`), an `/aside` waiting on its side agent and a running
-    /// `!cmd`, when it is `sid`'s prompt that runs, and mark each of `sid`'s
+    /// `!cmd`, when it is `session_id`'s prompt that runs, and mark each of `session_id`'s
     /// prompts still waiting for the prompt lock, which then ends `Cancelled`
     /// without running. A cancel for another thread, or for one with nothing
     /// running and nothing waiting, stops nothing and is not remembered: the
@@ -197,13 +197,13 @@ impl AcpState {
     /// the `Cancel` is ahead of whatever the stopped `!cmd` lets in (the next
     /// prompt's `Chat`), and the stop cannot reach a command a later prompt
     /// of the thread started.
-    pub(super) async fn cancel_prompt(&self, sid: &SessionId) {
+    pub(super) async fn cancel_prompt(&self, session_id: &SessionId) {
         let running = {
             let mut prompts = locked(&self.prompts);
             for queued in prompts
                 .queued
                 .iter_mut()
-                .filter(|queued| queued.thread == *sid)
+                .filter(|queued| queued.thread == *session_id)
             {
                 queued.cancelled = true;
                 queued.wake.notify_one();
@@ -211,7 +211,7 @@ impl AcpState {
             prompts
                 .running
                 .as_ref()
-                .filter(|prompt| prompt.thread == *sid)
+                .filter(|prompt| prompt.thread == *session_id)
                 .map(|prompt| prompt.id)
         };
         let Some(running) = running else {
@@ -237,18 +237,18 @@ impl AcpState {
         self.cancel_signal.notify_waiters();
     }
 
-    /// Join the queue for the prompt lock as thread `sid`'s prompt. The
+    /// Join the queue for the prompt lock as thread `session_id`'s prompt. The
     /// request handler takes it as the request arrives, on the serial dispatch
     /// loop and before the prompt's task is spawned, so a `session/cancel`
     /// right behind the request on the wire finds the prompt waiting.
-    pub(super) fn queue_prompt(&self, sid: &SessionId) -> Waiting {
+    pub(super) fn queue_prompt(&self, session_id: &SessionId) -> Waiting {
         let wake = Arc::new(Notify::new());
         let mut prompts = locked(&self.prompts);
         let id = prompts.issued;
         prompts.issued += 1;
         prompts.queued.push(Queued {
             id,
-            thread: sid.clone(),
+            thread: session_id.clone(),
             cancelled: false,
             wake: Arc::clone(&wake),
         });
@@ -265,16 +265,16 @@ impl AcpState {
         locked(&self.prompts).queued.len()
     }
 
-    /// Record `sid` as the thread whose prompt runs now, until the guard
+    /// Record `session_id` as the thread whose prompt runs now, until the guard
     /// drops, for a test that runs without queueing.
     #[cfg(test)]
-    pub(super) fn mark_running(&self, sid: &SessionId) -> Running {
+    pub(super) fn mark_running(&self, session_id: &SessionId) -> Running {
         let mut prompts = locked(&self.prompts);
         let id = prompts.issued;
         prompts.issued += 1;
         prompts.running = Some(RunningPrompt {
             id,
-            thread: sid.clone(),
+            thread: session_id.clone(),
             cancelled: false,
         });
         Running(Arc::clone(&self.prompts))
@@ -314,11 +314,11 @@ impl AcpState {
     /// which the next prompt still shows.
     pub(super) async fn run_prompt(
         &self,
-        req: &PromptRequest,
+        request: &PromptRequest,
         cx: &ConnectionTo<Client>,
         waiting: Waiting,
     ) -> Result<StopReason> {
-        let sid = req.session_id.clone();
+        let session_id = request.session_id.clone();
         let _prompt = tokio::select! {
             prompt = self.prompt.lock() => prompt,
             () = waiting.cancelled() => return Ok(StopReason::Cancelled),
@@ -334,30 +334,34 @@ impl AcpState {
         for notice in self.take_startup_notices() {
             self.chunk(
                 cx,
-                &sid,
+                &session_id,
                 SessionUpdate::AgentMessageChunk(text_chunk(format!("{notice}\n\n"))),
             )?;
         }
-        let (text, images) = translate::prompt_to_input(&req.prompt);
+        let (text, images) = translate::prompt_to_input(&request.prompt);
 
         // `!cmd` is a user-authored shell escape, matching the TUI behavior:
         // execute it directly, do not send it to the model, and do not route it
         // through the approval-gated bash tool.
-        if let Some(cmd) = bang_shell_command(&text, !images.is_empty()) {
-            return self.run_bang_shell(&running, &sid, cx, cmd).await;
+        if let Some(command) = bang_shell_command(&text, !images.is_empty()) {
+            return self
+                .run_bang_shell(&running, &session_id, cx, command)
+                .await;
         }
 
         // A bare `/verb …` invoking an advertised command runs headlessly via
         // the agent's slash seam rather than being sent to the model.
         if images.is_empty() {
             if let Some((verb, arg)) = self.parse_command(&text) {
-                return self.run_command(&running, &sid, cx, verb, arg).await;
+                return self.run_command(&running, &session_id, cx, verb, arg).await;
             }
             if let Some((verb, _)) = command_parts(&text) {
-                let commands = self.refresh_commands(&self.conversation_for(&sid)).await;
-                self.advertise_commands(cx, &sid, commands)?;
+                let commands = self
+                    .refresh_commands(&self.conversation_for(&session_id))
+                    .await;
+                self.advertise_commands(cx, &session_id, commands)?;
                 if let Some((verb, arg)) = self.parse_command(&text) {
-                    return self.run_command(&running, &sid, cx, verb, arg).await;
+                    return self.run_command(&running, &session_id, cx, verb, arg).await;
                 }
                 tracing::debug!(
                     verb = %verb,
@@ -366,23 +370,24 @@ impl AcpState {
             }
         }
 
-        self.run_agent_chat(&running, &sid, cx, text, images).await
+        self.run_agent_chat(&running, &session_id, cx, text, images)
+            .await
     }
 
     pub(super) async fn run_agent_chat(
         &self,
         running: &Running,
-        sid: &SessionId,
+        session_id: &SessionId,
         cx: &ConnectionTo<Client>,
         text: String,
         images: Vec<agent::Part>,
     ) -> Result<StopReason> {
         let op = AgentOp::Chat {
-            session_id: self.conversation_for(sid),
+            session_id: self.conversation_for(session_id),
             text,
             images,
         };
-        self.run_agent_turn(running, sid, cx, op).await
+        self.run_agent_turn(running, session_id, cx, op).await
     }
 
     /// Send `op`, which starts a turn (a `Chat` or a `Retry`), and relay the
@@ -391,7 +396,7 @@ impl AcpState {
     pub(super) async fn run_agent_turn(
         &self,
         running: &Running,
-        sid: &SessionId,
+        session_id: &SessionId,
         cx: &ConnectionTo<Client>,
         op: AgentOp,
     ) -> Result<StopReason> {
@@ -402,7 +407,7 @@ impl AcpState {
         // it ends the prompt here with nothing sent, and one after it queues
         // its `Cancel` behind the `Chat`.
         let Ok(room) = self.op_tx.reserve().await else {
-            return self.agent_gone_turn(cx, sid);
+            return self.agent_gone_turn(cx, session_id);
         };
         if running.begin_step(|_| room.send(op)).is_none() {
             return Ok(StopReason::Cancelled);
@@ -429,8 +434,8 @@ impl AcpState {
             } else {
                 let Some(event) = rx.recv().await else {
                     // Nothing will end the calls still running.
-                    self.settle_stopped(cx, sid, &mut wire, cwd.as_deref())?;
-                    return self.agent_gone_turn(cx, sid);
+                    self.settle_stopped(cx, session_id, &mut wire, cwd.as_deref())?;
+                    return self.agent_gone_turn(cx, session_id);
                 };
                 (event, Instant::now())
             };
@@ -456,8 +461,15 @@ impl AcpState {
                         .any(|block| matches!(block, Block::System { .. }))
                     {
                         let blocks = wire.turn.take_pending();
-                        self.send_blocks(cx, sid, &mut wire, blocks, cwd.as_deref(), &mut rx)
-                            .await?;
+                        self.send_blocks(
+                            cx,
+                            session_id,
+                            &mut wire,
+                            blocks,
+                            cwd.as_deref(),
+                            &mut rx,
+                        )
+                        .await?;
                     }
                     // The block settles later; what it holds is sent already.
                     let starts = matches!(
@@ -468,10 +480,10 @@ impl AcpState {
                         wire.streamed_thoughts += 1;
                     }
                     // Its pieces are one message (`messageId`).
-                    let id = self.messages.streamed_thought(sid, starts);
+                    let id = self.messages.streamed_thought(session_id, starts);
                     self.chunk_or_cancel_turn(
                         cx,
-                        sid,
+                        session_id,
                         SessionUpdate::AgentThoughtChunk(text_chunk(data.clone()).message_id(id)),
                         &mut rx,
                     )
@@ -489,7 +501,7 @@ impl AcpState {
                 AgentEvent::DraftRejected { .. } => {
                     wire.turn.apply_at(&event, arrived);
                     let blocks = wire.turn.take_final();
-                    self.send_blocks(cx, sid, &mut wire, blocks, cwd.as_deref(), &mut rx)
+                    self.send_blocks(cx, session_id, &mut wire, blocks, cwd.as_deref(), &mut rx)
                         .await?;
                 }
                 // The model stopped before finishing: the held-back text is
@@ -499,7 +511,7 @@ impl AcpState {
                 AgentEvent::TurnIncomplete { ending } => {
                     wire.turn.apply_at(&event, arrived);
                     let blocks = wire.turn.release();
-                    self.send_blocks(cx, sid, &mut wire, blocks, cwd.as_deref(), &mut rx)
+                    self.send_blocks(cx, session_id, &mut wire, blocks, cwd.as_deref(), &mut rx)
                         .await?;
                     if ending.reason == IncompleteReason::MaxTokens {
                         stop_reason = StopReason::MaxTokens;
@@ -525,11 +537,16 @@ impl AcpState {
                     }
                     // The text leading up to the call is settled.
                     let blocks = wire.turn.take_final();
-                    self.send_blocks(cx, sid, &mut wire, blocks, cwd.as_deref(), &mut rx)
+                    self.send_blocks(cx, session_id, &mut wire, blocks, cwd.as_deref(), &mut rx)
                         .await?;
                     let call = call_start(call_id, name, label, args, ToolCallStatus::InProgress);
-                    self.chunk_or_cancel_turn(cx, sid, SessionUpdate::ToolCall(call), &mut rx)
-                        .await?;
+                    self.chunk_or_cancel_turn(
+                        cx,
+                        session_id,
+                        SessionUpdate::ToolCall(call),
+                        &mut rx,
+                    )
+                    .await?;
                 }
                 // A gate rewrote the call's arguments: the turn names its step
                 // by the ones that run, so the step it settles as carries them,
@@ -546,7 +563,7 @@ impl AcpState {
                         .raw_input(args.clone());
                     self.chunk_or_cancel_turn(
                         cx,
-                        sid,
+                        session_id,
                         SessionUpdate::ToolCallUpdate(ToolCallUpdate::new(call_id.clone(), fields)),
                         &mut rx,
                     )
@@ -568,7 +585,7 @@ impl AcpState {
                         }
                         self.chunk_or_cancel_turn(
                             cx,
-                            sid,
+                            session_id,
                             SessionUpdate::ToolCallUpdate(ToolCallUpdate::new(
                                 call_id.clone(),
                                 fields,
@@ -582,7 +599,7 @@ impl AcpState {
                     // words and meta, its diff or its failure's rows. One
                     // settled by a deny stays as it was settled.
                     wire.turn.apply_at(&event, arrived);
-                    self.send_steps(cx, sid, &mut wire, cwd.as_deref(), &mut rx)
+                    self.send_steps(cx, session_id, &mut wire, cwd.as_deref(), &mut rx)
                         .await?;
                 }
                 AgentEvent::ApprovalRequest {
@@ -597,7 +614,7 @@ impl AcpState {
                     // The text leading up to the call belongs before the
                     // permission prompt, not after the user answers it.
                     let blocks = wire.turn.release();
-                    self.send_blocks(cx, sid, &mut wire, blocks, cwd.as_deref(), &mut rx)
+                    self.send_blocks(cx, session_id, &mut wire, blocks, cwd.as_deref(), &mut rx)
                         .await?;
                     // A model's call starts before it is asked about; a
                     // request with no start (a frontend's own gated action)
@@ -612,8 +629,13 @@ impl AcpState {
                             call_id,
                             Unstarted::new(tool_name.clone(), label.clone(), args.clone()),
                         );
-                        self.chunk_or_cancel_turn(cx, sid, SessionUpdate::ToolCall(call), &mut rx)
-                            .await?;
+                        self.chunk_or_cancel_turn(
+                            cx,
+                            session_id,
+                            SessionUpdate::ToolCall(call),
+                            &mut rx,
+                        )
+                        .await?;
                     }
                     // The request names the call by the arguments that
                     // would run, a rewrite's included: the step takes them
@@ -629,7 +651,7 @@ impl AcpState {
                         findings: findings.clone(),
                     };
                     match wait_for_permission_or_terminal(
-                        self.request_permission(cx, sid, ask),
+                        self.request_permission(cx, session_id, ask),
                         &mut rx,
                         &mut held,
                     )
@@ -649,14 +671,14 @@ impl AcpState {
                             settle_answer(&mut wire.turn, call_id, answer);
                             if answer == ApprovalAnswer::Deny {
                                 stop_reason = StopReason::Cancelled;
-                                self.send_steps(cx, sid, &mut wire, cwd.as_deref(), &mut rx)
+                                self.send_steps(cx, session_id, &mut wire, cwd.as_deref(), &mut rx)
                                     .await?;
                             } else {
                                 let fields =
                                     ToolCallUpdateFields::new().status(ToolCallStatus::InProgress);
                                 self.chunk_or_cancel_turn(
                                     cx,
-                                    sid,
+                                    session_id,
                                     SessionUpdate::ToolCallUpdate(ToolCallUpdate::new(
                                         call_id.clone(),
                                         fields,
@@ -680,13 +702,13 @@ impl AcpState {
                             // Returning drops that request future; the ACP SDK
                             // auto-sends `$/cancel_request` to close its UI.
                             wire.turn.apply(&event);
-                            self.send_final_steps(cx, sid, &mut wire, cwd.as_deref())?;
-                            let stop = self.finish_terminal_event(cx, sid, &event);
+                            self.send_final_steps(cx, session_id, &mut wire, cwd.as_deref())?;
+                            let stop = self.finish_terminal_event(cx, session_id, &event);
                             await_idle(event, &mut rx).await;
                             return stop;
                         }
                         PermissionResolution::ChannelClosed => {
-                            self.settle_stopped(cx, sid, &mut wire, cwd.as_deref())?;
+                            self.settle_stopped(cx, session_id, &mut wire, cwd.as_deref())?;
                             return Err(Self::agent_gone());
                         }
                     }
@@ -698,7 +720,7 @@ impl AcpState {
                     // thought, never in the message, so a copied answer
                     // carries none.
                     let blocks = wire.turn.release();
-                    self.send_blocks(cx, sid, &mut wire, blocks, cwd.as_deref(), &mut rx)
+                    self.send_blocks(cx, session_id, &mut wire, blocks, cwd.as_deref(), &mut rx)
                         .await?;
                     output_done = true;
                 }
@@ -714,8 +736,15 @@ impl AcpState {
                     // the notice waits behind it.
                     if output_done || !wire.turn.holds_text() {
                         let blocks = wire.turn.release();
-                        self.send_blocks(cx, sid, &mut wire, blocks, cwd.as_deref(), &mut rx)
-                            .await?;
+                        self.send_blocks(
+                            cx,
+                            session_id,
+                            &mut wire,
+                            blocks,
+                            cwd.as_deref(),
+                            &mut rx,
+                        )
+                        .await?;
                     }
                 }
                 // The turn compacts to make room, a silent cut mid-turn: the
@@ -724,8 +753,15 @@ impl AcpState {
                     wire.turn.apply_at(&event, arrived);
                     if !wire.turn.holds_text() {
                         let blocks = wire.turn.release();
-                        self.send_blocks(cx, sid, &mut wire, blocks, cwd.as_deref(), &mut rx)
-                            .await?;
+                        self.send_blocks(
+                            cx,
+                            session_id,
+                            &mut wire,
+                            blocks,
+                            cwd.as_deref(),
+                            &mut rx,
+                        )
+                        .await?;
                     }
                 }
                 // The model thought past its limit, or its thinking began to
@@ -743,8 +779,15 @@ impl AcpState {
                     wire.turn.apply_at(&event, arrived);
                     if !holds {
                         let blocks = wire.turn.release();
-                        self.send_blocks(cx, sid, &mut wire, blocks, cwd.as_deref(), &mut rx)
-                            .await?;
+                        self.send_blocks(
+                            cx,
+                            session_id,
+                            &mut wire,
+                            blocks,
+                            cwd.as_deref(),
+                            &mut rx,
+                        )
+                        .await?;
                     }
                 }
                 // The reply repeated itself and was stopped: the held text
@@ -761,7 +804,7 @@ impl AcpState {
                     // The run is over: send what is left without the cancel
                     // path, which would wait for a second terminal event.
                     wire.turn.apply_at(&event, arrived);
-                    self.send_final(cx, sid, &mut wire, cwd.as_deref())?;
+                    self.send_final(cx, session_id, &mut wire, cwd.as_deref())?;
                     return Ok(stop_reason);
                 }
                 AgentEvent::Error { .. } => {
@@ -769,8 +812,8 @@ impl AcpState {
                     // it was when it streamed live; the calls still running
                     // stop.
                     wire.turn.apply_at(&event, arrived);
-                    self.send_final(cx, sid, &mut wire, cwd.as_deref())?;
-                    let stop = self.finish_terminal_event(cx, sid, &event);
+                    self.send_final(cx, session_id, &mut wire, cwd.as_deref())?;
+                    let stop = self.finish_terminal_event(cx, session_id, &event);
                     // The `TurnIdle` after the error is this turn's; left
                     // unread, it would end the next prompt before it ran.
                     await_idle(event, &mut rx).await;
@@ -816,9 +859,9 @@ impl AcpState {
     pub(crate) fn agent_gone_turn(
         &self,
         cx: &ConnectionTo<Client>,
-        sid: &SessionId,
+        session_id: &SessionId,
     ) -> Result<StopReason> {
-        self.chunk(cx, sid, agent_gone_problem())?;
+        self.chunk(cx, session_id, agent_gone_problem())?;
         Ok(StopReason::EndTurn)
     }
 
@@ -829,14 +872,15 @@ impl AcpState {
     async fn send_blocks(
         &self,
         cx: &ConnectionTo<Client>,
-        sid: &SessionId,
+        session_id: &SessionId,
         wire: &mut Wire,
         blocks: Vec<Block>,
         cwd: Option<&std::path::Path>,
         rx: &mut mpsc::Receiver<AgentEvent>,
     ) -> Result<()> {
         for update in wire.updates(blocks, cwd) {
-            self.chunk_or_cancel_turn(cx, sid, update, rx).await?;
+            self.chunk_or_cancel_turn(cx, session_id, update, rx)
+                .await?;
         }
         Ok(())
     }
@@ -846,26 +890,26 @@ impl AcpState {
     async fn send_steps(
         &self,
         cx: &ConnectionTo<Client>,
-        sid: &SessionId,
+        session_id: &SessionId,
         wire: &mut Wire,
         cwd: Option<&std::path::Path>,
         rx: &mut mpsc::Receiver<AgentEvent>,
     ) -> Result<()> {
         let steps = wire.turn.take_steps();
-        self.send_blocks(cx, sid, wire, steps, cwd, rx).await
+        self.send_blocks(cx, session_id, wire, steps, cwd, rx).await
     }
 
     /// Send everything held once the turn has ended, without the cancel path.
     fn send_final(
         &self,
         cx: &ConnectionTo<Client>,
-        sid: &SessionId,
+        session_id: &SessionId,
         wire: &mut Wire,
         cwd: Option<&std::path::Path>,
     ) -> Result<()> {
         let blocks = wire.turn.release();
         for update in wire.updates(blocks, cwd) {
-            self.chunk(cx, sid, update)?;
+            self.chunk(cx, session_id, update)?;
         }
         Ok(())
     }
@@ -877,11 +921,11 @@ impl AcpState {
     pub(super) async fn chunk_or_cancel_turn(
         &self,
         cx: &ConnectionTo<Client>,
-        sid: &SessionId,
+        session_id: &SessionId,
         update: SessionUpdate,
         rx: &mut mpsc::Receiver<AgentEvent>,
     ) -> Result<()> {
-        match self.chunk(cx, sid, update) {
+        match self.chunk(cx, session_id, update) {
             Ok(()) => Ok(()),
             Err(error) => {
                 let _ = self.cancel_and_drain_turn(rx).await;
@@ -898,13 +942,13 @@ impl AcpState {
     fn settle_stopped(
         &self,
         cx: &ConnectionTo<Client>,
-        sid: &SessionId,
+        session_id: &SessionId,
         wire: &mut Wire,
         cwd: Option<&std::path::Path>,
     ) -> Result<()> {
         let steps = wire.turn.abandon();
         for update in wire.updates(steps, cwd) {
-            self.chunk(cx, sid, update)?;
+            self.chunk(cx, session_id, update)?;
         }
         Ok(())
     }
@@ -914,13 +958,13 @@ impl AcpState {
     fn send_final_steps(
         &self,
         cx: &ConnectionTo<Client>,
-        sid: &SessionId,
+        session_id: &SessionId,
         wire: &mut Wire,
         cwd: Option<&std::path::Path>,
     ) -> Result<()> {
         let steps = wire.turn.take_steps();
         for update in wire.updates(steps, cwd) {
-            self.chunk(cx, sid, update)?;
+            self.chunk(cx, session_id, update)?;
         }
         Ok(())
     }
@@ -928,13 +972,13 @@ impl AcpState {
     pub(super) fn finish_terminal_event(
         &self,
         cx: &ConnectionTo<Client>,
-        sid: &SessionId,
+        session_id: &SessionId,
         event: &AgentEvent,
     ) -> Result<StopReason> {
         match event {
             AgentEvent::TurnIdle => Ok(StopReason::EndTurn),
             AgentEvent::Error { source, message } => {
-                Ok(match present::Problem::of_error(*source) {
+                Ok(match present::TurnProblem::of_error(*source) {
                     None => StopReason::Cancelled,
                     // No ACP "failed" stop reason: the TUI's problem block
                     // (§9.10) as visible agent text, then the turn ends with
@@ -942,7 +986,7 @@ impl AcpState {
                     Some(problem) => {
                         self.chunk(
                             cx,
-                            sid,
+                            session_id,
                             SessionUpdate::AgentMessageChunk(text_chunk(
                                 problem.text(message, true),
                             )),
@@ -984,20 +1028,24 @@ impl AcpState {
     pub(super) fn chunk(
         &self,
         cx: &ConnectionTo<Client>,
-        sid: &SessionId,
+        session_id: &SessionId,
         update: SessionUpdate,
     ) -> Result<()> {
-        let update = self.messages.stamp(sid, update);
-        cx.send_notification(SessionNotification::new(sid.clone(), update))
+        let update = self.messages.stamp(session_id, update);
+        cx.send_notification(SessionNotification::new(session_id.clone(), update))
     }
 
     pub(super) fn emit_agent_text(
         &self,
         cx: &ConnectionTo<Client>,
-        sid: &SessionId,
+        session_id: &SessionId,
         text: impl Into<String>,
     ) -> Result<()> {
-        self.chunk(cx, sid, SessionUpdate::AgentMessageChunk(text_chunk(text)))
+        self.chunk(
+            cx,
+            session_id,
+            SessionUpdate::AgentMessageChunk(text_chunk(text)),
+        )
     }
 
     pub(super) fn next_tool_call_id(&self, prefix: &str) -> String {
@@ -1012,7 +1060,7 @@ impl AcpState {
     pub(super) async fn request_permission(
         &self,
         cx: &ConnectionTo<Client>,
-        sid: &SessionId,
+        session_id: &SessionId,
         request: PermissionAsk,
     ) -> Result<ApprovalAnswer> {
         const ALLOW: &str = "allow";
@@ -1060,15 +1108,15 @@ impl AcpState {
             present::DENY_AND_SAY_WHY,
             PermissionOptionKind::RejectOnce,
         ));
-        let resp = cx
+        let response = cx
             .send_request(RequestPermissionRequest::new(
-                sid.clone(),
+                session_id.clone(),
                 tool_call,
                 options,
             ))
             .block_task()
             .await?;
-        Ok(match resp.outcome {
+        Ok(match response.outcome {
             RequestPermissionOutcome::Selected(sel) => match sel.option_id.0.as_ref() {
                 ALLOW => ApprovalAnswer::AllowOnce,
                 ALLOW_SESSION => ApprovalAnswer::AllowForSession,
@@ -1088,7 +1136,7 @@ const AGENT_GONE_CAUSE: &str = "Restart the agent from your editor.";
 /// and no commands: nothing in this process can run a turn again.
 pub(super) fn agent_gone_problem() -> SessionUpdate {
     SessionUpdate::AgentMessageChunk(text_chunk(
-        present::Problem::AgentGone.text(AGENT_GONE_CAUSE, false),
+        present::TurnProblem::AgentGone.text(AGENT_GONE_CAUSE, false),
     ))
 }
 
@@ -1267,7 +1315,7 @@ impl Wire {
                 // The TUI's problem block (§9.10): glyph and title, the
                 // cause, the way forward; no resume on a second strike.
                 Block::Incomplete { ending } => {
-                    let problem = present::Problem::incomplete(&ending);
+                    let problem = present::TurnProblem::incomplete(&ending);
                     last.push(SessionUpdate::AgentMessageChunk(text_chunk(
                         problem.text(&ending.detail(), true),
                     )));
@@ -1432,7 +1480,7 @@ pub(super) fn advertise_live_commands(
 pub(super) fn settle_answer(turn: &mut Transcript, call_id: &str, answer: ApprovalAnswer) {
     turn.answered(call_id, answer);
     if answer == ApprovalAnswer::Deny {
-        turn.settle_unfinished(call_id, Unfinished::Denied, None);
+        turn.settle_unfinished(call_id, UnfinishedStep::Denied, None);
     }
 }
 
@@ -1499,10 +1547,10 @@ pub(super) fn is_turn_event(event: &AgentEvent) -> bool {
     }
 }
 
-/// After a turn's `terminal` event, read up to its `TurnIdle`: an `Error` is
+/// After a turn's `terminal_event` event, read up to its `TurnIdle`: an `Error` is
 /// followed by the turn's `TurnIdle`, which must not reach the next prompt.
-async fn await_idle(terminal: AgentEvent, rx: &mut mpsc::Receiver<AgentEvent>) {
-    if matches!(terminal, AgentEvent::TurnIdle) {
+async fn await_idle(terminal_event: AgentEvent, rx: &mut mpsc::Receiver<AgentEvent>) {
+    if matches!(terminal_event, AgentEvent::TurnIdle) {
         return;
     }
     while let Some(event) = rx.recv().await {

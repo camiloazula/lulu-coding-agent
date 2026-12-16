@@ -3,7 +3,7 @@
 //!
 //! A frontend holds the state (the model in use, the current level, whether a
 //! rebuild is in flight) and passes what the decision reads; it gets back an
-//! [`Ask`] to carry out: open the settings section, switch to a value, or say
+//! [`SettingAsk`] to carry out: open the settings section, switch to a value, or say
 //! why nothing changes. The words of every notice are built here, so the
 //! terminal's transcript and the app's notices read the same. (`/mode` needs
 //! the permission capability's `Mode`, which the SDK does not depend on; its
@@ -11,12 +11,12 @@
 
 use config::{Config, ModelRef, Profile};
 
-use crate::effort::{effort_levels_for, effort_unavailable};
-use crate::present::{self, Setting};
+use crate::bundle::effort::{effort_levels_for, effort_unavailable};
+use crate::present::{self, SessionSetting};
 
 /// What a settings command asks for, from the words typed.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Ask<T> {
+pub enum SettingAsk<T> {
     /// Nothing was typed: open the setting's section, on the `focus` row when
     /// there is one.
     Open { focus: Option<String> },
@@ -32,7 +32,7 @@ pub enum Ask<T> {
 /// Why a change is refused, for a value that did not come from typed words
 /// (a settings row chosen).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Refusal {
+pub enum SettingRefusal {
     /// Nothing to say: there is nothing to change.
     Silent,
     /// A notice.
@@ -65,24 +65,23 @@ fn waiting(label: &str, noun: &str) -> String {
 /// (the next model request carries it, mid-turn included) and it is saved as
 /// the configured default.
 #[must_use]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub fn effort(arg: &str, state: &EffortState<'_>) -> Ask<&'static str> {
+pub fn effort(arg: &str, state: &EffortState<'_>) -> SettingAsk<&'static str> {
     let words: Vec<&str> = arg.split_whitespace().collect();
     if words.is_empty() {
-        return Ask::Open { focus: None };
+        return SettingAsk::Open { focus: None };
     }
     let Some(model) = state.model else {
-        return Ask::Notice(
+        return SettingAsk::Notice(
             "Choose a model first with /model: the effort levels are its provider's.".to_string(),
         );
     };
     // Checked before validating: while a rebuild is pending, the levels may be
     // the outgoing provider's, not the one the agent will check against.
     if let Some(label) = state.blocker {
-        return Ask::Notice(waiting(label, "effort"));
+        return SettingAsk::Notice(waiting(label, "effort"));
     }
     if let Some(reason) = effort_unavailable(state.cfg, model) {
-        return Ask::Error(reason.notice().to_string());
+        return SettingAsk::Error(reason.notice().to_string());
     }
     let levels = effort_levels_for(state.cfg, model);
     let requested = match words.as_slice() {
@@ -91,12 +90,15 @@ pub fn effort(arg: &str, state: &EffortState<'_>) -> Ask<&'static str> {
     };
     // Validate against THIS provider's levels, so `max` is rejected on
     // OpenAI rather than silently clamped.
-    let level =
-        requested.and_then(|requested| levels.iter().find(|l| l.eq_ignore_ascii_case(requested)));
+    let level = requested.and_then(|requested| {
+        levels
+            .iter()
+            .find(|known| known.eq_ignore_ascii_case(requested))
+    });
     match level {
-        Some(&level) => Ask::Set { value: level },
-        None => Ask::Error(present::unknown_setting(
-            Setting::Effort,
+        Some(&level) => SettingAsk::Set { value: level },
+        None => SettingAsk::Error(present::unknown_setting(
+            SessionSetting::Effort,
             &words.join(" "),
             Some(model.provider.as_str()),
             &levels,
@@ -107,15 +109,15 @@ pub fn effort(arg: &str, state: &EffortState<'_>) -> Ask<&'static str> {
 /// Whether `level` may be set now, for a level that came from a settings row
 /// (the tab's levels may be an earlier model's: checked against the provider
 /// in use, as `/effort <level>` does).
-pub fn check_effort(level: &str, state: &EffortState<'_>) -> Result<&'static str, Refusal> {
+pub fn check_effort(level: &str, state: &EffortState<'_>) -> Result<&'static str, SettingRefusal> {
     let Some(model) = state.model else {
-        return Err(Refusal::Silent);
+        return Err(SettingRefusal::Silent);
     };
     if let Some(label) = state.blocker {
-        return Err(Refusal::Notice(waiting(label, "effort")));
+        return Err(SettingRefusal::Notice(waiting(label, "effort")));
     }
     if let Some(reason) = effort_unavailable(state.cfg, model) {
-        return Err(Refusal::Error(reason.notice().to_string()));
+        return Err(SettingRefusal::Error(reason.notice().to_string()));
     }
     let levels = effort_levels_for(state.cfg, model);
     levels
@@ -123,8 +125,8 @@ pub fn check_effort(level: &str, state: &EffortState<'_>) -> Result<&'static str
         .find(|known| **known == level)
         .copied()
         .ok_or_else(|| {
-            Refusal::Error(present::unknown_setting(
-                Setting::Effort,
+            SettingRefusal::Error(present::unknown_setting(
+                SessionSetting::Effort,
                 level,
                 Some(model.provider.as_str()),
                 &levels,
@@ -136,7 +138,7 @@ pub fn check_effort(level: &str, state: &EffortState<'_>) -> Result<&'static str
 /// thinking is off that the level applies once it is on.
 #[must_use]
 pub fn effort_message(level: &str, provider: &str, thinking_off: bool) -> String {
-    let message = present::saved_as_default(Setting::Effort, level, Some(provider));
+    let message = present::saved_as_default(SessionSetting::Effort, level, Some(provider));
     // Stored while thinking is off, and used again when it is on.
     if thinking_off {
         present::applies_when_thinking_is_on(&message)
@@ -164,21 +166,21 @@ pub struct ThinkingState<'a> {
 /// thinking switch it says so, rather than map `on` or `off` onto an effort
 /// level.
 #[must_use]
-pub fn thinking(arg: &str, state: &ThinkingState<'_>) -> Ask<&'static str> {
+pub fn thinking(arg: &str, state: &ThinkingState<'_>) -> SettingAsk<&'static str> {
     let words: Vec<&str> = arg.split_whitespace().collect();
     if words.is_empty() {
         // Open on the Thinking group's chosen row where there is one.
-        return Ask::Open {
+        return SettingAsk::Open {
             focus: state.current.map(|state| format!("thinking:{state}")),
         };
     }
     if !state.has_model {
-        return Ask::Notice(
+        return SettingAsk::Notice(
             "Choose a model first with /model: thinking is its engine's.".to_string(),
         );
     }
     if let Some(label) = state.blocker {
-        return Ask::Notice(waiting(label, "thinking"));
+        return SettingAsk::Notice(waiting(label, "thinking"));
     }
     let requested = match words.as_slice() {
         [word] => Some(*word),
@@ -190,9 +192,9 @@ pub fn thinking(arg: &str, state: &ThinkingState<'_>) -> Ask<&'static str> {
             .find(|value| value.eq_ignore_ascii_case(requested))
     });
     match value {
-        Some(value) => Ask::Set { value },
-        None => Ask::Error(present::unknown_setting(
-            Setting::Thinking,
+        Some(value) => SettingAsk::Set { value },
+        None => SettingAsk::Error(present::unknown_setting(
+            SessionSetting::Thinking,
             &words.join(" "),
             None,
             &["on", "off"],
@@ -202,18 +204,20 @@ pub fn thinking(arg: &str, state: &ThinkingState<'_>) -> Ask<&'static str> {
 
 /// Whether thinking may be switched now, for a value that came from a
 /// settings row.
-pub fn check_thinking(state: &ThinkingState<'_>) -> Result<(), Refusal> {
+pub fn check_thinking(state: &ThinkingState<'_>) -> Result<(), SettingRefusal> {
     if !state.has_model {
-        return Err(Refusal::Silent);
+        return Err(SettingRefusal::Silent);
     }
     if let Some(label) = state.blocker {
-        return Err(Refusal::Notice(waiting(label, "thinking")));
+        return Err(SettingRefusal::Notice(waiting(label, "thinking")));
     }
     // There is a thinking switch only where the engine's profile records an
     // off switch; anywhere else this says so instead of picking an effort
     // level for `on` or `off`.
     if !state.has_switch {
-        return Err(Refusal::Error(present::THINKING_UNSUPPORTED.to_string()));
+        return Err(SettingRefusal::Error(
+            present::THINKING_UNSUPPORTED.to_string(),
+        ));
     }
     Ok(())
 }
@@ -221,7 +225,7 @@ pub fn check_thinking(state: &ThinkingState<'_>) -> Result<(), Refusal> {
 /// What a switched thinking says: saved as the default of `provider`.
 #[must_use]
 pub fn thinking_message(state: &str, provider: &str) -> String {
-    present::saved_as_default(Setting::Thinking, state, Some(provider))
+    present::saved_as_default(SessionSetting::Thinking, state, Some(provider))
 }
 
 /// `/profile`: open Settings › Profile. `/profile <profile>` switches the
@@ -229,10 +233,10 @@ pub fn thinking_message(state: &str, provider: &str) -> String {
 /// reads that profile's instruction files and skills, mid-turn included) and
 /// it is saved as the configured default.
 #[must_use]
-pub fn profile(arg: &str) -> Ask<Profile> {
+pub fn profile(arg: &str) -> SettingAsk<Profile> {
     let words: Vec<&str> = arg.split_whitespace().collect();
     if words.is_empty() {
-        return Ask::Open { focus: None };
+        return SettingAsk::Open { focus: None };
     }
     let profile = match words.as_slice() {
         [word] => Profile::parse(word),
@@ -243,14 +247,14 @@ pub fn profile(arg: &str) -> Ask<Profile> {
             .iter()
             .map(|profile| profile.as_str())
             .collect();
-        return Ask::Error(present::unknown_setting(
-            Setting::Profile,
+        return SettingAsk::Error(present::unknown_setting(
+            SessionSetting::Profile,
             &words.join(" "),
             None,
             &names,
         ));
     };
-    Ask::Set { value }
+    SettingAsk::Set { value }
 }
 
 /// Said while a rebuild is in flight, for a profile that was asked for.
@@ -263,7 +267,7 @@ pub fn profile_waiting(label: &str) -> String {
 /// the profile reads.
 #[must_use]
 pub fn profile_message(profile: Profile) -> String {
-    let message = present::saved_as_default(Setting::Profile, profile.as_str(), None);
+    let message = present::saved_as_default(SessionSetting::Profile, profile.as_str(), None);
     format!("{message}; {}", present::profile_reads(profile))
 }
 

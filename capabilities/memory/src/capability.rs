@@ -80,6 +80,15 @@ impl MemoryCapability {
         Self::with_file_backend(storage.sessions())
     }
 
+    /// The capability with Lulu's defaults, transcripts in
+    /// `~/.lulu/sessions`, shared: the frontends keep it to reach the same
+    /// handle the bundle exposes. [`crate::register`] gives it as a
+    /// `dyn Capability`.
+    #[must_use]
+    pub fn shared_in_lulu_home() -> Arc<Self> {
+        Arc::new(Self::in_storage(&config::StorageDirs::lulu_home()))
+    }
+
     fn placed(kind: BackendKind, placement: Placement) -> Self {
         Self {
             inner: Arc::new(MemoryInner {
@@ -93,7 +102,7 @@ impl MemoryCapability {
     /// The session-memory handle frontends list, load, and delete through.
     /// It stays valid across backend switches and bundle rebuilds.
     #[must_use]
-    pub fn handle(&self) -> Arc<dyn SessionMemory> {
+    pub fn session_memory(&self) -> Arc<dyn SessionMemory> {
         self.inner.handle.clone()
     }
 
@@ -182,11 +191,13 @@ impl Capability for MemoryCapability {
     }
 
     fn provide(&self, out: &mut Provided) {
-        out.provide::<dyn SessionMemory>(self.handle());
+        out.provide::<dyn SessionMemory>(self.session_memory());
     }
 
     fn tools(&self) -> Vec<Tool<CapabilityContext>> {
-        vec![crate::lookup::history_lookup_tool(self.inner.clone())]
+        vec![crate::tools::history_lookup::history_lookup_tool(
+            self.inner.clone(),
+        )]
     }
 
     fn hooks(&self) -> Hooks<'_> {

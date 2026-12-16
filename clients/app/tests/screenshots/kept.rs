@@ -33,19 +33,19 @@ pub(crate) fn launch(
     let mut out = None;
     let handle = cx
         .open_window(size(px(1440.), px(900.)), |window, cx| {
-            let ws = session(window, cx, folder, None, None);
+            let session_view = session(window, cx, folder, None, None);
             let shell = cx.new(|cx| {
                 let mut shell = Shell::new(env, state, window, cx);
                 shell.set_poster(Box::new(Recorder::default()));
-                shell.adopt(ws.clone(), folder.to_path_buf(), window, cx);
+                shell.adopt(session_view.clone(), folder.to_path_buf(), window, cx);
                 shell
             });
-            out = Some((shell.clone(), ws));
+            out = Some((shell.clone(), session_view));
             cx.new(|cx| Root::new(shell, window, cx))
         })
         .unwrap();
-    let (shell, ws) = out.unwrap();
-    (handle, shell, ws)
+    let (shell, session_view) = out.unwrap();
+    (handle, shell, session_view)
 }
 
 fn wait_until(cx: &mut HeadlessAppContext, what: &str, mut done: impl FnMut() -> bool) {
@@ -83,7 +83,7 @@ pub(crate) fn what_was_left_comes_back(context: impl Fn() -> HeadlessAppContext)
         ));
         let fleet = lulu_app::fleet::Fleet::new(
             Arc::clone(&memory),
-            capability_mcp::register(),
+            capability_mcp::McpCapability::shared(),
             Arc::clone(&saver),
             agent::StorageDirs::at(home.path()),
             &folder,
@@ -91,20 +91,20 @@ pub(crate) fn what_was_left_comes_back(context: impl Fn() -> HeadlessAppContext)
         let env = Env {
             fleet,
             bridge,
-            memory: memory.handle(),
+            memory: memory.session_memory(),
             saver,
             state_path: Some(state_path.clone()),
         };
         let first = WindowState::load(&state_path);
         assert_eq!(first, WindowState::default(), "nothing kept yet");
-        let (handle, shell, ws) = launch(&mut cx, Some(env), first, &folder);
+        let (handle, shell, session_view) = launch(&mut cx, Some(env), first, &folder);
         cx.update(|cx| {
-            assert!(!ws.read(cx).pane_open(), "the pane starts closed");
+            assert!(!session_view.read(cx).pane_open(), "the pane starts closed");
         });
         cx.update_window(handle.into(), |_, window, cx| {
-            ws.update(cx, |ws, cx| {
-                ws.set_pane_width(600., cx);
-                ws.open_pane(Tab::Changes, window, cx);
+            session_view.update(cx, |session_view, cx| {
+                session_view.set_pane_width(600., cx);
+                session_view.open_pane(Tab::Changes, window, cx);
             });
         })
         .unwrap();
@@ -136,12 +136,19 @@ pub(crate) fn what_was_left_comes_back(context: impl Fn() -> HeadlessAppContext)
     // its width.
     let mut cx = context();
     let kept = WindowState::load(&state_path);
-    let (handle, shell, ws) = launch(&mut cx, None, kept, &folder);
+    let (handle, shell, session_view) = launch(&mut cx, None, kept, &folder);
     cx.update(|cx| {
-        let ws = ws.read(cx);
-        assert!(ws.pane_open(), "the pane was open");
-        assert_eq!(ws.pane_tab(), Tab::Changes, "on the tab it was on");
-        assert!((ws.pane_width() - 600.).abs() < 0.5, "at the width it had");
+        let session_view = session_view.read(cx);
+        assert!(session_view.pane_open(), "the pane was open");
+        assert_eq!(
+            session_view.pane_tab(),
+            Tab::Changes,
+            "on the tab it was on"
+        );
+        assert!(
+            (session_view.pane_width() - 600.).abs() < 0.5,
+            "at the width it had"
+        );
     });
     cx.update(|cx| {
         let width = shell.read(cx).dock().width();
@@ -183,11 +190,11 @@ pub(crate) fn a_closed_pane_stays_closed(context: impl Fn() -> HeadlessAppContex
             sidebar_width: Some(kept),
             ..WindowState::default()
         };
-        let (_, shell, ws) = launch(&mut cx, None, state, &folder);
+        let (_, shell, session_view) = launch(&mut cx, None, state, &folder);
         cx.update(|cx| {
-            let ws = ws.read(cx);
-            assert!(!ws.pane_open());
-            assert_eq!(ws.pane_tab(), Tab::Changes);
+            let session_view = session_view.read(cx);
+            assert!(!session_view.pane_open());
+            assert_eq!(session_view.pane_tab(), Tab::Changes);
             let width = shell.read(cx).dock().width();
             assert!((width - drawn).abs() < 0.5, "{kept} comes back as {width}");
         });

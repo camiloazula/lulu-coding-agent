@@ -5,13 +5,17 @@ use super::*;
 mod by_time;
 
 /// [`super::entries`] of a workspace whose folders have not been read.
-fn entries(saved: &[SessionRow], open: &[Open], front: Option<usize>) -> Vec<Entry> {
+fn entries(
+    saved: &[SessionRow],
+    open: &[LiveSession],
+    front: Option<usize>,
+) -> Vec<DirectoryEntry> {
     super::entries(Path::new("/w"), &GitMap::new(), saved, open, front)
 }
 
 /// Where a folder stands with git, as the shell's read leaves it.
-fn status(branch: &str, changed: usize, ahead: usize) -> Status {
-    Status {
+fn status(branch: &str, changed: usize, ahead: usize) -> WorktreeStatus {
+    WorktreeStatus {
         branch: Some(branch.to_string()),
         changed,
         ahead,
@@ -39,8 +43,8 @@ fn saved_row(id: &str, title: &str, when: &str) -> SessionRow {
     row(id, title, when, "2026-10-20T10:00:00Z")
 }
 
-fn open(slot: usize, id: Option<&str>, title: &str, state: State) -> Open {
-    Open {
+fn open(slot: usize, id: Option<&str>, title: &str, state: SessionActivity) -> LiveSession {
+    LiveSession {
         slot,
         id: id.map(str::to_string),
         title: title.to_string(),
@@ -50,7 +54,7 @@ fn open(slot: usize, id: Option<&str>, title: &str, state: State) -> Open {
     }
 }
 
-fn titles(rows: &[Entry]) -> Vec<&str> {
+fn titles(rows: &[DirectoryEntry]) -> Vec<&str> {
     rows.iter().map(|row| row.title.as_str()).collect()
 }
 
@@ -80,7 +84,7 @@ fn a_session_in_a_worktree_names_its_whole_branch_after_the_state_or_the_time() 
 
     // Open and running: the state, then the branch of the agent's folder,
     // fresher than the row's, which is the one kept.
-    let mut running = open(0, Some("a"), "chips", State::Running);
+    let mut running = open(0, Some("a"), "chips", SessionActivity::Running);
     running.tree = Some(tree(Some("lulu/renamed")));
     let rows = entries(&[in_tree], &[running], None);
     assert_eq!(rows[0].meta, "running · lulu/renamed");
@@ -93,7 +97,7 @@ fn a_session_in_a_worktree_names_its_whole_branch_after_the_state_or_the_time() 
     );
 
     // Not saved yet: as new as it is.
-    let mut fresh = open(0, None, "New session", State::Idle);
+    let mut fresh = open(0, None, "New session", SessionActivity::Idle);
     fresh.tree = Some(tree(Some("lulu/ab12cd34")));
     assert_eq!(
         entries(&[], &[fresh], Some(0))[0].meta,
@@ -136,7 +140,7 @@ fn the_tooltip_adds_the_branch_and_the_counts_of_the_folder_the_session_works_in
     // The singular, the state in the place of the time, and dirty winning
     // over ahead.
     git.insert(workspace.to_path_buf(), status("main", 1, 4));
-    let running = open(0, Some("b"), "plain", State::Running);
+    let running = open(0, Some("b"), "plain", SessionActivity::Running);
     let rows = super::entries(
         workspace,
         &git,
@@ -146,7 +150,7 @@ fn the_tooltip_adds_the_branch_and_the_counts_of_the_folder_the_session_works_in
     );
     assert_eq!(rows[0].meta, "running · main · 1 file changed");
     git.insert(workspace.to_path_buf(), status("main", 0, 1));
-    let unsaved = [open(0, None, "New", State::Idle)];
+    let unsaved = [open(0, None, "New", SessionActivity::Idle)];
     assert_eq!(
         super::entries(workspace, &git, &[], &unsaved, None)[0].meta,
         "now · main · 1 commit ahead"
@@ -173,7 +177,7 @@ fn needs_you_and_by_time_rows_carry_the_git_state() {
         workspace,
         &git,
         &[saved_row("a", "chips", "2h ago")],
-        &[open(0, Some("a"), "chips", State::Done)],
+        &[open(0, Some("a"), "chips", SessionActivity::Done)],
         None,
     );
     let groups = [(0, "lulu", rows.as_slice())];
@@ -193,7 +197,7 @@ fn needs_you_and_by_time_rows_carry_the_git_state() {
 fn needs_you_names_the_workspace_apart_from_the_meta_and_keeps_the_worktree() {
     let mut row = saved_row("a", "chips", "2h ago");
     row.tree = Some(tree(Some("lulu/chips")));
-    let mut done = open(0, Some("a"), "chips", State::Done);
+    let mut done = open(0, Some("a"), "chips", SessionActivity::Done);
     done.tree = Some(tree(Some("lulu/chips")));
     let rows = entries(&[row], &[done], None);
     assert_eq!(rows[0].workspace, None);
@@ -203,7 +207,7 @@ fn needs_you_names_the_workspace_apart_from_the_meta_and_keeps_the_worktree() {
     assert!(needs[0].1.tree.is_some());
     let plain = entries(
         &[saved_row("b", "plain", "1h ago")],
-        &[open(0, Some("b"), "plain", State::Done)],
+        &[open(0, Some("b"), "plain", SessionActivity::Done)],
         None,
     );
     let needs = needs_you([(0, "lulu", plain.as_slice())]);
@@ -219,7 +223,7 @@ fn a_saved_session_shows_when_it_was_used_until_it_is_open_and_doing_something()
     ];
     let rows = entries(
         &saved,
-        &[open(0, Some("b"), "second", State::Running)],
+        &[open(0, Some("b"), "second", SessionActivity::Running)],
         Some(0),
     );
     let first = rows.iter().find(|row| row.title == "first").unwrap();
@@ -241,8 +245,8 @@ fn an_open_session_not_saved_yet_is_as_new_as_it_is_under_its_first_message() {
     let rows = entries(
         &saved,
         &[
-            open(0, None, "New session", State::Idle),
-            open(1, None, "fix the bridge", State::Running),
+            open(0, None, "New session", SessionActivity::Idle),
+            open(1, None, "fix the bridge", SessionActivity::Running),
         ],
         Some(0),
     );
@@ -260,12 +264,12 @@ fn a_session_saved_by_its_first_turn_is_one_row_not_two() {
     let saved = [saved_row("a", "say hello", "just now")];
     let rows = entries(
         &saved,
-        &[open(0, Some("a"), "say hello", State::Done)],
+        &[open(0, Some("a"), "say hello", SessionActivity::Done)],
         Some(0),
     );
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].meta, "done");
-    assert_eq!(rows[0].state, State::Done);
+    assert_eq!(rows[0].state, SessionActivity::Done);
 }
 
 #[test]
@@ -281,7 +285,7 @@ fn sessions_are_one_list_by_last_activity_open_or_saved() {
         "saved sessions, newest first, whatever order they come in"
     );
     // Clicked open and not written in: it keeps its place, in front or not.
-    let opened = [open(0, Some("a"), "oldest", State::Idle)];
+    let opened = [open(0, Some("a"), "oldest", SessionActivity::Idle)];
     assert_eq!(
         titles(&entries(&saved, &opened, Some(0))),
         ["newest", "middle", "oldest"],
@@ -295,14 +299,14 @@ fn a_turn_started_or_a_question_asked_puts_a_session_on_top_of_its_workspace() {
         row("a", "oldest", "3h ago", "2026-10-20T08:00:00Z"),
         row("b", "newest", "1h ago", "2026-10-20T10:00:00Z"),
     ];
-    let mut running = open(0, Some("a"), "oldest", State::Running);
+    let mut running = open(0, Some("a"), "oldest", SessionActivity::Running);
     running.active = Some(at("2026-10-20T10:30:00Z"));
     let rows = entries(&saved, &[running], Some(1));
     assert_eq!(titles(&rows), ["oldest", "newest"]);
     assert_eq!(rows[0].at, at("2026-10-20T10:30:00Z"));
     // An event older than the save does not pull the row down: the
     // newer of the two counts.
-    let mut earlier = open(0, Some("b"), "newest", State::Idle);
+    let mut earlier = open(0, Some("b"), "newest", SessionActivity::Idle);
     earlier.active = Some(at("2026-10-20T07:00:00Z"));
     let rows = entries(&saved, &[earlier], None);
     assert_eq!(titles(&rows), ["newest", "oldest"]);
@@ -321,7 +325,7 @@ fn a_tie_keeps_the_order_the_memory_capability_lists_them_in() {
     );
 }
 
-fn many(count: usize) -> Vec<Entry> {
+fn many(count: usize) -> Vec<DirectoryEntry> {
     let saved: Vec<SessionRow> = (0..count)
         .map(|n| {
             row(
@@ -363,12 +367,12 @@ fn six_sessions_or_fewer_have_no_fold() {
     assert!(listing(many(SHOWN + 1), false).can_fold());
 }
 
-fn group_entries(states: &[(&str, State, &str)]) -> Vec<Entry> {
+fn group_entries(states: &[(&str, SessionActivity, &str)]) -> Vec<DirectoryEntry> {
     let saved: Vec<SessionRow> = states
         .iter()
         .map(|(title, _, saved)| row(title, title, "1h ago", saved))
         .collect();
-    let opens: Vec<Open> = states
+    let opens: Vec<LiveSession> = states
         .iter()
         .enumerate()
         .map(|(slot, (title, state, _))| open(slot, Some(title), title, *state))
@@ -379,13 +383,13 @@ fn group_entries(states: &[(&str, State, &str)]) -> Vec<Entry> {
 #[test]
 fn needs_you_mirrors_what_waits_across_workspaces_newest_first() {
     let lulu = group_entries(&[
-        ("running", State::Running, "2026-10-20T12:00:00Z"),
-        ("done", State::Done, "2026-10-20T09:00:00Z"),
-        ("idle", State::Idle, "2026-10-20T11:00:00Z"),
+        ("running", SessionActivity::Running, "2026-10-20T12:00:00Z"),
+        ("done", SessionActivity::Done, "2026-10-20T09:00:00Z"),
+        ("idle", SessionActivity::Idle, "2026-10-20T11:00:00Z"),
     ]);
     let coco = group_entries(&[
-        ("waiting", State::Waiting, "2026-10-20T10:00:00Z"),
-        ("stopped", State::Stopped, "2026-10-20T08:00:00Z"),
+        ("waiting", SessionActivity::Waiting, "2026-10-20T10:00:00Z"),
+        ("stopped", SessionActivity::Stopped, "2026-10-20T08:00:00Z"),
     ]);
     let mirror = needs_you([
         (0, "lulu-coding-agent", lulu.as_slice()),
@@ -425,7 +429,7 @@ fn a_mirror_is_never_the_row_in_front() {
     let saved = [saved_row("a", "waits", "1h ago")];
     let rows = entries(
         &saved,
-        &[open(0, Some("a"), "waits", State::Waiting)],
+        &[open(0, Some("a"), "waits", SessionActivity::Waiting)],
         Some(0),
     );
     assert!(
@@ -438,24 +442,24 @@ fn a_mirror_is_never_the_row_in_front() {
 
 #[test]
 fn needs_you_lists_a_session_the_fold_hides_and_is_empty_with_nothing_waiting() {
-    let mut states: Vec<(String, State, String)> = (0..8)
+    let mut states: Vec<(String, SessionActivity, String)> = (0..8)
         .map(|n| {
             (
                 format!("s-{n}"),
-                State::Idle,
+                SessionActivity::Idle,
                 format!("2026-10-20T{:02}:00:00Z", 20 - n),
             )
         })
         .collect();
-    let rows = |states: &[(String, State, String)]| {
-        let borrowed: Vec<(&str, State, &str)> = states
+    let rows = |states: &[(String, SessionActivity, String)]| {
+        let borrowed: Vec<(&str, SessionActivity, &str)> = states
             .iter()
             .map(|(title, state, saved)| (title.as_str(), *state, saved.as_str()))
             .collect();
         group_entries(&borrowed)
     };
     assert!(needs_you([(0, "lulu", rows(&states).as_slice())]).is_empty());
-    states[7].1 = State::Waiting;
+    states[7].1 = SessionActivity::Waiting;
     let all = rows(&states);
     assert!(listing(all.clone(), false).hides("s-7"));
     let mirror = needs_you([(0, "lulu", all.as_slice())]);
@@ -466,10 +470,10 @@ fn needs_you_lists_a_session_the_fold_hides_and_is_empty_with_nothing_waiting() 
 #[test]
 fn the_badge_counts_the_sessions_waiting_on_you_and_nothing_else() {
     let sessions = [
-        open(0, Some("a"), "a", State::Waiting),
-        open(1, Some("b"), "b", State::Running),
-        open(2, Some("c"), "c", State::Waiting),
-        open(3, Some("d"), "d", State::Stopped),
+        open(0, Some("a"), "a", SessionActivity::Waiting),
+        open(1, Some("b"), "b", SessionActivity::Running),
+        open(2, Some("c"), "c", SessionActivity::Waiting),
+        open(3, Some("d"), "d", SessionActivity::Stopped),
     ];
     assert_eq!(waiting(&sessions), 2);
     assert_eq!(waiting(&[]), 0);
@@ -567,11 +571,11 @@ fn a_tie_in_the_archived_view_keeps_the_order_of_the_workspaces() {
 #[test]
 fn archive_all_done_takes_the_saved_sessions_that_are_not_in_use() {
     let rows = group_entries(&[
-        ("running", State::Running, "2026-10-20T12:00:00Z"),
-        ("waiting", State::Waiting, "2026-10-20T11:00:00Z"),
-        ("done", State::Done, "2026-10-20T10:00:00Z"),
-        ("stopped", State::Stopped, "2026-10-20T09:00:00Z"),
-        ("idle", State::Idle, "2026-10-20T08:00:00Z"),
+        ("running", SessionActivity::Running, "2026-10-20T12:00:00Z"),
+        ("waiting", SessionActivity::Waiting, "2026-10-20T11:00:00Z"),
+        ("done", SessionActivity::Done, "2026-10-20T10:00:00Z"),
+        ("stopped", SessionActivity::Stopped, "2026-10-20T09:00:00Z"),
+        ("idle", SessionActivity::Idle, "2026-10-20T08:00:00Z"),
     ]);
     let titles: Vec<_> = archivable(&rows)
         .into_iter()
@@ -579,7 +583,11 @@ fn archive_all_done_takes_the_saved_sessions_that_are_not_in_use() {
         .collect();
     assert_eq!(titles, ["done", "stopped", "idle"]);
     // A session with nothing said yet has nothing on disk to put away.
-    let unsaved = entries(&[], &[open(0, None, "New session", State::Idle)], Some(0));
+    let unsaved = entries(
+        &[],
+        &[open(0, None, "New session", SessionActivity::Idle)],
+        Some(0),
+    );
     assert!(archivable(&unsaved).is_empty());
 }
 
@@ -628,17 +636,22 @@ fn of_two_reads_of_a_list_the_older_landing_last_is_dropped() {
 #[test]
 fn a_turn_that_runs_or_waits_is_in_use_and_nothing_else_is() {
     for (state, busy) in [
-        (State::Idle, false),
-        (State::Running, true),
-        (State::Waiting, true),
-        (State::Stopped, false),
-        (State::Done, false),
+        (SessionActivity::Idle, false),
+        (SessionActivity::Running, true),
+        (SessionActivity::Waiting, true),
+        (SessionActivity::Stopped, false),
+        (SessionActivity::Done, false),
     ] {
         assert_eq!(state.busy(), busy, "{state:?}");
     }
-    assert_eq!(View::default(), View::Workspaces);
+    assert_eq!(SidebarList::default(), SidebarList::Workspaces);
     assert_eq!(
-        [View::Workspaces, View::Time, View::Archived].map(View::words),
+        [
+            SidebarList::Workspaces,
+            SidebarList::Time,
+            SidebarList::Archived
+        ]
+        .map(SidebarList::words),
         ["By project", "By time", "Archived"]
     );
 }
@@ -656,7 +669,10 @@ fn a_group_is_named_by_its_folder_and_found_by_the_folder_it_resolves_to() {
     std::fs::create_dir(&folder).unwrap();
     let source = here.path().join("lib");
     std::fs::create_dir(&source).unwrap();
-    let groups = [Group::new(folder.clone(), &agent::Config::default())];
+    let groups = [WorkspaceGroup::new(
+        folder.clone(),
+        &agent::Config::default(),
+    )];
     assert_eq!(groups[0].name, "lulu-coding-agent");
     let named = agent::Config {
         projects: vec![agent::config::ProjectConfig {
@@ -667,7 +683,7 @@ fn a_group_is_named_by_its_folder_and_found_by_the_folder_it_resolves_to() {
         ..agent::Config::default()
     };
     assert_eq!(
-        Group::new(folder.clone(), &named).name,
+        WorkspaceGroup::new(folder.clone(), &named).name,
         "lulu",
         "a project's primary is named by the project"
     );
@@ -703,9 +719,9 @@ fn a_pinned_session_moves_to_pinned_in_pin_order() {
         pinned_row("old", "2026-10-01T10:00:00Z", Some(1)),
     ];
     let coco_rows = [pinned_row("mid", "2026-10-20T09:00:00Z", Some(2))];
-    let open = [Open {
+    let open = [LiveSession {
         slot: 0,
-        ..open(0, Some("new"), "new", State::Waiting)
+        ..open(0, Some("new"), "new", SessionActivity::Waiting)
     }];
     let lulu = super::entries(
         Path::new("/w/lulu"),
@@ -729,7 +745,11 @@ fn a_pinned_session_moves_to_pinned_in_pin_order() {
     assert_eq!(ids, [(0, "old"), (1, "mid"), (0, "new")]);
     assert!(moved[2].1.current, "the session in front is marked here");
     assert_eq!(moved[1].1.workspace.as_deref(), Some("coco"));
-    assert_eq!(moved[2].1.state, State::Waiting, "the row keeps its state");
+    assert_eq!(
+        moved[2].1.state,
+        SessionActivity::Waiting,
+        "the row keeps its state"
+    );
 
     let list = listing(lulu.clone(), false);
     assert_eq!(titles(&list.entries), ["plain"], "the pins left the list");

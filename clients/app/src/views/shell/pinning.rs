@@ -13,7 +13,7 @@ use std::sync::Arc;
 use gpui_kit::Context;
 
 use super::{Env, Shell};
-use crate::directory::Group;
+use crate::directory::WorkspaceGroup;
 
 /// The place a pin made in the window takes until the lists are read again:
 /// after every pin there is, as the memory capability puts it.
@@ -21,7 +21,7 @@ const NEWEST_PIN: u64 = u64::MAX;
 
 /// Mark the saved session `id` pinned (`pinned`) in `groups`, or take its pin
 /// off, before the memory capability has made it: the row moves at once.
-pub(super) fn mark(groups: &mut [Group], id: &str, pinned: bool) {
+pub(super) fn mark(groups: &mut [WorkspaceGroup], id: &str, pinned: bool) {
     for row in groups
         .iter_mut()
         .flat_map(|group| group.saved.iter_mut())
@@ -38,7 +38,7 @@ pub(super) fn mark(groups: &mut [Group], id: &str, pinned: bool) {
 
 /// Whether the saved session `id` is pinned, as `groups` were last read;
 /// `None` for a session they do not list (not saved yet).
-pub(super) fn pin_state(groups: &[Group], id: &str) -> Option<bool> {
+pub(super) fn pin_state(groups: &[WorkspaceGroup], id: &str) -> Option<bool> {
     groups
         .iter()
         .flat_map(|group| &group.saved)

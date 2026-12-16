@@ -48,7 +48,6 @@ impl Catalog {
     /// The skills among `commands` (the ones that are not builtins, and not
     /// the terminal's alone) and the tools `defs` describe, by name.
     #[must_use]
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn new(commands: Vec<SlashCommandSpec>, defs: Vec<ToolDef>) -> Self {
         let skills = commands
             .into_iter()
@@ -68,14 +67,13 @@ impl Catalog {
                 description: def.description,
             })
             .collect();
-        tools.sort_by(|a, b| a.name.cmp(&b.name));
+        tools.sort_by(|first, second| first.name.cmp(&second.name));
         Self { skills, tools }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
 
     #[test]
@@ -95,7 +93,7 @@ mod tests {
             catalog
                 .skills
                 .iter()
-                .map(|s| s.name.as_str())
+                .map(|skill| skill.name.as_str())
                 .collect::<Vec<_>>(),
             ["release-model"]
         );
@@ -103,7 +101,7 @@ mod tests {
             catalog
                 .tools
                 .iter()
-                .map(|t| (t.name.as_str(), t.label.as_str()))
+                .map(|tool| (tool.name.as_str(), tool.label.as_str()))
                 .collect::<Vec<_>>(),
             [("read", "Read"), ("search_files", "Search files")]
         );

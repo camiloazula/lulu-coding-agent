@@ -340,7 +340,6 @@ impl SessionStore {
 
     /// The pinned sessions, in pin order (a tie by id), however long ago each
     /// was saved: from the index, else by replaying the logs.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub async fn pinned(&self) -> Vec<SessionMeta> {
         let store = self.clone();
         tokio::task::spawn_blocking(move || {
@@ -354,7 +353,9 @@ impl SessionStore {
                     .filter(|meta| meta.pinned.is_some())
                     .collect(),
             };
-            out.sort_by(|a, b| (a.pinned, &a.id).cmp(&(b.pinned, &b.id)));
+            out.sort_by(|first, second| {
+                (first.pinned, &first.id).cmp(&(second.pinned, &second.id))
+            });
             out
         })
         .await
@@ -556,7 +557,7 @@ fn write_conversation(
         // Not even the first message matches what the log holds: the whole
         // conversation; else what follows the messages both share.
         let from = (common > 0 || tip.digests.is_empty()).then_some(common);
-        text.push_str(&log::conversation_line(&log::Conversation {
+        text.push_str(&log::conversation_line(&log::ConversationWrite {
             at: &at,
             model,
             cwd,
@@ -634,7 +635,7 @@ fn compact_log(
             .line()?,
         );
     }
-    out.push_str(&log::conversation_line(&log::Conversation {
+    out.push_str(&log::conversation_line(&log::ConversationWrite {
         at,
         model,
         cwd,
@@ -695,12 +696,11 @@ fn log_path(session_id: &str) -> Result<PathBuf, SessionError> {
     log_path_in(Path::new("sessions"), session_id)
 }
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn is_valid_session_id(session_id: &str) -> bool {
     !session_id.is_empty()
         && session_id
             .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_')
 }
 
 async fn prepare_session_dir(dir: &Path) -> Result<(), SessionError> {
@@ -714,7 +714,6 @@ async fn prepare_session_dir(dir: &Path) -> Result<(), SessionError> {
 /// The list without the index: every log replayed (a modified time says
 /// nothing sure about a log's last save, and this path is rare), in the
 /// index's order ([`summary::list_order`]).
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn list_replaying(dir: &Path, limit: usize) -> Vec<SessionMeta> {
     if limit == 0 {
         return Vec::new();
@@ -730,9 +729,14 @@ fn list_replaying(dir: &Path, limit: usize) -> Vec<SessionMeta> {
         let saved = summary::saved_ns(summary.saved_at.as_deref());
         out.push((saved, file.id, meta));
     }
-    out.sort_by(|(a, a_file, a_meta), (b, b_file, b_meta)| {
-        summary::list_order((*a, &a_meta.id, a_file), (*b, &b_meta.id, b_file))
-    });
+    out.sort_by(
+        |(first_saved, first_file, first_meta), (second_saved, second_file, second_meta)| {
+            summary::list_order(
+                (*first_saved, &first_meta.id, first_file),
+                (*second_saved, &second_meta.id, second_file),
+            )
+        },
+    );
     out.into_iter()
         .take(limit)
         .map(|(_, _, meta)| meta)
@@ -754,15 +758,14 @@ async fn load_session_in(dir: &Path, session_id: &str) -> Result<Vec<Message>, S
     Ok(messages)
 }
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn decode_session_messages(session_id: &str, values: Vec<serde_json::Value>) -> Vec<Message> {
     let total = values.len();
     let messages: Vec<Message> = values
         .into_iter()
-        .filter_map(|v| match serde_json::from_value(v) {
-            Ok(m) => Some(m),
-            Err(e) => {
-                tracing::warn!(session.id = %session_id, error = %e, "skipping unreadable message in session log");
+        .filter_map(|value| match serde_json::from_value(value) {
+            Ok(message) => Some(message),
+            Err(error) => {
+                tracing::warn!(session.id = %session_id, error = %error, "skipping unreadable message in session log");
                 None
             }
         })

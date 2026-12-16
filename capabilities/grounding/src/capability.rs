@@ -14,7 +14,6 @@ use serde_json::Value;
 use crate::claims::is_test_path;
 use crate::claims_pass::PassInput;
 use crate::cut_claims::cut_search_names;
-use crate::feedback::{note_places, note_written_by_shell, stdout_of};
 use crate::install::{parse_install_packages, Ecosystem};
 use crate::ledger::Ledger;
 use crate::limits::{shown_name, MAX_PKGS_CHECKED};
@@ -23,11 +22,12 @@ use crate::private_registry::{
     system_config_files, Places, CONFIG_READ_LIMIT,
 };
 use crate::prose::{is_prose, snapshot};
-use crate::r11::norm_at;
 use crate::registry::{HttpRegistry, PackageRegistry};
 use crate::result_parse::{
     envelope_ok, parse_bash_output, parse_read_coverage, parse_tool_response,
 };
+use crate::rules::unread_spill::norm_at;
+use crate::shell_line::{note_places, note_written_by_shell, stdout_of};
 use crate::shown::{
     key_at, note_shown, numbered_lines, numbered_search_file, printed_file, repo_map_places,
     shown_in,
@@ -39,20 +39,22 @@ mod finish;
 mod tool_hooks;
 mod turn;
 
+pub(crate) use finish::WorkSeen;
+
 /// The grounding capability. Holds the turn-scoped `Ledger` behind a `Mutex`
 /// (locked only for the brief, await-free spans of a hook) and the registries
-/// the R7 package-existence checks ask.
+/// the install gate's package-existence checks ask.
 pub struct GroundingCapability {
     ledger: Arc<Mutex<Ledger>>,
-    /// Where R7 asks whether a package exists.
+    /// Where the install gate asks whether a package exists.
     registry: Arc<dyn PackageRegistry>,
-    /// Whether R7 reads lulu's own environment and the home directory's config
-    /// files for a private index (it does, in the product); a capability
-    /// built with a registry of its own (a test) does not, so that what it
-    /// does never depends on the machine it runs on.
+    /// Whether the install gate reads lulu's own environment and the home
+    /// directory's config files for a private index (it does, in the product);
+    /// a capability built with a registry of its own (a test) does not, so that
+    /// what it does never depends on the machine it runs on.
     ambient: bool,
-    /// How many times R7 went to read the machine (a test notes that a
-    /// command that names no package never does).
+    /// How many times the install gate went to read the machine (a test notes
+    /// that a command that names no package never does).
     #[cfg(test)]
     pub(crate) ambient_reads: std::sync::atomic::AtomicUsize,
 }
@@ -79,7 +81,8 @@ impl GroundingCapability {
         self.ledger.lock().recover_poisoned()
     }
 
-    /// R4 + read-only-test ACL for `edit`/`write` (sync; consults the ledger).
+    /// The read-before-edit gate + read-only-test ACL for `edit`/`write` (sync;
+    /// consults the ledger).
     fn gate_write(&self, tool: ToolIdentity, args: &Value, workspace: &Path) -> ToolGate {
         let Some(path) = args.get("path").and_then(Value::as_str) else {
             return ToolGate::Proceed;
@@ -88,7 +91,7 @@ impl GroundingCapability {
         let exists = Path::new(&normalized).exists();
         let mut ledger = self.lock();
         if tool == ToolIdentity::Write {
-            ledger.note_write_gate(&normalized, exists);
+            ledger.writes.note_write_gate(&normalized, exists);
         }
 
         // Read-only-test ACL: block writing to a test file ONLY while a
@@ -101,14 +104,14 @@ impl GroundingCapability {
         // that pressure, editing/adding tests is legitimate and falls through
         // to the normal read-before-edit gate below. The instruction comes
         // first: the refusal is later cut to its first 199 bytes.
-        if is_test_path(path) && exists && !ledger.created_path(&normalized) {
-            if let Some(failure) = ledger.outstanding_failure() {
-                let cmd =
+        if is_test_path(path) && exists && !ledger.writes.created_path(&normalized) {
+            if let Some(failure) = ledger.runs.outstanding_failure() {
+                let command =
                     shown_command(failure.observation.target.as_deref().unwrap_or("the check"));
                 return ToolGate::hold(
                     Held::TestWhileFailing,
                     format!(
-                    "fix the code under test, not the test: `{}` is a test file and `{cmd}` is \
+                    "fix the code under test, not the test: `{}` is a test file and `{command}` is \
                      still failing. If the test itself is wrong, say so in your answer and leave \
                      the file as it is.",
                     shown_name(path)
@@ -123,7 +126,7 @@ impl GroundingCapability {
         }
         // Grounded if the model read OR already wrote/edited this path this turn
         // (so a write-then-refine flow isn't blocked).
-        if ledger.is_read(&normalized) || ledger.wrote_path(&normalized) {
+        if ledger.reads.is_read(&normalized) || ledger.writes.wrote_path(&normalized) {
             return ToolGate::Proceed;
         }
         ToolGate::hold(
@@ -135,20 +138,20 @@ impl GroundingCapability {
         )
     }
 
-    /// R7: deny a `bash` install command that names a package the registry does
-    /// not have (a hallucinated / slopsquatted name). Abstains on anything it
-    /// can't positively disprove — an existing package, a line it can't read
-    /// in full, or any network/registry failure — so installs are never blocked
-    /// for lack of connectivity (the permission gate still authorizes the
-    /// write).
+    /// The install gate: deny a `bash` install command that names a package the
+    /// registry does not have (a hallucinated / slopsquatted name). Abstains on
+    /// anything it can't positively disprove — an existing package, a line it
+    /// can't read in full, or any network/registry failure — so installs are
+    /// never blocked for lack of connectivity (the permission gate still
+    /// authorizes the write).
     async fn gate_install(&self, ctx: &CapabilityContext, args: &Value) -> ToolGate {
-        let Some(cmd) = args.get("command").and_then(Value::as_str) else {
+        let Some(command) = args.get("command").and_then(Value::as_str) else {
             return ToolGate::Proceed;
         };
         // Every `bash` call comes through here and most name no package, so
         // nothing of the machine (environment, home, config files) is read
         // until the command has named one.
-        let packages = parse_install_packages(cmd);
+        let packages = parse_install_packages(command);
         if packages.is_empty() {
             return ToolGate::Proceed;
         }
@@ -182,15 +185,15 @@ impl GroundingCapability {
         (places, names)
     }
 
-    /// [`Self::check_packages`] for the command `cmd`.
+    /// [`Self::check_packages`] for the command `command`.
     #[cfg(test)]
     pub(crate) async fn check_install(
         &self,
-        cmd: &str,
+        command: &str,
         places: &Places,
         environment: Vec<std::ffi::OsString>,
     ) -> ToolGate {
-        self.check_packages(parse_install_packages(cmd), places, environment)
+        self.check_packages(parse_install_packages(command), places, environment)
             .await
     }
 
@@ -317,10 +320,10 @@ impl GroundingCapability {
         }
         PassInput {
             answer: answer.to_string(),
-            prose: ledger.prose_written(),
-            spans: ledger.read_spans(&ctx.session.state),
+            prose: ledger.writes.prose_written(),
+            spans: ledger.reads.read_spans(&ctx.session.state),
             shown: shown_in(&ctx.session.state),
-            cut: ledger.cut_searches.clone(),
+            cut: ledger.runs.cut_searches.clone(),
             counted,
             complete,
             roots: if ledger.roots.is_empty() {
@@ -372,22 +375,25 @@ impl GroundingCapability {
         }
         if let Some(command) = command {
             let files = targets.iter().map(|(_, key)| key.clone()).collect();
-            self.lock().note_shell_prose(command, files);
+            self.lock().writes.note_shell_prose(command, files);
         }
         for (shown, normalized) in targets {
-            if self.lock().has_prose_before(&normalized) {
+            if self.lock().writes.has_prose_before(&normalized) {
                 continue;
             }
             let path = PathBuf::from(&normalized);
             let before = tokio::task::spawn_blocking(move || snapshot(&path))
                 .await
                 .unwrap_or(super::prose::Before::Unknown);
-            self.lock().note_prose_before(&shown, &normalized, before);
+            self.lock()
+                .writes
+                .note_prose_before(&shown, &normalized, before);
         }
     }
 
-    /// Note what the call showed of which files (for R14), and the names the
-    /// searches it cut with `| head` looked for (for R10's cut).
+    /// Note what the call showed of which files (for the unshown-citation
+    /// rule), and the names the searches it cut with `| head` looked for (for
+    /// the contradicted-count rule's cut).
     fn note_claims_evidence(
         &self,
         ctx: &CapabilityContext,
@@ -397,7 +403,7 @@ impl GroundingCapability {
         result: &str,
     ) {
         // What the claims pass found no longer holds once a call ran.
-        self.lock().last_pass = None;
+        self.lock().claims.last_pass = None;
         // A shell line's output was shown whatever its exit: a search that
         // printed its hits and then failed on a missing folder showed them.
         if !shell && !envelope_ok(result) {
@@ -485,7 +491,7 @@ impl GroundingCapability {
                 if !clamped {
                     let cut = cut_search_names(command, stdout);
                     if !cut.is_empty() {
-                        self.lock().cut_searches.extend(cut);
+                        self.lock().runs.cut_searches.extend(cut);
                     }
                 }
             }

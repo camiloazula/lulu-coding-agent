@@ -27,13 +27,12 @@ pub const SECRET_ENV_VARS: &[&str] = &[
 /// secret is not, so a message may echo a name that passes and must not echo
 /// one that fails.
 #[must_use]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn is_variable_name(name: &str) -> bool {
     let mut chars = name.chars();
     chars
         .next()
         .is_some_and(|first| first.is_ascii_alphabetic() || first == '_')
-        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+        && chars.all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
 }
 
 /// Whether `name` is usable as an `api_key_env`: ASCII letters, digits and `_`,
@@ -434,28 +433,28 @@ impl Config {
     }
 
     #[must_use]
-    pub fn is_active_model(&self, reference: &ModelRef) -> bool {
-        self.model.as_ref() == Some(reference)
+    pub fn is_active_model(&self, model: &ModelRef) -> bool {
+        self.model.as_ref() == Some(model)
     }
 
     #[must_use]
-    pub fn model_settings(&self, reference: &ModelRef) -> model::ModelSettings {
+    pub fn model_settings(&self, model: &ModelRef) -> model::ModelSettings {
         self.providers
-            .get(&reference.provider)
-            .and_then(|config| config.models.get(&reference.id))
+            .get(&model.provider)
+            .and_then(|config| config.models.get(&model.id))
             .cloned()
             .unwrap_or_default()
     }
 
-    pub fn set_model_settings(&mut self, reference: &ModelRef, settings: model::ModelSettings) {
+    pub fn set_model_settings(&mut self, model: &ModelRef, settings: model::ModelSettings) {
         if settings.is_empty() {
-            if let Some(config) = self.providers.get_mut(&reference.provider) {
-                config.models.remove(&reference.id);
+            if let Some(config) = self.providers.get_mut(&model.provider) {
+                config.models.remove(&model.id);
             }
         } else {
-            self.provider_mut(&reference.provider)
+            self.provider_mut(&model.provider)
                 .models
-                .insert(reference.id.clone(), settings);
+                .insert(model.id.clone(), settings);
         }
     }
 }

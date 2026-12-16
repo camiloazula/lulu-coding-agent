@@ -9,7 +9,6 @@ use crate::changes::{ChangeRecord, Content, Seen};
 use crate::response::{capture_for_diff, EditData, ToolResponse};
 use crate::state::{err_summary, plan_edit, Inner, ReadOutput, SandboxError, MAX_FILE_BYTES};
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) async fn run_edit(
     inner: &Arc<Inner>,
     record: &ChangeRecord,
@@ -27,7 +26,7 @@ pub(crate) async fn run_edit(
     // Capture BEFORE so the diff renderer can show a unified diff
     // with real line numbers and surrounding context.
     let before_bytes = match inner.read(Path::new(&path), MAX_FILE_BYTES).await {
-        Ok(ReadOutput::File(b)) => b,
+        Ok(ReadOutput::File(bytes)) => bytes,
         Ok(ReadOutput::Dir(_)) => {
             return ToolResponse::error("path is a directory", path);
         }
@@ -37,14 +36,14 @@ pub(crate) async fn run_edit(
                 format!("{path} is {size} bytes, over the {MAX_FILE_BYTES}-byte edit ceiling"),
             );
         }
-        Err(e) => return ToolResponse::error(err_summary(&e), e.to_string()),
+        Err(error) => return ToolResponse::error(err_summary(&error), error.to_string()),
     };
     let before_str = String::from_utf8_lossy(&before_bytes).into_owned();
 
     let new_text = match plan_edit(before_bytes.clone(), &old_str, &new_str) {
         Ok(text) => text,
-        Err(e) => {
-            let detail = match &e {
+        Err(error) => {
+            let detail = match &error {
                 SandboxError::Ambiguous(n) => {
                     format!("old_str matches {n} times in {path}; add more context to disambiguate")
                 }
@@ -52,31 +51,31 @@ pub(crate) async fn run_edit(
                     let hint = nearest_lines_hint(&before_str, &old_str);
                     format!("old_str not found in {path}; no changes made{hint}")
                 }
-                _ => e.to_string(),
+                _ => error.to_string(),
             };
-            return ToolResponse::error(err_summary(&e), detail);
+            return ToolResponse::error(err_summary(&error), detail);
         }
     };
     // Recorded before the file is touched: a turn cut short after the write
     // still leaves the file in the record.
     let key = inner.resolve(Path::new(&path));
     let began = record.begin(&key, Content::from_bytes(before_bytes)).await;
-    if let Err(e) = inner.write(Path::new(&path), new_text.as_bytes()).await {
+    if let Err(error) = inner.write(Path::new(&path), new_text.as_bytes()).await {
         record.undo(&key, began).await;
-        return ToolResponse::error(err_summary(&e), e.to_string());
+        return ToolResponse::error(err_summary(&error), error.to_string());
     }
     record
         .settle(&key, Seen::of_bytes(new_text.as_bytes()))
         .await;
     let bytes_after = match inner.read(Path::new(&path), MAX_FILE_BYTES).await {
-        Ok(ReadOutput::File(b)) => b,
+        Ok(ReadOutput::File(bytes)) => bytes,
         Ok(ReadOutput::Dir(_)) => {
             return ToolResponse::error("path is a directory", path);
         }
         Ok(ReadOutput::TooLarge(size)) => {
             return ToolResponse::error("file too large", format!("{path} is {size} bytes"));
         }
-        Err(e) => return ToolResponse::error(err_summary(&e), e.to_string()),
+        Err(error) => return ToolResponse::error(err_summary(&error), error.to_string()),
     };
     let after_str = String::from_utf8_lossy(&bytes_after).into_owned();
 
@@ -214,7 +213,6 @@ fn lines_naming_the_block(after: &str, old_str: &str, new_str: &str) -> Vec<Stri
 
 /// Lines of the file that contain the first non-blank line of `old_str`,
 /// so a model whose pattern was almost right sees where the real text is.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn nearest_lines_hint(text: &str, old_str: &str) -> String {
     let Some(probe) = old_str.lines().map(str::trim).find(|line| line.len() >= 4) else {
         return String::new();
@@ -222,7 +220,7 @@ fn nearest_lines_hint(text: &str, old_str: &str) -> String {
     // The first identifier-like token of that line: `.min().unwrap_or(0)`
     // probes for `min`, which is on its own line in the file.
     let probe = probe
-        .split(|c: char| !(c.is_alphanumeric() || c == '_'))
+        .split(|ch: char| !(ch.is_alphanumeric() || ch == '_'))
         .find(|token| token.len() >= 3)
         .unwrap_or(probe);
     let hits: Vec<String> = text

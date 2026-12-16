@@ -9,7 +9,8 @@ use std::path::PathBuf;
 use capabilities_core::{check_golden, model_schema, render_golden, ToolResponse};
 use serde_json::json;
 
-use crate::capability::{WebFetchArgs, WebFetchData};
+use crate::capability::WebFetchData;
+use crate::tools::WebFetchArgs;
 
 /// The snapshot, rendered the way every capability's snapshot is.
 fn generated() -> String {

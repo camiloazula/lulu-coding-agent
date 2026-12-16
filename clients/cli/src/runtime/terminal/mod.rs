@@ -1,4 +1,4 @@
-//! Custom inline-viewport `Terminal` ported (slim) from Codex's
+//! Custom inline-viewport `InlineTerminal` ported (slim) from Codex's
 //! `custom_terminal.rs`.
 //!
 //! Portions of this module (and its [`paint`] and [`scroll`] submodules) are
@@ -77,7 +77,7 @@ use paint::{diff_buffers, draw, DrawCommand};
 
 /// Slim inline-viewport terminal. Owns the backend, two diff buffers, and
 /// the viewport rect.
-pub(crate) struct Terminal<B>
+pub(crate) struct InlineTerminal<B>
 where
     B: Backend<Error = io::Error> + Write,
 {
@@ -129,7 +129,7 @@ where
     /// (only on a terminal known to draw it), so every test terminal sends
     /// nothing for it.
     progress: progress_bar::Reporter,
-    /// Whether a bar may be showing, for the ways out that hold no `Terminal`
+    /// Whether a bar may be showing, for the ways out that hold no `InlineTerminal`
     /// ([`PROGRESS_SHOWN`] but in a test, which passes its own).
     progress_shown: &'static AtomicBool,
 }
@@ -144,19 +144,19 @@ pub(crate) fn alternate_screen_shown() -> bool {
 }
 
 /// Whether some terminal may be showing a progress bar: the panic hook and the
-/// signal path, which hold no `Terminal`, take it down.
+/// signal path, which hold no `InlineTerminal`, take it down.
 static PROGRESS_SHOWN: AtomicBool = AtomicBool::new(false);
 
 /// Whether a progress bar may be showing, taken from `flag` ([`PROGRESS_SHOWN`]
 /// outside a test): the handle-free way out that takes the bar down says so,
-/// and a second such way out sends nothing. A `Terminal` dropped after a signal
+/// and a second such way out sends nothing. An `InlineTerminal` dropped after a signal
 /// or a panic still takes its own bar down once more: it has no way to know the
 /// flag was taken, and a second remove is harmless.
 fn take_progress_bar_shown(flag: &AtomicBool) -> bool {
     flag.swap(false, Ordering::Relaxed)
 }
 
-impl<B> Drop for Terminal<B>
+impl<B> Drop for InlineTerminal<B>
 where
     B: Backend<Error = io::Error> + Write,
 {
@@ -175,11 +175,11 @@ where
     }
 }
 
-impl<B> Terminal<B>
+impl<B> InlineTerminal<B>
 where
     B: Backend<Error = io::Error> + Write,
 {
-    /// Construct a new `Terminal`. Queries the backend for screen size and
+    /// Construct a new `InlineTerminal`. Queries the backend for screen size and
     /// the current cursor position so the inline viewport can anchor itself
     /// correctly on the first draw.
     pub(crate) fn with_options(mut backend: B) -> io::Result<Self> {
@@ -522,7 +522,6 @@ where
 
     /// Diff the previous buffer against the current and queue the changes;
     /// whether any (and so the terminal's cursor will have moved).
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn paint(&mut self) -> io::Result<bool> {
         let updates = diff_buffers(self.previous_buffer(), self.current_buffer());
         if updates.is_empty() {
@@ -531,7 +530,7 @@ where
         }
         // Track the last put position so external operations (insert_before)
         // can restore the cursor sensibly.
-        if let Some(&DrawCommand::Put { x, y, .. }) = updates.iter().rfind(|c| c.is_put()) {
+        if let Some(&DrawCommand::Put { x, y, .. }) = updates.iter().rfind(|ch| ch.is_put()) {
             self.last_known_cursor_pos = Position { x, y };
         }
         // Hidden while the cells go out, in case the write is painted in
@@ -660,7 +659,7 @@ where
 
     /// The bar taken down, once, and only when one was sent: a quit
     /// (`teardown`) and the `Drop` after it send it one time between them.
-    /// The signal path and the panic hook have no `Terminal` and use
+    /// The signal path and the panic hook have no `InlineTerminal` and use
     /// [`PROGRESS_SHOWN`] instead.
     pub(crate) fn clear_progress_bar(&mut self) -> io::Result<()> {
         let Some(bar) = self.progress.clear() else {
@@ -720,10 +719,9 @@ where
     /// viewport / cursor / cached screen size. The caller emits its own
     /// distinct escape sequence (ED2, or ED3+ED2) and flushes *before*
     /// calling this — `screen` is the size queried after that flush.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn anchor_top_to(&mut self, screen: Size) {
-        let h = self.viewport_area.height.max(1).min(screen.height.max(1));
-        let new_area = Rect::new(0, 0, screen.width, h);
+        let height = self.viewport_area.height.max(1).min(screen.height.max(1));
+        let new_area = Rect::new(0, 0, screen.width, height);
         self.current_buffer_mut().reset();
         self.previous_buffer_mut().reset();
         self.current_buffer_mut().resize(new_area);

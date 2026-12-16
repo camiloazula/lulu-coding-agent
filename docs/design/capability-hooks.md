@@ -28,7 +28,7 @@ clone, whose fields are grouped by how long they hold:
 - `session` (`SessionScope`): the session's id, its `SessionState`, the
   workspace folders (`workspace_dirs`), the session memory and the history
   maintainer when a capability offers them, and the transcript's label.
-- `run` (`RunScope`): the run's id, its usage and step so far, the stop
+- `run` (`RunScope`): the run's id, its usage and iteration so far, the stop
   reason, the approval channel, the hook status line and whether it is a dry
   run.
 - `model` (`ModelScope`): the model the run sends its requests to: its name,
@@ -50,7 +50,7 @@ the shell, the plugins' skill roots, MCP servers and tool claims) does it in
 `Capability::provide`, one handle per `Resource`. A resource has at most one
 owner in a bundle: bundle assembly refuses a second, with an error that names
 both, so registration order never chooses between two providers silently.
-`build_agent` and `AgentBundle::new` (a bundle around a runner the caller
+`build_bundle` and `AgentBundle::new` (a bundle around a runner the caller
 built) check every resource, in the same order.
 When a bundle is wrong twice, the collision reported is the first in the
 assembly's check order (`agent`'s `CHECK_ORDER`: the workspace folders, code

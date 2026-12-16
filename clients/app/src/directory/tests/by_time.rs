@@ -7,7 +7,7 @@ fn dated(id: &str, when: &str, saved: &str) -> SessionRow {
     row(id, id, when, saved)
 }
 
-fn by_time_of(groups: &[(usize, &str, &[Entry])]) -> Vec<Day> {
+fn by_time_of(groups: &[(usize, &str, &[DirectoryEntry])]) -> Vec<Day> {
     by_time(groups.iter().copied(), &HashSet::new(), now(), Zone::Utc)
 }
 
@@ -58,7 +58,7 @@ fn a_by_time_row_names_its_workspace_apart_from_its_tooltip_words() {
             dated("old", "20d ago", "2026-09-30T10:00:00Z"),
             dated("yesterday", "26h ago", "2026-10-19T10:00:00Z"),
         ],
-        &[open(0, Some("busy"), "busy", State::Running)],
+        &[open(0, Some("busy"), "busy", SessionActivity::Running)],
         None,
     );
     let days = by_time_of(&[(0, "lulu", &lulu)]);
@@ -112,7 +112,7 @@ fn a_row_is_in_the_day_its_activity_falls_in_as_of_now_not_as_of_when_it_was_rea
 #[test]
 fn a_waiting_session_that_began_yesterday_is_yesterdays_and_one_not_saved_yet_is_todays() {
     let saved = [dated("a", "5d ago", "2026-10-15T10:00:00Z")];
-    let mut waiting = open(0, Some("a"), "a", State::Waiting);
+    let mut waiting = open(0, Some("a"), "a", SessionActivity::Waiting);
     // The question arrived at 23:50 the night before.
     waiting.active = Some(at("2026-10-19T23:50:00Z"));
     let rows = entries(&saved, &[waiting], None);
@@ -121,10 +121,18 @@ fn a_waiting_session_that_began_yesterday_is_yesterdays_and_one_not_saved_yet_is
     assert_eq!(days[0].rows[0].1.meta, "waiting on you");
     assert_eq!(days[0].rows[0].1.workspace.as_deref(), Some("lulu"));
     // Clicked open and left alone it keeps its day.
-    let still = entries(&saved, &[open(0, Some("a"), "a", State::Idle)], None);
+    let still = entries(
+        &saved,
+        &[open(0, Some("a"), "a", SessionActivity::Idle)],
+        None,
+    );
     assert_eq!(by_time_of(&[(0, "lulu", &still)])[0].age, Age::Week);
     // One not saved yet is as new as it is: its time is ahead of now.
-    let fresh = entries(&[], &[open(0, None, "New session", State::Idle)], Some(0));
+    let fresh = entries(
+        &[],
+        &[open(0, None, "New session", SessionActivity::Idle)],
+        Some(0),
+    );
     let days = by_time_of(&[(0, "lulu", &fresh)]);
     assert_eq!(days[0].age, Age::Today);
     assert_eq!(days[0].rows[0].1.meta, "now");
@@ -177,8 +185,8 @@ fn each_day_group_folds_at_six_on_its_own() {
 #[test]
 fn needs_you_is_still_the_state_rows_with_the_workspace_and_by_time_does_not_move_them() {
     let lulu = group_entries(&[
-        ("waiting", State::Waiting, "2026-10-20T09:00:00Z"),
-        ("idle", State::Idle, "2026-10-20T10:00:00Z"),
+        ("waiting", SessionActivity::Waiting, "2026-10-20T09:00:00Z"),
+        ("idle", SessionActivity::Idle, "2026-10-20T10:00:00Z"),
     ]);
     let needs = needs_you([(0, "lulu", lulu.as_slice())]);
     let days = by_time_of(&[(0, "lulu", &lulu)]);
@@ -193,7 +201,7 @@ fn needs_you_is_still_the_state_rows_with_the_workspace_and_by_time_does_not_mov
 fn the_grouping_is_a_view_and_the_archived_view_is_none() {
     assert_eq!(GroupBy::default(), GroupBy::Workspace);
     for by in [GroupBy::Workspace, GroupBy::Time] {
-        assert_eq!(View::of(by).group_by(), Some(by));
+        assert_eq!(SidebarList::of(by).group_by(), Some(by));
     }
-    assert_eq!(View::Archived.group_by(), None);
+    assert_eq!(SidebarList::Archived.group_by(), None);
 }

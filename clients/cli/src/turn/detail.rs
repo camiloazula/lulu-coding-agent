@@ -5,7 +5,7 @@
 //! A step is a tool call, a settled thought or a rejected draft; a folded
 //! run of reads (`✓ Read    3 files  ▸`) is each of its reads.
 
-use agent::turn::detail::{self as shared, Content, Tone};
+use agent::turn::detail::{self as shared, Content, PieceTone};
 use agent::turn::job::JobLink;
 use ratatui::{
     style::{Modifier, Style},
@@ -75,14 +75,14 @@ pub(crate) fn body(step: &TurnBlock, width: usize, job: Option<&JobLink>) -> Vec
 }
 
 /// How a tone reads.
-fn style(tone: Tone) -> Style {
+fn style(tone: PieceTone) -> Style {
     let theme = theme();
     match tone {
-        Tone::Text => Style::default().fg(theme.text),
-        Tone::Muted => Style::default().fg(theme.muted),
-        Tone::Hint => Style::default().fg(theme.hint),
-        Tone::Err => Style::default().fg(theme.err),
-        Tone::Strong => Style::default().fg(theme.text).add_modifier(Modifier::BOLD),
+        PieceTone::Text => Style::default().fg(theme.text),
+        PieceTone::Muted => Style::default().fg(theme.muted),
+        PieceTone::Hint => Style::default().fg(theme.hint),
+        PieceTone::Err => Style::default().fg(theme.err),
+        PieceTone::Strong => Style::default().fg(theme.text).add_modifier(Modifier::BOLD),
     }
 }
 

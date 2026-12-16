@@ -25,14 +25,14 @@ const DEFAULT_TIMEOUT_SECS: u64 = 30;
 const CONNECT_TIMEOUT_SECS: u64 = 10;
 
 /// Hard ceiling on bytes we will download from a single fetch. Caps the
-/// memory a hostile or runaway endpoint can make us buffer (H8). Generous
+/// memory a hostile or runaway endpoint can make us buffer. Generous
 /// enough for real articles/docs; binary blobs are rejected by dispatch
 /// anyway.
 const MAX_BYTES: u64 = 8 * 1024 * 1024;
 
 /// Max redirect hops we follow manually. We disable the client's automatic
-/// redirect handling so every hop is re-validated against the SSRF rules
-/// (C3); this bounds the chain.
+/// redirect handling so every hop is re-validated against the SSRF rules;
+/// this bounds the chain.
 const MAX_REDIRECTS: usize = 5;
 
 #[derive(Debug, thiserror::Error)]
@@ -59,13 +59,12 @@ pub(super) enum FetchError {
 
 /// Read a response body chunk by chunk, aborting as soon as the running total
 /// passes [`MAX_BYTES`]. What has been read so far is dropped, not returned.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-async fn read_body_capped(mut resp: primp::Response) -> Result<Vec<u8>, FetchError> {
+async fn read_body_capped(mut response: primp::Response) -> Result<Vec<u8>, FetchError> {
     let mut body: Vec<u8> = Vec::new();
-    while let Some(chunk) = resp
+    while let Some(chunk) = response
         .chunk()
         .await
-        .map_err(|e| FetchError::Transport(e.to_string()))?
+        .map_err(|error| FetchError::Transport(error.to_string()))?
     {
         if (body.len() + chunk.len()) as u64 > MAX_BYTES {
             return Err(FetchError::Blocked("response too large"));
@@ -110,10 +109,9 @@ pub(super) fn judge_hop(address: &str, paths: &Paths) -> Vec<Finding<guard_url::
 /// the same directories, and refused on a finding: a redirect to the cloud
 /// metadata services the SSRF rules below do not know (`192.0.0.192`,
 /// `168.63.129.16`), to a local engine, or to an address carrying a password.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) async fn fetch(raw_url: &str, workspace: &[PathBuf]) -> Result<FetchOk, FetchError> {
     let mut current =
-        url::Url::parse(raw_url).map_err(|e| FetchError::InvalidUrl(e.to_string()))?;
+        url::Url::parse(raw_url).map_err(|error| FetchError::InvalidUrl(error.to_string()))?;
     let mut redirects = 0usize;
     let paths = workspace_guard_paths(workspace);
 
@@ -140,29 +138,29 @@ pub(super) async fn fetch(raw_url: &str, workspace: &[PathBuf]) -> Result<FetchO
             .timeout(Duration::from_secs(DEFAULT_TIMEOUT_SECS))
             .resolve_to_addrs(&host, &addrs)
             .build()
-            .map_err(|e| FetchError::Transport(e.to_string()))?;
+            .map_err(|error| FetchError::Transport(error.to_string()))?;
 
         let send = client.get(current.as_str()).send();
-        let resp = match tokio::time::timeout(Duration::from_secs(DEFAULT_TIMEOUT_SECS), send).await
-        {
-            Ok(Ok(r)) => r,
-            Ok(Err(e)) => return Err(FetchError::Transport(e.to_string())),
-            Err(_) => return Err(FetchError::Timeout(DEFAULT_TIMEOUT_SECS)),
-        };
+        let response =
+            match tokio::time::timeout(Duration::from_secs(DEFAULT_TIMEOUT_SECS), send).await {
+                Ok(Ok(response)) => response,
+                Ok(Err(error)) => return Err(FetchError::Transport(error.to_string())),
+                Err(_) => return Err(FetchError::Timeout(DEFAULT_TIMEOUT_SECS)),
+            };
 
-        let status = resp.status();
+        let status = response.status();
 
         // Manual redirect: re-resolve the Location against the current URL
         // and loop so the next hop goes through the same SSRF gate.
         if status.is_redirection() {
-            let location = resp
+            let location = response
                 .headers()
                 .get("location")
-                .and_then(|v| v.to_str().ok())
+                .and_then(|value| value.to_str().ok())
                 .ok_or(FetchError::Blocked("redirect without location"))?;
             let next = current
                 .join(location)
-                .map_err(|e| FetchError::InvalidUrl(e.to_string()))?;
+                .map_err(|error| FetchError::InvalidUrl(error.to_string()))?;
             redirects += 1;
             if redirects > MAX_REDIRECTS {
                 return Err(FetchError::Blocked("too many redirects"));
@@ -178,22 +176,22 @@ pub(super) async fn fetch(raw_url: &str, workspace: &[PathBuf]) -> Result<FetchO
             continue;
         }
 
-        let content_type = resp
+        let content_type = response
             .headers()
             .get("content-type")
-            .and_then(|v| v.to_str().ok())
+            .and_then(|value| value.to_str().ok())
             .unwrap_or("")
             .to_lowercase();
 
         // Reject before download if the server advertises an oversized body.
-        if resp.content_length().is_some_and(|len| len > MAX_BYTES) {
+        if response.content_length().is_some_and(|len| len > MAX_BYTES) {
             return Err(FetchError::Blocked("response too large"));
         }
 
         // Stream the body against a running total: Content-Length can be
         // absent (chunked) or lie, and buffering first would let the server
         // make us hold the whole oversized body before the check.
-        let body_bytes = read_body_capped(resp).await?;
+        let body_bytes = read_body_capped(response).await?;
 
         if !status.is_success() {
             let body_preview = String::from_utf8_lossy(&body_bytes);

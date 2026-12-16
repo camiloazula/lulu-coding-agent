@@ -7,14 +7,14 @@ use std::rc::Rc;
 
 use gpui_kit::Task;
 
-use super::Target;
+use super::CaptionTarget;
 
 /// The caption shown and the pointer's rest that brings one.
 pub(super) struct Hover {
     /// The caption shown, on a node or a turn's block.
-    caption: Option<Target>,
+    caption: Option<CaptionTarget>,
     /// What the pointer rests on, and the wait before its caption shows.
-    hovered: Option<Target>,
+    hovered: Option<CaptionTarget>,
     wait: Option<Task<()>>,
     /// The caption was put up by the pointer resting on its node: only the
     /// pointer leaving puts that one away (a key, or a search hit, put up
@@ -22,7 +22,7 @@ pub(super) struct Hover {
     by_pointer: bool,
     /// How tall the caption was drawn, and for what: what it is held in
     /// the plane by.
-    caption_h: Rc<Cell<Option<(Target, f32)>>>,
+    caption_h: Rc<Cell<Option<(CaptionTarget, f32)>>>,
 }
 
 impl Hover {
@@ -38,7 +38,7 @@ impl Hover {
     }
 
     /// The caption shown, if any.
-    pub(super) const fn caption(&self) -> Option<Target> {
+    pub(super) const fn caption(&self) -> Option<CaptionTarget> {
         self.caption
     }
 
@@ -52,14 +52,14 @@ impl Hover {
     }
 
     /// Put up the caption of `target` now, by the pointer or not.
-    pub(super) fn put(&mut self, target: Target, by_pointer: bool) {
+    pub(super) fn put(&mut self, target: CaptionTarget, by_pointer: bool) {
         self.wait = None;
         self.caption = Some(target);
         self.by_pointer = by_pointer;
     }
 
     /// The pointer came onto `target`: whether it was not on it already.
-    pub(super) fn point_at(&mut self, target: Target) -> bool {
+    pub(super) fn point_at(&mut self, target: CaptionTarget) -> bool {
         if self.hovered == Some(target) {
             return false;
         }
@@ -68,7 +68,7 @@ impl Hover {
     }
 
     /// Whether the pointer rests on `target`.
-    pub(super) fn is_on(&self, target: Target) -> bool {
+    pub(super) fn is_on(&self, target: CaptionTarget) -> bool {
         self.hovered == Some(target)
     }
 
@@ -79,7 +79,7 @@ impl Hover {
 
     /// The pointer left `target`: only a caption the pointer put up goes
     /// with it. Whether a caption went.
-    pub(super) fn leave(&mut self, target: Target) -> bool {
+    pub(super) fn leave(&mut self, target: CaptionTarget) -> bool {
         if self.hovered != Some(target) {
             return false;
         }
@@ -96,12 +96,12 @@ impl Hover {
     }
 
     /// How tall the caption was last drawn, and for what.
-    pub(super) fn measured(&self) -> Option<(Target, f32)> {
+    pub(super) fn measured(&self) -> Option<(CaptionTarget, f32)> {
         self.caption_h.get()
     }
 
     /// Where a caption drawn writes how tall it is.
-    pub(super) fn measure(&self) -> Rc<Cell<Option<(Target, f32)>>> {
+    pub(super) fn measure(&self) -> Rc<Cell<Option<(CaptionTarget, f32)>>> {
         self.caption_h.clone()
     }
 }

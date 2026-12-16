@@ -19,16 +19,19 @@ pub(crate) fn the_scroll_to_a_row_is_dropped_when_the_sheet_has_moved_on(
         .clone();
     // The last capability, at the foot of the longest page.
     let last = agent::capability_rows::build_rows(&saver.config(), &registry).len() - 1;
-    let (handle, settings) =
-        open_settings(&mut cx, sheet_backend, Show::section(Section::Capabilities));
+    let (handle, settings) = open_settings(
+        &mut cx,
+        sheet_backend,
+        Show::section(NavSection::Capabilities),
+    );
     frame(&mut cx, handle);
     let land = |cx: &mut HeadlessAppContext| {
         cx.update_window(handle.into(), |_, window, cx| {
             settings.update(cx, |settings, cx| {
                 settings.show(
                     &Show {
-                        section: Some(Section::Capabilities),
-                        place: settings::Place::Row(settings::Spot {
+                        section: Some(NavSection::Capabilities),
+                        place: settings::SettingsTarget::Row(settings::PageRow {
                             id: ("capability", last).into(),
                             field: None,
                             needs: settings::Needs::Nothing,
@@ -51,7 +54,7 @@ pub(crate) fn the_scroll_to_a_row_is_dropped_when_the_sheet_has_moved_on(
     // two frames: that page stays at its top.
     cx.update_window(handle.into(), |_, window, cx| {
         settings.update(cx, |settings, cx| {
-            settings.show(&Show::section(Section::Logs), window, cx);
+            settings.show(&Show::section(NavSection::Logs), window, cx);
         });
     })
     .unwrap();
@@ -59,13 +62,13 @@ pub(crate) fn the_scroll_to_a_row_is_dropped_when_the_sheet_has_moved_on(
     land(&mut cx);
     cx.update_window(handle.into(), |_, window, cx| {
         settings.update(cx, |settings, cx| {
-            settings.show(&Show::section(Section::Logs), window, cx);
+            settings.show(&Show::section(NavSection::Logs), window, cx);
         });
     })
     .unwrap();
     arrive(&mut cx, handle);
     cx.update(|cx| {
-        assert_eq!(settings.read(cx).section(), Section::Logs);
+        assert_eq!(settings.read(cx).section(), NavSection::Logs);
         assert_eq!(settings.read(cx).scrolled(), px(0.));
     });
 }
@@ -84,7 +87,7 @@ pub(crate) fn a_row_the_page_no_longer_draws_is_not_marked(mut cx: HeadlessAppCo
         handle,
         &settings,
         "strict",
-        Section::Providers,
+        NavSection::Providers,
         "Strict tool calls",
     );
     assert!(cx.update(|cx| settings.read(cx).marked()));
@@ -116,7 +119,7 @@ pub(crate) fn the_results_list_follows_the_marked_row(mut cx: HeadlessAppContext
     cx.update(lulu_app::keymap::bind);
     let dir = tempfile::tempdir().unwrap();
     let (backend, _) = with_registry(&whole_config(), dir.path());
-    let (handle, settings) = open_settings(&mut cx, backend, Show::section(Section::Providers));
+    let (handle, settings) = open_settings(&mut cx, backend, Show::section(NavSection::Providers));
     cx.update_window(handle.into(), |_, window, cx| {
         settings.update(cx, |settings, cx| settings.set_search("e", window, cx));
     })
@@ -168,8 +171,8 @@ fn family(id: &gpui_kit::ElementId) -> Option<String> {
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(crate) fn the_index_and_the_pages_agree(mut cx: HeadlessAppContext) {
     use agent::capabilities_core::CapabilityGroup;
-    use lulu_app::views::settings::index::{self, Place};
-    use lulu_app::views::settings::kit::{self, Part};
+    use lulu_app::views::settings::index::{self, SettingsTarget};
+    use lulu_app::views::settings::kit::{self, PagePart};
 
     // Choice lists the index holds no row of their own for: the Protocol and
     // Engine lists are the open menus of the fields the index names.
@@ -189,14 +192,14 @@ pub(crate) fn the_index_and_the_pages_agree(mut cx: HeadlessAppContext) {
         Some(&registry),
         // What the page reads with no session in front: lulu's global folder
         // and the configured profile's.
-        &settings::skills::Found::read(
+        &settings::skills::FoundSkills::read(
             &saver.config(),
             settings::skills::SkillsAt {
                 profile: saver.config().profile(),
                 folders: Vec::new(),
             },
         ),
-        &settings::plugins::Found::read(
+        &settings::plugins::FoundPlugins::read(
             &saver.config(),
             settings::skills::SkillsAt {
                 profile: saver.config().profile(),
@@ -205,15 +208,15 @@ pub(crate) fn the_index_and_the_pages_agree(mut cx: HeadlessAppContext) {
         ),
         "~/.lulu",
         // No session in front: the Context page draws no session's rows.
-        index::Front::default(),
+        index::FrontSession::default(),
     );
     let (handle, settings) = open_settings(&mut cx, backend, Show::default());
-    for section in Section::ALL {
+    for section in NavSection::ALL {
         let rows: Vec<_> = all
             .iter()
             .filter(|setting| setting.section == section)
             .filter_map(|setting| match &setting.show.place {
-                Place::Row(spot) => Some((setting, spot)),
+                SettingsTarget::Row(spot) => Some((setting, spot)),
                 _ => None,
             })
             .collect();
@@ -222,17 +225,17 @@ pub(crate) fn the_index_and_the_pages_agree(mut cx: HeadlessAppContext) {
         // capability's settings are open under it one at a time.
         let mut shows = vec![Show::section(section)];
         match section {
-            Section::Providers => shows = vec![Show::provider(name("openai"))],
-            Section::Mcp => {
+            NavSection::Providers => shows = vec![Show::provider(name("openai"))],
+            NavSection::Mcp => {
                 shows = agent::mcp_config::server_ids(&saver.global())
                     .into_iter()
                     .map(|id| Show {
                         section: Some(section),
-                        place: Place::Server(id),
+                        place: SettingsTarget::Server(id),
                     })
                     .collect();
             }
-            Section::Capabilities => {
+            NavSection::Capabilities => {
                 shows.extend(
                     rows.iter()
                         .filter(|(_, spot)| matches!(spot.needs, index::Needs::Expanded(_)))
@@ -256,24 +259,26 @@ pub(crate) fn the_index_and_the_pages_agree(mut cx: HeadlessAppContext) {
         // Web search lists the installed search plugins; with none (as here)
         // it draws only the note that says so.
         assert!(
-            !drawn.is_empty() || section == Section::WebSearch,
+            !drawn.is_empty() || section == NavSection::WebSearch,
             "{section:?} drew nothing"
         );
         // Everything drawn that a search can take you to is in the index.
         for part in &drawn {
-            let named = |setting: &index::Setting, spot: &index::Spot| {
+            let named = |setting: &index::Setting, spot: &index::PageRow| {
                 spot.id == part.id && setting.name == part.label
             };
             let covered = match part.part {
-                Part::Row | Part::Field => rows.iter().any(|(setting, spot)| named(setting, spot)),
-                Part::Heading => {
+                PagePart::Row | PagePart::Field => {
+                    rows.iter().any(|(setting, spot)| named(setting, spot))
+                }
+                PagePart::Heading => {
                     rows.iter().any(|(_, spot)| spot.id == part.id)
                         // Capabilities names its groups: sorting, not settings.
                         || CapabilityGroup::ALL
                             .iter()
                             .any(|group| group.as_str().eq_ignore_ascii_case(&part.label))
                 }
-                Part::Choice => {
+                PagePart::Choice => {
                     let list = family(&part.id);
                     list.as_ref().is_some_and(|list| {
                         NOT_INDEXED_CHOICES.contains(&list.as_str())
@@ -302,7 +307,7 @@ pub(crate) fn the_index_and_the_pages_agree(mut cx: HeadlessAppContext) {
             );
             assert!(
                 here.iter()
-                    .any(|part| part.part == Part::Choice || part.label == setting.name),
+                    .any(|part| part.part == PagePart::Choice || part.label == setting.name),
                 "{section:?}: {:?} is drawn under {:?}, not {}",
                 spot.id,
                 here.iter().map(|part| &part.label).collect::<Vec<_>>(),

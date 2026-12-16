@@ -69,11 +69,11 @@ async fn truncated_args_ask_without_consulting_the_model() {
         }
         async fn complete(
             &self,
-            _req: CompletionRequest,
+            _request: CompletionRequest,
         ) -> Result<model::CompletionResponse, model::ModelError> {
             panic!("the classifier must not see truncated arguments");
         }
-        fn stream(&self, _req: CompletionRequest) -> model::BoxStream {
+        fn stream(&self, _request: CompletionRequest) -> model::BoxStream {
             panic!("the classifier must not see truncated arguments");
         }
     }

@@ -13,8 +13,9 @@
 //! | `foreign-impl`: an inherent `impl` outside the file declaring the type, except in a file that alone in the package declares a part the type holds by value: a struct with named fields, or an enum, in one of its named fields (read through `Option`, `Vec` and `Box` only); a type declared twice in the package has no part | `package::Type` | files |
 //! | `duplicate-file-name`: a file name used twice in a package, but [`SHARED_FILE_NAMES`] | `package::name.rs` | files |
 //! | `duplicate-type-name`: a struct, enum, union or trait name declared in two files of a package | `package::Name` | files |
-//! | `audit-tag`: an audit tag, `C`, `H`, `M` or `L` and a number in brackets | file | tags |
-//! | `rule-number`: a rule number in a name (`r11_feedback`, `mod r12`, `r11.rs`) | file | names |
+//! | `audit-tag`: an audit tag, `C`, `H`, `M` or `L` and a number in brackets, or `Fix`, a space and a capital letter in brackets | file | tags |
+//! | `rule-number`: a rule number in a name (`r11_feedback`, `mod r12`, `r11.rs`), or `R` and one or two digits as a word in a comment | file | names |
+//! | `ticket-number`: `#` and two to four digits in a comment or a doc comment, the number ending there, not in a code span closed on its line; a file whose comment or string the lexer cannot close fails the scan | file | numbers |
 //! | `string-error`: a function visible beyond its module (or a method of a visible trait) with `Result<_, String>` in its signature | file | functions |
 //! | `raw-key`: a key matched outside `clients/app/src/keymap.rs` | file | reads |
 //! | `mutable-draw`: a function or method of `clients/app` that returns an element (`IntoElement`, `Element`, `AnyElement`, `AnyView`, `Div`, `Stateful`, also in an `Option` or a `Vec`) and takes `&mut` (`&mut self` too) a type the package writes `impl Render for`, or an alias of one; but the `render` of `impl Render` and `impl RenderOnce` | file | functions |
@@ -22,16 +23,30 @@
 //! | `char-boundary`: an `is_char_boundary` call | file | calls |
 //! | `inner-allow`: an inner `#![allow(…)]` | file | attributes |
 //! | `inline-tests`: an inline `#[cfg(test)]` module over 80 lines, from `mod` to its closing brace, also one in a function body; a module the scan cannot read fails it, and one in a macro's body is not read | file | modules |
+//! | `wide-module`: a module with more than 20 child modules (`mod x;` and `mod x { }` at the top of its file, but a `#[cfg(test)]` one) | file | child modules |
+//! | `sibling-names`: two child modules of one module whose names are one word: one is the other with an `s`, or both are in one group of `names::SYNONYMS` | `folder::a+b` | 1 |
+//! | `vague-name`: a name that says nothing (`names.rs`): the file's module named in `VAGUE_MODULES` (`utils.rs`), and an inline one; a type ending in a word of `VAGUE_TYPE_ENDS` (`JobInfo`) or named `Base`; a function in `VAGUE_FUNCTIONS`, beginning `handle_`, `do_` or `run_with_`, or ending `_inner`, `_impl`, `_helper` or `_2`; also in a function body, but not in a macro's | file | names |
+//! | `short-name`: an identifier that is one of `clippy.toml`'s `disallowed-names` (`ws`, `cap`, `fx`), raw (`r#ws`) too, but after `.` (a field or method) or `::` (a path); tests and macro bodies included | file | uses |
+//! | `param-name`: a function's parameter, or a closure's with a written type, whose type, read through `&`, `&mut`, `Option`, `Arc`, `Box`, `impl`, `dyn` and the file's type aliases, is one of `names::PARAM_WORDS` and whose name is not the type's word and does not end in `_<word>`; tests included | file | parameters |
+//! | `bool-literals`: a call or method call with two or more arguments that are the bare literal `true` or `false` (a parenthesis after a name that is no keyword, or after its turbofish); tests and macro bodies included, a macro's own arguments not | file | calls |
+//! | `word-collision`: an item of a headword's "Also used for:" line in `docs/glossary.md` | headword | items |
+//! | `glossary-type`: a production struct, enum, union, trait or type alias named a glossary headword in camel case (`Step`, `OpLoop`), in a file its entry's meaning does not cite | `Name` | declarations |
 //! | `expect-<lint>`: a limit silenced with an `expect` or `allow` (also inside `cfg_attr`) | file | lints |
 //!
-//! `foreign-impl`, `duplicate-*`, `string-error`, `raw-key` and
-//! `mutable-draw` read production code only: not a test file and not a
+//! `foreign-impl`, `duplicate-*`, `string-error`, `raw-key`,
+//! `mutable-draw`, `wide-module`, `sibling-names` and `vague-name` read
+//! production code only: not a test file and not a
 //! `#[cfg(test)]` item (`test` also within a `cfg`'s `all` or `any`);
 //! `inline-tests` reads the `#[cfg(test)]` modules of production files. A test file is one the source scans' rule names
 //! (`src/source_scan.rs`: `tests.rs`, `*_tests.rs`, under a `tests` or
 //! `*_tests` folder), `#![cfg(test)]`, the file of an out-of-line
 //! `#[cfg(test)] mod`, or in the folder of one.
 //! The other rules count test code too.
+//!
+//! The glossary is read too (`glossary.rs`): the test fails, with no
+//! ratchet, when it cannot be read, cites a path that is gone or an item its
+//! file does not declare, has an entry whose meaning cites no path, or lists
+//! its headwords out of order.
 //!
 //! `UPDATE_CODE_STANDARD=1 cargo test -p lulu --test code_standard` rewrites
 //! the baseline from the code.
@@ -41,9 +56,12 @@
     reason = "test harness: an unreadable file or a broken baseline should fail the test loudly"
 )]
 
+mod glossary;
 mod items;
 mod modules;
+mod names;
 mod planted;
+mod planted_names;
 mod ratchet;
 #[path = "../../src/source_scan.rs"]
 #[expect(
@@ -94,7 +112,14 @@ pub(crate) struct SourceFile {
 }
 
 /// The rules that read production files only, each a row per file.
-const PRODUCTION_RULES: &[&str] = &["string-error", "raw-key", "inline-tests"];
+const PRODUCTION_RULES: &[&str] = &[
+    "string-error",
+    "raw-key",
+    "inline-tests",
+    "wide-module",
+    "sibling-names",
+    "vague-name",
+];
 
 /// What one file counts: its own rows, and what the package-wide rules and
 /// the test-file marking need from it.
@@ -111,12 +136,16 @@ struct FileReport {
     renders: Vec<String>,
     mutable_draws: Vec<Vec<String>>,
     aliases: Vec<(String, String)>,
+    types: Vec<String>,
 }
 
 /// What the scan found: the rows, and the files behind each package-wide row.
 pub(crate) struct Observed {
     pub(crate) rows: Rows,
     pub(crate) files: Files,
+    /// `(file, type)` for each struct, enum, union, trait and type alias of
+    /// production code.
+    pub(crate) types: Vec<(String, String)>,
 }
 
 fn repository_root() -> PathBuf {
@@ -198,7 +227,13 @@ pub(crate) fn observe(files: &[SourceFile]) -> Result<Observed, Vec<String>> {
     let mut observed = Observed {
         rows: Rows::new(),
         files: Files::new(),
+        types: Vec::new(),
     };
+    for (file, report) in parsed.iter().filter(|(_, report)| report.production) {
+        for name in &report.types {
+            observed.types.push((file.path.clone(), name.clone()));
+        }
+    }
     for (_, report) in &parsed {
         for (rule, key, count) in &report.rows {
             observed.rows.insert((rule.clone(), key.clone()), *count);
@@ -262,7 +297,7 @@ fn mark_test_files(files: &[SourceFile], reports: &mut [FileReport]) {
 
 /// The folder a file's out-of-line modules live in: its own folder for
 /// `mod.rs`, `lib.rs` and `main.rs`, else a folder named after it.
-fn module_folder(path: &str) -> String {
+pub(crate) fn module_folder(path: &str) -> String {
     let (parent, name) = path.rsplit_once('/').unwrap_or(("", path));
     match name {
         "mod.rs" | "lib.rs" | "main.rs" => parent.to_string(),
@@ -327,6 +362,11 @@ fn file_report(file: &SourceFile) -> Result<FileReport, String> {
         aliases: facts.aliases,
         ..FileReport::default()
     };
+    let comments =
+        modules::comments(&file.text).map_err(|error| format!("{}: {error}", file.path))?;
+    let names = names::report(&file.path, &syntax, &stream, &comments, test_file);
+    report.rows.extend(names.rows);
+    report.types = names.types;
     let mut row = |rule: &str, count: usize| {
         if count > 0 {
             report
@@ -341,9 +381,13 @@ fn file_report(file: &SourceFile) -> Result<FileReport, String> {
     row("audit-tag", audit_tags(&file.text));
     let name = file.path.rsplit('/').next().unwrap_or_default();
     let named_by_number = name.strip_suffix(".rs").is_some_and(tokens::is_rule_number);
+    let commented: usize = comments
+        .iter()
+        .map(|comment| names::comment_rule_numbers(comment))
+        .sum();
     row(
         "rule-number",
-        counts.rule_numbers + usize::from(named_by_number),
+        counts.rule_numbers + commented + usize::from(named_by_number),
     );
     row("string-error", facts.string_errors);
     if !test_file {
@@ -370,25 +414,34 @@ fn file_report(file: &SourceFile) -> Result<FileReport, String> {
 }
 
 /// Audit tags, a severity (`C`, `H`, `M` or `L`) and one or two digits
-/// in round brackets, anywhere in the text: a finding's number means nothing
-/// to a reader without the audit.
+/// in round brackets, or `Fix`, a space and a capital letter in round
+/// brackets, anywhere in the text: a finding's number means nothing to a
+/// reader without the audit. (This file writes no tag of its own.)
 pub(crate) fn audit_tags(text: &str) -> usize {
     let bytes = text.as_bytes();
-    (0..bytes.len())
+    let fixes = (0..bytes.len())
         .filter(|&at| {
-            bytes[at] == b'('
-                && bytes
-                    .get(at + 1)
-                    .is_some_and(|level| b"CHML".contains(level))
-                && {
-                    let digits = bytes[at + 2..]
-                        .iter()
-                        .take_while(|byte| byte.is_ascii_digit())
-                        .count();
-                    (1..=2).contains(&digits) && bytes.get(at + 2 + digits) == Some(&b')')
-                }
+            bytes[at..].starts_with(b"(Fix ")
+                && bytes.get(at + 5).is_some_and(u8::is_ascii_uppercase)
+                && bytes.get(at + 6) == Some(&b')')
         })
-        .count()
+        .count();
+    fixes
+        + (0..bytes.len())
+            .filter(|&at| {
+                bytes[at] == b'('
+                    && bytes
+                        .get(at + 1)
+                        .is_some_and(|level| b"CHML".contains(level))
+                    && {
+                        let digits = bytes[at + 2..]
+                            .iter()
+                            .take_while(|byte| byte.is_ascii_digit())
+                            .count();
+                        (1..=2).contains(&digits) && bytes.get(at + 2 + digits) == Some(&b')')
+                    }
+            })
+            .count()
 }
 
 /// The `mutable-draw` rows, `(file, functions)`, over the production files of
@@ -522,6 +575,28 @@ fn package_rows(parsed: &[(&SourceFile, FileReport)]) -> Vec<(String, String, Ve
     rows
 }
 
+/// The glossary's entries, or why it cannot be read, or what it states that
+/// is not so ([`glossary::faults`]).
+fn read_glossary(root: &Path) -> Result<Vec<glossary::Entry>, String> {
+    let text = fs::read_to_string(root.join(glossary::GLOSSARY)).expect("the glossary");
+    let entries = glossary::parse(&text).map_err(|why| format!("cannot be read: {why}"))?;
+    let exists = |path: &str| root.join(path).exists();
+    let declared = |path: &str| {
+        let text = fs::read_to_string(root.join(path)).map_err(|error| error.to_string())?;
+        let file = syn::parse_file(&text).map_err(|error| error.to_string())?;
+        Ok(glossary::declared_names(&file))
+    };
+    let faults = glossary::faults(&entries, &exists, &declared);
+    if faults.is_empty() {
+        Ok(entries)
+    } else {
+        Err(format!(
+            "states what is not so (fix the glossary's text):\n{}",
+            faults.join("\n")
+        ))
+    }
+}
+
 #[test]
 fn the_code_keeps_to_its_ratchet() {
     let root = repository_root();
@@ -531,13 +606,18 @@ fn the_code_keeps_to_its_ratchet() {
         "the scan finds the workspace's files ({} found)",
         files.len()
     );
-    let observed = observe(&files).unwrap_or_else(|failures| {
+    let mut observed = observe(&files).unwrap_or_else(|failures| {
         panic!(
             "syn cannot parse these files (the scan reads every .rs file on disk, \
              untracked ones too):\n{}",
             failures.join("\n")
         )
     });
+    let entries =
+        read_glossary(&root).unwrap_or_else(|why| panic!("{}: {why}", glossary::GLOSSARY));
+    observed
+        .rows
+        .extend(glossary::rows(&entries, &observed.types));
     let path = root.join(BASELINE);
     if std::env::var(BLESS).is_ok_and(|value| value == "1") {
         fs::write(&path, ratchet::render(&observed.rows)).expect("the baseline is written");

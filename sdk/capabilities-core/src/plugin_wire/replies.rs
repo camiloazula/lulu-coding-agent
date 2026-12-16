@@ -211,8 +211,8 @@ pub fn parse_gate_reply(
 pub struct Unrepresentable(pub &'static str);
 
 impl std::fmt::Display for Unrepresentable {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "a plugin cannot answer {}", self.0)
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "a plugin cannot answer {}", self.0)
     }
 }
 

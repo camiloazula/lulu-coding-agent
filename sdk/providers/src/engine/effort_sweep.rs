@@ -1,4 +1,4 @@
-//! `lulu engine check --efforts`: the effort-level sweep (#356).
+//! `lulu engine check --efforts`: the effort-level sweep.
 //!
 //! One fixed prompt is sent at every level lulu could offer, one request each,
 //! straight to the server (not through the backends, which would move or refuse
@@ -8,7 +8,7 @@
 //! answers are kept as live fixtures, and a hint says whether the reasoning
 //! followed the level, which is how an engine that ignores the hint shows. With
 //! one sample per level a spread is not a response: only a trend or a clear
-//! step through the levels is (`reasoning_reading`, #367).
+//! step through the levels is (`reasoning_reading`).
 //!
 //! This is a measurement of one model with one prompt: an engine-level answer
 //! is recorded only after a second model with another template agrees
@@ -149,22 +149,22 @@ pub const REASONING_CHAR_FLOOR: u64 = 32;
 pub const REASONING_TOKEN_FLOOR: u64 = 8;
 
 /// Send [`SWEEP_PROMPT`] at every level of [`SWEEP_LEVELS`] to `model` at
-/// `base_url`, speaking `provider`'s protocol, in the order of the list. The
+/// `base_url`, speaking `protocol`, in the order of the list. The
 /// `report` (the engine check that ran just before) names the engine and its
 /// version for the recording.
 pub async fn sweep_effort_levels(
-    provider: BackendProtocol,
+    protocol: BackendProtocol,
     base_url: &str,
     api_key: impl Into<Option<&SecretString>>,
     model: &str,
     official_cloud: bool,
     report: &EngineReport,
 ) -> EffortSweep {
-    let server = Server::new(provider, base_url, api_key.into()).recording();
+    let server = Server::new(protocol, base_url, api_key.into()).recording();
     let mut probes = Vec::new();
     let mut recorded = Vec::new();
     for level in SWEEP_LEVELS {
-        let (path, body) = request(provider, model, level, official_cloud);
+        let (path, body) = request(protocol, model, level, official_cloud);
         let started = Instant::now();
         let answer = server.post(path, &body, PROBE_TIMEOUT).await;
         let elapsed = started.elapsed();
@@ -174,11 +174,11 @@ pub async fn sweep_effort_levels(
                 status: *status,
                 body: text.clone(),
             },
-            Some((_, _, text)) => EffortOutcome::Accepted(read(provider, text)),
+            Some((_, _, text)) => EffortOutcome::Accepted(read(protocol, text)),
         };
         if let (Some(exchange), true) = (server.exchanges().last(), answer.is_some()) {
             recorded.push(Recorded {
-                name: fixture_name(provider, level, exchange),
+                name: fixture_name(protocol, level, exchange),
                 exchange: exchange.clone(),
             });
         }
@@ -203,13 +203,13 @@ pub async fn sweep_effort_levels(
 /// `max_tokens`, which would read as every level refused); a server of
 /// another make takes `max_tokens`, as a turn sends it.
 fn request(
-    provider: BackendProtocol,
+    protocol: BackendProtocol,
     model: &str,
     level: &str,
     official_cloud: bool,
 ) -> (&'static str, Value) {
     let messages = json!([{ "role": "user", "content": SWEEP_PROMPT }]);
-    match provider {
+    match protocol {
         BackendProtocol::Anthropic => (
             "v1/messages",
             json!({
@@ -238,7 +238,7 @@ fn request(
 }
 
 /// What an accepted answer says it did.
-fn read(provider: BackendProtocol, text: &str) -> Reading {
+fn read(protocol: BackendProtocol, text: &str) -> Reading {
     let value: Value = serde_json::from_str(text).unwrap_or(Value::Null);
     let usage = value.get("usage");
     let number = |field: &str| {
@@ -246,7 +246,7 @@ fn read(provider: BackendProtocol, text: &str) -> Reading {
             .and_then(|usage| usage.get(field))
             .and_then(Value::as_u64)
     };
-    match provider {
+    match protocol {
         BackendProtocol::OpenAi => {
             let message = value
                 .get("choices")
@@ -298,10 +298,10 @@ fn read(provider: BackendProtocol, text: &str) -> Reading {
 /// The fixture an answer at `level` is saved as: the body of an accepted one
 /// under `chat-effort-<level>` (`messages-effort-<level>` over Messages), a
 /// refusal under `error-effort-<level>`.
-fn fixture_name(provider: BackendProtocol, level: &str, exchange: &Exchange) -> String {
+fn fixture_name(protocol: BackendProtocol, level: &str, exchange: &Exchange) -> String {
     let stem = if exchange.status >= 400 {
         "error-effort"
-    } else if provider == BackendProtocol::Anthropic {
+    } else if protocol == BackendProtocol::Anthropic {
         "messages-effort"
     } else {
         "chat-effort"

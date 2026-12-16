@@ -7,7 +7,7 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// Max idle gap between bytes on a streaming response: a safety net for a
 /// connection that died without closing, not the policy for a quiet stream.
-/// The stream watchdog (`agent::runtime::stream_watch`) owns silence: its
+/// The stream watchdog (`agent::run::stream::stream_watch`) owns silence: its
 /// default allowance reaches 600 s for a large prompt and a user may set more,
 /// and a server that sends nothing while it reads the prompt must not be cut
 /// by the transport before that budget is spent. So this sits well above the

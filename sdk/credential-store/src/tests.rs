@@ -1,4 +1,3 @@
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -73,9 +72,9 @@ fn the_memory_store_keeps_the_contract() {
 
 #[test]
 fn two_memory_stores_do_not_see_each_others_entries() {
-    let (a, b) = (MemoryStore::new(), MemoryStore::new());
-    a.set("provider:x", &secret("only-in-a")).unwrap();
-    assert_eq!(exposed(b.get("provider:x").unwrap()), None);
+    let (first, second) = (MemoryStore::new(), MemoryStore::new());
+    first.set("provider:x", &secret("only-in-a")).unwrap();
+    assert_eq!(exposed(second.get("provider:x").unwrap()), None);
 }
 
 #[test]

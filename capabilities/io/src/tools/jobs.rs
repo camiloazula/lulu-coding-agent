@@ -11,7 +11,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use capabilities_core::jobs::{Finished, JobBoard, JobInfo, Output, Phase, Run};
+use capabilities_core::jobs::{Finished, JobBoard, JobReport, Output, Phase, ShellProcess};
 use capabilities_core::{CapabilityContext, MAX_SUMMARY_BYTES};
 
 use crate::response::{BashData, ToolResponse};
@@ -28,10 +28,10 @@ use crate::tools::bash;
 /// large output to a head and a tail, and a line it cuts was shown here all
 /// the same. Dropped with the call, whether it returned or was cancelled, it
 /// lets go, and the run keeps writing to its own record.
-struct Attached<'a>(&'a Run);
+struct Attached<'a>(&'a ShellProcess);
 
 impl<'a> Attached<'a> {
-    fn new(run: &'a Run, board: &JobBoard, ctx: &CapabilityContext) -> Option<Self> {
+    fn new(run: &'a ShellProcess, board: &JobBoard, ctx: &CapabilityContext) -> Option<Self> {
         let progress = ctx.call.progress.clone()?;
         run.attach(Box::new(ProgressSink::new(progress)), board.unseen_cursor());
         Some(Self(run))
@@ -69,7 +69,7 @@ fn partial_of(output: &Output) -> Partial {
 /// saw its output, and what to do next. `waited` is how long the call that
 /// returns this blocked, when it did.
 fn still_running(
-    job: &JobInfo,
+    job: &JobReport,
     output: &Output,
     waited: Option<Duration>,
     note: String,
@@ -102,7 +102,7 @@ fn still_running(
 
 /// A command sent again while its own job runs: the job's status, and it was
 /// not started a second time.
-pub(crate) fn status_again(ctx: &CapabilityContext, job: &JobInfo) -> ToolResponse<BashData> {
+pub(crate) fn status_again(ctx: &CapabilityContext, job: &JobReport) -> ToolResponse<BashData> {
     let board = JobBoard::of(&ctx.session.state);
     // The run that asks after the job is told when it ends, whoever started it.
     board.note_interest(&ctx.run.id);
@@ -203,12 +203,12 @@ pub(crate) async fn run_wait(
     ctx: &CapabilityContext,
 ) -> ToolResponse<BashData> {
     let board = JobBoard::of(&ctx.session.state);
-    let cap = inner.timing().soft;
+    let wait_limit = inner.timing().soft;
     if let Some((job, run)) = board.current() {
         board.note_waited(&ctx.run.id);
         let began = std::time::Instant::now();
         let attached = Attached::new(&run, &board, ctx);
-        let phase = run.finished(cap).await;
+        let phase = run.finished(wait_limit).await;
         // The lines it wrote while this call waited are reported by now.
         drop(attached);
         // The result of the job waited on, not the oldest one nobody has been
@@ -230,7 +230,7 @@ pub(crate) async fn run_wait(
             format!(
                 "Still running after {}s of waiting. `wait` again, or `stop` it if it should \
                  not run this long.",
-                cap.as_secs().max(1)
+                wait_limit.as_secs().max(1)
             ),
         );
         if let Some(data) = response.data.as_mut() {

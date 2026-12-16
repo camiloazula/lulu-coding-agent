@@ -34,7 +34,7 @@ impl Config {
 
     /// Point `provider` at `base_url` for this run only (`lulu engine check
     /// --base-url`), the key rule of a project config applied to a flag: the key
-    /// the provider holds goes only to the address `global` (the user's own
+    /// the provider holds goes only to the address `global_cfg` (the user's own
     /// config) saved it for. Another address gets none, the key is withheld
     /// like a project's change of address withholds it, and `true` comes back
     /// when that took a key away (the caller says so). The saved address itself
@@ -45,26 +45,28 @@ impl Config {
     pub fn override_base_url(
         &mut self,
         provider: &ProviderName,
-        global: &Config,
+        global_cfg: &Config,
         base_url: &str,
     ) -> bool {
-        self.override_base_url_in(provider, global, base_url, &|var| std::env::var(var).ok())
+        self.override_base_url_in(provider, global_cfg, base_url, &|var| {
+            std::env::var(var).ok()
+        })
     }
 
     /// [`Config::override_base_url`] reading variables through `env`.
     pub(crate) fn override_base_url_in(
         &mut self,
         provider: &ProviderName,
-        global: &Config,
+        global_cfg: &Config,
         base_url: &str,
         env: &dyn Fn(&str) -> Option<String>,
     ) -> bool {
         let at_saved = same_address(
-            global.provider_base_url(provider).as_deref(),
+            global_cfg.provider_base_url(provider).as_deref(),
             Some(base_url),
         );
         let had_key =
-            self.key_source_in(provider, env).is_some() && global.has_key_source(provider);
+            self.key_source_in(provider, env).is_some() && global_cfg.has_key_source(provider);
         let section = self.providers.entry(provider.clone()).or_default();
         section.base_url = Some(base_url.to_string());
         if at_saved {

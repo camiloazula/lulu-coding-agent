@@ -44,7 +44,7 @@ fn quitting_with_no_agent_left_still_ends_the_mcp_servers() {
     ));
 
     let bridge = Bridge::new().unwrap();
-    let mcp = capability_mcp::register();
+    let mcp = capability_mcp::McpCapability::shared();
     let configured = Arc::clone(&mcp);
     bridge
         .block_on_for(Duration::from_mins(1), async move {

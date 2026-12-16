@@ -13,11 +13,11 @@ use agent::{AgentOp, StatusReport};
 use gpui_kit::{ClipboardItem, Context, Window};
 use tokio::sync::mpsc::error::TrySendError;
 
-use super::composer::Which;
+use super::composer::TrayFact;
 use super::settings;
 use super::SessionView;
-use crate::popover::Sheet;
-use crate::popovers;
+use crate::popover_rows::PopoverSheet;
+use crate::tray_popovers;
 
 /// What the agent did with a `/clear`.
 enum Asked {
@@ -42,7 +42,7 @@ impl SessionView {
     /// terminal's sheet shows: `changed files` among the capabilities'
     /// rows, and the `Limits` group.
     pub(super) fn open_status(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.open_popover(Which::Status, window, cx);
+        self.open_popover(TrayFact::Status, window, cx);
         let Some(link) = self.link.clone() else {
             return;
         };
@@ -62,9 +62,9 @@ impl SessionView {
             let outcome = asked
                 .await
                 .unwrap_or(Err(agent::status_report::AGENT_STOPPED));
-            let _ = this.update(cx, |ws, cx| match outcome {
-                Ok(report) => ws.show_status_report(&report, cx),
-                Err(why) => ws.fill_status(popovers::status_unavailable(why), cx),
+            let _ = this.update(cx, |session_view, cx| match outcome {
+                Ok(report) => session_view.show_status_report(&report, cx),
+                Err(why) => session_view.fill_status(tray_popovers::status_unavailable(why), cx),
             });
         })
         .detach();
@@ -73,15 +73,15 @@ impl SessionView {
     /// The agent's report arrived: the popover, if it is open, shows it; for
     /// a scripted window too, which has no agent to ask.
     pub fn show_status_report(&mut self, report: &StatusReport, cx: &mut Context<Self>) {
-        self.fill_status(popovers::status(report), cx);
+        self.fill_status(tray_popovers::status(report), cx);
     }
 
-    fn fill_status(&mut self, sheet: Sheet, cx: &mut Context<Self>) {
+    fn fill_status(&mut self, sheet: PopoverSheet, cx: &mut Context<Self>) {
         if let Some(open) = self
             .composer
             .open
             .as_mut()
-            .filter(|open| open.which == Which::Status)
+            .filter(|open| open.which == TrayFact::Status)
         {
             open.sheet = sheet;
             cx.notify();
@@ -104,7 +104,7 @@ impl SessionView {
     /// turn runs it asks first, since the new conversation stops the turn.
     pub(super) fn clear_command(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.conversation.running() {
-            self.open_popover(Which::Clear, window, cx);
+            self.open_popover(TrayFact::Clear, window, cx);
         } else {
             self.clear_now(cx);
         }
@@ -139,10 +139,10 @@ impl SessionView {
                     let sent = link.bridge.run(async move { op_tx.send(op).await.is_ok() });
                     cx.spawn(async move |this, cx| {
                         if !matches!(sent.await, Ok(true)) {
-                            let _ = this.update(cx, |ws, cx| {
-                                ws.composer.outbox.cleared();
-                                ws.say(agent::present::CLEARED_AGENT_GONE, cx);
-                                ws.send_next_queued(cx);
+                            let _ = this.update(cx, |session_view, cx| {
+                                session_view.composer.outbox.cleared();
+                                session_view.say(agent::present::CLEARED_AGENT_GONE, cx);
+                                session_view.send_next_queued(cx);
                             });
                         }
                     })

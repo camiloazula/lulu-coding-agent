@@ -109,7 +109,7 @@ fn drawn(
     let mut buffer = Buffer::empty(Rect::new(0, 0, width, height));
     let cursor = {
         let mut frame = Frame::for_test(&mut buffer);
-        crate::tui::detail::render(app, &mut frame);
+        crate::tui::detail_rows::render(app, &mut frame);
         frame.cursor_position()
     };
     (buffer, cursor)
@@ -139,7 +139,7 @@ fn cells(buffer: &Buffer, y: u16, text: &str) -> Vec<ratatui::buffer::Cell> {
 #[test]
 fn the_detail_view_matches_the_detail_mockup() {
     let rule = format!("  {}", "─".repeat(usize::from(WIDTH) - 4));
-    for mode in [Mode::Dark, Mode::Light] {
+    for mode in [Background::Dark, Background::Light] {
         let theme = Theme::new(mode, Depth::TrueColor, DiffPalette::Standard);
         let (buffer, cursor) = with_theme(theme, || drawn(&mut detail_app(), WIDTH, HEIGHT));
         let rows = screen(&buffer);
@@ -203,7 +203,7 @@ fn the_search_field_and_its_matches() {
     let mut app = detail_app();
     app.open_detail_search();
     for ch in "TIMEOUT".chars() {
-        app.type_detail_search(Edit::Insert(ch));
+        app.type_detail_search(FieldEdit::Insert(ch));
     }
     let (buffer, cursor) = drawn(&mut app, WIDTH, HEIGHT);
     let field = row_at(&buffer, HEIGHT - 3);
@@ -231,7 +231,7 @@ fn the_search_field_and_its_matches() {
     let (buffer, _) = drawn(&mut app, WIDTH, HEIGHT);
     assert!(row_at(&buffer, HEIGHT - 3).ends_with("2 of 6"));
     for ch in "zz".chars() {
-        app.type_detail_search(Edit::Insert(ch));
+        app.type_detail_search(FieldEdit::Insert(ch));
     }
     let (buffer, _) = drawn(&mut app, WIDTH, HEIGHT);
     assert!(row_at(&buffer, HEIGHT - 3).ends_with("no matches"));

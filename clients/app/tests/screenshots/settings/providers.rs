@@ -8,7 +8,7 @@ fn list_of(provider: &str, state: agent::model_ops::ModelListState) -> agent::mo
         provider: name(provider),
         state: Arc::new(std::sync::Mutex::new(state)),
         fetch: None,
-        words: agent::present::Frontend::App,
+        words: agent::present::ActionWords::App,
     }
 }
 
@@ -35,7 +35,7 @@ fn defaults_window(
     let (backend, saver) = backend(cfg, dir.path());
     let (handle, settings) = open_settings(cx, backend, Show::default());
     cx.update(|cx| settings.update(cx, |settings, cx| settings.set_model_lists(lists, cx)));
-    open_section(cx, handle, Section::Defaults);
+    open_section(cx, handle, NavSection::Defaults);
     (handle, settings, saver, dir)
 }
 
@@ -205,8 +205,8 @@ pub(crate) fn choosing_a_provider_saves_nothing_until_a_model_is_chosen(
     press(&mut cx, handle, "enter");
     frame(&mut cx, handle);
     assert_ne!(shown(&mut cx, &settings).0, Some(next.to_string()));
-    open_section(&mut cx, handle, Section::Permissions);
-    open_section(&mut cx, handle, Section::Defaults);
+    open_section(&mut cx, handle, NavSection::Permissions);
+    open_section(&mut cx, handle, NavSection::Defaults);
     assert_eq!(
         shown(&mut cx, &settings),
         (Some(next.to_string()), Some(saved.id)),
@@ -224,7 +224,7 @@ pub(crate) fn a_provider_that_fails_shows_a_pill_and_its_details_when_asked(
 ) {
     use agent::model_ops::ModelListState::{Error, Loading};
     use agent::present::{HIDE_ERROR_LABEL, SHOW_ERROR_LABEL};
-    use agent::provider_ops::Problem;
+    use agent::provider_ops::ProviderProblem;
     const RAW: &str = "error sending request for url (http://127.0.0.1:11434/v1/models)";
     const RAW_GROQ: &str = "401 Unauthorized: invalid api key";
     // A fifth provider, still loading.
@@ -243,19 +243,19 @@ pub(crate) fn a_provider_that_fails_shows_a_pill_and_its_details_when_asked(
         vec![
             list_of(
                 "Local Ollama",
-                Error(Problem {
+                Error(ProviderProblem {
                     summary: "Not reachable at 127.0.0.1:11434".to_string(),
                     detail: Some(RAW.to_string()),
                 }),
             ),
             list_of(
                 "Groq",
-                Error(Problem {
+                Error(ProviderProblem {
                     summary: "The key was refused (401)".to_string(),
                     detail: Some(RAW_GROQ.to_string()),
                 }),
             ),
-            list_of("anthropic", Error(Problem::plain("No API key"))),
+            list_of("anthropic", Error(ProviderProblem::plain("No API key"))),
             list_of("openai", loaded(&[])),
             list_of("lab", Loading),
         ],
@@ -356,20 +356,20 @@ pub(crate) fn a_provider_that_fails_shows_a_pill_and_its_details_when_asked(
     frame(&mut cx, handle);
     assert_eq!(
         cx.update(|cx| settings.read(cx).section()),
-        Section::Providers
+        NavSection::Providers
     );
     assert_eq!(value_of(&mut cx, &settings, "p.name"), "Groq");
-    open_section(&mut cx, handle, Section::Defaults);
+    open_section(&mut cx, handle, NavSection::Defaults);
 
     // Fix in Providers lands on that provider's form.
     click(&mut cx, handle, "default-fix");
     frame(&mut cx, handle);
     assert_eq!(
         cx.update(|cx| settings.read(cx).section()),
-        Section::Providers
+        NavSection::Providers
     );
     assert_eq!(value_of(&mut cx, &settings, "p.name"), "Local Ollama");
-    open_section(&mut cx, handle, Section::Defaults);
+    open_section(&mut cx, handle, NavSection::Defaults);
 
     // Browsing a provider with nothing more to say than its words: a pill that
     // does not open. One that lists no model, or is loading, has no pill.
@@ -406,7 +406,7 @@ pub(crate) fn a_provider_that_fails_shows_a_pill_and_its_details_when_asked(
 /// closes them.
 pub(crate) fn a_failed_connection_test_is_a_pill_with_details(mut cx: HeadlessAppContext) {
     use agent::present::{HIDE_ERROR_LABEL, SHOW_ERROR_LABEL};
-    use agent::provider_ops::Problem;
+    use agent::provider_ops::ProviderProblem;
     const RAW: &str = "error sending request for url (https://api.groq.com/openai/v1/models)";
     cx.update(lulu_app::keymap::bind);
     let dir = tempfile::tempdir().unwrap();
@@ -415,10 +415,10 @@ pub(crate) fn a_failed_connection_test_is_a_pill_with_details(mut cx: HeadlessAp
     cx.update(|cx| {
         settings.update(cx, |settings, cx| {
             settings.set_test(
-                Test::standing_at(Some(Outcome {
+                Test::standing_at(Some(TestVerdict {
                     words: format!("could not connect: {RAW}"),
                     reachable: false,
-                    problem: Some(Problem {
+                    problem: Some(ProviderProblem {
                         summary: "Not reachable at api.groq.com".to_string(),
                         detail: Some(RAW.to_string()),
                     }),
@@ -460,10 +460,10 @@ pub(crate) fn a_failed_connection_test_is_a_pill_with_details(mut cx: HeadlessAp
     cx.update(|cx| {
         settings.update(cx, |settings, cx| {
             settings.set_test(
-                Test::standing_at(Some(Outcome {
+                Test::standing_at(Some(TestVerdict {
                     words: "could not connect".to_string(),
                     reachable: false,
-                    problem: Some(Problem {
+                    problem: Some(ProviderProblem {
                         summary: "Not reachable at 127.0.0.1:8080".to_string(),
                         detail: Some("refused".to_string()),
                     }),
@@ -488,7 +488,7 @@ pub(crate) fn a_failed_connection_test_is_a_pill_with_details(mut cx: HeadlessAp
 /// Providers; the default's model still in the Model select, dimmed.
 pub(crate) fn defaults(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     use agent::model_ops::ModelListState::Error;
-    use agent::provider_ops::Problem;
+    use agent::provider_ops::ProviderProblem;
     if !dark {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
     }
@@ -498,7 +498,7 @@ pub(crate) fn defaults(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         vec![
             list_of(
                 "Local Ollama",
-                Error(Problem {
+                Error(ProviderProblem {
                     summary: "Not reachable at 127.0.0.1:11434".to_string(),
                     detail: Some(
                         "error sending request for url (http://127.0.0.1:11434/v1/models)"
@@ -507,7 +507,7 @@ pub(crate) fn defaults(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
                 }),
             ),
             list_of("openai", loaded(&["gpt-5.5", "gpt-5.5-mini"])),
-            list_of("Groq", Error(Problem::plain("No API key"))),
+            list_of("Groq", Error(ProviderProblem::plain("No API key"))),
             list_of("anthropic", loaded(&["claude-sonnet-5-5"])),
         ],
     );
@@ -556,7 +556,7 @@ pub(crate) fn a_list_that_settles_under_the_open_provider_menu_leaves_its_cursor
     mut cx: HeadlessAppContext,
 ) {
     use agent::model_ops::ModelListState;
-    use agent::provider_ops::Problem;
+    use agent::provider_ops::ProviderProblem;
     let cfg = whole_config();
     let providers = cfg.provider_names();
     let lists: Vec<_> = providers
@@ -576,7 +576,7 @@ pub(crate) fn a_list_that_settles_under_the_open_provider_menu_leaves_its_cursor
     let (handle, settings, _saver, _dir) = defaults_window(&mut cx, &cfg, lists);
     click(&mut cx, handle, "defaults-provider-select");
     press(&mut cx, handle, "down");
-    *settling.lock().unwrap() = ModelListState::Error(Problem::plain("Not reachable"));
+    *settling.lock().unwrap() = ModelListState::Error(ProviderProblem::plain("Not reachable"));
     cx.update(|cx| settings.update(cx, |_, cx| cx.notify()));
     frame(&mut cx, handle);
     frame(&mut cx, handle);
@@ -596,7 +596,8 @@ pub(crate) fn esc_in_the_font_menu_shuts_the_menu_and_not_the_sheet(mut cx: Head
     cx.update(lulu_app::keymap::bind);
     let dir = tempfile::tempdir().unwrap();
     let (backend, _) = backend(&board_config(), dir.path());
-    let (handle, _settings) = open_settings(&mut cx, backend, Show::section(Section::Appearance));
+    let (handle, _settings) =
+        open_settings(&mut cx, backend, Show::section(NavSection::Appearance));
     frame(&mut cx, handle);
     click(&mut cx, handle, "appearance-font-select");
     cx.update_window(handle.into(), |_, window, _| {

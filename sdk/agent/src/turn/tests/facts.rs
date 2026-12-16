@@ -78,7 +78,7 @@ fn held_turn() -> Held {
     );
     held.on(1_500, &end_ok("b"));
     let at = held.at(4_310);
-    held.t
+    held.transcript
         .answered_at("c", crate::ApprovalAnswer::AllowOnce, at);
     held.on(4_810, &end_ok("c"));
     held.on(4_900, &request_start(2));
@@ -344,20 +344,20 @@ fn a_search_finds_nodes_as_they_are_drawn() {
 #[test]
 fn a_requests_text_is_read_whole() {
     let held = held_turn();
-    assert_eq!(held.t.request_text(0, 1), None, "it wrote nothing");
+    assert_eq!(held.transcript.request_text(0, 1), None, "it wrote nothing");
     assert_eq!(
-        held.t.request_text(0, 2).as_deref(),
+        held.transcript.request_text(0, 2).as_deref(),
         Some("It is in a.rs.\nLine 41 says so.")
     );
     assert_eq!(
-        held.t.message_of(0).as_deref(),
+        held.transcript.message_of(0).as_deref(),
         Some("find the card\nand fix it")
     );
     assert_eq!(
-        held.t.answer_of(0).as_deref(),
+        held.transcript.answer_of(0).as_deref(),
         Some("It is in a.rs.\nLine 41 says so.")
     );
-    assert_eq!(held.t.request_text(3, 1), None, "no such turn");
+    assert_eq!(held.transcript.request_text(3, 1), None, "no such turn");
 }
 
 #[test]
@@ -406,7 +406,7 @@ fn a_running_request_says_nothing_its_end_brings() {
 #[test]
 fn a_saved_turn_says_its_times_are_not_kept() {
     let mut held = Held::new();
-    held.t
+    held.transcript
         .replay_saved("what is it?".to_string(), "A reducer.".to_string());
     let trace = held.trace(5_000);
     let turn = &trace.turns[0];
@@ -468,7 +468,7 @@ fn asked_and_answered(
         },
     );
     let at = held.at(3_000);
-    held.t.answered_at("c1", answer, at);
+    held.transcript.answered_at("c1", answer, at);
     if answer != crate::ApprovalAnswer::Deny {
         held.on(3_100, &end_ok("c1"));
     }

@@ -37,7 +37,7 @@ pub const fn engine_profile(engine: Engine) -> EngineProfile {
 /// `thinking: {type: disabled}` and `{type: enabled, budget_tokens}` turn it
 /// off and cap it, and `reasoning_effort` / `output_config.effort` are
 /// ignored (re-checked on 2026-10-10 over both APIs and two chat templates).
-/// The window rows were measured on 2026-10-10 (#225): a 252,929-token prompt
+/// The window rows were measured on 2026-10-10: a 252,929-token prompt
 /// was counted whole, and a reply ran on to 262,542 tokens in all, 398 past the
 /// 262,144 window, until `max_tokens` ended it.
 const fn omlx() -> EngineProfile {
@@ -52,7 +52,7 @@ const fn omlx() -> EngineProfile {
         },
         thinking: ThinkingControl {
             off: Fact::Measured(true),
-            cap: Fact::Measured(true),
+            token_limit: Fact::Measured(true),
             effort: Fact::Measured(false),
             toggle: Fact::Measured(true),
         },
@@ -94,7 +94,7 @@ const fn lmstudio() -> EngineProfile {
 }
 
 /// llama.cpp `llama-server` b11960 (0.8.0), every fact measured on 2026-10-29
-/// (#221, `docs/design/engines/llamacpp.md`, "Measured";
+/// (`docs/design/engines/llamacpp.md`, "Measured";
 /// `tests/fixtures/engines/llamacpp/`), over Chat Completions and Messages, on
 /// a Qwen-style template (`ornith-1.5:35b`) and gpt-oss's harmony template.
 /// It refuses a prompt that reaches a slot's window, and only the prompt: a
@@ -119,15 +119,15 @@ const fn llamacpp() -> EngineProfile {
         },
         thinking: ThinkingControl {
             off: Fact::Measured(true),
-            cap: Fact::Measured(true),
+            token_limit: Fact::Measured(true),
             effort: Fact::Measured(true),
             toggle: Fact::Measured(true),
         },
     }
 }
 
-/// `mlx_lm.server` 0.32.0, every fact measured on 2026-10-10 (#226,
-/// `docs/design/engines/mlx-lm.md`, "Measured"; `tests/fixtures/engines/mlx-lm/`).
+/// `mlx_lm.server` 0.32.0, every fact measured on 2026-10-10
+/// (`docs/design/engines/mlx-lm.md`, "Measured"; `tests/fixtures/engines/mlx-lm/`).
 /// It enforces no window: a 279,715-token prompt, 17,571 over the model's
 /// 262,144, was taken whole, recalled from its first line, and a reply ran on
 /// past the window until `max_tokens`. "Never cuts" is measured on Nemotron-H
@@ -148,7 +148,7 @@ const fn mlx_lm() -> EngineProfile {
         },
         thinking: ThinkingControl {
             off: Fact::Measured(true),
-            cap: Fact::Measured(false),
+            token_limit: Fact::Measured(false),
             effort: Fact::Measured(false),
             toggle: Fact::Measured(true),
         },
@@ -177,14 +177,14 @@ const fn vllm() -> EngineProfile {
         },
         thinking: ThinkingControl {
             off: Fact::Measured(true),
-            cap: Fact::Measured(true),
+            token_limit: Fact::Measured(true),
             effort: Fact::Measured(true),
             toggle: Fact::Measured(true),
         },
     }
 }
 
-/// `SGLang`, measured live on 2026-10-14 (#224, a Metal-fork dev build with
+/// `SGLang`, measured live on 2026-10-14 (a Metal-fork dev build with
 /// one model, `docs/design/engines/sglang.md` "Measured"): a prompt plus
 /// `max_tokens` over the window is refused up front on both routes, and a
 /// prompt alone over it too; with no `max_tokens` a reply stops at the window
@@ -208,7 +208,7 @@ const fn sglang() -> EngineProfile {
         cost: TokenCost::UNKNOWN,
         thinking: ThinkingControl {
             off: Fact::Documented(true),
-            cap: Fact::Documented(false),
+            token_limit: Fact::Documented(false),
             effort: Fact::Documented(true),
             toggle: Fact::Documented(true),
         },
@@ -233,7 +233,7 @@ const fn splash() -> EngineProfile {
         cost: TokenCost::UNKNOWN,
         thinking: ThinkingControl {
             off: Fact::Documented(true),
-            cap: Fact::Documented(true),
+            token_limit: Fact::Documented(true),
             effort: Fact::Documented(true),
             toggle: Fact::Documented(true),
         },

@@ -546,11 +546,11 @@ fn cases() -> Vec<Case> {
 #[test]
 fn every_rung_of_the_failure_ladder_loads_the_valid_siblings() {
     for case in cases() {
-        let fx = Fx::new();
-        fx.full_plugin(Scope::Global, "sibling");
-        let dir = fx.full_plugin(Scope::Global, "subject");
+        let fixture = Fx::new();
+        fixture.full_plugin(Scope::Global, "sibling");
+        let dir = fixture.full_plugin(Scope::Global, "subject");
         (case.mutate)(&dir);
-        let found = fx.discover();
+        let found = fixture.discover();
 
         // The sibling plugin is untouched by whatever the subject did.
         let sibling = loaded(&found, Scope::Global, "sibling");
@@ -622,8 +622,8 @@ fn assert_siblings(case: &Case, plugin: &Plugin) {
 
 #[test]
 fn a_refused_gate_denies_its_phase_and_no_other() {
-    let fx = Fx::new();
-    let dir = fx.full_plugin(Scope::Global, "subject");
+    let fixture = Fx::new();
+    let dir = fixture.full_plugin(Scope::Global, "subject");
     write(
         &dir,
         "dev.lulu/hooks.json",
@@ -631,7 +631,7 @@ fn a_refused_gate_denies_its_phase_and_no_other() {
             r#"{{"protocol":1,"hooks":{{"before_tool":{{"command":["./g"],"matcher":"(x"}},"before_tool_egress":{GATE},"after_turn":{LOG}}}}}"#
         ),
     );
-    let found = fx.discover();
+    let found = fixture.discover();
     let plugin = loaded(&found, Scope::Global, "subject");
     let reason = plugin
         .gate_refusal(HookPoint::BeforeTool)
@@ -653,10 +653,10 @@ fn a_refused_gate_denies_its_phase_and_no_other() {
 
 #[test]
 fn a_refused_hooks_file_denies_both_gate_phases() {
-    let fx = Fx::new();
-    let dir = fx.full_plugin(Scope::Global, "subject");
+    let fixture = Fx::new();
+    let dir = fixture.full_plugin(Scope::Global, "subject");
     write(&dir, "dev.lulu/hooks.json", "garbage");
-    let found = fx.discover();
+    let found = fixture.discover();
     let plugin = loaded(&found, Scope::Global, "subject");
     for phase in [HookPoint::BeforeTool, HookPoint::BeforeToolEgress] {
         let reason = plugin.gate_refusal(phase).expect("both phases are refused");
@@ -670,8 +670,8 @@ fn a_refused_hooks_file_denies_both_gate_phases() {
 
 #[test]
 fn a_refused_inline_declaration_denies_both_gate_phases() {
-    let fx = Fx::new();
-    let dir = fx.dir(Scope::Global, "subject");
+    let fixture = Fx::new();
+    let dir = fixture.dir(Scope::Global, "subject");
     write(
         &dir,
         "plugin.json",
@@ -679,7 +679,7 @@ fn a_refused_inline_declaration_denies_both_gate_phases() {
             "dev.lulu": {"hooks": {"protocol": 9, "hooks": {}}}}})
         .to_string(),
     );
-    let found = fx.discover();
+    let found = fixture.discover();
     let plugin = loaded(&found, Scope::Global, "subject");
     assert!(
         plugin.gate_refusals.before_tool.is_some()

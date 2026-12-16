@@ -28,11 +28,14 @@ impl Model for UnconfiguredModel {
         ""
     }
 
-    async fn complete(&self, _req: CompletionRequest) -> Result<CompletionResponse, ModelError> {
+    async fn complete(
+        &self,
+        _request: CompletionRequest,
+    ) -> Result<CompletionResponse, ModelError> {
         Err(ModelError::request(&self.message))
     }
 
-    fn stream(&self, _req: CompletionRequest) -> BoxStream {
+    fn stream(&self, _request: CompletionRequest) -> BoxStream {
         let message = self.message.clone();
         Box::pin(futures::stream::once(async move {
             Err(ModelError::request(message))

@@ -42,18 +42,19 @@ pub enum Authorization {
 
 /// The last answer macOS gave, and whether a question is out.
 #[derive(Debug, Default)]
-struct Standing {
+struct AuthorizationStanding {
     answered: Option<Authorization>,
     asking: bool,
 }
 
-impl Global for Standing {}
+impl Global for AuthorizationStanding {}
 
 /// What macOS last said about Lulu's notifications.
 #[must_use]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn current(cx: &App) -> Authorization {
-    let answered = cx.try_global::<Standing>().and_then(|s| s.answered);
+    let answered = cx
+        .try_global::<AuthorizationStanding>()
+        .and_then(|standing| standing.answered);
     answered.unwrap_or_else(|| {
         if platform::bundle_id().is_some() {
             Authorization::Unknown
@@ -66,7 +67,7 @@ pub fn current(cx: &App) -> Authorization {
 /// Take `answer` as what macOS says now, and redraw what shows it.
 pub fn settle(answer: Authorization, cx: &mut App) {
     tracing::info!(?answer, "what macOS allows Lulu to post");
-    let standing = cx.default_global::<Standing>();
+    let standing = cx.default_global::<AuthorizationStanding>();
     standing.answered = Some(answer);
     standing.asking = false;
     cx.refresh_windows();
@@ -79,7 +80,7 @@ pub fn refresh(cx: &mut App) {
     if platform::bundle_id().is_none() {
         return;
     }
-    let standing = cx.default_global::<Standing>();
+    let standing = cx.default_global::<AuthorizationStanding>();
     if standing.asking {
         return;
     }

@@ -3,8 +3,6 @@
 //! and the strip, at the window's sizes and at one shorter than the app allows, where the cap
 //! bites and the list is what scrolls; with the review pane open beside the
 //! conversation; and the lightbox of an attached image, which fits its image.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use crate::Settle as _;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{px, size, HeadlessAppContext, SharedString, Window};
@@ -62,7 +60,7 @@ fn placed(window: &Window, part: &'static str, height: f32, what: &str) {
 /// and the title names the image's own size.
 fn the_lightbox_stays_in_the_window(mut cx: HeadlessAppContext) {
     let (width, height) = (1100., 420.);
-    let (handle, ws) = picker_window(&mut cx, true);
+    let (handle, session_view) = picker_window(&mut cx, true);
     let dir = tempfile::tempdir().unwrap();
     let shot = dir.path().join("big.png");
     std::fs::write(
@@ -75,9 +73,9 @@ fn the_lightbox_stays_in_the_window(mut cx: HeadlessAppContext) {
     cx.update_window(handle, |_, window, cx| {
         window.resize(size(px(width), px(height)));
         window.bounds_changed(cx);
-        ws.update(cx, |ws, cx| {
-            ws.open_pane(Tab::Changes, window, cx);
-            ws.attach_paths(std::slice::from_ref(&shot), window, cx);
+        session_view.update(cx, |session_view, cx| {
+            session_view.open_pane(Tab::Changes, window, cx);
+            session_view.attach_paths(std::slice::from_ref(&shot), window, cx);
         });
         window.render_frame(cx);
         window.click("attached-1", cx);
@@ -100,21 +98,21 @@ fn the_lightbox_stays_in_the_window(mut cx: HeadlessAppContext) {
         // box's padding (12 px down each side) and the border.
         let room_h = height - 2. * 24. - 41. - 2. * 12. - 2.;
         let image = window.find("lightbox-image").bounds();
-        let (w, h) = (image.size.width.as_f32(), image.size.height.as_f32());
+        let (image_width, image_height) = (image.size.width.as_f32(), image.size.height.as_f32());
         assert!(
-            (h - room_h).abs() <= 1.,
-            "the image fills the room's height: {h} of {room_h}"
+            (image_height - room_h).abs() <= 1.,
+            "the image fills the room's height: {image_height} of {room_h}"
         );
         assert!(
-            w < 1200. && (w / h - 1200. / 900.).abs() < 0.01,
+            image_width < 1200. && (image_width / image_height - 1200. / 900.).abs() < 0.01,
             "the image is scaled down and keeps its proportion"
         );
         let panel = window.find("lightbox").bounds().size.width.as_f32();
         assert!(panel < 960. + 30., "the panel is not the old 960 px cap");
         // The panel is the image and its padding (14 px each side) and border.
         assert!(
-            (panel - (w + 30.)).abs() <= 1.,
-            "the panel hugs the image: {panel} for {w}"
+            (panel - (image_width + 30.)).abs() <= 1.,
+            "the panel hugs the image: {panel} for {image_width}"
         );
     })
     .unwrap();
@@ -173,12 +171,14 @@ fn overlays_stay_in_the_window(
     (width, height): (f32, f32),
     pane: bool,
 ) {
-    let (handle, ws) = picker_window(&mut cx, true);
+    let (handle, session_view) = picker_window(&mut cx, true);
     cx.update_window(handle, |_, window, cx| {
         window.resize(size(px(width), px(height)));
         window.bounds_changed(cx);
         if pane {
-            ws.update(cx, |ws, cx| ws.open_pane(Tab::Changes, window, cx));
+            session_view.update(cx, |session_view, cx| {
+                session_view.open_pane(Tab::Changes, window, cx);
+            });
         }
         window.render_frame(cx);
     })
@@ -199,10 +199,10 @@ fn overlays_stay_in_the_window(
     cx.update_window(handle, |_, window, cx| window.click("fact-model", cx))
         .unwrap();
     cx.update(|cx| {
-        ws.update(cx, |ws, cx| {
+        session_view.update(cx, |session_view, cx| {
             let names = many();
             let models: Vec<&str> = names.iter().map(String::as_str).collect();
-            ws.show_model_lists(
+            session_view.show_model_lists(
                 vec![
                     loaded("ollama", &["qwen3-coder:30b", "gemma3:27b"]),
                     loaded("openai", &models),

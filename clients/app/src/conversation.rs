@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use agent::question::{Choice, Prompt};
+use agent::question::{ApprovalChoice, Prompt};
 use agent::turn::{Activity, Block, Live, Transcript, TurnView, UserMessage};
 use agent::{AgentEvent, AgentOp};
 
@@ -339,7 +339,7 @@ impl Conversation {
     /// as denied now, through the reducer; outside one (`in_turn` false) there
     /// is no step of a turn to settle, whoever's run asked. `None` with no
     /// question open.
-    pub fn answer(&mut self, choice: Choice, in_turn: bool) -> Option<Vec<AgentOp>> {
+    pub fn answer(&mut self, choice: ApprovalChoice, in_turn: bool) -> Option<Vec<AgentOp>> {
         let prompt = self.question.take()?;
         self.waiting = None;
         let ops = if in_turn {
@@ -443,7 +443,6 @@ impl Conversation {
     }
 
     /// Apply one event of the agent's.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn apply(&mut self, event: &AgentEvent) -> Effect {
         match event {
             AgentEvent::SessionSaved { session_id } => {
@@ -498,10 +497,9 @@ impl Conversation {
             // asks), and the question already names the call by what would
             // run.
             AgentEvent::ToolStart { call_id, .. }
-                if self
-                    .question
-                    .as_ref()
-                    .is_some_and(|q| q.call_id.as_deref() == Some(call_id.as_str())) => {}
+                if self.question.as_ref().is_some_and(|question| {
+                    question.call_id.as_deref() == Some(call_id.as_str())
+                }) => {}
             AgentEvent::ToolStart { .. }
             | AgentEvent::ToolEnd { .. }
             | AgentEvent::TurnIdle
@@ -543,10 +541,10 @@ pub struct SavedTurn {
     pub run: Option<String>,
 }
 
-/// The turns a saved transcript holds, as `agent::turn::saved` reads them,
+/// The turns a saved transcript holds, as `agent::turn::saved_turn` reads them,
 /// with the images of each as pictures.
 pub fn saved_turns(messages: &[agent::model::Message]) -> Vec<SavedTurn> {
-    agent::turn::saved::turns(messages)
+    agent::turn::saved_turn::turns(messages)
         .into_iter()
         .map(|turn| SavedTurn {
             said: turn.said,
@@ -561,7 +559,7 @@ pub fn saved_turns(messages: &[agent::model::Message]) -> Vec<SavedTurn> {
 /// [`saved_turns`] for a reader of the words alone (a search hit's place in
 /// a session): the turns with no pictures made.
 pub fn saved_words(messages: &[agent::model::Message]) -> Vec<SavedTurn> {
-    agent::turn::saved::turns(messages)
+    agent::turn::saved_turn::turns(messages)
         .into_iter()
         .map(|turn| SavedTurn {
             said: turn.said,

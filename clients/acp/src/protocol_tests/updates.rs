@@ -65,11 +65,10 @@ pub(super) fn update_kinds(updates: &[SessionUpdate]) -> Vec<&'static str> {
 }
 
 /// The current value of option `id` in `options`.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn option_value(options: &[SessionConfigOption], id: &str) -> serde_json::Value {
     let option = options
         .iter()
-        .find(|o| o.id.0.as_ref() == id)
+        .find(|candidate| candidate.id.0.as_ref() == id)
         .unwrap_or_else(|| panic!("{id} option"));
     serde_json::to_value(option).unwrap()["currentValue"].clone()
 }
@@ -162,11 +161,10 @@ pub(super) fn message_texts(updates: &[SessionUpdate]) -> Vec<String> {
 }
 
 /// The (value, label) pairs of the select option `id`.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn select_choices(options: &[SessionConfigOption], id: &str) -> Vec<(String, String)> {
     let option = options
         .iter()
-        .find(|o| o.id.0.as_ref() == id)
+        .find(|candidate| candidate.id.0.as_ref() == id)
         .unwrap_or_else(|| panic!("{id} option"));
     let choices = serde_json::to_value(option).unwrap()["options"].clone();
     choices

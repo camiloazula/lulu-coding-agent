@@ -101,7 +101,10 @@ fn the_input_prefixes_and_question_mark_act_only_on_an_empty_input() {
         ('!', Action::Shell),
         ('?', Action::Keys),
     ];
-    for state in input_states().into_iter().filter(|s| !s.commands_open) {
+    for state in input_states()
+        .into_iter()
+        .filter(|listed| !listed.commands_open)
+    {
         let keymap = Keymap::input(state);
         for (ch, action) in prefixes {
             let event = KeyEvent::new(KeyCode::Char(ch), KeyModifiers::SHIFT);
@@ -197,8 +200,16 @@ fn ctrl_o_expand_sits_before_the_history_and_the_mode() {
     );
     for state in input_states().into_iter().filter(|state| state.step) {
         let keymap = Keymap::input(state);
-        let actions: Vec<Action> = keymap.bindings().iter().map(|b| b.action).collect();
-        let at = |action| actions.iter().position(|a| *a == action);
+        let actions: Vec<Action> = keymap
+            .bindings()
+            .iter()
+            .map(|binding| binding.action)
+            .collect();
+        let at = |action| {
+            actions
+                .iter()
+                .position(|listed_action| *listed_action == action)
+        };
         let expand = at(Action::Detail).expect("shown");
         assert!(expand < at(Action::CycleMode).expect("mode"), "{state:?}");
         if let Some(history) = at(Action::History) {
@@ -420,38 +431,41 @@ fn clear_the_screen_is_ctrl_l_alone() {
 /// already the character the terminal means, and a chord stays a chord.
 #[test]
 fn caps_lock_types_uppercase_letters() {
-    let caps = |code, modifiers| {
+    let caps_lock = |code, modifiers| {
         let mut event = KeyEvent::new(code, modifiers);
         event.state = KeyEventState::CAPS_LOCK;
         with_caps_lock(event).code
     };
     assert_eq!(
-        caps(KeyCode::Char('a'), KeyModifiers::NONE),
+        caps_lock(KeyCode::Char('a'), KeyModifiers::NONE),
         KeyCode::Char('A')
     );
     assert_eq!(
-        caps(KeyCode::Char('é'), KeyModifiers::NONE),
+        caps_lock(KeyCode::Char('é'), KeyModifiers::NONE),
         KeyCode::Char('É')
     );
     assert_eq!(
-        caps(KeyCode::Char('A'), KeyModifiers::SHIFT),
+        caps_lock(KeyCode::Char('A'), KeyModifiers::SHIFT),
         KeyCode::Char('A')
     );
     assert_eq!(
-        caps(KeyCode::Char('1'), KeyModifiers::NONE),
+        caps_lock(KeyCode::Char('1'), KeyModifiers::NONE),
         KeyCode::Char('1')
     );
     assert_eq!(
-        caps(KeyCode::Char('c'), KeyModifiers::CONTROL),
+        caps_lock(KeyCode::Char('c'), KeyModifiers::CONTROL),
         KeyCode::Char('c')
     );
-    assert_eq!(caps(KeyCode::Enter, KeyModifiers::NONE), KeyCode::Enter);
+    assert_eq!(
+        caps_lock(KeyCode::Enter, KeyModifiers::NONE),
+        KeyCode::Enter
+    );
     // Without caps lock nothing changes.
     let plain = KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE);
     assert_eq!(with_caps_lock(plain), plain);
     // `ß` has no one-character uppercase: it is typed as it is.
     assert_eq!(
-        caps(KeyCode::Char('ß'), KeyModifiers::NONE),
+        caps_lock(KeyCode::Char('ß'), KeyModifiers::NONE),
         KeyCode::Char('ß')
     );
 }

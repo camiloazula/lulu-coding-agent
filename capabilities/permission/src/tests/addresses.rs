@@ -1,10 +1,8 @@
-//! The arguments a call carries that are not a fetch's own `url` (#629): an
+//! The arguments a call carries that are not a fetch's own `url`: an
 //! MCP tool's `url`, `uri` and `href` arguments, its path and command
 //! arguments, and the arguments a caller edited
-//! on a resumed run (`Decision::ApproveWith`), which are judged like the
+//! on a resumed run (`ResumeDecision::ApproveWith`), which are judged like the
 //! model's.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use super::*;
 use capabilities_core::DeferredApproval;
 
@@ -113,8 +111,8 @@ fn mcp_calls(key: &str, address: &str) -> Vec<(&'static str, bool, Value)> {
 
 /// An address with a finding in an MCP call asks in `Manual` and `Auto`, with
 /// the guard's rule on the question and no classifier request, whatever the
-/// key's case; `Bypass` runs it and asks nothing. Each address the probes
-/// found open in #629 is a row.
+/// key's case; `Bypass` runs it and asks nothing. Each address a probe
+/// found open is a row.
 #[tokio::test]
 async fn an_mcp_address_with_a_finding_asks_in_default_and_auto_and_runs_in_bypass() {
     let cases = [
@@ -338,7 +336,7 @@ async fn an_allow_for_the_session_of_an_mcp_tool_is_bound_to_its_server() {
 /// A call decision with edited arguments, as the run loop sets it: the gate
 /// sees the edited arguments.
 fn edited(ctx: &mut CapabilityContext, args: &Value) {
-    ctx.call.decision = Some(Decision::ApproveWith { args: args.clone() });
+    ctx.call.decision = Some(ResumeDecision::ApproveWith { args: args.clone() });
 }
 
 /// An edit with no finding runs with no question in every mode, for every
@@ -376,7 +374,7 @@ async fn an_edit_with_no_finding_runs_and_an_approval_of_the_models_call_is_fina
         }
         // The model's own call, risky as it is, was shown to the user with its
         // findings: their approval is final.
-        ctx.call.decision = Some(Decision::Approve);
+        ctx.call.decision = Some(ResumeDecision::Approve);
         for (tool, args) in [
             ("bash", serde_json::json!({ "command": "rm -rf ~" })),
             ("web_fetch", serde_json::json!({ "url": METADATA })),
@@ -629,7 +627,11 @@ async fn an_mcp_path_with_a_finding_asks_with_the_file_guards_rule() {
                     );
                     let asked = asked.lock().unwrap();
                     assert_eq!(asked.len(), 1, "{tool} {key}={path} in {mode:?} asks");
-                    let rules: Vec<&str> = asked[0].1.iter().map(|r| r.rule.as_str()).collect();
+                    let rules: Vec<&str> = asked[0]
+                        .1
+                        .iter()
+                        .map(|asked_rule| asked_rule.rule.as_str())
+                        .collect();
                     assert_eq!(rules, [rule], "{tool} {key}={path} in {mode:?}");
                     assert_eq!(
                         classifier.load(Ordering::SeqCst),

@@ -42,7 +42,7 @@ fn each_engine_reports_its_enforced_window() {
         Some(engine(32_768)),
         "the runtime num_ctx, not the GGUF training maximum"
     );
-    // Live (#220): `ornith-1.5:35b` loaded at the 32,768-token window.
+    // Live: `ornith-1.5:35b` loaded at the 32,768-token window.
     assert_eq!(
         ollama_limits(&json("ollama/api-ps-live.json"), "ornith-1.5:35b"),
         Some(engine(32_768))
@@ -239,7 +239,7 @@ fn served_engines_report_max_model_len() {
         served_limits(&json("vllm/models.json"), "RedHatAI/Qwen3.8-27B-INT4"),
         Some(engine(32_768))
     );
-    // Live (#224): SGLang serves the model under the path it was launched
+    // Live: SGLang serves the model under the path it was launched
     // with, at the `--context-length` it was given.
     assert_eq!(
         served_limits(
@@ -260,7 +260,7 @@ fn served_engines_report_max_model_len() {
 /// the window.
 #[test]
 fn sglang_scheduler_limit_tightens_the_prompt() {
-    // Live (#224): a 32,768 window and `max_req_input_len` 32,762, the
+    // Live: a 32,768 window and `max_req_input_len` 32,762, the
     // spec's `context_len - 6`.
     let base = engine(32_768);
     let info = json("sglang/server-info.json");

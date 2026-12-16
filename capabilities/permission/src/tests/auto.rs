@@ -12,11 +12,11 @@ impl model::Model for HangingModel {
     }
     async fn complete(
         &self,
-        _req: model::CompletionRequest,
+        _request: model::CompletionRequest,
     ) -> Result<model::CompletionResponse, model::ModelError> {
         std::future::pending().await
     }
-    fn stream(&self, _req: model::CompletionRequest) -> model::BoxStream {
+    fn stream(&self, _request: model::CompletionRequest) -> model::BoxStream {
         unreachable!("the classifier uses complete()")
     }
 }

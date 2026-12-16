@@ -6,36 +6,37 @@ use super::*;
 /// timeout; turning it on starts it again.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn turning_the_plugin_off_closes_its_server_within_two_seconds() {
-    let fx = Fx::new();
-    let dir = fx.plugin(false, "notes", &good());
+    let fixture = Fx::new();
+    let dir = fixture.plugin(false, "notes", &good());
     let mut cfg = config();
-    let _bundle = fx.build(&cfg);
-    fx.settled();
-    let pid = pid_in(&fx.data_dir("notes"));
+    let _bundle = fixture.build(&cfg);
+    fixture.settled();
+    let pid = pid_in(&fixture.data_dir("notes"));
     assert!(alive(pid));
-    assert_eq!(fx.tool_names().len(), 4);
+    assert_eq!(fixture.tool_names().len(), 4);
 
     cfg.set_plugin_on(&dir.display().to_string(), false);
-    let _bundle = fx.build(&cfg);
+    let _bundle = fixture.build(&cfg);
     let started = Instant::now();
     assert!(
-        fx.tool_names().is_empty(),
+        fixture.tool_names().is_empty(),
         "the tools go in the same rebuild"
     );
-    fx.settled();
+    fixture.settled();
     while alive(pid) && started.elapsed() < Duration::from_secs(2) {
         std::thread::sleep(Duration::from_millis(10));
     }
     assert!(!alive(pid), "the server outlived its close timeout");
-    assert!(fx.mcp.server_statuses().is_empty());
+    assert!(fixture.mcp.server_statuses().is_empty());
 
-    std::fs::remove_file(fx.data_dir("notes").join("pid")).unwrap();
+    std::fs::remove_file(fixture.data_dir("notes").join("pid")).unwrap();
     cfg.set_plugin_on(&dir.display().to_string(), true);
-    let _bundle = fx.build(&cfg);
-    fx.settled();
-    assert_eq!(fx.tool_names().len(), 4);
-    assert!(alive(pid_in(&fx.data_dir("notes"))));
-    fx.mcp
+    let _bundle = fixture.build(&cfg);
+    fixture.settled();
+    assert_eq!(fixture.tool_names().len(), 4);
+    assert!(alive(pid_in(&fixture.data_dir("notes"))));
+    fixture
+        .mcp
         .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
         .await;
 }
@@ -44,31 +45,31 @@ async fn turning_the_plugin_off_closes_its_server_within_two_seconds() {
 /// stops when a change to the plugin drops the pin.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_project_plugins_server_does_not_spawn_until_it_is_trusted() {
-    let fx = Fx::new();
-    let dir = fx.plugin(true, "proj", &good());
+    let fixture = Fx::new();
+    let dir = fixture.plugin(true, "proj", &good());
     let mut cfg = config();
-    let _bundle = fx.build(&cfg);
-    fx.settled();
-    assert!(fx.mcp.server_statuses().is_empty());
-    assert!(fx.tool_names().is_empty());
+    let _bundle = fixture.build(&cfg);
+    fixture.settled();
+    assert!(fixture.mcp.server_statuses().is_empty());
+    assert!(fixture.tool_names().is_empty());
     assert!(
-        !fx.data_dir("proj").join("pid").exists(),
+        !fixture.data_dir("proj").join("pid").exists(),
         "nothing of an untrusted plugin ran"
     );
 
     cfg.set_plugin_trust_pin(
-        format!("{}:proj", fx.workspace.path().display()),
+        format!("{}:proj", fixture.workspace.path().display()),
         content_hash(&dir).unwrap(),
     );
-    let _bundle = fx.build(&cfg);
-    fx.settled();
-    assert_eq!(fx.tool_names().len(), 4);
-    let pid = pid_in(&fx.data_dir("proj"));
+    let _bundle = fixture.build(&cfg);
+    fixture.settled();
+    assert_eq!(fixture.tool_names().len(), 4);
+    let pid = pid_in(&fixture.data_dir("proj"));
 
     std::fs::write(dir.join("changed.txt"), "x").unwrap();
-    let _bundle = fx.build(&cfg);
-    fx.settled();
-    assert!(fx.tool_names().is_empty());
+    let _bundle = fixture.build(&cfg);
+    fixture.settled();
+    assert!(fixture.tool_names().is_empty());
     let started = Instant::now();
     while alive(pid) && started.elapsed() < Duration::from_secs(2) {
         std::thread::sleep(Duration::from_millis(10));
@@ -82,8 +83,8 @@ async fn a_project_plugins_server_does_not_spawn_until_it_is_trusted() {
 /// third on the server's status row (it is found out when the server starts).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn only_the_good_server_loads_and_the_three_others_are_reported() {
-    let fx = Fx::new();
-    fx.plugin(
+    let fixture = Fx::new();
+    fixture.plugin(
         false,
         "mixed",
         &json!({
@@ -93,10 +94,10 @@ async fn only_the_good_server_loads_and_the_three_others_are_reported() {
             "fine": {"type": "stdio", "command": "./bin/server", "args": ["serve"]}
         }),
     );
-    let _bundle = fx.build(&config());
-    fx.settled();
+    let _bundle = fixture.build(&config());
+    fixture.settled();
 
-    let names = fx.tool_names();
+    let names = fixture.tool_names();
     assert_eq!(
         names,
         [
@@ -109,7 +110,7 @@ async fn only_the_good_server_loads_and_the_three_others_are_reported() {
     );
 
     // On the plugin's row: the sse entry and the `../` command.
-    let found = fx.plugins.found();
+    let found = fixture.plugins.found();
     let plugin = found[0].plugin().unwrap();
     let skipped: Vec<&str> = plugin
         .findings_on(Rung::Skipped)
@@ -119,13 +120,13 @@ async fn only_the_good_server_loads_and_the_three_others_are_reported() {
     assert_eq!(skipped.len(), 2, "{skipped:?}");
     assert!(skipped
         .iter()
-        .any(|m| m.contains("events") && m.contains("sse")));
+        .any(|message| message.contains("events") && message.contains("sse")));
     assert!(skipped
         .iter()
-        .any(|m| m.contains("outside") && m.contains("outside the plugin")));
+        .any(|message| message.contains("outside") && message.contains("outside the plugin")));
 
     // On the server's own row, with the plugin as source: the one that quit.
-    let statuses = fx.mcp.server_statuses();
+    let statuses = fixture.mcp.server_statuses();
     let by_id = |id: &str| statuses.iter().find(|server| server.id == id).unwrap();
     assert_eq!(statuses.len(), 2, "{statuses:?}");
     assert_eq!(by_id("mixed/fine").status, "ok");
@@ -135,13 +136,14 @@ async fn only_the_good_server_loads_and_the_three_others_are_reported() {
     );
     assert!(!by_id("mixed/quits").connected);
     assert_eq!(by_id("mixed/quits").source.as_deref(), Some("mixed"));
-    let rows = fx.mcp.status_rows(&CapabilityContext::detached());
+    let rows = fixture.mcp.status_rows(&CapabilityContext::detached());
     assert!(
         rows.iter()
             .any(|row| row.field == "mcp mixed/quits" && row.value.contains("error:")),
         "{rows:?}"
     );
-    fx.mcp
+    fixture
+        .mcp
         .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
         .await;
 }
@@ -152,19 +154,19 @@ async fn only_the_good_server_loads_and_the_three_others_are_reported() {
 /// status shows. A global plugin's server asks nothing.
 #[test]
 fn a_changed_project_plugin_does_not_spawn_its_server() {
-    let fx = Fx::new();
-    let project = fx.plugin(true, "proj", &good());
-    fx.plugin(false, "notes", &good());
+    let fixture = Fx::new();
+    let project = fixture.plugin(true, "proj", &good());
+    fixture.plugin(false, "notes", &good());
     let mut cfg = config();
     cfg.set_plugin_trust_pin(
-        format!("{}:proj", fx.workspace.path().display()),
+        format!("{}:proj", fixture.workspace.path().display()),
         content_hash(&project).unwrap(),
     );
-    fx.plugins.bind_resources(
+    fixture.plugins.bind_resources(
         &capabilities_core::CapabilityResources::new(None)
-            .with_workspace_dirs(vec![fx.workspace.path().to_path_buf()]),
+            .with_workspace_dirs(vec![fixture.workspace.path().to_path_buf()]),
     );
-    let servers = capabilities_core::PluginMcpServers::mcp_servers(&*fx.plugins, &cfg);
+    let servers = capabilities_core::PluginMcpServers::mcp_servers(&*fixture.plugins, &cfg);
     let guard_of = |plugin: &str| {
         let server = servers
             .iter()
@@ -203,17 +205,17 @@ fn a_changed_project_plugin_does_not_spawn_its_server() {
 /// with the new guard.
 #[test]
 fn a_rescan_keeps_a_guarded_server_and_a_new_pin_replaces_it() {
-    let fx = Fx::new();
-    let project = fx.plugin(true, "proj", &good());
-    let key = format!("{}:proj", fx.workspace.path().display());
+    let fixture = Fx::new();
+    let project = fixture.plugin(true, "proj", &good());
+    let key = format!("{}:proj", fixture.workspace.path().display());
     let mut cfg = config();
     cfg.set_plugin_trust_pin(key.clone(), content_hash(&project).unwrap());
-    fx.plugins.bind_resources(
+    fixture.plugins.bind_resources(
         &capabilities_core::CapabilityResources::new(None)
-            .with_workspace_dirs(vec![fx.workspace.path().to_path_buf()]),
+            .with_workspace_dirs(vec![fixture.workspace.path().to_path_buf()]),
     );
     let servers =
-        |cfg: &Config| capabilities_core::PluginMcpServers::mcp_servers(&*fx.plugins, cfg);
+        |cfg: &Config| capabilities_core::PluginMcpServers::mcp_servers(&*fixture.plugins, cfg);
     let first = servers(&cfg);
     assert_eq!(first.len(), 1);
     assert_eq!(first, servers(&cfg), "the same pin: the same server");

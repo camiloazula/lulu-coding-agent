@@ -26,39 +26,54 @@ use super::{
 pub(crate) fn every_way_in_keeps_one_selection(mut cx: HeadlessAppContext) {
     cx.update(lulu_app::keymap::bind);
     // A page's row, then Changes beside the plane.
-    let (handle, ws) = fan_sized(&mut cx, 1440., 1080.);
-    let (you, first, b) = (
-        node_of(&mut cx, &ws, |node| matches!(node.kind, NodeKind::You)),
-        node_of(&mut cx, &ws, request_node(1)),
-        node_of(&mut cx, &ws, call("b")),
+    let (handle, session_view) = fan_sized(&mut cx, 1440., 1080.);
+    let (you, first, node_b) = (
+        node_of(&mut cx, &session_view, |node| {
+            matches!(node.kind, NodeKind::You)
+        }),
+        node_of(&mut cx, &session_view, request_node(1)),
+        node_of(&mut cx, &session_view, call("b")),
     );
     click(&mut cx, handle, card(first));
     click(&mut cx, handle, ("pane-call", 1usize));
-    assert_eq!(one_selection(&mut cx, &ws).node, b, "the row's call");
+    assert_eq!(
+        one_selection(&mut cx, &session_view).node,
+        node_b,
+        "the row's call"
+    );
     click(&mut cx, handle, card(you));
     click(&mut cx, handle, "tab-changes");
     // A press on a control gives the plane the keys and chooses nothing.
     click(&mut cx, handle, "trace-zoom-step");
     press_key(&mut cx, handle, "down");
-    cx.update(|cx| assert_eq!(ws.read(cx).pane_tab(), lulu_app::views::Tab::Changes));
+    cx.update(|cx| {
+        assert_eq!(
+            session_view.read(cx).pane_tab(),
+            lulu_app::views::Tab::Changes
+        );
+    });
     // Down from your message is what the first request was sent.
-    let sent = node_of(&mut cx, &ws, prompt_node);
-    assert_eq!(one_selection(&mut cx, &ws).node, sent);
+    let sent = node_of(&mut cx, &session_view, prompt_node);
+    assert_eq!(one_selection(&mut cx, &session_view).node, sent);
     click(&mut cx, handle, "tab-steps");
     assert_eq!(
-        pane_step(&mut cx, &ws),
+        pane_step(&mut cx, &session_view),
         Some(StepKey::Node { turn: 0, id: sent }),
         "Steps shows the stop chosen"
     );
     // Reopening after the choice was cleared (the middle call: the run is
     // under the pane beside the plane).
-    click(&mut cx, handle, card(b));
+    click(&mut cx, handle, card(node_b));
     press_key(&mut cx, handle, "escape");
     press_key(&mut cx, handle, "escape");
-    assert_eq!(chosen(&mut cx, &ws), None, "the choice cleared");
+    assert_eq!(chosen(&mut cx, &session_view), None, "the choice cleared");
     press_key(&mut cx, handle, "cmd-shift-o");
-    cx.update(|cx| assert!(ws.read(cx).pane_open()));
-    assert_eq!(one_selection(&mut cx, &ws).node, b, "chosen again");
+    cx.update(|cx| assert!(session_view.read(cx).pane_open()));
+    assert_eq!(
+        one_selection(&mut cx, &session_view).node,
+        node_b,
+        "chosen again"
+    );
 
     // A call chosen, and the sixth call of its reply folds it.
     let mut beats = vec![
@@ -69,27 +84,31 @@ pub(crate) fn every_way_in_keeps_one_selection(mut cx: HeadlessAppContext) {
     for id in ["a", "b", "c", "d", "e"] {
         beats.push(Beat::Events(vec![read(id, &format!("src/{id}.rs"))]));
     }
-    let (handle, ws) = trace_of(&mut cx, 1440., "read them all", beats);
-    let a = node_of(&mut cx, &ws, call("a"));
-    click(&mut cx, handle, card(a));
-    assert_eq!(one_selection(&mut cx, &ws).node, a);
+    let (handle, session_view) = trace_of(&mut cx, 1440., "read them all", beats);
+    let node_a = node_of(&mut cx, &session_view, call("a"));
+    click(&mut cx, handle, card(node_a));
+    assert_eq!(one_selection(&mut cx, &session_view).node, node_a);
     play(
         &mut cx,
         handle,
-        &ws,
+        &session_view,
         vec![Beat::Events(vec![read("f", "src/f.rs")])],
     );
     render(&mut cx, handle);
-    let fold = node_of(&mut cx, &ws, |node| {
+    let fold = node_of(&mut cx, &session_view, |node| {
         matches!(node.kind, NodeKind::Fold { .. })
     });
-    assert_eq!(pane_step(&mut cx, &ws), Some(call_key(0, "a")));
-    let stop = one_selection(&mut cx, &ws);
-    assert_eq!((stop.node, stop.drawn_as), (a, fold), "the fold chosen");
+    assert_eq!(pane_step(&mut cx, &session_view), Some(call_key(0, "a")));
+    let stop = one_selection(&mut cx, &session_view);
+    assert_eq!(
+        (stop.node, stop.drawn_as),
+        (node_a, fold),
+        "the fold chosen"
+    );
 
     // Far: the arrows show each turn's end, then the running turn's page
     // (no call id said twice: a call is known by its id alone).
-    let (handle, ws) = sessions_of(
+    let (handle, session_view) = sessions_of(
         &mut cx,
         vec![
             ("explain the turn reducer", short_turn()),
@@ -101,30 +120,30 @@ pub(crate) fn every_way_in_keeps_one_selection(mut cx: HeadlessAppContext) {
     press_key(&mut cx, handle, "-");
     press_key(&mut cx, handle, "-");
     click(&mut cx, handle, ("trace-frame", 1usize));
-    assert_eq!(pane_step(&mut cx, &ws), Some(StepKey::Turn(1)));
-    one_selection(&mut cx, &ws);
+    assert_eq!(pane_step(&mut cx, &session_view), Some(StepKey::Turn(1)));
+    one_selection(&mut cx, &session_view);
     press_key(&mut cx, handle, "down");
     assert_eq!(
-        pane_step(&mut cx, &ws),
+        pane_step(&mut cx, &session_view),
         Some(StepKey::Turn(2)),
         "the next end"
     );
-    one_selection(&mut cx, &ws);
+    one_selection(&mut cx, &session_view);
     press_key(&mut cx, handle, "down");
     assert_eq!(
-        pane_step(&mut cx, &ws),
+        pane_step(&mut cx, &session_view),
         Some(StepKey::Turn(3)),
         "the running turn"
     );
     cx.update(|cx| {
-        let state = ws.read(cx).trace_state();
+        let state = session_view.read(cx).trace_state();
         assert_eq!((state.marked_turn(), state.chosen()), (Some(3), None));
     });
     assert_eq!(place(&mut cx, handle), "turn 4");
-    let walk = cx.update(|cx| ws.read(cx).conversation.trace().walk());
+    let walk = cx.update(|cx| session_view.read(cx).conversation.trace().walk());
     click(&mut cx, handle, "pane-previous");
     assert_eq!(
-        one_selection(&mut cx, &ws),
+        one_selection(&mut cx, &session_view),
         walk[walk.len() - 1],
         "the last stop of the running turn"
     );
@@ -143,12 +162,12 @@ pub(crate) fn every_way_in_keeps_one_selection(mut cx: HeadlessAppContext) {
         Beat::Events(vec![answered(2, 9_000, 10, 6_000, 300)]),
         Beat::Events(done(18_000, 90)),
     ];
-    let (handle, ws) = sessions_of(
+    let (handle, session_view) = sessions_of(
         &mut cx,
         vec![("explain the turn reducer", short_turn()), ("go on", early)],
     );
     let at = cx.update(|cx| {
-        ws.read(cx).conversation.turns()[2]
+        session_view.read(cx).conversation.turns()[2]
             .blocks
             .iter()
             .position(|block| matches!(block, agent::turn::Block::Thinking { .. }))
@@ -157,69 +176,77 @@ pub(crate) fn every_way_in_keeps_one_selection(mut cx: HeadlessAppContext) {
     let thought_key = StepKey::Block(2, at);
     let open = |cx: &mut HeadlessAppContext| {
         cx.update_window(handle.into(), |_, window, cx| {
-            ws.update(cx, |ws, cx| ws.open_step(thought_key.clone(), window, cx));
+            session_view.update(cx, |session_view, cx| {
+                session_view.open_step(thought_key.clone(), window, cx);
+            });
         })
         .unwrap();
         render(cx, handle);
     };
     open(&mut cx);
-    assert_eq!(pane_step(&mut cx, &ws), Some(thought_key.clone()));
-    assert_eq!(chosen(&mut cx, &ws), None, "nothing on the plane is it");
+    assert_eq!(pane_step(&mut cx, &session_view), Some(thought_key.clone()));
+    assert_eq!(
+        chosen(&mut cx, &session_view),
+        None,
+        "nothing on the plane is it"
+    );
     assert_eq!(place(&mut cx, handle), "turn 3");
-    let walk = cx.update(|cx| ws.read(cx).conversation.trace().walk());
+    let walk = cx.update(|cx| session_view.read(cx).conversation.trace().walk());
     let you = walk
         .iter()
         .position(|stop| stop.turn == 2 && stop.opens == agent::turn::trace::Opens::Page)
         .expect("the third turn's message");
     click(&mut cx, handle, "pane-previous");
     assert_eq!(
-        one_selection(&mut cx, &ws),
+        one_selection(&mut cx, &session_view),
         walk[you],
         "your message before it"
     );
     click(&mut cx, handle, "pane-next");
     assert_eq!(
-        one_selection(&mut cx, &ws),
+        one_selection(&mut cx, &session_view),
         walk[you + 1],
         "then the request, the next stop"
     );
     open(&mut cx);
     click(&mut cx, handle, "pane-next");
     assert_eq!(
-        one_selection(&mut cx, &ws),
+        one_selection(&mut cx, &session_view),
         walk[you + 1],
         "the request after it"
     );
     click(&mut cx, handle, "pane-previous");
-    assert_eq!(one_selection(&mut cx, &ws), walk[you]);
+    assert_eq!(one_selection(&mut cx, &session_view), walk[you]);
 
     // Your own `!cmd`, the last step: `/expand` opens it.
     cx.update(|cx| {
-        ws.update(cx, |ws, cx| {
-            ws.conversation.push_blocks([agent::turn::Block::ToolCall {
-                call_id: "shell-1".to_string(),
-                name: agent::turn::LOCAL_RUN.to_string(),
-                label: ToolLabel {
-                    verb: "Run".to_string(),
-                    target: agent::model::LabelTarget::Text("ls".to_string()),
-                },
-                args: json!({ "command": "ls" }),
-                status: agent::turn::ToolStatus::Done,
-                result: Some(json!({"code": "ok", "summary": "a b"}).to_string()),
-                progress: agent::turn::Progress::default(),
-                elapsed_ms: Some(5),
-            }]);
-            ws.apply_events(Vec::new(), cx);
+        session_view.update(cx, |session_view, cx| {
+            session_view
+                .conversation
+                .push_blocks([agent::turn::Block::ToolCall {
+                    call_id: "shell-1".to_string(),
+                    name: agent::turn::LOCAL_RUN.to_string(),
+                    label: ToolLabel {
+                        verb: "Run".to_string(),
+                        target: agent::model::LabelTarget::Text("ls".to_string()),
+                    },
+                    args: json!({ "command": "ls" }),
+                    status: agent::turn::ToolStatus::Done,
+                    result: Some(json!({"code": "ok", "summary": "a b"}).to_string()),
+                    progress: agent::turn::Progress::default(),
+                    elapsed_ms: Some(5),
+                }]);
+            session_view.apply_events(Vec::new(), cx);
         });
     });
     press_key(&mut cx, handle, "escape");
     cx.update_window(handle.into(), |_, window, cx| {
-        ws.update(cx, |ws, cx| ws.expand(window, cx));
+        session_view.update(cx, |session_view, cx| session_view.expand(window, cx));
     })
     .unwrap();
     render(&mut cx, handle);
     assert_eq!(
-        pane_step(&mut cx, &ws),
+        pane_step(&mut cx, &session_view),
         Some(call_key(2, "shell-1")),
         "the last step, your own run"
     );
@@ -268,16 +295,19 @@ pub(crate) fn nudge_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     if !dark {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
     }
-    let (handle, ws) = trace_of(&mut cx, 1440., "explain this project", nudged_turn());
-    let nudge = node_of(&mut cx, &ws, |node| matches!(node.kind, NodeKind::Nudge(_)));
+    let (handle, session_view) = trace_of(&mut cx, 1440., "explain this project", nudged_turn());
+    let nudge = node_of(&mut cx, &session_view, |node| {
+        matches!(node.kind, NodeKind::Nudge(_))
+    });
     assert_eq!(
         label_of(&mut cx, handle, card(nudge)),
         "Lulu asked again: Announced an action, made no call"
     );
     click(&mut cx, handle, card(nudge));
-    assert_eq!(one_selection(&mut cx, &ws).node, nudge);
+    assert_eq!(one_selection(&mut cx, &session_view).node, nudge);
     let sent = cx.update(|cx| {
-        ws.read(cx)
+        session_view
+            .read(cx)
             .pane_lines()
             .iter()
             .map(|row| row.text.clone())

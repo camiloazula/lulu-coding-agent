@@ -43,7 +43,7 @@ async fn profile_switches_the_session_mid_turn_and_saves_the_default() {
     let skill = SlashCommandSpec::new("claude-skill", "a skill").model_turn();
     let agent = answer_command_refresh(op_rx, vec![skill]);
 
-    handle_slash(&mut app, &op_tx, &pending_tx, "/profile Claude").await;
+    run_slash(&mut app, &op_tx, &pending_tx, "/profile Claude").await;
     let (before, mut op_rx) = agent.await.unwrap();
     assert!(matches!(
         before.as_slice(),
@@ -76,7 +76,7 @@ async fn profile_switches_the_session_mid_turn_and_saves_the_default() {
         std::mem::replace(&mut op_rx, mpsc::channel(1).1),
         Vec::new(),
     );
-    handle_slash(&mut app, &op_tx, &pending_tx, "/profile codex").await;
+    run_slash(&mut app, &op_tx, &pending_tx, "/profile codex").await;
     let (before, _) = agent.await.unwrap();
     assert!(matches!(
         before.as_slice(),
@@ -117,7 +117,7 @@ async fn clear_after_a_profile_change_lists_the_default_profiles_skills() {
         }
     });
 
-    handle_slash(&mut app, &op_tx, &pending_tx, "/clear").await;
+    run_slash(&mut app, &op_tx, &pending_tx, "/clear").await;
     agent.await.unwrap();
     assert_eq!(app.settings.slash_commands[0].name, "agents-skill");
 }
@@ -138,7 +138,7 @@ async fn profile_save_writes_the_default_and_refreshes_the_agent() {
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
     let agent = answer_command_refresh(op_rx, Vec::new());
 
-    handle_slash(&mut app, &op_tx, &pending_tx, "/profile claude").await;
+    run_slash(&mut app, &op_tx, &pending_tx, "/profile claude").await;
     let (before, mut op_rx) = agent.await.unwrap();
     assert!(matches!(
         before.as_slice(),
@@ -173,7 +173,7 @@ async fn invalid_profile_is_an_error_and_does_not_refresh_config() {
     let (op_tx, mut op_rx) = mpsc::channel(1);
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
 
-    let action = handle_slash(&mut app, &op_tx, &pending_tx, "/profile unknown").await;
+    let action = run_slash(&mut app, &op_tx, &pending_tx, "/profile unknown").await;
 
     assert_eq!(action, SlashAction::Continue);
     assert!(app.settings.config.profile.is_none());
@@ -182,7 +182,7 @@ async fn invalid_profile_is_an_error_and_does_not_refresh_config() {
     assert!(matches!(
         app.conversation.transcript.pending_blocks.as_slice(),
         [TurnBlock::Error { text }] if *text == agent::present::unknown_setting(
-            agent::present::Setting::Profile,
+            agent::present::SessionSetting::Profile,
             "unknown",
             None,
             &["agents", "claude", "off"],
@@ -205,9 +205,9 @@ async fn pending_model_rebuild_blocks_newer_local_config_mutations() {
     let (op_tx, mut op_rx) = mpsc::channel(4);
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
 
-    handle_slash(&mut app, &op_tx, &pending_tx, "/permissions manual").await;
-    handle_slash(&mut app, &op_tx, &pending_tx, "/effort high").await;
-    handle_slash(&mut app, &op_tx, &pending_tx, "/profile claude").await;
+    run_slash(&mut app, &op_tx, &pending_tx, "/permissions manual").await;
+    run_slash(&mut app, &op_tx, &pending_tx, "/effort high").await;
+    run_slash(&mut app, &op_tx, &pending_tx, "/profile claude").await;
 
     assert!(app.settings.config.permission_mode().is_none());
     assert_eq!(
@@ -250,7 +250,7 @@ async fn effort_switches_the_session_mid_turn_and_saves_the_default() {
     let (op_tx, mut op_rx) = mpsc::channel(4);
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
 
-    handle_slash(&mut app, &op_tx, &pending_tx, "/effort HIGH").await;
+    run_slash(&mut app, &op_tx, &pending_tx, "/effort HIGH").await;
     assert!(matches!(
         op_rx.try_recv(),
         Ok(AgentOp::SetSessionSetting { session_id, name, value, .. })
@@ -261,7 +261,7 @@ async fn effort_switches_the_session_mid_turn_and_saves_the_default() {
         Ok(AgentOp::RefreshConfig { .. })
     ));
 
-    handle_slash(&mut app, &op_tx, &pending_tx, "/effort max").await;
+    run_slash(&mut app, &op_tx, &pending_tx, "/effort max").await;
     assert!(op_rx.try_recv().is_err(), "`max` is not an OpenAI level");
     assert_eq!(
         app.settings
@@ -296,8 +296,8 @@ async fn an_effort_change_waits_for_a_pending_model_switch() {
     let (op_tx, mut op_rx) = mpsc::channel(4);
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
 
-    handle_slash(&mut app, &op_tx, &pending_tx, "/effort none").await;
-    handle_slash(&mut app, &op_tx, &pending_tx, "/effort high").await;
+    run_slash(&mut app, &op_tx, &pending_tx, "/effort none").await;
+    run_slash(&mut app, &op_tx, &pending_tx, "/effort high").await;
     // The picker's path.
     permissions::set_effort(&mut app, &op_tx, "high").await;
 
@@ -314,12 +314,12 @@ async fn an_effort_change_waits_for_a_pending_model_switch() {
     let _ = app.finish_agent_reply(generation, crate::app::PendingAgentReplyKind::ModelChange);
     app.settings.model = Some("anthropic:test".parse().unwrap());
 
-    handle_slash(&mut app, &op_tx, &pending_tx, "/effort none").await;
+    run_slash(&mut app, &op_tx, &pending_tx, "/effort none").await;
     assert!(
         op_rx.try_recv().is_err(),
         "`none` is not an Anthropic level"
     );
-    handle_slash(&mut app, &op_tx, &pending_tx, "/effort high").await;
+    run_slash(&mut app, &op_tx, &pending_tx, "/effort high").await;
     assert!(matches!(
         op_rx.try_recv(),
         Ok(AgentOp::SetSessionSetting { session_id, name, value, .. })
@@ -354,7 +354,7 @@ async fn model_argument_uses_pending_model_change_path_with_tab_separator() {
     let (op_tx, mut op_rx) = mpsc::channel(1);
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
 
-    let action = handle_slash(&mut app, &op_tx, &pending_tx, "/model\topenai:test-model").await;
+    let action = run_slash(&mut app, &op_tx, &pending_tx, "/model\topenai:test-model").await;
 
     assert_eq!(action, SlashAction::Continue);
     assert!(matches!(
@@ -381,7 +381,7 @@ async fn model_argument_takes_a_provider_name_with_spaces() {
     let (op_tx, mut op_rx) = mpsc::channel(1);
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
 
-    handle_slash(&mut app, &op_tx, &pending_tx, "/model Work OpenAI:gpt-5.5").await;
+    run_slash(&mut app, &op_tx, &pending_tx, "/model Work OpenAI:gpt-5.5").await;
 
     assert!(matches!(
         op_rx.try_recv(),
@@ -405,7 +405,7 @@ async fn bare_model_still_opens_the_picker() {
     let (op_tx, mut op_rx) = mpsc::channel(1);
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
 
-    handle_slash(&mut app, &op_tx, &pending_tx, "/model").await;
+    run_slash(&mut app, &op_tx, &pending_tx, "/model").await;
 
     assert!(matches!(
         app.panel.settings_tab(),

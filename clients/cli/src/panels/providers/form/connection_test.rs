@@ -4,7 +4,7 @@
 //! [`agent::provider_ops::connection_test`], the same for every frontend.
 
 use agent::config::Config;
-use agent::provider_ops::connection_test::{Standing, ASKING, TESTING};
+use agent::provider_ops::connection_test::{TestStanding, ASKING, TESTING};
 
 use super::{ProviderForm, TEST_CONNECTION};
 use crate::panels::sheet::Row;
@@ -18,12 +18,12 @@ impl ProviderForm {
             return;
         };
         match self.model.test.standing() {
-            Standing::Idle => {}
-            Standing::Asking => {
+            TestStanding::Idle => {}
+            TestStanding::Asking => {
                 row.aside = TESTING.to_string();
                 row.detail = ASKING.to_string();
             }
-            Standing::Answered(outcome) => {
+            TestStanding::Answered(outcome) => {
                 row.failed = !outcome.reachable;
                 row.detail = outcome.words;
             }
@@ -43,10 +43,10 @@ impl ProviderForm {
     /// (`None`), or answered with `words`, `reachable` or not.
     pub(crate) fn with_test_standing_at(mut self, answer: Option<(&str, bool)>) -> Self {
         self.model.test = agent::provider_ops::connection_test::Test::standing_at(answer.map(
-            |(words, reachable)| agent::provider_ops::connection_test::Outcome {
+            |(words, reachable)| agent::provider_ops::connection_test::TestVerdict {
                 words: words.to_string(),
                 reachable,
-                problem: (!reachable).then(|| agent::provider_ops::Problem::plain(words)),
+                problem: (!reachable).then(|| agent::provider_ops::ProviderProblem::plain(words)),
             },
         ));
         self

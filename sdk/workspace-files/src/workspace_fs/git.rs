@@ -8,7 +8,7 @@
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
-use super::{metadata_nofollow, open_nofollow};
+use super::{metadata_nofollow, open_read_nofollow};
 
 /// The most of a `.git` pointer or a `commondir` file that is read.
 const POINTER_BYTES: u64 = 4096;
@@ -24,7 +24,7 @@ fn read_regular_nofollow(path: &Path, limit: u64) -> Option<String> {
     if !metadata_nofollow(path, "git").ok()?.is_file() {
         return None;
     }
-    let file = open_nofollow(path, true, false, false, false).ok()?;
+    let file = open_read_nofollow(path).ok()?;
     let mut bytes = Vec::new();
     file.take(limit).read_to_end(&mut bytes).ok()?;
     Some(String::from_utf8_lossy(&bytes).into_owned())
@@ -224,7 +224,6 @@ impl LinkedWorktrees {
     /// hides nothing: no repository, a bare one, or a `worktrees` folder that
     /// cannot be read.
     #[must_use]
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn of(root: &Path) -> Option<Self> {
         let common = common_git_dir(root)?;
         let admins = std::fs::read_dir(common.join("worktrees")).ok()?;
@@ -234,7 +233,12 @@ impl LinkedWorktrees {
             else {
                 continue;
             };
-            let Some(back) = back.lines().next().map(str::trim).filter(|b| !b.is_empty()) else {
+            let Some(back) = back
+                .lines()
+                .next()
+                .map(str::trim)
+                .filter(|line| !line.is_empty())
+            else {
                 continue;
             };
             let Some(dir) = admin.path().join(back).parent().map(fold) else {

@@ -12,7 +12,7 @@ pub(crate) fn an_http_servers_bearer_token_is_masked_and_saved(mut cx: HeadlessA
     let id = saver.with_docs(|cfg, global, writer| {
         mcp_config::add_server(cfg, global, writer, mcp_config::HTTP)
     });
-    let (handle, settings) = open_settings(&mut cx, backend, Show::section(Section::Mcp));
+    let (handle, settings) = open_settings(&mut cx, backend, Show::section(NavSection::Mcp));
     frame(&mut cx, handle);
     cx.update_window(handle.into(), |_, window, cx| {
         window.click(("mcp-server", 0usize), cx);
@@ -99,7 +99,7 @@ pub(crate) fn a_failed_server_is_marked_and_its_form_shows_and_tests_it(
     let dir = tempfile::tempdir().unwrap();
     let storage = agent::StorageDirs::at(dir.path());
     let memory = Arc::new(capability_memory::MemoryCapability::in_storage(&storage));
-    let mcp = capability_mcp::register();
+    let mcp = capability_mcp::McpCapability::shared();
     let shared: [Arc<dyn agent::capabilities_core::Capability>; 2] = [memory, mcp.clone()];
     let registry = Arc::new(lulu_sdk::capabilities::registry(shared));
     let (mut backend, saver) = backend(&board_config(), dir.path());
@@ -112,8 +112,8 @@ pub(crate) fn a_failed_server_is_marked_and_its_form_shows_and_tests_it(
         // The same server the capability reads from the home's file: a test
         // connects with what the window has saved.
         for (field, text) in [
-            (mcp_config::Field::Primary, "http://127.0.0.1:1"),
-            (mcp_config::Field::Secondary, VARIABLE),
+            (mcp_config::ServerField::Primary, "http://127.0.0.1:1"),
+            (mcp_config::ServerField::Secondary, VARIABLE),
         ] {
             mcp_config::save_field(&id, field, text, cfg, global, writer).unwrap();
         }
@@ -133,7 +133,7 @@ pub(crate) fn a_failed_server_is_marked_and_its_form_shows_and_tests_it(
     });
 
     let raw_said = format!("bearer token env `{VARIABLE}` is not set");
-    let (handle, _settings) = open_settings(&mut cx, backend, Show::section(Section::Mcp));
+    let (handle, _settings) = open_settings(&mut cx, backend, Show::section(NavSection::Mcp));
     frame(&mut cx, handle);
     cx.update_window(handle.into(), |_, window, _| {
         assert!(

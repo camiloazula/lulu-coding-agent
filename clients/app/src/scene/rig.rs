@@ -11,7 +11,7 @@ use super::shape::{Seg, Shape};
 
 /// One colour a layer is drawn in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Paint {
+pub enum LayerPaint {
     /// The brand's orange: the critter, its hands and what it throws.
     Orange,
     /// The ground the line is on: the eyes, and what is cut out of a prop.
@@ -25,12 +25,12 @@ pub enum Paint {
 /// One drawing of one colour, placed. Its shapes are in the stage's units and
 /// `at` takes them to where they are now.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Layer {
+pub struct RigLayer {
     /// What it is, for a test and a reader: `soma`, `limb:ul`, `hand:r`,
     /// `tool:Search`.
     pub name: &'static str,
     pub shapes: &'static [Shape],
-    pub paint: Paint,
+    pub paint: LayerPaint,
     pub at: Affine,
     /// How opaque, over 0.
     pub opacity: f32,
@@ -39,36 +39,34 @@ pub struct Layer {
 /// What a layer is moved by, about its pivot: scaled, turned and moved, in
 /// that order, then faded.
 #[derive(Debug, Clone, Copy)]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) struct Move {
     pub x: f32,
     pub y: f32,
     /// Degrees, clockwise.
-    pub r: f32,
+    pub rotation: f32,
     pub sx: f32,
     pub sy: f32,
-    pub o: f32,
+    pub opacity: f32,
 }
 
 impl Move {
     pub(super) const REST: Self = Self {
         x: 0.,
         y: 0.,
-        r: 0.,
+        rotation: 0.,
         sx: 1.,
         sy: 1.,
-        o: 1.,
+        opacity: 1.,
     };
 }
 
 /// The move and turn of the whole critter, about its bottom centre: every
 /// layer of it follows.
 #[derive(Debug, Clone, Copy)]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) struct Whole {
     pub x: f32,
     pub y: f32,
-    pub r: f32,
+    pub rotation: f32,
 }
 
 /// Where the critter turns and squashes from.
@@ -76,22 +74,20 @@ pub(super) const BASE: [f32; 2] = [270., 360.];
 
 impl Whole {
     fn at(self) -> Affine {
-        Affine::translate(self.x, self.y).after(Affine::rotate_about(self.r, BASE))
+        Affine::translate(self.x, self.y).after(Affine::rotate_about(self.rotation, BASE))
     }
 
-    /// Where `p`, a point of the critter at rest, is now.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    fn to_world(self, p: [f32; 2]) -> [f32; 2] {
-        self.at().apply(p)
+    /// Where `point`, a point of the critter at rest, is now.
+    fn to_world(self, point: [f32; 2]) -> [f32; 2] {
+        self.at().apply(point)
     }
 
     /// Where a point of the world is on the critter at rest.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    fn to_local(self, p: [f32; 2]) -> [f32; 2] {
-        let (x, y) = (p[0] - self.x - BASE[0], p[1] - self.y - BASE[1]);
+    fn to_local(self, point: [f32; 2]) -> [f32; 2] {
+        let (x, y) = (point[0] - self.x - BASE[0], point[1] - self.y - BASE[1]);
         [
-            BASE[0] + x * cos_d(-self.r) - y * sin_d(-self.r),
-            BASE[1] + x * sin_d(-self.r) + y * cos_d(-self.r),
+            BASE[0] + x * cos_d(-self.rotation) - y * sin_d(-self.rotation),
+            BASE[1] + x * sin_d(-self.rotation) + y * cos_d(-self.rotation),
         ]
     }
 }
@@ -103,24 +99,24 @@ impl Whole {
 pub(super) fn put(
     name: &'static str,
     shapes: &'static [Shape],
-    paint: Paint,
+    paint: LayerPaint,
     pivot: [f32; 2],
     by: Move,
     whole: Option<Whole>,
-) -> Option<Layer> {
-    if by.o <= 0.004 {
+) -> Option<RigLayer> {
+    if by.opacity <= 0.004 {
         return None;
     }
     let own = Affine::translate(by.x + pivot[0], by.y + pivot[1])
-        .after(Affine::rotate(by.r))
+        .after(Affine::rotate(by.rotation))
         .after(Affine::scale(by.sx, by.sy))
         .after(Affine::translate(-pivot[0], -pivot[1]));
-    Some(Layer {
+    Some(RigLayer {
         name,
         shapes,
         paint,
         at: whole.map_or(own, |whole| whole.at().after(own)),
-        opacity: by.o.min(1.),
+        opacity: by.opacity.min(1.),
     })
 }
 
@@ -170,19 +166,28 @@ impl Limb {
 
     const fn shapes(self) -> &'static [Shape] {
         match self {
-            Self::UpperLeft => &[Shape::Stroke(&[Seg::M(198., 102.), Seg::L(150., 33.)], 57.)],
-            Self::UpperRight => &[Shape::Stroke(&[Seg::M(342., 102.), Seg::L(390., 33.)], 57.)],
-            Self::Left => &[Shape::Stroke(&[Seg::M(144., 210.), Seg::L(33., 210.)], 57.)],
+            Self::UpperLeft => &[Shape::Stroke(
+                &[Seg::Start(198., 102.), Seg::Line(150., 33.)],
+                57.,
+            )],
+            Self::UpperRight => &[Shape::Stroke(
+                &[Seg::Start(342., 102.), Seg::Line(390., 33.)],
+                57.,
+            )],
+            Self::Left => &[Shape::Stroke(
+                &[Seg::Start(144., 210.), Seg::Line(33., 210.)],
+                57.,
+            )],
             Self::Right => &[Shape::Stroke(
-                &[Seg::M(396., 210.), Seg::L(507., 210.)],
+                &[Seg::Start(396., 210.), Seg::Line(507., 210.)],
                 57.,
             )],
             Self::LowerLeft => &[Shape::Stroke(
-                &[Seg::M(198., 318.), Seg::L(150., 387.)],
+                &[Seg::Start(198., 318.), Seg::Line(150., 387.)],
                 57.,
             )],
             Self::LowerRight => &[Shape::Stroke(
-                &[Seg::M(342., 318.), Seg::L(390., 387.)],
+                &[Seg::Start(342., 318.), Seg::Line(390., 387.)],
                 57.,
             )],
         }
@@ -230,7 +235,7 @@ impl Body {
         whole: Whole {
             x: 0.,
             y: 0.,
-            r: 0.,
+            rotation: 0.,
         },
         sy: 1.,
         sx: None,
@@ -251,9 +256,9 @@ impl Body {
 const SOMA: &[Shape] = &[Shape::Rect {
     x: 120.,
     y: 60.,
-    w: 300.,
-    h: 300.,
-    r: 114.,
+    width: 300.,
+    height: 300.,
+    corner_radius: 114.,
 }];
 
 /// The two open eyes, pills, in the soma.
@@ -261,16 +266,16 @@ const EYES: &[Shape] = &[
     Shape::Rect {
         x: 184.8,
         y: 123.,
-        w: 50.4,
-        h: 114.,
-        r: 25.2,
+        width: 50.4,
+        height: 114.,
+        corner_radius: 25.2,
     },
     Shape::Rect {
         x: 304.8,
         y: 123.,
-        w: 50.4,
-        h: 114.,
-        r: 25.2,
+        width: 50.4,
+        height: 114.,
+        corner_radius: 25.2,
     },
 ];
 
@@ -279,16 +284,16 @@ const LIDS: &[Shape] = &[
     Shape::Rect {
         x: 184.8,
         y: 161.,
-        w: 50.4,
-        h: 38.,
-        r: 19.,
+        width: 50.4,
+        height: 38.,
+        corner_radius: 19.,
     },
     Shape::Rect {
         x: 304.8,
         y: 161.,
-        w: 50.4,
-        h: 38.,
-        r: 19.,
+        width: 50.4,
+        height: 38.,
+        corner_radius: 19.,
     },
 ];
 
@@ -296,14 +301,14 @@ const LIDS: &[Shape] = &[
 const HAND: &[Shape] = &[Shape::Disc {
     cx: 0.,
     cy: 0.,
-    r: 28.5,
+    radius: 28.5,
 }];
 
 /// The critter posed: its layers, in the order they are drawn, and where
 /// each limb's end is.
 #[derive(Debug, Clone)]
 pub(super) struct Rigged {
-    pub layers: Vec<Layer>,
+    pub layers: Vec<RigLayer>,
     pub hands: [[f32; 2]; 6],
 }
 
@@ -316,12 +321,12 @@ impl Rigged {
 
     /// The hand disc over the end of `limb`.
     #[must_use]
-    pub(super) fn disc(&self, name: &'static str, limb: Limb) -> Option<Layer> {
+    pub(super) fn disc(&self, name: &'static str, limb: Limb) -> Option<RigLayer> {
         let at = self.hand(limb);
         put(
             name,
             HAND,
-            Paint::Orange,
+            LayerPaint::Orange,
             [0., 0.],
             Move {
                 x: at[0],
@@ -335,7 +340,6 @@ impl Rigged {
 
 /// The critter posed as `body` says.
 #[must_use]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn rig(body: &Body) -> Rigged {
     let sy = body.sy;
     let sx = body.sx.unwrap_or(1. + (1. - sy) * 0.6);
@@ -344,20 +348,20 @@ pub(super) fn rig(body: &Body) -> Rigged {
     let mut hands = [[0.; 2]; 6];
     let mut limbs = Vec::with_capacity(6);
     for limb in Limb::ALL {
-        let (a, e) = limb.ends();
-        let len = (e[0] - a[0]).hypot(e[1] - a[1]);
-        let ang = (e[1] - a[1]).atan2(e[0] - a[0]).to_degrees();
+        let (from, to) = limb.ends();
+        let len = (to[0] - from[0]).hypot(to[1] - from[1]);
+        let ang = (to[1] - from[1]).atan2(to[0] - from[0]).to_degrees();
         // Where the limb leaves the soma now that the soma is squashed.
         let shoulder = [
-            a[0] + (sx - 1.) * (a[0] - BASE[0]),
-            a[1] + (sy - 1.) * (a[1] - BASE[1]),
+            from[0] + (sx - 1.) * (from[0] - BASE[0]),
+            from[1] + (sy - 1.) * (from[1] - BASE[1]),
         ];
         let (dir, ext) = match body.limbs[limb.index()] {
             Reach::Rest => (ang, 0.),
             Reach::Turn(deg) => (ang + deg, 0.),
             Reach::To(target) => {
-                let t = whole.to_local(target);
-                let (dx, dy) = (t[0] - shoulder[0], t[1] - shoulder[1]);
+                let local = whole.to_local(target);
+                let (dx, dy) = (local[0] - shoulder[0], local[1] - shoulder[1]);
                 (dy.atan2(dx).to_degrees(), dx.hypot(dy) - len)
             }
         };
@@ -368,12 +372,12 @@ pub(super) fn rig(body: &Body) -> Rigged {
         limbs.extend(put(
             limb.name(),
             limb.shapes(),
-            Paint::Orange,
-            a,
+            LayerPaint::Orange,
+            from,
             Move {
-                x: root[0] - a[0],
-                y: root[1] - a[1],
-                r: dir - ang,
+                x: root[0] - from[0],
+                y: root[1] - from[1],
+                rotation: dir - ang,
                 ..Move::REST
             },
             Some(whole),
@@ -394,14 +398,21 @@ pub(super) fn rig(body: &Body) -> Rigged {
         sy,
         ..Move::REST
     };
-    layers.extend(put("soma", SOMA, Paint::Orange, BASE, squash, Some(whole)));
+    layers.extend(put(
+        "soma",
+        SOMA,
+        LayerPaint::Orange,
+        BASE,
+        squash,
+        Some(whole),
+    ));
     layers.extend(put(
         "eyes",
         EYES,
-        Paint::Ground,
+        LayerPaint::Ground,
         BASE,
         Move {
-            o: if body.shut { 0. } else { 1. },
+            opacity: if body.shut { 0. } else { 1. },
             ..look
         },
         Some(whole),
@@ -409,10 +420,10 @@ pub(super) fn rig(body: &Body) -> Rigged {
     layers.extend(put(
         "lids",
         LIDS,
-        Paint::Ground,
+        LayerPaint::Ground,
         BASE,
         Move {
-            o: if body.shut { 1. } else { 0. },
+            opacity: if body.shut { 1. } else { 0. },
             ..look
         },
         Some(whole),

@@ -5,7 +5,7 @@
 //! is one row until the person opens it; the last turn's only once it ended
 //! without a problem, so what went wrong stays in view.
 //!
-//! Nothing here draws. A [`Row`] names a place in the [`Frame`] and carries
+//! Nothing here draws. A [`PlanRow`] names a place in the [`TranscriptFrame`] and carries
 //! a stamp of what it shows, so the list can tell which rows to measure
 //! again after an event, and the spacing that goes above it.
 
@@ -15,7 +15,7 @@ use std::ops::Range;
 use agent::turn::trace::CallRef;
 use agent::turn::{folds_work, Block};
 
-use super::frame::Frame;
+use super::frame::TranscriptFrame;
 
 /// What the person has opened, against the default of a transcript that
 /// shows the least that is still honest.
@@ -40,16 +40,17 @@ impl Opened {
     /// does not fold now (one still running or that ended in a problem while
     /// it is the last, or one with too little work) is not remembered as
     /// opened, or it would come back open once it became one that folds.
-    pub(super) fn reveal(&mut self, frame: &Frame, at: usize) {
+    pub(super) fn reveal(&mut self, frame: &TranscriptFrame, at: usize) {
         if foldable_work(frame, at).is_some() {
             self.turns.insert(at);
         }
     }
 }
 
-/// A row's place.
+/// Which row of the transcript's list a row is: a notice, the saved line, a
+/// turn's folded work, a block, or a step of an unfolded run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(super) enum Place {
+pub(super) enum RowId {
     /// One of the start's notices, above the conversation.
     Notice(usize),
     /// What a saved session keeps, said once above its first replayed turn.
@@ -64,8 +65,8 @@ pub(super) enum Place {
 
 /// One row of the list.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(super) struct Row {
-    pub place: Place,
+pub(super) struct PlanRow {
+    pub place: RowId,
     /// Of what it shows (the block's stamp, with what is open in it): the
     /// row is the same only if the stamp is.
     pub stamp: u64,
@@ -88,7 +89,7 @@ const BETWEEN: f32 = 12.;
 /// not the last turn while that ended in a problem. A turn that ended in a
 /// problem folds like any other once another begins, and keeps its problem
 /// block.
-pub(super) fn foldable_work(frame: &Frame, at: usize) -> Option<Range<usize>> {
+pub(super) fn foldable_work(frame: &TranscriptFrame, at: usize) -> Option<Range<usize>> {
     let turn = frame.turns.get(at)?;
     let rows = turn.blocks[turn.work.clone()]
         .iter()
@@ -100,7 +101,11 @@ pub(super) fn foldable_work(frame: &Frame, at: usize) -> Option<Range<usize>> {
 
 /// The blocks of turn `at` that are not drawn: its work, while it is folded
 /// and the person has not opened it.
-pub(super) fn folded_work(frame: &Frame, at: usize, opened: &Opened) -> Option<Range<usize>> {
+pub(super) fn folded_work(
+    frame: &TranscriptFrame,
+    at: usize,
+    opened: &Opened,
+) -> Option<Range<usize>> {
     if opened.turns.contains(&at) {
         return None;
     }
@@ -108,38 +113,45 @@ pub(super) fn folded_work(frame: &Frame, at: usize, opened: &Opened) -> Option<R
 }
 
 /// The rows of the list, top to bottom.
-pub(super) fn plan(frame: &Frame, notices: usize, opened: &Opened) -> Vec<Row> {
-    let mut rows: Vec<Row> = Vec::new();
-    let push = |rows: &mut Vec<Row>,
-                place: Place,
+pub(super) fn plan(frame: &TranscriptFrame, notices: usize, opened: &Opened) -> Vec<PlanRow> {
+    let mut rows: Vec<PlanRow> = Vec::new();
+    let push = |rows: &mut Vec<PlanRow>,
+                place: RowId,
                 stamp: u64,
                 class: Class,
                 inside: bool,
-                prev: &mut Option<Class>| {
-        let gap = prev.map_or(0., |prev| gap_between(prev, class));
-        rows.push(Row {
+                previous: &mut Option<Class>| {
+        let gap = previous.map_or(0., |previous| gap_between(previous, class));
+        rows.push(PlanRow {
             place,
             stamp,
             gap,
             inside,
         });
-        *prev = Some(class);
+        *previous = Some(class);
     };
-    let mut prev = None;
+    let mut previous = None;
     for at in 0..notices {
         push(
             &mut rows,
-            Place::Notice(at),
+            RowId::Notice(at),
             at as u64,
             Class::Notice,
             false,
-            &mut prev,
+            &mut previous,
         );
     }
     for (at, turn) in frame.turns.iter().enumerate() {
         // Over each run of saved turns with no record of their steps.
         if turn.saved && (at == 0 || !frame.turns[at - 1].saved) {
-            push(&mut rows, Place::Saved, 0, Class::Notice, false, &mut prev);
+            push(
+                &mut rows,
+                RowId::Saved,
+                0,
+                Class::Notice,
+                false,
+                &mut previous,
+            );
         }
         let work = foldable_work(frame, at);
         let open = opened.turns.contains(&at);
@@ -149,11 +161,11 @@ pub(super) fn plan(frame: &Frame, notices: usize, opened: &Opened) -> Vec<Row> {
             if work.as_ref().is_some_and(|work| work.start == index) {
                 push(
                     &mut rows,
-                    Place::Work(at),
+                    RowId::Work(at),
                     u64::from(open),
                     Class::Work,
                     false,
-                    &mut prev,
+                    &mut previous,
                 );
             }
             if hidden(block) {
@@ -167,11 +179,11 @@ pub(super) fn plan(frame: &Frame, notices: usize, opened: &Opened) -> Vec<Row> {
             let stamp = entry.stamp ^ openness(at, index, entry.calls.first(), opened);
             push(
                 &mut rows,
-                Place::Block(at, index),
+                RowId::Block(at, index),
                 stamp,
                 class,
                 inside,
-                &mut prev,
+                &mut previous,
             );
             if let Block::Steps { steps } = block {
                 if opened.folds.contains(&(at, index)) {
@@ -180,11 +192,11 @@ pub(super) fn plan(frame: &Frame, notices: usize, opened: &Opened) -> Vec<Row> {
                             ^ openness(at, index, entry.calls.get(member), opened);
                         push(
                             &mut rows,
-                            Place::Member(at, index, member),
+                            RowId::Member(at, index, member),
                             stamp,
                             Class::Step,
                             inside,
-                            &mut prev,
+                            &mut previous,
                         );
                     }
                 }
@@ -267,20 +279,23 @@ pub(super) struct Change {
 /// A row measured again keeps the reader's place in it; a row replaced does
 /// not, so the answer of a turn that finishes, its work folding above it and
 /// its footer coming in below it in the same frame, is kept.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(super) fn change(old: &[Row], new: &[Row]) -> Change {
-    let prefix = old.iter().zip(new).take_while(|(a, b)| a == b).count();
+pub(super) fn change(old: &[PlanRow], new: &[PlanRow]) -> Change {
+    let prefix = old
+        .iter()
+        .zip(new)
+        .take_while(|(old_row, new_row)| old_row == new_row)
+        .count();
     let suffix = old[prefix..]
         .iter()
         .rev()
         .zip(new[prefix..].iter().rev())
-        .take_while(|(a, b)| a == b)
+        .take_while(|(old_row, new_row)| old_row == new_row)
         .count();
     let (old_end, new_end) = (old.len() - suffix, new.len() - suffix);
     // Where each place of the new middle is; the saved-session notice can
     // stand more than once, so it is never one to hold on to.
-    let in_new: HashMap<Place, usize> = (prefix..new_end)
-        .filter(|at| new[*at].place != Place::Saved)
+    let in_new: HashMap<RowId, usize> = (prefix..new_end)
+        .filter(|at| new[*at].place != RowId::Saved)
         .map(|at| (new[at].place, at))
         .collect();
     let mut splices = Vec::new();

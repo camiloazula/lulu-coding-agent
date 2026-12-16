@@ -17,10 +17,10 @@ use gpui_kit::{
     SharedString, StatefulInteractiveElement as _, Styled, TestSupportExt as _,
 };
 
-use super::geometry::{self, Metrics, Pan, Rect};
-use super::{Drawn, Target};
-use crate::icons::Kind;
-use crate::theme::{space, Slot, Tokens, Type as _};
+use super::geometry::{self, Pan, Rect, TraceMetrics};
+use super::{CaptionTarget, LaidOutTrace};
+use crate::icons::TraceNodeKind;
+use crate::theme::{space, TextRole, Tokens, Type as _};
 use crate::views::pane::{fact_rows, kind_word};
 use crate::views::SessionView;
 
@@ -33,16 +33,15 @@ const TITLE_LINES: usize = 2;
 /// The look of a caption's card, the plane's and the turn rail's: on
 /// `surface` in a `hint` border, 8 px round, its shadow under it, 12 px of
 /// room inside and 8 px between its rows.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(in crate::views) fn card_look<E: Styled>(card: E, t: &Tokens) -> E {
-    card.p(px(space::M))
-        .gap(px(space::S))
-        .bg(t.surface)
+pub(in crate::views) fn card_look<E: Styled>(card: E, tokens: &Tokens) -> E {
+    card.p(px(space::MEDIUM))
+        .gap(px(space::SMALL))
+        .bg(tokens.surface)
         .border_1()
-        .border_color(t.hint)
+        .border_color(tokens.hint)
         .rounded(px(RADIUS))
         .shadow(vec![BoxShadow {
-            color: t.shadow(),
+            color: tokens.shadow(),
             offset: point(px(0.), px(4.)),
             blur_radius: px(12.),
             spread_radius: px(0.),
@@ -52,57 +51,59 @@ pub(in crate::views) fn card_look<E: Styled>(card: E, t: &Tokens) -> E {
 
 /// How tall a caption of `caption` is likely to be before it is drawn and
 /// measured: its head, its title wrapped and its facts.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn estimate(caption: &Caption, m: &Metrics, t: &Tokens) -> f32 {
-    let size = t.size;
-    let across = (m.caption_w - 2. * space::M).max(1.);
-    let letters = (across / (0.55 * Slot::Ui.size_at(size))).max(1.);
+fn estimate(caption: &Caption, metrics: &TraceMetrics, tokens: &Tokens) -> f32 {
+    let size = tokens.size;
+    let across = (metrics.caption_w - 2. * space::MEDIUM).max(1.);
+    let letters = (across / (0.55 * TextRole::Ui.size_at(size))).max(1.);
     let title = caption.title.chars().count().max(1) as f32;
     let lines = (title / letters).ceil().min(TITLE_LINES as f32);
-    2. * space::M
+    2. * space::MEDIUM
         + space::compact(size)
-        + 2. * space::S
-        + lines * Slot::Ui.line_at(size)
-        + caption.facts.len() as f32 * (Slot::Meta.line_at(size) + space::XS)
+        + 2. * space::SMALL
+        + lines * TextRole::Ui.line_at(size)
+        + caption.facts.len() as f32 * (TextRole::Meta.line_at(size) + space::XS)
 }
 
 /// The caption shown on the plane, if one is: placed by the node it is
 /// about, at the height it was last drawn at (one frame more when that
 /// height changed, as the plane does with its own size).
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn caption(
-    ws: &SessionView,
-    drawn: &Drawn,
+    session_view: &SessionView,
+    drawn: &LaidOutTrace,
     pan: Pan,
-    view: geometry::View,
-    m: &Metrics,
-    t: &Tokens,
+    view: geometry::Viewport,
+    metrics: &TraceMetrics,
+    tokens: &Tokens,
 ) -> Option<AnyElement> {
-    let target = ws.trace.caption()?;
+    let target = session_view.trace.caption()?;
     let plane = &drawn.plane;
-    let offset = ws.conversation.clock().offset();
+    let offset = session_view.conversation.clock().offset();
     let (rect, said, kind) = match target {
         // A stop with no card of its own (a thought, a folded call) is
         // captioned beside the card it rides in.
-        Target::Node(id) => {
-            let anchor = ws.trace.choice.anchor(plane, id)?;
+        CaptionTarget::Node(id) => {
+            let anchor = session_view.trace.choice.anchor(plane, id)?;
             let rect = plane.rect_of(anchor)?;
             let turn = drawn.turns.get(plane.turn_of(anchor)?)?;
             let node = turn.node(id)?;
-            (rect, turn.caption(node, offset), Kind::of(&node.kind))
+            (
+                rect,
+                turn.caption(node, offset),
+                TraceNodeKind::of(&node.kind),
+            )
         }
-        Target::Turn(at) => {
+        CaptionTarget::Turn(at) => {
             let frame = plane.frames.iter().find(|frame| frame.turn == at)?;
             let turn = drawn.turns.get(at)?;
             (
                 frame.rect,
                 turn.turn_caption(),
-                Kind::of(&NodeKind::End(turn.outcome)),
+                TraceNodeKind::of(&NodeKind::End(turn.outcome)),
             )
         }
     };
     let on_screen = Rect {
-        x: view.w / 2. + rect.x + pan.x,
+        x: view.width / 2. + rect.x + pan.x,
         y: rect.y + pan.y,
         ..rect
     };
@@ -111,21 +112,21 @@ pub(super) fn caption(
     if !on_screen.meets(&Rect {
         x: 0.,
         y: 0.,
-        w: view.w,
-        h: view.h,
+        width: view.width,
+        height: view.height,
     }) {
         return None;
     }
-    let measured = ws.trace.hover.measured();
-    let h = match measured {
-        Some((seen, h)) if seen == target => h,
-        _ => estimate(&said, m, t),
+    let measured = session_view.trace.hover.measured();
+    let height = match measured {
+        Some((seen, height)) if seen == target => height,
+        _ => estimate(&said, metrics, tokens),
     };
     // Clear of the controls at the top.
-    let safe = geometry::Safe::of(m, false);
-    let at = geometry::caption_at(on_screen, m.caption_w, h, view, safe);
-    let measure = ws.trace.hover.measure();
-    let card = card_look(v_flex(), t)
+    let safe = geometry::Safe::of(metrics, false);
+    let at = geometry::caption_at(on_screen, metrics.caption_w, height, view, safe);
+    let measure = session_view.trace.hover.measure();
+    let card = card_look(v_flex(), tokens)
         .id("trace-caption")
         .test_support()
         .aria_label(SharedString::from(format!("{}: {}", said.word, said.title)))
@@ -137,24 +138,25 @@ pub(super) fn caption(
                 .join(agent::present::FACT_SEPARATOR),
         ))
         .relative()
-        .w(px(m.caption_w))
-        .child(kind_word(kind, &said.word, t))
+        .w(px(metrics.caption_w))
+        .child(kind_word(kind, &said.word, tokens))
         .child(
             div()
-                .slot(Slot::Ui, t)
-                .text_color(t.text)
+                .slot(TextRole::Ui, tokens)
+                .text_color(tokens.text)
                 .line_clamp(TITLE_LINES)
                 .child(SharedString::from(said.title.clone())),
         )
-        .child(fact_rows(&said.facts, t))
+        .child(fact_rows(&said.facts, tokens))
         // Its height, once drawn: a caption that grew is placed again.
         .child(
             canvas(
                 move |bounds, window, _| {
-                    let h = bounds.size.height.as_f32();
+                    let height = bounds.size.height.as_f32();
                     let seen = measure.get();
-                    if seen.is_none_or(|(was, was_h)| was != target || (was_h - h).abs() > 0.5) {
-                        measure.set(Some((target, h)));
+                    if seen.is_none_or(|(was, was_h)| was != target || (was_h - height).abs() > 0.5)
+                    {
+                        measure.set(Some((target, height)));
                         window.request_animation_frame();
                     }
                 },
@@ -178,15 +180,14 @@ pub(super) fn caption(
 /// control at its right: what is typed finds nodes by their
 /// title and type, `enter` goes to the next and `N of M` says where. A
 /// press on it is never a press on the plane.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn find_field(
-    ws: &SessionView,
+    session_view: &SessionView,
     place: Option<String>,
-    m: &Metrics,
-    t: &Tokens,
+    metrics: &TraceMetrics,
+    tokens: &Tokens,
     cx: &mut Context<SessionView>,
 ) -> Option<AnyElement> {
-    let find = ws.trace.find.as_ref()?;
+    let find = session_view.trace.find.as_ref()?;
     let field = crate::views::pane::search_box(
         crate::views::pane::Named {
             id: "trace-find",
@@ -196,22 +197,24 @@ pub(super) fn find_field(
         &find.input,
         find.search.query.to_string(),
         place,
-        t,
-        cx.listener(|ws, _: &gpui_kit::component::input::Escape, window, cx| {
-            ws.close_trace_find(window, cx);
-        }),
+        tokens,
+        cx.listener(
+            |session_view, _: &gpui_kit::component::input::Escape, window, cx| {
+                session_view.close_trace_find(window, cx);
+            },
+        ),
     );
     Some(
         h_flex()
             .absolute()
-            .top(px(space::M))
-            .left(px(space::M))
+            .top(px(space::MEDIUM))
+            .left(px(space::MEDIUM))
             // As wide as a caption, less when the plane is too narrow for it
             // and the controls in one row (it gives up width first), never
             // under its least.
-            .right(px(space::M + m.controls_w + space::S))
-            .max_w(px(m.caption_w))
-            .min_w(px(m.find_least_w))
+            .right(px(space::MEDIUM + metrics.controls_w + space::SMALL))
+            .max_w(px(metrics.caption_w))
+            .min_w(px(metrics.find_least_w))
             // The cards under it neither hover nor take a press.
             .block_mouse_except_scroll()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())

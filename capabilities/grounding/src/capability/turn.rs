@@ -4,9 +4,9 @@ use async_trait::async_trait;
 use capabilities_core::{CapabilityContext, RequestEdit, RequestHooks, TurnAbort, TurnHooks};
 
 use crate::feedback::render_reads;
-use crate::ledger::ReadCandidate;
+use crate::ledger::reads::ReadCandidate;
 use crate::limits::MAX_LISTED_READS;
-use crate::r11::manifest_entry_keys;
+use crate::rules::unread_spill::manifest_entry_keys;
 use crate::shown::rebuild as rebuild_shown;
 
 use super::GroundingCapability;
@@ -18,22 +18,23 @@ impl TurnHooks for GroundingCapability {
     /// cancel-overlap: `before_turn` is the only writer of the reset.
     async fn before_turn(&self, ctx: &CapabilityContext) -> Result<(), TurnAbort> {
         // A session resumed in this process starts its record of what the
-        // tools showed from its journal (R14).
+        // tools showed from its journal (the unshown-citation rule).
         rebuild_shown(ctx).await;
-        // Snapshot stable manifest identities BEFORE resetting, so R11 can
-        // attribute entries to this turn even if an append prunes old lines.
-        // Best-effort: no workspace or unreadable manifest is an empty set.
+        // Snapshot stable manifest identities BEFORE resetting, so the
+        // unread-spill rule can attribute entries to this turn even if an
+        // append prunes old lines. Best-effort: no workspace or unreadable
+        // manifest is an empty set.
         let workspace = ctx.session.workspace_dirs.first().cloned();
         let session_layout = ctx.session_layout();
         let baseline = match (workspace.as_ref(), session_layout.as_ref()) {
-            (Some(ws), Some(layout)) => manifest_entry_keys(ws, layout).await,
+            (Some(folder), Some(layout)) => manifest_entry_keys(folder, layout).await,
             _ => std::collections::HashSet::new(),
         };
         let mut ledger = self.lock();
         // What the last turn's reads covered stays: a turn that answers a
         // question about them makes no read of its own.
         let previous = std::mem::take(&mut *ledger);
-        ledger.carry_over(previous, &ctx.session.state);
+        ledger.reads.carry_over(previous.reads, &ctx.session.state);
         ledger.workspace = workspace.unwrap_or_default();
         ledger.roots = ctx.session.workspace_dirs.to_vec();
         ledger.manifest_baseline = baseline;
@@ -57,7 +58,7 @@ impl RequestHooks for GroundingCapability {
     /// grounding rules themselves are stated once, in
     /// [`Capability::instructions`](capabilities_core::Capability::instructions).
     async fn before_request(&self, _ctx: &CapabilityContext, edit: &mut RequestEdit<'_>) {
-        let candidates = self.lock().read_candidates(MAX_LISTED_READS);
+        let candidates = self.lock().reads.read_candidates(MAX_LISTED_READS);
         let reads = ReadCandidate::unchanged_shown(candidates).await;
         if let Some(block) = render_reads(&reads) {
             edit.append_tail_context(&block);

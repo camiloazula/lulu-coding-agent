@@ -3,7 +3,7 @@
 //! panel asks for.
 
 use agent::config::DiffPalette;
-use agent::field::Edit;
+use agent::field::FieldEdit;
 use agent::Config;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
@@ -12,7 +12,7 @@ use ratatui::style::Color;
 use super::sheet::SheetOwner;
 use super::{CapabilitiesSheet, LogsSheet, McpSheet};
 use crate::runtime::terminal::Frame;
-use crate::theme::{with_theme, Depth, Mode, Theme, Token};
+use crate::theme::{with_theme, Background, Depth, Theme, Token};
 
 /// Every row of `buffer` as trimmed text, empty rows dropped.
 fn rows(buffer: &Buffer) -> Vec<String> {
@@ -194,12 +194,12 @@ fn draw_screens(theme: Theme) -> Vec<Buffer> {
         let mut searching = searching.borrow_mut();
         searching.open_detail_search();
         for ch in "timeout".chars() {
-            searching.type_detail_search(Edit::Insert(ch));
+            searching.type_detail_search(FieldEdit::Insert(ch));
         }
     }
     let screens: [Screen<'_>; 23] = [
-        Box::new(|frame, _| crate::tui::detail::render(&mut detail.borrow_mut(), frame)),
-        Box::new(|frame, _| crate::tui::detail::render(&mut searching.borrow_mut(), frame)),
+        Box::new(|frame, _| crate::tui::detail_rows::render(&mut detail.borrow_mut(), frame)),
+        Box::new(|frame, _| crate::tui::detail_rows::render(&mut searching.borrow_mut(), frame)),
         Box::new(|frame, _| crate::tui::render(&mut slash.borrow_mut(), frame)),
         Box::new(|frame, area| everything.panel.render(frame, area, true)),
         Box::new(|frame, _| crate::tui::render(&mut picking.borrow_mut(), frame)),
@@ -221,19 +221,17 @@ fn draw_screens(theme: Theme) -> Vec<Buffer> {
             sheet.sheet_mut().set_focus("set:io-local/sandbox");
             sheet
                 .sheet_mut()
-                .handle_key(crossterm::event::KeyEvent::from(
+                .apply_key(crossterm::event::KeyEvent::from(
                     crossterm::event::KeyCode::Enter,
                 ));
             sheet.sheet().render(frame, area, true);
         }),
         Box::new(|frame, area| {
             let mut sheet = super::SessionsSheet::new(vec![session.clone()]);
-            sheet
-                .sheet_mut()
-                .handle_key(crossterm::event::KeyEvent::new(
-                    crossterm::event::KeyCode::Char('d'),
-                    crossterm::event::KeyModifiers::CONTROL,
-                ));
+            sheet.sheet_mut().apply_key(crossterm::event::KeyEvent::new(
+                crossterm::event::KeyCode::Char('d'),
+                crossterm::event::KeyModifiers::CONTROL,
+            ));
             sheet.sheet().render(frame, area, true);
         }),
         Box::new(|frame, area| {
@@ -260,7 +258,7 @@ fn draw_screens(theme: Theme) -> Vec<Buffer> {
             .render(frame, area, true);
         }),
         Box::new(|frame, area| {
-            McpSheet::new(capability_mcp::register(), &cfg)
+            McpSheet::new(capability_mcp::McpCapability::shared(), &cfg)
                 .sheet()
                 .render(frame, area, true);
         }),
@@ -269,7 +267,7 @@ fn draw_screens(theme: Theme) -> Vec<Buffer> {
         Box::new(|frame, area| {
             let mut mcp = form_sheet_tests::mcp_with_server();
             mcp.sheet_mut().set_focus("startup");
-            mcp.sheet_mut().handle_key(crossterm::event::KeyEvent::from(
+            mcp.sheet_mut().apply_key(crossterm::event::KeyEvent::from(
                 crossterm::event::KeyCode::Enter,
             ));
             mcp.sheet().render(frame, area, true);
@@ -290,7 +288,7 @@ fn draw_screens(theme: Theme) -> Vec<Buffer> {
         }),
         Box::new(|frame, area| {
             let row = Rect::new(area.x, area.y, area.width, 1);
-            crate::tui::status::render_status_bar(&app, frame, row);
+            crate::tui::status_row::render_status_bar(&app, frame, row);
         }),
         Box::new(|frame, _| crate::tui::render(&mut typing.borrow_mut(), frame)),
         Box::new(|frame, _| crate::tui::render(&mut approving.borrow_mut(), frame)),

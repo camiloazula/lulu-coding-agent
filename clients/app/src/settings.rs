@@ -25,10 +25,10 @@ pub struct Editor(pub Option<String>);
 impl Global for Editor {}
 
 impl Editor {
-    /// The editor `config` names.
+    /// The editor `cfg` names.
     #[must_use]
-    pub fn of(config: &Config) -> Self {
-        Self(config.app.editor().map(str::to_string))
+    pub fn of(cfg: &Config) -> Self {
+        Self(cfg.app.editor().map(str::to_string))
     }
 
     /// The editor paths open in now, `None` for the default text editor.
@@ -37,9 +37,9 @@ impl Editor {
         cx.try_global::<Self>().and_then(|editor| editor.0.clone())
     }
 
-    /// Take `config`'s editor as the one paths open in.
-    pub fn remember(config: &Config, cx: &mut App) {
-        cx.set_global(Self::of(config));
+    /// Take `cfg`'s editor as the one paths open in.
+    pub fn remember(cfg: &Config, cx: &mut App) {
+        cx.set_global(Self::of(cfg));
     }
 }
 
@@ -92,10 +92,10 @@ pub enum ProjectSave {
 }
 
 impl std::fmt::Display for ProjectSave {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Refused(error) => error.fmt(f),
-            Self::NotWritten(why) => f.write_str(&agent::present::config_not_saved(why)),
+            Self::Refused(error) => error.fmt(formatter),
+            Self::NotWritten(why) => formatter.write_str(&agent::present::config_not_saved(why)),
         }
     }
 }
@@ -127,18 +127,18 @@ struct Docs {
 }
 
 impl std::fmt::Debug for Saver {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("Saver")
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("Saver")
     }
 }
 
 impl Saver {
-    pub fn new(runtime: Config, global: Config, writer: ConfigWriter) -> Self {
+    pub fn new(runtime_cfg: Config, global_cfg: Config, writer: ConfigWriter) -> Self {
         Self {
             writer,
             docs: Mutex::new(Docs {
-                runtime: Arc::new(runtime),
-                global: Arc::new(global),
+                runtime: Arc::new(runtime_cfg),
+                global: Arc::new(global_cfg),
             }),
             keying: Mutex::new(None),
             agents: Mutex::new(Vec::new()),
@@ -362,17 +362,16 @@ impl Saver {
         Ok(self.global())
     }
 
-    /// Run `f` with both documents and the writer: what the SDK's provider
+    /// Run `edit` with both documents and the writer: what the SDK's provider
     /// operations take (`agent::provider_ops`). The documents are the ones every
-    /// other save builds on, so what `f` changes is saved with the next flush.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
+    /// other save builds on, so what `edit` changes is saved with the next flush.
     pub fn with_docs<R>(
         &self,
-        f: impl FnOnce(&mut Arc<Config>, &mut Arc<Config>, &ConfigWriter) -> R,
+        edit: impl FnOnce(&mut Arc<Config>, &mut Arc<Config>, &ConfigWriter) -> R,
     ) -> R {
         let mut docs = self.docs();
         let Docs { runtime, global } = &mut *docs;
-        f(runtime, global, &self.writer)
+        edit(runtime, global, &self.writer)
     }
 
     /// The user's own file's config, as it stands now.

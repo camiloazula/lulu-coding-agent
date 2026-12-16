@@ -78,8 +78,8 @@ pub(crate) fn retain_advertised(defs: &mut Vec<ToolDef>, active: &HashSet<String
 /// Public so that a test of every tool's description reads the first sentence
 /// as the note does and not through a copy of this rule.
 #[must_use]
-pub fn short_desc(desc: &str) -> String {
-    let first = desc.split(". ").next().unwrap_or(desc).trim();
+pub fn short_desc(description: &str) -> String {
+    let first = description.split(". ").next().unwrap_or(description).trim();
     let first = first.strip_suffix('.').unwrap_or(first);
     const CAP: usize = 100;
     if first.chars().count() <= CAP {

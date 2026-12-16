@@ -102,7 +102,7 @@ pub(super) fn release_terminal(
 pub(super) async fn answer_permission(
     editor: &StdMutex<ClientSide>,
     decision: &'static str,
-    req: RequestPermissionRequest,
+    request: RequestPermissionRequest,
     responder: Responder<RequestPermissionResponse>,
 ) -> Result<()> {
     // `delete_then_<choice>` answers the first question `delete`
@@ -113,7 +113,7 @@ pub(super) async fn answer_permission(
         let first = sink.permission_requests.is_empty();
         let seen = sink.updates.len();
         sink.asked_after.push(seen);
-        sink.permission_requests.push(req);
+        sink.permission_requests.push(request);
         match decision.strip_prefix("delete_then_") {
             Some(_) if first => "delete",
             Some(choice) => choice,

@@ -46,7 +46,7 @@ fn an_unset_variable_is_not_a_key_source_in_the_summary() {
 }
 
 /// A key that exists and is not used is named in the Providers list, the Model
-/// tab's note and ACP's `/provider` alike (#310), whichever way it came about.
+/// tab's note and ACP's `/provider` alike, whichever way it came about.
 #[test]
 fn a_summary_names_why_a_key_is_not_used() {
     use super::{KeyNotUsed, ProviderKey};
@@ -90,7 +90,7 @@ fn a_summary_names_why_a_key_is_not_used() {
 /// name no terminal key.
 #[test]
 fn a_key_not_used_has_its_words_for_each_frontend() {
-    use super::{names_a_terminal_key, Frontend, KeyNotUsed};
+    use super::{names_a_terminal_key, ActionWords, KeyNotUsed};
     let reasons = [
         (
             KeyNotUsed::ProjectConfig,
@@ -117,28 +117,31 @@ fn a_key_not_used_has_its_words_for_each_frontend() {
     assert_eq!(reasons.len(), KeyNotUsed::ALL.len());
     for (reason, tui, app) in reasons {
         assert!(KeyNotUsed::ALL.contains(&reason), "{reason:?}");
-        assert!(reason.line(Frontend::Tui).starts_with(reason.reason()));
+        assert!(reason.line(ActionWords::Tui).starts_with(reason.reason()));
         assert!(!names_a_terminal_key(reason.reason()), "{reason:?}");
-        assert_eq!(reason.line(Frontend::Tui), tui, "{reason:?}");
-        assert_eq!(reason.line(Frontend::App), app, "{reason:?}");
+        assert_eq!(reason.line(ActionWords::Tui), tui, "{reason:?}");
+        assert_eq!(reason.line(ActionWords::App), app, "{reason:?}");
         assert!(
-            !names_a_terminal_key(&reason.line(Frontend::App)),
+            !names_a_terminal_key(&reason.line(ActionWords::App)),
             "{reason:?}"
         );
     }
-    assert_eq!(Frontend::Tui.no_api_key(), "No API key: ctrl+e to add one.");
-    assert_eq!(Frontend::App.no_api_key(), "No API key.");
+    assert_eq!(
+        ActionWords::Tui.no_api_key(),
+        "No API key: ctrl+e to add one."
+    );
+    assert_eq!(ActionWords::App.no_api_key(), "No API key.");
 }
 
 /// The places a notice sends someone to: the TUI's tabs, and the app's popover
 /// and Settings section. The TUI's words are the ones its tests pin.
 #[test]
 fn a_place_has_its_name_in_each_frontend() {
-    use super::{names_a_terminal_key, Frontend};
-    assert_eq!(Frontend::Tui.model_place(), "the Model tab");
-    assert_eq!(Frontend::App.model_place(), "the Model popover");
+    use super::{names_a_terminal_key, ActionWords};
+    assert_eq!(ActionWords::Tui.model_place(), "the Model tab");
+    assert_eq!(ActionWords::App.model_place(), "the Model popover");
     // A tab is a place, not a key, but the app has none: its words name neither.
-    let words = Frontend::App.model_place();
+    let words = ActionWords::App.model_place();
     assert!(
         !names_a_terminal_key(words) && !words.contains("tab"),
         "{words}"

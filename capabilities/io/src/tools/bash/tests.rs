@@ -1,5 +1,4 @@
 //! The bash tool's tests: summaries, hints, notes, the sandbox's refusals and the logs.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use std::collections::BTreeMap;
 use std::fmt::Debug;
 use std::sync::Mutex;
@@ -107,7 +106,7 @@ async fn hint_of(inner: &Arc<Inner>, ctx: &CapabilityContext, command: &str) -> 
         inner,
         ctx,
         command.to_string(),
-        Mode::Model { background: false },
+        BashCaller::Model { background: false },
     )
     .await;
     out.data
@@ -169,7 +168,7 @@ async fn a_search_through_other_checkouts_says_so_each_time() {
                 &inner,
                 &ctx,
                 command.to_string(),
-                Mode::Model { background: false },
+                BashCaller::Model { background: false },
             )
             .await;
             out.data
@@ -203,7 +202,7 @@ async fn ran(command: &str) -> ToolResponse<BashData> {
         &inner,
         &ctx,
         command.to_string(),
-        Mode::Model { background: false },
+        BashCaller::Model { background: false },
     )
     .await
 }
@@ -317,7 +316,7 @@ async fn a_search_that_lists_the_ignored_target_folder_is_said() {
         &inner,
         &ctx,
         "find . -name '*.rs'".to_string(),
-        Mode::Model { background: false },
+        BashCaller::Model { background: false },
     )
     .await;
     let data = out.data.expect("ran");
@@ -340,7 +339,7 @@ async fn find_exec_cat_lists_the_paths_and_says_so() {
         &inner,
         &ctx,
         r"find . -name 'guard.rs' -exec cat {} \;".to_string(),
-        Mode::Model { background: false },
+        BashCaller::Model { background: false },
     )
     .await;
     let data = out.data.expect("ran");
@@ -359,7 +358,7 @@ async fn find_exec_cat_lists_the_paths_and_says_so() {
 /// that outlived its budget (a job), or one killed at the limit.
 #[test]
 fn the_exec_cat_note_stays_on_a_cut_call_that_runs_on_or_is_killed() {
-    let job = JobInfo {
+    let job = JobReport {
         id: 3,
         command: "find . -name 'a.rs'".to_string(),
         origin: JobOrigin::SoftLimit,
@@ -410,7 +409,7 @@ async fn the_users_shell_runs_find_exec_cat_as_written() {
         &inner,
         &ctx,
         r"find . -name 'guard.rs' -exec cat {} \;".to_string(),
-        Mode::Shell { timeout_secs: 30 },
+        BashCaller::Shell { timeout_secs: 30 },
     )
     .await;
     let data = out.data.expect("ran");
@@ -423,7 +422,7 @@ async fn the_users_shell_runs_find_exec_cat_as_written() {
 }
 
 /// The refusal names the tools that still work and never a command the
-/// model could type as a shell line (#761), and the reason survives the
+/// model could type as a shell line, and the reason survives the
 /// detail's trim.
 #[test]
 fn a_sandbox_refusal_names_what_still_works_and_no_command() {
@@ -497,10 +496,12 @@ fn a_long_path_cuts_the_reason_and_never_the_instructions() {
 }
 
 /// The fields of every event logged while `f` runs, and what it returned.
-fn logged<T>(f: impl FnOnce() -> T) -> (T, Vec<BTreeMap<String, String>>) {
+fn logged<T>(body: impl FnOnce() -> T) -> (T, Vec<BTreeMap<String, String>>) {
     let captured = Captured::default();
-    let out =
-        tracing::subscriber::with_default(tracing_subscriber::registry().with(captured.clone()), f);
+    let out = tracing::subscriber::with_default(
+        tracing_subscriber::registry().with(captured.clone()),
+        body,
+    );
     let events = captured.0.lock().recover_poisoned().clone();
     (out, events)
 }

@@ -1,36 +1,37 @@
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use std::sync::Arc;
 
 use super::{can_dispatch_queued_turn, session_user_prompts};
 use crate::app::{App, PendingAgentReplyKind};
 use agent::model::{Message, Part, Role};
 
-fn msg(role: Role, parts: Vec<Part>) -> Message {
+fn message(role: Role, parts: Vec<Part>) -> Message {
     Message::new(role, parts)
 }
 
-fn text(s: &str) -> Part {
-    Part::Text { content: s.into() }
+fn text(words: &str) -> Part {
+    Part::Text {
+        content: words.into(),
+    }
 }
 
 #[test]
 fn extracts_user_prompts_in_order_skipping_non_user_and_tool_results() {
     let messages = vec![
-        msg(
+        message(
             Role::System,
             vec![text("you are LULU - Local Coding Agent")],
         ),
-        msg(Role::User, vec![text("first prompt")]),
-        msg(Role::Assistant, vec![text("a reply")]),
+        message(Role::User, vec![text("first prompt")]),
+        message(Role::Assistant, vec![text("a reply")]),
         // Tool-result turn: User role but a ToolResult part, no Text → skip.
-        msg(
+        message(
             Role::User,
             vec![Part::ToolResult {
                 call_id: "c1".into(),
                 content: "tool output".into(),
             }],
         ),
-        msg(Role::User, vec![text("  second prompt  ")]),
+        message(Role::User, vec![text("  second prompt  ")]),
     ];
     assert_eq!(
         session_user_prompts(&messages),
@@ -41,7 +42,7 @@ fn extracts_user_prompts_in_order_skipping_non_user_and_tool_results() {
 #[test]
 fn keeps_only_text_from_a_mixed_user_message() {
     // A prompt with an attached image: keep the typed text, drop the image.
-    let messages = vec![msg(
+    let messages = vec![message(
         Role::User,
         vec![
             text("look at this"),
@@ -61,7 +62,7 @@ fn keeps_only_text_from_a_mixed_user_message() {
 #[test]
 fn recalls_the_typed_words_not_a_saved_shell_run() {
     let run = |command: &str| {
-        let run = agent::shell::Run {
+        let run = agent::shell::ShellRun {
             block: agent::shell::local_tool_block(
                 agent::turn::LOCAL_RUN,
                 serde_json::json!({ "value": command }),
@@ -79,10 +80,10 @@ fn recalls_the_typed_words_not_a_saved_shell_run() {
         data: "base64".into(),
     };
     let messages = vec![
-        msg(Role::User, vec![text("fix it"), run("make")]),
-        msg(Role::Assistant, vec![text("Fixed.")]),
+        message(Role::User, vec![text("fix it"), run("make")]),
+        message(Role::Assistant, vec![text("Fixed.")]),
         Message::user_with_images("", vec![image, run("make test")]),
-        msg(Role::Assistant, vec![text("A picture.")]),
+        message(Role::Assistant, vec![text("A picture.")]),
     ];
     assert_eq!(session_user_prompts(&messages), vec!["fix it"]);
 }
@@ -117,7 +118,11 @@ fn app_with_memory(memory: Arc<dyn agent::capabilities_core::SessionMemory>) -> 
         None,
         vec![],
         Arc::from([]),
-        crate::app::CapabilityHandles::new(capability_mcp::register(), memory, Arc::default()),
+        crate::app::CapabilityHandles::new(
+            capability_mcp::McpCapability::shared(),
+            memory,
+            Arc::default(),
+        ),
     )
 }
 
@@ -146,28 +151,29 @@ async fn session_panel_delete_leaves_no_workspace_directory() {
     let mut app = app_with_memory(memory.clone());
     let (op_tx, _op_rx) = tokio::sync::mpsc::channel(1);
     let (pending_tx, _pending_rx) = tokio::sync::mpsc::unbounded_channel();
-    crate::slash::handle_slash(&mut app, &op_tx, &pending_tx, "/session").await;
+    crate::slash::run_slash(&mut app, &op_tx, &pending_tx, "/session").await;
     assert!(matches!(app.panel, crate::panels::ActivePanel::Session(_)));
 
     // A bare `d` filters the list (§6.1); `ctrl+d` asks first, and only
     // the answer, `enter`, deletes.
-    let action = super::keys::handle_key(
+    let action = super::key_events::press_key(
         &mut app,
         KeyEvent::new(KeyCode::Char('d'), KeyModifiers::CONTROL),
     );
     assert!(
-        matches!(action, crate::events::keys::KeyAction::None),
+        matches!(action, crate::events::key_events::KeyAction::None),
         "`ctrl+d` only asks: {action:?}"
     );
     assert_eq!(memory.list_sessions(10).await.len(), 1);
-    let action = super::keys::handle_key(&mut app, KeyEvent::from(KeyCode::Enter));
-    let crate::events::keys::KeyAction::Panel(crate::panels::PanelAction::DeleteSession(deleted)) =
-        action
+    let action = super::key_events::press_key(&mut app, KeyEvent::from(KeyCode::Enter));
+    let crate::events::key_events::KeyAction::Panel(crate::panels::PanelAction::DeleteSession(
+        deleted,
+    )) = action
     else {
         panic!("`enter` answers the question: delete the selected session: {action:?}");
     };
     assert_eq!(deleted, id);
-    crate::slash::session::delete_session(&mut app, &op_tx, &deleted).await;
+    crate::slash::session_commands::delete_session(&mut app, &op_tx, &deleted).await;
 
     assert!(memory.list_sessions(10).await.is_empty());
     assert!(!home.path().join(format!("{id}.jsonl")).exists());
@@ -204,7 +210,11 @@ fn app_in(memory: Arc<dyn agent::capabilities_core::SessionMemory>, here: &std::
         None,
         vec![],
         Arc::from([here.to_path_buf()]),
-        crate::app::CapabilityHandles::new(capability_mcp::register(), memory, Arc::default()),
+        crate::app::CapabilityHandles::new(
+            capability_mcp::McpCapability::shared(),
+            memory,
+            Arc::default(),
+        ),
     )
 }
 
@@ -231,7 +241,7 @@ async fn resume_loads_a_session_saved_here_and_refuses_one_saved_elsewhere() {
     let (op_tx, mut op_rx) = tokio::sync::mpsc::channel(4);
     let (pending_tx, _pending_rx) = tokio::sync::mpsc::unbounded_channel();
 
-    crate::slash::handle_slash(
+    crate::slash::run_slash(
         &mut app,
         &op_tx,
         &pending_tx,
@@ -308,7 +318,7 @@ async fn delete_after_confirming(
     id: &str,
 ) {
     let (pending_tx, _pending_rx) = tokio::sync::mpsc::unbounded_channel();
-    crate::slash::handle_slash(app, op_tx, &pending_tx, &format!("/session delete {id}")).await;
+    crate::slash::run_slash(app, op_tx, &pending_tx, &format!("/session delete {id}")).await;
     let asked = app.confirmation.clone().expect("a delete asks first");
     assert_eq!(asked.question, format!("Delete session {id}"));
     assert_eq!(asked.detail, "keep me");
@@ -317,10 +327,10 @@ async fn delete_after_confirming(
         "nothing deleted yet"
     );
     let enter = crossterm::event::KeyEvent::from(crossterm::event::KeyCode::Enter);
-    match crate::events::keys::handle_key(app, enter) {
-        super::keys::KeyAction::Confirm(crate::app::question::Confirmed::DeleteSession(
+    match crate::events::key_events::press_key(app, enter) {
+        super::key_events::KeyAction::Confirm(crate::app::question::Confirmed::DeleteSession(
             confirmed,
-        )) => crate::slash::session::delete_session(app, op_tx, &confirmed).await,
+        )) => crate::slash::session_commands::delete_session(app, op_tx, &confirmed).await,
         other => panic!("enter confirms the delete, got {other:?}"),
     }
     assert!(app.confirmation.is_none());
@@ -337,7 +347,7 @@ async fn a_session_delete_asks_and_esc_keeps_it() {
     let mut app = app_with_memory(memory.clone());
     let (op_tx, _op_rx) = tokio::sync::mpsc::channel(4);
     let (pending_tx, _pending_rx) = tokio::sync::mpsc::unbounded_channel();
-    crate::slash::handle_slash(
+    crate::slash::run_slash(
         &mut app,
         &op_tx,
         &pending_tx,
@@ -347,8 +357,8 @@ async fn a_session_delete_asks_and_esc_keeps_it() {
     assert!(app.confirmation.is_some(), "a delete asks first");
     let esc = crossterm::event::KeyEvent::from(crossterm::event::KeyCode::Esc);
     assert!(matches!(
-        crate::events::keys::handle_key(&mut app, esc),
-        super::keys::KeyAction::None
+        crate::events::key_events::press_key(&mut app, esc),
+        super::key_events::KeyAction::None
     ));
     assert!(app.confirmation.is_none());
     assert!(memory.load_transcript(&id).await.is_ok(), "kept");
@@ -410,7 +420,7 @@ async fn deleting_the_session_being_loaded_is_refused() {
     assert!(message.contains("is being loaded"), "{message}");
 
     // A session the load is not switching to is not held by it.
-    crate::slash::session::delete_session(&mut app, &op_tx, "20260101-someone-else").await;
+    crate::slash::session_commands::delete_session(&mut app, &op_tx, "20260101-someone-else").await;
     let (_, message) = last_command_row(&app);
     assert!(message.contains("not found"), "{message}");
 
@@ -460,7 +470,7 @@ async fn the_picker_drops_a_row_only_when_its_session_is_gone() {
     app.turn.is_streaming = true;
     let (op_tx, _op_rx) = tokio::sync::mpsc::channel(4);
     let (pending_tx, _pending_rx) = tokio::sync::mpsc::unbounded_channel();
-    crate::slash::handle_slash(&mut app, &op_tx, &pending_tx, "/session").await;
+    crate::slash::run_slash(&mut app, &op_tx, &pending_tx, "/session").await;
     let picker_ids = |app: &App| match &app.panel {
         crate::panels::ActivePanel::Session(panel) => panel
             .session_ids()
@@ -471,28 +481,28 @@ async fn the_picker_drops_a_row_only_when_its_session_is_gone() {
     };
 
     let press_delete = |app: &mut App| {
-        super::keys::handle_key(
+        super::key_events::press_key(
             app,
             KeyEvent::new(KeyCode::Char('d'), KeyModifiers::CONTROL),
         );
-        match super::keys::handle_key(app, KeyEvent::from(KeyCode::Enter)) {
-            crate::events::keys::KeyAction::Panel(crate::panels::PanelAction::DeleteSession(
-                deleted,
-            )) => deleted,
+        match super::key_events::press_key(app, KeyEvent::from(KeyCode::Enter)) {
+            crate::events::key_events::KeyAction::Panel(
+                crate::panels::PanelAction::DeleteSession(deleted),
+            ) => deleted,
             action => panic!("`ctrl+d enter` deletes the selected session: {action:?}"),
         }
     };
 
     // Refused mid-turn: the session and its row both stay.
     let deleted = press_delete(&mut app);
-    crate::slash::session::delete_session(&mut app, &op_tx, &deleted).await;
+    crate::slash::session_commands::delete_session(&mut app, &op_tx, &deleted).await;
     assert_eq!(picker_ids(&app), std::slice::from_ref(&id));
     assert!(memory.load_transcript(&id).await.is_ok());
 
     // Once the turn is over the same key deletes it, and the row goes.
     app.turn.is_streaming = false;
     let deleted = press_delete(&mut app);
-    crate::slash::session::delete_session(&mut app, &op_tx, &deleted).await;
+    crate::slash::session_commands::delete_session(&mut app, &op_tx, &deleted).await;
     assert!(picker_ids(&app).is_empty());
     assert!(memory.list_sessions(10).await.is_empty());
 }
@@ -507,11 +517,11 @@ fn the_detail_view_leaves_the_inline_viewport_intact() {
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
     use ratatui::layout::Rect;
 
-    use super::keys::handle_key;
-    use crate::app::detail::tests::run;
-    use crate::runtime::terminal::{tests::CaptureBackend, Terminal};
+    use super::key_events::press_key;
+    use crate::app::detail_view::tests::run;
+    use crate::runtime::terminal::{tests::CaptureBackend, InlineTerminal};
 
-    let mut terminal = Terminal::with_options(CaptureBackend::new(80, 30)).unwrap();
+    let mut terminal = InlineTerminal::with_options(CaptureBackend::new(80, 30)).unwrap();
     terminal.set_viewport_area(Rect::new(0, 29, 80, 1));
     let mut app = App::new(
         Some("openai:test".parse().unwrap()),
@@ -529,7 +539,7 @@ fn the_detail_view_leaves_the_inline_viewport_intact() {
     let printed = app.conversation.transcript.transcript_cells.len();
     assert_eq!(printed, 1);
 
-    handle_key(
+    press_key(
         &mut app,
         KeyEvent::new(KeyCode::Char('o'), KeyModifiers::CONTROL),
     );
@@ -545,7 +555,7 @@ fn the_detail_view_leaves_the_inline_viewport_intact() {
         .transcript
         .pending_blocks
         .push(run("second", 1));
-    handle_key(&mut app, KeyEvent::from(KeyCode::Right));
+    press_key(&mut app, KeyEvent::from(KeyCode::Right));
     super::flush_and_draw(&mut terminal, &mut app).unwrap();
     let (content, count) = app.detail_content().unwrap();
     assert_eq!((content.counter.as_str(), count), ("step 2 of 2", 2));
@@ -554,7 +564,7 @@ fn the_detail_view_leaves_the_inline_viewport_intact() {
     assert_eq!(app.conversation.transcript.pending_blocks.len(), 1);
 
     let mark = terminal.backend().written().len();
-    handle_key(&mut app, KeyEvent::from(KeyCode::Esc));
+    press_key(&mut app, KeyEvent::from(KeyCode::Esc));
     assert!(app.detail.is_none());
     terminal.leave_alternate_screen().unwrap();
     assert_eq!(terminal.viewport_area(), inline, "intact");
@@ -579,11 +589,11 @@ async fn expand_leaves_the_inline_viewport_intact() {
     use crossterm::event::{KeyCode, KeyEvent};
     use ratatui::layout::Rect;
 
-    use super::keys::handle_key;
-    use crate::app::detail::tests::run;
-    use crate::runtime::terminal::{tests::CaptureBackend, Terminal};
+    use super::key_events::press_key;
+    use crate::app::detail_view::tests::run;
+    use crate::runtime::terminal::{tests::CaptureBackend, InlineTerminal};
 
-    let mut terminal = Terminal::with_options(CaptureBackend::new(80, 30)).unwrap();
+    let mut terminal = InlineTerminal::with_options(CaptureBackend::new(80, 30)).unwrap();
     terminal.set_viewport_area(Rect::new(0, 29, 80, 1));
     let mut app = App::new(
         Some("openai:test".parse().unwrap()),
@@ -606,14 +616,14 @@ async fn expand_leaves_the_inline_viewport_intact() {
 
     let (op_tx, _op_rx) = tokio::sync::mpsc::channel(1);
     let (pending_tx, _pending_rx) = tokio::sync::mpsc::unbounded_channel();
-    crate::slash::handle_slash(&mut app, &op_tx, &pending_tx, "/expand").await;
+    crate::slash::run_slash(&mut app, &op_tx, &pending_tx, "/expand").await;
     super::flush_and_draw(&mut terminal, &mut app).unwrap();
     assert!(terminal.in_alternate_screen());
     assert_eq!(terminal.viewport_area(), Rect::new(0, 0, 80, 30));
     assert!(terminal.backend().written().contains("step 2 of 2"));
 
     let mark = terminal.backend().written().len();
-    handle_key(&mut app, KeyEvent::from(KeyCode::Esc));
+    press_key(&mut app, KeyEvent::from(KeyCode::Esc));
     assert!(app.detail.is_none());
     terminal.leave_alternate_screen().unwrap();
     assert_eq!(terminal.viewport_area(), inline, "intact");
@@ -632,13 +642,13 @@ fn an_idle_prompt_writes_nothing_between_ticks() {
     use crossterm::event::{KeyCode, KeyEvent};
     use ratatui::layout::Rect;
 
-    use super::keys::handle_key;
+    use super::key_events::press_key;
     use crate::runtime::terminal::{
         tests::{CaptureBackend, CursorCall},
-        Terminal,
+        InlineTerminal,
     };
 
-    let mut terminal = Terminal::with_options(CaptureBackend::new(80, 30)).unwrap();
+    let mut terminal = InlineTerminal::with_options(CaptureBackend::new(80, 30)).unwrap();
     terminal.set_viewport_area(Rect::new(0, 29, 80, 1));
     let mut app = App::new(
         Some("openai:test".parse().unwrap()),
@@ -647,7 +657,7 @@ fn an_idle_prompt_writes_nothing_between_ticks() {
         None,
         vec![],
     );
-    let idle = |terminal: &mut Terminal<CaptureBackend>, app: &mut App| {
+    let idle = |terminal: &mut InlineTerminal<CaptureBackend>, app: &mut App| {
         super::flush_and_draw(terminal, app).unwrap();
         let written = terminal.backend().written().len();
         let calls = terminal.backend().cursor_calls().len();
@@ -667,7 +677,7 @@ fn an_idle_prompt_writes_nothing_between_ticks() {
         "{calls:?}"
     );
 
-    handle_key(&mut app, KeyEvent::from(KeyCode::Char('h')));
+    press_key(&mut app, KeyEvent::from(KeyCode::Char('h')));
     let before = calls.len();
     let calls = idle(&mut terminal, &mut app);
     assert!(
@@ -691,13 +701,13 @@ fn a_turn_sets_the_progress_bar_once_and_its_end_takes_it_down() {
 
     use crate::runtime::terminal::{
         tests::{own_progress_flag, CaptureBackend},
-        Terminal,
+        InlineTerminal,
     };
 
     const WORKING: &str = "\x1b]9;4;3;\x1b\\";
     const OFF: &str = "\x1b]9;4;0;\x1b\\";
 
-    let mut terminal = Terminal::with_options(CaptureBackend::new(80, 30))
+    let mut terminal = InlineTerminal::with_options(CaptureBackend::new(80, 30))
         .unwrap()
         .with_progress_flag(own_progress_flag());
     terminal.set_viewport_area(Rect::new(0, 29, 80, 1));
@@ -711,7 +721,7 @@ fn a_turn_sets_the_progress_bar_once_and_its_end_takes_it_down() {
     );
     let t0 = Instant::now();
     let at = |ms: u64| t0 + Duration::from_millis(ms);
-    let count = |terminal: &Terminal<CaptureBackend>, bar: &str| {
+    let count = |terminal: &InlineTerminal<CaptureBackend>, bar: &str| {
         terminal.backend().written().matches(bar).count()
     };
     super::flush_and_draw_at(&mut terminal, &mut app, at(0)).unwrap();

@@ -1,31 +1,30 @@
 //! The colour presets: each is its table, one rule for the tints, accents, names, swatches.
 
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::super::hex;
 use super::*;
 
-/// A preset's palette in the order of [`Palette`]'s fields, as `#rrggbb`.
-fn nineteen(t: &Tokens) -> [String; 19] {
+/// A preset's palette in the order of [`ModeColours`]'s fields, as `#rrggbb`.
+fn nineteen(tokens: &Tokens) -> [String; 19] {
     [
-        t.bg,
-        t.sunk,
-        t.surface,
-        t.line,
-        t.text,
-        t.muted,
-        t.hint,
-        t.accent,
-        t.glint,
-        t.ok,
-        t.warn,
-        t.err,
-        t.ahead,
-        t.mode_manual,
-        t.mode_auto,
-        t.mode_bypass,
-        t.tag_path,
-        t.chip_image,
-        t.chip_paste,
+        tokens.bg,
+        tokens.sunk,
+        tokens.surface,
+        tokens.line,
+        tokens.text,
+        tokens.muted,
+        tokens.hint,
+        tokens.accent,
+        tokens.glint,
+        tokens.ok,
+        tokens.warn,
+        tokens.err,
+        tokens.ahead,
+        tokens.mode_manual,
+        tokens.mode_auto,
+        tokens.mode_bypass,
+        tokens.tag_path,
+        tokens.chip_image,
+        tokens.chip_paste,
     ]
     .map(hex)
 }
@@ -112,7 +111,7 @@ fn a_preset_is_its_table() {
 fn the_tints_are_one_rule_for_every_preset() {
     for preset in ThemePreset::ALL {
         for dark in [true, false] {
-            let t = tokens(preset, dark);
+            let theme_tokens = tokens(preset, dark);
             let at = |colour: Colour, alpha: f32| colour.opacity(alpha);
             let (soft, diff, sign, scrim, shadow) = if dark {
                 (0.16, 0.12, 0.32, 0.35, 0.45)
@@ -120,24 +119,52 @@ fn the_tints_are_one_rule_for_every_preset() {
                 (0.12, 0.10, 0.28, 0.20, 0.18)
             };
             let name = format!("{preset:?} {}", if dark { "dark" } else { "light" });
-            assert_eq!(t.dark, dark, "{name}");
-            assert_eq!(t.accent_soft, at(t.accent, soft), "{name} accent_soft");
-            assert_eq!(t.diff_add, at(t.ok, diff), "{name} diff_add");
-            assert_eq!(t.diff_remove, at(t.err, diff), "{name} diff_remove");
-            assert_eq!(t.sign_add, at(t.ok, sign), "{name} sign_add");
-            assert_eq!(t.sign_remove, at(t.err, sign), "{name} sign_remove");
+            assert_eq!(theme_tokens.dark, dark, "{name}");
+            assert_eq!(
+                theme_tokens.accent_soft,
+                at(theme_tokens.accent, soft),
+                "{name} accent_soft"
+            );
+            assert_eq!(
+                theme_tokens.diff_add,
+                at(theme_tokens.ok, diff),
+                "{name} diff_add"
+            );
+            assert_eq!(
+                theme_tokens.diff_remove,
+                at(theme_tokens.err, diff),
+                "{name} diff_remove"
+            );
+            assert_eq!(
+                theme_tokens.sign_add,
+                at(theme_tokens.ok, sign),
+                "{name} sign_add"
+            );
+            assert_eq!(
+                theme_tokens.sign_remove,
+                at(theme_tokens.err, sign),
+                "{name} sign_remove"
+            );
             let (ink, raised) = if dark {
                 (0xffffff, 0.08)
             } else {
                 (0x000000, 0.06)
             };
             assert_eq!(
-                t.raised,
+                theme_tokens.raised,
                 at(Hex::new(ink).colour(), raised),
                 "{name} raised"
             );
-            assert_eq!(t.scrim, at(Hex::new(0).colour(), scrim), "{name} scrim");
-            assert_eq!(t.shadow, at(Hex::new(0).colour(), shadow), "{name} shadow");
+            assert_eq!(
+                theme_tokens.scrim,
+                at(Hex::new(0).colour(), scrim),
+                "{name} scrim"
+            );
+            assert_eq!(
+                theme_tokens.shadow,
+                at(Hex::new(0).colour(), shadow),
+                "{name} shadow"
+            );
         }
     }
 }
@@ -169,21 +196,27 @@ fn each_preset_offers_its_own_accent_first() {
 #[test]
 fn a_named_accent_keeps_its_hue_once_stepped() {
     use super::super::derive::contrast;
-    use super::super::Look;
+    use super::super::AppearanceLook;
     let hue = |colour: Colour| colour.h * 360.;
     let mut stepped = 0;
     for preset in ThemePreset::ALL {
         for accent in accents(preset) {
-            let look = Look::of(preset).with_named_accent(accent);
+            let look = AppearanceLook::of(preset).with_named_accent(accent);
             for (dark, named) in [(true, accent.dark), (false, accent.light)] {
-                let t = look.tokens(dark);
+                let tokens = look.tokens(dark);
                 let what = format!("{preset:?} {} {dark}", accent.name);
-                let gap = (hue(t.accent) - hue(named.colour())).abs();
+                let gap = (hue(tokens.accent) - hue(named.colour())).abs();
                 assert!(gap.min(360. - gap) <= 3.0, "{what}: {gap:.1}°");
-                assert!(contrast(t.accent, t.bg) >= 4.5, "{what} on bg");
-                assert!(contrast(t.accent, t.surface) >= 4.5, "{what} on surface");
-                stepped += usize::from(Hex::of(t.accent) != named);
-                assert_eq!(look.drawn(dark).accent.stepped, Hex::of(t.accent) != named);
+                assert!(contrast(tokens.accent, tokens.bg) >= 4.5, "{what} on bg");
+                assert!(
+                    contrast(tokens.accent, tokens.surface) >= 4.5,
+                    "{what} on surface"
+                );
+                stepped += usize::from(Hex::of(tokens.accent) != named);
+                assert_eq!(
+                    look.drawn(dark).accent.stepped,
+                    Hex::of(tokens.accent) != named
+                );
             }
         }
     }
@@ -198,9 +231,12 @@ fn a_name_and_a_swatch_stand_for_each_preset() {
     for preset in ThemePreset::ALL {
         assert!(!name(preset).is_empty());
         for dark in [true, false] {
-            let (swatch, t) = (swatch(preset, dark), tokens(preset, dark));
-            assert_eq!((swatch.bg, swatch.text), (t.bg, t.text));
-            assert_eq!(swatch.accent, t.accent);
+            let (swatch, theme_tokens) = (swatch(preset, dark), tokens(preset, dark));
+            assert_eq!(
+                (swatch.bg, swatch.text),
+                (theme_tokens.bg, theme_tokens.text)
+            );
+            assert_eq!(swatch.accent, theme_tokens.accent);
         }
     }
     assert_eq!(name(ThemePreset::default()), "Lulu");

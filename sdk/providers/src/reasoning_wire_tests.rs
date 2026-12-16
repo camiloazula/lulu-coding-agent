@@ -1,4 +1,4 @@
-//! The request bodies a reasoning instruction writes, today (#201): an effort
+//! The request bodies a reasoning instruction writes, today: an effort
 //! level goes out verbatim as the provider's own field, and `Off`, a `Capped`
 //! with no level beside it and no instruction write no effort field at all. These pin the wire the
 //! instruction replaced `thinking: Option<String>` without changing.
@@ -20,7 +20,7 @@ fn request(reasoning: Option<Reasoning>) -> CompletionRequest {
 }
 
 /// The levels the person declared for the provider in these tests: lulu offers
-/// and sends an effort only for levels it can back (#356).
+/// and sends an effort only for levels it can back.
 fn declared() -> Vec<String> {
     ["low", "medium", "high"].map(String::from).to_vec()
 }
@@ -51,11 +51,11 @@ async fn openai_body_of(messages: Vec<Message>, reasoning: Option<Reasoning>) ->
     let model = OpenAIProvider::with_base_url(base_url, "k")
         .model("m")
         .with_declared_effort_levels(declared());
-    let req = CompletionRequest {
+    let request = CompletionRequest {
         messages,
         ..request(reasoning)
     };
-    let _ = model.stream(req).next().await;
+    let _ = model.stream(request).next().await;
     serde_json::from_str(&body.await.expect("the request body")).expect("a JSON body")
 }
 
@@ -136,7 +136,7 @@ async fn off_capped_and_no_instruction_write_no_effort_field() {
 }
 
 /// Past thinking is never replayed on the `OpenAI` transport, whatever the
-/// request asks of the model (#675): neither as `<thinking>` tags nor as text.
+/// request asks of the model: neither as `<thinking>` tags nor as text.
 #[tokio::test]
 async fn past_thinking_is_never_replayed() {
     for reasoning in [
@@ -194,7 +194,7 @@ fn an_instruction_says_what_it_carries() {
     assert_eq!(Reasoning::capped(8).label(), "capped");
 }
 
-/// #356: with no levels declared for the provider (and none published or known
+/// With no levels declared for the provider (and none published or known
 /// for the engine), lulu cannot back an effort, so none is written, on either
 /// protocol; a level the protocol does not name is still refused, not dropped.
 #[tokio::test]

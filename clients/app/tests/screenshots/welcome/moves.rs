@@ -6,9 +6,9 @@ use super::*;
 /// the empty session goes there with what was typed, the one left behind is
 /// closed (no stray `New session`), and Open project… is the `⌘O` act.
 pub(crate) fn choosing_another_workspace_moves_the_empty_session(mut cx: HeadlessAppContext) {
-    let fx = fixture("welcome-move");
+    let fixture = fixture("welcome-move");
     let other = folder("welcome-other");
-    let rig = fx.window(&mut cx);
+    let rig = fixture.window(&mut cx);
     let handle = rig.handle;
     cx.update(|cx| {
         rig.shell
@@ -35,10 +35,9 @@ pub(crate) fn choosing_another_workspace_moves_the_empty_session(mut cx: Headles
             cx.update(|cx| {
                 let shell = rig.shell.read(cx);
                 shell.sessions().count() == 1
-                    && shell
-                        .sessions()
-                        .front()
-                        .is_some_and(|ws| ws.read(cx).folder() == other.as_path())
+                    && shell.sessions().front().is_some_and(|session_view| {
+                        session_view.read(cx).folder() == other.as_path()
+                    })
             })
         },
     );
@@ -62,7 +61,7 @@ pub(crate) fn choosing_another_workspace_moves_the_empty_session(mut cx: Headles
         has(cx, handle, "setup-workspace")
     });
     click(&mut cx, handle, "setup-workspace");
-    click(&mut cx, handle, row_of(&fx.repo));
+    click(&mut cx, handle, row_of(&fixture.repo));
     wait_for(
         &mut cx,
         handle,
@@ -71,10 +70,9 @@ pub(crate) fn choosing_another_workspace_moves_the_empty_session(mut cx: Headles
             cx.update(|cx| {
                 let shell = rig.shell.read(cx);
                 shell.sessions().count() == 1
-                    && shell
-                        .sessions()
-                        .front()
-                        .is_some_and(|ws| ws.read(cx).folder() == fx.repo.as_path())
+                    && shell.sessions().front().is_some_and(|session_view| {
+                        session_view.read(cx).folder() == fixture.repo.as_path()
+                    })
             })
         },
     );
@@ -95,8 +93,8 @@ pub(crate) fn choosing_another_workspace_moves_the_empty_session(mut cx: Headles
 /// what was typed, and no plain empty session left); unticking brings it back
 /// to a plain session and the clean worktree, with its branch, is removed.
 pub(crate) fn ticking_new_worktree_moves_the_session_into_one_and_back(mut cx: HeadlessAppContext) {
-    let fx = fixture("welcome-tree");
-    let rig = fx.window(&mut cx);
+    let fixture = fixture("welcome-tree");
+    let rig = fixture.window(&mut cx);
     let handle = rig.handle;
     // The workspace's branch is read off the window's thread.
     wait_for(&mut cx, handle, "the branch", |cx| {
@@ -111,10 +109,9 @@ pub(crate) fn ticking_new_worktree_moves_the_session_into_one_and_back(mut cx: H
     let in_tree = |cx: &mut HeadlessAppContext, rig: &crate::sessions::Rig| {
         cx.update(|cx| {
             let shell = rig.shell.read(cx);
-            shell
-                .sessions()
-                .front()
-                .is_some_and(|ws| agent::worktree::of_cwd(ws.read(cx).folder()).is_some())
+            shell.sessions().front().is_some_and(|session_view| {
+                agent::worktree::of_cwd(session_view.read(cx).folder()).is_some()
+            })
         })
     };
     assert!(!in_tree(&mut cx, &rig));
@@ -122,7 +119,7 @@ pub(crate) fn ticking_new_worktree_moves_the_session_into_one_and_back(mut cx: H
     wait_for(&mut cx, handle, "the session in a worktree", |cx| {
         in_tree(cx, &rig) && cx.update(|cx| rig.shell.read(cx).sessions().count()) == 1
     });
-    let trees = agent::worktree::list(&fx.repo);
+    let trees = agent::worktree::list(&fixture.repo);
     assert_eq!(trees.len(), 1, "{trees:?}");
     assert_eq!(
         cx.update(|cx| rig
@@ -169,8 +166,8 @@ pub(crate) fn ticking_new_worktree_moves_the_session_into_one_and_back(mut cx: H
         handle,
         "the worktree removed, and its branch",
         |_| {
-            agent::worktree::list(&fx.repo).is_empty()
-                && git(&fx.repo, &["branch", "--list", "lulu/*"]).is_empty()
+            agent::worktree::list(&fixture.repo).is_empty()
+                && git(&fixture.repo, &["branch", "--list", "lulu/*"]).is_empty()
         },
     );
     std::thread::sleep(Duration::from_millis(50));
@@ -180,9 +177,9 @@ pub(crate) fn ticking_new_worktree_moves_the_session_into_one_and_back(mut cx: H
 /// A folder that is not a repository cannot have a worktree: the box is
 /// disabled (a press does nothing, nothing is made).
 pub(crate) fn outside_a_repository_the_box_is_disabled(mut cx: HeadlessAppContext) {
-    let fx = fixture("welcome-plain");
-    std::fs::remove_dir_all(fx.repo.join(".git")).unwrap();
-    let rig = fx.window(&mut cx);
+    let fixture = fixture("welcome-plain");
+    std::fs::remove_dir_all(fixture.repo.join(".git")).unwrap();
+    let rig = fixture.window(&mut cx);
     let handle = rig.handle;
     assert!(has(&mut cx, handle, "setup-worktree"), "still drawn");
     click(&mut cx, handle, "setup-worktree");
@@ -190,7 +187,7 @@ pub(crate) fn outside_a_repository_the_box_is_disabled(mut cx: HeadlessAppContex
     cx.settle();
     render(&mut cx, handle);
     assert_eq!(cx.update(|cx| rig.shell.read(cx).sessions().count()), 1);
-    assert!(!fx.repo.join(".lulu").exists(), "no worktree was made");
+    assert!(!fixture.repo.join(".lulu").exists(), "no worktree was made");
 }
 
 // -- moving the empty session: what goes along, and when -----------------------
@@ -202,15 +199,15 @@ fn with_other(
     name: &str,
     other: &str,
 ) -> (crate::worktrees::Fixture, crate::sessions::Rig, PathBuf) {
-    let fx = fixture(name);
+    let fixture = fixture(name);
     let other = folder(other);
-    let rig = fx.window(cx);
+    let rig = fixture.window(cx);
     cx.update(|cx| {
         rig.shell
             .update(cx, |shell, _| shell.set_saved(&other, Vec::new(), None));
     });
     render(cx, rig.handle);
-    (fx, rig, other)
+    (fixture, rig, other)
 }
 
 /// Choose the workspace in `folder` on the setup row's menu.
@@ -228,7 +225,12 @@ fn sessions_open(
         let shell = rig.shell.read(cx);
         (0..shell.sessions().count())
             .filter_map(|at| shell.sessions().session(at))
-            .map(|ws| (ws.read(cx).folder().to_path_buf(), ws.read(cx).draft(cx)))
+            .map(|session_view| {
+                (
+                    session_view.read(cx).folder().to_path_buf(),
+                    session_view.read(cx).draft(cx),
+                )
+            })
             .collect()
     })
 }
@@ -245,7 +247,7 @@ fn wait_in(
                 .read(cx)
                 .sessions()
                 .front()
-                .is_some_and(|ws| ws.read(cx).folder() == folder)
+                .is_some_and(|session_view| session_view.read(cx).folder() == folder)
         })
     });
     sessions_open(cx, rig)
@@ -269,9 +271,12 @@ pub(crate) fn a_move_carries_the_images_and_pastes_and_the_caret_goes_to_the_end
     let log = "error[E0599]: no method named `layout`\n".repeat(30);
     type_in(&mut cx, handle, "look\nat this ");
     cx.update_window(handle.into(), |_, window, cx| {
-        rig.sessions[0].update(cx, |ws, cx| {
-            ws.attach_paths(std::slice::from_ref(&shot), window, cx);
-            assert!(ws.paste_text(&log, window, cx), "a long paste is held");
+        rig.sessions[0].update(cx, |session_view, cx| {
+            session_view.attach_paths(std::slice::from_ref(&shot), window, cx);
+            assert!(
+                session_view.paste_text(&log, window, cx),
+                "a long paste is held"
+            );
         });
     })
     .unwrap();
@@ -323,7 +328,7 @@ pub(crate) fn a_session_used_while_the_start_is_pending_is_left_as_it_is(
     type_in(&mut cx, handle, "draft");
     choose(&mut cx, handle, &other);
     cx.update(|cx| {
-        rig.sessions[0].update(cx, |ws, cx| ws.begin_turn("hello", cx));
+        rig.sessions[0].update(cx, |session_view, cx| session_view.begin_turn("hello", cx));
     });
     wait_for(&mut cx, handle, "the new session", |cx| {
         cx.update(|cx| rig.shell.read(cx).sessions().count()) == 2
@@ -345,7 +350,7 @@ pub(crate) fn a_session_used_while_the_start_is_pending_is_left_as_it_is(
 /// busy (the workspace button opens no menu) and a second move asked of the
 /// window is ignored, so no second session starts.
 pub(crate) fn one_move_is_on_its_way_at_a_time(mut cx: HeadlessAppContext) {
-    let (fx, rig, other) = with_other(&mut cx, "welcome-once", "welcome-once-other");
+    let (fixture, rig, other) = with_other(&mut cx, "welcome-once", "welcome-once-other");
     let handle = rig.handle;
     wait_for(&mut cx, handle, "the branch", |cx| {
         has(cx, handle, "setup-branch")
@@ -355,10 +360,10 @@ pub(crate) fn one_move_is_on_its_way_at_a_time(mut cx: HeadlessAppContext) {
     click(&mut cx, handle, "setup-workspace");
     assert!(!has(&mut cx, handle, "popover"), "the row is busy");
     // ...and the window ignores a second move of that session.
-    let (shell, ws) = (rig.shell.clone(), rig.sessions[0].clone());
+    let (shell, session_view) = (rig.shell.clone(), rig.sessions[0].clone());
     cx.update_window(handle.into(), |_, window, cx| {
         shell.update(cx, |shell, cx| {
-            shell.move_empty(&ws, other.clone(), false, window, cx);
+            shell.move_empty(&session_view, other.clone(), false, window, cx);
         });
     })
     .unwrap();
@@ -368,7 +373,9 @@ pub(crate) fn one_move_is_on_its_way_at_a_time(mut cx: HeadlessAppContext) {
                 .read(cx)
                 .sessions()
                 .front()
-                .is_some_and(|ws| agent::worktree::of_cwd(ws.read(cx).folder()).is_some())
+                .is_some_and(|session_view| {
+                    agent::worktree::of_cwd(session_view.read(cx).folder()).is_some()
+                })
         })
     });
     // Give a second start every chance to land.
@@ -377,7 +384,7 @@ pub(crate) fn one_move_is_on_its_way_at_a_time(mut cx: HeadlessAppContext) {
     render(&mut cx, handle);
     let open = sessions_open(&mut cx, &rig);
     assert_eq!(open.len(), 1, "no second session came: {open:?}");
-    assert_eq!(agent::worktree::list(&fx.repo).len(), 1);
+    assert_eq!(agent::worktree::list(&fixture.repo).len(), 1);
     // Landed: the row is free again.
     wait_for(&mut cx, handle, "the row free", |cx| {
         cx.update(|cx| {
@@ -385,7 +392,7 @@ pub(crate) fn one_move_is_on_its_way_at_a_time(mut cx: HeadlessAppContext) {
                 .read(cx)
                 .sessions()
                 .front()
-                .is_some_and(|ws| ws.read(cx).draft(cx).is_empty())
+                .is_some_and(|session_view| session_view.read(cx).draft(cx).is_empty())
         })
     });
     click(&mut cx, handle, "setup-workspace");

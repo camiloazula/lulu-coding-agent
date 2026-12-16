@@ -86,8 +86,8 @@ fn allowance_words(plan: &capabilities_core::budget::WindowPlan) -> String {
 /// budget they leave, what each part of a request may take under the plan
 /// ([`plan_rows`]), and the engine's own setting for its window.
 #[must_use]
-pub fn model_fact_rows(facts: &crate::model_facts::ModelFacts) -> Vec<StatusRow> {
-    use crate::model_facts::EngineFound;
+pub fn model_fact_rows(facts: &crate::bundle::model_facts::ModelFacts) -> Vec<StatusRow> {
+    use crate::bundle::model_facts::EngineFound;
     let engine = match facts.engine {
         EngineFound::Detected(engine) => format!("{}, detected", engine.label()),
         EngineFound::Configured(engine) => format!("{}, set in config", engine.label()),
@@ -127,7 +127,7 @@ pub fn model_fact_rows(facts: &crate::model_facts::ModelFacts) -> Vec<StatusRow>
 /// window, in [`model_fact_rows`]' words (`oMLX · 262,144 tokens`,
 /// `not detected yet · unknown`).
 #[must_use]
-pub fn model_fact_summary(facts: &crate::model_facts::ModelFacts) -> String {
+pub fn model_fact_summary(facts: &crate::bundle::model_facts::ModelFacts) -> String {
     let engine = facts
         .engine
         .engine()
@@ -246,16 +246,16 @@ pub fn compaction_preview(estimate: &capabilities_core::CompactionEstimate) -> S
 
 /// What a limit's setting does and what blank gives, from `automatic`, the
 /// model's facts with the limit's settings blank
-/// ([`crate::model_ops::settings::automatic`]): `Tokens the model reads at
+/// ([`crate::settings::model_ops::sampling::automatic`]): `Tokens the model reads at
 /// most. Blank is automatic: 262,144 tokens, reported by the engine.`
 #[must_use]
 pub fn limit_hint(
-    field: crate::model_ops::settings::Field,
-    automatic: &crate::model_facts::ModelFacts,
+    field: crate::settings::model_ops::sampling::SamplingField,
+    automatic: &crate::bundle::model_facts::ModelFacts,
 ) -> String {
-    use crate::model_ops::settings::Field;
+    use crate::settings::model_ops::sampling::SamplingField;
     match field {
-        Field::ContextWindow => match automatic.limits.window {
+        SamplingField::ContextWindow => match automatic.limits.window {
             Some(window) => format!(
                 "Tokens the model reads at most. Blank is automatic: {}.",
                 limit_words(Some(window))
@@ -263,11 +263,11 @@ pub fn limit_hint(
             None => "Tokens the model reads at most. Blank is automatic, and nothing says the window yet."
                 .to_string(),
         },
-        Field::MaxTokens => format!(
+        SamplingField::MaxTokens => format!(
             "The room held for one reply's answer. Blank is automatic: {} tokens.",
             exact_tokens(automatic.plan.reply)
         ),
-        Field::ReasoningBudget => format!(
+        SamplingField::ReasoningBudget => format!(
             "Tokens a reply may spend thinking, on top of the answer's room. Blank is automatic: {}.",
             allowance_words(&automatic.plan)
         ),
@@ -279,17 +279,17 @@ pub fn limit_hint(
 /// automatic gives no number (an unknown window, no thinking allowance).
 #[must_use]
 pub fn limit_placeholder(
-    field: crate::model_ops::settings::Field,
-    automatic: &crate::model_facts::ModelFacts,
+    field: crate::settings::model_ops::sampling::SamplingField,
+    automatic: &crate::bundle::model_facts::ModelFacts,
 ) -> String {
-    use crate::model_ops::settings::Field;
+    use crate::settings::model_ops::sampling::SamplingField;
     let value = match field {
-        Field::ContextWindow => automatic
+        SamplingField::ContextWindow => automatic
             .limits
             .window
             .map(|window| exact_tokens(window.tokens)),
-        Field::MaxTokens => Some(exact_tokens(automatic.plan.reply)),
-        Field::ReasoningBudget => (automatic.plan.reasoning_allowance > 0)
+        SamplingField::MaxTokens => Some(exact_tokens(automatic.plan.reply)),
+        SamplingField::ReasoningBudget => (automatic.plan.reasoning_allowance > 0)
             .then(|| exact_tokens(automatic.plan.reasoning_allowance)),
         _ => None,
     };
@@ -303,27 +303,32 @@ pub fn limit_placeholder(
 /// and why: nothing was changed.
 #[must_use]
 pub fn setting_refused(
-    field: crate::model_ops::settings::Field,
-    refusal: crate::model_ops::settings::Refusal,
+    field: crate::settings::model_ops::sampling::SamplingField,
+    refusal: crate::settings::model_ops::sampling::SamplingRefusal,
 ) -> String {
-    use crate::model_ops::settings::{Field, Refusal};
+    use crate::settings::model_ops::sampling::{SamplingField, SamplingRefusal};
     let title = field.label();
     match (refusal, field) {
-        (Refusal::NotANumber, Field::ContextWindow | Field::MaxTokens | Field::ReasoningBudget) => {
+        (
+            SamplingRefusal::NotANumber,
+            SamplingField::ContextWindow
+            | SamplingField::MaxTokens
+            | SamplingField::ReasoningBudget,
+        ) => {
             format!("{title} takes a whole number of tokens, or nothing for automatic.")
         }
-        (Refusal::NotANumber, _) => {
+        (SamplingRefusal::NotANumber, _) => {
             format!("{title} takes a number, or nothing for the default.")
         }
-        (Refusal::Zero, Field::ReasoningBudget) => format!(
+        (SamplingRefusal::Zero, SamplingField::ReasoningBudget) => format!(
             "A {} of 0 is ignored: use a number above 0, or nothing for automatic. Thinking is turned off with the Thinking switch.",
             title.to_lowercase()
         ),
-        (Refusal::Zero, _) => format!(
+        (SamplingRefusal::Zero, _) => format!(
             "A {} of 0 is ignored: use a number above 0, or nothing for automatic.",
             title.to_lowercase()
         ),
-        (Refusal::ImplausibleWindow, _) => format!(
+        (SamplingRefusal::ImplausibleWindow, _) => format!(
             "{title} must be between 1 and {} tokens; a window outside that is ignored. Leave it blank for automatic.",
             exact_tokens(providers::MAX_REASONABLE_CONTEXT_WINDOW as usize)
         ),
@@ -333,7 +338,11 @@ pub fn setting_refused(
 /// Said once a limit was saved for `model` (`provider:id`): `Context window
 /// for local:qwen is 32768 tokens.`; a cleared box says it is automatic again.
 #[must_use]
-pub fn limit_saved(field: crate::model_ops::settings::Field, model: &str, value: &str) -> String {
+pub fn limit_saved(
+    field: crate::settings::model_ops::sampling::SamplingField,
+    model: &str,
+    value: &str,
+) -> String {
     let value = value.trim();
     let title = field.label();
     if value.is_empty() {
@@ -348,7 +357,7 @@ pub fn limit_saved(field: crate::model_ops::settings::Field, model: &str, value:
 /// and the next start do not use it.
 #[must_use]
 pub fn setting_overridden(
-    field: crate::model_ops::settings::Field,
+    field: crate::settings::model_ops::sampling::SamplingField,
     model: &str,
     project: &str,
 ) -> String {

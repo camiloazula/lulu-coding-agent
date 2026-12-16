@@ -34,12 +34,11 @@ pub(super) fn find(text: &str) -> Vec<Span> {
 /// as the scrub always did, when the run holds a digit: a key is random, and
 /// a long kebab name (`sk-circle-fade-dot-child-element`, a CSS class) is not.
 /// Rule `api_key`.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn sk_dash_keys(text: &str) -> Vec<Span> {
     static RE: OnceLock<Regex> = OnceLock::new();
     let re = RE.get_or_init(|| compiled(r"\bsk-[A-Za-z0-9_\-]{20,}"));
     re.find_iter(text)
-        .filter(|found| found.as_str().bytes().any(|b| b.is_ascii_digit()))
+        .filter(|found| found.as_str().bytes().any(|byte| byte.is_ascii_digit()))
         .map(|found| Span {
             rule: Rule::ApiKey,
             start: found.start(),
@@ -82,8 +81,8 @@ fn colon_assignments(text: &str) -> Vec<Span> {
         ))
     });
     re.captures_iter(text)
-        .filter_map(|caps| {
-            let value = caps.get(1)?;
+        .filter_map(|captures| {
+            let value = captures.get(1)?;
             is_secret_value(value.as_str()).then(|| Span {
                 rule: Rule::GenericSecret,
                 start: value.start(),
@@ -94,7 +93,6 @@ fn colon_assignments(text: &str) -> Vec<Span> {
 }
 
 /// Whether the value after `name: ` is a secret and not code or a stand-in.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn is_secret_value(value: &str) -> bool {
     const TYPES_AND_LITERALS: [&str; 16] = [
         "string",
@@ -116,10 +114,10 @@ fn is_secret_value(value: &str) -> bool {
     ];
     // One token of a credential's alphabet: no call, no generic, no reference,
     // no path of names, nothing a field declaration or a literal ends in.
-    let alphabet = value.bytes().all(|b| {
-        b.is_ascii_alphanumeric()
+    let alphabet = value.bytes().all(|byte| {
+        byte.is_ascii_alphanumeric()
             || matches!(
-                b,
+                byte,
                 b'_' | b'-' | b'+' | b'=' | b'/' | b'@' | b'!' | b'%' | b'^' | b'~' | b'?' | b'.'
             )
     });
@@ -127,12 +125,12 @@ fn is_secret_value(value: &str) -> bool {
         return false;
     }
     // A chain of names (`self.token`, `config.password`) has no digit.
-    if value.contains('.') && !value.bytes().any(|b| b.is_ascii_digit()) {
+    if value.contains('.') && !value.bytes().any(|byte| byte.is_ascii_digit()) {
         return false;
     }
     // A type name in CamelCase (`String`, `SecretString`) is letters alone.
-    let camel_case_type = value.starts_with(|c: char| c.is_ascii_uppercase())
-        && value.bytes().all(|b| b.is_ascii_alphabetic());
+    let camel_case_type = value.starts_with(|ch: char| ch.is_ascii_uppercase())
+        && value.bytes().all(|byte| byte.is_ascii_alphabetic());
     if camel_case_type || TYPES_AND_LITERALS.contains(&value.to_ascii_lowercase().as_str()) {
         return false;
     }

@@ -36,21 +36,21 @@ fn the_os_keyring_is_the_native_store_not_a_mock() {
 #[test]
 #[ignore = "needs a logged-in desktop session and the OS keyring"]
 fn two_os_services_do_not_see_each_others_entries() {
-    let a = KeyringStore::new(test_service("a"));
-    let b = KeyringStore::new(test_service("b"));
+    let first = KeyringStore::new(test_service("a"));
+    let second = KeyringStore::new(test_service("b"));
     let _cleanup = (
-        Cleanup(&a, &["provider:shared"]),
-        Cleanup(&b, &["provider:shared"]),
+        Cleanup(&first, &["provider:shared"]),
+        Cleanup(&second, &["provider:shared"]),
     );
-    a.set("provider:shared", &secret("only-in-a")).unwrap();
-    assert_eq!(exposed(b.get("provider:shared").unwrap()), None);
+    first.set("provider:shared", &secret("only-in-a")).unwrap();
+    assert_eq!(exposed(second.get("provider:shared").unwrap()), None);
     assert_eq!(
-        exposed(a.get("provider:shared").unwrap()),
+        exposed(first.get("provider:shared").unwrap()),
         Some("only-in-a".to_string())
     );
-    b.set("provider:shared", &secret("only-in-b")).unwrap();
+    second.set("provider:shared", &secret("only-in-b")).unwrap();
     assert_eq!(
-        exposed(a.get("provider:shared").unwrap()),
+        exposed(first.get("provider:shared").unwrap()),
         Some("only-in-a".to_string())
     );
 }
@@ -147,10 +147,10 @@ fn homes_whose_names_are_not_utf8_get_services_of_their_own() {
     // own name is valid UTF-8.
     let root = tempfile::tempdir().expect("a temp dir");
     let base = std::fs::canonicalize(root.path()).expect("it exists");
-    let a = base.join(OsStr::from_bytes(b"lulu-\xff-a"));
-    let b = base.join(OsStr::from_bytes(b"lulu-\xfe-a"));
+    let first = base.join(OsStr::from_bytes(b"lulu-\xff-a"));
+    let second = base.join(OsStr::from_bytes(b"lulu-\xfe-a"));
     let literal = base.join("lulu-\u{fffd}-a");
-    let services = [&a, &b, &literal].map(|path| service_for_home(path));
+    let services = [&first, &second, &literal].map(|path| service_for_home(path));
     assert_ne!(services[0], services[1]);
     assert_ne!(services[0], services[2]);
     assert_ne!(services[1], services[2]);
@@ -214,7 +214,7 @@ fn the_keyring_store_lists_its_services_accounts_when_the_platform_can() {
         Err(CredentialError::Backend(_) | CredentialError::Unavailable(_))
     ));
     assert_eq!(
-        store.accounts().map(|found| found.map(|v| v.len())),
+        store.accounts().map(|found| found.map(|value| value.len())),
         Ok(Some(2))
     );
 

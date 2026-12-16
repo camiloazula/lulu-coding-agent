@@ -23,7 +23,7 @@
 use gpui_kit::{font, App, Font, FontStyle, Hsla, SharedString};
 
 use super::derive::{contrast, faded, legible_on, mix};
-use super::{mono, Colour, Hex, Slot, TextSize, Tokens, STRONG};
+use super::{mono, Colour, Hex, TextRole, TextSize, Tokens, STRONG};
 
 /// How tall a line of the terminal is against its text: a terminal's rows
 /// pack tighter than prose.
@@ -57,45 +57,52 @@ pub struct Ansi {
 }
 
 impl Ansi {
-    /// The colours of the set `t` is.
+    /// The colours of the set `tokens` is.
     #[must_use]
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    pub fn of(t: &Tokens) -> Self {
-        let ground = t.sunk;
+    pub fn of(tokens: &Tokens) -> Self {
+        let ground = tokens.sunk;
         let reads = |colour: Colour| legible_on(colour, &[ground], READS);
         // Magenta: the `ahead` violet turned to 300°.
         let magenta = reads(Hsla {
             h: 300. / 360.,
             a: 1.,
-            ..t.ahead
+            ..tokens.ahead
         });
-        let hues = [t.err, t.ok, t.warn, t.mode_auto, magenta, t.chip_paste].map(reads);
+        let hues = [
+            tokens.err,
+            tokens.ok,
+            tokens.warn,
+            tokens.mode_auto,
+            magenta,
+            tokens.chip_paste,
+        ]
+        .map(reads);
         // The greys: from the faintest text that reads on dark, to the
         // lightest that does on light, and bright black halfway between the
         // black and the white of the mode.
-        let grey = |floor: f32| faded(t.text, ground, ground, floor);
-        let (black, white, bright_white) = if t.dark {
-            (grey(GREYS), t.muted, t.text)
+        let grey = |floor: f32| faded(tokens.text, ground, ground, floor);
+        let (black, white, bright_white) = if tokens.dark {
+            (grey(GREYS), tokens.muted, tokens.text)
         } else {
-            (t.text, grey(GREYS + 1.), grey(GREYS))
+            (tokens.text, grey(GREYS + 1.), grey(GREYS))
         };
-        let mut base = [t.text; 16];
+        let mut base = [tokens.text; 16];
         base[0] = black;
         base[7] = white;
         base[8] = mix(black, white, 0.5);
         base[15] = bright_white;
         for (at, hue) in hues.into_iter().enumerate() {
             base[at + 1] = hue;
-            base[at + 9] = Self::bright(hue, t.dark);
+            base[at + 9] = Self::bright(hue, tokens.dark);
         }
-        let cursor = t.accent;
-        let cursor_text = if contrast(ground, cursor) >= contrast(t.text, cursor) {
+        let cursor = tokens.accent;
+        let cursor_text = if contrast(ground, cursor) >= contrast(tokens.text, cursor) {
             ground
         } else {
-            t.text
+            tokens.text
         };
         Self {
-            foreground: t.text,
+            foreground: tokens.text,
             background: ground,
             cursor,
             cursor_text,
@@ -151,9 +158,8 @@ impl Ansi {
 
     /// A colour a program gave in full, as `38;2;r;g;b`.
     #[must_use]
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    pub fn truecolor(r: u8, g: u8, b: u8) -> Colour {
-        Hex::new(u32::from(r) << 16 | u32::from(g) << 8 | u32::from(b)).colour()
+    pub fn truecolor(red: u8, green: u8, blue: u8) -> Colour {
+        Hex::new(u32::from(red) << 16 | u32::from(green) << 8 | u32::from(blue)).colour()
     }
 
     /// `colour` faint (`SGR 2`): a part of the way to the ground.
@@ -174,18 +180,18 @@ impl Ansi {
 /// The terminal's text at a text size: the code size of the interface's
 /// slot, on a line of its own.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Metrics {
+pub struct TerminalMetrics {
     /// The size of the text, in pixels.
     pub font: f32,
     /// The height of a row, in pixels: a whole number, so rows meet.
     pub line: f32,
 }
 
-impl Metrics {
+impl TerminalMetrics {
     /// The metrics at `size`.
     #[must_use]
     pub fn at(size: TextSize) -> Self {
-        let font = Slot::Ui.code_size_at(size);
+        let font = TextRole::Ui.code_size_at(size);
         Self {
             font,
             line: (font * LINE).round(),

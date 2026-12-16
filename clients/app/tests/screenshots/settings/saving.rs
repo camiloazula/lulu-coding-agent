@@ -9,13 +9,14 @@ pub(crate) fn a_refused_setting_keeps_its_value_and_says_why(mut cx: HeadlessApp
     cx.update(lulu_app::keymap::bind);
     let dir = tempfile::tempdir().unwrap();
     let (backend, saver) = with_sample_registry(&whole_config(), dir.path());
-    let (handle, settings) = open_settings(&mut cx, backend, Show::section(Section::Capabilities));
+    let (handle, settings) =
+        open_settings(&mut cx, backend, Show::section(NavSection::Capabilities));
     go_to(
         &mut cx,
         handle,
         &settings,
         "sample limit",
-        Section::Capabilities,
+        NavSection::Capabilities,
         "Sample limit",
     );
     let limit = |saver: &Arc<Saver>| {
@@ -226,7 +227,7 @@ pub(crate) fn the_other_sections(mut cx: HeadlessAppContext, out: &Path, dark: b
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
     }
     use agent::model_ops::{ModelList, ModelListState};
-    use agent::present::Frontend;
+    use agent::present::ActionWords;
     let dir = tempfile::tempdir().unwrap();
     let (backend, saver) = with_registry(&whole_config(), dir.path());
     saver.with_docs(|cfg, global, writer| {
@@ -249,7 +250,7 @@ pub(crate) fn the_other_sections(mut cx: HeadlessAppContext, out: &Path, dark: b
                         ])
                     })),
                     fetch: None,
-                    words: Frontend::App,
+                    words: ActionWords::App,
                 })
                 .collect();
             settings.set_model_lists(lists, cx);
@@ -257,10 +258,10 @@ pub(crate) fn the_other_sections(mut cx: HeadlessAppContext, out: &Path, dark: b
     });
     // Appearance has its own board, with the Theme menu open, Context one
     // with a session in front (`context.rs`), and Security two (`security_boards`).
-    for section in Section::ALL.into_iter().skip(1).filter(|section| {
+    for section in NavSection::ALL.into_iter().skip(1).filter(|section| {
         !matches!(
             section,
-            Section::Appearance | Section::Context | Section::Security
+            NavSection::Appearance | NavSection::Context | NavSection::Security
         )
     }) {
         cx.update_window(handle.into(), |_, window, cx| {

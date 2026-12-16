@@ -1061,9 +1061,9 @@ pub fn refusal_now(sources: &[PathBuf], settings: &Settings) -> Option<Refusal> 
     blocked().or_else(|| refusal_with(&PlanInput::current(sources, settings), program().as_deref()))
 }
 
-/// Point `cmd` at the launcher with `plan`. The caller checked [`blocked`].
-pub(crate) fn launch(cmd: &mut tokio::process::Command, plan: &Plan) -> Result<(), String> {
-    platform::launch(cmd, plan)
+/// Point `process` at the launcher with `plan`. The caller checked [`blocked`].
+pub(crate) fn launch(process: &mut tokio::process::Command, plan: &Plan) -> Result<(), String> {
+    platform::launch(process, plan)
 }
 
 /// The program a sandboxed run starts: the launcher.
@@ -1205,10 +1205,10 @@ impl Launch {
         env
     }
 
-    /// Set [`Self::env`] on `cmd`.
-    pub fn arm(&self, cmd: &mut tokio::process::Command) {
+    /// Set [`Self::env`] on `process`.
+    pub fn arm(&self, process: &mut tokio::process::Command) {
         for (name, value) in self.env() {
-            cmd.env(name, value);
+            process.env(name, value);
         }
     }
 

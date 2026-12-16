@@ -1,5 +1,4 @@
 //! The telemetry's tests: log files and their retention, captures, filters and export.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 use config::{LoggerSettings, TelemetrySettings};
 
@@ -284,9 +283,11 @@ fn lines_logged_under(settings: &LoggerSettings) -> (usize, usize) {
     let seen = count.0.lock().unwrap();
     (
         seen.iter()
-            .filter(|t| *t == "rmcp::transport::worker")
+            .filter(|logged_target| *logged_target == "rmcp::transport::worker")
             .count(),
-        seen.iter().filter(|t| *t == "lulu::elsewhere").count(),
+        seen.iter()
+            .filter(|logged_target| *logged_target == "lulu::elsewhere")
+            .count(),
     )
 }
 
@@ -344,7 +345,9 @@ fn events_logged_under(settings: &LoggerSettings, targets: [&'static str; 2]) ->
     let seen = count.0.lock().unwrap();
     let of = |prefixes: &[&str], level: tracing::Level| {
         seen.iter()
-            .filter(|(target, l)| *l == level && prefixes.iter().any(|p| target.starts_with(p)))
+            .filter(|(target, logged_level)| {
+                *logged_level == level && prefixes.iter().any(|prefix| target.starts_with(prefix))
+            })
             .count()
     };
     (
@@ -450,7 +453,7 @@ fn build_otel_layer_enabled_builds_provider() {
 }
 
 /// An exporter that cannot be built leaves the run without export and
-/// says why (#776): it never fails the run. An endpoint that is not a URI
+/// says why: it never fails the run. An endpoint that is not a URI
 /// stands in for a machine with no certificate store, which fails the
 /// same build.
 #[test]

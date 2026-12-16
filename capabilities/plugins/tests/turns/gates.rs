@@ -8,8 +8,8 @@ use super::*;
 
 #[tokio::test]
 async fn a_plugin_denies_bash_and_the_model_is_shown_the_reason() {
-    let fx = Fx::new();
-    fx.plugin(
+    let fixture = Fx::new();
+    fixture.plugin(
         "guard",
         &json!({ "before_tool": entry(&["deny_tool", "bash"]) }),
     );
@@ -19,9 +19,9 @@ async fn a_plugin_denies_bash_and_the_model_is_shown_the_reason() {
     ]);
     let requests = model.requests.clone();
 
-    let result = fx
-        .runner(model, vec![], &fx.capability())
-        .run_request(fx.context(), RunRequest::prompt("run it"))
+    let result = fixture
+        .runner(model, vec![], &fixture.capability())
+        .run_request(fixture.context(), RunRequest::prompt("run it"))
         .await
         .unwrap();
 
@@ -33,7 +33,7 @@ async fn a_plugin_denies_bash_and_the_model_is_shown_the_reason() {
         "{}",
         results[0]
     );
-    assert!(!fx.file("ran.txt").exists(), "the denied command ran");
+    assert!(!fixture.file("ran.txt").exists(), "the denied command ran");
 }
 
 /// A plugin's hook written for its own MCP tool (`mcp__p__search`) is asked
@@ -43,7 +43,7 @@ async fn a_plugin_denies_bash_and_the_model_is_shown_the_reason() {
 /// hooks written for the user's own `p` are asked by the name the tool has now.
 #[tokio::test]
 async fn a_hook_written_for_a_plugins_own_tool_still_asks_when_the_name_moved() {
-    let fx = Fx::new();
+    let fixture = Fx::new();
     let matcher = json!({"matcher": "mcp__p__search"});
     let hooks = |gate: &str, result: &str| {
         json!({
@@ -51,11 +51,11 @@ async fn a_hook_written_for_a_plugins_own_tool_still_asks_when_the_name_moved() 
             "after_tool": entry_with(&["record", result], &matcher),
         })
     };
-    fx.plugin("p", &hooks("gate", "result"));
+    fixture.plugin("p", &hooks("gate", "result"));
     // Another plugin's hook for the same name.
-    fx.plugin("q", &hooks("gate", "result"));
-    let plugins = fx.capability();
-    let mut ctx = fx.context();
+    fixture.plugin("q", &hooks("gate", "result"));
+    let plugins = fixture.capability();
+    let mut ctx = fixture.context();
     let mut args = json!({});
     let mut result = "found".to_owned();
 
@@ -67,8 +67,8 @@ async fn a_hook_written_for_a_plugins_own_tool_still_asks_when_the_name_moved() 
         .after_tool(&ctx, "mcp__p__search", &args, &mut result)
         .await;
     for plugin in ["p", "q"] {
-        assert_eq!(fx.recorded(plugin, "gate").len(), 1, "{plugin}");
-        assert_eq!(fx.recorded(plugin, "result").len(), 1, "{plugin}");
+        assert_eq!(fixture.recorded(plugin, "gate").len(), 1, "{plugin}");
+        assert_eq!(fixture.recorded(plugin, "result").len(), 1, "{plugin}");
     }
 
     // Moved: the tool of plugin `p`'s server `p/p` carries the name it has at
@@ -82,12 +82,16 @@ async fn a_hook_written_for_a_plugins_own_tool_still_asks_when_the_name_moved() 
     plugins
         .after_tool(&ctx, "mcp__p__p__search", &args, &mut result)
         .await;
-    let gates = fx.recorded("p", "gate");
+    let gates = fixture.recorded("p", "gate");
     assert_eq!(gates.len(), 2, "{gates:?}");
     assert_eq!(gates[1]["params"]["name"], "mcp__p__p__search");
-    assert_eq!(fx.recorded("p", "result").len(), 2);
-    assert_eq!(fx.recorded("q", "gate").len(), 1, "another plugin's hook");
-    assert_eq!(fx.recorded("q", "result").len(), 1);
+    assert_eq!(fixture.recorded("p", "result").len(), 2);
+    assert_eq!(
+        fixture.recorded("q", "gate").len(),
+        1,
+        "another plugin's hook"
+    );
+    assert_eq!(fixture.recorded("q", "result").len(), 1);
 
     // A user's own server `p` (its id has no plugin) is no plugin's: the home
     // name does not reach a hook written for another tool.
@@ -95,7 +99,7 @@ async fn a_hook_written_for_a_plugins_own_tool_still_asks_when_the_name_moved() 
     plugins
         .before_tool(&ctx, "mcp__p__p__search", false, &mut args)
         .await;
-    assert_eq!(fx.recorded("p", "gate").len(), 2);
+    assert_eq!(fixture.recorded("p", "gate").len(), 2);
 
     // Another tool of the server, moved or not, is not what it asks about; and
     // a call with no home name is asked by its own name only.
@@ -108,14 +112,14 @@ async fn a_hook_written_for_a_plugins_own_tool_still_asks_when_the_name_moved() 
     plugins
         .before_tool(&ctx, "mcp__p__p__search", false, &mut args)
         .await;
-    assert_eq!(fx.recorded("p", "gate").len(), 2);
+    assert_eq!(fixture.recorded("p", "gate").len(), 2);
 }
 
 #[tokio::test]
 async fn a_matcher_decides_which_tools_a_plugin_is_asked_about() {
-    let fx = Fx::new();
+    let fixture = Fx::new();
     // Would refuse `bash`, but is asked about `write` only.
-    fx.plugin(
+    fixture.plugin(
         "narrow",
         &json!({ "before_tool": entry_with(&["deny_tool", "bash"], &json!({"matcher": "write"})) }),
     );
@@ -124,12 +128,16 @@ async fn a_matcher_decides_which_tools_a_plugin_is_asked_about() {
         text("done"),
     ]);
 
-    fx.runner(model, vec![], &fx.capability())
-        .run_request(fx.context(), RunRequest::prompt("run it"))
+    fixture
+        .runner(model, vec![], &fixture.capability())
+        .run_request(fixture.context(), RunRequest::prompt("run it"))
         .await
         .unwrap();
 
-    assert!(fx.file("ran.txt").exists(), "the plugin was asked anyway");
+    assert!(
+        fixture.file("ran.txt").exists(),
+        "the plugin was asked anyway"
+    );
 }
 
 /// A plain file read sent to `bash` is served by `read`, which a hook that
@@ -137,9 +145,9 @@ async fn a_matcher_decides_which_tools_a_plugin_is_asked_about() {
 /// shell line, and the plugin refuses it as it would any other.
 #[tokio::test]
 async fn a_hook_on_bash_alone_keeps_a_file_read_a_shell_line() {
-    let fx = Fx::new();
-    std::fs::write(fx.file("notes.txt"), "alpha-marker\n").unwrap();
-    fx.plugin(
+    let fixture = Fx::new();
+    std::fs::write(fixture.file("notes.txt"), "alpha-marker\n").unwrap();
+    fixture.plugin(
         "bash-guard",
         &json!({ "before_tool": entry_with(&["deny_tool", "bash"], &json!({"matcher": "bash"})) }),
     );
@@ -149,8 +157,9 @@ async fn a_hook_on_bash_alone_keeps_a_file_read_a_shell_line() {
     ]);
     let requests = model.requests.clone();
 
-    fx.runner(model, vec![], &fx.capability())
-        .run_request(fx.context(), RunRequest::prompt("read it"))
+    fixture
+        .runner(model, vec![], &fixture.capability())
+        .run_request(fixture.context(), RunRequest::prompt("read it"))
         .await
         .unwrap();
 
@@ -167,9 +176,9 @@ async fn a_hook_on_bash_alone_keeps_a_file_read_a_shell_line() {
 /// reroute: the line is served by `read`, and the hook was asked about that.
 #[tokio::test]
 async fn a_hook_on_bash_and_read_leaves_the_reroute_on() {
-    let fx = Fx::new();
-    std::fs::write(fx.file("notes.txt"), "alpha-marker\n").unwrap();
-    fx.plugin(
+    let fixture = Fx::new();
+    std::fs::write(fixture.file("notes.txt"), "alpha-marker\n").unwrap();
+    fixture.plugin(
         "both",
         &json!({ "before_tool": entry_with(&["record", "gate"], &json!({"matcher": "bash|read"})) }),
     );
@@ -179,28 +188,29 @@ async fn a_hook_on_bash_and_read_leaves_the_reroute_on() {
     ]);
     let requests = model.requests.clone();
 
-    fx.runner(model, vec![], &fx.capability())
-        .run_request(fx.context(), RunRequest::prompt("read it"))
+    fixture
+        .runner(model, vec![], &fixture.capability())
+        .run_request(fixture.context(), RunRequest::prompt("read it"))
         .await
         .unwrap();
 
     let results = tool_results(&requests.lock().unwrap());
     assert!(results[0].contains("served by `read`"), "{}", results[0]);
-    let asked: Vec<Value> = fx.recorded("both", "gate");
+    let asked: Vec<Value> = fixture.recorded("both", "gate");
     assert_eq!(asked.len(), 1, "{asked:?}");
     assert_eq!(asked[0]["params"]["name"], "read", "{asked:?}");
 }
 
 #[tokio::test]
 async fn a_plugin_rewrites_a_writes_path_and_after_tool_sees_the_effective_arguments() {
-    let fx = Fx::new();
+    let fixture = Fx::new();
     // Folder order is by name: the mover runs first, the recorder judges and
     // later sees what the mover left.
-    fx.plugin(
+    fixture.plugin(
         "a-mover",
         &json!({ "before_tool": entry(&["rewrite_path", "docs/notes.txt"]) }),
     );
-    fx.plugin(
+    fixture.plugin(
         "b-recorder",
         &json!({
             "before_tool": entry(&["record", "gate"]),
@@ -218,8 +228,12 @@ async fn a_plugin_rewrites_a_writes_path_and_after_tool_sees_the_effective_argum
 
     let (events, mut seen) = tokio::sync::mpsc::channel(64);
     let (ran, events) = reading_events(
-        fx.runner(model, vec![], &fx.capability())
-            .run_request(fx.context(), RunRequest::prompt("write it").events(events)),
+        fixture
+            .runner(model, vec![], &fixture.capability())
+            .run_request(
+                fixture.context(),
+                RunRequest::prompt("write it").events(events),
+            ),
         &mut seen,
     )
     .await;
@@ -258,19 +272,22 @@ async fn a_plugin_rewrites_a_writes_path_and_after_tool_sees_the_effective_argum
     );
 
     assert_eq!(
-        std::fs::read_to_string(fx.file("docs/notes.txt")).unwrap(),
+        std::fs::read_to_string(fixture.file("docs/notes.txt")).unwrap(),
         "todo"
     );
-    assert!(!fx.file("notes.txt").exists(), "the original path was used");
+    assert!(
+        !fixture.file("notes.txt").exists(),
+        "the original path was used"
+    );
     // The rewrite changed the arguments, so the pure phase ran twice, and the
     // recorder read the rewritten ones both times.
-    let gates = fx.recorded("b-recorder", "gate");
+    let gates = fixture.recorded("b-recorder", "gate");
     assert_eq!(gates.len(), 2, "{gates:?}");
     for gate in &gates {
         assert_eq!(gate["params"]["args"]["path"], "docs/notes.txt");
         assert_eq!(gate["params"]["call_id"], "w1");
     }
-    let results = fx.recorded("b-recorder", "result");
+    let results = fixture.recorded("b-recorder", "result");
     assert_eq!(results.len(), 1);
     assert_eq!(results[0]["params"]["args"]["path"], "docs/notes.txt");
     assert_eq!(
@@ -281,16 +298,17 @@ async fn a_plugin_rewrites_a_writes_path_and_after_tool_sees_the_effective_argum
 
 #[tokio::test]
 async fn a_plugin_that_rewrites_again_in_the_second_pass_is_denied() {
-    let fx = Fx::new();
-    fx.plugin("grower", &json!({ "before_tool": entry(&["grow_path"]) }));
+    let fixture = Fx::new();
+    fixture.plugin("grower", &json!({ "before_tool": entry(&["grow_path"]) }));
     let model = ScriptedModel::new(vec![
         call("w1", "write", &json!({"path": "a", "content": "x"})),
         text("done"),
     ]);
     let requests = model.requests.clone();
 
-    fx.runner(model, vec![], &fx.capability())
-        .run_request(fx.context(), RunRequest::prompt("write it"))
+    fixture
+        .runner(model, vec![], &fixture.capability())
+        .run_request(fixture.context(), RunRequest::prompt("write it"))
         .await
         .unwrap();
 
@@ -301,15 +319,15 @@ async fn a_plugin_that_rewrites_again_in_the_second_pass_is_denied() {
         results[0]
     );
     for path in ["a", "ax", "axx"] {
-        assert!(!fx.file(path).exists(), "{path} was written");
+        assert!(!fixture.file(path).exists(), "{path} was written");
     }
 }
 
 #[tokio::test]
 async fn a_timed_out_gate_denies_even_a_read() {
-    let fx = Fx::new();
-    std::fs::write(fx.file("notes.md"), "alpha\n").unwrap();
-    fx.plugin(
+    let fixture = Fx::new();
+    std::fs::write(fixture.file("notes.md"), "alpha\n").unwrap();
+    fixture.plugin(
         "slow-gate",
         &json!({ "before_tool": entry_with(&["sleep", "gate"], &json!({"timeout_ms": 300})) }),
     );
@@ -320,8 +338,9 @@ async fn a_timed_out_gate_denies_even_a_read() {
     let requests = model.requests.clone();
 
     let started = Instant::now();
-    fx.runner(model, vec![], &fx.capability())
-        .run_request(fx.context(), RunRequest::prompt("read it"))
+    fixture
+        .runner(model, vec![], &fixture.capability())
+        .run_request(fixture.context(), RunRequest::prompt("read it"))
         .await
         .unwrap();
 
@@ -340,10 +359,10 @@ async fn a_timed_out_gate_denies_even_a_read() {
 
 #[tokio::test]
 async fn a_refused_gate_denies_every_call_naming_the_plugin() {
-    let fx = Fx::new();
-    std::fs::write(fx.file("notes.md"), "alpha\n").unwrap();
+    let fixture = Fx::new();
+    std::fs::write(fixture.file("notes.md"), "alpha\n").unwrap();
     // A matcher that is not a pattern: the loader refuses the entry.
-    fx.plugin(
+    fixture.plugin(
         "broken",
         &json!({ "before_tool": entry_with(&["ack"], &json!({"matcher": "("})) }),
     );
@@ -353,8 +372,9 @@ async fn a_refused_gate_denies_every_call_naming_the_plugin() {
     ]);
     let requests = model.requests.clone();
 
-    fx.runner(model, vec![], &fx.capability())
-        .run_request(fx.context(), RunRequest::prompt("read it"))
+    fixture
+        .runner(model, vec![], &fixture.capability())
+        .run_request(fixture.context(), RunRequest::prompt("read it"))
         .await
         .unwrap();
 
@@ -368,11 +388,11 @@ async fn a_refused_gate_denies_every_call_naming_the_plugin() {
 
 #[tokio::test]
 async fn an_untrusted_project_plugin_runs_nothing() {
-    let fx = Fx::new();
-    std::fs::write(fx.file("notes.md"), "alpha\n").unwrap();
+    let fixture = Fx::new();
+    std::fs::write(fixture.file("notes.md"), "alpha\n").unwrap();
     // Refuses every writable and read-only call alike, if it were asked.
-    fx.plugin_in(
-        &fx.workspace.path().join(".lulu/plugins/project-gate"),
+    fixture.plugin_in(
+        &fixture.workspace.path().join(".lulu/plugins/project-gate"),
         "project-gate",
         &json!({ "before_tool": entry(&["deny_tool", "read"]) }),
     );
@@ -382,8 +402,9 @@ async fn an_untrusted_project_plugin_runs_nothing() {
     ]);
     let requests = model.requests.clone();
 
-    fx.runner(model, vec![], &fx.capability())
-        .run_request(fx.context(), RunRequest::prompt("read it"))
+    fixture
+        .runner(model, vec![], &fixture.capability())
+        .run_request(fixture.context(), RunRequest::prompt("read it"))
         .await
         .unwrap();
 
@@ -397,10 +418,10 @@ async fn an_untrusted_project_plugin_runs_nothing() {
 
 #[tokio::test]
 async fn one_plugin_denying_every_writable_tool_refuses_every_write_and_completes_every_read() {
-    let fx = Fx::new();
-    std::fs::write(fx.file("notes.md"), "alpha-marker\n").unwrap();
-    std::fs::write(fx.file("old.txt"), "keep me\n").unwrap();
-    fx.plugin(
+    let fixture = Fx::new();
+    std::fs::write(fixture.file("notes.md"), "alpha-marker\n").unwrap();
+    std::fs::write(fixture.file("old.txt"), "keep me\n").unwrap();
+    fixture.plugin(
         "read-only-mode",
         &json!({ "before_tool": entry(&["deny_writable"]) }),
     );
@@ -420,9 +441,9 @@ async fn one_plugin_denying_every_writable_tool_refuses_every_write_and_complete
     ]);
     let requests = model.requests.clone();
 
-    let result = fx
-        .runner(model, vec![], &fx.capability())
-        .run_request(fx.context(), RunRequest::prompt("go"))
+    let result = fixture
+        .runner(model, vec![], &fixture.capability())
+        .run_request(fixture.context(), RunRequest::prompt("go"))
         .await
         .unwrap();
 
@@ -437,10 +458,10 @@ async fn one_plugin_denying_every_writable_tool_refuses_every_write_and_complete
         );
     }
     assert!(results[4].contains("keep me"), "{}", results[4]);
-    assert!(!fx.file("out.txt").exists());
-    assert!(!fx.file("ran.txt").exists());
+    assert!(!fixture.file("out.txt").exists());
+    assert!(!fixture.file("ran.txt").exists());
     assert_eq!(
-        std::fs::read_to_string(fx.file("old.txt")).unwrap(),
+        std::fs::read_to_string(fixture.file("old.txt")).unwrap(),
         "keep me\n"
     );
 }

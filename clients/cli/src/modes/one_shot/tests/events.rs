@@ -421,7 +421,7 @@ async fn one_shot_status_prints_the_engine_and_limits() {
 }
 
 /// One-shot `/status` prints the `changed files` row the io capability
-/// contributes (#459), counting what the session's tools wrote.
+/// contributes, counting what the session's tools wrote.
 #[tokio::test]
 async fn one_shot_status_counts_the_files_the_session_wrote() {
     use agent::capabilities_core::{Capability, CapabilityContext};

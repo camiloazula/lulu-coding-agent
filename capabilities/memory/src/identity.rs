@@ -11,24 +11,23 @@ use uuid::Uuid;
 /// across processes. This is the single owner of the id shape.
 #[must_use]
 pub fn mint_session_id(cwd: &Path) -> String {
-    let ts = Utc::now().format("%Y%m%d-%H%M%S");
+    let stamp = Utc::now().format("%Y%m%d-%H%M%S");
     let name = cwd.file_name().map_or_else(
         || "session".to_string(),
         |n| n.to_string_lossy().to_string(),
     );
-    format!("{ts}-{}-{}", slugify(&name, 24), Uuid::new_v4().simple())
+    format!("{stamp}-{}-{}", slugify(&name, 24), Uuid::new_v4().simple())
 }
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn slugify(text: &str, max_len: usize) -> String {
     let slug: String = text
         .chars()
-        .map(|c| {
+        .map(|ch| {
             // ASCII-only, matching the session-id validator: a directory name
             // such as `café` has to collapse to `-` rather than keep a
             // codepoint the id validator would later reject.
-            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
-                c
+            if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' {
+                ch
             } else {
                 '-'
             }
@@ -37,14 +36,14 @@ fn slugify(text: &str, max_len: usize) -> String {
     let slug = slug.trim_matches('-').to_string();
     let mut result = String::new();
     let mut prev_dash = false;
-    for c in slug.chars() {
-        if c == '-' {
+    for ch in slug.chars() {
+        if ch == '-' {
             if !prev_dash {
-                result.push(c);
+                result.push(ch);
             }
             prev_dash = true;
         } else {
-            result.push(c);
+            result.push(ch);
             prev_dash = false;
         }
     }

@@ -7,9 +7,9 @@ use agent::AgentEvent;
 use crate::app::App;
 use crate::keymap::Redo;
 
-pub(crate) async fn handle_agent_event(app: &mut App, ev: AgentEvent) {
+pub(crate) async fn apply_agent_event(app: &mut App, event: AgentEvent) {
     if app.turn.suppress_agent_events_until_session_cleared {
-        match ev {
+        match event {
             AgentEvent::SessionCleared => {
                 app.turn.suppress_agent_events_until_session_cleared = false;
                 app.finish_stream();
@@ -26,7 +26,7 @@ pub(crate) async fn handle_agent_event(app: &mut App, ev: AgentEvent) {
 
     // What a turn is, block by block, is the transcript's: the TUI takes what
     // it settles and draws it.
-    let applied = app.conversation.transcript.apply(&ev);
+    let applied = app.conversation.transcript.apply(&event);
     if let Some((phase, at)) = applied.phase {
         app.turn.phase = phase;
         app.turn.phase_at = at;
@@ -45,7 +45,7 @@ pub(crate) async fn handle_agent_event(app: &mut App, ev: AgentEvent) {
         app.finish_stream();
     }
 
-    match ev {
+    match event {
         // The meter follows the conversation, not one turn (§9.3).
         AgentEvent::ContextUsage {
             used_tokens,
@@ -134,7 +134,7 @@ pub(crate) async fn handle_agent_event(app: &mut App, ev: AgentEvent) {
 /// loop disables the closed receiver after calling this once, so the user sees
 /// one typed failure instead of an endless Working row (or a hot loop on
 /// `recv() -> None`).
-pub(crate) fn handle_agent_disconnect(app: &mut App) {
+pub(crate) fn settle_agent_gone(app: &mut App) {
     app.conversation.transcript.agent_gone();
     app.turn.suppress_agent_events_until_session_cleared = false;
     app.turn.approval_prompt = None;

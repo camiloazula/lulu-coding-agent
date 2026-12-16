@@ -326,8 +326,11 @@ pub(crate) fn deleting_the_only_open_session_leaves_an_empty_one(mut cx: Headles
     });
     let (empty, current) = cx.update(|cx| {
         let shell = rig.shell.read(cx);
-        let ws = shell.sessions().front().unwrap().read(cx);
-        (!ws.conversation.has_turns(), ws.current.clone())
+        let session_view = shell.sessions().front().unwrap().read(cx);
+        (
+            !session_view.conversation.has_turns(),
+            session_view.current.clone(),
+        )
     });
     assert!(
         empty && current.is_none(),

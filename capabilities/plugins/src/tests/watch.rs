@@ -7,14 +7,14 @@ use super::*;
 // ---------------------------------------------------------------------------
 
 /// A project plugin pinned to its folder as it is, scanned and watched.
-fn watched(fx: &Fx) -> (PathBuf, std::sync::Arc<crate::PinWatch>) {
-    let dir = fx.full_plugin(Scope::Project, "watched");
+fn watched(fixture: &Fx) -> (PathBuf, std::sync::Arc<crate::PinWatch>) {
+    let dir = fixture.full_plugin(Scope::Project, "watched");
     let mut cfg = config::Config::default();
     cfg.set_plugin_trust_pin(
-        format!("{}:watched", fx.workspace.path().display()),
+        format!("{}:watched", fixture.workspace.path().display()),
         content_hash(&dir).unwrap(),
     );
-    let mut found = fx.discover();
+    let mut found = fixture.discover();
     crate::hash_pinned(&mut found, &cfg.plugins_trusted_pins());
     let plugin = found[0].plugin().unwrap();
     (
@@ -25,8 +25,8 @@ fn watched(fx: &Fx) -> (PathBuf, std::sync::Arc<crate::PinWatch>) {
 
 #[test]
 fn a_watch_holds_while_the_folder_is_the_pin_and_a_touch_is_not_a_change() {
-    let fx = Fx::new();
-    let (dir, watch) = watched(&fx);
+    let fixture = Fx::new();
+    let (dir, watch) = watched(&fixture);
     assert!(watch.holds());
     // Rewritten with the same bytes: the modification time moves, the hash does not.
     let manifest = dir.join("plugin.json");
@@ -43,16 +43,16 @@ fn a_watch_drops_for_good_when_the_content_changed() {
         ("dev.lulu/hooks.json", "{\"protocol\":1,\"hooks\":{}}"),
         ("plugin.json", "{}"),
     ] {
-        let fx = Fx::new();
-        let (dir, watch) = watched(&fx);
+        let fixture = Fx::new();
+        let (dir, watch) = watched(&fixture);
         assert!(watch.holds());
         write(&dir, relative, text);
         assert!(!watch.holds(), "{relative} is a change");
         assert!(watch.dropped());
     }
 
-    let fx = Fx::new();
-    let (dir, watch) = watched(&fx);
+    let fixture = Fx::new();
+    let (dir, watch) = watched(&fixture);
     std::fs::remove_dir_all(dir.join("skills")).unwrap();
     assert!(!watch.holds(), "a removed folder is a change");
     let refused = watch.spawn_check().unwrap_err();
@@ -73,8 +73,8 @@ fn a_watch_drops_for_good_when_the_content_changed() {
 /// `next_turn` looks, the rest of the turn keeps its answer.
 #[test]
 fn a_watch_looks_once_a_turn() {
-    let fx = Fx::new();
-    let (dir, watch) = watched(&fx);
+    let fixture = Fx::new();
+    let (dir, watch) = watched(&fixture);
     assert!(
         watch.holds_this_turn(),
         "a new watch looks at its first ask"
@@ -94,10 +94,10 @@ fn a_watch_looks_once_a_turn() {
 
 #[test]
 fn only_a_pinned_project_plugin_is_watched() {
-    let fx = Fx::new();
-    fx.full_plugin(Scope::Global, "global-one");
-    fx.full_plugin(Scope::Project, "unpinned");
-    for entry in fx.discover() {
+    let fixture = Fx::new();
+    fixture.full_plugin(Scope::Global, "global-one");
+    fixture.full_plugin(Scope::Project, "unpinned");
+    for entry in fixture.discover() {
         assert!(
             crate::PinWatch::of(entry.plugin().unwrap()).is_none(),
             "{}: a global plugin is never pinned and an unpinned one has no hash",

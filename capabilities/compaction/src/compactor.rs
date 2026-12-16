@@ -163,7 +163,6 @@ impl LlmSummaryCompactor {
     /// ([`crate::maintainer::CompactionMaintainer`]) owns the accept/reject
     /// decision on the result. `called` is set to the model call it made,
     /// when the model answered (its summary may still be set aside).
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(crate) async fn compact(
         &self,
         messages: Vec<Message>,
@@ -229,9 +228,9 @@ impl LlmSummaryCompactor {
             return mechanical_compact(messages);
         };
         let response = match response {
-            Ok(r) => r,
-            Err(e) => {
-                warn!(error = %e, "LLM compactor failed; falling back to mechanical");
+            Ok(response) => response,
+            Err(error) => {
+                warn!(error = %error, "LLM compactor failed; falling back to mechanical");
                 return mechanical_compact(messages);
             }
         };
@@ -264,7 +263,7 @@ impl LlmSummaryCompactor {
         // by `split_keeping_tool_pairs`), landing it right after the assistant
         // summary — two consecutive same-role messages, which the API rejects
         // (HTTP 400). Coalesce to restore strict alternation, same as the
-        // mechanical path (H6).
+        // mechanical path.
         let result = crate::compact::coalesce_consecutive_roles(result);
 
         // Sanity: compare ESTIMATED TOKEN size, not message count — an LLM

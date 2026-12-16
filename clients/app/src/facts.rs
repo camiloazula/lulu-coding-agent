@@ -11,7 +11,7 @@
 use std::collections::{BTreeSet, HashMap};
 
 use agent::config::Config;
-use agent::present::Frontend;
+use agent::present::ActionWords;
 use agent::{ModelRef, ProviderName};
 use capability_permission::{Mode, PermissionConfigExt as _};
 
@@ -32,18 +32,18 @@ pub struct Facts {
     agent_providers: BTreeSet<ProviderName>,
     /// What each provider's model list last said, where one was read: why it
     /// failed, or `None` for a provider that answered.
-    heard: HashMap<ProviderName, Option<agent::provider_ops::Problem>>,
+    heard: HashMap<ProviderName, Option<agent::provider_ops::ProviderProblem>>,
     used_tokens: usize,
     window_tokens: usize,
     split: agent::ContextSplit,
 }
 
 impl Facts {
-    /// The facts of a session that chose nothing yet, under `config`.
-    pub fn new(config: Config, model: Option<ModelRef>) -> Self {
+    /// The facts of a session that chose nothing yet, under `cfg`.
+    pub fn new(cfg: Config, model: Option<ModelRef>) -> Self {
         Self {
-            agent_providers: config.providers.keys().cloned().collect(),
-            config,
+            agent_providers: cfg.providers.keys().cloned().collect(),
+            config: cfg,
             model,
             chosen: HashMap::new(),
             effort: HashMap::new(),
@@ -197,12 +197,12 @@ impl Facts {
     }
 
     /// The config the facts are read against changed (a default saved).
-    pub fn set_config(&mut self, config: Config) {
-        self.config = config;
+    pub fn set_config(&mut self, cfg: Config) {
+        self.config = cfg;
     }
 
-    /// The agent rebuilt from `config` (the Settings sheet saved a change) and
-    /// answered that it now runs on `resolved`: the facts follow, as the TUI's
+    /// The agent rebuilt from `cfg` (the Settings sheet saved a change) and
+    /// answered that it now runs on `resolved_model`: the facts follow, as the TUI's
     /// status line does when a reload succeeds (a reload that fails never gets
     /// here, so it moves nothing).
     ///
@@ -214,12 +214,12 @@ impl Facts {
     /// config has none and neither has the agent: its provider was deleted.
     pub fn reloaded(
         &mut self,
-        config: Config,
+        cfg: Config,
         renames: &[(ProviderName, ProviderName)],
-        resolved: Option<ModelRef>,
+        resolved_model: Option<ModelRef>,
     ) {
-        let sent: BTreeSet<ProviderName> = config.providers.keys().cloned().collect();
-        self.config = config;
+        let sent: BTreeSet<ProviderName> = cfg.providers.keys().cloned().collect();
+        self.config = cfg;
         let moved: Vec<&(ProviderName, ProviderName)> =
             renames.iter().filter(|(_, to)| sent.contains(to)).collect();
         for gone in self
@@ -242,9 +242,9 @@ impl Facts {
         // A provider's address or key may have changed: what its server said
         // before is no longer known.
         self.heard.clear();
-        if resolved.is_some() && resolved != self.model {
-            self.model = resolved;
-        } else if resolved.is_none() && self.config.model.is_none() {
+        if resolved_model.is_some() && resolved_model != self.model {
+            self.model = resolved_model;
+        } else if resolved_model.is_none() && self.config.model.is_none() {
             self.model = None;
         }
     }
@@ -376,8 +376,8 @@ impl Facts {
     pub fn provider_problem(
         &self,
         provider: &ProviderName,
-    ) -> Option<agent::provider_ops::Problem> {
-        agent::model_ops::provider_problem(provider, &self.config, Frontend::App)
+    ) -> Option<agent::provider_ops::ProviderProblem> {
+        agent::model_ops::provider_problem(provider, &self.config, ActionWords::App)
             .or_else(|| self.heard.get(provider).cloned().flatten())
     }
 
@@ -386,7 +386,7 @@ impl Facts {
     pub fn heard_from(
         &mut self,
         provider: ProviderName,
-        problem: Option<agent::provider_ops::Problem>,
+        problem: Option<agent::provider_ops::ProviderProblem>,
     ) {
         self.heard.insert(provider, problem);
     }

@@ -1,4 +1,3 @@
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use std::sync::{Arc, Mutex};
 
 use capabilities_core::{Capability, SessionMemory};
@@ -40,13 +39,13 @@ impl model::Model for TextModel {
         model::ModelLimits::with_window(self.context_window, model::LimitSource::Engine)
     }
 
-    async fn count_tokens(&self, req: &model::CompletionRequest) -> Option<usize> {
+    async fn count_tokens(&self, request: &model::CompletionRequest) -> Option<usize> {
         let factor = self.count_factor?;
         self.counts
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let estimate = build_breakdown_from_request(
-            &req.messages,
-            &req.tools,
+            &request.messages,
+            &request.tools,
             0,
             capabilities_core::budget::WindowPlan::new(0),
             "",
@@ -57,7 +56,7 @@ impl model::Model for TextModel {
 
     async fn complete(
         &self,
-        _req: model::CompletionRequest,
+        _request: model::CompletionRequest,
     ) -> Result<model::CompletionResponse, model::ModelError> {
         Ok(model::CompletionResponse {
             message: Message::assistant_text(self.text.clone()),
@@ -66,7 +65,7 @@ impl model::Model for TextModel {
         })
     }
 
-    fn stream(&self, _req: model::CompletionRequest) -> model::BoxStream {
+    fn stream(&self, _request: model::CompletionRequest) -> model::BoxStream {
         let events = vec![
             Ok(model::StreamEvent::TextDelta(self.text.clone())),
             Ok(model::StreamEvent::Done {
@@ -103,7 +102,7 @@ fn fixture_with(model: TextModel, extra: Vec<Arc<dyn Capability>>) -> Fixture {
     let memory = Arc::new(capability_memory::MemoryCapability::with_file_backend(
         workspace.path().join("session-records"),
     ));
-    let store = memory.handle();
+    let store = memory.session_memory();
     let mut capabilities: Vec<Arc<dyn Capability>> = vec![memory];
     capabilities.extend(extra);
     let agent = Arc::new(
@@ -132,7 +131,7 @@ fn fixture_with(model: TextModel, extra: Vec<Arc<dyn Capability>>) -> Fixture {
 fn request(session_id: &str, text: &str) -> TurnRequest {
     TurnRequest {
         session_id: session_id.to_string(),
-        run_id: crate::tool_offload::new_run_id(),
+        run_id: crate::bundle::tool_offload::new_run_id(),
         text: text.to_string(),
         images: Vec::new(),
         approval: Arc::new(capabilities_core::DeniedApproval),

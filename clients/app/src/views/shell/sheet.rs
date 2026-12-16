@@ -25,13 +25,13 @@ use gpui_kit::{
 };
 
 use super::Shell;
-use crate::help::Section as HelpSection;
+use crate::help_sections::HelpSection;
 use crate::icons::Chrome;
 use crate::keymap::{self, Act, Do, TextStep};
-use crate::theme::{self, tokens, Slot, Tokens, Type as _};
+use crate::theme::{self, tokens, TextRole, Tokens, Type as _};
 use crate::views::help::HelpSheet;
-use crate::views::popover::{drop_shadow, overlay, Place};
-use crate::views::settings::{self, Backend, SettingsSheet, Show};
+use crate::views::popover::{drop_shadow, overlay, PanelAnchor};
+use crate::views::settings::{self, SettingsBackend, SettingsSheet, Show};
 use crate::views::sidebar::corner_button;
 
 /// The sheet's widest.
@@ -53,11 +53,10 @@ const SEARCH_HEIGHT: f32 = 38.;
 /// The search field at the head of a sheet's section list (`app.md` §10),
 /// Settings' and Help's alike: the palette's filter, a search icon in `hint`
 /// and the text at 13 px over a `line` rule. `Search` is its placeholder.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(in crate::views) fn search_field(
     id: &'static str,
     input: &Entity<InputState>,
-    t: &Tokens,
+    tokens: &Tokens,
 ) -> AnyElement {
     h_flex()
         .id(id)
@@ -66,14 +65,14 @@ pub(in crate::views) fn search_field(
         .h(px(SEARCH_HEIGHT))
         .px(px(16.))
         .border_b_1()
-        .border_color(t.line)
+        .border_color(tokens.line)
         .child(
             Input::new(input)
-                .prefix(Chrome::Search.painted(t.hint))
+                .prefix(Chrome::Search.painted(tokens.hint))
                 .appearance(false)
                 .bordered(false)
                 .p_0()
-                .slot(Slot::Ui, t),
+                .slot(TextRole::Ui, tokens),
         )
         .into_any_element()
 }
@@ -92,34 +91,34 @@ struct Main {
 impl Global for Main {}
 
 /// The sheet on show.
-pub(super) struct Sheet {
-    page: Page,
+pub(super) struct ShownSheet {
+    page: SheetPage,
     /// The page's wish to close; up while the sheet is.
     _closing: Subscription,
 }
 
 /// Which page the sheet shows.
-enum Page {
+enum SheetPage {
     Settings(Entity<SettingsSheet>),
     Help(Entity<HelpSheet>),
 }
 
-impl Sheet {
+impl ShownSheet {
     /// The key context of the page, which binds `esc` to the sheet.
     const fn context(&self) -> &'static str {
         match self.page {
-            Page::Settings(_) => keymap::SETTINGS,
-            Page::Help(_) => keymap::HELP,
+            SheetPage::Settings(_) => keymap::SETTINGS,
+            SheetPage::Help(_) => keymap::HELP,
         }
     }
 
     /// `esc`, the page's ladder: what is open in it first, the sheet last.
     fn escape(&self, window: &mut Window, cx: &mut App) {
         match &self.page {
-            Page::Settings(settings) => {
+            SheetPage::Settings(settings) => {
                 settings.update(cx, |settings, cx| settings.escape(window, cx));
             }
-            Page::Help(help) => help.update(cx, |help, cx| help.escape(window, cx)),
+            SheetPage::Help(help) => help.update(cx, |help, cx| help.escape(window, cx)),
         }
     }
 
@@ -127,24 +126,24 @@ impl Sheet {
     /// away does; it answers with [`Close`].
     fn close(&self, window: &mut Window, cx: &mut App) {
         match &self.page {
-            Page::Settings(settings) => {
+            SheetPage::Settings(settings) => {
                 settings.update(cx, |settings, cx| settings.close(window, cx));
             }
-            Page::Help(help) => help.update(cx, HelpSheet::close),
+            SheetPage::Help(help) => help.update(cx, HelpSheet::close),
         }
     }
 
     /// The page is given way to another: a field in hand is saved first.
     fn give_way(&self, window: &mut Window, cx: &mut App) {
-        if let Page::Settings(settings) = &self.page {
+        if let SheetPage::Settings(settings) = &self.page {
             settings.update(cx, |settings, cx| settings.leave_for_close(window, cx));
         }
     }
 
     fn element(&self) -> AnyElement {
         match &self.page {
-            Page::Settings(settings) => settings.clone().into_any_element(),
-            Page::Help(help) => help.clone().into_any_element(),
+            SheetPage::Settings(settings) => settings.clone().into_any_element(),
+            SheetPage::Help(help) => help.clone().into_any_element(),
         }
     }
 }
@@ -159,7 +158,7 @@ pub(in crate::views) fn in_main_window(cx: &mut App, then: impl FnOnce(&mut Wind
 /// Open the Settings sheet on `show` over the main window, at once. `None`
 /// when there is no main window.
 pub(in crate::views) fn open_settings(
-    backend: Backend,
+    backend: SettingsBackend,
     show: Show,
     cx: &mut App,
 ) -> Option<Entity<SettingsSheet>> {
@@ -223,8 +222,8 @@ impl Shell {
     #[must_use]
     pub fn settings_sheet(&self) -> Option<&Entity<SettingsSheet>> {
         match &self.sheet {
-            Some(Sheet {
-                page: Page::Settings(settings),
+            Some(ShownSheet {
+                page: SheetPage::Settings(settings),
                 ..
             }) => Some(settings),
             _ => None,
@@ -235,8 +234,8 @@ impl Shell {
     #[must_use]
     pub fn help_sheet(&self) -> Option<&Entity<HelpSheet>> {
         match &self.sheet {
-            Some(Sheet {
-                page: Page::Help(help),
+            Some(ShownSheet {
+                page: SheetPage::Help(help),
                 ..
             }) => Some(help),
             _ => None,
@@ -247,7 +246,7 @@ impl Shell {
     /// else the sheet that is up (Help) gives way to a new one.
     pub(in crate::views) fn show_settings(
         &mut self,
-        backend: Backend,
+        backend: SettingsBackend,
         show: &Show,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -259,8 +258,8 @@ impl Shell {
         self.clear_overlays(window, cx);
         let settings = cx.new(|cx| SettingsSheet::new(backend, show, window, cx));
         let closing = cx.subscribe_in(&settings, window, Self::sheet_closed);
-        self.sheet = Some(Sheet {
-            page: Page::Settings(settings.clone()),
+        self.sheet = Some(ShownSheet {
+            page: SheetPage::Settings(settings.clone()),
             _closing: closing,
         });
         cx.notify();
@@ -281,8 +280,8 @@ impl Shell {
         self.clear_overlays(window, cx);
         let help = cx.new(|cx| HelpSheet::new(section, window, cx));
         let closing = cx.subscribe_in(&help, window, Self::sheet_closed);
-        self.sheet = Some(Sheet {
-            page: Page::Help(help),
+        self.sheet = Some(ShownSheet {
+            page: SheetPage::Help(help),
             _closing: closing,
         });
         cx.notify();
@@ -305,7 +304,9 @@ impl Shell {
         // The project dialog is cancelled, as `esc` cancels it.
         self.project_dialog.close();
         if let Some(front) = self.sessions.front().cloned() {
-            front.update(cx, |ws, cx| ws.close_overlays(window, cx));
+            front.update(cx, |session_view, cx| {
+                session_view.close_overlays(window, cx);
+            });
         }
     }
 
@@ -420,14 +421,13 @@ fn fit(window: (f32, f32)) -> Fit {
 }
 
 /// The sheet over the window, if one is up.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn render(
     shell: &Shell,
     window: &Window,
     cx: &mut Context<Shell>,
 ) -> Option<AnyElement> {
     let sheet = shell.sheet.as_ref()?;
-    let t = *tokens(cx);
+    let tokens = *tokens(cx);
     let viewport = window.viewport_size();
     let fit = fit((viewport.width.as_f32(), viewport.height.as_f32()));
     let shell_entity = cx.entity();
@@ -436,7 +436,7 @@ pub(super) fn render(
         Chrome::ClosePane.icon(),
         "Close",
         "Close".to_string(),
-        &t,
+        &tokens,
         move |_, window, cx| {
             shell_entity.update(cx, |shell, cx| shell.close_sheet(window, cx));
         },
@@ -447,15 +447,15 @@ pub(super) fn render(
         .relative()
         .w(px(fit.width))
         .h(px(fit.height))
-        .bg(t.surface)
-        .text_color(t.text)
-        .slot(Slot::Ui, &t)
+        .bg(tokens.surface)
+        .text_color(tokens.text)
+        .slot(TextRole::Ui, &tokens)
         .when(fit.rounded, |panel| {
             panel
                 .border_1()
-                .border_color(t.line)
+                .border_color(tokens.line)
                 .rounded(px(10.))
-                .shadow(drop_shadow(&t))
+                .shadow(drop_shadow(&tokens))
         })
         .overflow_hidden()
         .occlude()
@@ -494,9 +494,9 @@ pub(super) fn render(
         );
     Some(overlay(
         "sheet",
-        Place::Margin(fit.margin),
+        PanelAnchor::Margin(fit.margin),
         panel,
-        &t,
+        &tokens,
         window,
         cx.listener(|shell, _: &MouseDownEvent, window, cx| shell.close_sheet(window, cx)),
     ))

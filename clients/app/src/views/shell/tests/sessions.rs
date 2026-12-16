@@ -49,7 +49,9 @@ fn closing_the_front_session_goes_to_the_one_the_history_stands_on(cx: &mut Test
 fn a_close_with_a_turn_running_asks_and_a_quiet_one_does_not(cx: &mut TestAppContext) {
     let opened = window_of(cx, &[&[]], &[(0, None), (0, None)]);
     cx.update(|cx| {
-        opened.sessions[0].update(cx, |ws, cx| ws.begin_turn("Fix the flaky test", cx));
+        opened.sessions[0].update(cx, |session_view, cx| {
+            session_view.begin_turn("Fix the flaky test", cx);
+        });
     });
     opened.update(cx, |shell, window, cx| shell.close_session(0, window, cx));
     assert_eq!(
@@ -82,7 +84,7 @@ fn a_close_with_a_turn_running_asks_and_a_quiet_one_does_not(cx: &mut TestAppCon
 fn back_and_forward_walk_the_sessions_that_were_in_front(cx: &mut TestAppContext) {
     let opened = window_of(cx, &[&[]], &THREE);
     let go = |way: Way, cx: &mut TestAppContext| {
-        opened.update(cx, |shell, window, cx| shell.go(way, window, cx));
+        opened.update(cx, |shell, window, cx| shell.walk_history(way, window, cx));
         opened.front(cx)
     };
     assert_eq!(go(Way::Back, cx), Some(1));
@@ -121,7 +123,9 @@ fn ctrl_tab_cycles_recent_first_and_lands_on_release(cx: &mut TestAppContext) {
         opened.read(cx, |shell, _| shell.recent_open_sessions()),
         [0, 2, 1]
     );
-    opened.update(cx, |shell, window, cx| shell.go(Way::Back, window, cx));
+    opened.update(cx, |shell, window, cx| {
+        shell.walk_history(Way::Back, window, cx);
+    });
     assert_eq!(opened.front(cx), Some(2));
     // A first `ctrl-shift-tab` reaches the session least recently in front.
     opened.update(cx, |shell, window, cx| shell.cycle_recent(-1, window, cx));

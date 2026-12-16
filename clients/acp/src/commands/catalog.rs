@@ -131,29 +131,29 @@ impl AcpState {
     pub(crate) fn advertise_commands(
         &self,
         cx: &ConnectionTo<Client>,
-        sid: &SessionId,
+        session_id: &SessionId,
         commands: Vec<AvailableCommand>,
     ) -> Result<()> {
         self.chunk(
             cx,
-            sid,
+            session_id,
             SessionUpdate::AvailableCommandsUpdate(AvailableCommandsUpdate::new(commands)),
         )
     }
 
     pub(crate) fn activate_session(
         &self,
-        id: SessionId,
+        session_id: SessionId,
         cwd: std::path::PathBuf,
         client: ConnectionTo<Client>,
     ) {
         if let Ok(mut folders) = self.thread_folders.lock() {
-            folders.insert(id.0.to_string(), cwd.clone());
+            folders.insert(session_id.0.to_string(), cwd.clone());
         }
         if let Ok(mut active) = self.active_session.lock() {
-            let conversation = id.0.to_string();
+            let conversation = session_id.0.to_string();
             *active = Some(ActiveSession {
-                id,
+                id: session_id,
                 client,
                 conversation,
                 cwd,
@@ -161,13 +161,13 @@ impl AcpState {
         }
     }
 
-    /// The folder thread `sid` was opened in, as the editor named it: where
+    /// The folder thread `session_id` was opened in, as the editor named it: where
     /// its own `!cmd` runs, whichever thread was opened last.
-    pub(crate) fn cwd_for(&self, sid: &SessionId) -> Option<std::path::PathBuf> {
+    pub(crate) fn cwd_for(&self, session_id: &SessionId) -> Option<std::path::PathBuf> {
         self.thread_folders
             .lock()
             .ok()
-            .and_then(|folders| folders.get(sid.0.as_ref()).cloned())
+            .and_then(|folders| folders.get(session_id.0.as_ref()).cloned())
     }
 
     /// The directory the active thread was opened in.
@@ -193,19 +193,19 @@ impl AcpState {
         folders
     }
 
-    /// The session-memory id the agent ops for thread `sid` name: the
+    /// The session-memory id the agent ops for thread `session_id` name: the
     /// conversation the active thread was pointed at, else the thread id.
-    pub(crate) fn conversation_for(&self, sid: &SessionId) -> String {
+    pub(crate) fn conversation_for(&self, session_id: &SessionId) -> String {
         self.active_session
             .lock()
             .ok()
             .and_then(|active| {
                 active
                     .as_ref()
-                    .filter(|active| active.id == *sid)
+                    .filter(|active| active.id == *session_id)
                     .map(|active| active.conversation.clone())
             })
-            .unwrap_or_else(|| sid.0.to_string())
+            .unwrap_or_else(|| session_id.0.to_string())
     }
 
     /// The active thread's conversation, or empty before any session opens.
@@ -444,8 +444,8 @@ pub(crate) fn format_command_help(commands: &[SlashCommandSpec]) -> String {
     for (section, rows) in sections.into_iter().filter(|(_, rows)| !rows.is_empty()) {
         lines.push(String::new());
         lines.push(format!("**{}**", section.title()));
-        for (name, desc) in rows {
-            lines.push(format!("- `{name}` - {desc}"));
+        for (name, description) in rows {
+            lines.push(format!("- `{name}` - {description}"));
         }
     }
     lines.join("\n")

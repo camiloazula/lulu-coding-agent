@@ -65,7 +65,13 @@ compiler.
 The `code_standard` test (`clients/cli/tests/code_standard/`) fails when a
 count of the code standard's ratchet (GUIDELINES.md, "Code standard") differs
 from its `baseline.tsv`: when you fixed something, lower or remove its row;
-never add or raise a row without the reason in the pull request.
+never add or raise a row without the reason in the pull request. It counts
+the naming rules too (GUIDELINES.md, "Names"): short forms, a parameter not
+named its type's word, two bare `bool`s in a call, vague names, and ticket,
+audit and rule numbers in comments; and it reads `docs/glossary.md`, failing
+when an entry cites a path that is gone or an item its file does not
+declare. Clippy's `disallowed-names` in `clippy.toml` is the list of short
+forms, so an editor flags one as it is typed.
 `clients/cli/tests/doc_links.rs` fails when a relative Markdown link or
 `#anchor` lands nowhere, when an `app.md` §N citation names a section that
 is not in `docs/design/app/`, or when a page under `docs/` carries a status

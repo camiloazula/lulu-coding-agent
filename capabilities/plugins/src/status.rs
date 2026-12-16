@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 
 use capabilities_core::StatusRow;
 
-use crate::plugin::{Found, Outcome, Scope};
+use crate::plugin::{Discovered, Found, Scope};
 
 /// What a plugin is doing, as the sheet and `/status` say it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,10 +46,10 @@ pub fn state_of(
     off: &HashSet<String>,
     pins: &HashMap<String, String>,
 ) -> PluginState {
-    match &found.outcome {
-        Outcome::Shadowed => PluginState::Shadowed,
-        Outcome::Rejected(_) => PluginState::Unsupported,
-        Outcome::Loaded(plugin) => {
+    match &found.discovered {
+        Discovered::Shadowed => PluginState::Shadowed,
+        Discovered::Rejected(_) => PluginState::Unsupported,
+        Discovered::Loaded(plugin) => {
             if off.contains(&found.switch_key()) {
                 PluginState::Off
             } else if plugin.scope == Scope::Project
@@ -98,14 +98,14 @@ pub fn status_rows(
                 Scope::Project => format!("plugin {} (project)", entry.name),
             };
             let state = state_of(entry, off, pins);
-            let value = match &entry.outcome {
-                Outcome::Rejected(rejection) => {
+            let value = match &entry.discovered {
+                Discovered::Rejected(rejection) => {
                     format!("{} · {}", state.as_str(), rejection.reason)
                 }
-                Outcome::Shadowed => {
+                Discovered::Shadowed => {
                     format!("{} · a global plugin has this name", state.as_str())
                 }
-                Outcome::Loaded(plugin) => {
+                Discovered::Loaded(plugin) => {
                     let mut parts = vec![
                         state.as_str().to_owned(),
                         count(plugin.hook_count(), "hook", "hooks"),
@@ -192,13 +192,13 @@ pub fn list_table(
         "| Name | Where | State | Hooks | Description |\n| --- | --- | --- | --- | --- |\n",
     );
     for entry in shown {
-        let (hooks, about) = match &entry.outcome {
-            Outcome::Loaded(plugin) => (
+        let (hooks, about) = match &entry.discovered {
+            Discovered::Loaded(plugin) => (
                 plugin.hook_count().to_string(),
                 plugin.manifest.description.clone().unwrap_or_default(),
             ),
-            Outcome::Rejected(rejection) => (String::new(), rejection.reason.clone()),
-            Outcome::Shadowed => (String::new(), "a global plugin has this name".to_owned()),
+            Discovered::Rejected(rejection) => (String::new(), rejection.reason.clone()),
+            Discovered::Shadowed => (String::new(), "a global plugin has this name".to_owned()),
         };
         let _ = writeln!(
             out,

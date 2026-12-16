@@ -1,5 +1,4 @@
 //! The resolver's tests: providers, keys, named providers, limits and cleartext addresses.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 use config::Config;
 use secrecy::SecretString;
@@ -223,9 +222,9 @@ fn resolve_model_applies_configured_settings() {
     );
     // An unconfigured model id gets ONLY lulu's agent default temperature
     // (0.2); every other field stays unset.
-    let s = resolve_model(&"openai:other".parse().unwrap(), &cfg).settings();
+    let settings = resolve_model(&"openai:other".parse().unwrap(), &cfg).settings();
     assert_eq!(
-        s,
+        settings,
         ModelSettings {
             temperature: Some(config::AGENT_DEFAULT_TEMPERATURE),
             ..ModelSettings::default()
@@ -631,19 +630,23 @@ async fn names_at_one_endpoint_share_what_is_learned_about_it() {
     let (shared, shared_hits) = crate::http::serve_status_counting(200, body).await;
     let (elsewhere, elsewhere_hits) = crate::http::serve_status_counting(200, body).await;
     let mut cfg = Config::default();
-    let a = named_provider(&mut cfg, "Name A", BackendProtocol::OpenAi, &shared);
-    let b = named_provider(&mut cfg, "Name B", BackendProtocol::OpenAi, &shared);
-    let c = named_provider(&mut cfg, "Name C", BackendProtocol::OpenAi, &elsewhere);
+    let provider_a = named_provider(&mut cfg, "Name A", BackendProtocol::OpenAi, &shared);
+    let provider_b = named_provider(&mut cfg, "Name B", BackendProtocol::OpenAi, &shared);
+    let provider_c = named_provider(&mut cfg, "Name C", BackendProtocol::OpenAi, &elsewhere);
     let hits = |counter: &std::sync::atomic::AtomicUsize| {
         counter.load(std::sync::atomic::Ordering::SeqCst)
     };
 
     // Detection through A probes the shared server; through B it does not.
-    let model = |name: &ProviderName| ModelRef::new(name.clone(), "shared-model");
-    assert!(detect_model_engine(&model(&a), &cfg).await.is_some());
+    let model = |provider: &ProviderName| ModelRef::new(provider.clone(), "shared-model");
+    assert!(detect_model_engine(&model(&provider_a), &cfg)
+        .await
+        .is_some());
     let probed = hits(&shared_hits);
     assert!(probed > 0, "the first name probes the server");
-    assert!(detect_model_engine(&model(&b), &cfg).await.is_some());
+    assert!(detect_model_engine(&model(&provider_b), &cfg)
+        .await
+        .is_some());
     assert_eq!(
         hits(&shared_hits),
         probed,
@@ -651,26 +654,28 @@ async fn names_at_one_endpoint_share_what_is_learned_about_it() {
     );
     // A name at another endpoint detects for itself.
     assert_eq!(hits(&elsewhere_hits), 0);
-    assert!(detect_model_engine(&model(&c), &cfg).await.is_some());
+    assert!(detect_model_engine(&model(&provider_c), &cfg)
+        .await
+        .is_some());
     assert!(hits(&elsewhere_hits) > 0, "another endpoint is probed");
 
     crate::context_window::remember_memory_limit(
         BackendProtocol::OpenAi,
-        &resolved_base_url(&a, &cfg),
+        &resolved_base_url(&provider_a, &cfg),
         "shared-model",
         Some(13_000),
     );
-    let input = |name: &ProviderName| model_limits(&model(name), &cfg).input;
+    let input = |provider: &ProviderName| model_limits(&model(provider), &cfg).input;
     let learned = Some(model::Limit::new(13_000, model::LimitSource::Memory));
-    assert_eq!(input(&a), learned);
+    assert_eq!(input(&provider_a), learned);
     assert_eq!(
-        input(&b),
+        input(&provider_b),
         learned,
         "the other name at the endpoint shares it"
     );
-    assert_eq!(input(&c), None, "another endpoint does not");
+    assert_eq!(input(&provider_c), None, "another endpoint does not");
     assert_eq!(
-        model_limits(&ModelRef::new(a, "another-model"), &cfg).input,
+        model_limits(&ModelRef::new(provider_a, "another-model"), &cfg).input,
         None,
         "nor does another model"
     );

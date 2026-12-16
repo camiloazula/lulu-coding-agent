@@ -2,7 +2,7 @@
 //! you typed it, then `Thinking`, the answer as prose or why there is none,
 //! and Keep in the conversation / Dismiss.
 
-use agent::aside::{Card, Status};
+use agent::aside::{AsideStatus, Card};
 use agent::present;
 use gpui_kit::component::text::TextView;
 use gpui_kit::component::{h_flex, v_flex};
@@ -12,22 +12,21 @@ use gpui_kit::{
     SharedString, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _,
 };
 
-use super::button::pill;
+use super::card_button::pill;
 use crate::icons::Glyph;
-use crate::theme::{text_view_style, Slot, Tokens, Type as _};
+use crate::theme::{text_view_style, TextRole, Tokens, Type as _};
 use crate::views::SessionView;
 
 /// `Aside` and, on the right, what it is not.
 const NOT_SAVED: &str = "not saved";
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn card(
     card: &Card,
-    t: &Tokens,
+    tokens: &Tokens,
     still: bool,
     cx: &mut Context<SessionView>,
 ) -> AnyElement {
-    let t = *t;
+    let tokens = *tokens;
     let answered = card.answer().is_some();
     v_flex()
         .id("aside-card")
@@ -36,12 +35,12 @@ pub(super) fn card(
         .aria_label(present::ASIDE)
         .px(px(14.))
         .py(px(12.))
-        .bg(t.surface)
+        .bg(tokens.surface)
         .border_1()
-        .border_color(t.line)
+        .border_color(tokens.line)
         .rounded(px(10.))
-        .slot(Slot::Ui, &t)
-        .text_color(t.text)
+        .slot(TextRole::Ui, &tokens)
+        .text_color(tokens.text)
         .child(
             h_flex()
                 .items_baseline()
@@ -50,8 +49,8 @@ pub(super) fn card(
                 .child(div().strong().child(present::ASIDE))
                 .child(
                     div()
-                        .slot(Slot::Meta, &t)
-                        .text_color(t.hint)
+                        .slot(TextRole::Meta, &tokens)
+                        .text_color(tokens.hint)
                         .child(NOT_SAVED),
                 ),
         )
@@ -59,11 +58,11 @@ pub(super) fn card(
             div()
                 .id("aside-question")
                 .test_support()
-                .slot(Slot::Body, &t)
-                .text_color(t.muted)
+                .slot(TextRole::Body, &tokens)
+                .text_color(tokens.muted)
                 .child(card.question.replace('\n', " ")),
         )
-        .child(body(card, &t, still, cx))
+        .child(body(card, &tokens, still, cx))
         .child(
             h_flex()
                 .gap(px(8.))
@@ -72,38 +71,37 @@ pub(super) fn card(
                         "keep-aside",
                         "Keep in the conversation",
                         false,
-                        &t,
-                        cx.listener(|ws, _, _, cx| ws.keep_aside(cx)),
+                        &tokens,
+                        cx.listener(|session_view, _, _, cx| session_view.keep_aside(cx)),
                     ))
                 })
                 .child(pill(
                     "dismiss-aside",
                     "Dismiss",
                     false,
-                    &t,
-                    cx.listener(|ws, _, _, cx| ws.dismiss_aside(cx)),
+                    &tokens,
+                    cx.listener(|session_view, _, _, cx| session_view.dismiss_aside(cx)),
                 )),
         )
         .into_any_element()
 }
 
 /// The answer, or `Thinking`, or why there is none.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn body(card: &Card, t: &Tokens, still: bool, cx: &mut Context<SessionView>) -> AnyElement {
-    let t = *t;
+fn body(card: &Card, tokens: &Tokens, still: bool, cx: &mut Context<SessionView>) -> AnyElement {
+    let tokens = *tokens;
     match &card.status {
-        Status::Waiting => h_flex()
+        AsideStatus::Waiting => h_flex()
             .id("aside-thinking")
             .test_support()
             .gap(px(8.))
-            .text_color(t.muted)
-            .child(Glyph::Running.icon(&t))
+            .text_color(tokens.muted)
+            .child(Glyph::Running.icon(&tokens))
             .child(if still { "Thinking" } else { "Thinking…" })
             .into_any_element(),
-        Status::Answered(answer) => div()
+        AsideStatus::Answered(answer) => div()
             .id("aside-answer")
             .test_support()
-            .slot(Slot::Body, &t)
+            .slot(TextRole::Body, &tokens)
             .child(
                 TextView::markdown(
                     SharedString::from(format!("aside-{}", card.id)),
@@ -113,12 +111,12 @@ fn body(card: &Card, t: &Tokens, still: bool, cx: &mut Context<SessionView>) -> 
                 .selectable(true),
             )
             .into_any_element(),
-        Status::Failed(reason) => h_flex()
+        AsideStatus::Failed(reason) => h_flex()
             .id("aside-failed")
             .test_support()
             .gap(px(8.))
-            .text_color(t.muted)
-            .child(Glyph::Failed.icon(&t))
+            .text_color(tokens.muted)
+            .child(Glyph::Failed.icon(&tokens))
             .child(reason.clone())
             .into_any_element(),
     }

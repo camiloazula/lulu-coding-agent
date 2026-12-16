@@ -10,7 +10,7 @@
 //! one step.
 //!
 //! [`run`] is the one flow every client goes through: it reads the form
-//! against the session's [`Place`] and says what to do next ([`Step`]): save
+//! against the session's [`Place`] and says what to do next ([`PluginFormNext`]): save
 //! changes and reload, ask before a removal, or say why nothing was done. A
 //! client only draws the question and writes the config its own way.
 
@@ -22,7 +22,7 @@ use config::{Config, Profile};
 
 use crate::config_access::PluginsConfigExt as _;
 use crate::discovery::{discover, Roots, DATA_FOLDER};
-use crate::plugin::{Found, Outcome, Scope};
+use crate::plugin::{Discovered, Found, Scope};
 use crate::skill_roots::session_skill_roots;
 use crate::status::{state_of, PluginState};
 use crate::trust::{content_hash, hash_pinned};
@@ -138,13 +138,13 @@ impl Place<'_> {
         found
     }
 
-    /// The names of the skills the session reads under `config`; `None`
+    /// The names of the skills the session reads under `cfg`; `None`
     /// when the client counts no skills.
-    fn skill_names(&self, config: &Config) -> Option<HashSet<String>> {
+    fn skill_names(&self, cfg: &Config) -> Option<HashSet<String>> {
         let count = self.skill_names?;
-        let roots = session_skill_roots(config, self.workspace_dirs);
+        let roots = session_skill_roots(cfg, self.workspace_dirs);
         Some(
-            count(config, self.profile, self.workspace_dirs, &roots)
+            count(cfg, self.profile, self.workspace_dirs, &roots)
                 .into_iter()
                 .collect(),
         )
@@ -153,7 +153,7 @@ impl Place<'_> {
 
 /// What a client does next for a `/plugins` form.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Step {
+pub enum PluginFormNext {
     /// Show the list, its filter holding the text.
     Open(String),
     /// Write the changes to the config, reload the agent, then say the words.
@@ -212,24 +212,24 @@ impl Removal {
     /// The question was answered yes: remove the plugin it asked about, if
     /// `place` still lists it by that name in that folder.
     #[must_use]
-    pub fn confirm(&self, place: &Place<'_>) -> Step {
+    pub fn confirm(&self, place: &Place<'_>) -> PluginFormNext {
         let found = place.found();
         let Some(entry) = found
             .iter()
             .find(|entry| entry.name == self.name && entry.dir == self.dir)
         else {
-            return Step::Refuse(format!(
+            return PluginFormNext::Refuse(format!(
                 "Plugin {} changed before it was removed; nothing was removed.",
                 self.name
             ));
         };
         let roots = place.roots();
         if let Err(words) = Self::of(entry, &roots) {
-            return Step::Refuse(words);
+            return PluginFormNext::Refuse(words);
         }
         let skills_before = place.skill_names(place.config);
         if let Err(error) = std::fs::remove_dir_all(&self.dir) {
-            return Step::Refuse(format!("Not removed: {error}."));
+            return PluginFormNext::Refuse(format!("Not removed: {error}."));
         }
         // What a check found was of the folder that is gone.
         crate::check::CheckRecord::forget(&roots.checks_root, &entry.switch_key());
@@ -246,7 +246,7 @@ impl Removal {
             String::new()
         };
         let skills = skills_words(place, skills_before, &changes);
-        Step::Save(Saved {
+        PluginFormNext::Save(Saved {
             words: format!("Removed plugin {}.{kept}{skills}", self.name),
             changes,
         })
@@ -268,16 +268,16 @@ pub fn unknown(name: &str) -> String {
 /// Carry out `command` against `place`: what each form does and says, the same
 /// in every client.
 #[must_use]
-pub fn run(command: Command, place: &Place<'_>) -> Step {
+pub fn run(command: Command, place: &Place<'_>) -> PluginFormNext {
     match command {
-        Command::Open(text) => Step::Open(text),
-        Command::Usage => Step::Refuse(USAGE.to_string()),
-        Command::Reload => Step::Save(reload(place)),
+        Command::Open(text) => PluginFormNext::Open(text),
+        Command::Usage => PluginFormNext::Refuse(USAGE.to_string()),
+        Command::Reload => PluginFormNext::Save(reload(place)),
         Command::Remove(name) => match find(&place.found(), &name) {
-            None => Step::Refuse(unknown(&name)),
+            None => PluginFormNext::Refuse(unknown(&name)),
             Some(found) => match Removal::of(found, &place.roots()) {
-                Ok(removal) => Step::Ask(removal),
-                Err(words) => Step::Refuse(words),
+                Ok(removal) => PluginFormNext::Ask(removal),
+                Err(words) => PluginFormNext::Refuse(words),
             },
         },
         Command::Trust { name, trust: on } => saved(trust(&name, on, place)),
@@ -285,10 +285,10 @@ pub fn run(command: Command, place: &Place<'_>) -> Step {
     }
 }
 
-fn saved(result: Result<Saved, String>) -> Step {
+fn saved(result: Result<Saved, String>) -> PluginFormNext {
     match result {
-        Ok(saved) => Step::Save(saved),
-        Err(words) => Step::Refuse(words),
+        Ok(saved) => PluginFormNext::Save(saved),
+        Err(words) => PluginFormNext::Refuse(words),
     }
 }
 
@@ -299,7 +299,7 @@ pub fn find<'a>(found: &'a [Found], name: &str) -> Option<&'a Found> {
     found
         .iter()
         .filter(|entry| entry.name == name)
-        .find(|entry| !matches!(entry.outcome, Outcome::Shadowed))
+        .find(|entry| !matches!(entry.discovered, Discovered::Shadowed))
         .or_else(|| found.iter().find(|entry| entry.name == name))
 }
 
@@ -393,15 +393,15 @@ fn reload(place: &Place<'_>) -> Saved {
 pub(crate) fn trust(name: &str, trust: bool, place: &Place<'_>) -> Result<Saved, String> {
     let found = place.found();
     let entry = find(&found, name).ok_or_else(|| unknown(name))?;
-    match &entry.outcome {
-        Outcome::Shadowed => return Err(shadowed(name)),
-        Outcome::Rejected(rejection) => {
+    match &entry.discovered {
+        Discovered::Shadowed => return Err(shadowed(name)),
+        Discovered::Rejected(rejection) => {
             return Err(format!(
                 "{name} was rejected ({}); it cannot be trusted.",
                 rejection.reason
             ));
         }
-        Outcome::Loaded(_) => {}
+        Discovered::Loaded(_) => {}
     }
     let key = match entry.trust_key() {
         Some(key) if entry.scope == Scope::Project => key,
@@ -467,13 +467,13 @@ pub(crate) fn switch(name: &str, on: bool, place: &Place<'_>) -> Result<Saved, S
 ///
 /// A shadowed plugin does nothing, and a rejected one has nothing to switch.
 pub fn switch_found(entry: &Found, on: bool) -> Result<Change, String> {
-    match &entry.outcome {
-        Outcome::Shadowed => Err(shadowed(&entry.name)),
-        Outcome::Rejected(rejection) => Err(format!(
+    match &entry.discovered {
+        Discovered::Shadowed => Err(shadowed(&entry.name)),
+        Discovered::Rejected(rejection) => Err(format!(
             "{} was rejected ({}); there is nothing to switch.",
             entry.name, rejection.reason
         )),
-        Outcome::Loaded(_) => {
+        Discovered::Loaded(_) => {
             let key = entry.switch_key();
             Ok(if on {
                 Change::On { key }

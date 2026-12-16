@@ -69,7 +69,7 @@ async fn skill_slash_invocation_dispatches_as_chat() {
         op_rx.recv().await.unwrap()
     });
 
-    handle_slash(
+    run_slash(
         &mut app,
         &op_tx,
         &pending_tx,
@@ -106,9 +106,9 @@ fn skill_slash_commands_appear_in_palette_when_capability_active() {
     );
 
     let matches = palette(&app);
-    assert!(matches
-        .iter()
-        .any(|cmd| { cmd.name == "manual-test" && cmd.desc == "Manual smoke-test skill" }));
+    assert!(matches.iter().any(|command| {
+        command.name == "manual-test" && command.description == "Manual smoke-test skill"
+    }));
 }
 
 #[test]
@@ -128,7 +128,9 @@ fn skill_slash_commands_are_disabled_with_capability() {
     );
 
     assert!(!is_known_verb(&app, "manual-test"));
-    assert!(!palette(&app).iter().any(|cmd| cmd.name == "manual-test"));
+    assert!(!palette(&app)
+        .iter()
+        .any(|command| command.name == "manual-test"));
 }
 
 #[tokio::test]
@@ -154,7 +156,7 @@ async fn skills_subcommands_open_panel_without_mutating_config() {
         Vec::new(),
     );
 
-    skills::open(&mut app, "");
+    skills_command::open(&mut app, "");
 
     assert!(matches!(app.panel, panels::ActivePanel::Skills(_)));
     assert!(app.settings.global_config.skills_trusted_pins().is_empty());
@@ -213,7 +215,7 @@ async fn skills_with_an_argument_opens_the_sheet_and_asks_the_agent_nothing() {
     app.start_stream();
     let (op_tx, mut op_rx) = mpsc::channel(1);
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
-    handle_slash(&mut app, &op_tx, &pending_tx, "/skills reload").await;
+    run_slash(&mut app, &op_tx, &pending_tx, "/skills reload").await;
     assert!(matches!(app.panel, panels::ActivePanel::Skills(_)));
     assert!(op_rx.try_recv().is_err(), "no op is sent to the agent");
 }

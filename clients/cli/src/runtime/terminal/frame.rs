@@ -1,6 +1,6 @@
 //! Per-draw "what should the frame look like" view.
 //!
-//! `Frame` is the API surface widgets see during `Terminal::draw`. It
+//! `Frame` is the API surface widgets see during `InlineTerminal::draw`. It
 //! owns a mutable borrow of the *current* buffer plus the per-frame
 //! cursor target so a render closure can write cells and call
 //! `set_cursor_position` without seeing the diff machinery underneath.

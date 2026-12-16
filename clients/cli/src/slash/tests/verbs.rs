@@ -4,11 +4,11 @@ use super::*;
 
 #[test]
 fn every_builtin_palette_command_is_known() {
-    for c in COMMANDS {
+    for command in COMMANDS {
         assert!(
-            is_builtin_verb(c.name),
+            is_builtin_verb(command.name),
             "palette verb /{} not recognized",
-            c.name
+            command.name
         );
     }
 }
@@ -216,7 +216,7 @@ fn command_parser_accepts_any_whitespace_between_verb_and_argument() {
 
 #[test]
 fn recognition_is_case_insensitive() {
-    // `handle_slash` lowercases the verb, so detection must too.
+    // `run_slash` lowercases the verb, so detection must too.
     assert!(is_builtin_verb("/Clear"));
     assert!(is_builtin_verb("/MODEL"));
     assert!(is_builtin_verb("/Quit"));
@@ -234,7 +234,7 @@ fn file_paths_and_non_commands_are_not_verbs() {
 
 #[test]
 fn known_verbs_with_args_are_recognized_by_first_word() {
-    // `handle_submit` passes only the first whitespace-delimited word.
+    // `submit_input` passes only the first whitespace-delimited word.
     assert!(is_builtin_verb("session")); // verb extracted upstream
     assert!(is_builtin_verb("model"));
 }

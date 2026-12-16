@@ -3,8 +3,6 @@
 //! waiting with the pane open beside, a failed turn under Trace), where it
 //! lies and how wide it is, and what it costs: it alone asks for frames, and
 //! only while a turn runs in front of the active window on a moving clock.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -13,9 +11,9 @@ use gpui_kit::component::{Root, TITLE_BAR_HEIGHT};
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{px, size, AppContext as _, Entity, HeadlessAppContext, WindowHandle};
 use lulu_app::facts::Facts;
-use lulu_app::scene::{self, Scene, Tool};
-use lulu_app::views::run_line::{Look, HEIGHT};
-use lulu_app::views::{SessionView, Shell, Tab, View};
+use lulu_app::scene::{self, Prop, Scene};
+use lulu_app::views::run_line::{RunLineLook, HEIGHT};
+use lulu_app::views::{CentreColumn, SessionView, Shell, Tab};
 
 use super::boards::{capture, play, read, read_end, repo, text, thought, wait, Beat};
 use super::cards::{approval, SHELL_RS};
@@ -43,12 +41,12 @@ fn window(
     let handle = cx
         .open_window(size(px(width), px(900.)), |window, cx| {
             let workspace = cx.new(|cx| {
-                let mut ws = SessionView::new(None, None, facts, folder, window, cx);
+                let mut session_view = SessionView::new(None, None, facts, folder, window, cx);
                 if still {
-                    ws.hold_clock_still();
+                    session_view.hold_clock_still();
                 }
-                ws.set_sessions(rows, Some("s-0".to_string()));
-                ws
+                session_view.set_sessions(rows, Some("s-0".to_string()));
+                session_view
             });
             let shell = Shell::over(workspace.clone(), window, cx);
             if still {
@@ -58,8 +56,8 @@ fn window(
             cx.new(|cx| Root::new(shell, window, cx))
         })
         .unwrap();
-    let (ws, shell) = made.unwrap();
-    (handle, ws, shell)
+    let (session_view, shell) = made.unwrap();
+    (handle, session_view, shell)
 }
 
 fn render(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>) {
@@ -75,7 +73,7 @@ fn line(
     cx: &mut HeadlessAppContext,
     handle: WindowHandle<Root>,
     shell: &Entity<Shell>,
-) -> (Look, gpui_kit::Bounds<gpui_kit::Pixels>) {
+) -> (RunLineLook, gpui_kit::Bounds<gpui_kit::Pixels>) {
     let look = cx.update(|cx| shell.read(cx).views().run_line().read(cx).shown());
     let bounds = cx
         .update_window(handle.into(), |_, window, _| {

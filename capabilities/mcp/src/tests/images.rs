@@ -326,15 +326,15 @@ impl Model for Seeing {
     fn name(&self) -> &'static str {
         "scripted-vision"
     }
-    async fn complete(&self, req: CompletionRequest) -> Result<CompletionResponse, ModelError> {
-        self.seen.lock().unwrap().push(req);
+    async fn complete(&self, request: CompletionRequest) -> Result<CompletionResponse, ModelError> {
+        self.seen.lock().unwrap().push(request);
         Ok(CompletionResponse {
             message: Message::assistant_text("a single transparent pixel"),
             usage: Usage::default(),
             stop_reason: StopReason::EndTurn,
         })
     }
-    fn stream(&self, _req: CompletionRequest) -> model::BoxStream {
+    fn stream(&self, _request: CompletionRequest) -> model::BoxStream {
         unreachable!("the vision call never streams")
     }
 }

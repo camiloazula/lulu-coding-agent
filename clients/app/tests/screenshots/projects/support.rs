@@ -63,7 +63,7 @@ impl Live {
             let shell = self.shell.read(cx);
             (0..shell.sessions().count())
                 .filter_map(|at| shell.sessions().session(at))
-                .flat_map(|ws| ws.read(cx).notices.clone())
+                .flat_map(|session_view| session_view.read(cx).notices.clone())
                 .filter(|notice| notice.starts_with("Saved project"))
                 .count()
         })
@@ -97,7 +97,7 @@ pub(super) fn live(cx: &mut HeadlessAppContext, lulu: &Path, store: &Path, file:
     let memory_capability = Arc::new(capability_memory::MemoryCapability::in_storage(&storage));
     let fleet = lulu_app::fleet::Fleet::new(
         Arc::clone(&memory_capability),
-        capability_mcp::register(),
+        capability_mcp::McpCapability::shared(),
         Arc::clone(&saver),
         storage,
         lulu,
@@ -134,7 +134,7 @@ pub(super) fn live(cx: &mut HeadlessAppContext, lulu: &Path, store: &Path, file:
         .open_window(
             gpui_kit::size(gpui_kit::px(1440.), gpui_kit::px(900.)),
             |window, cx| {
-                let ws = cx.new(|cx| {
+                let session_view = cx.new(|cx| {
                     SessionView::new(Some(link), Some(events), facts, folder.clone(), window, cx)
                 });
                 let shell = cx.new(|cx| {
@@ -144,10 +144,10 @@ pub(super) fn live(cx: &mut HeadlessAppContext, lulu: &Path, store: &Path, file:
                         window,
                         cx,
                     );
-                    shell.adopt_first(ws.clone(), folder, window, cx);
+                    shell.adopt_first(session_view.clone(), folder, window, cx);
                     shell
                 });
-                made = Some((shell.clone(), ws));
+                made = Some((shell.clone(), session_view));
                 cx.new(|cx| gpui_kit::component::Root::new(shell, window, cx))
             },
         )

@@ -20,7 +20,10 @@ async fn context_block_has_date_header() {
     assert!(block.starts_with("# Workspace context"));
     assert!(block.contains("- Today's date: "));
     // The date is YYYY-MM-DD (10 chars after the label).
-    let date_line = block.lines().find(|l| l.contains("Today's date")).unwrap();
+    let date_line = block
+        .lines()
+        .find(|line| line.contains("Today's date"))
+        .unwrap();
     let date = date_line.rsplit(": ").next().unwrap();
     assert_eq!(date.len(), 10, "date must be YYYY-MM-DD: {date}");
 }
@@ -61,14 +64,14 @@ async fn configure_refreshes_project_guide_for_new_workspace() {
     let one = tempfile::TempDir::new().unwrap();
     let two = tempfile::TempDir::new().unwrap();
     std::fs::write(one.path().join(TEST_GUIDE_FILE), "guide-one").unwrap();
-    let cap = WorkspaceContextCapability::default();
+    let capability = WorkspaceContextCapability::default();
 
-    cap.bind_resources(
+    capability.bind_resources(
         &capabilities_core::CapabilityResources::new(None)
             .with_workspace_dirs(vec![one.path().to_path_buf()]),
     );
-    cap.configure(&config::Config::default());
-    let first_project = cap.state.project(config::DEFAULT_PROFILE);
+    capability.configure(&config::Config::default());
+    let first_project = capability.state.project(config::DEFAULT_PROFILE);
     let first = render_context(
         &[one.path().to_path_buf()],
         &first_project,
@@ -79,12 +82,12 @@ async fn configure_refreshes_project_guide_for_new_workspace() {
     .await;
     assert!(first.contains("- Project guide: `AGENTS.md`"), "{first}");
 
-    cap.bind_resources(
+    capability.bind_resources(
         &capabilities_core::CapabilityResources::new(None)
             .with_workspace_dirs(vec![two.path().to_path_buf()]),
     );
-    cap.configure(&config::Config::default());
-    let second_project = cap.state.project(config::DEFAULT_PROFILE);
+    capability.configure(&config::Config::default());
+    let second_project = capability.state.project(config::DEFAULT_PROFILE);
     let second = render_context(
         &[two.path().to_path_buf()],
         &second_project,
@@ -105,21 +108,21 @@ async fn configure_refreshes_project_guide_for_new_workspace() {
 /// so the request's start stays stable.
 #[tokio::test]
 async fn the_block_carries_the_sessions_id_and_none_without_a_session() {
-    let cap = WorkspaceContextCapability::default();
+    let capability = WorkspaceContextCapability::default();
     let mut ctx = CapabilityContext::detached();
     ctx.session.id = std::sync::Arc::from("20261206-abc123");
-    let block = injected_block(&cap, &ctx).await;
+    let block = injected_block(&capability, &ctx).await;
     assert!(block.contains("- Session id: 20261206-abc123"), "{block}");
-    assert_eq!(block, injected_block(&cap, &ctx).await, "stable");
+    assert_eq!(block, injected_block(&capability, &ctx).await, "stable");
     let mut other = ctx.clone();
     other.session.id = std::sync::Arc::from("20261206-def456");
-    assert!(injected_block(&cap, &other)
+    assert!(injected_block(&capability, &other)
         .await
         .contains("- Session id: 20261206-def456"));
 
     let detached = CapabilityContext::detached();
     assert!(detached.session.id.is_empty());
-    let none = injected_block(&cap, &detached).await;
+    let none = injected_block(&capability, &detached).await;
     assert!(none.starts_with("# Workspace context"), "{none}");
     assert!(!none.contains("Session id"), "{none}");
 }
@@ -129,24 +132,24 @@ async fn the_block_carries_the_sessions_id_and_none_without_a_session() {
 /// reaches the session's next request.
 #[tokio::test]
 async fn each_session_injects_its_own_profiles_guide() {
-    let ws = tempfile::TempDir::new().unwrap();
-    std::fs::write(ws.path().join("AGENTS.md"), "agents-guide").unwrap();
-    std::fs::write(ws.path().join("CLAUDE.md"), "claude-guide").unwrap();
-    let cap = WorkspaceContextCapability::default();
-    cap.bind_resources(
+    let workspace = tempfile::TempDir::new().unwrap();
+    std::fs::write(workspace.path().join("AGENTS.md"), "agents-guide").unwrap();
+    std::fs::write(workspace.path().join("CLAUDE.md"), "claude-guide").unwrap();
+    let capability = WorkspaceContextCapability::default();
+    capability.bind_resources(
         &capabilities_core::CapabilityResources::new(None)
-            .with_workspace_dirs(vec![ws.path().to_path_buf()]),
+            .with_workspace_dirs(vec![workspace.path().to_path_buf()]),
     );
     let mut cfg = config::Config::default();
     cfg.set_profile(config::Profile::Claude);
-    cap.configure(&cfg);
+    capability.configure(&cfg);
 
     let setting = capabilities_core::profile_setting(cfg.profile());
     let (agents, claude) = (CapabilityContext::detached(), CapabilityContext::detached());
     setting.set(&agents.session.state, "agents");
-    let default = injected_block(&cap, &claude).await;
+    let default = injected_block(&capability, &claude).await;
     assert!(default.contains("`CLAUDE.md`") && !default.contains("`AGENTS.md`"));
-    let block = injected_block(&cap, &agents).await;
+    let block = injected_block(&capability, &agents).await;
     assert!(block.contains("`AGENTS.md`") && !block.contains("`CLAUDE.md`"));
     assert!(
         !block.contains("agents-guide") && !default.contains("claude-guide"),
@@ -154,7 +157,7 @@ async fn each_session_injects_its_own_profiles_guide() {
     );
 
     setting.set(&agents.session.state, "claude");
-    let block = injected_block(&cap, &agents).await;
+    let block = injected_block(&capability, &agents).await;
     assert!(block.contains("`CLAUDE.md`"), "the next request follows");
 }
 
@@ -170,10 +173,15 @@ fn truncate_guide_caps_on_line_boundary() {
     assert!(out.ends_with(TRUNCATED));
     assert!(out.len() <= 4096, "{} bytes over a 4096 cap", out.len());
     assert!(out.len() > 4096 - "line\n".len() - TRUNCATED.len());
-    assert!(out.lines().all(|l| l == "line" || l.starts_with('…')));
+    assert!(out
+        .lines()
+        .all(|line| line == "line" || line.starts_with('…')));
     // A cap too small for any line still holds.
-    for cap in [0, 3, TRUNCATED.len(), TRUNCATED.len() + 2] {
-        assert!(truncate_guide(&long, cap).len() <= cap, "cap {cap}");
+    for capability in [0, 3, TRUNCATED.len(), TRUNCATED.len() + 2] {
+        assert!(
+            truncate_guide(&long, capability).len() <= capability,
+            "cap {capability}"
+        );
     }
 }
 
@@ -181,7 +189,7 @@ fn truncate_guide_caps_on_line_boundary() {
 fn a_missing_guide_candidate_does_not_hide_the_next_one() {
     use crate::guides::find_in;
 
-    let ws = tempfile::TempDir::new().unwrap();
+    let workspace = tempfile::TempDir::new().unwrap();
     let rules = Rules {
         profile: config::Profile::Claude,
         fallback: true,
@@ -189,18 +197,18 @@ fn a_missing_guide_candidate_does_not_hide_the_next_one() {
 
     // The profile's own file does not exist: skipped, not an abort of the
     // search, and the other convention's is what the folder has.
-    std::fs::write(ws.path().join("AGENTS.md"), "guide body").unwrap();
-    let found = find_in(ws.path(), rules).unwrap();
+    std::fs::write(workspace.path().join("AGENTS.md"), "guide body").unwrap();
+    let found = find_in(workspace.path(), rules).unwrap();
     assert_eq!(found.name, "AGENTS.md");
     assert!(found.fallback);
 
     // An empty candidate is skipped the same way.
-    std::fs::write(ws.path().join("CLAUDE.md"), "").unwrap();
-    assert_eq!(find_in(ws.path(), rules).unwrap().name, "AGENTS.md");
+    std::fs::write(workspace.path().join("CLAUDE.md"), "").unwrap();
+    assert_eq!(find_in(workspace.path(), rules).unwrap().name, "AGENTS.md");
 
     // With text in it, the profile's own file comes first.
-    std::fs::write(ws.path().join("CLAUDE.md"), "claude body").unwrap();
-    let found = find_in(ws.path(), rules).unwrap();
+    std::fs::write(workspace.path().join("CLAUDE.md"), "claude body").unwrap();
+    let found = find_in(workspace.path(), rules).unwrap();
     assert_eq!(found.name, "CLAUDE.md");
     assert!(!found.fallback);
 
@@ -209,7 +217,7 @@ fn a_missing_guide_candidate_does_not_hide_the_next_one() {
     assert!(find_in(empty.path(), rules).is_none());
     assert!(find_in(&empty.path().join("gone"), rules).is_none());
     assert!(find_in(
-        ws.path(),
+        workspace.path(),
         Rules {
             profile: config::Profile::Off,
             fallback: true
@@ -264,16 +272,20 @@ async fn project_instructions_are_framed_as_workspace_content() {
 /// a file it points at is not followed.
 #[tokio::test]
 async fn the_guide_is_named_and_its_text_is_never_injected() {
-    let ws = tempfile::TempDir::new().unwrap();
+    let workspace = tempfile::TempDir::new().unwrap();
     std::fs::write(
-        ws.path().join("CLAUDE.md"),
+        workspace.path().join("CLAUDE.md"),
         "Conventions: tabs.\nSee `TARGET.md`.",
     )
     .unwrap();
-    std::fs::write(ws.path().join("TARGET.md"), "Target conventions: spaces.").unwrap();
+    std::fs::write(
+        workspace.path().join("TARGET.md"),
+        "Target conventions: spaces.",
+    )
+    .unwrap();
 
     for window in [0, 8_000, 200_000] {
-        let block = rendered_block(ws.path(), config::Profile::Claude, window).await;
+        let block = rendered_block(workspace.path(), config::Profile::Claude, window).await;
         assert!(
             block.contains("- Project guide: `CLAUDE.md` (read for architecture and conventions, before your first change)"),
             "{block}"
@@ -291,27 +303,27 @@ async fn the_guide_is_named_and_its_text_is_never_injected() {
 /// model could not read).
 #[tokio::test]
 async fn a_missing_or_empty_guide_adds_no_line() {
-    let ws = tempfile::TempDir::new().unwrap();
-    let block = rendered_block(ws.path(), config::Profile::Agents, 0).await;
+    let workspace = tempfile::TempDir::new().unwrap();
+    let block = rendered_block(workspace.path(), config::Profile::Agents, 0).await;
     assert!(!block.contains("Project guide"), "{block}");
-    std::fs::write(ws.path().join("AGENTS.md"), "").unwrap();
-    let block = rendered_block(ws.path(), config::Profile::Agents, 0).await;
+    std::fs::write(workspace.path().join("AGENTS.md"), "").unwrap();
+    let block = rendered_block(workspace.path(), config::Profile::Agents, 0).await;
     assert!(!block.contains("Project guide"), "{block}");
 }
 
 #[cfg(unix)]
 #[tokio::test]
 async fn a_symlinked_guide_is_not_named() {
-    let ws = tempfile::TempDir::new().unwrap();
+    let workspace = tempfile::TempDir::new().unwrap();
     let outside = tempfile::TempDir::new().unwrap();
     std::fs::write(outside.path().join("SECRET.md"), "outside the workspace").unwrap();
     std::os::unix::fs::symlink(
         outside.path().join("SECRET.md"),
-        ws.path().join("AGENTS.md"),
+        workspace.path().join("AGENTS.md"),
     )
     .unwrap();
 
-    let block = rendered_block(ws.path(), config::Profile::Agents, 0).await;
+    let block = rendered_block(workspace.path(), config::Profile::Agents, 0).await;
     assert!(!block.contains("Project guide"), "{block}");
 }
 

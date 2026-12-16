@@ -6,8 +6,8 @@ use super::*;
 /// is: the line that is shown is the one that says what ran.
 #[test]
 fn a_command_is_shown_by_what_it_ran_not_by_its_banner_or_the_root() {
-    let ws = [PathBuf::from("/Users/me/proj")];
-    let shown = |command: &str| shown_command_in(command, &ws);
+    let workspace = [PathBuf::from("/Users/me/proj")];
+    let shown = |command: &str| shown_command_in(command, &workspace);
     assert_eq!(
         shown("cd /Users/me/proj && echo \"=== BUILD ===\" && cargo build 2>&1 | tail -5"),
         "cargo build 2>&1 | tail -5"
@@ -43,7 +43,7 @@ fn a_command_is_shown_by_what_it_ran_not_by_its_banner_or_the_root() {
         "cd /Users/me/proj && echo \"=== x ===\" && cargo test",
         false,
     )];
-    let state = task_state_in(&events, &layout("s1"), &ws);
+    let state = task_state_in(&events, &layout("s1"), &workspace);
     assert_eq!(shown_commands(&state, "Passed commands"), ["cargo test"]);
 }
 

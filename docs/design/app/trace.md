@@ -428,7 +428,7 @@ places and draws them (`views/trace/`).
   It goes once the plane follows, and is never there while no turn runs.
 - **Zoom in three steps.** Zoom snaps between Near, Mid and Far, with no glide
   and nothing drawn on a frame of its own; each step is a set of sizes
-  (`geometry::Metrics::at`, every one from the type and space scales, so each
+  (`geometry::TraceMetrics::at`, every one from the type and space scales, so each
   step grows with the text) and a design of the node. **Near** is the card
   above. At **Mid** a node is a chip one control high (28 px at the default
   text size), nine of the chrome's letters wide: its kind's tile and its type's
@@ -505,7 +505,7 @@ places and draws them (`views/trace/`).
   choose a turn as a click on its block does: its end is the stop chosen,
   and a turn that runs, having none, is chosen with its page. `enter` opens the stop chosen as a click does (at Far it fits the
   turn chosen, as a double click on its block does). `esc` walks the
-  plane's ladder (`agent::ladder::canvas`): the pane closes if it is open,
+  plane's ladder (`agent::input::ladder::canvas`): the pane closes if it is open,
   else the choice is cleared, else the conversation's ladder answers (a
   question with its safe choice, a turn that runs stops), else the chat
   comes back. Help lists them under Trace view (§6).

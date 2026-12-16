@@ -466,10 +466,10 @@ impl Refusal {
 /// what the model can read: a tool result, or a plugin server's start error,
 /// which `mcp_list_servers` reports, carries [`Refusal::why`] alone.
 impl std::fmt::Display for Refusal {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match &self.fix {
-            Some(fix) => write!(f, "{}. {fix}", self.why),
-            None => f.write_str(&self.why),
+            Some(fix) => write!(formatter, "{}. {fix}", self.why),
+            None => formatter.write_str(&self.why),
         }
     }
 }
@@ -514,7 +514,6 @@ const GRANTS_KEY: &str = "grants";
 /// command's shell reads them: `~` is the home folder and a relative path
 /// starts at `cwd`. Only the targets of [`GRANTING_RULES`].
 #[must_use]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn approved_paths(
     risks: &[model::RiskFinding],
     cwd: &std::path::Path,
@@ -527,7 +526,7 @@ pub fn approved_paths(
         .filter_map(|target| {
             // A quoted `'~/x'` is the shell's literal `~`, not the home.
             let quoted = target.starts_with('\'') || target.starts_with('"');
-            let target = target.trim_matches(|c| c == '\'' || c == '"');
+            let target = target.trim_matches(|ch| ch == '\'' || ch == '"');
             if target.is_empty() {
                 return None;
             }

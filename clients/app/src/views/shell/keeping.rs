@@ -106,11 +106,14 @@ impl Shell {
         let Some(path) = self.env.as_ref().and_then(|env| env.state_path.clone()) else {
             return;
         };
-        let front = self.sessions.front().map(|ws| ws.read(cx));
+        let front = self
+            .sessions
+            .front()
+            .map(|session_view| session_view.read(cx));
         let kept = self.keeper.kept();
         let pane_width = front.map(SessionView::pane_width).or(kept.pane_width);
-        let (pane_open, pane_tab) = front.map_or((kept.pane_open, kept.pane_tab), |ws| {
-            (ws.pane_open(), ws.pane_tab())
+        let (pane_open, pane_tab) = front.map_or((kept.pane_open, kept.pane_tab), |session_view| {
+            (session_view.pane_open(), session_view.pane_tab())
         });
         let state = WindowState {
             size: self.keeper.size(),

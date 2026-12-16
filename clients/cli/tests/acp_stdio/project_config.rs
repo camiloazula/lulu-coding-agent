@@ -4,7 +4,7 @@ use super::*;
 
 /// A project config that sets `web-search-exa.api_key` (a backend lulu once shipped) is announced as ignored
 /// as the first thing of the first reply, once, and `/websearch` shows neither the
-/// user's own key nor the repository's (#278).
+/// user's own key nor the repository's.
 #[tokio::test]
 async fn a_project_cannot_choose_a_search_key_and_is_told_once() {
     let fake = FakeOpenAi::start("echo hi").await;
@@ -57,7 +57,7 @@ async fn a_project_cannot_choose_a_search_key_and_is_told_once() {
 
 /// A project config that sets `extra_body` on the user's provider is announced
 /// as ignored as the first thing of the first reply, once, naming the provider
-/// and the setting and never a value; the request is lulu's own (#284).
+/// and the setting and never a value; the request is lulu's own.
 #[tokio::test]
 async fn a_project_cannot_rewrite_a_request_and_is_told_once() {
     let fake = FakeOpenAi::start("echo hi").await;
@@ -113,7 +113,7 @@ async fn a_project_cannot_rewrite_a_request_and_is_told_once() {
 /// A project config that sets `system_prompt` is announced as ignored as the
 /// first thing of the first reply, once, naming the setting and never its
 /// text; the model's system prompt keeps lulu's own text, and the project's
-/// `instructions` follow it, framed as workspace content (#285).
+/// `instructions` follow it, framed as workspace content.
 #[tokio::test]
 async fn a_project_cannot_replace_the_system_prompt_and_is_told_once() {
     let fake = FakeOpenAi::start("echo hi").await;

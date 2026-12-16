@@ -33,10 +33,10 @@ fn tick(cx: &mut TestAppContext) {
 /// Start a turn in the session `at` on a clock that moves, so it ticks.
 fn run_turn(opened: &Opened, cx: &mut TestAppContext, at: usize) {
     cx.update(|cx| {
-        opened.sessions[at].update(cx, |ws, cx| {
-            ws.ticker.set_clock(Clock::Wall);
-            ws.conversation.set_clock(Clock::Wall);
-            ws.begin_turn("first", cx);
+        opened.sessions[at].update(cx, |session_view, cx| {
+            session_view.ticker.set_clock(Clock::Wall);
+            session_view.conversation.set_clock(Clock::Wall);
+            session_view.begin_turn("first", cx);
         });
     });
     settle(cx);

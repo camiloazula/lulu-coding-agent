@@ -13,7 +13,7 @@ use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{App, Context, Entity, Task, Window};
 
 use super::{Env, Shell};
-use crate::directory::{self, Group};
+use crate::directory::{self, WorkspaceGroup};
 
 /// How long the search waits after a keystroke before it reads transcripts.
 const SEARCH_PAUSE: Duration = Duration::from_millis(150);
@@ -175,7 +175,11 @@ impl Search {
     /// What the search lists: sessions of the open workspaces, `groups`,
     /// whose title holds the filter, then those whose transcript does, dated
     /// from `now`.
-    pub(super) fn results(&self, groups: &[Group], now: chrono::DateTime<chrono::Utc>) -> Vec<Hit> {
+    pub(super) fn results(
+        &self,
+        groups: &[WorkspaceGroup],
+        now: chrono::DateTime<chrono::Utc>,
+    ) -> Vec<Hit> {
         let query = self.query.trim().to_lowercase();
         if query.is_empty() {
             return Vec::new();

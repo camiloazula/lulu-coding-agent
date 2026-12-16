@@ -1,5 +1,3 @@
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
@@ -15,9 +13,9 @@ use crate::manifest::{
     MCP_SCHEMA_ID, REQUIRED_FIELDS, SCHEMA_ID,
 };
 use crate::{
-    content_hash, discover, state_of, status_rows, Component, Found, Manifest, ManifestError,
-    Matcher, Outcome, Plugin, PluginState, PluginsCapability, PluginsConfigExt as _, Roots, Rung,
-    Scope,
+    content_hash, discover, state_of, status_rows, Component, Discovered, Found, Manifest,
+    ManifestError, Matcher, Plugin, PluginState, PluginsCapability, PluginsConfigExt as _, Roots,
+    Rung, Scope,
 };
 
 mod capability;
@@ -89,12 +87,12 @@ impl Fx {
     }
 
     fn capability(&self) -> PluginsCapability {
-        let cap = PluginsCapability::with_storage(self.dirs()).without_sandbox();
-        cap.bind_resources(
+        let capability = PluginsCapability::with_storage(self.dirs()).without_sandbox();
+        capability.bind_resources(
             &CapabilityResources::new(None)
                 .with_workspace_dirs(vec![self.workspace.path().to_path_buf()]),
         );
-        cap
+        capability
     }
 }
 
@@ -142,15 +140,15 @@ fn names(found: &[Found]) -> Vec<(Scope, &str)> {
 
 fn loaded<'a>(found: &'a [Found], scope: Scope, name: &str) -> &'a Plugin {
     let entry = get(found, scope, name);
-    match &entry.outcome {
-        Outcome::Loaded(plugin) => plugin,
+    match &entry.discovered {
+        Discovered::Loaded(plugin) => plugin,
         other => panic!("{name} did not load: {other:?}"),
     }
 }
 
 fn rejection<'a>(found: &'a [Found], scope: Scope, name: &str) -> &'a str {
-    match &get(found, scope, name).outcome {
-        Outcome::Rejected(rejection) => &rejection.reason,
+    match &get(found, scope, name).discovered {
+        Discovered::Rejected(rejection) => &rejection.reason,
         other => panic!("{name} was not rejected: {other:?}"),
     }
 }

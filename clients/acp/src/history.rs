@@ -3,7 +3,7 @@
 //! ACP asks the agent to stream the reopened session's transcript as
 //! `session/update` notifications before answering `session/load`, so the
 //! editor can render it as if it had watched the turns happen. A turn is
-//! read by `agent::turn::saved`, and put back as every frontend puts one
+//! read by `agent::turn::saved_turn`, and put back as every frontend puts one
 //! back (`Transcript::replay_turn`): from the session's record of what it
 //! did where it has one, else your words and the answer. Each `!cmd` run
 //! saved into the message comes first, as the call it was live.
@@ -29,7 +29,7 @@ use std::time::Instant;
 use agent::model::{Message, Part, Role};
 use agent::present;
 use agent::turn::trace::Recorded;
-use agent::turn::{saved, Block, ToolStatus, Transcript, Unfinished};
+use agent::turn::{saved, Block, ToolStatus, Transcript, UnfinishedStep};
 
 use super::server::text_chunk;
 use super::turn::{agent_gone_problem, call_start, Wire};
@@ -160,7 +160,7 @@ fn recorded_turn(mut blocks: Vec<Block>, prefix: &str, cwd: Option<&Path>) -> Ve
         // as running still ends, as a live turn's left running does.
         if *status == ToolStatus::Running {
             *status = ToolStatus::Error;
-            *result = Some(present::unfinished_step(Unfinished::Stopped.words()));
+            *result = Some(present::unfinished_step(UnfinishedStep::Stopped.words()));
         }
         calls += 1;
         *call_id = format!("{prefix}-call-{calls}");
@@ -201,7 +201,7 @@ fn recorded_turn(mut blocks: Vec<Block>, prefix: &str, cwd: Option<&Path>) -> Ve
             // The problem a live turn's terminal event said.
             Block::Failed { failure, message } => {
                 out.push(SessionUpdate::AgentMessageChunk(text_chunk(
-                    present::Problem::of_failure(failure).text(&message, true),
+                    present::TurnProblem::of_failure(failure).text(&message, true),
                 )));
             }
             Block::AgentGone => out.push(agent_gone_problem()),
@@ -299,7 +299,7 @@ impl AcpState {
     pub(super) fn replay_history(
         &self,
         cx: &ConnectionTo<Client>,
-        sid: &SessionId,
+        session_id: &SessionId,
         messages: &[Message],
         saved_cwd: Option<&Path>,
         recorded: &Recorded,
@@ -308,7 +308,7 @@ impl AcpState {
             .map(Path::to_path_buf)
             .or_else(|| self.active_cwd());
         for update in history_updates(messages, cwd.as_deref(), recorded) {
-            self.chunk(cx, sid, update)?;
+            self.chunk(cx, session_id, update)?;
         }
         Ok(())
     }

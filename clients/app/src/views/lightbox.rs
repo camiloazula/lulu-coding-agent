@@ -17,10 +17,10 @@ use gpui_kit::{
     StyledImage as _, TestSupportExt as _, Window,
 };
 
-use super::popover::{overlay, shell, Place, MARGIN};
+use super::popover::{overlay, shell, PanelAnchor, MARGIN};
 use super::SessionView;
-use crate::composer::Attached;
-use crate::pictures::{Picture, Size, Slot};
+use crate::composer_draft::Attached;
+use crate::pictures::{CachedPicture, Picture, PictureSize};
 use crate::theme::{self, tokens, Type as _};
 
 /// The narrowest panel: the title row's least width. It is wider than a
@@ -34,7 +34,7 @@ const PAD_Y: f32 = 12.;
 const TITLE_H: f32 = 41.;
 
 /// What the lightbox holds while it is open.
-pub(super) struct Open {
+pub(super) struct OpenLightbox {
     focus: FocusHandle,
     /// The attachment's name, as its card shows it.
     name: String,
@@ -62,7 +62,7 @@ impl SessionView {
         self.composer.esc_armed = None;
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
-        self.lightbox = Some(Open {
+        self.lightbox = Some(OpenLightbox {
             focus,
             name: attached.name.clone(),
             picture: attached.picture.clone(),
@@ -89,19 +89,22 @@ impl SessionView {
 }
 
 /// The lightbox over the session, if it is open.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn render(
-    ws: &SessionView,
+    session_view: &SessionView,
     window: &mut Window,
     cx: &mut Context<SessionView>,
 ) -> Option<AnyElement> {
-    let open = ws.lightbox.as_ref()?;
-    let t = *tokens(cx);
-    let slot = ws.transcript.pictures().clone().update(cx, |pictures, cx| {
-        pictures.show(&open.picture, Size::Full, cx)
-    });
+    let open = session_view.lightbox.as_ref()?;
+    let tokens = *tokens(cx);
+    let slot = session_view
+        .transcript
+        .pictures()
+        .clone()
+        .update(cx, |pictures, cx| {
+            pictures.show(&open.picture, PictureSize::Full, cx)
+        });
     let mut facts = vec![open.name.clone(), open.picture.format()];
-    if let Slot::Ready(decoded) = &slot {
+    if let CachedPicture::Ready(decoded) = &slot {
         facts.push(format!("{}×{}", decoded.width, decoded.height));
     }
     facts.push(open.picture.size_words());
@@ -117,9 +120,15 @@ pub(super) fn render(
         .gap(px(10.))
         .px(px(14.))
         .border_b_1()
-        .border_color(t.line)
-        .slot(theme::Slot::Ui, &t)
-        .child(div().flex_none().strong().text_color(t.text).child("Image"))
+        .border_color(tokens.line)
+        .slot(theme::TextRole::Ui, &tokens)
+        .child(
+            div()
+                .flex_none()
+                .strong()
+                .text_color(tokens.text)
+                .child("Image"),
+        )
         // `w_0`: a long name never widens the panel past its image.
         .child(
             div()
@@ -127,7 +136,7 @@ pub(super) fn render(
                 .w_0()
                 .min_w_0()
                 .truncate()
-                .text_color(t.hint)
+                .text_color(tokens.hint)
                 .child(facts),
         );
     // The room the panel has for the picture box: the window less the
@@ -137,22 +146,26 @@ pub(super) fn render(
     let room_w = viewport.width.as_f32() - 2. * MARGIN - 2. * PAD_X - 2.;
     let room_h = viewport.height.as_f32() - 2. * MARGIN - TITLE_H - 2. * PAD_Y - 2.;
     let shown: AnyElement = match slot {
-        Slot::Ready(decoded) => {
+        CachedPicture::Ready(decoded) => {
             // The bitmap is one point a pixel (`assets`), and it is the cut
             // copy, so its size is what is drawn, not the image's own.
             let bitmap = decoded.image.size(0);
-            let (w, h) = (bitmap.width.0 as f32, bitmap.height.0 as f32);
-            let k = fit(w, h, room_w, room_h);
+            let (width, height) = (bitmap.width.0 as f32, bitmap.height.0 as f32);
+            let scale = fit(width, height, room_w, room_h);
             img(decoded.image)
                 .object_fit(ObjectFit::ScaleDown)
                 .id("lightbox-image")
                 .test_support()
-                .w(px(w * k))
-                .h(px(h * k))
+                .w(px(width * scale))
+                .h(px(height * scale))
                 .into_any_element()
         }
-        Slot::Decoding => note("Decoding…".to_string(), t.muted, &t),
-        Slot::Failed(why) => note(format!("This image can't be shown: {why}"), t.err, &t),
+        CachedPicture::Decoding => note("Decoding…".to_string(), tokens.muted, &tokens),
+        CachedPicture::Failed(why) => note(
+            format!("This image can't be shown: {why}"),
+            tokens.err,
+            &tokens,
+        ),
     };
     let picture = div()
         .id("lightbox-picture")
@@ -166,7 +179,7 @@ pub(super) fn render(
         .px(px(PAD_X))
         .py(px(PAD_Y))
         .child(shown);
-    let panel = shell("lightbox", MIN_WIDTH, &t)
+    let panel = shell("lightbox", MIN_WIDTH, &tokens)
         .test_support()
         .aria_label("Image lightbox")
         // `shell` sets the width; the panel is as wide as its picture, never
@@ -175,37 +188,37 @@ pub(super) fn render(
         .min_w(px(MIN_WIDTH))
         .max_w_full()
         .track_focus(&open.focus)
-        .on_key_down(cx.listener(|ws, event: &KeyDownEvent, window, cx| {
-            if event.keystroke.key == "escape" {
-                ws.close_lightbox(window, cx);
-                cx.stop_propagation();
-            }
-        }))
+        .on_key_down(
+            cx.listener(|session_view, event: &KeyDownEvent, window, cx| {
+                if event.keystroke.key == "escape" {
+                    session_view.close_lightbox(window, cx);
+                    cx.stop_propagation();
+                }
+            }),
+        )
         .child(title)
         .child(picture);
     Some(overlay(
         "lightbox",
-        Place::Centre,
+        PanelAnchor::Centre,
         panel,
-        &t,
+        &tokens,
         window,
-        cx.listener(|ws, _, window, cx| ws.close_lightbox(window, cx)),
+        cx.listener(|session_view, _, window, cx| session_view.close_lightbox(window, cx)),
     ))
 }
 
-/// The scale that fits a `w`×`h` bitmap in `room_w`×`room_h` points, never
+/// The scale that fits a `width`×`height` bitmap in `room_w`×`room_h` points, never
 /// above 1: a bitmap is drawn at its own size, not enlarged.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn fit(w: f32, h: f32, room_w: f32, room_h: f32) -> f32 {
-    (room_w / w).min(room_h / h).clamp(0., 1.)
+fn fit(width: f32, height: f32, room_w: f32, room_h: f32) -> f32 {
+    (room_w / width).min(room_h / height).clamp(0., 1.)
 }
 
 /// A line of words in the box, in `colour`.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn note(words: String, colour: Hsla, t: &theme::Tokens) -> AnyElement {
+fn note(words: String, colour: Hsla, tokens: &theme::Tokens) -> AnyElement {
     div()
         .py(px(6.))
-        .slot(theme::Slot::Ui, t)
+        .slot(theme::TextRole::Ui, tokens)
         .text_color(colour)
         .child(words)
         .into_any_element()

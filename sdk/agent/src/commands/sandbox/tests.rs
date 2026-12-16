@@ -32,8 +32,8 @@ fn nothing_is_said_while_no_check_is_recorded() {
 #[cfg(all(unix, not(lulu_no_sandbox)))]
 #[test]
 fn each_form_names_the_key_it_saves() {
-    assert_eq!(parse("", &Config::default()), Ask::Open);
-    assert_eq!(parse("  ", &Config::default()), Ask::Open);
+    assert_eq!(parse("", &Config::default()), SandboxAsk::Open);
+    assert_eq!(parse("  ", &Config::default()), SandboxAsk::Open);
     let cases = [
         ("off", keys::SANDBOX, false),
         ("ON", keys::SANDBOX, true),
@@ -45,7 +45,7 @@ fn each_form_names_the_key_it_saves() {
     ];
     for (arg, key, on) in cases {
         match parse(arg, &Config::default()) {
-            Ask::Set {
+            SandboxAsk::Set {
                 key: got, on: was, ..
             } => assert_eq!((got, was), (key, on), "{arg}"),
             other => panic!("{arg}: {other:?}"),
@@ -60,7 +60,7 @@ fn each_form_names_the_key_it_saves() {
     ] {
         assert_eq!(
             parse(bad, &Config::default()),
-            Ask::Error(USAGE.to_string()),
+            SandboxAsk::Error(USAGE.to_string()),
             "{bad}"
         );
     }
@@ -69,7 +69,7 @@ fn each_form_names_the_key_it_saves() {
 #[cfg(all(unix, not(lulu_no_sandbox)))]
 #[test]
 fn a_saved_switch_says_it_applies_to_every_session() {
-    let Ask::Set { said, .. } = parse("network off", &Config::default()) else {
+    let SandboxAsk::Set { said, .. } = parse("network off", &Config::default()) else {
         panic!("a set");
     };
     assert_eq!(
@@ -87,7 +87,7 @@ fn a_switch_saved_while_the_sandbox_is_off_says_it_applies_when_it_is_on() {
     let mut cfg = Config::default();
     apply(&mut cfg, keys::SANDBOX, false);
     let said = |arg: &str, cfg: &Config| match parse(arg, cfg) {
-        Ask::Set { said, .. } => said,
+        SandboxAsk::Set { said, .. } => said,
         other => panic!("{arg}: {other:?}"),
     };
     assert_eq!(
@@ -134,7 +134,7 @@ fn every_form_says_the_sandbox_is_unavailable_on_windows() {
     for arg in ["", "off", "network off", "nonsense"] {
         assert_eq!(
             parse(arg, &Config::default()),
-            Ask::Say(UNAVAILABLE.to_string()),
+            SandboxAsk::Say(UNAVAILABLE.to_string()),
             "{arg}"
         );
     }

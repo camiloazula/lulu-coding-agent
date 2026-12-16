@@ -7,7 +7,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use capabilities_core::jobs::{JobBoard, JobInfo, JobOrigin};
+use capabilities_core::jobs::{JobBoard, JobOrigin, JobReport};
 use capabilities_core::sandbox::Refusal;
 use capabilities_core::{CapabilityContext, ShellLine};
 
@@ -24,7 +24,7 @@ use crate::tools::worktrees;
 
 /// How a `bash` call is run: by the model, or for the user's own `!` shell.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Mode {
+pub(crate) enum BashCaller {
     /// The model's call. A command still running after the foreground budget
     /// carries on as the session's job; with `background` the budget is the
     /// short grace, so a fast command or a failure to start still comes back
@@ -42,24 +42,23 @@ fn shell_limit(timeout_secs: u32) -> Duration {
 }
 
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) async fn run_bash(
     inner: &Arc<Inner>,
     ctx: &CapabilityContext,
     command: String,
-    mode: Mode,
+    mode: BashCaller,
 ) -> ToolResponse<BashData> {
     let timing = inner.timing();
     let limits = match mode {
-        Mode::Model { background: true } => Limits {
+        BashCaller::Model { background: true } => Limits {
             job_after: Some((timing.grace, JobOrigin::Explicit)),
             hard: timing.hard,
         },
-        Mode::Model { background: false } => Limits {
+        BashCaller::Model { background: false } => Limits {
             job_after: Some((timing.soft, JobOrigin::SoftLimit)),
             hard: timing.hard,
         },
-        Mode::Shell { timeout_secs } => Limits {
+        BashCaller::Shell { timeout_secs } => Limits {
             job_after: None,
             hard: shell_limit(timeout_secs),
         },
@@ -68,7 +67,7 @@ pub(crate) async fn run_bash(
     // read the model cannot range or count. The model's call runs as the
     // `find` alone and says so: it lists the paths, and `read` takes the one
     // it needs. The user's own shell runs the line as written.
-    let (command, exec_cat_cut) = match matches!(mode, Mode::Model { .. })
+    let (command, exec_cat_cut) = match matches!(mode, BashCaller::Model { .. })
         .then(|| capabilities_core::shell_read::find_exec_cat(&command))
         .flatten()
     {
@@ -79,12 +78,12 @@ pub(crate) async fn run_bash(
     // not a second run. The user's own shell is never redirected. A command
     // asked to run in the background while a job runs is not started: there
     // is one job, and the model is told which.
-    if matches!(mode, Mode::Model { .. }) {
+    if matches!(mode, BashCaller::Model { .. }) {
         if let Some(job) = JobBoard::of(&ctx.session.state).running() {
             if bash_guard::is_the_jobs(&job.command, &command) {
                 return cut_note(jobs::status_again(ctx, &job), exec_cat_cut);
             }
-            if matches!(mode, Mode::Model { background: true }) {
+            if matches!(mode, BashCaller::Model { background: true }) {
                 return cut_note(background_refused(&job), exec_cat_cut);
             }
         }
@@ -102,16 +101,16 @@ pub(crate) async fn run_bash(
             partial,
             beside,
         }) => {
-            let own_shell = matches!(mode, Mode::Shell { .. });
+            let own_shell = matches!(mode, BashCaller::Shell { .. });
             return cut_note(
                 timed_out(&command, limit, &partial, beside.as_ref(), own_shell),
                 exec_cat_cut,
             );
         }
         Err(SandboxError::SandboxUnavailable(refusal)) => {
-            return sandbox_unavailable(&refusal, matches!(mode, Mode::Shell { .. }))
+            return sandbox_unavailable(&refusal, matches!(mode, BashCaller::Shell { .. }))
         }
-        Err(e) => return ToolResponse::error("shell error", e.to_string()),
+        Err(error) => return ToolResponse::error("shell error", error.to_string()),
     };
     let raw = if output.stderr.is_empty() {
         output.stdout.clone()
@@ -352,7 +351,11 @@ fn with_first_line(head: String, raw: &str) -> String {
 /// The result of a command that is still running when its foreground budget
 /// ends: it carries on as `job`, with what it has written so far. The notes
 /// say what to do next, once.
-pub(crate) fn running(job: &JobInfo, partial: &Partial, soft: Duration) -> ToolResponse<BashData> {
+pub(crate) fn running(
+    job: &JobReport,
+    partial: &Partial,
+    soft: Duration,
+) -> ToolResponse<BashData> {
     let mut data = partial_data(partial);
     data.job = Some(job.id);
     data.notes.push(format!(
@@ -372,7 +375,7 @@ pub(crate) fn running(job: &JobInfo, partial: &Partial, soft: Duration) -> ToolR
 /// The result of a `bash` call that asked for the background while a job
 /// runs: nothing was started, and the error names the job and the two tools
 /// that end it.
-fn background_refused(job: &JobInfo) -> ToolResponse<BashData> {
+fn background_refused(job: &JobReport) -> ToolResponse<BashData> {
     let shown: String = job.command.chars().take(TIMED_OUT_COMMAND_CHARS).collect();
     ToolResponse::error(
         format!("not started: job {} runs", job.id),
@@ -393,7 +396,7 @@ pub(crate) fn timed_out(
     command: &str,
     limit: Duration,
     partial: &Partial,
-    beside: Option<&JobInfo>,
+    beside: Option<&JobReport>,
     own_shell: bool,
 ) -> ToolResponse<BashData> {
     let secs = limit.as_secs().max(1);
@@ -428,7 +431,7 @@ pub(crate) fn timed_out(
 /// run (fail-safe, `docs/design/sandbox.md`). The model reads this, not the
 /// user, so it names what the model can still do and nothing it cannot: a
 /// weak model told about `/sandbox off` typed it as a shell line until the
-/// loop guard ended the turn (#761). Turning the sandbox off, or running an
+/// loop guard ended the turn. Turning the sandbox off, or running an
 /// installed lulu, is the user's: `refusal.fix` names those for the person
 /// (`/status`, the Security page, the session's opening notice), and
 /// `summary` and `error` are both model-visible, so neither carries it. The

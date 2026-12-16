@@ -1,8 +1,7 @@
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-use super::r11::{r11_layout, spill_workspace};
+use super::unread_spill::{spill_layout, spill_workspace};
 use super::*;
-use crate::feedback::extract_target;
-use crate::r11::{R11_MAX_SPANS, R11_MIN_SPAN_CHARS};
+use crate::ledger::extract_target;
+use crate::rules::unread_spill::{MAX_QUOTED_SPANS, MIN_QUOTED_SPAN_CHARS};
 use serde_json::json;
 
 #[test]
@@ -17,9 +16,9 @@ fn verbatim_spans_extracts_code_shapes_only() {
     assert_eq!(spans.len(), 2, "{spans:?}");
     assert!(spans[0].contains("block_body_is_long_enough"));
     assert_eq!(spans[1], long_inline);
-    // Caps at R11_MAX_SPANS.
-    let many = format!("`{}` ", "y".repeat(R11_MIN_SPAN_CHARS)).repeat(10);
-    assert_eq!(verbatim_spans(&many).len(), R11_MAX_SPANS);
+    // Caps at MAX_QUOTED_SPANS.
+    let many = format!("`{}` ", "y".repeat(MIN_QUOTED_SPAN_CHARS)).repeat(10);
+    assert_eq!(verbatim_spans(&many).len(), MAX_QUOTED_SPANS);
 }
 
 #[test]
@@ -46,11 +45,11 @@ fn read_excerpt_evidence_keeps_display_and_exact_source_lines() {
 
 #[tokio::test]
 async fn manifest_entry_keys_reads_parsed_entries() {
-    let (ws, _rel) = spill_workspace(&"x".repeat(500), 100, 50);
-    let keys = manifest_entry_keys(ws.path(), &r11_layout()).await;
+    let (workspace, _rel) = spill_workspace(&"x".repeat(500), 100, 50);
+    let keys = manifest_entry_keys(workspace.path(), &spill_layout()).await;
     assert!(keys.contains("record-r11"));
     let bare = tempfile::TempDir::new().unwrap();
-    assert!(manifest_entry_keys(bare.path(), &r11_layout())
+    assert!(manifest_entry_keys(bare.path(), &spill_layout())
         .await
         .is_empty());
 }
@@ -159,8 +158,8 @@ fn parse_bash_extracts_exit_and_diagnostic() {
 /// literal that would bypass it.
 fn ledger_of(obs: Vec<Observation>) -> Ledger {
     let mut ledger = Ledger::default();
-    for o in obs {
-        ledger.record(o);
+    for observation in obs {
+        ledger.record(observation);
     }
     ledger
 }
@@ -174,7 +173,7 @@ fn ledger_read_paths_dedupes_skips_errors_and_non_reads() {
         write_obs("b.rs", true),
         read_obs("c.rs", true),
     ]);
-    assert_eq!(ledger.unchanged_reads(), vec!["a.rs", "c.rs"]);
+    assert_eq!(ledger.reads.unchanged_reads(), vec!["a.rs", "c.rs"]);
     assert!(ledger.wrote_anything());
 }
 
@@ -200,10 +199,11 @@ fn a_read_file_changed_after_the_read_is_not_unchanged() {
         read_obs("b.rs", true),
         edit_obs("a.rs", true),
     ]);
-    assert_eq!(ledger.unchanged_reads(), vec!["b.rs"]);
-    // The R4 gate is not touched by it: a changed file still counts as read.
-    assert!(ledger.is_read("a.rs"));
-    assert!(ledger.wrote_path("a.rs"));
+    assert_eq!(ledger.reads.unchanged_reads(), vec!["b.rs"]);
+    // The read-before-edit gate is not touched by it: a changed file still
+    // counts as read.
+    assert!(ledger.reads.is_read("a.rs"));
+    assert!(ledger.writes.wrote_path("a.rs"));
 }
 
 #[test]
@@ -213,7 +213,7 @@ fn a_file_read_again_after_a_change_is_listed_again() {
         edit_obs("a.rs", true),
         read_obs("a.rs", true),
     ]);
-    assert_eq!(ledger.unchanged_reads(), vec!["a.rs"]);
+    assert_eq!(ledger.reads.unchanged_reads(), vec!["a.rs"]);
     // And a later change takes it out again.
     let changed_again = ledger_of(vec![
         read_obs("a.rs", true),
@@ -221,7 +221,7 @@ fn a_file_read_again_after_a_change_is_listed_again() {
         read_obs("a.rs", true),
         write_obs("a.rs", true),
     ]);
-    assert!(changed_again.unchanged_reads().is_empty());
+    assert!(changed_again.reads.unchanged_reads().is_empty());
 }
 
 #[test]
@@ -231,17 +231,18 @@ fn a_failed_change_leaves_the_read_unchanged() {
         edit_obs("a.rs", false),
         write_obs("a.rs", false),
     ]);
-    assert_eq!(ledger.unchanged_reads(), vec!["a.rs"]);
+    assert_eq!(ledger.reads.unchanged_reads(), vec!["a.rs"]);
 }
 
-/// A write that found the file as it would leave it is no write this turn:
-/// R5 still bounces "I changed X" after it, and the read of the file stands.
+/// A write that found the file as it would leave it is no write this turn: the
+/// fabricated-change rule still bounces "I changed X" after it, and the read of
+/// the file stands.
 #[test]
 fn an_unchanged_write_is_no_write_and_leaves_the_read_unchanged() {
     let ledger = ledger_of(vec![read_obs("a.rs", true), unchanged_write_obs("a.rs")]);
-    assert_eq!(ledger.unchanged_reads(), vec!["a.rs"]);
+    assert_eq!(ledger.reads.unchanged_reads(), vec!["a.rs"]);
     assert!(!ledger.wrote_anything());
-    assert!(!ledger.wrote_path(&ledger.normalize("a.rs")));
+    assert!(!ledger.writes.wrote_path(&ledger.normalize("a.rs")));
     // A real write after it is one.
     let ledger = ledger_of(vec![
         read_obs("a.rs", true),
@@ -249,22 +250,24 @@ fn an_unchanged_write_is_no_write_and_leaves_the_read_unchanged() {
         write_obs("a.rs", true),
     ]);
     assert!(ledger.wrote_anything());
-    assert!(ledger.unchanged_reads().is_empty());
+    assert!(ledger.reads.unchanged_reads().is_empty());
 }
 
 #[test]
 fn a_write_of_a_file_never_read_is_not_listed() {
     let ledger = ledger_of(vec![write_obs("new.rs", true), read_obs("a.rs", true)]);
-    assert_eq!(ledger.unchanged_reads(), vec!["a.rs"]);
+    assert_eq!(ledger.reads.unchanged_reads(), vec!["a.rs"]);
 }
 
 #[test]
 fn a_change_is_matched_to_the_read_by_the_path_it_names() {
-    let mut ledger = Ledger::default();
-    ledger.workspace = std::path::PathBuf::from("/w");
+    let mut ledger = Ledger {
+        workspace: std::path::PathBuf::from("/w"),
+        ..Ledger::default()
+    };
     ledger.record(read_obs("src/a.rs", true));
     ledger.record(edit_obs("./src/../src/a.rs", true));
-    assert!(ledger.unchanged_reads().is_empty());
+    assert!(ledger.reads.unchanged_reads().is_empty());
 }
 
 #[test]
@@ -274,19 +277,25 @@ fn last_verify_finds_recent_test_command() {
         bash_obs("cargo test", 1, "FAILED"),
         bash_obs("git status", 0, ""),
     ]);
-    let v = ledger.last_verify().unwrap();
-    assert_eq!(v.target.as_deref(), Some("cargo test"));
-    assert_eq!(v.exit, Some(1));
+    let verify = ledger.runs.last_verify().unwrap();
+    assert_eq!(verify.target.as_deref(), Some("cargo test"));
+    assert_eq!(verify.exit, Some(1));
     // a turn with no build/test command
     let empty = ledger_of(vec![bash_obs("ls -la", 0, "")]);
-    assert!(empty.last_verify().is_none());
+    assert!(empty.runs.last_verify().is_none());
     // a passing test must NOT be shadowed by a later incidental grep that
     // merely contains the word "test"
     let shadowed = ledger_of(vec![
         bash_obs("cargo test", 0, ""),
         bash_obs("grep -rn test src/", 1, "no matches"),
     ]);
-    assert_eq!(shadowed.last_verify().map(|o| o.exit), Some(Some(0)));
+    assert_eq!(
+        shadowed
+            .runs
+            .last_verify()
+            .map(|observation| observation.exit),
+        Some(Some(0))
+    );
 }
 
 #[test]

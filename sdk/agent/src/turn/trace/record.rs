@@ -19,13 +19,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::changes::{
-    Change, ContextAside, NudgeFacts, Rewrite, Setting, ShedFacts, ToolChange, Unplaced,
+    Change, ContextAside, NudgeFacts, RewrittenCall, SettingName, ShedFacts, ToolChange, Unplaced,
 };
-pub(super) use super::log::{
+pub(super) use super::record_parts::{
     AsideKind, AsideLog, CallLog, ChangeLog, LocalLog, NudgeLog, PartKind, PartLog, Placed,
     PromptLog, RequestLog, WaitLog,
 };
-use super::sent::Taken;
+use super::sent_ledger::TakenSent;
 use super::{NodeId, NodeStatus};
 use crate::turn::{Block, Transcript};
 use crate::{present, AgentEvent, ApprovalAnswer, RequestEnding};
@@ -72,10 +72,9 @@ impl<T: Copy> TraceLog<T> {
     /// reducer's clock to milliseconds from the turn's start, as a saved
     /// record keeps it, and back.
     #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(in crate::turn) fn timed<U: Copy>(&self, at: impl Fn(T) -> U) -> TraceLog<U> {
         let at = &at;
-        let opt = |time: Option<T>| time.map(at);
+        let map_time = |time: Option<T>| time.map(at);
         TraceLog {
             you: self.you,
             end: self.end,
@@ -84,97 +83,97 @@ impl<T: Copy> TraceLog<T> {
             requests: self
                 .requests
                 .iter()
-                .map(|r| RequestLog {
-                    id: r.id,
-                    fold: r.fold,
-                    n: r.n,
-                    model: r.model.clone(),
-                    began: at(r.began),
-                    ended: opt(r.ended),
-                    ending: r.ending,
-                    usage: r.usage.clone(),
-                    cache_reported: r.cache_reported,
-                    usage_reported: r.usage_reported,
-                    first_token_ms: r.first_token_ms,
-                    stop: r.stop.clone(),
-                    broke: r.broke.clone(),
-                    head: r.head.clone(),
-                    drafted: opt(r.drafted),
-                    sent: r.sent.clone(),
+                .map(|request| RequestLog {
+                    id: request.id,
+                    fold: request.fold,
+                    n: request.n,
+                    model: request.model.clone(),
+                    began: at(request.began),
+                    ended: map_time(request.ended),
+                    ending: request.ending,
+                    usage: request.usage.clone(),
+                    cache_reported: request.cache_reported,
+                    usage_reported: request.usage_reported,
+                    first_token_ms: request.first_token_ms,
+                    stop: request.stop.clone(),
+                    broke: request.broke.clone(),
+                    head: request.head.clone(),
+                    drafted: map_time(request.drafted),
+                    sent: request.sent.clone(),
                 })
                 .collect(),
             calls: self
                 .calls
                 .iter()
-                .map(|c| CallLog {
-                    id: c.id,
-                    call_id: c.call_id.clone(),
-                    nth: c.nth,
-                    request: c.request,
-                    name: c.name.clone(),
-                    label: c.label.clone(),
-                    began: at(c.began),
-                    ended: opt(c.ended),
-                    status: c.status,
-                    size: c.size.clone(),
-                    rewrite: c.rewrite.clone(),
-                    held: c.held,
+                .map(|call| CallLog {
+                    id: call.id,
+                    call_id: call.call_id.clone(),
+                    nth: call.nth,
+                    request: call.request,
+                    name: call.name.clone(),
+                    label: call.label.clone(),
+                    began: at(call.began),
+                    ended: map_time(call.ended),
+                    status: call.status,
+                    size: call.size.clone(),
+                    rewrite: call.rewrite.clone(),
+                    held: call.held,
                 })
                 .collect(),
             waits: self
                 .waits
                 .iter()
-                .map(|w| WaitLog {
-                    id: w.id,
-                    call: w.call,
-                    began: at(w.began),
-                    ended: opt(w.ended),
-                    allowed: w.allowed,
-                    for_session: w.for_session,
-                    rule: w.rule.clone(),
-                    findings: w.findings.clone(),
+                .map(|wait| WaitLog {
+                    id: wait.id,
+                    call: wait.call,
+                    began: at(wait.began),
+                    ended: map_time(wait.ended),
+                    allowed: wait.allowed,
+                    for_session: wait.for_session,
+                    rule: wait.rule.clone(),
+                    findings: wait.findings.clone(),
                 })
                 .collect(),
             parts: self
                 .parts
                 .iter()
-                .map(|p| PartLog {
-                    id: p.id,
-                    kind: p.kind.clone(),
-                    request: p.request,
-                    began: at(p.began),
-                    ended: opt(p.ended),
-                    head: p.head.clone(),
-                    shown: p.shown,
-                    continues: p.continues,
+                .map(|part| PartLog {
+                    id: part.id,
+                    kind: part.kind.clone(),
+                    request: part.request,
+                    began: at(part.began),
+                    ended: map_time(part.ended),
+                    head: part.head.clone(),
+                    shown: part.shown,
+                    continues: part.continues,
                 })
                 .collect(),
             asides: self
                 .asides
                 .iter()
-                .map(|a| AsideLog {
-                    id: a.id,
-                    kind: a.kind,
-                    label: a.label.clone(),
-                    request: a.request,
-                    began: at(a.began),
-                    ended: opt(a.ended),
-                    compacting: a.compacting,
-                    context: a.context.clone(),
-                    on: a.on,
-                    placed: a.placed,
+                .map(|aside| AsideLog {
+                    id: aside.id,
+                    kind: aside.kind,
+                    label: aside.label.clone(),
+                    request: aside.request,
+                    began: at(aside.began),
+                    ended: map_time(aside.ended),
+                    compacting: aside.compacting,
+                    context: aside.context.clone(),
+                    on: aside.on,
+                    placed: aside.placed,
                 })
                 .collect(),
             prompts: self
                 .prompts
                 .iter()
-                .map(|p| PromptLog {
-                    id: p.id,
-                    request: p.request,
-                    began: at(p.began),
-                    facts: p.facts.clone(),
-                    refs: p.refs.clone(),
-                    before: p.before.clone(),
+                .map(|prompt| PromptLog {
+                    id: prompt.id,
+                    request: prompt.request,
+                    began: at(prompt.began),
+                    facts: prompt.facts.clone(),
+                    refs: prompt.refs.clone(),
+                    before: prompt.before.clone(),
                 })
                 .collect(),
             nudges: self
@@ -190,26 +189,26 @@ impl<T: Copy> TraceLog<T> {
             changes: self
                 .changes
                 .iter()
-                .map(|c| ChangeLog {
-                    id: c.id,
-                    change: c.change.clone(),
-                    at: at(c.at),
-                    placed: c.placed,
+                .map(|change| ChangeLog {
+                    id: change.id,
+                    change: change.change.clone(),
+                    at: at(change.at),
+                    placed: change.placed,
                 })
                 .collect(),
             local: self
                 .local
                 .iter()
-                .map(|l| LocalLog {
-                    id: l.id,
-                    call_id: l.call_id.clone(),
-                    name: l.name.clone(),
-                    label: l.label.clone(),
-                    status: l.status,
-                    size: l.size.clone(),
-                    elapsed_ms: l.elapsed_ms,
-                    at: at(l.at),
-                    placed: l.placed,
+                .map(|local_step| LocalLog {
+                    id: local_step.id,
+                    call_id: local_step.call_id.clone(),
+                    name: local_step.name.clone(),
+                    label: local_step.label.clone(),
+                    status: local_step.status,
+                    size: local_step.size.clone(),
+                    elapsed_ms: local_step.elapsed_ms,
+                    at: at(local_step.at),
+                    placed: local_step.placed,
                 })
                 .collect(),
             shed: self
@@ -224,20 +223,19 @@ impl<T: Copy> TraceLog<T> {
 
     /// Every node id the record gives out: its own, not those it refers to
     /// in other turns.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(in crate::turn) fn own_ids(&self) -> Vec<NodeId> {
         let mut ids = vec![self.you, self.end, self.loose_fold, self.gap];
-        for r in &self.requests {
-            ids.extend([r.id, r.fold]);
+        for request in &self.requests {
+            ids.extend([request.id, request.fold]);
         }
-        ids.extend(self.calls.iter().map(|c| c.id));
-        ids.extend(self.waits.iter().map(|w| w.id));
-        ids.extend(self.parts.iter().map(|p| p.id));
-        ids.extend(self.asides.iter().map(|a| a.id));
-        ids.extend(self.prompts.iter().map(|p| p.id));
+        ids.extend(self.calls.iter().map(|call| call.id));
+        ids.extend(self.waits.iter().map(|wait| wait.id));
+        ids.extend(self.parts.iter().map(|part| part.id));
+        ids.extend(self.asides.iter().map(|aside| aside.id));
+        ids.extend(self.prompts.iter().map(|prompt| prompt.id));
         ids.extend(self.nudges.iter().map(|n| n.id));
-        ids.extend(self.changes.iter().map(|c| c.id));
-        ids.extend(self.local.iter().map(|l| l.id));
+        ids.extend(self.changes.iter().map(|change| change.id));
+        ids.extend(self.local.iter().map(|local_step| local_step.id));
         ids.extend(self.shed.as_ref().map(|(id, ..)| *id));
         ids
     }
@@ -247,7 +245,6 @@ impl<T: Copy> TraceLog<T> {
     /// request a piece was first sent with, in turn `turn`): what a record
     /// saved and read back does to its ids. The turns that origins name
     /// are read through `turn`.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(in crate::turn) fn renumber(
         &mut self,
         own: &impl Fn(NodeId) -> NodeId,
@@ -262,35 +259,35 @@ impl<T: Copy> TraceLog<T> {
         ] {
             *id = own(*id);
         }
-        for r in &mut self.requests {
-            r.id = own(r.id);
-            r.fold = own(r.fold);
-            if let Some(refs) = &mut r.sent {
+        for request in &mut self.requests {
+            request.id = own(request.id);
+            request.fold = own(request.fold);
+            if let Some(refs) = &mut request.sent {
                 refs.renumber(sent, turn);
             }
         }
-        for c in &mut self.calls {
-            c.id = own(c.id);
+        for call in &mut self.calls {
+            call.id = own(call.id);
         }
-        for w in &mut self.waits {
-            w.id = own(w.id);
-            w.call = own(w.call);
+        for wait in &mut self.waits {
+            wait.id = own(wait.id);
+            wait.call = own(wait.call);
         }
-        for p in &mut self.parts {
-            p.id = own(p.id);
+        for part in &mut self.parts {
+            part.id = own(part.id);
         }
-        for a in &mut self.asides {
-            a.id = own(a.id);
-            a.on = a.on.map(own);
+        for aside in &mut self.asides {
+            aside.id = own(aside.id);
+            aside.on = aside.on.map(own);
         }
-        for p in &mut self.prompts {
-            p.id = own(p.id);
-            p.request = own(p.request);
-            p.refs.renumber(sent, turn);
-            if let Some(before) = &mut p.before {
+        for prompt in &mut self.prompts {
+            prompt.id = own(prompt.id);
+            prompt.request = own(prompt.request);
+            prompt.refs.renumber(sent, turn);
+            if let Some(before) = &mut prompt.before {
                 before.renumber(sent, turn);
             }
-            p.facts.since = p.facts.since.and_then(|(at, n)| match at {
+            prompt.facts.since = prompt.facts.since.and_then(|(at, n)| match at {
                 Some(at) => turn(Some(at)).map(|at| (Some(at), n)),
                 None => Some((None, n)),
             });
@@ -298,11 +295,11 @@ impl<T: Copy> TraceLog<T> {
         for n in &mut self.nudges {
             n.id = own(n.id);
         }
-        for c in &mut self.changes {
-            c.id = own(c.id);
+        for change in &mut self.changes {
+            change.id = own(change.id);
         }
-        for l in &mut self.local {
-            l.id = own(l.id);
+        for local_step in &mut self.local {
+            local_step.id = own(local_step.id);
         }
         if let Some((id, ..)) = &mut self.shed {
             *id = own(*id);
@@ -339,13 +336,12 @@ impl TraceLog {
 
     /// The turn's tokens, in and out: what `Done` said, else the sum of its
     /// requests' so far.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn tokens(&self) -> (u32, u32) {
         self.totals.unwrap_or_else(|| {
-            self.requests.iter().fold((0, 0), |(i, o), request| {
+            self.requests.iter().fold((0, 0), |(i, output), request| {
                 (
                     i + request.usage.input_tokens,
-                    o + request.usage.output_tokens,
+                    output + request.usage.output_tokens,
                 )
             })
         })
@@ -547,7 +543,7 @@ fn changes_of(
             value,
             was,
         } if ours(session_id) => vec![Change::Setting {
-            setting: Setting::named(name),
+            setting: SettingName::named(name),
             was: was.clone(),
             is: value.clone(),
         }],
@@ -560,7 +556,7 @@ fn changes_of(
             provider: kept_for,
         } if ours(session_id) && (kept_for.is_none() || kept_for.as_ref() == provider) => {
             vec![Change::Kept {
-                setting: Setting::named(name),
+                setting: SettingName::named(name),
                 value: value.clone(),
             }]
         }
@@ -670,7 +666,7 @@ impl Transcript {
         }
         // What a request was sent is kept whether or not a turn is open, so
         // a later request that refers to it finds it.
-        let mut taken: Option<Taken> = match event {
+        let mut taken: Option<TakenSent> = match event {
             AgentEvent::RequestStart { n, sent, .. } => Some(self.take_sent(*n, sent)),
             _ => None,
         };
@@ -1171,7 +1167,7 @@ impl Transcript {
 
     /// The person answered the question on `call_id` with `answer`: the
     /// turn stops waiting on them now, and the call's own time starts.
-    /// [`crate::question::Prompt::settle`] says it for every frontend that
+    /// [`crate::input::question::Prompt::settle`] says it for every frontend that
     /// answers through it.
     pub fn answered(&mut self, call_id: &str, answer: ApprovalAnswer) {
         let now = self.now();
@@ -1184,7 +1180,7 @@ impl Transcript {
     /// denied now ([`Self::deny`]), because the stop that follows usually
     /// ends the turn before the call's own end arrives. What every reducer
     /// that hears an answer does: a frontend's
-    /// ([`crate::question::Prompt::settle`]) and the session layer's record.
+    /// ([`crate::input::question::Prompt::settle`]) and the session layer's record.
     pub fn answer_question(
         &mut self,
         call_id: &str,
@@ -1275,8 +1271,8 @@ impl Transcript {
             .filter(|call| call.ended.is_none())
         {
             match &mut call.rewrite {
-                Some(rewrite) => rewrite.ran = Rewrite::shown(ran),
-                None => call.rewrite = Some(Rewrite::of(label.clone(), args, ran)),
+                Some(rewrite) => rewrite.ran = RewrittenCall::shown(ran),
+                None => call.rewrite = Some(RewrittenCall::of(label.clone(), args, ran)),
             }
         }
     }

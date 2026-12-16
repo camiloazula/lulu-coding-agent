@@ -1,23 +1,21 @@
 //! The two themes (`docs/design/app.md` §4): every element has the same role
 //! in dark and light, and `ui.theme: auto` follows the system.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use std::collections::HashMap;
 
 use agent::config::{ThemeChoice, ThemePreset};
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{HeadlessAppContext, WindowAppearance};
-use lulu_app::theme::{self, Colour, Font, Look, Role, TextSize, Tokens};
+use lulu_app::theme::{self, AppearanceLook, Colour, Font, Role, TextSize, Tokens};
 
 /// The elements whose fill is a token, and the token (`app.md` §4's table
 /// names each role): the same table is read for both themes, so an element
 /// that took one token in dark and another in light fails.
-fn roles(t: &Tokens) -> [(&'static str, Colour); 4] {
+fn roles(tokens: &Tokens) -> [(&'static str, Colour); 4] {
     [
-        ("sidebar", t.sunk),
-        ("transcript", t.bg),
-        ("composer", t.surface),
-        ("send", t.accent),
+        ("sidebar", tokens.sunk),
+        ("transcript", tokens.bg),
+        ("composer", tokens.surface),
+        ("send", tokens.accent),
     ]
 }
 
@@ -27,8 +25,8 @@ fn dominant(image: &image::RgbaImage, region: (u32, u32, u32, u32)) -> [u8; 3] {
     let mut counts: HashMap<[u8; 3], usize> = HashMap::new();
     for y in (top..bottom.min(image.height())).step_by(3) {
         for x in (left..right.min(image.width())).step_by(3) {
-            let p = image.get_pixel(x, y).0;
-            *counts.entry([p[0], p[1], p[2]]).or_default() += 1;
+            let pixel = image.get_pixel(x, y).0;
+            *counts.entry([pixel[0], pixel[1], pixel[2]]).or_default() += 1;
         }
     }
     counts
@@ -40,12 +38,14 @@ fn dominant(image: &image::RgbaImage, region: (u32, u32, u32, u32)) -> [u8; 3] {
 
 pub(crate) fn bytes(colour: Colour) -> [u8; 3] {
     let rgba = colour.to_rgb();
-    let byte = |v: f32| (v * 255.0).round() as u8;
+    let byte = |value: f32| (value * 255.0).round() as u8;
     [byte(rgba.r), byte(rgba.g), byte(rgba.b)]
 }
 
-fn near(a: [u8; 3], b: [u8; 3]) -> bool {
-    a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= 3)
+fn near(left: [u8; 3], right: [u8; 3]) -> bool {
+    left.iter()
+        .zip(right)
+        .all(|(left, right)| left.abs_diff(right) <= 3)
 }
 
 /// Each element of the window is drawn in its token's colour in the dark
@@ -56,7 +56,7 @@ pub(crate) fn roles_agree_in_both_themes(context: impl Fn() -> HeadlessAppContex
         for dark in [true, false] {
             let mut cx = context();
             cx.update(|cx| {
-                theme::apply(Look::of(preset), None, cx);
+                theme::apply(AppearanceLook::of(preset), None, cx);
                 if !dark {
                     theme::set_dark(false, None, cx);
                 }
@@ -131,12 +131,16 @@ pub(crate) fn auto_follows_the_system(mut cx: HeadlessAppContext) {
 /// show, and the mode switch, which keeps the look.
 pub(crate) fn a_look_reaches_the_window(mut cx: HeadlessAppContext) {
     cx.update(|cx| {
-        assert_eq!(*theme::look(cx), Look::default(), "install starts there");
+        assert_eq!(
+            *theme::look(cx),
+            AppearanceLook::default(),
+            "install starts there"
+        );
         assert_eq!(theme::sans(cx), "Inter");
         assert_eq!(*theme::tokens(cx), Tokens::dark());
 
         for preset in ThemePreset::ALL {
-            theme::apply(Look::of(preset).with_font(Font::System), None, cx);
+            theme::apply(AppearanceLook::of(preset).with_font(Font::System), None, cx);
             assert_eq!(theme::sans(cx), ".SystemUIFont", "{preset:?}");
             assert_eq!(theme::mono(cx), "Geist Mono", "code keeps its face");
             assert_eq!(*theme::tokens(cx), theme::presets::tokens(preset, true));
@@ -144,7 +148,7 @@ pub(crate) fn a_look_reaches_the_window(mut cx: HeadlessAppContext) {
             theme::set_dark(false, None, cx);
             assert_eq!(*theme::tokens(cx), theme::presets::tokens(preset, false));
             assert_eq!(theme::sans(cx), ".SystemUIFont");
-            theme::apply(Look::of(preset), None, cx);
+            theme::apply(AppearanceLook::of(preset), None, cx);
             assert_eq!(theme::sans(cx), "Inter");
             assert_eq!(*theme::tokens(cx), theme::presets::tokens(preset, false));
             theme::set_dark(true, None, cx);
@@ -165,7 +169,7 @@ pub(crate) fn a_size_reaches_the_window(mut cx: HeadlessAppContext) {
         assert_eq!(theme::rem(cx), 13., "today's rem");
         for px in TextSize::RANGE {
             let size = TextSize::new(px).expect("in range");
-            theme::apply(Look::default().with_size(size), None, cx);
+            theme::apply(AppearanceLook::default().with_size(size), None, cx);
             assert_eq!(theme::tokens(cx).size, size, "{px}");
             assert_eq!(theme::look(cx).size(), size, "{px}");
             assert_eq!(theme::rem(cx), size.rem(), "the rem at {px}");
@@ -178,7 +182,7 @@ pub(crate) fn a_size_reaches_the_window(mut cx: HeadlessAppContext) {
         let look = theme::look(cx).clone().with_preset(ThemePreset::Flexoki);
         theme::apply(look, None, cx);
         assert_eq!(theme::tokens(cx).size, TextSize::MAX, "a preset keeps it");
-        theme::apply(Look::default(), None, cx);
+        theme::apply(AppearanceLook::default(), None, cx);
         assert_eq!(theme::rem(cx), 13., "and the default puts it back");
     });
 }
@@ -205,8 +209,8 @@ fn ink(image: &image::RgbaImage, region: (u32, u32, u32, u32)) -> [u8; 3] {
     let mut counts: HashMap<[u8; 3], usize> = HashMap::new();
     for y in top..bottom.min(image.height()) {
         for x in left..right.min(image.width()) {
-            let p = image.get_pixel(x, y).0;
-            *counts.entry([p[0], p[1], p[2]]).or_default() += 1;
+            let pixel = image.get_pixel(x, y).0;
+            *counts.entry([pixel[0], pixel[1], pixel[2]]).or_default() += 1;
         }
     }
     let ground = counts
@@ -220,7 +224,7 @@ fn ink(image: &image::RgbaImage, region: (u32, u32, u32, u32)) -> [u8; 3] {
             colour
                 .iter()
                 .zip(ground)
-                .map(|(a, b)| u32::from(a.abs_diff(b)))
+                .map(|(got, want)| u32::from(got.abs_diff(want)))
                 .sum::<u32>()
                 > 60
         })
@@ -252,23 +256,26 @@ pub(crate) fn drawn_in_roles(
             })
             .unwrap();
         let (x, y) = (bounds.origin.x.as_f32(), bounds.origin.y.as_f32());
-        let (w, h) = (bounds.size.width.as_f32(), bounds.size.height.as_f32());
-        let (w, h) = match part {
-            Part::Whole => (w, h),
-            Part::Left(strip) => (strip.min(w), h),
-            Part::Top(strip) => (w, strip.min(h)),
-            Part::Corner(wide, high) => (wide.min(w), high.min(h)),
+        let (width, height) = (bounds.size.width.as_f32(), bounds.size.height.as_f32());
+        let (width, height) = match part {
+            Part::Whole => (width, height),
+            Part::Left(strip) => (strip.min(width), height),
+            Part::Top(strip) => (width, strip.min(height)),
+            Part::Corner(wide, high) => (wide.min(width), high.min(height)),
         };
         let region = (
             (x * scale) as u32,
             (y * scale) as u32,
-            ((x + w) * scale) as u32,
-            ((y + h) * scale) as u32,
+            ((x + width) * scale) as u32,
+            ((y + height) * scale) as u32,
         );
         let drawn = ink(&image, region);
         let wanted = bytes(tokens.of(*role));
         assert!(
-            drawn.iter().zip(wanted).all(|(a, b)| a.abs_diff(b) <= 6),
+            drawn
+                .iter()
+                .zip(wanted)
+                .all(|(left, right)| left.abs_diff(right) <= 6),
             "{id:?} in {}: drawn {drawn:?}, {role:?} is {wanted:?}",
             if tokens.dark { "dark" } else { "light" }
         );
@@ -278,10 +285,6 @@ pub(crate) fn drawn_in_roles(
 /// How many pixels of the element `id` are drawn in the colour of `role`, give
 /// or take a few steps a channel: what tells a few letters in `glint` from the
 /// text around them, which `ink` (the most common colour) cannot.
-#[expect(
-    clippy::many_single_char_names,
-    reason = "x, y, w, h and px: a rectangle's corners and a pixel"
-)]
 pub(crate) fn shows_role(
     cx: &mut HeadlessAppContext,
     handle: gpui_kit::WindowHandle<gpui_kit::component::Root>,
@@ -301,13 +304,17 @@ pub(crate) fn shows_role(
         .update_window(handle.into(), |_, window, _| window.find(id).bounds())
         .unwrap();
     let (x, y) = (bounds.origin.x.as_f32(), bounds.origin.y.as_f32());
-    let (w, h) = (bounds.size.width.as_f32(), bounds.size.height.as_f32());
+    let (width, height) = (bounds.size.width.as_f32(), bounds.size.height.as_f32());
     let wanted = bytes(tokens.of(role));
     let mut found = 0;
-    for py in (y * scale) as u32..((y + h) * scale) as u32 {
-        for px in (x * scale) as u32..((x + w) * scale) as u32 {
-            let p = image.get_pixel(px, py).0;
-            if wanted.iter().zip(p).all(|(a, b)| a.abs_diff(b) <= 10) {
+    for py in (y * scale) as u32..((y + height) * scale) as u32 {
+        for px in (x * scale) as u32..((x + width) * scale) as u32 {
+            let pixel = image.get_pixel(px, py).0;
+            if wanted
+                .iter()
+                .zip(pixel)
+                .all(|(left, right)| left.abs_diff(right) <= 10)
+            {
                 found += 1;
             }
         }
@@ -317,10 +324,6 @@ pub(crate) fn shows_role(
 
 /// Whether the element `id` draws nothing but its ground: every pixel of it is
 /// the colour of its first, give or take a step a channel.
-#[expect(
-    clippy::many_single_char_names,
-    reason = "x, y, w, h and px: a rectangle's corners and a pixel"
-)]
 pub(crate) fn is_blank(
     cx: &mut HeadlessAppContext,
     handle: gpui_kit::WindowHandle<gpui_kit::component::Root>,
@@ -338,13 +341,16 @@ pub(crate) fn is_blank(
         .update_window(handle.into(), |_, window, _| window.find(id).bounds())
         .unwrap();
     let (x, y) = (bounds.origin.x.as_f32(), bounds.origin.y.as_f32());
-    let (w, h) = (bounds.size.width.as_f32(), bounds.size.height.as_f32());
+    let (width, height) = (bounds.size.width.as_f32(), bounds.size.height.as_f32());
     let (left, top) = ((x * scale) as u32, (y * scale) as u32);
     let ground = image.get_pixel(left, top).0;
-    (top..((y + h) * scale) as u32).all(|py| {
-        (left..((x + w) * scale) as u32).all(|px| {
-            let p = image.get_pixel(px, py).0;
-            ground.iter().zip(p).all(|(a, b)| a.abs_diff(b) <= 2)
+    (top..((y + height) * scale) as u32).all(|py| {
+        (left..((x + width) * scale) as u32).all(|px| {
+            let pixel = image.get_pixel(px, py).0;
+            ground
+                .iter()
+                .zip(pixel)
+                .all(|(got, want)| got.abs_diff(want) <= 2)
         })
     })
 }
@@ -360,11 +366,16 @@ impl gpui_kit::Render for Probe {
     ) -> impl gpui_kit::IntoElement {
         use gpui_kit::TestSupportExt as _;
         use gpui_kit::{div, px, InteractiveElement as _, ParentElement as _, Styled as _};
-        let t = *theme::tokens(cx);
+        let tokens = *theme::tokens(cx);
         let glyphs = lulu_app::icons::Glyph::ALL
             .iter()
             .enumerate()
-            .map(|(at, glyph)| div().id(("glyph", at)).test_support().child(glyph.icon(&t)));
+            .map(|(at, glyph)| {
+                div()
+                    .id(("glyph", at))
+                    .test_support()
+                    .child(glyph.icon(&tokens))
+            });
         let chromes = lulu_app::icons::Chrome::ALL
             .iter()
             .enumerate()
@@ -372,21 +383,26 @@ impl gpui_kit::Render for Probe {
                 div()
                     .id(("chrome", at))
                     .test_support()
-                    .child(chrome.painted(t.text))
+                    .child(chrome.painted(tokens.text))
             });
-        let pages = lulu_app::icons::Page::ALL
+        let pages = lulu_app::icons::PageIcon::ALL
             .iter()
             .enumerate()
             .map(|(at, page)| {
                 div()
                     .id(("page", at))
                     .test_support()
-                    .child(page.painted(t.muted))
+                    .child(page.painted(tokens.muted))
             });
-        let kinds = lulu_app::icons::Kind::ALL
+        let kinds = lulu_app::icons::TraceNodeKind::ALL
             .iter()
             .enumerate()
-            .map(|(at, kind)| div().id(("kind", at)).test_support().child(kind.icon(&t)));
+            .map(|(at, kind)| {
+                div()
+                    .id(("kind", at))
+                    .test_support()
+                    .child(kind.icon(&tokens))
+            });
         gpui_kit::component::h_flex()
             .gap(px(8.))
             .p(px(12.))
@@ -416,16 +432,16 @@ pub(crate) fn icons_are_14_px(mut cx: HeadlessAppContext) {
         for (name, count) in [
             ("glyph", lulu_app::icons::Glyph::ALL.len()),
             ("chrome", lulu_app::icons::Chrome::ALL.len()),
-            ("page", lulu_app::icons::Page::ALL.len()),
-            ("kind", lulu_app::icons::Kind::ALL.len()),
+            ("page", lulu_app::icons::PageIcon::ALL.len()),
+            ("kind", lulu_app::icons::TraceNodeKind::ALL.len()),
         ] {
             for at in 0..count {
                 let bounds = window.find((name, at)).bounds();
-                let (w, h) = (bounds.size.width.as_f32(), bounds.size.height.as_f32());
+                let (width, height) = (bounds.size.width.as_f32(), bounds.size.height.as_f32());
                 assert!(
-                    (w - lulu_app::icons::SIZE).abs() < 0.5
-                        && (h - lulu_app::icons::SIZE).abs() < 0.5,
-                    "{name} {at} is {w} × {h}, not 14 × 14"
+                    (width - lulu_app::icons::SIZE).abs() < 0.5
+                        && (height - lulu_app::icons::SIZE).abs() < 0.5,
+                    "{name} {at} is {width} × {height}, not 14 × 14"
                 );
             }
         }

@@ -351,13 +351,12 @@ pub struct ToolAlias {
 /// ASCII letters, digits, `_`, `-` and `.`, so it can only ever name a thing,
 /// never a path, a pattern or a template.
 #[must_use]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn is_plain_name(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= MAX_ALIAS_NAME
         && name
             .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-' | '.'))
 }
 
 impl ToolAlias {

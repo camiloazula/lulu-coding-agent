@@ -80,7 +80,7 @@ pub(crate) fn fixture(name: &str) -> Fixture {
     let capability = Arc::new(capability_memory::MemoryCapability::with_file_backend(
         store.path().join("sessions"),
     ));
-    let memory = capability.handle();
+    let memory = capability.session_memory();
     let saver = Arc::new(Saver::new(
         agent::Config::default(),
         agent::Config::default(),
@@ -88,7 +88,7 @@ pub(crate) fn fixture(name: &str) -> Fixture {
     ));
     let fleet = lulu_app::fleet::Fleet::new(
         capability,
-        capability_mcp::register(),
+        capability_mcp::McpCapability::shared(),
         Arc::clone(&saver),
         agent::StorageDirs::at(store.path()),
         &repo,
@@ -166,7 +166,7 @@ fn notices(cx: &mut HeadlessAppContext, rig: &Rig, at: usize) -> Vec<String> {
             .read(cx)
             .sessions()
             .session(at)
-            .map(|ws| ws.read(cx).notices.clone())
+            .map(|session_view| session_view.read(cx).notices.clone())
             .unwrap_or_default()
     })
 }

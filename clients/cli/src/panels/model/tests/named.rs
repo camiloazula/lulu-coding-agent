@@ -55,16 +55,16 @@ fn a_named_provider_is_a_group_and_its_rows_follow_its_protocol() {
         "a model row's id carries the provider's name"
     );
 
-    let labels = |name: &ProviderName| -> Vec<String> {
-        form::engine_rows(cfg.protocol_of(name), cfg.provider_engine(name))
+    let labels = |provider: &ProviderName| -> Vec<String> {
+        form::engine_rows(cfg.protocol_of(provider), cfg.provider_engine(provider))
             .into_iter()
             .map(|row| row.label)
             .collect()
     };
     assert_eq!(labels(&ollama), labels(&ProviderName::openai()));
     assert_eq!(labels(&claude), labels(&ProviderName::anthropic()));
-    let row_ids = |name: &ProviderName| -> Vec<String> {
-        form::rows_for(name, &cfg)
+    let row_ids = |provider: &ProviderName| -> Vec<String> {
+        form::rows_for(provider, &cfg)
             .into_iter()
             .map(|row| row.id)
             .collect()
@@ -311,7 +311,7 @@ async fn named_providers_are_groups_and_choosing_one_swaps_the_model() {
         Arc::clone(&state),
         &ProviderName::new("Local Ollama").unwrap(),
         &cfg,
-        Frontend::Tui,
+        ActionWords::Tui,
     );
     assert!(fetch.is_some(), "a keyless local provider is asked");
     if let Some(fetch) = fetch {
@@ -350,7 +350,7 @@ fn a_provider_deleted_from_its_form_on_this_tab_closes_the_form() {
         &mut global,
         &writer,
     );
-    assert!(matches!(sheet.sub, Some(Sub::Provider(..))));
+    assert!(matches!(sheet.sub, Some(ModelSubScreen::Provider(..))));
 
     sheet.sheet_mut().set_focus("delete");
     press(&mut sheet, KeyCode::Enter, &mut cfg, &mut global, &writer);
@@ -368,7 +368,7 @@ fn a_provider_deleted_from_its_form_on_this_tab_closes_the_form() {
         other => panic!("a key write, got {other:?}"),
     };
     assert!(cfg.providers.contains_key(&anthropic));
-    assert!(matches!(sheet.sub, Some(Sub::Provider(..))));
+    assert!(matches!(sheet.sub, Some(ModelSubScreen::Provider(..))));
 
     let store = Arc::clone(writer.credentials());
     let (settled, _) = job.run_to_end(store.as_ref(), &mut cfg, &mut global, &writer);

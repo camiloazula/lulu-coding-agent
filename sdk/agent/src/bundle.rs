@@ -1,7 +1,11 @@
+//! The agent bundle a frontend holds, and what building it takes: the builder,
+//! the system prompt, what is known of the model and its effort, provider and
+//! MCP server keys, tool-output offloading and per-session capability state.
+
 use crate::{
-    runtime::{CapabilitySet, Runner},
-    session_states::SessionStates,
-    status_report::StatusReport,
+    bundle::session_states::SessionStates,
+    commands::status_report::StatusReport,
+    run::{CapabilitySet, Runner},
 };
 use capabilities_core::plugin_wire::SessionSource;
 use capabilities_core::{
@@ -15,12 +19,22 @@ use model::Tool;
 use model::{Model, ModelRef};
 use std::sync::Arc;
 
+pub mod agent_builder;
+pub mod boot_keys;
 mod build;
+pub mod effort;
 mod errors;
+pub mod model_facts;
+pub mod server_keys;
+pub mod session_states;
+pub mod system_prompt;
+pub mod tool_offload;
 
+#[expect(deprecated, reason = "the old names stay exported for one release")]
+pub use build::{build_agent, BuildAgentError, BuildAgentOptions};
 pub use build::{
-    build_agent, detect_model_engine, preload_model_metadata, read_model_engine_limits,
-    BuildAgentError, BuildAgentOptions, ExistingCapabilities,
+    build_bundle, detect_model_engine, preload_model_metadata, read_model_engine_limits,
+    BundleBuildError, BundleOptions, ExistingCapabilities,
 };
 pub use errors::{RevertError, ShellError};
 
@@ -79,7 +93,7 @@ impl AgentBundle {
     }
 
     /// The capability dispatcher, shared with the agent. Handed to a rebuild
-    /// ([`BuildAgentOptions::existing_capabilities`]) so discovery can reuse
+    /// ([`BundleOptions::existing_capabilities`]) so discovery can reuse
     /// live instances. Callers fire hooks through the methods below, never
     /// by iterating capabilities.
     pub(crate) fn capability_set(&self) -> CapabilitySet {
@@ -173,18 +187,18 @@ impl AgentBundle {
             .gate(&ctx, capabilities_core::REVERT_CALL, false, &mut args)
             .await
         {
-            crate::runtime::GateOutcome::Allowed => {}
+            crate::run::GateOutcome::Allowed => {}
             // Never `Undecodable`: this gate is given no argument check.
-            crate::runtime::GateOutcome::Denied { reason, .. }
-            | crate::runtime::GateOutcome::Undecodable(reason) => {
+            crate::run::GateOutcome::Denied { reason, .. }
+            | crate::run::GateOutcome::Undecodable(reason) => {
                 return Err(RevertError::Denied(reason))
             }
-            crate::runtime::GateOutcome::Deferred(_) => return Err(RevertError::Deferred),
+            crate::run::GateOutcome::Deferred(_) => return Err(RevertError::Deferred),
         }
         working_set.revert(&ctx, path).await?;
         // The model is told with its next request: its next edit must not
         // build on content that is gone.
-        crate::revert_note::note(&ctx.session.state, &plan.path, plan.remove);
+        crate::conversation::revert_note::note(&ctx.session.state, &plan.path, plan.remove);
         Ok(())
     }
 
@@ -225,12 +239,12 @@ impl AgentBundle {
             .gate(&ctx, SHELL_CALL, false, &mut args)
             .await
         {
-            crate::runtime::GateOutcome::Allowed => {}
-            crate::runtime::GateOutcome::Denied { reason, .. }
-            | crate::runtime::GateOutcome::Undecodable(reason) => {
+            crate::run::GateOutcome::Allowed => {}
+            crate::run::GateOutcome::Denied { reason, .. }
+            | crate::run::GateOutcome::Undecodable(reason) => {
                 return Err(ShellError::Denied(reason))
             }
-            crate::runtime::GateOutcome::Deferred(_) => return Err(ShellError::Deferred),
+            crate::run::GateOutcome::Deferred(_) => return Err(ShellError::Deferred),
         }
         // The gate may rewrite the arguments: run what it left.
         let command = args
@@ -310,7 +324,7 @@ impl AgentBundle {
     }
 
     /// The per-session state registry, handed to a rebuild
-    /// ([`BuildAgentOptions::existing_capabilities`]) so a model or config
+    /// ([`BundleOptions::existing_capabilities`]) so a model or config
     /// switch keeps every session's state.
     #[must_use]
     pub fn session_states(&self) -> SessionStates {
@@ -319,7 +333,7 @@ impl AgentBundle {
 
     /// Every live setting: the SDK's own first (the reasoning `effort` and the
     /// `thinking` switch, when the model has a provider, see
-    /// [`crate::effort`]; then the convention
+    /// [`crate::bundle::effort`]; then the convention
     /// `profile`, see [`capabilities_core::profile_setting`]), then what the
     /// loaded capabilities declare (see [`CapabilitySet::live_settings`]). The
     /// first declaration of a name owns it, so no capability can take the
@@ -475,16 +489,13 @@ impl AgentBundle {
     }
 
     /// Run a capability slash command through its single owner.
-    pub async fn handle_slash(
+    pub async fn run_slash(
         &self,
         verb: &str,
         arg: &str,
         ctx: &CapabilityContext,
     ) -> Result<SlashOutcome, String> {
-        self.runner
-            .capability_set()
-            .handle_slash(verb, arg, ctx)
-            .await
+        self.runner.capability_set().run_slash(verb, arg, ctx).await
     }
 
     /// The reasoning `state`'s session runs at, in the words every frontend
@@ -548,7 +559,7 @@ impl AgentBundle {
         } else {
             self.detached_context(session_id, "status")
         };
-        crate::status_report::status_report(
+        crate::commands::status_report::status_report(
             &self.config,
             self.model.as_ref(),
             self.capability_count(),
@@ -571,25 +582,25 @@ impl AgentBundle {
         self.storage.as_ref()
     }
 
-    /// The caller's own tools ([`BuildAgentOptions::tools`]), for a rebuild.
+    /// The caller's own tools ([`BundleOptions::tools`]), for a rebuild.
     pub(crate) fn own_tools(&self) -> Vec<Tool<CapabilityContext>> {
         self.tools.clone()
     }
 
-    /// The caller's own model ([`BuildAgentOptions::model_impl`]), for a
+    /// The caller's own model ([`BundleOptions::model_impl`]), for a
     /// rebuild.
     pub(crate) fn custom_model(&self) -> Option<Arc<dyn Model>> {
         self.custom_model.clone()
     }
 
-    /// The store provider keys are fetched from ([`BuildAgentOptions::credentials`]),
+    /// The store provider keys are fetched from ([`BundleOptions::credentials`]),
     /// for a rebuild.
     pub(crate) fn credentials(&self) -> Option<Arc<dyn CredentialStore>> {
         self.stores.credentials.clone()
     }
 
     /// The store the capabilities read secrets from
-    /// ([`BuildAgentOptions::secret_store`]), for a rebuild.
+    /// ([`BundleOptions::secret_store`]), for a rebuild.
     pub(crate) fn secret_store(&self) -> Option<Arc<dyn CredentialStore>> {
         self.stores.secret_store.clone()
     }
@@ -660,18 +671,18 @@ impl AgentBundle {
 
     /// Construct a bundle around an already-built runner. Primarily useful to
     /// embedders and tests that supply their own model implementation. With no
-    /// `registry` the bundle gets its own empty one, as [`build_agent`] does.
+    /// `registry` the bundle gets its own empty one, as [`build_bundle`] does.
     ///
     /// # Errors
-    /// [`BuildAgentError`] when two of the runner's capabilities offer one
-    /// resource, the same refusal [`build_agent`] makes.
+    /// [`BundleBuildError`] when two of the runner's capabilities offer one
+    /// resource, the same refusal [`build_bundle`] makes.
     pub fn new(
         runner: Arc<Runner<CapabilityContext, String>>,
-        config: Arc<Config>,
+        cfg: Arc<Config>,
         model: Option<ModelRef>,
         registry: Option<Arc<Registry>>,
         workspace_dirs: Vec<std::path::PathBuf>,
-    ) -> Result<Self, BuildAgentError> {
+    ) -> Result<Self, BundleBuildError> {
         // A panicked read counts as 0, as in `collect_tools`: the first
         // generation read whole afterwards then differs, and rebuilds.
         let runner_generation = runner.capability_set().tools_generation().unwrap_or(0);
@@ -681,7 +692,7 @@ impl AgentBundle {
 
         Ok(Self {
             runner,
-            config,
+            config: cfg,
             model,
             registry: registry.unwrap_or_default(),
             storage: None,
@@ -698,8 +709,8 @@ impl AgentBundle {
     }
 }
 
-/// The stores a bundle was built with ([`BuildAgentOptions::credentials`] and
-/// [`BuildAgentOptions::secret_store`]), kept for a rebuild, in one allocation
+/// The stores a bundle was built with ([`BundleOptions::credentials`] and
+/// [`BundleOptions::secret_store`]), kept for a rebuild, in one allocation
 /// so the bundle stays small.
 #[derive(Default)]
 struct Stores {

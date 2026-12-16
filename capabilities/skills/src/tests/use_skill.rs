@@ -5,8 +5,8 @@ use super::*;
 #[tokio::test]
 async fn use_skill_loads_body() {
     let workspace = tempfile::tempdir().unwrap();
-    let cap = SkillsCapability::default();
-    cap.set_test_skills(vec![skill(
+    let capability = SkillsCapability::default();
+    capability.set_test_skills(vec![skill(
         SkillRoot::Global,
         workspace.path(),
         "global",
@@ -14,7 +14,7 @@ async fn use_skill_loads_body() {
         "g",
     )]);
 
-    let response = cap
+    let response = capability
         .use_skill(
             CapabilityContext::detached(),
             UseSkillArgs {
@@ -30,20 +30,24 @@ async fn use_skill_loads_body() {
 #[tokio::test]
 async fn published_tool_observes_reloaded_skill_inventory() {
     let workspace = tempfile::tempdir().unwrap();
-    let cap = SkillsCapability::default();
-    cap.set_test_skills(vec![skill(
+    let capability = SkillsCapability::default();
+    capability.set_test_skills(vec![skill(
         SkillRoot::Global,
         workspace.path(),
         "old",
         "Old skill",
         "old-hash",
     )]);
-    let tool = cap.tools().into_iter().next().expect("use_skill tool");
+    let tool = capability
+        .tools()
+        .into_iter()
+        .next()
+        .expect("use_skill tool");
 
     // The macro-generated handler captures a clone of the capability. That
     // clone must share live state with the registered capability so a reload
     // is visible without rebuilding the complete agent tool table.
-    cap.set_test_skills(vec![skill(
+    capability.set_test_skills(vec![skill(
         SkillRoot::Global,
         workspace.path(),
         "new",
@@ -71,8 +75,8 @@ async fn published_tool_observes_reloaded_skill_inventory() {
 #[tokio::test]
 async fn unknown_skill_lists_valid_names() {
     let workspace = tempfile::tempdir().unwrap();
-    let cap = SkillsCapability::default();
-    cap.set_test_skills(vec![skill(
+    let capability = SkillsCapability::default();
+    capability.set_test_skills(vec![skill(
         SkillRoot::Global,
         workspace.path(),
         "global",
@@ -80,7 +84,7 @@ async fn unknown_skill_lists_valid_names() {
         "g",
     )]);
 
-    let error = cap
+    let error = capability
         .use_skill(
             CapabilityContext::detached(),
             UseSkillArgs {
@@ -103,18 +107,18 @@ async fn the_refusals_the_model_reads_are_pinned_and_bounded() {
     let workspace = tempfile::tempdir().unwrap();
     let name = "n".repeat(64);
     let unknown = "u".repeat(64);
-    let cap = SkillsCapability::default();
-    cap.set_test_skills(vec![
+    let capability = SkillsCapability::default();
+    capability.set_test_skills(vec![
         skill(SkillRoot::Global, workspace.path(), "a", "A desc", "a"),
         skill(SkillRoot::Global, workspace.path(), "b", "B desc", "b"),
     ]);
-    let ask = |cap: &SkillsCapability, ctx: CapabilityContext, name: &str| {
-        let cap = cap.clone();
+    let ask = |capability: &SkillsCapability, ctx: CapabilityContext, name: &str| {
+        let capability = capability.clone();
         let args = UseSkillArgs {
             name: name.to_string(),
             file: None,
         };
-        async move { cap.use_skill(ctx, args).await.unwrap_err() }
+        async move { capability.use_skill(ctx, args).await.unwrap_err() }
     };
     let bounded = |text: &str| {
         assert!(
@@ -124,7 +128,7 @@ async fn the_refusals_the_model_reads_are_pinned_and_bounded() {
         );
     };
 
-    let said = ask(&cap, CapabilityContext::detached(), &unknown).await;
+    let said = ask(&capability, CapabilityContext::detached(), &unknown).await;
     assert_eq!(
         said,
         format!("There is no skill named `{unknown}`. The skills are: a, b.")
@@ -143,7 +147,7 @@ async fn the_refusals_the_model_reads_are_pinned_and_bounded() {
 
     // A skill that is off: the model is told what to do, the person typing
     // `/name` keeps `off_words`.
-    cap.set_test_skills(vec![skill(
+    capability.set_test_skills(vec![skill(
         SkillRoot::Global,
         workspace.path(),
         &name,
@@ -152,11 +156,11 @@ async fn the_refusals_the_model_reads_are_pinned_and_bounded() {
     )]);
     let mut cfg = config::Config::default();
     cfg.set_skill_on(
-        &crate::switch_key(&cap.state.skills_of(config::DEFAULT_PROFILE)[0]),
+        &crate::switch_key(&capability.state.skills_of(config::DEFAULT_PROFILE)[0]),
         false,
     );
-    *cap.state.off.write().recover_poisoned() = cfg.skills_off();
-    let said = ask(&cap, CapabilityContext::detached(), &name).await;
+    *capability.state.off.write().recover_poisoned() = cfg.skills_off();
+    let said = ask(&capability, CapabilityContext::detached(), &name).await;
     assert_eq!(
         said,
         format!(
@@ -164,8 +168,8 @@ async fn the_refusals_the_model_reads_are_pinned_and_bounded() {
         )
     );
     bounded(&said);
-    let SlashOutcome::SysMsg(person) = cap
-        .handle_slash(&name, "", &CapabilityContext::detached())
+    let SlashOutcome::SysMsg(person) = capability
+        .run_slash(&name, "", &CapabilityContext::detached())
         .await
     else {
         panic!("an off skill's command is answered, not run");
@@ -176,16 +180,16 @@ async fn the_refusals_the_model_reads_are_pinned_and_bounded() {
     );
 
     // A project skill the user has not trusted.
-    cap.set_test_skills(vec![skill(
+    capability.set_test_skills(vec![skill(
         SkillRoot::Project,
         workspace.path(),
         &name,
         "Project desc",
         "p",
     )]);
-    *cap.state.off.write().recover_poisoned() = std::collections::HashSet::default();
-    *cap.state.trust_mode.write().recover_poisoned() = TrustMode::Never;
-    let said = ask(&cap, CapabilityContext::detached(), &name).await;
+    *capability.state.off.write().recover_poisoned() = std::collections::HashSet::default();
+    *capability.state.trust_mode.write().recover_poisoned() = TrustMode::Never;
+    let said = ask(&capability, CapabilityContext::detached(), &name).await;
     assert_eq!(
         said,
         format!(
@@ -195,12 +199,12 @@ async fn the_refusals_the_model_reads_are_pinned_and_bounded() {
     bounded(&said);
 
     // A channel that can only defer.
-    *cap.state.trust_mode.write().recover_poisoned() = TrustMode::Prompt;
+    *capability.state.trust_mode.write().recover_poisoned() = TrustMode::Prompt;
     let ctx = ctx_with_approval(Arc::new(CountingApproval {
         calls: Arc::new(AtomicUsize::new(0)),
         decision: ApprovalDecision::Defer,
     }));
-    let said = ask(&cap, ctx, &name).await;
+    let said = ask(&capability, ctx, &name).await;
     assert_eq!(
         said,
         format!(
@@ -216,8 +220,8 @@ async fn use_skill_loads_support_file() {
     let skill_dir = workspace.path().join("global");
     std::fs::create_dir_all(skill_dir.join("scripts")).unwrap();
     std::fs::write(skill_dir.join("scripts/x.py"), "print('ok')\n").unwrap();
-    let cap = SkillsCapability::default();
-    cap.set_test_skills(vec![Skill {
+    let capability = SkillsCapability::default();
+    capability.set_test_skills(vec![Skill {
         name: "global".to_string(),
         description: "Global desc".to_string(),
         body: "Body".to_string(),
@@ -229,7 +233,7 @@ async fn use_skill_loads_support_file() {
         content_hash: "g".to_string(),
     }]);
 
-    let response = cap
+    let response = capability
         .use_skill(
             CapabilityContext::detached(),
             UseSkillArgs {
@@ -247,8 +251,8 @@ async fn support_file_escape_is_rejected() {
     let workspace = tempfile::tempdir().unwrap();
     let skill_dir = workspace.path().join("global");
     std::fs::create_dir_all(&skill_dir).unwrap();
-    let cap = SkillsCapability::default();
-    cap.set_test_skills(vec![Skill {
+    let capability = SkillsCapability::default();
+    capability.set_test_skills(vec![Skill {
         name: "global".to_string(),
         description: "Global desc".to_string(),
         body: "Body".to_string(),
@@ -260,7 +264,7 @@ async fn support_file_escape_is_rejected() {
         content_hash: "g".to_string(),
     }]);
 
-    let error = cap
+    let error = capability
         .use_skill(
             CapabilityContext::detached(),
             UseSkillArgs {
@@ -285,8 +289,8 @@ async fn oversized_non_utf8_support_file_is_rejected_not_mangled() {
         vec![0xffu8; MAX_SKILL_BODY_BYTES + 4096],
     )
     .unwrap();
-    let cap = SkillsCapability::default();
-    cap.set_test_skills(vec![Skill {
+    let capability = SkillsCapability::default();
+    capability.set_test_skills(vec![Skill {
         name: "global".to_string(),
         description: "Global desc".to_string(),
         body: "Body".to_string(),
@@ -298,7 +302,7 @@ async fn oversized_non_utf8_support_file_is_rejected_not_mangled() {
         content_hash: "g".to_string(),
     }]);
 
-    let error = cap
+    let error = capability
         .use_skill(
             CapabilityContext::detached(),
             UseSkillArgs {

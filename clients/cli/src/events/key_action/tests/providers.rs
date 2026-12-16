@@ -78,7 +78,7 @@ async fn a_renamed_provider_keeps_the_sessions_effort_on_the_status_bar() {
         .contains_key(&agent::ProviderName::new("Home").unwrap()));
     reply.send(Ok(Some("Home:m".parse().unwrap()))).unwrap();
     let event = pending_rx.recv().await.unwrap();
-    pending_reply::handle_pending_reply(&mut app, event, &op_tx, &pending_tx).await;
+    pending_reply::settle_pending_reply(&mut app, event, &op_tx, &pending_tx).await;
 
     assert_eq!(app.model_label(), "Home:m");
     assert_eq!(app.reasoning_words(), "Effort: high");
@@ -110,7 +110,7 @@ async fn a_rename_whose_reload_fails_moves_nothing() {
     };
     reply.send(Err("boom".to_string())).unwrap();
     let event = pending_rx.recv().await.unwrap();
-    pending_reply::handle_pending_reply(&mut app, event, &op_tx, &pending_tx).await;
+    pending_reply::settle_pending_reply(&mut app, event, &op_tx, &pending_tx).await;
 
     assert_eq!(
         app.settings.model,
@@ -170,7 +170,7 @@ async fn a_rename_skipped_for_a_pending_reply_is_sent_when_the_slot_frees() {
     // The held reply lands; the skipped reload goes out as it was meant.
     held.send(Ok(None)).unwrap();
     let event = pending_rx.recv().await.unwrap();
-    pending_reply::handle_pending_reply(&mut app, event, &op_tx, &pending_tx).await;
+    pending_reply::settle_pending_reply(&mut app, event, &op_tx, &pending_tx).await;
     let Ok(AgentOp::ReloadConfig {
         cfg,
         renames,
@@ -192,7 +192,7 @@ async fn a_rename_skipped_for_a_pending_reply_is_sent_when_the_slot_frees() {
         .contains_key(&agent::ProviderName::new("Home").unwrap()));
     reply.send(Ok(Some("Home:m".parse().unwrap()))).unwrap();
     let event = pending_rx.recv().await.unwrap();
-    pending_reply::handle_pending_reply(&mut app, event, &op_tx, &pending_tx).await;
+    pending_reply::settle_pending_reply(&mut app, event, &op_tx, &pending_tx).await;
     assert_eq!(app.reasoning_words(), "Effort: high");
     assert!(!app
         .settings
@@ -240,7 +240,7 @@ async fn skipped_reloads_are_one_reload_with_all_they_owed() {
 
     held.send(Ok(None)).unwrap();
     let event = pending_rx.recv().await.unwrap();
-    pending_reply::handle_pending_reply(&mut app, event, &op_tx, &pending_tx).await;
+    pending_reply::settle_pending_reply(&mut app, event, &op_tx, &pending_tx).await;
     let Ok(AgentOp::ReloadConfig { renames, reply, .. }) = op_rx.try_recv() else {
         panic!("one reload is sent");
     };
@@ -248,7 +248,7 @@ async fn skipped_reloads_are_one_reload_with_all_they_owed() {
     assert!(op_rx.try_recv().is_err(), "one, not three");
     reply.send(Ok(Some("Home:m".parse().unwrap()))).unwrap();
     let event = pending_rx.recv().await.unwrap();
-    pending_reply::handle_pending_reply(&mut app, event, &op_tx, &pending_tx).await;
+    pending_reply::settle_pending_reply(&mut app, event, &op_tx, &pending_tx).await;
     assert!(matches!(
         app.conversation.transcript.pending_blocks.last(),
         Some(TurnBlock::System { text })
@@ -295,7 +295,7 @@ async fn a_deleted_provider_leaves_its_effort_when_the_agent_has_rebuilt() {
     assert!(app.settings.session_effort.contains_key(&work), "not yet");
     reply.send(Err("boom".to_string())).unwrap();
     let event = pending_rx.recv().await.unwrap();
-    pending_reply::handle_pending_reply(&mut app, event, &op_tx, &pending_tx).await;
+    pending_reply::settle_pending_reply(&mut app, event, &op_tx, &pending_tx).await;
     assert!(app.settings.session_effort.contains_key(&work));
     assert!(app.settings.session_thinking.contains_key(&work));
 
@@ -306,7 +306,7 @@ async fn a_deleted_provider_leaves_its_effort_when_the_agent_has_rebuilt() {
     };
     reply.send(Ok(None)).unwrap();
     let event = pending_rx.recv().await.unwrap();
-    pending_reply::handle_pending_reply(&mut app, event, &op_tx, &pending_tx).await;
+    pending_reply::settle_pending_reply(&mut app, event, &op_tx, &pending_tx).await;
     assert!(!app.settings.session_effort.contains_key(&work));
     assert!(!app.settings.session_thinking.contains_key(&work));
 
@@ -344,7 +344,7 @@ async fn a_config_sent_with_a_model_change_or_a_setting_forgets_the_providers_it
     assert!(app.settings.session_effort.contains_key(&work), "not yet");
     held.send(Ok(None)).unwrap();
     let event = pending_rx.recv().await.unwrap();
-    pending_reply::handle_pending_reply(&mut app, event, &op_tx, &pending_tx).await;
+    pending_reply::settle_pending_reply(&mut app, event, &op_tx, &pending_tx).await;
     assert!(!app.settings.session_effort.contains_key(&work));
 }
 
@@ -387,7 +387,7 @@ async fn a_waiting_rename_goes_out_with_the_next_reload_that_starts() {
     assert!(app.pending_reply.queued_reload.is_none());
     reply.send(Ok(Some("Home:m".parse().unwrap()))).unwrap();
     let event = pending_rx.recv().await.unwrap();
-    pending_reply::handle_pending_reply(&mut app, event, &op_tx, &pending_tx).await;
+    pending_reply::settle_pending_reply(&mut app, event, &op_tx, &pending_tx).await;
     assert_eq!(app.reasoning_words(), "Effort: high");
     assert!(matches!(
         app.conversation.transcript.pending_blocks.last(),
@@ -403,7 +403,10 @@ fn waiting_renames_compose() {
     let name = |name: &str| agent::ProviderName::new(name).unwrap();
     let wait = |renames: &[(&str, &str)]| crate::app::QueuedReload {
         message: None,
-        renames: renames.iter().map(|(a, b)| (name(a), name(b))).collect(),
+        renames: renames
+            .iter()
+            .map(|(from, to)| (name(from), name(to)))
+            .collect(),
     };
     let chained = wait(&[("a", "b"), ("x", "y")]).then(wait(&[("b", "c")]));
     assert_eq!(

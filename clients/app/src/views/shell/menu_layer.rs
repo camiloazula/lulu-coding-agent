@@ -12,11 +12,11 @@ use gpui_kit::{
     Styled as _, TestSupportExt as _, Window,
 };
 
-use super::row_menu::{items, menu_height, menu_width, Item, Target, PADDING};
+use super::row_menu::{items, menu_height, menu_width, Item, MenuTarget, PADDING};
 use super::rows::EDGE;
 use super::Shell;
 use crate::icons::Chrome;
-use crate::theme::{space, tokens, Slot, TextSize, Tokens, Type as _};
+use crate::theme::{space, tokens, TextRole, TextSize, Tokens, Type as _};
 
 /// Where the menu of `target` is drawn when it was asked to hang at `at` (its
 /// top-right corner when `right`): as near as it fits in a window of `bounds`
@@ -26,7 +26,7 @@ use crate::theme::{space, tokens, Slot, TextSize, Tokens, Type as _};
 fn placed(
     at: Point<Pixels>,
     right: bool,
-    target: &Target,
+    target: &MenuTarget,
     bounds: Size<Pixels>,
     size: TextSize,
 ) -> Point<Pixels> {
@@ -55,7 +55,7 @@ pub(in crate::views) fn layer(
         look.size,
     );
     let list = items(&menu.target);
-    let cur = menu.cur;
+    let current = menu.current;
     let mut sheet = v_flex()
         .id("row-menu")
         .test_support()
@@ -76,7 +76,7 @@ pub(in crate::views) fn layer(
             inset: false,
         }])
         .occlude()
-        .slot(Slot::Ui, &look);
+        .slot(TextRole::Ui, &look);
     for (at, item) in list.iter().copied().enumerate() {
         if item.ends() && at > 0 && !list[at - 1].ends() {
             sheet = sheet.child(
@@ -89,10 +89,10 @@ pub(in crate::views) fn layer(
             );
         }
         let checked = item.view() == Some(shell.lists.view());
-        let line = Line {
+        let line = MenuLine {
             item,
             label: item.label(&menu.target),
-            current: at == cur,
+            current: at == current,
             checked,
             why_not: (item == Item::SwitchProject)
                 .then(|| menu.target.chip.as_ref().and_then(|chip| chip.why_not))
@@ -109,7 +109,7 @@ pub(in crate::views) fn layer(
 }
 
 /// One line of the menu: its item, its words, and how it is drawn.
-struct Line {
+struct MenuLine {
     item: Item,
     label: String,
     /// The keyboard is on it.
@@ -120,16 +120,26 @@ struct Line {
     why_not: Option<&'static str>,
 }
 
-fn menu_item(at: usize, line: Line, look: &Tokens, cx: &mut Context<Shell>) -> impl IntoElement {
-    let Line {
+fn menu_item(
+    at: usize,
+    line: MenuLine,
+    tokens: &Tokens,
+    cx: &mut Context<Shell>,
+) -> impl IntoElement {
+    let MenuLine {
         item,
         label,
         current,
         checked,
         why_not,
     } = line;
-    let (raised, err, muted, text, hint) =
-        (look.raised, look.err, look.muted, look.text, look.hint);
+    let (raised, err, muted, text, hint) = (
+        tokens.raised,
+        tokens.err,
+        tokens.muted,
+        tokens.text,
+        tokens.hint,
+    );
     let paint = if why_not.is_some() {
         muted
     } else if item.danger() {
@@ -144,7 +154,7 @@ fn menu_item(at: usize, line: Line, look: &Tokens, cx: &mut Context<Shell>) -> i
             Some(why) => format!("{label}, disabled: {why}"),
             None => label.clone(),
         }))
-        .h(px(space::control(look.size)))
+        .h(px(space::control(tokens.size)))
         .px(px(9.))
         .gap(px(9.))
         .items_center()
@@ -168,12 +178,12 @@ fn menu_item(at: usize, line: Line, look: &Tokens, cx: &mut Context<Shell>) -> i
             div()
                 .id(("menu-why", at))
                 .test_support()
-                .slot(Slot::Meta, look)
+                .slot(TextRole::Meta, tokens)
                 .text_color(hint)
                 .child(why)
         }))
         .when(checked, |row| {
-            row.child(Chrome::Checked.painted(look.accent))
+            row.child(Chrome::Checked.painted(tokens.accent))
         })
         .on_click(cx.listener(move |shell, _, window, cx| {
             cx.stop_propagation();

@@ -1,5 +1,4 @@
-//! No boot notice and no path row reaches a terminal with a control byte
-//! (#265).
+//! No boot notice and no path row reaches a terminal with a control byte.
 //!
 //! The real `lulu` runs one-shot in a workspace whose directory is named with
 //! an ESC and a BEL: the name appears in the paths its notices quote and in the

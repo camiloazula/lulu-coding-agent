@@ -118,7 +118,7 @@ fn drive(sheet: &mut CapabilitiesSheet, cfg: &mut Arc<Config>, keys: &[KeyEvent]
     let writer = ConfigWriter::test_sink();
     let mut last = PanelAction::None;
     for key in keys {
-        last = sheet.handle_key(*key, cfg, &mut global, &writer);
+        last = sheet.take_key(*key, cfg, &mut global, &writer);
     }
     last
 }
@@ -149,16 +149,16 @@ fn kind_of<'a>(sheet: &'a CapabilitiesSheet, id: &str) -> &'a RowKind {
 /// `locked`.
 #[test]
 fn toggles_say_on_off_or_locked() {
-    let cap = node("viewer");
-    assert_eq!(toggle_row(&cap).kind, RowKind::Toggle { on: true });
+    let capability = node("viewer");
+    assert_eq!(toggle_row(&capability).kind, RowKind::Toggle { on: true });
     let off = CapabilityNode {
         enabled: false,
-        ..cap.clone()
+        ..capability.clone()
     };
     assert_eq!(toggle_row(&off).kind, RowKind::Toggle { on: false });
     let locked = CapabilityNode {
         locked: true,
-        ..cap
+        ..capability
     };
     assert_eq!(toggle_row(&locked).kind, RowKind::Locked);
 }
@@ -172,10 +172,10 @@ fn disabled_configured_slot_is_not_effectively_selected() {
         .or_default()
         .enabled = false;
 
-    let caps: Vec<Arc<dyn Capability>> =
+    let capabilities: Vec<Arc<dyn Capability>> =
         vec![Arc::new(SlotCap("store-a")), Arc::new(SlotCap("store-b"))];
 
-    let statuses = capability_statuses_from(&cfg, &caps);
+    let statuses = capability_statuses_from(&cfg, &capabilities);
     let store_b = statuses
         .iter()
         .find(|status| status.capability().name() == "store-b")
@@ -196,7 +196,9 @@ fn mandatory_capabilities_render_as_locked_capabilities_not_group() {
     let names: Vec<(usize, &str, bool)> = nodes
         .iter()
         .filter_map(|node| match node {
-            Node::Capability { level, cap } => Some((*level, cap.name.as_str(), cap.locked)),
+            Node::Capability { level, capability } => {
+                Some((*level, capability.name.as_str(), capability.locked))
+            }
             Node::Group { .. } => None,
         })
         .collect();

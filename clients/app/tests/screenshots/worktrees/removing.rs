@@ -8,7 +8,7 @@ use super::*;
 /// either way; deleting asks the TUI's question first.
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(crate) fn leaving_a_worktree_asks_only_when_files_are_uncommitted(mut cx: HeadlessAppContext) {
-    let fx = fixture("lulu-worktree-leaving");
+    let fixture = fixture("lulu-worktree-leaving");
     let mut made = Vec::new();
     for (name, id, asked) in [
         ("clean000", "t-clean", "Clean work"),
@@ -16,15 +16,15 @@ pub(crate) fn leaving_a_worktree_asks_only_when_files_are_uncommitted(mut cx: He
         ("dirty000", "t-dirty", "Dirty work"),
         ("delete00", "t-delete", "Delete work"),
     ] {
-        let tree = agent::worktree::add(&fx.repo, name).unwrap();
-        fx.save(id, asked, &tree.folder);
+        let tree = agent::worktree::add(&fixture.repo, name).unwrap();
+        fixture.save(id, asked, &tree.folder);
         made.push(tree);
     }
     // The last three have a file not committed.
     for tree in &made[1..] {
         std::fs::write(tree.folder.join("new.txt"), "x").unwrap();
     }
-    let rig = fx.window(&mut cx);
+    let rig = fixture.window(&mut cx);
     let handle = rig.handle;
     wait_for(
         &mut cx,
@@ -37,9 +37,14 @@ pub(crate) fn leaving_a_worktree_asks_only_when_files_are_uncommitted(mut cx: He
             })
         },
     );
-    let folder_there = |name: &str| agent::worktree::folder_of(&fx.repo, name).exists();
-    let branch_there =
-        |name: &str| !git(&fx.repo, &["branch", "--list", &format!("lulu/{name}")]).is_empty();
+    let folder_there = |name: &str| agent::worktree::folder_of(&fixture.repo, name).exists();
+    let branch_there = |name: &str| {
+        !git(
+            &fixture.repo,
+            &["branch", "--list", &format!("lulu/{name}")],
+        )
+        .is_empty()
+    };
     let archive = |cx: &mut HeadlessAppContext, id: &'static str| {
         cx.update_window(handle.into(), |_, window, app| {
             rig.shell
@@ -52,7 +57,7 @@ pub(crate) fn leaving_a_worktree_asks_only_when_files_are_uncommitted(mut cx: He
     // Clean: no ask, the worktree goes, the branch stays.
     archive(&mut cx, "t-clean");
     wait_for(&mut cx, handle, "the archive", |_| {
-        fx.meta("t-clean").is_some_and(|meta| meta.archived)
+        fixture.meta("t-clean").is_some_and(|meta| meta.archived)
     });
     wait_for(&mut cx, handle, "the worktree removed", |_| {
         !folder_there("clean000")
@@ -78,13 +83,13 @@ pub(crate) fn leaving_a_worktree_asks_only_when_files_are_uncommitted(mut cx: He
         Some("Keep the files")
     );
     assert!(
-        !fx.meta("t-kept").unwrap().archived,
+        !fixture.meta("t-kept").unwrap().archived,
         "nothing happens until you answer"
     );
     // Keep the files: the session is archived, the folder stays.
     click(&mut cx, handle, "close-ask-no");
     wait_for(&mut cx, handle, "the archive", |_| {
-        fx.meta("t-kept").is_some_and(|meta| meta.archived)
+        fixture.meta("t-kept").is_some_and(|meta| meta.archived)
     });
     assert_eq!(asked(&mut cx, &rig), None);
     assert!(folder_there("kept0000"), "Keep the files keeps them");
@@ -96,7 +101,7 @@ pub(crate) fn leaving_a_worktree_asks_only_when_files_are_uncommitted(mut cx: He
     wait_for(&mut cx, handle, "the ask", |cx| asked(cx, &rig).is_some());
     press(&mut cx, handle, "cmd-w");
     wait_for(&mut cx, handle, "the archive", |_| {
-        fx.meta("t-dirty").is_some_and(|meta| meta.archived)
+        fixture.meta("t-dirty").is_some_and(|meta| meta.archived)
     });
     assert!(folder_there("dirty000"), "⌘W keeps the files");
 
@@ -115,12 +120,12 @@ pub(crate) fn leaving_a_worktree_asks_only_when_files_are_uncommitted(mut cx: He
     wait_for(&mut cx, handle, "the words", |cx| {
         notices(cx, &rig, 0).contains(&"Removed the worktree; lulu/delete00 is kept.".to_string())
     });
-    assert!(fx.meta("t-delete").is_some_and(|meta| meta.archived));
+    assert!(fixture.meta("t-delete").is_some_and(|meta| meta.archived));
 
     // Deleting a session in a worktree: the TUI's question first, then the
     // worktree's when it has files not committed.
-    let tree = agent::worktree::add(&fx.repo, "erase000").unwrap();
-    fx.save("t-erase", "Erase work", &tree.folder);
+    let tree = agent::worktree::add(&fixture.repo, "erase000").unwrap();
+    fixture.save("t-erase", "Erase work", &tree.folder);
     std::fs::write(tree.folder.join("new.txt"), "x").unwrap();
     cx.update(|cx| rig.shell.update(cx, Shell::refresh_groups));
     wait_for(&mut cx, handle, "the list", |cx| {
@@ -142,7 +147,7 @@ pub(crate) fn leaving_a_worktree_asks_only_when_files_are_uncommitted(mut cx: He
     });
     click(&mut cx, handle, "close-ask-yes");
     wait_for(&mut cx, handle, "the session deleted", |_| {
-        fx.meta("t-erase").is_none()
+        fixture.meta("t-erase").is_none()
     });
     wait_for(&mut cx, handle, "the worktree removed", |_| {
         !folder_there("erase000")
@@ -170,7 +175,7 @@ fn every_notice(cx: &mut HeadlessAppContext, rig: &Rig) -> Vec<String> {
         let shell = rig.shell.read(cx);
         (0..shell.sessions().count())
             .filter_map(|at| shell.sessions().session(at))
-            .flat_map(|ws| ws.read(cx).notices.clone())
+            .flat_map(|session_view| session_view.read(cx).notices.clone())
             .collect()
     })
 }
@@ -181,15 +186,15 @@ fn every_notice(cx: &mut HeadlessAppContext, rig: &Rig) -> Vec<String> {
 /// worktree another session may have written in. Once the last one leaves, it
 /// goes (or asks) as ever.
 pub(crate) fn a_worktree_another_session_is_in_is_never_removed(mut cx: HeadlessAppContext) {
-    let fx = fixture("lulu-worktree-shared");
-    let clean = agent::worktree::add(&fx.repo, "shared00").unwrap();
-    fx.save("t-a", "First in it", &clean.folder);
-    fx.save("t-b", "Second in it", &clean.folder);
-    let dirty = agent::worktree::add(&fx.repo, "sharedd0").unwrap();
+    let fixture = fixture("lulu-worktree-shared");
+    let clean = agent::worktree::add(&fixture.repo, "shared00").unwrap();
+    fixture.save("t-a", "First in it", &clean.folder);
+    fixture.save("t-b", "Second in it", &clean.folder);
+    let dirty = agent::worktree::add(&fixture.repo, "sharedd0").unwrap();
     std::fs::write(dirty.folder.join("new.txt"), "x").unwrap();
-    fx.save("t-c", "Third in it", &dirty.folder);
-    fx.save("t-d", "Fourth in it", &dirty.folder);
-    let rig = fx.window(&mut cx);
+    fixture.save("t-c", "Third in it", &dirty.folder);
+    fixture.save("t-d", "Fourth in it", &dirty.folder);
+    let rig = fixture.window(&mut cx);
     let handle = rig.handle;
     wait_for(&mut cx, handle, "the four sessions", |cx| {
         cx.update(|cx| rig.shell.read(cx).lists().groups()[0].saved.len() == 4)
@@ -198,37 +203,37 @@ pub(crate) fn a_worktree_another_session_is_in_is_never_removed(mut cx: Headless
     // Two sessions in a clean worktree: archiving one leaves it, said.
     archive(&mut cx, &rig, "t-a");
     wait_for(&mut cx, handle, "the archive", |_| {
-        fx.meta("t-a").is_some_and(|meta| meta.archived)
+        fixture.meta("t-a").is_some_and(|meta| meta.archived)
     });
     wait_for(&mut cx, handle, "the words", |cx| {
         every_notice(cx, &rig).contains(&agent::present::WORKTREE_IN_USE.to_string())
     });
-    assert!(fx.tree_exists("shared00"), "t-b is still in it");
+    assert!(fixture.tree_exists("shared00"), "t-b is still in it");
     assert_eq!(asked(&mut cx, &rig), None);
     // The last one out takes it: t-a is archived and so is no one's.
     cx.update(|cx| rig.shell.update(cx, Shell::refresh_groups));
     archive(&mut cx, &rig, "t-b");
     wait_for(&mut cx, handle, "the worktree removed", |_| {
-        !fx.tree_exists("shared00")
+        !fixture.tree_exists("shared00")
     });
-    assert!(fx.branch_exists("shared00"), "the branch is kept");
+    assert!(fixture.branch_exists("shared00"), "the branch is kept");
 
     // Files not committed with a second session in it: nothing is asked, since
     // they may be that session's; with the last one out, it asks as ever.
     archive(&mut cx, &rig, "t-c");
     wait_for(&mut cx, handle, "the archive", |_| {
-        fx.meta("t-c").is_some_and(|meta| meta.archived)
+        fixture.meta("t-c").is_some_and(|meta| meta.archived)
     });
     assert_eq!(asked(&mut cx, &rig), None, "nothing to ask: t-d is in it");
-    assert!(fx.tree_exists("sharedd0"));
+    assert!(fixture.tree_exists("sharedd0"));
     cx.update(|cx| rig.shell.update(cx, Shell::refresh_groups));
     archive(&mut cx, &rig, "t-d");
     wait_for(&mut cx, handle, "the ask", |cx| asked(cx, &rig).is_some());
     click(&mut cx, handle, "close-ask-no");
     wait_for(&mut cx, handle, "the archive", |_| {
-        fx.meta("t-d").is_some_and(|meta| meta.archived)
+        fixture.meta("t-d").is_some_and(|meta| meta.archived)
     });
-    assert!(fx.tree_exists("sharedd0"), "Keep the files");
+    assert!(fixture.tree_exists("sharedd0"), "Keep the files");
 
     // An open session not saved yet is in it too (`/clear` leaves one): the
     // saved session leaving does not take the worktree from under it.
@@ -236,11 +241,11 @@ pub(crate) fn a_worktree_another_session_is_in_is_never_removed(mut cx: Headless
     wait_for(&mut cx, handle, "the session in a worktree", |cx| {
         open_count(cx, &rig) == 2
     });
-    let fresh = agent::worktree::list(&fx.repo)
+    let fresh = agent::worktree::list(&fixture.repo)
         .into_iter()
         .find(|tree| tree.name != "sharedd0")
         .unwrap();
-    fx.save("t-x", "Left behind by a clear", &fresh.folder);
+    fixture.save("t-x", "Left behind by a clear", &fresh.folder);
     cx.update(|cx| rig.shell.update(cx, Shell::refresh_groups));
     wait_for(&mut cx, handle, "the saved session in the list", |cx| {
         cx.update(|cx| {
@@ -252,7 +257,7 @@ pub(crate) fn a_worktree_another_session_is_in_is_never_removed(mut cx: Headless
     });
     archive(&mut cx, &rig, "t-x");
     wait_for(&mut cx, handle, "the archive", |_| {
-        fx.meta("t-x").is_some_and(|meta| meta.archived)
+        fixture.meta("t-x").is_some_and(|meta| meta.archived)
     });
     assert!(
         fresh.folder.exists(),
@@ -265,13 +270,13 @@ pub(crate) fn a_worktree_another_session_is_in_is_never_removed(mut cx: Headless
 pub(crate) fn archive_all_done_removes_the_clean_worktrees_and_counts_the_rest(
     mut cx: HeadlessAppContext,
 ) {
-    let fx = fixture("lulu-worktree-batch");
-    let clean = agent::worktree::add(&fx.repo, "clean000").unwrap();
-    let dirty = agent::worktree::add(&fx.repo, "dirty000").unwrap();
+    let fixture = fixture("lulu-worktree-batch");
+    let clean = agent::worktree::add(&fixture.repo, "clean000").unwrap();
+    let dirty = agent::worktree::add(&fixture.repo, "dirty000").unwrap();
     std::fs::write(dirty.folder.join("new.txt"), "x").unwrap();
-    fx.save("t-clean", "Clean work", &clean.folder);
-    fx.save("t-dirty", "Dirty work", &dirty.folder);
-    let rig = fx.window(&mut cx);
+    fixture.save("t-clean", "Clean work", &clean.folder);
+    fixture.save("t-dirty", "Dirty work", &dirty.folder);
+    let rig = fixture.window(&mut cx);
     let handle = rig.handle;
     wait_for(&mut cx, handle, "both sessions", |cx| {
         cx.update(|cx| rig.shell.read(cx).lists().groups()[0].saved.len() == 2)
@@ -291,17 +296,17 @@ pub(crate) fn archive_all_done_removes_the_clean_worktrees_and_counts_the_rest(
     click(&mut cx, handle, "close-ask-yes");
     for id in ["t-clean", "t-dirty"] {
         wait_for(&mut cx, handle, "the archives", |_| {
-            fx.meta(id).is_some_and(|meta| meta.archived)
+            fixture.meta(id).is_some_and(|meta| meta.archived)
         });
     }
     wait_for(&mut cx, handle, "the clean worktree removed", |_| {
-        !fx.tree_exists("clean000")
+        !fixture.tree_exists("clean000")
     });
     wait_for(&mut cx, handle, "the count", |cx| {
         every_notice(cx, &rig).contains(&"1 worktree with uncommitted files kept".to_string())
     });
-    assert!(fx.tree_exists("dirty000"), "files not committed stay");
-    assert!(fx.branch_exists("clean000") && fx.branch_exists("dirty000"));
+    assert!(fixture.tree_exists("dirty000"), "files not committed stay");
+    assert!(fixture.branch_exists("clean000") && fixture.branch_exists("dirty000"));
     assert_eq!(
         asked(&mut cx, &rig),
         None,
@@ -314,8 +319,8 @@ pub(crate) fn archive_all_done_removes_the_clean_worktrees_and_counts_the_rest(
 pub(crate) fn closing_a_session_that_saved_nothing_removes_its_worktree(
     mut cx: HeadlessAppContext,
 ) {
-    let fx = fixture("lulu-worktree-empty");
-    let rig = fx.window(&mut cx);
+    let fixture = fixture("lulu-worktree-empty");
+    let rig = fixture.window(&mut cx);
     let handle = rig.handle;
     let close_front = |cx: &mut HeadlessAppContext| {
         cx.update_window(handle.into(), |_, window, app| {
@@ -332,7 +337,7 @@ pub(crate) fn closing_a_session_that_saved_nothing_removes_its_worktree(
     wait_for(&mut cx, handle, "the session in a worktree", |cx| {
         open_count(cx, &rig) == 2
     });
-    let made = agent::worktree::list(&fx.repo).remove(0);
+    let made = agent::worktree::list(&fixture.repo).remove(0);
     close_front(&mut cx);
     // The folder goes first and the branch with a second git call after it
     // (`agent::worktree::abandon`): wait for both, not the folder alone.
@@ -340,7 +345,7 @@ pub(crate) fn closing_a_session_that_saved_nothing_removes_its_worktree(
         &mut cx,
         handle,
         "the worktree and its empty branch removed",
-        |_| !made.folder.exists() && !fx.branch_exists(&made.name),
+        |_| !made.folder.exists() && !fixture.branch_exists(&made.name),
     );
     assert_eq!(open_count(&mut cx, &rig), 1);
 
@@ -348,13 +353,13 @@ pub(crate) fn closing_a_session_that_saved_nothing_removes_its_worktree(
     wait_for(&mut cx, handle, "the second session", |cx| {
         open_count(cx, &rig) == 2
     });
-    let touched = agent::worktree::list(&fx.repo).remove(0);
+    let touched = agent::worktree::list(&fixture.repo).remove(0);
     std::fs::write(touched.folder.join("mine.txt"), "x").unwrap();
     close_front(&mut cx);
     wait_for(&mut cx, handle, "the words", |cx| {
         every_notice(cx, &rig).contains(&"1 worktree with uncommitted files kept".to_string())
     });
-    assert!(touched.folder.exists() && fx.branch_exists(&touched.name));
+    assert!(touched.folder.exists() && fixture.branch_exists(&touched.name));
 }
 
 /// The number of the row that says `title` in the column.
@@ -372,17 +377,17 @@ pub(crate) fn the_selection_leaves_the_worktrees_as_archive_all_done_does(
     mut cx: HeadlessAppContext,
 ) {
     for deleting in [false, true] {
-        let fx = fixture(if deleting {
+        let fixture = fixture(if deleting {
             "lulu-worktree-select-delete"
         } else {
             "lulu-worktree-select-archive"
         });
-        let clean = agent::worktree::add(&fx.repo, "clean000").unwrap();
-        let dirty = agent::worktree::add(&fx.repo, "dirty000").unwrap();
+        let clean = agent::worktree::add(&fixture.repo, "clean000").unwrap();
+        let dirty = agent::worktree::add(&fixture.repo, "dirty000").unwrap();
         std::fs::write(dirty.folder.join("new.txt"), "x").unwrap();
-        fx.save("t-clean", "Clean work", &clean.folder);
-        fx.save("t-dirty", "Dirty work", &dirty.folder);
-        let rig = fx.window(&mut cx);
+        fixture.save("t-clean", "Clean work", &clean.folder);
+        fixture.save("t-dirty", "Dirty work", &dirty.folder);
+        let rig = fixture.window(&mut cx);
         let handle = rig.handle;
         wait_for(&mut cx, handle, "both sessions", |cx| {
             cx.update(|cx| rig.shell.read(cx).lists().groups()[0].saved.len() == 2)
@@ -412,24 +417,26 @@ pub(crate) fn the_selection_leaves_the_worktrees_as_archive_all_done_does(
             );
             click(&mut cx, handle, "close-ask-yes");
             for id in ["t-clean", "t-dirty"] {
-                wait_for(&mut cx, handle, "the deletions", |_| fx.meta(id).is_none());
+                wait_for(&mut cx, handle, "the deletions", |_| {
+                    fixture.meta(id).is_none()
+                });
             }
         } else {
             click(&mut cx, handle, ("menu-item", 0_usize));
             for id in ["t-clean", "t-dirty"] {
                 wait_for(&mut cx, handle, "the archives", |_| {
-                    fx.meta(id).is_some_and(|meta| meta.archived)
+                    fixture.meta(id).is_some_and(|meta| meta.archived)
                 });
             }
         }
         wait_for(&mut cx, handle, "the clean worktree removed", |_| {
-            !fx.tree_exists("clean000")
+            !fixture.tree_exists("clean000")
         });
         wait_for(&mut cx, handle, "the count", |cx| {
             every_notice(cx, &rig).contains(&"1 worktree with uncommitted files kept".to_string())
         });
-        assert!(fx.tree_exists("dirty000"), "files not committed stay");
-        assert!(fx.branch_exists("clean000") && fx.branch_exists("dirty000"));
+        assert!(fixture.tree_exists("dirty000"), "files not committed stay");
+        assert!(fixture.branch_exists("clean000") && fixture.branch_exists("dirty000"));
         assert_eq!(
             asked(&mut cx, &rig),
             None,

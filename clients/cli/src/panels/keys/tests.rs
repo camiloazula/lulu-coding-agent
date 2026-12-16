@@ -66,7 +66,7 @@ fn every_sheet_state() -> Vec<Sheet> {
     }
     let mut editing = Sheet::new("T", Scope::Saved, rows());
     editing.set_focus("value");
-    editing.handle_key(KeyEvent::from(KeyCode::Enter));
+    editing.apply_key(KeyEvent::from(KeyCode::Enter));
     sheets.push(editing);
     // A secret field being edited, masked and shown: `ctrl+r show` / `hide`.
     for shown in [false, true] {
@@ -75,9 +75,9 @@ fn every_sheet_state() -> Vec<Sheet> {
             Scope::Saved,
             vec![Row::value("key", "Key", None, Unset::Secret).secret()],
         );
-        secret.handle_key(KeyEvent::from(KeyCode::Enter));
+        secret.apply_key(KeyEvent::from(KeyCode::Enter));
         if shown {
-            secret.handle_key(KeyEvent::new(
+            secret.apply_key(KeyEvent::new(
                 KeyCode::Char('r'),
                 crossterm::event::KeyModifiers::CONTROL,
             ));
@@ -86,11 +86,11 @@ fn every_sheet_state() -> Vec<Sheet> {
     }
     let mut asking = Sheet::new("T", Scope::Saved, rows());
     asking.set_focus("delete");
-    asking.handle_key(KeyEvent::from(KeyCode::Enter));
+    asking.apply_key(KeyEvent::from(KeyCode::Enter));
     sheets.push(asking);
     let mut deleting = Sheet::new("T", Scope::Saved, rows()).deleting();
     deleting.set_focus("link");
-    deleting.handle_key(KeyEvent::new(
+    deleting.apply_key(KeyEvent::new(
         KeyCode::Char('d'),
         crossterm::event::KeyModifiers::CONTROL,
     ));
@@ -279,7 +279,7 @@ fn the_keys_sheet_lists_every_catalog_command() {
         .iter()
         .map(|command| Cmd {
             name: command.name.to_string(),
-            desc: command.desc.to_string(),
+            description: command.description.to_string(),
             usage: command.usage.to_string(),
             aliases: command.aliases.iter().map(ToString::to_string).collect(),
             shortcut: command.shortcut,
@@ -288,7 +288,7 @@ fn the_keys_sheet_lists_every_catalog_command() {
         .collect();
     commands.push(Cmd {
         name: "review".to_string(),
-        desc: "Review the diff".to_string(),
+        description: "Review the diff".to_string(),
         usage: "path".to_string(),
         aliases: Vec::new(),
         shortcut: None,
@@ -319,7 +319,7 @@ fn the_keys_sheet_lists_every_catalog_command() {
         let cfg = Arc::new(Config::default());
         let mut global = Arc::clone(&cfg);
         let writer = ConfigWriter::test_sink();
-        let action = SheetOwner::handle_key(
+        let action = SheetOwner::take_key(
             &mut sheet,
             KeyEvent::from(KeyCode::Enter),
             &mut cfg.clone(),
@@ -391,7 +391,7 @@ fn a_key_row_does_nothing_and_the_sheet_opens_on_the_input() {
     assert_eq!(keymap.binding(Action::Edit), None);
     assert_eq!(keymap.binding(Action::Run), None);
     assert_eq!(
-        sheet.sheet.handle_key(KeyEvent::from(KeyCode::Enter)),
+        sheet.sheet.apply_key(KeyEvent::from(KeyCode::Enter)),
         SheetEvent::None
     );
 }

@@ -97,12 +97,12 @@ round limbs (two up, two sideways, two down) and two upright pill eyes, drawn
 as a thick outline round a dark body. Its orange (`#ff7033`) is the brand's, not
 the accent's: it stays the same whatever accent the person picks (it is also
 the Lulu preset's dark accent and the app icon's tile, `#161719`, its dark
-ground, and `presets.rs` reads both values from `theme/brand.rs`, where the
+ground, and `presets.rs` reads both values from `theme/brand_colours.rs`, where the
 mark's colours are named). It is drawn as three stacked
 one-colour layers in one box (`views/brand.rs`; the drawings are
 `assets/brand/mark-outline.svg`, `mark-body.svg` and `mark-eyes.svg`; they
 share one tight view box and so one aspect, 560 × 440), each tinted by a
-colour of `theme::brand::Mark`, so it follows the set. Two looks, by where it
+colour of `theme::brand_colours::BrandColours`, so it follows the set. Two looks, by where it
 is:
 
 | Look | Outline | Body | Eyes | Where |
@@ -114,7 +114,7 @@ is:
 The running line's critter is not this drawing but the same shapes drawn
 solid and moving, a scene for each phase of a turn (§5): it is drawn by
 `views/live_mark.rs` from the motion in `src/scene.rs`, in the four colours of
-`theme::brand::Cast` (the brand's orange; the line's ground, in which the eyes
+`theme::brand_colours::Cast` (the brand's orange; the line's ground, in which the eyes
 and what a prop has cut out of it are drawn; `text`; `muted`).
 
 The app icon (`assets/icon.svg`, which `icon.png` is drawn from, 1024 px with
@@ -219,7 +219,7 @@ Magenta is the accent because it is the one Flexoki hue no role uses: with
 cyan, a keyword and a string would be one colour in fenced code.
 
 - **Type**: one face for the window and one for code, in a scale of six
-  slots (`theme::Slot`), each a size with its line; a view asks for a slot
+  slots (`theme::TextRole`), each a size with its line; a view asks for a slot
   (`theme::Type`) and never writes a size, a line, a face or a weight (a
   test fails on one outside `theme.rs` and `theme/`). Inter (Coco's face; embedded, as
   Coco embeds it) is the window's face unless `app.appearance.font` names
@@ -235,7 +235,7 @@ cyan, a keyword and a string would be one colour in fenced code.
   size (Text size, below).
   Geist Mono is code and nothing else: a path, a command, a diff, a fenced
   or inline span, a hash, a model id, a key in a keycap, drawn one pixel
-  under the text it sits in and never under 12 (`Slot::code_size_at`); that the
+  under the text it sits in and never under 12 (`TextRole::code_size_at`); that the
   TUI drew a thing in cells is no reason for it. Nothing is under 12 px.
   Two weights, regular and medium (`theme::STRONG`; the embedded faces come
   in no other, so a heavier one would draw as medium anyway): medium for
@@ -257,10 +257,10 @@ cyan, a keyword and a string would be one colour in fenced code.
   `Tokens.size` while the window runs. The window is not zoomed. The text and
   the boxes that hold one line of it follow the size; icons, insets, gaps,
   widths and radii do not. A slot is its default size moved by the step from
-  14, never under 12 (`Slot::size_at`). Its line is 2 px longer for each pixel
-  the text grew and 2 px shorter for each it shrank (`Slot::line_at`), so a
+  14, never under 12 (`TextRole::size_at`). Its line is 2 px longer for each pixel
+  the text grew and 2 px shorter for each it shrank (`TextRole::line_at`), so a
   slot held at the floor keeps its line. Code is one pixel under the text it
-  sits in and never under 12 (`Slot::code_size_at`). The rem, which sizes the
+  sits in and never under 12 (`TextRole::code_size_at`). The rem, which sizes the
   library's inputs and selects, is `Ui`'s size and never under 13
   (`TextSize::rem`). A row (`space::row`) is 32 px up to the default and 2 px
   more for each pixel above it; a control (`space::control`) is 28 px on the
@@ -286,7 +286,7 @@ cyan, a keyword and a string would be one colour in fenced code.
   on rows and inputs; 3 px on keys and thumbnails. The colour pill of Settings ›
   Appearance (§10) is round-ended, its ends half its height. Shadow only under a
   popover, the palette and a notification. Buttons are 28 px tall at the default text size (`space::control(size)`).
-- **Theme**: the window's look is one value, `theme::Look`: a colour preset, the person's adjustments to its colours in each colour mode, the font, and the text size (Text size, above; not a colour, so a preset, a reset and an import never change it). It is saved as `app.appearance` in the config (`sdk/config/src/schema/app.rs`, beside `app.editor`; a project's config cannot set it), and an unset look writes nothing. The colour mode is `ui.theme: auto | dark | light`, the setting the terminal reads too. `auto` follows the system, live (`theme::follow_system`, from the window's appearance observer), and `dark` and `light` stay what they are. Settings › Appearance changes all of it: each change is one `Look` put in force in every window at once (`theme::apply`) and saved, and the saved look is put in force at start, before the colour mode is chosen.
+- **Theme**: the window's look is one value, `theme::AppearanceLook`: a colour preset, the person's adjustments to its colours in each colour mode, the font, and the text size (Text size, above; not a colour, so a preset, a reset and an import never change it). It is saved as `app.appearance` in the config (`sdk/config/src/schema/app.rs`, beside `app.editor`; a project's config cannot set it), and an unset look writes nothing. The colour mode is `ui.theme: auto | dark | light`, the setting the terminal reads too. `auto` follows the system, live (`theme::follow_system`, from the window's appearance observer), and `dark` and `light` stay what they are. Settings › Appearance changes all of it: each change is one `AppearanceLook` put in force in every window at once (`theme::apply`) and saved, and the saved look is put in force at start, before the colour mode is chosen.
 - **Presets**: `app.appearance.preset` is `lulu` (the default), `tokyo-night`, `catppuccin` or `flexoki`, each with the dark and light sets of the tables above. Choosing another preset starts over on it: its colours in both modes, every adjustment cleared, the font and the text size kept. Choosing the one already in force changes nothing (the select confirms a re-pick, and Reset is what puts a preset's colours back). `ThemePreset` in the config lists them and `theme/presets.rs` holds their palettes; every test runs over all of them.
 - **Adjustments**: `app.appearance.dark` and `app.appearance.light` each hold an `accent`, a `background` and a `foreground` as `#rrggbb`. A value equal to the preset's own is not kept, and an unset one keeps the preset's colour. The page draws each as a pill for the mode on show (dark's while dark is on): a dot of the colour in force, which a press opens into the colour picker (§10), and beside it the box with the colour given. An empty box clears its colour; a colour that is not `#rrggbb` is refused on the status line and the box shows the saved colour again. The Accent select offers the preset's accents, which set both modes: Lulu's are Orange `#ff7033` / `#b63c0a` (the table's own), Blue `#5b9cff` / `#2563eb`, Violet `#a78bfa` / `#7c3aed` and Teal `#7fcfc8` / `#146e68`; `Custom` gives the accent box the keyboard, and leaving the box as it was (`esc`, a press elsewhere, `tab`) puts the select back on the accent in force. Only a background can be refused, and only when its mode cannot serve it: dark needs white text to reach 7:1 on it, so `#595959` and darker are dark, `#959595` and lighter are light, and no text reaches 7:1 on the greys between. Text, the accent and the status colours are never refused: they are stepped, as below, and the pill's dot then shows the colour drawn (`#7189c9` where a typed `#3d59a1` reads too faintly on Tokyo Night), with no sentence under the row.
 - **How a set is made** (`theme/derive.rs`, `adjusted`; with no adjustment in a mode, the preset's table is that mode's set, unchanged):
@@ -297,7 +297,7 @@ cyan, a keyword and a string would be one colour in fenced code.
   5. When a background is given, each status colour is stepped to 3:1 on `bg` and on `surface`.
   6. The tints (`raised`, `accent_soft`, the diff and sign tints, `scrim`, `shadow`) follow by the one rule of the table, for every preset (`Tokens::made`).
 - **Stepping**: a colour is moved in HSL lightness by 0.005 at a time, up on a dark ground and down on a light one, its hue and saturation kept, until it reads (white or black at the end). A hue never moves, so the bands below hold for any adjustment.
-- **What the tests hold**: in every set, each colour role keeps its hue band: `ok` 70–120°, `warn` 30–50°, `err` and `mode_bypass` 340–12° (across red), `ahead` 245–275°, `mode_manual` 65–120°, `mode_auto` 200–230°, `tag_path` 200–235°, `chip_image` 15–35°, `chip_paste` 165–190°, and Lulu's accent 10–30°. `text`, `muted`, `hint` and `line` keep their order of contrast from the ground, and `sunk`, `bg` and `surface` rise in lightness. `text` is 7:1 or more on `bg`; `muted` and `accent` 4.5:1 or more on `bg` and on `surface`; each status colour 3:1 or more on both. A seeded run over random and edge-case adjustments, for every preset and mode, holds the same floors for each adjustment the rules accept. The default look is the Lulu tables exactly. Three more things are drawn and checked: `tests/screenshots/theme.rs` reads the pixels the boards draw for each preset (the sidebar, transcript, composer and send button are `sunk`, `bg`, `surface` and `accent`), and the Working and States boards check, in each theme, that a done step is `ok`, the running ring `accent`, the thought and the queued row `hint`, the bypass mode, a failed problem and a failed run `mode_bypass` and `err`, and the Sidebar board that a session's git icon is `hint`, `warn` or `ahead` as its folder is clean, changed or ahead and that the light on a running title is `glint`. Every board of §11 is a reference in both. A colour is made in the theme module only: a guard in `theme.rs` flags each constructor in any other source file, gradients included (`linear_gradient(` and `linear_color_stop(`), so the colour picker's ramps are made in `theme/picker.rs`. Every element has the same role in both sets: a token is a role, never a colour, so a view names the token and the theme picks the value; `theme.rs` names each token as a `Role` (so `mode_bypass` and `err`, both red, stay two roles). The system's change reaches the window through `theme::watch_system` (the window's appearance observer, then `follow_system` and a redraw); gpui offers no way to raise that platform event in a headless window, so the test calls `follow_system` and `choose` directly and the observer itself is untested.
+- **What the tests hold**: in every set, each colour role keeps its hue band: `ok` 70–120°, `warn` 30–50°, `err` and `mode_bypass` 340–12° (across red), `ahead` 245–275°, `mode_manual` 65–120°, `mode_auto` 200–230°, `tag_path` 200–235°, `chip_image` 15–35°, `chip_paste` 165–190°, and Lulu's accent 10–30°. `text`, `muted`, `hint` and `line` keep their order of contrast from the ground, and `sunk`, `bg` and `surface` rise in lightness. `text` is 7:1 or more on `bg`; `muted` and `accent` 4.5:1 or more on `bg` and on `surface`; each status colour 3:1 or more on both. A seeded run over random and edge-case adjustments, for every preset and mode, holds the same floors for each adjustment the rules accept. The default look is the Lulu tables exactly. Three more things are drawn and checked: `tests/screenshots/theme.rs` reads the pixels the boards draw for each preset (the sidebar, transcript, composer and send button are `sunk`, `bg`, `surface` and `accent`), and the Working and States boards check, in each theme, that a done step is `ok`, the running ring `accent`, the thought and the queued row `hint`, the bypass mode, a failed problem and a failed run `mode_bypass` and `err`, and the Sidebar board that a session's git icon is `hint`, `warn` or `ahead` as its folder is clean, changed or ahead and that the light on a running title is `glint`. Every board of §11 is a reference in both. A colour is made in the theme module only: a guard in `theme.rs` flags each constructor in any other source file, gradients included (`linear_gradient(` and `linear_color_stop(`), so the colour picker's ramps are made in `theme/colour_model.rs`. Every element has the same role in both sets: a token is a role, never a colour, so a view names the token and the theme picks the value; `theme.rs` names each token as a `Role` (so `mode_bypass` and `err`, both red, stay two roles). The system's change reaches the window through `theme::watch_system` (the window's appearance observer, then `follow_system` and a redraw); gpui offers no way to raise that platform event in a headless window, so the test calls `follow_system` and `choose` directly and the observer itself is untested.
 - **Font**: `app.appearance.font` is unset for Inter (the embedded face, the default), `system` for GPUI's system UI font, or the name of an installed family. The Font select lists Inter, System and the installed families, which are read once, the first time the page draws (about 100 ms on macOS), never at start. Geist Mono stays the code font: the look does not reach code. A saved family that is not installed at start is left out, Inter is used, and a warning is logged; the name stays in the file, written back with every later change, until another font (Inter included) is chosen. A face with no Medium weight draws the medium parts (`theme::STRONG`) in its nearest weight; nothing heavier than Medium is asked for.
 - **Copy and import**: the text form is one line, `lulu-theme-v1:` and compact JSON. It holds the preset, the font (only when it is not Inter) and all six colours as they are drawn, the preset's own where nothing is adjusted, so the line gives the same look after a preset's table changes. Copy puts it on the clipboard and Import reads the clipboard the same way. Importing fails closed: a line over 2,048 bytes, a `lulu-theme-vN:` with N above 1 (refused as newer, however long the number), a version that is not plain digits (`+1`, `01`), text that is not that form or not JSON, a key neither level holds, a preset not listed, a colour that is not `#rrggbb`, or a background its mode refuses, refuses the whole line, and nothing changes. A font that is not installed keeps the font in use, and the status line says so. The colour mode is not in the line.
 
@@ -318,7 +318,7 @@ The size is set in pixels (`icons::SIZE`): gpui-component's `small` is 0.875
 rem, which is 11.4 px at the theme's 13 px rem. `icons.rs` is the one place an
 icon is named: a view asks for a `Glyph` (a meaning the TUI draws as a
 character; `Glyph::shape` and `Glyph::role` are the table below) or a `Chrome`
-icon (what an icon-only button does; the button paints it) or a `Page` icon
+icon (what an icon-only button does; the button paints it) or a `PageIcon` icon
 (a section of the Settings or Help sheet), and a test fails
 when another module names an icon or an SVG path, so a status icon is never
 drawn from a literal elsewhere. Other tests assert the table by identity (each
@@ -366,7 +366,7 @@ window, that each icon is 14 px wide and high.
   so the critter never shifts when the phase changes and its props have room
   to reach out), set at the line's left in a column 46 px tall, so the line
   grows from 22 to 46 and the word and the time are centred on the critter's
-  middle, not on the box (`transcript::live::mark_slot`; a test reads the
+  middle, not on the box (`transcript::live::mark_box`; a test reads the
   mark's size and middle on the Working board). The phase's word comes after
   it, 10 px on, as before.
 - **The scenes** (`src/scene.rs`, one for each `Phase`; each is flat
@@ -389,7 +389,7 @@ window, that each icon is 14 px wide and high.
   `Detect`, `Describe`, `Recall` and `List` a magnifier; `Fetch` and `Get` a
   globe. A call that declares no verb (an MCP tool, whose label needs its
   arguments) or one this table does not know takes the wrench: a tool is a tool
-  (`scene::Tool::for_verb`; a test pins that every verb of `ToolIdentity`
+  (`scene::Prop::for_verb`; a test pins that every verb of `ToolIdentity`
   has an entry). The Hook scene is the same whatever word the plugin gives
   (`Formatting`). A reply that began and has delivered nothing for 10 s
   (`Phase::Quiet`, from `StreamQuiet`; never from Reading) is the word
@@ -525,7 +525,7 @@ window, that each icon is 14 px wide and high.
   the other a button in the window's title row.
   The tray's (§7): `Chrome::Effort` (a brain, Lucide's `brain`, added in
   `assets.rs`) before the reasoning's words, in `muted`; the profile takes
-  its Settings section's icon (`Page`, `user-round`), the same meaning; the provider and the
+  its Settings section's icon (`PageIcon`, `user-round`), the same meaning; the provider and the
   model take the fold's down chevron, as the strip's title does, to say a
   press opens a menu, and a provider that does not work takes
   `Glyph::Faulty` (the circled `!` in `err`), as an MCP server that failed
@@ -534,13 +534,13 @@ window, that each icon is 14 px wide and high.
   `paperclip`, added in `assets.rs`) for Add files or photos; Add folder
   takes `Chrome::Folder`, Slash commands the Commands section's slash in a
   square, Skills the Skills section's scroll and Plugins the Plugins section's
-  piece (`Page`, the same meanings), and a submenu's chevron is the fold's `▸`.
+  piece (`PageIcon`, the same meanings), and a submenu's chevron is the fold's `▸`.
   A secret's box (§9 "The Settings sheet"): `Chrome::Reveal` (an eye,
   Lucide's `eye`, gpui-kit's own) shows what was typed and
   `Chrome::Conceal` (the eye struck through, `eye-off`) masks it again.
   The tick in a checked box is 10 px.
 - **A section of the Settings or Help sheet** has an icon before its name in
-  the section list, `icons::Page` (the shape of what the section holds; each
+  the section list, `icons::PageIcon` (the shape of what the section holds; each
   shape is used by no other meaning), 14 px like every icon, in the row's text
   colour (`muted`, and `text` on the current section). Settings: Providers
   `server`, Defaults `cpu`, Effort and thinking `gauge`, Context `chart-pie`, Permissions `lock`, Security `shield`,
@@ -556,10 +556,10 @@ window, that each icon is 14 px wide and high.
   and `Chrome::ViewTrace`, `workflow` (two nodes joined by a line), both added
   in `assets.rs`.
 - **A node of the Trace view** (§16) has the icon of its kind,
-  `icons::Kind`, in a tile of the kind's colour at 14 % (`Tokens::tile_fill`;
+  `icons::TraceNodeKind`, in a tile of the kind's colour at 14 % (`Tokens::tile_fill`;
   your message's tile is `raised`), the icon in that colour. Where the window
   already has a shape for the same meaning the kind takes it from the glyph or
-  the section that owns it (`Kind::owner`), so no shape gains a second
+  the section that owns it (`TraceNodeKind::owner`), so no shape gains a second
   meaning; the test that no shape carries two meanings checks that each
   owned shape is its owner's and that the kinds' own shapes are no one
   else's. A call's kind comes from its tool's identity, never its name.

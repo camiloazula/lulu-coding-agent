@@ -12,7 +12,7 @@
 //! where a thing is drawn.
 
 mod aside;
-pub(super) mod button;
+pub(super) mod card_button;
 pub(super) mod problem;
 mod question;
 mod run;
@@ -22,15 +22,15 @@ use std::rc::Rc;
 use agent::aside::{Asides, Card};
 use agent::ladder;
 use agent::present::{self, Way};
-use agent::question::{Choice, Prompt};
+use agent::question::{ApprovalChoice, Prompt};
 use agent::shell::{Ended, Runs};
 use agent::turn::{Block, Redo};
 use agent::{AgentEvent, AgentOp, Part};
 use gpui_kit::{AnyElement, App, Context, FocusHandle, SharedString, Window};
 
-use super::diff::EditInfo;
+use super::diff::EditFacts;
 use crate::theme::Tokens;
-use crate::views::{SessionView, Which};
+use crate::views::{SessionView, TrayFact};
 
 /// What the live area keeps between frames: the `!cmd` runs asking and saved,
 /// the aside, and who has the keyboard.
@@ -47,7 +47,7 @@ pub(super) struct Cards {
     /// new one is made once.
     met: Option<u64>,
     /// The diff the open question previews.
-    preview: Option<Rc<EditInfo>>,
+    preview: Option<Rc<EditFacts>>,
     /// The question's diff shows past its fold.
     whole: bool,
     /// The window of the model's context, as the agent last said it: the
@@ -92,42 +92,46 @@ impl Cards {
 
 /// The cards the live area draws, in the order they sit: the question, the
 /// shell card, the aside. Empty when none is up.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn live(
-    ws: &SessionView,
-    t: &Tokens,
+    session_view: &SessionView,
+    tokens: &Tokens,
     mono: &SharedString,
     cx: &mut Context<SessionView>,
 ) -> Vec<AnyElement> {
-    let cards = &ws.transcript.cards;
+    let cards = &session_view.transcript.cards;
     let mut out = Vec::new();
-    if let Some(prompt) = &ws.conversation.question {
+    if let Some(prompt) = &session_view.conversation.question {
         out.push(question::card(
             prompt,
             &cards.focus,
             cards.why,
             cards.preview.clone(),
             cards.whole,
-            ws.facts.mode(),
-            t,
+            session_view.facts.mode(),
+            tokens,
             mono,
             cx,
         ));
     }
     if cards.runs.is_asking() {
-        out.push(run::card(&cards.runs, t, mono, cx));
+        out.push(run::card(&cards.runs, tokens, mono, cx));
     }
     if let Some(card) = cards.asides.card() {
-        out.push(aside::card(card, t, ws.ticker().is_still(), cx));
+        out.push(aside::card(
+            card,
+            tokens,
+            session_view.ticker().is_still(),
+            cx,
+        ));
     }
     out
 }
 
 /// Whether the live area has a card to draw.
-pub(super) fn any(ws: &SessionView) -> bool {
-    ws.conversation.question.is_some()
-        || ws.transcript.cards.runs.is_asking()
-        || ws.transcript.cards.asides.is_open()
+pub(super) fn any(session_view: &SessionView) -> bool {
+    session_view.conversation.question.is_some()
+        || session_view.transcript.cards.runs.is_asking()
+        || session_view.transcript.cards.asides.is_open()
 }
 
 /// Make the question's diff, and keep the keyboard where it belongs: with the
@@ -136,30 +140,34 @@ pub(super) fn any(ws: &SessionView) -> bool {
 /// text once it is gone. Whoever closes a surface hands the keyboard to the
 /// text; the next frame gives it to the card, so a question is never left
 /// with keys that do nothing. Before a frame is drawn.
-pub(super) fn sync(ws: &mut SessionView, window: &mut Window, cx: &mut Context<SessionView>) {
+pub(super) fn sync(
+    session_view: &mut SessionView,
+    window: &mut Window,
+    cx: &mut Context<SessionView>,
+) {
     // A question is answered in the conversation, as the TUI's closes its
     // detail view for one: the pane gives way when a new one arrives. Under
     // the window's sheet it gives way without taking the keyboard.
-    let arrived = ws
+    let arrived = session_view
         .conversation
         .question
         .as_ref()
         .map(|asked| asked.approval_id);
     if arrived.is_some()
-        && ws.pane_open()
-        && !ws.pane_run_waits()
-        && ws.transcript.cards.met != arrived
+        && session_view.pane_open()
+        && !session_view.pane_run_waits()
+        && session_view.transcript.cards.met != arrived
     {
-        if ws.sheet_open(cx) {
-            ws.close_pane_keeping_focus(cx);
+        if session_view.sheet_open(cx) {
+            session_view.close_pane_keeping_focus(cx);
         } else {
-            ws.close_pane(window, cx);
+            session_view.close_pane(window, cx);
         }
     }
-    let editor = ws.composer_editor();
-    let surface = ws.surface_open(cx);
-    let asked = ws.conversation.question.as_ref();
-    let cards = &mut ws.transcript.cards;
+    let editor = session_view.composer_editor();
+    let surface = session_view.surface_open(cx);
+    let asked = session_view.conversation.question.as_ref();
+    let cards = &mut session_view.transcript.cards;
     if let Some(prompt) = asked {
         if cards.met != Some(prompt.approval_id) {
             cards.met = Some(prompt.approval_id);
@@ -270,7 +278,12 @@ impl SessionView {
     /// the answer goes to the agent, and a deny settles its step as denied
     /// now (`STEP_DENIED`), because the stop that follows usually ends the
     /// turn before the call's own end arrives.
-    pub fn answer_question(&mut self, choice: Choice, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn answer_question(
+        &mut self,
+        choice: ApprovalChoice,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.answer_question_from_afar(choice, cx);
         self.composer_takes_keyboard(window, cx);
     }
@@ -279,7 +292,7 @@ impl SessionView {
     /// notification's Allow once or Deny, for a session that is not in
     /// front. The same answer, to the same agent, with the keyboard left
     /// where it is.
-    pub fn answer_question_from_afar(&mut self, choice: Choice, cx: &mut Context<Self>) {
+    pub fn answer_question_from_afar(&mut self, choice: ApprovalChoice, cx: &mut Context<Self>) {
         // A question outside a turn (the pane's revert or commit asks through
         // the same route) has no step of a turn to settle: the pane's own run
         // ends it.
@@ -313,10 +326,12 @@ impl SessionView {
                 Ok(Err(why)) => why,
                 Err(failed) => failed.to_string(),
             };
-            let _ = this.update(cx, |ws, cx| {
-                ws.conversation.push_blocks([Block::Error { text: failed }]);
-                ws.transcript.touch();
-                ws.trace.touch();
+            let _ = this.update(cx, |session_view, cx| {
+                session_view
+                    .conversation
+                    .push_blocks([Block::Error { text: failed }]);
+                session_view.transcript.touch();
+                session_view.trace.touch();
                 cx.notify();
             });
         })
@@ -345,7 +360,7 @@ impl SessionView {
         let ran = link.bridge.run(run);
         cx.spawn(async move |this, cx| {
             if let Ok(Some(ended)) = ran.await {
-                let _ = this.update(cx, |ws, cx| ws.shell_ended(ended, cx));
+                let _ = this.update(cx, |session_view, cx| session_view.shell_ended(ended, cx));
             }
         })
         .detach();
@@ -481,7 +496,9 @@ impl SessionView {
                 Ok(result) => result,
                 Err(failed) => Err(failed.to_string()),
             };
-            let _ = this.update(cx, |ws, cx| ws.aside_replied(id, result, cx));
+            let _ = this.update(cx, |session_view, cx| {
+                session_view.aside_replied(id, result, cx);
+            });
         })
         .detach();
     }
@@ -530,11 +547,11 @@ impl SessionView {
             redo: self.conversation.live().redo,
         });
         match step {
-            ladder::Step::SaveRun => self.save_shell(cx),
-            ladder::Step::KeepAnswer => self.keep_aside(cx),
-            ladder::Step::Redo(Redo::Resume) => self.take_way(Way::Resume, window, cx),
-            ladder::Step::Redo(Redo::TryAgain) => self.take_way(Way::TryAgain, window, cx),
-            ladder::Step::Nothing => return false,
+            ladder::EnterAction::SaveRun => self.save_shell(cx),
+            ladder::EnterAction::KeepAnswer => self.keep_aside(cx),
+            ladder::EnterAction::Redo(Redo::Resume) => self.take_way(Way::Resume, window, cx),
+            ladder::EnterAction::Redo(Redo::TryAgain) => self.take_way(Way::TryAgain, window, cx),
+            ladder::EnterAction::Nothing => return false,
         }
         true
     }
@@ -550,7 +567,7 @@ impl SessionView {
     ) -> bool {
         match rung {
             // A question dismissed is never answered yes.
-            ladder::Rung::Deny => self.answer_question(Choice::SAFE, window, cx),
+            ladder::Rung::Deny => self.answer_question(ApprovalChoice::SAFE, window, cx),
             ladder::Rung::Shell => self.skip_shell(cx),
             ladder::Rung::Aside => self.dismiss_aside(cx),
             ladder::Rung::StopCommand => {
@@ -569,7 +586,7 @@ impl SessionView {
             Way::Resume => self.resume(cx),
             Way::TryAgain | Way::StartOver => self.retry(cx),
             Way::TryAnotherModel | Way::ChangeProvider | Way::CapWindow => {
-                self.open_popover(Which::Model, window, cx);
+                self.open_popover(TrayFact::Model, window, cx);
             }
             // Through the dispatcher, as the menu, the palette and a typed
             // `/compact` go: one implementation, one notice (the reducer's).
@@ -607,8 +624,8 @@ impl SessionView {
             .run(async move { op_tx.send(AgentOp::Retry { session_id }).await.is_ok() });
         cx.spawn(async move |this, cx| {
             if !matches!(sent.await, Ok(true)) {
-                let _ = this.update(cx, |ws, cx| {
-                    ws.not_sent(
+                let _ = this.update(cx, |session_view, cx| {
+                    session_view.not_sent(
                         "Retry could not start a turn because the agent is unavailable."
                             .to_string(),
                         cx,

@@ -26,7 +26,7 @@ use gpui_kit::{
 use super::run_line::moves;
 use super::SessionView;
 use crate::scene::{self, Pose, Scene, STAGE};
-use crate::theme::brand::Cast;
+use crate::theme::brand_colours::Cast;
 use crate::theme::tokens;
 
 /// Where the critter's box is in the window, shared by the session that lays
@@ -40,7 +40,7 @@ use crate::theme::tokens;
 /// notices that the box is not where the critter was last painted, and asks the
 /// view to paint again.
 #[derive(Debug, Default)]
-pub struct Slot {
+pub struct MarkBox {
     /// Where the line's box is now, `None` while the line is not drawn.
     bounds: Cell<Option<Bounds<Pixels>>>,
     /// Where the view last painted (`None`: nothing).
@@ -49,7 +49,7 @@ pub struct Slot {
     owner: Cell<Option<EntityId>>,
 }
 
-impl Slot {
+impl MarkBox {
     /// The view that paints into the box, which is told when the box moves.
     pub fn owned_by(&self, view: EntityId) {
         self.owner.set(Some(view));
@@ -89,7 +89,7 @@ impl Slot {
 
 /// What was drawn last: the pose, and whether it moves.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Shown {
+pub struct ShownPose {
     pub pose: Pose,
     /// The pose is one of a moving scene: frames are being asked for.
     pub moving: bool,
@@ -105,7 +105,7 @@ pub struct LiveMark {
     /// How many times the view was drawn.
     renders: u64,
     /// What it drew last.
-    shown: Option<Shown>,
+    shown: Option<ShownPose>,
 }
 
 impl LiveMark {
@@ -122,15 +122,20 @@ impl LiveMark {
     /// Follow `front`, the session now in front: the view is drawn again each
     /// time it changes.
     pub fn follow(&mut self, front: Option<Entity<SessionView>>, cx: &mut Context<Self>) {
-        if self.front.as_ref().map(|ws| ws.entity_id()) == front.as_ref().map(Entity::entity_id) {
+        if self
+            .front
+            .as_ref()
+            .map(|session_view| session_view.entity_id())
+            == front.as_ref().map(Entity::entity_id)
+        {
             return;
         }
-        if let Some(ws) = &front {
-            ws.read(cx).live_slot().owned_by(cx.entity_id());
+        if let Some(session_view) = &front {
+            session_view.read(cx).live_slot().owned_by(cx.entity_id());
         }
         self.watch = front
             .as_ref()
-            .map(|ws| cx.observe(ws, |_, _, cx| cx.notify()));
+            .map(|session_view| cx.observe(session_view, |_, _, cx| cx.notify()));
         self.front = front.as_ref().map(Entity::downgrade);
         self.shown = None;
         cx.notify();
@@ -144,7 +149,7 @@ impl LiveMark {
 
     /// What it drew last, `None` while no turn runs in the session in front.
     #[must_use]
-    pub const fn shown(&self) -> Option<&Shown> {
+    pub const fn shown(&self) -> Option<&ShownPose> {
         self.shown.as_ref()
     }
 }
@@ -164,19 +169,20 @@ impl Render for LiveMark {
             return layer;
         };
         let (scene, ms, slot, moving) = {
-            let ws = front.read(cx);
-            let running = ws.conversation.running() && ws.conversation.question.is_none();
-            let scene = running.then(|| Scene::of(&ws.conversation.live().phase));
+            let session_view = front.read(cx);
+            let running =
+                session_view.conversation.running() && session_view.conversation.question.is_none();
+            let scene = running.then(|| Scene::of(&session_view.conversation.live().phase));
             (
                 scene,
                 // How long the scene has played: from its phase's start, and
                 // again from its start when another verb's call replaces it.
-                scene.map_or(0, |scene| ws.conversation.scene_ms(scene)),
-                ws.live_slot(),
+                scene.map_or(0, |scene| session_view.conversation.scene_ms(scene)),
+                session_view.live_slot(),
                 moves(
-                    ws.signal(),
-                    ws.attention().is_looking(),
-                    ws.ticker().is_still(),
+                    session_view.signal(),
+                    session_view.attention().is_looking(),
+                    session_view.ticker().is_still(),
                     cx.reduce_motion(),
                 ),
             )
@@ -192,7 +198,7 @@ impl Render for LiveMark {
         }
         let pose = scene::pose(scene, moving.then_some(ms));
         let cast = Cast::on(tokens(cx));
-        self.shown = Some(Shown {
+        self.shown = Some(ShownPose {
             pose: pose.clone(),
             moving,
         });
@@ -216,8 +222,7 @@ fn snapped(length: f32, scale: f32) -> f32 {
 /// `pose` in the slot the session reported, if it did: each layer's polygons,
 /// moved by its place, filled together in its colour and opacity, clipped to
 /// the stage so that a carton dropped from above comes in at its top.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn paint(window: &mut Window, slot: &Slot, pose: &Pose, cast: &Cast) {
+fn paint(window: &mut Window, slot: &MarkBox, pose: &Pose, cast: &Cast) {
     let Some(slot) = slot.get() else {
         return;
     };
@@ -229,10 +234,10 @@ fn paint(window: &mut Window, slot: &Slot, pose: &Pose, cast: &Cast) {
     let per_unit = scene::px_per_unit();
     let (width, height) = scene::stage_px();
     let stage = Bounds::new(origin, size(px(width), px(height)));
-    let at = |p: [f32; 2]| {
+    let at = |spot: [f32; 2]| {
         point(
-            origin.x + px((p[0] - STAGE[0]) * per_unit),
-            origin.y + px((p[1] - STAGE[1]) * per_unit),
+            origin.x + px((spot[0] - STAGE[0]) * per_unit),
+            origin.y + px((spot[1] - STAGE[1]) * per_unit),
         )
     };
     window.with_content_mask(Some(ContentMask { bounds: stage }), |window| {
@@ -241,7 +246,7 @@ fn paint(window: &mut Window, slot: &Slot, pose: &Pose, cast: &Cast) {
                 FillOptions::default().with_fill_rule(FillRule::NonZero),
             ));
             for poly in scene::polygons(layer).iter() {
-                let mut corners = poly.iter().map(|&p| at(layer.at.apply(p)));
+                let mut corners = poly.iter().map(|&corner| at(layer.at.apply(corner)));
                 let Some(first) = corners.next() else {
                     continue;
                 };

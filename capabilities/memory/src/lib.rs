@@ -25,6 +25,7 @@
 //! Deleting a session removes both roots. `Mandatory`: a session without an
 //! owner is what this crate exists to prevent.
 
+use capabilities_core::Capability;
 use std::sync::Arc;
 
 mod backend;
@@ -32,8 +33,8 @@ mod capability;
 #[cfg(test)]
 mod golden_schemas;
 mod identity;
-mod lookup;
 mod recall;
+mod tools;
 
 pub use backend::file::{FileMemory, WORKSPACE_ORPHAN_MIN_AGE, WORKSPACE_SESSIONS_DIR};
 pub use backend::{BackendKind, CONFIG_BACKEND};
@@ -44,14 +45,12 @@ pub use identity::mint_session_id;
 /// [`capabilities_core::Capability::name`] returns.
 pub const ID: &str = "memory";
 
-/// Build the memory capability with Lulu's defaults: transcripts in
-/// `~/.lulu/sessions`. The frontends keep the returned instance to reach the
-/// same handle the bundle exposes.
+/// The memory capability with Lulu's defaults, as every capability gives
+/// itself. A frontend that keeps it to reach its handle builds it with
+/// [`MemoryCapability::shared_in_lulu_home`].
 #[must_use]
-pub fn register() -> Arc<MemoryCapability> {
-    Arc::new(MemoryCapability::in_storage(
-        &config::StorageDirs::lulu_home(),
-    ))
+pub fn register() -> Arc<dyn Capability> {
+    MemoryCapability::shared_in_lulu_home()
 }
 
 #[cfg(test)]

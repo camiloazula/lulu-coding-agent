@@ -24,12 +24,12 @@ fn the_sdk_declares_effort_for_the_models_provider() {
     let mut cfg = Config::default();
     cfg.set_effort(&model::ProviderName::anthropic(), "max");
     let build = |model: Option<ModelRef>| {
-        build_agent(BuildAgentOptions {
+        build_bundle(BundleOptions {
             model,
             config: Some(cfg.clone()),
             registry: Some(registry.clone()),
             existing_capabilities: None,
-            ..BuildAgentOptions::default()
+            ..BundleOptions::default()
         })
         .expect("valid bundle")
     };
@@ -74,8 +74,14 @@ fn the_sdk_declares_effort_for_the_models_provider() {
 
     let unset = build(None);
     let effort = unset.live_settings();
-    let effort = effort.iter().find(|s| s.name == crate::EFFORT_SETTING);
-    assert_eq!(effort.map(|s| s.default), Some("x"), "the capability's");
+    let effort = effort
+        .iter()
+        .find(|setting| setting.name == crate::EFFORT_SETTING);
+    assert_eq!(
+        effort.map(|setting| setting.default),
+        Some("x"),
+        "the capability's"
+    );
     assert!(unset.set_session_setting("s", "effort", "high").is_err());
 }
 
@@ -120,12 +126,12 @@ fn the_sdk_declares_the_profile_and_each_session_keeps_its_own() {
     });
     let mut cfg = Config::default();
     cfg.set_profile(config::Profile::Claude);
-    let bundle = build_agent(BuildAgentOptions {
+    let bundle = build_bundle(BundleOptions {
         model: None,
         config: Some(cfg),
         registry: Some(registry),
         existing_capabilities: None,
-        ..BuildAgentOptions::default()
+        ..BundleOptions::default()
     })
     .expect("valid bundle");
 
@@ -156,12 +162,12 @@ fn the_sdk_declares_the_profile_and_each_session_keeps_its_own() {
 }
 
 fn plain_bundle(registry: Arc<Registry>) -> AgentBundle {
-    build_agent(BuildAgentOptions {
+    build_bundle(BundleOptions {
         model: Some("openai:test-model".parse().unwrap()),
         config: Some(Config::default()),
         registry: Some(registry),
         existing_capabilities: None,
-        ..BuildAgentOptions::default()
+        ..BundleOptions::default()
     })
     .expect("valid bundle")
 }
@@ -254,7 +260,7 @@ fn a_rebuild_keeps_every_sessions_state() {
         .session
         .state
         .set("cap", "key", 7_u32);
-    let rebuilt = build_agent(BuildAgentOptions {
+    let rebuilt = build_bundle(BundleOptions {
         model: Some("openai:other-model".parse().unwrap()),
         config: Some((*bundle.config).clone()),
         registry: Some(registry),
@@ -263,7 +269,7 @@ fn a_rebuild_keeps_every_sessions_state() {
             bundle.capability_set(),
             bundle.session_states(),
         )),
-        ..BuildAgentOptions::default()
+        ..BundleOptions::default()
     })
     .expect("valid rebuild");
     assert_eq!(

@@ -10,8 +10,8 @@ use crate::panels::SettingsTab;
 
 use super::feedback::{error_msg, sys_msg};
 
-pub(super) use agent::commands::plan::{self, Ask};
-use agent::present::{self, Setting};
+pub(super) use agent::commands::plan::{self, SettingAsk};
+use agent::present::{self, SessionSetting};
 
 /// `/effort`: open Settings › Effort. `/effort <level>` switches the
 /// reasoning effort for the selected provider: the session takes it at once
@@ -26,10 +26,10 @@ pub(crate) async fn effort(app: &mut App, op_tx: &mpsc::Sender<AgentOp>, arg: &s
         blocker,
     };
     match plan::effort(arg, &state) {
-        Ask::Open { .. } => super::info::open(app, SettingsTab::Effort, None),
-        Ask::Set { value } => set_effort(app, op_tx, value).await,
-        Ask::Notice(words) => sys_msg(app, words),
-        Ask::Error(words) => error_msg(app, words),
+        SettingAsk::Open { .. } => super::info::open(app, SettingsTab::Effort, None),
+        SettingAsk::Set { value } => set_effort(app, op_tx, value).await,
+        SettingAsk::Notice(words) => sys_msg(app, words),
+        SettingAsk::Error(words) => error_msg(app, words),
     }
 }
 
@@ -77,10 +77,10 @@ pub(crate) async fn thinking(app: &mut App, op_tx: &mpsc::Sender<AgentOp>, arg: 
     let state = thinking_state(app, current.as_deref());
     match plan::thinking(arg, &state) {
         // Open on the Thinking group's chosen row where there is one.
-        Ask::Open { focus } => super::info::open(app, SettingsTab::Effort, focus.as_deref()),
-        Ask::Set { value } => set_thinking(app, op_tx, value).await,
-        Ask::Notice(words) => sys_msg(app, words),
-        Ask::Error(words) => error_msg(app, words),
+        SettingAsk::Open { focus } => super::info::open(app, SettingsTab::Effort, focus.as_deref()),
+        SettingAsk::Set { value } => set_thinking(app, op_tx, value).await,
+        SettingAsk::Notice(words) => sys_msg(app, words),
+        SettingAsk::Error(words) => error_msg(app, words),
     }
 }
 
@@ -119,11 +119,11 @@ pub(crate) async fn set_thinking(app: &mut App, op_tx: &mpsc::Sender<AgentOp>, s
 }
 
 /// Say why a change was refused.
-fn refuse(app: &mut App, refusal: plan::Refusal) {
+fn refuse(app: &mut App, refusal: plan::SettingRefusal) {
     match refusal {
-        plan::Refusal::Silent => {}
-        plan::Refusal::Notice(words) => sys_msg(app, words),
-        plan::Refusal::Error(words) => error_msg(app, words),
+        plan::SettingRefusal::Silent => {}
+        plan::SettingRefusal::Notice(words) => sys_msg(app, words),
+        plan::SettingRefusal::Error(words) => error_msg(app, words),
     }
 }
 
@@ -144,7 +144,7 @@ pub(crate) async fn mode(app: &mut App, op_tx: &mpsc::Sender<AgentOp>, arg: &str
         let names: Vec<&str> = Mode::ALL.iter().map(|mode| mode.as_str()).collect();
         error_msg(
             app,
-            present::unknown_setting(Setting::Mode, &words.join(" "), None, &names),
+            present::unknown_setting(SessionSetting::Mode, &words.join(" "), None, &names),
         );
         return;
     };
@@ -162,8 +162,10 @@ pub(crate) async fn set_permission_mode(app: &mut App, op_tx: &mpsc::Sender<Agen
         return;
     }
     let message = match app.save_permission_mode(op_tx, mode).await {
-        Ok(()) => present::saved_as_default(Setting::Mode, mode.as_str(), None),
-        Err(waiting) => present::for_this_session_only(Setting::Mode, mode.as_str(), waiting),
+        Ok(()) => present::saved_as_default(SessionSetting::Mode, mode.as_str(), None),
+        Err(waiting) => {
+            present::for_this_session_only(SessionSetting::Mode, mode.as_str(), waiting)
+        }
     };
     sys_msg(app, message);
 }

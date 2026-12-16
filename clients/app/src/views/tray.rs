@@ -17,11 +17,11 @@ use gpui_kit::{
     StatefulInteractiveElement, Styled, TestSupportExt as _, Window,
 };
 
-use super::composer::{FactBounds, Which};
+use super::composer::{FactBounds, TrayFact};
 use super::SessionView;
-use crate::icons::{self, Chrome, Glyph, Page};
-use crate::sections::Section;
-use crate::theme::{tokens, Slot, Tokens, Type as _};
+use crate::icons::{self, Chrome, Glyph, PageIcon};
+use crate::nav_sections::NavSection;
+use crate::theme::{tokens, TextRole, Tokens, Type as _};
 
 /// The centre column under this width drops the profile from the tray, and
 /// under [`NARROW`] shortens the model to its short name (§7).
@@ -56,33 +56,32 @@ fn least(marks: u8) -> f32 {
     2. * FACT_PAD + NAME_LEAST + f32::from(marks) * (NAME_GAP + icons::SIZE)
 }
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn render(
-    ws: &SessionView,
+    session_view: &SessionView,
     window: &Window,
     cx: &mut Context<SessionView>,
 ) -> impl IntoElement {
-    let t = *tokens(cx);
-    let facts = &ws.facts;
+    let tokens = *tokens(cx);
+    let facts = &session_view.facts;
     // The centre column: the window less the sidebar and a pane beside it.
-    let centre = ws.column_width(window.viewport_size().width.as_f32());
-    let open = ws.composer.open_kind();
+    let centre = session_view.column_width(window.viewport_size().width.as_f32());
+    let open = session_view.composer.open_kind();
 
-    let left: AnyElement = match ws.composer.transient(ws, cx) {
+    let left: AnyElement = match session_view.composer.transient(session_view, cx) {
         Some(words) => div()
             .id("transient")
             .test_support()
             .px(px(6.))
-            .text_color(t.muted)
+            .text_color(tokens.muted)
             .child(words)
             .into_any_element(),
-        None => facts_row(ws, &t, centre, open, cx),
+        None => facts_row(session_view, &tokens, centre, open, cx),
     };
 
     let near_full = facts.near_full();
     // The pill: the ring and the percent. A press opens its card
     // (`views::meter`), which hangs from where it was drawn.
-    let bounds = ws.composer.fact_bounds.clone();
+    let bounds = session_view.composer.fact_bounds.clone();
     let meter = h_flex()
         .id("meter")
         .test_support()
@@ -93,9 +92,13 @@ pub(super) fn render(
         .py(px(3.))
         .rounded(px(6.))
         .cursor_pointer()
-        .hover(|style| style.bg(t.raised))
-        .when(ws.meter_card_open(), |meter| meter.bg(t.raised))
-        .on_click(cx.listener(|ws, _, window, cx| ws.toggle_meter_card(window, cx)))
+        .hover(|style| style.bg(tokens.raised))
+        .when(session_view.meter_card_open(), |meter| {
+            meter.bg(tokens.raised)
+        })
+        .on_click(
+            cx.listener(|session_view, _, window, cx| session_view.toggle_meter_card(window, cx)),
+        )
         .child(
             gpui_kit::canvas(
                 move |drawn, _, _| {
@@ -106,11 +109,11 @@ pub(super) fn render(
             .absolute()
             .inset_0(),
         )
-        .child(icons::meter(&t, facts.fraction(), near_full))
+        .child(icons::meter(&tokens, facts.fraction(), near_full))
         .when_some(facts.percent(), |meter, percent| {
             meter.child(
                 div()
-                    .text_color(if near_full { t.warn } else { t.muted })
+                    .text_color(if near_full { tokens.warn } else { tokens.muted })
                     .child(format!("{percent}%")),
             )
         });
@@ -121,7 +124,7 @@ pub(super) fn render(
         .h(px(34.))
         .px(px(8.))
         .gap(px(8.))
-        .slot(Slot::Ui, &t)
+        .slot(TextRole::Ui, &tokens)
         .child(h_flex().flex_1().min_w_0().overflow_hidden().child(left))
         .child(meter)
 }
@@ -134,18 +137,17 @@ pub(super) fn render(
 /// its whole id, which the fact may cut. Only the model and the provider
 /// give way in a row too narrow for every fact.
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn facts_row(
-    ws: &SessionView,
-    t: &Tokens,
+    session_view: &SessionView,
+    tokens: &Tokens,
     centre: f32,
-    open: Option<Which>,
+    open: Option<TrayFact>,
     cx: &mut Context<SessionView>,
 ) -> AnyElement {
-    let facts = &ws.facts;
+    let facts = &session_view.facts;
     let mode = facts.mode();
     let mode_glyph = Glyph::Mode(mode);
-    let mode_colour = mode_glyph.paint(t);
+    let mode_colour = mode_glyph.paint(tokens);
     let whole_model = facts.model();
     let model = if centre < NARROW {
         agent::present::short_model_name(&whole_model).to_string()
@@ -153,18 +155,19 @@ fn facts_row(
         whole_model.clone()
     };
     let reasoning = facts.reasoning_brief();
-    let bounds = ws.composer.fact_bounds.clone();
-    let chevron = || Glyph::Unfolded.icon(t).into_any_element();
+    let bounds = session_view.composer.fact_bounds.clone();
+    let chevron = || Glyph::Unfolded.icon(tokens).into_any_element();
 
-    let mut items: Vec<AnyElement> = vec![fact("fact-mode", Which::Mode, open, &bounds, t, cx)
-        .text_color(mode_colour)
-        .gap(px(5.))
-        .tooltip(|window, cx| {
-            gpui_kit::component::tooltip::Tooltip::new("Cycle mode").build(window, cx)
-        })
-        .child(mode_glyph.icon(t))
-        .child(mode.title())
-        .into_any_element()];
+    let mut items: Vec<AnyElement> =
+        vec![fact("fact-mode", TrayFact::Mode, open, &bounds, tokens, cx)
+            .text_color(mode_colour)
+            .gap(px(5.))
+            .tooltip(|window, cx| {
+                gpui_kit::component::tooltip::Tooltip::new("Cycle mode").build(window, cx)
+            })
+            .child(mode_glyph.icon(tokens))
+            .child(mode.title())
+            .into_any_element()];
     match facts.provider().cloned() {
         Some(provider) => {
             let problem = facts
@@ -175,28 +178,35 @@ fn facts_row(
             // Why it does not work, else its name whole.
             let tip = problem.unwrap_or_else(|| name.clone());
             items.push(
-                fact("fact-provider", Which::Provider, open, &bounds, t, cx)
-                    .flex_shrink(1.)
-                    .min_w(px(least(if failing { 2 } else { 1 })))
-                    .max_w(px(PROVIDER_WIDEST))
-                    .gap(px(NAME_GAP))
-                    .text_color(if failing { t.err } else { t.text })
-                    .tooltip(move |window, cx| {
-                        gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
-                    })
-                    .child(div().min_w_0().truncate().child(name))
-                    .when(failing, |el| {
-                        el.child(
-                            div()
-                                .id("fact-provider-alert")
-                                .test_support()
-                                .flex()
-                                .flex_none()
-                                .child(Glyph::Faulty.icon(t)),
-                        )
-                    })
-                    .child(chevron())
-                    .into_any_element(),
+                fact(
+                    "fact-provider",
+                    TrayFact::Provider,
+                    open,
+                    &bounds,
+                    tokens,
+                    cx,
+                )
+                .flex_shrink(1.)
+                .min_w(px(least(if failing { 2 } else { 1 })))
+                .max_w(px(PROVIDER_WIDEST))
+                .gap(px(NAME_GAP))
+                .text_color(if failing { tokens.err } else { tokens.text })
+                .tooltip(move |window, cx| {
+                    gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
+                })
+                .child(div().min_w_0().truncate().child(name))
+                .when(failing, |element| {
+                    element.child(
+                        div()
+                            .id("fact-provider-alert")
+                            .test_support()
+                            .flex()
+                            .flex_none()
+                            .child(Glyph::Faulty.icon(tokens)),
+                    )
+                })
+                .child(chevron())
+                .into_any_element(),
             );
             items.push(
                 div()
@@ -206,7 +216,7 @@ fn facts_row(
                     .w(px(1.))
                     .h(px(16.))
                     .mx(px(2.))
-                    .bg(t.hint)
+                    .bg(tokens.hint)
                     .into_any_element(),
             );
         }
@@ -215,12 +225,12 @@ fn facts_row(
         }
     }
     items.push(
-        fact("fact-model", Which::Model, open, &bounds, t, cx)
+        fact("fact-model", TrayFact::Model, open, &bounds, tokens, cx)
             .flex_shrink(MODEL_GIVES)
             .min_w(px(least(1)))
             .max_w(px(MODEL_WIDEST))
             .gap(px(NAME_GAP))
-            .text_color(t.text)
+            .text_color(tokens.text)
             .tooltip(move |window, cx| {
                 gpui_kit::component::tooltip::Tooltip::new(whole_model.clone()).build(window, cx)
             })
@@ -238,15 +248,22 @@ fn facts_row(
     if !reasoning.is_empty() {
         let sentence = facts.reasoning();
         items.push(
-            fact("fact-reasoning", Which::Effort, open, &bounds, t, cx)
-                .gap(px(5.))
-                .text_color(t.muted)
-                .tooltip(move |window, cx| {
-                    gpui_kit::component::tooltip::Tooltip::new(sentence.clone()).build(window, cx)
-                })
-                .child(Chrome::Effort.painted(t.muted))
-                .child(reasoning)
-                .into_any_element(),
+            fact(
+                "fact-reasoning",
+                TrayFact::Effort,
+                open,
+                &bounds,
+                tokens,
+                cx,
+            )
+            .gap(px(5.))
+            .text_color(tokens.muted)
+            .tooltip(move |window, cx| {
+                gpui_kit::component::tooltip::Tooltip::new(sentence.clone()).build(window, cx)
+            })
+            .child(Chrome::Effort.painted(tokens.muted))
+            .child(reasoning)
+            .into_any_element(),
         );
     }
     if centre >= COMPACT {
@@ -258,14 +275,14 @@ fn facts_row(
             agent::choices::profile_reads(profile)
         );
         items.push(
-            fact("fact-profile", Which::Profile, open, &bounds, t, cx)
+            fact("fact-profile", TrayFact::Profile, open, &bounds, tokens, cx)
                 .gap(px(5.))
-                .text_color(t.muted)
+                .text_color(tokens.muted)
                 .tooltip(move |window, cx| {
                     gpui_kit::component::tooltip::Tooltip::new(profile_tip.clone())
                         .build(window, cx)
                 })
-                .child(Page::Settings(Section::Profiles).painted(t.muted))
+                .child(PageIcon::Settings(NavSection::Profiles).painted(tokens.muted))
                 .child(profile.title())
                 .into_any_element(),
         );
@@ -284,17 +301,16 @@ fn facts_row(
 /// is over it, as wide as what it holds (`flex_none`: a fact that gives way
 /// says so). Where it is drawn is kept in `bounds`, for a menu to hang
 /// from it. A press that closed its own menu does not open it again.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn fact(
     id: &'static str,
-    which: Which,
-    open: Option<Which>,
+    which: TrayFact,
+    open: Option<TrayFact>,
     bounds: &FactBounds,
-    t: &Tokens,
+    tokens: &Tokens,
     cx: &mut Context<SessionView>,
 ) -> impl StatefulInteractiveElement + ParentElement + Styled + IntoElement {
     let pressed = open == Some(which);
-    let raised = t.raised;
+    let raised = tokens.raised;
     let bounds = bounds.clone();
     h_flex()
         .id(id)
@@ -306,12 +322,12 @@ fn fact(
         .rounded(px(4.))
         .cursor_pointer()
         .hover(move |style| style.bg(raised))
-        .when(pressed, |el| el.bg(t.raised))
-        .on_click(cx.listener(move |ws, _, window, cx| {
-            if ws.composer.shut_by_press.take() == Some(which) {
+        .when(pressed, |element| element.bg(tokens.raised))
+        .on_click(cx.listener(move |session_view, _, window, cx| {
+            if session_view.composer.shut_by_press.take() == Some(which) {
                 return;
             }
-            ws.open_popover(which, window, cx);
+            session_view.open_popover(which, window, cx);
         }))
         .child(
             gpui_kit::canvas(

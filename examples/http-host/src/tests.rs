@@ -31,7 +31,10 @@ impl Model for ScriptedModel {
         "scripted"
     }
 
-    async fn complete(&self, _req: CompletionRequest) -> Result<CompletionResponse, ModelError> {
+    async fn complete(
+        &self,
+        _request: CompletionRequest,
+    ) -> Result<CompletionResponse, ModelError> {
         Err(ModelError::stream(
             StreamErrorKind::Provider,
             "the host streams",
@@ -39,7 +42,7 @@ impl Model for ScriptedModel {
         ))
     }
 
-    fn stream(&self, _req: CompletionRequest) -> BoxStream {
+    fn stream(&self, _request: CompletionRequest) -> BoxStream {
         let frames = self
             .turns
             .lock()
@@ -98,7 +101,7 @@ async fn start_host_with(
     let storage = tempfile::tempdir().expect("a storage directory");
     let bundle = Agent::builder()
         .config(host_config())
-        .model_impl(Arc::new(ScriptedModel {
+        .own_model(Arc::new(ScriptedModel {
             turns: Mutex::new(turns.into()),
         }))
         .capability(LocalIo::with_workspace(vec![workspace.to_path_buf()]).expect("a workspace"))
@@ -337,7 +340,7 @@ fn an_incomplete_run_ends_in_an_incomplete_frame() {
         Frame::progress(agent::RunEvent::TurnIncomplete(ending.clone())).is_none(),
         "the terminal frame carries it"
     );
-    let frame = Frame::terminal(Ok(agent::AgentResult {
+    let frame = Frame::terminal(Ok(agent::RunResult {
         end: agent::RunEnd::Incomplete(ending.clone()),
         messages: Vec::new(),
         new_messages: Vec::new(),
