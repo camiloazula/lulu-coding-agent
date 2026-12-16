@@ -252,7 +252,8 @@ fn holds_reader_words(expression: &Expr) -> bool {
 }
 
 /// A signature with a text error counts once, and so does a body that writes
-/// one (a `let`'s annotation, a closure's result, a turbofish).
+/// one (a `let`'s annotation, a closure's result, a turbofish, on a call or on
+/// a variant: `Ok::<_, String>`).
 fn function_errors(signature: &Signature, body: Option<&Block>) -> usize {
     usize::from(has_string_error(signature)) + usize::from(body.is_some_and(body_holds))
 }
@@ -282,6 +283,14 @@ impl<'ast> Visit<'ast> for Body {
             self.found = true;
         } else {
             visit::visit_type(self, written);
+        }
+    }
+
+    fn visit_path(&mut self, path: &'ast syn::Path) {
+        if names_text_error(path) {
+            self.found = true;
+        } else {
+            visit::visit_path(self, path);
         }
     }
 
@@ -379,12 +388,28 @@ fn path_holds(path: &syn::Path) -> bool {
             })
 }
 
+/// A path in an expression that names its error as text through a
+/// turbofish: `Ok::<_, String>`, `Err::<u8, &str>`, `Result::<_, String>::Ok`.
+fn names_text_error(path: &syn::Path) -> bool {
+    path.segments.iter().any(|segment| {
+        ["Ok", "Err", "Result"]
+            .iter()
+            .any(|name| segment.ident == name)
+            && error_is_text(&segment.arguments)
+    })
+}
+
 /// `Result<_, E>` itself, with `E` text ([`is_text`]).
 fn is_string_result(path: &syn::Path) -> bool {
     let Some(result) = path.segments.last() else {
         return false;
     };
-    let PathArguments::AngleBracketed(arguments) = &result.arguments else {
+    result.ident == "Result" && error_is_text(&result.arguments)
+}
+
+/// Two type arguments, the second text ([`is_text`]): a result's `<_, E>`.
+fn error_is_text(arguments: &PathArguments) -> bool {
+    let PathArguments::AngleBracketed(arguments) = arguments else {
         return false;
     };
     let types: Vec<&Type> = arguments
@@ -395,7 +420,7 @@ fn is_string_result(path: &syn::Path) -> bool {
             _ => None,
         })
         .collect();
-    result.ident == "Result" && types.len() == 2 && is_text(types[1])
+    types.len() == 2 && is_text(types[1])
 }
 
 /// Text: `String`, `&str` with any lifetime, `Box<str>` or `Cow<str>`.

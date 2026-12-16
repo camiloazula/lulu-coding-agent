@@ -290,18 +290,15 @@ impl Shell {
         // window's thread: a record that does not read is turns shown as
         // saved, never a failed open.
         let loaded = env.bridge.run(async move {
-            let messages = memory
-                .load_transcript(&wanted)
-                .await
-                .map_err(|failed| failed.to_string())?;
+            let messages = memory.load_transcript(&wanted).await?;
             let recorded = agent::turn::trace::Recorded::read(&memory.load_trace(&wanted).await);
-            Ok::<_, String>((messages, recorded))
+            Ok::<_, agent::capabilities_core::MemoryError>((messages, recorded))
         });
         let session_view = session_view.downgrade();
         cx.spawn(async move |_, cx| {
             let (messages, recorded) = match loaded.await {
                 Ok(Ok(loaded)) => loaded,
-                Ok(Err(why)) => return fail_in(&session_view, why, cx),
+                Ok(Err(why)) => return fail_in(&session_view, why.to_string(), cx),
                 Err(failed) => return fail_in(&session_view, failed.to_string(), cx),
             };
             let turn = resume

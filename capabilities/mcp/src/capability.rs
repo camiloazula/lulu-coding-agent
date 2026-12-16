@@ -15,7 +15,7 @@ use capabilities_core::{
     Capability, CapabilityContext, CapabilityResources, Hooks, Instruction, Lifecycle,
     McpServerStatus, StatusRow, ToolResponse, WorkflowStep,
 };
-use model::{Tool, ToolDef, ToolDisplay};
+use model::{Tool, ToolDef, ToolDisplay, ToolFault};
 use rmcp::model::{
     CallToolRequestParams, ErrorCode, GetPromptRequestParams, JsonObject, ReadResourceRequestParams,
 };
@@ -900,7 +900,7 @@ impl McpCapability {
                 } else {
                     ToolResponse::ok(summary, data)
                 };
-                Ok::<_, String>(response.to_json())
+                Ok::<_, ToolFault>(response.to_json())
             }
         });
         canonical.conform(tool)
