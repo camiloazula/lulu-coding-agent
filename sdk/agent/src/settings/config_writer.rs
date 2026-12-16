@@ -31,9 +31,9 @@ pub enum FlushError {
 }
 
 impl std::fmt::Display for FlushError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let (Self::Failed(why) | Self::TimedOut(why)) = self;
-        f.write_str(why)
+        formatter.write_str(why)
     }
 }
 

@@ -116,8 +116,8 @@ enum DoneInner {
 }
 
 impl std::fmt::Debug for Done {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("Done(..)")
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("Done(..)")
     }
 }
 
@@ -169,8 +169,8 @@ pub struct KeyBook {
 }
 
 impl std::fmt::Debug for KeyBook {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("KeyBook").finish_non_exhaustive()
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_struct("KeyBook").finish_non_exhaustive()
     }
 }
 
