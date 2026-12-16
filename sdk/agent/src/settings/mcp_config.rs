@@ -25,6 +25,7 @@ use serde_json::{json, Map, Value};
 use crate::present::SECRET_MASK;
 use crate::settings::config_writer::{apply_config_change, ConfigWriter};
 
+pub use super::form_errors::McpFieldError;
 pub use form::{
     server_form, server_secrets, server_state, test_passed, ServerForm, ServerFormField,
     ServerFormKind, ServerState, ServerTestStanding, ERROR_WORD, STATUS_LABEL, TESTING,
@@ -546,8 +547,8 @@ pub struct SavedField {
 ///
 /// # Errors
 ///
-/// The words of the refusal: `Server id cannot be empty.`, ``Server `x`
-/// already exists.``, [`NOT_A_VARIABLE`] or [`NOT_A_TOKEN`].
+/// The refusal: an id that is empty or taken, [`NOT_A_VARIABLE`] or
+/// [`NOT_A_TOKEN`].
 pub fn save_field(
     id: &str,
     field: ServerField,
@@ -555,7 +556,7 @@ pub fn save_field(
     cfg: &mut Arc<Config>,
     global_cfg: &mut Arc<Config>,
     writer: &ConfigWriter,
-) -> Result<Option<SavedField>, String> {
+) -> Result<Option<SavedField>, McpFieldError> {
     let raw = raw.trim().to_string();
     let http = server_transport(global_cfg, id) == HTTP;
     let (key, value) = match field {
@@ -567,13 +568,13 @@ pub fn save_field(
         ServerField::BearerToken => {
             let token = raw.strip_prefix(REDACTED_VALUE).unwrap_or(&raw).trim();
             if token.contains(char::is_whitespace) {
-                return Err(NOT_A_TOKEN.to_string());
+                return Err(McpFieldError::NotAToken);
             }
             ("bearer_token", non_empty(token.to_string()))
         }
         ServerField::Secondary if http => {
             if !raw.is_empty() && !is_variable_name(&raw) {
-                return Err(NOT_A_VARIABLE.to_string());
+                return Err(McpFieldError::NotAVariable);
             }
             ("bearer_token_env", non_empty(raw))
         }
@@ -634,16 +635,16 @@ fn rename(
     cfg: &mut Arc<Config>,
     global_cfg: &mut Arc<Config>,
     writer: &ConfigWriter,
-) -> Result<Option<SavedField>, String> {
+) -> Result<Option<SavedField>, McpFieldError> {
     let new_id = sanitize_server_id(raw);
     if new_id.is_empty() {
-        return Err("Server id cannot be empty.".to_string());
+        return Err(McpFieldError::EmptyId);
     }
     if new_id == id {
         return Ok(None);
     }
     if server_object(global_cfg, &new_id).is_some() {
-        return Err(format!("Server `{new_id}` already exists."));
+        return Err(McpFieldError::Taken { id: new_id });
     }
     apply_mcp_config_change(cfg, global_cfg, writer, |config| {
         with_servers_mut(config, |servers| {

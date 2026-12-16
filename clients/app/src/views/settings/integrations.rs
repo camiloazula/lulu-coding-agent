@@ -138,7 +138,7 @@ impl SettingsSheet {
                     self.mcp_changed(saved.message, cx);
                 }
                 Ok(None) => {}
-                Err(words) => self.say(Tone::Err, words, cx),
+                Err(refusal) => self.say(Tone::Err, refusal.to_string(), cx),
             }
         }
     }

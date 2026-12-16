@@ -328,8 +328,9 @@ fn a_rename_follows_the_server_or_is_refused() {
             &mut cfg,
             &mut global,
             &writer
-        ),
-        Ok(None)
+        )
+        .unwrap(),
+        None
     );
     assert_eq!(
         save_field(
@@ -339,8 +340,10 @@ fn a_rename_follows_the_server_or_is_refused() {
             &mut cfg,
             &mut global,
             &writer
-        ),
-        Err("Server id cannot be empty.".to_string())
+        )
+        .unwrap_err()
+        .to_string(),
+        "Server id cannot be empty."
     );
     assert_eq!(
         save_field(
@@ -350,8 +353,10 @@ fn a_rename_follows_the_server_or_is_refused() {
             &mut cfg,
             &mut global,
             &writer
-        ),
-        Err("Server `http-server` already exists.".to_string())
+        )
+        .unwrap_err()
+        .to_string(),
+        "Server `http-server` already exists."
     );
 }
 
@@ -606,7 +611,7 @@ fn a_bearer_token_is_masked_and_kept_as_saved() {
             )
         };
     }
-    assert_eq!(save!(REDACTED_VALUE), Ok(None), "the mask is as saved");
+    assert_eq!(save!(REDACTED_VALUE).unwrap(), None, "the mask is as saved");
     assert_eq!(
         server_object(&global_cfg, "fs").unwrap()["bearer_token"],
         json!("coco_secret")
@@ -639,7 +644,8 @@ fn a_bearer_token_with_a_space_is_refused_without_repeating_it() {
         &mut global,
         &writer,
     )
-    .unwrap_err();
+    .unwrap_err()
+    .to_string();
     assert_eq!(refusal, NOT_A_TOKEN);
     assert!(!refusal.contains("coco_secret"));
     assert!(!server_object(&global, "fs")
@@ -659,8 +665,9 @@ fn a_stdio_server_takes_no_bearer_token() {
             &mut cfg,
             &mut global,
             &writer
-        ),
-        Ok(None)
+        )
+        .unwrap(),
+        None
     );
     assert!(!server_object(&global, "fs")
         .unwrap()
@@ -701,7 +708,8 @@ fn the_env_field_refuses_what_is_not_a_variable_name() {
             &mut global,
             &writer,
         )
-        .unwrap_err();
+        .unwrap_err()
+        .to_string();
         assert_eq!(refusal, NOT_A_VARIABLE, "{bad}");
         assert!(refusal.contains("Bearer token"));
         assert!(!refusal.contains(bad));

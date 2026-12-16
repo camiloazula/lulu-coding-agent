@@ -432,8 +432,8 @@ impl Form {
         self.test.forget();
         let value = value.trim();
         let named = self.named();
-        if let Err(message) = provider_ops::check_base_url(named.as_ref(), value, cfg) {
-            return Effect::Say(message);
+        if let Err(error) = provider_ops::check_base_url(named.as_ref(), value, cfg) {
+            return Effect::Say(error.to_string());
         }
         let value = (!value.is_empty()).then(|| value.to_string());
         match &mut self.mode {
@@ -487,7 +487,7 @@ impl Form {
         self.test.forget();
         let value = match provider_ops::check_key_variable(value.trim()) {
             Ok(value) => value,
-            Err(words) => return Effect::Say(words),
+            Err(error) => return Effect::Say(error.to_string()),
         };
         match &mut self.mode {
             FormSubject::New(draft) => {
@@ -562,7 +562,7 @@ impl Form {
                 self.test.begin(request);
                 Effect::Nothing
             }
-            Err(words) => Effect::Say(words),
+            Err(error) => Effect::Say(error.to_string()),
         }
     }
 
