@@ -11,8 +11,18 @@ use std::path::PathBuf;
 
 use agent::config::{IgnoredApiKeys, LoggerSettings, Removal};
 use agent::providers::RawStreamSink;
-use agent::telemetry::TelemetryGuard;
+use agent::telemetry::{TelemetryError, TelemetryGuard};
 use agent::{Config, Registry, StorageDirs};
+
+/// Why [`services`] could not start. Its words and its cause are the
+/// failure's own.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum BootError {
+    /// The log file or the span export did not start.
+    #[error(transparent)]
+    Telemetry(#[from] TelemetryError),
+}
 
 /// What must stay alive while the client runs.
 #[must_use]
@@ -32,9 +42,10 @@ impl fmt::Debug for Services {
 /// the tracing subscriber is process-wide.
 ///
 /// # Errors
-/// When the log folder cannot be made or a subscriber is installed already
-/// (`agent::telemetry::init`). Nothing is captured then.
-pub fn services(storage: &StorageDirs, cfg: &Config) -> anyhow::Result<Services> {
+/// [`BootError::Telemetry`] when the log folder cannot be made or a
+/// subscriber is installed already (`agent::telemetry::init`). Nothing is
+/// captured then.
+pub fn services(storage: &StorageDirs, cfg: &Config) -> Result<Services, BootError> {
     let telemetry = agent::telemetry::init(cfg, &storage.logs())?;
     apply_capture(cfg);
     Ok(Services { telemetry })

@@ -68,13 +68,15 @@
 //! Use `127.0.0.1`, not `localhost`: `localhost` may resolve to `::1`
 //! first, and a server bound to `127.0.0.1` does not answer there.
 
+mod error;
 mod report;
+
+pub use error::TelemetryError;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
-use anyhow::{Context, Result};
 use config::{Config, LoggerSettings, TelemetrySettings};
 use opentelemetry::trace::TracerProvider as _;
 use opentelemetry::KeyValue;
@@ -367,12 +369,14 @@ fn shutdown_provider(provider: SdkTracerProvider, timeout: std::time::Duration) 
 /// on, as it does when a built exporter's endpoint is down.
 ///
 /// # Errors
-/// Returns an error if the log directory can't be created or a subscriber is
-/// already installed.
-pub fn init(cfg: &Config, log_dir: &Path) -> Result<TelemetryGuard> {
+/// [`TelemetryError::LogDir`] if the log directory can't be created,
+/// [`TelemetryError::Subscriber`] if a subscriber is already installed.
+pub fn init(cfg: &Config, log_dir: &Path) -> Result<TelemetryGuard, TelemetryError> {
     let dir = log_dir.to_path_buf();
-    secure_storage::ensure_private_dir(&dir)
-        .with_context(|| format!("creating log dir {}", dir.display()))?;
+    secure_storage::ensure_private_dir(&dir).map_err(|error| TelemetryError::LogDir {
+        dir: dir.clone(),
+        error,
+    })?;
     let _ = LOG_DIR.set(dir.clone());
 
     let retention = LOG_RETENTION_DAYS
@@ -405,7 +409,7 @@ pub fn init(cfg: &Config, log_dir: &Path) -> Result<TelemetryGuard> {
     Registry::default()
         .with(layers)
         .try_init()
-        .context("installing global tracing subscriber")?;
+        .map_err(|error| TelemetryError::Subscriber { error })?;
 
     // Said once the file layer is up, so the log holds it.
     if let Some(error) = &export_error {
@@ -424,7 +428,7 @@ fn otel_layer_or_off(
 ) -> (BoxLayer, Option<SdkTracerProvider>, Option<String>) {
     match build_otel_layer(settings) {
         Ok((layer, provider)) => (layer, provider, None),
-        Err(error) => (Box::new(Identity::new()), None, Some(format!("{error:#}"))),
+        Err(error) => (Box::new(Identity::new()), None, Some(error.with_causes())),
     }
 }
 
@@ -557,7 +561,9 @@ const RMCP_WORKER_TARGET: &str = "rmcp::transport::worker";
 /// [`Identity`] layer and `None` provider when telemetry is disabled OR no
 /// endpoint is set (there is no default — the user supplies it via
 /// `/telemetry`). Otherwise returns the live, unfiltered layer plus its provider.
-fn build_otel_layer(settings: &TelemetrySettings) -> Result<(BoxLayer, Option<SdkTracerProvider>)> {
+fn build_otel_layer(
+    settings: &TelemetrySettings,
+) -> Result<(BoxLayer, Option<SdkTracerProvider>), TelemetryError> {
     if !settings.enabled() || settings.endpoint().trim().is_empty() {
         return Ok((Box::new(Identity::new()), None));
     }
@@ -581,7 +587,10 @@ fn otlp_filter() -> EnvFilter {
     .unwrap_or_else(|_| EnvFilter::new("info"))
 }
 
-fn build_tracer_provider(endpoint: &str, experiment_id: &str) -> Result<SdkTracerProvider> {
+fn build_tracer_provider(
+    endpoint: &str,
+    experiment_id: &str,
+) -> Result<SdkTracerProvider, TelemetryError> {
     let mut exporter = opentelemetry_otlp::SpanExporter::builder()
         .with_http()
         .with_protocol(Protocol::HttpBinary)
@@ -595,7 +604,9 @@ fn build_tracer_provider(endpoint: &str, experiment_id: &str) -> Result<SdkTrace
             experiment_id.to_string(),
         )]));
     }
-    let exporter = exporter.build().context("building OTLP span exporter")?;
+    let exporter = exporter
+        .build()
+        .map_err(|error| TelemetryError::Exporter { error })?;
 
     let resource = Resource::builder()
         .with_service_name(SERVICE_NAME)

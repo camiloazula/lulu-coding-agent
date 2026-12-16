@@ -5,9 +5,10 @@
 
 use super::{load_workspace, package, Package};
 
-/// The libraries that still depend on `anyhow`. One that stops leaves the
-/// list in the same change: a name here that no longer depends on it fails.
-const ANYHOW_KNOWN: [&str; 2] = ["telemetry", "lulu-sdk"];
+/// The libraries that still depend on `anyhow`: none. One that stops leaves
+/// the list in the same change: a name here that no longer depends on it
+/// fails.
+const ANYHOW_KNOWN: [&str; 0] = [];
 
 #[test]
 fn only_a_program_depends_on_anyhow() {

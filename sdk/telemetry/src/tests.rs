@@ -248,8 +248,9 @@ fn log_dir_is_created_owner_only() {
 
 /// A log folder that cannot be made fails `init` before anything is
 /// installed, and reads the same three ways it is printed: `{}` (a notice),
-/// `{:#}` (`lulu-app`'s start) and `{:?}` (the cli's `main`), the last
-/// without the backtrace an environment may ask for.
+/// and, once it is a program's `anyhow::Error`, `{:#}` (`lulu-app`'s start)
+/// and `{:?}` (the cli's `main`), the last without the backtrace an
+/// environment may ask for.
 #[test]
 fn a_log_folder_that_cannot_be_made_reads_the_same_three_ways() {
     let root = tempfile::tempdir().expect("tempdir");
@@ -264,6 +265,8 @@ fn a_log_folder_that_cannot_be_made_reads_the_same_three_ways() {
     };
     let head = format!("creating log dir {}", dir.display());
     assert_eq!(format!("{error}"), head);
+    assert_eq!(error.with_causes(), format!("{head}: {cause}"));
+    let error = anyhow::Error::from(error);
     assert_eq!(format!("{error:#}"), format!("{head}: {cause}"));
     let debug = format!("{error:?}");
     let debug = debug

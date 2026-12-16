@@ -25,8 +25,9 @@ fn the_services_start_the_logs_and_apply_the_saved_capture() {
 }
 
 /// A log folder that cannot be made fails the start before anything is
-/// installed or applied, and reads as telemetry's failure does: `{}`, `{:#}`
-/// and `{:?}` (without a backtrace an environment may ask for).
+/// installed or applied, and reads as telemetry's failure does: `{}`, and,
+/// once it is a program's `anyhow::Error`, `{:#}` and `{:?}` (without a
+/// backtrace an environment may ask for).
 #[test]
 fn a_log_folder_that_cannot_be_made_fails_the_start_in_the_same_words() {
     let home = tempfile::tempdir().expect("a temp home");
@@ -42,6 +43,7 @@ fn a_log_folder_that_cannot_be_made_fails_the_start_in_the_same_words() {
     };
     let head = format!("creating log dir {}", logs.display());
     assert_eq!(format!("{error}"), head);
+    let error = anyhow::Error::from(error);
     assert_eq!(format!("{error:#}"), format!("{head}: {cause}"));
     let debug = format!("{error:?}");
     let debug = debug
