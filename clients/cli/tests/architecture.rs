@@ -38,6 +38,9 @@
 //! Fourth rule: the seven crates `capabilities-core` is built on keep the
 //! arrows `core_parts` lists, and nothing but the core and the seven names
 //! one of them, so callers take what they hold from `capabilities_core`.
+//!
+//! Fifth rule: only `clients/` and `examples/` depend on `anyhow`
+//! (`program_edge`).
 
 #![expect(
     clippy::expect_used,
@@ -59,6 +62,8 @@ mod capability_names;
 mod core_parts;
 #[path = "architecture/gates.rs"]
 mod gates;
+#[path = "architecture/program_edge.rs"]
+mod program_edge;
 #[path = "architecture/rust.rs"]
 mod rust;
 #[path = "architecture/scans.rs"]
@@ -347,6 +352,8 @@ struct Package {
     dir: String,
     /// Workspace packages this one names under `[dependencies]`.
     deps: BTreeSet<String>,
+    /// Every crate this one names under `[dependencies]`, from crates.io too.
+    crates: BTreeSet<String>,
     /// Source roots of the library and binary targets.
     roots: Vec<PathBuf>,
 }
@@ -413,11 +420,18 @@ fn parse_workspace(metadata: &Value) -> Workspace {
                 .map(|component| component.as_os_str().to_string_lossy().into_owned())
                 .collect::<Vec<_>>()
                 .join("/");
-            let deps = package["dependencies"]
-                .as_array()
-                .expect("package has dependencies")
-                .iter()
-                .filter(|dep| dep["kind"].is_null())
+            let normal = || {
+                package["dependencies"]
+                    .as_array()
+                    .expect("package has dependencies")
+                    .iter()
+                    .filter(|dep| dep["kind"].is_null())
+            };
+            let crates = normal()
+                .filter_map(|dep| dep["name"].as_str())
+                .map(str::to_owned)
+                .collect();
+            let deps = normal()
                 .filter_map(|dep| dep["path"].as_str())
                 .filter_map(|path| name_at.get(Path::new(path)))
                 .map(|name| (*name).to_owned())
@@ -447,6 +461,7 @@ fn parse_workspace(metadata: &Value) -> Workspace {
                 folder: Folder::of(&relative),
                 dir: relative,
                 deps,
+                crates,
                 roots,
             }
         })
@@ -549,6 +564,7 @@ fn package(name: &str, dir: &str, deps: &[&str]) -> Package {
         folder: Folder::of(dir),
         dir: dir.to_owned(),
         deps: deps.iter().map(|dep| (*dep).to_owned()).collect(),
+        crates: deps.iter().map(|dep| (*dep).to_owned()).collect(),
         roots: Vec::new(),
     }
 }

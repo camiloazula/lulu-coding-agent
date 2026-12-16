@@ -287,6 +287,9 @@ Eight rules, one line each; the limits a machine holds are spelled out under
   `starts_with`, `==` and their like) are counted; match a variant instead.
   The net has wide holes, and review holds the rest *(ratchet:
   `prose-match`, production code)*.
+- **`anyhow` is for a program's edge**: only `clients/` and `examples/`
+  depend on it, and a library returns an error a caller can match; a test
+  enforces it (`clients/cli/tests/architecture/program_edge.rs`).
 - **The app matches keys only in its keymap** (`clients/app/src/keymap.rs`):
   no `.key.as_str()`, `.key == "…"` or `.key_char` elsewhere *(ratchet:
   `raw-key`, production code)*.
