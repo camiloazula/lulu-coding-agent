@@ -506,6 +506,51 @@ crate's `ID` and builds a capability of that name.
   `providers::engine`, detected from the server's answers, never from a port
   or a model name.
 
+## Errors
+
+A library's error is a type a caller can match, deriving `thiserror::Error`;
+the rules are in [GUIDELINES.md](../../GUIDELINES.md#errors).
+
+- **A variant is a failure a caller or a test can tell from the others.** Its
+  `#[error("..")]` is lulu's sentence, and what the sentence interpolates is
+  fields: `#[error("{label}: candidate tracking failed")] CandidateTracking {
+  label: String }`. Two sentences that differ stay two variants.
+- **Someone else's words are a field, typed where they have a type**: the
+  OS's (`std::io::Error`), serde's, a URL parser's, git's stderr, an MCP
+  server's or a plugin's reply. A cause the sentence already prints is a field
+  named `error` with no `#[source]`, so a printer of chains does not print it
+  twice; a cause passed through bare is `#[error(transparent)]`.
+- **Words a `present::` function writes stay there**: the variant holds the
+  typed cause and its attribute calls the function. A variant that only
+  carries words is counted (`opaque-error`); each that stays says whose words
+  they are (a tool's for the model, a plugin's refusal, `RunError`'s).
+- **Names**: `<Subject>Error` for a failure, `<Subject>Refusal` where lulu said
+  no, `ToolFault` for a tool call lulu could not run. A crate's first type
+  opens `src/error.rs`; a crate that keeps errors beside their subjects goes on.
+- **A tool fails one way.** `model::ToolFault` is what `call_tool`, `ToolFn`
+  and `Tool::check_args` carry, and its `Display` is what the model reads.
+  `Tool::typed` and `#[tool]` take any `E: Into<ToolFault>`: a capability's own
+  type with `impl From<McpError> for ToolFault` (or `ToolFault::failed`), and a
+  `String` still compiles, as `ToolFault::Words`.
+- **A seam between capabilities passes the supplier's error whole.** The seam's
+  crate cannot name the supplier's enum, so its error is that error boxed,
+  never its words: `CodeIntelligence` returns `ToolFault`, and
+  `integrations::SpawnError` is a `Box<dyn Error + Send + Sync>`.
+- **A `String` is fine once the error has become words on their way to a
+  reader**, as a value and never the `E` of a `Result`: a view's or an event's
+  field (`AsideStatus::Failed`), what a model or an editor reads
+  (`ToolResponse.error`, an ACP error's message), a log field. The turn from
+  type to words is `error.to_string()` there, once; a client keeps the typed
+  error until it draws or sends (the cli's `PendingReplyPayload`, the app's
+  `Landed`). Each client asks its agent through one small type: acp's and the
+  app's `AskError`, the cli's `ReplyLost`.
+- **`anyhow` is for a program's edge**: `main`, start-up, a command that
+  prints and ends, in `clients/` and `examples/` only
+  (`clients/cli/tests/architecture/program_edge.rs`). A typed error enters it
+  by its `Display` (`anyhow!("{error}")`), so no chain is added to what
+  `{:#}` prints. `telemetry` and `lulu-sdk` return `TelemetryError` and
+  `BootError`.
+
 ## Redaction and file traversal
 
 - **Redaction** is `sdk/redaction`, which scrubs each assembled request at the

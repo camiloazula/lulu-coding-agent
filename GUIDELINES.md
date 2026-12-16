@@ -277,6 +277,28 @@ Eight rules, one line each; the limits a machine holds are spelled out under
   guards against, and the history is `git log`'s *(limit: `audit-tag`,
   `rule-number`, `ticket-number`)*. A doc's section number (`§9.12`) points
   into the repository and stays.
+- **The app matches keys only in its keymap** (`clients/app/src/keymap.rs`):
+  no `.key.as_str()`, `.key == "…"` or `.key_char` elsewhere *(ratchet:
+  `raw-key`, production code)*.
+- **A function that draws takes no view by `&mut`**: in the app, a function
+  or method returning an element takes `&` a type with `impl Render` (`&self`
+  for its own methods), so a draw reads what an update wrote; only the
+  `render` of `impl Render` and `impl RenderOnce` is exempt *(ratchet:
+  `mutable-draw`, production code)*.
+- **One helper per decision**: a poisoned lock taken back by hand and an
+  `is_char_boundary` call are counted, to be routed through one helper each
+  *(ratchet: `poison-recovery`, `char-boundary`)*.
+- **The clippy opt-outs in `Cargo.toml` are deliberate**; change one only
+  with a reason.
+- **tokio features are enumerated, not `full`**: add a new module's feature to
+  `[workspace.dependencies].tokio`.
+
+### Errors
+
+An error is a type a caller can match: what a variant holds, where a `String`
+is fine and where `anyhow` is are in
+[Architecture](docs/design/architecture.md#errors).
+
 - **An error is never text**: no `Result<_, String>` or `Result<_, &str>`
   (nor `Box<str>`, `Cow<str>`) in production code, in a signature, a field,
   an alias or a body: callers match an error's variants, not its prose
@@ -296,21 +318,6 @@ Eight rules, one line each; the limits a machine holds are spelled out under
 - **`anyhow` is for a program's edge**: only `clients/` and `examples/`
   depend on it, and a library returns an error a caller can match; a test
   enforces it (`clients/cli/tests/architecture/program_edge.rs`).
-- **The app matches keys only in its keymap** (`clients/app/src/keymap.rs`):
-  no `.key.as_str()`, `.key == "…"` or `.key_char` elsewhere *(ratchet:
-  `raw-key`, production code)*.
-- **A function that draws takes no view by `&mut`**: in the app, a function
-  or method returning an element takes `&` a type with `impl Render` (`&self`
-  for its own methods), so a draw reads what an update wrote; only the
-  `render` of `impl Render` and `impl RenderOnce` is exempt *(ratchet:
-  `mutable-draw`, production code)*.
-- **One helper per decision**: a poisoned lock taken back by hand and an
-  `is_char_boundary` call are counted, to be routed through one helper each
-  *(ratchet: `poison-recovery`, `char-boundary`)*.
-- **The clippy opt-outs in `Cargo.toml` are deliberate**; change one only
-  with a reason.
-- **tokio features are enumerated, not `full`**: add a new module's feature to
-  `[workspace.dependencies].tokio`.
 
 ## Where to look
 
