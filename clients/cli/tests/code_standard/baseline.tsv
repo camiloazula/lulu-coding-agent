@@ -417,7 +417,6 @@ string-error	sdk/agent/src/settings/mcp_config.rs	2
 string-error	sdk/agent/src/settings/provider_ops.rs	3
 string-error	sdk/agent/src/settings/provider_ops/connection_test.rs	2
 string-error	sdk/agent/src/settings/provider_ops/key_job/write.rs	1
-string-error	sdk/capabilities-core/src/plugin_wire/replies.rs	2
 string-error	sdk/integrations/src/canonical_tool.rs	5
 string-error	sdk/integrations/src/mcp_user_server.rs	1
 string-error	sdk/integrations/src/plugin_mcp_servers.rs	8

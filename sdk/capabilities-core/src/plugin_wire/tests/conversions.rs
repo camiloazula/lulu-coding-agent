@@ -40,12 +40,16 @@ fn turn_common_is_read_from_the_context() {
 #[test]
 fn replies_convert_to_the_in_tree_verdicts() {
     let abort: BeforeTurnReply = parse(r#"{"protocol":1,"action":"abort","reason":"no"}"#).unwrap();
-    assert_eq!(abort.into_result(), Err("no".to_owned()));
+    assert_eq!(abort.abort_reason(), Some("no".to_owned()));
     let ok: BeforeTurnReply = parse(r#"{"protocol":1,"action":"ok"}"#).unwrap();
-    assert_eq!(ok.into_result(), Ok(()));
+    assert_eq!(ok.abort_reason(), None);
     assert_eq!(
-        BeforeTurnReply::from(Err("x".to_owned())).into_result(),
-        Err("x".to_owned())
+        BeforeTurnReply::from_abort_reason(Some("x".to_owned())).abort_reason(),
+        Some("x".to_owned())
+    );
+    assert_eq!(
+        BeforeTurnReply::from_abort_reason(None).abort_reason(),
+        None
     );
 
     let retry: BeforeFinishReply =

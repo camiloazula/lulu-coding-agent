@@ -34,9 +34,16 @@ impl TurnHooks for PluginsCapability {
             let run = self.run_context(active, &ctx.session.id);
             let _word = Self::word(active, HookPoint::BeforeTurn, ctx.run.hook_status.as_ref());
             match run_hook::<BeforeTurnReply>(&run, HookPoint::BeforeTurn, spec, input).await {
-                HookOutcome::Reply(reply) => reply.into_result().map_err(|reason| {
-                    format!("plugin {}: {}", active.plugin.name, clean_reason(&reason))
-                })?,
+                HookOutcome::Reply(reply) => {
+                    if let Some(reason) = reply.abort_reason() {
+                        return Err(format!(
+                            "plugin {}: {}",
+                            active.plugin.name,
+                            clean_reason(&reason)
+                        )
+                        .into());
+                    }
+                }
                 // A broken hook is a panicking hook: it aborts the turn.
                 HookOutcome::Failed(_) => {
                     return Err(format!(
