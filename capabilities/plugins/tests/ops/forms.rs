@@ -93,7 +93,7 @@ fn a_shadowed_plugin_cannot_be_switched() {
         .expect("the project twin is shadowed");
     assert_eq!(shadowed.scope, Scope::Project);
     for on in [true, false] {
-        let words = ops::switch_found(shadowed, on).unwrap_err();
+        let words = ops::switch_found(shadowed, on).unwrap_err().to_string();
         assert!(words.contains("shadowed by a global plugin"), "{words}");
     }
 
@@ -351,7 +351,7 @@ fn remove_never_touches_a_folder_outside_a_plugin_root() {
         scope: Scope::Global,
         discovered: Discovered::Shadowed,
     };
-    let words = Removal::of(&stray, &roots).unwrap_err();
+    let words = Removal::of(&stray, &roots).unwrap_err().to_string();
     assert!(words.contains("not a folder lulu can remove"), "{words}");
     let data = Found {
         name: "data".to_owned(),
