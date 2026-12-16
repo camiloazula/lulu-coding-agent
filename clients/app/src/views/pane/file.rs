@@ -65,7 +65,7 @@ pub fn read(workspace: &Path, path: &str) -> Read {
     };
     // Opened without following a link, and only a regular file: what was
     // checked is what is read, and its size is the open file's.
-    let opened = workspace_fs::open_nofollow(&file, true, false, false, false)
+    let opened = workspace_fs::open_read_nofollow(&file)
         .and_then(|opened| opened.metadata().map(|metadata| (opened, metadata.len())));
     let (opened, size) = match opened {
         Ok(opened) => opened,

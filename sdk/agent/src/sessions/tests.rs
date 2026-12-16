@@ -62,14 +62,14 @@ async fn a_session_is_archived_and_restored_by_title_unless_a_turn_of_it_runs() 
     let memory = FileMemory::at(home.path().to_path_buf());
     let id = saved(&memory, "fix the bridge").await;
 
-    let busy = archive(&memory, &id, true, true).await;
+    let busy = archive(&memory, &id, true).await;
     assert_eq!(busy, SessionChange::Said(present::session_in_use(&id)));
     assert!(
         !memory.session_meta(&id).await.unwrap().archived,
         "left alone"
     );
 
-    let put_away = archive(&memory, &id, true, false).await;
+    let put_away = archive(&memory, &id, false).await;
     assert_eq!(
         put_away,
         SessionChange::Archived("Archived fix the bridge".into())
@@ -77,7 +77,7 @@ async fn a_session_is_archived_and_restored_by_title_unless_a_turn_of_it_runs() 
     assert_eq!(put_away.words(), "Archived fix the bridge");
     assert!(memory.session_meta(&id).await.unwrap().archived);
 
-    let busy = archive(&memory, &id, false, true).await;
+    let busy = restore(&memory, &id, true).await;
     assert_eq!(busy, SessionChange::Said(present::session_in_use(&id)));
     assert!(
         memory.session_meta(&id).await.unwrap().archived,
@@ -85,7 +85,7 @@ async fn a_session_is_archived_and_restored_by_title_unless_a_turn_of_it_runs() 
     );
 
     memory.set_title(&id, "Bridge rewrite").await.unwrap();
-    let back = archive(&memory, &id, false, false).await;
+    let back = restore(&memory, &id, false).await;
     assert_eq!(
         back,
         SessionChange::Restored("Restored Bridge rewrite".into())
@@ -97,12 +97,12 @@ async fn a_session_is_archived_and_restored_by_title_unless_a_turn_of_it_runs() 
 async fn archiving_what_is_not_saved_says_so_and_a_failure_says_why() {
     let home = tempfile::tempdir().unwrap();
     let memory = FileMemory::at(home.path().to_path_buf());
-    let again = archive(&memory, "never-saved", true, false).await;
+    let again = archive(&memory, "never-saved", false).await;
     assert_eq!(
         again,
         SessionChange::Said("Session not found: never-saved".to_string())
     );
-    let bad = archive(&memory, "../escape", true, false).await;
+    let bad = archive(&memory, "../escape", false).await;
     assert!(matches!(
         &bad,
         SessionChange::Said(_) | SessionChange::Failed(_)
@@ -145,7 +145,7 @@ async fn opening_an_archived_session_restores_it_and_any_other_says_nothing() {
     assert_eq!(restore_if_archived(&memory, &id).await, None);
     assert_eq!(restore_if_archived(&memory, "never-saved").await, None);
 
-    archive(&memory, &id, true, false).await;
+    archive(&memory, &id, false).await;
     assert_eq!(
         restore_if_archived(&memory, &id).await,
         Some(SessionChange::Restored("Restored fix the bridge".into()))
@@ -160,7 +160,7 @@ async fn a_list_leaves_archived_sessions_out_or_shows_them_alone() {
     let kept = saved(&memory, "kept").await;
     tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     let away = saved(&memory, "away").await;
-    archive(&memory, &away, true, false).await;
+    archive(&memory, &away, false).await;
 
     let ids = |sessions: Vec<SessionMeta>| -> Vec<String> {
         sessions.into_iter().map(|meta| meta.id).collect()
@@ -184,7 +184,7 @@ async fn archived_sessions_at_the_top_do_not_eat_the_limit() {
     }
     // The newest four are put away; the two oldest are not.
     for id in &ids[2..] {
-        archive(&memory, id, true, false).await;
+        archive(&memory, id, false).await;
     }
     let ids_of = |sessions: Vec<SessionMeta>| -> Vec<String> {
         sessions.into_iter().map(|meta| meta.id).collect()
@@ -258,7 +258,7 @@ async fn a_list_puts_the_pinned_first_in_pin_order() {
     }
     pin(&memory, &ids[3], true).await;
     pin(&memory, &ids[0], true).await;
-    archive(&memory, &ids[4], true, false).await;
+    archive(&memory, &ids[4], false).await;
 
     let ids_of = |sessions: Vec<SessionMeta>| -> Vec<String> {
         sessions.into_iter().map(|meta| meta.id).collect()
@@ -455,7 +455,7 @@ async fn a_workspaces_list_puts_its_own_pins_first_and_holds_its_worktrees() {
     let newest = save(here.path()).await;
     pin(&memory, &pinned, true).await;
     pin(&memory, &away, true).await;
-    archive(&memory, &put_away, true, false).await;
+    archive(&memory, &put_away, false).await;
 
     let ids_of = |sessions: Vec<SessionMeta>| -> Vec<String> {
         sessions.into_iter().map(|meta| meta.id).collect()

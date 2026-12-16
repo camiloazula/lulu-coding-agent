@@ -374,8 +374,9 @@ added by a frontend.
   leaves archived sessions out of the list it shows through
   `agent::sessions::listed(memory, limit, archived)`, the one place that
   filters.
-- **The words.** `agent::sessions::archive(memory, id, archived, in_use)` says
-  the outcome in one set of words for every frontend, as `delete` does:
+- **The words.** `agent::sessions::archive(memory, id, in_use)` and
+  `agent::sessions::restore(memory, id, in_use)` say the outcome in one set
+  of words for every frontend, as `delete` does:
   `Archived <title>`, `Restored <title>` (the id for a session with no title),
   `Session not found: <id>`, and, while a turn of the session runs or waits (or
   a load of it is pending), `present::session_in_use`: a session in use is not

@@ -362,7 +362,7 @@ async fn resume_list_leaves_archived_out_and_archived_lists_them_alone() {
             let session_a = initialize_and_open(&cx, &harness.dir.0).await?;
             let kept = saved_session(harness).await?;
             let away = saved_session(harness).await?;
-            agent::sessions::archive(harness.store.as_ref(), &away, true, false).await;
+            agent::sessions::archive(harness.store.as_ref(), &away, false).await;
             // The agent's load takes an archived session out of the archive and
             // says so (tested in the session layer); the fake answers as it would.
             harness

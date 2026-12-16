@@ -9,8 +9,9 @@
 //! turn of the session runs, because its save would bring it back
 //! (`docs/design/sessions.md`). Close stops the agent of an open session and
 //! leaves it saved; it is not delete. Archive puts a session away through
-//! `agent::sessions::archive` (`archiving.rs`), and the same menu code serves
-//! the Archived view's ro (Restore) and the view menu at the search. Pin and
+//! `agent::sessions::archive` and Restore takes it back through
+//! `agent::sessions::restore` (`archiving.rs`), and the same menu code serves
+//! the Archived view's row (Restore) and the view menu at the search. Pin and
 //! Unpin are the memory capability's pin through `agent::sessions::pin`
 //! (`pinning.rs`). On a
 //! row that is one of several selected (`selecting.rs`) the menu is the

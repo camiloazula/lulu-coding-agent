@@ -329,9 +329,7 @@ impl Inner {
                 if metadata.len() > max_bytes {
                     return Ok(ReadOutput::TooLarge(metadata.len()));
                 }
-                let file = capabilities_core::workspace_fs::open_nofollow(
-                    &path, true, false, false, false,
-                )?;
+                let file = capabilities_core::workspace_fs::open_read_nofollow(&path)?;
                 let mut bytes = Vec::new();
                 file.take(max_bytes.saturating_add(1))
                     .read_to_end(&mut bytes)?;

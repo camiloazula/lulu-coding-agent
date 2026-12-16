@@ -201,7 +201,7 @@ async fn resume_leaves_archived_sessions_out_and_archived_lists_them_alone() {
     let home = tempfile::TempDir::new().unwrap();
     let (mut app, memory) =
         app_with_sessions(&home, None, &[("kept", "kept"), ("away", "away")]).await;
-    agent::sessions::archive(memory.as_ref(), "away", true, false).await;
+    agent::sessions::archive(memory.as_ref(), "away", false).await;
     let (op_tx, _op_rx) = mpsc::channel(4);
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
 
@@ -249,7 +249,7 @@ async fn the_palette_leaves_archived_sessions_out() {
     let home = tempfile::TempDir::new().unwrap();
     let (mut app, memory) =
         app_with_sessions(&home, None, &[("kept", "keptwords"), ("away", "awaywords")]).await;
-    agent::sessions::archive(memory.as_ref(), "away", true, false).await;
+    agent::sessions::archive(memory.as_ref(), "away", false).await;
     for (typed, loads) in [("awaywords", false), ("keptwords", true)] {
         session_commands::open_palette(&mut app).await;
         let (mut cfg, mut global) = (

@@ -83,11 +83,22 @@ pub async fn delete(memory: &dyn SessionMemory, id: &str, in_use: bool) -> Sessi
     }
 }
 
-/// Put the saved session `id` away (`archived`) or take it back. `in_use` is
-/// whether a turn of it runs or waits (or is being loaded): the session is then
-/// left alone and the outcome says why, as it does for [`delete`]. The words
-/// name the session by its title (its id when it has none).
-pub async fn archive(
+/// Put the saved session `id` away. `in_use` is whether a turn of it runs or
+/// waits (or is being loaded): the session is then left alone and the outcome
+/// says why, as it does for [`delete`]. The words name the session by its
+/// title (its id when it has none).
+pub async fn archive(memory: &dyn SessionMemory, id: &str, in_use: bool) -> SessionChange {
+    change_archived(memory, id, true, in_use).await
+}
+
+/// Take the archived session `id` back, left alone when `in_use`, as
+/// [`archive`] puts one away.
+pub async fn restore(memory: &dyn SessionMemory, id: &str, in_use: bool) -> SessionChange {
+    change_archived(memory, id, false, in_use).await
+}
+
+/// [`archive`] (`archived`) or [`restore`] the session `id`.
+async fn change_archived(
     memory: &dyn SessionMemory,
     id: &str,
     archived: bool,
@@ -133,7 +144,7 @@ pub async fn archive_current(
     let Some(id) = id else {
         return SessionChange::Said(present::ARCHIVE_NOTHING_SAVED.to_string());
     };
-    match archive(memory, id, true, in_use).await {
+    match archive(memory, id, in_use).await {
         SessionChange::Said(_) if !in_use && memory.session_meta(id).await.is_none() => {
             SessionChange::Said(present::ARCHIVE_NOTHING_SAVED.to_string())
         }
@@ -190,7 +201,7 @@ pub async fn pin_current(
 /// when it is not (or is not saved), so nothing is said.
 pub async fn restore_if_archived(memory: &dyn SessionMemory, id: &str) -> Option<SessionChange> {
     if memory.session_meta(id).await?.archived {
-        Some(archive(memory, id, false, false).await)
+        Some(restore(memory, id, false).await)
     } else {
         None
     }

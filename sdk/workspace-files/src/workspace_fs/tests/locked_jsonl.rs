@@ -50,7 +50,7 @@ fn locked_jsonl_append_times_out_on_held_lock() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("manifest.jsonl");
     let lock_path = dir.path().join("manifest.lock");
-    let lock = open_nofollow(&lock_path, true, true, true, false).unwrap();
+    let lock = open_or_create_nofollow(&lock_path).unwrap();
     lock.lock().unwrap();
 
     let options = LockedJsonlOptions {
