@@ -22,6 +22,7 @@
 //! | `stringified-error`: in production code, a `map_err` whose argument makes the error text: a closure that is only a `to_string()` call or a `format!` (alone or alone in a block), or a path to a `to_string` (`ToString::to_string`); not in a macro's body | file | calls |
 //! | `raw-key`: a key matched outside `clients/app/src/keymap.rs` | file | reads |
 //! | `mutable-draw`: a function or method of `clients/app` that returns an element (`IntoElement`, `Element`, `AnyElement`, `AnyView`, `Div`, `Stateful`, also in an `Option` or a `Vec`) and takes `&mut` (`&mut self` too) a type the package writes `impl Render for`, or an alias of one; but the `render` of `impl Render` and `impl RenderOnce` | file | functions |
+//! | `mutable-draw`, in [`TERMINAL`]: a production function or method with a parameter whose type ends in `Frame` and another taken by `&mut`, or `&mut self` | file | functions |
 //! | `poison-recovery`: a poisoned lock taken back by hand | file | sites |
 //! | `char-boundary`: an `is_char_boundary` call | file | calls |
 //! | `root-type`: a struct, enum, union or `impl` in the production `src/lib.rs` or `src/main.rs` of a package under `clients/`, `sdk/` or `capabilities/`, an inline module's too, but a `#[cfg(test)]` one's | file | items |
@@ -117,6 +118,9 @@ const ROOT_TYPE_ROOTS: &[&str] = &["clients/", "sdk/", "capabilities/"];
 /// The package whose drawing functions `mutable-draw` reads.
 const APP: &str = "clients/app";
 
+/// The package whose terminal drawing functions `mutable-draw` reads.
+const TERMINAL: &str = "clients/cli";
+
 /// A Rust file, its path and package folder relative to the repository root,
 /// with `/` between folders.
 pub(crate) struct SourceFile {
@@ -152,6 +156,7 @@ struct FileReport {
     held: Vec<(String, Vec<String>)>,
     renders: Vec<String>,
     mutable_draws: Vec<Vec<String>>,
+    frame_draws: usize,
     aliases: Vec<(String, String)>,
     types: Vec<String>,
 }
@@ -256,7 +261,10 @@ pub(crate) fn observe(files: &[SourceFile]) -> Result<Observed, Vec<String>> {
             observed.rows.insert((rule.clone(), key.clone()), *count);
         }
     }
-    for (key, count) in mutable_draws(&parsed) {
+    for (key, count) in mutable_draws(&parsed)
+        .into_iter()
+        .chain(frame_draws(&parsed))
+    {
         observed
             .rows
             .insert(("mutable-draw".to_string(), key), count);
@@ -376,6 +384,7 @@ fn file_report(file: &SourceFile) -> Result<FileReport, String> {
         held: facts.held,
         renders: facts.renders,
         mutable_draws: facts.mutable_draws,
+        frame_draws: facts.frame_draws,
         aliases: facts.aliases,
         ..FileReport::default()
     };
@@ -512,6 +521,19 @@ fn mutable_draws(parsed: &[(&SourceFile, FileReport)]) -> Vec<(String, usize)> {
             (file.path.clone(), count)
         })
         .filter(|(_, count)| *count > 0)
+        .collect()
+}
+
+/// The terminal's `mutable-draw` rows, `(file, functions)`, over the
+/// production files of [`TERMINAL`]: a function that draws a frame takes
+/// nothing else by `&mut`, so that drawing reads what an update wrote.
+fn frame_draws(parsed: &[(&SourceFile, FileReport)]) -> Vec<(String, usize)> {
+    parsed
+        .iter()
+        .filter(|(file, report)| {
+            file.package == TERMINAL && report.production && report.frame_draws > 0
+        })
+        .map(|(file, report)| (file.path.clone(), report.frame_draws))
         .collect()
 }
 

@@ -684,3 +684,24 @@ fn finds_a_type_in_a_crates_root_file() {
         ]
     );
 }
+
+#[test]
+fn finds_a_terminal_draw_that_takes_more_than_the_frame_by_mut() {
+    let rows = found(
+        "mutable-draw",
+        &[
+            (
+                "clients/cli/src/tui/a.rs",
+                "pub fn render(app: &mut App, frame: &mut Frame) {}\n\
+                 pub fn fine(app: &App, frame: &mut Frame) {}\n\
+                 pub fn grow(app: &mut App) {}\n\
+                 fn queue(app: &App, frame: &mut crate::terminal::Frame, list: &mut Vec<u8>) {}\n\
+                 impl Card { fn draw(&mut self, frame: &mut Frame) {} fn read(&self, frame: &mut Frame) {} }\n\
+                 #[cfg(test)] fn fake(app: &mut App, frame: &mut Frame) {}\n",
+            ),
+            ("clients/cli/src/tui/tests.rs", "fn render(app: &mut App, frame: &mut Frame) {}"),
+            ("clients/acp/src/a.rs", "fn render(app: &mut App, frame: &mut Frame) {}"),
+        ],
+    );
+    assert_eq!(rows, one("clients/cli/src/tui/a.rs", 3));
+}
