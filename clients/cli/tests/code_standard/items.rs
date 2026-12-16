@@ -41,6 +41,9 @@ pub(crate) struct ItemFacts {
     /// The places production code branches on words written for a reader
     /// ([`errors::prose_matches`]).
     pub(crate) prose_matches: usize,
+    /// The places production code makes an error text on its way up
+    /// ([`errors::stringified_errors`]).
+    pub(crate) stringified_errors: usize,
     /// The types production code writes `impl Render for`.
     pub(crate) renders: Vec<String>,
     /// For each production function or method that returns an element (but
@@ -98,6 +101,7 @@ fn walk(items: &[Item], within: &[String], in_test: bool, facts: &mut ItemFacts)
             facts.string_errors += errors::text_errors(item);
             facts.opaque_errors += errors::opaque_errors(item);
             facts.prose_matches += errors::prose_matches(item);
+            facts.stringified_errors += errors::stringified_errors(item);
         }
         match item {
             Item::Struct(item) => {

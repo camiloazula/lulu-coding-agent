@@ -364,6 +364,28 @@ fn finds_code_that_branches_on_words_written_for_a_reader() {
 }
 
 #[test]
+fn finds_an_error_made_text_on_its_way_up() {
+    let source = "fn f(path: &Path) -> Result<u8, Error> {\n\
+                  let a = read(path).map_err(|error| error.to_string());\n\
+                  let b = read(path).map_err(|error| format!(\"{}: {error}\", path.display()));\n\
+                  let c = read(path).map_err(|_| { std::format!(\"unreadable\") });\n\
+                  let d = read(path).map_err(ToString::to_string);\n\
+                  let e = read(path).map_err(|error| { error.to_string() });\n\
+                  let typed = read(path).map_err(Error::Read);\n\
+                  let wrapped = read(path).map_err(|error| Error::Read(error.to_string()));\n\
+                  let more = read(path).map_err(|error| { log(&error); error.to_string() });\n\
+                  let quiet = vec![read(path).map_err(|error| error.to_string())];\n\
+                  Ok(1)\n\
+                  }\n\
+                  #[cfg(test)] mod tests { fn t() { read(p).map_err(|e| e.to_string()); } }\n";
+    assert_eq!(
+        found("stringified-error", &[("p/src/a.rs", source)]),
+        one("p/src/a.rs", 5)
+    );
+    assert!(found("stringified-error", &[("p/src/tests.rs", source)]).is_empty());
+}
+
+#[test]
 fn an_out_of_line_test_module_and_a_cfg_test_file_are_test_code() {
     let failing = "pub fn a() -> Result<(), String> { Ok(()) }";
     let files = [
