@@ -272,26 +272,7 @@ fn the_diff_and_the_views_read_what_was_sent() {
         PieceTone::Strong,
         "a section's title leads it"
     );
-    // The tool kept at the end of a list is not taken for a change.
-    let kept = held_with_last_tool_kept();
-    let trace = kept.trace(1_000);
-    let id = trace.turns[0]
-        .nodes
-        .iter()
-        .rev()
-        .find(|node| matches!(node.kind, NodeKind::Prompt(_)))
-        .map(|node| node.id)
-        .expect("a Prompt node");
-    let tools = kept.t.prompt_page(0, id, PageTab::Diff).expect("a page");
-    let tools: Vec<&str> = tools.rows.iter().map(|row| row.text.as_str()).collect();
-    assert!(
-        tools.contains(&"− web_search  Search the web"),
-        "{tools:#?}"
-    );
-    assert!(
-        !tools.iter().any(|line| line.starts_with("+ read")),
-        "{tools:#?}"
-    );
+    the_last_tool_kept_is_no_change();
 
     let system = page(*second, PageTab::SystemPrompt);
     assert_eq!(
@@ -322,6 +303,29 @@ fn the_diff_and_the_views_read_what_was_sent() {
         .iter()
         .any(|row| row.text == "- Today's date: 2026-11-07"));
     assert!(held.t.prompt_page(0, *second, PageTab::Reply).is_none());
+}
+
+/// The tool kept at the end of a list is not taken for a change.
+fn the_last_tool_kept_is_no_change() {
+    let kept = held_with_last_tool_kept();
+    let trace = kept.trace(1_000);
+    let id = trace.turns[0]
+        .nodes
+        .iter()
+        .rev()
+        .find(|node| matches!(node.kind, NodeKind::Prompt(_)))
+        .map(|node| node.id)
+        .expect("a Prompt node");
+    let tools = kept.t.prompt_page(0, id, PageTab::Diff).expect("a page");
+    let tools: Vec<&str> = tools.rows.iter().map(|row| row.text.as_str()).collect();
+    assert!(
+        tools.contains(&"− web_search  Search the web"),
+        "{tools:#?}"
+    );
+    assert!(
+        !tools.iter().any(|line| line.starts_with("+ read")),
+        "{tools:#?}"
+    );
 }
 
 /// A turn whose second request drops the last of its two tools, `read`
