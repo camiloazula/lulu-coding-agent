@@ -1,8 +1,8 @@
 use super::{
-    oneshot, util, AcpState, AgentOp, Client, Config, ConfigOptionUpdate, ConnectionTo,
+    oneshot, util, AcpState, AgentOp, AskError, Client, Config, ConfigOptionUpdate, ConnectionTo,
     CurrentModeUpdate, Error, Mode, ProviderName, Result, SessionConfigOption,
     SessionConfigOptionCategory, SessionConfigSelectOption, SessionId, SessionNotification,
-    SessionUpdate,
+    SessionUpdate, SettingsError,
 };
 
 /// How long the picker waits for an endpoint's model list: the budget the
@@ -16,8 +16,9 @@ const LIVE_MODELS_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(
 const KEY_READ_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 use agent::capabilities_core::SecretEnv;
 use agent::config::Profile;
+use agent::op_loop::RebuildError;
 use agent::present;
-use agent::ModelRef;
+use agent::{ModelRef, SessionSettingError};
 use capability_permission::PermissionConfigExt;
 
 impl AcpState {
@@ -502,7 +503,7 @@ impl AcpState {
         &self,
         conversation: &str,
         profile: Profile,
-    ) -> std::result::Result<(), String> {
+    ) -> std::result::Result<(), AskError<SessionSettingError>> {
         self.switch_profile(conversation, profile).await?;
         self.save_default(conversation, |cfg| cfg.set_profile(profile))
             .await;
@@ -515,7 +516,7 @@ impl AcpState {
         &self,
         conversation: &str,
         profile: Profile,
-    ) -> std::result::Result<(), String> {
+    ) -> std::result::Result<(), AskError<SessionSettingError>> {
         let order = self.session_settings.order(conversation);
         let _order = order.lock().await;
         let (reply, answer) = oneshot::channel();
@@ -527,11 +528,11 @@ impl AcpState {
                 reply,
             })
             .await
-            .map_err(|_| "agent channel closed".to_string())?;
+            .map_err(|_| AskError::ChannelClosed)?;
         answer
             .await
-            .map_err(|_| "agent dropped the reply".to_string())?
-            .map_err(|error| error.to_string())?;
+            .map_err(|_| AskError::ReplyDropped)?
+            .map_err(AskError::Op)?;
         self.session_settings
             .profile_answered(conversation, profile);
         Ok(())
@@ -540,7 +541,7 @@ impl AcpState {
     pub(super) async fn switch_model(
         &self,
         requested_model: ModelRef,
-    ) -> std::result::Result<String, String> {
+    ) -> std::result::Result<String, AskError<RebuildError>> {
         let _settings = self.settings.lock().await;
         let (tx, rx) = oneshot::channel();
         self.op_tx
@@ -553,13 +554,13 @@ impl AcpState {
                 reply: tx,
             })
             .await
-            .map_err(|_| "agent channel closed".to_string())?;
+            .map_err(|_| AskError::ChannelClosed)?;
         // The agent echoes back the selection it adopted; fall back to what we
         // asked for if it reported none.
         let resolved = rx
             .await
-            .map_err(|_| "agent dropped the reply".to_string())?
-            .map_err(|error| error.to_string())?
+            .map_err(|_| AskError::ReplyDropped)?
+            .map_err(AskError::Op)?
             .unwrap_or_else(|| requested_model.clone());
 
         // Store what the agent ADOPTED, not what we asked for. Storing
@@ -693,7 +694,7 @@ impl AcpState {
         &self,
         conversation: &str,
         mode: Mode,
-    ) -> std::result::Result<(), String> {
+    ) -> std::result::Result<(), AskError<SessionSettingError>> {
         self.switch_permission_mode(conversation, mode).await?;
         self.save_default(conversation, |cfg| cfg.set_permission_mode(mode.as_str()))
             .await;
@@ -706,7 +707,7 @@ impl AcpState {
         &self,
         conversation: &str,
         mode: Mode,
-    ) -> std::result::Result<(), String> {
+    ) -> std::result::Result<(), AskError<SessionSettingError>> {
         let order = self.session_settings.order(conversation);
         let _order = order.lock().await;
         self.session_settings.issue(conversation);
@@ -723,9 +724,9 @@ impl AcpState {
         {
             Ok(()) => answer
                 .await
-                .map_err(|_| "agent dropped the reply".to_string())
-                .and_then(|answer| answer.map_err(|error| error.to_string())),
-            Err(_) => Err("agent channel closed".to_string()),
+                .map_err(|_| AskError::ReplyDropped)
+                .and_then(|answer| answer.map_err(AskError::Op)),
+            Err(_) => Err(AskError::ChannelClosed),
         };
         self.session_settings.answered(
             conversation,
@@ -794,11 +795,11 @@ impl AcpState {
                 reply,
             })
             .await
-            .map_err(|_| EffortRefusal::Agent("agent channel closed".to_string()))?;
+            .map_err(|_| EffortRefusal::Agent(AskError::ChannelClosed))?;
         let level = answer
             .await
-            .map_err(|_| EffortRefusal::Agent("agent dropped the reply".to_string()))?
-            .map_err(|error| EffortRefusal::Agent(error.to_string()))?;
+            .map_err(|_| EffortRefusal::Agent(AskError::ReplyDropped))?
+            .map_err(|error| EffortRefusal::Agent(AskError::Op(error)))?;
         self.session_settings
             .effort_answered(conversation, &provider, &level);
         drop(in_order);
@@ -891,11 +892,11 @@ impl AcpState {
                 reply,
             })
             .await
-            .map_err(|_| ThinkingRefusal::Agent("agent channel closed".to_string()))?;
+            .map_err(|_| ThinkingRefusal::Agent(AskError::ChannelClosed))?;
         let state = answer
             .await
-            .map_err(|_| ThinkingRefusal::Agent("agent dropped the reply".to_string()))?
-            .map_err(|error| ThinkingRefusal::Agent(error.to_string()))?;
+            .map_err(|_| ThinkingRefusal::Agent(AskError::ReplyDropped))?
+            .map_err(|error| ThinkingRefusal::Agent(AskError::Op(error)))?;
         self.session_settings
             .thinking_answered(conversation, &provider, &state);
         drop(in_order);
@@ -919,14 +920,14 @@ impl AcpState {
     async fn try_persist_global_config(
         &self,
         edit: impl FnOnce(&mut Config),
-    ) -> Result<(), String> {
+    ) -> Result<(), SettingsError> {
         let mut saved = None;
         if let Ok(mut cfg) = self.global_config.lock() {
             edit(&mut cfg);
             saved = Some(cfg.clone());
         }
         let Some(cfg) = saved else {
-            return Err("the settings are not available".to_string());
+            return Err(SettingsError::Unavailable);
         };
         let path = self.config_file.clone();
         let saving = tokio::task::spawn_blocking(move || {
@@ -942,11 +943,11 @@ impl AcpState {
             }
             Ok(Err(error)) => {
                 tracing::warn!(error = %error, "failed to save ACP command setting");
-                Err(error.to_string())
+                Err(SettingsError::Save(error))
             }
             Err(error) => {
                 tracing::warn!(error = %error, "the ACP command setting save did not finish");
-                Err("the save did not finish".to_string())
+                Err(SettingsError::Unfinished)
             }
         }
     }
@@ -962,7 +963,7 @@ impl AcpState {
         &self,
         conversation: &str,
         store: agent::config::KeyStore,
-    ) -> Result<(), String> {
+    ) -> Result<(), SettingsError> {
         let _settings = self.settings.lock().await;
         let before = (
             self.config.lock().ok().map(|cfg| cfg.clone()),
@@ -1039,7 +1040,7 @@ pub(super) enum ThinkingRefusal {
     /// The engine has no independent thinking switch recorded.
     Unsupported,
     /// The agent is gone or rejected the state.
-    Agent(String),
+    Agent(AskError<SessionSettingError>),
 }
 
 /// Why [`AcpState::apply_effort`] left the effort unchanged.
@@ -1056,7 +1057,7 @@ pub(super) enum EffortRefusal {
         levels: Vec<&'static str>,
     },
     /// The agent is gone or rejected the level.
-    Agent(String),
+    Agent(AskError<SessionSettingError>),
 }
 
 /// The ids of `options`, in order.

@@ -342,7 +342,6 @@ raw-key	clients/app/src/views/shell/rows.rs	1
 raw-key	clients/app/src/views/sidebar.rs	9
 raw-key	clients/app/src/views/trace/mod.rs	1
 raw-key	clients/app/src/views/transcript/cards/question.rs	3
-string-error	clients/acp/src/settings.rs	7
 string-error	clients/app/src/pictures.rs	2
 string-error	clients/app/src/settings.rs	2
 string-error	clients/app/src/views/add_menu.rs	1
