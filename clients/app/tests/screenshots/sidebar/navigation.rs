@@ -459,9 +459,9 @@ pub(crate) fn back_and_forward_walk_the_sessions_that_were_in_front(mut cx: Head
     press(&mut cx, handle, "cmd-[");
     assert_eq!(rig.front(&mut cx), 1);
     cx.update_window(handle.into(), |_, window, cx| {
-        rig.sessions[1].update(cx, |ws, cx| {
-            ws.set_composer_text("hello", window, cx);
-            ws.composer_takes_keyboard(window, cx);
+        rig.sessions[1].update(cx, |session_view, cx| {
+            session_view.set_composer_text("hello", window, cx);
+            session_view.composer_takes_keyboard(window, cx);
         });
     })
     .unwrap();

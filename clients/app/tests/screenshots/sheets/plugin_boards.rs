@@ -19,7 +19,7 @@ pub(crate) fn plugins_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) 
     plugins_home();
     registry_says(&mut cx, Ok(registry_index()));
     let rig = named_rig(&mut cx);
-    let folder = cx.update(|cx| rig.ws.read(cx).folder().to_path_buf());
+    let folder = cx.update(|cx| rig.session_view.read(cx).folder().to_path_buf());
     three_plugins(&folder);
     global_plugin(
         "session-notes",
@@ -266,7 +266,7 @@ pub(crate) fn the_add_menus_plugins_reach_the_file_and_settings(mut cx: Headless
         "Keeps a running summary of the session in a file",
     );
     let rig = rig(&mut cx);
-    let folder = cx.update(|cx| rig.ws.read(cx).folder().to_path_buf());
+    let folder = cx.update(|cx| rig.session_view.read(cx).folder().to_path_buf());
     let entries = lulu_sdk::capabilities::plugins::sheet::entries(
         &rig.saver.config(),
         std::slice::from_ref(&folder),
@@ -354,7 +354,12 @@ pub(crate) fn the_add_menus_plugins_reach_the_file_and_settings(mut cx: Headless
         cx.update(|cx| settings::current(cx).unwrap().read(cx).section()),
         NavSection::Plugins
     );
-    cx.update(|cx| assert!(!rig.ws.read(cx).add_menu_open(), "the menu is gone"));
+    cx.update(|cx| {
+        assert!(
+            !rig.session_view.read(cx).add_menu_open(),
+            "the menu is gone"
+        );
+    });
     // Take the plugin and the skill out of the Lulu home again, and the
     // skills folder if the skill made it: the flows after this one read it.
     plugins_home();

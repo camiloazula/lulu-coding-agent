@@ -19,10 +19,10 @@ pub(crate) fn working(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     ]));
     beats.push(wait(14_000));
     // A draw after the wait, which no event came with.
-    let (handle, ws) = session(&mut cx, beats);
+    let (handle, session_view) = session(&mut cx, beats);
     cx.update(|cx| {
-        ws.update(cx, |ws, cx| {
-            ws.queue_message("then update @docs/design/tui.md §9.18".to_string(), cx);
+        session_view.update(cx, |session_view, cx| {
+            session_view.queue_message("then update @docs/design/tui.md §9.18".to_string(), cx);
         });
     });
     cx.update_window(handle.into(), |_, window, cx| window.render_frame(cx))
@@ -30,7 +30,7 @@ pub(crate) fn working(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     cx.update_window(handle.into(), |_, window, cx| window.render_frame(cx))
         .unwrap();
 
-    let count = cx.update(|cx| ws.read(cx).transcript.row_count());
+    let count = cx.update(|cx| session_view.read(cx).transcript.row_count());
     let works = rows_of(&mut cx, handle, "work", count);
     assert_eq!(works.len(), 2, "two turns with folded work: {works:?}");
     assert_eq!(
@@ -128,7 +128,7 @@ pub(crate) fn working(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         out,
         &crate::golden::named("app-working", dark),
     );
-    clicks(&mut cx, handle, &ws, count, &works, out, dark);
+    clicks(&mut cx, handle, &session_view, count, &works, out, dark);
 }
 
 /// What a click does on the Working board: a folded work opens into its rows
@@ -138,7 +138,7 @@ pub(crate) fn working(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
 fn clicks(
     cx: &mut HeadlessAppContext,
     handle: WindowHandle<Root>,
-    ws: &Entity<SessionView>,
+    session_view: &Entity<SessionView>,
     count: usize,
     works: &[usize],
     out: &Path,
@@ -152,7 +152,8 @@ fn clicks(
         })
         .unwrap();
     };
-    let rows = |cx: &mut HeadlessAppContext| cx.update(|cx| ws.read(cx).transcript.row_count());
+    let rows =
+        |cx: &mut HeadlessAppContext| cx.update(|cx| session_view.read(cx).transcript.row_count());
     let before = rows(cx);
     click(cx, ("work", works[0]).into());
     assert_eq!(
@@ -177,7 +178,12 @@ fn clicks(
     // (§9.4). Its button fades in over 200 ms of the window's clock, which a
     // board holds still, so the picture does not show it.
     assert!(
-        cx.update(|cx| ws.read(cx).transcript.list().read(cx).is_scrolled_up()),
+        cx.update(|cx| session_view
+            .read(cx)
+            .transcript
+            .list()
+            .read(cx)
+            .is_scrolled_up()),
         "the reader is held above the end, and the way back is offered"
     );
     // The rows of the work stand behind a 1 px rule, between the message and
@@ -215,7 +221,7 @@ fn clicks(
     click(cx, ("diff-toggle", edit).into());
     assert!(!has(cx, handle, ("diff", edit)));
     assert!(
-        !cx.update(|cx| ws.read(cx).pane_open()),
+        !cx.update(|cx| session_view.read(cx).pane_open()),
         "the chevron does not open the pane"
     );
 
@@ -224,7 +230,10 @@ fn clicks(
         !has(cx, handle, ("queued", 0usize)),
         "the queued message is gone"
     );
-    assert_eq!(cx.update(|cx| ws.read(cx).queued_messages().len()), 0);
+    assert_eq!(
+        cx.update(|cx| session_view.read(cx).queued_messages().len()),
+        0
+    );
 }
 
 /// The `chunk`th fifty of the 2000 steps: an edit, a run and two reads, over
@@ -265,14 +274,20 @@ pub(crate) fn two_thousand_steps(mut cx: HeadlessAppContext, out: &Path, dark: b
     if !dark {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
     }
-    let mut ws = None;
-    let handle = open(&mut cx, 1100., repo(), &mut ws);
-    let ws = ws.unwrap();
-    cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn("run the whole suite", cx)));
+    let mut session_view = None;
+    let handle = open(&mut cx, 1100., repo(), &mut session_view);
+    let session_view = session_view.unwrap();
+    cx.update(|cx| {
+        session_view.update(cx, |session_view, cx| {
+            session_view.begin_turn("run the whole suite", cx);
+        });
+    });
     let build = Instant::now();
     for chunk in 0..40 {
         let events = fifty_steps(chunk);
-        cx.update(|cx| ws.update(cx, |ws, cx| ws.apply_events(events, cx)));
+        cx.update(|cx| {
+            session_view.update(cx, |session_view, cx| session_view.apply_events(events, cx));
+        });
     }
     eprintln!("2000 steps applied in {:?}", build.elapsed());
     let frame = |cx: &mut HeadlessAppContext| {
@@ -291,8 +306,8 @@ pub(crate) fn two_thousand_steps(mut cx: HeadlessAppContext, out: &Path, dark: b
     for word in 0..10 {
         let began = Instant::now();
         cx.update(|cx| {
-            ws.update(cx, |ws, cx| {
-                ws.apply_events(vec![text(&format!("word{word} "))], cx);
+            session_view.update(cx, |session_view, cx| {
+                session_view.apply_events(vec![text(&format!("word{word} "))], cx);
             });
         });
         let _ = frame(&mut cx);
@@ -304,8 +319,8 @@ pub(crate) fn two_thousand_steps(mut cx: HeadlessAppContext, out: &Path, dark: b
         "one streamed event, applied and drawn: mean {:?}, worst {event_worst:?}",
         event_total / 10
     );
-    let list = cx.update(|cx| ws.read(cx).transcript.list().clone());
-    let rows = cx.update(|cx| ws.read(cx).transcript.row_count());
+    let list = cx.update(|cx| session_view.read(cx).transcript.list().clone());
+    let rows = cx.update(|cx| session_view.read(cx).transcript.row_count());
     eprintln!("{rows} rows");
     assert!(rows >= 1_500, "the steps are rows: {rows}");
     let mut worst = Duration::ZERO;
@@ -343,7 +358,7 @@ pub(crate) fn two_thousand_steps(mut cx: HeadlessAppContext, out: &Path, dark: b
     // The same streamed word with the pane open on the last step, its
     // facts read from the running turn's trace.
     cx.update_window(handle.into(), |_, window, cx| {
-        ws.update(cx, |ws, cx| ws.expand(window, cx));
+        session_view.update(cx, |session_view, cx| session_view.expand(window, cx));
     })
     .unwrap();
     let _ = frame(&mut cx);
@@ -352,8 +367,8 @@ pub(crate) fn two_thousand_steps(mut cx: HeadlessAppContext, out: &Path, dark: b
     for word in 0..10 {
         let began = Instant::now();
         cx.update(|cx| {
-            ws.update(cx, |ws, cx| {
-                ws.apply_events(vec![text(&format!("more{word} "))], cx);
+            session_view.update(cx, |session_view, cx| {
+                session_view.apply_events(vec![text(&format!("more{word} "))], cx);
             });
         });
         let _ = frame(&mut cx);

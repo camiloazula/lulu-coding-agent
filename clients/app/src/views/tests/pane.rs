@@ -17,37 +17,51 @@ fn press(session: &Session, cx: &mut TestAppContext, key: &str) {
         is_held: false,
         prefer_character_input: false,
     };
-    session.update(cx, |ws, window, cx| ws.pane_key(&event, window, cx));
+    session.update(cx, |session_view, window, cx| {
+        session_view.pane_key(&event, window, cx);
+    });
 }
 
 fn pane(session: &Session, cx: &mut TestAppContext) -> (bool, Tab) {
-    session.read(cx, |ws, _| (ws.pane_open(), ws.pane_tab()))
+    session.read(cx, |session_view, _| {
+        (session_view.pane_open(), session_view.pane_tab())
+    })
 }
 
 #[gpui::test]
 fn the_pane_opens_on_a_tab_and_keeps_its_width_in_range(cx: &mut TestAppContext) {
     let session = session_of(cx, Time::Held, false);
     assert_eq!(pane(&session, cx), (false, Tab::Steps));
-    assert!((session.read(cx, |ws, _| ws.pane_width()) - WIDTH).abs() < 0.5);
-    session.update(cx, |ws, window, cx| ws.open_pane(Tab::Changes, window, cx));
+    assert!((session.read(cx, |session_view, _| session_view.pane_width()) - WIDTH).abs() < 0.5);
+    session.update(cx, |session_view, window, cx| {
+        session_view.open_pane(Tab::Changes, window, cx);
+    });
     assert_eq!(pane(&session, cx), (true, Tab::Changes));
     for (asked, kept) in [(600., 600.), (100., WIDTH_RANGE.0), (5_000., WIDTH_RANGE.1)] {
-        session.update(cx, |ws, _, cx| ws.set_pane_width(asked, cx));
-        let width = session.read(cx, |ws, _| ws.pane_width());
+        session.update(cx, |session_view, _, cx| {
+            session_view.set_pane_width(asked, cx);
+        });
+        let width = session.read(cx, |session_view, _| session_view.pane_width());
         assert!((width - kept).abs() < 0.5, "{asked} is kept as {width}");
     }
     // As a launch left it: closed on a tab, or open on one.
     session.update(cx, super::super::SessionView::close_pane);
-    session.update(cx, |ws, _, cx| ws.restore_pane(false, Tab::Terminal, cx));
+    session.update(cx, |session_view, _, cx| {
+        session_view.restore_pane(false, Tab::Terminal, cx);
+    });
     assert_eq!(pane(&session, cx), (false, Tab::Terminal));
-    session.update(cx, |ws, _, cx| ws.restore_pane(true, Tab::Changes, cx));
+    session.update(cx, |session_view, _, cx| {
+        session_view.restore_pane(true, Tab::Changes, cx);
+    });
     assert_eq!(pane(&session, cx), (true, Tab::Changes));
 }
 
 #[gpui::test]
 fn esc_closes_the_filter_then_the_pane(cx: &mut TestAppContext) {
     let session = session_of(cx, Time::Held, false);
-    session.update(cx, |ws, window, cx| ws.open_pane(Tab::Changes, window, cx));
+    session.update(cx, |session_view, window, cx| {
+        session_view.open_pane(Tab::Changes, window, cx);
+    });
     // `/`: the keyboard in the filter; `esc` there leaves it, the pane stays.
     press(&session, cx, "/");
     session.update(cx, super::super::SessionView::close_pane_top);
@@ -59,7 +73,9 @@ fn esc_closes_the_filter_then_the_pane(cx: &mut TestAppContext) {
 #[gpui::test]
 fn esc_closes_the_search_then_the_pane(cx: &mut TestAppContext) {
     let session = session_of(cx, Time::Held, false);
-    session.update(cx, |ws, window, cx| ws.open_pane(Tab::Steps, window, cx));
+    session.update(cx, |session_view, window, cx| {
+        session_view.open_pane(Tab::Steps, window, cx);
+    });
     press(&session, cx, "/");
     session.update(cx, super::super::SessionView::close_pane_top);
     assert_eq!(pane(&session, cx), (true, Tab::Steps));

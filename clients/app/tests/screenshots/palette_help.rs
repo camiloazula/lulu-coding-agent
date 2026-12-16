@@ -32,7 +32,7 @@ pub(crate) fn workspace(cx: &mut HeadlessAppContext) -> (WindowHandle<Root>, Ent
             size(px(lulu_app::WINDOW_SIZE.0), px(lulu_app::WINDOW_SIZE.1)),
             |window, cx| {
                 let workspace = cx.new(|cx| {
-                    let mut ws = SessionView::new(
+                    let mut session_view = SessionView::new(
                         None,
                         None,
                         facts,
@@ -40,8 +40,8 @@ pub(crate) fn workspace(cx: &mut HeadlessAppContext) -> (WindowHandle<Root>, Ent
                         window,
                         cx,
                     );
-                    ws.hold_clock_still();
-                    ws.set_sessions(
+                    session_view.hold_clock_still();
+                    session_view.set_sessions(
                         vec![
                             SessionRow {
                                 tree: None,
@@ -64,8 +64,9 @@ pub(crate) fn workspace(cx: &mut HeadlessAppContext) -> (WindowHandle<Root>, Ent
                         ],
                         Some("s-0".to_string()),
                     );
-                    ws.begin_turn("the shell card should say esc skip, not esc leave out", cx);
-                    ws.apply_events(
+                    session_view
+                        .begin_turn("the shell card should say esc skip, not esc leave out", cx);
+                    session_view.apply_events(
                         vec![
                             AgentEvent::ToolStart {
                                 name: "edit".to_string(),
@@ -95,8 +96,8 @@ pub(crate) fn workspace(cx: &mut HeadlessAppContext) -> (WindowHandle<Root>, Ent
                         ],
                         cx,
                     );
-                    ws.set_all_sessions(sessions(), cx);
-                    ws
+                    session_view.set_all_sessions(sessions(), cx);
+                    session_view
                 });
                 entity = Some(workspace.clone());
                 let shell = lulu_app::views::Shell::over(workspace, window, cx);
@@ -166,9 +167,9 @@ pub(crate) fn palette(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
             lulu_app::theme::set_dark(false, None, cx);
         }
     });
-    let (handle, ws) = workspace(&mut cx);
+    let (handle, session_view) = workspace(&mut cx);
     frame(&mut cx, handle);
-    assert!(cx.update(|cx| ws.read(cx).palette().is_none()));
+    assert!(cx.update(|cx| session_view.read(cx).palette().is_none()));
 
     // `⌘K` opens it over a scrim; the filter has the keyboard.
     press(&mut cx, handle, "cmd-k");
@@ -177,7 +178,7 @@ pub(crate) fn palette(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         .unwrap();
     // Empty, it lists every group: the commands, the settings, the skills,
     // and the five newest sessions at most.
-    let everything = listed(&mut cx, &ws);
+    let everything = listed(&mut cx, &session_view);
     for group in PaletteGroup::ALL {
         assert!(!labels(&everything, group).is_empty(), "{group:?}");
     }
@@ -186,7 +187,7 @@ pub(crate) fn palette(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     // The memory capability's search found `mo` in the second session's
     // transcript.
     cx.update(|cx| {
-        let palette = ws.read(cx).palette().unwrap().clone();
+        let palette = session_view.read(cx).palette().unwrap().clone();
         palette.update(cx, |palette, cx| {
             palette.set_quotes(
                 "mo",
@@ -200,7 +201,7 @@ pub(crate) fn palette(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
             );
         });
     });
-    let rows = listed(&mut cx, &ws);
+    let rows = listed(&mut cx, &session_view);
     let commands = labels(&rows, PaletteGroup::Commands);
     assert_eq!(&commands[..2], ["/mode", "/model"], "{commands:?}");
     assert_eq!(
@@ -217,7 +218,7 @@ pub(crate) fn palette(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     cx.update_window(handle.into(), |_, window, cx| window.render_frame(cx))
         .unwrap();
     cx.update(|cx| {
-        let palette = ws.read(cx).palette().unwrap().clone();
+        let palette = session_view.read(cx).palette().unwrap().clone();
         let focused = palette
             .read(cx)
             .focused_row(cx)
@@ -252,8 +253,11 @@ pub(crate) fn palette(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     // `tab` completes the focused command into the composer and closes.
     press(&mut cx, handle, "tab");
     cx.update(|cx| {
-        assert!(ws.read(cx).palette().is_none(), "tab closed the palette");
-        assert_eq!(ws.read(cx).composer_text(cx), "/mode ");
+        assert!(
+            session_view.read(cx).palette().is_none(),
+            "tab closed the palette"
+        );
+        assert_eq!(session_view.read(cx).composer_text(cx), "/mode ");
     });
 }
 
@@ -265,7 +269,7 @@ pub(crate) fn keys(mut cx: HeadlessAppContext) {
         lulu_app::views::on_app_action(cx);
         cx.set_global(catalog());
     });
-    let (handle, ws) = workspace(&mut cx);
+    let (handle, session_view) = workspace(&mut cx);
     frame(&mut cx, handle);
 
     // `/` is typed, and the `/` list shows over the composer: the commands
@@ -273,10 +277,10 @@ pub(crate) fn keys(mut cx: HeadlessAppContext) {
     type_text(&mut cx, handle, "/");
     frame(&mut cx, handle);
     cx.update(|cx| {
-        assert!(ws.read(cx).palette().is_none(), "no palette");
-        assert_eq!(ws.read(cx).composer_text(cx), "/");
+        assert!(session_view.read(cx).palette().is_none(), "no palette");
+        assert_eq!(session_view.read(cx).composer_text(cx), "/");
     });
-    let slash = |cx: &mut HeadlessAppContext| cx.update(|cx| ws.read(cx).slash_rows());
+    let slash = |cx: &mut HeadlessAppContext| cx.update(|cx| session_view.read(cx).slash_rows());
     let (all, _) = slash(&mut cx).expect("the list is up");
     assert!(
         all.iter().any(|label| label == "/release-model"),
@@ -300,23 +304,30 @@ pub(crate) fn keys(mut cx: HeadlessAppContext) {
     press(&mut cx, handle, "escape");
     frame(&mut cx, handle);
     cx.update(|cx| {
-        assert!(ws.read(cx).slash_rows().is_none(), "esc hid it");
-        assert_eq!(ws.read(cx).composer_text(cx), "/mo");
+        assert!(session_view.read(cx).slash_rows().is_none(), "esc hid it");
+        assert_eq!(session_view.read(cx).composer_text(cx), "/mo");
     });
 
     // The next edit shows it again; `↓` moves; `enter` puts the focused
     // command in the text with a space and runs nothing.
-    let turns = cx.update(|cx| ws.read(cx).conversation.turns().len());
+    let turns = cx.update(|cx| session_view.read(cx).conversation.turns().len());
     type_text(&mut cx, handle, "d");
     press(&mut cx, handle, "down");
     assert_eq!(slash(&mut cx).expect("shown again").1, 1, "on /model");
     press(&mut cx, handle, "enter");
     frame(&mut cx, handle);
     cx.update(|cx| {
-        assert_eq!(ws.read(cx).composer_text(cx), "/model ");
-        assert!(ws.read(cx).slash_rows().is_none(), "the word is finished");
-        assert_eq!(ws.read(cx).open_popover_kind(), None, "nothing ran");
-        assert_eq!(ws.read(cx).conversation.turns().len(), turns);
+        assert_eq!(session_view.read(cx).composer_text(cx), "/model ");
+        assert!(
+            session_view.read(cx).slash_rows().is_none(),
+            "the word is finished"
+        );
+        assert_eq!(
+            session_view.read(cx).open_popover_kind(),
+            None,
+            "nothing ran"
+        );
+        assert_eq!(session_view.read(cx).conversation.turns().len(), turns);
     });
 
     // `enter` again sends the line, a command and not a message: `/model`
@@ -325,41 +336,51 @@ pub(crate) fn keys(mut cx: HeadlessAppContext) {
     press(&mut cx, handle, "enter");
     frame(&mut cx, handle);
     cx.update(|cx| {
-        assert_eq!(ws.read(cx).open_popover_kind(), Some(TrayFact::Model));
-        assert_eq!(ws.read(cx).conversation.turns().len(), turns);
+        assert_eq!(
+            session_view.read(cx).open_popover_kind(),
+            Some(TrayFact::Model)
+        );
+        assert_eq!(session_view.read(cx).conversation.turns().len(), turns);
     });
     // `⌘W` closes the popover before it would close the window.
     let before_close = windows(&mut cx);
     press(&mut cx, handle, "cmd-w");
-    cx.update(|cx| assert_eq!(ws.read(cx).open_popover_kind(), None));
+    cx.update(|cx| assert_eq!(session_view.read(cx).open_popover_kind(), None));
     assert_eq!(windows(&mut cx), before_close, "the window stayed");
 
     // `⇥` puts the focused one in the text as `enter` does: a skill here.
-    composer(&mut cx, handle, &ws, "");
+    composer(&mut cx, handle, &session_view, "");
     type_text(&mut cx, handle, "/");
     type_text(&mut cx, handle, "release");
     press(&mut cx, handle, "tab");
-    cx.update(|cx| assert_eq!(ws.read(cx).composer_text(cx), "/release-model "));
+    cx.update(|cx| assert_eq!(session_view.read(cx).composer_text(cx), "/release-model "));
 
     // The list goes once the caret leaves the word (a space finishes it).
-    composer(&mut cx, handle, &ws, "");
+    composer(&mut cx, handle, &session_view, "");
     type_text(&mut cx, handle, "/");
     type_text(&mut cx, handle, "as");
-    cx.update(|cx| assert!(ws.read(cx).slash_open()));
+    cx.update(|cx| assert!(session_view.read(cx).slash_open()));
     type_text(&mut cx, handle, " why");
     frame(&mut cx, handle);
-    cx.update(|cx| assert!(!ws.read(cx).slash_open(), "the word is finished"));
-    composer(&mut cx, handle, &ws, "");
+    cx.update(|cx| assert!(!session_view.read(cx).slash_open(), "the word is finished"));
+    composer(&mut cx, handle, &session_view, "");
 
     // A line that starts with a slash is a command wherever it is sent
     // from: no turn starts for it, and `/mode` opens the same popover from
     // the composer, the palette and the menu bar.
-    composer(&mut cx, handle, &ws, "/mode");
+    composer(&mut cx, handle, &session_view, "/mode");
     press(&mut cx, handle, "enter");
     cx.update(|cx| {
-        assert_eq!(ws.read(cx).conversation.turns().len(), turns);
-        assert_eq!(ws.read(cx).open_popover_kind(), Some(TrayFact::Mode));
-        assert_eq!(ws.read(cx).composer_text(cx), "", "the line was taken");
+        assert_eq!(session_view.read(cx).conversation.turns().len(), turns);
+        assert_eq!(
+            session_view.read(cx).open_popover_kind(),
+            Some(TrayFact::Mode)
+        );
+        assert_eq!(
+            session_view.read(cx).composer_text(cx),
+            "",
+            "the line was taken"
+        );
     });
     press(&mut cx, handle, "cmd-w");
     cx.update_window(handle.into(), |_, window, cx| {
@@ -372,14 +393,19 @@ pub(crate) fn keys(mut cx: HeadlessAppContext) {
     })
     .unwrap();
     frame(&mut cx, handle);
-    cx.update(|cx| assert_eq!(ws.read(cx).open_popover_kind(), Some(TrayFact::Mode)));
+    cx.update(|cx| {
+        assert_eq!(
+            session_view.read(cx).open_popover_kind(),
+            Some(TrayFact::Mode)
+        );
+    });
     press(&mut cx, handle, "cmd-w");
 
     // `⇧⇥` in the composer is the composer's own path, and the menu's item
     // takes the same one: each moves the mode on once.
-    let mode = cx.update(|cx| ws.read(cx).facts.mode());
+    let mode = cx.update(|cx| session_view.read(cx).facts.mode());
     press(&mut cx, handle, "shift-tab");
-    let after_key = cx.update(|cx| ws.read(cx).facts.mode());
+    let after_key = cx.update(|cx| session_view.read(cx).facts.mode());
     assert_ne!(after_key, mode, "the key cycled the mode");
     cx.update_window(handle.into(), |_, window, cx| {
         window.dispatch_action(
@@ -388,13 +414,13 @@ pub(crate) fn keys(mut cx: HeadlessAppContext) {
         );
     })
     .unwrap();
-    let after_menu = cx.update(|cx| ws.read(cx).facts.mode());
+    let after_menu = cx.update(|cx| session_view.read(cx).facts.mode());
     assert_ne!(after_menu, after_key, "the menu item cycled it once more");
 
     // `?` on an empty composer opens Help, over the window, and is not typed.
     let before = windows(&mut cx);
     type_text(&mut cx, handle, "?");
-    cx.update(|cx| assert_eq!(ws.read(cx).composer_text(cx), ""));
+    cx.update(|cx| assert_eq!(session_view.read(cx).composer_text(cx), ""));
     cx.update(|cx| assert!(help_sheet::current(cx).is_some(), "the Help sheet opened"));
     assert_eq!(windows(&mut cx), before, "no window of its own");
     // `esc` closes it (with the filter empty), and the composer has the keys
@@ -411,18 +437,18 @@ pub(crate) fn keys(mut cx: HeadlessAppContext) {
     // `/` in the middle of a message is typed.
     type_text(&mut cx, handle, "see a/b");
     cx.update(|cx| {
-        assert!(ws.read(cx).palette().is_none());
-        assert_eq!(ws.read(cx).composer_text(cx), "see a/b");
+        assert!(session_view.read(cx).palette().is_none());
+        assert_eq!(session_view.read(cx).composer_text(cx), "see a/b");
     });
 
     // Elsewhere `?` is typed.
     type_text(&mut cx, handle, "?");
-    cx.update(|cx| assert_eq!(ws.read(cx).composer_text(cx), "see a/b?"));
+    cx.update(|cx| assert_eq!(session_view.read(cx).composer_text(cx), "see a/b?"));
     cx.update(|cx| assert!(help_sheet::current(cx).is_none(), "no sheet"));
 
     // `⌘B` hides the sidebar and shows it again.
     press(&mut cx, handle, "cmd-b");
-    let shell = cx.update(|cx| ws.read(cx).shell().expect("the window's shell"));
+    let shell = cx.update(|cx| session_view.read(cx).shell().expect("the window's shell"));
     cx.update(|cx| assert!(shell.read(cx).dock().is_hidden()));
     cx.update_window(handle.into(), |_, window, _| {
         assert!(window.try_find("sidebar").is_none());
@@ -435,7 +461,7 @@ pub(crate) fn keys(mut cx: HeadlessAppContext) {
     press(&mut cx, handle, "cmd-n");
     press(&mut cx, handle, "cmd-n");
     cx.update(|cx| {
-        let says: Vec<&String> = ws
+        let says: Vec<&String> = session_view
             .read(cx)
             .notices
             .iter()
@@ -452,21 +478,26 @@ pub(crate) fn keys(mut cx: HeadlessAppContext) {
 
     // The composer's `+` holds the slash commands: the `/` list, which `⌘W`
     // closes before the session; the palette too.
-    composer(&mut cx, handle, &ws, "");
+    composer(&mut cx, handle, &session_view, "");
     cx.update_window(handle.into(), |_, window, cx| {
         window.click("composer-add", cx);
         window.render_frame(cx);
         window.click("popover-row-add-commands", cx);
     })
     .unwrap();
-    cx.update(|cx| assert!(ws.read(cx).slash_open(), "the Add menu's entry"));
+    cx.update(|cx| assert!(session_view.read(cx).slash_open(), "the Add menu's entry"));
     press(&mut cx, handle, "cmd-w");
-    cx.update(|cx| assert!(!ws.read(cx).slash_open(), "⌘W closes the / list first"));
+    cx.update(|cx| {
+        assert!(
+            !session_view.read(cx).slash_open(),
+            "⌘W closes the / list first"
+        );
+    });
     press(&mut cx, handle, "cmd-k");
     press(&mut cx, handle, "cmd-w");
     cx.update(|cx| {
         assert!(
-            ws.read(cx).palette().is_none(),
+            session_view.read(cx).palette().is_none(),
             "⌘W closes the palette first"
         );
     });

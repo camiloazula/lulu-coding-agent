@@ -72,8 +72,8 @@ fn time_rig(cx: &mut HeadlessAppContext) -> Rig {
     );
     // The light on the running title is caught mid-sweep, as on the Sidebar board.
     cx.update(|cx| {
-        rig.sessions[1].update(cx, |ws, cx| {
-            ws.hold_light(LIGHT_AT);
+        rig.sessions[1].update(cx, |session_view, cx| {
+            session_view.hold_light(LIGHT_AT);
             cx.notify();
         });
     });

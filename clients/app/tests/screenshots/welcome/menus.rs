@@ -15,9 +15,9 @@ fn window_of(
     let handle = cx
         .open_window(size(px(1440.), px(height)), |window, cx| {
             let workspace = cx.new(|cx| {
-                let mut ws = SessionView::new(None, None, facts, folder, window, cx);
-                ws.hold_clock_still();
-                ws
+                let mut session_view = SessionView::new(None, None, facts, folder, window, cx);
+                session_view.hold_clock_still();
+                session_view
             });
             let shell = Shell::over(workspace.clone(), window, cx);
             shell.update(cx, |shell, _| shell.hold_clock_still());
@@ -26,9 +26,9 @@ fn window_of(
         })
         .unwrap();
     cx.update(lulu_app::keymap::bind);
-    let (ws, shell) = made.unwrap();
+    let (session_view, shell) = made.unwrap();
     render(cx, handle);
-    (handle, ws, shell)
+    (handle, session_view, shell)
 }
 
 /// Where the element `id` is drawn, as (top, bottom).
@@ -47,7 +47,7 @@ fn span(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>, id: &str) -> (f
 /// never cut.
 pub(crate) fn the_menus_open_fully_with_the_composer_in_the_middle(mut cx: HeadlessAppContext) {
     for height in [900., 520.] {
-        let (handle, ws, _shell) = window_of(&mut cx, height);
+        let (handle, session_view, _shell) = window_of(&mut cx, height);
         let (tray_top, tray_bottom) = span(&mut cx, handle, "tray");
         let (composer_top, composer_bottom) = span(&mut cx, handle, "composer");
         assert!(
@@ -85,7 +85,9 @@ pub(crate) fn the_menus_open_fully_with_the_composer_in_the_middle(mut cx: Headl
             TrayFact::Effort,
         ] {
             cx.update_window(handle.into(), |_, window, cx| {
-                ws.update(cx, |ws, cx| ws.open_popover(which, window, cx));
+                session_view.update(cx, |session_view, cx| {
+                    session_view.open_popover(which, window, cx);
+                });
             })
             .unwrap();
             render(&mut cx, handle);
@@ -152,10 +154,10 @@ fn across(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>, id: &str) -> 
 /// that column only; expanded, the pane takes the column and the welcome goes;
 /// closed again, the welcome is back.
 pub(crate) fn the_welcome_stays_beside_the_pane(mut cx: HeadlessAppContext) {
-    let (handle, ws, shell) = window_of(&mut cx, 900.);
+    let (handle, session_view, shell) = window_of(&mut cx, 900.);
     cx.update_window(handle.into(), |_, window, cx| {
-        ws.update(cx, |ws, cx| {
-            ws.open_pane(lulu_app::views::Tab::Steps, window, cx);
+        session_view.update(cx, |session_view, cx| {
+            session_view.open_pane(lulu_app::views::Tab::Steps, window, cx);
         });
     })
     .unwrap();
@@ -194,7 +196,9 @@ pub(crate) fn the_welcome_stays_beside_the_pane(mut cx: HeadlessAppContext) {
         "the neurons lie under the column only: {field:?} for {column}"
     );
     cx.update_window(handle.into(), |_, window, cx| {
-        ws.update(cx, |ws, cx| ws.set_pane_expanded(true, window, cx));
+        session_view.update(cx, |session_view, cx| {
+            session_view.set_pane_expanded(true, window, cx);
+        });
     })
     .unwrap();
     render(&mut cx, handle);
@@ -203,9 +207,9 @@ pub(crate) fn the_welcome_stays_beside_the_pane(mut cx: HeadlessAppContext) {
         "the pane expanded takes the column"
     );
     cx.update_window(handle.into(), |_, window, cx| {
-        ws.update(cx, |ws, cx| {
-            ws.set_pane_expanded(false, window, cx);
-            ws.close_pane(window, cx);
+        session_view.update(cx, |session_view, cx| {
+            session_view.set_pane_expanded(false, window, cx);
+            session_view.close_pane(window, cx);
         });
     })
     .unwrap();
@@ -311,7 +315,9 @@ pub(crate) fn the_setup_row_tells_where_the_session_is(mut cx: HeadlessAppContex
     };
     assert_eq!(selected(&mut cx), Some(false), "in the workspace's folder");
     // The row is the empty session's alone: the first message takes it away.
-    cx.update(|cx| rig.sessions[0].update(cx, |ws, cx| ws.begin_turn("hello", cx)));
+    cx.update(|cx| {
+        rig.sessions[0].update(cx, |session_view, cx| session_view.begin_turn("hello", cx));
+    });
     render(&mut cx, handle);
     assert!(!has(&mut cx, handle, "setup"), "no row once it has begun");
     assert!(!has(&mut cx, handle, "starters"));
@@ -471,7 +477,9 @@ pub(crate) fn the_project_chip_is_a_menu_of_the_project(mut cx: HeadlessAppConte
 
     // After the first message the session is in its project for good: Switch
     // project is disabled, says why, and does nothing; the others work.
-    cx.update(|cx| rig.sessions[0].update(cx, |ws, cx| ws.begin_turn("hello", cx)));
+    cx.update(|cx| {
+        rig.sessions[0].update(cx, |session_view, cx| session_view.begin_turn("hello", cx));
+    });
     render(&mut cx, handle);
     click(&mut cx, handle, "strip-project");
     assert_eq!(

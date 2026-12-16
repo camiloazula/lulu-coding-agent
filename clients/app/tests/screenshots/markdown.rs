@@ -47,24 +47,24 @@ pub(crate) fn open(
     let handle = cx
         .open_window(size(px(width), px(height)), |window, cx| {
             let workspace = cx.new(|cx| {
-                let mut ws = SessionView::new(None, None, facts, folder, window, cx);
-                ws.hold_clock_still();
-                ws.set_sessions(super::boards::sessions(), Some("s-0".to_string()));
-                ws
+                let mut session_view = SessionView::new(None, None, facts, folder, window, cx);
+                session_view.hold_clock_still();
+                session_view.set_sessions(super::boards::sessions(), Some("s-0".to_string()));
+                session_view
             });
             entity = Some(workspace.clone());
             let shell = lulu_app::views::Shell::over(workspace, window, cx);
             cx.new(|cx| Root::new(shell, window, cx))
         })
         .unwrap();
-    let ws = entity.unwrap();
+    let session_view = entity.unwrap();
     cx.update(|cx| {
-        ws.update(cx, |ws, cx| {
-            ws.begin_turn("how does a call cross the bridge?", cx);
+        session_view.update(cx, |session_view, cx| {
+            session_view.begin_turn("how does a call cross the bridge?", cx);
         });
     });
-    play(cx, handle, &ws, events);
-    (handle, ws)
+    play(cx, handle, &session_view, events);
+    (handle, session_view)
 }
 
 /// The Markdown board: the answer above, finished.
@@ -77,13 +77,13 @@ pub(crate) fn board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         wait(9_400),
         Beat::Events(done(6_100, 412)),
     ];
-    let (handle, ws) = open(&mut cx, 1100., 1000., beats);
+    let (handle, session_view) = open(&mut cx, 1100., 1000., beats);
     for _ in 0..2 {
         cx.settle();
         cx.update_window(handle.into(), |_, window, cx| window.render_frame(cx))
             .unwrap();
     }
-    let count = cx.update(|cx| ws.read(cx).transcript.row_count());
+    let count = cx.update(|cx| session_view.read(cx).transcript.row_count());
     assert_eq!(rows_of(&mut cx, handle, "answer", count).len(), 1);
     capture(
         &mut cx,
@@ -106,14 +106,18 @@ pub(crate) fn the_column_and_the_composer_share_a_measure(mut cx: HeadlessAppCon
             read_end("c1", 12),
             text("The answer is a paragraph long enough to fill the line it is on, and then it wraps, which it can only do at the column's edge when the column is as wide as the composer. "),
         ])];
-        let (handle, ws) = open(&mut cx, width, 900., beats);
+        let (handle, session_view) = open(&mut cx, width, 900., beats);
         // A queued message is a row of the live area; the turn is running.
-        cx.update(|cx| ws.update(cx, |ws, cx| ws.queue_message("and then?".to_string(), cx)));
+        cx.update(|cx| {
+            session_view.update(cx, |session_view, cx| {
+                session_view.queue_message("and then?".to_string(), cx);
+            });
+        });
         for _ in 0..2 {
             cx.update_window(handle.into(), |_, window, cx| window.render_frame(cx))
                 .unwrap();
         }
-        let count = cx.update(|cx| ws.read(cx).transcript.row_count());
+        let count = cx.update(|cx| session_view.read(cx).transcript.row_count());
         let answer_at = rows_of(&mut cx, handle, "answer", count)[0];
         let step_at = rows_of(&mut cx, handle, "step", count)[0];
         let edges = cx

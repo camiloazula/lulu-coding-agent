@@ -90,18 +90,18 @@ pub(crate) fn board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     }
     let mut beats = third_turn_to_the_run();
     beats.extend(answer_beats());
-    let (handle, ws) = session_at(&mut cx, 1440., repo(), beats, &[]);
+    let (handle, session_view) = session_at(&mut cx, 1440., repo(), beats, &[]);
     cx.update_window(handle.into(), |_, window, cx| {
-        ws.update(cx, |ws, cx| {
-            ws.set_changes(
+        session_view.update(cx, |session_view, cx| {
+            session_view.set_changes(
                 vec![
                     changed("clients/cli/src/tui/shell.rs", 1, 1),
                     changed("clients/cli/src/tui/tests.rs", 2, 2),
                 ],
                 cx,
             );
-            ws.feed_terminal(&fixture(), cx);
-            ws.open_pane(Tab::Terminal, window, cx);
+            session_view.feed_terminal(&fixture(), cx);
+            session_view.open_pane(Tab::Terminal, window, cx);
         });
         window.render_frame(cx);
         window.render_frame(cx);
@@ -110,7 +110,10 @@ pub(crate) fn board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     cx.settle();
     cx.update_window(handle.into(), |_, window, cx| window.render_frame(cx))
         .unwrap();
-    assert_eq!(cx.update(|cx| ws.read(cx).pane_tab()), Tab::Terminal);
+    assert_eq!(
+        cx.update(|cx| session_view.read(cx).pane_tab()),
+        Tab::Terminal
+    );
     assert!(has(&mut cx, handle, "tab-terminal"), "the fourth tab");
     assert!(has(&mut cx, handle, "pane-terminal"), "the grid's tab");
     assert!(
@@ -118,7 +121,7 @@ pub(crate) fn board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         "a shell that has not ended says nothing under the grid"
     );
     assert!(
-        cx.update(|cx| ws.read(cx).terminal_running(cx)),
+        cx.update(|cx| session_view.read(cx).terminal_running(cx)),
         "the fed terminal is a terminal that runs"
     );
     capture(

@@ -73,9 +73,9 @@ fn setup(
     });
     let config = board_config();
     let model = config.model.clone();
-    let (handle, ws) = window(cx, Facts::new(config, model), dark);
+    let (handle, session_view) = window(cx, Facts::new(config, model), dark);
     frame(cx, handle);
-    (handle, ws, choosers)
+    (handle, session_view, choosers)
 }
 
 /// Take the plugins and skills out of the Lulu home again: the boards after
@@ -162,19 +162,24 @@ fn drawn(cx: &mut HeadlessAppContext, handle: AnyWindowHandle, id: &str) -> bool
 fn submenu(
     cx: &mut HeadlessAppContext,
     handle: AnyWindowHandle,
-    ws: &Entity<SessionView>,
+    session_view: &Entity<SessionView>,
 ) -> Option<(Submenu, bool)> {
-    cx.update_window(handle, |_, window, cx| ws.read(cx).add_submenu(window))
-        .unwrap()
+    cx.update_window(handle, |_, window, cx| {
+        session_view.read(cx).add_submenu(window)
+    })
+    .unwrap()
 }
 
 /// The rows of the menu and of its submenu that show the focus.
-fn lit(cx: &mut HeadlessAppContext, ws: &Entity<SessionView>) -> (Option<String>, Option<String>) {
-    cx.update(|cx| ws.read(cx).add_menu_focus())
+fn lit(
+    cx: &mut HeadlessAppContext,
+    session_view: &Entity<SessionView>,
+) -> (Option<String>, Option<String>) {
+    cx.update(|cx| session_view.read(cx).add_menu_focus())
 }
 
-fn open(cx: &mut HeadlessAppContext, ws: &Entity<SessionView>) -> bool {
-    cx.update(|cx| ws.read(cx).add_menu_open())
+fn open(cx: &mut HeadlessAppContext, session_view: &Entity<SessionView>) -> bool {
+    cx.update(|cx| session_view.read(cx).add_menu_open())
 }
 
 /// A plugin row's id: its folder, as the plugins capability finds it.
@@ -212,7 +217,7 @@ fn skill_row(name: &str) -> String {
 /// five rows and `⌘U`, Plugins opened beside it with its two switches,
 /// `turn-log` switched off, and `Manage plugins…` under a rule.
 pub(crate) fn board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
-    let (handle, ws, _choosers) = setup(&mut cx, dark);
+    let (handle, session_view, _choosers) = setup(&mut cx, dark);
     assert!(
         !drawn(&mut cx, handle, "fact-commands"),
         "the tray has no Commands"
@@ -258,7 +263,7 @@ pub(crate) fn board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         out,
         &super::golden::named("app-add-menu", dark),
     );
-    drop(ws);
+    drop(session_view);
     teardown();
 }
 
@@ -267,7 +272,7 @@ pub(crate) fn board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
 /// closes, the keyboard back in the text each time.
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 fn rows_keys_and_closing(mut cx: HeadlessAppContext) {
-    let (handle, ws, choosers) = setup(&mut cx, true);
+    let (handle, session_view, choosers) = setup(&mut cx, true);
     let folder = tempfile::tempdir().unwrap();
     let notes = folder.path().join("notes.md");
     std::fs::write(&notes, "# notes\n").unwrap();
@@ -277,16 +282,18 @@ fn rows_keys_and_closing(mut cx: HeadlessAppContext) {
     std::fs::create_dir(&docs).unwrap();
     let answer = |cx: &mut HeadlessAppContext, paths: Vec<std::path::PathBuf>| {
         cx.update_window(handle, |_, window, cx| {
-            ws.update(cx, |ws, cx| ws.chosen_attachments(paths, window, cx));
+            session_view.update(cx, |session_view, cx| {
+                session_view.chosen_attachments(paths, window, cx);
+            });
             window.render_frame(cx);
         })
         .unwrap();
     };
     let asked = || choosers.0.borrow_mut().drain(..).collect::<Vec<_>>();
-    let draft = |cx: &mut HeadlessAppContext| cx.update(|cx| ws.read(cx).draft(cx));
+    let draft = |cx: &mut HeadlessAppContext| cx.update(|cx| session_view.read(cx).draft(cx));
     let typing = |cx: &mut HeadlessAppContext| {
         cx.update_window(handle, |_, window, cx| {
-            ws.read(cx).composer_editor_focused(window, cx)
+            session_view.read(cx).composer_editor_focused(window, cx)
         })
         .unwrap()
     };
@@ -294,31 +301,34 @@ fn rows_keys_and_closing(mut cx: HeadlessAppContext) {
     // Open, then esc; a second press on the `+` closes it too. The keyboard
     // goes back to the text each time.
     click(&mut cx, handle, "composer-add");
-    assert!(open(&mut cx, &ws));
+    assert!(open(&mut cx, &session_view));
     assert!(!typing(&mut cx), "the menu has the keyboard");
     press(&mut cx, handle, "escape");
-    assert!(!open(&mut cx, &ws), "esc closes it");
+    assert!(!open(&mut cx, &session_view), "esc closes it");
     assert!(typing(&mut cx), "and the text has the keyboard");
     click(&mut cx, handle, "composer-add");
     click(&mut cx, handle, "composer-add");
-    assert!(!open(&mut cx, &ws), "a second press closes it");
+    assert!(!open(&mut cx, &session_view), "a second press closes it");
     assert!(typing(&mut cx));
     click(&mut cx, handle, "composer-add");
-    assert!(open(&mut cx, &ws), "and a third opens it again");
+    assert!(open(&mut cx, &session_view), "and a third opens it again");
     press(&mut cx, handle, "escape");
 
     // Add files or photos: the chooser for files; what it answers is
     // attached as a drop is, an image as its chip.
     click(&mut cx, handle, "composer-add");
     click(&mut cx, handle, "popover-row-add-files");
-    assert!(!open(&mut cx, &ws), "choosing closes it");
+    assert!(!open(&mut cx, &session_view), "choosing closes it");
     assert_eq!(asked(), [Choose::Files]);
-    assert_eq!(cx.update(|cx| ws.read(cx).choosing()), Some(Choose::Files));
+    assert_eq!(
+        cx.update(|cx| session_view.read(cx).choosing()),
+        Some(Choose::Files)
+    );
     answer(&mut cx, vec![notes.clone(), shot]);
     let text = draft(&mut cx);
     assert!(text.contains(&format!("@{}", notes.display())), "{text}");
     assert!(text.contains("[Image #1]"), "{text}");
-    assert_eq!(cx.update(|cx| ws.read(cx).choosing()), None);
+    assert_eq!(cx.update(|cx| session_view.read(cx).choosing()), None);
     assert!(drawn(&mut cx, handle, "attached-1"), "the image's card");
     assert!(typing(&mut cx));
 
@@ -331,7 +341,7 @@ fn rows_keys_and_closing(mut cx: HeadlessAppContext) {
     click(&mut cx, handle, "composer-add");
     press(&mut cx, handle, "cmd-u");
     assert_eq!(asked(), [Choose::Files], "⌘U over the menu");
-    assert!(!open(&mut cx, &ws), "closes it");
+    assert!(!open(&mut cx, &session_view), "closes it");
     answer(&mut cx, Vec::new());
     assert!(typing(&mut cx));
 
@@ -348,11 +358,14 @@ fn rows_keys_and_closing(mut cx: HeadlessAppContext) {
     let written = draft(&mut cx);
     click(&mut cx, handle, "composer-add");
     click(&mut cx, handle, "popover-row-add-commands");
-    assert!(!open(&mut cx, &ws));
+    assert!(!open(&mut cx, &session_view));
     cx.update(|cx| {
-        assert!(ws.read(cx).palette().is_none(), "no palette");
-        assert!(ws.read(cx).slash_open(), "the / list");
-        assert_eq!(ws.read(cx).draft(cx), format!("/ {}", written.trim_start()));
+        assert!(session_view.read(cx).palette().is_none(), "no palette");
+        assert!(session_view.read(cx).slash_open(), "the / list");
+        assert_eq!(
+            session_view.read(cx).draft(cx),
+            format!("/ {}", written.trim_start())
+        );
     });
     // What is typed narrows it; `enter` puts the command in place of the
     // word, before what was written, and runs nothing.
@@ -361,14 +374,16 @@ fn rows_keys_and_closing(mut cx: HeadlessAppContext) {
     frame(&mut cx, handle);
     press(&mut cx, handle, "enter");
     cx.update(|cx| {
-        assert!(!ws.read(cx).slash_open());
+        assert!(!session_view.read(cx).slash_open());
         assert_eq!(
-            ws.read(cx).draft(cx),
+            session_view.read(cx).draft(cx),
             format!("/aside {}", written.trim_start())
         );
     });
     cx.update_window(handle, |_, window, cx| {
-        ws.update(cx, |ws, cx| ws.set_composer_text("", window, cx));
+        session_view.update(cx, |session_view, cx| {
+            session_view.set_composer_text("", window, cx);
+        });
     })
     .unwrap();
 
@@ -379,33 +394,40 @@ fn rows_keys_and_closing(mut cx: HeadlessAppContext) {
     for _ in 0..5 {
         press(&mut cx, handle, "down");
     }
-    assert_eq!(lit(&mut cx, &ws).0.as_deref(), Some("add-plugins"));
-    assert_eq!(submenu(&mut cx, handle, &ws), None);
+    assert_eq!(
+        lit(&mut cx, &session_view).0.as_deref(),
+        Some("add-plugins")
+    );
+    assert_eq!(submenu(&mut cx, handle, &session_view), None);
     press(&mut cx, handle, "right");
     assert_eq!(
-        submenu(&mut cx, handle, &ws),
+        submenu(&mut cx, handle, &session_view),
         Some((Submenu::Plugins, true)),
         "→ opens it"
     );
     assert_eq!(
-        lit(&mut cx, &ws).1,
+        lit(&mut cx, &session_view).1,
         Some(plugin_id("session-notes")),
         "its first row is lit"
     );
     press(&mut cx, handle, "left");
-    assert_eq!(submenu(&mut cx, handle, &ws), None, "← closes it");
-    assert!(open(&mut cx, &ws), "the menu stays");
+    assert_eq!(submenu(&mut cx, handle, &session_view), None, "← closes it");
+    assert!(open(&mut cx, &session_view), "the menu stays");
     press(&mut cx, handle, "enter");
     assert_eq!(
-        submenu(&mut cx, handle, &ws),
+        submenu(&mut cx, handle, &session_view),
         Some((Submenu::Plugins, true)),
         "enter opens it"
     );
     press(&mut cx, handle, "escape");
-    assert_eq!(submenu(&mut cx, handle, &ws), None, "esc closes it first");
-    assert!(open(&mut cx, &ws));
+    assert_eq!(
+        submenu(&mut cx, handle, &session_view),
+        None,
+        "esc closes it first"
+    );
+    assert!(open(&mut cx, &session_view));
     press(&mut cx, handle, "escape");
-    assert!(!open(&mut cx, &ws), "then the menu");
+    assert!(!open(&mut cx, &session_view), "then the menu");
     assert!(typing(&mut cx));
 
     // The pointer: on Plugins the submenu opens, the menu keeping the keys;
@@ -413,23 +435,30 @@ fn rows_keys_and_closing(mut cx: HeadlessAppContext) {
     click(&mut cx, handle, "composer-add");
     hover(&mut cx, handle, "popover-row-add-plugins");
     assert_eq!(
-        submenu(&mut cx, handle, &ws),
+        submenu(&mut cx, handle, &session_view),
         Some((Submenu::Plugins, false)),
         "the pointer opens it"
     );
     hover(&mut cx, handle, "popover-row-add-files");
-    assert_eq!(submenu(&mut cx, handle, &ws), None, "another row closes it");
+    assert_eq!(
+        submenu(&mut cx, handle, &session_view),
+        None,
+        "another row closes it"
+    );
 
     // A switch flips its plugin in the config and the submenu stays; again,
     // and it is back on.
     hover(&mut cx, handle, "popover-row-add-plugins");
     let off = |cx: &mut HeadlessAppContext| {
-        cx.update(|cx| ws.read(cx).facts.config().plugins_off().len())
+        cx.update(|cx| session_view.read(cx).facts.config().plugins_off().len())
     };
     assert_eq!(off(&mut cx), 0);
     click(&mut cx, handle, &plugin_row("session-notes"));
     assert_eq!(off(&mut cx), 1, "switched off");
-    assert!(submenu(&mut cx, handle, &ws).is_some(), "the submenu stays");
+    assert!(
+        submenu(&mut cx, handle, &session_view).is_some(),
+        "the submenu stays"
+    );
     click(&mut cx, handle, &plugin_row("session-notes"));
     assert_eq!(off(&mut cx), 0, "and on");
 
@@ -437,8 +466,8 @@ fn rows_keys_and_closing(mut cx: HeadlessAppContext) {
     // (On the rule between the provider and the model: the middle of the tray
     // is a fact now that the composer is 760 px wide.)
     click(&mut cx, handle, "fact-divider");
-    assert!(!open(&mut cx, &ws), "a press outside closes it");
-    assert_eq!(submenu(&mut cx, handle, &ws), None);
+    assert!(!open(&mut cx, &session_view), "a press outside closes it");
+    assert_eq!(submenu(&mut cx, handle, &session_view), None);
     assert!(typing(&mut cx));
     teardown();
 }
@@ -447,13 +476,14 @@ fn rows_keys_and_closing(mut cx: HeadlessAppContext) {
 /// finds, written to the window's config, by the pointer and by the keys.
 fn skills_switch_like_plugins(mut cx: HeadlessAppContext) {
     use capability_skills::SkillsConfigExt as _;
-    let (handle, ws, _choosers) = setup(&mut cx, true);
-    let off =
-        |cx: &mut HeadlessAppContext| cx.update(|cx| ws.read(cx).facts.config().skills_off().len());
+    let (handle, session_view, _choosers) = setup(&mut cx, true);
+    let off = |cx: &mut HeadlessAppContext| {
+        cx.update(|cx| session_view.read(cx).facts.config().skills_off().len())
+    };
     click(&mut cx, handle, "composer-add");
     hover(&mut cx, handle, "popover-row-add-skills");
     assert_eq!(
-        submenu(&mut cx, handle, &ws),
+        submenu(&mut cx, handle, &session_view),
         Some((Submenu::Skills, false))
     );
     for (name, _) in SKILLS {
@@ -468,11 +498,11 @@ fn skills_switch_like_plugins(mut cx: HeadlessAppContext) {
     // keyboard on the floor, so `esc` did nothing; now the menu has it.
     hover(&mut cx, handle, "popover-row-add-plugins");
     assert_eq!(
-        submenu(&mut cx, handle, &ws),
+        submenu(&mut cx, handle, &session_view),
         Some((Submenu::Plugins, false))
     );
     press(&mut cx, handle, "escape");
-    assert!(!open(&mut cx, &ws), "esc reaches the menu");
+    assert!(!open(&mut cx, &session_view), "esc reaches the menu");
 
     // By the keys: `↓` four times to Skills, `→`, `enter` on its first row.
     click(&mut cx, handle, "composer-add");
@@ -480,7 +510,10 @@ fn skills_switch_like_plugins(mut cx: HeadlessAppContext) {
         press(&mut cx, handle, "down");
     }
     press(&mut cx, handle, "right");
-    assert_eq!(submenu(&mut cx, handle, &ws), Some((Submenu::Skills, true)));
+    assert_eq!(
+        submenu(&mut cx, handle, &session_view),
+        Some((Submenu::Skills, true))
+    );
     press(&mut cx, handle, "enter");
     assert_eq!(off(&mut cx), 2, "the first skill switched off too");
     press(&mut cx, handle, "escape");
@@ -494,36 +527,43 @@ fn skills_switch_like_plugins(mut cx: HeadlessAppContext) {
 /// pointer or a key picks one, the pointer moves the one highlight, and `↓`
 /// lands on the first row.
 fn one_highlight_follows_the_pointer_and_the_keys(mut cx: HeadlessAppContext) {
-    let (handle, ws, _choosers) = setup(&mut cx, true);
+    let (handle, session_view, _choosers) = setup(&mut cx, true);
     click(&mut cx, handle, "composer-add");
-    assert_eq!(lit(&mut cx, &ws), (None, None), "nothing lit on opening");
+    assert_eq!(
+        lit(&mut cx, &session_view),
+        (None, None),
+        "nothing lit on opening"
+    );
     hover(&mut cx, handle, "popover-row-add-commands");
-    assert_eq!(lit(&mut cx, &ws).0.as_deref(), Some("add-commands"));
+    assert_eq!(
+        lit(&mut cx, &session_view).0.as_deref(),
+        Some("add-commands")
+    );
     hover(&mut cx, handle, "popover-row-add-folder");
     assert_eq!(
-        lit(&mut cx, &ws).0.as_deref(),
+        lit(&mut cx, &session_view).0.as_deref(),
         Some("add-folder"),
         "the highlight moved with the pointer"
     );
     press(&mut cx, handle, "down");
     assert_eq!(
-        lit(&mut cx, &ws).0.as_deref(),
+        lit(&mut cx, &session_view).0.as_deref(),
         Some("add-commands"),
         "the keys go on from the pointer's row"
     );
     hover(&mut cx, handle, "popover-row-add-plugins");
     assert_eq!(
-        lit(&mut cx, &ws),
+        lit(&mut cx, &session_view),
         (Some("add-plugins".to_string()), None),
         "the submenu the pointer opened lights nothing yet"
     );
     hover(&mut cx, handle, &plugin_row("turn-log"));
-    assert_eq!(lit(&mut cx, &ws).1, Some(plugin_id("turn-log")));
+    assert_eq!(lit(&mut cx, &session_view).1, Some(plugin_id("turn-log")));
     press(&mut cx, handle, "escape");
     click(&mut cx, handle, "composer-add");
     press(&mut cx, handle, "down");
     assert_eq!(
-        lit(&mut cx, &ws).0.as_deref(),
+        lit(&mut cx, &session_view).0.as_deref(),
         Some("add-files"),
         "the first ↓ lands on the first row"
     );
@@ -531,7 +571,7 @@ fn one_highlight_follows_the_pointer_and_the_keys(mut cx: HeadlessAppContext) {
     click(&mut cx, handle, "composer-add");
     press(&mut cx, handle, "up");
     assert_eq!(
-        lit(&mut cx, &ws).0.as_deref(),
+        lit(&mut cx, &session_view).0.as_deref(),
         Some("add-plugins"),
         "the first ↑ on the last"
     );
@@ -564,7 +604,7 @@ fn the_menu_stands_over_the_composer(mut cx: HeadlessAppContext) {
 /// submenu. Now a pointer heading for the submenu keeps it, and one that
 /// goes up the menu still closes it.
 fn the_way_to_a_submenu_keeps_it_open(mut cx: HeadlessAppContext) {
-    let (handle, ws, _choosers) = setup(&mut cx, true);
+    let (handle, session_view, _choosers) = setup(&mut cx, true);
     click(&mut cx, handle, "composer-add");
     hover(&mut cx, handle, "popover-row-add-plugins");
     let row = bounds(&mut cx, handle, "popover-row-add-plugins");
@@ -579,7 +619,7 @@ fn the_way_to_a_submenu_keeps_it_open(mut cx: HeadlessAppContext) {
             point(from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t),
         );
         assert_eq!(
-            submenu(&mut cx, handle, &ws),
+            submenu(&mut cx, handle, &session_view),
             Some((Submenu::Plugins, false)),
             "Plugins' submenu is open at step {step}, the pointer crossing Skills"
         );
@@ -589,8 +629,15 @@ fn the_way_to_a_submenu_keeps_it_open(mut cx: HeadlessAppContext) {
     let up = bounds(&mut cx, handle, "popover-row-add-commands");
     move_to(&mut cx, handle, point(from.x, row.top() - px(2.)));
     move_to(&mut cx, handle, point(from.x, up.center().y));
-    assert_eq!(submenu(&mut cx, handle, &ws), None, "going up closes it");
-    assert_eq!(lit(&mut cx, &ws).0.as_deref(), Some("add-commands"));
+    assert_eq!(
+        submenu(&mut cx, handle, &session_view),
+        None,
+        "going up closes it"
+    );
+    assert_eq!(
+        lit(&mut cx, &session_view).0.as_deref(),
+        Some("add-commands")
+    );
     teardown();
 }
 

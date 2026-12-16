@@ -44,7 +44,7 @@ pub(crate) use skills::*;
 /// Settings has the app to reach), and the folder it keeps its files in.
 struct Rig {
     handle: WindowHandle<Root>,
-    ws: Entity<SessionView>,
+    session_view: Entity<SessionView>,
     /// A second session, in front, when the rig has two.
     _other: Option<Entity<SessionView>>,
     shell: Entity<Shell>,
@@ -96,7 +96,7 @@ fn build(
     let mut made = None;
     let handle = cx
         .open_window(size(px(1280.), px(820.)), |window, cx| {
-            let ws = cx.new(|cx| {
+            let session_view = cx.new(|cx| {
                 SessionView::new(
                     Some(link),
                     None,
@@ -106,7 +106,7 @@ fn build(
                     cx,
                 )
             });
-            let shell = Shell::over(ws.clone(), window, cx);
+            let shell = Shell::over(session_view.clone(), window, cx);
             let other = two.then(|| {
                 let other = cx.new(|cx| {
                     SessionView::new(
@@ -124,14 +124,14 @@ fn build(
                 });
                 other
             });
-            made = Some((ws, other, shell.clone()));
+            made = Some((session_view, other, shell.clone()));
             cx.new(|cx| Root::new(shell, window, cx))
         })
         .unwrap();
-    let (ws, other, shell) = made.unwrap();
+    let (session_view, other, shell) = made.unwrap();
     let rig = Rig {
         handle,
-        ws,
+        session_view,
         _other: other,
         shell,
         saver,

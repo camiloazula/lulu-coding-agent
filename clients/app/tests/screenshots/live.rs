@@ -201,7 +201,7 @@ pub(crate) struct LiveWindow<'a> {
     pub cx: &'a mut HeadlessAppContext,
     pub handle: AnyWindowHandle,
     pub shell: Entity<Shell>,
-    pub ws: Entity<SessionView>,
+    pub session_view: Entity<SessionView>,
     /// The folder the first session runs in.
     pub workspace: PathBuf,
     pub memory: Arc<dyn SessionMemory>,
@@ -291,20 +291,20 @@ pub(crate) fn turn(mut cx: HeadlessAppContext) {
             size(px(lulu_app::WINDOW_SIZE.0), px(lulu_app::WINDOW_SIZE.1)),
             |window, cx| {
                 let folder_path = folder.clone();
-                let ws = cx.new(|cx| {
-                    let mut ws =
+                let session_view = cx.new(|cx| {
+                    let mut session_view =
                         SessionView::new(Some(link), Some(events), facts, folder, window, cx);
                     // The footer's time and the sidebar's `when` read the
                     // same on every run.
-                    ws.hold_clock_still();
-                    ws.notices = notices;
-                    ws
+                    session_view.hold_clock_still();
+                    session_view.notices = notices;
+                    session_view
                 });
-                entity = Some(ws.clone());
+                entity = Some(session_view.clone());
                 let shell = cx.new(|cx| {
                     let mut shell = Shell::new(Some(env), WindowState::default(), window, cx);
                     shell.hold_clock_still();
-                    shell.adopt_first(ws, folder_path, window, cx);
+                    shell.adopt_first(session_view, folder_path, window, cx);
                     shell
                 });
                 shell_out = Some(shell.clone());
@@ -312,14 +312,14 @@ pub(crate) fn turn(mut cx: HeadlessAppContext) {
             },
         )
         .unwrap();
-    let ws = entity.unwrap();
+    let session_view = entity.unwrap();
     let shell = shell_out.unwrap();
     cx.update_window(handle.into(), |_, window, cx| {
         window.render_frame(cx);
         // A setting chosen in the same breath as the message must land on the
         // session the message runs in (one reservation, shared).
-        ws.update(cx, |ws, cx| {
-            ws.set_profile(agent::config::Profile::Claude, cx);
+        session_view.update(cx, |session_view, cx| {
+            session_view.set_profile(agent::config::Profile::Claude, cx);
         });
         window.input("say hello", cx);
         window.render_frame(cx);
@@ -333,7 +333,7 @@ pub(crate) fn turn(mut cx: HeadlessAppContext) {
         std::thread::sleep(Duration::from_millis(20));
         cx.settle();
         let done = cx.update(|cx| {
-            let state = ws.read(cx);
+            let state = session_view.read(cx);
             !state.conversation.running()
                 && state.current.is_some()
                 && !shell.read(cx).lists().groups()[0].saved.is_empty()
@@ -346,7 +346,7 @@ pub(crate) fn turn(mut cx: HeadlessAppContext) {
     cx.update_window(handle.into(), |_, window, cx| window.render_frame(cx))
         .unwrap();
     cx.update(|cx| {
-        let state = ws.read(cx);
+        let state = session_view.read(cx);
         let turns = state.conversation.turns();
         let turn = &turns[0];
         assert_eq!(
@@ -389,7 +389,7 @@ pub(crate) fn turn(mut cx: HeadlessAppContext) {
     // The notice names the temporary home's path; the render leaves it out,
     // so it reads the same on every run.
     cx.update(|cx| {
-        ws.update(cx, |state, cx| {
+        session_view.update(cx, |state, cx| {
             state.notices.clear();
             cx.notify();
         });
@@ -401,8 +401,8 @@ pub(crate) fn turn(mut cx: HeadlessAppContext) {
         .expect("Metal rendering");
     super::golden::record(&image, &super::golden::out_dir(), "app-live-turn");
 
-    let session = ws
-        .read_with(&cx, |ws, _| ws.current.clone())
+    let session = session_view
+        .read_with(&cx, |session_view, _| session_view.current.clone())
         .expect("a session");
     let report = bridge
         .block_on_for(DEADLINE, async move {
@@ -430,7 +430,7 @@ pub(crate) fn turn(mut cx: HeadlessAppContext) {
         cx: &mut cx,
         handle: handle.into(),
         shell,
-        ws,
+        session_view,
         workspace,
         memory: memory_handle,
         bridge: bridge.clone(),
@@ -440,7 +440,7 @@ pub(crate) fn turn(mut cx: HeadlessAppContext) {
         requests,
     };
     then_choose_a_model_and_send_a_png(&mut live);
-    super::meter::compact_now(live.cx, live.handle, &live.ws, &live.bridge, &ops);
+    super::meter::compact_now(live.cx, live.handle, &live.session_view, &live.bridge, &ops);
 
     super::review::then_review_the_changes(&mut live);
     super::review::then_queue_a_commit_during_a_turn(&mut live);
@@ -474,7 +474,7 @@ pub(crate) fn turn(mut cx: HeadlessAppContext) {
 fn then_choose_a_model_and_send_a_png(live: &mut LiveWindow<'_>) {
     let cx = &mut *live.cx;
     let handle = live.handle;
-    let ws = &live.ws;
+    let session_view = &live.session_view;
     let workspace = live.workspace.as_path();
     let requests = &live.requests;
     let wait = |cx: &mut HeadlessAppContext,
@@ -518,8 +518,8 @@ fn then_choose_a_model_and_send_a_png(live: &mut LiveWindow<'_>) {
         cx,
         "the tray to follow the model",
         Box::new({
-            let ws = ws.clone();
-            move |cx| cx.update(|cx| ws.read(cx).facts.model() == "fake-2")
+            let session_view = session_view.clone();
+            move |cx| cx.update(|cx| session_view.read(cx).facts.model() == "fake-2")
         }),
     );
 
@@ -531,8 +531,8 @@ fn then_choose_a_model_and_send_a_png(live: &mut LiveWindow<'_>) {
     )
     .unwrap();
     cx.update_window(handle, |_, window, cx| {
-        ws.update(cx, |ws, cx| {
-            ws.attach_paths(std::slice::from_ref(&shot), window, cx);
+        session_view.update(cx, |session_view, cx| {
+            session_view.attach_paths(std::slice::from_ref(&shot), window, cx);
         });
         window.render_frame(cx);
         window.input("what is this?", cx);
@@ -545,10 +545,10 @@ fn then_choose_a_model_and_send_a_png(live: &mut LiveWindow<'_>) {
         cx,
         "the second turn",
         Box::new({
-            let ws = ws.clone();
+            let session_view = session_view.clone();
             move |cx| {
                 cx.update(|cx| {
-                    let state = ws.read(cx);
+                    let state = session_view.read(cx);
                     !state.conversation.running() && state.conversation.turns().len() == 2
                 })
             }

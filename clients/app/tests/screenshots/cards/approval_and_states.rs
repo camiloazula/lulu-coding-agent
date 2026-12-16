@@ -27,7 +27,7 @@ pub(crate) fn approval_board(mut cx: HeadlessAppContext, out: &Path, dark: bool)
     let file = lulu.join(SHELL_RS);
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
     std::fs::write(&file, KEYS_BEFORE).unwrap();
-    let (handle, ws) = session_in(&mut cx, lulu, beats_to_the_question());
+    let (handle, session_view) = session_in(&mut cx, lulu, beats_to_the_question());
     render(&mut cx, handle);
 
     assert_eq!(
@@ -57,7 +57,7 @@ pub(crate) fn approval_board(mut cx: HeadlessAppContext, out: &Path, dark: bool)
         "the card is the one place for the eye"
     );
     // The step the question is about says so where its ring would turn.
-    let count = cx.update(|cx| ws.read(cx).transcript.row_count());
+    let count = cx.update(|cx| session_view.read(cx).transcript.row_count());
     let steps = rows_of(&mut cx, handle, "step", count);
     let waiting: Vec<_> = steps
         .iter()
@@ -65,13 +65,13 @@ pub(crate) fn approval_board(mut cx: HeadlessAppContext, out: &Path, dark: bool)
         .collect();
     assert_eq!(waiting.len(), 1, "one step waits on you: {steps:?}");
     cx.update(|cx| {
-        let ws = ws.read(cx);
+        let session_view = session_view.read(cx);
         assert_eq!(
-            ws.composer_placeholder(cx),
+            session_view.composer_placeholder(cx),
             "Answer the question above to continue",
             "the composer waits for the answer"
         );
-        assert!(ws.question().is_some());
+        assert!(session_view.question().is_some());
     });
     // The card has the keyboard: the arrows move the choice.
     assert_eq!(
@@ -106,10 +106,10 @@ pub(crate) fn approval_board(mut cx: HeadlessAppContext, out: &Path, dark: bool)
     // `y` answers; the card goes and the composer has the keyboard back.
     press(&mut cx, handle, "y");
     cx.update(|cx| {
-        let ws = ws.read(cx);
-        assert!(ws.question().is_none(), "answered");
+        let session_view = session_view.read(cx);
+        assert!(session_view.question().is_none(), "answered");
         assert_eq!(
-            ws.composer_placeholder(cx),
+            session_view.composer_placeholder(cx),
             "Ask Lulu anything, or drop files here"
         );
     });
@@ -137,7 +137,7 @@ pub(crate) fn approval_risky_card(mut cx: HeadlessAppContext, out: &Path, dark: 
             instead: None,
         },
     ];
-    let (handle, ws) = session_in(
+    let (handle, session_view) = session_in(
         &mut cx,
         repo(),
         vec![Beat::Events(vec![
@@ -187,7 +187,7 @@ pub(crate) fn approval_risky_card(mut cx: HeadlessAppContext, out: &Path, dark: 
     );
     // `a` is not offered: it answers nothing.
     press(&mut cx, handle, "a");
-    cx.update(|cx| assert!(ws.read(cx).question().is_some(), "still asking"));
+    cx.update(|cx| assert!(session_view.read(cx).question().is_some(), "still asking"));
 }
 
 // -- the States board -------------------------------------------------------
@@ -202,23 +202,23 @@ pub(crate) fn states_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     }
     let mut entity = None;
     let handle = open(&mut cx, 1100., repo(), &mut entity);
-    let ws = entity.unwrap();
+    let session_view = entity.unwrap();
     cx.update(|cx| {
-        ws.update(cx, |ws, cx| {
-            ws.notices = vec![
+        session_view.update(cx, |session_view, cx| {
+            session_view.notices = vec![
                 "Permission mode is bypass for this session".to_string(),
                 "Compacted 42 messages → 6".to_string(),
                 "The model thought for 2.5k tokens, past its 2k limit; turned thinking off for the rest of this turn"
                     .to_string(),
             ];
-            ws.set_mode(capability_permission::Mode::Bypass, cx);
-            ws.begin_turn("/retry", cx);
+            session_view.set_mode(capability_permission::Mode::Bypass, cx);
+            session_view.begin_turn("/retry", cx);
         });
     });
     play(
         &mut cx,
         handle,
-        &ws,
+        &session_view,
         vec![
             Beat::Events(vec![read("s1", "clients/cli/src/tui/shell.rs")]),
             wait(4),
@@ -244,11 +244,15 @@ pub(crate) fn states_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
             ]),
         ],
     );
-    cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn("keep going", cx)));
+    cx.update(|cx| {
+        session_view.update(cx, |session_view, cx| {
+            session_view.begin_turn("keep going", cx);
+        });
+    });
     play(
         &mut cx,
         handle,
-        &ws,
+        &session_view,
         vec![
             wait(12_000),
             Beat::Events(vec![
@@ -260,7 +264,11 @@ pub(crate) fn states_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
             ]),
         ],
     );
-    cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn("run the whole suite", cx)));
+    cx.update(|cx| {
+        session_view.update(cx, |session_view, cx| {
+            session_view.begin_turn("run the whole suite", cx);
+        });
+    });
     // The shell card: a failed run that printed 31 lines, ended while the turn
     // ran, so it waits in the card instead of the conversation.
     let output: String = (1..=30)
@@ -275,26 +283,32 @@ pub(crate) fn states_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         Some(18_200),
     );
     cx.update(|cx| {
-        ws.update(cx, |ws, cx| {
-            ws.shell_finished(run, cx);
+        session_view.update(cx, |session_view, cx| {
+            session_view.shell_finished(run, cx);
             let question = "what does --no-verify do?";
-            ws.ask_aside(question, question.to_string(), cx);
+            session_view.ask_aside(question, question.to_string(), cx);
         });
     });
     play(
         &mut cx,
         handle,
-        &ws,
+        &session_view,
         vec![Beat::Events(vec![AgentEvent::Error {
             message: "[prefill] 9,412 tokens exceed the 8,192-token guard".to_string(),
             source: AgentErrorSource::OutOfMemory,
         }])],
     );
     render(&mut cx, handle);
-    let id = cx.update(|cx| ws.read(cx).aside_card().map(|card| card.id).unwrap());
+    let id = cx.update(|cx| {
+        session_view
+            .read(cx)
+            .aside_card()
+            .map(|card| card.id)
+            .unwrap()
+    });
     cx.update(|cx| {
-        ws.update(cx, |ws, cx| {
-            ws.aside_replied(
+        session_view.update(cx, |session_view, cx| {
+            session_view.aside_replied(
                 id,
                 Ok("It skips the pre-commit and commit-msg hooks, so a commit goes through even when a check would have failed.".to_string()),
                 cx,
@@ -315,9 +329,12 @@ pub(crate) fn states_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     cx.update_window(handle.into(), |_, window, cx| {
         window.render_frame(cx);
         window.input("this is what I see when it fails", cx);
-        ws.update(cx, |ws, cx| {
-            ws.attach_paths(std::slice::from_ref(&shot), window, cx);
-            assert!(ws.paste_text(&log, window, cx), "a long paste is held");
+        session_view.update(cx, |session_view, cx| {
+            session_view.attach_paths(std::slice::from_ref(&shot), window, cx);
+            assert!(
+                session_view.paste_text(&log, window, cx),
+                "a long paste is held"
+            );
         });
         window.render_frame(cx);
     })
@@ -327,7 +344,7 @@ pub(crate) fn states_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     // The icons and words are painted in their roles in either theme: the
     // bypass mode in the tray, a problem's title, a failed run's icon and a
     // stopped turn's notice (§5).
-    let count = cx.update(|cx| ws.read(cx).transcript.row_count());
+    let count = cx.update(|cx| session_view.read(cx).transcript.row_count());
     let problems = rows_of(&mut cx, handle, "problem", count);
     crate::theme::drawn_in_roles(
         &mut cx,
@@ -374,12 +391,13 @@ pub(crate) fn states_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     );
     // The earlier turns keep their message and answer, so the earlier
     // stop's problem is above the window: look over the whole list.
-    let row_count = cx.update(|cx| ws.read(cx).transcript.row_count());
-    let with_buttons = crate::boards::found_anywhere(&mut cx, handle, &ws, row_count, |cx| {
-        (0..row_count)
-            .filter(|ix| has(cx, handle, ("way", ix * 8)))
-            .collect()
-    });
+    let row_count = cx.update(|cx| session_view.read(cx).transcript.row_count());
+    let with_buttons =
+        crate::boards::found_anywhere(&mut cx, handle, &session_view, row_count, |cx| {
+            (0..row_count)
+                .filter(|ix| has(cx, handle, ("way", ix * 8)))
+                .collect()
+        });
     assert_eq!(
         with_buttons.len(),
         1,
@@ -402,21 +420,21 @@ pub(crate) fn states_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     assert!(has(&mut cx, handle, "attached-1"));
     cx.update(|cx| {
         assert_eq!(
-            ws.read(cx).facts.mode(),
+            session_view.read(cx).facts.mode(),
             capability_permission::Mode::Bypass
         );
     });
     // The stopped turn's notice: the turns above the last keep their
     // messages and answers, so it is above the window now. Scroll to it (the
     // last notice; the start's three come first).
-    let notices = crate::boards::rows_anywhere(&mut cx, handle, &ws, "notice", count);
+    let notices = crate::boards::rows_anywhere(&mut cx, handle, &session_view, "notice", count);
     assert_eq!(
         notices.len(),
         4,
         "the start's three and the stop's: {notices:?}"
     );
     let stopped = *notices.last().unwrap();
-    let list = cx.update(|cx| ws.read(cx).transcript.list().clone());
+    let list = cx.update(|cx| session_view.read(cx).transcript.list().clone());
     cx.update(|cx| list.update(cx, |list, cx| list.scroll_to_item(stopped, cx)));
     render(&mut cx, handle);
     crate::theme::drawn_in_roles(

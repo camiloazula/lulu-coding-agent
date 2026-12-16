@@ -282,7 +282,7 @@ mod macos {
                 size(px(lulu_app::WINDOW_SIZE.0), px(lulu_app::WINDOW_SIZE.1)),
                 |window, cx| {
                     let workspace = cx.new(|cx| {
-                        let mut ws = SessionView::new(
+                        let mut session_view = SessionView::new(
                             None,
                             None,
                             facts,
@@ -291,8 +291,8 @@ mod macos {
                             cx,
                         );
                         // The footer's time reads the same on every run.
-                        ws.hold_clock_still();
-                        ws.set_sessions(
+                        session_view.hold_clock_still();
+                        session_view.set_sessions(
                             vec![
                                 SessionRow {
                                     tree: None,
@@ -315,9 +315,9 @@ mod macos {
                             ],
                             Some("s-2".to_string()),
                         );
-                        ws.begin_turn("how does the bridge hand calls over?", cx);
-                        ws.apply_events(scripted_turn(), cx);
-                        ws
+                        session_view.begin_turn("how does the bridge hand calls over?", cx);
+                        session_view.apply_events(scripted_turn(), cx);
+                        session_view
                     });
                     workspace_entity = Some(workspace.clone());
                     let shell = lulu_app::views::Shell::over(workspace, window, cx);
@@ -354,9 +354,12 @@ mod macos {
         .unwrap();
         let workspace = workspace_entity.unwrap();
         cx.update(|cx| {
-            let ws = workspace.read(cx);
-            assert!(!ws.conversation.running(), "the scripted turn ended");
-            assert_eq!(ws.facts.percent(), Some(42));
+            let session_view = workspace.read(cx);
+            assert!(
+                !session_view.conversation.running(),
+                "the scripted turn ended"
+            );
+            assert_eq!(session_view.facts.percent(), Some(42));
         });
         let image = cx
             .capture_screenshot(handle.into())
@@ -375,17 +378,17 @@ mod macos {
         let handle = cx
             .open_window(size(px(1100.), px(640.)), |window, cx| {
                 let workspace = cx.new(|cx| {
-                    let mut ws =
+                    let mut session_view =
                         SessionView::new(None, None, facts, PathBuf::from("/tmp/x"), window, cx);
-                    ws.begin_turn("read them", cx);
+                    session_view.begin_turn("read them", cx);
                     let mut events = vec![text(&"A line of the answer.\n\n".repeat(40))];
                     for (id, path) in [("a", "a.rs"), ("b", "b.rs"), ("c", "c.rs")] {
                         events.push(boards::read(id, path));
                         events.push(boards::read_end(id, 10));
                     }
                     events.push(text("Read."));
-                    ws.apply_events(events, cx);
-                    ws
+                    session_view.apply_events(events, cx);
+                    session_view
                 });
                 workspace_entity = Some(workspace.clone());
                 let shell = lulu_app::views::Shell::over(workspace, window, cx);
@@ -435,11 +438,12 @@ mod macos {
         let handle = cx
             .open_window(size(px(1100.), px(640.)), |window, cx| {
                 let workspace = cx.new(|cx| {
-                    let mut ws =
+                    let mut session_view =
                         SessionView::new(None, None, facts, PathBuf::from("/tmp/x"), window, cx);
-                    ws.begin_turn("a long answer", cx);
-                    ws.apply_events(vec![text(&"A line of the answer.\n\n".repeat(80))], cx);
-                    ws
+                    session_view.begin_turn("a long answer", cx);
+                    session_view
+                        .apply_events(vec![text(&"A line of the answer.\n\n".repeat(80))], cx);
+                    session_view
                 });
                 workspace_entity = Some(workspace.clone());
                 let shell = lulu_app::views::Shell::over(workspace, window, cx);
@@ -469,7 +473,9 @@ mod macos {
         });
         render(&mut cx);
         cx.update(|cx| {
-            workspace.update(cx, |ws, cx| ws.apply_events(vec![text("More.\n\n")], cx));
+            workspace.update(cx, |session_view, cx| {
+                session_view.apply_events(vec![text("More.\n\n")], cx);
+            });
         });
         render(&mut cx);
         render(&mut cx);

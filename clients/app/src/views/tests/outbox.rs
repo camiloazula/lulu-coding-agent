@@ -12,20 +12,21 @@ use crate::views::test_support::question;
 
 /// Write `text` in the composer and press `enter`.
 fn enter(session: &Session, cx: &mut TestAppContext, text: &str) {
-    session.update(cx, |ws, window, cx| {
-        ws.set_text(text, window, cx);
-        ws.send(window, cx);
+    session.update(cx, |session_view, window, cx| {
+        session_view.set_text(text, window, cx);
+        session_view.send(window, cx);
     });
 }
 
 fn queued(session: &Session, cx: &mut TestAppContext) -> Vec<String> {
-    session.read(cx, |ws, _| ws.queued_messages())
+    session.read(cx, |session_view, _| session_view.queued_messages())
 }
 
 /// The messages the conversation shows, in order.
 fn said(session: &Session, cx: &mut TestAppContext) -> Vec<String> {
-    session.read(cx, |ws, _| {
-        ws.conversation
+    session.read(cx, |session_view, _| {
+        session_view
+            .conversation
             .turns()
             .iter()
             .filter_map(|turn| turn.message.map(str::to_string))
@@ -54,7 +55,7 @@ fn the_next_leaves_at_idle_and_not_under_a_question(cx: &mut TestAppContext) {
     enter(&session, cx, "third");
     session.apply(cx, vec![question(1, "cargo test")]);
     assert_eq!(queued(&session, cx), ["second", "third"]);
-    session.update(cx, |ws, _, cx| ws.send_next_queued(cx));
+    session.update(cx, |session_view, _, cx| session_view.send_next_queued(cx));
     assert_eq!(
         queued(&session, cx),
         ["second", "third"],
@@ -74,19 +75,30 @@ fn the_next_leaves_at_idle_and_not_under_a_question(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_clear_holds_the_queue_until_the_agent_answers(cx: &mut TestAppContext) {
     let session = session_of(cx, Time::Held, true);
-    session.update(cx, |ws, _, cx| ws.begin_turn("first", cx));
-    session.update(cx, |ws, _, cx| ws.clear_now(cx));
-    assert!(session.read(cx, |ws, _| ws.composer.outbox.is_clearing()));
+    session.update(cx, |session_view, _, cx| {
+        session_view.begin_turn("first", cx);
+    });
+    session.update(cx, |session_view, _, cx| session_view.clear_now(cx));
+    assert!(session.read(cx, |session_view, _| session_view
+        .composer
+        .outbox
+        .is_clearing()));
     assert!(said(&session, cx).is_empty(), "the view is cleared at once");
     enter(&session, cx, "after the clear");
     assert_eq!(queued(&session, cx), ["after the clear"]);
     // What the old turn still sends is dropped, and holds the queue.
     session.apply(cx, vec![AgentEvent::TurnIdle]);
     assert_eq!(queued(&session, cx), ["after the clear"]);
-    assert!(session.read(cx, |ws, _| ws.composer.outbox.is_clearing()));
+    assert!(session.read(cx, |session_view, _| session_view
+        .composer
+        .outbox
+        .is_clearing()));
     // The agent's answer lets it go.
     session.apply(cx, vec![AgentEvent::SessionCleared]);
-    assert!(!session.read(cx, |ws, _| ws.composer.outbox.is_clearing()));
+    assert!(!session.read(cx, |session_view, _| session_view
+        .composer
+        .outbox
+        .is_clearing()));
     assert!(queued(&session, cx).is_empty());
     assert_eq!(said(&session, cx), ["after the clear"]);
 }
@@ -98,15 +110,21 @@ fn edit_queued_takes_a_message_back_unless_a_draft_is_written(cx: &mut TestAppCo
     enter(&session, cx, "second");
     enter(&session, cx, "third");
     // With nothing written, the message comes back to the composer.
-    session.update(cx, |ws, window, cx| ws.edit_queued(0, window, cx));
+    session.update(cx, |session_view, window, cx| {
+        session_view.edit_queued(0, window, cx);
+    });
     assert_eq!(queued(&session, cx), ["third"]);
     assert_eq!(session.read(cx, super::super::SessionView::draft), "second");
     // With a draft, it leaves the queue for the history, and the draft stays.
-    session.update(cx, |ws, window, cx| ws.edit_queued(0, window, cx));
+    session.update(cx, |session_view, window, cx| {
+        session_view.edit_queued(0, window, cx);
+    });
     assert!(queued(&session, cx).is_empty());
     assert_eq!(session.read(cx, super::super::SessionView::draft), "second");
     assert_eq!(
-        session.read(cx, |ws, cx| ws.composer.transient(ws, cx)),
+        session.read(cx, |session_view, cx| session_view
+            .composer
+            .transient(session_view, cx)),
         Some("Your draft is kept; the message is in your history.".to_string())
     );
 }
@@ -118,23 +136,27 @@ fn a_queued_prompt_that_was_not_typed_is_in_the_history_after_edit_with_a_draft(
     let session = session_of(cx, Time::Held, false);
     // A typed message starts the turn and is in the history.
     enter(&session, cx, "typed");
-    assert!(session.read(cx, |ws, _| ws.conversation.running()));
+    assert!(session.read(cx, |session_view, _| session_view.conversation.running()));
     // A prompt a command gave waits behind it.
-    session.update(cx, |ws, _, cx| ws.start_turn("p".to_string(), cx));
+    session.update(cx, |session_view, _, cx| {
+        session_view.start_turn("p".to_string(), cx);
+    });
     assert_eq!(queued(&session, cx), ["p"]);
-    session.update(cx, |ws, window, cx| {
-        ws.set_text("draft", window, cx);
-        ws.edit_queued(0, window, cx);
+    session.update(cx, |session_view, window, cx| {
+        session_view.set_text("draft", window, cx);
+        session_view.edit_queued(0, window, cx);
     });
     assert!(queued(&session, cx).is_empty());
     assert_eq!(session.read(cx, super::super::SessionView::draft), "draft");
     assert_eq!(
-        session.read(cx, |ws, cx| ws.composer.transient(ws, cx)),
+        session.read(cx, |session_view, cx| session_view
+            .composer
+            .transient(session_view, cx)),
         Some("Your draft is kept; the message is in your history.".to_string())
     );
     // `↑` walks the history: the prompt, then the typed message.
-    session.update(cx, |ws, window, cx| {
-        ws.composer_takes_keyboard(window, cx);
+    session.update(cx, |session_view, window, cx| {
+        session_view.composer_takes_keyboard(window, cx);
     });
     let mut recalled = Vec::new();
     for _ in 0..3 {
@@ -151,16 +173,20 @@ const PNG: &[u8] = b"\x89PNG\r\n\x1a\n-test-filler";
 
 /// Start a turn, then give `count` prompts behind it as a command does.
 fn fill(session: &Session, cx: &mut TestAppContext, count: usize) {
-    session.update(cx, |ws, _, cx| ws.begin_turn("first", cx));
-    session.update(cx, |ws, _, cx| {
+    session.update(cx, |session_view, _, cx| {
+        session_view.begin_turn("first", cx);
+    });
+    session.update(cx, |session_view, _, cx| {
         for at in 1..=count {
-            ws.start_turn(format!("message {at}"), cx);
+            session_view.start_turn(format!("message {at}"), cx);
         }
     });
 }
 
 fn tray(session: &Session, cx: &mut TestAppContext) -> Option<String> {
-    session.read(cx, |ws, cx| ws.composer.transient(ws, cx))
+    session.read(cx, |session_view, cx| {
+        session_view.composer.transient(session_view, cx)
+    })
 }
 
 #[gpui::test]
@@ -175,10 +201,10 @@ fn the_queue_refuses_a_hundred_and_first_message(cx: &mut TestAppContext) {
         Some("The queue is full (100 messages wait); the prompt was not queued.".to_string())
     );
     // What is written stays in the composer, its words and its image.
-    session.update(cx, |ws, window, cx| {
-        ws.set_text("late", window, cx);
-        ws.attach_image_bytes(PNG.to_vec(), window, cx);
-        ws.send(window, cx);
+    session.update(cx, |session_view, window, cx| {
+        session_view.set_text("late", window, cx);
+        session_view.attach_image_bytes(PNG.to_vec(), window, cx);
+        session_view.send(window, cx);
     });
     assert_eq!(
         session.read(cx, super::super::SessionView::draft),
@@ -191,14 +217,14 @@ fn the_queue_refuses_a_hundred_and_first_message(cx: &mut TestAppContext) {
     );
     // The image is still held: with the turn over and the queue gone, the
     // message goes with it.
-    session.update(cx, |ws, _, _| ws.clear_queue());
+    session.update(cx, |session_view, _, _| session_view.clear_queue());
     session.apply(cx, vec![AgentEvent::TurnIdle]);
     session.update(cx, super::super::SessionView::send);
     assert_eq!(
         said(&session, cx).last().map(String::as_str),
         Some("[Image #1] late")
     );
-    let pictures = session.read(cx, |ws, _| ws.conversation.pictures());
+    let pictures = session.read(cx, |session_view, _| session_view.conversation.pictures());
     assert_eq!(pictures.last().map(Vec::len), Some(1));
 }
 
@@ -206,12 +232,16 @@ fn the_queue_refuses_a_hundred_and_first_message(cx: &mut TestAppContext) {
 fn the_tray_says_the_queue_is_full_while_words_wait(cx: &mut TestAppContext) {
     let session = session_of(cx, Time::Held, false);
     fill(&session, cx, 99);
-    session.update(cx, |ws, window, cx| ws.set_text("late", window, cx));
+    session.update(cx, |session_view, window, cx| {
+        session_view.set_text("late", window, cx);
+    });
     assert_eq!(
         tray(&session, cx),
         Some("enter queues while the turn runs".to_string())
     );
-    session.update(cx, |ws, _, cx| ws.start_turn("message 100".to_string(), cx));
+    session.update(cx, |session_view, _, cx| {
+        session_view.start_turn("message 100".to_string(), cx);
+    });
     assert_eq!(queued(&session, cx).len(), 100);
     assert_eq!(
         tray(&session, cx),

@@ -125,7 +125,7 @@ pub(crate) fn window(
     let handle = cx
         .open_window(size(px(1440.), px(900.)), |window, cx| {
             let workspace = cx.new(|cx| {
-                let mut ws = SessionView::new(
+                let mut session_view = SessionView::new(
                     None,
                     None,
                     facts,
@@ -133,8 +133,8 @@ pub(crate) fn window(
                     window,
                     cx,
                 );
-                ws.hold_clock_still();
-                ws.set_sessions(
+                session_view.hold_clock_still();
+                session_view.set_sessions(
                     vec![SessionRow {
                         tree: None,
                         id: "s-1".to_string(),
@@ -146,7 +146,7 @@ pub(crate) fn window(
                     }],
                     Some("s-1".to_string()),
                 );
-                ws
+                session_view
             });
             entity = Some(workspace.clone());
             let shell = lulu_app::views::Shell::over(workspace, window, cx);

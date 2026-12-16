@@ -16,12 +16,13 @@ pub(super) fn plugins_are_managed_in_settings(mut cx: HeadlessAppContext) {
     plugins_home();
     registry_says(&mut cx, Ok(registry_index()));
     let rig = rig(&mut cx);
-    let folder = cx.update(|cx| rig.ws.read(cx).folder().to_path_buf());
+    let folder = cx.update(|cx| rig.session_view.read(cx).folder().to_path_buf());
     let [redact, guard, turn_log] = three_plugins(&folder);
     let typed = |cx: &mut HeadlessAppContext, line: &str| {
         cx.update_window(rig.handle.into(), |_, window, cx| {
-            rig.ws
-                .update(cx, |ws, cx| ws.set_composer_text(line, window, cx));
+            rig.session_view.update(cx, |session_view, cx| {
+                session_view.set_composer_text(line, window, cx);
+            });
         })
         .unwrap();
         rig.press(cx, "enter");
@@ -161,7 +162,7 @@ pub(super) fn a_crowded_plugins_page_keeps_its_lines_apart(mut cx: HeadlessAppCo
     registry_says(&mut cx, Ok(registry_index()));
     for width in [1280., 800.] {
         let rig = rig(&mut cx);
-        let folder = cx.update(|cx| rig.ws.read(cx).folder().to_path_buf());
+        let folder = cx.update(|cx| rig.session_view.read(cx).folder().to_path_buf());
         for n in 0..12 {
             let hooks = if n % 3 == 0 {
                 // A refused gate: an unknown field.

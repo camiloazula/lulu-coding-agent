@@ -421,8 +421,8 @@ pub(crate) fn the_strip_says_where_you_are(mut cx: HeadlessAppContext) {
 
     // What the tools changed: the pill, and a click opens the pane on Changes.
     cx.update_window(handle.into(), |_, window, cx| {
-        rig.sessions[0].update(cx, |ws, cx| {
-            ws.set_changes(
+        rig.sessions[0].update(cx, |session_view, cx| {
+            session_view.set_changes(
                 vec![
                     crate::boards::changed("src/a.rs", 10, 1),
                     crate::boards::changed("src/b.rs", 4, 2),
@@ -440,8 +440,8 @@ pub(crate) fn the_strip_says_where_you_are(mut cx: HeadlessAppContext) {
     );
     click(&mut cx, handle, "strip-changes");
     assert!(cx.update(|cx| {
-        let ws = rig.sessions[0].read(cx);
-        ws.pane_open() && ws.pane_tab() == lulu_app::views::Tab::Changes
+        let session_view = rig.sessions[0].read(cx);
+        session_view.pane_open() && session_view.pane_tab() == lulu_app::views::Tab::Changes
     }));
     click(&mut cx, handle, "pane-toggle");
 

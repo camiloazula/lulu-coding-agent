@@ -104,7 +104,7 @@ fn ticking(
 ) -> Entity<SessionView> {
     let model: agent::ModelRef = "omlx:nemotron-3.5-lightning".parse().unwrap();
     cx.new(|cx| {
-        let mut ws = SessionView::new(
+        let mut session_view = SessionView::new(
             None,
             None,
             Facts::new(agent::Config::default(), Some(model)),
@@ -112,8 +112,8 @@ fn ticking(
             window,
             cx,
         );
-        ws.set_sessions(Vec::new(), Some(id.to_string()));
-        ws
+        session_view.set_sessions(Vec::new(), Some(id.to_string()));
+        session_view
     })
 }
 
@@ -354,7 +354,7 @@ pub(crate) fn a_session_through_a_link_is_read_in_the_workspaces_folder(
             .read(cx)
             .sessions()
             .session(0)
-            .map(|ws| ws.read(cx).folder().to_path_buf())),
+            .map(|session_view| session_view.read(cx).folder().to_path_buf())),
         Some(link.clone()),
         "the session was opened through the link"
     );
@@ -389,8 +389,8 @@ pub(crate) fn a_long_running_title_is_cut_with_the_light_on_it(mut cx: HeadlessA
     rig.begin(&mut cx, 0, "rework the sidebar rows");
     let light = |cx: &mut HeadlessAppContext, head: u32| {
         cx.update(|cx| {
-            rig.sessions[0].update(cx, |ws, cx| {
-                ws.hold_light(head);
+            rig.sessions[0].update(cx, |session_view, cx| {
+                session_view.hold_light(head);
                 cx.notify();
             });
         });
@@ -675,9 +675,9 @@ pub(crate) fn the_sidebar_edge_drags(mut cx: HeadlessAppContext) {
     // With the pane open at 600 px the transcript keeps its 360 px: the
     // sidebar stops at 1300 − 600 − 360, and the pane does not move.
     cx.update_window(handle.into(), |_, window, cx| {
-        rig.sessions[0].update(cx, |ws, cx| {
-            ws.set_pane_width(600., cx);
-            ws.open_pane(lulu_app::views::Tab::Changes, window, cx);
+        rig.sessions[0].update(cx, |session_view, cx| {
+            session_view.set_pane_width(600., cx);
+            session_view.open_pane(lulu_app::views::Tab::Changes, window, cx);
         });
     })
     .unwrap();
@@ -699,16 +699,16 @@ pub(crate) fn the_sidebar_edge_drags(mut cx: HeadlessAppContext) {
     // A pane opened beside a sidebar widened while it was closed gives way:
     // it keeps its 600 px for later, and is drawn 1300 − 420 − 360 wide.
     cx.update_window(handle.into(), |_, window, cx| {
-        rig.sessions[0].update(cx, |ws, cx| ws.close_pane(window, cx));
+        rig.sessions[0].update(cx, |session_view, cx| session_view.close_pane(window, cx));
     })
     .unwrap();
     render(&mut cx, handle);
     drag_edge(&mut cx, handle, "sidebar-edge", 420., 1);
     assert_eq!(widths(&mut cx), (420, 420));
     cx.update_window(handle.into(), |_, window, cx| {
-        rig.sessions[0].update(cx, |ws, cx| {
-            ws.set_pane_width(600., cx);
-            ws.open_pane(lulu_app::views::Tab::Changes, window, cx);
+        rig.sessions[0].update(cx, |session_view, cx| {
+            session_view.set_pane_width(600., cx);
+            session_view.open_pane(lulu_app::views::Tab::Changes, window, cx);
         });
     })
     .unwrap();
@@ -725,7 +725,9 @@ pub(crate) fn the_sidebar_edge_drags(mut cx: HeadlessAppContext) {
     // A double click goes back only as far as the room allows: with the
     // pane at 760 px and the sidebar at 200, 1300 − 740 − 360 is 200.
     drag_edge(&mut cx, handle, "sidebar-edge", 0., 1);
-    cx.update(|cx| rig.sessions[0].update(cx, |ws, cx| ws.set_pane_width(760., cx)));
+    cx.update(|cx| {
+        rig.sessions[0].update(cx, |session_view, cx| session_view.set_pane_width(760., cx));
+    });
     render(&mut cx, handle);
     drag_edge(&mut cx, handle, "sidebar-edge", 0., 2);
     assert_eq!(
@@ -736,7 +738,9 @@ pub(crate) fn the_sidebar_edge_drags(mut cx: HeadlessAppContext) {
 
     // Hiding the sidebar mid-drag ends the hold: a move after it changes
     // nothing, and the sidebar comes back at the width it had.
-    cx.update(|cx| rig.sessions[0].update(cx, |ws, cx| ws.set_pane_width(480., cx)));
+    cx.update(|cx| {
+        rig.sessions[0].update(cx, |session_view, cx| session_view.set_pane_width(480., cx));
+    });
     let toggle = |cx: &mut HeadlessAppContext| {
         cx.update_window(handle.into(), |_, window, cx| {
             window.dispatch_action(

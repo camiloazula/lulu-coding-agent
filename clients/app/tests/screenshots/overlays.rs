@@ -62,7 +62,7 @@ fn placed(window: &Window, part: &'static str, height: f32, what: &str) {
 /// and the title names the image's own size.
 fn the_lightbox_stays_in_the_window(mut cx: HeadlessAppContext) {
     let (width, height) = (1100., 420.);
-    let (handle, ws) = picker_window(&mut cx, true);
+    let (handle, session_view) = picker_window(&mut cx, true);
     let dir = tempfile::tempdir().unwrap();
     let shot = dir.path().join("big.png");
     std::fs::write(
@@ -75,9 +75,9 @@ fn the_lightbox_stays_in_the_window(mut cx: HeadlessAppContext) {
     cx.update_window(handle, |_, window, cx| {
         window.resize(size(px(width), px(height)));
         window.bounds_changed(cx);
-        ws.update(cx, |ws, cx| {
-            ws.open_pane(Tab::Changes, window, cx);
-            ws.attach_paths(std::slice::from_ref(&shot), window, cx);
+        session_view.update(cx, |session_view, cx| {
+            session_view.open_pane(Tab::Changes, window, cx);
+            session_view.attach_paths(std::slice::from_ref(&shot), window, cx);
         });
         window.render_frame(cx);
         window.click("attached-1", cx);
@@ -173,12 +173,14 @@ fn overlays_stay_in_the_window(
     (width, height): (f32, f32),
     pane: bool,
 ) {
-    let (handle, ws) = picker_window(&mut cx, true);
+    let (handle, session_view) = picker_window(&mut cx, true);
     cx.update_window(handle, |_, window, cx| {
         window.resize(size(px(width), px(height)));
         window.bounds_changed(cx);
         if pane {
-            ws.update(cx, |ws, cx| ws.open_pane(Tab::Changes, window, cx));
+            session_view.update(cx, |session_view, cx| {
+                session_view.open_pane(Tab::Changes, window, cx);
+            });
         }
         window.render_frame(cx);
     })
@@ -199,10 +201,10 @@ fn overlays_stay_in_the_window(
     cx.update_window(handle, |_, window, cx| window.click("fact-model", cx))
         .unwrap();
     cx.update(|cx| {
-        ws.update(cx, |ws, cx| {
+        session_view.update(cx, |session_view, cx| {
             let names = many();
             let models: Vec<&str> = names.iter().map(String::as_str).collect();
-            ws.show_model_lists(
+            session_view.show_model_lists(
                 vec![
                     loaded("ollama", &["qwen3-coder:30b", "gemma3:27b"]),
                     loaded("openai", &models),

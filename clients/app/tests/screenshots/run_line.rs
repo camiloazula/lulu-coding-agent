@@ -43,12 +43,12 @@ fn window(
     let handle = cx
         .open_window(size(px(width), px(900.)), |window, cx| {
             let workspace = cx.new(|cx| {
-                let mut ws = SessionView::new(None, None, facts, folder, window, cx);
+                let mut session_view = SessionView::new(None, None, facts, folder, window, cx);
                 if still {
-                    ws.hold_clock_still();
+                    session_view.hold_clock_still();
                 }
-                ws.set_sessions(rows, Some("s-0".to_string()));
-                ws
+                session_view.set_sessions(rows, Some("s-0".to_string()));
+                session_view
             });
             let shell = Shell::over(workspace.clone(), window, cx);
             if still {
@@ -58,8 +58,8 @@ fn window(
             cx.new(|cx| Root::new(shell, window, cx))
         })
         .unwrap();
-    let (ws, shell) = made.unwrap();
-    (handle, ws, shell)
+    let (session_view, shell) = made.unwrap();
+    (handle, session_view, shell)
 }
 
 fn render(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>) {

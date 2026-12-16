@@ -9,10 +9,10 @@ fn the_second_workspace_closes(live: &mut LiveWindow<'_>) -> Entity<SessionView>
     let (cx, handle, shell) = (&mut *live.cx, live.handle, &live.shell);
     let fleet = &live.fleet;
     let state_path = live.state_path.as_path();
-    let ws_at = |cx: &mut HeadlessAppContext, at: usize| -> Entity<SessionView> {
+    let session_view_at = |cx: &mut HeadlessAppContext, at: usize| -> Entity<SessionView> {
         cx.update(|cx| shell.read(cx).sessions().session(at).cloned().unwrap())
     };
-    let first = ws_at(cx, 0);
+    let first = session_view_at(cx, 0);
     let first_folder = cx.update(|cx| first.read(cx).folder().to_path_buf());
 
     // The second workspace closes with every session open in it, none of
@@ -21,10 +21,9 @@ fn the_second_workspace_closes(live: &mut LiveWindow<'_>) -> Entity<SessionView>
         let shell = shell.read(cx);
         (0..shell.sessions().count())
             .filter(|at| {
-                shell
-                    .sessions()
-                    .session(*at)
-                    .is_some_and(|ws| ws.read(cx).folder() != first_folder.as_path())
+                shell.sessions().session(*at).is_some_and(|session_view| {
+                    session_view.read(cx).folder() != first_folder.as_path()
+                })
             })
             .count()
     });
@@ -48,7 +47,7 @@ fn the_second_workspace_closes(live: &mut LiveWindow<'_>) -> Entity<SessionView>
             shell
                 .sessions()
                 .front()
-                .map(|ws| ws.read(cx).folder().to_path_buf()),
+                .map(|session_view| session_view.read(cx).folder().to_path_buf()),
             Some(first_folder.clone()),
             "the first workspace is in front"
         );
@@ -130,27 +129,27 @@ impl<'w, 'a> ProjectWorkspace<'w, 'a> {
         });
         let bravo = cx.update(|cx| shell.read(cx).sessions().front().cloned().unwrap());
         cx.update(|cx| {
-            let ws = bravo.read(cx);
-            assert_eq!(ws.folder(), project.as_path());
+            let session_view = bravo.read(cx);
+            assert_eq!(session_view.folder(), project.as_path());
             assert_eq!(
-                ws.facts.config().model.as_ref().map(ToString::to_string).as_deref(),
+                session_view.facts.config().model.as_ref().map(ToString::to_string).as_deref(),
                 Some("openai:project-model"),
                 "the project's model, not the user's"
             );
             let file = agent::text::path_text(&project.join(".lulu/config.yaml"));
             assert!(
-                ws.notices.iter().any(|notice| notice.ends_with(
+                session_view.notices.iter().any(|notice| notice.ends_with(
                     "sets telemetry.endpoint, which lulu ignores: telemetry is configured in your \
                      own config file only (/telemetry)."
                 ) && notice.contains("bravo-project/.lulu/config.yaml")),
                 "{file}: {:?}",
-                ws.notices
+                session_view.notices
             );
             assert!(
-                ws.notices.iter().any(|notice| notice
+                session_view.notices.iter().any(|notice| notice
                     .contains("sets capabilities.io-local.sandbox, which lulu ignores: a project may set only harmless settings")),
                 "{:?}",
-                ws.notices
+                session_view.notices
             );
             assert!(
                 first.read(cx).facts.config().model.as_ref().map(ToString::to_string).as_deref()
@@ -177,8 +176,13 @@ impl<'w, 'a> ProjectWorkspace<'w, 'a> {
         say(cx, handle, "say hello from the project");
         wait_until(cx, handle, "the project's turn", |cx| {
             cx.update(|cx| {
-                let ws = self.bravo.read(cx);
-                !ws.conversation.running() && ws.conversation.turns().iter().any(|turn| turn.done)
+                let session_view = self.bravo.read(cx);
+                !session_view.conversation.running()
+                    && session_view
+                        .conversation
+                        .turns()
+                        .iter()
+                        .any(|turn| turn.done)
             })
         });
         {
@@ -201,11 +205,15 @@ impl<'w, 'a> ProjectWorkspace<'w, 'a> {
         wait_until(cx, handle, "the first workspace's turn", |cx| {
             cx.update(|cx| {
                 let turns = self.first.read(cx).conversation.turns().len();
-                let ws = self.first.read(cx);
-                !ws.conversation.running()
-                    && ws.conversation.turns().last().is_some_and(|turn| {
-                        turn.message == Some("say hello from the first workspace") && turn.done
-                    })
+                let session_view = self.first.read(cx);
+                !session_view.conversation.running()
+                    && session_view
+                        .conversation
+                        .turns()
+                        .last()
+                        .is_some_and(|turn| {
+                            turn.message == Some("say hello from the first workspace") && turn.done
+                        })
                     && turns > 0
             })
         });
@@ -308,14 +316,19 @@ impl<'w, 'a> ProjectWorkspace<'w, 'a> {
         wait_until(cx, handle, "the closed session to open again", |cx| {
             cx.update(|cx| {
                 shell.read(cx).sessions().count() == open_now
-                    && shell.read(cx).sessions().front().is_some_and(|ws| {
-                        ws.read(cx)
-                            .conversation
-                            .turns()
-                            .first()
-                            .and_then(|turn| turn.message)
-                            == Some("stuck answer")
-                    })
+                    && shell
+                        .read(cx)
+                        .sessions()
+                        .front()
+                        .is_some_and(|session_view| {
+                            session_view
+                                .read(cx)
+                                .conversation
+                                .turns()
+                                .first()
+                                .and_then(|turn| turn.message)
+                                == Some("stuck answer")
+                        })
             })
         });
     }
@@ -338,9 +351,9 @@ impl<'w, 'a> ProjectWorkspace<'w, 'a> {
         say(cx, handle, "still here");
         wait_until(cx, handle, "the first session to answer again", |cx| {
             cx.update(|cx| {
-                let ws = self.first.read(cx);
-                !ws.conversation.running()
-                    && ws
+                let session_view = self.first.read(cx);
+                !session_view.conversation.running()
+                    && session_view
                         .conversation
                         .turns()
                         .last()

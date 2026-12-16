@@ -355,7 +355,9 @@ pub(crate) fn commands_open_their_section(mut cx: HeadlessAppContext) {
         ("/settings", NavSection::Logs),
     ] {
         cx.update_window(handle.into(), |_, window, cx| {
-            workspace.update(cx, |ws, cx| ws.set_composer_text(line, window, cx));
+            workspace.update(cx, |session_view, cx| {
+                session_view.set_composer_text(line, window, cx);
+            });
         })
         .unwrap();
         press(&mut cx, handle, "enter");
@@ -375,7 +377,9 @@ pub(crate) fn commands_open_their_section(mut cx: HeadlessAppContext) {
     }
     // A row of the palette's Settings group opens its section as well.
     cx.update_window(handle.into(), |_, window, cx| {
-        workspace.update(cx, |ws, cx| ws.set_composer_text("", window, cx));
+        workspace.update(cx, |session_view, cx| {
+            session_view.set_composer_text("", window, cx);
+        });
     })
     .unwrap();
     press(&mut cx, handle, "cmd-k");

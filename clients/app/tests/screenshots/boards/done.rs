@@ -18,10 +18,10 @@ fn done_with(mut cx: HeadlessAppContext, out: &Path, dark: bool, diff_inline: bo
     } else {
         "app-done"
     };
-    let (handle, ws) = done_scene(&mut cx, out, dark, diff_inline, board);
+    let (handle, session_view) = done_scene(&mut cx, out, dark, diff_inline, board);
     if !diff_inline {
-        the_last_turns_work_opens_and_shuts(&mut cx, handle, &ws);
-        the_image_opens_in_the_pane(&mut cx, handle, &ws, out, dark);
+        the_last_turns_work_opens_and_shuts(&mut cx, handle, &session_view);
+        the_image_opens_in_the_pane(&mut cx, handle, &session_view, out, dark);
     }
 }
 
@@ -31,9 +31,10 @@ fn done_with(mut cx: HeadlessAppContext, out: &Path, dark: bool, diff_inline: bo
 fn the_last_turns_work_opens_and_shuts(
     cx: &mut HeadlessAppContext,
     handle: WindowHandle<Root>,
-    ws: &Entity<SessionView>,
+    session_view: &Entity<SessionView>,
 ) {
-    let rows = |cx: &mut HeadlessAppContext| cx.update(|cx| ws.read(cx).transcript.row_count());
+    let rows =
+        |cx: &mut HeadlessAppContext| cx.update(|cx| session_view.read(cx).transcript.row_count());
     let count = rows(cx);
     let works = rows_of(cx, handle, "work", count);
     let work = *works
@@ -54,7 +55,7 @@ fn the_last_turns_work_opens_and_shuts(
     );
     click_on(cx, handle, ("work", work));
     assert_eq!(rows(cx), before, "a second click shuts them");
-    let list = cx.update(|cx| ws.read(cx).transcript.list().clone());
+    let list = cx.update(|cx| session_view.read(cx).transcript.list().clone());
     cx.update(|cx| list.update(cx, lulu_app::views::ScrollerState::scroll_to_end));
     render_twice(cx, handle);
 }
@@ -87,19 +88,19 @@ fn done_scene(
     beats.extend(answer_beats());
     // The board with no diff open is the one whose last message carries a
     // dropped PNG (§9.4).
-    let (handle, ws) = if diff_inline {
+    let (handle, session_view) = if diff_inline {
         session(cx, beats)
     } else {
         session_with_image(cx, beats)
     };
     cx.update(|cx| {
-        ws.update(cx, |ws, cx| {
-            ws.set_files_changed(2);
+        session_view.update(cx, |session_view, cx| {
+            session_view.set_files_changed(2);
             if diff_inline {
                 // The last turn's work is folded once it is done: open it to
                 // show its first edit's diff.
-                ws.transcript.unfold_turn(2);
-                ws.transcript.show_diff(2, "c4");
+                session_view.transcript.unfold_turn(2);
+                session_view.transcript.show_diff(2, "c4");
             }
             cx.notify();
         });
@@ -113,7 +114,7 @@ fn done_scene(
         .unwrap();
     cx.update_window(handle.into(), |_, window, cx| window.render_frame(cx))
         .unwrap();
-    let count = cx.update(|cx| ws.read(cx).transcript.row_count());
+    let count = cx.update(|cx| session_view.read(cx).transcript.row_count());
     // The turn is the last and it is done: its work is folded to one row, as
     // an earlier turn's is, unless the board opened it for its diff.
     assert_eq!(
@@ -137,7 +138,7 @@ fn done_scene(
     // the window: read their rows over the whole list. The work row of every
     // turn, with what it says and whether it is open.
     let mut works = Vec::new();
-    let found = found_anywhere(cx, handle, &ws, count, |cx| {
+    let found = found_anywhere(cx, handle, &session_view, count, |cx| {
         let rows = rows_of(cx, handle, "work", count);
         for at in &rows {
             let open = cx
@@ -170,16 +171,16 @@ fn done_scene(
         "the last turn's work is shut, but on the board that opened it for its diff"
     );
     assert_eq!(
-        rows_anywhere(cx, handle, &ws, "answer", count).len(),
+        rows_anywhere(cx, handle, &session_view, "answer", count).len(),
         3,
         "the answers of the two earlier turns, and this one"
     );
     assert_eq!(
-        rows_anywhere(cx, handle, &ws, "footer", count).len(),
+        rows_anywhere(cx, handle, &session_view, "footer", count).len(),
         3,
         "a footer for every turn"
     );
-    (handle, ws)
+    (handle, session_view)
 }
 
 /// The thumbnail on the Done board shows the image decoded and cut to its
@@ -188,7 +189,7 @@ fn done_scene(
 fn the_image_opens_in_the_pane(
     cx: &mut HeadlessAppContext,
     handle: WindowHandle<Root>,
-    ws: &Entity<SessionView>,
+    session_view: &Entity<SessionView>,
     out: &Path,
     dark: bool,
 ) {
@@ -206,10 +207,13 @@ fn the_image_opens_in_the_pane(
     cx.settle();
     render_twice(cx, handle);
     cx.update(|cx| {
-        let ws = ws.read(cx);
-        assert!(ws.pane_open());
-        assert!(ws.pane_picture().is_some(), "the pane shows the image");
-        assert_eq!(ws.pane_step(), None, "no step is marked open");
+        let session_view = session_view.read(cx);
+        assert!(session_view.pane_open());
+        assert!(
+            session_view.pane_picture().is_some(),
+            "the pane shows the image"
+        );
+        assert_eq!(session_view.pane_step(), None, "no step is marked open");
     });
     assert_eq!(
         value_of(cx, handle, "pane-picture"),
@@ -229,33 +233,36 @@ fn the_image_opens_in_the_pane(
     );
     press(cx, handle, "escape");
     cx.update(|cx| {
-        let ws = ws.read(cx);
-        assert!(!ws.pane_open(), "esc closes the pane");
-        assert!(ws.pane_picture().is_none());
+        let session_view = session_view.read(cx);
+        assert!(!session_view.pane_open(), "esc closes the pane");
+        assert!(session_view.pane_picture().is_none());
     });
     // `⇧⌘O` opens it again, on the steps: the image was looked at once.
     cx.update(lulu_app::keymap::bind);
     press(cx, handle, "cmd-shift-o");
     cx.update(|cx| {
-        let ws = ws.read(cx);
-        assert!(ws.pane_open(), "the pane opens again");
-        assert!(ws.pane_picture().is_none(), "on the steps, not the image");
+        let session_view = session_view.read(cx);
+        assert!(session_view.pane_open(), "the pane opens again");
+        assert!(
+            session_view.pane_picture().is_none(),
+            "on the steps, not the image"
+        );
     });
 }
 
 /// A saved session whose message carried an image shows its thumbnail after
 /// `/resume`, from the image part the transcript holds.
 pub(crate) fn an_image_shows_after_resume(mut cx: HeadlessAppContext) {
-    let mut ws = None;
-    let handle = open(&mut cx, 1100., repo(), &mut ws);
-    let ws = ws.unwrap();
+    let mut session_view = None;
+    let handle = open(&mut cx, 1100., repo(), &mut session_view);
+    let session_view = session_view.unwrap();
     let saved = [
         agent::model::Message::user_with_images("what is in [Image #1]?", vec![card_png()]),
         agent::model::Message::assistant_text("A dark panel of text rows."),
     ];
     cx.update(|cx| {
-        ws.update(cx, |ws, cx| {
-            ws.resume_saved(
+        session_view.update(cx, |session_view, cx| {
+            session_view.resume_saved(
                 "s-0".to_string(),
                 &saved,
                 &agent::turn::trace::Recorded::default(),

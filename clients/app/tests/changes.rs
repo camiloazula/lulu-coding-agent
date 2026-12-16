@@ -103,7 +103,7 @@ fn settle(cx: &TestAppContext) {
 }
 
 struct Window {
-    ws: gpui::Entity<SessionView>,
+    session_view: gpui::Entity<SessionView>,
     window: gpui::WindowHandle<Shell>,
     asked: Arc<Asked>,
     _bridge: Bridge,
@@ -127,16 +127,16 @@ fn open(
     let mut entity = None;
     let window = cx.add_window(|window, cx| {
         let mut shell = Shell::new(None, WindowState::default(), window, cx);
-        let ws = cx.new(|cx| {
+        let session_view = cx.new(|cx| {
             let facts = Facts::new(agent::Config::default(), Some(model));
             SessionView::new(Some(link), None, facts, folder.clone(), window, cx)
         });
-        shell.adopt(ws.clone(), folder, window, cx);
-        entity = Some(ws);
+        shell.adopt(session_view.clone(), folder, window, cx);
+        entity = Some(session_view);
         shell
     });
     Window {
-        ws: entity.unwrap(),
+        session_view: entity.unwrap(),
         window,
         asked,
         _bridge: bridge,
@@ -146,12 +146,15 @@ fn open(
 
 impl Window {
     fn apply(&self, cx: &TestAppContext, events: Vec<AgentEvent>) {
-        cx.update(|cx| self.ws.update(cx, |ws, cx| ws.apply_events(events, cx)));
+        cx.update(|cx| {
+            self.session_view
+                .update(cx, |session_view, cx| session_view.apply_events(events, cx));
+        });
     }
 
     fn paths(&self, cx: &TestAppContext) -> Vec<String> {
         cx.update(|cx| {
-            self.ws
+            self.session_view
                 .read(cx)
                 .change_rows()
                 .iter()
@@ -182,8 +185,9 @@ impl Window {
         let mut cx = cx.clone();
         self.window
             .update(&mut cx, |_, window, cx| {
-                self.ws
-                    .update(cx, |ws, cx| ws.open_pane(Tab::Changes, window, cx));
+                self.session_view.update(cx, |session_view, cx| {
+                    session_view.open_pane(Tab::Changes, window, cx);
+                });
             })
             .unwrap();
     }
@@ -193,7 +197,9 @@ impl Window {
 fn the_list_follows_what_the_agent_tells_and_is_asked_for_once(cx: &mut TestAppContext) {
     let w = open(cx, vec![file("a.rs", 1)], None);
     cx.update(|cx| {
-        w.ws.update(cx, |ws, _| ws.set_sessions(Vec::new(), Some("s1".into())));
+        w.session_view.update(cx, |session_view, _| {
+            session_view.set_sessions(Vec::new(), Some("s1".into()));
+        });
     });
     // Knowing its session, the window watches it and reads the list, once.
     w.apply(cx, vec![AgentEvent::TurnIdle]);
@@ -222,9 +228,9 @@ fn the_list_follows_what_the_agent_tells_and_is_asked_for_once(cx: &mut TestAppC
         "the record's order: a folder's files before a file named like it"
     );
     cx.update(|cx| {
-        let ws = w.ws.read(cx);
-        assert_eq!(ws.files_changed, 3, "the footer counts the rows");
-        assert_eq!(ws.change_rows()[0].added, 2, "a row is replaced");
+        let session_view = w.session_view.read(cx);
+        assert_eq!(session_view.files_changed, 3, "the footer counts the rows");
+        assert_eq!(session_view.change_rows()[0].added, 2, "a row is replaced");
     });
     w.apply(cx, vec![told("s1", "a.rs", None)]);
     assert_eq!(w.paths(cx), ["c/d.rs", "c.rs"]);
@@ -254,7 +260,9 @@ fn a_change_heard_while_the_list_is_being_read_is_not_lost(cx: &mut TestAppConte
     let (release, gate) = tokio::sync::oneshot::channel();
     let w = open(cx, vec![file("a.rs", 1)], Some(gate));
     cx.update(|cx| {
-        w.ws.update(cx, |ws, _| ws.set_sessions(Vec::new(), Some("s1".into())));
+        w.session_view.update(cx, |session_view, _| {
+            session_view.set_sessions(Vec::new(), Some("s1".into()));
+        });
     });
     w.apply(cx, vec![AgentEvent::TurnIdle]);
     w.settle(cx, "the read to be taken", |w, _| {
@@ -277,7 +285,9 @@ fn a_change_heard_while_the_list_is_being_read_is_not_lost(cx: &mut TestAppConte
 fn a_turn_that_ran_bash_is_followed_by_one_cold_read(cx: &mut TestAppContext) {
     let w = open(cx, vec![file("a.rs", 1)], None);
     cx.update(|cx| {
-        w.ws.update(cx, |ws, _| ws.set_sessions(Vec::new(), Some("s1".into())));
+        w.session_view.update(cx, |session_view, _| {
+            session_view.set_sessions(Vec::new(), Some("s1".into()));
+        });
     });
     w.apply(cx, vec![AgentEvent::TurnIdle]);
     w.settle(cx, "the first read", |w, cx| w.paths(cx) == ["a.rs"]);
@@ -285,7 +295,10 @@ fn a_turn_that_ran_bash_is_followed_by_one_cold_read(cx: &mut TestAppContext) {
     assert_eq!(reads(), 1);
 
     let turn = |cx: &mut TestAppContext, tool: &str| {
-        cx.update(|cx| w.ws.update(cx, |ws, cx| ws.begin_turn("go", cx)));
+        cx.update(|cx| {
+            w.session_view
+                .update(cx, |session_view, cx| session_view.begin_turn("go", cx));
+        });
         w.apply(
             cx,
             vec![

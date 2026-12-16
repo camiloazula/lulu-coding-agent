@@ -42,7 +42,7 @@ fn window(
     let handle = cx
         .open_window(size(px(1440.), px(900.)), |window, cx| {
             let workspace = cx.new(|cx| {
-                let mut ws = SessionView::new(
+                let mut session_view = SessionView::new(
                     None,
                     None,
                     facts,
@@ -50,8 +50,8 @@ fn window(
                     window,
                     cx,
                 );
-                ws.hold_clock_still();
-                ws.set_sessions(
+                session_view.hold_clock_still();
+                session_view.set_sessions(
                     vec![SessionRow {
                         tree: None,
                         id: "s-1".to_string(),
@@ -63,7 +63,7 @@ fn window(
                     }],
                     Some("s-1".to_string()),
                 );
-                ws
+                session_view
             });
             entity = Some(workspace.clone());
             let shell = lulu_app::views::Shell::over(workspace, window, cx);
@@ -83,10 +83,10 @@ fn board_facts() -> Facts {
     Facts::new(config, model)
 }
 
-fn counted(ws: &Entity<SessionView>, cx: &mut HeadlessAppContext) {
+fn counted(session_view: &Entity<SessionView>, cx: &mut HeadlessAppContext) {
     cx.update(|cx| {
-        ws.update(cx, |ws, cx| {
-            ws.apply_events(
+        session_view.update(cx, |session_view, cx| {
+            session_view.apply_events(
                 vec![AgentEvent::ContextUsage {
                     used_tokens: SPLIT.total(),
                     window_tokens: WINDOW,
@@ -101,8 +101,8 @@ fn counted(ws: &Entity<SessionView>, cx: &mut HeadlessAppContext) {
 /// A press on the meter opens its card over it, with the reference's words
 /// and numbers, the bar of the parts and the ring filled to the figure.
 pub(crate) fn board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
-    let (handle, ws) = window(&mut cx, board_facts(), dark);
-    counted(&ws, &mut cx);
+    let (handle, session_view) = window(&mut cx, board_facts(), dark);
+    counted(&session_view, &mut cx);
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
         assert!(window.try_find("meter-card").is_none(), "closed at first");
@@ -114,7 +114,7 @@ pub(crate) fn board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
 
     // What it says: the reference's words and counts.
     cx.update(|cx| {
-        let card = ws.read(cx).meter_card();
+        let card = session_view.read(cx).meter_card();
         assert_eq!(card.percent, Some(14));
         assert_eq!(card.used, "~39.1K / 262K");
         let rows: Vec<_> = card
@@ -130,7 +130,11 @@ pub(crate) fn board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
                 ("Messages", "~30.1K"),
             ]
         );
-        assert_eq!(card, Card::of(&ws.read(cx).facts), "the facts' count");
+        assert_eq!(
+            card,
+            Card::of(&session_view.read(cx).facts),
+            "the facts' count"
+        );
     });
 
     // The card hangs over the meter, its right edge on the meter's; each
@@ -193,10 +197,11 @@ pub(crate) fn board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
 pub(crate) fn closing_and_command(mut cx: HeadlessAppContext) {
     // The keys the app binds, so `⌘W` reaches the window's ladder.
     cx.update(lulu_app::keymap::bind);
-    let (handle, ws) = window(&mut cx, board_facts(), true);
-    counted(&ws, &mut cx);
+    let (handle, session_view) = window(&mut cx, board_facts(), true);
+    counted(&session_view, &mut cx);
     let windows = cx.update(|cx| cx.windows().len());
-    let open = |cx: &mut HeadlessAppContext| cx.update(|cx| ws.read(cx).meter_card_open());
+    let open =
+        |cx: &mut HeadlessAppContext| cx.update(|cx| session_view.read(cx).meter_card_open());
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
         window.click("meter", cx);
@@ -240,7 +245,9 @@ pub(crate) fn closing_and_command(mut cx: HeadlessAppContext) {
     );
 
     cx.update_window(handle, |_, window, cx| {
-        ws.update(cx, |ws, cx| ws.set_composer_text("/context", window, cx));
+        session_view.update(cx, |session_view, cx| {
+            session_view.set_composer_text("/context", window, cx);
+        });
         window.render_frame(cx);
         window.press("enter", cx);
         window.render_frame(cx);
@@ -331,7 +338,7 @@ fn report_of(
 pub(crate) fn compact_now(
     cx: &mut HeadlessAppContext,
     handle: AnyWindowHandle,
-    ws: &Entity<SessionView>,
+    session_view: &Entity<SessionView>,
     bridge: &lulu_app::bridge::Bridge,
     ops: &tokio::sync::mpsc::Sender<agent::AgentOp>,
 ) {
@@ -349,7 +356,7 @@ pub(crate) fn compact_now(
     };
     // The first turn is a long one, so folding it frees room.
     let long = "A long question about the bridge. ".repeat(120);
-    let base = cx.update(|cx| ws.read(cx).conversation.turns().len());
+    let base = cx.update(|cx| session_view.read(cx).conversation.turns().len());
     for (at, text) in [long.as_str(), "and then?", "and last?"]
         .into_iter()
         .enumerate()
@@ -364,13 +371,13 @@ pub(crate) fn compact_now(
         let turns = base + at + 1;
         wait(cx, "a turn", &|cx| {
             cx.update(|cx| {
-                let state = ws.read(cx);
+                let state = session_view.read(cx);
                 !state.conversation.running() && state.conversation.turns().len() == turns
             })
         });
     }
     let session = cx
-        .update(|cx| ws.read(cx).current.clone())
+        .update(|cx| session_view.read(cx).current.clone())
         .expect("a session");
 
     cx.update_window(handle, |_, window, cx| {
@@ -385,13 +392,15 @@ pub(crate) fn compact_now(
     let before = report_of(bridge, ops, &session);
     wait(cx, "the card to read the report", &|cx| {
         cx.update(|cx| {
-            let facts = &ws.read(cx).facts;
+            let facts = &session_view.read(cx).facts;
             facts.split() == before.split() && facts.used_tokens() == before.used_tokens
         })
     });
 
     cx.update_window(handle, |_, window, cx| {
-        ws.update(cx, |ws, cx| ws.set_composer_text("/compact", window, cx));
+        session_view.update(cx, |session_view, cx| {
+            session_view.set_composer_text("/compact", window, cx);
+        });
         window.render_frame(cx);
         window.press("enter", cx);
         window.render_frame(cx);
@@ -399,7 +408,7 @@ pub(crate) fn compact_now(
     .unwrap();
     wait(cx, "the conversation to be compacted", &|cx| {
         let after = report_of(bridge, ops, &session);
-        let shown = cx.update(|cx| ws.read(cx).facts.split());
+        let shown = cx.update(|cx| session_view.read(cx).facts.split());
         after.used_tokens < before.used_tokens && shown == after.split()
     });
     let after = report_of(bridge, ops, &session);
@@ -409,7 +418,9 @@ pub(crate) fn compact_now(
     );
     // Leave the composer the keyboard and the card closed for the next step.
     cx.update_window(handle, |_, window, cx| {
-        ws.update(cx, |ws, cx| ws.composer_takes_keyboard(window, cx));
+        session_view.update(cx, |session_view, cx| {
+            session_view.composer_takes_keyboard(window, cx);
+        });
         window.press("escape", cx);
         window.render_frame(cx);
     })

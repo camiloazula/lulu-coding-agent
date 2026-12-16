@@ -152,8 +152,8 @@ pub(crate) fn states_and_switching(mut cx: HeadlessAppContext) {
 
     // Something is typed and the pane opened in the first session...
     cx.update_window(rig.handle.into(), |_, window, cx| {
-        rig.sessions[0].update(cx, |ws, cx| {
-            ws.set_composer_text("half a message", window, cx);
+        rig.sessions[0].update(cx, |session_view, cx| {
+            session_view.set_composer_text("half a message", window, cx);
         });
     })
     .unwrap();

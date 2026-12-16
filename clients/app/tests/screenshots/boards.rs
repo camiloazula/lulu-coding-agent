@@ -255,14 +255,14 @@ pub(crate) fn repo_dir() -> PathBuf {
 pub(crate) fn play(
     cx: &mut HeadlessAppContext,
     handle: WindowHandle<Root>,
-    ws: &Entity<SessionView>,
+    session_view: &Entity<SessionView>,
     beats: Vec<Beat>,
 ) {
     for beat in beats {
         cx.update(|cx| {
-            ws.update(cx, |ws, cx| match beat {
-                Beat::Events(events) => ws.apply_events(events, cx),
-                Beat::Wait(by) => ws.advance_clock(by),
+            session_view.update(cx, |session_view, cx| match beat {
+                Beat::Events(events) => session_view.apply_events(events, cx),
+                Beat::Wait(by) => session_view.advance_clock(by),
             });
         });
         cx.update_window(handle.into(), |_, window, cx| window.render_frame(cx))
@@ -275,9 +275,9 @@ pub(crate) fn open(
     cx: &mut HeadlessAppContext,
     width: f32,
     folder: PathBuf,
-    ws_out: &mut Option<Entity<SessionView>>,
+    session_view_out: &mut Option<Entity<SessionView>>,
 ) -> WindowHandle<Root> {
-    open_sized(cx, width, 900., folder, ws_out)
+    open_sized(cx, width, 900., folder, session_view_out)
 }
 
 /// [`open`], `height` tall.
@@ -286,18 +286,18 @@ pub(crate) fn open_sized(
     width: f32,
     height: f32,
     folder: PathBuf,
-    ws_out: &mut Option<Entity<SessionView>>,
+    session_view_out: &mut Option<Entity<SessionView>>,
 ) -> WindowHandle<Root> {
     let model: agent::ModelRef = "omlx:nemotron-3.5-lightning".parse().unwrap();
     let facts = Facts::new(agent::Config::default(), Some(model));
     cx.open_window(size(px(width), px(height)), |window, cx| {
         let workspace = cx.new(|cx| {
-            let mut ws = SessionView::new(None, None, facts, folder, window, cx);
-            ws.hold_clock_still();
-            ws.set_sessions(sessions(), Some("s-0".to_string()));
-            ws
+            let mut session_view = SessionView::new(None, None, facts, folder, window, cx);
+            session_view.hold_clock_still();
+            session_view.set_sessions(sessions(), Some("s-0".to_string()));
+            session_view
         });
-        *ws_out = Some(workspace.clone());
+        *session_view_out = Some(workspace.clone());
         let shell = lulu_app::views::Shell::over(workspace, window, cx);
         cx.new(|cx| Root::new(shell, window, cx))
     })
@@ -379,24 +379,28 @@ pub(crate) fn session_at(
     rest: Vec<Beat>,
     images: &[agent::model::Part],
 ) -> (WindowHandle<Root>, Entity<SessionView>) {
-    let mut ws = None;
-    let handle = open(cx, width, folder, &mut ws);
-    let ws = ws.unwrap();
+    let mut session_view = None;
+    let handle = open(cx, width, folder, &mut session_view);
+    let session_view = session_view.unwrap();
     for (prompt, beats) in earlier_turns() {
-        cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn(prompt, cx)));
-        play(cx, handle, &ws, beats);
+        cx.update(|cx| {
+            session_view.update(cx, |session_view, cx| session_view.begin_turn(prompt, cx));
+        });
+        play(cx, handle, &session_view, beats);
     }
     if images.is_empty() {
-        cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn(PROMPT, cx)));
+        cx.update(|cx| {
+            session_view.update(cx, |session_view, cx| session_view.begin_turn(PROMPT, cx));
+        });
     } else {
         cx.update(|cx| {
-            ws.update(cx, |ws, cx| {
-                ws.begin_turn_with_images(PROMPT_WITH_IMAGE, images, cx);
+            session_view.update(cx, |session_view, cx| {
+                session_view.begin_turn_with_images(PROMPT_WITH_IMAGE, images, cx);
             });
         });
     }
-    play(cx, handle, &ws, rest);
-    (handle, ws)
+    play(cx, handle, &session_view, rest);
+    (handle, session_view)
 }
 
 pub(crate) fn has(
@@ -448,11 +452,13 @@ pub(crate) fn rows_of(
 pub(crate) fn rows_anywhere(
     cx: &mut HeadlessAppContext,
     handle: WindowHandle<Root>,
-    ws: &Entity<SessionView>,
+    session_view: &Entity<SessionView>,
     name: &'static str,
     count: usize,
 ) -> Vec<usize> {
-    found_anywhere(cx, handle, ws, count, |cx| rows_of(cx, handle, name, count))
+    found_anywhere(cx, handle, session_view, count, |cx| {
+        rows_of(cx, handle, name, count)
+    })
 }
 
 /// What `find` finds in the window with the list scrolled to each of its
@@ -462,11 +468,11 @@ pub(crate) fn rows_anywhere(
 pub(crate) fn found_anywhere(
     cx: &mut HeadlessAppContext,
     handle: WindowHandle<Root>,
-    ws: &Entity<SessionView>,
+    session_view: &Entity<SessionView>,
     count: usize,
     mut find: impl FnMut(&mut HeadlessAppContext) -> Vec<usize>,
 ) -> Vec<usize> {
-    let list = cx.update(|cx| ws.read(cx).transcript.list().clone());
+    let list = cx.update(|cx| session_view.read(cx).transcript.list().clone());
     let (following, (top, _)) = cx.update(|cx| {
         let list = list.read(cx);
         (list.is_following_tail(), list.spot())

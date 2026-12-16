@@ -343,9 +343,9 @@ pub(crate) fn strip_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     }
     let lulu = crate::boards::repo();
     let rig = rig(&mut cx, 1440., 0, true, None, |window, cx| {
-        let ws = session(window, cx, &lulu, Some("s-md"), None);
-        ws.update(cx, |ws, cx| {
-            ws.set_changes(
+        let session_view = session(window, cx, &lulu, Some("s-md"), None);
+        session_view.update(cx, |session_view, cx| {
+            session_view.set_changes(
                 vec![
                     crate::boards::changed("clients/app/src/views/strip.rs", 120, 6),
                     crate::boards::changed("docs/design/app.md", 24, 9),
@@ -354,7 +354,7 @@ pub(crate) fn strip_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
                 cx,
             );
         });
-        vec![ws]
+        vec![session_view]
     });
     cx.update(|cx| {
         rig.shell.update(cx, |shell, _| {
