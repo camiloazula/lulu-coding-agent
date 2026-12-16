@@ -193,12 +193,12 @@ impl Fx {
     /// Both folders in the target directory, on the file system `test_hook`
     /// is on, so that a plugin's hook can be a link to it ([`Fx::plugin_in`]).
     fn new() -> Self {
-        let fx = Self {
+        let fixture = Self {
             home: TempDir::new_in(env!("CARGO_TARGET_TMPDIR")).unwrap(),
             workspace: TempDir::new_in(env!("CARGO_TARGET_TMPDIR")).unwrap(),
         };
-        std::fs::create_dir(fx.workspace.path().join("docs")).unwrap();
-        fx
+        std::fs::create_dir(fixture.workspace.path().join("docs")).unwrap();
+        fixture
     }
 
     fn dirs(&self) -> StorageDirs {

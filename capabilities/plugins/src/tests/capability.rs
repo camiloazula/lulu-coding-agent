@@ -8,12 +8,12 @@ use super::*;
 
 #[test]
 fn a_reload_with_a_changed_manifest_leaves_plugin_data_untouched() {
-    let fx = Fx::new();
-    let dir = fx.plugin(Scope::Global, "keeper");
-    let cap = fx.capability();
+    let fixture = Fx::new();
+    let dir = fixture.plugin(Scope::Global, "keeper");
+    let cap = fixture.capability();
     let cfg = config::Config::default();
     cap.configure(&cfg);
-    let data = fx.dirs().plugins_data_dir("keeper");
+    let data = fixture.dirs().plugins_data_dir("keeper");
     assert!(data.is_dir(), "PLUGIN_DATA exists once the plugin is on");
     write(&data, "state/notes.txt", "kept");
 
@@ -53,19 +53,19 @@ fn a_reload_with_a_changed_manifest_leaves_plugin_data_untouched() {
 
 #[test]
 fn plugin_data_is_made_for_a_plugin_that_runs_and_for_no_other() {
-    let fx = Fx::new();
-    fx.plugin(Scope::Global, "runs");
-    fx.plugin(Scope::Global, "off");
-    fx.plugin(Scope::Project, "untrusted");
-    write(&fx.dir(Scope::Global, "bad"), "plugin.json", "{");
-    let cap = fx.capability();
+    let fixture = Fx::new();
+    fixture.plugin(Scope::Global, "runs");
+    fixture.plugin(Scope::Global, "off");
+    fixture.plugin(Scope::Project, "untrusted");
+    write(&fixture.dir(Scope::Global, "bad"), "plugin.json", "{");
+    let cap = fixture.capability();
     let mut cfg = config::Config::default();
     cfg.set_plugin_on(
-        &crate::trust::switch_key(&fx.dir(Scope::Global, "off")),
+        &crate::trust::switch_key(&fixture.dir(Scope::Global, "off")),
         false,
     );
     cap.configure(&cfg);
-    let data = fx.home.path().join("plugins/data");
+    let data = fixture.home.path().join("plugins/data");
     let made: BTreeSet<String> = std::fs::read_dir(&data)
         .unwrap()
         .map(|entry| entry.unwrap().file_name().into_string().unwrap())
@@ -88,15 +88,15 @@ fn configure_only_reads_the_file_system() {
     // cannot start and a foreign program: configure still returns, because it
     // starts nothing. (A process spawn or a connection would fail or hang
     // here.)
-    let fx = Fx::new();
-    let dir = fx.full_plugin(Scope::Global, "inert");
+    let fixture = Fx::new();
+    let dir = fixture.full_plugin(Scope::Global, "inert");
     write(
         &dir,
         "mcp.json",
         &json!({"$schema": MCP_SCHEMA_ID, "mcpServers": {"s": {"type": "stdio", "command": "definitely-not-a-program"}}})
             .to_string(),
     );
-    let cap = fx.capability();
+    let cap = fixture.capability();
     cap.configure(&config::Config::default());
     let found = cap.found();
     assert!(loaded(&found, Scope::Global, "inert").mcp_file.is_some());
@@ -127,9 +127,9 @@ fn an_unconfigured_capability_has_no_rows() {
 
 #[tokio::test]
 async fn shutdown_without_hooks_changes_nothing() {
-    let fx = Fx::new();
-    fx.plugin(Scope::Global, "p");
-    let cap = fx.capability();
+    let fixture = Fx::new();
+    fixture.plugin(Scope::Global, "p");
+    let cap = fixture.capability();
     cap.configure(&config::Config::default());
     cap.shutdown(capabilities_core::SessionEndReason::AgentShutdown)
         .await;
@@ -142,14 +142,14 @@ async fn shutdown_without_hooks_changes_nothing() {
 
 #[test]
 fn a_gate_in_mode_server_denies_its_phase_and_its_row_says_so() {
-    let fx = Fx::new();
-    let dir = fx.full_plugin(Scope::Global, "subject");
+    let fixture = Fx::new();
+    let dir = fixture.full_plugin(Scope::Global, "subject");
     write_hooks(
         &dir,
         r#"{"command":["./dev.lulu/gate"],"mode":"server"}"#,
         LOG,
     );
-    let cap = fx.capability();
+    let cap = fixture.capability();
     cap.configure(&config::Config::default());
     let found = cap.found();
     let plugin = loaded(&found, Scope::Global, "subject");
@@ -171,8 +171,8 @@ fn a_gate_in_mode_server_denies_its_phase_and_its_row_says_so() {
 
 #[test]
 fn an_ignored_extensions_holding_dev_lulu_denies_both_gates() {
-    let fx = Fx::new();
-    let dir = fx.dir(Scope::Global, "subject");
+    let fixture = Fx::new();
+    let dir = fixture.dir(Scope::Global, "subject");
     // The gate is declared inline, and a sibling namespace that is not an
     // object makes `extensions` ignored whole: the gate must not go quiet.
     write(
@@ -184,7 +184,7 @@ fn an_ignored_extensions_holding_dev_lulu_denies_both_gates() {
             "com.other": 7}})
         .to_string(),
     );
-    let found = fx.discover();
+    let found = fixture.discover();
     let plugin = loaded(&found, Scope::Global, "subject");
     assert!(plugin.manifest.extensions_ignored && plugin.manifest.lulu_extension_ignored);
     for phase in [HookPoint::BeforeTool, HookPoint::BeforeToolEgress] {
@@ -218,16 +218,16 @@ fn a_command_rooted_after_its_dot_slash_counts_as_outside() {
 
 #[test]
 fn only_a_pinned_project_plugin_is_hashed() {
-    let fx = Fx::new();
-    fx.plugin(Scope::Global, "global");
-    let pinned = fx.plugin(Scope::Project, "pinned");
-    fx.plugin(Scope::Project, "unpinned");
+    let fixture = Fx::new();
+    fixture.plugin(Scope::Global, "global");
+    let pinned = fixture.plugin(Scope::Project, "pinned");
+    fixture.plugin(Scope::Project, "unpinned");
     let mut cfg = config::Config::default();
     cfg.set_plugin_trust_pin(
         crate::trust::trust_key(Scope::Project, &pinned, "pinned").unwrap(),
         "not-the-hash",
     );
-    let cap = fx.capability();
+    let cap = fixture.capability();
     cap.configure(&cfg);
     let found = cap.found();
     assert!(loaded(&found, Scope::Global, "global")
@@ -251,9 +251,9 @@ fn only_a_pinned_project_plugin_is_hashed() {
 
 #[test]
 fn the_keys_are_the_ones_skills_use() {
-    let fx = Fx::new();
-    let global = fx.plugin(Scope::Global, "same");
-    let project = fx.dir(Scope::Project, "same");
+    let fixture = Fx::new();
+    let global = fixture.plugin(Scope::Global, "same");
+    let project = fixture.dir(Scope::Project, "same");
     // Switched by folder, as a skill is: a global and a project plugin of one
     // name never share a switch.
     assert_eq!(
@@ -268,7 +268,7 @@ fn the_keys_are_the_ones_skills_use() {
     // is never pinned.
     assert_eq!(
         crate::trust::trust_key(Scope::Project, &project, "same"),
-        Some(format!("{}:same", fx.workspace.path().display()))
+        Some(format!("{}:same", fixture.workspace.path().display()))
     );
     assert_eq!(
         crate::trust::trust_key(Scope::Global, &global, "same"),
@@ -277,7 +277,7 @@ fn the_keys_are_the_ones_skills_use() {
     // The bare name is not a switch key.
     let mut cfg = config::Config::default();
     cfg.set_plugin_on("same", false);
-    let cap = fx.capability();
+    let cap = fixture.capability();
     cap.configure(&cfg);
     assert_eq!(
         cap.state_of(get(&cap.found(), Scope::Global, "same")),
@@ -287,8 +287,8 @@ fn the_keys_are_the_ones_skills_use() {
 
 #[test]
 fn a_hook_is_labelled_by_its_status_message_or_by_plugin_and_hook() {
-    let fx = Fx::new();
-    let dir = fx.plugin(Scope::Global, "subject");
+    let fixture = Fx::new();
+    let dir = fixture.plugin(Scope::Global, "subject");
     write(
         &dir,
         "dev.lulu/hooks.json",
@@ -296,7 +296,7 @@ fn a_hook_is_labelled_by_its_status_message_or_by_plugin_and_hook() {
             "before_tool":{"command":["./dev.lulu/gate"],"status_message":"Checking the call"},
             "after_turn":{"command":["./dev.lulu/log"]}}}"#,
     );
-    let found = fx.discover();
+    let found = fixture.discover();
     let plugin = found[0].plugin().unwrap();
     assert_eq!(
         plugin.hook_label(HookPoint::BeforeTool),

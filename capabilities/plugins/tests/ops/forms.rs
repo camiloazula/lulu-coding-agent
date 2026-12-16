@@ -33,18 +33,18 @@ fn the_forms_of_plugins_are_read_and_anything_else_is_the_filter() {
 
 #[test]
 fn open_and_usage_change_nothing() {
-    let fx = Fx::new();
+    let fixture = Fx::new();
     let cfg = config();
     assert_eq!(
-        fx.run(Command::Open("note".to_owned()), &cfg),
+        fixture.run(Command::Open("note".to_owned()), &cfg),
         PluginFormNext::Open("note".to_owned())
     );
-    assert_eq!(refused(fx.run(Command::Usage, &cfg)), ops::USAGE);
+    assert_eq!(refused(fixture.run(Command::Usage, &cfg)), ops::USAGE);
 }
 
 #[test]
 fn every_form_refuses_a_name_no_plugin_has() {
-    let fx = Fx::new();
+    let fixture = Fx::new();
     let cfg = config();
     for command in [
         switch("nope", true),
@@ -54,7 +54,7 @@ fn every_form_refuses_a_name_no_plugin_has() {
         remove("nope"),
     ] {
         assert_eq!(
-            refused(fx.run(command, &cfg)),
+            refused(fixture.run(command, &cfg)),
             ops::unknown("nope"),
             "nothing is listed"
         );
@@ -65,12 +65,12 @@ fn every_form_refuses_a_name_no_plugin_has() {
 /// the form says so.
 #[test]
 fn a_global_plugin_cannot_be_trusted_or_untrusted() {
-    let fx = Fx::new();
-    fx.skill_plugin(false, "global-one");
+    let fixture = Fx::new();
+    fixture.skill_plugin(false, "global-one");
     let cfg = config();
-    let words = refused(fx.run(trust("global-one", true), &cfg));
+    let words = refused(fixture.run(trust("global-one", true), &cfg));
     assert!(words.contains("always trusted"), "{words}");
-    let words = refused(fx.run(trust("global-one", false), &cfg));
+    let words = refused(fixture.run(trust("global-one", false), &cfg));
     assert!(
         words.contains("always trusted") && words.contains("cannot be untrusted"),
         "{words}"
@@ -81,12 +81,12 @@ fn a_global_plugin_cannot_be_trusted_or_untrusted() {
 /// a name lands on the plugin that runs, the global one.
 #[test]
 fn a_shadowed_plugin_cannot_be_switched() {
-    let fx = Fx::new();
-    let global = fx.skill_plugin(false, "twin");
-    fx.skill_plugin(true, "twin");
+    let fixture = Fx::new();
+    let global = fixture.skill_plugin(false, "twin");
+    fixture.skill_plugin(true, "twin");
     let cfg = config();
 
-    let found = fx.found(&cfg);
+    let found = fixture.found(&cfg);
     let shadowed = found
         .iter()
         .find(|entry| matches!(entry.discovered, Discovered::Shadowed))
@@ -99,7 +99,7 @@ fn a_shadowed_plugin_cannot_be_switched() {
 
     // By name, the form reaches the one that runs.
     let mut cfg = cfg;
-    saved(fx.run(switch("twin", false), &cfg), &mut cfg);
+    saved(fixture.run(switch("twin", false), &cfg), &mut cfg);
     assert_eq!(
         cfg.plugins_off(),
         [global.display().to_string()].into(),
@@ -110,41 +110,41 @@ fn a_shadowed_plugin_cannot_be_switched() {
 /// A plugin the loader rejected has nothing to trust or switch.
 #[test]
 fn a_rejected_plugin_cannot_be_switched_or_trusted() {
-    let fx = Fx::new();
-    let broken = fx.dir(false, "broken");
+    let fixture = Fx::new();
+    let broken = fixture.dir(false, "broken");
     std::fs::create_dir_all(&broken).unwrap();
     std::fs::write(broken.join("plugin.json"), "{ not json").unwrap();
     let cfg = config();
-    let words = refused(fx.run(switch("broken", false), &cfg));
+    let words = refused(fixture.run(switch("broken", false), &cfg));
     assert!(
         words.contains("rejected") && words.contains("nothing to switch"),
         "{words}"
     );
-    let words = refused(fx.run(trust("broken", true), &cfg));
+    let words = refused(fixture.run(trust("broken", true), &cfg));
     assert!(
         words.contains("rejected") && words.contains("cannot be trusted"),
         "{words}"
     );
-    assert_eq!(fx.state(&cfg, "broken"), PluginState::Unsupported);
+    assert_eq!(fixture.state(&cfg, "broken"), PluginState::Unsupported);
     // Its folder can still be removed: it is a plugin folder in a plugin root.
     assert!(matches!(
-        fx.run(remove("broken"), &cfg),
+        fixture.run(remove("broken"), &cfg),
         PluginFormNext::Ask(_)
     ));
 }
 
 #[test]
 fn trust_and_untrust_pin_and_unpin_a_project_plugin_and_its_skills_follow() {
-    let fx = Fx::new();
-    let dir = fx.skill_plugin(true, "proj");
+    let fixture = Fx::new();
+    let dir = fixture.skill_plugin(true, "proj");
     let mut cfg = config();
-    assert_eq!(fx.state(&cfg, "proj"), PluginState::Untrusted);
+    assert_eq!(fixture.state(&cfg, "proj"), PluginState::Untrusted);
 
-    let trusted = saved(fx.run(trust("proj", true), &cfg), &mut cfg);
+    let trusted = saved(fixture.run(trust("proj", true), &cfg), &mut cfg);
     assert_eq!(
         trusted.changes,
         [Change::Pin {
-            key: format!("{}:proj", fx.workspace.path().display()),
+            key: format!("{}:proj", fixture.workspace.path().display()),
             hash: content_hash(&dir).unwrap(),
         }]
     );
@@ -160,9 +160,9 @@ fn trust_and_untrust_pin_and_unpin_a_project_plugin_and_its_skills_follow() {
         "{}",
         trusted.words
     );
-    assert_eq!(fx.state(&cfg, "proj"), PluginState::On);
+    assert_eq!(fixture.state(&cfg, "proj"), PluginState::On);
 
-    let untrusted = saved(fx.run(trust("proj", false), &cfg), &mut cfg);
+    let untrusted = saved(fixture.run(trust("proj", false), &cfg), &mut cfg);
     assert!(
         untrusted.words.contains("asks before it loads again"),
         "{}",
@@ -175,18 +175,18 @@ fn trust_and_untrust_pin_and_unpin_a_project_plugin_and_its_skills_follow() {
         "{}",
         untrusted.words
     );
-    assert_eq!(fx.state(&cfg, "proj"), PluginState::Untrusted);
+    assert_eq!(fixture.state(&cfg, "proj"), PluginState::Untrusted);
     assert!(cfg.plugins_trusted_pins().is_empty());
 }
 
 #[test]
 fn switching_writes_the_off_list_and_the_skills_words_follow() {
-    let fx = Fx::new();
-    let dir = fx.skill_plugin(false, "notes");
+    let fixture = Fx::new();
+    let dir = fixture.skill_plugin(false, "notes");
     let mut cfg = config();
     let key = dir.display().to_string();
 
-    let off = saved(fx.run(switch("notes", false), &cfg), &mut cfg);
+    let off = saved(fixture.run(switch("notes", false), &cfg), &mut cfg);
     assert_eq!(off.changes, [Change::Off { key: key.clone() }]);
     assert!(
         off.words.starts_with("Plugin notes is off"),
@@ -199,9 +199,9 @@ fn switching_writes_the_off_list_and_the_skills_words_follow() {
         off.words
     );
     assert_eq!(cfg.plugins_off(), [key.clone()].into());
-    assert_eq!(fx.state(&cfg, "notes"), PluginState::Off);
+    assert_eq!(fixture.state(&cfg, "notes"), PluginState::Off);
 
-    let on = saved(fx.run(switch("notes", true), &cfg), &mut cfg);
+    let on = saved(fixture.run(switch("notes", true), &cfg), &mut cfg);
     assert_eq!(on.changes, [Change::On { key }]);
     assert!(on.words.starts_with("Plugin notes is on."), "{}", on.words);
     assert!(
@@ -216,12 +216,12 @@ fn switching_writes_the_off_list_and_the_skills_words_follow() {
 /// same change, and words that leave the skills out.
 #[test]
 fn without_a_skills_count_the_words_leave_the_skills_out() {
-    let fx = Fx::new();
-    let dir = fx.skill_plugin(false, "notes");
+    let fixture = Fx::new();
+    let dir = fixture.skill_plugin(false, "notes");
     let cfg = config();
     let place = Place {
         skill_names: None,
-        ..fx.place(&cfg)
+        ..fixture.place(&cfg)
     };
     let PluginFormNext::Save(off) = ops::run(switch("notes", false), &place) else {
         panic!("a switch saves");
@@ -240,11 +240,11 @@ fn without_a_skills_count_the_words_leave_the_skills_out() {
 
 #[test]
 fn switching_an_untrusted_project_plugin_on_says_it_still_asks() {
-    let fx = Fx::new();
-    fx.skill_plugin(true, "proj");
+    let fixture = Fx::new();
+    fixture.skill_plugin(true, "proj");
     let mut cfg = config();
-    saved(fx.run(switch("proj", false), &cfg), &mut cfg);
-    let on = saved(fx.run(switch("proj", true), &cfg), &mut cfg);
+    saved(fixture.run(switch("proj", false), &cfg), &mut cfg);
+    let on = saved(fixture.run(switch("proj", true), &cfg), &mut cfg);
     assert!(
         on.words.contains("untrusted") && on.words.contains("/plugins trust proj"),
         "{}",
@@ -259,11 +259,11 @@ fn switching_an_untrusted_project_plugin_on_says_it_still_asks() {
 
 #[test]
 fn reload_says_what_it_found() {
-    let fx = Fx::new();
-    fx.skill_plugin(false, "notes");
-    fx.skill_plugin(true, "proj");
+    let fixture = Fx::new();
+    fixture.skill_plugin(false, "notes");
+    fixture.skill_plugin(true, "proj");
     let cfg = config();
-    let PluginFormNext::Save(saved) = fx.run(Command::Reload, &cfg) else {
+    let PluginFormNext::Save(saved) = fixture.run(Command::Reload, &cfg) else {
         panic!("a reload saves");
     };
     assert!(saved.changes.is_empty(), "a reload writes nothing");
@@ -274,16 +274,16 @@ fn reload_says_what_it_found() {
 /// stays), clears its config, and the skills words say what went.
 #[test]
 fn remove_asks_first_deletes_the_folder_and_keeps_the_data() {
-    let fx = Fx::new();
-    let dir = fx.skill_plugin(true, "proj");
+    let fixture = Fx::new();
+    let dir = fixture.skill_plugin(true, "proj");
     let mut cfg = config();
-    saved(fx.run(trust("proj", true), &cfg), &mut cfg);
-    saved(fx.run(switch("proj", false), &cfg), &mut cfg);
-    saved(fx.run(switch("proj", true), &cfg), &mut cfg);
-    std::fs::create_dir_all(fx.data("proj")).unwrap();
-    std::fs::write(fx.data("proj").join("state"), "kept").unwrap();
+    saved(fixture.run(trust("proj", true), &cfg), &mut cfg);
+    saved(fixture.run(switch("proj", false), &cfg), &mut cfg);
+    saved(fixture.run(switch("proj", true), &cfg), &mut cfg);
+    std::fs::create_dir_all(fixture.data("proj")).unwrap();
+    std::fs::write(fixture.data("proj").join("state"), "kept").unwrap();
 
-    let PluginFormNext::Ask(removal) = fx.run(remove("proj"), &cfg) else {
+    let PluginFormNext::Ask(removal) = fixture.run(remove("proj"), &cfg) else {
         panic!("a removal asks first");
     };
     assert_eq!(removal.question, ops::remove_question("proj"));
@@ -293,7 +293,7 @@ fn remove_asks_first_deletes_the_folder_and_keeps_the_data() {
         "nothing goes before the yes"
     );
 
-    let gone = saved(removal.confirm(&fx.place(&cfg)), &mut cfg);
+    let gone = saved(removal.confirm(&fixture.place(&cfg)), &mut cfg);
     assert!(!dir.exists(), "its folder is gone");
     assert!(
         gone.words.starts_with("Removed plugin proj."),
@@ -307,12 +307,15 @@ fn remove_asks_first_deletes_the_folder_and_keeps_the_data() {
         gone.words
     );
     assert_eq!(
-        std::fs::read_to_string(fx.data("proj").join("state")).unwrap(),
+        std::fs::read_to_string(fixture.data("proj").join("state")).unwrap(),
         "kept",
         "PLUGIN_DATA is kept"
     );
     assert!(cfg.plugins_off().is_empty() && cfg.plugins_trusted_pins().is_empty());
-    assert_eq!(refused(fx.run(remove("proj"), &cfg)), ops::unknown("proj"));
+    assert_eq!(
+        refused(fixture.run(remove("proj"), &cfg)),
+        ops::unknown("proj")
+    );
 }
 
 /// A yes removes the plugin the question named, by its folder: a removal for
@@ -320,8 +323,8 @@ fn remove_asks_first_deletes_the_folder_and_keeps_the_data() {
 /// nothing.
 #[test]
 fn remove_never_touches_a_folder_outside_a_plugin_root() {
-    let fx = Fx::new();
-    fx.skill_plugin(false, "real");
+    let fixture = Fx::new();
+    fixture.skill_plugin(false, "real");
     let cfg = config();
     let outside = TempDir::new().unwrap();
     let victim = outside.path().join("real");
@@ -335,13 +338,13 @@ fn remove_never_touches_a_folder_outside_a_plugin_root() {
         question: String::new(),
         detail: String::new(),
     };
-    let words = refused(forged.confirm(&fx.place(&cfg)));
+    let words = refused(forged.confirm(&fixture.place(&cfg)));
     assert!(words.contains("nothing was removed"), "{words}");
     assert!(victim.join("precious").exists());
 
     // `of` refuses a folder outside every plugin root, the data folder, and
     // a plugin folder that is a link.
-    let roots = capability_plugins::Roots::lulu(&fx.dirs);
+    let roots = capability_plugins::Roots::lulu(&fixture.dirs);
     let stray = Found {
         name: "real".to_owned(),
         dir: victim.clone(),

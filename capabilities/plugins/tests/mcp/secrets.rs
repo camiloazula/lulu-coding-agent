@@ -10,8 +10,8 @@ const KEY_VALUE: &str = "kd-live-0123456789abcdef";
 
 /// A plugin `keyed` bundling the test server as `local`, whose hooks
 /// declaration holds `secrets` (and no hook).
-fn keyed_plugin(fx: &Fx, secrets: &Value, servers: &Value) -> PathBuf {
-    let dir = fx.plugin(false, "keyed", servers);
+fn keyed_plugin(fixture: &Fx, secrets: &Value, servers: &Value) -> PathBuf {
+    let dir = fixture.plugin(false, "keyed", servers);
     std::fs::create_dir_all(dir.join("dev.lulu")).unwrap();
     std::fs::write(
         dir.join("dev.lulu/hooks.json"),
@@ -42,12 +42,13 @@ fn store_holding(value: Option<&str>) -> Arc<dyn CredentialStore> {
 }
 
 /// The tools the test server was called with, from its log.
-fn calls(fx: &Fx) -> String {
-    std::fs::read_to_string(fx.data_dir("keyed").join("calls")).unwrap_or_default()
+fn calls(fixture: &Fx) -> String {
+    std::fs::read_to_string(fixture.data_dir("keyed").join("calls")).unwrap_or_default()
 }
 
-fn mcp_row(fx: &Fx) -> String {
-    fx.mcp
+fn mcp_row(fixture: &Fx) -> String {
+    fixture
+        .mcp
         .status_rows(&CapabilityContext::detached())
         .into_iter()
         .find(|row| row.field == "mcp keyed/local")
@@ -62,26 +63,26 @@ fn mcp_row(fx: &Fx) -> String {
 /// servers the loader hands over hold it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_declared_secret_reaches_the_server_from_the_store_and_nothing_else_does() {
-    let fx = Fx::new();
-    let dir = keyed_plugin(&fx, &one_secret(false), &good());
-    let _bundle = fx.build_keyed(&config(), store_holding(Some(KEY_VALUE)));
-    fx.settled();
+    let fixture = Fx::new();
+    let dir = keyed_plugin(&fixture, &one_secret(false), &good());
+    let _bundle = fixture.build_keyed(&config(), store_holding(Some(KEY_VALUE)));
+    fixture.settled();
 
     let said = tool_text(
-        &fx,
+        &fixture,
         "mcp__keyed__local__getenv",
         json!({"name": "KEYED_API_KEY"}),
     )
     .await;
     assert_eq!(said, format!("KEYED_API_KEY={KEY_VALUE}"));
-    let names = fx.call("mcp__keyed__local__where", json!({})).await;
+    let names = fixture.call("mcp__keyed__local__where", json!({})).await;
     assert!(names.contains("[KEYED_API_KEY]"), "{names}");
     assert!(names.contains("[PLUGIN_ROOT]"), "{names}");
     assert!(std::env::var_os("CARGO_MANIFEST_DIR").is_some());
     assert!(!names.contains("[CARGO_MANIFEST_DIR]"), "{names}");
 
     assert_eq!(
-        mcp_row(&fx),
+        mcp_row(&fixture),
         "plugin keyed · stdio · ok · key set: Keyed API key"
     );
     // A result that quotes the key, as a vendor's error might, is scrubbed
@@ -90,7 +91,7 @@ async fn a_declared_secret_reaches_the_server_from_the_store_and_nothing_else_do
     redaction::scrub_text(&mut result);
     assert_eq!(result, "KEYED_API_KEY=[redacted:stored_secret]");
 
-    let servers = capabilities_core::PluginMcpServers::mcp_servers(&*fx.plugins, &config());
+    let servers = capabilities_core::PluginMcpServers::mcp_servers(&*fixture.plugins, &config());
     let capabilities_core::PluginMcpTransport::Stdio { env, secrets, .. } = &servers[0].transport
     else {
         panic!("stdio");
@@ -100,13 +101,14 @@ async fn a_declared_secret_reaches_the_server_from_the_store_and_nothing_else_do
     assert!(!env.contains_key("KEYED_API_KEY"));
     let everything = format!(
         "{servers:?}{:?}{:?}{}{}",
-        fx.mcp.server_statuses(),
-        fx.plugins.status_rows(&CapabilityContext::detached()),
+        fixture.mcp.server_statuses(),
+        fixture.plugins.status_rows(&CapabilityContext::detached()),
         std::fs::read_to_string(dir.join("mcp.json")).unwrap(),
         std::fs::read_to_string(dir.join("dev.lulu/hooks.json")).unwrap(),
     );
     assert!(!everything.contains(KEY_VALUE), "{everything}");
-    fx.mcp
+    fixture
+        .mcp
         .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
         .await;
 }
@@ -117,22 +119,22 @@ async fn a_declared_secret_reaches_the_server_from_the_store_and_nothing_else_do
 /// next call, which starts the server again with it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn with_the_store_empty_the_row_says_key_missing_and_the_call_never_reaches_the_server() {
-    let fx = Fx::new();
-    keyed_plugin(&fx, &one_secret(false), &good());
+    let fixture = Fx::new();
+    keyed_plugin(&fixture, &one_secret(false), &good());
     let store = store_holding(None);
-    let _bundle = fx.build_keyed(&config(), Arc::clone(&store));
-    fx.settled();
+    let _bundle = fixture.build_keyed(&config(), Arc::clone(&store));
+    fixture.settled();
 
     assert_eq!(
-        fx.tool_names().len(),
+        fixture.tool_names().len(),
         4,
         "the server started and listed its tools"
     );
     assert_eq!(
-        mcp_row(&fx),
+        mcp_row(&fixture),
         "plugin keyed · stdio · ok · key missing: Keyed API key"
     );
-    let refused = fx
+    let refused = fixture
         .try_call(
             "mcp__keyed__local__getenv",
             json!({"name": "KEYED_API_KEY"}),
@@ -150,7 +152,7 @@ async fn with_the_store_empty_the_row_says_key_missing_and_the_call_never_reache
     );
     assert!(refused.contains("https://keys.example.com"), "{refused}");
     assert!(
-        !calls(&fx).contains("getenv"),
+        !calls(&fixture).contains("getenv"),
         "the server never saw the call"
     );
 
@@ -158,17 +160,18 @@ async fn with_the_store_empty_the_row_says_key_missing_and_the_call_never_reache
         .set(KEY_ACCOUNT, &SecretString::from(KEY_VALUE.to_owned()))
         .unwrap();
     let said = tool_text(
-        &fx,
+        &fixture,
         "mcp__keyed__local__getenv",
         json!({"name": "KEYED_API_KEY"}),
     )
     .await;
     assert_eq!(said, format!("KEYED_API_KEY={KEY_VALUE}"));
     assert_eq!(
-        mcp_row(&fx),
+        mcp_row(&fixture),
         "plugin keyed · stdio · ok · key set: Keyed API key"
     );
-    fx.mcp
+    fixture
+        .mcp
         .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
         .await;
 }
@@ -177,24 +180,28 @@ async fn with_the_store_empty_the_row_says_key_missing_and_the_call_never_reache
 /// unset, says `no key (optional)` on the row, and lets the calls through.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_optional_secret_with_the_store_empty_lets_the_calls_through() {
-    let fx = Fx::new();
-    keyed_plugin(&fx, &one_secret(true), &good());
-    let _bundle = fx.build_keyed(&config(), store_holding(None));
-    fx.settled();
+    let fixture = Fx::new();
+    keyed_plugin(&fixture, &one_secret(true), &good());
+    let _bundle = fixture.build_keyed(&config(), store_holding(None));
+    fixture.settled();
 
     assert_eq!(
-        mcp_row(&fx),
+        mcp_row(&fixture),
         "plugin keyed · stdio · ok · no key (optional): Keyed API key"
     );
     let said = tool_text(
-        &fx,
+        &fixture,
         "mcp__keyed__local__getenv",
         json!({"name": "KEYED_API_KEY"}),
     )
     .await;
     assert_eq!(said, "KEYED_API_KEY=<unset>");
-    assert!(calls(&fx).contains("getenv"), "the call reached the server");
-    fx.mcp
+    assert!(
+        calls(&fixture).contains("getenv"),
+        "the call reached the server"
+    );
+    fixture
+        .mcp
         .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
         .await;
 }
@@ -202,22 +209,23 @@ async fn an_optional_secret_with_the_store_empty_lets_the_calls_through() {
 /// An optional secret that is kept is set like a required one.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_optional_secret_that_is_kept_is_set() {
-    let fx = Fx::new();
-    keyed_plugin(&fx, &one_secret(true), &good());
-    let _bundle = fx.build_keyed(&config(), store_holding(Some(KEY_VALUE)));
-    fx.settled();
+    let fixture = Fx::new();
+    keyed_plugin(&fixture, &one_secret(true), &good());
+    let _bundle = fixture.build_keyed(&config(), store_holding(Some(KEY_VALUE)));
+    fixture.settled();
     assert_eq!(
-        mcp_row(&fx),
+        mcp_row(&fixture),
         "plugin keyed · stdio · ok · key set: Keyed API key"
     );
     let said = tool_text(
-        &fx,
+        &fixture,
         "mcp__keyed__local__getenv",
         json!({"name": "KEYED_API_KEY"}),
     )
     .await;
     assert_eq!(said, format!("KEYED_API_KEY={KEY_VALUE}"));
-    fx.mcp
+    fixture
+        .mcp
         .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
         .await;
 }
@@ -226,9 +234,9 @@ const NEW_KEY_VALUE: &str = "kd-live-fedcba9876543210";
 
 /// Whether the plugin's server holds `value` in its variable now: compared,
 /// never printed.
-async fn server_holds(fx: &Fx, value: &str) -> bool {
+async fn server_holds(fixture: &Fx, value: &str) -> bool {
     tool_text(
-        fx,
+        fixture,
         "mcp__keyed__local__getenv",
         json!({"name": "KEYED_API_KEY"}),
     )
@@ -241,22 +249,22 @@ async fn server_holds(fx: &Fx, value: &str) -> bool {
 /// server started again with the new key.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_key_saved_anew_while_the_server_runs_is_used_from_the_next_call() {
-    let fx = Fx::new();
-    keyed_plugin(&fx, &one_secret(false), &good());
+    let fixture = Fx::new();
+    keyed_plugin(&fixture, &one_secret(false), &good());
     let store = store_holding(Some(KEY_VALUE));
-    let _bundle = fx.build_keyed(&config(), Arc::clone(&store));
-    fx.settled();
-    assert!(server_holds(&fx, KEY_VALUE).await, "the first key");
-    let first = pid_in(&fx.data_dir("keyed"));
+    let _bundle = fixture.build_keyed(&config(), Arc::clone(&store));
+    fixture.settled();
+    assert!(server_holds(&fixture, KEY_VALUE).await, "the first key");
+    let first = pid_in(&fixture.data_dir("keyed"));
 
     store
         .set(KEY_ACCOUNT, &SecretString::from(NEW_KEY_VALUE.to_owned()))
         .unwrap();
     assert!(
-        server_holds(&fx, NEW_KEY_VALUE).await,
+        server_holds(&fixture, NEW_KEY_VALUE).await,
         "the next call reached a server with the new key"
     );
-    let second = pid_in(&fx.data_dir("keyed"));
+    let second = pid_in(&fixture.data_dir("keyed"));
     assert_ne!(first, second, "the server was started again");
     // The server with the old key is closed, not left running beside the
     // new one.
@@ -268,13 +276,14 @@ async fn a_key_saved_anew_while_the_server_runs_is_used_from_the_next_call() {
         !alive(first),
         "the server with the old key outlived its restart"
     );
-    assert!(server_holds(&fx, NEW_KEY_VALUE).await);
+    assert!(server_holds(&fixture, NEW_KEY_VALUE).await);
     assert_eq!(
-        pid_in(&fx.data_dir("keyed")),
+        pid_in(&fixture.data_dir("keyed")),
         second,
         "an unchanged key keeps the server"
     );
-    fx.mcp
+    fixture
+        .mcp
         .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
         .await;
 }
@@ -283,16 +292,16 @@ async fn a_key_saved_anew_while_the_server_runs_is_used_from_the_next_call() {
 /// refused with where to set it, and never reaches the server.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_key_forgotten_while_the_server_runs_refuses_the_next_call() {
-    let fx = Fx::new();
-    keyed_plugin(&fx, &one_secret(false), &good());
+    let fixture = Fx::new();
+    keyed_plugin(&fixture, &one_secret(false), &good());
     let store = store_holding(Some(KEY_VALUE));
-    let _bundle = fx.build_keyed(&config(), Arc::clone(&store));
-    fx.settled();
-    assert!(server_holds(&fx, KEY_VALUE).await);
-    assert_eq!(calls(&fx).matches("getenv").count(), 1);
+    let _bundle = fixture.build_keyed(&config(), Arc::clone(&store));
+    fixture.settled();
+    assert!(server_holds(&fixture, KEY_VALUE).await);
+    assert_eq!(calls(&fixture).matches("getenv").count(), 1);
 
     store.delete(KEY_ACCOUNT).unwrap();
-    let refused = fx
+    let refused = fixture
         .try_call(
             "mcp__keyed__local__getenv",
             json!({"name": "KEYED_API_KEY"}),
@@ -305,15 +314,16 @@ async fn a_key_forgotten_while_the_server_runs_refuses_the_next_call() {
         "{refused}"
     );
     assert_eq!(
-        calls(&fx).matches("getenv").count(),
+        calls(&fixture).matches("getenv").count(),
         1,
         "the refused call never reached a server"
     );
     assert_eq!(
-        mcp_row(&fx),
+        mcp_row(&fixture),
         "plugin keyed · stdio · ok · key missing: Keyed API key"
     );
-    fx.mcp
+    fixture
+        .mcp
         .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
         .await;
 }
@@ -354,14 +364,14 @@ fn a_secrets_stanza_that_cannot_be_used_invalidates_the_declaration() {
             "set by mcp.json's env",
         ),
     ] {
-        let fx = Fx::new();
-        keyed_plugin(&fx, &secrets, &servers);
-        fx.plugins.bind_resources(
+        let fixture = Fx::new();
+        keyed_plugin(&fixture, &secrets, &servers);
+        fixture.plugins.bind_resources(
             &capabilities_core::CapabilityResources::new(None)
-                .with_workspace_dirs(vec![fx.workspace.path().to_path_buf()]),
+                .with_workspace_dirs(vec![fixture.workspace.path().to_path_buf()]),
         );
-        fx.plugins.configure(&config());
-        let found = fx.plugins.found();
+        fixture.plugins.configure(&config());
+        let found = fixture.plugins.found();
         let plugin = found[0].plugin().unwrap();
         let invalid: Vec<&str> = plugin
             .findings_on(Rung::TypeInvalid)

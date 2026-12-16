@@ -40,22 +40,23 @@ fn system_text(request: &CompletionRequest) -> String {
 
 #[tokio::test]
 async fn a_plugins_system_context_follows_the_workspace_contexts() {
-    let fx = Fx::new();
-    fx.plugin(
+    let fixture = Fx::new();
+    fixture.plugin(
         "context",
         &json!({ "before_request": entry(&["system_context", "PLUGIN-CONTEXT-MARK"]) }),
     );
     let model = ScriptedModel::new(vec![text("done")]);
     let requests = model.requests.clone();
 
-    fx.runner(
-        model,
-        vec![capability_workspace_context::register()],
-        &fx.capability(),
-    )
-    .run_request(fx.context(), RunRequest::prompt("hello"))
-    .await
-    .unwrap();
+    fixture
+        .runner(
+            model,
+            vec![capability_workspace_context::register()],
+            &fixture.capability(),
+        )
+        .run_request(fixture.context(), RunRequest::prompt("hello"))
+        .await
+        .unwrap();
 
     let system = system_text(&requests.lock().unwrap()[0]);
     let own = system
@@ -69,16 +70,17 @@ async fn a_plugins_system_context_follows_the_workspace_contexts() {
 
 #[tokio::test]
 async fn a_plugin_can_drop_a_tool_from_one_request() {
-    let fx = Fx::new();
-    fx.plugin(
+    let fixture = Fx::new();
+    fixture.plugin(
         "no-bash",
         &json!({ "before_request": entry(&["drop_tool", "bash"]) }),
     );
     let model = ScriptedModel::new(vec![text("done")]);
     let requests = model.requests.clone();
 
-    fx.runner(model, vec![], &fx.capability())
-        .run_request(fx.context(), RunRequest::prompt("hello"))
+    fixture
+        .runner(model, vec![], &fixture.capability())
+        .run_request(fixture.context(), RunRequest::prompt("hello"))
         .await
         .unwrap();
 
@@ -93,13 +95,13 @@ async fn a_plugin_can_drop_a_tool_from_one_request() {
 
 #[tokio::test]
 async fn the_second_plugin_to_edit_a_result_sees_the_first_ones_edit() {
-    let fx = Fx::new();
-    std::fs::write(fx.file("notes.md"), "alpha\n").unwrap();
-    fx.plugin(
+    let fixture = Fx::new();
+    std::fs::write(fixture.file("notes.md"), "alpha\n").unwrap();
+    fixture.plugin(
         "a-first",
         &json!({ "after_tool": entry(&["append_result", "[A]"]) }),
     );
-    fx.plugin(
+    fixture.plugin(
         "b-second",
         &json!({ "after_tool": entry(&["append_result", "[B]"]) }),
     );
@@ -109,8 +111,9 @@ async fn the_second_plugin_to_edit_a_result_sees_the_first_ones_edit() {
     ]);
     let requests = model.requests.clone();
 
-    fx.runner(model, vec![], &fx.capability())
-        .run_request(fx.context(), RunRequest::prompt("read it"))
+    fixture
+        .runner(model, vec![], &fixture.capability())
+        .run_request(fixture.context(), RunRequest::prompt("read it"))
         .await
         .unwrap();
 
@@ -122,8 +125,8 @@ async fn the_second_plugin_to_edit_a_result_sees_the_first_ones_edit() {
 
 #[tokio::test]
 async fn a_before_finish_retry_stops_at_the_run_loops_budget() {
-    let fx = Fx::new();
-    fx.plugin(
+    let fixture = Fx::new();
+    fixture.plugin(
         "picky",
         &json!({ "before_finish": entry(&["retry", "say more"]) }),
     );
@@ -135,9 +138,9 @@ async fn a_before_finish_retry_stops_at_the_run_loops_budget() {
     );
     let requests = model.requests.clone();
 
-    let result = fx
-        .runner(model, vec![], &fx.capability())
-        .run_request(fx.context(), RunRequest::prompt("go"))
+    let result = fixture
+        .runner(model, vec![], &fixture.capability())
+        .run_request(fixture.context(), RunRequest::prompt("go"))
         .await
         .unwrap();
 
@@ -149,17 +152,17 @@ async fn a_before_finish_retry_stops_at_the_run_loops_budget() {
 
 #[tokio::test]
 async fn a_before_turn_abort_ends_the_turn() {
-    let fx = Fx::new();
-    fx.plugin(
+    let fixture = Fx::new();
+    fixture.plugin(
         "stopper",
         &json!({ "before_turn": entry(&["abort", "not today"]) }),
     );
     let model = ScriptedModel::new(vec![text("never")]);
     let requests = model.requests.clone();
 
-    let result = fx
-        .runner(model, vec![], &fx.capability())
-        .run_request(fx.context(), RunRequest::prompt("go"))
+    let result = fixture
+        .runner(model, vec![], &fixture.capability())
+        .run_request(fixture.context(), RunRequest::prompt("go"))
         .await;
 
     let Err(error) = result else {
@@ -179,19 +182,19 @@ async fn a_before_turn_abort_ends_the_turn() {
 
 #[tokio::test]
 async fn an_async_after_turn_hook_never_delays_the_turn_and_is_gone_after_shutdown() {
-    let fx = Fx::new();
+    let fixture = Fx::new();
     // Writes its pid to PLUGIN_DATA/slow.pid and sleeps two minutes.
-    fx.plugin(
+    fixture.plugin(
         "slow",
         &json!({ "after_turn": entry_with(&["sleep", "slow"], &json!({"async": true})) }),
     );
-    let plugins = fx.capability();
+    let plugins = fixture.capability();
     let model = ScriptedModel::new(vec![text("one"), text("two")]);
-    let runner = fx.runner(model, vec![], &plugins);
+    let runner = fixture.runner(model, vec![], &plugins);
 
     let started = Instant::now();
     let result = runner
-        .run_request(fx.context(), RunRequest::prompt("go"))
+        .run_request(fixture.context(), RunRequest::prompt("go"))
         .await
         .unwrap();
     assert_eq!(result.end, RunEnd::Output("one".into()));
@@ -200,7 +203,7 @@ async fn an_async_after_turn_hook_never_delays_the_turn_and_is_gone_after_shutdo
         "the turn waited for a hook that sleeps for two minutes"
     );
 
-    let pid_file = fx.data("slow", "slow.pid");
+    let pid_file = fixture.data("slow", "slow.pid");
     wait_for(&pid_file).await;
     let pid = pid_of(&pid_file);
     assert!(alive(pid), "the async hook runs after the turn ended");
@@ -218,7 +221,7 @@ async fn an_async_after_turn_hook_never_delays_the_turn_and_is_gone_after_shutdo
     // Nothing starts after it.
     std::fs::remove_file(&pid_file).unwrap();
     runner
-        .run_request(fx.context(), RunRequest::prompt("again"))
+        .run_request(fixture.context(), RunRequest::prompt("again"))
         .await
         .unwrap();
     tokio::time::sleep(Duration::from_millis(500)).await;
@@ -227,19 +230,20 @@ async fn an_async_after_turn_hook_never_delays_the_turn_and_is_gone_after_shutdo
 
 #[tokio::test]
 async fn a_synchronous_after_turn_hook_runs_once_per_turn() {
-    let fx = Fx::new();
-    fx.plugin(
+    let fixture = Fx::new();
+    fixture.plugin(
         "watch",
         &json!({ "after_turn": entry(&["record", "after_turn"]) }),
     );
     let model = ScriptedModel::new(vec![text("one")]);
 
-    fx.runner(model, vec![], &fx.capability())
-        .run_request(fx.context(), RunRequest::prompt("go"))
+    fixture
+        .runner(model, vec![], &fixture.capability())
+        .run_request(fixture.context(), RunRequest::prompt("go"))
         .await
         .unwrap();
 
-    let seen = fx.recorded("watch", "after_turn");
+    let seen = fixture.recorded("watch", "after_turn");
     assert_eq!(seen.len(), 1, "{seen:?}");
     assert_eq!(seen[0]["method"], "hook/after_turn");
     assert_eq!(seen[0]["params"]["session_id"], "turns");
@@ -247,15 +251,15 @@ async fn a_synchronous_after_turn_hook_runs_once_per_turn() {
 
 #[tokio::test]
 async fn session_start_sees_its_source_and_session_end_its_reason() {
-    let fx = Fx::new();
-    fx.plugin(
+    let fixture = Fx::new();
+    fixture.plugin(
         "watch",
         &json!({
             "session_start": entry(&["record", "start"]),
             "session_end": entry(&["record", "end"]),
         }),
     );
-    let plugins = fx.capability();
+    let plugins = fixture.capability();
     let set = CapabilitySet::from(vec![plugins.clone() as Arc<dyn Capability>]);
 
     set.reset_session(SessionSource::New).await;
@@ -265,7 +269,7 @@ async fn session_start_sees_its_source_and_session_end_its_reason() {
     // second session end.
     set.shutdown(agent::ShutdownBoundary::AgentShutdown).await;
 
-    let starts = fx.recorded("watch", "start");
+    let starts = fixture.recorded("watch", "start");
     let sources: Vec<&Value> = starts
         .iter()
         .map(|line| &line["params"]["source"])
@@ -273,9 +277,9 @@ async fn session_start_sees_its_source_and_session_end_its_reason() {
     assert_eq!(sources, ["new", "resume"]);
     assert_eq!(
         starts[1]["params"]["cwd"],
-        fx.workspace.path().to_string_lossy().as_ref()
+        fixture.workspace.path().to_string_lossy().as_ref()
     );
-    let ends = fx.recorded("watch", "end");
+    let ends = fixture.recorded("watch", "end");
     assert_eq!(ends.len(), 1, "{ends:?}");
     assert_eq!(ends[0]["params"]["reason"], "bundle rebuild");
 }
@@ -285,29 +289,30 @@ async fn session_start_sees_its_source_and_session_end_its_reason() {
 /// session before its next turn, and end it at the next shutdown.
 #[tokio::test]
 async fn a_capability_configured_after_its_shutdown_opens_again() {
-    let fx = Fx::new();
-    fx.plugin(
+    let fixture = Fx::new();
+    fixture.plugin(
         "watch",
         &json!({
             "session_start": entry(&["record", "start"]),
             "session_end": entry(&["record", "end"]),
         }),
     );
-    let plugins = fx.capability();
+    let plugins = fixture.capability();
     let set = CapabilitySet::from(vec![plugins.clone() as Arc<dyn Capability>]);
     set.reset_session(SessionSource::New).await;
     set.shutdown(agent::ShutdownBoundary::BundleRebuild).await;
 
     plugins.configure(&config::Config::default());
     let model = ScriptedModel::new(vec![text("one")]);
-    fx.runner(model, vec![], &plugins)
-        .run_request(fx.context(), RunRequest::prompt("go"))
+    fixture
+        .runner(model, vec![], &plugins)
+        .run_request(fixture.context(), RunRequest::prompt("go"))
         .await
         .unwrap();
     set.shutdown(agent::ShutdownBoundary::AgentShutdown).await;
 
-    assert_eq!(fx.recorded("watch", "start").len(), 2, "started again");
-    let ends = fx.recorded("watch", "end");
+    assert_eq!(fixture.recorded("watch", "start").len(), 2, "started again");
+    let ends = fixture.recorded("watch", "end");
     let reasons: Vec<&Value> = ends.iter().map(|line| &line["params"]["reason"]).collect();
     assert_eq!(reasons, ["bundle rebuild", "agent shutdown"]);
 }
@@ -316,14 +321,14 @@ async fn a_capability_configured_after_its_shutdown_opens_again() {
 async fn an_async_session_end_is_waited_for_up_to_its_timeout_and_then_killed() {
     // One that ends on its own is waited for: what it does lands before
     // shutdown returns, though its reply is never read.
-    let fx = Fx::new();
-    fx.plugin(
+    let fixture = Fx::new();
+    fixture.plugin(
         "tidy",
         &json!({ "session_end": entry_with(&["pause_record", "end", "400"], &json!({"async": true, "timeout_ms": 5000})) }),
     );
-    let set = CapabilitySet::from(vec![fx.capability() as Arc<dyn Capability>]);
+    let set = CapabilitySet::from(vec![fixture.capability() as Arc<dyn Capability>]);
     set.shutdown(agent::ShutdownBoundary::AgentShutdown).await;
-    let ends = fx.recorded("tidy", "end");
+    let ends = fixture.recorded("tidy", "end");
     assert_eq!(ends.len(), 1, "shutdown returned before the hook ended");
     assert_eq!(ends[0]["params"]["reason"], "agent shutdown");
 
@@ -332,12 +337,12 @@ async fn an_async_session_end_is_waited_for_up_to_its_timeout_and_then_killed() 
     // the test runs past, long enough that the hook's first act (its pid
     // file) is done by then; the limits the test stays inside are far
     // shorter than the two minutes the hook would sleep.
-    let fx = Fx::new();
-    fx.plugin(
+    let fixture = Fx::new();
+    fixture.plugin(
         "stuck",
         &json!({ "session_end": entry_with(&["sleep", "end"], &json!({"async": true, "timeout_ms": 5000})) }),
     );
-    let set = CapabilitySet::from(vec![fx.capability() as Arc<dyn Capability>]);
+    let set = CapabilitySet::from(vec![fixture.capability() as Arc<dyn Capability>]);
     let started = Instant::now();
     set.shutdown(agent::ShutdownBoundary::AgentShutdown).await;
     assert!(
@@ -345,7 +350,7 @@ async fn an_async_session_end_is_waited_for_up_to_its_timeout_and_then_killed() 
         "shutdown waited past the hook's timeout: {:?}",
         started.elapsed()
     );
-    let pid_file = fx.data("stuck", "end.pid");
+    let pid_file = fixture.data("stuck", "end.pid");
     assert!(pid_file.exists(), "the hook never ran");
     let pid = pid_of(&pid_file);
     let waited = Instant::now();

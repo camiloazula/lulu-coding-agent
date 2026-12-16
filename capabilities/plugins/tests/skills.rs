@@ -192,38 +192,38 @@ fn write_plugin(dir: &Path, name: &str, skills: &[&str]) {
 /// not, reaches the skills in the rebuild that carries it.
 #[test]
 fn a_plugin_toggle_and_its_trust_reach_the_skills_in_the_same_rebuild() {
-    let fx = Fx::new();
-    let global = fx.plugin(false, "notes", &["alpha", "beta"]);
-    let project = fx.plugin(true, "proj", &["gamma"]);
+    let fixture = Fx::new();
+    let global = fixture.plugin(false, "notes", &["alpha", "beta"]);
+    let project = fixture.plugin(true, "proj", &["gamma"]);
     let mut cfg = config();
 
     // A global plugin's skills load; a project plugin's wait for its pin.
-    let bundle = fx.build(&cfg);
-    assert_eq!(fx.skill_names(&bundle), ["alpha", "beta"]);
+    let bundle = fixture.build(&cfg);
+    assert_eq!(fixture.skill_names(&bundle), ["alpha", "beta"]);
 
     // Trusted (pinned to its content), the project plugin's skills load.
     cfg.set_plugin_trust_pin(
-        format!("{}:proj", fx.workspace.path().display()),
+        format!("{}:proj", fixture.workspace.path().display()),
         content_hash(&project).unwrap(),
     );
-    let bundle = fx.build(&cfg);
-    assert_eq!(fx.skill_names(&bundle), ["alpha", "beta", "gamma"]);
+    let bundle = fixture.build(&cfg);
+    assert_eq!(fixture.skill_names(&bundle), ["alpha", "beta", "gamma"]);
 
     // Off: the next rebuild has none of the plugin's skills, though plugins
     // configures after skills.
     cfg.set_plugin_on(&global.display().to_string(), false);
-    let bundle = fx.build(&cfg);
-    assert_eq!(fx.skill_names(&bundle), ["gamma"]);
+    let bundle = fixture.build(&cfg);
+    assert_eq!(fixture.skill_names(&bundle), ["gamma"]);
 
     // On again: they are back in that rebuild.
     cfg.set_plugin_on(&global.display().to_string(), true);
-    let bundle = fx.build(&cfg);
-    assert_eq!(fx.skill_names(&bundle), ["alpha", "beta", "gamma"]);
+    let bundle = fixture.build(&cfg);
+    assert_eq!(fixture.skill_names(&bundle), ["alpha", "beta", "gamma"]);
 
     // A change to the project plugin drops its pin: its skills go.
     std::fs::write(project.join("note.txt"), "changed").unwrap();
-    let bundle = fx.build(&cfg);
-    assert_eq!(fx.skill_names(&bundle), ["alpha", "beta"]);
+    let bundle = fixture.build(&cfg);
+    assert_eq!(fixture.skill_names(&bundle), ["alpha", "beta"]);
 
     // The plugins capability switched off as a whole: the agent loads no
     // plugin, so no plugin's skill either.
@@ -231,21 +231,21 @@ fn a_plugin_toggle_and_its_trust_reach_the_skills_in_the_same_rebuild() {
         .entry("plugins".to_string())
         .or_default()
         .enabled = false;
-    let bundle = fx.build(&cfg);
-    assert!(fx.skill_names(&bundle).is_empty());
+    let bundle = fixture.build(&cfg);
+    assert!(fixture.skill_names(&bundle).is_empty());
 }
 
 /// `/skills reload` after a plugin was added to disk reads it, and says so.
 #[test]
 fn a_reload_finds_a_plugin_added_since_the_last_build() {
-    let fx = Fx::new();
-    let bundle = fx.build(&config());
-    assert!(fx.skill_names(&bundle).is_empty());
+    let fixture = Fx::new();
+    let bundle = fixture.build(&config());
+    assert!(fixture.skill_names(&bundle).is_empty());
 
-    fx.plugin(false, "late", &["fresh"]);
+    fixture.plugin(false, "late", &["fresh"]);
     let ctx: CapabilityContext = bundle.session_context("s");
     let SlashOutcome::SysMsg(said) =
-        futures::executor::block_on(fx.skills.run_slash("skills", "reload", &ctx))
+        futures::executor::block_on(fixture.skills.run_slash("skills", "reload", &ctx))
     else {
         panic!("a reload says what changed");
     };
@@ -253,15 +253,15 @@ fn a_reload_finds_a_plugin_added_since_the_last_build() {
         said.contains("Reloaded skills: 1 added, 0 removed"),
         "{said}"
     );
-    assert_eq!(fx.skill_names(&bundle), ["fresh"]);
+    assert_eq!(fixture.skill_names(&bundle), ["fresh"]);
 }
 
 /// A plugin with one valid skill, one with a bad name and a skill nested two
 /// levels down loads exactly the valid one, and the report is on the plugin.
 #[test]
 fn only_the_valid_skill_of_a_plugin_loads() {
-    let fx = Fx::new();
-    let dir = fx.plugin(false, "mixed", &["good"]);
+    let fixture = Fx::new();
+    let dir = fixture.plugin(false, "mixed", &["good"]);
     let bad = dir.join("skills/bad");
     std::fs::create_dir_all(&bad).unwrap();
     std::fs::write(
@@ -277,9 +277,9 @@ fn only_the_valid_skill_of_a_plugin_loads() {
     )
     .unwrap();
 
-    let bundle = fx.build(&config());
-    assert_eq!(fx.skill_names(&bundle), ["good"]);
-    let found = fx.plugins.found();
+    let bundle = fixture.build(&config());
+    assert_eq!(fixture.skill_names(&bundle), ["good"]);
+    let found = fixture.plugins.found();
     let plugin = found[0].plugin().unwrap();
     assert_eq!(plugin.skills, ["good"]);
     let reported: Vec<&str> = plugin
@@ -296,7 +296,7 @@ fn only_the_valid_skill_of_a_plugin_loads() {
 /// plugin's wins over a project skill.
 #[test]
 fn a_plugins_skill_loses_to_lulus_own_and_beats_a_project_skill() {
-    let fx = Fx::new();
+    let fixture = Fx::new();
     let own = lulu_home().join("skills/clash");
     std::fs::create_dir_all(&own).unwrap();
     std::fs::write(
@@ -304,8 +304,8 @@ fn a_plugins_skill_loses_to_lulus_own_and_beats_a_project_skill() {
         "---\nname: clash\ndescription: lulu's own\n---\nb\n",
     )
     .unwrap();
-    fx.plugin(false, "notes", &["clash", "shared"]);
-    let project = fx.workspace.path().join(".lulu/skills/shared");
+    fixture.plugin(false, "notes", &["clash", "shared"]);
+    let project = fixture.workspace.path().join(".lulu/skills/shared");
     std::fs::create_dir_all(&project).unwrap();
     std::fs::write(
         project.join("SKILL.md"),
@@ -313,9 +313,9 @@ fn a_plugins_skill_loses_to_lulus_own_and_beats_a_project_skill() {
     )
     .unwrap();
 
-    let bundle = fx.build(&config());
+    let bundle = fixture.build(&config());
     let ctx = bundle.session_context("s");
-    let by_name: std::collections::HashMap<String, String> = fx
+    let by_name: std::collections::HashMap<String, String> = fixture
         .skills
         .dynamic_slash_commands(&ctx)
         .into_iter()
@@ -330,11 +330,11 @@ fn a_plugins_skill_loses_to_lulus_own_and_beats_a_project_skill() {
 /// same switch and trust, and none while the plugins capability is off.
 #[test]
 fn a_frontend_reads_the_plugin_roots_the_agent_reads() {
-    let fx = Fx::new();
+    let fixture = Fx::new();
     let home_plugin = lulu_home().join("plugins/notes");
     write_plugin(&home_plugin, "notes", &["one"]);
-    let project = fx.plugin(true, "proj", &["two"]);
-    let dirs = [fx.workspace.path().to_path_buf()];
+    let project = fixture.plugin(true, "proj", &["two"]);
+    let dirs = [fixture.workspace.path().to_path_buf()];
     let names = |cfg: &Config| -> Vec<String> {
         session_skill_roots(cfg, &dirs)
             .into_iter()
@@ -345,7 +345,7 @@ fn a_frontend_reads_the_plugin_roots_the_agent_reads() {
     assert_eq!(names(&cfg), ["notes"], "the project plugin is not trusted");
 
     cfg.set_plugin_trust_pin(
-        format!("{}:proj", fx.workspace.path().display()),
+        format!("{}:proj", fixture.workspace.path().display()),
         content_hash(&project).unwrap(),
     );
     assert_eq!(names(&cfg), ["notes", "proj"]);

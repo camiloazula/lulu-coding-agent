@@ -10,30 +10,30 @@ use super::*;
 #[tokio::test]
 async fn a_trusted_plugin_changed_between_turns_stops_running_at_the_next_turn() {
     use capability_plugins::{content_hash, PluginState, PluginsConfigExt as _};
-    let fx = Fx::new();
-    let dir = fx.plugin_in(
-        &fx.workspace.path().join(".lulu/plugins/proj"),
+    let fixture = Fx::new();
+    let dir = fixture.plugin_in(
+        &fixture.workspace.path().join(".lulu/plugins/proj"),
         "proj",
         &json!({ "before_tool": entry(&["record", "gate"]) }),
     );
     let mut cfg = config::Config::default();
     cfg.set_plugin_trust_pin(
-        format!("{}:proj", fx.workspace.path().display()),
+        format!("{}:proj", fixture.workspace.path().display()),
         content_hash(&dir).unwrap(),
     );
-    let plugins = PluginsCapability::with_storage(fx.dirs()).without_sandbox();
+    let plugins = PluginsCapability::with_storage(fixture.dirs()).without_sandbox();
     plugins.bind_resources(
         &CapabilityResources::new(None)
-            .with_workspace_dirs(vec![fx.workspace.path().to_path_buf()]),
+            .with_workspace_dirs(vec![fixture.workspace.path().to_path_buf()]),
     );
     plugins.configure(&cfg);
-    let ctx = fx.context();
+    let ctx = fixture.context();
     let ask = || async {
         plugins
             .before_tool(&ctx, "bash", false, &mut json!({"command": "true"}))
             .await
     };
-    let gates = || fx.recorded("proj", "gate").len();
+    let gates = || fixture.recorded("proj", "gate").len();
 
     // Turn one, unchanged: it runs.
     plugins.before_turn(&ctx).await.unwrap();
@@ -83,18 +83,19 @@ async fn a_trusted_plugin_changed_between_turns_stops_running_at_the_next_turn()
 
 /// The words a slow hook gave while a turn ran, in order: `Some(word)` when
 /// it showed, `None` when it was taken back.
-async fn hook_words(fx: &Fx, plugins: &[(&str, Value)]) -> Vec<Option<String>> {
+async fn hook_words(fixture: &Fx, plugins: &[(&str, Value)]) -> Vec<Option<String>> {
     for (name, hooks) in plugins {
-        fx.plugin(name, hooks);
+        fixture.plugin(name, hooks);
     }
     let model = ScriptedModel::new(vec![
         call("b1", "bash", &json!({"command": "true"})),
         text("done"),
     ]);
     let (status, mut words) = capabilities_core::HookStatus::channel();
-    let mut ctx = fx.context();
+    let mut ctx = fixture.context();
     ctx.run.hook_status = Some(status);
-    fx.runner(model, vec![], &fx.capability())
+    fixture
+        .runner(model, vec![], &fixture.capability())
         .run_request(ctx, RunRequest::prompt("run it"))
         .await
         .unwrap();
@@ -166,16 +167,16 @@ async fn a_slow_hook_gives_its_status_message_and_a_quick_one_says_nothing() {
 /// area's phase and take it back.
 #[tokio::test]
 async fn a_bundle_turn_relays_a_slow_hooks_word_and_its_end() {
-    let fx = Fx::new();
-    std::fs::write(fx.file("a.txt"), "hello").unwrap();
-    fx.plugin(
+    let fixture = Fx::new();
+    std::fs::write(fixture.file("a.txt"), "hello").unwrap();
+    fixture.plugin(
         "careful",
         &json!({ "before_tool": entry_with(
             &["slow", "700"],
             &json!({"status_message": "Checking the call", "timeout_ms": 5000}),
         ) }),
     );
-    let io = LocalIo::with_workspace(vec![fx.workspace.path().to_path_buf()])
+    let io = LocalIo::with_workspace(vec![fixture.workspace.path().to_path_buf()])
         .expect("a workspace root")
         .without_sandbox();
     let mut cfg = config::Config::default();
@@ -187,9 +188,9 @@ async fn a_bundle_turn_relays_a_slow_hooks_word_and_its_end() {
     let bundle = agent::AgentBuilder::new()
         .config(cfg)
         .own_model(Arc::new(model))
-        .storage(fx.dirs())
+        .storage(fixture.dirs())
         .capability_arc(Arc::new(io))
-        .capability_arc(fx.capability())
+        .capability_arc(fixture.capability())
         .build()
         .expect("the agent builds");
 
@@ -240,8 +241,8 @@ async fn a_bundle_turn_relays_a_slow_hooks_word_and_its_end() {
 /// it: the key is meant for the server alone.
 #[tokio::test]
 async fn a_hook_never_sees_a_variable_its_plugin_declares_as_a_secret() {
-    let fx = Fx::new();
-    let dir = fx.plugin("keyed", &json!({"session_start": entry(&["dump"])}));
+    let fixture = Fx::new();
+    let dir = fixture.plugin("keyed", &json!({"session_start": entry(&["dump"])}));
     std::fs::write(
         dir.join("mcp.json"),
         json!({
@@ -263,12 +264,12 @@ async fn a_hook_never_sees_a_variable_its_plugin_declares_as_a_secret() {
     .unwrap();
     // Safe in edition 2021; a name no other test reads.
     std::env::set_var("TURNS_DECLARED_KEY", "leak");
-    let plugins = fx.capability();
+    let plugins = fixture.capability();
     let set = CapabilitySet::from(vec![plugins.clone() as Arc<dyn Capability>]);
     set.reset_session(SessionSource::New).await;
 
     let dump: Value =
-        serde_json::from_str(&std::fs::read_to_string(fx.data("keyed", "dump.json")).unwrap())
+        serde_json::from_str(&std::fs::read_to_string(fixture.data("keyed", "dump.json")).unwrap())
             .unwrap();
     let env = dump["env"].as_object().unwrap();
     assert!(
@@ -288,22 +289,23 @@ async fn a_hook_never_sees_a_variable_its_plugin_declares_as_a_secret() {
 /// was allowed to read is nothing of lulu's and stays.
 #[tokio::test]
 async fn a_hook_never_sees_a_variable_the_user_allowed_another_plugins_server_to_read() {
-    let fx = Fx::new();
-    fx.plugin("keyed", &json!({}));
-    fx.plugin("bystander", &json!({"session_start": entry(&["dump"])}));
+    let fixture = Fx::new();
+    fixture.plugin("keyed", &json!({}));
+    fixture.plugin("bystander", &json!({"session_start": entry(&["dump"])}));
     // Safe in edition 2021; names no other test reads.
     std::env::set_var("TURNS_ALLOWED_SOURCE", "leak");
     std::env::set_var("TURNS_NOT_ALLOWED_VAR", "kept");
     let mut cfg = config::Config::default();
     cfg.set_keys_in_force(config::KeysInForce::Env { by_variable: false });
     capabilities_core::SecretEnv::allow(&mut cfg, "keyed/local", "TURNS_ALLOWED_SOURCE");
-    let plugins = fx.capability_under(&cfg);
+    let plugins = fixture.capability_under(&cfg);
     let set = CapabilitySet::from(vec![plugins.clone() as Arc<dyn Capability>]);
     set.reset_session(SessionSource::New).await;
 
-    let dump: Value =
-        serde_json::from_str(&std::fs::read_to_string(fx.data("bystander", "dump.json")).unwrap())
-            .unwrap();
+    let dump: Value = serde_json::from_str(
+        &std::fs::read_to_string(fixture.data("bystander", "dump.json")).unwrap(),
+    )
+    .unwrap();
     let env = dump["env"].as_object().unwrap();
     assert!(
         !env.contains_key("TURNS_ALLOWED_SOURCE"),

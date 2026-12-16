@@ -26,13 +26,13 @@ fn skill_findings(plugin: &Plugin) -> Vec<String> {
 /// and the nested one is not looked for.
 #[test]
 fn a_plugin_loads_its_valid_skill_and_reports_the_bad_one() {
-    let fx = Fx::new();
-    let dir = fx.plugin(Scope::Global, "notes");
+    let fixture = Fx::new();
+    let dir = fixture.plugin(Scope::Global, "notes");
     write(&dir, "skills/good/SKILL.md", &skill_text("good"));
     write(&dir, "skills/wrong/SKILL.md", &skill_text("other"));
     write(&dir, "skills/group/inner/SKILL.md", &skill_text("inner"));
     write(&dir, "skills/stray.md", "not a skill folder");
-    let found = fx.discover();
+    let found = fixture.discover();
     let plugin = loaded(&found, Scope::Global, "notes");
     assert_eq!(plugin.skills, ["good"]);
     let reported = skill_findings(plugin);
@@ -45,12 +45,12 @@ fn a_plugin_loads_its_valid_skill_and_reports_the_bad_one() {
 
 #[test]
 fn a_skill_with_bad_frontmatter_is_skipped_and_its_siblings_load() {
-    let fx = Fx::new();
-    let dir = fx.plugin(Scope::Global, "notes");
+    let fixture = Fx::new();
+    let dir = fixture.plugin(Scope::Global, "notes");
     write(&dir, "skills/a/SKILL.md", &skill_text("a"));
     write(&dir, "skills/b/SKILL.md", "no frontmatter at all");
     write(&dir, "skills/c/SKILL.md", &skill_text("c"));
-    let found = fx.discover();
+    let found = fixture.discover();
     let plugin = loaded(&found, Scope::Global, "notes");
     assert_eq!(plugin.skills, ["a", "c"]);
     assert_eq!(skill_findings(plugin).len(), 1);
@@ -59,8 +59,8 @@ fn a_skill_with_bad_frontmatter_is_skipped_and_its_siblings_load() {
 #[cfg(unix)]
 #[test]
 fn a_linked_skill_folder_or_skill_file_is_skipped_even_inside_the_plugin() {
-    let fx = Fx::new();
-    let dir = fx.plugin(Scope::Global, "notes");
+    let fixture = Fx::new();
+    let dir = fixture.plugin(Scope::Global, "notes");
     write(&dir, "skills/real/SKILL.md", &skill_text("real"));
     write(&dir, "elsewhere/inside/SKILL.md", &skill_text("inside"));
     symlink(&dir.join("elsewhere/inside"), &dir.join("skills/inside"));
@@ -69,7 +69,7 @@ fn a_linked_skill_folder_or_skill_file_is_skipped_even_inside_the_plugin() {
         &dir.join("skills/filelink/real.md"),
         &dir.join("skills/filelink/SKILL.md"),
     );
-    let found = fx.discover();
+    let found = fixture.discover();
     let plugin = loaded(&found, Scope::Global, "notes");
     assert_eq!(plugin.skills, ["real"]);
     let reported = skill_findings(plugin);
@@ -84,15 +84,15 @@ fn a_linked_skill_folder_or_skill_file_is_skipped_even_inside_the_plugin() {
 #[test]
 fn a_linked_skill_folder_does_not_count_toward_the_cap() {
     use capabilities_core::skill_md::MAX_SKILLS_PER_ROOT;
-    let fx = Fx::new();
-    let dir = fx.plugin(Scope::Global, "notes");
+    let fixture = Fx::new();
+    let dir = fixture.plugin(Scope::Global, "notes");
     for at in 0..MAX_SKILLS_PER_ROOT {
         let name = format!("s{at:02}");
         write(&dir, &format!("skills/{name}/SKILL.md"), &skill_text(&name));
     }
     // Sorted first, so before the fix it took the first place.
     symlink(&dir.join("skills/s00"), &dir.join("skills/a-link"));
-    let found = fx.discover();
+    let found = fixture.discover();
     let plugin = loaded(&found, Scope::Global, "notes");
     assert_eq!(plugin.skills.len(), MAX_SKILLS_PER_ROOT);
     let reported = skill_findings(plugin);
@@ -103,11 +103,11 @@ fn a_linked_skill_folder_does_not_count_toward_the_cap() {
 /// A `skills` that is a file invalidates the skills and nothing else.
 #[test]
 fn a_skills_file_leaves_the_plugins_hooks_and_servers_loaded() {
-    let fx = Fx::new();
-    let dir = fx.full_plugin(Scope::Global, "notes");
+    let fixture = Fx::new();
+    let dir = fixture.full_plugin(Scope::Global, "notes");
     std::fs::remove_dir_all(dir.join("skills")).unwrap();
     write(&dir, "skills", "not a folder");
-    let found = fx.discover();
+    let found = fixture.discover();
     let plugin = loaded(&found, Scope::Global, "notes");
     assert!(plugin.skills_dir.is_none() && plugin.skills.is_empty());
     assert!(plugin.mcp_file.is_some());
@@ -118,36 +118,36 @@ fn a_skills_file_leaves_the_plugins_hooks_and_servers_loaded() {
         .any(|f| f.rung == Rung::TypeInvalid && f.component == Component::Skills));
     let cfg = config::Config::default();
     assert!(
-        crate::skill_roots(&cfg, &fx.roots()).is_empty(),
+        crate::skill_roots(&cfg, &fixture.roots()).is_empty(),
         "no skills folder, no root"
     );
 }
 
 #[test]
 fn the_roots_are_the_plugins_that_are_on_and_trusted() {
-    let fx = Fx::new();
-    let on = fx.full_plugin(Scope::Global, "on");
-    let off = fx.full_plugin(Scope::Global, "off");
-    fx.full_plugin(Scope::Global, "no-skills");
-    std::fs::remove_dir_all(fx.dir(Scope::Global, "no-skills").join("skills")).unwrap();
-    let project = fx.full_plugin(Scope::Project, "proj");
+    let fixture = Fx::new();
+    let on = fixture.full_plugin(Scope::Global, "on");
+    let off = fixture.full_plugin(Scope::Global, "off");
+    fixture.full_plugin(Scope::Global, "no-skills");
+    std::fs::remove_dir_all(fixture.dir(Scope::Global, "no-skills").join("skills")).unwrap();
+    let project = fixture.full_plugin(Scope::Project, "proj");
     let mut cfg = config::Config::default();
     cfg.set_plugin_on(&off.display().to_string(), false);
 
     let names = |cfg: &config::Config| -> Vec<String> {
-        crate::skill_roots(cfg, &fx.roots())
+        crate::skill_roots(cfg, &fixture.roots())
             .into_iter()
             .map(|root| root.plugin)
             .collect()
     };
     // The project plugin asks first; the off one is out.
     assert_eq!(names(&cfg), ["on"]);
-    let roots = crate::skill_roots(&cfg, &fx.roots());
+    let roots = crate::skill_roots(&cfg, &fixture.roots());
     assert_eq!(roots[0].plugin_dir, on);
 
     // Pinned to its content, the project plugin counts, after the global ones.
     let hash = content_hash(&project).unwrap();
-    cfg.set_plugin_trust_pin(format!("{}:proj", fx.workspace.path().display()), hash);
+    cfg.set_plugin_trust_pin(format!("{}:proj", fixture.workspace.path().display()), hash);
     assert_eq!(names(&cfg), ["on", "proj"]);
 
     // A change to the folder drops the pin.
@@ -161,9 +161,9 @@ fn the_roots_are_the_plugins_that_are_on_and_trusted() {
 
 #[test]
 fn the_capability_hands_its_roots_to_skills_as_a_resource() {
-    let fx = Fx::new();
-    fx.full_plugin(Scope::Global, "notes");
-    let cap = fx.capability();
+    let fixture = Fx::new();
+    fixture.full_plugin(Scope::Global, "notes");
+    let cap = fixture.capability();
     let provider = capabilities_core::Provided::of(&cap)
         .take::<dyn capabilities_core::PluginSkillRoots>()
         .expect("the plugins capability contributes the roots");

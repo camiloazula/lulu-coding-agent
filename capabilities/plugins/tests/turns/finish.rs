@@ -4,20 +4,20 @@ use super::*;
 
 #[tokio::test]
 async fn after_finish_plugins_tidy_the_answer_in_folder_order() {
-    let fx = Fx::new();
-    fx.plugin(
+    let fixture = Fx::new();
+    fixture.plugin(
         "a-first",
         &json!({ "after_finish": entry(&["append_answer", " [A]"]) }),
     );
-    fx.plugin(
+    fixture.plugin(
         "b-second",
         &json!({ "after_finish": entry(&["append_answer", " [B]"]) }),
     );
     let model = ScriptedModel::new(vec![text("done")]);
 
-    let result = fx
-        .runner(model, vec![], &fx.capability())
-        .run_request(fx.context(), RunRequest::prompt("go"))
+    let result = fixture
+        .runner(model, vec![], &fixture.capability())
+        .run_request(fixture.context(), RunRequest::prompt("go"))
         .await
         .unwrap();
 
@@ -26,10 +26,10 @@ async fn after_finish_plugins_tidy_the_answer_in_folder_order() {
 
 #[tokio::test]
 async fn a_failed_edit_hook_changes_nothing_and_a_failed_before_turn_aborts() {
-    let fx = Fx::new();
-    std::fs::write(fx.file("notes.md"), "alpha\n").unwrap();
+    let fixture = Fx::new();
+    std::fs::write(fixture.file("notes.md"), "alpha\n").unwrap();
     let broken = entry(&["exit3"]);
-    fx.plugin(
+    fixture.plugin(
         "broken",
         &json!({
             "before_request": broken,
@@ -45,9 +45,9 @@ async fn a_failed_edit_hook_changes_nothing_and_a_failed_before_turn_aborts() {
     ]);
     let requests = model.requests.clone();
 
-    let result = fx
-        .runner(model, vec![], &fx.capability())
-        .run_request(fx.context(), RunRequest::prompt("read it"))
+    let result = fixture
+        .runner(model, vec![], &fixture.capability())
+        .run_request(fixture.context(), RunRequest::prompt("read it"))
         .await
         .unwrap();
 
@@ -55,12 +55,12 @@ async fn a_failed_edit_hook_changes_nothing_and_a_failed_before_turn_aborts() {
     assert_eq!(result.end, RunEnd::Output("done".into()));
     assert!(tool_results(&requests.lock().unwrap())[0].contains("alpha"));
 
-    let fx = Fx::new();
-    fx.plugin("broken", &json!({ "before_turn": entry(&["exit3"]) }));
+    let fixture = Fx::new();
+    fixture.plugin("broken", &json!({ "before_turn": entry(&["exit3"]) }));
     let model = ScriptedModel::new(vec![text("never")]);
-    let Err(error) = fx
-        .runner(model, vec![], &fx.capability())
-        .run_request(fx.context(), RunRequest::prompt("go"))
+    let Err(error) = fixture
+        .runner(model, vec![], &fixture.capability())
+        .run_request(fixture.context(), RunRequest::prompt("go"))
         .await
     else {
         panic!("a failed before_turn must end the turn");
@@ -76,9 +76,9 @@ async fn a_failed_edit_hook_changes_nothing_and_a_failed_before_turn_aborts() {
 #[tokio::test]
 async fn the_egress_gate_denies_and_cannot_rewrite() {
     // A deny.
-    let fx = Fx::new();
-    std::fs::write(fx.file("notes.md"), "alpha\n").unwrap();
-    fx.plugin(
+    let fixture = Fx::new();
+    std::fs::write(fixture.file("notes.md"), "alpha\n").unwrap();
+    fixture.plugin(
         "egress-deny",
         &json!({ "before_tool_egress": entry(&["deny_tool", "read"]) }),
     );
@@ -87,8 +87,9 @@ async fn the_egress_gate_denies_and_cannot_rewrite() {
         text("done"),
     ]);
     let requests = model.requests.clone();
-    fx.runner(model, vec![], &fx.capability())
-        .run_request(fx.context(), RunRequest::prompt("read it"))
+    fixture
+        .runner(model, vec![], &fixture.capability())
+        .run_request(fixture.context(), RunRequest::prompt("read it"))
         .await
         .unwrap();
     let results = tool_results(&requests.lock().unwrap());
@@ -102,8 +103,8 @@ async fn the_egress_gate_denies_and_cannot_rewrite() {
     // `updated_args` is not a field of an egress reply: it fails the hook,
     // and a failed gate denies. The call is `write`, which `rewrite_path`
     // answers with `updated_args`.
-    let fx = Fx::new();
-    fx.plugin(
+    let fixture = Fx::new();
+    fixture.plugin(
         "egress-rewrite",
         &json!({ "before_tool_egress": entry(&["rewrite_path", "docs/x.txt"]) }),
     );
@@ -112,8 +113,9 @@ async fn the_egress_gate_denies_and_cannot_rewrite() {
         text("done"),
     ]);
     let requests = model.requests.clone();
-    fx.runner(model, vec![], &fx.capability())
-        .run_request(fx.context(), RunRequest::prompt("write it"))
+    fixture
+        .runner(model, vec![], &fixture.capability())
+        .run_request(fixture.context(), RunRequest::prompt("write it"))
         .await
         .unwrap();
     let results = tool_results(&requests.lock().unwrap());
@@ -122,7 +124,7 @@ async fn the_egress_gate_denies_and_cannot_rewrite() {
         "{}",
         results[0]
     );
-    assert!(!fx.file("a.txt").exists() && !fx.file("docs/x.txt").exists());
+    assert!(!fixture.file("a.txt").exists() && !fixture.file("docs/x.txt").exists());
 }
 
 // ---------------------------------------------------------------------------
@@ -134,15 +136,16 @@ async fn the_egress_gate_denies_and_cannot_rewrite() {
 #[tokio::test]
 async fn a_plugins_reason_is_cleaned_and_cut_before_the_model_sees_it() {
     // A gate's deny.
-    let fx = Fx::new();
-    fx.plugin("noisy", &json!({ "before_tool": entry(&["deny_noisy"]) }));
+    let fixture = Fx::new();
+    fixture.plugin("noisy", &json!({ "before_tool": entry(&["deny_noisy"]) }));
     let model = ScriptedModel::new(vec![
         call("b1", "bash", &json!({"command": "true"})),
         text("ok"),
     ]);
     let requests = model.requests.clone();
-    fx.runner(model, vec![], &fx.capability())
-        .run_request(fx.context(), RunRequest::prompt("go"))
+    fixture
+        .runner(model, vec![], &fixture.capability())
+        .run_request(fixture.context(), RunRequest::prompt("go"))
         .await
         .unwrap();
     let results = tool_results(&requests.lock().unwrap());
@@ -156,14 +159,14 @@ async fn a_plugins_reason_is_cleaned_and_cut_before_the_model_sees_it() {
     assert!(seen.contains('…'), "the cut is shown: {seen}");
 
     // A before_turn abort: its reason is the error's text.
-    let fx = Fx::new();
-    fx.plugin(
+    let fixture = Fx::new();
+    fixture.plugin(
         "stopper",
         &json!({ "before_turn": entry(&["abort", "not\ntoday\u{1b}[0m"]) }),
     );
-    let Err(error) = fx
-        .runner(ScriptedModel::new(vec![]), vec![], &fx.capability())
-        .run_request(fx.context(), RunRequest::prompt("go"))
+    let Err(error) = fixture
+        .runner(ScriptedModel::new(vec![]), vec![], &fixture.capability())
+        .run_request(fixture.context(), RunRequest::prompt("go"))
         .await
     else {
         panic!("the turn must not run");
@@ -176,15 +179,16 @@ async fn a_plugins_reason_is_cleaned_and_cut_before_the_model_sees_it() {
     );
 
     // A before_finish retry: its feedback is sent to the model.
-    let fx = Fx::new();
-    fx.plugin(
+    let fixture = Fx::new();
+    fixture.plugin(
         "picky",
         &json!({ "before_finish": entry(&["retry", "say\nmore\u{7}"]) }),
     );
     let model = ScriptedModel::new(vec![text("a"), text("b"), text("c"), text("d")]);
     let requests = model.requests.clone();
-    fx.runner(model, vec![], &fx.capability())
-        .run_request(fx.context(), RunRequest::prompt("go"))
+    fixture
+        .runner(model, vec![], &fixture.capability())
+        .run_request(fixture.context(), RunRequest::prompt("go"))
         .await
         .unwrap();
     let feedback: Vec<String> = requests
@@ -210,30 +214,30 @@ async fn a_plugins_reason_is_cleaned_and_cut_before_the_model_sees_it() {
 /// again when a boundary reached it first.
 #[tokio::test]
 async fn a_capability_created_after_the_boundary_starts_the_session_at_its_first_turn() {
-    let fx = Fx::new();
-    fx.plugin(
+    let fixture = Fx::new();
+    fixture.plugin(
         "watch",
         &json!({ "session_start": entry(&["record", "start"]) }),
     );
 
     // Created by a rebuild: no boundary reached it.
-    let late = fx.capability();
-    late.before_turn(&fx.context()).await.unwrap();
-    late.before_turn(&fx.context()).await.unwrap();
-    let starts = fx.recorded("watch", "start");
+    let late = fixture.capability();
+    late.before_turn(&fixture.context()).await.unwrap();
+    late.before_turn(&fixture.context()).await.unwrap();
+    let starts = fixture.recorded("watch", "start");
     assert_eq!(starts.len(), 1, "{starts:?}");
     assert_eq!(starts[0]["params"]["source"], "new");
 
     // One a boundary reached already starts nothing more at its first turn.
-    let fx = Fx::new();
-    fx.plugin(
+    let fixture = Fx::new();
+    fixture.plugin(
         "watch",
         &json!({ "session_start": entry(&["record", "start"]) }),
     );
-    let early = fx.capability();
+    let early = fixture.capability();
     early.reset_session(SessionSource::Resume).await;
-    early.before_turn(&fx.context()).await.unwrap();
-    let starts = fx.recorded("watch", "start");
+    early.before_turn(&fixture.context()).await.unwrap();
+    let starts = fixture.recorded("watch", "start");
     assert_eq!(starts.len(), 1, "{starts:?}");
     assert_eq!(starts[0]["params"]["source"], "resume");
 }

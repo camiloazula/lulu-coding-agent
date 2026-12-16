@@ -266,8 +266,8 @@ fn good() -> Value {
 }
 
 /// What a tool of a plugin's server says: the text of its result.
-async fn tool_text(fx: &Fx, tool: &str, args: Value) -> String {
-    let reply: Value = serde_json::from_str(&fx.call(tool, args).await).unwrap();
+async fn tool_text(fixture: &Fx, tool: &str, args: Value) -> String {
+    let reply: Value = serde_json::from_str(&fixture.call(tool, args).await).unwrap();
     reply["result"]["content"][0]["text"]
         .as_str()
         .unwrap_or_else(|| panic!("no text in {reply}"))
