@@ -875,14 +875,11 @@ pub mod space {
     /// Between an icon and its word, under a heading.
     pub const XS: f32 = 4.;
     /// Between a row's parts; a tab's padding; a menu's inner inset.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    pub const S: f32 = 8.;
+    pub const SMALL: f32 = 8.;
     /// A row's side padding; a heading's room above its rows.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    pub const M: f32 = 12.;
+    pub const MEDIUM: f32 = 12.;
     /// A panel's inset: the sidebar's, the pane's, a popover's, a sheet's.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    pub const L: f32 = 16.;
+    pub const LARGE: f32 = 16.;
     /// Between sections; a page's padding.
     pub const XL: f32 = 24.;
     /// A row the pointer picks: a session, a file, a setting, a menu item. It

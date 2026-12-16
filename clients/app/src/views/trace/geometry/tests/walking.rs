@@ -239,7 +239,7 @@ fn the_safe_part_is_under_the_controls_and_clear_of_the_rail() {
     let m = m();
     let without = Safe::of(&m, false);
     let with = Safe::of(&m, true);
-    assert_eq!(without.top, space::M + m.control_h + space::S);
+    assert_eq!(without.top, space::MEDIUM + m.control_h + space::SMALL);
     assert_eq!(without.right, 0.);
     assert_eq!(with.right, m.rail_w);
     let view = Viewport {

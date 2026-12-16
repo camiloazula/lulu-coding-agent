@@ -100,12 +100,12 @@ const PLUGIN_GUARD_ID: &str = "plugin-guard";
 const TILE: f32 = 32.;
 /// What the detail under a row is indented by: the row's own padding, the
 /// tile and the gap after it, so its labels start under the plugin's name.
-const DETAIL_INDENT: f32 = space::M + TILE + space::M;
+const DETAIL_INDENT: f32 = space::MEDIUM + TILE + space::MEDIUM;
 /// The width of the detail's label column.
 const LABEL: f32 = 72.;
 /// The space between two rows of a list, opened or closed: one gap, so two
 /// opened cards stand as far apart as two closed rows.
-pub const ROW_GAP: f32 = space::S;
+pub const ROW_GAP: f32 = space::SMALL;
 
 /// Where the registry's index comes from. The app sets [`Self::Network`] when
 /// it starts; a test sets [`Self::fixed`], so nothing it draws touches the
@@ -773,13 +773,13 @@ impl SettingsSheet {
         h_flex()
             .items_center()
             .justify_between()
-            .gap(px(space::M))
+            .gap(px(space::MEDIUM))
             .pr(px(space::XL))
             .child(kit::title("Plugins", tokens))
             .child(
                 h_flex()
                     .items_center()
-                    .gap(px(space::S))
+                    .gap(px(space::SMALL))
                     .child(refresh)
                     .child(div().relative().child(split).children(menu)),
             )
@@ -953,7 +953,7 @@ impl SettingsSheet {
                 tokens,
             ),
             self.where_choices(tokens, cx),
-            h_flex().gap(px(space::S)).child(install).child(cancel),
+            h_flex().gap(px(space::SMALL)).child(install).child(cancel),
             report,
             tokens,
         )
@@ -999,7 +999,7 @@ impl SettingsSheet {
                 tokens,
             ),
             self.where_choices(tokens, cx),
-            h_flex().gap(px(space::S)).child(create).child(cancel),
+            h_flex().gap(px(space::SMALL)).child(create).child(cancel),
             None,
             tokens,
         )
@@ -1082,9 +1082,9 @@ impl SettingsSheet {
             .id((OFFER_ID, at))
             .test_support()
             .items_center()
-            .gap(px(space::M))
-            .px(px(space::M))
-            .py(px(space::S))
+            .gap(px(space::MEDIUM))
+            .px(px(space::MEDIUM))
+            .py(px(space::SMALL))
             .rounded(px(10.))
             .hover(move |row| row.bg(raised))
             .aria_label(row.name.clone())
@@ -1141,7 +1141,7 @@ impl SettingsSheet {
         let control = h_flex()
             .flex_none()
             .items_center()
-            .gap(px(space::M))
+            .gap(px(space::MEDIUM))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .children(uninstall)
             .children(switch)
@@ -1176,9 +1176,9 @@ impl SettingsSheet {
         )
         .test_support()
         .items_center()
-        .gap(px(space::M))
-        .px(px(space::M))
-        .py(px(space::S))
+        .gap(px(space::MEDIUM))
+        .px(px(space::MEDIUM))
+        .py(px(space::SMALL))
         .rounded(px(10.))
         .cursor_pointer()
         .hover(move |row| row.bg(raised))
@@ -1233,7 +1233,7 @@ impl SettingsSheet {
         let mut grid = v_flex()
             .id(("plugin-detail", at))
             .test_support()
-            .gap(px(space::M));
+            .gap(px(space::MEDIUM));
 
         // A plugin with no switch: why, in full. Its row says it on one line,
         // which a long reason does not fit.
@@ -1332,7 +1332,7 @@ impl SettingsSheet {
             });
             let name = h_flex()
                 .items_center()
-                .gap(px(space::S))
+                .gap(px(space::SMALL))
                 .child(
                     div()
                         .slot(TextRole::Meta, tokens)
@@ -1344,7 +1344,7 @@ impl SettingsSheet {
                 .id(("plugin-server", n))
                 .test_support()
                 .aria_label(server.starts.clone())
-                .px(px(space::S))
+                .px(px(space::SMALL))
                 .py(px(6.))
                 .rounded(px(6.))
                 .bg(tokens.sunk)
@@ -1434,7 +1434,7 @@ impl SettingsSheet {
             .map(|removal| {
                 let keep = removal.dir.clone();
                 h_flex()
-                    .gap(px(space::S))
+                    .gap(px(space::SMALL))
                     .flex_wrap()
                     .items_center()
                     .justify_end()
@@ -1470,11 +1470,11 @@ impl SettingsSheet {
                     ))
             });
         v_flex()
-            .gap(px(space::M))
+            .gap(px(space::MEDIUM))
             .pl(px(DETAIL_INDENT))
-            .pr(px(space::M))
-            .pt(px(space::S))
-            .pb(px(space::M))
+            .pr(px(space::MEDIUM))
+            .pt(px(space::SMALL))
+            .pb(px(space::MEDIUM))
             .child(grid)
             .children(asking)
             .into_any_element()
@@ -1488,7 +1488,7 @@ fn section_title(heading: &str, aside: Option<String>, tokens: &Tokens) -> AnyEl
     h_flex()
         .items_baseline()
         .justify_between()
-        .gap(px(space::M))
+        .gap(px(space::MEDIUM))
         .child(div().flex_none().child(kit::heading(heading, tokens)))
         .children(aside.map(|aside| {
             div()
@@ -1524,7 +1524,7 @@ fn control_lead(size: TextSize) -> f32 {
 fn line(label: &str, lead: f32, value: AnyElement, tokens: &Tokens) -> AnyElement {
     h_flex()
         .items_start()
-        .gap(px(space::M))
+        .gap(px(space::MEDIUM))
         .child(
             div()
                 .w(px(LABEL))
@@ -1546,7 +1546,7 @@ fn beside(words: AnyElement, buttons: Vec<AnyElement>, tokens: &Tokens) -> AnyEl
         .items_center()
         .justify_between()
         .flex_wrap()
-        .gap(px(space::S))
+        .gap(px(space::SMALL))
         .child(
             h_flex()
                 .min_w_0()
@@ -1558,7 +1558,7 @@ fn beside(words: AnyElement, buttons: Vec<AnyElement>, tokens: &Tokens) -> AnyEl
             h_flex()
                 .flex_none()
                 .items_center()
-                .gap(px(space::S))
+                .gap(px(space::SMALL))
                 .children(buttons),
         )
         .into_any_element()
@@ -1645,7 +1645,7 @@ fn titles(
         .child(
             h_flex()
                 .items_center()
-                .gap(px(space::S))
+                .gap(px(space::SMALL))
                 .child(
                     div()
                         .text_color(colour)
@@ -1743,8 +1743,8 @@ fn panel(
     v_flex()
         .id(id)
         .test_support()
-        .gap(px(space::M))
-        .p(px(space::L))
+        .gap(px(space::MEDIUM))
+        .p(px(space::LARGE))
         .rounded(px(10.))
         .border_1()
         .border_color(tokens.line)

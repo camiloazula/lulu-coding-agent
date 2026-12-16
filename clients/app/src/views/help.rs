@@ -166,8 +166,8 @@ fn row(
         .test_support()
         .items_start()
         .gap(px(10.))
-        .px(px(space::M))
-        .py(px(space::S))
+        .px(px(space::MEDIUM))
+        .py(px(space::SMALL))
         .rounded(px(4.))
         .hover(|row| row.bg(tokens.raised))
         .child(
@@ -250,8 +250,8 @@ fn tool_rows(
                 .test_support()
                 .items_start()
                 .gap(px(10.))
-                .px(px(space::M))
-                .py(px(space::S))
+                .px(px(space::MEDIUM))
+                .py(px(space::SMALL))
                 .rounded(px(4.))
                 .hover(|row| row.bg(tokens.raised))
                 .child(

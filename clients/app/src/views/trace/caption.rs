@@ -34,8 +34,8 @@ const TITLE_LINES: usize = 2;
 /// `surface` in a `hint` border, 8 px round, its shadow under it, 12 px of
 /// room inside and 8 px between its rows.
 pub(in crate::views) fn card_look<E: Styled>(card: E, tokens: &Tokens) -> E {
-    card.p(px(space::M))
-        .gap(px(space::S))
+    card.p(px(space::MEDIUM))
+        .gap(px(space::SMALL))
         .bg(tokens.surface)
         .border_1()
         .border_color(tokens.hint)
@@ -53,13 +53,13 @@ pub(in crate::views) fn card_look<E: Styled>(card: E, tokens: &Tokens) -> E {
 /// measured: its head, its title wrapped and its facts.
 fn estimate(caption: &Caption, metrics: &TraceMetrics, tokens: &Tokens) -> f32 {
     let size = tokens.size;
-    let across = (metrics.caption_w - 2. * space::M).max(1.);
+    let across = (metrics.caption_w - 2. * space::MEDIUM).max(1.);
     let letters = (across / (0.55 * TextRole::Ui.size_at(size))).max(1.);
     let title = caption.title.chars().count().max(1) as f32;
     let lines = (title / letters).ceil().min(TITLE_LINES as f32);
-    2. * space::M
+    2. * space::MEDIUM
         + space::compact(size)
-        + 2. * space::S
+        + 2. * space::SMALL
         + lines * TextRole::Ui.line_at(size)
         + caption.facts.len() as f32 * (TextRole::Meta.line_at(size) + space::XS)
 }
@@ -207,12 +207,12 @@ pub(super) fn find_field(
     Some(
         h_flex()
             .absolute()
-            .top(px(space::M))
-            .left(px(space::M))
+            .top(px(space::MEDIUM))
+            .left(px(space::MEDIUM))
             // As wide as a caption, less when the plane is too narrow for it
             // and the controls in one row (it gives up width first), never
             // under its least.
-            .right(px(space::M + metrics.controls_w + space::S))
+            .right(px(space::MEDIUM + metrics.controls_w + space::SMALL))
             .max_w(px(metrics.caption_w))
             .min_w(px(metrics.find_least_w))
             // The cards under it neither hover nor take a press.

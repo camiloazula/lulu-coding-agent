@@ -207,8 +207,8 @@ impl TabStripFit {
     /// The tab's padding at each side.
     fn pad(self) -> f32 {
         match self {
-            Self::Whole | Self::NoCounts => space::M,
-            Self::Tight | Self::Shrunk => space::S,
+            Self::Whole | Self::NoCounts => space::MEDIUM,
+            Self::Tight | Self::Shrunk => space::SMALL,
         }
     }
 
@@ -280,7 +280,7 @@ pub(super) fn tabs(
         })
         .collect();
     // The room the tabs have is the pane less its padding at each side.
-    let form = TabStripFit::of(&measured, room - 2. * space::L);
+    let form = TabStripFit::of(&measured, room - 2. * space::LARGE);
     let tab = |(id, label, count, which): (&'static str, &'static str, Option<usize>, Tab)| {
         let active = current == which;
         h_flex()
@@ -294,7 +294,7 @@ pub(super) fn tabs(
             .min_w_0()
             .gap(px(TabStripFit::COUNT_GAP))
             .px(px(form.pad()))
-            .py(px(space::S))
+            .py(px(space::SMALL))
             .mb(px(-1.))
             .cursor_pointer()
             .border_b_2()
@@ -325,8 +325,8 @@ pub(super) fn tabs(
         .flex_none()
         .items_end()
         .gap(px(form.gap()))
-        .px(px(space::L))
-        .pt(px(space::S))
+        .px(px(space::LARGE))
+        .pt(px(space::SMALL))
         .border_b_1()
         .border_color(tokens.line)
         .children(all.map(tab))
@@ -387,7 +387,7 @@ mod tests {
     #[test]
     fn the_narrow_pane_at_the_largest_text_keeps_its_four_labels_whole() {
         // 320 px less the rule and the padding at each side.
-        let room = 320. - 1. - 2. * space::L;
+        let room = 320. - 1. - 2. * space::LARGE;
         assert_eq!(TabStripFit::of(&narrow_tabs(), room), TabStripFit::Tight);
     }
 }

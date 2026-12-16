@@ -164,10 +164,10 @@ impl TraceMetrics {
         let line = TextRole::Ui.line_at(size);
         let meta = TextRole::Meta.line_at(size);
         let tile = space::compact(size);
-        let (pad_x, pad_y, line_gap) = (space::M, space::S, space::XS);
+        let (pad_x, pad_y, line_gap) = (space::MEDIUM, space::SMALL, space::XS);
         let node_w = Self::letters(17., size);
         let (lane_h, lane_gap) = (meta, space::XS);
-        let frame_top = space::S + meta + space::M;
+        let frame_top = space::SMALL + meta + space::MEDIUM;
         Self {
             zoom: Zoom::Near,
             // Seventeen of the chrome's letters, 222 px at the default size.
@@ -178,24 +178,24 @@ impl TraceMetrics {
             tile,
             line_gap,
             row_gap: 2. * space::XL,
-            col_gap: space::L,
+            col_gap: space::LARGE,
             frame_pad: space::XL,
             // The title inside the frame at its top left, then room.
             frame_top,
-            frame_gap: space::XL + space::S,
+            frame_gap: space::XL + space::SMALL,
             notice_w: 4. * node_w,
-            notice_h: line + space::S,
+            notice_h: line + space::SMALL,
             chip_h: tile,
             wait_w: node_w,
             aside_w: Self::letters(9., size),
             port: 6.,
             dot_pitch: space::XL,
             far_w: Self::letters(26., size),
-            far_h: space::S + meta + space::S + 4. * lane_h + 3. * lane_gap + space::M,
+            far_h: space::SMALL + meta + space::SMALL + 4. * lane_h + 3. * lane_gap + space::MEDIUM,
             lane_h,
             lane_gap,
             lane_label_w: (4. * TextRole::Ui.size_at(size)).round(),
-            track_h: space::S,
+            track_h: space::SMALL,
             rail_w: crate::views::rail::RailMetrics::at(size).room(),
             control_h: space::control(size),
             caption_w: Self::caption_w_at(size),
@@ -219,9 +219,9 @@ impl TraceMetrics {
             tile,
             line_gap: 0.,
             row_gap: space::XL,
-            col_gap: space::M,
-            frame_pad: space::L,
-            frame_top: space::S + TextRole::Meta.line_at(size) + space::S,
+            col_gap: space::MEDIUM,
+            frame_pad: space::LARGE,
+            frame_top: space::SMALL + TextRole::Meta.line_at(size) + space::SMALL,
             chip_h: tile,
             wait_w: tile,
             aside_w: tile,
@@ -233,7 +233,7 @@ impl TraceMetrics {
     fn far(size: TextSize) -> Self {
         Self {
             zoom: Zoom::Far,
-            frame_gap: space::L,
+            frame_gap: space::LARGE,
             ..Self::mid(size)
         }
     }
@@ -242,7 +242,7 @@ impl TraceMetrics {
     /// its sides and the lane's label.
     #[must_use]
     pub fn track_w(&self) -> f32 {
-        (self.far_w - 2. * space::M - self.lane_label_w - space::S).max(0.)
+        (self.far_w - 2. * space::MEDIUM - self.lane_label_w - space::SMALL).max(0.)
     }
 }
 
@@ -665,7 +665,7 @@ impl Plane {
             };
             self.notices.push(rect);
             grow(rect, &mut self.bounds);
-            y += metrics.notice_h + space::S;
+            y += metrics.notice_h + space::SMALL;
         }
         let frame = layout.frame.down(y);
         grow(frame, &mut self.bounds);
@@ -851,7 +851,7 @@ pub fn lay_out_turn(turn_at: usize, turn: &TraceTurn, metrics: &TraceMetrics) ->
             continue;
         };
         let row = node.cell.row.min(rows - 1);
-        let x = reach[row] + metrics.col_gap + out as f32 * (metrics.aside_w + space::S);
+        let x = reach[row] + metrics.col_gap + out as f32 * (metrics.aside_w + space::SMALL);
         let y = (row_y(row) + (metrics.node_h - metrics.chip_h) / 2.).round();
         let rect = Rect {
             x: x.round(),
@@ -1053,7 +1053,7 @@ pub fn clamp(pan: Pan, bounds: Rect, view: Viewport) -> Pan {
 /// and the zoom control at the right) and a gap under it, so the frame's
 /// border and title are never under any of them.
 fn top_room(metrics: &TraceMetrics) -> f32 {
-    space::M + metrics.control_h + space::S
+    space::MEDIUM + metrics.control_h + space::SMALL
 }
 
 /// The part of a view that content is placed in, clear of what is drawn over
@@ -1537,7 +1537,7 @@ pub fn nearest_card(plane: &Plane, at: Pt) -> Option<NodeId> {
 }
 
 /// The room a caption keeps from the plane's edges, and from its node.
-pub const CAPTION_GAP: f32 = space::M;
+pub const CAPTION_GAP: f32 = space::MEDIUM;
 
 /// Where a caption `width` by `height` sits for a node drawn at `node` (in the
 /// view's own pixels, its top left at 0, 0) in a view of `view` whose `safe`

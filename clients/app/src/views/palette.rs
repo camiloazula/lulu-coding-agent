@@ -35,7 +35,7 @@ const LIST_HEIGHT: f32 = 430.;
 pub const WIDTH: f32 = 640.;
 /// The filter row's and the keys row's heights.
 fn filter_height(size: TextSize) -> f32 {
-    TextRole::Filter.line_at(size) + 2. * space::S
+    TextRole::Filter.line_at(size) + 2. * space::SMALL
 }
 const KEYS_ROW: f32 = 40.;
 /// The panel's height with its list at `LIST_HEIGHT`, its rows and its
