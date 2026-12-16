@@ -59,7 +59,9 @@ fn a_start_runs_the_session_in_its_own_folder_and_says_so_when_that_is_elsewhere
 fn a_start_in_a_folder_that_is_gone_is_refused_and_names_it() {
     let (_saved, gone) = folders();
     let here = tempfile::tempdir().unwrap();
-    let refused = start("s1", &gone.to_string_lossy(), here.path()).unwrap_err();
+    let refused = start("s1", &gone.to_string_lossy(), here.path())
+        .unwrap_err()
+        .to_string();
     assert_eq!(
         refused,
         format!(
@@ -80,7 +82,7 @@ fn a_session_with_no_saved_folder_runs_here_and_says_so() {
     let start = start("s1", "", here.path()).unwrap();
     assert_eq!(start.folder, here.path());
     assert_eq!(start.notice.as_deref(), Some(words.as_str()));
-    assert_eq!(load_here("s1", "", here.path()), Ok(Some(words)));
+    assert_eq!(load_here("s1", "", here.path()).unwrap(), Some(words));
 }
 
 #[test]
@@ -89,20 +91,25 @@ fn an_agent_loads_a_session_saved_in_its_folder_and_refuses_one_saved_elsewhere(
     let here = tempfile::tempdir().unwrap();
     let cwd = saved.path().to_string_lossy();
 
-    assert_eq!(load_here("s1", &cwd, saved.path()), Ok(None));
+    assert_eq!(load_here("s1", &cwd, saved.path()).unwrap(), None);
     // The same folder by another name (a trailing `.`) is the same folder.
-    assert_eq!(load_here("s1", &cwd, &saved.path().join(".")), Ok(None));
     assert_eq!(
-        load_here("s1", &cwd, here.path()),
-        Err(format!(
+        load_here("s1", &cwd, &saved.path().join(".")).unwrap(),
+        None
+    );
+    assert_eq!(
+        load_here("s1", &cwd, here.path()).unwrap_err().to_string(),
+        format!(
             "Session s1 was saved in {cwd} and runs there, not in {}. Open it with lulu \
              --session s1.",
             here.path().display()
-        ))
+        )
     );
     assert_eq!(
-        load_here("s1", &gone.to_string_lossy(), here.path()),
-        Err(super::gone("s1", &gone))
+        load_here("s1", &gone.to_string_lossy(), here.path())
+            .unwrap_err()
+            .to_string(),
+        super::gone("s1", gone.clone()).to_string()
     );
 }
 
@@ -117,7 +124,7 @@ fn a_session_saved_in_a_worktree_runs_in_the_worktree_not_its_workspace() {
     assert_eq!(start.folder, tree);
     assert!(start.notice.is_some(), "it moved from the workspace");
     assert!(load_here("s1", &cwd, workspace.path()).is_err());
-    assert_eq!(load_here("s1", &cwd, &tree), Ok(None));
+    assert_eq!(load_here("s1", &cwd, &tree).unwrap(), None);
 
     // A worktree removed since is gone, like any folder.
     std::fs::remove_dir_all(&tree).unwrap();

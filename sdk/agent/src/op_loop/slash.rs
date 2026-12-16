@@ -128,7 +128,10 @@ impl Agent {
                 // workspace state (spills, task journal), or the next turn
                 // would reload and recall the pre-clear conversation. Then
                 // that session's boundary; other sessions keep their state.
-                self.bundle.clear_session(session_id).await?;
+                self.bundle
+                    .clear_session(session_id)
+                    .await
+                    .map_err(|error| error.to_string())?;
                 self.bundle
                     .reset_session_of(session_id, SessionSource::New)
                     .await;

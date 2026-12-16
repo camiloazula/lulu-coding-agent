@@ -72,7 +72,7 @@ fn enter_saved_folder(
 ) -> Result<Option<String>, String> {
     let here = std::env::current_dir().unwrap_or_default();
     let cwd = meta.map_or("", |meta| meta.cwd.as_str());
-    let start = agent::session_folder::start(id, cwd, &here)?;
+    let start = agent::session_folder::start(id, cwd, &here).map_err(|error| error.to_string())?;
     if start.folder != here {
         std::env::set_current_dir(&start.folder)
             .map_err(|error| format!("cannot enter {}: {error}", start.folder.display()))?;

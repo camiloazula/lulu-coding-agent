@@ -24,9 +24,12 @@ use capabilities_core::{MemoryError, SessionMemory, SessionMeta};
 
 use crate::present;
 
+mod session_errors;
 pub mod session_folder;
 pub mod title;
 pub mod worktree;
+
+pub use session_errors::{SessionOpError, TitleError};
 
 /// What deleting or archiving a session came to, with the words to say.
 #[derive(Debug, Clone, PartialEq, Eq)]

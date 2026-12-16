@@ -520,7 +520,8 @@ impl Agent {
         let result = self
             .bundle
             .reserve_session_id(std::path::Path::new(cwd))
-            .await;
+            .await
+            .map_err(|error| error.to_string());
         let _ = reply.send(result);
     }
 
@@ -550,7 +551,7 @@ impl Agent {
                 let _ = reply.send(Ok(restored));
             }
             Err(error) => {
-                let _ = reply.send(Err(error));
+                let _ = reply.send(Err(error.to_string()));
             }
         }
     }

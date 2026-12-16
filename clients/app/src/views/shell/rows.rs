@@ -914,7 +914,7 @@ impl Shell {
             let said = named.await;
             let _ = this.update(cx, |shell, cx| {
                 match said {
-                    Ok(Err(why)) => shell.say(&why, cx),
+                    Ok(Err(why)) => shell.say(&why.to_string(), cx),
                     // Taken back: said, since no row shows a change at once.
                     Ok(Ok(said)) if said == agent::present::TITLE_CLEARED => shell.say(&said, cx),
                     _ => {}
