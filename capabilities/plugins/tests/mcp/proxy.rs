@@ -6,8 +6,8 @@ use super::*;
 
 /// A plugin `name` bundling the test "browser" server, which asks for the
 /// egress proxy with `stanza` (or does not, with `None`).
-fn browser_plugin(fx: &Fx, name: &str, args: &Value, stanza: Option<Value>) -> PathBuf {
-    let dir = fx.plugin_bundling(
+fn browser_plugin(fixture: &Fx, name: &str, args: &Value, stanza: Option<Value>) -> PathBuf {
+    let dir = fixture.plugin_bundling(
         false,
         name,
         &json!({"browser": {"type": "stdio", "command": "./bin/server", "args": args}}),
@@ -25,8 +25,9 @@ fn browser_plugin(fx: &Fx, name: &str, args: &Value, stanza: Option<Value>) -> P
 }
 
 /// The `/status` row the proxy shows while it runs.
-fn proxy_row(fx: &Fx) -> Option<String> {
-    fx.plugins
+fn proxy_row(fixture: &Fx) -> Option<String> {
+    fixture
+        .plugins
         .status_rows(&CapabilityContext::detached())
         .into_iter()
         .find(|row| row.field == "plugins")
@@ -66,31 +67,31 @@ async fn proxy_answers(address: &str) -> bool {
 /// runs; and `shutdown` closes the port.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_server_that_asks_is_spawned_with_the_live_proxy_and_two_plugins_share_it() {
-    let fx = Fx::new();
+    let fixture = Fx::new();
     let one = browser_plugin(
-        &fx,
+        &fixture,
         "one",
         &json!(["--headless"]),
         Some(json!({"server": "browser"})),
     );
     browser_plugin(
-        &fx,
+        &fixture,
         "two",
         &json!([]),
         Some(json!({"server": "browser", "arg": "--proxy={proxy}"})),
     );
     // A plugin that does not ask is spawned as it always was.
-    browser_plugin(&fx, "plain", &json!(["--plain"]), None);
+    browser_plugin(&fixture, "plain", &json!(["--plain"]), None);
     assert!(
-        proxy_row(&fx).is_none(),
+        proxy_row(&fixture).is_none(),
         "no proxy runs before a server asks"
     );
-    let _bundle = fx.build(&config());
-    fx.settled();
+    let _bundle = fixture.build(&config());
+    fixture.settled();
 
     let argv_of = |plugin: &'static str| {
-        let fx = &fx;
-        async move { tool_text(fx, &format!("mcp__{plugin}__browser__argv"), json!({})).await }
+        let fixture = &fixture;
+        async move { tool_text(fixture, &format!("mcp__{plugin}__browser__argv"), json!({})).await }
     };
     let (one_says, two_says, plain_says) = (
         argv_of("one").await,
@@ -120,7 +121,7 @@ async fn a_server_that_asks_is_spawned_with_the_live_proxy_and_two_plugins_share
         "a plugin that did not ask is untouched"
     );
     assert_eq!(
-        proxy_row(&fx).as_deref(),
+        proxy_row(&fixture).as_deref(),
         Some(format!("egress proxy {address}").as_str())
     );
 
@@ -131,7 +132,7 @@ async fn a_server_that_asks_is_spawned_with_the_live_proxy_and_two_plugins_share
         !on_disk.contains(&address) && !on_disk.contains("proxy"),
         "{on_disk}"
     );
-    let servers = capabilities_core::PluginMcpServers::mcp_servers(&*fx.plugins, &config());
+    let servers = capabilities_core::PluginMcpServers::mcp_servers(&*fixture.plugins, &config());
     let one_server = servers.iter().find(|s| s.plugin == "one").unwrap();
     let capabilities_core::PluginMcpTransport::Stdio { args, egress, .. } = &one_server.transport
     else {
@@ -146,20 +147,22 @@ async fn a_server_that_asks_is_spawned_with_the_live_proxy_and_two_plugins_share
         "the probe must see the running proxy"
     );
     assert_eq!(
-        proxy_row(&fx).as_deref(),
+        proxy_row(&fixture).as_deref(),
         Some(format!("egress proxy {address}").as_str()),
         "the probe leaves the proxy as it was"
     );
 
-    fx.plugins
+    fixture
+        .plugins
         .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
         .await;
     assert!(
         !proxy_answers(&address).await,
         "shutdown closes the proxy: nothing serves on its port"
     );
-    assert!(proxy_row(&fx).is_none());
-    fx.mcp
+    assert!(proxy_row(&fixture).is_none());
+    fixture
+        .mcp
         .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
         .await;
 }
@@ -168,24 +171,26 @@ async fn a_server_that_asks_is_spawned_with_the_live_proxy_and_two_plugins_share
 /// arguments are untouched.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_env_form_sets_the_variable_and_nothing_else() {
-    let fx = Fx::new();
+    let fixture = Fx::new();
     browser_plugin(
-        &fx,
+        &fixture,
         "viaenv",
         &json!(["--headless"]),
         Some(json!({"server": "browser", "env": "HTTPS_PROXY"})),
     );
-    let _bundle = fx.build(&config());
-    fx.settled();
-    let said = tool_text(&fx, "mcp__viaenv__browser__argv", json!({})).await;
+    let _bundle = fixture.build(&config());
+    fixture.settled();
+    let said = tool_text(&fixture, "mcp__viaenv__browser__argv", json!({})).await;
     assert!(
         said.starts_with("argv=[\"--headless\"] HTTPS_PROXY=http://127.0.0.1:"),
         "{said}"
     );
-    fx.plugins
+    fixture
+        .plugins
         .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
         .await;
-    fx.mcp
+    fixture
+        .mcp
         .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
         .await;
 }
@@ -194,31 +199,39 @@ async fn the_env_form_sets_the_variable_and_nothing_else() {
 /// `shutdown` the proxy will not start, and the server's row says why.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_server_is_not_spawned_unguarded_when_the_proxy_cannot_run() {
-    let fx = Fx::new();
-    browser_plugin(&fx, "late", &json!([]), Some(json!({"server": "browser"})));
+    let fixture = Fx::new();
+    browser_plugin(
+        &fixture,
+        "late",
+        &json!([]),
+        Some(json!({"server": "browser"})),
+    );
     // The plugins capability is closed before the server first spawns, and
     // MCP is handed its servers with no assembly in between (an assembly
     // binds the plugins capability, which opens it again).
-    fx.plugins
+    fixture
+        .plugins
         .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
         .await;
-    fx.mcp.bind_resources(
+    fixture.mcp.bind_resources(
         &capabilities_core::CapabilityResources::new(None)
-            .with_workspace_dirs(vec![fx.workspace.path().to_path_buf()])
+            .with_workspace_dirs(vec![fixture.workspace.path().to_path_buf()])
             .with_plugin_mcp_servers(
-                Provided::of(fx.plugins.as_ref()).take::<dyn capabilities_core::PluginMcpServers>(),
+                Provided::of(fixture.plugins.as_ref())
+                    .take::<dyn capabilities_core::PluginMcpServers>(),
             ),
     );
-    fx.mcp.configure(&config());
-    fx.settled();
-    let statuses = fx.mcp.server_statuses();
+    fixture.mcp.configure(&config());
+    fixture.settled();
+    let statuses = fixture.mcp.server_statuses();
     assert_eq!(statuses.len(), 1, "{statuses:?}");
     assert_ne!(statuses[0].status, "ok", "{statuses:?}");
     assert!(
         format!("{statuses:?}").contains("egress proxy cannot run"),
         "{statuses:?}"
     );
-    fx.mcp
+    fixture
+        .mcp
         .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
         .await;
 }
@@ -260,19 +273,19 @@ async fn origin_redirecting_to(target: &str) -> String {
 /// proxy's reason is the tool result the model reads.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_redirect_to_a_blocked_host_is_refused_and_the_reason_reaches_the_tool_result() {
-    let fx = Fx::new();
+    let fixture = Fx::new();
     browser_plugin(
-        &fx,
+        &fixture,
         "chrome",
         &json!([]),
         Some(json!({"server": "browser"})),
     );
-    let _bundle = fx.build(&config());
-    fx.settled();
+    let _bundle = fixture.build(&config());
+    fixture.settled();
     let origin = origin_redirecting_to("http://169.254.169.254/latest/meta-data/").await;
 
     let page = tool_text(
-        &fx,
+        &fixture,
         "mcp__chrome__browser__fetch",
         json!({"url": format!("http://{origin}/")}),
     )
@@ -280,7 +293,7 @@ async fn a_redirect_to_a_blocked_host_is_refused_and_the_reason_reaches_the_tool
     assert_eq!(page, "200: hello local");
 
     let hop = tool_text(
-        &fx,
+        &fixture,
         "mcp__chrome__browser__fetch",
         json!({"url": format!("http://{origin}/hop")}),
     )
@@ -295,10 +308,12 @@ async fn a_redirect_to_a_blocked_host_is_refused_and_the_reason_reaches_the_tool
         "no path is echoed: {hop}"
     );
 
-    fx.plugins
+    fixture
+        .plugins
         .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
         .await;
-    fx.mcp
+    fixture
+        .mcp
         .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
         .await;
 }
@@ -308,26 +323,31 @@ async fn a_redirect_to_a_blocked_host_is_refused_and_the_reason_reaches_the_tool
 /// makes the whole declaration invalid, as any hooks declaration is.
 #[test]
 fn a_stanza_that_guards_nothing_or_cannot_be_read_is_reported_on_the_row() {
-    let fx = Fx::new();
-    browser_plugin(&fx, "ghost", &json!([]), Some(json!({"server": "missing"})));
+    let fixture = Fx::new();
     browser_plugin(
-        &fx,
+        &fixture,
+        "ghost",
+        &json!([]),
+        Some(json!({"server": "missing"})),
+    );
+    browser_plugin(
+        &fixture,
         "both",
         &json!([]),
         Some(json!({"server": "browser", "arg": "--p={proxy}", "env": "HTTPS_PROXY"})),
     );
     browser_plugin(
-        &fx,
+        &fixture,
         "noaddr",
         &json!([]),
         Some(json!({"server": "browser", "arg": "--p"})),
     );
-    fx.plugins.bind_resources(
+    fixture.plugins.bind_resources(
         &capabilities_core::CapabilityResources::new(None)
-            .with_workspace_dirs(vec![fx.workspace.path().to_path_buf()]),
+            .with_workspace_dirs(vec![fixture.workspace.path().to_path_buf()]),
     );
-    fx.plugins.configure(&config());
-    let found = fx.plugins.found();
+    fixture.plugins.configure(&config());
+    let found = fixture.plugins.found();
     let plugin = |name: &str| {
         found
             .iter()

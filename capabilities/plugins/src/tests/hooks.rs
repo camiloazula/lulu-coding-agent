@@ -8,8 +8,8 @@ use super::*;
 
 #[test]
 fn hooks_declared_inline_load_as_hooks_declared_in_the_file() {
-    let fx = Fx::new();
-    let dir = fx.dir(Scope::Global, "inline");
+    let fixture = Fx::new();
+    let dir = fixture.dir(Scope::Global, "inline");
     write(
         &dir,
         "plugin.json",
@@ -23,7 +23,7 @@ fn hooks_declared_inline_load_as_hooks_declared_in_the_file() {
         }}}}})
         .to_string(),
     );
-    let found = fx.discover();
+    let found = fixture.discover();
     let plugin = loaded(&found, Scope::Global, "inline");
     // The one finding: the `mode: server` hook is listed as not supported.
     assert_eq!(plugin.findings.len(), 1, "{:?}", plugin.findings);
@@ -68,8 +68,8 @@ fn a_command_that_climbs_out_of_the_folder_loads_and_is_marked() {
 
 #[test]
 fn a_timeout_above_thirty_seconds_loads_as_thirty_and_the_row_says_so() {
-    let fx = Fx::new();
-    let dir = fx.dir(Scope::Global, "slow");
+    let fixture = Fx::new();
+    let dir = fixture.dir(Scope::Global, "slow");
     write(&dir, "plugin.json", &manifest_text("slow"));
     write(
         &dir,
@@ -81,7 +81,7 @@ fn a_timeout_above_thirty_seconds_loads_as_thirty_and_the_row_says_so() {
         }})
         .to_string(),
     );
-    let found = fx.discover();
+    let found = fixture.discover();
     let plugin = loaded(&found, Scope::Global, "slow");
     let gate = &plugin.hooks.entries[&HookPoint::BeforeTool];
     assert_eq!(gate.timeout, MAX_TIMEOUT);

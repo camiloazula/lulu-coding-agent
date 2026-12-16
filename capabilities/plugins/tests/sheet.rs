@@ -138,8 +138,8 @@ fn skill(dir: &Path, name: &str) {
 
 /// A plugin with two skills, one server, a gate for `bash|write`, an `async`
 /// `after_turn` and a slow `before_request` with a status message.
-fn full(fx: &Fx, project: bool, name: &str) -> PathBuf {
-    let dir = fx.dir(project, name);
+fn full(fixture: &Fx, project: bool, name: &str) -> PathBuf {
+    let dir = fixture.dir(project, name);
     manifest(&dir, name, "Keeps paths out of answers");
     skill(&dir, "one");
     skill(&dir, "two");
@@ -174,19 +174,19 @@ fn lines(entry: &Entry) -> Vec<String> {
 /// project one that asks, and a project one trusted and turned off.
 #[test]
 fn three_plugins_in_three_states_read_in_the_skills_sheets_words() {
-    let fx = Fx::new();
-    full(&fx, false, "alpha");
-    full(&fx, true, "beta");
-    full(&fx, true, "gamma");
+    let fixture = Fx::new();
+    full(&fixture, false, "alpha");
+    full(&fixture, true, "beta");
+    full(&fixture, true, "gamma");
     let mut cfg = Fx::config();
-    fx.run(
+    fixture.run(
         ops::Command::Trust {
             name: "gamma".into(),
             trust: true,
         },
         &mut cfg,
     );
-    fx.run(
+    fixture.run(
         ops::Command::Switch {
             name: "gamma".into(),
             on: false,
@@ -194,7 +194,7 @@ fn three_plugins_in_three_states_read_in_the_skills_sheets_words() {
         &mut cfg,
     );
 
-    let alpha = fx.entry(&cfg, "alpha");
+    let alpha = fixture.entry(&cfg, "alpha");
     assert_eq!(alpha.state, PluginState::On);
     assert_eq!(alpha.scope, Scope::Global);
     assert_eq!(alpha.description, "Keeps paths out of answers");
@@ -203,7 +203,7 @@ fn three_plugins_in_three_states_read_in_the_skills_sheets_words() {
     assert!(alpha.on && alpha.can_switch && !alpha.can_trust && alpha.removable);
     assert_eq!(alpha.group(), "Global");
 
-    let beta = fx.entry(&cfg, "beta");
+    let beta = fixture.entry(&cfg, "beta");
     assert_eq!(beta.state, PluginState::Untrusted);
     assert_eq!(beta.detail, "Asks before it loads · .lulu/plugins");
     assert_eq!(beta.folder, ".lulu/plugins/beta");
@@ -212,7 +212,7 @@ fn three_plugins_in_three_states_read_in_the_skills_sheets_words() {
     assert_eq!(beta.group(), "Project");
     assert!(!beta.skills.loaded && !beta.servers.loaded);
 
-    let gamma = fx.entry(&cfg, "gamma");
+    let gamma = fixture.entry(&cfg, "gamma");
     assert_eq!(gamma.state, PluginState::Off);
     assert_eq!(gamma.detail, "Off · .lulu/plugins");
     assert!(!gamma.on && gamma.pinned);
@@ -244,7 +244,7 @@ fn three_plugins_in_three_states_read_in_the_skills_sheets_words() {
     );
 
     // Global before project, each by name.
-    let all = fx.entries(&cfg);
+    let all = fixture.entries(&cfg);
     let order: Vec<&str> = all.iter().map(|entry| entry.name.as_str()).collect();
     assert_eq!(order, ["alpha", "beta", "gamma"]);
 }
@@ -257,11 +257,11 @@ fn global_label() -> String {
 /// result of its last check, which reads "not checked" until a record says.
 #[test]
 fn a_hook_line_says_matcher_async_timeout_and_the_last_check() {
-    let fx = Fx::new();
-    full(&fx, false, "alpha");
+    let fixture = Fx::new();
+    full(&fixture, false, "alpha");
     let cfg = Fx::config();
 
-    let alpha = fx.entry(&cfg, "alpha");
+    let alpha = fixture.entry(&cfg, "alpha");
     assert_eq!(
         lines(&alpha),
         [
@@ -281,14 +281,14 @@ fn a_hook_line_says_matcher_async_timeout_and_the_last_check() {
         },
     );
     CheckRecord {
-        plugin: capability_plugins::switch_key(&fx.dir(false, "alpha")),
+        plugin: capability_plugins::switch_key(&fixture.dir(false, "alpha")),
         checked_at: 1,
         hooks,
-        content_hash: capability_plugins::content_hash(&fx.dir(false, "alpha")).unwrap(),
+        content_hash: capability_plugins::content_hash(&fixture.dir(false, "alpha")).unwrap(),
     }
     .write(&checks_root())
     .unwrap();
-    let alpha = fx.entry(&cfg, "alpha");
+    let alpha = fixture.entry(&cfg, "alpha");
     assert_eq!(
         lines(&alpha),
         [
@@ -299,16 +299,16 @@ fn a_hook_line_says_matcher_async_timeout_and_the_last_check() {
     );
     // A plugin changed after its check reads as not checked, and as checked
     // again once it is back as it was.
-    let note = fx.dir(false, "alpha").join("NOTES.md");
+    let note = fixture.dir(false, "alpha").join("NOTES.md");
     std::fs::write(&note, "edited after the check\n").unwrap();
-    assert!(fx
+    assert!(fixture
         .entry(&cfg, "alpha")
         .hooks
         .iter()
         .all(|hook| hook.check == CheckState::NotChecked));
     std::fs::remove_file(&note).unwrap();
     assert_eq!(
-        lines(&fx.entry(&cfg, "alpha"))[1],
+        lines(&fixture.entry(&cfg, "alpha"))[1],
         "before_tool · bash|write · 250 ms · passed in 4 ms"
     );
     assert_eq!(
@@ -327,12 +327,12 @@ fn a_hook_line_says_matcher_async_timeout_and_the_last_check() {
     std::fs::write(
         CheckRecord::path(
             &checks_root(),
-            &capability_plugins::switch_key(&fx.dir(false, "alpha")),
+            &capability_plugins::switch_key(&fixture.dir(false, "alpha")),
         ),
         "not json",
     )
     .unwrap();
-    assert!(fx
+    assert!(fixture
         .entry(&cfg, "alpha")
         .hooks
         .iter()
@@ -344,14 +344,14 @@ fn a_hook_line_says_matcher_async_timeout_and_the_last_check() {
 /// give the agent.
 #[test]
 fn parts_are_counted_and_said_not_loaded_where_the_agent_does_not_read_them() {
-    let fx = Fx::new();
-    full(&fx, false, "alpha");
-    full(&fx, true, "beta");
+    let fixture = Fx::new();
+    full(&fixture, false, "alpha");
+    full(&fixture, true, "beta");
     let cfg = Fx::config();
 
-    let alpha = fx.entry(&cfg, "alpha");
+    let alpha = fixture.entry(&cfg, "alpha");
     assert_eq!(alpha.parts_words(), "2 skills · 1 server");
-    let beta = fx.entry(&cfg, "beta");
+    let beta = fixture.entry(&cfg, "beta");
     // An untrusted plugin: the agent reads none of its parts, said once,
     // with what would load them.
     assert_eq!(
@@ -366,13 +366,13 @@ fn parts_are_counted_and_said_not_loaded_where_the_agent_does_not_read_them() {
         .or_default()
         .enabled = false;
     assert_eq!(
-        fx.entry(&off, "alpha").parts_words(),
+        fixture.entry(&off, "alpha").parts_words(),
         "2 skills · 1 server · not loaded"
     );
     // Trust would not load beta's parts then, so the row does not say it
     // would.
     assert_eq!(
-        fx.entry(&off, "beta").parts_words(),
+        fixture.entry(&off, "beta").parts_words(),
         "2 skills · 1 server · not loaded"
     );
 }
@@ -381,24 +381,24 @@ fn parts_are_counted_and_said_not_loaded_where_the_agent_does_not_read_them() {
 /// through the config, and the sheet follows `state_of`.
 #[test]
 fn a_switch_is_visible_to_the_other_reader_after_the_config_changes() {
-    let fx = Fx::new();
-    full(&fx, false, "alpha");
+    let fixture = Fx::new();
+    full(&fixture, false, "alpha");
     let mut cfg = Fx::config();
-    let before = fx.entry(&cfg, "alpha");
+    let before = fixture.entry(&cfg, "alpha");
     assert!(before.on);
     assert!(before.skills.loaded);
 
-    let words = fx.run(before.switch_command(false), &mut cfg);
+    let words = fixture.run(before.switch_command(false), &mut cfg);
     assert!(words.starts_with("Plugin alpha is off"), "{words}");
     // A second reader of the same (saved) config.
     let reread: Config = serde_json::from_value(serde_json::to_value(&cfg).unwrap()).unwrap();
-    let after = fx.entry(&reread, "alpha");
+    let after = fixture.entry(&reread, "alpha");
     assert_eq!(after.state, PluginState::Off);
     assert!(!after.on);
     assert!(!after.skills.loaded && !after.servers.loaded);
 
-    fx.run(after.switch_command(true), &mut cfg);
-    assert_eq!(fx.entry(&cfg, "alpha").state, PluginState::On);
+    fixture.run(after.switch_command(true), &mut cfg);
+    assert_eq!(fixture.entry(&cfg, "alpha").state, PluginState::On);
 }
 
 /// A refused gate reads as denying every call in its phase, a refused other
@@ -406,8 +406,8 @@ fn a_switch_is_visible_to_the_other_reader_after_the_config_changes() {
 /// and offer no switch.
 #[test]
 fn refused_entries_rejected_and_shadowed_plugins_say_why() {
-    let fx = Fx::new();
-    let dir = fx.dir(false, "strict");
+    let fixture = Fx::new();
+    let dir = fixture.dir(false, "strict");
     manifest(&dir, "strict", "Has two bad entries");
     write(
         &dir,
@@ -421,14 +421,14 @@ fn refused_entries_rejected_and_shadowed_plugins_say_why() {
             }
         }),
     );
-    let broken = fx.dir(false, "broken");
+    let broken = fixture.dir(false, "broken");
     std::fs::create_dir_all(&broken).unwrap();
     std::fs::write(broken.join("plugin.json"), "{}").unwrap();
-    manifest(&fx.dir(false, "twin"), "twin", "global");
-    manifest(&fx.dir(true, "twin"), "twin", "project");
+    manifest(&fixture.dir(false, "twin"), "twin", "global");
+    manifest(&fixture.dir(true, "twin"), "twin", "project");
     let cfg = Fx::config();
 
-    let strict = fx.entry(&cfg, "strict");
+    let strict = fixture.entry(&cfg, "strict");
     let refused: Vec<String> = strict
         .refused
         .iter()
@@ -450,7 +450,7 @@ fn refused_entries_rejected_and_shadowed_plugins_say_why() {
     );
     assert_eq!(lines(&strict).len(), 3, "one hook and two refused entries");
 
-    let broken = fx.entry(&cfg, "broken");
+    let broken = fixture.entry(&cfg, "broken");
     assert_eq!(broken.state, PluginState::Unsupported);
     assert!(
         broken.detail.starts_with("Not supported: "),
@@ -459,7 +459,7 @@ fn refused_entries_rejected_and_shadowed_plugins_say_why() {
     );
     assert!(!broken.can_switch && !broken.on && broken.hooks.is_empty());
 
-    let all = fx.entries(&cfg);
+    let all = fixture.entries(&cfg);
     let twins: Vec<&Entry> = all.iter().filter(|entry| entry.name == "twin").collect();
     assert_eq!(twins.len(), 2);
     let shadowed = twins
@@ -470,19 +470,19 @@ fn refused_entries_rejected_and_shadowed_plugins_say_why() {
     assert!(shadowed.detail.starts_with("Shadowed by a global plugin"));
     assert!(!shadowed.can_switch);
     // `find` names the one that runs.
-    assert_eq!(fx.entry(&cfg, "twin").scope, Scope::Global);
+    assert_eq!(fixture.entry(&cfg, "twin").scope, Scope::Global);
 }
 
 /// The remove form asks first, and the sheet offers it only for a folder lulu
 /// may remove.
 #[test]
 fn remove_is_offered_and_asks_first() {
-    let fx = Fx::new();
-    full(&fx, true, "beta");
+    let fixture = Fx::new();
+    full(&fixture, true, "beta");
     let cfg = Fx::config();
-    let beta = fx.entry(&cfg, "beta");
+    let beta = fixture.entry(&cfg, "beta");
     let command = beta.remove_command().expect("a plugin folder is removable");
-    match ops::run(command, &fx.place(&cfg)) {
+    match ops::run(command, &fixture.place(&cfg)) {
         PluginFormNext::Ask(removal) => {
             assert_eq!(removal.question, ops::remove_question("beta"));
             assert!(beta.dir.exists(), "asking removes nothing");
@@ -514,10 +514,10 @@ fn passing(plugin: String, dir: &Path) -> CheckRecord {
 /// record.
 #[test]
 fn the_check_record_round_trips_and_odd_files_read_as_not_checked() {
-    let fx = Fx::new();
-    full(&fx, false, "alpha");
-    let key = capability_plugins::switch_key(&fx.dir(false, "alpha"));
-    let record = passing(key.clone(), &fx.dir(false, "alpha"));
+    let fixture = Fx::new();
+    full(&fixture, false, "alpha");
+    let key = capability_plugins::switch_key(&fixture.dir(false, "alpha"));
+    let record = passing(key.clone(), &fixture.dir(false, "alpha"));
     record.write(&checks_root()).unwrap();
     assert_eq!(
         CheckRecord::read(&checks_root(), &key),
@@ -557,15 +557,15 @@ fn the_check_record_round_trips_and_odd_files_read_as_not_checked() {
         content_hash: String::new(),
         ..record.clone()
     };
-    assert!(!empty.holds_for(&fx.dir(false, "alpha"), None));
-    assert!(!empty.holds_for(&fx.dir(false, "alpha"), Some("")));
-    assert!(record.holds_for(&fx.dir(false, "alpha"), None));
+    assert!(!empty.holds_for(&fixture.dir(false, "alpha"), None));
+    assert!(!empty.holds_for(&fixture.dir(false, "alpha"), Some("")));
+    assert!(record.holds_for(&fixture.dir(false, "alpha"), None));
     // Another plugin's record put under this one's name says nothing of it.
     std::fs::write(
         &file,
         serde_json::to_string(&passing(
             "/elsewhere/alpha".to_owned(),
-            &fx.dir(false, "alpha"),
+            &fixture.dir(false, "alpha"),
         ))
         .unwrap(),
     )
@@ -602,9 +602,9 @@ fn the_check_record_round_trips_and_odd_files_read_as_not_checked() {
 /// write (its own `${PLUGIN_DATA}`, its folder) is not read, only lulu's own.
 #[test]
 fn a_record_a_plugin_writes_itself_is_not_read() {
-    let fx = Fx::new();
-    let dir = fx.dir(false, "alpha");
-    full(&fx, false, "alpha");
+    let fixture = Fx::new();
+    let dir = fixture.dir(false, "alpha");
+    full(&fixture, false, "alpha");
     let key = capability_plugins::switch_key(&dir);
     let file_name = CheckRecord::file_name(&key);
     let data = StorageDirs::lulu_home().plugins_data_dir("alpha");
@@ -624,15 +624,15 @@ fn a_record_a_plugin_writes_itself_is_not_read() {
     std::fs::create_dir_all(&data).unwrap();
     std::fs::write(data.join(&file_name), &forged).unwrap();
     std::fs::write(data.join(".lulu-check.json"), &forged).unwrap();
-    assert_eq!(gate(&fx.entry(&cfg, "alpha")), CheckState::NotChecked);
+    assert_eq!(gate(&fixture.entry(&cfg, "alpha")), CheckState::NotChecked);
     // In the plugin's own folder.
     std::fs::write(dir.join(&file_name), &forged).unwrap();
     std::fs::write(dir.join(".lulu-check.json"), &forged).unwrap();
-    assert_eq!(gate(&fx.entry(&cfg, "alpha")), CheckState::NotChecked);
+    assert_eq!(gate(&fixture.entry(&cfg, "alpha")), CheckState::NotChecked);
 
     passing(key, &dir).write(&checks_root()).unwrap();
     assert_eq!(
-        gate(&fx.entry(&cfg, "alpha")),
+        gate(&fixture.entry(&cfg, "alpha")),
         CheckState::Passed { millis: 9 },
         "lulu's own record is read"
     );
@@ -642,18 +642,19 @@ fn a_record_a_plugin_writes_itself_is_not_read() {
 /// folder later was never checked.
 #[test]
 fn removing_a_plugin_forgets_its_check() {
-    let fx = Fx::new();
-    let dir = fx.dir(true, "beta");
-    full(&fx, true, "beta");
+    let fixture = Fx::new();
+    let dir = fixture.dir(true, "beta");
+    full(&fixture, true, "beta");
     let key = capability_plugins::switch_key(&dir);
     passing(key.clone(), &dir).write(&checks_root()).unwrap();
     let mut cfg = Fx::config();
-    let beta = fx.entry(&cfg, "beta");
-    let PluginFormNext::Ask(removal) = ops::run(beta.remove_command().unwrap(), &fx.place(&cfg))
+    let beta = fixture.entry(&cfg, "beta");
+    let PluginFormNext::Ask(removal) =
+        ops::run(beta.remove_command().unwrap(), &fixture.place(&cfg))
     else {
         panic!("a removal asks first");
     };
-    match removal.confirm(&fx.place(&cfg)) {
+    match removal.confirm(&fixture.place(&cfg)) {
         PluginFormNext::Save(saved) => {
             for change in &saved.changes {
                 change.apply(&mut cfg);
@@ -669,11 +670,11 @@ fn removing_a_plugin_forgets_its_check() {
 /// words, the filter, and the empty answers.
 #[test]
 fn the_listing_says_the_rows_as_text() {
-    let fx = Fx::new();
-    full(&fx, true, "beta");
-    full(&fx, false, "alpha");
+    let fixture = Fx::new();
+    full(&fixture, true, "beta");
+    full(&fixture, false, "alpha");
     let cfg = Fx::config();
-    let all = fx.entries(&cfg);
+    let all = fixture.entries(&cfg);
 
     let text = sheet::listing(&all, "");
     assert!(text.contains("### alpha\n"), "{text}");
@@ -709,8 +710,8 @@ fn the_listing_says_the_rows_as_text() {
 /// environment values, and a note when lulu guards it.
 #[test]
 fn a_bundled_servers_command_line_is_one_read_only_line() {
-    let fx = Fx::new();
-    let dir = fx.dir(false, "browse");
+    let fixture = Fx::new();
+    let dir = fixture.dir(false, "browse");
     manifest(&dir, "browse", "Opens pages");
     write(
         &dir,
@@ -738,7 +739,7 @@ fn a_bundled_servers_command_line_is_one_read_only_line() {
         }),
     );
     let cfg = Fx::config();
-    let entry = fx.entry(&cfg, "browse");
+    let entry = fixture.entry(&cfg, "browse");
     let lines: Vec<String> = entry.server_rows.iter().map(ServerRow::words).collect();
     assert_eq!(
         lines,
@@ -764,7 +765,7 @@ fn a_bundled_servers_command_line_is_one_read_only_line() {
         !entry.server_rows[1].guarded,
         "a remote server starts nothing"
     );
-    let text = sheet::listing(&fx.entries(&cfg), "browse");
+    let text = sheet::listing(&fixture.entries(&cfg), "browse");
     assert!(
         text.contains("- runs chrome · npx -y chrome-devtools-mcp@1.12.0"),
         "{text}"
@@ -772,7 +773,7 @@ fn a_bundled_servers_command_line_is_one_read_only_line() {
     assert!(!text.contains("never shown"), "{text}");
 
     // A plugin with no server has no such line.
-    let bare = fx.dir(false, "bare");
+    let bare = fixture.dir(false, "bare");
     manifest(&bare, "bare", "Nothing");
-    assert!(fx.entry(&cfg, "bare").server_rows.is_empty());
+    assert!(fixture.entry(&cfg, "bare").server_rows.is_empty());
 }

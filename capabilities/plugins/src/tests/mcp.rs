@@ -18,8 +18,8 @@ fn mcp_json(servers: &Value) -> String {
 /// none; a name with no server behind it lets nothing out and is reported.
 #[test]
 fn a_plugins_servers_start_in_the_sandbox_unless_declared_out() {
-    let fx = Fx::new();
-    let dir = fx.plugin(Scope::Global, "browsers");
+    let fixture = Fx::new();
+    let dir = fixture.plugin(Scope::Global, "browsers");
     write(
         &dir,
         "mcp.json",
@@ -48,10 +48,10 @@ fn a_plugins_servers_start_in_the_sandbox_unless_declared_out() {
             })
             .collect()
     };
-    let cap = PluginsCapability::with_storage(fx.dirs());
+    let cap = PluginsCapability::with_storage(fixture.dirs());
     cap.bind_resources(
         &CapabilityResources::new(None)
-            .with_workspace_dirs(vec![fx.workspace.path().to_path_buf()]),
+            .with_workspace_dirs(vec![fixture.workspace.path().to_path_buf()]),
     );
     let on = capabilities_core::sandbox::PLATFORM_HAS_SANDBOX;
     let cfg = config::Config::default();
@@ -60,7 +60,11 @@ fn a_plugins_servers_start_in_the_sandbox_unless_declared_out() {
         [("chrome".to_owned(), false), ("notes".to_owned(), on)]
     );
     let none = [("chrome".to_owned(), false), ("notes".to_owned(), false)];
-    assert_eq!(sandboxed(&fx.capability(), &cfg), none, "without_sandbox");
+    assert_eq!(
+        sandboxed(&fixture.capability(), &cfg),
+        none,
+        "without_sandbox"
+    );
     let mut off = cfg;
     off.set_capability_config_value(
         capabilities_core::sandbox::CAPABILITY,
@@ -69,7 +73,7 @@ fn a_plugins_servers_start_in_the_sandbox_unless_declared_out() {
     );
     assert_eq!(sandboxed(&cap, &off), none, "the sandbox switched off");
 
-    let found = fx.discover();
+    let found = fixture.discover();
     let plugin = loaded(&found, Scope::Global, "browsers");
     assert!(
         plugin
@@ -96,8 +100,8 @@ fn a_plugins_servers_start_in_the_sandbox_unless_declared_out() {
 /// plugin's to set: that server is skipped, and its siblings load.
 #[test]
 fn an_env_that_loads_code_or_speaks_to_lulu_skips_its_server() {
-    let fx = Fx::new();
-    let dir = fx.plugin(Scope::Global, "loader");
+    let fixture = Fx::new();
+    let dir = fixture.plugin(Scope::Global, "loader");
     let mut servers = serde_json::Map::new();
     for (name, variable) in [
         ("preload", "LD_PRELOAD"),
@@ -115,7 +119,7 @@ fn an_env_that_loads_code_or_speaks_to_lulu_skips_its_server() {
         json!({"type": "stdio", "command": "npx", "env": {"LANG": "C"}}),
     );
     write(&dir, "mcp.json", &mcp_json(&Value::Object(servers)));
-    let found = fx.discover();
+    let found = fixture.discover();
     let plugin = loaded(&found, Scope::Global, "loader");
     let names: Vec<&str> = plugin
         .mcp_servers
@@ -136,8 +140,8 @@ fn an_env_that_loads_code_or_speaks_to_lulu_skips_its_server() {
 /// judged by their transport.
 #[test]
 fn the_specs_local_validator_example_parses_and_expands() {
-    let fx = Fx::new();
-    let dir = fx.plugin(Scope::Global, "validator-kit");
+    let fixture = Fx::new();
+    let dir = fixture.plugin(Scope::Global, "validator-kit");
     write(&dir, "bin/validator", "#!/bin/sh\n");
     write(
         &dir,
@@ -158,10 +162,10 @@ fn the_specs_local_validator_example_parses_and_expands() {
             "legacy-events": {"type": "sse", "url": "https://legacy.example.com/sse"}
         })),
     );
-    let found = fx.discover();
+    let found = fixture.discover();
     let plugin = loaded(&found, Scope::Global, "validator-kit");
     let root = dir.to_string_lossy().into_owned();
-    let data = fx.home.path().join("plugins/data/validator-kit");
+    let data = fixture.home.path().join("plugins/data/validator-kit");
     let data = data.to_string_lossy().into_owned();
 
     assert_eq!(plugin.mcp_servers.len(), 2, "{:?}", plugin.findings);
@@ -220,8 +224,8 @@ fn the_specs_local_validator_example_parses_and_expands() {
 /// Each way an entry is invalid skips that entry and no other, and says which.
 #[test]
 fn an_invalid_server_entry_is_skipped_and_reported_by_name() {
-    let fx = Fx::new();
-    let dir = fx.plugin(Scope::Global, "mixed");
+    let fixture = Fx::new();
+    let dir = fixture.plugin(Scope::Global, "mixed");
     write(&dir, "bin/ok", "x");
     write(&dir, "bin/real", "x");
     symlink(&dir.join("bin/real"), &dir.join("bin/linked"));
@@ -251,7 +255,7 @@ fn an_invalid_server_entry_is_skipped_and_reported_by_name() {
         "localhost": {"type": "streamable-http", "url": "http://localhost:8080/mcp"}
     });
     write(&dir, "mcp.json", &mcp_json(&servers));
-    let found = fx.discover();
+    let found = fixture.discover();
     let plugin = loaded(&found, Scope::Global, "mixed");
     let accepted: Vec<String> = plugin.mcp_servers.iter().map(|s| s.name.clone()).collect();
     assert_eq!(accepted, ["good", "loopback", "localhost"]);
@@ -299,8 +303,8 @@ fn an_invalid_server_entry_is_skipped_and_reported_by_name() {
 /// plugin check` reads the same findings, and an over-long name is shown cut.
 #[test]
 fn a_server_name_that_cannot_be_split_is_skipped_with_its_reason() {
-    let fx = Fx::new();
-    let dir = fx.plugin(Scope::Global, "names");
+    let fixture = Fx::new();
+    let dir = fixture.plugin(Scope::Global, "names");
     let longest = "a".repeat(64);
     let too_long = "b".repeat(65);
     let entry = json!({"type": "stdio", "command": "npx"});
@@ -321,7 +325,7 @@ fn a_server_name_that_cannot_be_split_is_skipped_with_its_reason() {
         servers.insert(name.to_owned(), entry.clone());
     }
     write(&dir, "mcp.json", &mcp_json(&Value::Object(servers)));
-    let found = fx.discover();
+    let found = fixture.discover();
     let plugin = loaded(&found, Scope::Global, "names");
     let accepted: Vec<&str> = plugin
         .mcp_servers
@@ -362,8 +366,8 @@ fn a_server_name_that_cannot_be_split_is_skipped_with_its_reason() {
 /// unknown one stays as written.
 #[test]
 fn the_data_folder_is_a_working_directory_and_placeholders_expand_once() {
-    let fx = Fx::new();
-    let dir = fx.plugin(Scope::Global, "once");
+    let fixture = Fx::new();
+    let dir = fixture.plugin(Scope::Global, "once");
     write(
         &dir,
         "mcp.json",
@@ -376,7 +380,7 @@ fn the_data_folder_is_a_working_directory_and_placeholders_expand_once() {
             }
         })),
     );
-    let found = fx.discover();
+    let found = fixture.discover();
     let plugin = loaded(&found, Scope::Global, "once");
     let root = dir.to_string_lossy().into_owned();
     let PluginMcpTransport::Stdio { args, cwd, .. } = &plugin.mcp_servers[0].transport else {
@@ -390,15 +394,15 @@ fn the_data_folder_is_a_working_directory_and_placeholders_expand_once() {
             "$PLUGIN_ROOT".to_owned()
         ]
     );
-    assert_eq!(cwd, &fx.home.path().join("plugins/data/once/work"));
+    assert_eq!(cwd, &fixture.home.path().join("plugins/data/once/work"));
 }
 
 /// A `$schema` of another version disables MCP for that plugin and nothing
 /// else: its skills and hooks load.
 #[test]
 fn an_mcp_json_of_version_1_1_0_disables_mcp_for_that_plugin_only() {
-    let fx = Fx::new();
-    let dir = fx.full_plugin(Scope::Global, "newer");
+    let fixture = Fx::new();
+    let dir = fixture.full_plugin(Scope::Global, "newer");
     write(
         &dir,
         "mcp.json",
@@ -408,7 +412,7 @@ fn an_mcp_json_of_version_1_1_0_disables_mcp_for_that_plugin_only() {
         })
         .to_string(),
     );
-    let found = fx.discover();
+    let found = fixture.discover();
     let plugin = loaded(&found, Scope::Global, "newer");
     assert!(plugin.mcp_servers.is_empty() && plugin.mcp_file.is_none());
     assert!(plugin.skills_dir.is_some());
@@ -417,7 +421,7 @@ fn an_mcp_json_of_version_1_1_0_disables_mcp_for_that_plugin_only() {
     assert_eq!(invalid.len(), 1);
     assert_eq!(invalid[0].component, Component::Mcp);
     assert!(invalid[0].message.contains("MCP is off for this plugin"));
-    let provider = fx.capability();
+    let provider = fixture.capability();
     assert!(provider.mcp_servers(&config::Config::default()).is_empty());
 }
 
@@ -425,15 +429,15 @@ fn an_mcp_json_of_version_1_1_0_disables_mcp_for_that_plugin_only() {
 /// each with its data folder made before anything can start.
 #[test]
 fn servers_come_from_plugins_that_are_on_and_trusted_with_their_data_folder_made() {
-    let fx = Fx::new();
+    let fixture = Fx::new();
     let one_server = |name: &str| mcp_json(&json!({name: {"type": "stdio", "command": "ok"}}));
-    let global_b = fx.plugin(Scope::Global, "bravo");
+    let global_b = fixture.plugin(Scope::Global, "bravo");
     write(&global_b, "mcp.json", &one_server("s"));
-    let global_a = fx.plugin(Scope::Global, "alpha");
+    let global_a = fixture.plugin(Scope::Global, "alpha");
     write(&global_a, "mcp.json", &one_server("s"));
-    let project = fx.plugin(Scope::Project, "proj");
+    let project = fixture.plugin(Scope::Project, "proj");
     write(&project, "mcp.json", &one_server("s"));
-    let provider = fx.capability();
+    let provider = fixture.capability();
     let mut cfg = config::Config::default();
     let ids = |cfg: &config::Config| -> Vec<String> {
         provider
@@ -449,16 +453,16 @@ fn servers_come_from_plugins_that_are_on_and_trusted_with_their_data_folder_made
         "a project plugin waits for its pin"
     );
     for name in ["alpha", "bravo"] {
-        assert!(fx.home.path().join("plugins/data").join(name).is_dir());
+        assert!(fixture.home.path().join("plugins/data").join(name).is_dir());
     }
-    assert!(!fx.home.path().join("plugins/data/proj").exists());
+    assert!(!fixture.home.path().join("plugins/data/proj").exists());
 
     cfg.set_plugin_trust_pin(
-        format!("{}:proj", fx.workspace.path().display()),
+        format!("{}:proj", fixture.workspace.path().display()),
         content_hash(&project).unwrap(),
     );
     assert_eq!(ids(&cfg), ["alpha/s", "bravo/s", "proj/s"]);
-    assert!(fx.home.path().join("plugins/data/proj").is_dir());
+    assert!(fixture.home.path().join("plugins/data/proj").is_dir());
 
     cfg.set_plugin_on(&global_a.display().to_string(), false);
     assert_eq!(ids(&cfg), ["bravo/s", "proj/s"]);
@@ -468,7 +472,7 @@ fn servers_come_from_plugins_that_are_on_and_trusted_with_their_data_folder_made
     assert_eq!(ids(&cfg), ["bravo/s"]);
 
     // A frontend's list is the same answer, and none while plugins are off.
-    let dirs = [fx.workspace.path().to_path_buf()];
+    let dirs = [fixture.workspace.path().to_path_buf()];
     cfg.capabilities
         .entry("plugins".to_string())
         .or_default()
