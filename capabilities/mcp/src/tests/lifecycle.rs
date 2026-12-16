@@ -381,3 +381,61 @@ fn client_roots_are_scoped_to_the_owning_manager() {
     assert_eq!(second_roots.len(), 1);
     assert_eq!(second_roots[0].name.as_deref(), Some("second"));
 }
+
+/// The words of an operation a shut-down manager refuses, of one whose
+/// worker panicked, and of a request that ran out of time, as the caller
+/// reads them. Pinned as text, whatever type carries them.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_lifecycle_failure_says_what_happened() {
+    let capability = McpCapability::default();
+    enable_empty(&capability);
+
+    let panicked = words(
+        run_mcp_on_manager::<_, _, ()>(
+            capability.manager.clone(),
+            |_, _| async move { panic!("boom") },
+        )
+        .await
+        .unwrap_err(),
+    );
+    assert!(
+        panicked.starts_with("MCP worker failed: task ")
+            && panicked.ends_with(" panicked with message \"boom\""),
+        "{panicked}"
+    );
+
+    capability
+        .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
+        .await;
+    let refused = words(
+        run_mcp_on_manager(capability.manager.clone(), |_, _| async move {
+            Ok::<(), String>(())
+        })
+        .await
+        .unwrap_err(),
+    );
+    assert_eq!(refused, "MCP capability is shut down");
+
+    let late = words(
+        crate::transport::timeout_call(
+            Duration::ZERO,
+            std::future::pending::<Result<(), String>>(),
+        )
+        .await
+        .unwrap_err(),
+    );
+    assert_eq!(late, "MCP request timed out after 0s");
+    let said = words(
+        crate::transport::timeout_call(Duration::from_secs(5), async {
+            Err::<(), _>("the server's own words")
+        })
+        .await
+        .unwrap_err(),
+    );
+    assert_eq!(said, "the server's own words");
+}
+
+/// What a reader of `error` reads.
+fn words(error: impl std::fmt::Display) -> String {
+    error.to_string()
+}
