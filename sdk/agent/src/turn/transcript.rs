@@ -211,7 +211,8 @@ pub struct Transcript {
     pub(super) reply_turn: Option<usize>,
     next_id: u64,
     taken_cap: usize,
-    at: Option<Instant>,
+    /// When an event is applied, and the wall-clock time a turn began.
+    pub(super) clock: TurnClock,
     /// Taken blocks dropped past the cap: the stream index of the first one
     /// kept.
     pub(super) dropped: usize,
@@ -253,9 +254,58 @@ pub struct Transcript {
     /// is and how its node ids moved, so a later turn's record that refers
     /// to one finds it.
     pub(super) restored: HashMap<String, super::trace::Restored>,
+}
+
+/// The reducer's clock: the instant the event being applied came at, when a
+/// frontend holds its own clock, and how an instant reads as a time of day.
+#[derive(Debug)]
+pub(super) struct TurnClock {
+    /// The instant of the event being applied ([`Transcript::apply_at`]);
+    /// `None`: now.
+    at: Option<Instant>,
     /// One instant and the wall-clock time it was, so a turn's start on the
     /// reducer's clock reads as a time of day.
     origin: (Instant, SystemTime),
+}
+
+impl TurnClock {
+    fn new() -> Self {
+        Self {
+            at: None,
+            origin: (Instant::now(), SystemTime::now()),
+        }
+    }
+
+    /// Read the clock as the wall clock from `at`, which was `wall`.
+    fn set_origin(&mut self, at: Instant, wall: SystemTime) {
+        self.origin = (at, wall);
+    }
+
+    /// The wall-clock time `at` was.
+    pub(super) fn wall_at(&self, at: Instant) -> SystemTime {
+        let (origin, wall) = self.origin;
+        if at >= origin {
+            wall + at.duration_since(origin)
+        } else {
+            wall - origin.duration_since(at)
+        }
+    }
+
+    /// The instant of the event being applied, or now.
+    pub(super) fn now(&self) -> Instant {
+        self.at.unwrap_or_else(Instant::now)
+    }
+
+    /// The milliseconds from `since` to [`Self::now`].
+    pub(super) fn elapsed_ms(&self, since: Instant) -> u64 {
+        u64::try_from(self.now().saturating_duration_since(since).as_millis()).unwrap_or(u64::MAX)
+    }
+
+    /// Apply what follows at `at` ([`Transcript::apply_at`]), or now again
+    /// (`None`).
+    fn hold(&mut self, at: Option<Instant>) {
+        self.at = at;
+    }
 }
 
 impl Default for Transcript {
@@ -279,7 +329,7 @@ impl Transcript {
             reply_turn: None,
             next_id: 0,
             taken_cap: usize::MAX,
-            at: None,
+            clock: TurnClock::new(),
             dropped: 0,
             marks: Vec::new(),
             narration_solid: 0,
@@ -293,7 +343,6 @@ impl Transcript {
             window_runs: HashMap::new(),
             window_marked: HashSet::new(),
             restored: HashMap::new(),
-            origin: (Instant::now(), SystemTime::now()),
         }
     }
 
@@ -302,30 +351,13 @@ impl Transcript {
     /// (a test, a scripted window) sets both, so a turn's time of day is
     /// fixed too.
     pub fn set_clock_origin(&mut self, at: Instant, wall: SystemTime) {
-        self.origin = (at, wall);
-    }
-
-    pub(super) fn wall_at(&self, at: Instant) -> SystemTime {
-        let (origin, wall) = self.origin;
-        if at >= origin {
-            wall + at.duration_since(origin)
-        } else {
-            wall - origin.duration_since(at)
-        }
+        self.clock.set_origin(at, wall);
     }
 
     /// Keep at most `limit` taken blocks, the oldest dropping first.
     pub fn set_taken_cap(&mut self, limit: usize) {
         self.taken_cap = limit;
         self.trim_taken();
-    }
-
-    pub(super) fn now(&self) -> Instant {
-        self.at.unwrap_or_else(Instant::now)
-    }
-
-    fn elapsed_ms(&self, since: Instant) -> u64 {
-        u64::try_from(self.now().saturating_duration_since(since).as_millis()).unwrap_or(u64::MAX)
     }
 
     /// The reply the run is writing: what the model has written since the
@@ -371,7 +403,7 @@ impl Transcript {
                 log.take_early(early);
             }
         }
-        let wall = self.wall_at(now);
+        let wall = self.clock.wall_at(now);
         let start = self.stream_len();
         let text = message.as_ref().map(|message| message.text.clone());
         if let Some(UserMessage { text, verb_len }) = message {
@@ -420,7 +452,7 @@ impl Transcript {
     /// read back.
     pub fn replay_saved(&mut self, message: String, answer: String) {
         self.sent.start_over();
-        let now = self.now();
+        let now = self.clock.now();
         self.begin_at(
             Some(UserMessage {
                 text: message,
@@ -442,7 +474,7 @@ impl Transcript {
     /// live state is at rest.
     pub fn finish(&mut self) {
         self.settle_running_steps(UnfinishedStep::Stopped);
-        let now = self.now();
+        let now = self.clock.now();
         self.active_part = None;
         self.close_turn(now);
         self.live.streaming = false;
@@ -683,7 +715,7 @@ impl Transcript {
                 // A step that lost its end settles above the footer.
                 self.settle_running_steps(UnfinishedStep::NoResult);
                 self.flush_active();
-                let elapsed = self.live.began.map_or(0, |began| self.elapsed_ms(began));
+                let elapsed = self.live.began.map_or(0, |began| self.clock.elapsed_ms(began));
                 if *input_tokens > 0 || *output_tokens > 0 || elapsed > 0 {
                     self.pending_blocks.push(Block::Stats {
                         in_tok: *input_tokens,
@@ -705,7 +737,7 @@ impl Transcript {
                 // footer.
                 let failure = match source {
                     AgentErrorSource::Cancel => {
-                        let elapsed_ms = self.live.began.map_or(0, |began| self.elapsed_ms(began));
+                        let elapsed_ms = self.live.began.map_or(0, |began| self.clock.elapsed_ms(began));
                         self.pending_blocks.push(Block::Cancelled { elapsed_ms });
                         self.live.stopped = Some(TurnStop::ByYou);
                         None
@@ -802,25 +834,25 @@ impl Transcript {
     /// [`Self::apply`] for an event that arrived at `at` rather than now (one
     /// a frontend held behind a question): a step's time counts from there.
     pub fn apply_at(&mut self, event: &AgentEvent, at: Instant) -> Applied {
-        self.at = Some(at);
+        self.clock.hold(Some(at));
         let applied = self.apply(event);
-        self.at = None;
+        self.clock.hold(None);
         applied
     }
 
     /// [`Self::ran_locally`] for a run that ended at `at` (a frontend's
     /// clock).
     pub fn ran_locally_at(&mut self, block: &Block, at: Instant) {
-        self.at = Some(at);
+        self.clock.hold(Some(at));
         self.ran_locally(block);
-        self.at = None;
+        self.clock.hold(None);
     }
 
     /// Move the turn to `phase`. A new word restarts the light's sweep; the
     /// same word (a second call being written) carries it on.
     pub fn set_phase(&mut self, phase: Phase) {
         if phase.label() != self.live.phase.label() {
-            self.live.phase_at = self.now();
+            self.live.phase_at = self.clock.now();
         }
         self.live.phase = phase;
     }
@@ -867,7 +899,7 @@ impl Transcript {
         self.live
             .started
             .get(call_id)
-            .map(|call| self.elapsed_ms(call.at))
+            .map(|call| self.clock.elapsed_ms(call.at))
     }
 
     // ------------------------------------------------------------------
@@ -892,7 +924,7 @@ impl Transcript {
         } = &mut block
         {
             if let Some(began) = self.live.thinking_began.take() {
-                *elapsed_ms = Some(self.elapsed_ms(began));
+                *elapsed_ms = Some(self.clock.elapsed_ms(began));
             }
         }
         if !drop_empty {
@@ -936,7 +968,7 @@ impl Transcript {
                 text: String::new(),
                 elapsed_ms: None,
             });
-            self.live.thinking_began = Some(self.now());
+            self.live.thinking_began = Some(self.clock.now());
             self.trace_part_began(true);
         }
         if let Some(Block::Thinking { text, .. }) = &mut self.active_block {
@@ -978,7 +1010,7 @@ impl Transcript {
                 name: name.to_string(),
                 label: label.clone(),
                 args: args.clone(),
-                at: self.now(),
+                at: self.clock.now(),
             },
         );
         self.active_block = Some(Block::ToolCall {
@@ -1073,7 +1105,7 @@ impl Transcript {
         let started = self.live.started.remove(call_id);
         // What it was before a question renamed it is no later call's.
         self.live.models_own.remove(call_id);
-        let elapsed_ms = started.as_ref().map(|tool| self.elapsed_ms(tool.at));
+        let elapsed_ms = started.as_ref().map(|tool| self.clock.elapsed_ms(tool.at));
         // What the run says of the call wins over what its text looks like:
         // a guard's refusal reads as a failure to the model, and is none.
         let status = held.map_or_else(|| status_of(result), ToolStatus::Held);
@@ -1236,7 +1268,7 @@ impl Transcript {
     /// or it is denied before its start arrives. Its time counts from `since`
     /// (now when `None`).
     pub fn announce(&mut self, call_id: &str, mut call: Unstarted) {
-        call.since.get_or_insert_with(|| self.now());
+        call.since.get_or_insert_with(|| self.clock.now());
         self.live.announced.insert(call_id.to_string(), call);
     }
 
@@ -1291,7 +1323,7 @@ impl Transcript {
             .live
             .started
             .remove(call_id)
-            .map(|tool| self.elapsed_ms(tool.at));
+            .map(|tool| self.clock.elapsed_ms(tool.at));
         if let Some(Block::ToolCall {
             call_id: active,
             status,
@@ -1323,7 +1355,7 @@ impl Transcript {
                 status: ToolStatus::Error,
                 result: Some(result),
                 progress: Progress::default(),
-                elapsed_ms: call.since.map(|since| self.elapsed_ms(since)),
+                elapsed_ms: call.since.map(|since| self.clock.elapsed_ms(since)),
             });
         }
     }

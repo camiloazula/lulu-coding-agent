@@ -656,7 +656,7 @@ impl Transcript {
     /// passed over as it is there.
     #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
     pub(in crate::turn) fn trace_event(&mut self, event: &AgentEvent) {
-        let now = self.now();
+        let now = self.clock.now();
         // The session this conversation follows: a setting of another one
         // (an agent may run several) is not this conversation's.
         if let AgentEvent::SessionSaved { session_id } | AgentEvent::SessionReset { session_id } =
@@ -1138,7 +1138,7 @@ impl Transcript {
         else {
             return;
         };
-        let now = self.now();
+        let now = self.clock.now();
         let id = self.next_node();
         let failed = *status != super::super::ToolStatus::Done;
         let size = present::size(
@@ -1170,7 +1170,7 @@ impl Transcript {
     /// [`crate::input::question::Prompt::settle`] says it for every frontend that
     /// answers through it.
     pub fn answered(&mut self, call_id: &str, answer: ApprovalAnswer) {
-        let now = self.now();
+        let now = self.clock.now();
         self.answered_at(call_id, answer, now);
     }
 
@@ -1213,7 +1213,7 @@ impl Transcript {
         name: &str,
         label: &ToolLabel,
     ) {
-        let now = self.now();
+        let now = self.clock.now();
         let id = self.next_node();
         let Some(log) = self.log_mut() else {
             return;
@@ -1290,7 +1290,7 @@ impl Transcript {
         held: Option<crate::Held>,
         unstarted: Option<(&str, &ToolLabel, Option<Instant>)>,
     ) {
-        let now = self.now();
+        let now = self.clock.now();
         let id = self.next_node();
         let Some(log) = self.log_mut() else {
             return;
@@ -1341,7 +1341,7 @@ impl Transcript {
     /// A thought or a text block opens: a part of the current request,
     /// whose id the active block keeps until it settles.
     pub(in crate::turn) fn trace_part_began(&mut self, thinking: bool) {
-        let now = self.now();
+        let now = self.clock.now();
         let id = self.next_node();
         self.active_part = None;
         let Some(log) = self.log_mut() else {
@@ -1381,7 +1381,7 @@ impl Transcript {
 
     /// The active part settled (its block was flushed).
     pub(in crate::turn) fn trace_part_ended(&mut self) {
-        let now = self.now();
+        let now = self.clock.now();
         let Some(id) = self.active_part.take() else {
             return;
         };
