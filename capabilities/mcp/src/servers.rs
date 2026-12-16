@@ -210,10 +210,7 @@ impl McpServers {
                 // A user entry that is not used says it keeps the plugin's
                 // server from starting too.
                 if let ServerConfig::Refused { reason, .. } = existing {
-                    *reason = format!(
-                        "{reason}; it also keeps the server {:?} of the plugin {:?} from starting",
-                        server.name, server.plugin
-                    );
+                    reason.also_keeps(server.name.clone(), server.plugin.clone());
                 }
                 tracing::warn!(
                     mcp.server = id.as_str(),
@@ -636,7 +633,8 @@ impl McpServers {
             cfg.startup_timeout(),
             connect_client(server, cfg, handler, &self.keys, true),
         )
-        .await?;
+        .await
+        .map_err(|error| error.to_string())?;
         let mut pending_client = Some(client);
         let mut selected = None;
         let mut displaced_client = None;

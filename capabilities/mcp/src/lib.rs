@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 mod capability;
 mod dynamic_tools;
+mod error;
 #[cfg(test)]
 mod golden_schemas;
 mod images;

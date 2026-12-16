@@ -274,15 +274,15 @@ fn a_configured_server_with_a_bad_name_is_refused_with_its_reason() {
         (long.as_str(), "longer than 64"),
     ] {
         let reason = parsed[bad].refusal().unwrap_or_else(|| panic!("{bad}"));
-        assert!(reason.contains(why), "{bad}: {reason}");
-        assert!(reason.contains("rename it"), "{reason}");
+        assert!(reason.to_string().contains(why), "{bad}: {reason}");
+        assert!(reason.to_string().contains("rename it"), "{reason}");
         // What the row shows of it.
         assert_eq!(parsed[bad].transport_name(), "http");
         assert!(parsed[bad].trusted());
     }
     // A name of 65 characters is shown cut to 64, never whole.
     let reason = parsed[long.as_str()].refusal().unwrap();
-    assert!(!reason.contains(&long), "{reason}");
+    assert!(!reason.to_string().contains(&long), "{reason}");
 
     // Names are made of what is used only.
     let names = ServerNames::of(&parsed);
@@ -307,7 +307,7 @@ fn a_refused_entry_keeps_its_key_and_the_plugins_server_is_not_started() {
     assert_eq!(servers["acme/search"].plugin(), None);
     assert!(servers["acme/search"]
         .refusal()
-        .is_some_and(|reason| reason.contains("rename it")),);
+        .is_some_and(|reason| reason.to_string().contains("rename it")),);
 }
 
 /// A server that is not used has a row that says why, never connects, and

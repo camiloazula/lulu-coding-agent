@@ -118,6 +118,40 @@ fn config_for(
         },
     )
     .map(|config| config.auth_header)
+    .map_err(|error| error.to_string())
+}
+
+/// A header name the `http` crate refuses fails the connect with the same
+/// sentence, written in the config or read from a variable.
+#[test]
+fn a_header_name_that_cannot_be_sent_is_named_from_either_map() {
+    let refused = |headers: &[(&str, &str)], headers_from: &[(&str, &str)]| {
+        let map = |pairs: &[(&str, &str)]| -> BTreeMap<String, String> {
+            pairs
+                .iter()
+                .map(|(key, value)| ((*key).to_string(), (*value).to_string()))
+                .collect()
+        };
+        http_transport_config(
+            "http://127.0.0.1:7341",
+            None,
+            None,
+            &map(headers),
+            &map(headers_from),
+            |_| Some("value".to_string()),
+        )
+        .map(|_| ())
+        .map_err(|error| error.to_string())
+    };
+    let words = "invalid MCP HTTP header name `bad header`: invalid HTTP header name";
+    assert_eq!(
+        refused(&[("bad header", "value")], &[]),
+        Err(words.to_string())
+    );
+    assert_eq!(
+        refused(&[], &[("bad header", "VALUE")]),
+        Err(words.to_string())
+    );
 }
 
 #[test]

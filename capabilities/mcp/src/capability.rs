@@ -411,7 +411,9 @@ impl McpCapability {
                     let timeout = cfg.startup_timeout();
                     let answered = async {
                         let peer = manager.peer_for_generation(&id, &cfg, generation).await?;
-                        timeout_call(timeout, peer.list_all_tools()).await
+                        timeout_call(timeout, peer.list_all_tools())
+                            .await
+                            .map_err(|error| error.to_string())
                     }
                     .await;
                     match answered {
@@ -656,9 +658,12 @@ impl McpCapability {
                 for (id, cfg) in servers {
                     let timeout = cfg.startup_timeout();
                     let peer = manager.peer_for_generation(&id, &cfg, generation).await?;
-                    let resources = timeout_call(timeout, peer.list_all_resources()).await?;
-                    let templates =
-                        timeout_call(timeout, peer.list_all_resource_templates()).await?;
+                    let resources = timeout_call(timeout, peer.list_all_resources())
+                        .await
+                        .map_err(|error| error.to_string())?;
+                    let templates = timeout_call(timeout, peer.list_all_resource_templates())
+                        .await
+                        .map_err(|error| error.to_string())?;
                     let resources = json!({
                         "resources": resources,
                         "templates": templates,
@@ -708,7 +713,8 @@ impl McpCapability {
                     timeout,
                     peer.read_resource(ReadResourceRequestParams::new(uri)),
                 )
-                .await?;
+                .await
+                .map_err(|error| error.to_string())?;
                 Ok(result.contents.iter().map(summarize_resource).collect())
             },
         )
@@ -743,7 +749,9 @@ impl McpCapability {
                 for (id, cfg) in servers {
                     let timeout = cfg.startup_timeout();
                     let peer = manager.peer_for_generation(&id, &cfg, generation).await?;
-                    let prompts = timeout_call(timeout, peer.list_all_prompts()).await?;
+                    let prompts = timeout_call(timeout, peer.list_all_prompts())
+                        .await
+                        .map_err(|error| error.to_string())?;
                     out.insert(
                         names.name_of(&id).to_owned(),
                         serde_json::to_value(prompts).map_err(|error| error.to_string())?,
@@ -787,7 +795,9 @@ impl McpCapability {
                     .keyed_peer(&target, &name, &cfg, generation, "get_prompt")
                     .await?;
                 let request = GetPromptRequestParams::new(prompt).with_arguments(arguments);
-                let result = timeout_call(timeout, peer.get_prompt(request)).await?;
+                let result = timeout_call(timeout, peer.get_prompt(request))
+                    .await
+                    .map_err(|error| error.to_string())?;
                 serde_json::to_value(result).map_err(|error| error.to_string())
             },
         )
@@ -1162,7 +1172,9 @@ impl McpCapability {
                 let peer = manager
                     .peer_for_generation(&server, &cfg, generation)
                     .await?;
-                let listed = timeout_call(cfg.startup_timeout(), peer.list_all_tools()).await?;
+                let listed = timeout_call(cfg.startup_timeout(), peer.list_all_tools())
+                    .await
+                    .map_err(|error| error.to_string())?;
                 Ok(listed
                     .iter()
                     .filter(|tool| {
@@ -1217,7 +1229,7 @@ impl McpCapability {
         }
         Err(
             match state.servers.get(given).and_then(ServerConfig::refusal) {
-                Some(reason) => reason.to_owned(),
+                Some(reason) => reason.to_string(),
                 None => unknown_server(given, &names),
             },
         )
@@ -1293,11 +1305,14 @@ impl McpCapability {
                     server.startup_timeout(),
                     connect_client(&id, &server, manager.client_handler(), &manager.keys, false),
                 )
-                .await?;
+                .await
+                .map_err(|error| error.to_string())?;
                 let peer = client.peer().clone();
                 let implementation =
                     ConnectedServer::from(peer.peer_info().as_deref()).implementation;
-                let listed = timeout_call(server.startup_timeout(), peer.list_all_tools()).await;
+                let listed = timeout_call(server.startup_timeout(), peer.list_all_tools())
+                    .await
+                    .map_err(|error| error.to_string());
                 let _ = client.close_with_timeout(Duration::from_secs(2)).await;
                 Ok(McpTestReport {
                     tools: listed?.len(),

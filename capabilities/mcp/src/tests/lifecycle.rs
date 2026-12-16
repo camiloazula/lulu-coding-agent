@@ -419,20 +419,26 @@ async fn a_lifecycle_failure_says_what_happened() {
     let late = words(
         crate::transport::timeout_call(
             Duration::ZERO,
-            std::future::pending::<Result<(), String>>(),
+            std::future::pending::<Result<(), rmcp::ServiceError>>(),
         )
         .await
         .unwrap_err(),
     );
     assert_eq!(late, "MCP request timed out after 0s");
+    // The server's own words, in rmcp's error, are passed on whole.
+    let answered = || {
+        rmcp::ServiceError::McpError(rmcp::model::ErrorData::internal_error(
+            "the server's own words",
+            None,
+        ))
+    };
     let said = words(
-        crate::transport::timeout_call(Duration::from_secs(5), async {
-            Err::<(), _>("the server's own words")
-        })
-        .await
-        .unwrap_err(),
+        crate::transport::timeout_call(Duration::from_secs(5), async { Err::<(), _>(answered()) })
+            .await
+            .unwrap_err(),
     );
-    assert_eq!(said, "the server's own words");
+    assert_eq!(said, answered().to_string());
+    assert!(said.contains("the server's own words"), "{said}");
 }
 
 /// What a reader of `error` reads.
