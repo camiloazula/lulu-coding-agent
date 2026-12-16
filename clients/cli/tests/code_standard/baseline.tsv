@@ -205,11 +205,7 @@ expect-min_ident_chars	clients/acp/src/protocol_tests/sessions.rs	2
 expect-min_ident_chars	clients/acp/src/protocol_tests/settings.rs	7
 expect-min_ident_chars	clients/acp/src/protocol_tests/steps.rs	1
 expect-min_ident_chars	clients/acp/src/protocol_tests/updates.rs	2
-expect-min_ident_chars	clients/acp/src/server.rs	1
-expect-min_ident_chars	clients/acp/src/session_settings.rs	1
-expect-min_ident_chars	clients/acp/src/settings.rs	6
 expect-min_ident_chars	clients/acp/src/tests.rs	1
-expect-min_ident_chars	clients/acp/src/translate.rs	4
 expect-min_ident_chars	clients/app/src/catalog.rs	1
 expect-min_ident_chars	clients/app/src/conversation/tests.rs	1
 expect-min_ident_chars	clients/app/src/fleet/tests.rs	1
@@ -313,7 +309,6 @@ expect-min_ident_chars	clients/cli/tests/promptbench/report.rs	1
 expect-min_ident_chars	clients/cli/tests/promptbench/wide.rs	1
 expect-min_ident_chars	clients/cli/tests/request_size.rs	1
 expect-min_ident_chars	clients/cli/tests/spawned_binaries.rs	1
-expect-min_ident_chars	examples/plugins/redact-paths/dev.lulu/hook/src/main.rs	4
 expect-min_ident_chars	examples/sdk-agent/tests/turn.rs	1
 expect-min_ident_chars	sdk/agent/src/bundle/boot_keys/tests.rs	1
 expect-min_ident_chars	sdk/agent/src/bundle/effort.rs	1
