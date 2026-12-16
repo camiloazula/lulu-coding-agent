@@ -265,7 +265,7 @@ fn compaction_fires_before_context_full() {
 
 /// Under an input limit below the window the shares are of the limit:
 /// shedding and compaction keep their headroom before it, in the order a
-/// plain window gives, instead of all landing on the limit itself (#304).
+/// plain window gives, instead of all landing on the limit itself.
 #[test]
 fn an_input_limit_below_the_window_keeps_the_headroom_before_it() {
     let limited = ModelLimits {

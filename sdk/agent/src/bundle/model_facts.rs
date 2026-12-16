@@ -113,7 +113,7 @@ impl ModelFacts {
     /// API the provider speaks, `UNKNOWN` while the engine is not known. The
     /// one place the gauge, the plan and the thinking switch read the profile
     /// from (the TUI gauge, `App::engine_profile`, and ACP too), so a frontend
-    /// and the agent plan from the same one (#328): the
+    /// and the agent plan from the same one: the
     /// model reads the endpoint cache, and building it settles in that cache
     /// what config names (`providers::resolver::resolve_model`).
     #[must_use]

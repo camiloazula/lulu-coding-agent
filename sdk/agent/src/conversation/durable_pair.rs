@@ -60,7 +60,7 @@ pub(super) fn last_assistant_text(messages: &[Message]) -> String {
 /// Run a complete string through [`StreamFilter`] once (push + flush) to strip
 /// leaked reasoning/tool meta-tags before the answer is recorded. Removing
 /// text is logged, never silent: markup stripped here leaves only its
-/// surrounding blank lines in the saved answer (#38).
+/// surrounding blank lines in the saved answer.
 pub(super) fn filter_text(text: &str) -> String {
     let mut filter = StreamFilter::new();
     let mut out = filter.push(text);

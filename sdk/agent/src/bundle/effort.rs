@@ -71,8 +71,8 @@ fn effort_availability(
 /// The effort levels `model` takes, in display order: the first source with an
 /// answer, an engine that ignores effort (none), the levels its endpoint's model
 /// list published for it, the levels the person declared under the provider
-/// (`effort_levels`); else none, since lulu offers no effort it cannot back
-/// (#356). The list is read in the background, so ask again. A frontend offers
+/// (`effort_levels`); else none, since lulu offers no effort it cannot back.
+/// The list is read in the background, so ask again. A frontend offers
 /// exactly these.
 #[must_use]
 pub fn effort_levels_for(cfg: &Config, model: &model::ModelRef) -> Vec<&'static str> {

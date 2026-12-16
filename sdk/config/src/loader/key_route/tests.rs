@@ -503,7 +503,7 @@ fn normalising_twice_is_normalising_once() {
 /// A key in the ENVIRONMENT (no keyring mark) of a legacy name whose protocol a
 /// project changed is lost to the project, though the merged config no longer
 /// reads that variable: the mark records, when it is made, that there was a key
-/// to lose (#310), so a frontend that only has the merged config can say so.
+/// to lose, so a frontend that only has the merged config can say so.
 #[test]
 fn a_withheld_legacy_names_key_in_the_environment_is_recorded_as_lost() {
     let with_key = |var: &str| var == "OPENAI_API_KEY";

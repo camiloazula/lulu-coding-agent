@@ -49,7 +49,7 @@ fn a_cutting_engine_says_so_in_both_facts() {
     }
 }
 
-/// `mlx_lm`'s whole profile is measured (#226, 2026-10-10): no window is
+/// `mlx_lm`'s whole profile is measured (2026-10-10): no window is
 /// enforced, nothing is cut, no request is counted, the cache is reported over
 /// a whole-prompt count, and effort and a cap are ignored. `sources()` names
 /// every field, so a field added later cannot escape this check.
@@ -63,7 +63,7 @@ fn mlx_lm_is_measured_in_every_field() {
     assert_eq!(profile.counts_requests.value(), Some(false));
 }
 
-/// llama.cpp's whole profile is measured (#221, 2026-10-29), over both APIs
+/// llama.cpp's whole profile is measured (2026-10-29), over both APIs
 /// and two chat templates: it refuses the prompt alone, stops at the window,
 /// never cuts, counts a whole request, and reports the cached prefix over a
 /// whole-prompt count. `sources()` names every field.
@@ -82,7 +82,7 @@ fn llamacpp_is_measured_in_every_field() {
     assert_eq!(profile.cost.prompt_count_includes_cache.value(), Some(true));
 }
 
-/// oMLX's whole profile is measured (#225): the window rows on 2026-10-10,
+/// oMLX's whole profile is measured: the window rows on 2026-10-10,
 /// the rest on 2026-10-02, -03 and -05. `sources()` names every field, so
 /// a field added later cannot escape this check.
 #[test]
@@ -95,7 +95,7 @@ fn omlx_is_measured_in_every_field() {
 
 /// The cost facts are known only for oMLX (cached tokens confirmed live on
 /// 2026-10-03, over Chat Completions: `thinking::profile_on` reads false
-/// over Messages, #366) and vLLM (2026-10-08: no `cached_tokens` unless the server
+/// over Messages) and vLLM (2026-10-08: no `cached_tokens` unless the server
 /// is launched with `--enable-prompt-tokens-details`, and a prompt count
 /// that includes the cached prefix) and `mlx_lm` (2026-10-10: `cached_tokens`
 /// over a whole-prompt count) and llama.cpp (2026-10-29: the same, over both
@@ -267,7 +267,7 @@ fn an_off_switch_is_claimed_only_where_the_adapter_writes_it() {
 }
 
 /// Only oMLX, vLLM, `mlx_lm`, `SGLang` and llama.cpp have a measured fact: the
-/// engines checked live. Ollama's run (#220) is recorded in its
+/// engines checked live. Ollama's run is recorded in its
 /// doc only: its facts were checked over Chat Completions alone, so the profile row stays documented (the promotion rule in docs/design/engines.md, "Engine profiles").
 #[test]
 fn only_the_checked_engines_have_measured_facts() {

@@ -1,4 +1,4 @@
-//! #38: a chunk or field the reader does not know is skipped, never silently,
+//! A chunk or field the reader does not know is skipped, never silently,
 //! and never at the cost of the pieces around it; the stop reason reaches the
 //! call span as sent and as mapped.
 
@@ -466,7 +466,7 @@ fn thinking_of(events: &[StreamEvent]) -> String {
         .collect()
 }
 
-/// #358: vLLM (0.31.0 observed), Ollama and LM Studio stream their thinking in
+/// vLLM (0.31.0 observed), Ollama and LM Studio stream their thinking in
 /// `delta.reasoning`, not `delta.reasoning_content`.
 #[tokio::test]
 async fn thinking_in_delta_reasoning_is_read_not_skipped() {
@@ -558,7 +558,7 @@ async fn an_empty_reasoning_field_yields_nothing_and_does_not_mask_the_other() {
     assert!(captured.warnings().is_empty(), "{:?}", captured.warnings());
 }
 
-/// `mlx_lm.server`'s stream, recorded live (#226): a cold prompt makes it send a
+/// `mlx_lm.server`'s stream, recorded live: a cold prompt makes it send a
 /// `: keepalive done/total` comment line for each prefill step, and the usage
 /// arrives last as a `chat.completion` object with no choices, a whole-prompt
 /// count and its `cached_tokens`.
@@ -584,7 +584,7 @@ async fn mlx_lms_prefill_keepalives_are_skipped_and_its_usage_is_read() {
     );
 }
 
-/// `mlx_lm.server` given `stream_options: {}` (recorded live, #226) ends the
+/// `mlx_lm.server` given `stream_options: {}` (recorded live) ends the
 /// stream after its last chunk, with no usage chunk and no `[DONE]`. lulu always
 /// sends `include_usage: true`, so it does not ask for this, but a stream that
 /// ends that way still decodes to its text, and the missing usage is no count.
@@ -650,7 +650,7 @@ fn arguments_of(events: &[Result<StreamEvent, model::ModelError>], id: &str) -> 
         .collect()
 }
 
-/// #889: a reply the server cut at its length limit after two whole calls
+/// A reply the server cut at its length limit after two whole calls
 /// keeps both, and `Done` says `MaxTokens`. It is not a dropped connection.
 #[tokio::test]
 async fn a_length_cut_after_whole_calls_keeps_them_and_ends_in_max_tokens() {
@@ -677,7 +677,7 @@ async fn a_length_cut_after_whole_calls_keeps_them_and_ends_in_max_tokens() {
     );
 }
 
-/// #889: a third call the server was still writing when it cut the reply
+/// A third call the server was still writing when it cut the reply
 /// arrives as far as it got, and the stream still ends in `MaxTokens`.
 #[tokio::test]
 async fn a_length_cut_inside_a_call_delivers_the_partial_arguments() {
@@ -710,7 +710,7 @@ async fn a_length_cut_inside_a_call_delivers_the_partial_arguments() {
     ));
 }
 
-/// #889: an end of stream that gave no reason, in the middle of a call, is a
+/// An end of stream that gave no reason, in the middle of a call, is a
 /// dropped connection and stays `Truncated`.
 #[tokio::test]
 async fn an_end_inside_a_call_with_no_finish_reason_is_still_truncated() {
@@ -728,7 +728,7 @@ async fn an_end_inside_a_call_with_no_finish_reason_is_still_truncated() {
     );
 }
 
-/// #889: what a server sends while it works and has nothing to show (comment
+/// What a server sends while it works and has nothing to show (comment
 /// lines, empty deltas) is not output, so the watchdog's clock is not reset
 /// by it. Judged by what the events say, never by who sent them.
 #[tokio::test]

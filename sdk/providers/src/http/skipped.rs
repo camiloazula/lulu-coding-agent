@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 /// silently: each one logs a warning naming the provider, the piece's kind and
 /// how many of that kind this response has skipped so far. A tool call that
 /// arrives in a shape the decoder does not expect then shows up in the normal
-/// log instead of vanishing (#38).
+/// log instead of vanishing.
 pub(crate) struct Skipped {
     provider: &'static str,
     counts: BTreeMap<String, u32>,

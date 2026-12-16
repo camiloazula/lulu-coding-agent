@@ -136,7 +136,7 @@ fn redirected(file: &str) -> Config {
     cfg
 }
 
-// --- A key is used only where it was entered (#281) -------------------------
+// --- A key is used only where it was entered -------------------------
 
 /// `marked_pair`'s provider moved to another address in the file than the one
 /// the key was entered for.

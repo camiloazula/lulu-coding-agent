@@ -45,8 +45,7 @@ pub fn text_tokens(text: &str) -> usize {
 /// are the only thinking any transport sends back. The `OpenAI` transport
 /// sends none, and unsigned thinking (every local engine's) goes nowhere, so
 /// counting it made a turn that reasons at length look far larger than the
-/// server's report, until the run took an honest report for a silent cut
-/// (#762).
+/// server's report, until the run took an honest report for a silent cut.
 pub(crate) fn part_tokens(part: &Part) -> usize {
     let chars = match part {
         Part::Thinking { signature, .. } if signature.is_empty() => return 0,
@@ -117,7 +116,7 @@ mod tests {
         assert!(message_tokens(&long) > message_tokens(&short) * 100);
     }
 
-    /// Only signed thinking is ever sent (#762): unsigned thinking costs
+    /// Only signed thinking is ever sent: unsigned thinking costs
     /// nothing, a signed block costs what it holds.
     #[test]
     fn only_signed_thinking_is_counted() {

@@ -2,7 +2,7 @@
 
 use super::*;
 
-/// The tail says nothing the request already says (#677): the first request
+/// The tail says nothing the request already says: the first request
 /// of a fresh turn carries no task-state block (the question is the message
 /// right above it, and nothing else is observed yet), and the next carries
 /// what the turn read, not the question again.

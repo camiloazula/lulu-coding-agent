@@ -24,7 +24,7 @@ fn a_paragraph_said_a_third_time_is_a_loop() {
 
 /// A reply that turns into nothing but newlines is a loop once the run
 /// reaches the limit, however it streams in, and what is kept ends where
-/// the run began (#780: 163,624 newlines, ten minutes, until the length
+/// the run began (163,624 newlines, ten minutes, until the length
 /// limit).
 #[test]
 fn a_flood_of_newlines_is_a_loop() {
@@ -197,11 +197,11 @@ fn the_repositorys_own_prose_is_never_a_loop() {
     }
 }
 
-// The loop shapes of #321. The fixtures used here, in
-// `tests/looping_replies/`, are written by hand to the shapes the ticket
-// names, in the voice of a weak local model. The one recorded reply (a
-// real one, kept on 2026-10-08) is a shape the watch does not read; it is
-// pinned as a blind spot in `tests/recorded_loop.rs`.
+// The loop shapes the watch reads. The fixtures used here, in
+// `tests/looping_replies/`, are written by hand to those shapes, in the
+// voice of a weak local model. The one recorded reply (a real one, kept on
+// 2026-10-08) is a shape the watch does not read; it is pinned as a blind
+// spot in `tests/recorded_loop.rs`.
 const UNBROKEN: &str = include_str!("../../../tests/looping_replies/unbroken_line.txt");
 
 const SHORT_LINES: &str = include_str!("../../../tests/looping_replies/short_lines.txt");

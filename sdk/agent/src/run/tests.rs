@@ -70,7 +70,7 @@ struct ScriptedModel {
     /// tokens run larger (or smaller) than the estimate would.
     reporting_calls: Vec<(u32, f64)>,
     /// The reported sizes count only what an `OpenAI` server receives: every
-    /// thinking part is left out, as its encoder leaves it out (#762).
+    /// thinking part is left out, as its encoder leaves it out.
     reports_the_wire: bool,
     /// The calls (0-based) whose stream never yields: the run waits until
     /// it is cancelled.

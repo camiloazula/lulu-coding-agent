@@ -1,8 +1,8 @@
 //! The window plan's golden numbers: for every engine and a spread of
 //! windows and limits, the plan equals what the scattered constants gave
-//! before `WindowPlan` (#200). No engine fact changes it, so a row here
+//! before `WindowPlan`. No engine fact changes it, so a row here
 //! changes only when a measurement says the plan should. The one exception is the input-limit rows: their shares are of the
-//! limit (#304).
+//! limit.
 
 use capabilities_core::budget::WindowPlan;
 use model::{Engine, Limit, LimitSource, ModelLimits};
@@ -19,7 +19,7 @@ type Numbers = [usize; 10];
 /// replaced its constants. The variants: the window alone; with an engine
 /// output cap of 8,192 or 128,000; with a configured output cap of 4,000;
 /// with an input limit of three quarters of the window (whose rows take
-/// their shares of that limit, not of the window: #304).
+/// their shares of that limit, not of the window).
 const GOLDEN: [(usize, &str, Numbers); 39] = [
     (
         0,
@@ -343,7 +343,7 @@ fn a_window_alone_is_the_plan_of_its_limits() {
 }
 
 /// A reasoning request asks for the room held for the answer plus a thinking
-/// allowance, not the whole output cap (#205): the allowance is the
+/// allowance, not the whole output cap: the allowance is the
 /// configured `reasoning_budget`, else a quarter of the whole cap (at most
 /// half the window; the plain reply where there is no cap), and the sum
 /// never passes the engine's own cap on a reply nor half the window. Worked

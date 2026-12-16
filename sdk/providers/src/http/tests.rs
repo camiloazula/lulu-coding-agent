@@ -436,7 +436,7 @@ async fn an_unterminated_sse_line_over_the_cap_fails_the_stream() {
 /// The transport's idle timeout is a safety net above the longest budget the
 /// stream watchdog can allow by default, so a server that sends no bytes while
 /// it reads a large prompt is cut by the watchdog (which says why) and not by
-/// the transport after two minutes. #889.
+/// the transport after two minutes.
 #[test]
 fn the_transport_idle_timeout_outlasts_every_default_watchdog_budget() {
     use std::time::Duration;

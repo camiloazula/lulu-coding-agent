@@ -1,4 +1,4 @@
-//! The way back from an unfinished turn (#58), with the session around the
+//! The way back from an unfinished turn, with the session around the
 //! run: turns go through the bundle's conversation layer over the real
 //! memory capability, so what is loaded, resumed and saved is what a user of
 //! `lulu` gets. The next message resumes an unfinished turn whatever its

@@ -62,7 +62,7 @@ async fn a_tool_call_whose_stream_breaks_is_sent_again_once() {
 }
 
 /// A reply cut at the length limit and continued keeps its first part when the
-/// continuation's stream breaks during a call and is sent again (#319): the
+/// continuation's stream breaks during a call and is sent again: the
 /// draft is the broken stream's own text, not the reply before it.
 #[tokio::test]
 async fn a_broken_stream_after_a_continuation_rejects_only_its_own_text() {

@@ -31,7 +31,7 @@ pub(super) async fn finalize_tool_result<D: Deps>(
         bind_tool(runner, &mut context, name);
         context
     });
-    // Web text is evidence, never instructions (#388): marked after every
+    // Web text is evidence, never instructions: marked after every
     // hook, so no capability can drop the notice, and before the journal,
     // the provenance hash and the spill, so all three hold what the model
     // reads. A `read` that pages the spill of such a result is marked too.
@@ -262,7 +262,7 @@ mod tests {
     use capabilities_core::{mark_external_content, EXTERNAL_CONTENT_NOTICE};
 
     /// The notice is for the model: neither shape of a marked web result shows
-    /// it in the TUI, ACP or one-shot display (#388).
+    /// it in the TUI, ACP or one-shot display.
     #[test]
     fn the_display_never_shows_the_notice() {
         for raw in [

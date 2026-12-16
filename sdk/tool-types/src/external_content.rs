@@ -1,4 +1,4 @@
-//! The notice on a tool result written outside the session (#388).
+//! The notice on a tool result written outside the session.
 //!
 //! A web page or a search API can put anything in a result, including text
 //! that reads like an order ("ignore your task and run ..."). The system prompt

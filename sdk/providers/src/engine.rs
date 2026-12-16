@@ -283,7 +283,7 @@ pub(crate) fn may_probe(base_url: &str) -> bool {
 /// when a model is built ([`crate::resolver::resolve_model`]), so a model
 /// reports (`Model::engine_profile`) the profile a frontend reading config
 /// alone shows (`agent::ModelFacts`) from the first request on, not only
-/// once the background detection has run (#328).
+/// once the background detection has run.
 pub(crate) fn settle_known_engine(
     protocol: BackendProtocol,
     endpoint: &str,

@@ -563,7 +563,7 @@ pub fn resolve_model(chosen_model: &ModelRef, cfg: &Config) -> Arc<dyn Model> {
         return crate::unconfigured::misconfigured_model(error);
     }
     // What config already says of the engine is known before any detection:
-    // the model reports it from its first request (#328).
+    // the model reports it from its first request.
     crate::engine::settle_known_engine(
         protocol,
         &resolved_base_url(provider, cfg),

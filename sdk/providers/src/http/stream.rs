@@ -7,14 +7,14 @@ use serde_json::Value;
 
 /// Saturating narrow of a token count to the `u32` the `Usage` type uses.
 /// Token counts never approach `u32::MAX` in practice; this just makes the
-/// boundary explicit instead of a silently-wrapping `as u32` cast (L4).
+/// boundary explicit instead of a silently-wrapping `as u32` cast.
 pub(crate) fn u64_to_u32(count: u64) -> u32 {
     u32::try_from(count).unwrap_or(u32::MAX)
 }
 
 /// The error a `complete()` drain returns when a stream closed cleanly but
 /// produced neither a terminal `Done` nor any content — truncated/empty.
-/// Surfacing it as success with zero usage would mask the failure (H12).
+/// Surfacing it as success with zero usage would mask the failure.
 /// Shared so both providers report the identical message.
 pub(crate) fn empty_stream_error() -> ModelError {
     ModelError::stream(

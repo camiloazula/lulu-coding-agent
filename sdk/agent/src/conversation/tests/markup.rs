@@ -4,7 +4,7 @@ use capabilities_core::{Hooks, Provided, RecoverPoisonedLock, RequestHooks};
 
 use super::*;
 
-/// #38: the recorded answer is filtered for leaked meta-tags, and a line that
+/// The recorded answer is filtered for leaked meta-tags, and a line that
 /// held only a tag survives as a blank line. A run of blank lines in a saved
 /// answer can therefore be stripped markup, which is why the strip is logged.
 #[test]

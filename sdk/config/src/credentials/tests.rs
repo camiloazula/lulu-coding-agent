@@ -43,7 +43,7 @@ fn selecting(provider_name: &str, base_url: Option<&str>) -> Config {
     cfg
 }
 
-// --- A key is used only where it was entered (#281) -------------------------
+// --- A key is used only where it was entered -------------------------
 
 fn at(base_url: Option<&str>, marked: bool) -> Config {
     let mut cfg = Config::default();

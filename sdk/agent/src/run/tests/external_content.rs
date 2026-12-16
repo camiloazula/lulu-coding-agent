@@ -1,5 +1,5 @@
 //! A web tool's result reaches the model marked as evidence, never
-//! instructions (#388): the run loop adds the notice after every `after_tool`
+//! instructions: the run loop adds the notice after every `after_tool`
 //! hook, so a hook cannot drop it, and leaves every other tool alone.
 use super::*;
 use capabilities_core::{ToolResultHooks, EXTERNAL_CONTENT_NOTICE};

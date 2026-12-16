@@ -249,7 +249,7 @@ async fn sglang() {
         .await,
         Engine::Sglang
     );
-    // Live fixtures (#224): the model is served under its launch path.
+    // Live fixtures: the model is served under its launch path.
     let limits = read_engine_limits(
         BackendProtocol::OpenAi,
         &base,

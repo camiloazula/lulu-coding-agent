@@ -113,7 +113,7 @@ fn stream_rejected(draft_bytes: Option<usize>) -> RunEvent<String> {
 /// the text the leak filter let through and find the draft by the bytes of it
 /// that are not whitespace: the count is translated, so a leaked closing tag
 /// in the draft, or text the filter still holds when the notice comes, does
-/// not make a frontend take back text of the reply the run keeps (#319).
+/// not make a frontend take back text of the reply the run keeps.
 #[tokio::test]
 async fn a_rejected_streams_count_is_in_the_filtered_text_the_frontends_hold() {
     // The first stream's text, then the stream the run stopped, with a leaked

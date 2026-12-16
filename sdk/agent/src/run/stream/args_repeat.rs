@@ -1,4 +1,4 @@
-//! Watching a tool call's arguments as they stream (#889).
+//! Watching a tool call's arguments as they stream.
 //!
 //! A model that opens a call and then loops inside an argument never closes
 //! it: session 1ead766d's model wrote `grep -rn --include=*.rs -E "` and went

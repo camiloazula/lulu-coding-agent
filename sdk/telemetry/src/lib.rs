@@ -362,7 +362,7 @@ fn shutdown_provider(provider: SdkTracerProvider, timeout: std::time::Duration) 
 /// the one used.
 ///
 /// The OTLP export is optional: an exporter that cannot be built (a machine
-/// with no system certificate store, #776) leaves this run without it, says
+/// with no system certificate store) leaves this run without it, says
 /// why in the log and in [`TelemetryGuard::export_notice`], and the run goes
 /// on, as it does when a built exporter's endpoint is down.
 ///

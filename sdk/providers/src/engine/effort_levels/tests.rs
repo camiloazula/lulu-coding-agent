@@ -194,7 +194,7 @@ fn the_step_sends_what_the_wire_level_sends() {
     }
 }
 
-/// The three sources, in order (#356): the engine's row, the model's own
+/// The three sources, in order: the engine's row, the model's own
 /// list, then what the person declared; and nothing otherwise.
 #[test]
 fn the_levels_come_from_the_engine_then_the_list_then_the_person() {
@@ -274,7 +274,7 @@ fn openrouter_publishes_a_list_kept_to_the_levels_the_protocol_names() {
     assert_eq!(openrouter_effort_levels(&json!({"id": "m"})), None);
 }
 
-/// llama.cpp's `chat_template_caps` (#221): no level and no support is no
+/// llama.cpp's `chat_template_caps`: no level and no support is no
 /// effort control; every level probed is no answer (the template writes
 /// any string); a list that tells levels apart is read like any list; a
 /// list that contradicts its flag, or no caps at all, is no answer.

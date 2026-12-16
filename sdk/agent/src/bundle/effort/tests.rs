@@ -121,7 +121,7 @@ fn on_engine(engine: Option<model::Engine>) -> (Config, ProviderName) {
     (cfg, name)
 }
 
-/// #356, line 1: an engine whose profile says it ignores the effort hint
+/// An engine whose profile says it ignores the effort hint
 /// (oMLX and `mlx_lm`, measured) has no effort to offer: ignored, no levels; the
 /// setting itself stays for the runner.
 #[test]
@@ -146,7 +146,7 @@ fn an_engine_that_ignores_effort_offers_none() {
 /// endpoint, a model server not detected yet) and one with no engine named
 /// are not "ignoring" anything, but lulu cannot back an effort for them: it
 /// offers none (`Unknown`) until the person declares levels under the
-/// provider (#356, the config override), and then exactly those the
+/// provider (the config override), and then exactly those the
 /// protocol names.
 #[test]
 fn an_engine_that_reads_or_may_read_effort_offers_what_the_person_declares() {
@@ -211,7 +211,7 @@ fn a_declaration_does_not_reopen_an_engine_that_ignores_effort() {
     );
 }
 
-/// #356, line 2: the levels a frontend offers for a model are the ones its
+/// The levels a frontend offers for a model are the ones its
 /// endpoint's model list published for it, per model: a model that lists
 /// some takes those, one that lists effort unsupported takes none (so
 /// effort is unavailable, not "no model"), and one the list does not name

@@ -252,7 +252,7 @@ fn the_notice_keeps_the_setting_when_a_name_is_long() {
 
 /// A model a project lists with no setting at all keeps its entry: the model
 /// pickers (ACP's `configured_models`) list a provider's model keys, and the
-/// filter is on a model's fields, never on the entry (#287).
+/// filter is on a model's fields, never on the entry.
 #[test]
 fn a_model_listed_with_no_settings_keeps_its_entry() {
     let project =

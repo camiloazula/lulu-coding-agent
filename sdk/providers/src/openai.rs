@@ -43,7 +43,7 @@ pub struct OpenAIModel {
     extra_body: serde_json::Map<String, Value>,
     /// The effort levels the person declared for this provider (config's
     /// `effort_levels`): with the model's published list and the engine's row,
-    /// what decides whether a reasoning effort is sent at all (#356).
+    /// what decides whether a reasoning effort is sent at all.
     declared_effort_levels: Vec<String>,
 }
 
@@ -120,7 +120,7 @@ impl OpenAIProvider {
         let url = format!("{}/models", self.base_url);
         // Route through the shared retry/backoff wrapper so a transient 429 or
         // 5xx on the model-list endpoint is retried rather than surfaced as an
-        // immediate hard failure (M17).
+        // immediate hard failure.
         let raw = crate::http::send_with_retry(|| {
             crate::engine::adapter::authorize(
                 BackendProtocol::OpenAi,

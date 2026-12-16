@@ -97,7 +97,7 @@ pub const EFFORT_IGNORED: &str = "This engine or model takes no reasoning-effort
 
 /// What `/effort` says where lulu cannot tell which levels the engine or model
 /// takes (no list read for it, no engine row, none declared): it offers and
-/// sends none, because it will not claim a control it cannot back (#356).
+/// sends none, because it will not claim a control it cannot back.
 pub const EFFORT_UNKNOWN: &str = "lulu does not know which reasoning-effort levels this engine or model takes, so it offers and sends none. Declare them under the provider in your config (effort_levels: [low, medium, high]; names the protocol does not have are ignored), or run `lulu engine check --efforts` to find out.";
 
 /// An effort notice said while thinking is off: the level

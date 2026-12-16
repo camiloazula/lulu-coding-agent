@@ -147,7 +147,7 @@ fn coalesce_text_parts(parts: Vec<Value>) -> Vec<Value> {
 /// `choices: []`. NVIDIA NIM / vLLM / etc. follow the same convention. A bare
 /// `get("usage")` returns `Some(Value::Null)` for that explicit null, so treating
 /// "key present" as "has counts" emits a premature `Done` and skips
-/// `delta.content` on every content chunk — dropping the whole answer (H13). This
+/// `delta.content` on every content chunk — dropping the whole answer. This
 /// hit `OpenAI` proper too, not just compatible servers; it was just never
 /// exercised. Only a non-null value carries usage. (`get` returning `None` for an
 /// omitted key is also handled.)
@@ -245,7 +245,7 @@ pub(super) fn apply_extra_body(body: &mut Value, extra: &serde_json::Map<String,
 /// Per-index tool-call state: the assigned id (once the model sends it) and any
 /// argument fragments that arrived before it. `OpenAI` usually sends id+name
 /// first, but a fragment can land before the id; buffering here means we never
-/// drop those (H12).
+/// drop those.
 pub(crate) struct TcState {
     pub(crate) id: Option<String>,
     pub(crate) pending: String,

@@ -71,7 +71,7 @@ fn the_knob_follows_the_window_below_the_training_maximum() {
 /// the provider speaks: `SGLang` has one over Chat Completions, none over
 /// Messages (its spec states no thinking control there), so `thinking off`
 /// is not offered for a Messages provider. llama.cpp has one on both
-/// (measured, #221).
+/// (measured).
 #[test]
 fn a_thinking_switch_follows_the_protocol_the_provider_speaks() {
     let named = Some(model::EngineChoice::Named(Engine::Sglang));
@@ -194,8 +194,8 @@ async fn a_clouds_thinking_switch_follows_its_model_list() {
     assert!(!ModelFacts::has_thinking_switch(&always_on, &cfg));
 }
 
-/// What the gauge shows and what the agent plans from are one profile
-/// (#328): before any detection has run, an engine config names (or the
+/// What the gauge shows and what the agent plans from are one profile:
+/// before any detection has run, an engine config names (or the
 /// official cloud's own) is already the model's, whatever the API it
 /// speaks, and an endpoint left to detection is unknown to both. Building
 /// the model is all it takes; nothing awaits the background detection.

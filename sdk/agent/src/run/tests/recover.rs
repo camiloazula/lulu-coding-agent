@@ -230,7 +230,7 @@ fn a_run_of_blank_lines_inside_a_reply_announces_an_action() {
 
 #[test]
 fn the_incident_reply_announces_an_action() {
-    // The #38 reply: two announcements with 37 newlines between them.
+    // The recorded reply: two announcements with 37 newlines between them.
     let reply = format!(
         "Let me read the remaining crates I need to understand the full picture:{}\
          Let me read the remaining key crates to understand the full dependency structure:",

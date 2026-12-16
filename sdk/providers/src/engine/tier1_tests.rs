@@ -96,7 +96,7 @@ async fn omlx() {
             window: Some(262_144)
         }
     ));
-    // Live, 2026-10-10 (#370): an override set while the server runs moves the
+    // Live, 2026-10-10: an override set while the server runs moves the
     // window at once, and the refusal names the new one.
     assert!(matches!(
         http_error(400, "omlx/error-overflow-override.json"),
@@ -112,7 +112,7 @@ async fn omlx() {
         http_error(507, "omlx/error-oom-load.json"),
         ModelError::ServerOutOfMemory { .. }
     ));
-    // Live, 2026-10-10 (#369): on the paths probed the guard answered a plain
+    // Live, 2026-10-10: on the paths probed the guard answered a plain
     // JSON 400, a stream included (it refused before the stream started), and
     // a model that does not fit was a 507 on a stream too.
     for name in [
@@ -139,7 +139,7 @@ async fn omlx() {
     );
 }
 
-/// What the oMLX live check of 2026-10-10 (#368, #370, #371) recorded, pinned
+/// What the oMLX live check of 2026-10-10 recorded, pinned
 /// to the recorded answers: it checks the fixtures against the numbers
 /// `docs/design/engines/omlx.md` quotes, not the document itself, and runs no
 /// lulu code.
@@ -252,7 +252,7 @@ fn omlx_live_answers_say_what_the_doc_says() {
         .any(|block| block["type"] == "thinking"));
 }
 
-/// What `thinking_budget` did, from the recorded answers (#375): the server
+/// What `thinking_budget` did, from the recorded answers: the server
 /// capped the thinking, the model closed its own think block, and a streamed
 /// answer is a single answer (no draft ahead of it). The figures
 /// `docs/design/engines/omlx.md` quotes for the cap rest on these.
@@ -371,7 +371,7 @@ async fn ollama() {
         "Ollama counts nothing"
     );
     // The llama-server error arrives as a string inside Ollama's own (live,
-    // #220: `ornith-1.5:35b` at its 32,768-token window).
+    // `ornith-1.5:35b` at its 32,768-token window).
     assert!(matches!(
         http_error(400, "ollama/error-overflow.json"),
         ModelError::ContextOverflow {
@@ -573,7 +573,7 @@ async fn llama_cpp() {
             // Router mode: only `?model=` names the slot; a bare `/props`
             // reads 0. The bodies are a single-model launch with `-c 8192`
             // (below the model's 262,144) served as a router would; router
-            // mode itself was not run live (#221).
+            // mode itself was not run live.
             (
                 "/props?model=ornith-1.5-35b",
                 fixture("llamacpp/props-ctx-8192.json"),
@@ -692,7 +692,7 @@ async fn mlx_lm() {
         http_error(404, "mlx-lm/error-generation-dead.json"),
         ModelError::Http { status: 404, .. }
     ));
-    // Its own errors are a bare string (live, #226): a refused request or a plain
+    // Its own errors are a bare string (live): a refused request or a plain
     // failure with the server's words, never read as a window or memory refusal.
     for (status, path, words, refused) in [
         (

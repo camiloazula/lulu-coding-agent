@@ -3,7 +3,7 @@ use crate::turn::Block;
 use crate::AgentEvent;
 
 /// A reply cut at the length limit and continued keeps its first part when
-/// the continuation is stopped for thinking too long (#319): the row
+/// the continuation is stopped for thinking too long: the row
 /// holds only the stopped stream's text, the first part stays shown as
 /// text before it, and `/copy` carries on from it into the rest.
 #[test]
@@ -243,7 +243,7 @@ fn a_veto_after_a_cut_continuation_reaches_printed_text() {
     assert!(app.reprinted);
 }
 
-/// A text, a live thought, more text, then a rejection (#318): the printed
+/// A text, a live thought, more text, then a rejection: the printed
 /// first text is part of the draft though the thought and the second text
 /// are still live; the thought stays, behind the row.
 #[test]
@@ -424,7 +424,7 @@ fn a_thought_inside_a_printed_draft_goes_behind_its_row() {
 }
 
 /// Text cut for repeating itself, new text after its notice, then a
-/// rejection (#318): the cut text is part of the draft, whether all of it
+/// rejection: the cut text is part of the draft, whether all of it
 /// is live or the first text is printed and only the notice and the new
 /// text are live, and the notice stays behind the row. What streamed of
 /// the loop is not in the row.
@@ -486,7 +486,7 @@ fn a_notice_before_a_rejection_does_not_keep_the_printed_draft() {
     );
 }
 
-/// A loop already printed to scrollback is taken off it (#322): the
+/// A loop already printed to scrollback is taken off it: the
 /// paragraphs before it stay, a reflow reprints without the loop, and the
 /// notice stands for it. A reply that was all loop leaves only the notice.
 #[test]

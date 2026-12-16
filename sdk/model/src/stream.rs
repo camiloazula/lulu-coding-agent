@@ -56,7 +56,7 @@ pub enum StreamEvent {
         /// Provider-reported terminal stop reason, when the stream carried
         /// one. `Some(StopReason::MaxTokens)` means the response was cut off
         /// by the token cap — consumers surface a truncation notice instead
-        /// of treating it as a clean finish (H7). `None` when the provider
+        /// of treating it as a clean finish. `None` when the provider
         /// didn't report a reason (the stop is then inferred from content).
         stop: Option<StopReason>,
     },

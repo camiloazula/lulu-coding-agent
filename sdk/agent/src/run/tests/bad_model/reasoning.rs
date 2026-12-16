@@ -2,7 +2,7 @@
 
 use super::*;
 
-/// A turn that reasons at length is no cut (#762): its thinking never goes
+/// A turn that reasons at length is no cut: its thinking never goes
 /// back to an `OpenAI` server, so a report of what the server received,
 /// however far below the turn's history with its thinking, is honest. Before
 /// the estimate left unsigned thinking out, the second step of this run was

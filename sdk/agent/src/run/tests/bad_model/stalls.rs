@@ -2,7 +2,7 @@
 
 use super::*;
 
-/// The #38 stall: the model announces a read and stops. It is kept, nudged
+/// A stall: the model announces a read and stops. It is kept, nudged
 /// once with a tool call required, and the real call it then makes runs.
 #[tokio::test]
 async fn a_stall_then_a_real_call_recovers_and_the_retry_requires_a_call() {

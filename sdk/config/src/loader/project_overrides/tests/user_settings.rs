@@ -4,7 +4,7 @@ use super::*;
 
 /// A slot decides where a query goes and who gates a write: the pick is the
 /// user's. A project's pick of any slot, the `web` alias included, changes
-/// nothing (#287).
+/// nothing.
 #[test]
 fn a_project_cannot_pick_which_backend_a_slot_uses() {
     let project = "capability_slots:\n  web-fetch: theirs\n  approval: theirs\n  io: theirs\n  their-own: x\n";
@@ -48,7 +48,7 @@ fn the_users_own_slot_pick_still_applies() {
 
 /// The logger decides what lulu keeps about the user's work: a project can
 /// neither capture raw model streams, nor keep logs forever, nor silence or
-/// raise them (#287).
+/// raise them.
 #[test]
 fn a_project_cannot_set_the_logger() {
     let project = "logger:\n  capture_raw_streams: true\n  retention_days: 0\n  enabled: false\n  level: trace\n";
@@ -163,7 +163,7 @@ fn a_long_slot_name_is_cut_in_the_notice() {
 
 /// A null pick (`io:`) reads as an empty name, which would leave the slot
 /// unfilled: the file loads, the pick is dropped like any other, and the notice
-/// names the slot (an empty pick is a pick, #287).
+/// names the slot (an empty pick is a pick).
 #[test]
 fn an_empty_slot_pick_is_dropped_and_named() {
     let project = "capability_slots:\n  io:\n  approval: \"\"\n";
@@ -239,7 +239,7 @@ fn the_old_search_backend_settings_are_ignored_like_any_unknown_key() {
 }
 
 /// A project that forbade web search the old way, by switching off the search
-/// backends lulu once shipped (#310), still forbids it (#770): any one of them
+/// backends lulu once shipped, still forbids it: any one of them
 /// switched off switches `web_search` off as a whole, kept and said once like
 /// the canonical spelling, never an ignored setting. The user's own file is
 /// not read this way, a backend left on forbids nothing, and nothing is ever
@@ -270,7 +270,7 @@ fn a_project_that_switches_a_retired_search_backend_off_forbids_web_search() {
             );
         }
     }
-    // All of them, as #310 asked, is the same one switch.
+    // All of them is the same one switch.
     let all = "capabilities:\n  web-search-ddg:\n    enabled: false\n  web-search-exa:\n    enabled: false\n  web-search-tavily:\n    enabled: false\n  web-search-langsearch:\n    enabled: false\n";
     assert_eq!(
         merged("profile: agents\n", all)
@@ -299,7 +299,7 @@ fn a_project_that_switches_a_retired_search_backend_off_forbids_web_search() {
 }
 
 /// A project forbids web search by its canonical name too, the one way to
-/// do it (#770): kept, said
+/// do it: kept, said
 /// once, and never a way to switch a tool back on or to name one lulu does
 /// not know.
 #[test]
