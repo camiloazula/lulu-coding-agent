@@ -135,14 +135,17 @@ impl Model for ShortSummaryModel {
     fn name(&self) -> &'static str {
         "short-summary-model"
     }
-    async fn complete(&self, _req: CompletionRequest) -> Result<CompletionResponse, ModelError> {
+    async fn complete(
+        &self,
+        _request: CompletionRequest,
+    ) -> Result<CompletionResponse, ModelError> {
         Ok(CompletionResponse {
             message: Message::assistant_text("Short summary."),
             usage: Usage::default(),
             stop_reason: StopReason::EndTurn,
         })
     }
-    fn stream(&self, _req: CompletionRequest) -> BoxStream {
+    fn stream(&self, _request: CompletionRequest) -> BoxStream {
         Box::pin(futures::stream::empty())
     }
 }
@@ -155,10 +158,13 @@ impl Model for NeverCalledModel {
     fn name(&self) -> &'static str {
         "never-called-model"
     }
-    async fn complete(&self, _req: CompletionRequest) -> Result<CompletionResponse, ModelError> {
+    async fn complete(
+        &self,
+        _request: CompletionRequest,
+    ) -> Result<CompletionResponse, ModelError> {
         panic!("model must not be called when maintenance is below threshold");
     }
-    fn stream(&self, _req: CompletionRequest) -> BoxStream {
+    fn stream(&self, _request: CompletionRequest) -> BoxStream {
         panic!("model must not be streamed when maintenance is below threshold");
     }
 }

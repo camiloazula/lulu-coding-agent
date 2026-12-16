@@ -186,7 +186,10 @@ async fn the_block_names_the_checkouts_inside_the_working_directory() {
     )
     .await;
     let lines: Vec<&str> = block.lines().collect();
-    let at = lines.iter().position(|l| *l == line).expect(&block);
+    let at = lines
+        .iter()
+        .position(|listed_line| *listed_line == line)
+        .expect(&block);
     assert!(
         lines[at - 1].starts_with("- Working directory")
             || lines[at - 1].starts_with("- Git branch"),

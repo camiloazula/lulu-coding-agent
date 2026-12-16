@@ -115,13 +115,16 @@ impl Mode {
 
 #[cfg(test)]
 mod tests {
-    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
 
     #[test]
     fn as_str_round_trips_through_parse() {
-        for m in Mode::ALL {
-            assert_eq!(Mode::parse(m.as_str()), Some(m), "round-trip for {m:?}");
+        for mode in Mode::ALL {
+            assert_eq!(
+                Mode::parse(mode.as_str()),
+                Some(mode),
+                "round-trip for {mode:?}"
+            );
         }
     }
 
@@ -159,8 +162,8 @@ mod tests {
 
     #[test]
     fn every_mode_has_a_blurb() {
-        for m in Mode::ALL {
-            assert!(m.blurb().ends_with('.'), "{m:?}");
+        for mode in Mode::ALL {
+            assert!(mode.blurb().ends_with('.'), "{mode:?}");
         }
     }
 

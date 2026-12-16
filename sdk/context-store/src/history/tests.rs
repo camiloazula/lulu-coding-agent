@@ -1,4 +1,3 @@
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 
 mod digest;
@@ -82,7 +81,9 @@ fn heading_of(state: &TaskState, label: &str) -> String {
         .lines()
         .find_map(|line| {
             let heading = line.strip_prefix("- ")?;
-            let heading = heading.split_once(": ").map_or(heading, |(h, _)| h);
+            let heading = heading
+                .split_once(": ")
+                .map_or(heading, |(heading_text, _)| heading_text);
             let heading = heading.strip_suffix(':').unwrap_or(heading);
             (heading == label || heading.starts_with(&format!("{label} (")))
                 .then(|| heading.to_string())
@@ -107,8 +108,9 @@ fn shown_commands(state: &TaskState, label: &str) -> Vec<String> {
     let block = render_task_state(state).expect("a block");
     let Some(heading) = block.lines().find(|line| {
         line.strip_prefix("- ").is_some_and(|rest| {
-            rest.strip_suffix(':')
-                .is_some_and(|h| h == label || h.starts_with(&format!("{label} (")))
+            rest.strip_suffix(':').is_some_and(|heading_text| {
+                heading_text == label || heading_text.starts_with(&format!("{label} ("))
+            })
         })
     }) else {
         return Vec::new();

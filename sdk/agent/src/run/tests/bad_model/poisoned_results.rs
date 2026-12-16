@@ -3,15 +3,13 @@
 //! body on every request, and retries a failing edit with small variations
 //! instead of reading the file again. Each is held by the run loop, not by a
 //! prompt rule.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use super::*;
 
 /// The tool result answering `call_id` in `messages`.
 fn result_of(messages: &[Message], call_id: &str) -> String {
     messages
         .iter()
-        .flat_map(|m| &m.parts)
+        .flat_map(|message| &message.parts)
         .find_map(|part| match part {
             Part::ToolResult {
                 call_id: id,
@@ -252,7 +250,10 @@ async fn shedding_takes_failures_before_older_reads() {
     let roomy = requests.lock().unwrap().last().expect("a request").clone();
     let whole = request::post_hook_request_tokens(&roomy.messages, &roomy.tools);
     let mut cut_messages = roomy.messages.clone();
-    for part in cut_messages.iter_mut().flat_map(|m| &mut m.parts) {
+    for part in cut_messages
+        .iter_mut()
+        .flat_map(|message| &mut message.parts)
+    {
         if let Part::ToolResult { content, .. } = part {
             if let Some(cut) = capabilities_core::error_essentials(content) {
                 *content = cut.into();
@@ -264,7 +265,7 @@ async fn shedding_takes_failures_before_older_reads() {
     // The smallest window whose shedding threshold lies between the two.
     let middle = cut + (whole - cut) / 2;
     let window = (1_000..1_000_000)
-        .find(|w| capabilities_core::budget::WindowPlan::new(*w).soft_input >= middle)
+        .find(|size| capabilities_core::budget::WindowPlan::new(*size).soft_input >= middle)
         .expect("a window");
     assert!(capabilities_core::budget::WindowPlan::new(window).soft_input < whole);
 

@@ -2,8 +2,6 @@
 //! through the real op loop, the run loop and the real permission capability:
 //! the words depend on who could be asked, and a call that was denied never
 //! runs, however often the model sends it again.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use std::sync::atomic::Ordering;
 
 use capabilities_core::RecoverPoisonedLock;
@@ -44,7 +42,7 @@ fn results_in(requests: &SeenRequests, n: usize) -> Vec<String> {
 /// The `error` of a result the run loop wrote for a refused call.
 fn error_of(result: &str) -> String {
     serde_json::from_str::<serde_json::Value>(result)
-        .unwrap_or_else(|e| panic!("a JSON result: {e}: {result}"))["error"]
+        .unwrap_or_else(|error| panic!("a JSON result: {error}: {result}"))["error"]
         .as_str()
         .unwrap_or_else(|| panic!("an error result: {result}"))
         .to_string()

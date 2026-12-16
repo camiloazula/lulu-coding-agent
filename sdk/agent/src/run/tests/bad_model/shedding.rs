@@ -220,9 +220,10 @@ async fn the_model_is_told_once_when_shedding_drops_this_turns_reads() {
         request
             .messages
             .iter()
-            .filter(|m| {
-                m.role == Role::User
-                    && m.text_content()
+            .filter(|message| {
+                message.role == Role::User
+                    && message
+                        .text_content()
                         .contains(guards::call_guards::READS_SHED_NOTICE)
             })
             .count()

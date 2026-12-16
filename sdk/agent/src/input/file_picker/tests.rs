@@ -1,4 +1,3 @@
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 
 fn entry(path: &str, is_dir: bool) -> FileEntry {
@@ -23,7 +22,10 @@ fn tree() -> Vec<FileEntry> {
 }
 
 fn paths(entries: &[FileEntry]) -> Vec<&str> {
-    entries.iter().map(|e| e.rel_path.as_str()).collect()
+    entries
+        .iter()
+        .map(|entry| entry.rel_path.as_str())
+        .collect()
 }
 
 #[test]

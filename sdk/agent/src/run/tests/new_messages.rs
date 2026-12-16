@@ -1,7 +1,5 @@
 //! The run result's `new_messages`: exactly the tail the run appended, every
 //! message stamped with the run and its conversation, the prefix untouched.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use super::*;
 
 fn session_ctx(id: &str) -> CapabilityContext {
@@ -34,7 +32,11 @@ async fn new_messages_are_the_stamped_tail_and_the_prefix_is_untouched() {
         .expect("run should succeed");
 
     // user message, assistant tool call, tool result, final answer
-    let roles: Vec<Role> = result.new_messages.iter().map(|m| m.role.clone()).collect();
+    let roles: Vec<Role> = result
+        .new_messages
+        .iter()
+        .map(|sent| sent.role.clone())
+        .collect();
     assert_eq!(
         roles,
         [Role::User, Role::Assistant, Role::User, Role::Assistant]

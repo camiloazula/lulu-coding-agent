@@ -201,12 +201,12 @@ async fn a_clouds_thinking_switch_follows_its_model_list() {
 /// the model is all it takes; nothing awaits the background detection.
 #[test]
 fn the_gauge_and_the_agent_plan_from_the_same_engine_profile() {
-    fn both(reference: &ModelRef, cfg: &Config) -> (model::EngineProfile, WindowPlan) {
-        let facts = ModelFacts::for_model(reference, cfg);
-        let agent = providers::resolve_model(reference, cfg);
+    fn both(model: &ModelRef, cfg: &Config) -> (model::EngineProfile, WindowPlan) {
+        let facts = ModelFacts::for_model(model, cfg);
+        let agent = providers::resolve_model(model, cfg);
         let agent_profile = agent.engine_profile();
         assert_eq!(
-            ModelFacts::profile_of(reference, cfg),
+            ModelFacts::profile_of(model, cfg),
             agent_profile,
             "the gauge and the agent read one profile"
         );

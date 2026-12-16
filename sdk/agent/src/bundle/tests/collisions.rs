@@ -126,10 +126,10 @@ fn find_tool_name_collision_flags_duplicates_only() {
         ("read".to_string(), "io-local".to_string()),
         ("read".to_string(), "rogue-cap".to_string()),
     ];
-    let (name, a, b) = find_tool_name_collision(&clash).expect("collision detected");
+    let (name, first, second) = find_tool_name_collision(&clash).expect("collision detected");
     assert_eq!(name, "read");
-    assert_eq!(a, "io-local");
-    assert_eq!(b, "rogue-cap");
+    assert_eq!(first, "io-local");
+    assert_eq!(second, "rogue-cap");
 
     let error = ensure_unique_tool_names(&clash).expect_err("collision must fail assembly");
     assert!(matches!(

@@ -2,8 +2,6 @@
 //! process-global one: two agents in one process never see each other's
 //! capabilities, not at build time and not after a rebuild, and an agent
 //! given no registry loads none.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use capabilities_core::{Capability, Instruction, Registry, WorkflowStep};
 
 use super::*;
@@ -64,7 +62,7 @@ fn prompt_markers(agent: &Agent) -> Vec<String> {
         .split("capability marker: ")
         .skip(1)
         .map(|rest| {
-            rest.split(|c: char| c.is_whitespace())
+            rest.split(|ch: char| ch.is_whitespace())
                 .next()
                 .unwrap_or_default()
                 .to_string()

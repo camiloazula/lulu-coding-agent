@@ -1,4 +1,3 @@
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 use capabilities_core::{Hooks, ToolGates, ToolResultHooks, TurnAbort, TurnHooks};
 
@@ -75,7 +74,7 @@ async fn capability_context_state_and_call_id_flow_into_tool() {
                 .session
                 .state
                 .get::<String>(OWNER, VALUE)
-                .map(|v| v.as_str().to_string());
+                .map(|value| value.as_str().to_string());
             assert_eq!(got.as_deref(), Some("from-before-turn"));
             ToolGate::Proceed
         }
@@ -106,7 +105,7 @@ async fn capability_context_state_and_call_id_flow_into_tool() {
                     .session
                     .state
                     .get::<String>(OWNER, VALUE)
-                    .map(|v| v.as_str().to_string());
+                    .map(|item| item.as_str().to_string());
                 *seen.lock().expect("seen lock") =
                     state.map(|value| (value, ctx.call.id.to_string()));
                 Ok::<String, String>("{}".to_string())

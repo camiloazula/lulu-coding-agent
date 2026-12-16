@@ -1,4 +1,3 @@
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 use std::collections::HashSet;
 
@@ -51,8 +50,8 @@ fn ignores_plain_prose() {
 
 #[test]
 fn balanced_object_handles_nested_and_strings() {
-    let s = "noise {\"a\": {\"b\": \"}\"}} trailing";
-    assert_eq!(balanced_object(s), Some("{\"a\": {\"b\": \"}\"}}"));
+    let noisy = "noise {\"a\": {\"b\": \"}\"}} trailing";
+    assert_eq!(balanced_object(noisy), Some("{\"a\": {\"b\": \"}\"}}"));
 }
 
 #[test]
@@ -65,11 +64,14 @@ fn recovers_function_xml_dialect_with_typed_values() {
     let valid: HashSet<String> = ["text_search"].into_iter().map(String::from).collect();
     let (name, args) = recover_tool_call(text, &valid).expect("recovered");
     assert_eq!(name, "text_search");
-    let v: serde_json::Value = serde_json::from_str(&args).unwrap();
-    assert_eq!(v["limit"], serde_json::json!(50)); // typed as number
-    assert_eq!(v["regex"], serde_json::json!(false)); // typed as bool
-    assert_eq!(v["pattern"], serde_json::json!("unwrap"));
-    assert_eq!(v["path"], serde_json::json!("sdk/capabilities-core/src"));
+    let value: serde_json::Value = serde_json::from_str(&args).unwrap();
+    assert_eq!(value["limit"], serde_json::json!(50)); // typed as number
+    assert_eq!(value["regex"], serde_json::json!(false)); // typed as bool
+    assert_eq!(value["pattern"], serde_json::json!("unwrap"));
+    assert_eq!(
+        value["path"],
+        serde_json::json!("sdk/capabilities-core/src")
+    );
 }
 
 #[test]
@@ -245,7 +247,10 @@ fn every_stall_signal_has_its_own_name_and_a_nudge() {
         StallSignal::BlankRun,
         StallSignal::ToolUseWithoutCall,
     ];
-    let names: HashSet<_> = signals.iter().map(|s| s.as_str()).collect();
+    let names: HashSet<_> = signals
+        .iter()
+        .map(|sent_signal| sent_signal.as_str())
+        .collect();
     assert_eq!(names.len(), signals.len());
     for signal in signals {
         assert!(signal.nudge().contains("tool call"), "{signal:?}");

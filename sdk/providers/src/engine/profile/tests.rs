@@ -1,6 +1,5 @@
 //! The engine table: each engine's measured facts, thinking rows, and enforcement.
 
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use model::{BackendProtocol, FactSource};
 
 use super::*;
@@ -136,17 +135,47 @@ fn cost_is_known_only_for_the_checked_engines() {
 /// model). Everything else unknown.
 #[test]
 fn each_engines_thinking_row_is_what_its_spec_states() {
-    use model::Fact::{Documented as D, Measured as M, Unknown as U};
+    use model::Fact::{Documented, Measured, Unknown};
     // (off, cap, effort, toggle)
     let row = |engine: Engine| match engine {
-        Engine::Omlx => (M(true), M(true), M(false), M(true)),
-        Engine::LlamaCpp => (M(true), M(true), M(true), M(true)),
-        Engine::MlxLm => (M(true), M(false), M(false), M(true)),
-        Engine::Sglang => (D(true), D(false), D(true), D(true)),
-        Engine::Splash => (D(true), D(true), D(true), D(true)),
-        Engine::Vllm => (M(true), M(true), M(true), M(true)),
-        Engine::Ollama => (U, U, D(true), U),
-        _ => (U, U, U, U),
+        Engine::Omlx => (
+            Measured(true),
+            Measured(true),
+            Measured(false),
+            Measured(true),
+        ),
+        Engine::LlamaCpp => (
+            Measured(true),
+            Measured(true),
+            Measured(true),
+            Measured(true),
+        ),
+        Engine::MlxLm => (
+            Measured(true),
+            Measured(false),
+            Measured(false),
+            Measured(true),
+        ),
+        Engine::Sglang => (
+            Documented(true),
+            Documented(false),
+            Documented(true),
+            Documented(true),
+        ),
+        Engine::Splash => (
+            Documented(true),
+            Documented(true),
+            Documented(true),
+            Documented(true),
+        ),
+        Engine::Vllm => (
+            Measured(true),
+            Measured(true),
+            Measured(true),
+            Measured(true),
+        ),
+        Engine::Ollama => (Unknown, Unknown, Documented(true), Unknown),
+        _ => (Unknown, Unknown, Unknown, Unknown),
     };
     for engine in Engine::ALL {
         let thinking = engine_profile(engine).thinking;

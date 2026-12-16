@@ -16,9 +16,12 @@ fn sized_turn(held: &mut Held, at: u64, requests: u32, calls: usize) {
         );
         held.on(ms + 2, &text_delta("Reading the next files.\n"));
         held.on(ms + 3, &request_end(n, 9_000, 120, 8_000, 300));
-        for k in 0..calls {
-            let id = format!("call_{k}");
-            held.on(ms + 4, &start_read(&id, &format!("src/module_{n}_{k}.rs")));
+        for index in 0..calls {
+            let id = format!("call_{index}");
+            held.on(
+                ms + 4,
+                &start_read(&id, &format!("src/module_{n}_{index}.rs")),
+            );
             held.on(
                 ms + 5,
                 &AgentEvent::ToolEnd {
@@ -100,12 +103,12 @@ fn a_record_is_small_and_a_long_session_opens_fast() {
     let recorded = Recorded::read(&TraceFile { lines, skipped: 0 });
     let mut back = Held::new();
     for (turn, run) in runs.iter().enumerate() {
-        let answer = held.t.turn_view(turn).unwrap().answer();
+        let answer = held.transcript.turn_view(turn).unwrap().answer();
         assert!(back
-            .t
+            .transcript
             .replay_recorded("work on it".into(), answer, run, &recorded));
     }
-    let trace = back.t.trace();
+    let trace = back.transcript.trace();
     let took = started.elapsed();
     eprintln!(
         "open: 100 recorded turns, {} B on disk, read and drawn in {took:?}",
@@ -156,8 +159,8 @@ fn golden_record_reads_back_as_the_turns_it_was_written_from() {
     let recorded = Recorded::read(&TraceFile { lines, skipped: 0 });
     let back = replayed(&live, &turns, &recorded);
     assert_eq!(
-        format!("{:?}", live.t.trace_at(live.at(end)).turns),
-        format!("{:?}", back.t.trace_at(back.at(end)).turns)
+        format!("{:?}", live.transcript.trace_at(live.at(end)).turns),
+        format!("{:?}", back.transcript.trace_at(back.at(end)).turns)
     );
 }
 
@@ -179,13 +182,13 @@ fn a_record_with_corrupted_ids_falls_back() {
         let recorded = rec.read();
         let mut back = Held::new();
         for (at, (message, run)) in turns.iter().enumerate() {
-            let answer = live.t.turn_view(at).unwrap().answer();
-            let read = back
-                .t
-                .replay_turn((*message).to_string(), answer, Some(run), &recorded);
+            let answer = live.transcript.turn_view(at).unwrap().answer();
+            let read =
+                back.transcript
+                    .replay_turn((*message).to_string(), answer, Some(run), &recorded);
             assert_eq!(read, *run != "r2", "turn {run}");
         }
-        assert_eq!(back.t.trace().turns.len(), turns.len());
+        assert_eq!(back.transcript.trace().turns.len(), turns.len());
     }
 }
 
@@ -200,9 +203,9 @@ fn a_huge_turn_keeps_a_bounded_line() {
         let ms = u64::from(n) * 100;
         held.on(ms, &sent(n, "You are lulu.", true));
         held.on(ms + 1, &request_end(n, 9_000, 120, 8_000, 300));
-        for k in 0..10 {
-            let id = format!("c{n}_{k}");
-            held.on(ms + 2, &start_read(&id, &format!("src/f{n}_{k}.rs")));
+        for index in 0..10 {
+            let id = format!("c{n}_{index}");
+            held.on(ms + 2, &start_read(&id, &format!("src/f{n}_{index}.rs")));
             let result = serde_json::json!({
                 "code": "ok",
                 "data": {
@@ -235,7 +238,7 @@ fn a_huge_turn_keeps_a_bounded_line() {
     let bytes = serde_json::to_string(turn_line).unwrap().len();
     assert!(bytes <= crate::turn::trace::TURN_MAX_BYTES, "{bytes}");
     let back = replayed(&held, &[("read everything", "huge")], &rec.read());
-    let view = back.t.turn_view(0).unwrap();
+    let view = back.transcript.turn_view(0).unwrap();
     let steps = crate::turn::trace::steps_of(0, view.blocks.iter().copied());
     // Every result here is the same, so the first call keeps it and the
     // second is its row.
@@ -244,7 +247,10 @@ fn a_huge_turn_keeps_a_bounded_line() {
         .filter(|(_, step, _)| matches!(step, StepRef::Call(_)))
         .nth(1)
         .unwrap();
-    assert!(back.t.not_kept(second).is_some_and(|kept| kept.output));
+    assert!(back
+        .transcript
+        .not_kept(second)
+        .is_some_and(|kept| kept.output));
     assert_eq!(view.steps, 600);
 }
 
@@ -407,7 +413,7 @@ fn a_failed_turn_records_what_it_spent() {
     assert_eq!(body["stats"]["unreported"], 0);
     // Read back, it is the turn it was.
     let back = replayed(&held, &[("go on", "failed")], &rec.read());
-    assert_eq!(back.t.trace().turns[0].tokens_in, 21_000);
+    assert_eq!(back.transcript.trace().turns[0].tokens_in, 21_000);
 }
 
 /// A turn that answered says what it spent in its footer already.

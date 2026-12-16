@@ -276,27 +276,27 @@ async fn partial_read_holds_a_turn_with_no_tool_call_to_the_last_turns_reads() {
 #[tokio::test]
 async fn partial_read_does_not_carry_one_sessions_reads_into_another() {
     let capability = GroundingCapability::new();
-    let a = CapabilityContext::detached();
-    let b = CapabilityContext::detached();
-    capability.before_turn(&a).await.unwrap();
+    let session_a = CapabilityContext::detached();
+    let session_b = CapabilityContext::detached();
+    capability.before_turn(&session_a).await.unwrap();
     read_in(&capability, "Cargo.toml", 263, &[(1, 100), (214, 263)]).await;
 
     // Session B starts a turn that reads nothing and says it read everything.
-    capability.before_turn(&b).await.unwrap();
+    capability.before_turn(&session_b).await.unwrap();
     assert!(!is_retry(
         &verdict_in(
             &capability,
-            &b,
+            &session_b,
             "Yes, I read every file in full, file by file."
         )
         .await
     ));
     // Session A, back again, is still held to what it read.
-    capability.before_turn(&a).await.unwrap();
+    capability.before_turn(&session_a).await.unwrap();
     assert!(is_retry(
         &verdict_in(
             &capability,
-            &a,
+            &session_a,
             "Yes, I read every file in full, file by file."
         )
         .await

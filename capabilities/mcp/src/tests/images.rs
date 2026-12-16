@@ -334,7 +334,7 @@ impl Model for Seeing {
             stop_reason: StopReason::EndTurn,
         })
     }
-    fn stream(&self, _req: CompletionRequest) -> model::BoxStream {
+    fn stream(&self, _request: CompletionRequest) -> model::BoxStream {
         unreachable!("the vision call never streams")
     }
 }

@@ -1,4 +1,3 @@
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 
 #[test]
@@ -102,15 +101,15 @@ fn gathering_call_filter_comes_from_tool_identity_enum() {
 #[test]
 fn a_calls_arguments_have_one_spelling_whatever_the_key_order() {
     use super::tools::work_ledger::canonical_json;
-    let a: serde_json::Value =
+    let first: serde_json::Value =
         serde_json::from_str(r#"{"path":"a","start_line":1,"opts":{"x":1,"y":[{"b":2,"a":1}]}}"#)
             .unwrap();
-    let b: serde_json::Value =
+    let second: serde_json::Value =
         serde_json::from_str(r#"{"opts":{"y":[{"a":1,"b":2}],"x":1},"start_line":1,"path":"a"}"#)
             .unwrap();
-    assert_eq!(canonical_json(&a), canonical_json(&b));
+    assert_eq!(canonical_json(&first), canonical_json(&second));
     assert_eq!(
-        canonical_json(&a),
+        canonical_json(&first),
         r#"{"opts":{"x":1,"y":[{"a":1,"b":2}]},"path":"a","start_line":1}"#
     );
     // Arrays keep their order: it is part of the call.
@@ -173,7 +172,10 @@ fn work_ledger_is_bounded() {
         );
     }
     let rendered = led.render().unwrap_or_default();
-    let lines = rendered.lines().filter(|l| l.starts_with("- ")).count();
+    let lines = rendered
+        .lines()
+        .filter(|line| line.starts_with("- "))
+        .count();
     assert_eq!(
         lines, WORK_LEDGER_MAX_ENTRIES,
         "ledger must cap at WORK_LEDGER_MAX_ENTRIES entries"
@@ -202,11 +204,16 @@ fn ranged_reads_of_different_files_under_one_deep_folder_each_get_a_line() {
         );
     }
     let rendered = led.render().unwrap_or_default();
-    let lines: Vec<&str> = rendered.lines().filter(|l| l.starts_with("- ")).collect();
+    let lines: Vec<&str> = rendered
+        .lines()
+        .filter(|line| line.starts_with("- "))
+        .collect();
     assert_eq!(lines.len(), 2, "{rendered}");
     assert!(lines[0].contains("alpha.rs"), "{}", lines[0]);
     assert!(lines[1].contains("beta.rs"), "{}", lines[1]);
-    assert!(lines.iter().all(|l| l.starts_with("- read({\"path\":\"")));
+    assert!(lines
+        .iter()
+        .all(|line| line.starts_with("- read({\"path\":\"")));
 
     // Removing one call's line leaves the other.
     led.remove(

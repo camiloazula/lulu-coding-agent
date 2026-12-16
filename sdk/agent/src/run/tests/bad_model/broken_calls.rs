@@ -411,7 +411,10 @@ async fn a_broken_call_to_a_tool_the_request_stopped_offering_is_sent_again() {
     let requests = requests.lock().unwrap();
     assert_eq!(requests.len(), stop + 3, "the broken one went twice");
     assert!(
-        !requests[stop + 1].tools.iter().any(|t| t.name == "read"),
+        !requests[stop + 1]
+            .tools
+            .iter()
+            .any(|tool| tool.name == "read"),
         "read was no longer offered"
     );
 }
@@ -467,7 +470,10 @@ async fn a_broken_call_to_a_tool_not_loaded_yet_is_sent_again() {
     let requests = requests.lock().unwrap();
     assert_eq!(requests.len(), 2, "sent again once");
     assert!(
-        !requests[0].tools.iter().any(|t| t.name == "web_fetch"),
+        !requests[0]
+            .tools
+            .iter()
+            .any(|offered| offered.name == "web_fetch"),
         "the tool was not advertised"
     );
 }

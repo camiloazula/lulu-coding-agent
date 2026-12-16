@@ -1,6 +1,5 @@
 //! The compactors: the transcript a summary reads, a hung call's fallback, redaction.
 
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 use crate::compact::render_transcript;
 use capabilities_core::RecoverPoisonedLock;
@@ -31,10 +30,10 @@ fn render_transcript_strips_system_messages() {
         Message::user("hello"),
         Message::assistant_text("hi"),
     ];
-    let t = render_for_summary(&messages);
-    assert!(!t.contains("system instructions"));
-    assert!(t.contains("USER: hello"));
-    assert!(t.contains("ASSISTANT: hi"));
+    let rendered = render_for_summary(&messages);
+    assert!(!rendered.contains("system instructions"));
+    assert!(rendered.contains("USER: hello"));
+    assert!(rendered.contains("ASSISTANT: hi"));
 }
 
 #[test]
@@ -47,11 +46,11 @@ fn render_transcript_truncates_long_tool_results() {
             content: huge.into(),
         }],
     );
-    let t = render_for_summary(&[message]);
-    assert!(t.contains("TOOL[c1]"));
-    assert!(t.ends_with('…'));
+    let rendered = render_for_summary(&[message]);
+    assert!(rendered.contains("TOOL[c1]"));
+    assert!(rendered.ends_with('…'));
     // 1200 chars + ellipsis + "TOOL[c1] → " prefix
-    assert!(t.len() < 1500);
+    assert!(rendered.len() < 1500);
 }
 
 struct RecordingSummaryModel {
@@ -73,7 +72,7 @@ impl Model for RecordingSummaryModel {
         })
     }
 
-    fn stream(&self, _req: CompletionRequest) -> model::BoxStream {
+    fn stream(&self, _request: CompletionRequest) -> model::BoxStream {
         Box::pin(futures::stream::empty())
     }
 }
@@ -87,11 +86,14 @@ impl Model for HungModel {
         "hung-mock"
     }
 
-    async fn complete(&self, _req: CompletionRequest) -> Result<CompletionResponse, ModelError> {
+    async fn complete(
+        &self,
+        _request: CompletionRequest,
+    ) -> Result<CompletionResponse, ModelError> {
         std::future::pending().await
     }
 
-    fn stream(&self, _req: CompletionRequest) -> model::BoxStream {
+    fn stream(&self, _request: CompletionRequest) -> model::BoxStream {
         Box::pin(futures::stream::empty())
     }
 

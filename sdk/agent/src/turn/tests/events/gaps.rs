@@ -111,7 +111,7 @@ fn a_call_is_one_call_when_ids_come_again() {
         held.on(at + 40, &end_ok("call_0"));
         held.on(at + 50, &ask_bash("call_1"));
         held.on(at + 60, &start_bash("call_1"));
-        held.t
+        held.transcript
             .answered_at("call_1", crate::ApprovalAnswer::AllowOnce, held.at(at + 70));
         held.on(at + 80, &end_ok("call_1"));
         if turn == 1 {
@@ -125,7 +125,7 @@ fn a_call_is_one_call_when_ids_come_again() {
         held.on(at + 210, &idle());
     }
     let trace = held.trace(2_000);
-    let views = held.t.turns();
+    let views = held.transcript.turns();
     for (turn, read) in trace.turns.iter().enumerate() {
         let named = steps_of(turn, views[turn].blocks.iter().copied());
         let calls: Vec<StepRef> = named.iter().map(|(_, step, _)| step.clone()).collect();
@@ -312,7 +312,7 @@ fn two_edits_with_one_id_count_their_own_lines() {
         for (event, at) in events {
             one.on(*at, event);
         }
-        let view = &one.t.turns()[0];
+        let view = &one.transcript.turns()[0];
         (view.added, view.removed)
     };
     let first = alone(&[(&start("a.rs"), 20), (&edit("a", "b", "a\n", "b\n"), 30)]);
@@ -321,7 +321,7 @@ fn two_edits_with_one_id_count_their_own_lines() {
         (&edit("b", "c\nd\ne", "b\n", "c\nd\ne\n"), 30),
     ]);
     let both = {
-        let view = &held.t.turns()[0];
+        let view = &held.transcript.turns()[0];
         (view.added, view.removed)
     };
     assert_ne!(first, second, "the two edits differ");
@@ -338,8 +338,8 @@ fn the_windows_own_runs_between_turns_are_nodes() {
     held.on(20, &request_end(1, 10, 1, 0, 1));
     held.on(30, &done());
     held.on(40, &idle());
-    held.t.window_run("revert-1");
-    held.t.window_run("shell-2");
+    held.transcript.window_run("revert-1");
+    held.transcript.window_run("shell-2");
     held.on(
         100,
         &AgentEvent::ToolStart {
@@ -418,11 +418,11 @@ fn text_after_the_last_request_extends_the_answer() {
 
     // The block is the answer and the note together, still one.
     let blocks: Vec<&Block> = held
-        .t
+        .transcript
         .transcript_cells
         .iter()
         .map(|cell| &cell.block)
-        .chain(held.t.pending_blocks.iter())
+        .chain(held.transcript.pending_blocks.iter())
         .collect();
     let texts: Vec<&str> = blocks
         .iter()
@@ -438,7 +438,7 @@ fn text_after_the_last_request_extends_the_answer() {
         "{blocks:?}"
     );
     // `/copy` takes the same answer.
-    assert_eq!(held.t.last_response.trim_end(), answer);
+    assert_eq!(held.transcript.last_response.trim_end(), answer);
     // The trace has one answer, the request's text, and no second part.
     let trace = held.trace(100);
     let turn = &trace.turns[0];

@@ -1,4 +1,3 @@
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 use config::Config;
 use std::sync::Arc;
@@ -43,10 +42,10 @@ impl Capability for CfgCap {
         "cfgcap-test"
     }
     fn default_config(&self) -> serde_json::Map<String, serde_json::Value> {
-        let mut m = serde_json::Map::new();
-        m.insert("k".into(), serde_json::Value::String("v".into()));
-        m.insert("k2".into(), serde_json::Value::String("d2".into()));
-        m
+        let mut map = serde_json::Map::new();
+        map.insert("k".into(), serde_json::Value::String("v".into()));
+        map.insert("k2".into(), serde_json::Value::String("d2".into()));
+        map
     }
 }
 

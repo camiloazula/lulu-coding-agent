@@ -8,13 +8,12 @@ use super::tests::OPTION_LOCK;
 use super::*;
 use crate::spans::stripe_test_key;
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn scrub(s: &str) -> String {
+fn scrub(text: &str) -> String {
     let _options = OPTION_LOCK.lock().recover_poisoned();
     set_options(Options::default());
-    let mut t = s.to_string();
-    redact(&mut t);
-    t
+    let mut scrubbed = text.to_string();
+    redact(&mut scrubbed);
+    scrubbed
 }
 
 const GITHUB: &str = "ghp_0123456789abcdefghijklmnopqrstuvwxyz1";

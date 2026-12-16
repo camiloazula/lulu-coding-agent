@@ -31,7 +31,10 @@ impl Model for ScriptedModel {
         "scripted"
     }
 
-    async fn complete(&self, _req: CompletionRequest) -> Result<CompletionResponse, ModelError> {
+    async fn complete(
+        &self,
+        _request: CompletionRequest,
+    ) -> Result<CompletionResponse, ModelError> {
         Err(ModelError::stream(
             StreamErrorKind::Provider,
             "the host streams",
@@ -39,7 +42,7 @@ impl Model for ScriptedModel {
         ))
     }
 
-    fn stream(&self, _req: CompletionRequest) -> BoxStream {
+    fn stream(&self, _request: CompletionRequest) -> BoxStream {
         let frames = self
             .turns
             .lock()

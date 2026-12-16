@@ -311,11 +311,9 @@ async fn a_query_of_short_words_says_a_word_needs_three_letters() {
     let capability = ToolSearchCapability;
     let ctx = CapabilityContext::detached();
     let mut defs = vec![def("read", false)];
-    defs.extend(
-        builtin_catalog()
-            .into_iter()
-            .map(|e| ToolDef::new(e.name, e.description, serde_json::json!({})).deferred()),
-    );
+    defs.extend(builtin_catalog().into_iter().map(|entry| {
+        ToolDef::new(entry.name, entry.description, serde_json::json!({})).deferred()
+    }));
     let _ = request(&capability, &ctx, &defs).await;
     let response = capability
         .search_tools(
@@ -461,11 +459,9 @@ async fn the_summary_of_a_load_lists_no_names_and_fits_its_cut() {
             .deferred(),
         );
     }
-    defs.extend(
-        builtin_catalog()
-            .into_iter()
-            .map(|e| ToolDef::new(e.name, e.description, serde_json::json!({})).deferred()),
-    );
+    defs.extend(builtin_catalog().into_iter().map(|entry| {
+        ToolDef::new(entry.name, entry.description, serde_json::json!({})).deferred()
+    }));
     let _ = request(&capability, &ctx, &defs).await;
     let response = capability
         .search_tools(
@@ -479,7 +475,10 @@ async fn the_summary_of_a_load_lists_no_names_and_fits_its_cut() {
     assert_eq!(response.summary, "Loaded 8 tool(s), callable now.");
     let data = response.data.unwrap();
     assert_eq!(data.loaded.len(), 8);
-    assert!(data.loaded.iter().all(|t| t.name.len() >= 60));
+    assert!(data
+        .loaded
+        .iter()
+        .all(|loaded_tool| loaded_tool.name.len() >= 60));
     assert!(!response.summary.ends_with('…'));
 
     // More matched than loaded: the count, in a summary that fits.
@@ -579,11 +578,9 @@ async fn a_search_loads_one_tool_and_names_the_others_that_scored() {
     let capability = ToolSearchCapability;
     let ctx = CapabilityContext::detached();
     let mut defs = vec![def("read", false)];
-    defs.extend(
-        full_catalog()
-            .into_iter()
-            .map(|e| ToolDef::new(e.name, e.description, serde_json::json!({})).deferred()),
-    );
+    defs.extend(full_catalog().into_iter().map(|entry| {
+        ToolDef::new(entry.name, entry.description, serde_json::json!({})).deferred()
+    }));
     let _ = request(&capability, &ctx, &defs).await;
 
     let response = capability
@@ -621,7 +618,11 @@ async fn a_search_loads_one_tool_and_names_the_others_that_scored() {
         response.summary
     );
     let data = response.data.unwrap();
-    let loaded: Vec<&str> = data.loaded.iter().map(|t| t.name.as_str()).collect();
+    let loaded: Vec<&str> = data
+        .loaded
+        .iter()
+        .map(|loaded_tool| loaded_tool.name.as_str())
+        .collect();
     assert_eq!(loaded, ["web_fetch"]);
     assert!(data.not_loaded.contains(&"web_search".to_string()));
     let (advertised, _) = request(&capability, &ctx, &defs).await;

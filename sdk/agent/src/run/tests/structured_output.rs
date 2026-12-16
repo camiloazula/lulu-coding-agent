@@ -1,4 +1,3 @@
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 
 /// A small typed structured output. `O != String`, so the run-loop takes
@@ -162,8 +161,8 @@ async fn drain<O: Clone>(mut rx: mpsc::Receiver<RunEvent<O>>) -> (Option<O>, Vec
     let mut errors = Vec::new();
     while let Some(event) = rx.recv().await {
         match event {
-            RunEvent::FinalOutput(o) => output = Some(o),
-            RunEvent::Error(e) => errors.push(e.to_string()),
+            RunEvent::FinalOutput(output_value) => output = Some(output_value),
+            RunEvent::Error(error) => errors.push(error.to_string()),
             _ => {}
         }
     }
@@ -235,10 +234,10 @@ async fn invalid_then_valid_output_repairs_and_reinvokes_model() {
     let reqs = requests.lock().expect("requests");
     assert_eq!(reqs.len(), 2, "expected exactly two model requests");
     let second = &reqs[1];
-    let injected = second.messages.iter().any(|m| {
-        matches!(m.role, Role::User)
-            && m.text_content().contains("_return_output")
-            && m.text_content().contains("schema")
+    let injected = second.messages.iter().any(|message| {
+        matches!(message.role, Role::User)
+            && message.text_content().contains("_return_output")
+            && message.text_content().contains("schema")
     });
     assert!(
         injected,
@@ -246,10 +245,11 @@ async fn invalid_then_valid_output_repairs_and_reinvokes_model() {
     );
     // Transcript validity: the assistant turn's `_return_output` ToolCall is
     // paired with a ToolResult in the retry request (no orphaned tool_use).
-    let paired = second.messages.iter().any(|m| {
-        m.parts
+    let paired = second.messages.iter().any(|message| {
+        message
+            .parts
             .iter()
-            .any(|p| matches!(p, Part::ToolResult { call_id, .. } if call_id == "ret-1"))
+            .any(|part| matches!(part, Part::ToolResult { call_id, .. } if call_id == "ret-1"))
     });
     assert!(
         paired,
@@ -348,7 +348,7 @@ async fn missing_return_output_call_repairs_then_aborts_by_budget() {
 
     assert!(output.is_none(), "no valid output was ever produced");
     assert!(
-        errors.iter().any(|e| e.contains("_return_output")),
+        errors.iter().any(|error| error.contains("_return_output")),
         "after the budget is spent the legacy missing-_return_output error must surface"
     );
     // One retry injected → model invoked twice.
@@ -358,10 +358,9 @@ async fn missing_return_output_call_repairs_then_aborts_by_budget() {
         "one repair attempt → two model calls"
     );
     let reqs = requests.lock().expect("requests");
-    let nudged = reqs[1]
-        .messages
-        .iter()
-        .any(|m| matches!(m.role, Role::User) && m.text_content().contains("_return_output"));
+    let nudged = reqs[1].messages.iter().any(|message| {
+        matches!(message.role, Role::User) && message.text_content().contains("_return_output")
+    });
     assert!(
         nudged,
         "the retry must nudge the model to call _return_output"
@@ -395,7 +394,7 @@ async fn missing_return_output_call_zero_budget_is_neutral() {
     assert!(
         errors
             .iter()
-            .any(|e| e == "model did not call _return_output"),
+            .any(|error| error == "model did not call _return_output"),
         "zero budget preserves the exact legacy error string"
     );
     assert_eq!(

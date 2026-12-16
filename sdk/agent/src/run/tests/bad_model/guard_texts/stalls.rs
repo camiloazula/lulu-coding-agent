@@ -55,7 +55,7 @@ async fn a_stall_after_two_calls_is_nudged_again_and_the_turn_goes_on() {
     assert_eq!(result.end, RunEnd::Output("All notes read.".into()));
     let requests = requests.lock().unwrap().clone();
     assert_eq!(requests.len(), 7);
-    let choices: Vec<_> = requests.iter().map(|r| r.tool_choice).collect();
+    let choices: Vec<_> = requests.iter().map(|request| request.tool_choice).collect();
     assert_eq!(
         choices,
         [
@@ -71,9 +71,12 @@ async fn a_stall_after_two_calls_is_nudged_again_and_the_turn_goes_on() {
     );
     assert_eq!(stall_nudges(&requests[6]), 2);
     let nudge = "Your last reply made no tool call, so nothing ran. Make the tool call now.";
-    assert!(requests[6].messages.iter().any(|m| m.role == Role::User
-        && m.text_content().starts_with("<lulu_notice kind=\"")
-        && m.text_content().contains(nudge)));
+    assert!(requests[6]
+        .messages
+        .iter()
+        .any(|message| message.role == Role::User
+            && message.text_content().starts_with("<lulu_notice kind=\"")
+            && message.text_content().contains(nudge)));
 }
 
 /// Stall, nudge, ONE call, stall: the turn ends incomplete. The one call is the

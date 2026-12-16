@@ -9,7 +9,10 @@ fn a_recorded_turn_reads_back_as_it_ran() {
     let recorded = rec.read();
     let back = replayed(&live, &turns, &recorded);
     let (now_live, now_back) = (live.at(end), back.at(end));
-    let (trace_live, trace_back) = (live.t.trace_at(now_live), back.t.trace_at(now_back));
+    let (trace_live, trace_back) = (
+        live.transcript.trace_at(now_live),
+        back.transcript.trace_at(now_back),
+    );
     assert_eq!(trace_live.turns.len(), turns.len());
     // The last turn's stream broke: its text keeps its last lines too, and
     // reads back with a line for what is between (its own test pins how);
@@ -35,10 +38,13 @@ fn a_recorded_turn_reads_back_as_it_ran() {
         format!("{:?}", trace_back.walk())
     );
     // What each request was sent reads back too, for its page.
-    assert_eq!(live.t.sent_with(1, 2), back.t.sent_with(1, 2));
     assert_eq!(
-        format!("{:?}", live.t.sent_tail(2, 1)),
-        format!("{:?}", back.t.sent_tail(2, 1))
+        live.transcript.sent_with(1, 2),
+        back.transcript.sent_with(1, 2)
+    );
+    assert_eq!(
+        format!("{:?}", live.transcript.sent_tail(2, 1)),
+        format!("{:?}", back.transcript.sent_tail(2, 1))
     );
 }
 
@@ -95,14 +101,14 @@ fn what_a_record_does_not_keep_is_said_not_kept() {
     held.on(80, &idle());
     rec.turn_ended(&held, 0, "r1");
     let back = replayed(&held, &[("go", "r1")], &rec.read());
-    let view = back.t.turn_view(0).unwrap();
+    let view = back.transcript.turn_view(0).unwrap();
     let steps = crate::turn::trace::steps_of(0, view.blocks.iter().copied());
     let call = steps
         .iter()
         .find(|(_, step, _)| matches!(step, StepRef::Call(_)))
         .unwrap();
     assert_eq!(
-        back.t.not_kept(&call.1),
+        back.transcript.not_kept(&call.1),
         Some(&NotKept {
             text: false,
             args: true,
@@ -123,7 +129,10 @@ fn what_a_record_does_not_keep_is_said_not_kept() {
         .iter()
         .find(|(_, _, block)| matches!(block, Block::Thinking { .. }))
         .unwrap();
-    assert!(back.t.not_kept(&thought.1).is_some_and(|kept| kept.text));
+    assert!(back
+        .transcript
+        .not_kept(&thought.1)
+        .is_some_and(|kept| kept.text));
     // An ordinary turn keeps the first lines of a thought and no more: the
     // last lines are kept only where a stream broke.
     let Block::Thinking { text, .. } = thought.2 else {
@@ -134,8 +143,8 @@ fn what_a_record_does_not_keep_is_said_not_kept() {
     assert!(!text.contains("bytes not kept"), "{text}");
     // The trace is the same: what it draws is the log, kept whole.
     assert_eq!(
-        format!("{:?}", held.t.trace_at(held.at(100)).turns[0]),
-        format!("{:?}", back.t.trace_at(back.at(100)).turns[0]),
+        format!("{:?}", held.transcript.trace_at(held.at(100)).turns[0]),
+        format!("{:?}", back.transcript.trace_at(back.at(100)).turns[0]),
     );
 }
 
@@ -150,7 +159,7 @@ fn a_broken_stream_keeps_its_two_ends_its_call_its_error_and_no_count() {
     let back = replayed(&live, &turns, &rec.read());
     let at = turns.len() - 1;
     let text = back
-        .t
+        .transcript
         .turn_view(at)
         .unwrap()
         .blocks
@@ -169,7 +178,7 @@ fn a_broken_stream_keeps_its_two_ends_its_call_its_error_and_no_count() {
     assert!(text.contains("bytes not kept"), "{text}");
     assert!(!text.contains("line 30:"), "the middle is not kept");
 
-    let trace = back.t.trace_at(back.at(end));
+    let trace = back.transcript.trace_at(back.at(end));
     let turn = &trace.turns[at];
     let node = turn
         .nodes
@@ -195,7 +204,7 @@ fn a_broken_stream_keeps_its_two_ends_its_call_its_error_and_no_count() {
         "{turn_facts:?}"
     );
     // Live and read back say the same of the request.
-    let live_trace = live.t.trace_at(live.at(end));
+    let live_trace = live.transcript.trace_at(live.at(end));
     assert_eq!(
         format!("{:?}", live_trace.turns[at].nodes),
         format!("{:?}", turn.nodes)
@@ -225,7 +234,10 @@ fn a_record_written_before_the_broken_stream_fields_reads_back_as_its_turns() {
     });
     let older = &turns[..turns.len() - 1];
     let back = replayed(&live, older, &recorded);
-    let (trace_live, trace_back) = (live.t.trace_at(live.at(end)), back.t.trace_at(back.at(end)));
+    let (trace_live, trace_back) = (
+        live.transcript.trace_at(live.at(end)),
+        back.transcript.trace_at(back.at(end)),
+    );
     for at in 0..older.len() {
         assert!(!trace_back.turns[at].saved, "turn {at} reads as recorded");
         assert_eq!(
@@ -257,7 +269,7 @@ fn a_record_written_before_the_broken_stream_fields_reads_back_as_its_turns() {
     }
     let recorded = Recorded::read(&TraceFile { lines, skipped: 0 });
     let back = replayed(&live, older, &recorded);
-    let trace = back.t.trace_at(back.at(end));
+    let trace = back.transcript.trace_at(back.at(end));
     let offset = chrono::FixedOffset::east_opt(0).unwrap();
     let tokens = |turn: usize| {
         let turn = &trace.turns[turn];
@@ -299,7 +311,10 @@ fn a_record_written_before_the_broken_stream_fields_reads_back_as_its_turns() {
     }
     let recorded = Recorded::read(&TraceFile { lines, skipped: 0 });
     let back = replayed(&live, older, &recorded);
-    assert_eq!(back.t.trace_at(back.at(end)).turns[1].unreported, 0);
+    assert_eq!(
+        back.transcript.trace_at(back.at(end)).turns[1].unreported,
+        0
+    );
 }
 
 /// A record that does not read, or holds another schema, or no turn of a
@@ -322,18 +337,18 @@ fn a_bad_record_falls_back_turn_by_turn() {
     let recorded = rec.read();
     let mut back = Held::new();
     for (at, (message, run)) in turns.iter().enumerate() {
-        let answer = live.t.turn_view(at).unwrap().answer();
-        back.t
+        let answer = live.transcript.turn_view(at).unwrap().answer();
+        back.transcript
             .replay_turn((*message).to_string(), answer, Some(run), &recorded);
     }
-    let trace = back.t.trace();
+    let trace = back.transcript.trace();
     let saved: Vec<bool> = trace.turns.iter().map(|turn| turn.saved).collect();
     assert_eq!(
         saved,
         [false, true, true, false, false, false, false, false]
     );
     // The turns after the ones that fell back read as they ran.
-    let live_trace = live.t.trace();
+    let live_trace = live.transcript.trace();
     for at in 3..turns.len() {
         assert_eq!(
             format!("{:?}", live_trace.turns[at].nodes),
@@ -349,7 +364,7 @@ fn a_bad_record_falls_back_turn_by_turn() {
 /// What turn `at` of `held` holds and says of itself, its first `blocks`
 /// blocks.
 fn said(held: &Held, at: usize, blocks: usize) -> String {
-    let view = held.t.turn_view(at).unwrap();
+    let view = held.transcript.turn_view(at).unwrap();
     format!(
         "{:?} {:?} {} {} {} {:?} {:?} {} {}",
         view.message,

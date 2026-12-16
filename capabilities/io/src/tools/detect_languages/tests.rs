@@ -1,6 +1,5 @@
 //! The `detect_languages` tool: a bounded walk, the manifests' table, and its summary line.
 
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 
 /// A bounded walk reads at most its entries and its depth: the rows of
@@ -28,7 +27,9 @@ fn a_bounded_walk_scans_no_more_than_its_bounds() {
         .unwrap();
     assert!(part.files_scanned <= 20, "{}", part.files_scanned);
     assert!(
-        part.languages.iter().all(|l| l.language != "Python"),
+        part.languages
+            .iter()
+            .all(|found| found.language != "Python"),
         "the deep files are not reached: {:?}",
         part.languages
     );
@@ -72,11 +73,11 @@ fn summary_line_reports_multiple_languages_and_ecosystems() {
         ],
         files_scanned: 100,
     };
-    let s = data.summary_line();
-    assert!(s.contains("Rust 80%"), "{s}");
-    assert!(s.contains("TypeScript 20%"), "{s}");
-    assert!(s.contains("Rust (Cargo)"), "{s}");
-    assert!(s.contains("Node (npm) @ web"), "{s}");
+    let summary = data.summary_line();
+    assert!(summary.contains("Rust 80%"), "{summary}");
+    assert!(summary.contains("TypeScript 20%"), "{summary}");
+    assert!(summary.contains("Rust (Cargo)"), "{summary}");
+    assert!(summary.contains("Node (npm) @ web"), "{summary}");
 }
 
 fn data_with(locations: &[&str]) -> LanguagesData {
@@ -165,14 +166,14 @@ fn detects_languages_on_this_workspace() {
     let data = response.data.expect("data present");
     // Canonical lowercase short name (shared with `repo_map`), not Debug.
     assert!(
-        data.languages.iter().any(|l| l.language == "rust"),
+        data.languages.iter().any(|found| found.language == "rust"),
         "expected rust; got {:?}",
         data.languages
     );
     assert!(
         data.ecosystems
             .iter()
-            .any(|e| e.ecosystem == "Rust (Cargo)"),
+            .any(|found_ecosystem| found_ecosystem.ecosystem == "Rust (Cargo)"),
         "expected a Cargo ecosystem; got {:?}",
         data.ecosystems
     );

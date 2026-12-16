@@ -6,9 +6,15 @@ use super::*;
 async fn before_finish_bounces_search_contradicted_zero_claim() {
     let capability = GroundingCapability::new();
     let ctx = CapabilityContext::detached();
-    let mut r = r#"{"code":"ok","data":{"count":344,"hits":[],"files_scanned":10}}"#.to_string();
+    let mut result =
+        r#"{"code":"ok","data":{"count":344,"hits":[],"files_scanned":10}}"#.to_string();
     capability
-        .after_tool(&ctx, "text_search", &json!({"pattern": "unwrap("}), &mut r)
+        .after_tool(
+            &ctx,
+            "text_search",
+            &json!({"pattern": "unwrap("}),
+            &mut result,
+        )
         .await;
     match capability
         .before_finish(&ctx, "I found 0 unwrap() calls in the codebase.")
@@ -25,9 +31,14 @@ async fn before_finish_accepts_a_true_zero_search_result() {
     let ctx = CapabilityContext::detached();
     // the search genuinely found nothing — reporting 0 is correct, not a
     // contradiction, so the contradicted-count rule must not fire.
-    let mut r = r#"{"code":"ok","data":{"count":0,"hits":[],"files_scanned":10}}"#.to_string();
+    let mut result = r#"{"code":"ok","data":{"count":0,"hits":[],"files_scanned":10}}"#.to_string();
     capability
-        .after_tool(&ctx, "text_search", &json!({"pattern": "dbg!("}), &mut r)
+        .after_tool(
+            &ctx,
+            "text_search",
+            &json!({"pattern": "dbg!("}),
+            &mut result,
+        )
         .await;
     assert!(matches!(
         capability
@@ -41,9 +52,14 @@ async fn before_finish_accepts_a_true_zero_search_result() {
 async fn before_finish_accepts_an_unrelated_zero_claim_in_a_different_sentence() {
     let capability = GroundingCapability::new();
     let ctx = CapabilityContext::detached();
-    let mut r = r#"{"code":"ok","data":{"count":5,"hits":[],"files_scanned":3}}"#.to_string();
+    let mut result = r#"{"code":"ok","data":{"count":5,"hits":[],"files_scanned":3}}"#.to_string();
     capability
-        .after_tool(&ctx, "text_search", &json!({"pattern": "unwrap("}), &mut r)
+        .after_tool(
+            &ctx,
+            "text_search",
+            &json!({"pattern": "unwrap("}),
+            &mut result,
+        )
         .await;
     // the zero-claim is about a DIFFERENT pattern in a separate sentence, so
     // it must not be blamed on unwrap('s nonzero hits.

@@ -22,7 +22,7 @@ impl Model for Frames {
     }
     async fn complete(
         &self,
-        _req: CompletionRequest,
+        _request: CompletionRequest,
     ) -> Result<model::CompletionResponse, ModelError> {
         Err(ModelError::stream(
             model::StreamErrorKind::Provider,
@@ -30,7 +30,7 @@ impl Model for Frames {
             false,
         ))
     }
-    fn stream(&self, _req: CompletionRequest) -> model::BoxStream {
+    fn stream(&self, _request: CompletionRequest) -> model::BoxStream {
         let frames = std::mem::take(&mut *self.0.lock().expect("frames lock"));
         Box::pin(futures::stream::iter(frames.into_iter().map(Ok)))
     }

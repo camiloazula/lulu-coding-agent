@@ -33,19 +33,26 @@ pub fn profile_setting(default: Profile) -> LiveSetting {
 
 #[cfg(test)]
 mod tests {
-    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
     use crate::SessionState;
 
     #[test]
     fn each_session_reads_its_own_profile_or_the_default() {
-        let (a, b) = (SessionState::new(), SessionState::new());
+        let (first, second) = (SessionState::new(), SessionState::new());
         let setting = profile_setting(Profile::Agents);
-        assert_eq!(setting.set(&a, "CLAUDE"), Some("claude"));
-        assert_eq!(setting.set(&a, "codex"), None, "aliases are the frontend's");
-        assert_eq!(a.profile(Profile::Agents), Profile::Claude);
-        assert_eq!(b.profile(Profile::Agents), Profile::Agents);
-        assert_eq!(b.profile(Profile::Claude), Profile::Claude, "the default");
+        assert_eq!(setting.set(&first, "CLAUDE"), Some("claude"));
+        assert_eq!(
+            setting.set(&first, "codex"),
+            None,
+            "aliases are the frontend's"
+        );
+        assert_eq!(first.profile(Profile::Agents), Profile::Claude);
+        assert_eq!(second.profile(Profile::Agents), Profile::Agents);
+        assert_eq!(
+            second.profile(Profile::Claude),
+            Profile::Claude,
+            "the default"
+        );
     }
 
     #[test]

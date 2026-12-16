@@ -1,4 +1,3 @@
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::unread_spill::{spill_layout, spill_workspace};
 use super::*;
 use crate::ledger::extract_target;
@@ -159,8 +158,8 @@ fn parse_bash_extracts_exit_and_diagnostic() {
 /// literal that would bypass it.
 fn ledger_of(obs: Vec<Observation>) -> Ledger {
     let mut ledger = Ledger::default();
-    for o in obs {
-        ledger.record(o);
+    for observation in obs {
+        ledger.record(observation);
     }
     ledger
 }
@@ -278,9 +277,9 @@ fn last_verify_finds_recent_test_command() {
         bash_obs("cargo test", 1, "FAILED"),
         bash_obs("git status", 0, ""),
     ]);
-    let v = ledger.runs.last_verify().unwrap();
-    assert_eq!(v.target.as_deref(), Some("cargo test"));
-    assert_eq!(v.exit, Some(1));
+    let verify = ledger.runs.last_verify().unwrap();
+    assert_eq!(verify.target.as_deref(), Some("cargo test"));
+    assert_eq!(verify.exit, Some(1));
     // a turn with no build/test command
     let empty = ledger_of(vec![bash_obs("ls -la", 0, "")]);
     assert!(empty.runs.last_verify().is_none());
@@ -290,7 +289,13 @@ fn last_verify_finds_recent_test_command() {
         bash_obs("cargo test", 0, ""),
         bash_obs("grep -rn test src/", 1, "no matches"),
     ]);
-    assert_eq!(shadowed.runs.last_verify().map(|o| o.exit), Some(Some(0)));
+    assert_eq!(
+        shadowed
+            .runs
+            .last_verify()
+            .map(|observation| observation.exit),
+        Some(Some(0))
+    );
 }
 
 #[test]

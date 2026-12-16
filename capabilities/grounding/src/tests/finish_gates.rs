@@ -1,4 +1,3 @@
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 use capabilities_core::{FinishHooks, ToolResultHooks, TurnHooks};
 use serde_json::json;
@@ -56,13 +55,13 @@ fn failed_check_changed_since(command: &str) -> String {
 async fn searched(tool: &str, pattern: &str, count: usize, truncated: bool) -> GroundingCapability {
     let capability = GroundingCapability::new();
     let ctx = CapabilityContext::detached();
-    let mut r = json!({
+    let mut result = json!({
         "code": "ok",
         "data": {"count": count, "truncated": truncated, "hits": [], "files_scanned": 4}
     })
     .to_string();
     capability
-        .after_tool(&ctx, tool, &json!({"pattern": pattern}), &mut r)
+        .after_tool(&ctx, tool, &json!({"pattern": pattern}), &mut result)
         .await;
     capability
 }

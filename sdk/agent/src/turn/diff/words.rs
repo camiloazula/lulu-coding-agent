@@ -93,7 +93,6 @@ fn push_merged(out: &mut Vec<Range<usize>>, range: Option<Range<usize>>) {
 
 #[cfg(test)]
 mod tests {
-    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
 
     fn marked(text: &str, ranges: &[Range<usize>]) -> Vec<String> {
@@ -132,7 +131,7 @@ mod tests {
     #[test]
     fn words_split_identifiers_spaces_and_punctuation() {
         let text = "a_b  c::d(é)";
-        let words: Vec<&str> = words(text).into_iter().map(|r| &text[r]).collect();
+        let words: Vec<&str> = words(text).into_iter().map(|range| &text[range]).collect();
         assert_eq!(words, ["a_b", "  ", "c", ":", ":", "d", "(", "é", ")"]);
     }
 

@@ -4,8 +4,6 @@
 //! so the way out is one more read or one honest sentence, and each bounce is
 //! sent once. Each test plays the habit through the real run loop, the real io
 //! tools and the real grounding capability.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use super::*;
 
 /// The missing-file rule's first part, as the model is sent it, for
@@ -32,7 +30,7 @@ fn user_texts(request: &CompletionRequest) -> Vec<String> {
     request
         .messages
         .iter()
-        .filter(|m| m.role == Role::User)
+        .filter(|message| message.role == Role::User)
         .map(Message::text_content)
         .collect()
 }

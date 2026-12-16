@@ -1,4 +1,3 @@
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 use capabilities_core::{AstSearchRequest, DetectLanguagesRequest, RepoMapRequest};
 use model::{BackendProtocol, ProviderName};
@@ -246,7 +245,12 @@ async fn status_shows_what_each_part_of_a_request_may_take() {
     providers::resolve_model(&model, &cfg).memory_limit(None);
     let report = status_report(&cfg, Some(&model), 0, Vec::new(), None, &[]).await;
     let fields: Vec<&str> = report.limits.iter().map(|row| row.field.as_str()).collect();
-    let at = |field: &str| fields.iter().position(|f| *f == field).expect(field);
+    let at = |field: &str| {
+        fields
+            .iter()
+            .position(|listed| *listed == field)
+            .expect(field)
+    };
     assert!(at("Input budget") < at("Reply room"));
     assert!(at("Reply room") < at("Thinking allowance"));
     assert!(at("Thinking allowance") < at("Tool result cap"));
@@ -343,7 +347,7 @@ async fn a_provider_without_a_protocol_is_flagged() {
     assert!(report
         .warnings
         .iter()
-        .any(|w| w.contains("no provider named \"Mystery\"")));
+        .any(|warning| warning.contains("no provider named \"Mystery\"")));
 
     // An entry that names no protocol (it cannot load from a file, but an SDK
     // host builds configs in code).
@@ -360,7 +364,7 @@ async fn a_provider_without_a_protocol_is_flagged() {
     assert!(report
         .warnings
         .iter()
-        .any(|w| w.contains("has no `protocol`")));
+        .any(|warning| warning.contains("has no `protocol`")));
 }
 
 /// The `api key` row names the variable the key comes from (never a value), and

@@ -30,7 +30,7 @@ impl model::Model for FailsOnceModel {
 
     async fn complete(
         &self,
-        _req: model::CompletionRequest,
+        _request: model::CompletionRequest,
     ) -> Result<model::CompletionResponse, model::ModelError> {
         Err(model::ModelError::stream(
             model::StreamErrorKind::Provider,
@@ -39,7 +39,7 @@ impl model::Model for FailsOnceModel {
         ))
     }
 
-    fn stream(&self, _req: model::CompletionRequest) -> model::BoxStream {
+    fn stream(&self, _request: model::CompletionRequest) -> model::BoxStream {
         if self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
             return Box::pin(futures::stream::iter(vec![Err((self.first_error)())]));
         }

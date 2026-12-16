@@ -1,4 +1,3 @@
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use std::sync::Arc;
 
 use capabilities_core::{Capability, CapabilityContext, Provided, SessionState, Shell};
@@ -39,7 +38,10 @@ impl Session {
     /// What the `bash` tool answers for the same command.
     async fn tool(&self, ctx: &CapabilityContext, command: &str) -> String {
         let tools = self.io.tools();
-        let tool = tools.iter().find(|t| t.def.name == "bash").unwrap();
+        let tool = tools
+            .iter()
+            .find(|listed| listed.def.name == "bash")
+            .unwrap();
         (tool.handler)(ctx.clone(), serde_json::json!({ "command": command }))
             .await
             .unwrap()

@@ -1,4 +1,3 @@
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 use capabilities_core::ToolGates;
 
@@ -403,7 +402,11 @@ async fn an_interactive_defer_stops_the_walk_and_skips_egress() {
 
     // Even a read-only call, which egress would otherwise always see, stops
     // at the deferral: nothing after it runs.
-    let deferred: Vec<&str> = out.deferred().iter().map(|c| c.call_id.as_str()).collect();
+    let deferred: Vec<&str> = out
+        .deferred()
+        .iter()
+        .map(|call| call.call_id.as_str())
+        .collect();
     assert_eq!(deferred, ["c1"]);
     assert!(seen.lock().expect("seen lock").is_none());
     assert_eq!(egress.load(std::sync::atomic::Ordering::SeqCst), 0);

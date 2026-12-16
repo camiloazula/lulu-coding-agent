@@ -1,4 +1,3 @@
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 use std::time::Duration;
 use tempfile::TempDir;
@@ -13,19 +12,19 @@ async fn spill_records_a_manifest_entry() {
     let contents = std::fs::read_to_string(&manifest).unwrap();
     let entries = spill::parse_manifest(&contents);
     assert_eq!(entries.len(), 1);
-    let e = &entries[0];
-    assert_eq!(e.call_id, "call-m1");
-    assert_eq!(e.tool, "bash");
+    let entry = &entries[0];
+    assert_eq!(entry.call_id, "call-m1");
+    assert_eq!(entry.tool, "bash");
     assert_eq!(
-        e.path,
+        entry.path,
         ".lulu/sessions/test-session/tool-cache/test-run-call-m1.txt"
     );
-    assert_eq!(e.first_line, "first line of output");
-    assert_eq!(e.head_chars, OFFLOAD_THRESHOLD / 2);
-    assert_eq!(e.tail_chars, OFFLOAD_THRESHOLD / 4);
-    assert!(e.total_chars > 9000);
-    assert_eq!(e.version, 2);
-    let provenance = e.provenance.as_ref().unwrap();
+    assert_eq!(entry.first_line, "first line of output");
+    assert_eq!(entry.head_chars, OFFLOAD_THRESHOLD / 2);
+    assert_eq!(entry.tail_chars, OFFLOAD_THRESHOLD / 4);
+    assert!(entry.total_chars > 9000);
+    assert_eq!(entry.version, 2);
+    let provenance = entry.provenance.as_ref().unwrap();
     assert!(matches!(provenance.basis, spill::FreshnessBasis::Unknown));
     assert!(provenance.captured_at_ms > 0);
     assert!(provenance.input_sha256.is_some());
@@ -332,7 +331,7 @@ async fn concurrent_offloads_append_best_effort_without_corruption() {
 
     let raw = std::fs::read_to_string(&manifest).unwrap();
     let entries = spill::parse_manifest(&raw);
-    let raw_lines = raw.lines().filter(|l| !l.trim().is_empty()).count();
+    let raw_lines = raw.lines().filter(|line| !line.trim().is_empty()).count();
     assert_eq!(entries.len(), raw_lines, "torn or corrupt manifest line");
     let landed = (0..12)
         .filter(|i| {

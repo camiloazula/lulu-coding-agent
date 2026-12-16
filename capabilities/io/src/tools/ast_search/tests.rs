@@ -1,6 +1,5 @@
 //! The `ast_search` tool: its refusals, limits, test-code marks, reasons, and folders.
 
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -187,7 +186,7 @@ fn hits_are_annotated_with_in_test() {
     let text = std::fs::read_to_string(root.join(rel)).unwrap();
     let cfg = text
         .lines()
-        .position(|l| l.trim_start().starts_with("#[cfg(test)]"))
+        .position(|source_line| source_line.trim_start().starts_with("#[cfg(test)]"))
         .map(|i| i + 1)
         .expect("format.rs has a #[cfg(test)] module");
 

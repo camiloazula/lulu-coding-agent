@@ -1,6 +1,5 @@
 //! Mechanical compaction: truncation, the summary, the split, and no orphaned tool result.
 
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 
 fn tool_call_msg(id: &str) -> Message {
@@ -109,7 +108,7 @@ fn split_unchanged_when_tail_starts_clean() {
 }
 
 fn role_run_is_clean(messages: &[Message]) -> bool {
-    messages.windows(2).all(|w| w[0].role != w[1].role)
+    messages.windows(2).all(|pair| pair[0].role != pair[1].role)
 }
 
 /// Every `ToolResult` must sit in a message whose immediate predecessor
@@ -117,14 +116,14 @@ fn role_run_is_clean(messages: &[Message]) -> bool {
 /// API's tool-pairing rule. (After coalescing, the matching `ToolCall`
 /// may share its assistant message with other parts, e.g. summary text.)
 fn no_orphaned_tool_results(messages: &[Message]) -> bool {
-    messages.iter().enumerate().all(|(i, m)| {
-        m.parts.iter().all(|p| match p {
+    messages.iter().enumerate().all(|(i, message)| {
+        message.parts.iter().all(|part| match part {
             Part::ToolResult { call_id, .. } => {
                 i > 0
                     && messages[i - 1]
                         .parts
                         .iter()
-                        .any(|q| matches!(q, Part::ToolCall { id, .. } if id == call_id))
+                        .any(|earlier_part| matches!(earlier_part, Part::ToolCall { id, .. } if id == call_id))
             }
             _ => true,
         })
@@ -185,12 +184,12 @@ fn compact_keeps_alternation_when_tail_starts_assistant() {
     assert!(
         role_run_is_clean(&out),
         "no two consecutive messages may share a role: {:?}",
-        out.iter().map(|m| &m.role).collect::<Vec<_>>()
+        out.iter().map(|message| &message.role).collect::<Vec<_>>()
     );
     // The summary text and the pulled-in tool-call must coexist in one
     // assistant message so the tool_use stays paired with its result.
     assert!(out[1]
         .parts
         .iter()
-        .any(|p| matches!(p, Part::ToolCall { .. })));
+        .any(|part| matches!(part, Part::ToolCall { .. })));
 }

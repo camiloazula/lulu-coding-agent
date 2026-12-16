@@ -19,13 +19,12 @@ mod two_processes;
 struct Home(PathBuf);
 
 impl Home {
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn new() -> Self {
         use std::sync::atomic::{AtomicU64, Ordering};
         static CTR: AtomicU64 = AtomicU64::new(0);
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_nanos());
+            .map_or(0, |since_epoch| since_epoch.as_nanos());
         let dir = std::env::temp_dir().join(format!(
             "lulu-writer-{}-{nanos}-{}",
             std::process::id(),
@@ -53,9 +52,9 @@ impl Drop for Home {
 
 /// A save by a live process: the document takes what the writer wrote, as the
 /// clients do after each save, which ends the claims the save acted on.
-fn persist(home: &Home, doc: &mut Config) {
-    let settled = save_config_to_path_settling(&home.file(), doc, Removal::NONE).unwrap();
-    doc.settle(&settled);
+fn persist(home: &Home, cfg: &mut Config) {
+    let settled = save_config_to_path_settling(&home.file(), cfg, Removal::NONE).unwrap();
+    cfg.settle(&settled);
 }
 
 fn named(name: &str) -> ProviderName {

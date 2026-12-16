@@ -85,7 +85,7 @@ async fn prune_keeps_held_sessions_and_removes_orphan_lock_files() {
     assert!(!removed.is_empty(), "past the cap the oldest go");
     assert!(removed
         .iter()
-        .all(|r| r.id != "pinned-oldest" && r.id != "held-oldest"));
+        .all(|kept| kept.id != "pinned-oldest" && kept.id != "held-oldest"));
     assert!(store.contains("pinned-oldest"));
     assert!(store.contains("held-oldest"));
     assert!(
@@ -279,9 +279,9 @@ async fn two_stores_appending_at_once_lose_and_tear_no_line() {
             }
         })
     };
-    let (a, b) = (name(store.clone(), "a"), name(other, "b"));
-    a.await.unwrap();
-    b.await.unwrap();
+    let (first, second) = (name(store.clone(), "a"), name(other, "b"));
+    first.await.unwrap();
+    second.await.unwrap();
     let text = std::fs::read_to_string(sessions.path().join("one.jsonl")).unwrap();
     assert!(text
         .lines()
@@ -467,9 +467,12 @@ async fn two_deletes_racing_remove_once_and_leave_no_lock_file() {
     for _ in 0..10 {
         let (sessions, store) = saved_store(&["one"]).await;
         let other = SessionStore::new(sessions.path().to_path_buf());
-        let (a, b) = tokio::join!(store.delete("one", None), other.delete("one", None));
-        let removed = [a.unwrap(), b.unwrap()];
-        assert_eq!(removed.iter().filter(|r| r.is_some()).count(), 1);
+        let (first, second) = tokio::join!(store.delete("one", None), other.delete("one", None));
+        let removed = [first.unwrap(), second.unwrap()];
+        assert_eq!(
+            removed.iter().filter(|outcome| outcome.is_some()).count(),
+            1
+        );
         for leftover in ["one.jsonl", "one.lock", "one.jsonl.lock"] {
             assert!(!sessions.path().join(leftover).exists(), "{leftover}");
         }

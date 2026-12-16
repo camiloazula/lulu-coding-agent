@@ -5,8 +5,6 @@
 //! is neither the user's own words nor a tool result is one whole
 //! `<lulu_notice kind="…">…</lulu_notice>` block, so the model can tell lulu
 //! from the user (`docs/design/weak-model-guards.md`, "lulu's notes").
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use super::*;
 use crate::NudgeKind;
 use capabilities_core::{FinishHooks, RequestEdit, RequestHooks};
@@ -79,7 +77,11 @@ fn is_one_notice(text: &str) -> bool {
 /// that nothing else in them but the user's words and tool results is there.
 fn kinds_in(request: &CompletionRequest) -> Vec<String> {
     let mut kinds = Vec::new();
-    for message in request.messages.iter().filter(|m| m.role == Role::User) {
+    for message in request
+        .messages
+        .iter()
+        .filter(|sent| sent.role == Role::User)
+    {
         for part in &message.parts {
             let Part::Text { content } = part else {
                 continue;
@@ -218,8 +220,8 @@ async fn the_gathering_notice_is_labelled() {
             request
                 .messages
                 .iter()
-                .filter(|m| m.role == Role::User)
-                .flat_map(|m| &m.parts)
+                .filter(|message| message.role == Role::User)
+                .flat_map(|message| &message.parts)
                 .filter_map(|part| match part {
                     Part::Text { content } if content.as_ref() != "summarise the file" => {
                         assert!(is_one_notice(content), "not labelled: {content:?}");
@@ -413,7 +415,7 @@ async fn the_users_own_words_are_not_labelled() {
     let first = requests[0]
         .messages
         .iter()
-        .find(|m| m.role == Role::User)
+        .find(|message| message.role == Role::User)
         .expect("the question");
     assert_eq!(first.text_content(), QUESTION);
 }

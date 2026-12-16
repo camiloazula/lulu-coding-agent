@@ -64,7 +64,11 @@ async fn a_read_of_a_key_is_asked_and_a_read_of_a_source_file_is_not() {
     };
     assert_eq!(calls.len(), 1, "{calls:?}");
     assert_eq!(calls[0].tool_name, "read");
-    let rules: Vec<&str> = calls[0].risks.iter().map(|r| r.rule.as_str()).collect();
+    let rules: Vec<&str> = calls[0]
+        .risks
+        .iter()
+        .map(|risk| risk.rule.as_str())
+        .collect();
     assert_eq!(rules, ["read_secret"], "{calls:?}");
 }
 
@@ -106,7 +110,11 @@ async fn a_search_rooted_at_a_key_is_asked_and_one_of_the_workspace_is_not() {
     };
     assert_eq!(calls.len(), 1, "{calls:?}");
     assert_eq!(calls[0].tool_name, "text_search");
-    let rules: Vec<&str> = calls[0].risks.iter().map(|r| r.rule.as_str()).collect();
+    let rules: Vec<&str> = calls[0]
+        .risks
+        .iter()
+        .map(|risk| risk.rule.as_str())
+        .collect();
     assert_eq!(rules, ["read_secret"], "{calls:?}");
 }
 
@@ -174,7 +182,11 @@ async fn a_tool_that_declares_the_path_it_reads_is_asked_about_a_key() {
     };
     assert_eq!(calls.len(), 1, "{calls:?}");
     assert_eq!(calls[0].tool_name, "peek_file");
-    let rules: Vec<&str> = calls[0].risks.iter().map(|r| r.rule.as_str()).collect();
+    let rules: Vec<&str> = calls[0]
+        .risks
+        .iter()
+        .map(|risk| risk.rule.as_str())
+        .collect();
     assert_eq!(rules, ["read_secret"], "{calls:?}");
     assert_eq!(
         ran.load(std::sync::atomic::Ordering::SeqCst),
@@ -219,7 +231,11 @@ async fn a_bash_line_that_carries_a_key_is_asked_and_the_key_is_never_shown() {
         panic!("the key asks, and nobody can answer: {:?}", result.end);
     };
     assert_eq!(calls.len(), 1, "{calls:?}");
-    let rules: Vec<&str> = calls[0].risks.iter().map(|r| r.rule.as_str()).collect();
+    let rules: Vec<&str> = calls[0]
+        .risks
+        .iter()
+        .map(|found_risk| found_risk.rule.as_str())
+        .collect();
     assert_eq!(rules, ["cloud_key"], "{calls:?}");
     for risk in &calls[0].risks {
         assert!(!risk.reason.contains(&key), "{risk:?}");

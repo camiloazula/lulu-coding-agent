@@ -184,7 +184,7 @@ fn calls_and_waits_are_bars_in_the_tone_of_how_they_ended() {
     assert_eq!(of(&lanes, Track::Waiting), [(1_010, 990, BarTone::Wait)]);
 
     let at = held.at(4_010);
-    held.t
+    held.transcript
         .answered_at("c1", crate::ApprovalAnswer::AllowOnce, at);
     let lanes = held.trace(4_200).turns[0].lanes();
     assert_eq!(of(&lanes, Track::Tools), [(4_010, 190, BarTone::Running)]);
@@ -216,7 +216,7 @@ fn calls_and_waits_are_bars_in_the_tone_of_how_they_ended() {
 #[test]
 fn a_saved_turn_is_a_mark_and_one_bar() {
     let mut held = Held::new();
-    held.t
+    held.transcript
         .replay_saved("what is this?".to_string(), "A reducer.".to_string());
     let trace = held.trace(0);
     let lanes = trace.turns[0].lanes();

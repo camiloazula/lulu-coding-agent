@@ -1,6 +1,5 @@
 //! Text search: literal and regex matches, case and words, context, globs, the cap, binaries.
 
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 use std::io::Write;
 use tempfile::tempdir;
@@ -241,7 +240,11 @@ fn a_counted_match_adds_no_context_to_a_kept_hit() {
     let out = text_search("x", tmp.path(), &options).unwrap();
     assert_eq!(out.matches, 3);
     assert_eq!(out.hits.len(), 1);
-    let after: Vec<&str> = out.hits[0].after.iter().map(|c| c.text.as_str()).collect();
+    let after: Vec<&str> = out.hits[0]
+        .after
+        .iter()
+        .map(|line| line.text.as_str())
+        .collect();
     assert_eq!(after, ["between"]);
 }
 

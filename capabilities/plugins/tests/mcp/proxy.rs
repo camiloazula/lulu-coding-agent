@@ -101,7 +101,7 @@ async fn a_server_that_asks_is_spawned_with_the_live_proxy_and_two_plugins_share
     let port_of = |text: &str, after: &str| -> String {
         let rest = &text[text.find(after).unwrap() + after.len()..];
         rest.chars()
-            .take_while(|c| c.is_ascii_digit() || *c == '.' || *c == ':')
+            .take_while(|ch| ch.is_ascii_digit() || *ch == '.' || *ch == ':')
             .collect()
     };
     let address = port_of(&one_says, "--proxy-server=");
@@ -133,7 +133,10 @@ async fn a_server_that_asks_is_spawned_with_the_live_proxy_and_two_plugins_share
         "{on_disk}"
     );
     let servers = capabilities_core::PluginMcpServers::mcp_servers(&*fixture.plugins, &config());
-    let one_server = servers.iter().find(|s| s.plugin == "one").unwrap();
+    let one_server = servers
+        .iter()
+        .find(|server| server.plugin == "one")
+        .unwrap();
     let capabilities_core::PluginMcpTransport::Stdio { args, egress, .. } = &one_server.transport
     else {
         panic!("stdio");

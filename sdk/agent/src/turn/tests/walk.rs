@@ -89,7 +89,7 @@ fn a_fan_is_read_left_to_right_a_wait_before_its_call() {
     held.on(660, &end_ok("b"));
     held.on(700, &ask_bash("c"));
     let at = held.at(3_700);
-    held.t
+    held.transcript
         .answered_at("c", crate::ApprovalAnswer::AllowOnce, at);
     held.on(3_800, &end_ok("c"));
     held.on(3_900, &request_start(2));
@@ -136,7 +136,7 @@ fn a_fold_is_a_stop_then_each_call_it_holds() {
     held.on(1_010, &start_bash("6"));
     held.on(1_020, &ask_bash("6"));
     let at = held.at(2_000);
-    held.t
+    held.transcript
         .answered_at("6", crate::ApprovalAnswer::AllowOnce, at);
     for (at, id) in (2_100..).step_by(100).zip(ids.into_iter().chain(["6"])) {
         held.on(at, &end_ok(id));
@@ -275,7 +275,7 @@ fn asides_are_read_after_their_rows_cards() {
 #[test]
 fn a_saved_turn_is_its_two_nodes() {
     let mut held = Held::new();
-    held.t
+    held.transcript
         .replay_saved("what is this?".to_string(), "A reducer.".to_string());
     let trace = held.trace(0);
     let turn = &trace.turns[0];
@@ -288,7 +288,7 @@ fn a_saved_turn_is_its_two_nodes() {
 #[test]
 fn turns_follow_each_other() {
     let mut held = Held::new();
-    held.t
+    held.transcript
         .replay_saved("what is this?".to_string(), "A reducer.".to_string());
     held.begin(0, "and then?");
     held.on(10, &request_start(1));

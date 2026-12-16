@@ -1,12 +1,11 @@
 //! Citations: read from a text, quoted calls, test lines, and the file a path resolves to.
 
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 
 fn cited(text: &str) -> Vec<(String, Vec<(usize, usize)>)> {
     citations(text)
         .into_iter()
-        .map(|c| (c.path, c.ranges))
+        .map(|citation| (citation.path, citation.ranges))
         .collect()
 }
 
@@ -74,7 +73,7 @@ fn a_quoted_call_is_its_last_name() {
 fn a_test_line_is_told_by_its_path_or_its_cfg_test() {
     let lines: Vec<String> = ["fn a() {}", "#[cfg(test)]", "mod tests {", "}"]
         .iter()
-        .map(|l| (*l).to_string())
+        .map(|line| (*line).to_string())
         .collect();
     assert!(!is_test_line("src/a.rs", &lines, 1));
     assert!(is_test_line("src/a.rs", &lines, 3));

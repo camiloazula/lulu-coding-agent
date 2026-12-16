@@ -1,6 +1,5 @@
 //! The instrumented model: what it forwards and the request lines it writes.
 
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 use futures::StreamExt;
 use model::{BackendProtocol, Usage};
@@ -21,7 +20,10 @@ impl Model for Echo {
         "memory://echo"
     }
 
-    async fn complete(&self, _req: CompletionRequest) -> Result<CompletionResponse, ModelError> {
+    async fn complete(
+        &self,
+        _request: CompletionRequest,
+    ) -> Result<CompletionResponse, ModelError> {
         Ok(CompletionResponse {
             message: Message::assistant_text("ok"),
             usage: Usage {
@@ -37,12 +39,12 @@ impl Model for Echo {
         clippy::match_wild_err_arm,
         reason = "test mock: the error variants are deliberately unsupported"
     )]
-    fn stream(&self, _req: CompletionRequest) -> BoxStream {
+    fn stream(&self, _request: CompletionRequest) -> BoxStream {
         let events = self
             .events
             .iter()
-            .map(|r| match r {
-                Ok(e) => Ok(e.clone()),
+            .map(|result| match result {
+                Ok(error) => Ok(error.clone()),
                 Err(_) => panic!("test fixture errors not cloneable; use Ok variants only"),
             })
             .collect::<Vec<_>>();
@@ -184,11 +186,11 @@ fn instrumentation_forwards_the_provider_and_its_rendering() {
         }
         async fn complete(
             &self,
-            _req: CompletionRequest,
+            _request: CompletionRequest,
         ) -> Result<CompletionResponse, ModelError> {
             unreachable!("metadata-only test")
         }
-        fn stream(&self, _req: CompletionRequest) -> BoxStream {
+        fn stream(&self, _request: CompletionRequest) -> BoxStream {
             unreachable!("metadata-only test")
         }
     }
@@ -228,11 +230,11 @@ fn instrumentation_forwards_the_effort_step() {
         }
         async fn complete(
             &self,
-            _req: CompletionRequest,
+            _request: CompletionRequest,
         ) -> Result<CompletionResponse, ModelError> {
             unreachable!("metadata-only test")
         }
-        fn stream(&self, _req: CompletionRequest) -> BoxStream {
+        fn stream(&self, _request: CompletionRequest) -> BoxStream {
             unreachable!("metadata-only test")
         }
     }

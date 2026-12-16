@@ -74,8 +74,14 @@ fn the_sdk_declares_effort_for_the_models_provider() {
 
     let unset = build(None);
     let effort = unset.live_settings();
-    let effort = effort.iter().find(|s| s.name == crate::EFFORT_SETTING);
-    assert_eq!(effort.map(|s| s.default), Some("x"), "the capability's");
+    let effort = effort
+        .iter()
+        .find(|setting| setting.name == crate::EFFORT_SETTING);
+    assert_eq!(
+        effort.map(|setting| setting.default),
+        Some("x"),
+        "the capability's"
+    );
     assert!(unset.set_session_setting("s", "effort", "high").is_err());
 }
 

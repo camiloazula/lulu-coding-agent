@@ -36,7 +36,7 @@ async fn a_stall_then_a_real_call_recovers_and_the_retry_requires_a_call() {
 
     let requests = requests.lock().unwrap();
     assert_eq!(requests.len(), 3);
-    let choices: Vec<_> = requests.iter().map(|r| r.tool_choice).collect();
+    let choices: Vec<_> = requests.iter().map(|request| request.tool_choice).collect();
     assert_eq!(
         choices,
         [ToolChoice::Auto, ToolChoice::Required, ToolChoice::Auto],

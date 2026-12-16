@@ -1,4 +1,3 @@
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use std::process::Command;
 
 use super::*;
@@ -611,11 +610,11 @@ fn a_title_becomes_a_branch_name_of_letters_digits_and_dashes() {
 
 #[test]
 fn fresh_names_are_short_distinct_and_usable() {
-    let (a, b) = (fresh_name(), fresh_name());
-    assert_eq!(a.len(), NAME_LEN);
-    assert_ne!(a, b);
-    assert!(valid_name(&a));
-    assert_eq!(branch_for(&a), format!("lulu/{a}"));
+    let (first, second) = (fresh_name(), fresh_name());
+    assert_eq!(first.len(), NAME_LEN);
+    assert_ne!(first, second);
+    assert!(valid_name(&first));
+    assert_eq!(branch_for(&first), format!("lulu/{first}"));
 }
 
 #[test]

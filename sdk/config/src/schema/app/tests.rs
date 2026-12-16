@@ -1,6 +1,5 @@
 //! The `app` section: the editor, notifications, the appearance and font size, presets.
 
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 
 #[test]
@@ -88,7 +87,13 @@ fn the_font_size_reads_and_writes_as_yaml() {
 #[test]
 fn an_unset_font_size_writes_nothing() {
     let cfg = read("app:\n  appearance:\n    font: system\n").unwrap();
-    assert_eq!(cfg.app.appearance.as_ref().and_then(|a| a.font_size), None);
+    assert_eq!(
+        cfg.app
+            .appearance
+            .as_ref()
+            .and_then(|appearance| appearance.font_size),
+        None
+    );
     let written = serde_yaml::to_string(&cfg).unwrap();
     assert!(!written.contains("font_size"), "{written}");
 }

@@ -1,4 +1,3 @@
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use std::collections::HashSet;
 
 use capabilities_core::CommandScope;
@@ -83,7 +82,7 @@ fn every_word_is_a_bare_lowercase_name() {
         for word in std::iter::once(builtin.name()).chain(builtin.aliases().iter().copied()) {
             assert!(!word.is_empty(), "{builtin:?}");
             assert!(
-                word.chars().all(|c| c.is_ascii_lowercase()),
+                word.chars().all(|ch| ch.is_ascii_lowercase()),
                 "/{word} ({builtin:?})"
             );
         }

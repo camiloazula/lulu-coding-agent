@@ -106,7 +106,7 @@ fn a_key_set_under_one_home_is_invisible_to_another() {
 
     let root = tempfile::tempdir().expect("a temp dir");
     let default_home = root.path().join("real").join(".lulu");
-    let [a, b] = ["a", "b"].map(|name| {
+    let [first, second] = ["a", "b"].map(|name| {
         let path = root.path().join(name);
         std::fs::create_dir_all(&path).unwrap();
         path
@@ -120,10 +120,16 @@ fn a_key_set_under_one_home_is_invisible_to_another() {
                 .or_insert_with(|| Arc::new(MemoryStore::new())),
         )
     };
-    let (default_store, store_a, store_b) =
-        (store_for(&default_home), store_for(&a), store_for(&b));
+    let (default_store, store_a, store_b) = (
+        store_for(&default_home),
+        store_for(&first),
+        store_for(&second),
+    );
     assert!(!Arc::ptr_eq(&store_a, &store_b) && !Arc::ptr_eq(&store_a, &default_store));
-    assert!(Arc::ptr_eq(&store_a, &store_for(&a)), "one home, one store");
+    assert!(
+        Arc::ptr_eq(&store_a, &store_for(&first)),
+        "one home, one store"
+    );
 
     // The user's own key, and the sandbox A's, set through the store each home uses.
     keep(default_store.as_ref(), "Groq", "sk-real");

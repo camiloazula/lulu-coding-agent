@@ -160,10 +160,10 @@ fn one_call_sits_on_the_spine_between_its_request_and_the_next() {
     assert_eq!(turn.words(first).thought.as_deref(), Some("500ms"));
     assert_eq!(turn.words(second).thought, None, "it did not think");
     assert_eq!(
-        held.t.request_thought(0, 1).as_deref(),
+        held.transcript.request_thought(0, 1).as_deref(),
         Some("I should read the file.")
     );
-    assert_eq!(held.t.request_thought(0, 2), None);
+    assert_eq!(held.transcript.request_thought(0, 2), None);
 
     assert_eq!(
         turn.edges,
@@ -294,7 +294,7 @@ fn an_approval_wait_is_taken_out_of_its_calls_time() {
     assert_eq!(wait.elapsed_ms, 990);
 
     let at = held.at(4_010);
-    held.t
+    held.transcript
         .answered_at("c1", crate::ApprovalAnswer::AllowOnce, at);
     held.on(4_510, &end_ok("c1"));
     let trace = held.trace(4_600);
@@ -346,7 +346,7 @@ fn the_questions_answer_ends_the_wait() {
         Path::new("."),
     )
     .with_call_id("c1".to_string());
-    prompt.settle(ApprovalChoice::Deny, &mut held.t);
+    prompt.settle(ApprovalChoice::Deny, &mut held.transcript);
     held.on(1_500, &stopped());
 
     let trace = held.trace(1_500);
@@ -452,7 +452,7 @@ fn a_running_turn_is_timed_to_now() {
 #[test]
 fn a_saved_turn_is_two_nodes() {
     let mut held = Held::new();
-    held.t.replay_saved(
+    held.transcript.replay_saved(
         "what is this?".to_string(),
         "A reducer.\nIt folds.".to_string(),
     );

@@ -1,5 +1,4 @@
 //! The sandbox settings' tests: the keys, what is hidden, the switches and the blocked words.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 
 #[test]
@@ -78,11 +77,17 @@ fn a_switch_reads_as_the_page_shows_it_and_an_unreadable_one_closes() {
 fn the_writable_folders_may_be_a_list_or_lines() {
     use serde_json::json;
     let dir = tempfile::tempdir().unwrap();
-    let a = dir.path().join("a");
-    std::fs::create_dir(&a).unwrap();
-    let listed = with(WRITABLE, json!([a.to_str().unwrap(), "/gone"]));
-    assert_eq!(listed.writable, vec![a.clone(), PathBuf::from("/gone")]);
-    assert_eq!(listed.usable_writable(), vec![a.canonicalize().unwrap()]);
+    let file_a = dir.path().join("a");
+    std::fs::create_dir(&file_a).unwrap();
+    let listed = with(WRITABLE, json!([file_a.to_str().unwrap(), "/gone"]));
+    assert_eq!(
+        listed.writable,
+        vec![file_a.clone(), PathBuf::from("/gone")]
+    );
+    assert_eq!(
+        listed.usable_writable(),
+        vec![file_a.canonicalize().unwrap()]
+    );
     assert_eq!(listed.skipped_writable(), ["/gone is not a folder"]);
 }
 

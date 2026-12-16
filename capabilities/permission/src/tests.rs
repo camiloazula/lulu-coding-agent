@@ -1,6 +1,5 @@
 //! Tests of the permission gate, one file per topic, and the fixtures they share.
 
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 use async_trait::async_trait;
 use capabilities_core::{CapabilityContext, DeniedApproval, ToolGate, ToolGates};
@@ -82,7 +81,7 @@ impl model::Model for ScriptedModel {
     }
     async fn complete(
         &self,
-        _req: model::CompletionRequest,
+        _request: model::CompletionRequest,
     ) -> Result<model::CompletionResponse, model::ModelError> {
         self.calls.fetch_add(1, Ordering::SeqCst);
         Ok(model::CompletionResponse {
@@ -91,7 +90,7 @@ impl model::Model for ScriptedModel {
             stop_reason: model::StopReason::EndTurn,
         })
     }
-    fn stream(&self, _req: model::CompletionRequest) -> model::BoxStream {
+    fn stream(&self, _request: model::CompletionRequest) -> model::BoxStream {
         unreachable!("the classifier uses complete()")
     }
 }

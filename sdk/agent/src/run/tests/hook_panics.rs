@@ -1,4 +1,3 @@
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 use capabilities_core::{
     FinishHooks, Hooks, RequestHooks, ToolGates, ToolResultHooks, TurnAbort, TurnHooks,
@@ -130,7 +129,7 @@ async fn panicking_non_gate_hooks_are_isolated_turn_completes() {
         let out = agent
             .run_request(CapabilityContext::detached(), RunRequest::prompt("go"))
             .await
-            .unwrap_or_else(|e| panic!("hook `{at}` panic must not fail the turn: {e:?}"));
+            .unwrap_or_else(|error| panic!("hook `{at}` panic must not fail the turn: {error:?}"));
         assert_eq!(
             *out.output().expect("the run finished"),
             "done",

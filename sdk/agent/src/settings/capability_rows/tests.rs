@@ -1,4 +1,3 @@
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 
 struct Backend(&'static str, &'static [CapabilitySetting]);
@@ -545,7 +544,8 @@ fn the_web_search_choices_are_the_claiming_plugins_and_an_owner_is_chosen() {
     assert_eq!(chosen, ["plugin:keyed-like"]);
     assert_eq!(members[0].aside(), "plugin");
     assert_eq!(
-        web_search_member_named(&members, "KEYED-LIKE").map(|m| m.id.as_str()),
+        web_search_member_named(&members, "KEYED-LIKE")
+            .map(|found_member| found_member.id.as_str()),
         Some("plugin:keyed-like")
     );
     assert!(web_search_member_named(&members, "store-a").is_none());

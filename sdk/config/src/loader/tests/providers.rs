@@ -416,7 +416,7 @@ fn api_key_lines_are_found_by_file_and_provider() {
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_nanos())
+            .map_or(0, |since_epoch| since_epoch.as_nanos())
     ));
     std::fs::create_dir_all(&root).unwrap();
     let global = root.join("global.yaml");

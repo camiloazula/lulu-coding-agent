@@ -7,8 +7,6 @@
 //! nothing and ended "The implementation is complete" was let through. Each
 //! test plays the habit through the real run loop, the real io tools and the
 //! real grounding capability.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use super::*;
 #[cfg(unix)]
 use async_trait::async_trait;
@@ -104,7 +102,9 @@ async fn a_redirect_on_an_install_line_is_not_a_package() {
         results[1]
     );
     assert!(
-        results.iter().all(|r| !r.contains("is not a package")),
+        results
+            .iter()
+            .all(|reply| !reply.contains("is not a package")),
         "{results:?}"
     );
     assert_eq!(
@@ -158,7 +158,7 @@ fn user_texts(request: &CompletionRequest) -> Vec<String> {
     request
         .messages
         .iter()
-        .filter(|m| m.role == Role::User)
+        .filter(|message| message.role == Role::User)
         .map(Message::text_content)
         .collect()
 }

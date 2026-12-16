@@ -1,8 +1,6 @@
 //! Unit tests for the agent run-loop ([`super`]). Topic modules live in
 //! `run/tests/` so each behavioral area stays readable without changing
 //! the production module's visibility.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use super::*;
 use capabilities_core::{
     FinishHooks, Hooks, RequestHooks, ToolGates, ToolResultHooks, TurnAbort, TurnHooks,
@@ -498,8 +496,8 @@ fn results_as_sent(requests: &[CompletionRequest]) -> Vec<String> {
     let mut results = Vec::new();
     for part in requests
         .iter()
-        .flat_map(|r| &r.messages)
-        .flat_map(|m| &m.parts)
+        .flat_map(|request| &request.messages)
+        .flat_map(|message| &message.parts)
     {
         if let Part::ToolResult { call_id, content } = part {
             if seen.insert(call_id.clone()) {
@@ -617,7 +615,7 @@ impl AgentWorkspaceGuard {
             .await;
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::SystemTime::UNIX_EPOCH)
-            .map_or(0, |d| d.as_nanos());
+            .map_or(0, |since_epoch| since_epoch.as_nanos());
         let root =
             std::env::temp_dir().join(format!("lulu-agent-{label}-{}-{nanos}", std::process::id()));
         std::fs::create_dir_all(&root).expect("create temp workspace");
@@ -655,8 +653,8 @@ impl RecordingCap {
             retries: Arc::new(HookU32::new(0)),
         }
     }
-    fn push(&self, s: impl Into<String>) {
-        self.log.lock().expect("log lock").push(s.into());
+    fn push(&self, line: impl Into<String>) {
+        self.log.lock().expect("log lock").push(line.into());
     }
 }
 

@@ -1,6 +1,4 @@
 //! Steps from start to end, and who settles one that has none.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use super::support::*;
 use crate::turn::{Block, ToolStatus};
 use crate::{present, AgentEvent};
@@ -23,7 +21,9 @@ fn a_step_pushed_out_by_text_settles_once() {
     turn.apply(&text_delta("Running it now.\n\n"));
     assert_eq!(turn.running_steps.len(), 1, "the step waits running");
     assert!(
-        turn.pending_blocks.iter().all(|b| !b.is_running_step()),
+        turn.pending_blocks
+            .iter()
+            .all(|block| !block.is_running_step()),
         "a running step is never taken"
     );
 

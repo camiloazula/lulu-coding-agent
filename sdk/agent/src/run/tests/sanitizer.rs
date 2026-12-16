@@ -1,8 +1,6 @@
 //! The sanitizer in a real run: what it cleans, what it must never touch, and
 //! why `lulu` registers it ahead of `redaction` (pinned in
 //! `clients/cli/src/registration.rs`).
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use super::*;
 use capabilities_core::FinishHooks;
 use capability_io::LocalIo;
@@ -12,7 +10,7 @@ use capability_permission::{Mode, PermissionCapability};
 fn tool_results(messages: &[Message]) -> Vec<String> {
     messages
         .iter()
-        .flat_map(|m| &m.parts)
+        .flat_map(|message| &message.parts)
         .filter_map(|part| match part {
             Part::ToolResult { content, .. } => Some(content.to_string()),
             _ => None,
@@ -24,7 +22,7 @@ fn tool_results(messages: &[Message]) -> Vec<String> {
 fn tool_call_args(messages: &[Message]) -> Vec<serde_json::Value> {
     messages
         .iter()
-        .flat_map(|m| &m.parts)
+        .flat_map(|message| &message.parts)
         .filter_map(|part| match part {
             Part::ToolCall { args, .. } => Some(args.clone()),
             _ => None,

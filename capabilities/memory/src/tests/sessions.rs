@@ -250,7 +250,8 @@ async fn a_pin_is_kept_in_pin_order_until_it_is_archived_or_deleted() {
         .await
         .unwrap();
     let reloaded = FileMemory::at(home.path().to_path_buf());
-    let pinned = |metas: Vec<SessionMeta>| metas.into_iter().map(|m| m.id).collect::<Vec<_>>();
+    let pinned =
+        |metas: Vec<SessionMeta>| metas.into_iter().map(|meta| meta.id).collect::<Vec<_>>();
     assert_eq!(
         pinned(reloaded.pinned_sessions().await),
         [ids[2].clone(), ids[0].clone()]

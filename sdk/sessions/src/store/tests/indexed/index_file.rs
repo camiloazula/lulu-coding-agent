@@ -425,9 +425,9 @@ async fn two_stores_saving_and_listing_at_once_agree() {
             }
         })
     };
-    let (a, b) = (run(first.clone(), "a"), run(second.clone(), "b"));
-    a.await.unwrap();
-    b.await.unwrap();
+    let (run_a, run_b) = (run(first.clone(), "a"), run(second.clone(), "b"));
+    run_a.await.unwrap();
+    run_b.await.unwrap();
     let listed = first.list(100).await;
     assert_eq!(listed.len(), 40);
     assert_eq!(second.list(100).await, listed);
@@ -479,7 +479,10 @@ async fn the_prune_follows_the_last_save_and_keeps_pinned_and_held() {
         let held = store.lock("s001").await.unwrap().unwrap();
         let removed = store.prune().await;
         assert_eq!(
-            removed.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(),
+            removed
+                .iter()
+                .map(|removed_meta| removed_meta.id.as_str())
+                .collect::<Vec<_>>(),
             ["s002"],
             "indexed: {indexed}"
         );

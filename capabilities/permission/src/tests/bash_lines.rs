@@ -313,7 +313,12 @@ async fn a_risky_line_gets_no_session_rule() {
     gate_bash(&ctx, "git push").await;
     gate_bash(&ctx, "git push").await;
     gate_bash(&ctx, "git push --force").await;
-    let commands: Vec<String> = asked.lock().unwrap().iter().map(|a| a.0.clone()).collect();
+    let commands: Vec<String> = asked
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|ask| ask.0.clone())
+        .collect();
     assert!(
         commands.contains(&"git push --force".to_string()),
         "{commands:?}"

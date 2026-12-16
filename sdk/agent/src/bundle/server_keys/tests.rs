@@ -1,4 +1,3 @@
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
@@ -739,7 +738,7 @@ fn a_users_own_server_under_env_reads_the_variable_of_its_name() {
         std::slice::from_ref(&mine),
         &book,
         &SecretEnv::default(),
-        &|v| v == "MINE_TOKEN",
+        &|variable| variable == "MINE_TOKEN",
     )
     .remove(0);
     assert_eq!(row.state, KeyState::Set);

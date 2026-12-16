@@ -1,4 +1,3 @@
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use capabilities_core::RecoverPoisonedLock;
 
 use super::*;
@@ -94,11 +93,14 @@ async fn redundant_result_is_swapped_for_a_nudge() {
     // The 2nd identical RESULT was swapped for the redundancy nudge in the
     // history the model saw on a later request.
     let reqs = requests.lock().recover_poisoned();
-    let saw_nudge = reqs.iter().flat_map(|r| r.messages.iter()).any(|m| {
-        m.parts.iter().any(|p| {
-            matches!(p, Part::ToolResult { content, .. } if content.contains("redundant result"))
+    let saw_nudge = reqs
+        .iter()
+        .flat_map(|request| request.messages.iter())
+        .any(|message| {
+            message.parts.iter().any(|part| {
+            matches!(part, Part::ToolResult { content, .. } if content.contains("redundant result"))
         })
-    });
+        });
     assert!(
         saw_nudge,
         "redundant result must be replaced by the nudge in history"
@@ -176,11 +178,14 @@ async fn small_identical_result_is_not_deduped() {
     // The 2nd distinct zero-hit search must reach the model UNCHANGED — no
     // "redundant result" nudge anywhere in the history it saw.
     let reqs = requests.lock().recover_poisoned();
-    let saw_nudge = reqs.iter().flat_map(|r| r.messages.iter()).any(|m| {
-        m.parts.iter().any(|p| {
-            matches!(p, Part::ToolResult { content, .. } if content.contains("redundant result"))
+    let saw_nudge = reqs
+        .iter()
+        .flat_map(|request| request.messages.iter())
+        .any(|message| {
+            message.parts.iter().any(|part| {
+            matches!(part, Part::ToolResult { content, .. } if content.contains("redundant result"))
         })
-    });
+        });
     assert!(
         !saw_nudge,
         "a small zero-hit result must never be deduped — distinct absences are distinct facts"
@@ -232,7 +237,7 @@ async fn the_gathering_notice_is_given_once_at_two_thirds_of_the_limit() {
                 deps.fetch_add(1, Ordering::SeqCst);
                 let path = args
                     .get("path")
-                    .and_then(|p| p.as_str())
+                    .and_then(|part| part.as_str())
                     .unwrap_or("?")
                     .to_string();
                 Ok(format!("contents of {path}"))
@@ -262,10 +267,11 @@ async fn the_gathering_notice_is_given_once_at_two_thirds_of_the_limit() {
     // failed latch would leave a copy for each call after it), with the
     // count made and the count left.
     let reqs = requests.lock().recover_poisoned();
-    let notices: Vec<String> = reqs.last().map_or_else(Vec::new, |r| {
-        r.messages
+    let notices: Vec<String> = reqs.last().map_or_else(Vec::new, |request| {
+        request
+            .messages
             .iter()
-            .filter(|m| matches!(m.role, Role::User))
+            .filter(|message| matches!(message.role, Role::User))
             .map(Message::text_content)
             .filter(|text| text.contains(NOTICE_MARK))
             .collect()
@@ -287,10 +293,10 @@ async fn the_gathering_notice_is_given_once_at_two_thirds_of_the_limit() {
     );
     // Not before: the first request that carries it is the one after the
     // call that made the count (the first call brought something new).
-    let first = reqs.iter().position(|r| {
-        r.messages
-            .iter()
-            .any(|m| matches!(m.role, Role::User) && m.text_content().contains(NOTICE_MARK))
+    let first = reqs.iter().position(|request| {
+        request.messages.iter().any(|message| {
+            matches!(message.role, Role::User) && message.text_content().contains(NOTICE_MARK)
+        })
     });
     assert_eq!(first, Some(NO_PROGRESS_NOTICE_AT as usize + 1));
 }
@@ -350,8 +356,8 @@ async fn calls_a_gate_denied_are_no_streak_of_calls_with_nothing_new() {
     let denied = reqs
         .last()
         .into_iter()
-        .flat_map(|r| &r.messages)
-        .flat_map(|m| &m.parts)
+        .flat_map(|request| &request.messages)
+        .flat_map(|message| &message.parts)
         .filter(
             |part| matches!(part, Part::ToolResult { content, .. } if content.contains("denied")),
         )
@@ -398,7 +404,7 @@ fn echo_bash_tool() -> Tool<Arc<std::sync::atomic::AtomicU32>> {
                 deps.fetch_add(1, Ordering::SeqCst);
                 let command = args
                     .get("command")
-                    .and_then(|c| c.as_str())
+                    .and_then(|content| content.as_str())
                     .unwrap_or("?")
                     .to_string();
                 Ok(format!("output of {command}"))
@@ -413,10 +419,13 @@ fn echo_bash_tool() -> Tool<Arc<std::sync::atomic::AtomicU32>> {
 
 fn nudges_in_last_request(requests: &Arc<Mutex<Vec<CompletionRequest>>>) -> usize {
     let reqs = requests.lock().recover_poisoned();
-    reqs.last().map_or(0, |r| {
-        r.messages
+    reqs.last().map_or(0, |request| {
+        request
+            .messages
             .iter()
-            .filter(|m| matches!(m.role, Role::User) && m.text_content().contains(NOTICE_MARK))
+            .filter(|message| {
+                matches!(message.role, Role::User) && message.text_content().contains(NOTICE_MARK)
+            })
             .count()
     })
 }

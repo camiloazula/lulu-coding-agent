@@ -234,7 +234,11 @@ fn the_diff_and_the_views_read_what_was_sent() {
         panic!("two Prompt nodes: {:#?}", turn.nodes);
     };
 
-    let page = |id, tab| held.t.prompt_page(0, id, tab).expect("a Prompt page");
+    let page = |id, tab| {
+        held.transcript
+            .prompt_page(0, id, tab)
+            .expect("a Prompt page")
+    };
     let nothing = page(*first, PageTab::Diff);
     assert_eq!(nothing.rows[0].text, present::NOTHING_BEFORE);
     assert!(nothing.diff.is_empty());
@@ -302,7 +306,10 @@ fn the_diff_and_the_views_read_what_was_sent() {
         .rows
         .iter()
         .any(|row| row.text == "- Today's date: 2026-11-07"));
-    assert!(held.t.prompt_page(0, *second, PageTab::Reply).is_none());
+    assert!(held
+        .transcript
+        .prompt_page(0, *second, PageTab::Reply)
+        .is_none());
 }
 
 /// The tool kept at the end of a list is not taken for a change.
@@ -316,7 +323,10 @@ fn the_last_tool_kept_is_no_change() {
         .find(|node| matches!(node.kind, NodeKind::Prompt(_)))
         .map(|node| node.id)
         .expect("a Prompt node");
-    let tools = kept.t.prompt_page(0, id, PageTab::Diff).expect("a page");
+    let tools = kept
+        .transcript
+        .prompt_page(0, id, PageTab::Diff)
+        .expect("a page");
     let tools: Vec<&str> = tools.rows.iter().map(|row| row.text.as_str()).collect();
     assert!(
         tools.contains(&"− web_search  Search the web"),
@@ -365,13 +375,19 @@ fn a_requests_page_says_what_it_was_sent() {
         .find(|node| matches!(node.kind, NodeKind::Prompt(_)))
         .expect("the first request's Prompt node");
 
-    let first = held.t.sent_with(0, 1).expect("what request 1 was sent");
+    let first = held
+        .transcript
+        .sent_with(0, 1)
+        .expect("what request 1 was sent");
     assert!(first
         .pieces
         .iter()
         .all(|piece| piece.words == present::CHANGED_HERE));
     assert_eq!(first.pieces[0].prompt, Some((node.id, 0)));
-    let second = held.t.sent_with(0, 2).expect("what request 2 was sent");
+    let second = held
+        .transcript
+        .sent_with(0, 2)
+        .expect("what request 2 was sent");
     let names: Vec<&str> = second.pieces.iter().map(|piece| piece.name).collect();
     assert_eq!(names, ["System prompt", "Tools", "Context"]);
     for piece in &second.pieces {
@@ -396,7 +412,7 @@ fn a_requests_page_says_what_it_was_sent() {
             ("At its end", "memory 3 tokens"),
         ]
     );
-    let tail = held.t.sent_tail(0, 2).expect("its end");
+    let tail = held.transcript.sent_tail(0, 2).expect("its end");
     assert_eq!(tail.rows[0].text, "memory · 3 tokens");
     assert_eq!(tail.rows[1].text, "recall 1", "kept from the first request");
 }
@@ -406,7 +422,7 @@ fn a_requests_page_says_what_it_was_sent() {
 #[test]
 fn the_store_is_bounded_and_says_what_it_let_go() {
     let mut held = Held::new();
-    held.t.set_sent_bound(600);
+    held.transcript.set_sent_bound(600);
     let long = |n: usize| format!("{SYSTEM}\nversion {n}\n{}", "x".repeat(200));
     turn_of(
         &mut held,
@@ -424,19 +440,19 @@ fn the_store_is_bounded_and_says_what_it_let_go() {
         .collect();
     assert_eq!(ids.len(), 4, "each request changed the system prompt");
     let oldest = held
-        .t
+        .transcript
         .prompt_page(0, ids[0], PageTab::SystemPrompt)
         .expect("a page");
     assert_eq!(oldest.rows[0].text, present::SENT_NOT_KEPT);
     assert_eq!(oldest.rows[0].tone, PieceTone::Hint);
     let newest = held
-        .t
+        .transcript
         .prompt_page(0, ids[3], PageTab::SystemPrompt)
         .expect("a page");
     assert!(newest.rows.iter().any(|row| row.text == "version 3"));
     // The diff against a version let go says so, rather than diff another.
     let diff = held
-        .t
+        .transcript
         .prompt_page(0, ids[1], PageTab::Diff)
         .expect("a page");
     assert_eq!(diff.diff[0].note, Some(present::SENT_NOT_KEPT));
@@ -456,7 +472,7 @@ fn what_arrives_outside_a_turn_is_kept() {
     );
     let trace = held.trace(1_000);
     assert!(prompts(&trace.turns[0]).is_empty(), "nothing changed");
-    let with = held.t.sent_with(0, 1).expect("what it was sent");
+    let with = held.transcript.sent_with(0, 1).expect("what it was sent");
     assert_eq!(with.pieces[0].words, "unchanged since request 1");
     assert_eq!(with.pieces[0].prompt, None);
 }
@@ -485,7 +501,7 @@ fn a_cleared_or_resumed_conversation_starts_over() {
             sent(SYSTEM, TOOLS, "2026-11-06", "r"),
         ],
     );
-    held.t.clear();
+    held.transcript.clear();
     turn_of(
         &mut held,
         1_000,
@@ -495,7 +511,7 @@ fn a_cleared_or_resumed_conversation_starts_over() {
         .first()
         .map(|facts| facts.initial);
     assert_eq!(first, Some(true), "the first request again");
-    let with = held.t.sent_with(0, 1).expect("what it was sent");
+    let with = held.transcript.sent_with(0, 1).expect("what it was sent");
     assert!(
         with.pieces
             .iter()
@@ -504,7 +520,7 @@ fn a_cleared_or_resumed_conversation_starts_over() {
     );
 
     // A saved session put into the conversation.
-    held.t
+    held.transcript
         .replay_saved("what is it?".to_string(), "A reducer.".to_string());
     turn_of(
         &mut held,
@@ -523,7 +539,7 @@ fn a_cleared_or_resumed_conversation_starts_over() {
 #[test]
 fn a_tool_offered_again_is_readable() {
     let mut held = Held::new();
-    held.t.set_sent_bound(700);
+    held.transcript.set_sent_bound(700);
     let long = |n: usize| format!("{SYSTEM}\nversion {n}\n{}", "x".repeat(200));
     let mut requests = vec![sent(&long(0), TOOLS, "2026-11-06", "r")];
     for n in 1..4 {
@@ -532,7 +548,10 @@ fn a_tool_offered_again_is_readable() {
     requests.push(sent(&long(4), TOOLS, "2026-11-06", "r"));
     turn_of(&mut held, 0, requests);
     let last = *prompt_ids(&held, 0).last().expect("a Prompt node");
-    let tools = held.t.prompt_page(0, last, PageTab::Tools).expect("a page");
+    let tools = held
+        .transcript
+        .prompt_page(0, last, PageTab::Tools)
+        .expect("a page");
     assert_eq!(tools.rows[0].text, "read");
     assert_eq!(tools.rows[1].text, "Read a UTF-8 text file");
 }
@@ -566,7 +585,10 @@ fn a_schema_change_is_its_tools_section_alone() {
         vec![sent(SYSTEM, &TOOLS[..1], "2026-11-06", "r"), wider],
     );
     let last = *prompt_ids(&held, 0).last().expect("a Prompt node");
-    let diff = held.t.prompt_page(0, last, PageTab::Diff).expect("a page");
+    let diff = held
+        .transcript
+        .prompt_page(0, last, PageTab::Diff)
+        .expect("a page");
     let titles: Vec<&str> = diff
         .diff
         .iter()
@@ -591,7 +613,7 @@ fn the_tools_view_folds_each_tool_under_its_server() {
     turn_of(&mut held, 0, vec![sent(SYSTEM, MIXED, "2026-11-06", "r")]);
     let first = prompt_ids(&held, 0)[0];
     let tools = held
-        .t
+        .transcript
         .prompt_page(0, first, PageTab::Tools)
         .expect("a page");
     let text = |at: usize| tools.rows[at].text.as_str();
@@ -623,7 +645,7 @@ fn built_in_tools_alone_have_no_heading() {
     turn_of(&mut held, 0, vec![sent(SYSTEM, TOOLS, "2026-11-06", "r")]);
     let first = prompt_ids(&held, 0)[0];
     let tools = held
-        .t
+        .transcript
         .prompt_page(0, first, PageTab::Tools)
         .expect("a page");
     assert!(tools.groups.is_empty());

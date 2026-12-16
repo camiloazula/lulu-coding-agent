@@ -60,7 +60,7 @@ impl model::Model for ScriptedTurns {
 
     async fn complete(
         &self,
-        _req: model::CompletionRequest,
+        _request: model::CompletionRequest,
     ) -> Result<model::CompletionResponse, model::ModelError> {
         Err(model::ModelError::stream(
             model::StreamErrorKind::Provider,

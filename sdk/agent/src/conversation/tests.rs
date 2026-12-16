@@ -1,4 +1,3 @@
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use std::sync::{Arc, Mutex};
 
 use capabilities_core::{Capability, SessionMemory};
@@ -57,7 +56,7 @@ impl model::Model for TextModel {
 
     async fn complete(
         &self,
-        _req: model::CompletionRequest,
+        _request: model::CompletionRequest,
     ) -> Result<model::CompletionResponse, model::ModelError> {
         Ok(model::CompletionResponse {
             message: Message::assistant_text(self.text.clone()),
@@ -66,7 +65,7 @@ impl model::Model for TextModel {
         })
     }
 
-    fn stream(&self, _req: model::CompletionRequest) -> model::BoxStream {
+    fn stream(&self, _request: model::CompletionRequest) -> model::BoxStream {
         let events = vec![
             Ok(model::StreamEvent::TextDelta(self.text.clone())),
             Ok(model::StreamEvent::Done {

@@ -1,6 +1,4 @@
 //! How a turn ends: the footer, and the problem that stands in its place.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use std::time::{Duration, Instant};
 
 use super::support::*;
@@ -202,7 +200,7 @@ fn finishing_settles_the_steps_still_running_as_stopped() {
         assert!(turn
             .active_block
             .as_ref()
-            .is_none_or(|b| !b.is_running_step()));
+            .is_none_or(|block| !block.is_running_step()));
         let steps = steps(&turn);
         let ids: Vec<&str> = steps.iter().map(|(id, ..)| id.as_str()).collect();
         assert_eq!(ids, ["c1", "c2"], "start order: {steps:?}");

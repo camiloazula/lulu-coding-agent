@@ -1,5 +1,4 @@
 //! The read tool's tests: whole files, ranges, long and huge files, folders, saved outputs.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 use capabilities_core::ToolCode;
 use std::path::PathBuf;
@@ -13,8 +12,8 @@ impl TempDir {
         // The clock alone is not unique: macOS reports microseconds, so
         // two tests starting together would share (and delete) one dir.
         static SEQ: AtomicU64 = AtomicU64::new(0);
-        let mut p = std::env::temp_dir();
-        p.push(format!(
+        let mut temp_path = std::env::temp_dir();
+        temp_path.push(format!(
             "lulu-read-test-{}-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
@@ -23,8 +22,8 @@ impl TempDir {
                 .as_nanos(),
             SEQ.fetch_add(1, Ordering::Relaxed)
         ));
-        std::fs::create_dir_all(&p).unwrap();
-        Self(p)
+        std::fs::create_dir_all(&temp_path).unwrap();
+        Self(temp_path)
     }
 }
 impl Drop for TempDir {

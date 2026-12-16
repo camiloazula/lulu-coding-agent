@@ -8,7 +8,7 @@ fn is_valid_tool_name(name: &str) -> bool {
         && name.len() <= MAX_TOOL_NAME_LEN
         && name
             .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'))
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-'))
 }
 
 #[test]
@@ -55,7 +55,7 @@ fn exposed_names_satisfy_provider_constraint_even_when_pathological() {
     let dotted = ServerNames::from_ids([("srv.with.dots/x", Some("srv.with.dots"))]);
     let discovered: Vec<DiscoveredTool> = tools
         .into_iter()
-        .map(|t| discovered_tool("srv.with.dots/x", &dotted, false, t))
+        .map(|listed| discovered_tool("srv.with.dots/x", &dotted, false, listed))
         .collect();
     let deduped = dedupe_exposed_tool_names(discovered);
 
@@ -250,9 +250,9 @@ fn the_gate_reads_an_mcp_call_by_the_names_this_capability_gives_its_tools() {
         Some(vec!["http://a/"])
     );
     // The other `mcp_*` tools are not read for an address.
-    for tool in tools.iter().filter(|t| {
-        t.def.name != capabilities_core::MCP_CALL_TOOL
-            && t.def.name != capabilities_core::MCP_GET_PROMPT
+    for tool in tools.iter().filter(|listed| {
+        listed.def.name != capabilities_core::MCP_CALL_TOOL
+            && listed.def.name != capabilities_core::MCP_GET_PROMPT
     }) {
         assert_eq!(
             capabilities_core::mcp_addresses(&tool.def.name, &args),

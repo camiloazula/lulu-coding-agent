@@ -86,10 +86,15 @@ async fn a_failure_of_code_that_has_since_changed_is_not_told() {
 async fn before_finish_bounces_command_not_found_verify() {
     let capability = GroundingCapability::new();
     let ctx = CapabilityContext::detached();
-    let mut r =
+    let mut result =
         r#"{"code":"ok","data":{"exit":127,"output":"zsh: command not found: just"}}"#.to_string();
     capability
-        .after_tool(&ctx, "bash", &json!({"command": "just verify"}), &mut r)
+        .after_tool(
+            &ctx,
+            "bash",
+            &json!({"command": "just verify"}),
+            &mut result,
+        )
         .await;
     // bounces even though the answer makes NO success claim at all — that's the
     // exact bug this rule fixes (the unverified-change rule alone would not
@@ -104,10 +109,15 @@ async fn before_finish_bounces_command_not_found_verify() {
 async fn before_finish_accepts_after_real_verify_replaces_failed_dispatch() {
     let capability = GroundingCapability::new();
     let ctx = CapabilityContext::detached();
-    let mut r =
+    let mut result =
         r#"{"code":"ok","data":{"exit":127,"output":"zsh: command not found: just"}}"#.to_string();
     capability
-        .after_tool(&ctx, "bash", &json!({"command": "just verify"}), &mut r)
+        .after_tool(
+            &ctx,
+            "bash",
+            &json!({"command": "just verify"}),
+            &mut result,
+        )
         .await;
     assert!(matches!(
         capability.before_finish(&ctx, "Here is my report.").await,

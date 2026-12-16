@@ -1,4 +1,3 @@
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use std::path::Path;
 
 use serde_json::{json, Value};
@@ -72,7 +71,7 @@ fn the_session_choice_follows_the_rule() {
 
 #[test]
 fn a_title_and_a_reason_per_kind_of_call() {
-    let w = Path::new("/nowhere");
+    let nowhere = Path::new("/nowhere");
     let cases = [
         ("bash", json!({"command": "ls"}), "Run a command?"),
         ("edit", json!({"path": "x.rs"}), "Edit a file?"),
@@ -90,9 +89,9 @@ fn a_title_and_a_reason_per_kind_of_call() {
         ("use_skill", json!({"skill": "s"}), "Use a skill?"),
     ];
     for (tool, args, title) in cases {
-        assert_eq!(prompt(tool, args, w).title(), title, "{tool}");
+        assert_eq!(prompt(tool, args, nowhere).title(), title, "{tool}");
     }
-    let run = prompt("bash", json!({"command": "ls"}), w);
+    let run = prompt("bash", json!({"command": "ls"}), nowhere);
     assert_eq!(
         run.reason(PermissionMode::Manual).as_deref(),
         Some("manual mode asks before commands")
@@ -102,12 +101,12 @@ fn a_title_and_a_reason_per_kind_of_call() {
         Some("auto mode did not clear this")
     );
     assert_eq!(run.reason(PermissionMode::Bypass), None);
-    let edit = prompt("edit", json!({"path": "x.rs"}), w);
+    let edit = prompt("edit", json!({"path": "x.rs"}), nowhere);
     assert_eq!(
         edit.reason(PermissionMode::Manual).as_deref(),
         Some("manual mode asks before edits")
     );
-    let skill = prompt("use_skill", json!({}), w);
+    let skill = prompt("use_skill", json!({}), nowhere);
     assert_eq!(
         skill.reason(PermissionMode::Bypass).as_deref(),
         Some("project skills ask before they run"),

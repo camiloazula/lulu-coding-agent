@@ -1,6 +1,5 @@
 //! Capped output: the head kept, chunks shown, a verbose child, and its process group.
 
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 
 #[tokio::test]
@@ -8,7 +7,7 @@ async fn read_capped_keeps_the_head_and_drains_the_rest() {
     let data = vec![b'a'; 20_000];
     let out = read_capped(std::io::Cursor::new(data), 1_000).await;
     assert_eq!(out.len(), 1_000);
-    assert!(out.iter().all(|&b| b == b'a'));
+    assert!(out.iter().all(|&byte| byte == b'a'));
     let out = read_capped(std::io::Cursor::new(b"short".to_vec()), 1_000).await;
     assert_eq!(out, b"short");
 }

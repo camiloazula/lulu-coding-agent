@@ -18,7 +18,7 @@ impl Model for RepeatingToolModel {
     }
     async fn complete(
         &self,
-        _req: CompletionRequest,
+        _request: CompletionRequest,
     ) -> Result<model::CompletionResponse, model::ModelError> {
         Err(model::ModelError::stream(
             model::StreamErrorKind::Provider,
@@ -26,7 +26,7 @@ impl Model for RepeatingToolModel {
             false,
         ))
     }
-    fn stream(&self, _req: CompletionRequest) -> model::BoxStream {
+    fn stream(&self, _request: CompletionRequest) -> model::BoxStream {
         let events: Vec<Result<StreamEvent, model::ModelError>> = vec![
             Ok(StreamEvent::ToolCallStart {
                 id: "call-1".into(),
@@ -66,7 +66,7 @@ impl Model for TinyWindowModel {
     }
     async fn complete(
         &self,
-        _req: CompletionRequest,
+        _request: CompletionRequest,
     ) -> Result<model::CompletionResponse, model::ModelError> {
         Err(model::ModelError::stream(
             model::StreamErrorKind::Provider,
@@ -74,7 +74,7 @@ impl Model for TinyWindowModel {
             false,
         ))
     }
-    fn stream(&self, _req: CompletionRequest) -> model::BoxStream {
+    fn stream(&self, _request: CompletionRequest) -> model::BoxStream {
         self.0.store(true, std::sync::atomic::Ordering::SeqCst);
         Box::pin(futures::stream::iter(vec![Ok(StreamEvent::Done {
             usage: Usage::default(),
@@ -98,7 +98,7 @@ impl Model for EmptyThenTextModel {
     }
     async fn complete(
         &self,
-        _req: CompletionRequest,
+        _request: CompletionRequest,
     ) -> Result<model::CompletionResponse, model::ModelError> {
         Err(model::ModelError::stream(
             model::StreamErrorKind::Provider,
@@ -106,7 +106,7 @@ impl Model for EmptyThenTextModel {
             false,
         ))
     }
-    fn stream(&self, _req: CompletionRequest) -> model::BoxStream {
+    fn stream(&self, _request: CompletionRequest) -> model::BoxStream {
         let n = self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let mut events: Vec<Result<StreamEvent, model::ModelError>> = Vec::new();
         if n > 0 {
@@ -198,8 +198,8 @@ async fn too_small_window_fails_fast_without_calling_model() {
     let (mut rx, handle) = agent.run_stream((), "go", vec![]);
     let mut saw_window_error = false;
     while let Some(event) = rx.recv().await {
-        if let RunEvent::Error(e) = event {
-            if matches!(e, RunError::Budget(_)) && e.to_string().contains("context full") {
+        if let RunEvent::Error(error) = event {
+            if matches!(error, RunError::Budget(_)) && error.to_string().contains("context full") {
                 saw_window_error = true;
             }
         }
@@ -395,7 +395,7 @@ async fn a_successful_mutation_resets_the_repeat_guard() {
     let counter = noop_calls.clone();
     let noop = Tool::from_def(
         ToolDef::new("noop", "test tool", serde_json::json!({"type": "object"})),
-        move |_deps: CapabilityContext, _args| {
+        move |_ctx: CapabilityContext, _args| {
             let counter = counter.clone();
             Box::pin(async move {
                 counter.fetch_add(1, Ordering::SeqCst);
@@ -410,7 +410,7 @@ async fn a_successful_mutation_resets_the_repeat_guard() {
             "writes something",
             serde_json::json!({"type": "object"}),
         ),
-        |_deps: CapabilityContext, _args| {
+        |_ctx: CapabilityContext, _args| {
             Box::pin(async move { Ok(r#"{"code":"ok","summary":"EDITED f.rs"}"#.to_string()) })
         },
     );

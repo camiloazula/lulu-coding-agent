@@ -1,11 +1,10 @@
 //! Tests of the effort and thinking settings: levels per provider and engine, and what is sent.
 
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 use model::BackendProtocol;
 
-fn setting(cfg: &Config, name: &ProviderName) -> LiveSetting {
-    effort_setting(cfg, name).expect("the protocol resolves")
+fn setting(cfg: &Config, provider: &ProviderName) -> LiveSetting {
+    effort_setting(cfg, provider).expect("the protocol resolves")
 }
 
 /// The words the TUI's status line and the app's tray share. With no
@@ -85,16 +84,16 @@ fn two_providers_on_one_protocol_keep_separate_levels() {
         );
     }
     cfg.set_effort(&groq, "high");
-    let (a, b) = (setting(&cfg, &groq), setting(&cfg, &work));
-    assert_eq!(a.values, b.values, "levels come from the protocol");
-    assert_eq!(a.default, "high");
-    assert_eq!(b.default, config::DEFAULT_EFFORT);
-    assert_ne!(a.key, b.key);
+    let (first, second) = (setting(&cfg, &groq), setting(&cfg, &work));
+    assert_eq!(first.values, second.values, "levels come from the protocol");
+    assert_eq!(first.default, "high");
+    assert_eq!(second.default, config::DEFAULT_EFFORT);
+    assert_ne!(first.key, second.key);
 
     let state = SessionState::new();
-    a.set(&state, "xhigh");
-    assert_eq!(a.current(&state), "xhigh");
-    assert_eq!(b.current(&state), config::DEFAULT_EFFORT);
+    first.set(&state, "xhigh");
+    assert_eq!(first.current(&state), "xhigh");
+    assert_eq!(second.current(&state), config::DEFAULT_EFFORT);
 }
 
 /// A provider whose protocol cannot be resolved has no level to send.
@@ -355,8 +354,8 @@ async fn the_levels_for_a_model_follow_its_published_list() {
     assert_eq!(effort_unavailable(&cfg, &stray), None);
 }
 
-fn thinking(cfg: &Config, name: &ProviderName) -> LiveSetting {
-    thinking_setting(cfg, name).expect("the protocol resolves")
+fn thinking(cfg: &Config, provider: &ProviderName) -> LiveSetting {
+    thinking_setting(cfg, provider).expect("the protocol resolves")
 }
 
 /// `off` is not an effort level: the pseudo-level is gone from every
@@ -639,7 +638,7 @@ fn a_ceiling_holds_the_request_at_or_under_it() {
 #[test]
 fn the_lower_of_two_ceilings_is_the_one_that_reasons_less() {
     let scale = ["none", "low", "medium", "high", "xhigh"];
-    let lower = |a: Ceiling, b: Ceiling| a.lower_of(b, &scale);
+    let lower = |first: Ceiling, second: Ceiling| first.lower_of(second, &scale);
     assert_eq!(
         lower(Ceiling::Unlowered, Ceiling::Level("low")),
         Ceiling::Level("low")
@@ -734,21 +733,30 @@ fn a_removed_provider_is_one_the_new_config_lacks_and_no_rename_moved() {
 fn swapped_names_swap_their_levels() {
     let states = crate::SessionStates::default();
     let cfg = Config::default();
-    let (a, b) = (ProviderName::openai(), ProviderName::anthropic());
+    let (one, two) = (ProviderName::openai(), ProviderName::anthropic());
     let state = states.get("s");
-    setting(&cfg, &a).set(&state, "high");
-    setting(&cfg, &b).set(&state, "max");
-    thinking(&cfg, &a).set(&state, "off");
+    setting(&cfg, &one).set(&state, "high");
+    setting(&cfg, &two).set(&state, "max");
+    thinking(&cfg, &one).set(&state, "off");
 
-    move_session_reasoning(&states, &[(a.clone(), b.clone()), (b.clone(), a.clone())]);
+    move_session_reasoning(
+        &states,
+        &[(one.clone(), two.clone()), (two.clone(), one.clone())],
+    );
 
-    assert_eq!(state.live_setting(&effort_key(&b)).as_deref(), Some("high"));
-    assert_eq!(state.live_setting(&effort_key(&a)).as_deref(), Some("max"));
     assert_eq!(
-        state.live_setting(&thinking_key(&b)).as_deref(),
+        state.live_setting(&effort_key(&two)).as_deref(),
+        Some("high")
+    );
+    assert_eq!(
+        state.live_setting(&effort_key(&one)).as_deref(),
+        Some("max")
+    );
+    assert_eq!(
+        state.live_setting(&thinking_key(&two)).as_deref(),
         Some("off")
     );
-    assert_eq!(state.live_setting(&thinking_key(&a)), None);
+    assert_eq!(state.live_setting(&thinking_key(&one)), None);
 }
 
 /// Each session keeps one thinking switch per provider NAME.

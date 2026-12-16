@@ -115,7 +115,7 @@ fn discovery_note_names_a_group_on_one_line() {
         entry("ast_search", Some("search code")),
     ])
     .expect("hidden tools produce a note");
-    let lines: Vec<&str> = note.lines().filter(|l| l.starts_with("- ")).collect();
+    let lines: Vec<&str> = note.lines().filter(|line| line.starts_with("- ")).collect();
     assert_eq!(
         lines,
         [

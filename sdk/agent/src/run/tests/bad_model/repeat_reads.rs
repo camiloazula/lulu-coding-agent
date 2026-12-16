@@ -25,7 +25,10 @@ async fn whitespace_varied_reads_run_once() {
     let results = tool_results(&result.new_messages);
     assert_eq!(results.len(), 3);
     assert!(results[0].contains("alpha-marker"), "{}", results[0]);
-    assert!(results[1..].iter().all(|r| repeated(r)), "{results:?}");
+    assert!(
+        results[1..].iter().all(|later| repeated(later)),
+        "{results:?}"
+    );
     assert_eq!(
         result.end,
         RunEnd::Output("notes.md says alpha-marker.".into())
@@ -109,5 +112,8 @@ async fn whitespace_varied_shell_reads_run_once() {
     let results = tool_results(&result.new_messages);
     assert_eq!(results.len(), 3);
     assert!(results[0].contains("alpha-marker"), "{}", results[0]);
-    assert!(results[1..].iter().all(|r| repeated(r)), "{results:?}");
+    assert!(
+        results[1..].iter().all(|later| repeated(later)),
+        "{results:?}"
+    );
 }

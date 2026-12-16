@@ -1,6 +1,5 @@
 //! Each search's places read back as written, and test code marked from any root.
 
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use std::sync::Arc;
 
 use capabilities_core::ToolCode;
@@ -410,13 +409,13 @@ fn a_second_roots_files_are_marked_by_their_path_from_that_root() {
         // Under the root that holds it, `c.rs` is in `tests`, from any
         // search root; `b.rs` is not, whatever lies above the root.
         if search != &at(&second.join("tests")) {
-            let b = hit_of(&hits, "lib/b.rs");
-            assert!(Path::new(file_of(b)).is_absolute(), "{search}: {hits}");
-            assert!(!b.contains("[test]"), "{search}: {hits}");
+            let hit_b = hit_of(&hits, "lib/b.rs");
+            assert!(Path::new(file_of(hit_b)).is_absolute(), "{search}: {hits}");
+            assert!(!hit_b.contains("[test]"), "{search}: {hits}");
         }
-        let c = hit_of(&hits, "tests/c.rs");
-        assert!(Path::new(file_of(c)).is_absolute(), "{search}: {hits}");
-        assert!(c.contains(":1 [test]: "), "{search}: {hits}");
+        let hit_c = hit_of(&hits, "tests/c.rs");
+        assert!(Path::new(file_of(hit_c)).is_absolute(), "{search}: {hits}");
+        assert!(hit_c.contains(":1 [test]: "), "{search}: {hits}");
         if search == &at(holder.path()) {
             assert!(!hit_of(&hits, "src/a.rs").contains("[test]"), "{hits}");
         }

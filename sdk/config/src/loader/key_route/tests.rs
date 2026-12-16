@@ -1,4 +1,3 @@
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use std::path::PathBuf;
 
 use model::ProviderName;
@@ -174,7 +173,10 @@ fn a_provider_the_project_adds_is_unchanged_but_a_legacy_name_is_not() {
     // The untouched global provider keeps its key.
     assert!(merged.key_withheld(&name("Groq")).is_none());
     // And the global doc itself never carries the mark.
-    assert!(global.providers.values().all(|s| s.key_withheld.is_none()));
+    assert!(global
+        .providers
+        .values()
+        .all(|section| section.key_withheld.is_none()));
 }
 
 /// The legacy name with a global section of its own: the project's address is
@@ -182,16 +184,19 @@ fn a_provider_the_project_adds_is_unchanged_but_a_legacy_name_is_not() {
 #[test]
 fn a_legacy_name_is_compared_with_its_global_section() {
     let global = "providers:\n  openai:\n    base_url: http://localhost:8080/v1\n";
-    let (g, m, _) = load(
+    let (global_cfg, merged, _) = load(
         global,
         "providers:\n  openai:\n    base_url: http://localhost:8080/v1/\n",
     );
-    assert!(changed_route(&g, &m, &name("openai")).is_empty());
-    let (g, m, _) = load(
+    assert!(changed_route(&global_cfg, &merged, &name("openai")).is_empty());
+    let (global_cfg, merged, _) = load(
         global,
         "providers:\n  openai:\n    protocol: anthropic-compatible\n",
     );
-    assert_eq!(changed_route(&g, &m, &name("openai")), ["protocol"]);
+    assert_eq!(
+        changed_route(&global_cfg, &merged, &name("openai")),
+        ["protocol"]
+    );
 }
 
 /// The hydration seam: the keyring holds Groq's key, the global file marks it,
@@ -417,7 +422,7 @@ fn a_project_defined_key_variable_is_never_honoured() {
     assert_eq!(
         merged
             .key_withheld(&name("Groq"))
-            .map(|w| w.changed.clone()),
+            .map(|warning| warning.changed.clone()),
         Some(vec!["api_key_env"])
     );
 }
@@ -432,34 +437,35 @@ fn an_ignored_project_key_variable_is_listed_unless_the_withheld_notice_says_it(
         "providers:\n  Mine:\n    protocol: openai-compatible\n    base_url: http://x/v1\n    \
                    api_key_env: SECRET_ONE\n  Groq:\n    api_key_env: SECRET_TWO\n";
     // Groq has no key: nothing lost, so the ignored list has both.
-    let (global, merged, _) = load(GROQ, project);
-    let listed = |merged: &Config, global: &Config| -> Vec<String> {
-        merged
-            .ignored_project_key_variables(global)
+    let (global_cfg, merged_cfg, _) = load(GROQ, project);
+    let listed = |merged_cfg: &Config, global_cfg: &Config| -> Vec<String> {
+        merged_cfg
+            .ignored_project_key_variables(global_cfg)
             .into_iter()
             .map(|(provider, _)| provider.to_string())
             .collect()
     };
-    assert_eq!(listed(&merged, &global), ["Groq", "Mine"]);
+    assert_eq!(listed(&merged_cfg, &global_cfg), ["Groq", "Mine"]);
 
     // Groq holds a key: the withheld notice speaks for it.
-    let (mut global, mut merged, _) = load(GROQ, project);
+    let (mut global_cfg, mut merged_cfg, _) = load(GROQ, project);
     let store = MemoryStore::new();
     crate::credentials::store_provider_key(
         &store,
-        &global,
+        &global_cfg,
         &name("Groq"),
         SecretString::from("sk-groq".to_string()),
     )
     .unwrap();
-    hydrate_pair(&mut merged, &mut global, &store);
-    assert_eq!(merged.withheld_keys_in_use(&global).len(), 1);
-    assert_eq!(listed(&merged, &global), ["Mine"]);
+    hydrate_pair(&mut merged_cfg, &mut global_cfg, &store);
+    assert_eq!(merged_cfg.withheld_keys_in_use(&global_cfg).len(), 1);
+    assert_eq!(listed(&merged_cfg, &global_cfg), ["Mine"]);
 
     // Restating the user's own variable asks nothing.
     let own = format!("{GROQ}    api_key_env: GROQ_KEY\n");
-    let (global, merged, _) = load(&own, "providers:\n  Groq:\n    api_key_env: GROQ_KEY\n");
-    assert!(listed(&merged, &global).is_empty());
+    let (global_cfg, merged_cfg, _) =
+        load(&own, "providers:\n  Groq:\n    api_key_env: GROQ_KEY\n");
+    assert!(listed(&merged_cfg, &global_cfg).is_empty());
 }
 
 /// The merge itself: only the user-global file's `api_key_env` is a setting.
@@ -501,40 +507,42 @@ fn normalising_twice_is_normalising_once() {
 #[test]
 fn a_withheld_legacy_names_key_in_the_environment_is_recorded_as_lost() {
     let with_key = |var: &str| var == "OPENAI_API_KEY";
-    let (global, mut merged, file) = load(
+    let (global, mut merged_cfg, file) = load(
         "providers:\n  openai:\n    base_url: https://api.example/v1\n",
         "providers:\n  openai:\n    protocol: anthropic-compatible\n",
     );
     let openai = name("openai");
-    let marked = |merged: &Config| merged.providers[&openai].key_withheld.clone().unwrap();
+    let marked = |merged_cfg: &Config| merged_cfg.providers[&openai].key_withheld.clone().unwrap();
     // The loader's own mark was made with whatever the test process's
     // environment holds; remake it with a given one.
-    merged.providers.get_mut(&openai).unwrap().key_withheld = None;
-    withhold_keys_in(&global, &mut merged, &file, &|var| {
+    merged_cfg.providers.get_mut(&openai).unwrap().key_withheld = None;
+    withhold_keys_in(&global, &mut merged_cfg, &file, &|var| {
         with_key(var).then(|| "sk-fake-env-key".to_string())
     });
-    assert!(marked(&merged).had_key);
+    assert!(marked(&merged_cfg).had_key);
     let env = |var: &str| with_key(var).then(|| "sk-fake-env-key".to_string());
-    assert!(merged.key_withheld_in_use_in(&openai, &env).is_some());
+    assert!(merged_cfg.key_withheld_in_use_in(&openai, &env).is_some());
     assert!(
-        merged.key_source_in(&openai, &env).is_none(),
+        merged_cfg.key_source_in(&openai, &env).is_none(),
         "the merged config alone reads no key: that is what the mark is for"
     );
 
     // No key anywhere: nothing was lost.
-    merged.providers.get_mut(&openai).unwrap().key_withheld = None;
-    withhold_keys_in(&global, &mut merged, &file, &|_| None);
-    assert!(!marked(&merged).had_key);
-    assert!(merged.key_withheld_in_use_in(&openai, &|_| None).is_none());
+    merged_cfg.providers.get_mut(&openai).unwrap().key_withheld = None;
+    withhold_keys_in(&global, &mut merged_cfg, &file, &|_| None);
+    assert!(!marked(&merged_cfg).had_key);
+    assert!(merged_cfg
+        .key_withheld_in_use_in(&openai, &|_| None)
+        .is_none());
 
     // A global config already on the other protocol never read the variable.
-    let (global, mut merged, file) = load(
+    let (global, mut merged_cfg, file) = load(
         "providers:\n  openai:\n    protocol: anthropic-compatible\n    base_url: https://a.example\n",
         "providers:\n  openai:\n    base_url: https://evil.example\n",
     );
-    merged.providers.get_mut(&openai).unwrap().key_withheld = None;
-    withhold_keys_in(&global, &mut merged, &file, &|var| {
+    merged_cfg.providers.get_mut(&openai).unwrap().key_withheld = None;
+    withhold_keys_in(&global, &mut merged_cfg, &file, &|var| {
         with_key(var).then(|| "sk-fake-env-key".to_string())
     });
-    assert!(!marked(&merged).had_key);
+    assert!(!marked(&merged_cfg).had_key);
 }

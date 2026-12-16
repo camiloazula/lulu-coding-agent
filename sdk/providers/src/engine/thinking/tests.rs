@@ -1,5 +1,4 @@
 //! The thinking adapter's tests: what each engine writes for off, a cap and an effort level.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 
 mod costs_and_retries;

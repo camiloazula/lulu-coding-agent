@@ -3,8 +3,6 @@
 //! (`docs/design/engines.md`, "How engines enforce a window"). The server
 //! counts tokens its own way and reports them; lulu learns from the report
 //! and sizes every request to fit, so the server never sees one it rejects.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
 
@@ -90,7 +88,7 @@ async fn read_body(socket: &mut tokio::net::TcpStream) -> Option<serde_json::Val
             return None;
         }
         request.extend_from_slice(&buf[..n]);
-        let Some(end) = request.windows(4).position(|w| w == b"\r\n\r\n") else {
+        let Some(end) = request.windows(4).position(|window| window == b"\r\n\r\n") else {
             continue;
         };
         let headers = String::from_utf8_lossy(&request[..end]).to_lowercase();

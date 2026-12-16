@@ -60,7 +60,7 @@ async fn a_command_past_its_budget_carries_on_as_a_job_and_wait_gives_its_result
     assert!(
         last.command
             .as_deref()
-            .is_some_and(|c| c.contains("echo first")),
+            .is_some_and(|command| command.contains("echo first")),
         "the result says which command it is the end of: {:?}",
         last.command
     );
@@ -254,7 +254,7 @@ async fn stop_kills_a_server_and_everything_it_started() {
         data(&stopped)
             .command
             .as_deref()
-            .is_some_and(|c| c.contains("listening")),
+            .is_some_and(|command| command.contains("listening")),
         "{stopped:?}"
     );
     assert_eq!(data(&stopped).exit, None, "a stopped job has no exit code");

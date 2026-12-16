@@ -3,8 +3,6 @@
 //! finding, a safe `write` or `edit` runs in `Auto` with no classifier
 //! request, a risky one asks (never covered by a session rule), and `Bypass`
 //! runs all of them.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use super::*;
 use capabilities_core::DeferredApproval;
 use serde_json::json;
@@ -224,7 +222,9 @@ async fn a_path_with_a_variable_or_none_is_unreadable() {
     let asked = asked.lock().unwrap();
     assert_eq!(asked.len(), 3, "{asked:?}");
     assert!(
-        asked.iter().all(|q| rules(q) == ["unreadable"]),
+        asked
+            .iter()
+            .all(|question| rules(question) == ["unreadable"]),
         "{asked:?}"
     );
     assert_eq!(classifier.load(Ordering::SeqCst), 0);

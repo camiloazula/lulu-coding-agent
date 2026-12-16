@@ -1,20 +1,19 @@
 //! Clamping an excerpt, and what makes a path or a line test code, with no disk.
 
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 
 #[test]
 fn clamp_leaves_small_excerpt_unchanged() {
-    let s = "short content";
-    assert_eq!(clamp_excerpt_chars(s), s);
+    let content = "short content";
+    assert_eq!(clamp_excerpt_chars(content), content);
 }
 
 #[test]
 fn clamp_bounds_a_huge_single_line() {
     // One enormous line (the repo_map / single-line-JSON case).
-    let s = "x".repeat(MAX_EXCERPT_CHARS * 3);
-    let out = clamp_excerpt_chars(&s);
-    assert!(out.chars().count() < s.chars().count());
+    let content = "x".repeat(MAX_EXCERPT_CHARS * 3);
+    let out = clamp_excerpt_chars(&content);
+    assert!(out.chars().count() < content.chars().count());
     assert!(out.contains("chars omitted"));
     assert!(out.contains("narrow start_line/end_line"));
 }

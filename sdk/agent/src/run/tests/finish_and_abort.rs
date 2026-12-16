@@ -1,4 +1,3 @@
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 use capabilities_core::{Hooks, TurnAbort, TurnHooks};
 
@@ -84,7 +83,10 @@ async fn before_finish_retry_is_bounded() {
     // The answer accepted unchecked is still tidied, once.
     let hooks = finish_hooks(&log);
     assert_eq!(hooks.last().map(String::as_str), Some("after_finish"));
-    assert_eq!(hooks.iter().filter(|h| *h == "after_finish").count(), 1);
+    assert_eq!(
+        hooks.iter().filter(|hook| *hook == "after_finish").count(),
+        1
+    );
 }
 
 /// A reply cut off at the length limit and its continuation form one answer;
@@ -289,9 +291,10 @@ async fn before_finish_retry_never_resends_empty_assistant_message() {
     // followed by a user message.
     let reqs = requests.lock().expect("requests lock");
     for request in reqs.iter() {
-        for w in request.messages.windows(2) {
-            let bad =
-                w[0].role == Role::Assistant && w[0].parts.is_empty() && w[1].role == Role::User;
+        for pair in request.messages.windows(2) {
+            let bad = pair[0].role == Role::Assistant
+                && pair[0].parts.is_empty()
+                && pair[1].role == Role::User;
             assert!(
                 !bad,
                 "empty-parts assistant must never precede a user message"
@@ -317,7 +320,7 @@ async fn after_turn_runs_on_abort() {
         }
         async fn complete(
             &self,
-            _req: CompletionRequest,
+            _request: CompletionRequest,
         ) -> Result<model::CompletionResponse, model::ModelError> {
             Err(model::ModelError::stream(
                 model::StreamErrorKind::Provider,
@@ -325,7 +328,7 @@ async fn after_turn_runs_on_abort() {
                 false,
             ))
         }
-        fn stream(&self, _req: CompletionRequest) -> model::BoxStream {
+        fn stream(&self, _request: CompletionRequest) -> model::BoxStream {
             Box::pin(futures::stream::pending::<
                 Result<StreamEvent, model::ModelError>,
             >())
@@ -350,7 +353,7 @@ async fn after_turn_runs_on_abort() {
             .lock()
             .expect("log lock")
             .iter()
-            .any(|e| e == "before_turn")
+            .any(|event| event == "before_turn")
         {
             break;
         }
@@ -360,7 +363,7 @@ async fn after_turn_runs_on_abort() {
         .lock()
         .expect("log lock")
         .iter()
-        .any(|e| e == "before_turn"));
+        .any(|event| event == "before_turn"));
 
     drop(rx);
     handle.abort();
@@ -372,7 +375,7 @@ async fn after_turn_runs_on_abort() {
             .lock()
             .expect("log lock")
             .iter()
-            .any(|e| e == "after_turn")
+            .any(|event| event == "after_turn")
         {
             ran = true;
             break;
@@ -482,7 +485,7 @@ async fn dropping_run_future_cancels_model_work_and_runs_cleanup() {
 
         async fn complete(
             &self,
-            _req: CompletionRequest,
+            _request: CompletionRequest,
         ) -> Result<model::CompletionResponse, model::ModelError> {
             Err(model::ModelError::stream(
                 model::StreamErrorKind::Provider,
@@ -491,7 +494,7 @@ async fn dropping_run_future_cancels_model_work_and_runs_cleanup() {
             ))
         }
 
-        fn stream(&self, _req: CompletionRequest) -> model::BoxStream {
+        fn stream(&self, _request: CompletionRequest) -> model::BoxStream {
             Box::pin(futures::stream::pending::<
                 Result<StreamEvent, model::ModelError>,
             >())
@@ -520,7 +523,7 @@ async fn dropping_run_future_cancels_model_work_and_runs_cleanup() {
             .lock()
             .expect("log lock")
             .iter()
-            .any(|e| e == "before_turn")
+            .any(|event| event == "before_turn")
         {
             break;
         }
@@ -530,7 +533,7 @@ async fn dropping_run_future_cancels_model_work_and_runs_cleanup() {
         .lock()
         .expect("log lock")
         .iter()
-        .any(|e| e == "before_turn"));
+        .any(|event| event == "before_turn"));
 
     run_task.abort();
     let _ = run_task.await;
@@ -541,7 +544,7 @@ async fn dropping_run_future_cancels_model_work_and_runs_cleanup() {
             .lock()
             .expect("log lock")
             .iter()
-            .any(|e| e == "after_turn")
+            .any(|event| event == "after_turn")
         {
             ran = true;
             break;

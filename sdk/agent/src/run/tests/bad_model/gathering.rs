@@ -59,18 +59,22 @@ async fn rereading_the_same_lines_ends_in_an_answer() {
     assert!(!requests[stop + 1..].iter().any(offers_read));
     assert!(requests[stop + 1..]
         .iter()
-        .all(|r| r.tools.iter().any(|t| t.name == "edit")));
+        .all(|request| request.tools.iter().any(|tool| tool.name == "edit")));
     // The notice: in no request before the one that follows the fifth call
     // with nothing new, and once in every request after it, never twice.
     let notice_at = NO_PROGRESS_NOTICE_AT as usize;
     assert_eq!(notice_at, 5, "two thirds of the limit of 8");
-    assert!(requests[..=notice_at].iter().all(|r| notices_in(r) == 0));
-    assert!(requests[notice_at + 1..].iter().all(|r| notices_in(r) == 1));
+    assert!(requests[..=notice_at]
+        .iter()
+        .all(|request| notices_in(request) == 0));
+    assert!(requests[notice_at + 1..]
+        .iter()
+        .all(|request| notices_in(request) == 1));
     assert!(
-        !requests.iter().any(|r| r
+        !requests.iter().any(|request| request
             .messages
             .iter()
-            .any(|m| m.text_content().contains("Stop gathering"))),
+            .any(|message| message.text_content().contains("Stop gathering"))),
         "the old nudge at eight calls is gone"
     );
 }
@@ -198,7 +202,7 @@ async fn a_read_only_review_of_new_files_and_pages_is_never_refused() {
     );
     let requests = requests.lock().unwrap();
     assert!(requests.iter().all(offers_read));
-    assert!(requests.iter().all(|r| notices_in(r) == 0));
+    assert!(requests.iter().all(|request| notices_in(request) == 0));
 }
 
 /// The sequence of the session this rule came from: six reads of maps and
@@ -317,5 +321,5 @@ async fn listing_sibling_directories_of_one_layout_is_never_refused() {
     );
     let requests = requests.lock().unwrap();
     assert!(requests.iter().all(offers_read));
-    assert!(requests.iter().all(|r| notices_in(r) == 0));
+    assert!(requests.iter().all(|request| notices_in(request) == 0));
 }

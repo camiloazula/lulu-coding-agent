@@ -43,12 +43,12 @@ impl model::Model for OutOfMemory {
 
     async fn complete(
         &self,
-        _req: model::CompletionRequest,
+        _request: model::CompletionRequest,
     ) -> Result<model::CompletionResponse, model::ModelError> {
         Err(Self::refusal())
     }
 
-    fn stream(&self, _req: model::CompletionRequest) -> model::BoxStream {
+    fn stream(&self, _request: model::CompletionRequest) -> model::BoxStream {
         if !self.full.load(SeqCst) {
             return Box::pin(futures::stream::iter(vec![
                 Ok(model::StreamEvent::TextDelta("ok".into())),

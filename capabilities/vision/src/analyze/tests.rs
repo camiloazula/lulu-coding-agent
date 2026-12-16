@@ -1,6 +1,5 @@
 //! The vision call: the message it sends, cut, empty and failed replies, a stalled endpoint.
 
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::test_support::Scripted;
 use super::*;
 use model::{CompletionResponse, ModelError};
@@ -33,7 +32,7 @@ async fn sends_the_image_and_question_as_one_toolless_user_message() {
     let parts = &request.messages[0].parts;
     assert!(matches!(parts[0], Part::Text { .. }), "text leads");
     assert!(
-        parts.iter().any(|p| matches!(p, Part::Image { .. })),
+        parts.iter().any(|part| matches!(part, Part::Image { .. })),
         "the image is attached"
     );
     assert!(request.messages[0]
@@ -74,14 +73,14 @@ async fn a_provider_error_is_reported() {
         }
         async fn complete(
             &self,
-            _req: CompletionRequest,
+            _request: CompletionRequest,
         ) -> Result<CompletionResponse, ModelError> {
             Err(ModelError::InvalidRequest {
                 status: 400,
                 body: "this model does not support image input".to_string(),
             })
         }
-        fn stream(&self, _req: CompletionRequest) -> model::BoxStream {
+        fn stream(&self, _request: CompletionRequest) -> model::BoxStream {
             unreachable!()
         }
     }
@@ -103,11 +102,11 @@ async fn a_stalled_endpoint_times_out() {
         }
         async fn complete(
             &self,
-            _req: CompletionRequest,
+            _request: CompletionRequest,
         ) -> Result<CompletionResponse, ModelError> {
             std::future::pending().await
         }
-        fn stream(&self, _req: CompletionRequest) -> model::BoxStream {
+        fn stream(&self, _request: CompletionRequest) -> model::BoxStream {
             unreachable!()
         }
     }

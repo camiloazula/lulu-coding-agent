@@ -1,8 +1,6 @@
 //! What the reducer's tests share: a transcript that remembers whether an
 //! event made its consumer draw again, the events a turn is made of, and a
 //! stand-in for a consumer that takes what settles (the TUI prints it).
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use std::ops::{Deref, DerefMut};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -13,13 +11,13 @@ use crate::{present, AgentErrorSource, AgentEvent};
 /// A transcript with a turn begun, and whether any event reached into blocks
 /// the consumer had taken.
 pub(super) struct Turn {
-    t: Transcript,
+    transcript: Transcript,
     pub(super) reprinted: bool,
 }
 
 impl Turn {
     pub(super) fn apply(&mut self, event: &AgentEvent) -> Applied {
-        let applied = self.t.apply(event);
+        let applied = self.transcript.apply(event);
         self.reprinted |= applied.reprint;
         applied
     }
@@ -29,22 +27,22 @@ impl Deref for Turn {
     type Target = Transcript;
 
     fn deref(&self) -> &Transcript {
-        &self.t
+        &self.transcript
     }
 }
 
 impl DerefMut for Turn {
     fn deref_mut(&mut self) -> &mut Transcript {
-        &mut self.t
+        &mut self.transcript
     }
 }
 
 /// A transcript in the middle of a turn.
 pub(super) fn turn() -> Turn {
-    let mut t = Transcript::new();
-    t.begin(None);
+    let mut transcript = Transcript::new();
+    transcript.begin(None);
     Turn {
-        t,
+        transcript,
         reprinted: false,
     }
 }
@@ -52,7 +50,7 @@ pub(super) fn turn() -> Turn {
 /// A transcript outside a turn.
 pub(super) fn idle() -> Turn {
     Turn {
-        t: Transcript::new(),
+        transcript: Transcript::new(),
         reprinted: false,
     }
 }
@@ -172,7 +170,7 @@ pub(super) fn steps(turn: &Turn) -> Vec<(String, crate::turn::ToolStatus, Option
 /// lands a given number of milliseconds after the clock's start, which the
 /// wall clock reads as [`wall`].
 pub(super) struct Held {
-    pub(super) t: Transcript,
+    pub(super) transcript: Transcript,
     t0: Instant,
 }
 
@@ -184,9 +182,9 @@ pub(super) fn wall() -> SystemTime {
 impl Held {
     pub(super) fn new() -> Self {
         let t0 = Instant::now();
-        let mut t = Transcript::new();
-        t.set_clock_origin(t0, wall());
-        Self { t, t0 }
+        let mut transcript = Transcript::new();
+        transcript.set_clock_origin(t0, wall());
+        Self { transcript, t0 }
     }
 
     pub(super) fn at(&self, ms: u64) -> Instant {
@@ -196,7 +194,7 @@ impl Held {
     /// Begin a turn with `message`, `ms` in.
     pub(super) fn begin(&mut self, ms: u64, message: &str) {
         let at = self.at(ms);
-        self.t.begin_at(
+        self.transcript.begin_at(
             Some(UserMessage {
                 text: message.to_string(),
                 verb_len: None,
@@ -208,12 +206,12 @@ impl Held {
     /// `event`, `ms` in.
     pub(super) fn on(&mut self, ms: u64, event: &AgentEvent) {
         let at = self.at(ms);
-        self.t.apply_at(event, at);
+        self.transcript.apply_at(event, at);
     }
 
     /// The trace as it stands `ms` in.
     pub(super) fn trace(&self, ms: u64) -> Trace {
-        self.t.trace_at(self.at(ms))
+        self.transcript.trace_at(self.at(ms))
     }
 }
 

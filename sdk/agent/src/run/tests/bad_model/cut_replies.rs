@@ -6,8 +6,6 @@
 //! third the model was still writing when the server stopped it at the length
 //! limit. Nothing here names a server: a length cut is a `Done` with
 //! `MaxTokens`, a dropped connection a `Truncated` stream error.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-
 use super::*;
 
 /// The call the model was still writing when the reply was cut: a `bash`
@@ -90,7 +88,7 @@ async fn run(model: ScriptedModel) -> Run {
 fn call_ids(messages: &[Message]) -> Vec<String> {
     messages
         .iter()
-        .flat_map(|m| &m.parts)
+        .flat_map(|message| &message.parts)
         .filter_map(|part| match part {
             Part::ToolCall { id, .. } => Some(id.clone()),
             _ => None,
@@ -101,7 +99,7 @@ fn call_ids(messages: &[Message]) -> Vec<String> {
 fn result_ids(messages: &[Message]) -> Vec<String> {
     messages
         .iter()
-        .flat_map(|m| &m.parts)
+        .flat_map(|message| &message.parts)
         .filter_map(|part| match part {
             Part::ToolResult { call_id, .. } => Some(call_id.clone()),
             _ => None,

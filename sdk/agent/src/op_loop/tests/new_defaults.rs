@@ -141,7 +141,7 @@ impl model::Model for ToolRecordingModel {
 
     async fn complete(
         &self,
-        _req: model::CompletionRequest,
+        _request: model::CompletionRequest,
     ) -> Result<model::CompletionResponse, model::ModelError> {
         Err(model::ModelError::request("streamed only"))
     }

@@ -1,6 +1,5 @@
 //! Tests of the config writer: coalesced saves, kept marks, and whose write the file holds.
 
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 use capability_permission::PermissionConfigExt;
 
@@ -11,7 +10,7 @@ fn unique_tmp_path() -> PathBuf {
     let pid = std::process::id();
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_nanos());
+        .map_or(0, |since_epoch| since_epoch.as_nanos());
     std::env::temp_dir().join(format!("lulu-writer-{pid}-{nanos}-{n}.yaml"))
 }
 
@@ -203,17 +202,18 @@ fn a_stale_process_does_not_drop_the_mark_or_provider_another_saved() {
     first.save(seed);
     first.flush().unwrap();
 
-    let mut a = config::read_config_file(&path).unwrap();
-    let mut b = config::read_config_file(&path).unwrap();
-    a.providers
+    let mut first_config = config::read_config_file(&path).unwrap();
+    let mut second_config = config::read_config_file(&path).unwrap();
+    first_config
+        .providers
         .insert(crate::ProviderName::new("Fast").unwrap(), section());
-    a.apply_key_change(&groq, Some(crate::credentials::SecretString::from("k")));
-    first.save(a);
+    first_config.apply_key_change(&groq, Some(crate::credentials::SecretString::from("k")));
+    first.save(first_config);
     first.flush().unwrap();
 
     let second = ConfigWriter::new(path.clone());
-    b.set_permission_mode("bypass");
-    second.save(b);
+    second_config.set_permission_mode("bypass");
+    second.save(second_config);
     second.flush().unwrap();
 
     let saved = read_config(&path);
