@@ -729,7 +729,7 @@ async fn a_plugins_entry_that_is_no_mapping_reads_nothing() {
 /// config the manager builds differs, and the connection is made again.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn allowing_a_variable_starts_the_server_again_with_it() {
-    use crate::servers::configure_mcp_state_applying;
+    use crate::refresh::configure_mcp_state_applying;
     let env = Env::with(&[("BRAVE_API_KEY", "env-brave-allowed-0123456789")]);
     let secrets = declares(&["BRAVE_API_KEY"]);
     let capability = plugin_capability(&secrets, &json!({}), &env).await;

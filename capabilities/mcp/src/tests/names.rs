@@ -13,8 +13,9 @@ use super::{
     StubPlugins,
 };
 use crate::names::ServerNames;
+use crate::refresh::configure_mcp_state;
 use crate::server_config::{parse_server_configs, ServerConfig};
-use crate::servers::{configure_mcp_state, McpServers};
+use crate::servers::McpServers;
 use crate::McpCapability;
 
 pub(super) fn names(entries: &[(&'static str, Option<&'static str>)]) -> ServerNames {

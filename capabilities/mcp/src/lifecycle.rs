@@ -2,8 +2,8 @@
 //! reload of the config, and closing every connection.
 
 use crate::error::McpError;
+use crate::refresh::refresh_mcp_state;
 use crate::servers::close_entries;
-use crate::servers::refresh_mcp_state;
 use crate::servers::ConnectedServer;
 use crate::servers::McpTestReport;
 use crate::transport::connect_client;

@@ -12,8 +12,9 @@ use tracing_subscriber::layer::{Context, SubscriberExt as _};
 use tracing_subscriber::Layer;
 
 use super::{fixture_config, wait_for_refresh};
+use crate::refresh::{configure_mcp_state, publish_refresh_result};
 use crate::server_config::parse_server_configs;
-use crate::servers::{configure_mcp_state, publish_refresh_result, McpServers, McpState};
+use crate::servers::{McpServers, McpState};
 use crate::transport::{run_mcp_on_manager, warn_unavailable};
 use crate::McpCapability;
 
