@@ -29,7 +29,7 @@ pub(crate) async fn dispatch_key_action(
     app: &mut App,
     op_tx: &mpsc::Sender<AgentOp>,
     local_tx: &mpsc::UnboundedSender<Ended>,
-    notice_tx: &mpsc::UnboundedSender<OperationResult>,
+    notice_tx: &mpsc::UnboundedSender<OperationNotice>,
     pending_tx: &PendingReplySender,
     terminal: &mut InlineTerminal<CrosstermBackend<io::Stdout>>,
     action: KeyAction,
@@ -223,7 +223,7 @@ fn approval_ops(approval_id: u64, answer: agent::ApprovalAnswer) -> Vec<AgentOp>
 pub(super) async fn dispatch_panel_action(
     app: &mut App,
     op_tx: &mpsc::Sender<AgentOp>,
-    notice_tx: &mpsc::UnboundedSender<OperationResult>,
+    notice_tx: &mpsc::UnboundedSender<OperationNotice>,
     pending_tx: &PendingReplySender,
     action: PanelAction,
 ) {
@@ -362,12 +362,13 @@ pub(super) async fn dispatch_panel_action(
             let notice_tx = notice_tx.clone();
             let mcp = app.settings.capabilities.mcp.clone();
             tokio::spawn(async move {
-                let result = mcp
-                    .disconnect_all()
-                    .await
-                    .map(|()| agent::mcp_config::DISCONNECTED.to_string())
-                    .map_err(|error| agent::mcp_config::disconnect_failed(&error.to_string()));
-                let _ = notice_tx.send(result);
+                let notice = match mcp.disconnect_all().await {
+                    Ok(()) => OperationNotice::Done(agent::mcp_config::DISCONNECTED.to_string()),
+                    Err(error) => OperationNotice::Failed(agent::mcp_config::disconnect_failed(
+                        &error.to_string(),
+                    )),
+                };
+                let _ = notice_tx.send(notice);
             });
             sys_msg(app, "MCP disconnect requested.");
         }
@@ -385,17 +386,24 @@ fn start_mcp_reload_or_warn(app: &mut App, pending_tx: &PendingReplySender) {
     }
 }
 
-/// How a panel-started background operation settled: its notice, like the
-/// "requested" one, or its error. It reaches the run loop over its own
-/// channel, no `!cmd` run's (§9.18).
-pub(crate) type OperationResult = std::result::Result<String, String>;
+/// How a panel-started background operation settled, in the words of the
+/// row that says so: its notice, like the "requested" one, or the words of
+/// its failure. It reaches the run loop over its own channel, no `!cmd`
+/// run's (§9.18).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum OperationNotice {
+    /// It did what it was asked: a notice row.
+    Done(String),
+    /// It failed: an error row.
+    Failed(String),
+}
 
 /// Print how a panel-started background operation settled, as the notice or
 /// error it is (§9.9): a row, with no shell card and nothing to save.
-pub(crate) fn settle_operation(app: &mut App, result: OperationResult) {
-    match result {
-        Ok(text) => sys_msg(app, text),
-        Err(text) => error_msg(app, text),
+pub(crate) fn settle_operation(app: &mut App, notice: OperationNotice) {
+    match notice {
+        OperationNotice::Done(text) => sys_msg(app, text),
+        OperationNotice::Failed(text) => error_msg(app, text),
     }
 }
 

@@ -10,6 +10,21 @@ use tokio::sync::{mpsc, oneshot};
 
 use crate::app::App;
 
+/// Why no session id was reserved: the agent is gone, it dropped the reply,
+/// or its session memory could not reserve one.
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum ReserveError {
+    /// The agent's op channel is closed.
+    #[error("agent channel closed")]
+    ChannelClosed,
+    /// The agent took the op and dropped the reply.
+    #[error("agent dropped the reply")]
+    ReplyDropped,
+    /// The agent's own failure, in its words.
+    #[error(transparent)]
+    Op(agent::sessions::SessionOpError),
+}
+
 impl App {
     /// The session's own value for the setting `name`, `None` when it chose
     /// none (the configured default then holds). While a `/resume` load is
@@ -97,7 +112,7 @@ impl App {
 pub(crate) async fn reserve_session_id(
     op_tx: &mpsc::Sender<AgentOp>,
     cwd: &std::path::Path,
-) -> Result<String, String> {
+) -> Result<String, ReserveError> {
     let (reply, answer) = oneshot::channel();
     op_tx
         .send(AgentOp::ReserveSessionId {
@@ -105,11 +120,11 @@ pub(crate) async fn reserve_session_id(
             reply,
         })
         .await
-        .map_err(|_| "agent channel closed".to_string())?;
+        .map_err(|_| ReserveError::ChannelClosed)?;
     answer
         .await
-        .map_err(|_| "agent dropped the reply".to_string())?
-        .map_err(|error| error.to_string())
+        .map_err(|_| ReserveError::ReplyDropped)?
+        .map_err(ReserveError::Op)
 }
 
 /// A stand-in agent for tests: it reserves session ids (`session-1`,

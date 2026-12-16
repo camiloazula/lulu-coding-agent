@@ -353,13 +353,6 @@ string-error	clients/app/src/views/settings/jobs.rs	2
 string-error	clients/app/src/views/settings/plugins.rs	4
 string-error	clients/app/src/views/shell/trees.rs	1
 string-error	clients/app/src/views/transcript/cards.rs	1
-string-error	clients/cli/src/app/aside_run.rs	1
-string-error	clients/cli/src/app/state/session_id.rs	1
-string-error	clients/cli/src/aside.rs	1
-string-error	clients/cli/src/events/key_action.rs	1
-string-error	clients/cli/src/events/mod.rs	1
-string-error	clients/cli/src/events/pending_reply.rs	8
-string-error	clients/cli/src/events/pending_reply/complete.rs	1
 vague-name	sdk/agent/src/run/api.rs	2
 wide-module	capabilities/plugins/src/lib.rs	21
 wide-module	clients/app/src/lib.rs	36

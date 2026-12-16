@@ -127,7 +127,7 @@ async fn deliver_to(app: &mut App, generation: u64, result: Result<Option<String
                 session_id: "3fa2c1".to_string(),
                 prompts: Vec::new(),
                 saved: crate::scrollback::resume::Saved::default(),
-                result: Ok(result),
+                result: Ok(result.map_err(SessionOpError::Restore)),
             },
         ),
     )
@@ -267,7 +267,10 @@ async fn a_loaded_session_prints_its_turns_under_its_notice() {
         .unwrap();
     deliver(
         &mut app,
-        PendingReplyEvent::new(generation, load(Err("gone".to_string()))),
+        PendingReplyEvent::new(
+            generation,
+            load(Err(SessionOpError::Restore("gone".to_string()))),
+        ),
     )
     .await;
     assert_eq!(

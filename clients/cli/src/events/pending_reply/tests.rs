@@ -72,7 +72,7 @@ async fn deliver_load(app: &mut App, result: Result<Option<String>, String>) {
                 session_id: "3fa2c1".to_string(),
                 prompts: Vec::new(),
                 saved: crate::scrollback::resume::Saved::default(),
-                result: Ok(result),
+                result: Ok(result.map_err(SessionOpError::Restore)),
             },
         ),
     )

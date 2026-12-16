@@ -9,7 +9,7 @@ use crate::app::{App, PendingAgentReplyKind, QueuedReload};
 use crate::events::{agent_reply, session_user_prompts};
 use crate::slash::{error_msg, sys_msg};
 
-use super::{ConfigCommit, PendingReplyEvent, PendingReplyPayload, PendingReplySender};
+use super::{ConfigCommit, PendingReplyEvent, PendingReplyPayload, PendingReplySender, ReplyLost};
 
 fn busy(app: &mut App, kind: PendingAgentReplyKind) -> bool {
     if let Some(label) = app.pending_agent_reply_label() {
@@ -73,9 +73,7 @@ pub(crate) async fn start_model_change(
     }
     let pending_tx = pending_tx.clone();
     tokio::spawn(async move {
-        let result = agent_reply(rx)
-            .await
-            .map(|answer| answer.map_err(|error| error.to_string()));
+        let result = agent_reply(rx).await;
         let _ = pending_tx.send(PendingReplyEvent::new(
             generation,
             PendingReplyPayload::ModelChange { result },
@@ -134,9 +132,7 @@ pub(crate) async fn start_config_reload(
     }
     let pending_tx = pending_tx.clone();
     tokio::spawn(async move {
-        let result = agent_reply(rx)
-            .await
-            .map(|answer| answer.map_err(|error| error.to_string()));
+        let result = agent_reply(rx).await;
         let _ = pending_tx.send(PendingReplyEvent::new(
             generation,
             PendingReplyPayload::ConfigReload {
@@ -204,11 +200,7 @@ pub(crate) fn start_mcp_reload(app: &mut App, pending_tx: &PendingReplySender) -
     let mcp = app.settings.capabilities.mcp.clone();
     let pending_tx = pending_tx.clone();
     tokio::spawn(async move {
-        let result = mcp
-            .reload_global(cfg)
-            .await
-            .map(|statuses| statuses.len())
-            .map_err(|error| error.to_string());
+        let result = mcp.reload_global(cfg).await.map(|statuses| statuses.len());
         let _ = pending_tx.send(PendingReplyEvent::new(
             generation,
             PendingReplyPayload::McpDiscovery { result },
@@ -268,9 +260,7 @@ pub(crate) async fn start_session_load(
     tokio::spawn(async move {
         let saved = crate::scrollback::resume::Saved::read(memory.as_ref(), &session_id).await;
         let prompts = session_user_prompts(&saved.messages);
-        let result = agent_reply(rx)
-            .await
-            .map(|answer| answer.map_err(|error| error.to_string()));
+        let result = agent_reply(rx).await;
         let _ = pending_tx.send(PendingReplyEvent::new(
             generation,
             PendingReplyPayload::SessionLoad {
@@ -305,10 +295,7 @@ pub(crate) async fn start_compact(
     }
     let pending_tx = pending_tx.clone();
     tokio::spawn(async move {
-        let result = rx
-            .await
-            .map_err(|_| "aborted")
-            .map(|answer| answer.map_err(|error| error.to_string()));
+        let result = rx.await.map_err(|_| ReplyLost);
         let _ = pending_tx.send(PendingReplyEvent::new(
             generation,
             PendingReplyPayload::Compact { result },

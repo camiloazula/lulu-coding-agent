@@ -195,7 +195,9 @@ async fn model_change_failure_keeps_error_semantics() {
         PendingReplyEvent::new(
             generation,
             PendingReplyPayload::ModelChange {
-                result: Ok(Err("invalid model".to_string())),
+                result: Ok(Err(RebuildError::BuildTracking {
+                    label: "invalid model".to_string(),
+                })),
             },
         ),
     )
@@ -228,7 +230,9 @@ async fn external_config_commit_waits_for_successful_agent_reply() {
                 success_message: None,
                 commit: Some(Box::new(ConfigCommit::new(runtime, global, 0))),
                 renames: Vec::new(),
-                result: Ok(Err("bad provider".to_string())),
+                result: Ok(Err(RebuildError::BuildTracking {
+                    label: "bad provider".to_string(),
+                })),
             },
         ),
     )
@@ -448,7 +452,12 @@ async fn a_reload_that_withholds_a_key_says_so_once_when_accepted() {
     };
     let mut app = test_app();
     for (result, expected) in [
-        (Ok(Err("bad provider".to_string())), 0),
+        (
+            Ok(Err(RebuildError::BuildTracking {
+                label: "bad provider".to_string(),
+            })),
+            0,
+        ),
         (Ok(Ok(Some("openai:old".parse().unwrap()))), 1),
         // The same config again: already withheld, nothing new to say.
         (Ok(Ok(Some("openai:old".parse().unwrap()))), 1),

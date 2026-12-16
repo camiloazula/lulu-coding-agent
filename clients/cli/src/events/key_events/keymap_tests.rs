@@ -415,14 +415,14 @@ fn states() -> Vec<Setup> {
         ("aside, failed", || {
             let mut app = test_app();
             let id = app.open_aside("why?");
-            app.settle_aside(id, Err("The model gave no answer.".to_string()));
+            app.settle_aside(id, Err(agent::aside::AsideError::NoAnswer));
             app
         }),
         ("aside, failed, text, running", || {
             let mut app = test_app();
             app.start_stream();
             let id = app.open_aside("why?");
-            app.settle_aside(id, Err("The model gave no answer.".to_string()));
+            app.settle_aside(id, Err(agent::aside::AsideError::NoAnswer));
             type_text(&mut app, "draft");
             app
         }),
