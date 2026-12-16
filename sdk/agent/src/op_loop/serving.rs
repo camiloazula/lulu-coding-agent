@@ -53,7 +53,8 @@ impl Agent {
         let result = self
             .bundle
             .set_session_setting(session_id, name, value)
-            .map(str::to_string);
+            .map(str::to_string)
+            .map_err(|error| error.to_string());
         if let Ok(value) = &result {
             let _ = event_tx
                 .send(AgentEvent::SessionSettingChanged {
