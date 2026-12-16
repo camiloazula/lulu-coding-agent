@@ -617,7 +617,7 @@ pub(super) fn live(
                     u64::from(built.tokens_out),
                 )
             },
-            super::super::turns::problem_title,
+            super::super::turn_view::problem_title,
         );
         layout.spine(TraceNode {
             began_ms: built.elapsed_ms,

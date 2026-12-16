@@ -41,6 +41,7 @@ mod phase;
 mod release;
 pub mod steps;
 pub mod trace;
+mod turn_view;
 mod turns;
 
 pub mod saved_turn;
@@ -56,4 +57,4 @@ pub use block::{Block, Failure, Progress, Redo, TakenBlock, Tally, ToolStatus, U
 pub use phase::Phase;
 pub use steps::{Verb, FOLD_AT, LOCAL_RUN};
 pub use transcript::{status_of, Applied, Live, Started, Transcript, Unstarted, UserMessage};
-pub use turns::{first_sentence, folds_work, work_end, work_start, TurnView, WORK_FOLDS_AT};
+pub use turn_view::{first_sentence, folds_work, work_end, work_start, TurnView, WORK_FOLDS_AT};
