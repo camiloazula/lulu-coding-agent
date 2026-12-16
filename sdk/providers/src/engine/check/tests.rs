@@ -76,7 +76,7 @@ fn a_recording_carries_live_provenance() {
         version: Some("0.35.0".to_string()),
         limits: None,
         count: CountCheck::NoEndpoint,
-        overflow: OverflowCheck::Skipped("test"),
+        overflow: OverflowCheck::Skipped(NoOverflow::NotLocal),
         recorded: vec![Recorded {
             name: "api-ps.json".to_string(),
             exchange: exchange("GET", "api/ps", 200, "{\"models\":[]}"),

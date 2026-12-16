@@ -600,7 +600,7 @@ impl Agent {
         // delivered between turns.
         let mut cfg = cfg.unwrap_or_else(|| (*self.bundle.config).clone());
         if let Err(error) = providers::resolver::protocol_for(&model.provider, &cfg) {
-            let _ = reply.send(Err(error));
+            let _ = reply.send(Err(error.to_string()));
             return;
         }
         cfg.model = Some(model.clone());

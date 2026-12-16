@@ -26,6 +26,7 @@ async-stream = { workspace = true }
 futures      = { workspace = true }
 tokio        = { workspace = true }
 tracing      = { workspace = true }
+thiserror    = { workspace = true }
 # Host extraction for the cleartext-`base_url` check in the resolver.
 url          = "2"
 

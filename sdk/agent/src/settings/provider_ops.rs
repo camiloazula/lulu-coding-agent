@@ -520,6 +520,7 @@ pub fn check_base_url(
     };
     let allow = cfg.allow_insecure_http(provider);
     providers::resolver::check_base_url_transport(provider, value, allow)
+        .map_err(|error| error.to_string())
 }
 
 /// A base URL (`None`: cleared) saved for the configured `provider`.

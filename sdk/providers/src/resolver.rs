@@ -1,4 +1,4 @@
-use crate::{AnthropicProvider, InstrumentedModel, OpenAIProvider};
+use crate::{AnthropicProvider, InstrumentedModel, OpenAIProvider, ResolveError};
 use config::Config;
 use model::{BackendProtocol, Engine, Model, ModelRef, ModelSettings, ProviderName};
 use std::sync::Arc;
@@ -60,23 +60,25 @@ fn effective_settings(chosen_model: &ModelRef, cfg: &Config) -> ModelSettings {
 /// # Errors
 ///
 /// The provider's protocol cannot be resolved from `cfg`.
-pub fn protocol_for(provider: &ProviderName, cfg: &Config) -> Result<BackendProtocol, String> {
+pub fn protocol_for(
+    provider: &ProviderName,
+    cfg: &Config,
+) -> Result<BackendProtocol, ResolveError> {
     cfg.protocol_of(provider).ok_or_else(|| {
         if cfg.providers.contains_key(provider) {
-            format!(
-                "provider \"{provider}\" has no `protocol`; set `protocol: openai-compatible` \
-                 or `anthropic-compatible`"
-            )
+            ResolveError::NoProtocol {
+                provider: provider.clone(),
+            }
         } else {
             let names: Vec<String> = cfg
                 .provider_names()
                 .iter()
                 .map(ToString::to_string)
                 .collect();
-            format!(
-                "no provider named \"{provider}\" is configured (configured: {})",
-                names.join(", ")
-            )
+            ResolveError::UnknownProvider {
+                provider: provider.clone(),
+                configured: names.join(", "),
+            }
         }
     })
 }
@@ -105,9 +107,11 @@ pub fn check_base_url_transport(
     provider: &ProviderName,
     base_url: &str,
     allow_insecure_http: bool,
-) -> Result<(), String> {
-    let parsed = url::Url::parse(base_url).map_err(|error| {
-        format!("providers.{provider}.base_url `{base_url}` is invalid: {error}")
+) -> Result<(), ResolveError> {
+    let parsed = url::Url::parse(base_url).map_err(|error| ResolveError::InvalidBaseUrl {
+        provider: provider.clone(),
+        base_url: base_url.to_owned(),
+        error,
     })?;
     if parsed.scheme() != "http" || allow_insecure_http {
         return Ok(());
@@ -131,17 +135,16 @@ pub fn check_base_url_transport(
     if local {
         return Ok(());
     }
-    Err(format!(
-        "providers.{provider}.base_url `{base_url}` sends the API key over cleartext http to a \
-         non-local host. Use an `https://` URL, or set `providers.{provider}.allow_insecure_http: \
-         true` in {} to accept that.",
-        config::StorageDirs::lulu_home().config_file().display()
-    ))
+    Err(ResolveError::CleartextKey {
+        provider: provider.clone(),
+        base_url: base_url.to_owned(),
+        config_file: config::StorageDirs::lulu_home().config_file(),
+    })
 }
 
 /// The transport check for a provider's *configured* endpoint, as the
 /// resolver and the model-list paths apply it.
-fn check_configured_transport(provider: &ProviderName, cfg: &Config) -> Result<(), String> {
+fn check_configured_transport(provider: &ProviderName, cfg: &Config) -> Result<(), ResolveError> {
     match cfg.provider_base_url(provider) {
         Some(base_url) => {
             check_base_url_transport(provider, &base_url, cfg.allow_insecure_http(provider))
@@ -346,15 +349,15 @@ pub fn api_key_missing(provider: &ProviderName, cfg: &Config) -> bool {
 pub async fn check_model_engine(
     model: &ModelRef,
     cfg: &Config,
-) -> Result<crate::engine::check::EngineReport, String> {
+) -> Result<crate::engine::check::EngineReport, ResolveError> {
     let provider = &model.provider;
     let protocol = protocol_for(provider, cfg)?;
     check_configured_transport(provider, cfg)?;
     if api_key_missing(provider, cfg) {
-        return Err(crate::missing_key_message(
-            provider.as_str(),
-            cfg.keyring_missing_note(),
-        ));
+        return Err(ResolveError::MissingKey {
+            provider: provider.clone(),
+            keyring_note: cfg.keyring_missing_note(),
+        });
     }
     let api_key = cfg.api_key(provider);
     let base_url = resolved_base_url(provider, cfg);
@@ -381,15 +384,15 @@ pub async fn sweep_model_efforts(
     model: &ModelRef,
     cfg: &Config,
     report: &crate::engine::check::EngineReport,
-) -> Result<crate::engine::effort_sweep::EffortSweep, String> {
+) -> Result<crate::engine::effort_sweep::EffortSweep, ResolveError> {
     let provider = &model.provider;
     let protocol = protocol_for(provider, cfg)?;
     check_configured_transport(provider, cfg)?;
     if api_key_missing(provider, cfg) {
-        return Err(crate::missing_key_message(
-            provider.as_str(),
-            cfg.keyring_missing_note(),
-        ));
+        return Err(ResolveError::MissingKey {
+            provider: provider.clone(),
+            keyring_note: cfg.keyring_missing_note(),
+        });
     }
     let api_key = cfg.api_key(provider);
     let base_url = resolved_base_url(provider, cfg);
@@ -485,14 +488,16 @@ pub async fn list_models(
     let api_key = cfg.api_key(provider);
     let custom = cfg.provider_base_url(provider);
     let secrets = crate::probe::secrets_of(api_key.as_ref(), custom.as_deref());
-    let not_sent = |words: String| ProbeError::NotSent(crate::probe::scrubbed(&words, &secrets));
+    let not_sent = |error: ResolveError| {
+        ProbeError::NotSent(crate::probe::scrubbed(&error.to_string(), &secrets))
+    };
     let protocol = protocol_for(provider, cfg).map_err(not_sent)?;
     check_configured_transport(provider, cfg).map_err(not_sent)?;
     if api_key_missing(provider, cfg) {
-        return Err(not_sent(crate::missing_key_message(
-            provider.as_str(),
-            cfg.keyring_missing_note(),
-        )));
+        return Err(not_sent(ResolveError::MissingKey {
+            provider: provider.clone(),
+            keyring_note: cfg.keyring_missing_note(),
+        }));
     }
     let key_sent = api_key
         .as_ref()
@@ -554,13 +559,13 @@ pub fn resolve_model(chosen_model: &ModelRef, cfg: &Config) -> Arc<dyn Model> {
     let provider = &chosen_model.provider;
     let protocol = match protocol_for(provider, cfg) {
         Ok(protocol) => protocol,
-        Err(error) => return crate::unconfigured::misconfigured_model(error),
+        Err(error) => return crate::unconfigured::misconfigured_model(error.to_string()),
     };
     // A cleartext endpoint outside the local network is the one configuration
     // this function refuses: the handle it returns fails every request with
     // the fix, so the key never leaves the process over plain http.
     if let Err(error) = check_configured_transport(provider, cfg) {
-        return crate::unconfigured::misconfigured_model(error);
+        return crate::unconfigured::misconfigured_model(error.to_string());
     }
     // What config already says of the engine is known before any detection:
     // the model reports it from its first request.

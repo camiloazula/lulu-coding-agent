@@ -450,7 +450,8 @@ fn cleartext_base_url_is_allowed_locally_and_refused_publicly() {
         "http://ollama.lan",
     ] {
         let error = check_base_url_transport(&ProviderName::anthropic(), url, false)
-            .expect_err(&format!("{url} must be refused"));
+            .expect_err(&format!("{url} must be refused"))
+            .to_string();
         assert!(error.contains("https://"), "{error}");
         assert!(
             error.contains("providers.anthropic.allow_insecure_http"),
@@ -692,7 +693,9 @@ async fn an_unknown_provider_name_fails_naming_the_configured_ones() {
         BackendProtocol::OpenAi,
         "https://g.example",
     );
-    let error = protocol_for(&ProviderName::new("Grok").unwrap(), &cfg).unwrap_err();
+    let error = protocol_for(&ProviderName::new("Grok").unwrap(), &cfg)
+        .unwrap_err()
+        .to_string();
     assert!(error.contains("no provider named \"Grok\""), "{error}");
     assert!(error.contains("Groq"), "{error}");
     assert!(
@@ -736,12 +739,12 @@ async fn an_unknown_provider_name_fails_naming_the_configured_ones() {
 fn the_legacy_names_resolve_without_a_protocol_setting() {
     let cfg = Config::default();
     assert_eq!(
-        protocol_for(&ProviderName::anthropic(), &cfg),
-        Ok(BackendProtocol::Anthropic)
+        protocol_for(&ProviderName::anthropic(), &cfg).ok(),
+        Some(BackendProtocol::Anthropic)
     );
     assert_eq!(
-        protocol_for(&ProviderName::openai(), &cfg),
-        Ok(BackendProtocol::OpenAi)
+        protocol_for(&ProviderName::openai(), &cfg).ok(),
+        Some(BackendProtocol::OpenAi)
     );
     assert_eq!(
         resolve_model(&"openai:gpt-x".parse().unwrap(), &cfg).protocol(),

@@ -75,10 +75,24 @@ pub enum CountCheck {
     },
 }
 
+/// Why the oversized request is not sent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum NoOverflow {
+    #[error("not a local server: lulu sends it no oversized request")]
+    NotLocal,
+    #[error("a gateway: it would pass an oversized request upstream")]
+    Gateway,
+    #[error("no window to go over")]
+    NoWindow,
+    #[error("the window is not one the server enforces")]
+    NotEnforced,
+}
+
 #[derive(Debug)]
 pub enum OverflowCheck {
     /// Not sent, and why.
-    Skipped(&'static str),
+    Skipped(NoOverflow),
     /// Refused, and how lulu reads the refusal. `words` is the prompt's
     /// length in words, about one token each.
     Rejected {
@@ -244,16 +258,16 @@ fn overflow_target(
     local: bool,
     forwards: bool,
     window: Option<Limit>,
-) -> Result<usize, &'static str> {
+) -> Result<usize, NoOverflow> {
     if !local {
-        return Err("not a local server: lulu sends it no oversized request");
+        return Err(NoOverflow::NotLocal);
     }
     if forwards {
-        return Err("a gateway: it would pass an oversized request upstream");
+        return Err(NoOverflow::Gateway);
     }
-    let window = window.ok_or("no window to go over")?;
+    let window = window.ok_or(NoOverflow::NoWindow)?;
     if window.source != LimitSource::Engine {
-        return Err("the window is not one the server enforces");
+        return Err(NoOverflow::NotEnforced);
     }
     Ok(window.tokens)
 }
