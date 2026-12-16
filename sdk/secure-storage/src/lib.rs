@@ -147,7 +147,6 @@ impl FileStamp {
     }
 }
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<Option<FileStamp>> {
     #[cfg(unix)]
     let mut file = {
@@ -164,7 +163,10 @@ fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<Option<FileStamp>
         .create_new(true)
         .open(path)?;
     file.write_all(bytes)?;
-    Ok(file.metadata().ok().map(|m| FileStamp::of_metadata(&m)))
+    Ok(file
+        .metadata()
+        .ok()
+        .map(|metadata| FileStamp::of_metadata(&metadata)))
 }
 
 /// Create `path` (and any missing parents) as an owner-private directory.

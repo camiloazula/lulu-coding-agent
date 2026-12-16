@@ -585,7 +585,6 @@ impl ToolResultShedTarget<'_> {
 /// or the overflow is irreducible, and to forget what it kept of those calls:
 /// [`SHED_STUB`] invites a re-run). `kind_of` is asked once per result about to
 /// be stubbed, and says which stub it gets.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn shed_stale_tool_results(
     mut target: ToolResultShedTarget<'_>,
     keep_recent: usize,
@@ -595,11 +594,12 @@ pub fn shed_stale_tool_results(
     let positions: Vec<(usize, usize)> = history
         .iter()
         .enumerate()
-        .flat_map(|(mi, m)| {
-            m.parts
+        .flat_map(|(mi, message)| {
+            message
+                .parts
                 .iter()
                 .enumerate()
-                .filter(|(_, p)| matches!(p, Part::ToolResult { .. }))
+                .filter(|(_, part)| matches!(part, Part::ToolResult { .. }))
                 .map(move |(pi, _)| (mi, pi))
         })
         .collect();

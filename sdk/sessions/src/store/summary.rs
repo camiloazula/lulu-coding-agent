@@ -58,40 +58,40 @@ impl Messages for Roles {
         self.roles.len()
     }
 
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn splice(&mut self, from: usize, items: Vec<RoleTag>) {
         self.roles.truncate(from);
         // The first user message was cut (or there was none): the first of
         // the new ones is.
         if !self.roles.contains(USER) {
-            self.first_title = items.iter().find(|m| m.role == "user").and_then(title_of);
+            self.first_title = items
+                .iter()
+                .find(|tag| tag.role == "user")
+                .and_then(title_of);
         }
         self.roles.extend(
             items
                 .iter()
-                .map(|m| if m.role == "user" { USER } else { OTHER }),
+                .map(|tag| if tag.role == "user" { USER } else { OTHER }),
         );
     }
 }
 
 impl Roles {
     /// How many user turns the log holds.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn turns(&self) -> usize {
-        self.roles.chars().filter(|c| *c == USER).count()
+        self.roles.chars().filter(|ch| *ch == USER).count()
     }
 }
 
 /// What a session is about, from its first user message: the first line of
 /// its first text part, without the context lulu appends to a prompt, cut to
 /// fit a list row. What a session was named wins over it.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn title_of(message: &RoleTag) -> Option<String> {
     const MAX_CHARS: usize = capabilities_core::TITLE_MAX_CHARS;
     let text = message
         .parts
         .iter()
-        .find(|p| p.kind == "text")?
+        .find(|part| part.kind == "text")?
         .content
         .as_deref()?;
     // The context lulu appends to a prompt is a labelled block
@@ -103,7 +103,7 @@ fn title_of(message: &RoleTag) -> Option<String> {
         .next()
         .and_then(|text| text.split("\n\nContext for this request:").next())
         .unwrap_or(text);
-    let line = text.lines().map(str::trim).find(|l| !l.is_empty())?;
+    let line = text.lines().map(str::trim).find(|line| !line.is_empty())?;
     let mut title: String = line.chars().take(MAX_CHARS).collect();
     if line.chars().count() > MAX_CHARS {
         title.push('…');
@@ -161,16 +161,15 @@ pub(super) fn saved_ns(saved_at: Option<&str>) -> Option<i64> {
 /// newest first, a save whose time does not read last; a tie by the id the
 /// log names, then by the id it is stored under. The index's `ORDER BY` is
 /// the same.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn list_order(
-    a: (Option<i64>, &str, &str),
-    b: (Option<i64>, &str, &str),
+    first: (Option<i64>, &str, &str),
+    second: (Option<i64>, &str, &str),
 ) -> std::cmp::Ordering {
     let rank = |saved: Option<i64>| (saved.is_none(), std::cmp::Reverse(saved));
-    rank(a.0)
-        .cmp(&rank(b.0))
-        .then_with(|| a.1.cmp(b.1))
-        .then_with(|| a.2.cmp(b.2))
+    rank(first.0)
+        .cmp(&rank(second.0))
+        .then_with(|| first.1.cmp(second.1))
+        .then_with(|| first.2.cmp(second.2))
 }
 
 /// The id a summary's log names, `""` when it has no `session` record.

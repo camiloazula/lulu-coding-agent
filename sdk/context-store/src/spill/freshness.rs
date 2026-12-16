@@ -160,7 +160,6 @@ pub fn finish_provenance(
 /// Finish provenance while retaining the observation identities used to
 /// synthesize a derived assistant deliverable.
 #[must_use]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn finish_provenance_with_lineage(
     before: FreshnessBasis,
     after: FreshnessBasis,
@@ -184,7 +183,8 @@ pub fn finish_provenance_with_lineage(
     SpillProvenance {
         captured_at_ms: now_ms(),
         content_sha256: sha256(content.as_bytes()),
-        input_sha256: input.and_then(|value| serde_json::to_vec(value).ok().map(|v| sha256(&v))),
+        input_sha256: input
+            .and_then(|value| serde_json::to_vec(value).ok().map(|bytes| sha256(&bytes))),
         basis,
         derived_from,
     }

@@ -6,7 +6,6 @@
 /// as often as not. Text that is not an absolute URL is `(not a URL)`, since it
 /// cannot be told apart from a secret.
 #[must_use]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn plain_address(url: &str) -> String {
     let url = url.trim();
     let Some((scheme, rest)) = url.split_once("://") else {
@@ -15,7 +14,7 @@ pub fn plain_address(url: &str) -> String {
     if scheme.is_empty()
         || !scheme
             .chars()
-            .all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c))
+            .all(|ch| ch.is_ascii_alphanumeric() || "+-.".contains(ch))
     {
         return "(not a URL)".to_string();
     }

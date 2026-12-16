@@ -18,14 +18,13 @@ const SECRET_KEYS: &[&str] = &[
 /// True if a config key name looks like it holds a secret. Shared with panels
 /// (e.g. `/mcp`) that redact secret-like values in their own edit surfaces, so
 /// the redaction rule lives in exactly one place.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn is_secret_key(key: &str) -> bool {
     let normalized: String = key
         .chars()
         .filter(char::is_ascii_alphanumeric)
         .collect::<String>()
         .to_ascii_lowercase();
-    SECRET_KEYS.iter().any(|s| normalized.contains(s))
+    SECRET_KEYS.iter().any(|secret| normalized.contains(secret))
 }
 
 /// Debug view of a [`CapabilityEntry`] that masks secret-keyed values in
@@ -38,12 +37,11 @@ struct RedactedCapability<'a> {
 }
 
 impl<'a> RedactedCapability<'a> {
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn new(entry: &'a CapabilityEntry) -> Self {
         let configurations = entry
             .configurations
             .iter()
-            .map(|(k, v)| (k, RedactedValue::new(k, v)))
+            .map(|(key, value)| (key, RedactedValue::new(key, value)))
             .collect();
         Self {
             enabled: entry.enabled,
@@ -53,8 +51,9 @@ impl<'a> RedactedCapability<'a> {
 }
 
 impl std::fmt::Debug for RedactedCapability<'_> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("CapabilityEntry")
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("CapabilityEntry")
             .field("enabled", &self.enabled)
             .field("configurations", &self.configurations)
             .finish()
@@ -90,19 +89,20 @@ impl<'a> RedactedValue<'a> {
 }
 
 impl std::fmt::Debug for RedactedValue<'_> {
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            RedactedValue::Hidden => f.write_str("\"***\""),
-            RedactedValue::Shown(v) => std::fmt::Debug::fmt(v, f),
-            RedactedValue::Object(v) => std::fmt::Debug::fmt(v, f),
-            RedactedValue::Array(v) => std::fmt::Debug::fmt(v, f),
+            RedactedValue::Hidden => formatter.write_str("\"***\""),
+            RedactedValue::Shown(value) => std::fmt::Debug::fmt(value, formatter),
+            RedactedValue::Object(value) => std::fmt::Debug::fmt(value, formatter),
+            RedactedValue::Array(value) => std::fmt::Debug::fmt(value, formatter),
         }
     }
 }
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(super) fn fmt_config(cfg: &Config, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+pub(super) fn fmt_config(
+    cfg: &Config,
+    formatter: &mut std::fmt::Formatter<'_>,
+) -> std::fmt::Result {
     // Capability `configurations` are free-form JSON that can hold secrets
     // (e.g. an `api_key`); redact them. Providers self-redact via
     // ProviderConfig's Debug impl.
@@ -112,7 +112,8 @@ pub(super) fn fmt_config(cfg: &Config, f: &mut std::fmt::Formatter<'_>) -> std::
         .map(|(name, entry)| (name, RedactedCapability::new(entry)))
         .collect();
 
-    f.debug_struct("Config")
+    formatter
+        .debug_struct("Config")
         .field("model", &cfg.model)
         .field("profile", &cfg.profile)
         .field("key_store", &cfg.key_store)

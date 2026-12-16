@@ -58,12 +58,11 @@ pub const DELIVERABLE_TOOL: &str = "assistant";
 
 /// Whether `session_id` is safe as one workspace path component.
 #[must_use]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn is_safe_session_id(session_id: &str) -> bool {
     !session_id.is_empty()
         && session_id
             .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
+            .all(|byte| byte.is_ascii_alphanumeric() || b"-_".contains(&byte))
 }
 
 // ── Offload budget ──────────────────────────────────────────────────────────
@@ -358,9 +357,8 @@ pub fn parse_manifest(contents: &str) -> Vec<SpillEntry> {
 /// First line of `s`, capped at `max_chars` chars — the manifest's
 /// scannable summary hook.
 #[must_use]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub fn first_line(s: &str, max_chars: usize) -> String {
-    s.lines()
+pub fn first_line(text: &str, max_chars: usize) -> String {
+    text.lines()
         .next()
         .unwrap_or("")
         .chars()

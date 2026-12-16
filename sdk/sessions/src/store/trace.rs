@@ -78,7 +78,7 @@ fn parse(content: &str) -> TraceFile {
             continue;
         }
         match serde_json::from_str::<TraceLine>(line) {
-            Ok(parsed) if parsed.v == TRACE_VERSION => file.lines.push(parsed),
+            Ok(parsed) if parsed.version == TRACE_VERSION => file.lines.push(parsed),
             _ => file.skipped += 1,
         }
     }

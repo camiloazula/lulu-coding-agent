@@ -534,8 +534,8 @@ impl Config {
 /// verbatim, and `Config` lands in `tracing` events and panic
 /// messages where that would leak secrets.
 impl std::fmt::Debug for Config {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        redacted_debug::fmt_config(self, f)
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        redacted_debug::fmt_config(self, formatter)
     }
 }
 

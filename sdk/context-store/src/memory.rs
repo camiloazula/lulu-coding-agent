@@ -203,10 +203,10 @@ pub const TRACE_VERSION: u32 = 1;
 /// session shows its steps. Memory owns this envelope; what a turn's `body`
 /// holds is the agent's, and memory never reads it.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub struct TraceLine {
     /// [`TRACE_VERSION`].
-    pub v: u32,
+    #[serde(rename = "v")]
+    pub version: u32,
     #[serde(flatten)]
     pub entry: TraceEntry,
 }
@@ -240,7 +240,7 @@ impl TraceLine {
     #[must_use]
     pub const fn new(entry: TraceEntry) -> Self {
         Self {
-            v: TRACE_VERSION,
+            version: TRACE_VERSION,
             entry,
         }
     }
@@ -272,12 +272,12 @@ pub enum MemoryError {
 }
 
 impl fmt::Display for MemoryError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::NotFound(id) => write!(f, "session not found: {id}"),
-            Self::InvalidId(id) => write!(f, "invalid session id: {id}"),
-            Self::Backend(message) => f.write_str(message),
-            Self::Busy(id) => write!(f, "session {id} is in use by another lulu agent"),
+            Self::NotFound(id) => write!(formatter, "session not found: {id}"),
+            Self::InvalidId(id) => write!(formatter, "invalid session id: {id}"),
+            Self::Backend(message) => formatter.write_str(message),
+            Self::Busy(id) => write!(formatter, "session {id} is in use by another lulu agent"),
         }
     }
 }
@@ -340,7 +340,6 @@ impl SessionLayout {
     /// `<safe>` is ASCII alphanumerics, `-`, `_` and `.` only. The manifest is
     /// workspace-controlled input, so nothing else may be opened from it.
     #[must_use]
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn is_spill_path(&self, path: &str) -> bool {
         if path.is_empty() || path.chars().any(char::is_control) {
             return false;
@@ -352,13 +351,15 @@ impl SessionLayout {
         {
             return false;
         }
-        let (Some(parent), Some(file)) = (path.parent(), path.file_name().and_then(|f| f.to_str()))
-        else {
+        let (Some(parent), Some(file)) = (
+            path.parent(),
+            path.file_name().and_then(|name| name.to_str()),
+        ) else {
             return false;
         };
         if !file
             .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
+            .all(|byte| byte.is_ascii_alphanumeric() || b"-_.".contains(&byte))
         {
             return false;
         }
@@ -440,7 +441,6 @@ pub trait SessionMemory: Send + Sync + 'static {
     /// The pinned sessions of every workspace, in the order they were pinned
     /// (a tie by id), however long ago each was last saved. The default reads
     /// the whole list; a backend that keeps the pins apart overrides it.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     async fn pinned_sessions(&self) -> Vec<SessionMeta> {
         let mut pinned: Vec<SessionMeta> = self
             .list_sessions(usize::MAX)
@@ -448,7 +448,7 @@ pub trait SessionMemory: Send + Sync + 'static {
             .into_iter()
             .filter(|meta| meta.pinned.is_some())
             .collect();
-        pinned.sort_by(|a, b| (a.pinned, &a.id).cmp(&(b.pinned, &b.id)));
+        pinned.sort_by(|first, second| (first.pinned, &first.id).cmp(&(second.pinned, &second.id)));
         pinned
     }
 
