@@ -264,11 +264,11 @@ async fn the_settled_rewrite_is_announced_once_before_anyone_is_asked() {
 }
 
 /// The argument check of a tool whose call needs a `path`.
-fn needs_path(args: &serde_json::Value) -> Result<(), String> {
+fn needs_path(args: &serde_json::Value) -> Result<(), model::ToolFault> {
     if args.get("path").is_some() {
         Ok(())
     } else {
-        Err("tool argument decode failed: missing field `path`".to_string())
+        Err("tool argument decode failed: missing field `path`".into())
     }
 }
 

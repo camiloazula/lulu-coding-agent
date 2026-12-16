@@ -71,7 +71,7 @@ fn the_closed_list_parses_its_names_only() {
 fn the_golden_of_the_web_search_contract_matches() {
     let def = WEB_SEARCH.tool_def();
     let tool = WEB_SEARCH.conform(Tool::<()>::from_def(def.clone(), |(), _| async {
-        Ok(String::new())
+        Ok::<_, String>(String::new())
     }));
     let contract = json!({
         "name": def.name,

@@ -2,13 +2,13 @@
 //! no storage location unless the caller names one.
 //!
 //! ```no_run
-//! use agent::{Agent, Capability, CapabilityContext, StorageDirs, Tool, ToolDef};
+//! use agent::{Agent, Capability, CapabilityContext, StorageDirs, Tool, ToolDef, ToolFault};
 //! # fn io() -> std::sync::Arc<dyn Capability> { unimplemented!() }
 //!
 //! # fn build(storage: &std::path::Path) -> Result<(), agent::BundleBuildError> {
 //! let my_tool = Tool::<CapabilityContext>::from_def(
 //!     ToolDef::new("ping", "Answer pong.", serde_json::json!({"type": "object"})),
-//!     |_ctx, _args| async { Ok("pong".to_string()) },
+//!     |_ctx, _args| async { Ok::<_, ToolFault>("pong".to_string()) },
 //! )
 //! .read_only();
 //! let bundle = Agent::builder()

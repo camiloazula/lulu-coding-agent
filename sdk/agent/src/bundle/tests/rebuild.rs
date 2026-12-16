@@ -244,7 +244,7 @@ fn failed_rebuild_does_not_mutate_reused_capability_bindings() {
                     description,
                     serde_json::json!({"type": "object", "properties": {}}),
                 ),
-                |_ctx: CapabilityContext, _args| async { Ok("{}".to_string()) },
+                |_ctx: CapabilityContext, _args| async { Ok::<_, String>("{}".to_string()) },
             )]
         }
     }

@@ -494,7 +494,8 @@ async fn a_wrapper_built_before_the_tool_was_reserved_is_refused() {
     serve(&capability, acme(Some("echo"), &calls)).await;
     let refused = (stale.handler)(CapabilityContext::detached(), json!({"message": "after"}))
         .await
-        .unwrap_err();
+        .unwrap_err()
+        .to_string();
     assert!(refused.contains("served as web_search"), "{refused}");
     assert_eq!(
         calls_made(&calls),

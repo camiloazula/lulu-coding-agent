@@ -147,7 +147,8 @@ async fn a_down_server_is_reported_beside_the_listed_ones() {
 
     let error = (list.handler)(CapabilityContext::detached(), json!({"server": "down"}))
         .await
-        .unwrap_err();
+        .unwrap_err()
+        .to_string();
     assert!(!error.is_empty());
 
     capability

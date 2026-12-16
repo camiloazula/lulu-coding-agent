@@ -342,7 +342,8 @@ async fn code_tools_fail_cleanly_without_an_io_service() {
 
     let error = (tool.handler)(CapabilityContext::detached(), serde_json::json!({}))
         .await
-        .expect_err("an unbound capability cannot inspect a workspace");
+        .expect_err("an unbound capability cannot inspect a workspace")
+        .to_string();
 
     assert!(error.contains("no active I/O backend"));
 }

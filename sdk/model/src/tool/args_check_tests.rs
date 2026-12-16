@@ -33,20 +33,23 @@ fn typed() -> Tool<()> {
 #[tokio::test]
 async fn a_typed_tool_checks_its_arguments_as_its_handler_decodes_them() {
     let tool = typed();
-    assert_eq!(tool.check_args(&json!({"command": "ls"})), Ok(()));
-    assert_eq!(
-        tool.check_args(&json!({"command": "ls", "timeout": "None"})),
-        Ok(())
-    );
+    assert!(tool.check_args(&json!({"command": "ls"})).is_ok());
+    assert!(tool
+        .check_args(&json!({"command": "ls", "timeout": "None"}))
+        .is_ok());
     for bad in [json!({}), json!({"command": 5}), json!("ls"), json!(null)] {
-        let checked = tool.check_args(&bad).expect_err("does not decode");
+        let checked = tool
+            .check_args(&bad)
+            .expect_err("does not decode")
+            .to_string();
         assert!(
             checked.starts_with("tool argument decode failed:"),
             "{checked}"
         );
         let ran = (tool.handler)((), bad.clone())
             .await
-            .expect_err("the handler refuses it too");
+            .expect_err("the handler refuses it too")
+            .to_string();
         assert_eq!(checked, ran, "{bad}");
     }
 }
@@ -59,5 +62,5 @@ fn a_tool_with_its_own_handler_has_no_check() {
     let tool = Tool::from_def(def, |(): (), _args: serde_json::Value| async {
         Ok::<_, String>(String::new())
     });
-    assert_eq!(tool.check_args(&json!(null)), Ok(()));
+    assert!(tool.check_args(&json!(null)).is_ok());
 }

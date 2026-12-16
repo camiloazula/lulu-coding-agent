@@ -369,7 +369,8 @@ async fn a_refused_server_has_a_row_with_its_reason_and_the_others_work() {
         json!({"server": "notes__local", "tool": "x"}),
     )
     .await
-    .unwrap_err();
+    .unwrap_err()
+    .to_string();
     assert!(said.contains("is not used"), "{said}");
     let ok = run_json(
         &call,

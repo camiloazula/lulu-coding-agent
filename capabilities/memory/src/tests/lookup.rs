@@ -259,13 +259,15 @@ async fn history_lookup_without_a_value_or_with_an_unknown_kind_says_what_to_sen
     let ctx = session_ctx(&capability, workspace.path(), SESSION);
     let error = (tool.handler)(ctx, serde_json::json!({"kind": "query"}))
         .await
-        .expect_err("an unknown kind does not decode");
+        .expect_err("an unknown kind does not decode")
+        .to_string();
     assert!(error.contains("last_failed_command"), "{error}");
     assert!(error.contains("search"), "{error}");
     // The old argument is gone.
     let ctx = session_ctx(&capability, workspace.path(), SESSION);
     let error = (tool.handler)(ctx, serde_json::json!({"query": "last_failed_command"}))
         .await
-        .expect_err("`query` is not an argument any more");
+        .expect_err("`query` is not an argument any more")
+        .to_string();
     assert!(error.contains("kind"), "{error}");
 }

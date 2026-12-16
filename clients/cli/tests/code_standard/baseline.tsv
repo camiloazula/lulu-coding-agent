@@ -305,6 +305,7 @@ mutable-draw	clients/app/src/views/trace/plane.rs	1
 mutable-draw	clients/app/src/views/trace/timeline.rs	1
 mutable-draw	clients/app/src/views/transcript.rs	1
 opaque-error	sdk/agent/src/run/error.rs	4
+opaque-error	sdk/model/src/error.rs	2
 poison-recovery	sdk/credential-store/src/lib.rs	7
 poison-recovery	sdk/credential-store/src/tests/scripted_backend.rs	1
 poison-recovery	sdk/providers/src/engine/adapter.rs	2
@@ -408,9 +409,8 @@ string-error	sdk/agent/src/op_loop.rs	6
 string-error	sdk/agent/src/op_loop/ops.rs	7
 string-error	sdk/agent/src/op_loop/serving.rs	1
 string-error	sdk/agent/src/op_loop/slash.rs	1
-string-error	sdk/agent/src/run/hooks.rs	2
+string-error	sdk/agent/src/run/hooks.rs	1
 string-error	sdk/agent/src/run/request.rs	1
-string-error	sdk/agent/src/run/tools/tool_dispatch.rs	1
 string-error	sdk/agent/src/sessions/session_folder.rs	2
 string-error	sdk/agent/src/sessions/title.rs	1
 string-error	sdk/agent/src/settings/config_writer.rs	6
@@ -425,7 +425,6 @@ string-error	sdk/integrations/src/canonical_tool.rs	5
 string-error	sdk/integrations/src/mcp_user_server.rs	1
 string-error	sdk/integrations/src/plugin_mcp_servers.rs	8
 string-error	sdk/integrations/src/secret_from_store.rs	1
-string-error	sdk/model/src/tool.rs	7
 string-error	sdk/model/src/tool_display.rs	2
 string-error	sdk/providers/src/engine/check.rs	1
 string-error	sdk/providers/src/resolver.rs	5

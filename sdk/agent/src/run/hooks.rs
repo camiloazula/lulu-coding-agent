@@ -270,7 +270,7 @@ impl CapabilitySet {
     where
         F: FnOnce(serde_json::Value) -> Fut,
         Fut: Future<Output = ()>,
-        C: FnOnce(&serde_json::Value) -> Result<(), String>,
+        C: FnOnce(&serde_json::Value) -> Result<(), model::ToolFault>,
     {
         let GateCall {
             name,
@@ -334,8 +334,8 @@ impl CapabilitySet {
         }
 
         if !matches!(ctx.call.decision, Some(model::ResumeDecision::Deny { .. })) {
-            if let Err(why) = decodes(args) {
-                return GateOutcome::Undecodable(why);
+            if let Err(fault) = decodes(args) {
+                return GateOutcome::Undecodable(fault.to_string());
             }
         }
 

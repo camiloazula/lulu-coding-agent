@@ -20,7 +20,7 @@ fn fixed_tool(
             let (body, ran) = (body.clone(), ran.clone());
             Box::pin(async move {
                 ran.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                Ok(body)
+                Ok::<_, String>(body)
             })
         },
     );

@@ -68,7 +68,8 @@ async fn published_tool_observes_reloaded_skill_inventory() {
         serde_json::json!({ "name": "old", "file": null }),
     )
     .await
-    .expect_err("removed skill must no longer be visible");
+    .expect_err("removed skill must no longer be visible")
+    .to_string();
     assert_eq!(error, "There is no skill named `old`. The skills are: new.");
 }
 

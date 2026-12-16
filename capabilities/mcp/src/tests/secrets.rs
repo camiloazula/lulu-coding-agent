@@ -73,6 +73,7 @@ pub(super) async fn echo(capability: &McpCapability, message: &str) -> Result<St
         json!({"server": "fixture", "tool": FIXTURE_TOOL, "arguments": {"message": message}}),
     )
     .await
+    .map_err(|fault| fault.to_string())
 }
 
 /// The value kept under `mcp:fixture:FIXTURE_TOKEN` reaches the server in
@@ -191,7 +192,8 @@ async fn a_server_whose_key_is_missing_gets_no_resource_read_or_prompt() {
         };
         let refused = (found.handler)(CapabilityContext::detached(), args)
             .await
-            .unwrap_err();
+            .unwrap_err()
+            .to_string();
         assert!(
             refused.contains("Fixture token is not set"),
             "{tool}: {refused}"

@@ -111,6 +111,7 @@ async fn echo_on(
         json!({"server": server, "tool": FIXTURE_TOOL, "arguments": {"message": message}}),
     )
     .await
+    .map_err(|fault| fault.to_string())
 }
 
 /// The variables the child holds, by name, but those the system adds to every

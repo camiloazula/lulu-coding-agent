@@ -150,7 +150,7 @@ async fn a_read_only_tool_rerun_after_every_shed_is_refused_after_one_free_rerun
         |deps: Arc<AtomicU32>, _args| {
             Box::pin(async move {
                 deps.fetch_add(1, Ordering::SeqCst);
-                Ok(format!(
+                Ok::<_, String>(format!(
                     "{{\"code\":\"ok\",\"summary\":\"big\",\"data\":\"{}\"}}",
                     "x".repeat(4000)
                 ))

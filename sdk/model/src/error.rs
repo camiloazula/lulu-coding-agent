@@ -91,3 +91,47 @@ impl ModelError {
         }
     }
 }
+
+/// Why lulu could not run a tool call. What the model reads is its
+/// `Display`, in the error envelope the run loop builds from it.
+#[derive(Debug, Error)]
+#[non_exhaustive]
+pub enum ToolFault {
+    /// The model's arguments do not decode into the tool's argument type.
+    #[error("tool argument decode failed: {0}")]
+    Arguments(serde_json::Error),
+    /// The tool's result does not encode as JSON.
+    #[error("tool result encode failed: {0}")]
+    Encode(serde_json::Error),
+    /// The tool's handler panicked; `message` is the panic's.
+    #[error("tool '{name}' panicked: {message}")]
+    Panicked { name: String, message: String },
+    /// No tool has the name. The words list what the request advertised.
+    #[error("{0}")]
+    Unknown(String),
+    /// The tool's own failure, as its crate types it.
+    #[error(transparent)]
+    Failed(Box<dyn std::error::Error + Send + Sync>),
+    /// Words a tool wrote for the model.
+    #[error("{0}")]
+    Words(String),
+}
+
+impl ToolFault {
+    /// A tool's own typed failure: its `Display` is what the model reads.
+    pub fn failed(error: impl std::error::Error + Send + Sync + 'static) -> Self {
+        Self::Failed(Box::new(error))
+    }
+}
+
+impl From<String> for ToolFault {
+    fn from(words: String) -> Self {
+        Self::Words(words)
+    }
+}
+
+impl From<&str> for ToolFault {
+    fn from(words: &str) -> Self {
+        Self::Words(words.to_string())
+    }
+}

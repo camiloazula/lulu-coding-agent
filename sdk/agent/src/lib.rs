@@ -167,8 +167,8 @@ pub use conversation::{
     HistoryMaintenancePass, SettledTurn, TurnEnd, TurnError, TurnRecord, TurnRequest,
 };
 pub use model::{
-    BackendProtocol, LabelTarget, Model, ProviderName, Tool, ToolDef, ToolDisplay, ToolLabel,
-    ToolTarget,
+    BackendProtocol, LabelTarget, Model, ProviderName, Tool, ToolDef, ToolDisplay, ToolFault,
+    ToolLabel, ToolTarget,
 };
 pub use present::stream_filter::StreamFilter;
 pub use run::{

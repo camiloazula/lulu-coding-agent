@@ -50,7 +50,7 @@ async fn redundant_result_is_swapped_for_a_nudge() {
         |deps: Arc<AtomicU32>, _args| {
             Box::pin(async move {
                 deps.fetch_add(1, Ordering::SeqCst);
-                Ok("CONSTANT-RESULT-".repeat(40))
+                Ok::<_, String>("CONSTANT-RESULT-".repeat(40))
             })
         },
     )
@@ -157,7 +157,9 @@ async fn small_identical_result_is_not_deduped() {
             serde_json::json!({"type": "object"}),
         ),
         |_deps: Arc<AtomicU32>, _args| {
-            Box::pin(async move { Ok("{\"code\":\"ok\",\"summary\":\"0 hit(s)\"}".to_string()) })
+            Box::pin(async move {
+                Ok::<_, String>("{\"code\":\"ok\",\"summary\":\"0 hit(s)\"}".to_string())
+            })
         },
     );
 
@@ -240,7 +242,7 @@ async fn the_gathering_notice_is_given_once_at_two_thirds_of_the_limit() {
                     .and_then(|part| part.as_str())
                     .unwrap_or("?")
                     .to_string();
-                Ok(format!("contents of {path}"))
+                Ok::<_, String>(format!("contents of {path}"))
             })
         },
     )
@@ -337,7 +339,9 @@ async fn calls_a_gate_denied_are_no_streak_of_calls_with_nothing_new() {
     // Not read-only: with no capability context the fail-safe gate denies it.
     let read = Tool::from_def(
         ToolDef::new("read", "test read", serde_json::json!({"type": "object"})),
-        |_deps: Arc<AtomicU32>, _args| Box::pin(async move { Ok("never runs".to_string()) }),
+        |_deps: Arc<AtomicU32>, _args| {
+            Box::pin(async move { Ok::<_, String>("never runs".to_string()) })
+        },
     );
     let agent = Arc::new(
         Runner::<Arc<AtomicU32>, String>::builder()
@@ -407,7 +411,7 @@ fn echo_bash_tool() -> Tool<Arc<std::sync::atomic::AtomicU32>> {
                     .and_then(|content| content.as_str())
                     .unwrap_or("?")
                     .to_string();
-                Ok(format!("output of {command}"))
+                Ok::<_, String>(format!("output of {command}"))
             })
         },
     )
@@ -636,7 +640,7 @@ async fn a_tool_start_carries_the_label_its_tool_declares() {
             "Map",
             model::ToolTarget::Folder("path"),
         )),
-        |(): (), _args| Box::pin(async move { Ok("{}".to_string()) }),
+        |(): (), _args| Box::pin(async move { Ok::<_, String>("{}".to_string()) }),
     )
     .read_only();
     let agent = Arc::new(
@@ -705,7 +709,7 @@ async fn a_call_is_named_while_its_arguments_stream() {
                 serde_json::json!({"type": "object", "properties": {"path": {"type": "string"}}}),
             )
             .with_display(display),
-            |(): (), _args| Box::pin(async move { Ok("{}".to_string()) }),
+            |(): (), _args| Box::pin(async move { Ok::<_, String>("{}".to_string()) }),
         )
         .read_only()
     };

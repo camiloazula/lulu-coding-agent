@@ -363,7 +363,7 @@ fn invalid_tool_metadata_is_a_typed_build_error() {
             "",
             serde_json::json!({"type": "object", "properties": {}}),
         ),
-        |_ctx: CapabilityContext, _args| async { Ok("{}".to_string()) },
+        |_ctx: CapabilityContext, _args| async { Ok::<_, String>("{}".to_string()) },
     );
 
     let error = ensure_tool_metadata(&[invalid]).expect_err("empty description must fail");

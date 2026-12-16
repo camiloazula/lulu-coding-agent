@@ -215,7 +215,8 @@ async fn tool_server_snapshot_must_match_its_reserved_generation() {
 
     let error = (list_tools.handler)(CapabilityContext::detached(), json!({"server": "fixture"}))
         .await
-        .unwrap_err();
+        .unwrap_err()
+        .to_string();
 
     assert_eq!(error, "MCP operation superseded by lifecycle change");
     assert!(capability.manager.connection_snapshot().is_empty());

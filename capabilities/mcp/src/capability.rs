@@ -900,7 +900,7 @@ impl McpCapability {
                 } else {
                     ToolResponse::ok(summary, data)
                 };
-                Ok(response.to_json())
+                Ok::<_, String>(response.to_json())
             }
         });
         canonical.conform(tool)

@@ -105,7 +105,7 @@ impl capabilities_core::Capability for LateToolsCap {
                         serde_json::json!({"type": "object", "properties": {}}),
                     )
                     .deferred(),
-                    |_ctx, _args| async { Ok("done".to_string()) },
+                    |_ctx, _args| async { Ok::<_, String>("done".to_string()) },
                 )
             })
             .collect()

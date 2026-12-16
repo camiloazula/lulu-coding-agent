@@ -52,7 +52,8 @@ async fn mcp_list_tools_takes_a_tool_by_its_mcp_name_or_a_line_it_copied() {
         json!({"server": "other", "tool": "mcp__fixture__echo"}),
     )
     .await
-    .unwrap_err();
+    .unwrap_err()
+    .to_string();
     assert_eq!(
         error,
         "No MCP server \"other\". Next: call mcp_list_servers to see the servers."
@@ -113,7 +114,8 @@ async fn mcp_call_tool_sends_its_tool_as_given_and_resolves_only_the_mcp_name() 
         json!({"server": "other", "tool": "mcp__fixture__echo"}),
     )
     .await
-    .unwrap_err();
+    .unwrap_err()
+    .to_string();
     assert_eq!(
         error,
         "No MCP server \"other\". Next: call mcp_list_servers to see the servers."
@@ -238,7 +240,8 @@ async fn a_refused_call_ends_with_the_call_that_gets_the_schema() {
     let wrapper = tool_named(&capability, "mcp__fixture__echo");
     let error = (wrapper.handler)(CapabilityContext::detached(), json!({"message": "reject"}))
         .await
-        .unwrap_err();
+        .unwrap_err()
+        .to_string();
     assert!(error.contains("-32602"), "{error}");
     assert!(!error.contains("mcp_list_tools"), "{error}");
 

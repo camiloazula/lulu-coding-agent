@@ -278,7 +278,7 @@ async fn repeated_identical_tool_call_stops_executing() {
         |deps: Arc<AtomicU32>, _args| {
             Box::pin(async move {
                 deps.fetch_add(1, Ordering::SeqCst);
-                Ok("ok".to_string())
+                Ok::<_, String>("ok".to_string())
             })
         },
     )
@@ -319,7 +319,7 @@ async fn a_model_stuck_on_a_refused_call_is_stopped_before_the_iteration_cap() {
         |deps: Arc<AtomicU32>, _args| {
             Box::pin(async move {
                 deps.fetch_add(1, Ordering::SeqCst);
-                Ok("ok".to_string())
+                Ok::<_, String>("ok".to_string())
             })
         },
     )
@@ -399,7 +399,7 @@ async fn a_successful_mutation_resets_the_repeat_guard() {
             let counter = counter.clone();
             Box::pin(async move {
                 counter.fetch_add(1, Ordering::SeqCst);
-                Ok(r#"{"code":"ok","summary":"noop ran"}"#.to_string())
+                Ok::<_, String>(r#"{"code":"ok","summary":"noop ran"}"#.to_string())
             })
         },
     )
@@ -411,7 +411,9 @@ async fn a_successful_mutation_resets_the_repeat_guard() {
             serde_json::json!({"type": "object"}),
         ),
         |_ctx: CapabilityContext, _args| {
-            Box::pin(async move { Ok(r#"{"code":"ok","summary":"EDITED f.rs"}"#.to_string()) })
+            Box::pin(async move {
+                Ok::<_, String>(r#"{"code":"ok","summary":"EDITED f.rs"}"#.to_string())
+            })
         },
     );
 
