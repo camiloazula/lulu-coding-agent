@@ -311,6 +311,7 @@ mod busy;
 mod capability_panics;
 mod compaction;
 mod denials;
+mod failed_replies;
 mod first_reading;
 mod lifecycle;
 mod limits_reread;
