@@ -20,6 +20,8 @@
 
 use std::path::{Path, PathBuf};
 
+use super::SessionOpError;
+
 /// Where the folder a session was saved in is now.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SavedFolder {
@@ -62,14 +64,14 @@ pub struct Start {
 /// in `here` opens it: in its own folder, said when that is not `here`; in
 /// `here` when it recorded none, said; refused, in words that name the
 /// folder, when its folder is gone.
-pub fn start(id: &str, cwd: &str, here: &Path) -> Result<Start, String> {
+pub fn start(id: &str, cwd: &str, here: &Path) -> Result<Start, SessionOpError> {
     match saved_folder(cwd) {
         SavedFolder::There(folder) => {
             let notice = (!crate::sessions::worktree::same_folder(&folder, here))
                 .then(|| runs_in(id, &folder));
             Ok(Start { folder, notice })
         }
-        SavedFolder::Gone(folder) => Err(gone(id, &folder)),
+        SavedFolder::Gone(folder) => Err(gone(id, folder)),
         SavedFolder::Unrecorded => Ok(Start {
             folder: here.to_path_buf(),
             notice: Some(unrecorded(id, here)),
@@ -83,13 +85,17 @@ pub fn start(id: &str, cwd: &str, here: &Path) -> Result<Start, String> {
 /// when it was saved anywhere else (a worktree of `here` included), or its
 /// folder is gone. An agent cannot move to another folder, so a session saved
 /// elsewhere is opened there (`lulu --session <id>`), never here.
-pub fn load_here(id: &str, cwd: &str, here: &Path) -> Result<Option<String>, String> {
+pub fn load_here(id: &str, cwd: &str, here: &Path) -> Result<Option<String>, SessionOpError> {
     match saved_folder(cwd) {
         SavedFolder::There(folder) if crate::sessions::worktree::same_folder(&folder, here) => {
             Ok(None)
         }
-        SavedFolder::There(folder) => Err(elsewhere(id, &folder, here)),
-        SavedFolder::Gone(folder) => Err(gone(id, &folder)),
+        SavedFolder::There(folder) => Err(SessionOpError::Elsewhere {
+            id: id.to_string(),
+            folder,
+            here: here.to_path_buf(),
+        }),
+        SavedFolder::Gone(folder) => Err(gone(id, folder)),
         SavedFolder::Unrecorded => Ok(Some(unrecorded(id, here))),
     }
 }
@@ -104,23 +110,11 @@ fn runs_in(id: &str, folder: &Path) -> String {
 }
 
 /// The refusal when the folder a session was saved in is gone.
-fn gone(id: &str, folder: &Path) -> String {
-    format!(
-        "Session {id} was saved in {}, which is not there any more; a saved session runs only \
-         in the folder it was saved in.",
-        folder.display()
-    )
-}
-
-/// The refusal when an agent working in `here` is asked to load a session
-/// saved in another folder.
-fn elsewhere(id: &str, folder: &Path, here: &Path) -> String {
-    format!(
-        "Session {id} was saved in {} and runs there, not in {}. Open it with lulu --session \
-         {id}.",
-        folder.display(),
-        here.display()
-    )
+fn gone(id: &str, folder: PathBuf) -> SessionOpError {
+    SessionOpError::FolderGone {
+        id: id.to_string(),
+        folder,
+    }
 }
 
 /// The notice when a session recorded no folder, so it runs in `here`.

@@ -154,7 +154,7 @@ impl AcpState {
                     .await
                 {
                     Ok(said) => said,
-                    Err(why) => command_failure(why),
+                    Err(why) => command_failure(why.to_string()),
                 };
                 self.emit_agent_text(cx, session_id, text)?;
                 return Ok(StopReason::EndTurn);

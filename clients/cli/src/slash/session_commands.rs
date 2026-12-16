@@ -74,7 +74,7 @@ pub(crate) async fn title(app: &mut App, arg: &str) {
     let session_id = app.session_id.clone();
     match agent::title::set(memory.as_ref(), session_id.as_deref(), arg).await {
         Ok(said) => sys_msg(app, said),
-        Err(why) => error_msg(app, why),
+        Err(why) => error_msg(app, why.to_string()),
     }
 }
 

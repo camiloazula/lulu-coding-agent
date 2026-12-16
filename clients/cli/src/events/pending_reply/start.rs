@@ -237,7 +237,7 @@ pub(crate) async fn start_session_load(
                 }
                 Err(refusal) => {
                     let _ = app.finish_agent_reply(generation, PendingAgentReplyKind::SessionLoad);
-                    error_msg(app, refusal);
+                    error_msg(app, refusal.to_string());
                     return;
                 }
             }

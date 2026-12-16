@@ -435,7 +435,7 @@ impl SessionView {
             };
             let _ = this.update(cx, |session_view, cx| {
                 let named = said.is_ok();
-                session_view.notice(said.unwrap_or_else(|why| why), cx);
+                session_view.notice(said.unwrap_or_else(|why| why.to_string()), cx);
                 if named {
                     // The sidebar lists the session again, under its name.
                     session_view.listed.saved_again();

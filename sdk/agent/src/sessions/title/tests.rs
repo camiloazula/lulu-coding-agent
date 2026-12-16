@@ -22,7 +22,7 @@ async fn saved() -> (tempfile::TempDir, FileMemory, String) {
 async fn words_name_the_saved_session_and_say_so() {
     let (_home, memory, id) = saved().await;
     let said = set(&memory, Some(&id), "  Bridge   rewrite ").await;
-    assert_eq!(said, Ok("Session titled: Bridge rewrite".to_string()));
+    assert_eq!(said.unwrap(), "Session titled: Bridge rewrite".to_string());
     assert_eq!(
         memory.session_meta(&id).await.unwrap().title.as_deref(),
         Some("Bridge rewrite")
@@ -34,14 +34,14 @@ async fn clear_takes_the_name_back() {
     let (_home, memory, id) = saved().await;
     set(&memory, Some(&id), "Bridge rewrite").await.unwrap();
     let said = set(&memory, Some(&id), " --CLEAR ").await;
-    assert_eq!(said, Ok(present::TITLE_CLEARED.to_string()));
+    assert_eq!(said.unwrap(), present::TITLE_CLEARED.to_string());
     assert_eq!(
         memory.session_meta(&id).await.unwrap().title.as_deref(),
         Some("fix the bridge")
     );
     assert_eq!(
-        set(&memory, None, "--clear").await,
-        Err(present::TITLE_NOTHING_SAVED.to_string())
+        set(&memory, None, "--clear").await.unwrap_err().to_string(),
+        present::TITLE_NOTHING_SAVED
     );
 }
 
@@ -49,20 +49,26 @@ async fn clear_takes_the_name_back() {
 async fn no_words_no_session_or_nothing_saved_name_nothing_and_say_why() {
     let (_home, memory, id) = saved().await;
     assert_eq!(
-        set(&memory, Some(&id), "  ").await,
-        Err(present::TITLE_USAGE.to_string())
+        set(&memory, Some(&id), "  ").await.unwrap_err().to_string(),
+        present::TITLE_USAGE
     );
     assert_eq!(
-        set(&memory, None, "a name").await,
-        Err(present::TITLE_NOTHING_SAVED.to_string())
+        set(&memory, None, "a name").await.unwrap_err().to_string(),
+        present::TITLE_NOTHING_SAVED
     );
     assert_eq!(
-        set(&memory, Some("never-saved"), "a name").await,
-        Err(present::TITLE_NOTHING_SAVED.to_string())
+        set(&memory, Some("never-saved"), "a name")
+            .await
+            .unwrap_err()
+            .to_string(),
+        present::TITLE_NOTHING_SAVED
     );
     assert_eq!(
-        set(&memory, Some("../x"), "a name").await,
-        Err(present::TITLE_NOTHING_SAVED.to_string()),
+        set(&memory, Some("../x"), "a name")
+            .await
+            .unwrap_err()
+            .to_string(),
+        present::TITLE_NOTHING_SAVED,
         "an id that names no session is no session"
     );
     assert_eq!(
@@ -109,7 +115,10 @@ async fn titling_a_session_in_a_worktree_renames_its_branch_while_it_may_be() {
     let home = tempfile::tempdir().unwrap();
     let (_repo, folder, memory, id) = in_worktree(home.path()).await;
     let said = set(&memory, Some(&id), "Chips wrap under 760").await;
-    assert_eq!(said, Ok("Session titled: Chips wrap under 760".to_string()));
+    assert_eq!(
+        said.unwrap(),
+        "Session titled: Chips wrap under 760".to_string()
+    );
     assert_eq!(
         git(&folder, &["branch", "--show-current"]),
         "lulu/chips-wrap-under-760"
@@ -126,7 +135,7 @@ async fn titling_a_session_in_a_worktree_renames_its_branch_while_it_may_be() {
     // all the same.
     git(&folder, &["commit", "-q", "--allow-empty", "-m", "work"]);
     let said = set(&memory, Some(&id), "Another name").await;
-    assert_eq!(said, Ok("Session titled: Another name".to_string()));
+    assert_eq!(said.unwrap(), "Session titled: Another name".to_string());
     assert_eq!(
         git(&folder, &["branch", "--show-current"]),
         "lulu/chips-wrap-under-760"
