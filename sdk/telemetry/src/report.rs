@@ -68,8 +68,9 @@ impl<E> ReportOnce<E> {
 }
 
 impl<E> fmt::Debug for ReportOnce<E> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("ReportOnce")
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("ReportOnce")
             .field("endpoint", &self.endpoint)
             .finish_non_exhaustive()
     }

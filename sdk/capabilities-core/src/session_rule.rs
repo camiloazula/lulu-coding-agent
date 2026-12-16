@@ -377,12 +377,11 @@ fn program(command: &str) -> Option<String> {
 
 /// A bare program name (`cargo`, `g++`, `docker-compose`): no path, quote,
 /// glob, `~`, `=` or `.`, and not one that is never a rule.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn is_program(word: &str) -> bool {
-    word.starts_with(|c: char| c.is_ascii_alphanumeric())
+    word.starts_with(|ch: char| ch.is_ascii_alphanumeric())
         && word
             .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '+'))
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '+'))
         && !never_a_rule(word)
 }
 
@@ -390,37 +389,36 @@ fn is_program(word: &str) -> bool {
 /// `^[a-z][a-z0-9-]*$`, that runs no command given after it and is not
 /// itself a runner or interpreter, so a runner missing from
 /// [`NEVER_A_RULE`] still gets no rule for one (`valgrind node`).
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn is_subcommand(word: &str) -> bool {
-    word.starts_with(|c: char| c.is_ascii_lowercase())
+    word.starts_with(|ch: char| ch.is_ascii_lowercase())
         && word
             .chars()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+            .all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '-')
         && !RUNNER_SUBCOMMANDS.contains(&word)
         && !never_a_rule(word)
 }
 
 /// Whether `word` is in [`NEVER_A_RULE`], matched lowercased, as it is
 /// (`m4`) or without trailing version digits (`Python3` is `python`).
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn never_a_rule(word: &str) -> bool {
     let name = word.to_ascii_lowercase();
     NEVER_A_RULE.contains(&name.as_str())
-        || NEVER_A_RULE.contains(&name.trim_end_matches(|c: char| c.is_ascii_digit()))
+        || NEVER_A_RULE.contains(&name.trim_end_matches(|ch: char| ch.is_ascii_digit()))
 }
 
 /// A plain flag with no value: a long one (`--lib`), matching
 /// `^--[A-Za-z0-9][A-Za-z0-9-]*$`, or one or two short ones (`-V`, `-la`),
 /// matching `^-[A-Za-z0-9]{1,2}$`. A longer short word is an option with
 /// its value attached (`-Osh`, `-xreboot`, `-fevil`), so it is not one.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn is_plain_flag(word: &str) -> bool {
     if let Some(name) = word.strip_prefix("--") {
-        name.starts_with(|c: char| c.is_ascii_alphanumeric())
-            && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+        name.starts_with(|ch: char| ch.is_ascii_alphanumeric())
+            && name
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '-')
     } else {
         word.strip_prefix('-').is_some_and(|name| {
-            (1..=2).contains(&name.len()) && name.chars().all(|c| c.is_ascii_alphanumeric())
+            (1..=2).contains(&name.len()) && name.chars().all(|ch| ch.is_ascii_alphanumeric())
         })
     }
 }

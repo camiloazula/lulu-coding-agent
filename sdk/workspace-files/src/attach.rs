@@ -76,16 +76,15 @@ pub fn unescape(raw: &str) -> String {
 /// trying the un-escaped form first, then the literal, and joining `cwd` for a
 /// relative path. `None` when no candidate is an existing file.
 #[must_use]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn resolve_image_path(raw: &str, cwd: &Path) -> Option<PathBuf> {
     for candidate in [unescape(raw), raw.to_string()] {
-        let p: PathBuf = if candidate.starts_with('/') || candidate.starts_with('~') {
+        let path: PathBuf = if candidate.starts_with('/') || candidate.starts_with('~') {
             PathBuf::from(&candidate)
         } else {
             cwd.join(&candidate)
         };
-        if p.is_file() {
-            return Some(p);
+        if path.is_file() {
+            return Some(path);
         }
     }
     None
@@ -147,38 +146,38 @@ pub enum ImageLoadError {
 }
 
 impl std::fmt::Display for ImageLoadError {
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::UnsupportedType { ext: Some(ext) } => write!(
-                f,
+                formatter,
                 "unsupported image type `.{ext}` (supported: {})",
                 IMAGE_EXTS.join(", ")
             ),
             Self::UnsupportedType { ext: None } => write!(
-                f,
+                formatter,
                 "no file extension, so the image type is unknown (supported: {})",
                 IMAGE_EXTS.join(", ")
             ),
             Self::NotAnImage { ext } => write!(
-                f,
+                formatter,
                 "named `.{ext}` but the content is not a png, jpeg, gif, or webp image"
             ),
-            Self::NotImageData => write!(f, "the data is not a png, jpeg, gif, or webp image"),
+            Self::NotImageData => {
+                write!(formatter, "the data is not a png, jpeg, gif, or webp image")
+            }
             Self::TooLarge { bytes } => write!(
-                f,
+                formatter,
                 "image is {bytes} bytes, over the {MAX_IMAGE_BYTES}-byte limit"
             ),
-            Self::Unreadable(e) => write!(f, "cannot read file: {e}"),
+            Self::Unreadable(error) => write!(formatter, "cannot read file: {error}"),
         }
     }
 }
 
 impl std::error::Error for ImageLoadError {
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::Unreadable(e) => Some(e),
+            Self::Unreadable(error) => Some(error),
             _ => None,
         }
     }
@@ -208,11 +207,10 @@ pub fn try_load_image_part(path: &Path) -> Result<LoadedImage, ImageLoadError> {
 
 /// [`try_load_image_part`], and the bytes it read as well: a frontend that
 /// draws the image (a thumbnail) reads the file once, through the same gates.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn try_read_image(path: &Path) -> Result<(Vec<u8>, LoadedImage), ImageLoadError> {
     let ext = path
         .extension()
-        .and_then(|e| e.to_str())
+        .and_then(|extension| extension.to_str())
         .map(str::to_lowercase);
     let ext = match ext {
         Some(ext) if IMAGE_EXTS.contains(&ext.as_str()) => ext,
@@ -271,7 +269,7 @@ pub fn load_image_part(path: &Path) -> Option<Part> {
 
 /// If `s` is a single dropped/pasted image-file path, load it as a
 /// [`Part::Image`] for the composer's attachment model. Returns
-/// `(display_name, part)`; `None` when `s` is not a lone existing image file
+/// `(display_name, part)`; `None` when `dropped` is not a lone existing image file
 /// (so the caller treats the paste as ordinary text).
 ///
 /// Treats the WHOLE trimmed input as one path, so it accepts every form a
@@ -281,33 +279,34 @@ pub fn load_image_part(path: &Path) -> Option<Part> {
 /// and a path resolves to a non-file and returns `None`, falling back to the
 /// in-text `@path`/bare-path detection.
 #[must_use]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub fn load_dropped_image(s: &str, cwd: &Path) -> Option<(String, Part)> {
-    let p = dropped_file(s, cwd)?;
-    let part = load_image_part(&p)?;
-    let name = p
-        .file_name()
-        .map_or_else(|| p.display().to_string(), |n| n.to_string_lossy().into());
+pub fn load_dropped_image(dropped: &str, cwd: &Path) -> Option<(String, Part)> {
+    let path = dropped_file(dropped, cwd)?;
+    let part = load_image_part(&path)?;
+    let name = path.file_name().map_or_else(
+        || path.display().to_string(),
+        |n| n.to_string_lossy().into(),
+    );
     Some((name, part))
 }
 
 /// The existing file a dropped/pasted string names, in every form a terminal
-/// delivers one (see [`load_dropped_image`]); `None` when `s` is not a lone
+/// delivers one (see [`load_dropped_image`]); `None` when `dropped` is not a lone
 /// existing file. Whether it is an image is the loader's to say.
 #[must_use]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub fn dropped_file(s: &str, cwd: &Path) -> Option<PathBuf> {
-    let t = s.trim();
+pub fn dropped_file(dropped: &str, cwd: &Path) -> Option<PathBuf> {
+    let candidate = dropped.trim();
     // Strip one layer of matching surrounding quotes (some terminals quote a
     // dragged path whose name has spaces instead of backslash-escaping it).
-    let t = match (t.chars().next(), t.chars().last()) {
-        (Some('\''), Some('\'')) | (Some('"'), Some('"')) if t.len() >= 2 => &t[1..t.len() - 1],
-        _ => t,
+    let candidate = match (candidate.chars().next(), candidate.chars().last()) {
+        (Some('\''), Some('\'')) | (Some('"'), Some('"')) if candidate.len() >= 2 => {
+            &candidate[1..candidate.len() - 1]
+        }
+        _ => candidate,
     };
     // `resolve_image_path` handles `\ ` un-escaping, `~`, and cwd-join, but not
     // a `file://` scheme — strip it here.
-    let t = t.strip_prefix("file://").unwrap_or(t);
-    resolve_image_path(t, cwd)
+    let candidate = candidate.strip_prefix("file://").unwrap_or(candidate);
+    resolve_image_path(candidate, cwd)
 }
 
 #[cfg(test)]

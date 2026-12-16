@@ -96,8 +96,11 @@ impl SpawnGuard {
 }
 
 impl std::fmt::Debug for SpawnGuard {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_tuple("SpawnGuard").field(&self.key).finish()
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_tuple("SpawnGuard")
+            .field(&self.key)
+            .finish()
     }
 }
 
@@ -177,8 +180,11 @@ impl SpawnSandbox {
 }
 
 impl std::fmt::Debug for SpawnSandbox {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_tuple("SpawnSandbox").field(&self.key).finish()
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_tuple("SpawnSandbox")
+            .field(&self.key)
+            .finish()
     }
 }
 
@@ -254,8 +260,11 @@ impl EgressProxy {
 }
 
 impl std::fmt::Debug for EgressProxy {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_tuple("EgressProxy").field(&self.how).finish()
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_tuple("EgressProxy")
+            .field(&self.how)
+            .finish()
     }
 }
 

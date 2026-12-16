@@ -94,7 +94,6 @@ pub fn derive_tool_result(input: TokenStream) -> TokenStream {
 /// `display_only(...)` for the result `data` fields only a frontend shows.
 #[proc_macro_attribute]
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn tool(attr: TokenStream, item: TokenStream) -> TokenStream {
     let method = parse_macro_input!(item as ImplItemFn);
     let args = parse_macro_input!(attr with Punctuated::<Meta, Token![,]>::parse_terminated);
@@ -111,12 +110,12 @@ pub fn tool(attr: TokenStream, item: TokenStream) -> TokenStream {
     let mut display_only: Vec<String> = Vec::new();
     for meta in &args {
         match meta {
-            Meta::Path(p) if p.is_ident("read_only") => read_only = true,
-            Meta::Path(p) if p.is_ident("external_content") => external_content = true,
-            Meta::Path(p) if p.is_ident("deferred") => deferred = true,
-            Meta::Path(p) if p.is_ident("canonical") => canonical = true,
+            Meta::Path(path) if path.is_ident("read_only") => read_only = true,
+            Meta::Path(path) if path.is_ident("external_content") => external_content = true,
+            Meta::Path(path) if path.is_ident("deferred") => deferred = true,
+            Meta::Path(path) if path.is_ident("canonical") => canonical = true,
             Meta::NameValue(nv) if nv.path.is_ident("verb") => match lit_str(&nv.value) {
-                Some(s) if is_one_word_verb(&s) => verb = Some(s),
+                Some(text) if is_one_word_verb(&text) => verb = Some(text),
                 _ => {
                     return compile_err(
                         &nv.value,
@@ -179,11 +178,11 @@ pub fn tool(attr: TokenStream, item: TokenStream) -> TokenStream {
                 display_only.extend(keys.iter().map(ToString::to_string));
             }
             Meta::NameValue(nv) if nv.path.is_ident("name") => match lit_str(&nv.value) {
-                Some(s) => name = Some(s),
+                Some(text) => name = Some(text),
                 None => return compile_err(&nv.value, "#[tool] `name` must be a string literal"),
             },
             Meta::NameValue(nv) if nv.path.is_ident("description") => match lit_str(&nv.value) {
-                Some(s) => description = Some(s),
+                Some(text) => description = Some(text),
                 None => {
                     return compile_err(&nv.value, "#[tool] `description` must be a string literal")
                 }
@@ -201,10 +200,10 @@ pub fn tool(attr: TokenStream, item: TokenStream) -> TokenStream {
     let method_ident = sig.ident.clone();
 
     // name + description are mandatory and must be non-empty.
-    let Some(name) = name.filter(|s| !s.trim().is_empty()) else {
+    let Some(name) = name.filter(|text| !text.trim().is_empty()) else {
         return compile_err(sig, "#[tool] requires a non-empty `name = \"...\"`");
     };
-    let Some(description) = description.filter(|s| !s.trim().is_empty()) else {
+    let Some(description) = description.filter(|text| !text.trim().is_empty()) else {
         return compile_err(sig, "#[tool] requires a non-empty `description = \"...\"`");
     };
     // How a person sees a call: a declared verb, or the canonical identity's.
@@ -348,11 +347,10 @@ pub fn tool(attr: TokenStream, item: TokenStream) -> TokenStream {
 /// `model::tool_display::is_one_word_verb`, which a proc-macro crate cannot
 /// depend on; `capabilities_core::check_tool_display` checks the same at
 /// test time.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn is_one_word_verb(verb: &str) -> bool {
     let mut chars = verb.chars();
     chars.next().is_some_and(|first| first.is_ascii_uppercase())
-        && chars.all(|c| c.is_ascii_lowercase())
+        && chars.all(|ch| ch.is_ascii_lowercase())
 }
 
 /// The compile-time bound check `#[tool]` puts at the top of its builder: the
@@ -397,12 +395,12 @@ fn ok_type(output: &ReturnType) -> Option<&Type> {
 }
 
 /// Extract a `String` from a string-literal expression, else `None`.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn lit_str(expr: &Expr) -> Option<String> {
     match expr {
         Expr::Lit(ExprLit {
-            lit: Lit::Str(s), ..
-        }) => Some(s.value()),
+            lit: Lit::Str(literal),
+            ..
+        }) => Some(literal.value()),
         _ => None,
     }
 }

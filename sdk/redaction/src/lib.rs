@@ -117,14 +117,13 @@ fn redact_json(value: &mut serde_json::Value) -> u32 {
 
 /// Scrub a single message part's text, leaving `Thinking` (signed) and `Image`
 /// (binary) untouched. Returns the hit count.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn redact_part(part: &mut Part) -> u32 {
     match part {
         Part::Text { content } | Part::ToolResult { content, .. } => {
-            let mut s = content.to_string();
-            let hits = redact(&mut s);
+            let mut text = content.to_string();
+            let hits = redact(&mut text);
             if hits > 0 {
-                *content = s.into();
+                *content = text.into();
             }
             hits
         }
@@ -167,11 +166,10 @@ impl PartKey {
         }
     }
 
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn same(&self, other: &Self) -> bool {
         match (self, other) {
-            (Self::Content(a), Self::Content(b)) => Arc::ptr_eq(a, b),
-            (Self::Call(a), Self::Call(b)) => a == b,
+            (Self::Content(mine), Self::Content(theirs)) => Arc::ptr_eq(mine, theirs),
+            (Self::Call(mine), Self::Call(theirs)) => mine == theirs,
             (Self::PassThrough, Self::PassThrough) => true,
             _ => false,
         }
@@ -210,7 +208,6 @@ pub fn scrub_messages(messages: &mut [Message]) -> u32 {
 }
 
 /// Scrub outgoing messages while reusing a caller-owned session cache.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn scrub_messages_cached(messages: &mut [Message], cache: &mut RedactionCache) -> u32 {
     let mut hits = 0u32;
     let learned = learned::generation();
@@ -232,7 +229,7 @@ pub fn scrub_messages_cached(messages: &mut [Message], cache: &mut RedactionCach
                     .originals
                     .iter()
                     .zip(&originals)
-                    .all(|(a, b)| a.same(b))
+                    .all(|(current, original)| current.same(original))
         });
         if cache_hit {
             message.parts.clone_from(&cache.messages[i].redacted);

@@ -436,7 +436,6 @@ fn export_off_notice(error: &str) -> String {
 /// Live-swap the file logger layer to match `settings`. Called by the
 /// `/logger` slash command after it writes the config. No-op if [`init`]
 /// hasn't run.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn apply_logger(settings: &LoggerSettings) {
     if let Some(retention) = LOG_RETENTION_DAYS.get() {
         retention.store(settings.retention_days(), Ordering::Relaxed);
@@ -444,8 +443,8 @@ pub fn apply_logger(settings: &LoggerSettings) {
     let Some(handle) = FILE_FILTER_RELOAD.get() else {
         return;
     };
-    if let Err(e) = handle.reload(logger_filter(settings)) {
-        tracing::error!(error = %e, "failed to reload logger filter");
+    if let Err(error) = handle.reload(logger_filter(settings)) {
+        tracing::error!(error = %error, "failed to reload logger filter");
     }
 }
 
@@ -453,15 +452,14 @@ pub fn apply_logger(settings: &LoggerSettings) {
 /// when enabled (so an endpoint change takes effect), and shuts the previous
 /// provider down so its queued spans are flushed. No-op if [`init`] hasn't
 /// run.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn apply_telemetry(settings: &TelemetrySettings) {
     let Some(handle) = OTEL_RELOAD.get() else {
         return;
     };
     match build_otel_layer(settings) {
         Ok((layer, provider)) => {
-            if let Err(e) = handle.reload(layer) {
-                tracing::error!(error = %e, "failed to reload telemetry layer");
+            if let Err(error) = handle.reload(layer) {
+                tracing::error!(error = %error, "failed to reload telemetry layer");
                 return;
             }
             // Swap the provider and flush the old one *after* the layer is
@@ -477,8 +475,8 @@ pub fn apply_telemetry(settings: &TelemetrySettings) {
                 std::thread::spawn(move || shutdown_provider(old, SHUTDOWN_TIMEOUT));
             }
         }
-        Err(e) => {
-            tracing::error!(error = %e, "failed to build telemetry layer");
+        Err(error) => {
+            tracing::error!(error = %error, "failed to build telemetry layer");
         }
     }
 }

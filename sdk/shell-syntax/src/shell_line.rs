@@ -360,15 +360,13 @@ const SCRATCH_FOLDERS: [&str; 4] = ["/tmp", "/var/tmp", "/private/tmp", "/privat
 
 /// A descriptor number, `-` (close it) or a number and `-` (`2>&1-` moves
 /// descriptor 1 to 2): what `>&` and `<&` take besides a file.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn is_descriptor(word: &str) -> bool {
     let number = word.strip_suffix('-').unwrap_or(word);
-    word == "-" || (!number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()))
+    word == "-" || (!number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit()))
 }
 
 /// A device, which is no file to write: the null device, the standard
 /// streams, the terminal, the sources of bytes and `/dev/fd/N`.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn is_device(target: &str) -> bool {
     matches!(
         target,
@@ -382,7 +380,7 @@ fn is_device(target: &str) -> bool {
             | "/dev/urandom"
     ) || target
         .strip_prefix("/dev/fd/")
-        .is_some_and(|fd| !fd.is_empty() && fd.bytes().all(|b| b.is_ascii_digit()))
+        .is_some_and(|fd| !fd.is_empty() && fd.bytes().all(|byte| byte.is_ascii_digit()))
 }
 
 /// The ways a path is spelled: as given, and as the file system names it
@@ -462,12 +460,13 @@ const WRAPPERS: [&str; 8] = [
 ];
 
 /// `NAME=value`, which a shell runs the command with and is not the program.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn is_assignment(word: &str) -> bool {
     word.split_once('=').is_some_and(|(name, _)| {
         !name.is_empty()
-            && !name.starts_with(|c: char| c.is_ascii_digit())
-            && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+            && !name.starts_with(|ch: char| ch.is_ascii_digit())
+            && name
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
     })
 }
 
@@ -576,7 +575,6 @@ fn simple_commands(tokens: &[Token], raws: &[String], fds: &[(usize, String)]) -
 /// after a stdout that went to one. `/dev/stdout` and `/dev/stderr` are the
 /// descriptors by another name (`2>/dev/stdout` is `2>&1`). A `|&` after the
 /// command is read by the caller: it sends stderr after these redirects.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn stderr_goes_away(redirects: &[Redirect]) -> bool {
     let (mut out, mut err) = (false, false);
     for (fd, op, target) in redirects {
@@ -588,7 +586,7 @@ fn stderr_goes_away(redirects: &[Redirect]) -> bool {
                 _ => {}
             }
         }
-        let to_file = target.is_some_and(|t| !is_descriptor(t));
+        let to_file = target.is_some_and(|word| !is_descriptor(word));
         match (fd.as_deref(), op, target) {
             (None | Some("1"), ">" | ">>" | ">|", _) => out = to_file,
             (Some("2"), ">" | ">>" | ">|", _) => err = to_file,
@@ -685,7 +683,6 @@ type Tokenized = (Vec<Token>, bool, Vec<String>, Vec<(usize, String)>);
 /// [`tokenize`], and the spelling of each word token as the line has it, quotes
 /// and escapes kept: one entry for each [`Token::Word`], in order.
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn tokenize_raw(command: &str) -> Tokenized {
     let chars: Vec<char> = command.chars().collect();
     let mut tokens: Vec<Token> = Vec::new();
@@ -733,9 +730,9 @@ fn tokenize_raw(command: &str) -> Tokenized {
     }
 
     while i < chars.len() {
-        let c = chars[i];
+        let ch = chars[i];
         let (was_in_word, here) = (in_word, i);
-        match c {
+        match ch {
             '\\' => match chars.get(i + 1) {
                 // A backslash before a newline joins the lines.
                 Some('\n') => i += 2,
@@ -835,7 +832,7 @@ fn tokenize_raw(command: &str) -> Tokenized {
                     i = skip_heredoc_body(&chars, i, &heredoc);
                 }
             }
-            c if c.is_whitespace() => {
+            ch if ch.is_whitespace() => {
                 flush!();
                 i += 1;
             }
@@ -849,7 +846,7 @@ fn tokenize_raw(command: &str) -> Tokenized {
             }
             ';' | '(' | ')' => {
                 flush!();
-                tokens.push(Token::Op(match c {
+                tokens.push(Token::Op(match ch {
                     ';' => ";",
                     '(' => "(",
                     _ => ")",
@@ -879,14 +876,14 @@ fn tokenize_raw(command: &str) -> Tokenized {
             }
             // Inside `[[ … ]]` a `<` or `>` compares.
             '<' | '>' if in_test => {
-                word.push(c);
+                word.push(ch);
                 in_word = true;
                 i += 1;
             }
             '<' | '>' => {
                 // A descriptor in front (`2>`) belongs to the redirect.
                 let mut fd = None;
-                if in_word && bare && word.bytes().all(|b| b.is_ascii_digit()) {
+                if in_word && bare && word.bytes().all(|byte| byte.is_ascii_digit()) {
                     fd = Some(std::mem::take(&mut word));
                     in_word = false;
                 }
@@ -905,8 +902,8 @@ fn tokenize_raw(command: &str) -> Tokenized {
                 tokens.push(Token::Op(op));
                 i += len;
             }
-            c => {
-                word.push(c);
+            ch => {
+                word.push(ch);
                 in_word = true;
                 i += 1;
             }
@@ -947,13 +944,12 @@ fn redirect_at(chars: &[char], at: usize) -> (&'static str, usize) {
 
 /// Where a heredoc's body ends, given that it starts at `from`: just after the
 /// line that is its delimiter, or the end of the text when none is.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn skip_heredoc_body(chars: &[char], from: usize, heredoc: &Heredoc) -> usize {
     let mut at = from;
     while at < chars.len() {
         let end = chars[at..]
             .iter()
-            .position(|c| *c == '\n')
+            .position(|ch| *ch == '\n')
             .map_or(chars.len(), |len| at + len);
         let line: String = chars[at..end].iter().collect();
         let line = if heredoc.strip_tabs {

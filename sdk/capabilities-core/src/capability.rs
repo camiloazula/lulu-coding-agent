@@ -225,29 +225,28 @@ pub trait Capability: Send + Sync + 'static {
 /// remain because they point the failure at the owning capability before a full
 /// bundle is assembled. Returns the first problem found, or `Ok(())` when all
 /// tool + parameter descriptions are present.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn check_tool_metadata(tools: &[Tool<CapabilityContext>]) -> Result<(), String> {
-    for t in tools {
-        if t.def.description.trim().is_empty() {
-            return Err(format!("tool '{}' has an empty description", t.def.name));
+    for tool in tools {
+        if tool.def.description.trim().is_empty() {
+            return Err(format!("tool '{}' has an empty description", tool.def.name));
         }
-        let Some(props) = t
+        let Some(props) = tool
             .def
             .parameters
             .get("properties")
-            .and_then(|v| v.as_object())
+            .and_then(|parameters| parameters.as_object())
         else {
             continue;
         };
         for (field, schema) in props {
             let has_desc = schema
                 .get("description")
-                .and_then(|d| d.as_str())
-                .is_some_and(|s| !s.trim().is_empty());
+                .and_then(|description| description.as_str())
+                .is_some_and(|text| !text.trim().is_empty());
             if !has_desc {
                 return Err(format!(
                     "tool '{}' parameter '{}' has no description",
-                    t.def.name, field
+                    tool.def.name, field
                 ));
             }
         }
@@ -262,11 +261,10 @@ pub fn check_tool_metadata(tools: &[Tool<CapabilityContext>]) -> Result<(), Stri
 /// it over its tools, and the `lulu` binary over every tool it registers;
 /// agent assembly does not, so a tool built by hand without a display still
 /// loads (its name made readable stands in). Returns the first problem.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn check_tool_display(tools: &[Tool<CapabilityContext>]) -> Result<(), String> {
-    for t in tools {
-        let name = &t.def.name;
-        let Some(display) = &t.def.display else {
+    for tool in tools {
+        let name = &tool.def.name;
+        let Some(display) = &tool.def.display else {
             return Err(format!("tool '{name}' declares no display verb"));
         };
         if !model::tool_display::is_one_word_verb(&display.verb) {
@@ -275,7 +273,7 @@ pub fn check_tool_display(tools: &[Tool<CapabilityContext>]) -> Result<(), Strin
                 display.verb
             ));
         }
-        let properties = t
+        let properties = tool
             .def
             .parameters
             .get("properties")
