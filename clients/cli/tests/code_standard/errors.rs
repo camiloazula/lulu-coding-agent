@@ -110,23 +110,44 @@ fn derives_error(attributes: &[Attribute]) -> bool {
         })
 }
 
-/// One field of text, shown by `#[error(..)]` as itself and nothing more.
+/// One field of text, shown by `#[error(..)]` as itself and nothing more:
+/// `{0}` or `{name}`, or `"{}"` with the field (`.0`, `.name`).
 fn only_words(attributes: &[Attribute], fields: &Fields) -> bool {
     let mut each = fields.iter();
     let (Some(field), None) = (each.next(), each.next()) else {
         return false;
     };
-    let alone = field
-        .ident
-        .as_ref()
-        .map_or_else(|| "{0}".to_string(), |name| format!("{{{name}}}"));
+    let member = field.ident.clone().map_or_else(
+        || syn::Member::Unnamed(syn::Index::from(0)),
+        syn::Member::Named,
+    );
     is_text(&field.ty)
         && attributes.iter().any(|attribute| {
             attribute.path().is_ident("error")
                 && attribute
-                    .parse_args::<syn::LitStr>()
-                    .is_ok_and(|message| message.value() == alone)
+                    .parse_args_with(|input: syn::parse::ParseStream<'_>| {
+                        shows_alone(input, &member)
+                    })
+                    .unwrap_or(false)
         })
+}
+
+/// Whether an `#[error(..)]`'s arguments show `member` and nothing else:
+/// `"{0}"`, `"{name}"`, or `"{}", .0` and `"{}", .name`.
+fn shows_alone(input: syn::parse::ParseStream<'_>, member: &syn::Member) -> syn::Result<bool> {
+    let message: syn::LitStr = input.parse()?;
+    if input.is_empty() {
+        let alone = match member {
+            syn::Member::Named(name) => format!("{{{name}}}"),
+            syn::Member::Unnamed(index) => format!("{{{}}}", index.index),
+        };
+        return Ok(message.value() == alone);
+    }
+    input.parse::<Token![,]>()?;
+    input.parse::<Token![.]>()?;
+    let shown: syn::Member = input.parse()?;
+    let _: Option<Token![,]> = input.parse()?;
+    Ok(message.value() == "{}" && shown == *member && input.is_empty())
 }
 
 /// The methods that read words: called on an error's words with a literal,
@@ -230,9 +251,13 @@ fn is_str_literal(expression: &Expr) -> bool {
     }
 }
 
+/// The methods that only change how words are held, not whose they are:
+/// `error.to_string().contains(..)` reads the error's words.
+const WORD_VIEWS: &[&str] = &["to_string", "as_str", "to_lowercase"];
+
 /// Whether `expression`'s last name is one of [`READER_WORDS`]: a binding or
-/// path (`error`), a field (`envelope.summary`), through `&`, `*` and
-/// parentheses.
+/// path (`error`), a field (`envelope.summary`), through `&`, `*`,
+/// parentheses and a [`WORD_VIEWS`] call.
 fn holds_reader_words(expression: &Expr) -> bool {
     let name = match expression {
         Expr::Path(path) => path.path.segments.last().map(|last| last.ident.to_string()),
@@ -246,6 +271,11 @@ fn holds_reader_words(expression: &Expr) -> bool {
         }
         Expr::Paren(inner) => return holds_reader_words(&inner.expr),
         Expr::Group(inner) => return holds_reader_words(&inner.expr),
+        Expr::MethodCall(call)
+            if call.args.is_empty() && WORD_VIEWS.contains(&call.method.to_string().as_str()) =>
+        {
+            return holds_reader_words(&call.receiver)
+        }
         _ => None,
     };
     name.is_some_and(|name| READER_WORDS.contains(&name.as_str()))

@@ -36,7 +36,7 @@ pub enum Input {
 }
 
 /// Why a request carries no one input: its words are the `400`'s body.
-#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, thiserror::Error)]
 pub enum InputError {
     #[error("send either `message` or `decisions`, not both")]
     Both,

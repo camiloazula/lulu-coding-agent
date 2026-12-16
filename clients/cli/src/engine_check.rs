@@ -64,14 +64,14 @@ pub(crate) async fn run(
         .map_or("unknown", |protocol| protocol.as_str());
     let report = agent::providers::check_model_engine(&reference, &cfg)
         .await
-        .map_err(|error| anyhow!(error))?;
+        .map_err(|error| anyhow!("{error}"))?;
     let mut out = report_lines(&reference, protocol, &endpoint, &report);
     // Seven requests that spend tokens: only when asked.
     let sweep = if efforts {
         Some(
             agent::providers::sweep_model_efforts(&reference, &cfg, &report)
                 .await
-                .map_err(|error| anyhow!(error))?,
+                .map_err(|error| anyhow!("{error}"))?,
         )
     } else {
         None

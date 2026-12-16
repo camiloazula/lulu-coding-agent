@@ -216,8 +216,9 @@ pub trait Capability: Send + Sync + 'static {
 // fails after it loads (an MCP server) says so in its own status rows.
 
 /// What [`check_tool_metadata`] and [`check_tool_display`] find wrong with a
-/// tool's metadata: the first problem, by the tool's name.
-#[derive(Debug, thiserror::Error)]
+/// tool's metadata: the first problem, by the tool's name. Its `Debug` is its
+/// words, so a failed `expect` in a capability's test reads the problem.
+#[derive(thiserror::Error)]
 pub enum ToolMetadataError {
     #[error("tool '{name}' has an empty description")]
     EmptyDescription { name: String },
@@ -234,6 +235,12 @@ pub enum ToolMetadataError {
     },
     #[error("tool '{name}' shows the argument '{key}', which its schema lacks")]
     UnknownArgument { name: String, key: String },
+}
+
+impl std::fmt::Debug for ToolMetadataError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Display::fmt(self, formatter)
+    }
 }
 
 /// Validate that every tool carries a non-empty description and that every

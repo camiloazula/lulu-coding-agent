@@ -267,10 +267,8 @@ fn finds_an_error_written_as_text_in_every_position() {
                   pub(crate) fn b() -> Result<(), String> { Ok(()) }\n\
                   fn private() -> Result<(), String> { Ok(()) }\n\
                   fn word() -> Result<(), &'static str> { Ok(()) }\n\
-                  fn boxed(x: Result<u8, Box<str>>, y: Result<u8, Cow<'_, str>>) {}\n\
                   pub(super) fn g(run: impl FnOnce(u8) -> Result<(), String>) {}\n\
                   pub fn h<F>(run: F) where F: Fn() -> Option<Result<u8, String>> {}\n\
-                  fn body() { let x: Result<u8, String> = Ok(1); let y: Result<u8, String> = x; }\n\
                   fn closure() { let f = || -> Result<(), String> { Ok(()) }; }\n\
                   fn turbofish() { let v = it.collect::<Result<Vec<u8>, String>>(); }\n\
                   fn variant() { let v = run().map(|x| Ok::<_, String>(x)); }\n\
@@ -286,7 +284,19 @@ fn finds_an_error_written_as_text_in_every_position() {
                   #[cfg(test)] mod tests { pub fn f() -> Result<(), String> { Ok(()) } }\n";
     assert_eq!(
         found("string-error", &[("p/src/a.rs", source)]),
-        one("p/src/a.rs", 21)
+        one("p/src/a.rs", 19)
+    );
+    // A signature counts once however many of its parameters hold one, and
+    // a body once however many of its types do.
+    let boxed = "fn boxed(x: Result<u8, Box<str>>, y: Result<u8, Cow<'_, str>>) {}";
+    let body = "fn body() { let x: Result<u8, String> = Ok(1); let y: Result<u8, String> = x; }";
+    assert_eq!(
+        found("string-error", &[("p/src/a.rs", boxed)]),
+        one("p/src/a.rs", 1)
+    );
+    assert_eq!(
+        found("string-error", &[("p/src/a.rs", body)]),
+        one("p/src/a.rs", 1)
     );
     let typed = "pub fn c() -> Result<(), Error> { Ok(()) }\n\
                  pub fn d() -> Result<String, u8> { Ok(String::new()) }\n\
@@ -307,6 +317,10 @@ fn finds_an_error_variant_that_only_carries_words() {
                       #[error(\"{0}\")] Words(String),\n\
                       #[error(\"{0}\")] Fixed(&'static str),\n\
                       #[error(\"{reason}\")] Named { reason: String },\n\
+                      #[error(\"{}\", .0)] Shown(String),\n\
+                      #[error(\"{}\", .reason)] ShownNamed { reason: String },\n\
+                      #[error(\"{}\", .0.trim())] Trimmed(String),\n\
+                      #[error(\"{}\", .why)] Other { reason: String },\n\
                       #[error(\"model: {0}\")] Model(String),\n\
                       #[error(\"{0}\")] Typed(std::io::Error),\n\
                       #[error(\"{0}: {1}\")] Two(String, String),\n\
@@ -319,7 +333,7 @@ fn finds_an_error_variant_that_only_carries_words() {
                   #[cfg(test)] #[derive(Debug, Error)] enum T { #[error(\"{0}\")] W(String) }\n";
     assert_eq!(
         found("opaque-error", &[("p/src/a.rs", source)]),
-        one("p/src/a.rs", 4)
+        one("p/src/a.rs", 6)
     );
     assert!(found("opaque-error", &[("p/src/tests.rs", source)]).is_empty());
 }
@@ -333,6 +347,9 @@ fn finds_code_that_branches_on_words_written_for_a_reader() {
                   let d = words.find(\"no close name. \");\n\
                   let e = envelope.reason == \"denied\" || \"gone\" != message;\n\
                   let g = list.iter().any(|summary| summary.starts_with(\"DIR \"));\n\
+                  let h = error.to_string().starts_with(\"Sandbox\");\n\
+                  let i = envelope.message.as_str().to_lowercase() == \"denied\";\n\
+                  let seen = stderr.to_lowercase().contains(\"denied\") || error.len() == 0;\n\
                   let fine = stderr.contains(\"denied\") || text.contains(\"x\") || line == \"y\";\n\
                   let typed = error.contains(needle) || error == other;\n\
                   let quiet = format!(\"{}\", error.contains(\"hidden in a macro\"));\n\
@@ -341,7 +358,7 @@ fn finds_code_that_branches_on_words_written_for_a_reader() {
                   #[cfg(test)] mod tests { fn t(error: &str) -> bool { error.contains(\"x\") } }\n";
     assert_eq!(
         found("prose-match", &[("p/src/a.rs", source)]),
-        one("p/src/a.rs", 7)
+        one("p/src/a.rs", 9)
     );
     assert!(found("prose-match", &[("p/src/tests.rs", source)]).is_empty());
 }
