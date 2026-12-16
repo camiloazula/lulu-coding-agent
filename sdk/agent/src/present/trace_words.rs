@@ -169,7 +169,6 @@ pub const INITIAL_PROMPT: &str = "Initial system prompt";
 /// prompt updated`, `Tools updated`, `Context updated` (the blocks added to
 /// the system prompt), or a combination, `System prompt and tools updated`.
 #[must_use]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn prompt_updated(system: bool, tools: bool, context: bool) -> String {
     let parts: Vec<&str> = [
         (system, "system prompt"),
@@ -187,7 +186,7 @@ pub fn prompt_updated(system: bool, tools: bool, context: bool) -> String {
     let mut chars = joined.chars();
     let head: String = chars
         .next()
-        .map(|c| c.to_uppercase().collect())
+        .map(|first_char| first_char.to_uppercase().collect())
         .unwrap_or_default();
     format!("{head}{} updated", chars.as_str())
 }

@@ -65,7 +65,6 @@ fn waiting(label: &str, noun: &str) -> String {
 /// (the next model request carries it, mid-turn included) and it is saved as
 /// the configured default.
 #[must_use]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn effort(arg: &str, state: &EffortState<'_>) -> SettingAsk<&'static str> {
     let words: Vec<&str> = arg.split_whitespace().collect();
     if words.is_empty() {
@@ -91,8 +90,11 @@ pub fn effort(arg: &str, state: &EffortState<'_>) -> SettingAsk<&'static str> {
     };
     // Validate against THIS provider's levels, so `max` is rejected on
     // OpenAI rather than silently clamped.
-    let level =
-        requested.and_then(|requested| levels.iter().find(|l| l.eq_ignore_ascii_case(requested)));
+    let level = requested.and_then(|requested| {
+        levels
+            .iter()
+            .find(|known| known.eq_ignore_ascii_case(requested))
+    });
     match level {
         Some(&level) => SettingAsk::Set { value: level },
         None => SettingAsk::Error(present::unknown_setting(

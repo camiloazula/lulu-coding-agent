@@ -87,14 +87,13 @@ enum Name {
 }
 
 impl Tag {
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn matches(&self, text: &str) -> Name {
         let (text, name) = (text.as_bytes(), self.name.as_bytes());
-        let same = |a: &[u8], b: &[u8]| {
+        let same = |first: &[u8], second: &[u8]| {
             if self.case_insensitive {
-                a.eq_ignore_ascii_case(b)
+                first.eq_ignore_ascii_case(second)
             } else {
-                a == b
+                first == second
             }
         };
         if text.len() < name.len() {
@@ -142,7 +141,6 @@ pub(super) enum Angle {
 /// Read the tag at the front of `rest`, which starts with `<`. A tag runs to
 /// the first `>` (`<turn_incomplete reason="x">` has attributes), as the
 /// sanitizer reads one.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn angle(rest: &str, last: bool) -> Angle {
     let bytes = rest.as_bytes();
     // lulu's own markers may be written with spaces after the `<` and after
@@ -150,7 +148,9 @@ pub(super) fn angle(rest: &str, last: bool) -> Angle {
     // tags only after the `/`.
     let spaces = |from: usize| {
         bytes.get(from..).map_or(0, |tail| {
-            tail.iter().take_while(|b| b.is_ascii_whitespace()).count()
+            tail.iter()
+                .take_while(|byte| byte.is_ascii_whitespace())
+                .count()
         })
     };
     let lead = spaces(1);
@@ -266,7 +266,6 @@ const MAX_BLANK_SCAN: usize = 256;
 /// holds no backtick), so any other line is told apart at once, and a line
 /// longer than [`MAX_FENCE_LINE_LEN`] is no fence. Each answer depends on the
 /// text alone, never on how much of it has arrived.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn fence_line(rest: &str, last: bool) -> FenceLine {
     let newline = rest
         .bytes()
@@ -279,20 +278,20 @@ pub(super) fn fence_line(rest: &str, last: bool) -> FenceLine {
     let waits = newline.is_none() && !last;
     let line = &rest[..newline.unwrap_or(rest.len())];
     let indent = line
-        .find(|c: char| !c.is_whitespace())
+        .find(|ch: char| !ch.is_whitespace())
         .unwrap_or(line.len());
     if indent > MAX_BLANK_SCAN {
         return FenceLine::No;
     }
     let body = &line[indent..];
-    let Some(marker) = body.chars().next().filter(|c| matches!(c, '`' | '~')) else {
+    let Some(marker) = body.chars().next().filter(|ch| matches!(ch, '`' | '~')) else {
         return if body.is_empty() && waits {
             FenceLine::Wait
         } else {
             FenceLine::No
         };
     };
-    let run = body.chars().take_while(|c| *c == marker).count();
+    let run = body.chars().take_while(|ch| *ch == marker).count();
     if run < 3 {
         return if run == body.len() && waits {
             FenceLine::Wait
@@ -316,13 +315,12 @@ pub(super) fn fence_line(rest: &str, last: bool) -> FenceLine {
 /// Whether the line after a newline is blank, so a paragraph ends there:
 /// `None` when the text ends before the line does. A line that is whitespace
 /// past [`MAX_BLANK_SCAN`] is not taken for blank.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn blank_line_follows(after_newline: &str, last: bool) -> Option<bool> {
-    for (at, c) in after_newline.char_indices() {
-        if c == '\n' {
+    for (at, ch) in after_newline.char_indices() {
+        if ch == '\n' {
             return Some(true);
         }
-        if !c.is_whitespace() || at >= MAX_BLANK_SCAN {
+        if !ch.is_whitespace() || at >= MAX_BLANK_SCAN {
             return Some(false);
         }
     }

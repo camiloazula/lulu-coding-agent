@@ -158,7 +158,6 @@ impl ModelList {
 /// goes, one the config gained starts its fetch, and they stay in name order.
 /// `words` is the frontend's, for the lists it starts; one already there keeps
 /// the words it began with.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn sync_lists(lists: &mut Vec<ModelList>, cfg: &Config, words: ActionWords) {
     let names = cfg.provider_names();
     lists.retain(|list| names.contains(&list.provider));
@@ -167,7 +166,7 @@ pub fn sync_lists(lists: &mut Vec<ModelList>, cfg: &Config, words: ActionWords) 
             lists.push(ModelList::start(name, cfg, words));
         }
     }
-    lists.sort_by(|a, b| a.provider.cmp(&b.provider));
+    lists.sort_by(|first, second| first.provider.cmp(&second.provider));
 }
 
 /// A provider's detail line: what its form edits, as it stands.

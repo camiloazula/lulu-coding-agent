@@ -63,23 +63,22 @@ impl SamplingField {
     }
 
     /// The field's stored value as text; `None` when it is unset.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn stored(self, settings: &ModelSettings) -> Option<String> {
         fn text<T: ToString>(value: Option<T>) -> Option<String> {
             value.map(|value| value.to_string())
         }
-        let s = settings;
+        let sampling = settings;
         match self {
-            Self::ContextWindow => text(s.context_window),
-            Self::ReasoningBudget => text(s.reasoning_budget),
-            Self::Temperature => text(s.temperature),
-            Self::MaxTokens => text(s.max_tokens),
-            Self::TopP => text(s.top_p),
-            Self::TopK => text(s.top_k),
-            Self::Seed => text(s.seed),
-            Self::PresencePenalty => text(s.presence_penalty),
-            Self::FrequencyPenalty => text(s.frequency_penalty),
-            Self::StopSequences => s
+            Self::ContextWindow => text(sampling.context_window),
+            Self::ReasoningBudget => text(sampling.reasoning_budget),
+            Self::Temperature => text(sampling.temperature),
+            Self::MaxTokens => text(sampling.max_tokens),
+            Self::TopP => text(sampling.top_p),
+            Self::TopK => text(sampling.top_k),
+            Self::Seed => text(sampling.seed),
+            Self::PresencePenalty => text(sampling.presence_penalty),
+            Self::FrequencyPenalty => text(sampling.frequency_penalty),
+            Self::StopSequences => sampling
                 .stop_sequences
                 .as_ref()
                 .filter(|stops| !stops.is_empty())
@@ -89,21 +88,20 @@ impl SamplingField {
 
     /// Set the field from `text`. Whether the settings changed: empty clears
     /// the field, an unparseable value leaves it as it was.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn commit(self, settings: &mut ModelSettings, text: &str) -> bool {
         let text = text.trim();
-        let s = settings;
+        let sampling = settings;
         match self {
-            Self::ContextWindow => set_parsed(&mut s.context_window, text),
-            Self::ReasoningBudget => set_parsed(&mut s.reasoning_budget, text),
-            Self::Temperature => set_f64(&mut s.temperature, text),
-            Self::TopP => set_f64(&mut s.top_p, text),
-            Self::PresencePenalty => set_f64(&mut s.presence_penalty, text),
-            Self::FrequencyPenalty => set_f64(&mut s.frequency_penalty, text),
-            Self::MaxTokens => set_parsed(&mut s.max_tokens, text),
-            Self::TopK => set_parsed(&mut s.top_k, text),
-            Self::Seed => set_parsed(&mut s.seed, text),
-            Self::StopSequences => set_stops(&mut s.stop_sequences, text),
+            Self::ContextWindow => set_parsed(&mut sampling.context_window, text),
+            Self::ReasoningBudget => set_parsed(&mut sampling.reasoning_budget, text),
+            Self::Temperature => set_f64(&mut sampling.temperature, text),
+            Self::TopP => set_f64(&mut sampling.top_p, text),
+            Self::PresencePenalty => set_f64(&mut sampling.presence_penalty, text),
+            Self::FrequencyPenalty => set_f64(&mut sampling.frequency_penalty, text),
+            Self::MaxTokens => set_parsed(&mut sampling.max_tokens, text),
+            Self::TopK => set_parsed(&mut sampling.top_k, text),
+            Self::Seed => set_parsed(&mut sampling.seed, text),
+            Self::StopSequences => set_stops(&mut sampling.stop_sequences, text),
         }
     }
 
@@ -226,7 +224,6 @@ pub fn project_settings(folder: &std::path::Path, model: &ModelRef) -> ModelSett
 /// this field to something other than what is now saved, it still wins in the
 /// session's config, and on the next start ([`SavedSampling::Overridden`]).
 #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn save(
     model: &ModelRef,
     label: &str,
@@ -248,10 +245,10 @@ pub fn save(
     }
     // Each document changes the field on its own settings; the accessor drops
     // an empty entry, keeping the file clean.
-    apply_config_change(cfg, global_cfg, writer, |c| {
-        let mut settings = c.model_settings(model);
+    apply_config_change(cfg, global_cfg, writer, |edited_cfg| {
+        let mut settings = edited_cfg.model_settings(model);
         field.commit(&mut settings, text);
-        c.set_model_settings(model, settings);
+        edited_cfg.set_model_settings(model, settings);
     });
     // What the project sets stays in force in the config the session runs on.
     let Some(project) = field.stored(project) else {

@@ -229,10 +229,9 @@ pub fn drop_tail(text: &mut String, bytes: usize) {
 /// the blank lines between its blocks) and a count that includes it would
 /// land short.
 #[must_use]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn solid_bytes(text: &str) -> usize {
     text.chars()
-        .filter(|c| !c.is_whitespace())
+        .filter(|ch| !ch.is_whitespace())
         .map(char::len_utf8)
         .sum()
 }
@@ -244,16 +243,15 @@ pub fn solid_bytes(text: &str) -> usize {
 /// [`solid_bytes`] back from the end, so the whitespace between the two parts
 /// stays with the earlier one. A count the text cannot meet takes all of it,
 /// and none takes none.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn take_draft(text: &mut String, solid: usize) -> String {
     if solid == 0 {
         return String::new();
     }
     let mut counted = 0;
     let mut start = 0;
-    for (at, c) in text.char_indices().rev() {
-        if !c.is_whitespace() {
-            counted += c.len_utf8();
+    for (at, ch) in text.char_indices().rev() {
+        if !ch.is_whitespace() {
+            counted += ch.len_utf8();
             if counted >= solid {
                 start = at;
                 break;

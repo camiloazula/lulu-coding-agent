@@ -167,7 +167,6 @@ impl ConfigWriter {
     /// a client passes it to [`Self::new`]. Tests that assert on written
     /// output replace this one via `ConfigWriter::new(path)`.
     #[cfg(any(test, feature = "test-support"))]
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn test_sink() -> Self {
         use std::sync::atomic::{AtomicU64, Ordering};
         static CTR: AtomicU64 = AtomicU64::new(0);
@@ -175,7 +174,7 @@ impl ConfigWriter {
         let pid = std::process::id();
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_nanos());
+            .map_or(0, |elapsed| elapsed.as_nanos());
         Self::new(std::env::temp_dir().join(format!("lulu-test-sink-{pid}-{nanos}-{n}.yaml")))
     }
 
@@ -511,7 +510,6 @@ fn serve_saves(path: &Path, rx: &mpsc::Receiver<Cmd>) {
     }
 }
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn write_config(
     path: &Path,
     cfg: &Config,
@@ -528,7 +526,7 @@ fn write_config(
             |earlier| earlier.then(settlement),
         ));
     }
-    result.map(|_| ()).map_err(|e| e.to_string())
+    result.map(|_| ()).map_err(|error| error.to_string())
 }
 
 /// Clone the active runtime/global configs, apply `mutate`, enqueue the global
