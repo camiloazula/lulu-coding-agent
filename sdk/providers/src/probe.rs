@@ -194,9 +194,7 @@ pub(crate) fn classified(error: &ModelError, key_sent: bool, secrets: &[String])
             status: *status,
             key_sent,
         },
-        ModelError::Request { message } if message.contains("decoding response body") => {
-            ProbeError::NotAModelList
-        }
+        ModelError::Decode { .. } => ProbeError::NotAModelList,
         ModelError::Request { message } if message == crate::http::REDIRECT_REFUSED => {
             ProbeError::Redirected
         }
