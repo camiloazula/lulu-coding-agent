@@ -42,8 +42,8 @@ pub struct Bridge {
 }
 
 impl std::fmt::Debug for Bridge {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("Bridge")
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("Bridge")
     }
 }
 
@@ -298,11 +298,11 @@ pub enum Failed {
 }
 
 impl std::fmt::Display for Failed {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Panicked(message) => write!(f, "it panicked: {message}"),
-            Self::Stopped => f.write_str("the agent's runtime stopped"),
-            Self::TimedOut => f.write_str("it did not finish in time"),
+            Self::Panicked(message) => write!(formatter, "it panicked: {message}"),
+            Self::Stopped => formatter.write_str("the agent's runtime stopped"),
+            Self::TimedOut => formatter.write_str("it did not finish in time"),
         }
     }
 }
