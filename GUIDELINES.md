@@ -190,11 +190,12 @@ and submit a change is in [CONTRIBUTING.md](CONTRIBUTING.md).
   (`clippy::min_ident_chars`, `allowed-idents-below-min-chars` in
   `clippy.toml`), and at most 4 one-letter bindings in a scope
   (`clippy::many_single_char_names`).
-- **A name is written in full words**: no short form of the list `SHORT_FORMS`
-  in `clients/cli/tests/code_standard/names.rs` (`ws`, `cap`, `fx`, `sid`,
-  `req`, `msg`, `cmd`, `opts` and more) as a binding, parameter, field or
-  use, raw (`r#ws`) too, tests included; a field or method after `.` and a name after `::` are
-  another's and not read *(ratchet: `short-name`)*. The code keeps its own
+- **A name is written in full words**: no short form of the list
+  `disallowed-names` in `clippy.toml` (`ws`, `cap`, `fx`, `sid`, `req`,
+  `msg`, `cmd`, `opts` and more) as a binding, parameter, field or use, raw
+  (`r#ws`) too, tests included; a field or method after `.` and a name after
+  `::` are another's and not read (`clippy::disallowed_names` for a binding,
+  *ratchet: `short-name`* for every use). The code keeps its own
   short words: `cfg`, `ctx`, `cx`, `tx`, `rx`, `id`, `io`, `fs`, `ui`, `os`,
   `op`, `at`, `ch`, `buf`, `tmp`, `pid`, `env`, `dir`, `args`, `def`, `src`,
   `len`, `fmt`, and the geometry pairs (`dx`, `dy`, `sx`, `sy`).
