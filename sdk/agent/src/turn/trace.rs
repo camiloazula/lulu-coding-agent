@@ -61,6 +61,7 @@
 //! and then it counts as the next request's. The trace has no way to tell
 //! without changing the stream, so it does not.
 
+mod book;
 mod caption;
 mod changes;
 mod facts;
@@ -81,6 +82,7 @@ use std::time::{Instant, SystemTime};
 
 use model::{StopReason, ToolLabel, Usage};
 
+pub(super) use book::TraceBook;
 pub use caption::{
     group_label, list_groups, Caption, Fact, FactTone, ListGroup, Share, CAPTION_FACTS,
 };

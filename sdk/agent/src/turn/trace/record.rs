@@ -601,8 +601,8 @@ fn compaction(summary: Option<&capabilities_core::SummaryCall>) -> ContextAside 
 
 impl Transcript {
     pub(super) fn next_node(&mut self) -> NodeId {
-        self.node_ids += 1;
-        NodeId(self.node_ids)
+        self.book.node_ids += 1;
+        NodeId(self.book.node_ids)
     }
 
     /// The running turn's record: the last turn's, while it has not ended.
@@ -638,7 +638,7 @@ impl Transcript {
         if let Some(mark) = self.marks.last_mut() {
             (&mut mark.log, placed)
         } else {
-            let ids = &mut self.node_ids;
+            let ids = &mut self.book.node_ids;
             (self.early.get_or_insert_with(|| TraceLog::new(ids)), placed)
         }
     }
@@ -662,7 +662,7 @@ impl Transcript {
         if let AgentEvent::SessionSaved { session_id } | AgentEvent::SessionReset { session_id } =
             event
         {
-            self.session = Some(session_id.clone());
+            self.book.session = Some(session_id.clone());
         }
         // What a request was sent is kept whether or not a turn is open, so
         // a later request that refers to it finds it.
@@ -671,9 +671,13 @@ impl Transcript {
             _ => None,
         };
         if let AgentEvent::ModelChanged { is: Some(is), .. } = event {
-            self.provider = Some(is.provider.clone());
+            self.book.provider = Some(is.provider.clone());
         }
-        let changes = changes_of(event, self.session.as_deref(), self.provider.as_ref());
+        let changes = changes_of(
+            event,
+            self.book.session.as_deref(),
+            self.book.provider.as_ref(),
+        );
         if self.log_mut().is_none() {
             self.trace_between(event, changes, now);
             return;
@@ -711,7 +715,7 @@ impl Transcript {
         } else {
             (NodeId(0), NodeId(0), NodeId(0))
         };
-        let mut active = self.active_part;
+        let mut active = self.book.active_part;
         let Some(log) = self.log_mut() else {
             return;
         };
@@ -1014,7 +1018,7 @@ impl Transcript {
             } => log.totals = Some((*input_tokens, *output_tokens)),
             _ => {}
         }
-        self.active_part = active;
+        self.book.active_part = active;
     }
 
     /// `event` came with no turn open: a change to the session, or a
@@ -1063,14 +1067,15 @@ impl Transcript {
                 name,
                 label,
                 ..
-            } if self.window_marked.remove(call_id) => {
-                self.window_runs
+            } if self.book.window_marked.remove(call_id) => {
+                self.book
+                    .window_runs
                     .insert(call_id.clone(), (name.clone(), label.clone(), now));
             }
             AgentEvent::ToolEnd {
                 call_id, result, ..
-            } if self.window_runs.contains_key(call_id) => {
-                if let Some((name, label, began)) = self.window_runs.remove(call_id) {
+            } if self.book.window_runs.contains_key(call_id) => {
+                if let Some((name, label, began)) = self.book.window_runs.remove(call_id) {
                     let status =
                         if super::super::status_of(result) == super::super::ToolStatus::Done {
                             super::super::ToolStatus::Done
@@ -1093,7 +1098,7 @@ impl Transcript {
             }
             AgentEvent::ToolProgress { call_id, .. }
             | AgentEvent::ToolArgsRewritten { call_id, .. }
-                if self.window_runs.contains_key(call_id) => {}
+                if self.book.window_runs.contains_key(call_id) => {}
             event if turns_own(event) => self.between_mut().0.count(Unplaced::OutsideTurn),
             _ => {}
         }
@@ -1105,7 +1110,7 @@ impl Transcript {
     /// your own `!cmd` does. A start with no turn open that is not said so
     /// stays counted among what could not be placed.
     pub fn window_run(&mut self, call_id: &str) {
-        self.window_marked.insert(call_id.to_string());
+        self.book.window_marked.insert(call_id.to_string());
     }
 
     /// The session this conversation follows, and the provider of the model
@@ -1114,10 +1119,10 @@ impl Transcript {
     /// `None` leaves what was known.
     pub fn follow(&mut self, session: Option<&str>, provider: Option<&model::ProviderName>) {
         if let Some(session) = session {
-            self.session = Some(session.to_string());
+            self.book.session = Some(session.to_string());
         }
         if let Some(provider) = provider {
-            self.provider = Some(provider.clone());
+            self.book.provider = Some(provider.clone());
         }
     }
 
@@ -1343,7 +1348,7 @@ impl Transcript {
     pub(in crate::turn) fn trace_part_began(&mut self, thinking: bool) {
         let now = self.clock.now();
         let id = self.next_node();
-        self.active_part = None;
+        self.book.active_part = None;
         let Some(log) = self.log_mut() else {
             return;
         };
@@ -1362,12 +1367,12 @@ impl Transcript {
             shown: false,
             continues: false,
         });
-        self.active_part = Some(id);
+        self.book.active_part = Some(id);
     }
 
     /// The active part streamed `data`.
     pub(in crate::turn) fn trace_part_grew(&mut self, data: &str) {
-        let Some(id) = self.active_part else {
+        let Some(id) = self.book.active_part else {
             return;
         };
         if let Some(part) = self
@@ -1382,7 +1387,7 @@ impl Transcript {
     /// The active part settled (its block was flushed).
     pub(in crate::turn) fn trace_part_ended(&mut self) {
         let now = self.clock.now();
-        let Some(id) = self.active_part.take() else {
+        let Some(id) = self.book.active_part.take() else {
             return;
         };
         if let Some(part) = self

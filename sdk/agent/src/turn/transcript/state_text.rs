@@ -102,24 +102,27 @@ impl Transcript {
             |counts| sorted_debug(counts.iter()),
         );
         line("line_counts", counts);
-        line("node_ids", self.node_ids.to_string());
-        line("active_part", format!("{:?}", self.active_part));
+        line("node_ids", self.book.node_ids.to_string());
+        line("active_part", format!("{:?}", self.book.active_part));
         line("sent", self.sent.state_text());
         line(
             "early",
             format!("{:?}", self.early.as_ref().map(|log| log.timed(ms))),
         );
-        line("session", format!("{:?}", self.session));
-        line("provider", format!("{:?}", self.provider));
+        line("session", format!("{:?}", self.book.session));
+        line("provider", format!("{:?}", self.book.provider));
         line(
             "window_runs",
             sorted(
-                self.window_runs.iter().map(|(id, (name, label, at))| {
+                self.book.window_runs.iter().map(|(id, (name, label, at))| {
                     format!("{id}: {name} {label:?} at {}", ms(*at))
                 }),
             ),
         );
-        line("window_marked", sorted_debug(self.window_marked.iter()));
+        line(
+            "window_marked",
+            sorted_debug(self.book.window_marked.iter()),
+        );
         line("restored", sorted_debug(self.restored.iter()));
         text
     }

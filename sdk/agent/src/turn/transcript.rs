@@ -27,7 +27,7 @@ use capabilities_core::ToolIdentity;
 use model::ToolLabel;
 use serde_json::Value;
 
-use super::trace::{NodeId, NodeStatus, TraceLog};
+use super::trace::{NodeStatus, TraceBook, TraceLog};
 use super::{
     Block, Failure, Phase, Progress, Redo, TakenBlock, Tally, ToolStatus, TurnStop, UnfinishedStep,
 };
@@ -226,30 +226,15 @@ pub struct Transcript {
     /// of the file, and [`Transcript::turns`] is asked again after every
     /// event.
     pub(super) line_counts: LineCounts,
-    /// The last trace node id given out ([`super::trace::NodeId`]): ids are
-    /// never given twice in a conversation.
-    pub(super) node_ids: u64,
-    /// The trace part (a thought, a text) the active block is.
-    pub(super) active_part: Option<NodeId>,
+    /// What the trace's recorder keeps across turns: the ids given out, the
+    /// active part, the session followed, the window's own runs.
+    pub(super) book: TraceBook,
     /// What the conversation's requests were sent.
     pub(super) sent: super::trace::SentLedger,
     /// What happened before the conversation's first turn (a model
     /// switch, a setting, your own `!cmd`), for the trace: the first turn
     /// takes it when it begins.
     pub(super) early: Option<TraceLog>,
-    /// The session this conversation follows, once an event named it: a
-    /// setting of another session of the same agent is not its.
-    pub(super) session: Option<String>,
-    /// The provider of the model the session runs on, when known: a setting
-    /// kept for another provider's model is not this session's.
-    pub(super) provider: Option<model::ProviderName>,
-    /// The window's own runs (a revert, a commit from its Changes tab)
-    /// started with no turn open, by call id: their tool, label and start,
-    /// until their end makes them a node of the trace.
-    pub(super) window_runs: HashMap<String, (String, ToolLabel, Instant)>,
-    /// The calls the frontend said are its own runs ([`Self::window_run`])
-    /// whose start has not come yet.
-    pub(super) window_marked: HashSet<String>,
     /// The turns read back from a saved record, by their run: where each
     /// is and how its node ids moved, so a later turn's record that refers
     /// to one finds it.
@@ -334,14 +319,9 @@ impl Transcript {
             marks: Vec::new(),
             narration_solid: 0,
             line_counts: std::sync::Mutex::default(),
-            node_ids: 0,
-            active_part: None,
+            book: TraceBook::default(),
             sent: super::trace::SentLedger::default(),
             early: None,
-            session: None,
-            provider: None,
-            window_runs: HashMap::new(),
-            window_marked: HashSet::new(),
             restored: HashMap::new(),
         }
     }
@@ -393,10 +373,10 @@ impl Transcript {
     /// [`Self::begin`] at `now`.
     pub fn begin_at(&mut self, message: Option<UserMessage>, now: Instant) {
         self.active_block = None;
-        self.active_part = None;
+        self.book.active_part = None;
         // A turn left unfinished ends where this one begins.
         self.close_turn(now);
-        let mut log = TraceLog::new(&mut self.node_ids);
+        let mut log = TraceLog::new(&mut self.book.node_ids);
         // What happened before the first turn sits above its message.
         if self.marks.is_empty() {
             if let Some(early) = self.early.take() {
@@ -475,7 +455,7 @@ impl Transcript {
     pub fn finish(&mut self) {
         self.settle_running_steps(UnfinishedStep::Stopped);
         let now = self.clock.now();
-        self.active_part = None;
+        self.book.active_part = None;
         self.close_turn(now);
         self.live.streaming = false;
         self.live.phase = Phase::default();
@@ -532,8 +512,8 @@ impl Transcript {
         // The session followed stays: a `/clear` keeps its id, and a
         // frontend that starts another says so ([`Self::follow`]).
         self.early = None;
-        self.window_runs.clear();
-        self.window_marked.clear();
+        self.book.window_runs.clear();
+        self.book.window_marked.clear();
         self.restored.clear();
         self.sent = super::trace::SentLedger::default();
         self.marks.clear();
@@ -545,7 +525,7 @@ impl Transcript {
         self.live.redo = None;
         self.live.thinking_began = None;
         self.live.stopped = None;
-        self.active_part = None;
+        self.book.active_part = None;
         if let Ok(mut counts) = self.line_counts.lock() {
             counts.clear();
         }
