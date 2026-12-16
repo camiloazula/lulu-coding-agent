@@ -86,13 +86,13 @@ pub(super) fn finish(
                 },
                 // The save may still land: the entry is left as it is, at
                 // the new address, and the person is told either may be.
-                Err(error @ FlushError::TimedOut(_)) => refused(format!(
+                Err(error @ FlushError::TimedOut { .. }) => refused(format!(
                     "The save of the change to {provider} did not finish ({error}). It may \
                      or may not have been made; if its key is missing, enter it again in \
                      /provider."
                 )),
                 // The file keeps the old address: the key's goes back to it.
-                Err(error @ FlushError::Failed(_)) => {
+                Err(error) => {
                     let done = format!(
                         "Could not save the change to {provider}: {error}. It was not made."
                     );
@@ -120,7 +120,9 @@ pub(super) fn finish(
                     next: Next::Reload(Some(format!("Created provider {provider}."))),
                 },
                 // The file does not have the provider: its key must not
-                // stay in the keyring either.
+                // stay in the keyring either. A save that timed out is taken
+                // for one that failed too, though it may still land: today's
+                // behaviour; phase 9b.
                 Err(error) => {
                     let done = format!("Could not save {provider}: {error}. Nothing was created.");
                     Finished {
@@ -155,7 +157,7 @@ pub(crate) fn commit_creation(
     cfg: &mut Arc<Config>,
     global_cfg: &mut Arc<Config>,
     writer: &ConfigWriter,
-) -> Result<(), String> {
+) -> Result<(), FlushError> {
     let add = |edited_cfg: &mut Config| {
         edited_cfg.add_provider(provider.clone(), section.clone());
         if let Some(key) = key {
@@ -196,7 +198,7 @@ fn commit_repoint(
         new_cfg.withhold_by_route(&new_global, provider);
     }
     writer.save(new_global.clone());
-    writer.flush_checked()?;
+    writer.flush()?;
     *global_cfg = Arc::new(new_global);
     *cfg = Arc::new(new_cfg);
     writer.settle_documents(global_cfg, cfg);

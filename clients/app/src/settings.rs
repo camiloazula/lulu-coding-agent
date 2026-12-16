@@ -408,7 +408,7 @@ impl Saver {
             Ok(()) => self.writer.settle_documents(global, runtime),
             Err(_) => self.writer.abandon_claims(global, runtime),
         }
-        flushed
+        flushed.map_err(|error| error.to_string())
     }
 }
 

@@ -199,7 +199,7 @@ pub(super) fn after_copy(
         moved,
     ) {
         // The write may still land: neither entry is touched.
-        (Err(error @ FlushError::TimedOut(_)), _) => {
+        (Err(RenameError::Flush(error @ FlushError::TimedOut { .. })), _) => {
             refused(timed_out_words(&old_provider, &error))
         }
         // The file still has the old provider: the new entry goes.
@@ -289,21 +289,35 @@ pub(crate) fn timed_out_words(old_provider: &ProviderName, error: &FlushError) -
 }
 
 /// A save that failed: the file still has the old provider.
-pub(crate) fn failed_words(old_provider: &ProviderName, error: &FlushError) -> String {
+pub(crate) fn failed_words(old_provider: &ProviderName, error: &RenameError) -> String {
     format!("Could not save the rename of {old_provider}: {error}. It was not renamed.")
+}
+
+/// Why a rename's write was not made, or did not finish.
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum RenameError {
+    /// The documents no longer have the old provider, or already have the new
+    /// name: nothing was written.
+    #[error("{old_provider} or {new_provider} changed meanwhile")]
+    Changed {
+        old_provider: ProviderName,
+        new_provider: ProviderName,
+    },
+    #[error(transparent)]
+    Flush(#[from] FlushError),
 }
 
 /// Rename `old_provider` to `new_provider` in the runtime and global configs (the model in use,
 /// the saved effort and thinking go with it) and write the file. The one write
 /// a rename waits for: the configs only change when the file did. The error is
-/// the writer's.
+/// the writer's, or says the documents changed before it.
 pub(crate) fn commit_rename(
     old_provider: &ProviderName,
     new_provider: &ProviderName,
     cfg: &mut Arc<Config>,
     global_cfg: &mut Arc<Config>,
     writer: &ConfigWriter,
-) -> Result<(), FlushError> {
+) -> Result<(), RenameError> {
     // A document that no longer has `old_provider`, or already has `new_provider`, is not renamed:
     // saving it as if it were would leave the file with neither name.
     let mut new_cfg = (**cfg).clone();
@@ -311,12 +325,13 @@ pub(crate) fn commit_rename(
     if !new_cfg.rename_provider(old_provider, new_provider)
         || !new_global.rename_provider(old_provider, new_provider)
     {
-        return Err(FlushError::Failed(format!(
-            "{old_provider} or {new_provider} changed meanwhile"
-        )));
+        return Err(RenameError::Changed {
+            old_provider: old_provider.clone(),
+            new_provider: new_provider.clone(),
+        });
     }
     writer.save_removing(new_global.clone(), Removal::NONE);
-    writer.flush_checked()?;
+    writer.flush()?;
     *global_cfg = Arc::new(new_global);
     *cfg = Arc::new(new_cfg);
     writer.settle_documents(global_cfg, cfg);

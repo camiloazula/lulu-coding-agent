@@ -17,24 +17,27 @@ use std::{
 use crate::bundle::server_keys::KeyBook;
 use config::credentials::{CredentialStore, MemoryStore};
 use config::schema::{SessionChanges, Settlement};
-use config::{Config, FileStamp, Removal};
+use config::{Config, ConfigError, FileStamp, Removal};
 
 const WRITER_RESPONSE_TIMEOUT: Duration = Duration::from_secs(2);
 
-/// Why a flush did not succeed.
-#[derive(Debug)]
+/// Why a flush did not succeed. Every variant but [`Self::TimedOut`] says
+/// nothing was saved.
+#[derive(Debug, thiserror::Error)]
 pub enum FlushError {
-    /// The write failed (or the worker is gone): nothing was saved.
-    Failed(String),
+    /// The worker is gone: the flush never reached it.
+    #[error("config writer stopped")]
+    Stopped,
+    /// The worker stopped before it answered the flush.
+    #[error("config writer stopped before flushing")]
+    StoppedBeforeFlushing,
+    /// The write failed, in the config's words (shared: the worker answers
+    /// every flush until the next write with the same failure).
+    #[error(transparent)]
+    Write(Arc<ConfigError>),
     /// The worker did not answer in time: the write may still land.
-    TimedOut(String),
-}
-
-impl std::fmt::Display for FlushError {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let (Self::Failed(why) | Self::TimedOut(why)) = self;
-        formatter.write_str(why)
-    }
+    #[error("config writer flush timed out after {seconds}s")]
+    TimedOut { seconds: u64 },
 }
 
 /// What the client keeps between a flush and the calls that take the outcome of
@@ -121,14 +124,14 @@ struct Unreported {
 /// A flush's answer: how the writes went, and what they left (the outcome of
 /// those very writes, delivered with the reply the client waits for).
 struct FlushAnswer {
-    result: Result<(), String>,
+    result: Result<(), Arc<ConfigError>>,
     left: Unreported,
 }
 
 enum Cmd {
     Save(Box<Config>, Removal),
     Flush(mpsc::Sender<FlushAnswer>),
-    Shutdown(mpsc::Sender<Result<(), String>>),
+    Shutdown(mpsc::Sender<Result<(), Arc<ConfigError>>>),
 }
 
 pub struct ConfigWriter {
@@ -331,15 +334,12 @@ impl ConfigWriter {
             .and_then(|mut writes| writes.take())
     }
 
-    pub fn flush(&self) -> Result<(), String> {
-        self.flush_checked().map_err(|error| error.to_string())
-    }
-
-    /// [`Self::flush`] telling a flush that FAILED from one that did not
-    /// finish in time: the write of the latter may still land, and then
-    /// reports nothing (its answer has nobody to go to), so the documents and
-    /// the baseline never take what a flush that gave up would have left.
-    pub fn flush_checked(&self) -> Result<(), FlushError> {
+    /// Wait for what was handed to the writer to reach the file. A flush that
+    /// FAILED is told from one that did not finish in time
+    /// ([`FlushError::TimedOut`]): the write of the latter may still land, and
+    /// then reports nothing (its answer has nobody to go to), so the documents
+    /// and the baseline never take what a flush that gave up would have left.
+    pub fn flush(&self) -> Result<(), FlushError> {
         self.flush_within(self.response_timeout)
     }
 
@@ -347,22 +347,19 @@ impl ConfigWriter {
         let (tx, rx) = mpsc::channel();
         self.tx
             .send(Cmd::Flush(tx))
-            .map_err(|_| FlushError::Failed("config writer stopped".to_string()))?;
+            .map_err(|_| FlushError::Stopped)?;
         match rx.recv_timeout(wait) {
-            Ok(answer) => self.receive(answer).map_err(FlushError::Failed),
-            Err(mpsc::RecvTimeoutError::Timeout) => Err(FlushError::TimedOut(format!(
-                "config writer flush timed out after {}s",
-                wait.as_secs()
-            ))),
-            Err(mpsc::RecvTimeoutError::Disconnected) => Err(FlushError::Failed(
-                "config writer stopped before flushing".to_string(),
-            )),
+            Ok(answer) => self.receive(answer).map_err(FlushError::Write),
+            Err(mpsc::RecvTimeoutError::Timeout) => Err(FlushError::TimedOut {
+                seconds: wait.as_secs(),
+            }),
+            Err(mpsc::RecvTimeoutError::Disconnected) => Err(FlushError::StoppedBeforeFlushing),
         }
     }
 
     /// Keep what a flush's answer says the writes left, for the calls that take
     /// it, and give back how they went.
-    fn receive(&self, answer: FlushAnswer) -> Result<(), String> {
+    fn receive(&self, answer: FlushAnswer) -> Result<(), Arc<ConfigError>> {
         let FlushAnswer { result, left } = answer;
         if let Ok(mut marks) = self.settled.marks.lock() {
             match (&result, left.marks) {
@@ -452,7 +449,7 @@ fn worker_loop(path: PathBuf, rx: mpsc::Receiver<Cmd>) {
 fn serve_saves(path: &Path, rx: &mpsc::Receiver<Cmd>) {
     // The latest document, and what the saves coalesced into it may remove.
     let mut pending: Option<(Config, Removal)> = None;
-    let mut last_result: Result<(), String> = Ok(());
+    let mut last_result: Result<(), Arc<ConfigError>> = Ok(());
     // What the writes left, until a flush's answer takes it.
     let mut unreported = Unreported::default();
 
@@ -515,7 +512,7 @@ fn write_config(
     cfg: &Config,
     removal: Removal,
     unreported: &mut Unreported,
-) -> Result<(), String> {
+) -> Result<(), Arc<ConfigError>> {
     let result = config::save_config_to_path_settling(path, cfg, removal);
     unreported.marks = result.as_ref().ok().cloned();
     // A failed save left the file alone: it adds nothing to what the watcher's
@@ -526,7 +523,7 @@ fn write_config(
             |earlier| earlier.then(settlement),
         ));
     }
-    result.map(|_| ()).map_err(|error| error.to_string())
+    result.map(|_| ()).map_err(Arc::new)
 }
 
 /// Clone the active runtime/global configs, apply `mutate`, enqueue the global

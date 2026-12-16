@@ -41,7 +41,7 @@ mod write;
 
 pub(super) use removal::{commit_deletion, deleted_words};
 use rename::Dropped;
-pub(super) use rename::{commit_rename, failed_words, renamed_words, timed_out_words};
+pub(super) use rename::{commit_rename, failed_words, renamed_words, timed_out_words, RenameError};
 pub(crate) use write::commit_creation;
 
 /// A change to the config that a re-pointing makes: it runs on the runtime and
