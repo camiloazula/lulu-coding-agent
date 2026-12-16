@@ -382,11 +382,9 @@ string-error	sdk/agent/src/run/hooks.rs	1
 string-error	sdk/agent/src/run/request.rs	1
 string-error	sdk/agent/src/sessions/session_folder.rs	2
 string-error	sdk/agent/src/sessions/title.rs	1
-string-error	sdk/agent/src/settings/config_writer.rs	6
 string-error	sdk/agent/src/settings/mcp_config.rs	2
 string-error	sdk/agent/src/settings/provider_ops.rs	3
 string-error	sdk/agent/src/settings/provider_ops/connection_test.rs	2
-string-error	sdk/agent/src/settings/provider_ops/key_job/write.rs	1
 vague-name	sdk/agent/src/run/api.rs	2
 wide-module	capabilities/plugins/src/lib.rs	21
 wide-module	clients/app/src/lib.rs	36

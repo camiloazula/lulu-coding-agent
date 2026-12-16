@@ -40,7 +40,7 @@ mod project_scope;
 
 use key_job::{
     commit_creation, commit_deletion, commit_rename, deleted_words, failed_words, renamed_words,
-    timed_out_words,
+    timed_out_words, RenameError,
 };
 pub use key_job::{ConfigEdit, Finished, KeyAnswer, KeyJob, KeyJobEnd, KeyWrite, Next};
 pub use problem::ProviderProblem;
@@ -253,7 +253,7 @@ pub fn delete_provider(
             true,
         ),
         // The write may still land: nothing is put back.
-        Err(error @ FlushError::TimedOut(_)) => (
+        Err(error @ FlushError::TimedOut { .. }) => (
             Effect::Say(format!(
                 "The save of the deletion of {provider} did not finish ({error}). It may or may \
                  not have been deleted."
@@ -333,7 +333,7 @@ pub fn rename_provider(
     match commit_rename(old_provider, &new_provider, cfg, global_cfg, writer) {
         Ok(()) => {}
         // The write may still land: the file may name either provider.
-        Err(error @ FlushError::TimedOut(_)) => {
+        Err(RenameError::Flush(error @ FlushError::TimedOut { .. })) => {
             return Effect::Say(timed_out_words(old_provider, &error));
         }
         Err(error) => return Effect::Say(failed_words(old_provider, &error)),
