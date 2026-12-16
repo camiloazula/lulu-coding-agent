@@ -126,7 +126,6 @@ fn highlight_code_line(line: &str, lang: Lang) -> Vec<Span<'static>> {
     spans
 }
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn comment_start(line: &str, lang: Lang) -> Option<usize> {
     let marker = match lang {
         Lang::Bash | Lang::Python | Lang::Yaml | Lang::Toml => "#",
@@ -148,7 +147,7 @@ fn comment_start(line: &str, lang: Lang) -> Option<usize> {
         }
         if matches!(ch, '"' | '\'') {
             quote = match quote {
-                Some(q) if q == ch => None,
+                Some(open) if open == ch => None,
                 None => Some(ch),
                 other => other,
             };
@@ -161,7 +160,6 @@ fn comment_start(line: &str, lang: Lang) -> Option<usize> {
     None
 }
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn tokenize_body(body: &str, lang: Lang) -> Vec<Span<'static>> {
     let mut spans = Vec::new();
     let mut chars = body.char_indices().peekable();
@@ -181,8 +179,8 @@ fn tokenize_body(body: &str, lang: Lang) -> Vec<Span<'static>> {
 
         if ch.is_ascii_digit() {
             push_plain(&mut spans, body, plain_start, at);
-            let end = token_end(body, at, |c| {
-                c.is_ascii_alphanumeric() || matches!(c, '.' | '_')
+            let end = token_end(body, at, |token_ch| {
+                token_ch.is_ascii_alphanumeric() || matches!(token_ch, '.' | '_')
             });
             spans.push(Span::styled(body[at..end].to_string(), number_style()));
             plain_start = end;
@@ -221,17 +219,15 @@ fn tokenize_body(body: &str, lang: Lang) -> Vec<Span<'static>> {
     spans
 }
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn push_plain(spans: &mut Vec<Span<'static>>, s: &str, start: usize, end: usize) {
+fn push_plain(spans: &mut Vec<Span<'static>>, text: &str, start: usize, end: usize) {
     if start < end {
-        spans.push(Span::raw(s[start..end].to_string()));
+        spans.push(Span::raw(text[start..end].to_string()));
     }
 }
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn quoted_end(s: &str, start: usize, quote: char) -> usize {
+fn quoted_end(text: &str, start: usize, quote: char) -> usize {
     let mut escaped = false;
-    for (at, ch) in s[start + quote.len_utf8()..].char_indices() {
+    for (at, ch) in text[start + quote.len_utf8()..].char_indices() {
         if escaped {
             escaped = false;
             continue;
@@ -244,17 +240,16 @@ fn quoted_end(s: &str, start: usize, quote: char) -> usize {
             return start + quote.len_utf8() + at + quote.len_utf8();
         }
     }
-    s.len()
+    text.len()
 }
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn token_end(s: &str, start: usize, keep: impl Fn(char) -> bool) -> usize {
-    for (offset, ch) in s[start..].char_indices() {
+fn token_end(text: &str, start: usize, keep: impl Fn(char) -> bool) -> usize {
+    for (offset, ch) in text[start..].char_indices() {
         if offset > 0 && !keep(ch) {
             return start + offset;
         }
     }
-    s.len()
+    text.len()
 }
 
 fn is_ident_start(ch: char) -> bool {

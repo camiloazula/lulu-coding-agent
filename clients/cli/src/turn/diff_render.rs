@@ -127,14 +127,14 @@ fn capture(name: &str, status: ToolStatus, result: &str) -> Option<FileChange> {
 
 /// A step's plan (`agent::turn::diff`) drawn in cells: the rows with their
 /// syntax colours, the fold's row last.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn draw(path: &str, before: Option<&str>, after: &str, width: usize, extent: Extent) -> Diff {
     let plan = plan::plan(before, after, extent);
-    let p = Path::new(path);
+    let file_path = Path::new(path);
     // Highlight only through the last line drawn.
-    let before_hl = before
-        .and_then(|before| highlight_per_line_for_path(first_n_lines(before, plan.old_end), p));
-    let after_hl = highlight_per_line_for_path(first_n_lines(after, plan.new_end), p);
+    let before_hl = before.and_then(|before| {
+        highlight_per_line_for_path(first_n_lines(before, plan.old_end), file_path)
+    });
+    let after_hl = highlight_per_line_for_path(first_n_lines(after, plan.new_end), file_path);
     let layout = Layout::new(width, plan.largest_number);
     let mut lines: Vec<Line<'static>> = plan
         .items

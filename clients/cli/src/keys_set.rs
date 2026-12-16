@@ -176,7 +176,6 @@ pub(crate) fn read_line(input: &mut dyn BufRead) -> Result<SecretString, String>
 /// Ask with `prompt` and read one line at the terminal with echo off: the
 /// keys typed (or pasted) are not shown. `enter` ends it, `esc` or `ctrl+c`
 /// gives up.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn read_hidden(prompt: &str) -> Result<SecretString, String> {
     use crossterm::event::{read, Event, KeyCode, KeyEventKind, KeyModifiers};
 
@@ -209,7 +208,7 @@ fn read_hidden(prompt: &str) -> Result<SecretString, String> {
                 // Another control chord (`ctrl+u`, `ctrl+d`) is not a key's
                 // letter: it is ignored, not kept as `u` or `d`.
                 KeyCode::Char(_) if key.modifiers.contains(KeyModifiers::CONTROL) => {}
-                KeyCode::Char(c) => typed.push(c),
+                KeyCode::Char(ch) => typed.push(ch),
                 _ => {}
             },
             Ok(_) => {}

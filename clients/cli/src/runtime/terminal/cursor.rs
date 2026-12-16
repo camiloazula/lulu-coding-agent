@@ -11,12 +11,11 @@ use crate::theme::Theme;
 /// What sets lulu's cursor: a blinking block (DECSCUSR 1), then the accent
 /// as its colour (OSC 12, an rgb spec at any colour depth). Under `NO_COLOR`
 /// the shape alone: no colour is sent.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) fn set_sequence(theme: &Theme) -> String {
     let mut sequence = String::new();
     let _ = SetCursorStyle::BlinkingBlock.write_ansi(&mut sequence);
-    if let Some([r, g, b]) = theme.accent_rgb() {
-        let _ = write!(sequence, "\x1b]12;#{r:02X}{g:02X}{b:02X}\x07");
+    if let Some([red, green, blue]) = theme.accent_rgb() {
+        let _ = write!(sequence, "\x1b]12;#{red:02X}{green:02X}{blue:02X}\x07");
     }
     sequence
 }

@@ -22,11 +22,10 @@ impl Swatch {
         Self::unpainted_in_256(rgb).with_index(ansi256)
     }
 
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     const fn unpainted_in_256(rgb: u32) -> Self {
-        let [_, r, g, b] = rgb.to_be_bytes();
+        let [_, red, green, blue] = rgb.to_be_bytes();
         Self {
-            rgb: [r, g, b],
+            rgb: [red, green, blue],
             ansi256: None,
         }
     }
@@ -37,11 +36,10 @@ impl Swatch {
     }
 
     /// The colour to paint at `depth`; `Color::Reset` paints nothing.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) const fn resolve(self, depth: Depth) -> Color {
-        let [r, g, b] = self.rgb;
+        let [red, green, blue] = self.rgb;
         match (depth, self.ansi256) {
-            (Depth::TrueColor, _) => Color::Rgb(r, g, b),
+            (Depth::TrueColor, _) => Color::Rgb(red, green, blue),
             (Depth::Ansi256, Some(index)) => Color::Indexed(index),
             (Depth::Ansi256, None) | (Depth::None, _) => Color::Reset,
         }

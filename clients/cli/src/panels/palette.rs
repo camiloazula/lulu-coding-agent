@@ -342,7 +342,6 @@ impl SheetOwner for PaletteSheet {
         self.narrow();
     }
 
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn answer(
         &mut self,
         event: SheetEvent,
@@ -362,7 +361,9 @@ impl SheetOwner for PaletteSheet {
                 .strip_prefix(SETTING)
                 .and_then(|rest| rest.split_once(':'))
                 .and_then(|(tab, row)| {
-                    let tab = SettingsTab::ALL.into_iter().find(|t| t.name() == tab)?;
+                    let tab = SettingsTab::ALL
+                        .into_iter()
+                        .find(|settings_tab| settings_tab.name() == tab)?;
                     Some(PanelAction::OpenSettings {
                         tab,
                         row: row.to_string(),

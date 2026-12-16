@@ -522,7 +522,6 @@ where
 
     /// Diff the previous buffer against the current and queue the changes;
     /// whether any (and so the terminal's cursor will have moved).
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn paint(&mut self) -> io::Result<bool> {
         let updates = diff_buffers(self.previous_buffer(), self.current_buffer());
         if updates.is_empty() {
@@ -531,7 +530,7 @@ where
         }
         // Track the last put position so external operations (insert_before)
         // can restore the cursor sensibly.
-        if let Some(&DrawCommand::Put { x, y, .. }) = updates.iter().rfind(|c| c.is_put()) {
+        if let Some(&DrawCommand::Put { x, y, .. }) = updates.iter().rfind(|ch| ch.is_put()) {
             self.last_known_cursor_pos = Position { x, y };
         }
         // Hidden while the cells go out, in case the write is painted in
@@ -720,10 +719,9 @@ where
     /// viewport / cursor / cached screen size. The caller emits its own
     /// distinct escape sequence (ED2, or ED3+ED2) and flushes *before*
     /// calling this — `screen` is the size queried after that flush.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn anchor_top_to(&mut self, screen: Size) {
-        let h = self.viewport_area.height.max(1).min(screen.height.max(1));
-        let new_area = Rect::new(0, 0, screen.width, h);
+        let height = self.viewport_area.height.max(1).min(screen.height.max(1));
+        let new_area = Rect::new(0, 0, screen.width, height);
         self.current_buffer_mut().reset();
         self.previous_buffer_mut().reset();
         self.current_buffer_mut().resize(new_area);

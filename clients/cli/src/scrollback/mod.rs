@@ -46,7 +46,6 @@ use crate::turn::{
 /// the last kind pushed to scrollback, and before every problem state and
 /// diff (each is a block of its own, §7). Shared by `pending_lines` and
 /// `reflow_now` so spacing is identical for live and rebuilt output.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn section_separator(
     combined: &mut Vec<Line<'static>>,
     last_blank: &mut bool,
@@ -54,7 +53,7 @@ fn section_separator(
     new_kind: BlockKind,
 ) {
     let own_block = matches!(new_kind, BlockKind::Problem | BlockKind::Diff);
-    if last_kind.is_some_and(|k| k != new_kind || own_block) {
+    if last_kind.is_some_and(|kind| kind != new_kind || own_block) {
         push_with_dedup(combined, last_blank, Line::raw(" "));
     }
     *last_kind = Some(new_kind);
@@ -222,7 +221,6 @@ const EMIT_LINES_PER_BATCH: usize = 256;
 /// dodging the `usize -> u16` row-count overflow of the old single-Buffer path
 /// (`line_count as u16` truncated modulo `65_536` past `65_535` rows, silently
 /// dropping most of a long transcript from rendered scrollback on resize).
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn emit_wrapped<B>(
     terminal: &mut InlineTerminal<B>,
     lines: Vec<Line<'static>>,
@@ -234,15 +232,15 @@ where
     if lines.is_empty() {
         return Ok(());
     }
-    let w = (width as u16).max(1);
+    let width_cells = (width as u16).max(1);
     let mut batch: Vec<Line<'static>> = Vec::new();
     for line in lines {
         batch.push(line);
         if batch.len() >= EMIT_LINES_PER_BATCH {
-            emit_batch(terminal, std::mem::take(&mut batch), w)?;
+            emit_batch(terminal, std::mem::take(&mut batch), width_cells)?;
         }
     }
-    emit_batch(terminal, batch, w)
+    emit_batch(terminal, batch, width_cells)
 }
 
 /// Wrap one bounded batch of lines and push its physical rows into scrollback.
@@ -253,12 +251,15 @@ where
 /// wrapping. With a bounded batch the count never approaches `u16::MAX` in
 /// practice, so the saturating clamp is a defensive floor against a single
 /// pathologically long line, not a routine truncation.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn emit_batch<B>(terminal: &mut InlineTerminal<B>, lines: Vec<Line<'static>>, w: u16) -> Result<()>
+fn emit_batch<B>(
+    terminal: &mut InlineTerminal<B>,
+    lines: Vec<Line<'static>>,
+    width: u16,
+) -> Result<()>
 where
     B: Backend<Error = io::Error> + Write,
 {
-    let rows = wrap_rows(lines, w);
+    let rows = wrap_rows(lines, width);
     if rows.is_empty() {
         return Ok(());
     }
@@ -266,20 +267,19 @@ where
     Ok(())
 }
 
-/// Word-wrap logical `lines` to `w` columns and read back one styled `Line`
+/// Word-wrap logical `lines` to `width` columns and read back one styled `Line`
 /// per physical row — the exact rows `insert_before` pushes into scrollback.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(crate) fn wrap_rows(lines: Vec<Line<'static>>, w: u16) -> Vec<Line<'static>> {
+pub(crate) fn wrap_rows(lines: Vec<Line<'static>>, width: u16) -> Vec<Line<'static>> {
     if lines.is_empty() {
         return Vec::new();
     }
     let para = Paragraph::new(Text::from(lines)).wrap(Wrap { trim: false });
-    let n = para.line_count(w);
+    let n = para.line_count(width);
     if n == 0 {
         return Vec::new();
     }
-    let h = u16::try_from(n).unwrap_or(u16::MAX);
-    let area = Rect::new(0, 0, w, h);
+    let height = u16::try_from(n).unwrap_or(u16::MAX);
+    let area = Rect::new(0, 0, width, height);
     let mut buf = Buffer::empty(area);
     para.render(area, &mut buf);
     buffer_rows_to_lines(&buf)
@@ -307,12 +307,14 @@ pub(crate) fn wrap_rows(lines: Vec<Line<'static>>, w: u16) -> Vec<Line<'static>>
 /// live in `app.conversation.transcript.active_block` and render into the live viewport region.
 /// They become reflowable only once a block boundary peels a stable
 /// prefix into `transcript_cells`.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) fn reflow_now<B>(terminal: &mut InlineTerminal<B>, app: &mut App) -> Result<u16>
 where
     B: Backend<Error = io::Error> + Write,
 {
-    let width = terminal.size().map_or(80, |r| r.width as usize).max(1);
+    let width = terminal
+        .size()
+        .map_or(80, |size| size.width as usize)
+        .max(1);
 
     terminal.clear_scrollback_and_anchor_top()?;
     insert_before(terminal, app.welcome.lines(width))?;
@@ -359,7 +361,6 @@ where
 /// a loaded session prints before it ([`resume::Folds`]), then its own,
 /// unless it is one that session does not print.
 #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn append_cell(
     cache: &mut crate::turn::RenderCache,
     folds: &resume::Folds,
@@ -384,8 +385,8 @@ fn append_cell(
     let is_text = matches!(cell.block, TurnBlock::Text { .. });
     // Reuse the cached render when the width is unchanged; only a width miss
     // pays for block_to_lines (pulldown-cmark / highlighting / diff).
-    let lines = cache.rendered(cell, width, |block, w| {
-        let mut lines = block_to_lines(block, w);
+    let lines = cache.rendered(cell, width, |block, block_width| {
+        let mut lines = block_to_lines(block, block_width);
         trim_trailing_blanks(&mut lines);
         lines
     });
@@ -420,11 +421,10 @@ fn trim_trailing_blanks(lines: &mut Vec<Line<'static>>) {
     }
 }
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn line_is_default_blank(line: &Line<'_>) -> bool {
     line.spans
         .iter()
-        .all(|s| s.content.chars().all(char::is_whitespace) && s.style.bg.is_none())
+        .all(|span| span.content.chars().all(char::is_whitespace) && span.style.bg.is_none())
 }
 
 /// Append `line` to `out`, but skip it when both `*last_blank` and the new

@@ -244,7 +244,6 @@ impl App {
     /// from the file as it is, an edit that went by included. The reload reads
     /// what the save merged over the edit; settings the edit changed that this
     /// save carried are still the save's (the writer's "Not guaranteed").
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(crate) fn record_config_stamp(&mut self) {
         match self.settings.config_writer.flush() {
             // The write is done: the live documents take what it put on disk.
@@ -252,8 +251,8 @@ impl App {
                 .settings
                 .config_writer
                 .settle_documents(&mut self.settings.global_config, &mut self.settings.config),
-            Err(e) => {
-                tracing::warn!(error = %e, "failed to flush config writer");
+            Err(error) => {
+                tracing::warn!(error = %error, "failed to flush config writer");
                 self.settings
                     .config_writer
                     .abandon_claims(&mut self.settings.global_config, &mut self.settings.config);
@@ -269,10 +268,11 @@ impl App {
     /// agent swap; without writing it back, the choice is lost on the next
     /// launch — `build_bundle` reads `config.model`, and a missing model
     /// drops the agent onto the bare-model code path (wrong `base_url`, etc.).
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(crate) fn persist_model(&mut self, model: &agent::ModelRef) {
         let model = model.clone();
-        self.persist_config("model selection", move |c| c.model = Some(model.clone()));
+        self.persist_config("model selection", move |cfg| {
+            cfg.model = Some(model.clone());
+        });
     }
 
     /// Mark a turn as actively streaming and reset the per-turn counters.

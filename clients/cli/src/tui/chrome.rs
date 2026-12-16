@@ -130,21 +130,19 @@ impl ChromeLayout {
     /// The recorded (minimum) height of a section, or 0 when it is absent
     /// this frame.
     #[cfg(test)]
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn height_of(&self, section: Section) -> u16 {
         self.sections
             .iter()
-            .find(|(s, _)| *s == section)
-            .map_or(0, |(_, h)| *h)
+            .find(|(shown, _)| *shown == section)
+            .map_or(0, |(_, height)| *height)
     }
 
     /// The rows `section` keeps (its [`least`](Self::least) entry); 0 for a
     /// section without one.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn least_of(&self, section: Section) -> u16 {
         self.least
             .iter()
-            .find(|(s, _)| *s == section)
+            .find(|(shown, _)| *shown == section)
             .map_or(0, |(_, rows)| *rows)
     }
 
@@ -183,28 +181,27 @@ impl ChromeLayout {
     /// when that is not enough, the sections of
     /// [`shrink_order`](Self::shrink_order) give up theirs, so the input and
     /// its status row stay on screen.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn heights_within(&self, rows: u16) -> Vec<u16> {
         let rest: u16 = self
             .sections
             .iter()
             .filter(|(section, _)| *section != Section::Active)
-            .map(|(_, h)| *h)
+            .map(|(_, height)| *height)
             .sum();
         let mut heights: Vec<u16> = self
             .sections
             .iter()
-            .map(|(section, h)| {
+            .map(|(section, height)| {
                 if *section == Section::Active {
                     rows.saturating_sub(rest)
                 } else {
-                    *h
+                    *height
                 }
             })
             .collect();
         let mut over = rest.saturating_sub(rows);
         for (shrink, keeps) in self.shrink_order() {
-            if let Some(i) = self.sections.iter().position(|(s, _)| *s == shrink) {
+            if let Some(i) = self.sections.iter().position(|(shown, _)| *shown == shrink) {
                 let cut = over.min(heights[i].saturating_sub(keeps));
                 heights[i] -= cut;
                 over -= cut;
@@ -235,7 +232,6 @@ fn queue_height(app: &App) -> u16 {
 /// [`INPUT_MAX_ROWS`]; beyond that the input area scrolls to keep the caret
 /// visible rather than growing without bound. `aside_rows` is the aside
 /// card's ([`aside_card::height`], which wraps its answer at the same width).
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) fn compute_chrome(
     app: &App,
     input_rows: u16,
@@ -267,7 +263,7 @@ pub(crate) fn compute_chrome(
                 .or(app.conversation.transcript.running_steps.first())
                 .or(app.conversation.transcript.active_block.as_ref())
                 .zip(app.conversation.last_pushed_kind)
-                .is_some_and(|(a, k)| crate::turn::BlockExt::kind(a) != k),
+                .is_some_and(|(block, kind)| crate::turn::BlockExt::kind(block) != kind),
     );
     // Working is one rendered row. Its separator is a distinct section so the
     // layout enforces exactly one blank between rendered items without adding
@@ -365,8 +361,11 @@ pub(crate) fn compute_chrome(
         (Section::FilePicker, fp_h),
         (Section::SepBot, 1),
     ];
-    let sections: Vec<(Section, u16)> = candidates.into_iter().filter(|(_, h)| *h > 0).collect();
-    let total = sections.iter().map(|(_, h)| *h).sum();
+    let sections: Vec<(Section, u16)> = candidates
+        .into_iter()
+        .filter(|(_, height)| *height > 0)
+        .collect();
+    let total = sections.iter().map(|(_, height)| *height).sum();
     let least = vec![
         (
             Section::Panel,

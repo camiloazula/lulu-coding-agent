@@ -112,7 +112,6 @@ pub(crate) fn is_action(row_id: &str) -> bool {
 /// the mapping to (or take it from) the user's own config. What was done, in
 /// words; `None` when the action names no key the servers hold.
 #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) fn run_action(
     declared: &[ServerSecrets],
     book: &KeyBook,
@@ -137,11 +136,11 @@ pub(crate) fn run_action(
     } else {
         key.stopped_words()
     };
-    apply_config_change(cfg, global_cfg, writer, |c| {
+    apply_config_change(cfg, global_cfg, writer, |edited_cfg| {
         if allow {
-            key.allow(c);
+            key.allow(edited_cfg);
         } else {
-            key.stop_using(c);
+            key.stop_using(edited_cfg);
         }
     });
     Some(said)

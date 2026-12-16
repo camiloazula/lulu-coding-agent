@@ -52,10 +52,9 @@ pub(crate) const LEFT_GUTTER: u16 = format::GUTTER.len() as u16;
 pub(crate) const RIGHT_MARGIN: u16 = format::GUTTER.len() as u16;
 const HORIZ_MARGIN: u16 = LEFT_GUTTER + RIGHT_MARGIN;
 
-/// Truncate `s` to a terminal-cell budget and mark overflow with `…`.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(crate) fn truncate_with_ellipsis(s: &str, max_width: usize) -> String {
-    crate::ui_text::truncate_to_width(s, max_width)
+/// Truncate `text` to a terminal-cell budget and mark overflow with `…`.
+pub(crate) fn truncate_with_ellipsis(text: &str, max_width: usize) -> String {
+    crate::ui_text::truncate_to_width(text, max_width)
 }
 
 // ── build ratatui lines per finalized block ──────────────────────────────────
@@ -256,18 +255,17 @@ fn pre_wrap_with_gutter(lines: Vec<Line<'static>>, inner_w: u16) -> Vec<Line<'st
     rows
 }
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn wrap_logical_lines(lines: Vec<Line<'static>>, inner_w: u16) -> Vec<Line<'static>> {
     if lines.is_empty() {
         return Vec::new();
     }
-    let w = inner_w.max(1);
+    let width = inner_w.max(1);
     let para = Paragraph::new(Text::from(lines)).wrap(Wrap { trim: false });
-    let n = para.line_count(w) as u16;
+    let n = para.line_count(width) as u16;
     if n == 0 {
         return Vec::new();
     }
-    let area = Rect::new(0, 0, w, n);
+    let area = Rect::new(0, 0, width, n);
     let mut buf = Buffer::empty(area);
     para.render(area, &mut buf);
     buffer_rows_to_lines(&buf)
@@ -460,7 +458,6 @@ pub(crate) const REASONING_TAIL_ROWS: usize = 3;
 /// `hint`, under the `Thinking…` word. Blank lines are not rows. Only the
 /// end of the text is wrapped, so a long thought costs a frame no more than
 /// a short one. Too narrow for a readable row, there is none.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) fn reasoning_tail(text: &str, width: usize) -> Vec<Line<'static>> {
     // `  ✻ ` comes off the row's width, and the right margin.
     let indent = LEFT_GUTTER as usize + crate::ui_text::display_width(&Glyph::Reasoning.marker());
@@ -472,7 +469,12 @@ pub(crate) fn reasoning_tail(text: &str, width: usize) -> Vec<Line<'static>> {
     // row it starts on is cut mid-word and falls outside the tail.
     let keep = budget * (REASONING_TAIL_ROWS + 1) * 4;
     let mut rows: Vec<String> = Vec::new();
-    'lines: for line in text.lines().rev().map(str::trim).filter(|l| !l.is_empty()) {
+    'lines: for line in text
+        .lines()
+        .rev()
+        .map(str::trim)
+        .filter(|trimmed| !trimmed.is_empty())
+    {
         let start = line.len().saturating_sub(keep);
         let start = (start..line.len())
             .find(|&at| line.is_char_boundary(at))

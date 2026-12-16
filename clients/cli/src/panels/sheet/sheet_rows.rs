@@ -103,7 +103,6 @@ impl Sheet {
     /// Draw with the hint row of `keymap`: the keys of the context that has
     /// the keyboard, for a sheet that shows a list the input still types
     /// into (the `/` palette, the file picker).
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(crate) fn render_with(
         &self,
         frame: &mut Frame,
@@ -111,7 +110,7 @@ impl Sheet {
         keymap: &Keymap,
         has_keyboard: bool,
     ) {
-        let t = theme();
+        let theme = theme();
         // No fill, like the input box: a box-drawing line sits mid-cell, so a
         // background either shows as a square past the rounded corners (on
         // the border cells) or leaves an unfilled band inside the line (off
@@ -119,7 +118,7 @@ impl Sheet {
         frame.render_widget(
             Block::bordered()
                 .border_type(BorderType::Rounded)
-                .border_style(Style::default().fg(t.border(has_keyboard))),
+                .border_style(Style::default().fg(theme.border(has_keyboard))),
             area,
         );
         let content = Rect::new(
@@ -153,7 +152,7 @@ impl Sheet {
                     rect,
                     Line::from(Span::styled(
                         RULE.repeat(width),
-                        Style::default().fg(t.line),
+                        Style::default().fg(theme.line),
                     )),
                 ),
                 Part::List => self.draw_list(frame, rect, list_gaps, has_keyboard),
@@ -253,10 +252,9 @@ impl Sheet {
 
     /// `Title   scope` on the left, `key action` on the right; short of
     /// room the key goes, then the scope.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn title_line(&self, key: Option<Binding>, width: usize) -> Line<'static> {
-        let t = theme();
-        let bold = Style::default().fg(t.text).add_modifier(Modifier::BOLD);
+        let theme = theme();
+        let bold = Style::default().fg(theme.text).add_modifier(Modifier::BOLD);
         // A sub-screen's trail: the first sheet's title in bold, the rest
         // and the arrows in `hint`, then this sheet's title in bold.
         let mut title = Vec::new();
@@ -264,13 +262,13 @@ impl Sheet {
             title.push(if at == 0 {
                 Span::styled(above.clone(), bold)
             } else {
-                Span::styled(above.clone(), Style::default().fg(t.hint))
+                Span::styled(above.clone(), Style::default().fg(theme.hint))
             });
             // §9.13 and the form mockup separate a trail with the focus
             // mark's symbol: `Settings  ›  Integrations`.
             title.push(Span::styled(
                 format!("  {}  ", Glyph::Focus.as_str()),
-                Style::default().fg(t.hint),
+                Style::default().fg(theme.hint),
             ));
         }
         title.push(Span::styled(self.title.clone(), bold));
@@ -280,7 +278,7 @@ impl Sheet {
         } else {
             vec![Span::styled(
                 format!("   {words}"),
-                Style::default().fg(t.hint),
+                Style::default().fg(theme.hint),
             )]
         };
         let right: Vec<Span<'static>> = key.map(|key| hint_spans(key).to_vec()).unwrap_or_default();
@@ -303,15 +301,14 @@ impl Sheet {
     /// (the one underline §4 allows). Too narrow for every tab (§7), the row
     /// shows the tabs around the active one, and `…` where others are left
     /// out.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn tabs_line(&self, width: usize) -> Line<'static> {
-        let t = theme();
+        let theme = theme();
         let (first, last) = self.shown_tabs(width);
         let mut spans = Vec::new();
         if first > 0 {
             spans.push(Span::styled(
                 format!("…{TAB_GAP}"),
-                Style::default().fg(t.hint),
+                Style::default().fg(theme.hint),
             ));
         }
         for (at, tab) in self.tabs.iter().enumerate().take(last + 1).skip(first) {
@@ -320,17 +317,17 @@ impl Sheet {
             }
             let style = if at == self.tab {
                 Style::default()
-                    .fg(t.accent)
+                    .fg(theme.accent)
                     .add_modifier(Modifier::BOLD | Modifier::UNDERLINED)
             } else {
-                Style::default().fg(t.muted)
+                Style::default().fg(theme.muted)
             };
             spans.push(Span::styled(tab.clone(), style));
         }
         if last + 1 < self.tabs.len() {
             spans.push(Span::styled(
                 format!("{TAB_GAP}…"),
-                Style::default().fg(t.hint),
+                Style::default().fg(theme.hint),
             ));
         }
         Line::from(spans)
@@ -375,10 +372,9 @@ impl Sheet {
     /// placeholder (`filter  type to narrow the list`, as the mockups).
     /// The terminal's cursor sits in the filter while the list has the
     /// keyboard, as it sits in the input box.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn draw_filter(&self, frame: &mut Frame, rect: Rect) {
-        let t = theme();
-        let hint = Style::default().fg(t.hint);
+        let theme = theme();
+        let hint = Style::default().fg(theme.hint);
         let text = self.list.filter();
         let mut spans = vec![Span::styled(FILTER, hint)];
         // The caret's column comes from the text before the line is fitted:
@@ -391,7 +387,7 @@ impl Sheet {
             let room = (rect.width as usize).saturating_sub(FILTER.len() + 1);
             let (shown, column) = text.window(room);
             caret += column;
-            spans.push(Span::styled(shown, Style::default().fg(t.text)));
+            spans.push(Span::styled(shown, Style::default().fg(theme.text)));
         }
         let line = crate::ui_text::fit_line_to_width(Line::from(spans), rect.width as usize);
         if self.step == SheetActivity::List {
@@ -408,17 +404,16 @@ impl Sheet {
     /// between groups while it has `gaps`), scrolled so the focused row is
     /// on screen. A scrolled list says so (design spec §9.12): `… N above`
     /// on its first row and `… N more` on its last, in `hint`.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn draw_list(&self, frame: &mut Frame, rect: Rect, gaps: bool, has_keyboard: bool) {
-        let t = theme();
+        let theme = theme();
         let shown = self.shown();
         let items = Self::items(shown.iter().copied(), gaps);
         if items.is_empty() {
             let (words, colour) = if self.list.filter().is_empty() {
                 let (words, failed) = &self.empty;
-                (words.as_str(), if *failed { t.err } else { t.hint })
+                (words.as_str(), if *failed { theme.err } else { theme.hint })
             } else {
-                ("nothing matches the filter", t.hint)
+                ("nothing matches the filter", theme.hint)
             };
             let line = Line::from(vec![
                 Span::raw(" ".repeat(LEAD)),
@@ -436,7 +431,7 @@ impl Sheet {
         let cue = |frame: &mut Frame, y: u16, words: String| {
             let line = Line::from(vec![
                 Span::raw(" ".repeat(LEAD)),
-                Span::styled(words, Style::default().fg(t.hint)),
+                Span::styled(words, Style::default().fg(theme.hint)),
             ]);
             self.draw_line(frame, Rect::new(rect.x, y, rect.width, 1), line);
         };
@@ -454,7 +449,7 @@ impl Sheet {
                 Item::Group(name) => {
                     let line = Line::from(Span::styled(
                         (*name).to_string(),
-                        Style::default().fg(t.hint).add_modifier(Modifier::BOLD),
+                        Style::default().fg(theme.hint).add_modifier(Modifier::BOLD),
                     ));
                     self.draw_line(frame, row_rect, line);
                 }
@@ -473,7 +468,6 @@ impl Sheet {
     /// One row: the lead, the choice mark, the label, the description, and
     /// the value on the right; the focused row on `raised`. While its value
     /// is edited, the field follows the label and holds the cursor.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn draw_row(
         &self,
         frame: &mut Frame,
@@ -482,12 +476,12 @@ impl Sheet {
         (focused, has_keyboard): (bool, bool),
         columns: Columns,
     ) {
-        let t = theme();
+        let theme = theme();
         let width = rect.width as usize;
         let mut left = vec![if focused {
             Span::styled(
                 format!(" {}", Glyph::Focus.marker()),
-                Style::default().fg(t.accent),
+                Style::default().fg(theme.accent),
             )
         } else {
             Span::raw(" ".repeat(LEAD))
@@ -498,9 +492,9 @@ impl Sheet {
             _ => {}
         }
         let label_colour = match row.kind {
-            RowKind::Action { destructive: true } => t.err,
-            _ if row.dormant => t.muted,
-            _ => t.text,
+            RowKind::Action { destructive: true } => theme.err,
+            _ if row.dormant => theme.muted,
+            _ => theme.text,
         };
         let mut label_style = Style::default().fg(label_colour);
         if focused {
@@ -542,13 +536,13 @@ impl Sheet {
             left.push(Span::styled(
                 shown,
                 Style::default()
-                    .fg(t.text)
+                    .fg(theme.text)
                     .add_modifier(Modifier::UNDERLINED),
             ));
             if !unit.is_empty() {
                 left.push(Span::styled(
                     format!(" {unit}"),
-                    Style::default().fg(t.hint),
+                    Style::default().fg(theme.hint),
                 ));
             }
             frame.set_cursor_position((
@@ -563,7 +557,7 @@ impl Sheet {
             if !row.description.is_empty() {
                 left.push(Span::styled(
                     row.description.clone(),
-                    Style::default().fg(t.muted),
+                    Style::default().fg(theme.muted),
                 ));
             }
             let mut right = value_spans(row);
@@ -571,18 +565,18 @@ impl Sheet {
             {
                 right.push(Span::styled(
                     format!(" {}", row.unit),
-                    Style::default().fg(t.hint),
+                    Style::default().fg(theme.hint),
                 ));
             }
             if row.failed {
                 right = right
                     .into_iter()
-                    .map(|span| span.style(Style::default().fg(t.err)))
+                    .map(|span| span.style(Style::default().fg(theme.err)))
                     .collect();
             } else if row.dormant {
                 right = right
                     .into_iter()
-                    .map(|span| span.style(Style::default().fg(t.hint)))
+                    .map(|span| span.style(Style::default().fg(theme.hint)))
                     .collect();
             }
             if !right.is_empty() {
@@ -592,16 +586,15 @@ impl Sheet {
         };
         let mut paragraph = Paragraph::new(line);
         if focused {
-            paragraph = paragraph.style(Style::default().bg(t.raised));
+            paragraph = paragraph.style(Style::default().bg(theme.raised));
         }
         frame.render_widget(paragraph, rect);
     }
 
     /// The focused row's detail (the sheet's note when it has none); while a
     /// destructive action asks, its question.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn detail_line(&self) -> Line<'static> {
-        let t = theme();
+        let theme = theme();
         if let SheetActivity::Confirming { row, .. } = &self.step {
             let Some(row) = self
                 .list
@@ -624,7 +617,7 @@ impl Sheet {
                 Glyph::Halted.span(),
                 Span::styled(
                     question,
-                    Style::default().fg(t.warn).add_modifier(Modifier::BOLD),
+                    Style::default().fg(theme.warn).add_modifier(Modifier::BOLD),
                 ),
             ];
             // A question of its own names the row too (§9.11's card:
@@ -633,12 +626,12 @@ impl Sheet {
             if !row.consequence.is_empty() {
                 spans.push(Span::styled(
                     format!("  {}", row.consequence),
-                    Style::default().fg(t.muted),
+                    Style::default().fg(theme.muted),
                 ));
             } else if !whole && !row.question().ends_with(&row.label) {
                 spans.push(Span::styled(
                     format!("  {}", row.label),
-                    Style::default().fg(t.muted),
+                    Style::default().fg(theme.muted),
                 ));
             }
             return Line::from(spans);
@@ -653,9 +646,9 @@ impl Sheet {
             .focused()
             .is_some_and(|row| row.failed && matches!(row.kind, RowKind::Action { .. }))
         {
-            t.err
+            theme.err
         } else {
-            t.hint
+            theme.hint
         };
         Line::from(Span::styled(
             detail.to_string(),
@@ -802,18 +795,17 @@ fn label_spans(row: &Row, width: usize, style: Style) -> Vec<Span<'static>> {
 }
 
 /// A row's value column (§9.12).
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn value_spans(row: &Row) -> Vec<Span<'static>> {
-    let t = theme();
-    let text = Style::default().fg(t.text);
-    let hint = Style::default().fg(t.hint);
+    let theme = theme();
+    let text = Style::default().fg(theme.text);
+    let hint = Style::default().fg(theme.hint);
     match &row.kind {
         RowKind::Choice { .. } if row.aside.is_empty() => Vec::new(),
         RowKind::Choice { .. } => vec![Span::styled(row.aside.clone(), hint)],
         // An action that is running says so in the value column (`testing…`).
         RowKind::Action { .. } if row.aside.is_empty() => Vec::new(),
         RowKind::Action { .. } => vec![Span::styled(row.aside.clone(), hint)],
-        RowKind::Toggle { on: true } => vec![Span::styled("on", Style::default().fg(t.ok))],
+        RowKind::Toggle { on: true } => vec![Span::styled("on", Style::default().fg(theme.ok))],
         RowKind::Toggle { on: false } => vec![Span::styled("off", hint)],
         RowKind::Value {
             value: Some(value), ..

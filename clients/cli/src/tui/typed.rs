@@ -38,9 +38,8 @@ pub(crate) fn known_verb_len(app: &App, text: &str) -> Option<usize> {
 }
 
 /// The style of each char of `typed.text`.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) fn styles(typed: &Typed<'_>) -> Vec<Style> {
-    let t = theme();
+    let theme = theme();
     typed::looks(&typed::Typed {
         text: typed.text,
         verb_len: typed.verb_len,
@@ -49,12 +48,14 @@ pub(crate) fn styles(typed: &Typed<'_>) -> Vec<Style> {
     .into_iter()
     .map(|look| match look {
         Look::Plain => typed.base,
-        Look::Verb => Style::default().fg(t.accent).add_modifier(Modifier::BOLD),
-        Look::Shell => Style::default().fg(t.err),
-        Look::ShellWord => Style::default().fg(t.err).add_modifier(Modifier::BOLD),
-        Look::Path => Style::default().fg(t.tag_path),
-        Look::ImageChip => Style::default().fg(t.chip_image),
-        Look::PasteChip => Style::default().fg(t.chip_paste),
+        Look::Verb => Style::default()
+            .fg(theme.accent)
+            .add_modifier(Modifier::BOLD),
+        Look::Shell => Style::default().fg(theme.err),
+        Look::ShellWord => Style::default().fg(theme.err).add_modifier(Modifier::BOLD),
+        Look::Path => Style::default().fg(theme.tag_path),
+        Look::ImageChip => Style::default().fg(theme.chip_image),
+        Look::PasteChip => Style::default().fg(theme.chip_paste),
     })
     .collect()
 }

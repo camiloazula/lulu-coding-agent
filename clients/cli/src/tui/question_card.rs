@@ -161,7 +161,6 @@ pub(crate) fn render(app: &App, frame: &mut Frame, area: Rect) {
 
 /// An approval's rows inside the card: the title, the first `preview` rows
 /// of the preview, the choices.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn approval_lines(
     app: &App,
     prompt: &ApprovalPrompt,
@@ -169,12 +168,12 @@ fn approval_lines(
     width: usize,
     preview: usize,
 ) -> Vec<Line<'static>> {
-    let t = theme();
+    let theme = theme();
     let reason = prompt.reason(app.permission_mode());
     let mut lines = vec![spread(
         title(&prompt.title()),
         reason
-            .map(|reason| vec![Span::styled(reason, Style::default().fg(t.hint))])
+            .map(|reason| vec![Span::styled(reason, Style::default().fg(theme.hint))])
             .unwrap_or_default(),
         width,
     )];
@@ -213,9 +212,8 @@ fn title(text: &str) -> Vec<Span<'static>> {
 
 /// What the call would do: the command and its folder, the diff of an edit,
 /// or one line summing it up.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn preview_lines(prompt: &ApprovalPrompt, width: usize) -> Vec<Line<'static>> {
-    let t = theme();
+    let theme = theme();
     let indented = |spans: Vec<Span<'static>>| {
         let mut line = vec![Span::raw(INDENT)];
         line.extend(spans);
@@ -230,10 +228,10 @@ fn preview_lines(prompt: &ApprovalPrompt, width: usize) -> Vec<Line<'static>> {
                 .map(|(at, text)| {
                     let lead = if at == 0 { "$ " } else { "  " };
                     indented(vec![
-                        Span::styled(lead, Style::default().fg(t.muted)),
+                        Span::styled(lead, Style::default().fg(theme.muted)),
                         Span::styled(
                             text.clone(),
-                            Style::default().fg(t.text).add_modifier(Modifier::BOLD),
+                            Style::default().fg(theme.text).add_modifier(Modifier::BOLD),
                         ),
                     ])
                 })
@@ -241,27 +239,27 @@ fn preview_lines(prompt: &ApprovalPrompt, width: usize) -> Vec<Line<'static>> {
             if rows.is_empty() {
                 rows.push(indented(vec![Span::styled(
                     "$ ",
-                    Style::default().fg(t.muted),
+                    Style::default().fg(theme.muted),
                 )]));
             }
             if lines.len() > COMMAND_ROWS {
                 rows.push(indented(vec![Span::styled(
                     format!("  … {} more lines", lines.len() - COMMAND_ROWS),
-                    Style::default().fg(t.hint),
+                    Style::default().fg(theme.hint),
                 )]));
             }
             // The folder is shortened from the left, as every path is (§8).
             let budget = width.saturating_sub(display_width(INDENT) + display_width("in "));
             rows.push(indented(vec![Span::styled(
                 format!("in {}", crate::format::path(dir, None, budget)),
-                Style::default().fg(t.hint),
+                Style::default().fg(theme.hint),
             )]));
             // What made the gate judge the line risky, one row each.
             rows.extend(
                 prompt
                     .risk_rows()
                     .into_iter()
-                    .map(|row| indented(vec![Span::styled(row, Style::default().fg(t.warn))])),
+                    .map(|row| indented(vec![Span::styled(row, Style::default().fg(theme.warn))])),
             );
             rows
         }
@@ -278,7 +276,7 @@ fn preview_lines(prompt: &ApprovalPrompt, width: usize) -> Vec<Line<'static>> {
             let mut rows = vec![spread(
                 vec![
                     Span::raw(INDENT),
-                    Span::styled(shown, Style::default().fg(t.muted)),
+                    Span::styled(shown, Style::default().fg(theme.muted)),
                 ],
                 counts,
                 width,
@@ -288,14 +286,13 @@ fn preview_lines(prompt: &ApprovalPrompt, width: usize) -> Vec<Line<'static>> {
         }
         Preview::Summary(summary) => vec![indented(vec![Span::styled(
             summary.clone(),
-            Style::default().fg(t.muted),
+            Style::default().fg(theme.muted),
         )])],
     }
 }
 
 /// One choice: the focus lead, the label (bold when focused), its letter on
 /// the right; the focused row on `raised`.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn choice_line(
     prompt: &ApprovalPrompt,
     choice: ApprovalChoice,
@@ -303,15 +300,15 @@ fn choice_line(
     letter: &str,
     width: usize,
 ) -> Line<'static> {
-    let t = theme();
-    let mut label_style = Style::default().fg(t.text);
+    let theme = theme();
+    let mut label_style = Style::default().fg(theme.text);
     if focused {
         label_style = label_style.add_modifier(Modifier::BOLD);
     }
     let mut left = vec![if focused {
         Span::styled(
             format!(" {}", Glyph::Focus.marker()),
-            Style::default().fg(t.accent),
+            Style::default().fg(theme.accent),
         )
     } else {
         Span::raw("   ")
@@ -323,7 +320,7 @@ fn choice_line(
             let [before, after] = present::ALLOW_FOR_SESSION;
             left.extend([
                 Span::styled(before, label_style),
-                Span::styled(rule, label_style.fg(t.accent).bg(t.accent_soft)),
+                Span::styled(rule, label_style.fg(theme.accent).bg(theme.accent_soft)),
                 Span::styled(after, label_style),
             ]);
         }
@@ -332,13 +329,13 @@ fn choice_line(
     let right = vec![
         Span::styled(
             letter.to_string(),
-            Style::default().fg(t.text).add_modifier(Modifier::BOLD),
+            Style::default().fg(theme.text).add_modifier(Modifier::BOLD),
         ),
         Span::raw(" "),
     ];
     let mut line = spread(left, right, width);
     if focused {
-        line = line.style(Style::default().bg(t.raised));
+        line = line.style(Style::default().bg(theme.raised));
     }
     line
 }

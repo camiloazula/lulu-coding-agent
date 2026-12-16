@@ -70,18 +70,17 @@ fn text_width(width: usize) -> usize {
 
 /// The card's rows between its borders: the question, a blank, then the
 /// answer (or what stands in for it).
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn body(app: &App, width: usize) -> Vec<Line<'static>> {
     let Some(aside) = app.aside.card() else {
         return Vec::new();
     };
-    let t = theme();
+    let theme = theme();
     // The question as typed, its chips and tags in their colours over the
     // muted words (`tui::typed`): the side agent got the text they stand for.
     let question = sanitize_text(&aside.question).replace('\n', " ");
     let styles = crate::tui::typed::styles(&crate::tui::typed::Typed {
         text: &question,
-        base: Style::default().fg(t.muted),
+        base: Style::default().fg(theme.muted),
         verb_len: None,
         held: crate::tui::typed::EVERY_CHIP,
     });
@@ -94,8 +93,8 @@ fn body(app: &App, width: usize) -> Vec<Line<'static>> {
         AsideStatus::Waiting => {
             let phase = (app.app_start.elapsed().as_millis() / 80) as usize;
             lines.push(Line::from(vec![
-                Span::styled(Glyph::spinner(phase), Style::default().fg(t.accent)),
-                Span::styled(" Thinking", Style::default().fg(t.muted)),
+                Span::styled(Glyph::spinner(phase), Style::default().fg(theme.accent)),
+                Span::styled(" Thinking", Style::default().fg(theme.muted)),
             ]));
         }
         AsideStatus::Answered(answer) => {
@@ -119,7 +118,7 @@ fn body(app: &App, width: usize) -> Vec<Line<'static>> {
             Glyph::Failed.span(),
             Span::styled(
                 sanitize_text(reason).into_owned(),
-                Style::default().fg(t.muted),
+                Style::default().fg(theme.muted),
             ),
         ])),
     }
@@ -154,9 +153,8 @@ fn answer_rows(answer: &str, width: usize) -> Vec<Line<'static>> {
 }
 
 /// Draw the open aside into `area` (its section).
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) fn render(app: &App, frame: &mut Frame, area: Rect) {
-    let t = theme();
+    let theme = theme();
     let card = Rect::new(
         area.x + MARGIN,
         area.y,
@@ -167,19 +165,19 @@ pub(crate) fn render(app: &App, frame: &mut Frame, area: Rect) {
         Span::raw(" "),
         Span::styled(
             agent::present::ASIDE,
-            Style::default().fg(t.text).add_modifier(Modifier::BOLD),
+            Style::default().fg(theme.text).add_modifier(Modifier::BOLD),
         ),
         Span::raw(" "),
     ]);
     let meta = Line::from(Span::styled(
         format!(" {NOT_SAVED} "),
-        Style::default().fg(t.hint),
+        Style::default().fg(theme.hint),
     ))
     .right_aligned();
     frame.render_widget(
         Block::bordered()
             .border_type(BorderType::Rounded)
-            .border_style(Style::default().fg(t.line))
+            .border_style(Style::default().fg(theme.line))
             .title_top(title)
             .title_top(meta),
         card,

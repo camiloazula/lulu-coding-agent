@@ -86,42 +86,37 @@ impl TableBuilder {
         self.cur_row.push(cell);
     }
 
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    pub(crate) fn push_text(&mut self, t: &str) {
+    pub(crate) fn push_text(&mut self, text: &str) {
         let style = self.merged_style();
-        self.cur_cell.push(Span::styled(t.to_string(), style));
+        self.cur_cell.push(Span::styled(text.to_string(), style));
     }
 
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(crate) fn push_styled(&mut self, content: String, base: Style) {
-        let mut s = base;
+        let mut style = base;
         for layer in &self.style_stack {
-            s = s.patch(*layer);
+            style = style.patch(*layer);
         }
-        self.cur_cell.push(Span::styled(content, s));
+        self.cur_cell.push(Span::styled(content, style));
     }
 
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    pub(crate) fn push_style(&mut self, s: Style) {
-        self.style_stack.push(s);
+    pub(crate) fn push_style(&mut self, style: Style) {
+        self.style_stack.push(style);
     }
     pub(crate) fn pop_style(&mut self) {
         self.style_stack.pop();
     }
 
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn merged_style(&self) -> Style {
-        let mut s = Style::default();
+        let mut style = Style::default();
         for layer in &self.style_stack {
-            s = s.patch(*layer);
+            style = style.patch(*layer);
         }
-        s
+        style
     }
 
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(crate) fn render(self, width: u16) -> Vec<Line<'static>> {
         let all_rows: Vec<&Row> = self.head.iter().chain(self.body.iter()).collect();
-        let num_cols = all_rows.iter().map(|r| r.len()).max().unwrap_or(0);
+        let num_cols = all_rows.iter().map(|cells| cells.len()).max().unwrap_or(0);
         if num_cols == 0 {
             return Vec::new();
         }
@@ -160,7 +155,6 @@ impl TableBuilder {
 /// grows wider than the budget (a wider row would wrap and break its
 /// borders). No column goes under 4 cells while the budget has room for
 /// that, so text stays readable instead of single-character columns.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn compute_col_widths(rows: &[&Row], num_cols: usize, budget: usize) -> Vec<usize> {
     let mut widths: Vec<usize> = (0..num_cols)
         .map(|i| {
@@ -168,7 +162,7 @@ fn compute_col_widths(rows: &[&Row], num_cols: usize, budget: usize) -> Vec<usiz
                 .map(|row| {
                     row.get(i).map_or(0, |cell| {
                         cell.iter()
-                            .map(|s| UnicodeWidthStr::width(s.content.as_ref()))
+                            .map(|span| UnicodeWidthStr::width(span.content.as_ref()))
                             .sum::<usize>()
                     })
                 })
@@ -182,8 +176,8 @@ fn compute_col_widths(rows: &[&Row], num_cols: usize, budget: usize) -> Vec<usiz
     while total > budget {
         let Some(widest) = widths
             .iter_mut()
-            .filter(|w| **w > min_per_col)
-            .max_by_key(|w| **w)
+            .filter(|width| **width > min_per_col)
+            .max_by_key(|width| **width)
         else {
             break;
         };
@@ -197,19 +191,18 @@ fn compute_col_widths(rows: &[&Row], num_cols: usize, budget: usize) -> Vec<usiz
 /// the outer `│` border and column-separated by interior `│`. Cell
 /// content is pre-wrapped within `col_widths[i]`, so the resulting Lines
 /// fit exactly and `Paragraph::wrap` never has to re-split them.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn render_row(row: &Row, col_widths: &[usize]) -> Vec<Line<'static>> {
     let cell_lines: Vec<Vec<String>> = row
         .iter()
         .enumerate()
         .map(|(i, cell)| {
-            let plain: String = cell.iter().map(|s| s.content.as_ref()).collect();
+            let plain: String = cell.iter().map(|span| span.content.as_ref()).collect();
             let collapsed = plain.replace('\n', " ");
-            let w = col_widths.get(i).copied().unwrap_or(0).max(1);
+            let width = col_widths.get(i).copied().unwrap_or(0).max(1);
             if collapsed.is_empty() {
                 vec![String::new()]
             } else {
-                wrap_to_fit(&collapsed, w)
+                wrap_to_fit(&collapsed, width)
             }
         })
         .collect();
@@ -273,24 +266,23 @@ enum BorderRow {
     Bottom,
 }
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn border_row(col_widths: &[usize], kind: BorderRow) -> Line<'static> {
     let (left, mid, right) = match kind {
         BorderRow::Top => ('┌', '┬', '┐'),
         BorderRow::Mid => ('├', '┼', '┤'),
         BorderRow::Bottom => ('└', '┴', '┘'),
     };
-    let mut s = String::new();
-    s.push(left);
-    for (i, &w) in col_widths.iter().enumerate() {
+    let mut line = String::new();
+    line.push(left);
+    for (i, &width) in col_widths.iter().enumerate() {
         if i > 0 {
-            s.push(mid);
+            line.push(mid);
         }
         // +2 for the " <content> " padding cells inside each column.
-        s.extend(std::iter::repeat_n('─', w + 2));
+        line.extend(std::iter::repeat_n('─', width + 2));
     }
-    s.push(right);
-    Line::from(Span::styled(s, Style::default().fg(theme().hint)))
+    line.push(right);
+    Line::from(Span::styled(line, Style::default().fg(theme().hint)))
 }
 
 #[cfg(test)]
