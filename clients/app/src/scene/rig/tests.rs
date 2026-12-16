@@ -1,10 +1,9 @@
 //! The critter's rig: its nine layers, the eyes, limbs sent and turned, the soma, fading.
 
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 
-fn close(a: [f32; 2], b: [f32; 2]) -> bool {
-    (a[0] - b[0]).abs() < 0.01 && (a[1] - b[1]).abs() < 0.01
+fn close(actual: [f32; 2], expected: [f32; 2]) -> bool {
+    (actual[0] - expected[0]).abs() < 0.01 && (actual[1] - expected[1]).abs() < 0.01
 }
 
 fn layer<'a>(rigged: &'a Rigged, name: &str) -> Option<&'a RigLayer> {
@@ -21,7 +20,11 @@ fn the_critter_at_rest_is_nine_layers_with_the_open_eyes() {
         "eight drawn: the shut eyes are faded out"
     );
     for layer in &rigged.layers {
-        assert!(layer.at.apply([100., 100.]).iter().all(|v| v.is_finite()));
+        assert!(layer
+            .at
+            .apply([100., 100.])
+            .iter()
+            .all(|number| number.is_finite()));
     }
     // At rest every hand is where its limb ends.
     for limb in Limb::ALL {
@@ -52,7 +55,7 @@ fn a_limb_sent_to_a_point_ends_on_it_whatever_the_critter_does() {
             whole: Whole {
                 x: 6.,
                 y: -14.,
-                r: 4.,
+                rotation: 4.,
             },
             sy: 1.05,
             ..Body::REST
@@ -111,7 +114,7 @@ fn a_layer_that_has_faded_out_is_not_drawn() {
         LayerPaint::Orange,
         [0., 0.],
         Move {
-            o: 0.004,
+            opacity: 0.004,
             ..Move::REST
         },
         None
@@ -123,7 +126,7 @@ fn a_layer_that_has_faded_out_is_not_drawn() {
         LayerPaint::Orange,
         [0., 0.],
         Move {
-            o: 0.5,
+            opacity: 0.5,
             ..Move::REST
         },
         None
