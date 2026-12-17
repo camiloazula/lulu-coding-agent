@@ -123,8 +123,14 @@ impl AsyncProcesses {
         if let Some(stderr) = child.stderr.take() {
             tokio::spawn(drain_to_log(stderr, plugin.clone(), hook.clone(), launch));
         }
+        let watched = AsyncHook {
+            line,
+            plugin,
+            hook,
+            lifetime,
+        };
         let handle = tokio::spawn(async move {
-            supervise(child, guard, line, &plugin, &hook, lifetime, killed).await;
+            supervise(child, guard, watched, killed).await;
         });
         slots.push(RunningHook { kill, handle });
         AsyncStart::Started
@@ -162,31 +168,38 @@ impl Drop for AsyncProcesses {
     }
 }
 
+/// The `async` hook one process runs: the request `line` it is fed, the
+/// `plugin` and the `hook` its log lines name, and the `lifetime` it may run
+/// for.
+struct AsyncHook {
+    line: String,
+    plugin: String,
+    hook: String,
+    lifetime: Duration,
+}
+
 /// Feed one `async` process its request, log what it writes, and end it when
-/// it exits, outlives `lifetime`, or is told to stop. The request is written
-/// inside the race, so a program that never reads a large one is still
-/// killed on time. However it ends, `group` (the process and all it started)
-/// is killed and the process reaped; a dropped task kills the group through
-/// `guard`.
-#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
+/// it exits, outlives `watched`'s lifetime, or is told to stop. The request
+/// is written inside the race, so a program that never reads a large one is
+/// still killed on time. However it ends, `group` (the process and all it
+/// started) is killed and the process reaped; a dropped task kills the group
+/// through `guard`.
 async fn supervise(
     mut child: Child,
     mut guard: KillGroupOnDrop,
-    line: String,
-    plugin: &str,
-    hook: &str,
-    lifetime: Duration,
+    watched: AsyncHook,
     killed: oneshot::Receiver<()>,
 ) {
+    let AsyncHook {
+        line,
+        plugin,
+        hook,
+        lifetime,
+    } = watched;
     let group = process_group_id(&child);
     // Stderr was taken by the start, which reads the launcher's refusal.
     if let Some(stdout) = child.stdout.take() {
-        tokio::spawn(drain_to_log(
-            stdout,
-            plugin.to_owned(),
-            hook.to_owned(),
-            None,
-        ));
+        tokio::spawn(drain_to_log(stdout, plugin.clone(), hook.clone(), None));
     }
     let stdin = child.stdin.take();
     let run = async {
