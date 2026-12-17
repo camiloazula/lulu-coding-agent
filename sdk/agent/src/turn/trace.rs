@@ -75,6 +75,7 @@ mod record;
 mod record_body;
 mod record_events;
 mod record_parts;
+mod replay;
 mod saved;
 mod sent_ledger;
 mod sent_page;
@@ -104,8 +105,8 @@ pub use sent_page::{DiffSection, PageRead, PageTab, RowFold, RowGroup, SentPiece
 pub use sent_store::KEPT_BYTES;
 
 pub use record_body::{NotKept, Recorded, ARGS_BYTES, PIECE_BYTES, RECORD_SCHEMA, TURN_MAX_BYTES};
+pub(in crate::turn) use replay::ReplayedTurns;
 pub use saved::RecordWriter;
-pub(in crate::turn) use saved::ReplayedTurns;
 pub use summary::{TurnStanding, TurnSummary};
 pub use walk::{stop_place, Opens, WalkStop};
 
