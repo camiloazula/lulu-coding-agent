@@ -6,6 +6,8 @@
 //! change is one [`AppearanceLook`] put in force (`theme::apply`) and saved, through
 //! [`SettingsSheet::set_look`].
 
+mod choices;
+
 use std::cell::Cell;
 use std::fmt::Write as _;
 use std::rc::Rc;
@@ -16,10 +18,14 @@ use gpui_kit::component::select::{Select, SelectEvent, SelectState};
 use gpui_kit::component::{h_flex, v_flex, IndexPath};
 use gpui_kit::{
     div, px, AnyElement, App, AppContext as _, Bounds, ClipboardItem, Context, Div, Entity,
-    FocusHandle, Focusable as _, IntoElement as _, ParentElement as _, Pixels, Point, SharedString,
-    Styled as _, Subscription, Window,
+    FocusHandle, Focusable as _, IntoElement as _, ParentElement as _, Pixels, Point, Styled as _,
+    Subscription, Window,
 };
 
+use self::choices::{
+    size_items, AccentItem, Accented, Accents, FontItem, Fonts, PresetItem, Presets, SizeChoice,
+    Sizes,
+};
 use super::kit::{self, Tone};
 use super::picker;
 use super::{SettingsSheet, TextBox};
@@ -27,8 +33,8 @@ use crate::icons::Chrome;
 use crate::keymap::TextStep;
 use crate::nav_sections::NavSection;
 use crate::settings::Saver;
-use crate::theme::presets::{self, Swatch};
-use crate::theme::{self, AppearanceLook, Colour, Font, Hex, Refusal, TextSize, Tokens, Type as _};
+use crate::theme::presets;
+use crate::theme::{self, AppearanceLook, Colour, Font, Hex, Refusal, TextSize, Tokens};
 
 /// The page's group heading.
 pub(super) const VISUAL_STYLE: &str = "Visual style";
@@ -147,210 +153,6 @@ impl AdjustedColour {
         }
     }
 }
-
-// -- the selects' items -----------------------------------------------------
-
-/// A preset in the Theme select: its name after an `Aa` chip in the preset's
-/// own ground, text and accent. The chip's border is the `line` of the page
-/// it was made for, so it is read, drawn, in the item itself.
-#[derive(Clone)]
-struct PresetItem {
-    preset: ThemePreset,
-    swatch: Swatch,
-    line: Colour,
-}
-
-impl PresetItem {
-    fn drawn(&self) -> Div {
-        h_flex()
-            .gap(px(8.))
-            .items_center()
-            .child(chip(self.swatch, self.line))
-            .child(presets::name(self.preset))
-    }
-}
-
-/// The `Aa` of a preset: 22 × 16, the preset's ground, an `A` in its text and
-/// an `a` in its accent.
-fn chip(swatch: Swatch, line: Colour) -> Div {
-    h_flex()
-        .flex_none()
-        .w(px(22.))
-        .h(px(16.))
-        .rounded(px(4.))
-        .border_1()
-        .border_color(line)
-        .bg(swatch.bg)
-        .items_center()
-        .justify_center()
-        .swatch()
-        .strong()
-        .child(div().text_color(swatch.text).child("A"))
-        .child(div().text_color(swatch.accent).child("a"))
-}
-
-impl gpui_kit::component::searchable_list::SearchableListItem for PresetItem {
-    type Value = ThemePreset;
-
-    fn title(&self) -> SharedString {
-        presets::name(self.preset).into()
-    }
-
-    fn display_title(&self) -> Option<AnyElement> {
-        Some(self.drawn().into_any_element())
-    }
-
-    fn render(&self, _: &mut Window, _: &mut App) -> impl gpui_kit::IntoElement {
-        self.drawn()
-    }
-
-    fn value(&self) -> &ThemePreset {
-        &self.preset
-    }
-}
-
-/// What the Accent select can hold: one of the preset's named accents (by
-/// place in its list), or a colour typed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Accented {
-    Named(usize),
-    Custom,
-}
-
-/// An accent in the Accent select: its dot in the mode on show, then its name.
-/// `Custom` has a hollow dot.
-#[derive(Clone)]
-struct AccentItem {
-    which: Accented,
-    name: &'static str,
-    dot: Option<Colour>,
-    ring: Colour,
-}
-
-impl AccentItem {
-    fn drawn(&self) -> Div {
-        let dot = div()
-            .flex_none()
-            .size(px(10.))
-            .rounded_full()
-            .border_1()
-            .border_color(self.ring);
-        h_flex()
-            .gap(px(8.))
-            .items_center()
-            .child(match self.dot {
-                Some(colour) => dot.bg(colour),
-                None => dot,
-            })
-            .child(self.name)
-    }
-}
-
-impl gpui_kit::component::searchable_list::SearchableListItem for AccentItem {
-    type Value = Accented;
-
-    fn title(&self) -> SharedString {
-        self.name.into()
-    }
-
-    fn display_title(&self) -> Option<AnyElement> {
-        Some(self.drawn().into_any_element())
-    }
-
-    fn render(&self, _: &mut Window, _: &mut App) -> impl gpui_kit::IntoElement {
-        self.drawn()
-    }
-
-    fn value(&self) -> &Accented {
-        &self.which
-    }
-}
-
-/// A face in the Font select: Inter, the system's, or an installed family.
-#[derive(Clone)]
-struct FontItem {
-    font: Font,
-    title: SharedString,
-}
-
-impl gpui_kit::component::searchable_list::SearchableListItem for FontItem {
-    type Value = Font;
-
-    fn title(&self) -> SharedString {
-        self.title.clone()
-    }
-
-    fn value(&self) -> &Font {
-        &self.font
-    }
-}
-
-/// What the Font size select can hold: the default, or one of the sizes. The
-/// default and its own size are two items that both give the default; the
-/// select shows the first while the size is the default.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum SizeChoice {
-    Default,
-    Size(TextSize),
-}
-
-impl SizeChoice {
-    /// The item the select shows for `size`.
-    const fn of(size: TextSize) -> Self {
-        if size.is_default() {
-            Self::Default
-        } else {
-            Self::Size(size)
-        }
-    }
-
-    /// The size this item gives.
-    const fn size(self) -> TextSize {
-        match self {
-            Self::Default => TextSize::DEFAULT,
-            Self::Size(size) => size,
-        }
-    }
-}
-
-/// An item of the Font size select.
-#[derive(Clone)]
-struct SizeItem {
-    choice: SizeChoice,
-}
-
-impl gpui_kit::component::searchable_list::SearchableListItem for SizeItem {
-    type Value = SizeChoice;
-
-    fn title(&self) -> SharedString {
-        match self.choice {
-            SizeChoice::Default => format!("Default · {} px", TextSize::DEFAULT.px()),
-            SizeChoice::Size(size) => format!("{} px", size.px()),
-        }
-        .into()
-    }
-
-    fn value(&self) -> &SizeChoice {
-        &self.choice
-    }
-}
-
-/// The Font size select's items: Default, then each size in order.
-fn size_items() -> Sizes {
-    std::iter::once(SizeChoice::Default)
-        .chain(
-            TextSize::RANGE
-                .filter_map(TextSize::new)
-                .map(SizeChoice::Size),
-        )
-        .map(|choice| SizeItem { choice })
-        .collect()
-}
-
-type Presets = Vec<PresetItem>;
-type Accents = Vec<AccentItem>;
-type Fonts = gpui_kit::component::searchable_list::SearchableVec<FontItem>;
-type Sizes = Vec<SizeItem>;
 
 /// A select with what it listens to.
 type Chooser<D> = (Entity<SelectState<D>>, Subscription);
