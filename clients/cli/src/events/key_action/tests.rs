@@ -19,5 +19,6 @@ fn app() -> App {
     )
 }
 
+mod actions;
 mod providers;
 mod settings;
