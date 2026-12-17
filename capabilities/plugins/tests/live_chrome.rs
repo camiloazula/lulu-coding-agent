@@ -23,6 +23,7 @@
 //! data folder in that home.
 #![cfg(unix)]
 #![expect(
+    clippy::expect_used,
     clippy::panic,
     clippy::print_stderr,
     reason = "tests: a failed step should fail the test loudly, and a skip says why"
@@ -30,7 +31,7 @@
 
 mod live_support;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -59,7 +60,6 @@ fn checkout() -> Result<PathBuf, String> {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 async fn lulu_chrome_installs_from_the_registry_and_every_navigation_is_guarded() {
     let registry = match checkout() {
         Ok(path) => path,
@@ -73,6 +73,28 @@ async fn lulu_chrome_installs_from_the_registry_and_every_navigation_is_guarded(
     StorageDirs::set_lulu_home_override(home.path())
         .expect("nothing in this test process picked a Lulu home first");
 
+    install_from_the_registry(&registry, &home).await;
+
+    let (mcp, plugins, _bundle) = start_session(&home, &workspace);
+
+    discovered(&mcp).await;
+
+    let names = listed_tools(&mcp);
+
+    spawned_with_the_proxy(&plugins);
+
+    navigations_are_refused(&mcp, &names).await;
+
+    plugins
+        .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
+        .await;
+    mcp.shutdown(capabilities_core::SessionEndReason::AgentShutdown)
+        .await;
+}
+
+/// `lulu plugin add lulu-chrome` into `home`, with the checkout at
+/// `registry` as the registry.
+async fn install_from_the_registry(registry: &Path, home: &TempDir) {
     // `lulu plugin add lulu-chrome`, with the checkout as the registry.
     let roots = Roots {
         roots: vec![RootSpec {
@@ -103,7 +125,18 @@ async fn lulu_chrome_installs_from_the_registry_and_every_navigation_is_guarded(
         .path()
         .join("plugins/lulu-chrome/plugin.json")
         .is_file());
+}
 
+/// A session in `home`, its workspace `workspace`: its MCP capability, its
+/// plugins capability and the agent.
+fn start_session(
+    home: &TempDir,
+    workspace: &TempDir,
+) -> (
+    Arc<capability_mcp::McpCapability>,
+    Arc<PluginsCapability>,
+    AgentBundle,
+) {
     // A session with MCP and plugins, as `lulu` registers them.
     let mut cfg = Config::default();
     cfg.set_profile(Profile::Off);
@@ -115,7 +148,7 @@ async fn lulu_chrome_installs_from_the_registry_and_every_navigation_is_guarded(
     // server outside the sandbox all the same (`outside_sandbox`).
     let plugins =
         Arc::new(PluginsCapability::with_storage(StorageDirs::at(home.path())).without_sandbox());
-    let _bundle: AgentBundle = agent::AgentBuilder::new()
+    let bundle: AgentBundle = agent::AgentBuilder::new()
         .config(cfg)
         .own_model(Arc::new(NoModel))
         .storage(StorageDirs::at(home.path()))
@@ -124,7 +157,12 @@ async fn lulu_chrome_installs_from_the_registry_and_every_navigation_is_guarded(
         .capability_arc(plugins.clone())
         .build()
         .expect("the agent builds");
+    (mcp, plugins, bundle)
+}
 
+/// Wait until `mcp` has discovered the plugin's server, which goes by the
+/// plugin's name.
+async fn discovered(mcp: &Arc<capability_mcp::McpCapability>) {
     // npx may download the package: give discovery time.
     let deadline = Instant::now() + Duration::from_secs(240);
     while mcp
@@ -142,7 +180,10 @@ async fn lulu_chrome_installs_from_the_registry_and_every_navigation_is_guarded(
     assert_eq!(statuses[0].id, "lulu-chrome/lulu-chrome");
     assert_eq!(statuses[0].name, "lulu-chrome");
     assert_eq!(statuses[0].status, "ok", "{statuses:?}");
+}
 
+/// The names of the server's tools, all under the plugin's name.
+fn listed_tools(mcp: &Arc<capability_mcp::McpCapability>) -> Vec<String> {
     // Its tools are listed under the plugin's name.
     let names: Vec<String> = mcp
         .tools()
@@ -153,18 +194,17 @@ async fn lulu_chrome_installs_from_the_registry_and_every_navigation_is_guarded(
     eprintln!("tools: {names:?}");
     // `mcp__<plugin>__<tool>`: the server is named like its plugin, so the
     // name has no middle part.
-    let tool = |name: &str| {
-        let full = format!("mcp__lulu-chrome__{name}");
-        assert!(names.contains(&full), "no {full} in {names:?}");
-        full
-    };
     assert!(
         names
             .iter()
             .all(|name| name.starts_with("mcp__lulu-chrome__")),
         "{names:?}"
     );
+    names
+}
 
+/// The server was spawned with the proxy `plugins` runs.
+fn spawned_with_the_proxy(plugins: &PluginsCapability) {
     // The server was spawned with the live proxy in its argv.
     let proxy = plugins
         .status_rows(&CapabilityContext::detached())
@@ -182,7 +222,16 @@ async fn lulu_chrome_installs_from_the_registry_and_every_navigation_is_guarded(
         argv.contains(&format!("--proxy-server={proxy}")),
         "{argv} should hold --proxy-server={proxy}"
     );
+}
 
+/// A navigation to the metadata address, straight or through a redirect,
+/// is refused at lulu's proxy; `names` are the server's tools.
+async fn navigations_are_refused(mcp: &Arc<capability_mcp::McpCapability>, names: &[String]) {
+    let tool = |name: &str| {
+        let full = format!("mcp__lulu-chrome__{name}");
+        assert!(names.contains(&full), "no {full} in {names:?}");
+        full
+    };
     // A navigation straight to the metadata address, and one through a local
     // page that redirects there, never connect. Both are plain http, so the
     // browser shows the proxy's `403` body (`lulu blocked the connection to
@@ -190,7 +239,7 @@ async fn lulu_chrome_installs_from_the_registry_and_every_navigation_is_guarded(
     // timeout, no route to the address) does not pass.
     let origin = origin_redirecting_to("http://169.254.169.254/latest/meta-data/").await;
     let page = call(
-        &mcp,
+        mcp,
         tool("new_page"),
         json!({"url": format!("http://{origin}/")}),
     )
@@ -211,24 +260,24 @@ async fn lulu_chrome_installs_from_the_registry_and_every_navigation_is_guarded(
     );
     let refused = |text: &str| refused_at_proxy(text, "169.254.169.254:80");
     let direct = call(
-        &mcp,
+        mcp,
         tool("navigate_page"),
         json!({"pageId": page_id, "type": "url", "url": "http://169.254.169.254/latest/meta-data/"}),
     )
     .await;
-    let snapshot = call(&mcp, tool("take_snapshot"), json!({"pageId": page_id})).await;
+    let snapshot = call(mcp, tool("take_snapshot"), json!({"pageId": page_id})).await;
     eprintln!("direct: {direct}\nsnapshot: {snapshot}");
     assert!(
         refused(&direct) || refused(&snapshot),
         "the direct navigation was not refused at lulu's proxy: {direct}\n{snapshot}"
     );
     let hop = call(
-        &mcp,
+        mcp,
         tool("navigate_page"),
         json!({"pageId": page_id, "type": "url", "url": format!("http://{origin}/hop")}),
     )
     .await;
-    let snapshot = call(&mcp, tool("take_snapshot"), json!({"pageId": page_id})).await;
+    let snapshot = call(mcp, tool("take_snapshot"), json!({"pageId": page_id})).await;
     eprintln!("redirect: {hop}\nsnapshot: {snapshot}");
     assert!(
         refused(&hop) || refused(&snapshot),
@@ -238,10 +287,4 @@ async fn lulu_chrome_installs_from_the_registry_and_every_navigation_is_guarded(
         !hop.contains("ami-id") && !snapshot.contains("ami-id"),
         "metadata content reached the page"
     );
-
-    plugins
-        .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
-        .await;
-    mcp.shutdown(capabilities_core::SessionEndReason::AgentShutdown)
-        .await;
 }

@@ -31,6 +31,7 @@
 //! workspace are temporary.
 #![cfg(unix)]
 #![expect(
+    clippy::unwrap_used,
     clippy::expect_used,
     clippy::panic,
     clippy::print_stderr,
@@ -40,7 +41,7 @@
 #[expect(dead_code, reason = "this test uses only some of the live helpers")]
 mod live_support;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -51,6 +52,7 @@ use capability_plugins::{PluginsCapability, RootSpec, Roots, Scope, Source};
 use config::credentials::{mcp_server_account, CredentialStore as _, MemoryStore, SecretString};
 use config::{Config, Profile, StorageDirs};
 use live_support::NoModel;
+use model::Tool;
 use serde_json::{json, Value};
 use tempfile::TempDir;
 
@@ -115,7 +117,6 @@ fn settled(mcp: &capability_mcp::McpCapability) {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 async fn a_search_plugin_serves_the_contract_and_without_one_there_is_none() {
     let registry = match checkout() {
         Ok(path) => path,
@@ -152,6 +153,41 @@ async fn a_search_plugin_serves_the_contract_and_without_one_there_is_none() {
         "the model's request carries none"
     );
 
+    let installed = install_the_plugin(&registry, &home).await;
+
+    let key = swap_in_the_test_server(&installed);
+
+    // A fresh session: the plugin owns `web_search`, and once its server is
+    // listed the tool is the contract's, whoever serves it.
+    let mcp = capability_mcp::McpCapability::shared();
+    // A test binary cannot be the sandbox's launcher (`docs/design/sandbox.md`).
+    let plugins =
+        Arc::new(PluginsCapability::with_storage(StorageDirs::at(home.path())).without_sandbox());
+    let store = Arc::new(MemoryStore::new());
+    let _first = build(&home, &mcp, &plugins, &store);
+    settled(&mcp);
+    the_server_goes_by_the_plugins_name(&mcp, &key.server);
+    let bundle = build(&home, &mcp, &plugins, &store);
+    web_search_is_the_contract(&bundle).await;
+
+    let alias = without_a_key_the_call_is_refused(&mcp, &home, &key.label, &key.account).await;
+
+    with_the_key_the_call_reaches_the_server(&alias, &store, &home, &key.account).await;
+    mcp.shutdown(capabilities_core::SessionEndReason::AgentShutdown)
+        .await;
+}
+
+/// What the plugin declares of its server's key: the server it is for, its
+/// label, and the account the credential store keeps it under.
+struct DeclaredKey {
+    server: String,
+    label: String,
+    account: String,
+}
+
+/// `lulu plugin add` [`PLUGIN`] into `home`, with the checkout at `registry`
+/// as the registry: the folder it is installed in.
+async fn install_the_plugin(registry: &Path, home: &TempDir) -> PathBuf {
     // `lulu plugin add lulu-tavily`, with the checkout as the registry.
     let roots = Roots {
         roots: vec![RootSpec {
@@ -180,7 +216,12 @@ async fn a_search_plugin_serves_the_contract_and_without_one_there_is_none() {
     assert!(!report.failed(), "{report:?}");
     let installed = home.path().join("plugins").join(PLUGIN);
     assert!(installed.join("plugin.json").is_file());
+    installed
+}
 
+/// Swap the server of the plugin `installed` for the test server, and say
+/// what the plugin declares of the server's key.
+fn swap_in_the_test_server(installed: &Path) -> DeclaredKey {
     // The plugin's own server is swapped for the test server, which answers
     // as a search tool does, under the server and tool names the plugin's
     // alias gives.
@@ -224,27 +265,29 @@ async fn a_search_plugin_serves_the_contract_and_without_one_there_is_none() {
         installed.join("bin/server"),
     )
     .unwrap();
-    let mut swapped = declared.clone();
+    let mut swapped = declared;
     swapped["mcpServers"][server]["command"] = json!("./bin/server");
     swapped["mcpServers"][server]["args"] = json!(["search", tool]);
     std::fs::write(installed.join("mcp.json"), swapped.to_string()).unwrap();
+    DeclaredKey {
+        server: server.to_owned(),
+        label: label.to_owned(),
+        account,
+    }
+}
 
-    // A fresh session: the plugin owns `web_search`, and once its server is
-    // listed the tool is the contract's, whoever serves it.
-    let mcp = capability_mcp::McpCapability::shared();
-    // A test binary cannot be the sandbox's launcher (`docs/design/sandbox.md`).
-    let plugins =
-        Arc::new(PluginsCapability::with_storage(StorageDirs::at(home.path())).without_sandbox());
-    let store = Arc::new(MemoryStore::new());
-    let _first = build(&home, &mcp, &plugins, &store);
-    settled(&mcp);
+/// `mcp` lists the plugin's one server, `server`, by the plugin's name.
+fn the_server_goes_by_the_plugins_name(mcp: &capability_mcp::McpCapability, server: &str) {
     let statuses = mcp.server_statuses();
     assert_eq!(statuses.len(), 1, "{statuses:?}");
     assert_eq!(statuses[0].id, format!("{PLUGIN}/{server}"));
     assert_eq!(statuses[0].name, PLUGIN);
     assert_eq!(statuses[0].status, "ok", "{statuses:?}");
-    let bundle = build(&home, &mcp, &plugins, &store);
-    let defs = web_search_defs(&bundle);
+}
+
+/// `bundle` offers the model one `web_search`, the contract's.
+async fn web_search_is_the_contract(bundle: &AgentBundle) {
+    let defs = web_search_defs(bundle);
     assert_eq!(defs.len(), 1, "exactly one web_search: {defs:?}");
     let contract = CanonicalTool::WebSearch.tool_def();
     assert_eq!(
@@ -268,7 +311,16 @@ async fn a_search_plugin_serves_the_contract_and_without_one_there_is_none() {
         serde_json::to_value(&contract).unwrap(),
         "the request's web_search is the contract's"
     );
+}
 
+/// With no key kept, a call of the alias `mcp` publishes is refused before
+/// it reaches the server, with the key's `label` and its `account`: the alias.
+async fn without_a_key_the_call_is_refused(
+    mcp: &capability_mcp::McpCapability,
+    home: &TempDir,
+    label: &str,
+    account: &str,
+) -> Tool<CapabilityContext> {
     // With no key kept the call is refused before it reaches the server, with
     // the label and where to set the key.
     let alias = mcp
@@ -300,12 +352,22 @@ async fn a_search_plugin_serves_the_contract_and_without_one_there_is_none() {
             .exists(),
         "the server never saw the call"
     );
+    alias
+}
 
+/// With the key kept in `store` under `account`, a call of `alias` reaches
+/// the server in `home` under the arguments the plugin declares.
+async fn with_the_key_the_call_reaches_the_server(
+    alias: &Tool<CapabilityContext>,
+    store: &MemoryStore,
+    home: &TempDir,
+    account: &str,
+) {
     // With the key kept, a call reaches the server under the arguments the
     // plugin declares.
     store
         .set(
-            &account,
+            account,
             &SecretString::from("test-key-for-the-fixture".to_owned()),
         )
         .unwrap();
@@ -323,6 +385,4 @@ async fn a_search_plugin_serves_the_contract_and_without_one_there_is_none() {
         "{said}"
     );
     assert!(said.contains("Search result for"), "{said}");
-    mcp.shutdown(capabilities_core::SessionEndReason::AgentShutdown)
-        .await;
 }
