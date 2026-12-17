@@ -47,22 +47,22 @@ async fn title_names_the_session_the_list_then_shows() {
         )
         .await
         .unwrap();
-    let mut app = App::new_with_runtime_capabilities(
-        Some(agent::ModelRef::new(
+    let mut app = App::new_with_runtime_capabilities(crate::app::AppSeed {
+        model: Some(agent::ModelRef::new(
             agent::ProviderName::openai(),
             "test-model",
         )),
-        Arc::new(crate::app::test_config()),
-        Arc::new(crate::app::test_config()),
-        Some("session-1".to_string()),
-        vec![],
-        Arc::from([]),
-        crate::app::CapabilityHandles::new(
+        cfg: Arc::new(crate::app::test_config()),
+        global_cfg: Arc::new(crate::app::test_config()),
+        session_id: Some("session-1".to_string()),
+        slash_commands: vec![],
+        workspace_dirs: Arc::from([]),
+        capabilities: crate::app::CapabilityHandles::new(
             capability_mcp::McpCapability::shared(),
             memory.clone(),
             Arc::default(),
         ),
-    );
+    });
     let (op_tx, mut op_rx) = mpsc::channel(1);
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
 
@@ -358,22 +358,22 @@ async fn the_palette_leaves_archived_sessions_out() {
 #[tokio::test]
 async fn session_subcommands_are_case_insensitive_like_acp() {
     let home = tempfile::TempDir::new().unwrap();
-    let mut app = App::new_with_runtime_capabilities(
-        Some(agent::ModelRef::new(
+    let mut app = App::new_with_runtime_capabilities(crate::app::AppSeed {
+        model: Some(agent::ModelRef::new(
             agent::ProviderName::openai(),
             "test-model",
         )),
-        Arc::new(crate::app::test_config()),
-        Arc::new(crate::app::test_config()),
-        None,
-        vec![],
-        Arc::from([]),
-        crate::app::CapabilityHandles::new(
+        cfg: Arc::new(crate::app::test_config()),
+        global_cfg: Arc::new(crate::app::test_config()),
+        session_id: None,
+        slash_commands: vec![],
+        workspace_dirs: Arc::from([]),
+        capabilities: crate::app::CapabilityHandles::new(
             capability_mcp::McpCapability::shared(),
             Arc::new(capability_memory::FileMemory::at(home.path().to_path_buf())),
             Arc::default(),
         ),
-    );
+    });
     let (op_tx, _op_rx) = mpsc::channel(1);
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
 

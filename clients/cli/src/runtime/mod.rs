@@ -29,6 +29,12 @@ pub(crate) struct RunConfig {
     pub(crate) capabilities: CapabilityHandles,
     /// The workspace's languages, most files first, for the welcome block.
     pub(crate) languages: Vec<String>,
+    /// The model the session starts on.
+    pub(crate) model: Option<agent::ModelRef>,
+    /// The session to resume, if any.
+    pub(crate) initial_session: Option<String>,
+    /// The agent's slash commands (skills' and plugins' among them).
+    pub(crate) slash_commands: Vec<agent::SlashCommandSpec>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -46,29 +52,25 @@ impl RunOutcome {
     }
 }
 
-#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
 pub(crate) async fn run(
     op_tx: mpsc::Sender<AgentOp>,
     mut event_rx: mpsc::Receiver<AgentEvent>,
-    model: Option<agent::ModelRef>,
     config: RunConfig,
-    initial_session: Option<String>,
-    slash_commands: Vec<agent::SlashCommandSpec>,
     termination: impl Future<Output = terminal::TerminationSignal>,
 ) -> Result<RunOutcome> {
     // Restore the terminal on panic before the default hook prints — a
     // panic under raw mode would otherwise leave the shell unusable.
     terminal::install_panic_hook();
     let mut terminal = terminal::setup(stdout(), &config.runtime.ui)?;
-    let mut app = App::new_with_runtime_capabilities(
-        model,
-        config.runtime,
-        Arc::new(config.global),
-        initial_session,
-        slash_commands,
-        config.workspace_dirs,
-        config.capabilities,
-    );
+    let mut app = App::new_with_runtime_capabilities(crate::app::AppSeed {
+        model: config.model,
+        cfg: config.runtime,
+        global_cfg: Arc::new(config.global),
+        session_id: config.initial_session,
+        slash_commands: config.slash_commands,
+        workspace_dirs: config.workspace_dirs,
+        capabilities: config.capabilities,
+    });
     app.settings
         .config_writer
         .set_credentials(config.credentials);
