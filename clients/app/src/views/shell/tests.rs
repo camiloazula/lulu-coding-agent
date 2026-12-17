@@ -3,6 +3,7 @@
 //! on macOS, and reads state, never bounds: what a frame lays out is the
 //! boards'.
 
+mod archive;
 mod lists;
 mod redraw;
 mod row_flows;
