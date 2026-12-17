@@ -53,6 +53,24 @@ fn a_row_is_typed_or_chorded_and_a_chord_is_spelled_from_its_stroke() {
     }
 }
 
+/// `Binding::label` writes a row of more than one chord as its first chord
+/// without the `1`, then `1…9`: the one such row is ⌘1 to ⌘9.
+#[test]
+fn a_row_of_chords_is_the_digits_one_to_nine() {
+    let rows: Vec<&Binding> = BINDINGS.iter().filter(|row| row.chords.len() > 1).collect();
+    for row in &rows {
+        let strokes: Vec<&str> = row.chords.iter().map(|chord| chord.stroke).collect();
+        let digits: Vec<String> = (1..=9).map(|digit| format!("cmd-{digit}")).collect();
+        assert_eq!(
+            strokes, digits,
+            "{}: `label` writes a row of chords as ⌘1…9",
+            row.word
+        );
+        assert_eq!(row.label(), "⌘1…9");
+    }
+    assert_eq!(rows.len(), 1);
+}
+
 #[test]
 fn app_md_names_these_keys() {
     for (builtin, key) in [
