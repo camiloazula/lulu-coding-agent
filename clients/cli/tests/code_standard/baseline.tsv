@@ -75,9 +75,6 @@ expect-too_many_lines	clients/app/tests/screenshots/pinned.rs	1
 expect-too_many_lines	clients/app/tests/screenshots/review.rs	2
 expect-too_many_lines	clients/app/tests/screenshots/run_line/drawn.rs	1
 expect-too_many_lines	clients/app/tests/screenshots/sessions/empty_and_approval.rs	1
-expect-too_many_lines	clients/app/tests/screenshots/settings/landing.rs	1
-expect-too_many_lines	clients/app/tests/screenshots/settings/providers.rs	1
-expect-too_many_lines	clients/app/tests/screenshots/settings/results.rs	1
 expect-too_many_lines	clients/app/tests/screenshots/sheets/plugins.rs	2
 expect-too_many_lines	clients/app/tests/screenshots/sheets/skills.rs	2
 expect-too_many_lines	clients/app/tests/screenshots/sidebar/archived_view.rs	1

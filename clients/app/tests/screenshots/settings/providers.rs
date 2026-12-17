@@ -214,19 +214,20 @@ pub(crate) fn choosing_a_provider_saves_nothing_until_a_model_is_chosen(
     );
 }
 
+/// The raw words of the Local Ollama provider's failure.
+const RAW_OLLAMA: &str = "error sending request for url (http://127.0.0.1:11434/v1/models)";
+/// The raw words of the Groq provider's failure.
+const RAW_GROQ: &str = "401 Unauthorized: invalid api key";
+
 /// A provider that fails shows its trouble as a short pill, with the raw words
 /// behind it only when they are asked for, as an MCP server does; one with
 /// nothing behind its words is a pill that does not open. A default whose
 /// provider is down still shows its model.
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(crate) fn a_provider_that_fails_shows_a_pill_and_its_details_when_asked(
     mut cx: HeadlessAppContext,
 ) {
     use agent::model_ops::ModelListState::{Error, Loading};
-    use agent::present::{HIDE_ERROR_LABEL, SHOW_ERROR_LABEL};
     use agent::provider_ops::ProviderProblem;
-    const RAW: &str = "error sending request for url (http://127.0.0.1:11434/v1/models)";
-    const RAW_GROQ: &str = "401 Unauthorized: invalid api key";
     // A fifth provider, still loading.
     let mut cfg = whole_config();
     cfg.add_provider(
@@ -245,7 +246,7 @@ pub(crate) fn a_provider_that_fails_shows_a_pill_and_its_details_when_asked(
                 "Local Ollama",
                 Error(ProviderProblem {
                     summary: "Not reachable at 127.0.0.1:11434".to_string(),
-                    detail: Some(RAW.to_string()),
+                    detail: Some(RAW_OLLAMA.to_string()),
                 }),
             ),
             list_of(
@@ -260,16 +261,31 @@ pub(crate) fn a_provider_that_fails_shows_a_pill_and_its_details_when_asked(
             list_of("lab", Loading),
         ],
     );
-    // The default's provider is down: its model is still the select's.
+    let names = cfg.provider_names();
+    a_down_default_shows_its_model_and_a_pill(&mut cx, handle, &settings);
+    browsing_shuts_the_details(&mut cx, handle, &settings, &names);
+    assert_eq!(saver.config().model, whole_config().model, "nothing saved");
+    fix_lands_on_the_providers_form(&mut cx, handle, &settings);
+    some_pills_do_not_open_and_some_providers_have_none(&mut cx, handle, &settings, &names);
+}
+
+/// The default's provider is down: its model is still the select's, and its
+/// pill opens on the raw words.
+fn a_down_default_shows_its_model_and_a_pill(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    settings: &Entity<SettingsSheet>,
+) {
+    use agent::present::{HIDE_ERROR_LABEL, SHOW_ERROR_LABEL};
     assert_eq!(
-        shown(&mut cx, &settings),
+        shown(cx, settings),
         (
             Some("Local Ollama".to_string()),
             Some("qwen3-coder".to_string())
         )
     );
     assert!(
-        !menu_opens(&mut cx, handle, "defaults-model-select"),
+        !menu_opens(cx, handle, "defaults-model-select"),
         "a provider that does not answer lists nothing to choose"
     );
     cx.update_window(handle.into(), |_, window, _| {
@@ -282,7 +298,7 @@ pub(crate) fn a_provider_that_fails_shows_a_pill_and_its_details_when_asked(
         assert!(window.try_find("default-fix").is_some());
     })
     .unwrap();
-    click(&mut cx, handle, "defaults-problem");
+    click(cx, handle, "defaults-problem");
     cx.update_window(handle.into(), |_, window, _| {
         assert_eq!(
             window.find("defaults-problem").label(),
@@ -290,42 +306,59 @@ pub(crate) fn a_provider_that_fails_shows_a_pill_and_its_details_when_asked(
         );
         assert_eq!(
             window.find("defaults-problem-details").label(),
-            Some(RAW),
+            Some(RAW_OLLAMA),
             "the details are the raw words"
         );
     })
     .unwrap();
-    // Browsing another provider that fails, with the details open, shuts them:
-    // they were the first one's, and the new pill says what it opens.
-    let names = cfg.provider_names();
-    let browse = |cx: &mut HeadlessAppContext, provider: &str| {
-        let at = names
-            .iter()
-            .position(|name| name.as_str() == provider)
-            .unwrap();
-        let from = cx
-            .update(|cx| settings.read(cx).default_provider_shown(cx))
-            .unwrap();
-        let from = names.iter().position(|name| name.as_str() == from).unwrap();
-        click(cx, handle, "defaults-provider-select");
-        let (key, times) = if at >= from {
-            ("down", at - from)
-        } else {
-            ("up", from - at)
-        };
-        for _ in 0..times {
-            press(cx, handle, key);
-        }
-        press(cx, handle, "enter");
-        frame(cx, handle);
-        frame(cx, handle);
-        assert_eq!(
-            cx.update(|cx| settings.read(cx).default_provider_shown(cx))
-                .as_deref(),
-            Some(provider)
-        );
+}
+
+/// Browse `provider`, one of `names`, in the Defaults page's provider
+/// select, from the one shown now.
+fn browse(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    settings: &Entity<SettingsSheet>,
+    names: &[ProviderName],
+    provider: &str,
+) {
+    let at = names
+        .iter()
+        .position(|name| name.as_str() == provider)
+        .unwrap();
+    let from = cx
+        .update(|cx| settings.read(cx).default_provider_shown(cx))
+        .unwrap();
+    let from = names.iter().position(|name| name.as_str() == from).unwrap();
+    click(cx, handle, "defaults-provider-select");
+    let (key, times) = if at >= from {
+        ("down", at - from)
+    } else {
+        ("up", from - at)
     };
-    browse(&mut cx, "Groq");
+    for _ in 0..times {
+        press(cx, handle, key);
+    }
+    press(cx, handle, "enter");
+    frame(cx, handle);
+    frame(cx, handle);
+    assert_eq!(
+        cx.update(|cx| settings.read(cx).default_provider_shown(cx))
+            .as_deref(),
+        Some(provider)
+    );
+}
+
+/// Browsing another provider that fails, with the details open, shuts them:
+/// they were the first one's, and the new pill says what it opens.
+fn browsing_shuts_the_details(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    settings: &Entity<SettingsSheet>,
+    names: &[ProviderName],
+) {
+    use agent::present::SHOW_ERROR_LABEL;
+    browse(cx, handle, settings, names, "Groq");
     cx.update_window(handle.into(), |_, window, _| {
         assert_eq!(
             window.find("defaults-problem").label(),
@@ -335,7 +368,7 @@ pub(crate) fn a_provider_that_fails_shows_a_pill_and_its_details_when_asked(
         assert!(window.try_find("defaults-problem-details").is_none());
     })
     .unwrap();
-    click(&mut cx, handle, "defaults-problem");
+    click(cx, handle, "defaults-problem");
     cx.update_window(handle.into(), |_, window, _| {
         assert_eq!(
             window.find("defaults-problem-details").label(),
@@ -343,62 +376,76 @@ pub(crate) fn a_provider_that_fails_shows_a_pill_and_its_details_when_asked(
         );
     })
     .unwrap();
-    click(&mut cx, handle, "defaults-problem");
+    click(cx, handle, "defaults-problem");
     cx.update_window(handle.into(), |_, window, _| {
         assert!(window.try_find("defaults-problem-details").is_none());
     })
     .unwrap();
-    assert_eq!(saver.config().model, whole_config().model, "nothing saved");
+}
 
+/// Fix in Providers lands on the form of the provider browsed, then on the
+/// default's.
+fn fix_lands_on_the_providers_form(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    settings: &Entity<SettingsSheet>,
+) {
     // Fix in Providers on a provider that is browsed, not the default, lands on
     // that provider's form.
-    click(&mut cx, handle, "default-fix");
-    frame(&mut cx, handle);
+    click(cx, handle, "default-fix");
+    frame(cx, handle);
     assert_eq!(
         cx.update(|cx| settings.read(cx).section()),
         NavSection::Providers
     );
-    assert_eq!(value_of(&mut cx, &settings, "p.name"), "Groq");
-    open_section(&mut cx, handle, NavSection::Defaults);
+    assert_eq!(value_of(cx, settings, "p.name"), "Groq");
+    open_section(cx, handle, NavSection::Defaults);
 
     // Fix in Providers lands on that provider's form.
-    click(&mut cx, handle, "default-fix");
-    frame(&mut cx, handle);
+    click(cx, handle, "default-fix");
+    frame(cx, handle);
     assert_eq!(
         cx.update(|cx| settings.read(cx).section()),
         NavSection::Providers
     );
-    assert_eq!(value_of(&mut cx, &settings, "p.name"), "Local Ollama");
-    open_section(&mut cx, handle, NavSection::Defaults);
+    assert_eq!(value_of(cx, settings, "p.name"), "Local Ollama");
+    open_section(cx, handle, NavSection::Defaults);
+}
 
-    // Browsing a provider with nothing more to say than its words: a pill that
-    // does not open. One that lists no model, or is loading, has no pill.
-    browse(&mut cx, "anthropic");
+/// Browsing a provider with nothing more to say than its words: a pill that
+/// does not open. One that lists no model, or is loading, has no pill.
+fn some_pills_do_not_open_and_some_providers_have_none(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    settings: &Entity<SettingsSheet>,
+    names: &[ProviderName],
+) {
+    browse(cx, handle, settings, names, "anthropic");
     cx.update_window(handle.into(), |_, window, _| {
         let pill = window.find("defaults-problem");
         assert_eq!(pill.label(), Some("No API key"), "nothing to open");
     })
     .unwrap();
-    click(&mut cx, handle, "defaults-problem");
+    click(cx, handle, "defaults-problem");
     cx.update_window(handle.into(), |_, window, _| {
         assert!(window.try_find("defaults-problem-details").is_none());
     })
     .unwrap();
-    assert!(!menu_opens(&mut cx, handle, "defaults-model-select"));
-    browse(&mut cx, "openai");
+    assert!(!menu_opens(cx, handle, "defaults-model-select"));
+    browse(cx, handle, settings, names, "openai");
     cx.update_window(handle.into(), |_, window, _| {
         assert!(window.try_find("defaults-problem").is_none(), "no pill");
         assert!(window.try_find("default-fix").is_some(), "but a way to fix");
     })
     .unwrap();
-    assert!(!menu_opens(&mut cx, handle, "defaults-model-select"));
-    browse(&mut cx, "lab");
+    assert!(!menu_opens(cx, handle, "defaults-model-select"));
+    browse(cx, handle, settings, names, "lab");
     cx.update_window(handle.into(), |_, window, _| {
         assert!(window.try_find("defaults-problem").is_none());
         assert!(window.try_find("default-fix").is_none(), "still loading");
     })
     .unwrap();
-    assert!(!menu_opens(&mut cx, handle, "defaults-model-select"));
+    assert!(!menu_opens(cx, handle, "defaults-model-select"));
 }
 
 /// A connection test that fails is a pill under the buttons, with the raw
