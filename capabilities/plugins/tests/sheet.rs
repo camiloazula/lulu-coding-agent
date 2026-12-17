@@ -203,7 +203,9 @@ fn three_plugins_in_three_states_read_in_the_skills_sheets_words() {
     assert_eq!(alpha.description, "Keeps paths out of answers");
     assert_eq!(alpha.detail, format!("Always trusted · {}", global_label()));
     assert_eq!(alpha.folder, format!("{}/alpha", global_label()));
-    assert!(alpha.on && alpha.can_switch && !alpha.can_trust && alpha.removable);
+    assert!(
+        alpha.on && alpha.actions.can_switch && !alpha.actions.can_trust && alpha.actions.removable
+    );
     assert_eq!(alpha.group(), "Global");
 
     let beta = fixture.entry(&cfg, "beta");
@@ -211,7 +213,7 @@ fn three_plugins_in_three_states_read_in_the_skills_sheets_words() {
     assert_eq!(beta.detail, "Asks before it loads · .lulu/plugins");
     assert_eq!(beta.folder, ".lulu/plugins/beta");
     assert!(beta.on, "the switch is on; trust is apart from it");
-    assert!(beta.can_trust && !beta.pinned);
+    assert!(beta.actions.can_trust && !beta.pinned);
     assert_eq!(beta.group(), "Project");
     assert!(!beta.skills.loaded && !beta.servers.loaded);
 
@@ -460,7 +462,7 @@ fn refused_entries_rejected_and_shadowed_plugins_say_why() {
         "{}",
         broken.detail
     );
-    assert!(!broken.can_switch && !broken.on && broken.hooks.is_empty());
+    assert!(!broken.actions.can_switch && !broken.on && broken.hooks.is_empty());
 
     let all = fixture.entries(&cfg);
     let twins: Vec<&Entry> = all.iter().filter(|entry| entry.name == "twin").collect();
@@ -471,7 +473,7 @@ fn refused_entries_rejected_and_shadowed_plugins_say_why() {
         .unwrap();
     assert_eq!(shadowed.scope, Scope::Project);
     assert!(shadowed.detail.starts_with("Shadowed by a global plugin"));
-    assert!(!shadowed.can_switch);
+    assert!(!shadowed.actions.can_switch);
     // `find` names the one that runs.
     assert_eq!(fixture.entry(&cfg, "twin").scope, Scope::Global);
 }

@@ -158,7 +158,7 @@ fn rows(found: &[Entry], keys: &[KeyRow]) -> Vec<Row> {
     let mut rows = Vec::new();
     for entry in found {
         let id = entry.id();
-        let toggle = if entry.can_switch {
+        let toggle = if entry.actions.can_switch {
             Row::toggle(&id, &entry.name, entry.on)
         } else {
             Row::locked(&id, &entry.name)
@@ -185,7 +185,7 @@ fn rows(found: &[Entry], keys: &[KeyRow]) -> Vec<Row> {
         });
         // Trust is asked for where it is missing; taking a pin away is
         // `/plugins untrust <name>`, as `/skills untrust` is.
-        if entry.can_trust && !entry.pinned {
+        if entry.actions.can_trust && !entry.pinned {
             rows.push(
                 Row::action(&trust_id(entry), entry.trust_label(), false)
                     .describe(entry.trust_description())

@@ -20,7 +20,7 @@ use crate::skill_roots::{session_mcp_servers, session_skill_roots};
 use crate::status::{state_of, PluginState};
 use crate::trust::hash_pinned;
 
-use super::{one_line, Entry, HookRow, Parts, RefusedRow, ServerRow, NOTE};
+use super::{one_line, Entry, EntryActions, HookRow, Parts, RefusedRow, ServerRow, NOTE};
 
 /// Every plugin the session in `workspace_dirs` finds under `cfg`: global
 /// ones, then project ones, each by name. A frontend draws them in this order.
@@ -145,11 +145,13 @@ fn row(found: &Found, state: PluginState, roots: &Roots, session: &SessionSwitch
         folder: format!("{root_label}/{}", found.name),
         detail: String::new(),
         on: false,
-        can_switch: false,
-        can_trust: false,
+        actions: EntryActions {
+            can_switch: false,
+            can_trust: false,
+            removable: ops::Removal::of(found, roots).is_ok(),
+        },
         pinned: false,
         capability_on: false,
-        removable: ops::Removal::of(found, roots).is_ok(),
         hooks: Vec::new(),
         refused: Vec::new(),
         skills: Parts::default(),
@@ -165,8 +167,8 @@ fn row(found: &Found, state: PluginState, roots: &Roots, session: &SessionSwitch
         Discovered::Loaded(plugin) => {
             fill(&mut entry, found, plugin, roots);
             entry.on = !off.contains(&found.switch_key());
-            entry.can_switch = true;
-            entry.can_trust = found.scope == Scope::Project && found.trust_key().is_some();
+            entry.actions.can_switch = true;
+            entry.actions.can_trust = found.scope == Scope::Project && found.trust_key().is_some();
             entry.pinned = found.trust_key().is_some_and(|key| {
                 plugin.content_hash.is_some() && pins.get(&key) == plugin.content_hash.as_ref()
             });
