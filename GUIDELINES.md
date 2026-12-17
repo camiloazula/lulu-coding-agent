@@ -248,7 +248,7 @@ Eight rules, one line each; the limits a machine holds are spelled out under
   package under `clients/`, `sdk/` or `capabilities/` declares no `struct`,
   `enum`, `union` or `impl` (an inline module's neither): it holds `mod`,
   `use`, constants and the entry functions, and each type lives in a file
-  named for it *(ratchet: `root-type`, production code)*.
+  named for it *(limit: `root-type`, production code)*.
 - **A struct has at most 20 named fields** *(ratchet: `wide-struct`)*.
 - **A module has at most 20 child modules**: past that, its children are
   grouped by subject, each group a folder with a map file *(ratchet:
@@ -299,9 +299,11 @@ Eight rules, one line each; the limits a machine holds are spelled out under
   that draws the terminal (`clients/cli`, a parameter whose type ends in
   `Frame`) takes the frame and nothing else by `&mut`, `&mut self` neither
   *(ratchet: `mutable-draw`, production code)*.
-- **One helper per decision**: a poisoned lock taken back by hand and an
-  `is_char_boundary` call are counted, to be routed through one helper each
-  *(ratchet: `poison-recovery`, `char-boundary`)*.
+- **One helper per decision**: a poisoned lock is taken back through
+  `RecoverPoisonedLock` (`sdk/poisoned-lock`), never by hand, and a text is
+  cut at a character's edge with std (`str::floor_char_boundary`,
+  `char_indices`), never by an `is_char_boundary` call
+  *(limit: `poison-recovery`, `char-boundary`)*.
 - **The clippy opt-outs in `Cargo.toml` are deliberate**; change one only
   with a reason.
 - **tokio features are enumerated, not `full`**: add a new module's feature to
