@@ -38,7 +38,8 @@ fn the_reads_without_a_hidden_path_cover_everything_else() {
     let kept = root.join("b/secret/kept");
     std::fs::write(&kept, "").unwrap();
     let (mut read_dirs, mut files) =
-        super::super::reads_without(&root, &hidden, std::slice::from_ref(&kept)).unwrap();
+        super::super::read_rules::reads_without(&root, &hidden, std::slice::from_ref(&kept))
+            .unwrap();
     read_dirs.sort();
     files.sort();
     assert_eq!(read_dirs, vec![root.join("a"), root.join("b/c")]);
@@ -72,7 +73,8 @@ fn a_credential_reached_through_a_link_is_hidden_where_it_lands() {
     let plan = plan(&dirs, &Settings::default());
     assert!(plan.hidden.contains(&keys), "{:?}", plan.hidden);
     assert!(plan.readable.is_empty(), "{:?}", plan.readable);
-    let (read_dirs, files) = super::super::reads_without(&dirs.home, &plan.hidden, &[]).unwrap();
+    let (read_dirs, files) =
+        super::super::read_rules::reads_without(&dirs.home, &plan.hidden, &[]).unwrap();
     assert!(
         !read_dirs.iter().any(|dir| keys.starts_with(dir)),
         "{read_dirs:?}"
@@ -94,7 +96,7 @@ fn a_link_in_the_read_list_is_listed_as_what_it_lands_on() {
     std::os::unix::fs::symlink("usr/bin", root.join("bin")).unwrap();
     std::os::unix::fs::symlink("usr/bin/tool", root.join("tool")).unwrap();
     let hidden = vec![root.join("home/me/.ssh")];
-    let (read_dirs, files) = super::super::reads_without(&root, &hidden, &[]).unwrap();
+    let (read_dirs, files) = super::super::read_rules::reads_without(&root, &hidden, &[]).unwrap();
     assert!(
         read_dirs.contains(&root.join("bin")),
         "a link to a folder: {read_dirs:?}"
@@ -113,7 +115,7 @@ fn a_link_back_up_the_tree_is_walked_once() {
     std::os::unix::fs::symlink(&root, root.join("me/back")).unwrap();
     std::os::unix::fs::symlink(root.join("me"), root.join("again")).unwrap();
     let hidden = vec![root.join("me/.ssh")];
-    let (read_dirs, files) = super::super::reads_without(&root, &hidden, &[]).unwrap();
+    let (read_dirs, files) = super::super::read_rules::reads_without(&root, &hidden, &[]).unwrap();
     assert!(
         read_dirs.len() + files.len() < 10,
         "{read_dirs:?} {files:?}"

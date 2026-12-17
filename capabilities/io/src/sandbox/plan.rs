@@ -9,9 +9,8 @@ use super::granted_paths::{
     canonical, git_dirs, worktree_configs, GIT_RUNS, HOME_CACHES, SYSTEM_WRITE_DIRS,
     SYSTEM_WRITE_FILES,
 };
-use super::{
-    hidden_paths, planted_link, platform, reads_without, ProgramAccess, Refusal, Settings,
-};
+use super::read_rules::{hidden_paths, planted_link, reads_without};
+use super::{platform, ProgramAccess, Refusal, Settings};
 
 /// The plan format's version. The launcher refuses a plan of another version
 /// or with a field it does not know: a lulu replaced on disk while a frontend

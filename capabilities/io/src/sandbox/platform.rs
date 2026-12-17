@@ -93,7 +93,10 @@ pub(super) fn launch(
 /// carries, so the line is never one a command could print.
 fn run_launcher(plan: &str) -> i32 {
     let (nonce, reason) = match serde_json::from_str::<Plan>(plan) {
-        Err(error) => (nonce_of(plan), format!("{} ({error})", super::UNREAD_PLAN)),
+        Err(error) => (
+            nonce_of(plan),
+            format!("{} ({error})", super::refusal::UNREAD_PLAN),
+        ),
         Ok(plan) if plan.version != PLAN_VERSION => (
             plan.nonce.clone(),
             format!(
