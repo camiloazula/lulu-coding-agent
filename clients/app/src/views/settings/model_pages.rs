@@ -5,11 +5,12 @@
 //! sheets use (`agent::choices`, `agent::commands::plan`, `agent::present`).
 
 mod defaults_shown;
+mod effort_shown;
 
 use std::time::Duration;
 
 use agent::capabilities_core::RecoverPoisonedLock;
-use agent::choices::{self, EFFORT_GROUP, THINKING_GROUP, THINKING_ID};
+use agent::choices::{self, THINKING_ID};
 use agent::config::Profile;
 use agent::model_ops::{problem_in, ModelList, ModelListState};
 use agent::present::{saved_as_default, ActionWords, SessionSetting};
@@ -18,7 +19,7 @@ use agent::{ModelRef, ProviderName};
 use capability_permission::{Mode, PermissionConfigExt as _};
 use gpui_kit::component::h_flex;
 use gpui_kit::component::searchable_list::{SearchableListItem, SearchableVec};
-use gpui_kit::component::select::{Select, SelectEvent, SelectState};
+use gpui_kit::component::select::{SelectEvent, SelectState};
 use gpui_kit::component::IndexPath;
 use gpui_kit::{
     div, px, AnyElement, App, AppContext as _, Context, Entity, FocusHandle, Focusable as _,
@@ -26,6 +27,7 @@ use gpui_kit::{
 };
 
 pub(super) use self::defaults_shown::DefaultsShown;
+pub(super) use self::effort_shown::EffortShown;
 use super::kit::{self, Tone};
 use super::SettingsSheet;
 use crate::facts::Facts;
@@ -433,93 +435,6 @@ impl SettingsSheet {
     /// left and its control on the right, as a capability's row: Thinking a
     /// switch, Effort a select of the levels. Either says `locked`, with the
     /// reason as its description, where the engine or model offers none.
-    pub(super) fn effort_page(
-        &mut self,
-        tokens: &Tokens,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let config = self.backend.saver.config();
-        let facts = Facts::new(config.clone(), config.model.clone());
-        let Some(provider) = config.model.as_ref().map(|model| model.provider.clone()) else {
-            self.models.effort = None;
-            let body = vec![kit::note(
-                "effort-empty",
-                agent::present::NO_MODEL_YET,
-                Tone::Hint,
-                tokens,
-            )];
-            return kit::page(&self.scroll, "effort", "Effort and thinking", body, tokens);
-        };
-        let reasoning = choices::reasoning(
-            &facts.effort_levels(),
-            &facts.effort(),
-            facts.effort_unavailable(),
-            facts.thinking().as_deref(),
-        );
-        let (thinking, effort): (Vec<_>, Vec<_>) = reasoning
-            .into_iter()
-            .partition(|choice| choice.group == THINKING_GROUP);
-        let mut rows = Vec::new();
-        if let Some(first) = thinking.first() {
-            let (control, words) = if let Some(why) = first.locked {
-                (kit::locked_word(tokens), why)
-            } else {
-                let on = thinking
-                    .iter()
-                    .any(|choice| choice.chosen && choice.thinking_state() == Some("on"));
-                let provider = provider.clone();
-                let switch = kit::switch(
-                    "effort-thinking-switch",
-                    on,
-                    THINKING_GROUP,
-                    tokens,
-                    SettingsSheet::on_switch(cx, move |settings, on, cx| {
-                        let state = if on { "on" } else { "off" };
-                        settings.save_reasoning(&provider, &format!("{THINKING_ID}{state}"), cx);
-                    }),
-                );
-                (switch, choices::THINKING_DESCRIPTION)
-            };
-            rows.push(kit::row(
-                "effort-thinking",
-                THINKING_GROUP,
-                control,
-                Some(words),
-                tokens,
-            ));
-        }
-        if let Some(first) = effort.first() {
-            let (control, words) = if let Some(why) = first.locked {
-                self.models.effort = None;
-                (kit::locked_word(tokens), why)
-            } else {
-                let levels: Vec<&'static str> = facts.effort_levels();
-                let chosen = effort
-                    .iter()
-                    .find(|choice| choice.chosen)
-                    .map(|choice| choice.id.clone());
-                let state = self.effort_select(&provider, levels, chosen.as_deref(), window, cx);
-                let select = Select::new(&state)
-                    .id("effort-effort-select")
-                    .accessibility_label(EFFORT_GROUP)
-                    .placeholder(agent::present::Unset::NotSet.render())
-                    .w(px(160.))
-                    .into_any_element();
-                (select, choices::EFFORT_DESCRIPTION)
-            };
-            rows.push(kit::row(
-                "effort-effort",
-                EFFORT_GROUP,
-                control,
-                Some(words),
-                tokens,
-            ));
-        }
-        let body = vec![kit::rows(rows, tokens)];
-        kit::page(&self.scroll, "effort", "Effort and thinking", body, tokens)
-    }
-
     /// The Effort select for `provider`'s `levels`, made again when either
     /// changes, showing `chosen` (the config's level) whatever it showed.
     fn effort_select(
@@ -593,11 +508,7 @@ impl SettingsSheet {
         }
     }
 
-    pub(super) fn permissions_page(
-        &mut self,
-        tokens: &Tokens,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    pub(super) fn permissions_page(&self, tokens: &Tokens, cx: &mut Context<Self>) -> AnyElement {
         let current = Facts::new(self.backend.saver.config(), None).mode();
         let mut body = vec![kit::note(
             "permissions-note",
@@ -625,7 +536,7 @@ impl SettingsSheet {
         kit::page(&self.scroll, "permissions", "Permissions", body, tokens)
     }
 
-    pub(super) fn profiles_page(&mut self, tokens: &Tokens, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn profiles_page(&self, tokens: &Tokens, cx: &mut Context<Self>) -> AnyElement {
         let current = self.backend.saver.config().profile();
         let mut body = vec![kit::note(
             "profiles-note",
