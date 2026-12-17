@@ -5,6 +5,7 @@
 
 mod attention;
 mod caret;
+mod key_reads;
 mod outbox;
 mod pane;
 mod ticker;
