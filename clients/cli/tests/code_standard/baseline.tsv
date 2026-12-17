@@ -32,7 +32,6 @@ expect-too_many_arguments	clients/app/src/views/popover.rs	2
 expect-too_many_arguments	clients/app/src/views/rail.rs	2
 expect-too_many_arguments	clients/app/src/views/settings/index.rs	1
 expect-too_many_arguments	clients/app/src/views/settings/kit.rs	1
-expect-too_many_arguments	clients/app/src/views/settings/plugins.rs	1
 expect-too_many_arguments	clients/app/src/views/shell/project.rs	1
 expect-too_many_arguments	clients/app/src/views/shell/rows.rs	1
 expect-too_many_arguments	clients/app/src/views/shell/starting.rs	1
@@ -58,7 +57,7 @@ expect-too_many_lines	clients/app/src/views/composer.rs	1
 expect-too_many_lines	clients/app/src/views/pane/steps.rs	1
 expect-too_many_lines	clients/app/src/views/popover.rs	1
 expect-too_many_lines	clients/app/src/views/settings/index.rs	1
-expect-too_many_lines	clients/app/src/views/settings/plugins.rs	1
+expect-too_many_lines	clients/app/src/views/settings/plugins/entries.rs	1
 expect-too_many_lines	clients/app/src/views/setup.rs	1
 expect-too_many_lines	clients/app/src/views/sidebar.rs	2
 expect-too_many_lines	clients/app/src/views/strip.rs	1
@@ -163,7 +162,7 @@ mutable-draw	clients/app/src/views/pane/page.rs	1
 mutable-draw	clients/app/src/views/pane/picture.rs	1
 mutable-draw	clients/app/src/views/pane/steps.rs	1
 mutable-draw	clients/app/src/views/rail.rs	1
-mutable-draw	clients/app/src/views/settings/plugins.rs	7
+mutable-draw	clients/app/src/views/settings/plugins.rs	5
 mutable-draw	clients/app/src/views/trace/plane.rs	1
 mutable-draw	clients/app/src/views/trace/timeline.rs	1
 mutable-draw	clients/app/src/views/transcript.rs	1
