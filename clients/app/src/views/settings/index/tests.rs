@@ -1,5 +1,12 @@
 //! The settings index's tests: each section's rows, and rows listed only where drawn.
 
+use std::collections::HashMap;
+
+use agent::choices::{EFFORT_GROUP, THINKING_GROUP};
+use agent::config::schema::CapabilityEntry;
+use agent::mcp_config::{CONFIG_SERVERS, HTTP, MCP_CAPABILITY, STDIO};
+
+use super::statics::mcp_form_rows;
 use super::*;
 
 #[test]
