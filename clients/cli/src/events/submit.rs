@@ -10,7 +10,7 @@ use agent::Part;
 use tokio::sync::mpsc;
 
 use crate::app::App;
-use crate::events::pending_reply::PendingReplySender;
+use crate::events::senders::LoopSenders;
 use crate::slash;
 use crate::slash::SlashAction;
 #[cfg(test)]
@@ -54,9 +54,7 @@ async fn run_local_shell(
 
 pub(crate) async fn submit_input(
     app: &mut App,
-    op_tx: &mpsc::Sender<AgentOp>,
-    local_tx: &mpsc::UnboundedSender<Ended>,
-    pending_tx: &PendingReplySender,
+    senders: &LoopSenders,
     text: String,
     images: Vec<Part>,
 ) -> SlashAction {
@@ -81,7 +79,7 @@ pub(crate) async fn submit_input(
         // or dispatch agent ops; they should not create a visible conversation
         // turn in the TUI. A prompt with an image is always a model turn, which
         // matches ACP and prevents an attachment from being discarded silently.
-        return slash::run_slash(app, op_tx, pending_tx, trimmed).await;
+        return slash::run_slash(app, senders, trimmed).await;
     }
     // Anything else starting with '/' is a path, or prose that happens to
     // start with a slash: fall through to chat.
@@ -111,7 +109,7 @@ pub(crate) async fn submit_input(
             .cloned()
             .unwrap_or_else(|| PathBuf::from("."));
         let run = app.shell.start(command, folder, LOCAL_SHELL_TIMEOUT);
-        spawn_local_shell(run, local_tx);
+        spawn_local_shell(run, &senders.local_tx);
         return SlashAction::Continue;
     }
 
@@ -125,9 +123,10 @@ pub(crate) async fn submit_input(
     // stream into the viewport's active region from here on.
     let verb_len = crate::tui::typed::known_verb_len(app, &text);
     // Reserved before the turn starts: the agent answers only when idle.
-    let session_id = app.session_for_turn(op_tx).await;
+    let session_id = app.session_for_turn(&senders.op_tx).await;
     app.start_turn(text.clone(), verb_len);
-    if op_tx
+    if senders
+        .op_tx
         .send(AgentOp::Chat {
             session_id,
             text: expanded,

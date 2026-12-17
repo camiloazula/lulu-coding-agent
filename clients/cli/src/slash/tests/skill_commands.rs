@@ -1,6 +1,7 @@
 //! Slash tests of the skills: a skill as a command, the skills panel and copy.
 
 use super::*;
+use crate::events::senders::LoopSenders;
 
 fn skills_slash_commands(workspace_dirs: &[std::path::PathBuf]) -> Vec<SlashCommandSpec> {
     capability_skills::discover_for_profile(
@@ -71,8 +72,7 @@ async fn skill_slash_invocation_dispatches_as_chat() {
 
     run_slash(
         &mut app,
-        &op_tx,
-        &pending_tx,
+        &LoopSenders::for_test(&op_tx, &pending_tx),
         "/manual-test check the support file",
     )
     .await;
@@ -215,7 +215,12 @@ async fn skills_with_an_argument_opens_the_sheet_and_asks_the_agent_nothing() {
     app.start_stream();
     let (op_tx, mut op_rx) = mpsc::channel(1);
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
-    run_slash(&mut app, &op_tx, &pending_tx, "/skills reload").await;
+    run_slash(
+        &mut app,
+        &LoopSenders::for_test(&op_tx, &pending_tx),
+        "/skills reload",
+    )
+    .await;
     assert!(matches!(app.panel, panels::ActivePanel::Skills(_)));
     assert!(op_rx.try_recv().is_err(), "no op is sent to the agent");
 }

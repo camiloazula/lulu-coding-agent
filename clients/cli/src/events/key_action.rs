@@ -6,14 +6,13 @@
 use std::io;
 use std::ops::ControlFlow;
 
-use agent::shell::Ended;
 use agent::typed::QUEUE_CAP;
 use agent::AgentOp;
 use anyhow::Result;
 use ratatui::backend::CrosstermBackend;
-use tokio::sync::mpsc;
 
 use crate::app::{App, PendingAgentReplyKind, PendingMsg};
+use crate::events::senders::LoopSenders;
 use crate::panels::PanelAction;
 use crate::runtime::terminal::InlineTerminal;
 use crate::slash::{error_msg, outcome, sys_msg, SlashAction};
@@ -24,13 +23,9 @@ use super::submit::{is_local_submission, submit_input};
 
 /// Dispatch one decoded keyboard action. Returns [`ControlFlow::Break`] to
 /// tell the run loop to exit (quit); [`ControlFlow::Continue`] otherwise.
-#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
 pub(crate) async fn dispatch_key_action(
     app: &mut App,
-    op_tx: &mpsc::Sender<AgentOp>,
-    local_tx: &mpsc::UnboundedSender<Ended>,
-    notice_tx: &mpsc::UnboundedSender<OperationNotice>,
-    pending_tx: &PendingReplySender,
+    senders: &LoopSenders,
     terminal: &mut InlineTerminal<CrosstermBackend<io::Stdout>>,
     action: KeyAction,
 ) -> Result<ControlFlow<()>> {
@@ -39,7 +34,7 @@ pub(crate) async fn dispatch_key_action(
             // Main owns the out-of-band AgentTask shutdown lane. This hint is
             // deliberately non-blocking so a saturated op queue cannot prevent
             // the run loop from returning to that owner.
-            op_tx.try_send(AgentOp::Shutdown).ok();
+            senders.op_tx.try_send(AgentOp::Shutdown).ok();
             return Ok(ControlFlow::Break(()));
         }
         KeyAction::Cancel => {
@@ -60,12 +55,12 @@ pub(crate) async fn dispatch_key_action(
                     ),
                 );
             } else {
-                op_tx.send(AgentOp::Cancel).await.ok();
+                senders.op_tx.send(AgentOp::Cancel).await.ok();
             }
         }
         KeyAction::CyclePermissions => {
             // Applied at once, even mid-turn, and saved as the default.
-            if let Some(notice) = app.cycle_permission_mode(op_tx).await {
+            if let Some(notice) = app.cycle_permission_mode(&senders.op_tx).await {
                 sys_msg(app, notice);
             }
         }
@@ -101,23 +96,21 @@ pub(crate) async fn dispatch_key_action(
                         kind.label()
                     ),
                 ),
-                SubmitRoute::Run => {
-                    match submit_input(app, op_tx, local_tx, pending_tx, text, images).await {
-                        SlashAction::Continue => {}
-                        SlashAction::ClearScreen => {
-                            terminal.clear_and_anchor_top()?;
-                        }
-                        SlashAction::Quit => {
-                            op_tx.try_send(AgentOp::Shutdown).ok();
-                            return Ok(ControlFlow::Break(()));
-                        }
+                SubmitRoute::Run => match submit_input(app, senders, text, images).await {
+                    SlashAction::Continue => {}
+                    SlashAction::ClearScreen => {
+                        terminal.clear_and_anchor_top()?;
                     }
-                }
+                    SlashAction::Quit => {
+                        senders.op_tx.try_send(AgentOp::Shutdown).ok();
+                        return Ok(ControlFlow::Break(()));
+                    }
+                },
             }
         }
         KeyAction::Notice { text, failed } => outcome(app, !failed, text),
         KeyAction::Panel(panel_action) => {
-            dispatch_panel_action(app, op_tx, notice_tx, pending_tx, panel_action).await;
+            dispatch_panel_action(app, senders, panel_action).await;
         }
         KeyAction::ClearScreen => {
             // Full screen wipe + viewport reset to (0,0). Done
@@ -147,20 +140,20 @@ pub(crate) async fn dispatch_key_action(
             answer,
         } => {
             for op in approval_ops(approval_id, answer) {
-                op_tx.send(op).await.ok();
+                senders.op_tx.send(op).await.ok();
             }
         }
         KeyAction::Confirm(crate::app::question::Confirmed::DeleteSession(session_id)) => {
-            crate::slash::session_commands::delete_session(app, op_tx, &session_id).await;
+            crate::slash::session_commands::delete_session(app, &senders.op_tx, &session_id).await;
         }
         KeyAction::Confirm(crate::app::question::Confirmed::RemoveWorktree { workspace, name }) => {
             crate::slash::session_commands::remove_worktree(app, workspace, name).await;
         }
         KeyAction::Confirm(crate::app::question::Confirmed::RemoveSkill(removal)) => {
-            crate::slash::skills_command::remove(app, op_tx, pending_tx, &removal).await;
+            crate::slash::skills_command::remove(app, senders, &removal).await;
         }
         KeyAction::Confirm(crate::app::question::Confirmed::RemovePlugin(removal)) => {
-            crate::slash::plugins_command::remove(app, op_tx, pending_tx, &removal).await;
+            crate::slash::plugins_command::remove(app, senders, &removal).await;
         }
         KeyAction::None => {}
     }
@@ -222,9 +215,7 @@ fn approval_ops(approval_id: u64, answer: agent::ApprovalAnswer) -> Vec<AgentOp>
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(super) async fn dispatch_panel_action(
     app: &mut App,
-    op_tx: &mpsc::Sender<AgentOp>,
-    notice_tx: &mpsc::UnboundedSender<OperationNotice>,
-    pending_tx: &PendingReplySender,
+    senders: &LoopSenders,
     action: PanelAction,
 ) {
     match action {
@@ -236,40 +227,40 @@ pub(super) async fn dispatch_panel_action(
         | PanelAction::OpenSettings { .. }
         | PanelAction::CompleteInput(_) => {}
         PanelAction::DeleteSession(session_id) => {
-            crate::slash::session_commands::delete_session(app, op_tx, &session_id).await;
+            crate::slash::session_commands::delete_session(app, &senders.op_tx, &session_id).await;
         }
         PanelAction::LoadSession(session_id) => {
             // Close the panel, then dispatch the load as a pending reply. The
             // event loop remains live while the agent reads the session.
             app.panel = crate::panels::ActivePanel::None;
-            pending_reply::start_session_load(app, op_tx, pending_tx, session_id).await;
+            pending_reply::start_session_load(app, senders, session_id).await;
         }
         PanelAction::SwapModel(model) => {
             // Activate (persist + hot-swap) but keep the model panel open — the
             // user stays on the list and the active marker moves to the new row.
-            pending_reply::start_model_change(app, op_tx, pending_tx, model).await;
+            pending_reply::start_model_change(app, senders, model).await;
         }
         PanelAction::SetEffort { level } => {
             // Picking a level in the panel IS `/effort <level>`:
             // one code path, so the guards and the transcript row are
             // identical.
             app.panel = crate::panels::ActivePanel::None;
-            crate::slash::permissions::set_effort(app, op_tx, &level).await;
+            crate::slash::permissions::set_effort(app, &senders.op_tx, &level).await;
         }
         PanelAction::SetThinking { state } => {
             // Picking a state in the panel IS `/thinking <state>`.
             app.panel = crate::panels::ActivePanel::None;
-            crate::slash::permissions::set_thinking(app, op_tx, &state).await;
+            crate::slash::permissions::set_thinking(app, &senders.op_tx, &state).await;
         }
         PanelAction::SetPermissionMode { mode } => {
             // Picking a mode in the panel IS `/permissions <mode>`.
             app.panel = crate::panels::ActivePanel::None;
-            crate::slash::permissions::set_permission_mode(app, op_tx, mode).await;
+            crate::slash::permissions::set_permission_mode(app, &senders.op_tx, mode).await;
         }
         PanelAction::SetProfile { profile } => {
             // Picking a profile in the panel IS `/profile <profile>`.
             app.panel = crate::panels::ActivePanel::None;
-            crate::slash::profile_command::set_profile(app, op_tx, profile).await;
+            crate::slash::profile_command::set_profile(app, &senders.op_tx, profile).await;
         }
         PanelAction::ReloadConfig => {
             // The panel just persisted a config change (api_key,
@@ -279,23 +270,14 @@ pub(super) async fn dispatch_panel_action(
             // the stale provider client (and 401s on the next
             // turn when the user only just set the key).
             let cfg = (*app.settings.config).clone();
-            let _ = pending_reply::start_config_reload(
-                app,
-                op_tx,
-                pending_tx,
-                cfg,
-                None,
-                None,
-                Vec::new(),
-            )
-            .await;
+            let _ =
+                pending_reply::start_config_reload(app, senders, cfg, None, None, Vec::new()).await;
         }
         PanelAction::ReloadConfigWithMessage(message) => {
             let cfg = (*app.settings.config).clone();
             let _ = pending_reply::start_config_reload(
                 app,
-                op_tx,
-                pending_tx,
+                senders,
                 cfg,
                 Some(message),
                 None,
@@ -307,8 +289,7 @@ pub(super) async fn dispatch_panel_action(
             let cfg = (*app.settings.config).clone();
             let _ = pending_reply::start_config_reload(
                 app,
-                op_tx,
-                pending_tx,
+                senders,
                 cfg,
                 Some(message),
                 None,
@@ -316,14 +297,15 @@ pub(super) async fn dispatch_panel_action(
             )
             .await;
         }
-        PanelAction::WriteKey(job) => pending_reply::start_key_write(app, pending_tx, *job),
-        PanelAction::ServerKey(done) => pending_reply::start_server_key(pending_tx, done),
+        PanelAction::WriteKey(job) => {
+            pending_reply::start_key_write(app, &senders.pending_tx, *job);
+        }
+        PanelAction::ServerKey(done) => pending_reply::start_server_key(&senders.pending_tx, done),
         PanelAction::SkillsRefresh => {
             let cfg = (*app.settings.config).clone();
             let _ = pending_reply::start_config_reload(
                 app,
-                op_tx,
-                pending_tx,
+                senders,
                 cfg,
                 Some(capability_skills::sheet::REFRESHED.to_string()),
                 None,
@@ -335,8 +317,7 @@ pub(super) async fn dispatch_panel_action(
             let cfg = (*app.settings.config).clone();
             let _ = pending_reply::start_config_reload(
                 app,
-                op_tx,
-                pending_tx,
+                senders,
                 cfg,
                 Some(message),
                 None,
@@ -345,11 +326,11 @@ pub(super) async fn dispatch_panel_action(
             .await;
         }
         PanelAction::McpReload => {
-            start_mcp_reload_or_warn(app, pending_tx);
+            start_mcp_reload_or_warn(app, &senders.pending_tx);
         }
         PanelAction::McpReloadWithMessage(message) => {
             sys_msg(app, message);
-            start_mcp_reload_or_warn(app, pending_tx);
+            start_mcp_reload_or_warn(app, &senders.pending_tx);
         }
         PanelAction::McpDisconnect => {
             if app.turn.is_streaming {
@@ -359,7 +340,7 @@ pub(super) async fn dispatch_panel_action(
                 );
                 return;
             }
-            let notice_tx = notice_tx.clone();
+            let notice_tx = senders.notice_tx.clone();
             let mcp = app.settings.capabilities.mcp.clone();
             tokio::spawn(async move {
                 let notice = match mcp.disconnect_all().await {

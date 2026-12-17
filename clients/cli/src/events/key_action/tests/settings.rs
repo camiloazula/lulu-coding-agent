@@ -1,6 +1,7 @@
 //! Key-action tests of approvals, panel operations, and the saved permission and thinking levels.
 
 use super::*;
+use crate::events::senders::LoopSenders;
 
 /// An allow is only the answer; `Deny, and tell Lulu why` also stops the
 /// turn, so the input is the user's to say why.
@@ -104,7 +105,12 @@ async fn a_panel_operation_settles_as_a_notice_row() {
         let (op_tx, _op_rx) = mpsc::channel(4);
         let (notice_tx, mut notice_rx) = mpsc::unbounded_channel();
         let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
-        dispatch_panel_action(&mut app, &op_tx, &notice_tx, &pending_tx, action).await;
+        dispatch_panel_action(
+            &mut app,
+            &LoopSenders::for_test(&op_tx, &pending_tx).with_notice(&notice_tx),
+            action,
+        )
+        .await;
 
         let result = tokio::time::timeout(Duration::from_secs(30), notice_rx.recv())
             .await
@@ -131,9 +137,7 @@ async fn selecting_a_permission_mode_saves_it_as_the_default() {
 
     dispatch_panel_action(
         &mut app,
-        &op_tx,
-        &local_tx,
-        &pending_tx,
+        &LoopSenders::for_test(&op_tx, &pending_tx).with_local(&local_tx),
         PanelAction::SetPermissionMode {
             mode: capability_permission::Mode::Auto,
         },
@@ -225,7 +229,12 @@ async fn choosing_a_permission_mode_in_the_picker_writes_the_default() {
     let (local_tx, _local_rx) = mpsc::unbounded_channel();
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
 
-    dispatch_panel_action(&mut app, &op_tx, &local_tx, &pending_tx, action).await;
+    dispatch_panel_action(
+        &mut app,
+        &LoopSenders::for_test(&op_tx, &pending_tx).with_local(&local_tx),
+        action,
+    )
+    .await;
 
     assert!(matches!(
         op_rx.try_recv(),
@@ -253,9 +262,7 @@ async fn selecting_a_thinking_level_saves_it_as_the_default() {
 
     dispatch_panel_action(
         &mut app,
-        &op_tx,
-        &local_tx,
-        &pending_tx,
+        &LoopSenders::for_test(&op_tx, &pending_tx).with_local(&local_tx),
         PanelAction::SetEffort {
             level: "high".to_string(),
         },
@@ -294,7 +301,12 @@ async fn choosing_a_thinking_level_in_the_picker_writes_the_default() {
     let (local_tx, _local_rx) = mpsc::unbounded_channel();
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
 
-    dispatch_panel_action(&mut app, &op_tx, &local_tx, &pending_tx, action).await;
+    dispatch_panel_action(
+        &mut app,
+        &LoopSenders::for_test(&op_tx, &pending_tx).with_local(&local_tx),
+        action,
+    )
+    .await;
 
     assert!(matches!(
         op_rx.try_recv(),
@@ -330,9 +342,7 @@ async fn saving_another_providers_effort_level_writes_nothing() {
 
     dispatch_panel_action(
         &mut app,
-        &op_tx,
-        &local_tx,
-        &pending_tx,
+        &LoopSenders::for_test(&op_tx, &pending_tx).with_local(&local_tx),
         PanelAction::SetEffort {
             level: "max".to_string(),
         },

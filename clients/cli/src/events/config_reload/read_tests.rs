@@ -5,6 +5,7 @@
 //! The tests run on a one-thread runtime, so a read made on the loop itself could
 //! never be released: it would sit in the store until the store's own deadline.
 
+use crate::events::senders::LoopSenders;
 use std::sync::Arc;
 
 use agent::credentials::{CredentialStore, ExposeSecret, MemoryStore, SecretString};
@@ -17,6 +18,7 @@ use crate::events::pending_reply::off_loop::tests::{BlockingStore, Waits, WAIT};
 use crate::events::pending_reply::{settle_pending_reply, PendingReplyEvent};
 use crate::turn::TurnBlock;
 use agent::config_writer::ConfigWriter;
+use tokio::sync::mpsc;
 
 const KEY: &str = "sk-reading-CANARY-0123456789";
 
@@ -96,7 +98,12 @@ impl Fixture {
             .await
             .expect("a result arrives")
             .expect("the channel is open");
-        settle_pending_reply(&mut self.app, event, &self.op_tx, &self.pending_tx).await;
+        settle_pending_reply(
+            &mut self.app,
+            event,
+            &LoopSenders::for_test(&self.op_tx, &self.pending_tx),
+        )
+        .await;
     }
 
     fn reload(&mut self) -> Option<agent::Config> {
