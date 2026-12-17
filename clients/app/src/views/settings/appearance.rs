@@ -22,7 +22,7 @@ use gpui_kit::{
 
 use super::kit::{self, Tone};
 use super::picker;
-use super::SettingsSheet;
+use super::{SettingsSheet, TextBox};
 use crate::icons::Chrome;
 use crate::keymap::TextStep;
 use crate::nav_sections::NavSection;
@@ -859,7 +859,16 @@ impl SettingsSheet {
         // The three colours, each a box for the mode on show.
         let mut colour_box = |which: AdjustedColour| {
             let text = which.shown(&look, dark);
-            self.field(which.key(), &text, "#rrggbb", false, window, cx)
+            self.field(
+                TextBox {
+                    id: which.key(),
+                    value: &text,
+                    placeholder: "#rrggbb",
+                    masked: false,
+                },
+                window,
+                cx,
+            )
         };
         let accent_box = colour_box(AdjustedColour::Accent);
         let background_box = colour_box(AdjustedColour::Background);

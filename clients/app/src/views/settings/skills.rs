@@ -38,7 +38,7 @@ use gpui_kit::{
 use lulu_sdk::capabilities::plugins::session_skill_roots;
 
 use super::kit::{self, ButtonPurpose, Tone};
-use super::SettingsSheet;
+use super::{SettingsSheet, TextBox};
 use crate::platform::{run, Platform};
 use crate::theme::Tokens;
 
@@ -62,6 +62,14 @@ pub const NAME: &str = "Name";
 pub const NAME_NOTE: &str = "Lowercase letters, digits and hyphens: the folder is named after it";
 pub const NAME_ID: &str = "skill-new-name";
 pub const NAME_KEY: &str = "s.new-name";
+
+/// The Name field's box: empty, with a name for an example.
+const NAME_BOX: TextBox<'static> = TextBox {
+    id: NAME_KEY,
+    value: "",
+    placeholder: "review-pr",
+    masked: false,
+};
 /// Where a new skill goes: the choices' element and their words.
 pub const WHERE_ID: &str = "skill-where";
 pub const WHERE: [(&str, &str); 2] = [
@@ -263,25 +271,17 @@ impl SettingsSheet {
     /// A skill was written from the Name field: empty it. A name typed for
     /// another skill (`/skills new` from the composer) is kept.
     fn clear_name_of(&mut self, skill_md: &std::path::Path, cx: &mut Context<Self>) {
-        let Some(field) = self.fields.get_mut(NAME_KEY) else {
-            return;
-        };
-        let typed = field.state.read(cx).value().trim().to_string();
+        let typed = self.fields.typed(NAME_KEY, cx);
         let written = skill_md.parent().and_then(std::path::Path::file_name);
         if !typed.is_empty() && written.is_some_and(|name| name == typed.as_str()) {
-            field.shown = String::new();
-            self.force.insert(NAME_KEY.to_string());
+            self.fields.clear(NAME_KEY);
         }
     }
 
     /// Create the skill the Name field names, where the choice says: the
     /// Create button, and `enter` in the field.
     pub(super) fn create_named(&mut self, cx: &mut Context<Self>) {
-        let name = self
-            .fields
-            .get(NAME_KEY)
-            .map(|field| field.state.read(cx).value().trim().to_string())
-            .unwrap_or_default();
+        let name = self.fields.typed(NAME_KEY, cx);
         let project = self.skills.project;
         self.skills_command(ops::Command::New { name, project }, cx);
     }
@@ -436,7 +436,7 @@ impl SettingsSheet {
         body.push(kit::rows(folders, tokens));
 
         body.push(kit::heading(ADD, tokens).into_any_element());
-        let name = self.field(NAME_KEY, "", "review-pr", false, window, cx);
+        let name = self.field(NAME_BOX, window, cx);
         body.push(kit::field(
             NAME_ID,
             NAME,

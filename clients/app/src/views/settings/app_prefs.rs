@@ -15,7 +15,7 @@ use gpui_kit::{
 
 use super::appearance::AdjustedColour;
 use super::kit::{self, ButtonPurpose, Tone};
-use super::SettingsSheet;
+use super::{SettingsSheet, TextBox};
 use crate::authorization::{self, Authorization};
 use crate::icons::Chrome;
 use crate::platform::{run, Platform};
@@ -169,10 +169,12 @@ impl SettingsSheet {
         let app = self.backend.saver.config().app;
         let macos = standing(app.notifications(), authorization::current(cx));
         let editor = self.field(
-            "a.editor",
-            app.editor().unwrap_or_default(),
-            Platform::current().editor_placeholder(),
-            false,
+            TextBox {
+                id: "a.editor",
+                value: app.editor().unwrap_or_default(),
+                placeholder: Platform::current().editor_placeholder(),
+                masked: false,
+            },
             window,
             cx,
         );
@@ -320,18 +322,22 @@ impl SettingsSheet {
             .unwrap_or(levels[0]);
         let level = self.log_level(&levels, chosen.name, window, cx);
         let endpoint = self.field(
-            "a.endpoint",
-            telemetry.endpoint.as_deref().unwrap_or_default(),
-            "not set",
-            false,
+            TextBox {
+                id: "a.endpoint",
+                value: telemetry.endpoint.as_deref().unwrap_or_default(),
+                placeholder: "not set",
+                masked: false,
+            },
             window,
             cx,
         );
         let experiment = self.field(
-            "a.experiment",
-            telemetry.experiment_id.as_deref().unwrap_or_default(),
-            "not set",
-            false,
+            TextBox {
+                id: "a.experiment",
+                value: telemetry.experiment_id.as_deref().unwrap_or_default(),
+                placeholder: "not set",
+                masked: false,
+            },
             window,
             cx,
         );
