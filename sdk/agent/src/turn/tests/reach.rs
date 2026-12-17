@@ -76,7 +76,7 @@ fn a_whole_rejection_takes_the_text_since_the_last_call() {
         }
         assert_eq!(rows(&turn), ["partial draft"], "{taking:?}");
         assert_eq!(answer(&turn), "Before the call.\n\n", "{taking:?}");
-        assert!(turn.last_response.is_empty(), "{taking:?}");
+        assert!(turn.reply_so_far.last_response.is_empty(), "{taking:?}");
     }
 }
 
@@ -102,7 +102,7 @@ fn a_stopped_stream_takes_its_own_end_of_the_text() {
         }
         assert_eq!(rows(&turn), ["ld draft"], "{taking:?}");
         assert_eq!(answer(&turn), "Hello wor", "{taking:?}");
-        assert_eq!(turn.last_response, "Hello wor", "{taking:?}");
+        assert_eq!(turn.reply_so_far.last_response, "Hello wor", "{taking:?}");
     }
 }
 
@@ -158,7 +158,7 @@ fn the_narration_of_an_unfinished_turn_is_the_text_since_the_last_call() {
         assert!(said.is_empty() || said == "Checking.", "{taking:?}: {said}");
         let ended = |block: &Block| matches!(block, Block::Incomplete { .. });
         assert!(blocks.iter().any(ended) || shown_blocks(&turn).into_iter().any(ended));
-        assert!(turn.last_response.is_empty());
+        assert!(turn.reply_so_far.last_response.is_empty());
     }
 }
 
@@ -173,7 +173,7 @@ fn a_repeat_cut_drops_the_bytes_it_names() {
         dropped: 600,
         bytes: loop_bytes,
     });
-    assert_eq!(turn.last_response, "List:\n  - item\n");
+    assert_eq!(turn.reply_so_far.last_response, "List:\n  - item\n");
     let texts: String = shown_blocks(&turn)
         .into_iter()
         .filter_map(|block| match block {
@@ -196,5 +196,5 @@ fn a_repeat_cut_in_taken_text_is_found_by_its_solid_bytes() {
         bytes: 6,
     });
     assert!(turn.reprinted);
-    assert_eq!(turn.last_response, "answer\n\n");
+    assert_eq!(turn.reply_so_far.last_response, "answer\n\n");
 }

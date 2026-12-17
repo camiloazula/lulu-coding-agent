@@ -27,6 +27,7 @@ use capabilities_core::ToolIdentity;
 use model::ToolLabel;
 use serde_json::Value;
 
+use super::draft::ReplySoFar;
 use super::trace::{NodeStatus, TraceBook, TraceLog};
 use super::turns::TurnMark;
 use super::{
@@ -179,13 +180,9 @@ pub struct Transcript {
     pub held_steps: Vec<Block>,
     /// What the turn is and has done.
     pub live: Live,
-    pub last_response: String,
-    pub copy_continues: bool,
-    /// The turn (from 0) the reply started over in: when that turn has the
-    /// last answer, `/copy` takes the reply, whole across a continuation, a
-    /// thought or a notice, rather than the answer's blocks joined
-    /// ([`Self::answer_back`]).
-    pub(super) reply_turn: Option<usize>,
+    /// The reply the run is writing, the turn it began in, and what of an
+    /// incomplete turn's answer was narration.
+    pub reply_so_far: ReplySoFar,
     next_id: u64,
     taken_cap: usize,
     /// When an event is applied, and the wall-clock time a turn began.
@@ -194,9 +191,6 @@ pub struct Transcript {
     /// kept.
     pub(super) dropped: usize,
     pub(super) marks: Vec<TurnMark>,
-    /// The answer text of an incomplete turn that was narration, in solid
-    /// bytes, until a consumer takes it ([`Transcript::take_narration`]).
-    pub(super) narration_solid: usize,
     /// The lines each settled edit added and removed (`None`: the call left
     /// no file to compare), by its call (an engine may number its calls from
     /// the start in each reply): reading them is a parse and a diff
@@ -286,15 +280,12 @@ impl Transcript {
             running_steps: Vec::new(),
             held_steps: Vec::new(),
             live: Live::new(Instant::now()),
-            last_response: String::new(),
-            copy_continues: false,
-            reply_turn: None,
+            reply_so_far: ReplySoFar::default(),
             next_id: 0,
             taken_cap: usize::MAX,
             clock: TurnClock::new(),
             dropped: 0,
             marks: Vec::new(),
-            narration_solid: 0,
             line_counts: std::sync::Mutex::default(),
             book: TraceBook::default(),
             sent: super::trace::SentLedger::default(),
@@ -327,14 +318,14 @@ impl Transcript {
     /// from a saved session never streamed one.
     #[must_use]
     pub fn reply(&self) -> &str {
-        &self.last_response
+        &self.reply_so_far.last_response
     }
 
     /// Forget the reply (a new conversation).
     pub fn clear_reply(&mut self) {
-        self.last_response.clear();
-        self.copy_continues = false;
-        self.reply_turn = None;
+        self.reply_so_far.last_response.clear();
+        self.reply_so_far.copy_continues = false;
+        self.reply_so_far.reply_turn = None;
     }
 
     // ------------------------------------------------------------------
@@ -425,9 +416,9 @@ impl Transcript {
                 // The text since the last call was the model saying what it
                 // would do ([`Transcript::take_narration`]); `/copy` takes the
                 // last answer, and the narration is not one.
-                self.narration_solid = present::solid_bytes(self.run_text());
-                self.last_response.clear();
-                self.copy_continues = false;
+                self.reply_so_far.narration_solid = present::solid_bytes(self.run_text());
+                self.reply_so_far.last_response.clear();
+                self.reply_so_far.copy_continues = false;
                 self.live.redo = (!ending.recovery_spent).then_some(Redo::Resume);
                 self.live.stopped = Some(TurnStop::Failed);
                 applied.redo = Some(self.live.redo);
@@ -577,7 +568,7 @@ impl Transcript {
                 let mut kept = run.clone();
                 present::drop_tail(&mut kept, *bytes);
                 let looped = present::solid_bytes(&run[kept.len()..]);
-                self.last_response = kept;
+                self.reply_so_far.last_response = kept;
                 // The loop is the last `bytes` of the text streamed. Where
                 // that text is all still here it is cut by those bytes, its
                 // indentation with it; what a consumer took (and trimmed) is
@@ -731,15 +722,15 @@ impl Transcript {
             // The reply starts over with this text, unless it carries on the
             // reply so far (after a thought or a notice, or after a rejected
             // draft left the earlier part standing).
-            if !self.copy_continues {
-                self.last_response.clear();
-                self.reply_turn = self.marks.len().checked_sub(1);
+            if !self.reply_so_far.copy_continues {
+                self.reply_so_far.last_response.clear();
+                self.reply_so_far.reply_turn = self.marks.len().checked_sub(1);
             }
         }
         if let Some(Block::Text { text }) = &mut self.active_block {
             text.push_str(data);
-            self.last_response.push_str(data);
-            self.copy_continues = true;
+            self.reply_so_far.last_response.push_str(data);
+            self.reply_so_far.copy_continues = true;
             self.trace_part_grew(data);
         }
     }
@@ -785,7 +776,7 @@ impl Transcript {
         self.park_running_step();
         self.flush_active();
         // The text before a call is no longer the start of an answer.
-        self.copy_continues = false;
+        self.reply_so_far.copy_continues = false;
         // A call announced by its permission request has started.
         self.live.announced.remove(call_id);
         self.trace_call_started(call_id, name, label);

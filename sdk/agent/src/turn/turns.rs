@@ -91,9 +91,9 @@ impl Transcript {
         self.live.announced.clear();
         self.live.settled.clear();
         self.live.models_own.clear();
-        self.narration_solid = 0;
+        self.reply_so_far.narration_solid = 0;
         // What `/copy` carried on belonged to the last turn.
-        self.copy_continues = false;
+        self.reply_so_far.copy_continues = false;
         // A new turn answers the last one's problem, whatever it was.
         self.live.redo = None;
         self.live.stopped = None;
@@ -315,7 +315,7 @@ impl Transcript {
         // the answer's blocks would join as paragraphs.
         let reply = self.reply();
         Some(
-            if self.reply_turn == Some(turn) && !reply.trim().is_empty() {
+            if self.reply_so_far.reply_turn == Some(turn) && !reply.trim().is_empty() {
                 reply.to_string()
             } else {
                 answer

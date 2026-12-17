@@ -23,7 +23,7 @@ fn a_cut_after_a_continuation_leaves_the_earlier_reply_standing() {
         ),
         "{shown:?}"
     );
-    assert_eq!(app.last_response, "Hello wor");
+    assert_eq!(app.reply_so_far.last_response, "Hello wor");
 
     app.apply(&AgentEvent::ThinkingCut {
         thought: 2_500,
@@ -32,7 +32,7 @@ fn a_cut_after_a_continuation_leaves_the_earlier_reply_standing() {
     });
     app.apply(&text_delta("ld!"));
     assert_eq!(
-        app.last_response, "Hello world!",
+        app.reply_so_far.last_response, "Hello world!",
         "`/copy` holds the reply the run kept, whole"
     );
 }
@@ -55,7 +55,7 @@ fn a_veto_after_a_continuation_takes_back_the_whole_reply() {
         ),
         "{shown:?}"
     );
-    assert!(app.last_response.is_empty());
+    assert!(app.reply_so_far.last_response.is_empty());
 }
 
 /// Paragraphs of the earlier reply already printed are left alone when the
@@ -87,7 +87,10 @@ fn a_cut_after_a_continuation_leaves_printed_paragraphs_alone() {
         shown_blocks(&app)
     );
     assert!(!app.reprinted, "nothing printed was taken back");
-    assert_eq!(app.last_response, "First paragraph.\n\nSecond wor");
+    assert_eq!(
+        app.reply_so_far.last_response,
+        "First paragraph.\n\nSecond wor"
+    );
 }
 
 /// A draft that reaches back into printed paragraphs takes those back and
@@ -161,7 +164,7 @@ fn a_call_after_the_rejection_ends_the_reply_copy_carries_on() {
         call_id: "c1".to_string(),
     });
     app.apply(&text_delta("Done."));
-    assert_eq!(app.last_response, "Done.");
+    assert_eq!(app.reply_so_far.last_response, "Done.");
 }
 
 /// The first part a cut left standing is provisional: a gate that then
@@ -195,8 +198,8 @@ fn a_veto_after_a_cut_continuation_takes_back_the_whole_reply() {
         ),
         "{shown:?}"
     );
-    assert!(app.last_response.is_empty());
-    assert!(!app.copy_continues);
+    assert!(app.reply_so_far.last_response.is_empty());
+    assert!(!app.reply_so_far.copy_continues);
 }
 
 /// The same when the first part, its row and the notice are printed, and
@@ -278,12 +281,12 @@ fn the_copy_a_cut_carried_on_ends_with_its_turn() {
     app.apply(&text_delta("Hello wor"));
     app.apply(&text_delta("ld draft"));
     app.apply(&stream_rejected("ld draft"));
-    assert_eq!(app.last_response, "Hello wor");
+    assert_eq!(app.reply_so_far.last_response, "Hello wor");
 
     // The turn ends (stopped, say) before the retry's text streams.
     app.begin(None);
     app.apply(&text_delta("Next."));
-    assert_eq!(app.last_response, "Next.");
+    assert_eq!(app.reply_so_far.last_response, "Next.");
 }
 
 /// The first part was printed before the cut, so the stopped stream's row
@@ -359,11 +362,11 @@ fn the_copy_of_a_cut_reply_survives_a_thought_between_its_parts() {
     });
     app.apply(&text_delta("ld draft"));
     app.apply(&stream_rejected("ld draft"));
-    assert_eq!(app.last_response, "Hello wor");
+    assert_eq!(app.reply_so_far.last_response, "Hello wor");
 
     app.apply(&text_delta("ld!"));
 
-    assert_eq!(app.last_response, "Hello world!");
+    assert_eq!(app.reply_so_far.last_response, "Hello world!");
 }
 
 /// A cut stream usually opens with thinking, so a thought sits between the
@@ -510,7 +513,7 @@ fn a_printed_loop_is_taken_off_the_screen() {
         "{shown:?}"
     );
     assert!(app.reprinted);
-    assert_eq!(app.last_response, "answer\n\n");
+    assert_eq!(app.reply_so_far.last_response, "answer\n\n");
 
     let mut all_loop = turn();
     all_loop.apply(&text_delta("LOOP\n\n"));
@@ -524,7 +527,7 @@ fn a_printed_loop_is_taken_off_the_screen() {
         matches!(shown.as_slice(), [Block::System { .. }]),
         "{shown:?}"
     );
-    assert!(all_loop.last_response.is_empty());
+    assert!(all_loop.reply_so_far.last_response.is_empty());
     assert!(all_loop.reprinted);
 
     // A loop that spans the printed cell and the live block.
@@ -556,7 +559,10 @@ fn a_repeat_cut_is_a_notice() {
         dropped: 600,
         bytes: 4,
     });
-    assert_eq!(app.last_response, "answer", "`/copy` has no loop");
+    assert_eq!(
+        app.reply_so_far.last_response, "answer",
+        "`/copy` has no loop"
+    );
     // The loop is off the screen; the notice stands for it.
     assert!(
         matches!(

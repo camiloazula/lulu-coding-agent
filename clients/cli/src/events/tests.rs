@@ -440,7 +440,7 @@ async fn deleting_the_active_session_when_idle_starts_a_new_one() {
 
     let mut app = app_with_memory(memory.clone());
     app.session_id = Some(id.clone());
-    app.conversation.transcript.last_response = "old answer".to_string();
+    app.conversation.transcript.reply_so_far.last_response = "old answer".to_string();
     let (op_tx, mut op_rx) = tokio::sync::mpsc::channel(4);
     delete_after_confirming(&mut app, &memory, &op_tx, &id).await;
 
@@ -448,7 +448,12 @@ async fn deleting_the_active_session_when_idle_starts_a_new_one() {
     // Exactly as `/clear`: the next message must not name the deleted id,
     // and the old conversation is gone from the screen.
     assert_eq!(app.session_id, None);
-    assert!(app.conversation.transcript.last_response.is_empty());
+    assert!(app
+        .conversation
+        .transcript
+        .reply_so_far
+        .last_response
+        .is_empty());
     assert!(matches!(op_rx.try_recv(), Ok(agent::AgentOp::NewSession)));
     let (notice, message) = last_command_row(&app);
     assert!(notice);

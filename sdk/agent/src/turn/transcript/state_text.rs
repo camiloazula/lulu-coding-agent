@@ -41,9 +41,15 @@ impl Transcript {
         line("live.work", format!("{:?}", live.work));
         line("live.models_own", sorted(live.models_own.keys().collect()));
         line("live.thinking_began", ms_of(live.thinking_began));
-        line("last_response", format!("{:?}", self.last_response));
-        line("copy_continues", self.copy_continues.to_string());
-        line("reply_turn", format!("{:?}", self.reply_turn));
+        line(
+            "last_response",
+            format!("{:?}", self.reply_so_far.last_response),
+        );
+        line(
+            "copy_continues",
+            self.reply_so_far.copy_continues.to_string(),
+        );
+        line("reply_turn", format!("{:?}", self.reply_so_far.reply_turn));
         line("next_id", self.next_id.to_string());
         line("taken_cap", self.taken_cap.to_string());
         line("at", ms_of(self.clock.at));
@@ -64,7 +70,10 @@ impl Transcript {
             );
         }
         line("marks", self.marks.len().to_string());
-        line("narration_solid", self.narration_solid.to_string());
+        line(
+            "narration_solid",
+            self.reply_so_far.narration_solid.to_string(),
+        );
         let counts = self.line_counts.lock().map_or(0, |counts| counts.len());
         line("line_counts", counts.to_string());
         line("node_ids", self.book.node_ids.to_string());
