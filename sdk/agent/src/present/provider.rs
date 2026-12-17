@@ -25,11 +25,14 @@ impl KeyNotUsed {
         if cfg.key_withheld_in_use(provider).is_some() {
             return Some(Self::ProjectConfig);
         }
-        cfg.refused_keys.get(provider).map(|refusal| match refusal {
-            config::credentials::KeyRefusal::OtherAddress => Self::OtherAddress,
-            config::credentials::KeyRefusal::Unreadable => Self::Unreadable,
-            config::credentials::KeyRefusal::NewerLulu => Self::NewerLulu,
-        })
+        cfg.held_keys
+            .refused_keys
+            .get(provider)
+            .map(|refusal| match refusal {
+                config::credentials::KeyRefusal::OtherAddress => Self::OtherAddress,
+                config::credentials::KeyRefusal::Unreadable => Self::Unreadable,
+                config::credentials::KeyRefusal::NewerLulu => Self::NewerLulu,
+            })
     }
 
     /// The short fact: `key not used (project config)`.

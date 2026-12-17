@@ -111,7 +111,8 @@ pub(crate) fn keyring_label(cfg: &Config) -> std::borrow::Cow<'static, str> {
 /// The `keyring service` row: where provider keys are kept, for a client that
 /// uses the OS keyring (every home has a service of its own).
 pub(crate) fn keyring_service_label(cfg: &Config) -> String {
-    cfg.keyring_service
+    cfg.held_keys
+        .keyring_service
         .clone()
         .unwrap_or_else(|| "none (keys are not kept in the OS keyring)".to_string())
 }

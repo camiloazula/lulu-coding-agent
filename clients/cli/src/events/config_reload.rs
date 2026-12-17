@@ -246,7 +246,7 @@ fn rehydrate(
     loaded.merged.carry_keys_where(held_runtime_cfg, |name| {
         global.has_key_source(name)
             && ((held_runtime_cfg.key_withheld(name).is_none() && !withheld_now.contains(name))
-                || global.resolved_keys.contains_key(name))
+                || global.held_keys.resolved_keys.contains_key(name))
     });
 }
 

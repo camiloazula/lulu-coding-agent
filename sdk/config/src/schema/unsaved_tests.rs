@@ -135,12 +135,14 @@ fn named(name: &str) -> ProviderName {
 /// `cfg` with every field that is never saved set to something other than
 /// its default.
 fn with_every_unsaved_field(mut cfg: Config) -> Config {
-    cfg.resolved_keys
+    cfg.held_keys
+        .resolved_keys
         .insert(named("Groq"), SecretString::from("sk-held".to_string()));
-    cfg.refused_keys
+    cfg.held_keys
+        .refused_keys
         .insert(named("Old"), KeyRefusal::OtherAddress);
-    cfg.keyring_unavailable = true;
-    cfg.keyring_service = Some("lulu-coding-agent-test".to_string());
+    cfg.held_keys.keyring_unavailable = true;
+    cfg.held_keys.keyring_service = Some("lulu-coding-agent-test".to_string());
     cfg.keys_in_force = Some(KeysInForce::Env { by_variable: true });
     cfg.changed_this_session.entered.insert(named("Groq"));
     cfg.changed_this_session.key_store = true;
@@ -157,11 +159,14 @@ fn unsaved(cfg: &Config) -> String {
     [
         format!(
             "resolved_keys {:?}",
-            cfg.resolved_keys.keys().collect::<Vec<_>>()
+            cfg.held_keys.resolved_keys.keys().collect::<Vec<_>>()
         ),
-        format!("refused_keys {:?}", cfg.refused_keys),
-        format!("keyring_unavailable {:?}", cfg.keyring_unavailable),
-        format!("keyring_service {:?}", cfg.keyring_service),
+        format!("refused_keys {:?}", cfg.held_keys.refused_keys),
+        format!(
+            "keyring_unavailable {:?}",
+            cfg.held_keys.keyring_unavailable
+        ),
+        format!("keyring_service {:?}", cfg.held_keys.keyring_service),
         format!("keys_in_force {:?}", cfg.keys_in_force),
         format!("changed_this_session {:?}", cfg.changed_this_session),
         format!("providers_in_file {:?}", cfg.providers_in_file),
@@ -299,9 +304,9 @@ fn a_reload_carries_the_keys_and_the_keyrings_state_only() {
 
     // What the new document has already is its own.
     let mut own = with_every_unsaved_field(loaded);
-    own.keyring_service = Some("own-service".to_string());
+    own.held_keys.keyring_service = Some("own-service".to_string());
     own.keys_in_force = None;
-    own.keyring_unavailable = false;
+    own.held_keys.keyring_unavailable = false;
     own.carry_keys_from(&Config::default());
     assert_eq!(
         unsaved(&own),

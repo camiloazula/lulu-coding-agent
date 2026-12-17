@@ -267,7 +267,11 @@ fn an_unchanged_user_file_keeps_the_withheld_key_held() {
         &held_global,
     );
     assert!(loaded.global.api_key(&groq_name).is_some());
-    assert!(loaded.merged.resolved_keys.contains_key(&groq_name));
+    assert!(loaded
+        .merged
+        .held_keys
+        .resolved_keys
+        .contains_key(&groq_name));
     assert!(
         loaded.merged.api_key(&groq_name).is_none(),
         "still withheld"
@@ -303,8 +307,11 @@ fn a_section_deleted_and_added_again_does_not_get_the_old_key() {
         global: agent::Config::default(),
     };
     rehydrate(&mut gone, &store, &held, &held);
-    assert!(gone.global.resolved_keys.is_empty(), "no section, no key");
-    assert!(gone.merged.resolved_keys.is_empty());
+    assert!(
+        gone.global.held_keys.resolved_keys.is_empty(),
+        "no section, no key"
+    );
+    assert!(gone.merged.held_keys.resolved_keys.is_empty());
 
     // It comes back at B, marked (the keyring has nothing for it).
     let groq_b = groq("https://b.example/v1", agent::BackendProtocol::OpenAi);
@@ -315,7 +322,7 @@ fn a_section_deleted_and_added_again_does_not_get_the_old_key() {
     rehydrate(&mut back, &store, &gone.merged, &gone.global);
     for config in [&back.merged, &back.global] {
         assert!(config.api_key(&groq_name).is_none());
-        assert!(config.resolved_keys.is_empty());
+        assert!(config.held_keys.resolved_keys.is_empty());
     }
 }
 
@@ -333,8 +340,8 @@ fn a_key_another_process_deleted_does_not_come_back_with_a_new_section() {
         global: groq_b,
     };
     rehydrate(&mut loaded, &store, &held, &held);
-    assert!(loaded.global.resolved_keys.is_empty());
-    assert!(loaded.merged.resolved_keys.is_empty());
+    assert!(loaded.global.held_keys.resolved_keys.is_empty());
+    assert!(loaded.merged.held_keys.resolved_keys.is_empty());
 }
 
 /// The user set the project's address P in the form (the entry moved to P),
@@ -360,11 +367,11 @@ fn a_key_is_not_carried_into_a_view_that_withholds_it() {
     };
     rehydrate(&mut loaded, &store, &held, &held);
     assert!(
-        loaded.global.resolved_keys.is_empty(),
+        loaded.global.held_keys.resolved_keys.is_empty(),
         "refused: entry at P"
     );
     assert!(
-        loaded.merged.resolved_keys.is_empty(),
+        loaded.merged.held_keys.resolved_keys.is_empty(),
         "held key carried into a withheld view"
     );
 }
@@ -400,7 +407,7 @@ fn y_reloaded_at_3(marked: bool) {
     rehydrate(&mut loaded, &store, &held, &held);
     for config in [&loaded.merged, &loaded.global] {
         assert!(config.api_key(&y).is_none(), "K1 reached :3");
-        assert!(config.resolved_keys.is_empty());
+        assert!(config.held_keys.resolved_keys.is_empty());
     }
 }
 

@@ -63,7 +63,8 @@ fn a_summary_names_why_a_key_is_not_used() {
     assert_eq!(words(&cfg), "no API key");
     assert_eq!(super::provider_key_words(&cfg, &groq), "no API key");
 
-    cfg.refused_keys
+    cfg.held_keys
+        .refused_keys
         .insert(groq.clone(), config::credentials::KeyRefusal::OtherAddress);
     assert_eq!(
         super::provider_summaries(&cfg)[0].key,
@@ -75,7 +76,7 @@ fn a_summary_names_why_a_key_is_not_used() {
         "key not used (entered for another address)"
     );
 
-    cfg.refused_keys.clear();
+    cfg.held_keys.refused_keys.clear();
     cfg.set_resolved_key(&groq, Some("sk-fake".to_string().into()));
     cfg.providers.get_mut(&groq).unwrap().key_withheld = Some(config::schema::WithheldKey {
         file: "/work/.lulu/config.yaml".into(),

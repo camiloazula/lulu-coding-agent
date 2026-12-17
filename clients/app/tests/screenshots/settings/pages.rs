@@ -89,7 +89,7 @@ pub(crate) fn a_key_saved_in_the_window_is_the_key_the_tui_finds(mut cx: Headles
     assert!(!file.contains("sk-groq-typed"), "{file}");
     // A fresh start fetches it from the keyring, as the terminal UI does.
     let mut global = saver.global();
-    global.resolved_keys.clear();
+    global.held_keys.resolved_keys.clear();
     let mut merged = global.clone();
     let outcome = agent::credentials::hydrate_pair(&mut merged, &mut global, store.as_ref());
     assert!(outcome.is_complete(), "{outcome:?}");

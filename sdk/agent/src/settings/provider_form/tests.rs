@@ -57,7 +57,8 @@ fn a_key_a_project_took_away_is_a_warning_with_its_reason() {
 #[test]
 fn a_key_for_another_address_is_not_used_and_says_what_to_do() {
     let mut cfg = groq();
-    cfg.refused_keys
+    cfg.held_keys
+        .refused_keys
         .insert(name("Groq"), KeyRefusal::OtherAddress);
     let view = FormView::of_provider(&name("Groq"), &cfg, &no_env);
     let field = key_field(&view, &cfg, false);

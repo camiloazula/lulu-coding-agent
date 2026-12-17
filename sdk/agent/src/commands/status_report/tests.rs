@@ -50,7 +50,7 @@ async fn status_says_whether_the_keyring_is_available() {
     );
     assert!(text.contains("Set it in /provider."), "{text}");
 
-    cfg.keyring_service = Some("lulu-coding-agent:/tmp/agent-1".to_string());
+    cfg.held_keys.keyring_service = Some("lulu-coding-agent:/tmp/agent-1".to_string());
     cfg.set_keyring_unavailable(true);
     let text = format_status_report(&cfg, None, 1, Vec::new(), None, &[]).await;
     assert!(
@@ -485,7 +485,7 @@ async fn the_api_key_row_names_a_key_the_keyring_entry_refuses() {
             ..config::schema::ProviderConfig::default()
         },
     );
-    cfg.refused_keys.insert(
+    cfg.held_keys.refused_keys.insert(
         ProviderName::new("Groq").unwrap(),
         config::credentials::KeyRefusal::OtherAddress,
     );

@@ -46,6 +46,7 @@ fn boot(home: &Home, store: &MemoryStore) -> (Option<String>, u16, Option<KeyRef
     let mut cfg = home.load();
     let outcome = hydrate_keys(&mut cfg, store);
     let held = cfg
+        .held_keys
         .resolved_keys
         .get(&named("Y"))
         .map(|key| key.expose_secret().to_string());
@@ -290,7 +291,7 @@ fn a_respelled_address_still_matches_the_recorded_one() {
         cfg.providers.get_mut(&named("Y")).unwrap().base_url = Some(spelling.to_string());
         hydrate_keys(&mut cfg, &store);
         assert_eq!(
-            cfg.resolved_keys[&named("Y")].expose_secret(),
+            cfg.held_keys.resolved_keys[&named("Y")].expose_secret(),
             "key-for-2",
             "{spelling}"
         );
@@ -299,7 +300,7 @@ fn a_respelled_address_still_matches_the_recorded_one() {
     elsewhere.providers.get_mut(&named("Y")).unwrap().base_url =
         Some("http://localhost:2/v2".to_string());
     let outcome = hydrate_keys(&mut elsewhere, &store);
-    assert!(elsewhere.resolved_keys.is_empty());
+    assert!(elsewhere.held_keys.resolved_keys.is_empty());
     assert_eq!(outcome.refused, [(named("Y"), KeyRefusal::OtherAddress)]);
 }
 
