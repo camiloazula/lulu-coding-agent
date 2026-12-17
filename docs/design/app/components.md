@@ -382,10 +382,11 @@ The sheet (`clients/app/src/views/settings/`, its sections and commands in
   frame first makes the page's `Shown` (`ProvidersShown::of`,
   `PluginsShown::of`, …), which does every write the frame needs (the boxes
   it brings, a list read again) in the order the page draws them; then
-  `Shown::draw` draws the page from it and the sheet, which it only reads. A
-  page too long for one file has a folder of its parts beside it, such as
-  `providers/`, `appearance/`, `picker/`, `mcp_servers/`, `plugins/`,
-  `index/` and `kit/`.
+  `Shown::draw` draws the page from it and the sheet, which it only reads.
+  Permissions and Profiles write nothing in a frame and have no `Shown`: the
+  sheet draws them as they are. A page too long for one file has a folder of
+  its parts beside it, such as `providers/`, `appearance/`, `picker/`,
+  `mcp_servers/`, `plugins/`, `index/` and `kit/`.
 - **Rows.** A page is rows of two kinds (`views/settings/kit.rs`). A **switch
   row** (`kit::row`: Capabilities, the headless switch, the Effort page's
   Thinking, the Editor page's Notifications and Sound, Logs' Logging, Export

@@ -259,12 +259,12 @@ pub(super) fn report_lines(report: &Report, tokens: &Tokens) -> AnyElement {
 /// An inline panel under the header: a title, a field, the choice of where,
 /// its buttons and, when there is one, a report.
 pub(super) struct InlinePanel {
-    pub id: &'static str,
-    pub title: &'static str,
-    pub field: AnyElement,
-    pub choices: Vec<AnyElement>,
-    pub buttons: gpui_kit::Div,
-    pub report: Option<AnyElement>,
+    pub(super) id: &'static str,
+    pub(super) title: &'static str,
+    pub(super) field: AnyElement,
+    pub(super) choices: Vec<AnyElement>,
+    pub(super) buttons: gpui_kit::Div,
+    pub(super) report: Option<AnyElement>,
 }
 
 /// Draw an inline panel in `tokens`.
