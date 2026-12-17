@@ -92,3 +92,33 @@ fn the_texts_a_process_keeps_are_bounded() {
     assert_eq!(kept.find("never-kept/AGENTS.md"), "");
     assert_eq!(kept.keep("a/AGENTS.md", 3), "a/AGENTS.md");
 }
+
+/// The byte lengths `cut` leaves of `count` `a`s, a character and eight
+/// `b`s, for a two-, a three- and a four-byte character and each `count`
+/// from `from` to `to`: somewhere in the range the character goes across the
+/// cut, and somewhere it ends at it.
+fn kept(cut: impl Fn(&str) -> usize, from: usize, to: usize) -> String {
+    ["é", "€", "😀"]
+        .iter()
+        .map(|character| {
+            let lengths: Vec<String> = (from..=to)
+                .map(|count| {
+                    let text = format!("{}{character}bbbbbbbb", "a".repeat(count));
+                    cut(&text).to_string()
+                })
+                .collect();
+            format!("{character} {}", lengths.join(" "))
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// A guide hold's files longer than [`GuideFiles::LONGEST`] are kept cut
+/// before a character across the cut.
+#[test]
+fn kept_files_are_cut_before_a_character_across_the_cut() {
+    assert_eq!(
+        kept(|text| Kept::new().keep(text, 1).len(), 396, 400),
+        "é 400 400 400 399 400, € 400 400 398 399 400, 😀 400 397 398 399 400"
+    );
+}

@@ -53,7 +53,10 @@ fn renaming_a_provider_moves_everything_that_names_it() {
         DEFAULT_THINKING,
         "the old name's is gone"
     );
-    assert!(cfg.resolved_keys.contains_key(&new) && !cfg.resolved_keys.contains_key(&old));
+    assert!(
+        cfg.held_keys.resolved_keys.contains_key(&new)
+            && !cfg.held_keys.resolved_keys.contains_key(&old)
+    );
 
     // A legacy section (no protocol of its own) takes it along, so it still
     // loads under the new name.

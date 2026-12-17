@@ -377,10 +377,13 @@ pub fn withheld_key_notice_for(
 /// shown; the provider's name is a validated `ProviderName`, and the text still
 /// passes through the sanitiser.
 fn refused_key_notices(cfg: &Config, known_cfg: Option<&Config>) -> Vec<String> {
-    cfg.refused_keys
+    cfg.held_keys
+        .refused_keys
         .iter()
         .filter(|(name, refusal)| {
-            known_cfg.is_none_or(|known_cfg| known_cfg.refused_keys.get(*name) != Some(*refusal))
+            known_cfg.is_none_or(|known_cfg| {
+                known_cfg.held_keys.refused_keys.get(*name) != Some(*refusal)
+            })
         })
         .map(|(name, refusal)| {
             let why = match refusal {
@@ -581,8 +584,8 @@ pub async fn prepare_off_thread(
         config.set_keys_in_force(in_force);
         config.set_keyring_unavailable(true);
     }
-    cfg.keyring_service.clone_from(&service);
-    global_cfg.keyring_service = service;
+    cfg.held_keys.keyring_service.clone_from(&service);
+    global_cfg.held_keys.keyring_service = service;
     notices.push(format!(
         "The OS keyring did not answer within {} s; keys come from the environment \
          this time.",

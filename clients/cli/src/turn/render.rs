@@ -475,10 +475,7 @@ pub(crate) fn reasoning_tail(text: &str, width: usize) -> Vec<Line<'static>> {
         .map(str::trim)
         .filter(|trimmed| !trimmed.is_empty())
     {
-        let start = line.len().saturating_sub(keep);
-        let start = (start..line.len())
-            .find(|&at| line.is_char_boundary(at))
-            .unwrap_or(line.len());
+        let start = line.ceil_char_boundary(line.len().saturating_sub(keep));
         for piece in textwrap::wrap(&line[start..], budget).into_iter().rev() {
             rows.push(piece.into_owned());
             if rows.len() == REASONING_TAIL_ROWS {

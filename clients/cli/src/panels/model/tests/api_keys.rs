@@ -257,7 +257,7 @@ fn a_key_the_keyring_entry_refuses_is_named_not_called_missing() {
         ),
     ] {
         let mut cfg = in_use("openai:gpt-test");
-        cfg.refused_keys.insert(ProviderName::openai(), refusal);
+        cfg.held_keys.refused_keys.insert(ProviderName::openai(), refusal);
         assert_eq!(not_asked(&ProviderName::openai(), &cfg), line);
         assert!(provider_note(&ProviderName::openai(), &cfg).contains(fact));
     }

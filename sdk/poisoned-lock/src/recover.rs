@@ -9,11 +9,10 @@
 //!
 //! [`RecoverPoisonedLock::recover_poisoned`] is the one helper for that
 //! decision (GUIDELINES.md, "One helper per decision"). A site that takes a
-//! poisoned lock back by hand is counted by the `poison-recovery` ratchet.
-//! Crates that don't depend on this one (`providers`, `credential-store`,
-//! `telemetry`) keep their own and stay counted.
+//! poisoned lock back by hand is refused by the `poison-recovery` limit,
+//! which reads every file but this one.
 
-use std::sync::{LockResult, PoisonError};
+use std::sync::{LockResult, PoisonError, TryLockError, TryLockResult};
 
 /// The guard of a lock, poisoned or not.
 pub trait RecoverPoisonedLock {
@@ -29,6 +28,20 @@ impl<Guard> RecoverPoisonedLock for LockResult<Guard> {
 
     fn recover_poisoned(self) -> Guard {
         self.unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// A `try_lock`: the guard when the lock was free or poisoned, `None` when
+/// taking it would block.
+impl<Guard> RecoverPoisonedLock for TryLockResult<Guard> {
+    type Guard = Option<Guard>;
+
+    fn recover_poisoned(self) -> Option<Guard> {
+        match self {
+            Ok(guard) => Some(guard),
+            Err(TryLockError::Poisoned(poisoned)) => Some(poisoned.into_inner()),
+            Err(TryLockError::WouldBlock) => None,
+        }
     }
 }
 
@@ -57,5 +70,26 @@ mod tests {
     fn a_healthy_lock_gives_back_its_data() {
         let shared = Mutex::new(7);
         assert_eq!(*shared.lock().recover_poisoned(), 7);
+    }
+
+    #[test]
+    fn a_try_lock_gives_the_guard_unless_it_would_block() {
+        let shared = Arc::new(Mutex::new(7));
+        assert_eq!(shared.try_lock().recover_poisoned().as_deref(), Some(&7));
+        let held = shared.lock().recover_poisoned();
+        assert!(
+            shared.try_lock().recover_poisoned().is_none(),
+            "it would block"
+        );
+        drop(held);
+        let holder = Arc::clone(&shared);
+        let joined = std::thread::spawn(move || {
+            let _held = holder.lock().recover_poisoned();
+            std::panic::resume_unwind(Box::new("the holder fails"));
+        })
+        .join();
+        assert!(joined.is_err(), "the holder panicked");
+        assert!(shared.is_poisoned());
+        assert_eq!(shared.try_lock().recover_poisoned().as_deref(), Some(&7));
     }
 }

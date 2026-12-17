@@ -1,10 +1,10 @@
 //! What one session keeps, below `capabilities-core`: its typed state store
 //! (`SessionState`), the live settings it chose (`LiveSetting`), its convention
-//! profile, and `RecoverPoisonedLock`, which takes a poisoned lock back.
-//! `capabilities-core` re-exports all of it: a caller names it there.
+//! profile, and `RecoverPoisonedLock`, which takes a poisoned lock back
+//! (`poisoned-lock`'s, re-exported here). `capabilities-core` re-exports all
+//! of it: a caller names it there.
 
 mod live_setting;
-mod poisoned_lock;
 mod profile;
 mod session_state;
 

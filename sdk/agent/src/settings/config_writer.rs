@@ -302,8 +302,8 @@ impl ConfigWriter {
     pub fn abandon_claims(&self, global_cfg: &mut Arc<Config>, runtime_cfg: &mut Arc<Config>) {
         let _ = self.take_settlement();
         for document in [global_cfg, runtime_cfg] {
-            if document.changed_this_session != SessionChanges::default() {
-                Arc::make_mut(document).changed_this_session = SessionChanges::default();
+            if document.save_base.changed_this_session != SessionChanges::default() {
+                Arc::make_mut(document).save_base.changed_this_session = SessionChanges::default();
             }
         }
     }

@@ -16,6 +16,7 @@ workspace = true
 model        = { path = "../model" }
 keyed-http   = { path = "../keyed-http" }
 config       = { path = "../config" }
+poisoned-lock = { path = "../poisoned-lock" }
 reqwest      = { workspace = true }
 serde_json   = { workspace = true }
 async-trait  = { workspace = true }

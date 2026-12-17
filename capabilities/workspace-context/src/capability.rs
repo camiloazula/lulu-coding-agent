@@ -98,7 +98,7 @@ impl Capability for WorkspaceContextCapability {
                     &workspace_dirs,
                     scope,
                     Rules { profile, fallback },
-                    cfg.project_instructions.as_deref(),
+                    cfg.from_project.project_instructions.as_deref(),
                 );
                 (profile, project)
             })

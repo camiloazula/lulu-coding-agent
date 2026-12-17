@@ -68,7 +68,7 @@ async fn a_refused_key_is_announced_though_a_project_also_moved_the_provider() {
         prepare_off_thread(cfg, global, source_with(Arc::new(store)), &[], None)
             .await
             .unwrap();
-    assert!(cfg.resolved_keys.is_empty());
+    assert!(cfg.held_keys.resolved_keys.is_empty());
     assert_eq!(notices.len(), 1, "{notices:?}");
     assert!(notices[0].contains("different address"), "{notices:?}");
 }
@@ -138,7 +138,10 @@ async fn engine_check_flag_at_the_saved_address_gives_the_bound_key_back() {
     .await
     .unwrap();
     assert!(cfg.api_key(&name("Groq")).is_none(), "withheld");
-    assert!(cfg.resolved_keys.contains_key(&name("Groq")), "but held");
+    assert!(
+        cfg.held_keys.resolved_keys.contains_key(&name("Groq")),
+        "but held"
+    );
     assert!(withheld_key_notices(&cfg, &global, None)[0].contains("was not used"));
 
     let mut elsewhere = cfg.clone();

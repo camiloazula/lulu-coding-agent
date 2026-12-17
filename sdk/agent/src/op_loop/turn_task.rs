@@ -571,10 +571,9 @@ impl ShownText {
     /// The text the filter lets through from the raw stream before its last
     /// `raw_bytes`: that part is filtered afresh, and flushed, to tell.
     fn shown_before_tail(&self, raw_bytes: usize) -> String {
-        let mut end = self.raw.len().saturating_sub(raw_bytes);
-        while !self.raw.is_char_boundary(end) {
-            end -= 1;
-        }
+        let end = self
+            .raw
+            .floor_char_boundary(self.raw.len().saturating_sub(raw_bytes));
         let mut kept = StreamFilter::new();
         let mut shown = kept.push(&self.raw[..end]);
         shown.push_str(&kept.flush());

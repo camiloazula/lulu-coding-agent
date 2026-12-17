@@ -1,20 +1,20 @@
 use model::{BackendProtocol, ModelRef, ProviderName};
-use secrecy::SecretString;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::path::PathBuf;
 
-mod access;
 mod agent;
 mod app;
+mod capability_entry;
 mod changed;
 mod guides;
-mod key_for_route;
+mod held_keys;
 mod key_store;
+mod key_variable;
 mod logger;
-mod model_access;
 mod model_ref_compat;
 mod profile;
+mod project_config;
 mod provider;
 mod redacted_debug;
 mod telemetry;
@@ -22,15 +22,17 @@ mod telemetry_compat;
 mod ui;
 mod withheld_key;
 
-pub use access::{DEFAULT_EFFORT, DEFAULT_THINKING};
 pub use agent::AgentSettings;
 pub use app::{AppSettings, AppearanceSettings, ColourSettings, ThemePreset};
-pub use changed::{Address, SessionChanges, Settlement};
+pub use capability_entry::{CapabilityEntry, ToolSwitch};
+pub use changed::{Address, SaveBase, SessionChanges, Settlement};
 pub use guides::{switched_off, GuideScope};
+pub use held_keys::HeldKeys;
 pub use key_store::{KeyStore, KeysInForce};
+pub use key_variable::{api_key_env_var, is_key_variable_name, is_variable_name, SECRET_ENV_VARS};
 pub use logger::LoggerSettings;
-pub use model_access::{api_key_env_var, is_key_variable_name, is_variable_name, SECRET_ENV_VARS};
 pub use profile::{Profile, DEFAULT_PROFILE};
+pub use project_config::ProjectConfig;
 pub use provider::ProviderConfig;
 pub use redacted_debug::is_secret_key;
 pub use telemetry::TelemetrySettings;
@@ -39,36 +41,6 @@ pub use withheld_key::{ProjectKeyVariable, WithheldKey};
 
 use model_ref_compat::de_model_ref;
 use telemetry_compat::de_telemetry_compat;
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct CapabilityEntry {
-    #[serde(default = "bool_true")]
-    pub enabled: bool,
-    #[serde(default)]
-    pub configurations: HashMap<String, serde_json::Value>,
-}
-
-fn bool_true() -> bool {
-    true
-}
-
-/// A canonical tool switched on or off by its name, under `tools:`
-/// (`tools: { web_search: { enabled: false } }`): off, the tool is served by
-/// nobody, not even a plugin that aliases the name.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ToolSwitch {
-    #[serde(default = "bool_true")]
-    pub enabled: bool,
-}
-
-impl Default for CapabilityEntry {
-    fn default() -> Self {
-        Self {
-            enabled: true,
-            configurations: HashMap::new(),
-        }
-    }
-}
 
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub struct Config {
@@ -106,36 +78,13 @@ pub struct Config {
     /// a stable key order.
     #[serde(default)]
     pub providers: BTreeMap<ProviderName, ProviderConfig>,
-    /// The provider keys this process holds: hydrated from the OS keyring at
-    /// boot ([`crate::credentials::hydrate_keys`]), handed over by an embedding
-    /// host. NEVER serialized (`serde(skip)` is the guarantee no write path can
-    /// emit a key), never printed by `Debug` (names only). Read through
-    /// [`Config::api_key`]; change through [`Config::set_resolved_key`] or
-    /// [`crate::credentials::set_provider_key`]. Public only because a struct
-    /// with a private field cannot be built with `..Default::default()` by
-    /// another crate, which every client and test does.
+    /// The provider keys this process holds, the ones it refused, and the OS
+    /// keyring as this process found it: never saved, never printed by
+    /// `Debug` (the keys' providers only). Public only because a struct with
+    /// a private field cannot be built with `..Default::default()` by another
+    /// crate, which every client and test does.
     #[serde(skip)]
-    pub resolved_keys: BTreeMap<ProviderName, SecretString>,
-    /// The providers whose saved key was found in the keyring and NOT used: it
-    /// was entered for another address, or is not in the format lulu writes
-    /// (see [`crate::credentials::KeyRefusal`]). Set by hydration, cleared when a
-    /// key is held for the provider again. Never saved. Public for the same reason
-    /// as `resolved_keys`.
-    #[serde(skip)]
-    pub refused_keys: BTreeMap<ProviderName, crate::credentials::KeyRefusal>,
-    /// Whether the OS keyring could not be asked when keys were fetched (none
-    /// on this machine, not running, locked without a prompt), as far as this
-    /// process has found out; sticky across a reload. Not saved: it describes
-    /// this process. Frontends say so beside a missing key. Public only because
-    /// a struct with a private field cannot be built with `..Default::default()`
-    /// by another crate; read it through [`Config::keyring_unavailable`].
-    #[serde(skip)]
-    pub keyring_unavailable: bool,
-    /// The OS keyring service this process keeps provider keys in, when it
-    /// uses one (`/status` shows it: every home has its own, and the
-    /// entries of a deleted sandbox can be found by it). Not saved.
-    #[serde(skip)]
-    pub keyring_service: Option<String>,
+    pub held_keys: HeldKeys,
     /// Where this process keeps provider keys, as boot stamped it: not always
     /// the saved `key_store` (`LULU_KEYRING` wins for a run, and a change of the
     /// setting applies at the next start). `None` for a config no boot has seen.
@@ -143,41 +92,17 @@ pub struct Config {
     /// [`Config::keys_in_force`].
     #[serde(skip)]
     pub keys_in_force: Option<KeysInForce>,
-    /// What this process changed since this document was last read from the file
-    /// or saved to it, that a save must not lose to another process's write of it: see
-    /// [`SessionChanges`]. Not saved.
-    /// Public for the same reason as `resolved_keys`.
+    /// What a save of this document merges against: what this process
+    /// changed since the document was last read or saved, and the providers
+    /// the file had then. Never saved. Public for the same reason as
+    /// `held_keys`.
     #[serde(skip)]
-    pub changed_this_session: SessionChanges,
-    /// The names of the providers the file had when this document was last
-    /// read from it or saved to it, `None` for a document that was not (built in
-    /// code): the base a save merges three ways against. A provider this
-    /// document holds, the file lacks now, and this process did not change was
-    /// deleted by another process, and the save keeps it out
-    /// ([`crate::save_config_to_path`]); one that is not here was added by this
-    /// process, and stays. Not saved. Public for the same reason as
-    /// `resolved_keys`.
+    pub save_base: SaveBase,
+    /// What the PROJECT config file set that the merge keeps apart from the
+    /// user's own settings: never read from or written to a file. Public for
+    /// the same reason as `held_keys`.
     #[serde(skip)]
-    pub providers_in_file: Option<BTreeSet<ProviderName>>,
-    /// The providers the last save kept out of the file because another process
-    /// had deleted them, which this document still holds (until it is reloaded):
-    /// one of them that the file has again (created anew elsewhere) is the
-    /// file's, whole, at the next save, never this document's old section. Not
-    /// saved. Public for the same reason as `resolved_keys`.
-    #[serde(skip)]
-    pub providers_deleted_elsewhere: BTreeSet<ProviderName>,
-    /// A PROJECT config file sets `model` (even to the user's own value again).
-    /// Lets a panel see that renaming the model's provider in the user's file
-    /// alone would leave the project's `model` naming one that no longer exists.
-    /// Never read from or written to a file.
-    #[serde(skip)]
-    pub model_in_project_config: bool,
-    /// The canonical tools (`web_search`) a PROJECT config file switched off,
-    /// by `tools: { web_search: { enabled: false } }`: nobody serves such a tool in that
-    /// project, no plugin's alias. Set only by
-    /// the project merge, for the notice; never read from or written to a file.
-    #[serde(skip)]
-    pub project_forbidden_tools: BTreeSet<String>,
+    pub from_project: FromProject,
     #[serde(default)]
     pub logger: LoggerSettings,
     // `deserialize_with` handles the legacy `telemetry: <bool>` form; the
@@ -216,22 +141,13 @@ pub struct Config {
     pub tools: BTreeMap<String, ToolSwitch>,
     /// Text that REPLACES lulu's built-in instruction list. Only the user's own
     /// config file sets it (a project's `instructions` is
-    /// [`Config::project_instructions`] instead).
+    /// [`FromProject::project_instructions`] instead).
     #[serde(default)]
     pub instructions: Option<String>,
     /// Text that REPLACES lulu's built-in one-line definition. Only the user's
     /// own config file sets it: a project's value is ignored.
     #[serde(default)]
     pub system_prompt: Option<String>,
-    /// The `instructions` of the PROJECT config file, kept apart from
-    /// [`Config::instructions`] because a repository is not the user: it adds to
-    /// lulu's built-in text and never replaces it. `workspace-context` appends it
-    /// to the system prompt framed as untrusted workspace content, like
-    /// `AGENTS.md`. Never read from or written to a file (`serde(skip)`): the
-    /// loader sets it from the project file. Public for the same reason as
-    /// `resolved_keys`.
-    #[serde(skip)]
-    pub project_instructions: Option<String>,
     /// The user's projects: each a name and the folders a session may work in,
     /// the first its primary (`docs/design/projects.md`; `agent::project` reads
     /// them). The user's alone: the folders widen what the agent may write,
@@ -242,150 +158,55 @@ pub struct Config {
     pub projects: Vec<ProjectConfig>,
 }
 
-/// One project of [`Config::projects`]: what the user calls it and its folders,
-/// absolute, the first the primary. Kept as written: `agent::project` decides
-/// which entries it can use and says why it skips the others.
-///
-/// A missing or null `name` or `folders` reads as empty, never as an error: one
-/// half-written entry must not make the whole file unreadable (the loader would
-/// then run on the defaults, without the user's providers). The entry is skipped,
-/// and said so, instead.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ProjectConfig {
-    #[serde(default, deserialize_with = "null_is_default")]
-    pub name: String,
-    #[serde(default, deserialize_with = "null_is_default")]
-    pub folders: Vec<PathBuf>,
-    /// Whose guide files (`AGENTS.md`, `CLAUDE.md`) the session names and
-    /// requires read: the primary's alone when unset, or every folder's
-    /// (`guides: all`). Read it with [`ProjectConfig::guide_scope`]. Part of
-    /// the user's record like the folders: a repository's file cannot set it
-    /// (the project merge drops `projects` whole), and a save keeps it.
-    #[serde(
-        default,
-        deserialize_with = "guides::lenient_scope",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub guides: Option<GuideScope>,
+/// What the project config file set that the merge keeps apart from the
+/// user's own settings ([`Config::from_project`]): whether it set the model,
+/// the tools it switched off, and its `instructions`. Set by the loader from
+/// the project file; never read from or written to a file.
+#[derive(Clone, Default)]
+pub struct FromProject {
+    /// A PROJECT config file sets `model` (even to the user's own value again).
+    /// Lets a panel see that renaming the model's provider in the user's file
+    /// alone would leave the project's `model` naming one that no longer exists.
+    /// Never read from or written to a file.
+    pub model_in_project_config: bool,
+    /// The canonical tools (`web_search`) a PROJECT config file switched off,
+    /// by `tools: { web_search: { enabled: false } }`: nobody serves such a tool in that
+    /// project, no plugin's alias. Set only by
+    /// the project merge, for the notice; never read from or written to a file.
+    pub project_forbidden_tools: BTreeSet<String>,
+    /// The `instructions` of the PROJECT config file, kept apart from
+    /// [`Config::instructions`] because a repository is not the user: it adds to
+    /// lulu's built-in text and never replaces it. `workspace-context` appends it
+    /// to the system prompt framed as untrusted workspace content, like
+    /// `AGENTS.md`. Never read from or written to a file (`serde(skip)`): the
+    /// loader sets it from the project file. Public for the same reason as
+    /// [`Config::held_keys`].
+    pub project_instructions: Option<String>,
 }
 
-impl ProjectConfig {
-    /// The scope of the guide files the project's sessions name and require
-    /// read: [`GuideScope::Primary`] unless `guides` says otherwise.
-    #[must_use]
-    pub fn guide_scope(&self) -> GuideScope {
-        self.guides.unwrap_or_default()
-    }
-}
+/// The reasoning effort a session starts at when the config names none for
+/// its provider. `low` is a level every supported provider accepts.
+pub const DEFAULT_EFFORT: &str = "low";
 
-/// A value that may be written as `null` (`folders:` with nothing after it):
-/// the type's default then.
-fn null_is_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
-where
-    D: serde::Deserializer<'de>,
-    T: Default + Deserialize<'de>,
-{
-    Option::<T>::deserialize(deserializer).map(Option::unwrap_or_default)
-}
+/// Where the default effort is kept: the section the `thinking` capability
+/// used before effort became an SDK setting, so existing configs keep theirs.
+const EFFORT_SECTION: &str = "thinking";
+
+/// Whether a session starts with thinking `on` or `off` when the config names
+/// none for its provider.
+pub const DEFAULT_THINKING: &str = "on";
+
+/// Where the saved thinking default is kept: beside the effort, in its own
+/// section, one value per provider name.
+const THINKING_SECTION: &str = "thinking-switch";
 
 impl Config {
     /// Whether the canonical tool `name` (`web_search`) is switched off: by
     /// either file's `tools:`. Off, no capability serves it, whoever would.
     #[must_use]
     pub fn tool_switched_off(&self, name: &str) -> bool {
-        self.project_forbidden_tools.contains(name)
+        self.from_project.project_forbidden_tools.contains(name)
             || self.tools.get(name).is_some_and(|switch| !switch.enabled)
-    }
-
-    /// Hold `key` as this provider's key for this process, or forget it with
-    /// `None`. Touches no keyring and no file.
-    pub fn set_resolved_key(&mut self, provider: &ProviderName, key: Option<SecretString>) {
-        match key {
-            Some(key) => {
-                self.refused_keys.remove(provider);
-                self.resolved_keys.insert(provider.clone(), key);
-            }
-            None => {
-                self.resolved_keys.remove(provider);
-            }
-        }
-    }
-
-    /// Whether the OS keyring is known not to answer; `false` until a read
-    /// fails, a refused write says so, or the selected model needs a key and a
-    /// probe finds no keyring.
-    #[must_use]
-    pub fn keyring_unavailable(&self) -> bool {
-        self.keyring_unavailable
-    }
-
-    /// Record the keyring probe ([`crate::credentials::hydrate_keys`] does).
-    pub fn set_keyring_unavailable(&mut self, unavailable: bool) {
-        self.keyring_unavailable = unavailable;
-    }
-
-    /// Keep the keys `old_cfg` holds that this config holds none for: a config just
-    /// re-read from disk has fetched what the keyring gave, and must not lose a
-    /// key the process already had (set this session, handed over by a host, or
-    /// one the keyring cannot give right now).
-    pub fn carry_keys_from(&mut self, old_cfg: &Config) {
-        self.carry_keys_where(old_cfg, |_| true);
-    }
-
-    /// [`Config::carry_keys_from`] for the keys of the providers `keep` accepts.
-    /// The merged config keeps only the names the NEW user-global config still
-    /// has a key source for (`new_global.has_key_source`): a provider the user
-    /// deleted from their own file mid-session, which a project file now defines
-    /// with an address of its own, must not inherit the session's key for the
-    /// old one.
-    ///
-    /// A key is carried only while the provider has the address it had in `old_cfg`
-    /// (another process may have re-pointed it in the file): a key held for one
-    /// address is not carried to another, and a provider either document does not
-    /// know has no address to compare, so nothing is carried for it (a section
-    /// deleted and added again, at whatever address, is not the one the key was
-    /// entered for).
-    pub fn carry_keys_where(&mut self, old_cfg: &Config, keep: impl Fn(&ProviderName) -> bool) {
-        self.keyring_unavailable |= old_cfg.keyring_unavailable;
-        // Where this process keeps keys is the boot's fact, not the file's.
-        if old_cfg.keys_in_force.is_some() {
-            self.keys_in_force = old_cfg.keys_in_force;
-        }
-        if self.keyring_service.is_none() {
-            self.keyring_service.clone_from(&old_cfg.keyring_service);
-        }
-        for (name, key) in &old_cfg.resolved_keys {
-            let same_address = matches!(
-                (
-                    crate::credentials::key_address(old_cfg, name),
-                    crate::credentials::key_address(self, name),
-                ),
-                (Some(was), Some(is)) if crate::credentials::same_key_address(&was, &is)
-            );
-            if keep(name) && same_address && !self.resolved_keys.contains_key(name) {
-                self.resolved_keys.insert(
-                    name.clone(),
-                    SecretString::from(secrecy::ExposeSecret::expose_secret(key).to_string()),
-                );
-            }
-        }
-    }
-
-    /// The names of the providers this process holds a key for.
-    pub fn resolved_key_names(&self) -> impl Iterator<Item = &ProviderName> {
-        self.resolved_keys.keys()
-    }
-
-    /// Record a key change in this config: hold `key` (or forget it) and keep
-    /// `has_keyring_secret` in step. The keyring is written by
-    /// [`crate::credentials::set_provider_key`], which calls this.
-    pub fn apply_key_change(&mut self, provider: &ProviderName, key: Option<SecretString>) {
-        let present = key.is_some();
-        self.set_resolved_key(provider, key);
-        let section = self.providers.entry(provider.clone()).or_default();
-        section.has_keyring_secret = present;
-        self.record_claim(provider);
-        self.changed_this_session.entered.insert(provider.clone());
     }
 
     /// The wire protocol of a configured provider: the entry's `protocol`, else
@@ -445,13 +266,14 @@ impl Config {
     pub fn add_provider(&mut self, provider: ProviderName, section: ProviderConfig) {
         self.providers.insert(provider.clone(), section);
         self.record_claim(&provider);
-        self.changed_this_session.entered.insert(provider);
+        self.save_base.changed_this_session.entered.insert(provider);
     }
 
     /// Claim `provider`'s mark, remembering the address it has now.
     fn record_claim(&mut self, provider: &ProviderName) {
         let address = Address::of(self, provider);
-        self.changed_this_session
+        self.save_base
+            .changed_this_session
             .key_marks
             .entry(provider.clone())
             .or_default()
@@ -482,7 +304,8 @@ impl Config {
     /// section: the caller drops the key, the effort and the model.
     pub fn remove_provider(&mut self, provider: &ProviderName) -> Option<ProviderConfig> {
         let section = self.providers.remove(provider)?;
-        self.changed_this_session
+        self.save_base
+            .changed_this_session
             .removed_providers
             .insert(provider.clone());
         Some(section)
@@ -510,11 +333,15 @@ impl Config {
         // The section moves with its mark: this process's to claim, or the file's
         // mark for another section of that name would ride along to this address.
         self.add_provider(new_provider.clone(), section);
-        if let Some(key) = self.resolved_keys.remove(old_provider) {
-            self.resolved_keys.insert(new_provider.clone(), key);
+        if let Some(key) = self.held_keys.resolved_keys.remove(old_provider) {
+            self.held_keys
+                .resolved_keys
+                .insert(new_provider.clone(), key);
         }
-        if let Some(refusal) = self.refused_keys.remove(old_provider) {
-            self.refused_keys.insert(new_provider.clone(), refusal);
+        if let Some(refusal) = self.held_keys.refused_keys.remove(old_provider) {
+            self.held_keys
+                .refused_keys
+                .insert(new_provider.clone(), refusal);
         }
         if let Some(model) = self
             .model
@@ -526,6 +353,232 @@ impl Config {
         self.move_effort(old_provider, new_provider);
         self.move_thinking(old_provider, new_provider);
         true
+    }
+
+    /// The configured default profile; [`DEFAULT_PROFILE`] when the config
+    /// names none or one this build does not know.
+    #[must_use]
+    pub fn profile(&self) -> Profile {
+        self.profile
+            .as_deref()
+            .and_then(Profile::parse)
+            .unwrap_or(DEFAULT_PROFILE)
+    }
+
+    /// Make `profile` the configured default, in its canonical spelling.
+    pub fn set_profile(&mut self, profile: Profile) {
+        self.profile = Some(profile.as_str().to_string());
+    }
+
+    /// The configured default reasoning effort for `provider`: one of
+    /// that provider's own levels, as written (the agent validates it).
+    #[must_use]
+    pub fn effort(&self, provider: &ProviderName) -> String {
+        self.capability_config_str(EFFORT_SECTION, provider.as_str(), DEFAULT_EFFORT)
+    }
+
+    /// Make `level` the default reasoning effort for `provider`.
+    pub fn set_effort(&mut self, provider: &ProviderName, level: &str) {
+        self.set_capability_config_str(EFFORT_SECTION, provider.as_str(), level);
+    }
+
+    /// Move the saved default reasoning effort of `old_provider` to `new_provider`.
+    pub fn move_effort(&mut self, old_provider: &ProviderName, new_provider: &ProviderName) {
+        if let Some(effort) = self
+            .capability_config_value(EFFORT_SECTION, old_provider.as_str())
+            .cloned()
+        {
+            self.set_capability_config_value(EFFORT_SECTION, new_provider.as_str(), effort);
+            self.clear_effort(old_provider);
+        }
+    }
+
+    /// The configured default for whether `provider`'s model thinks: `on` or
+    /// `off`, as written (the agent validates it). Independent of the effort,
+    /// which is kept while thinking is off.
+    #[must_use]
+    pub fn thinking(&self, provider: &ProviderName) -> String {
+        self.capability_config_str(THINKING_SECTION, provider.as_str(), DEFAULT_THINKING)
+    }
+
+    /// Make `state` (`on` or `off`) the default for whether `provider`'s
+    /// model thinks.
+    pub fn set_thinking(&mut self, provider: &ProviderName, state: &str) {
+        self.set_capability_config_str(THINKING_SECTION, provider.as_str(), state);
+    }
+
+    /// Move the saved thinking default of `old_provider` to `new_provider`.
+    pub fn move_thinking(&mut self, old_provider: &ProviderName, new_provider: &ProviderName) {
+        if let Some(state) = self
+            .capability_config_value(THINKING_SECTION, old_provider.as_str())
+            .cloned()
+        {
+            self.set_capability_config_value(THINKING_SECTION, new_provider.as_str(), state);
+            self.clear_thinking(old_provider);
+        }
+    }
+
+    /// Forget the thinking default `provider` had (it was deleted).
+    pub fn clear_thinking(&mut self, provider: &ProviderName) {
+        self.remove_capability_config(THINKING_SECTION, provider.as_str());
+    }
+
+    /// Forget the default reasoning effort `provider` had (it was deleted: one
+    /// added later under the same name starts fresh).
+    pub fn clear_effort(&mut self, provider: &ProviderName) {
+        self.remove_capability_config(EFFORT_SECTION, provider.as_str());
+    }
+
+    pub fn capability_config_str(&self, capability: &str, key: &str, fallback: &str) -> String {
+        self.capabilities
+            .get(capability)
+            .and_then(|entry| entry.configurations.get(key))
+            .and_then(|value| value.as_str())
+            .unwrap_or(fallback)
+            .to_string()
+    }
+
+    pub fn set_capability_config_str(&mut self, capability: &str, key: &str, value: &str) {
+        self.set_capability_config_value(capability, key, Value::String(value.to_string()));
+    }
+
+    #[must_use]
+    pub fn capability_config_value(&self, capability: &str, key: &str) -> Option<&Value> {
+        self.capabilities
+            .get(capability)
+            .and_then(|entry| entry.configurations.get(key))
+    }
+
+    pub fn set_capability_config_value(&mut self, capability: &str, key: &str, value: Value) {
+        self.capabilities
+            .entry(capability.to_string())
+            .or_default()
+            .configurations
+            .insert(key.to_string(), value);
+    }
+
+    pub fn remove_capability_config(&mut self, capability: &str, key: &str) {
+        if let Some(entry) = self.capabilities.get_mut(capability) {
+            entry.configurations.remove(key);
+        }
+    }
+
+    #[must_use]
+    pub fn capabilities_active(&self) -> bool {
+        self.capabilities_active.unwrap_or(true)
+    }
+
+    pub fn capability_enabled(&self, name: &str) -> bool {
+        self.capabilities_active()
+            && self
+                .capabilities
+                .get(name)
+                .is_none_or(|entry| entry.enabled)
+    }
+
+    pub fn capability_slots(&self) -> &HashMap<String, String> {
+        &self.capability_slots
+    }
+
+    pub fn set_capability_slot(&mut self, slot: impl Into<String>, name: impl Into<String>) {
+        self.capability_slots.insert(slot.into(), name.into());
+    }
+
+    // Provider- and model-scoped config reads. Every accessor takes a typed
+    // `ProviderName` or `ModelRef`. There is no string-splitting seam here any
+    // more: the document already nests models under their provider, so a
+    // selection is a key pair, not a name to take apart.
+
+    /// Whether the user opted into a cleartext `http` `base_url` for a host
+    /// outside loopback/private networks. See
+    /// [`ProviderConfig::allow_insecure_http`](super::ProviderConfig).
+    #[must_use]
+    pub fn allow_insecure_http(&self, provider: &ProviderName) -> bool {
+        self.providers
+            .get(provider)
+            .and_then(|config| config.allow_insecure_http)
+            .unwrap_or(false)
+    }
+
+    pub fn provider_base_url(&self, provider: &ProviderName) -> Option<String> {
+        self.providers
+            .get(provider)
+            .and_then(|config| config.base_url.clone())
+    }
+
+    /// The provider section's `engine`: detect it (`auto`, also when unset) or
+    /// the one named (`docs/design/engines.md`).
+    pub fn provider_engine(&self, provider: &ProviderName) -> model::EngineChoice {
+        self.providers
+            .get(provider)
+            .and_then(|config| config.engine)
+            .unwrap_or_default()
+    }
+
+    pub fn constrain_tools(&self, provider: &ProviderName) -> Option<bool> {
+        self.providers
+            .get(provider)
+            .and_then(|config| config.constrain_tools)
+    }
+
+    /// The effort levels the person declared for `provider` (`effort_levels`),
+    /// as written: the protocol decides which of them it names
+    /// (`agent::effort_levels_for`). Empty when none are declared.
+    #[must_use]
+    pub fn provider_effort_levels(&self, provider: &ProviderName) -> Vec<String> {
+        self.providers
+            .get(provider)
+            .and_then(|config| config.effort_levels.clone())
+            .unwrap_or_default()
+    }
+
+    /// The provider section's `stream_watchdog`: how long to wait on a silent
+    /// stream, as written (`None` when the section sets none). The resolver
+    /// folds it under each model's own.
+    #[must_use]
+    pub fn provider_stream_watchdog(
+        &self,
+        provider: &ProviderName,
+    ) -> Option<model::StreamWatchdog> {
+        self.providers
+            .get(provider)
+            .and_then(|config| config.stream_watchdog)
+    }
+
+    #[must_use]
+    pub fn provider_extra_body(
+        &self,
+        provider: &ProviderName,
+    ) -> Option<serde_json::Map<String, Value>> {
+        self.providers
+            .get(provider)
+            .and_then(|config| config.extra_body.clone())
+    }
+
+    #[must_use]
+    pub fn is_active_model(&self, model: &ModelRef) -> bool {
+        self.model.as_ref() == Some(model)
+    }
+
+    #[must_use]
+    pub fn model_settings(&self, model: &ModelRef) -> model::ModelSettings {
+        self.providers
+            .get(&model.provider)
+            .and_then(|config| config.models.get(&model.id))
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    pub fn set_model_settings(&mut self, model: &ModelRef, settings: model::ModelSettings) {
+        if settings.is_empty() {
+            if let Some(config) = self.providers.get_mut(&model.provider) {
+                config.models.remove(&model.id);
+            }
+        } else {
+            self.provider_mut(&model.provider)
+                .models
+                .insert(model.id.clone(), settings);
+        }
     }
 }
 
@@ -551,3 +604,5 @@ pub const AGENT_DEFAULT_TEMPERATURE: f64 = 0.2;
 mod key_variable_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod unsaved_tests;

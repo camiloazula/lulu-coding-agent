@@ -136,7 +136,7 @@ fn no_boot_key_notice_names_a_terminal_key() {
     ];
     for refusal in refusals {
         let mut cfg = Config::default();
-        cfg.refused_keys.insert(name("Groq"), refusal);
+        cfg.held_keys.refused_keys.insert(name("Groq"), refusal);
         notices.extend(withheld_key_notices(&cfg, &Config::default(), None));
     }
     // Two ignored, one withheld twice over, three refused.

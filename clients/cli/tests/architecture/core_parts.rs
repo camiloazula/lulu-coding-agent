@@ -11,7 +11,7 @@ use super::*;
 const CORE_PARTS: &[(&str, &[&str])] = &[
     ("shell-syntax", &["model"]),
     ("tool-types", &["model", "shell-syntax"]),
-    ("session-state", &["config"]),
+    ("session-state", &["config", "poisoned-lock"]),
     ("workspace-files", &["model"]),
     ("shell-jobs", &["session-state"]),
     (

@@ -101,6 +101,7 @@ members = [
     "sdk/shell-jobs",
     "sdk/workspace-files",
     "sdk/session-state",
+    "sdk/poisoned-lock",
     "sdk/tool-types",
     "sdk/shell-syntax",
     "sdk/config",

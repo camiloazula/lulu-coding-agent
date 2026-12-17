@@ -162,7 +162,7 @@ fn build_agent_binds_typed_resources_before_configuration() {
         }
 
         fn bind_resources(&self, resources: &CapabilityResources) {
-            if resources.code_intelligence().is_some() {
+            if resources.get::<dyn CodeIntelligence>().is_some() {
                 self.events.lock().recover_poisoned().push("bind");
             }
         }

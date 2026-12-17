@@ -3,7 +3,7 @@
 //! (and the saved conversation) can say what ran, where the aborted run left
 //! no messages of its own.
 
-use super::state::render_event;
+use super::render::render_event;
 use super::{HistoryEvent, HistoryKind};
 
 /// The most call lines a digest lists: the newest ones.

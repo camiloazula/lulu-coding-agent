@@ -56,7 +56,8 @@ impl Capability for SkillsCapability {
 
     fn bind_resources(&self, resources: &capabilities_core::CapabilityResources) {
         *self.state.workspace_dirs.write().recover_poisoned() = resources.workspace_dirs();
-        *self.state.plugin_roots.write().recover_poisoned() = resources.plugin_skill_roots();
+        *self.state.plugin_roots.write().recover_poisoned() =
+            resources.get::<dyn capabilities_core::PluginSkillRoots>();
     }
 
     fn configure(&self, cfg: &config::Config) {

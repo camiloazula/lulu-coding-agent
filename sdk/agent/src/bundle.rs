@@ -694,9 +694,9 @@ impl AgentBundle {
             custom_model: None,
             stores: Arc::default(),
             workspace_dirs: Arc::from(workspace_dirs),
-            code_intelligence: offered.code_intelligence(),
+            code_intelligence: offered.get::<dyn CodeIntelligence>(),
             history_maintainer: offered.get::<dyn HistoryMaintainer>(),
-            session_memory: offered.session_memory(),
+            session_memory: offered.get::<dyn SessionMemory>(),
             session_states: SessionStates::default(),
             tools_generation: runner_generation,
         })

@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use capabilities_core::{Capability, CapabilityGroup, CapabilityKind, CapabilitySetting};
 use capability_permission::{facts, Mode};
-use config::{KeyStore, KeysInForce};
+use config::{HeldKeys, KeyStore, KeysInForce};
 
 use super::*;
 
@@ -225,7 +225,10 @@ fn the_denied_row_does_not_say_the_rules_refuse_whatever_the_mode() {
 #[test]
 fn the_key_rows_are_the_words_status_uses() {
     let mut cfg = Config {
-        keyring_service: Some("lulu-test".to_string()),
+        held_keys: HeldKeys {
+            keyring_service: Some("lulu-test".to_string()),
+            ..HeldKeys::default()
+        },
         ..Config::default()
     };
     cfg.set_keyring_unavailable(true);

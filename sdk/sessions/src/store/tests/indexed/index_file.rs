@@ -198,6 +198,25 @@ async fn a_save_never_waits_on_the_index() {
     assert_eq!(ids(store.pinned().await), ["two"]);
 }
 
+/// A save's note takes the index when a thread panicked while it held it, as
+/// it takes a free one: the row is written at once.
+#[tokio::test]
+async fn a_save_takes_an_index_left_poisoned() {
+    let (_sessions, store) = saved_store(&["one"]).await;
+    store.list(10).await;
+    std::thread::scope(|scope| {
+        let holder = scope.spawn(|| {
+            let _held = store.index.hold();
+            std::panic::resume_unwind(Box::new("the holder fails"));
+        });
+        assert!(holder.join().is_err(), "the holder panicked");
+    });
+    let written = store.index.written();
+    save(&store, "two", &[Message::user("two")]).await;
+    assert!(store.index.written() > written, "the note wrote the row");
+    assert_eq!(ids(store.list(10).await), ["two", "one"]);
+}
+
 /// A last line still being written is not taken until it is whole.
 #[tokio::test]
 async fn a_partial_last_line_is_read_once_it_is_complete() {

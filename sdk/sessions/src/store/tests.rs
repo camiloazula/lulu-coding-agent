@@ -35,7 +35,16 @@ impl Writer {
         let id = self.lock.id().to_string();
         self.tip = Some(
             self.store
-                .save(&self.lock, messages, "m", "/w", &id, self.tip.take())
+                .save(
+                    &self.lock,
+                    ToSave {
+                        messages,
+                        model_name: "m",
+                        cwd: "/w",
+                        session_id: &id,
+                        tip: self.tip.take(),
+                    },
+                )
                 .await
                 .unwrap(),
         );
@@ -268,7 +277,16 @@ async fn meta_reads_the_one_session_asked_for() {
     let (_sessions, store) = saved_store(&[]).await;
     let lock = store.lock("one").await.unwrap().unwrap();
     store
-        .save(&lock, &[Message::user("first")], "m", "/a", "one", None)
+        .save(
+            &lock,
+            ToSave {
+                messages: &[Message::user("first")],
+                model_name: "m",
+                cwd: "/a",
+                session_id: "one",
+                tip: None,
+            },
+        )
         .await
         .unwrap();
     save(&store, "two", &[Message::user("second")]).await;
@@ -461,11 +479,13 @@ async fn delete_reports_the_recorded_workspace_and_removes_the_files_beside() {
     store
         .save(
             &lock,
-            &[Message::user("hi")],
-            "m",
-            "/work/space",
-            "gone",
-            None,
+            ToSave {
+                messages: &[Message::user("hi")],
+                model_name: "m",
+                cwd: "/work/space",
+                session_id: "gone",
+                tip: None,
+            },
         )
         .await
         .unwrap();
@@ -502,4 +522,5 @@ async fn a_log_naming_another_id_reports_no_workspace() {
 }
 
 mod indexed;
+mod save_span;
 mod writers;

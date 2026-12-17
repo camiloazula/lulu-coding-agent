@@ -593,3 +593,38 @@ async fn a_repeat_cut_sends_the_held_text_of_the_reply_it_keeps() {
     assert_eq!(text, "The  tag. Answer A.\n");
     assert_eq!(cut, Some(0), "none of the loop reached the frontends");
 }
+
+/// The byte lengths `cut` leaves of eight `a`s, a character and `count`
+/// `b`s, for a two-, a three- and a four-byte character and each `count`
+/// from `from` to `to`: a cut counted from the end goes across the character
+/// somewhere in the range, and somewhere ends at it.
+fn kept_tail(cut: impl Fn(&str) -> usize, from: usize, to: usize) -> String {
+    ["é", "€", "😀"]
+        .iter()
+        .map(|character| {
+            let lengths: Vec<String> = (from..=to)
+                .map(|count| {
+                    let text = format!("aaaaaaaa{character}{}", "b".repeat(count));
+                    cut(&text).to_string()
+                })
+                .collect();
+            format!("{character} {}", lengths.join(" "))
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// The text shown before a loop's last raw bytes is cut before a character
+/// across the cut.
+#[test]
+fn the_text_before_a_tail_is_cut_before_a_character_across_the_cut() {
+    let shown = |text: &str| {
+        let mut shown = ShownText::new();
+        shown.push(text);
+        shown.shown_before_tail(4).len()
+    };
+    assert_eq!(
+        kept_tail(shown, 0, 4),
+        "é 6 7 8 8 10, € 7 8 8 8 11, 😀 8 8 8 8 12"
+    );
+}

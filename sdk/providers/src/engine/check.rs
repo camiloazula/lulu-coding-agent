@@ -417,28 +417,46 @@ fn fixture_name(step: CheckStage, exchange: &Exchange, suffix: &str) -> Option<S
 pub fn recording_files(report: &EngineReport, date: &str) -> Vec<(String, String)> {
     recorded_files(
         &report.recorded,
-        report.engine,
-        &report.endpoint,
-        report.version.as_deref(),
-        &report.model,
-        date,
-        "lulu engine check",
+        &RecordedRun {
+            engine: report.engine,
+            endpoint: &report.endpoint,
+            version: report.version.as_deref(),
+            model: &report.model,
+            date,
+            command: "lulu engine check",
+        },
     )
+}
+
+/// The run a set of recorded answers came from, as their sidecars name it.
+pub(crate) struct RecordedRun<'a> {
+    pub(crate) engine: Engine,
+    /// The endpoint the answers were asked of.
+    pub(crate) endpoint: &'a str,
+    /// The engine's version, when it said one.
+    pub(crate) version: Option<&'a str>,
+    pub(crate) model: &'a str,
+    /// The day the answers were recorded.
+    pub(crate) date: &'a str,
+    /// The command that made the recording.
+    pub(crate) command: &'a str,
 }
 
 /// The files a set of `recorded` answers is saved as (see [`recording_files`]):
 /// each under `<engine>/` with its `.provenance` sidecar, which names the
-/// `command` that made it.
-#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
+/// `command` of the `run` that made it.
 pub(crate) fn recorded_files(
     recorded: &[Recorded],
-    engine: Engine,
-    endpoint: &str,
-    version: Option<&str>,
-    model: &str,
-    date: &str,
-    command: &str,
+    run: &RecordedRun<'_>,
 ) -> Vec<(String, String)> {
+    let RecordedRun {
+        engine,
+        endpoint,
+        version,
+        model,
+        date,
+        command,
+    } = *run;
     let version = version.unwrap_or("unknown");
     let dir = engine.as_str();
     let root = endpoint

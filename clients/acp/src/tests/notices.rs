@@ -84,7 +84,7 @@ async fn a_save_settles_the_global_document() {
         "the mark as written"
     );
     assert_eq!(
-        document.changed_this_session,
+        document.save_base.changed_this_session,
         agent::config::schema::SessionChanges::default()
     );
     drop(document);

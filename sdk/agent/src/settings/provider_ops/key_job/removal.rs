@@ -170,6 +170,7 @@ pub(super) fn after_removal(
                     // There was nothing to lose.
                     Ok(None) => None,
                     Err(_) => global_cfg
+                        .held_keys
                         .resolved_keys
                         .get(&provider)
                         .and_then(|key| {

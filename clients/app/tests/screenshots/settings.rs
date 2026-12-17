@@ -76,7 +76,8 @@ pub(crate) fn board_config() -> Config {
     let mut groq = section("https://api.groq.com/openai/v1", None);
     groq.has_keyring_secret = true;
     cfg.add_provider(name("Groq"), groq);
-    cfg.refused_keys
+    cfg.held_keys
+        .refused_keys
         .insert(name("Groq"), KeyRefusal::OtherAddress);
     cfg.add_provider(
         name("anthropic"),

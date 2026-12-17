@@ -17,6 +17,7 @@ pub(crate) const BLESS: &str = "UPDATE_CODE_STANDARD";
 /// keeps no row of theirs, and neither a bless nor a hand can add one back.
 pub(crate) const LIMITS: &[&str] = &[
     "audit-tag",
+    "char-boundary",
     "duplicate-file-name",
     "duplicate-type-name",
     "expect-fn_params_excessive_bools",
@@ -26,6 +27,8 @@ pub(crate) const LIMITS: &[&str] = &[
     "glossary-type",
     "inline-tests",
     "param-name",
+    "poison-recovery",
+    "root-type",
     "rule-number",
     "short-name",
     "sibling-names",
@@ -44,12 +47,20 @@ const SHAPE: &[&str] = &[
     "wide-struct",
 ];
 
-/// A crate's root file declares no type.
-const ROOT_TYPE: &[&str] = &["root-type"];
-
 /// The rules of shape the turn's module (its folder and `turn.rs`) has
 /// emptied: not `foreign-impl`, which the trace's model keeps.
 const TURN_SHAPE: &[&str] = &[
+    "expect-too_many_arguments",
+    "expect-too_many_lines",
+    "long-file",
+    "wide-struct",
+];
+
+/// The rules of shape the agent's folders outside the turn that hold no row
+/// of them (`conversation`, `input`, `op_loop`, `panics`, `present`,
+/// `sessions`) are held to, as the TUI's loop is: `foreign-impl` is keyed by
+/// type.
+const AGENT_FOLDER_SHAPE: &[&str] = &[
     "expect-too_many_arguments",
     "expect-too_many_lines",
     "long-file",
@@ -73,38 +84,35 @@ const LOOP_SHAPE: &[&str] = &[
 /// anywhere it moves to [`LIMITS`] and its entries go.
 pub(crate) const HELD: &[(&str, &[&str])] = &[
     ("capabilities", SHAPE),
-    ("capabilities", &["char-boundary"]),
     ("examples/http-host", SHAPE),
     ("examples/plugins/redact-paths/dev.lulu/hook", SHAPE),
     ("examples/sdk-agent", SHAPE),
+    ("sdk/capabilities-core", SHAPE),
+    ("sdk/config", SHAPE),
+    ("sdk/context-store", SHAPE),
+    ("sdk/credential-store", SHAPE),
     ("sdk/integrations", SHAPE),
     ("sdk/keyed-http", SHAPE),
+    ("sdk/lulu-sdk", SHAPE),
     ("sdk/model", SHAPE),
+    ("sdk/poisoned-lock", SHAPE),
+    ("sdk/providers", SHAPE),
     ("sdk/redaction", SHAPE),
     ("sdk/secure-storage", SHAPE),
     ("sdk/session-state", SHAPE),
+    ("sdk/sessions", SHAPE),
+    ("sdk/shell-jobs", SHAPE),
+    ("sdk/shell-syntax", SHAPE),
     ("sdk/telemetry", SHAPE),
+    ("sdk/tool-macro", SHAPE),
     ("sdk/tool-types", SHAPE),
     ("sdk/workspace-files", SHAPE),
-    ("capabilities", ROOT_TYPE),
-    ("clients/app", ROOT_TYPE),
-    ("clients/cli", ROOT_TYPE),
-    ("sdk/agent", ROOT_TYPE),
-    ("sdk/capabilities-core", ROOT_TYPE),
-    ("sdk/config", ROOT_TYPE),
-    ("sdk/context-store", ROOT_TYPE),
-    ("sdk/integrations", ROOT_TYPE),
-    ("sdk/keyed-http", ROOT_TYPE),
-    ("sdk/lulu-sdk", ROOT_TYPE),
-    ("sdk/model", ROOT_TYPE),
-    ("sdk/providers", ROOT_TYPE),
-    ("sdk/session-state", ROOT_TYPE),
-    ("sdk/sessions", ROOT_TYPE),
-    ("sdk/shell-jobs", ROOT_TYPE),
-    ("sdk/shell-syntax", ROOT_TYPE),
-    ("sdk/tool-macro", ROOT_TYPE),
-    ("sdk/tool-types", ROOT_TYPE),
-    ("sdk/workspace-files", ROOT_TYPE),
+    ("sdk/agent/src/conversation", AGENT_FOLDER_SHAPE),
+    ("sdk/agent/src/input", AGENT_FOLDER_SHAPE),
+    ("sdk/agent/src/op_loop", AGENT_FOLDER_SHAPE),
+    ("sdk/agent/src/panics", AGENT_FOLDER_SHAPE),
+    ("sdk/agent/src/present", AGENT_FOLDER_SHAPE),
+    ("sdk/agent/src/sessions", AGENT_FOLDER_SHAPE),
     ("sdk/agent/src/turn", TURN_SHAPE),
     ("sdk/agent/src/turn.rs", TURN_SHAPE),
     ("sdk/agent::Transcript", &["foreign-impl"]),
@@ -115,7 +123,6 @@ pub(crate) const HELD: &[(&str, &[&str])] = &[
             "expect-too_many_lines",
             "foreign-impl",
             "long-file",
-            "root-type",
             "wide-module",
             "wide-struct",
         ],

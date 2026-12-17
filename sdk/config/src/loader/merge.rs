@@ -4,8 +4,8 @@ use super::project_overrides::{
 };
 use super::project_providers::keep_project_providers;
 use crate::schema::{
-    AgentSettings, AppSettings, CapabilityEntry, Config, LoggerSettings, ProjectKeyVariable,
-    ProviderConfig, TelemetrySettings,
+    AgentSettings, AppSettings, CapabilityEntry, Config, FromProject, HeldKeys, LoggerSettings,
+    ProjectKeyVariable, ProviderConfig, SaveBase, TelemetrySettings,
 };
 use model::ProviderName;
 use std::collections::{BTreeMap, HashMap};
@@ -96,34 +96,43 @@ fn merge_with(mut base_cfg: Config, overlay_cfg: Config, honour_keyring_flags: b
         tools,
         instructions,
         system_prompt,
-        project_instructions,
         projects,
-        resolved_keys,
-        // What hydration refused in this process: never read from a file.
-        refused_keys: _,
-        // A probe of this process, never read from a file.
-        keyring_unavailable: _,
-        keyring_service: _,
+        held_keys:
+            HeldKeys {
+                resolved_keys,
+                // What hydration refused in this process: never read from a file.
+                refused_keys: _,
+                // A probe of this process, never read from a file.
+                keyring_unavailable: _,
+                keyring_service: _,
+            },
         // Where this process keeps keys: the boot's fact, never read from a file.
         keys_in_force: _,
-        // What this process changed in the global document: never read from a file.
-        changed_this_session: _,
-        // The providers the overlay's FILE had: the global document's base for a
-        // save; a project's overlay is never saved.
-        providers_in_file,
-        // What a save of this process left out: never read from a file.
-        providers_deleted_elsewhere: _,
-        // Set below, from the overlay's own `model`.
-        model_in_project_config: _,
-        // Only the project merge sets it (`keep_project_tools`).
-        project_forbidden_tools,
+        save_base:
+            SaveBase {
+                // What this process changed in the global document: never read from a file.
+                changed_this_session: _,
+                // The providers the overlay's FILE had: the global document's base for a
+                // save; a project's overlay is never saved.
+                providers_in_file,
+                // What a save of this process left out: never read from a file.
+                providers_deleted_elsewhere: _,
+            },
+        from_project:
+            FromProject {
+                // Set below, from the overlay's own `model`.
+                model_in_project_config: _,
+                // Only the project merge sets it (`keep_project_tools`).
+                project_forbidden_tools,
+                project_instructions,
+            },
     } = overlay_cfg;
 
     // Scalars: overlay wins if set.
     if model.is_some() {
         base_cfg.model = model;
         if !honour_keyring_flags {
-            base_cfg.model_in_project_config = true;
+            base_cfg.from_project.model_in_project_config = true;
         }
     }
     if ui.theme.is_some() {
@@ -164,6 +173,7 @@ fn merge_with(mut base_cfg: Config, overlay_cfg: Config, honour_keyring_flags: b
     }
 
     base_cfg
+        .from_project
         .project_forbidden_tools
         .extend(project_forbidden_tools);
     // A project overlay holds only switch-offs (`keep_project_tools`), so it
@@ -171,11 +181,11 @@ fn merge_with(mut base_cfg: Config, overlay_cfg: Config, honour_keyring_flags: b
     base_cfg.tools.extend(tools);
     merge_providers(&mut base_cfg, providers, honour_keyring_flags);
     if honour_keyring_flags {
-        base_cfg.providers_in_file = providers_in_file;
+        base_cfg.save_base.providers_in_file = providers_in_file;
     }
     // A key the overlay holds (a host's: no file fills it) wins; `hydrate_keys`
     // then leaves a held key alone.
-    base_cfg.resolved_keys.extend(resolved_keys);
+    base_cfg.held_keys.resolved_keys.extend(resolved_keys);
     // The user-global file is the only one whose `enabled` may switch a
     // capability on over what is already there.
     merge_capabilities(&mut base_cfg, capabilities, honour_keyring_flags);
@@ -186,7 +196,7 @@ fn merge_with(mut base_cfg: Config, overlay_cfg: Config, honour_keyring_flags: b
     // Only a project overlay holds this (`keep_project_prompt`): the text a
     // repository adds to the built-in prompt, apart from the user's own.
     if project_instructions.is_some() {
-        base_cfg.project_instructions = project_instructions;
+        base_cfg.from_project.project_instructions = project_instructions;
     }
 
     merge_runtime_flags(

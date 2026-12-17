@@ -23,7 +23,7 @@
 //! | `raw-key`: a key matched outside `clients/app/src/keymap.rs` | file | reads |
 //! | `mutable-draw`: a function or method of `clients/app` that returns an element (`IntoElement`, `Element`, `AnyElement`, `AnyView`, `Div`, `Stateful`, also in an `Option` or a `Vec`) and takes `&mut` (`&mut self` too) a type the package writes `impl Render for`, or an alias of one; but the `render` of `impl Render` and `impl RenderOnce` | file | functions |
 //! | `mutable-draw`, in [`TERMINAL`]: a production function or method with a parameter whose type ends in `Frame` and another taken by `&mut`, or `&mut self` | file | functions |
-//! | `poison-recovery`: a poisoned lock taken back by hand | file | sites |
+//! | `poison-recovery`: a poisoned lock taken back by hand, outside `sdk/poisoned-lock/src/recover.rs` | file | sites |
 //! | `char-boundary`: an `is_char_boundary` call | file | calls |
 //! | `root-type`: a struct, enum, union or `impl` in the production `src/lib.rs` or `src/main.rs` of a package under `clients/`, `sdk/` or `capabilities/`, an inline module's too, but a `#[cfg(test)]` one's | file | items |
 //! | `inner-allow`: an inner `#![allow(…)]` | file | attributes |
@@ -113,6 +113,9 @@ const SHARED_FILE_NAMES: &[&str] = &["mod.rs", "lib.rs", "main.rs", "tests.rs", 
 
 /// The one file that may match raw keys.
 const KEYMAP: &str = "clients/app/src/keymap.rs";
+
+/// The one file that may take a poisoned lock back by hand: the helper's.
+const LOCK_HELPER: &str = "sdk/poisoned-lock/src/recover.rs";
 
 /// The folders whose packages' root files `root-type` reads; an example is
 /// one file to read from the top.
@@ -376,7 +379,10 @@ fn file_report(file: &SourceFile) -> Result<FileReport, String> {
     let test_file = is_test_file(Path::new(&file.path));
     let facts = items::facts(&syntax, test_file);
     let app_production = file.package == APP && !test_file && file.path != KEYMAP;
-    let counts = tokens::count(&stream, app_production);
+    let mut counts = tokens::count(&stream, app_production);
+    if file.path == LOCK_HELPER {
+        counts.poison_recoveries = 0;
+    }
     let mut report = FileReport {
         production: !test_file,
         test_only: facts.test_only,

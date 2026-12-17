@@ -703,16 +703,19 @@ pub fn parse_events(contents: &str, session_id: &str) -> Vec<HistoryEvent> {
 
 mod digest;
 mod last_turn;
+mod lookup_query;
+mod ran_command;
+mod render;
 mod state;
 
 pub use digest::{
     run_digest, stopped_job, RunDigest, DIGEST_LINES, DIGEST_LINE_CHARS, JOB_STOPPED,
 };
 pub use last_turn::{last_turn, LastTurn, TurnEnding};
-pub use state::{
-    lookup_result, render_task_state, shown_command, shown_command_in, task_state_from_events,
-    task_state_in, Lookup, LookupKind, LookupQuery, MissingValue, TaskState,
-};
+pub use lookup_query::{lookup_result, Lookup, LookupKind, LookupQuery, MissingValue};
+pub use ran_command::{shown_command, shown_command_in};
+pub use render::render_task_state;
+pub use state::{task_state_from_events, task_state_in, TaskState};
 
 fn invalid_journal_path() -> std::io::Error {
     std::io::Error::new(

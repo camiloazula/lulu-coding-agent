@@ -41,7 +41,7 @@ hold. Each part names only the workspace crates its arrow lists
 
 - `shell-syntax` -> `model`
 - `tool-types` -> `model`, `shell-syntax`
-- `session-state` -> `config`
+- `session-state` -> `config`, `poisoned-lock`
 - `workspace-files` -> `model`
 - `shell-jobs` -> `session-state`
 - `context-store` -> `model`, `session-state`, `shell-syntax`, `tool-types`,
@@ -166,7 +166,12 @@ The seam to understand first is **agent -> capabilities**.
     panics a caller catches.
 - `sessions` - `capability-memory`'s file backend: each session's append-only
   log and writer lock, and the SQLite index of the logs that lists read
-  (rebuilt from the logs, never the truth); no other crate uses it.
+  (rebuilt from the logs, never the truth); no other crate uses it. The
+  store (`store.rs`) saves what a `ToSave` holds; the log's writer is
+  `store/log_write.rs`, the trace's `store/trace.rs`, and the index syncs in
+  `store/index/sync.rs` and opens in `store/index/open.rs`.
+- `poisoned-lock` - `RecoverPoisonedLock`, the one way to take a poisoned
+  lock back; a leaf crate, so a crate below `session-state` names it too.
 - The seven parts of `capabilities-core`, each re-exported by it whole:
   - `shell-syntax` - a `bash` line read by its words (`ShellLine`), what a
     line is to the guards and the io capability's hint
@@ -179,7 +184,7 @@ The seam to understand first is **agent -> capabilities**.
     the model reads (plain text, code fences, turn markers, external content).
   - `session-state` - what one session keeps: its typed state store
     (`SessionState`), the live settings it chose (`LiveSetting`), its
-    profile, and `RecoverPoisonedLock`.
+    profile, and `RecoverPoisonedLock`, re-exported from `poisoned-lock`.
   - `workspace-files` - `workspace_fs`, the one way to walk, read and write
     the workspace without following a symlink out of it, and `attach`, which
     turns an image file into a message part.
@@ -196,8 +201,10 @@ The seam to understand first is **agent -> capabilities**.
     the user's config and from plugins, the secrets and environment their
     processes are owed, plugin skill roots, and a skill's `SKILL.md`.
 - `capabilities-core` - the contract: the `Capability` trait, its hook
-  traits and `Hooks`, the resources capabilities share (`Resource`,
-  `Provided`, `CapabilityResources`), `Slot` exclusivity, `CapabilityContext`
+  traits and `Hooks` and the values they answer with (`hooks/`), the
+  resources capabilities share (`Resource`, `Provided`, and
+  `CapabilityResources`, whose `get` and `with` reach every resource),
+  `Slot` exclusivity, `CapabilityContext`
   and its four scopes, and the `Registry` (per agent, never global); and what
   needs the context (the plugin wire format in `plugin_wire/`, the sandbox
   settings, session rules, the paths a guard judges, the working set, the
@@ -375,10 +382,17 @@ The seam to understand first is **agent -> capabilities**.
 - `config` - the config schema, `StorageDirs`, and the loader merging the
   home's `config.yaml` with a project's `.lulu/config.yaml`.
   `agent.max_iterations` (user config only) sets the turn's iteration limit.
+  `Config` (`schema.rs`, with its accessors) keeps what a process learns
+  beside the saved fields in three parts, none of them saved: the keys it
+  holds and refused (`HeldKeys`, `schema/held_keys.rs`, with the methods that
+  set, read and route a key), what a save is measured against (`SaveBase`,
+  `schema/changed.rs`) and what the project's config set (`FromProject`).
 - `secure-storage` - owner-only private files (atomic writes and appends).
 - `credential-store` - OS keyring secrets, never a file.
 - `keyed-http` - same-host redirects for keyed clients (the model providers).
-- `tool-macro` - the `#[tool]` proc macro.
+- `tool-macro` - the `#[tool]` proc macro: the attribute read and checked
+  (`ToolAttr`, `attr.rs`), the method's shape (`signature.rs`) and the
+  builder written from both (`definition.rs`).
 - `telemetry` - private daily logs and opt-in raw model streams, pruned after
   `logger.retention_days`, and optional OTLP -> MLflow tracing. A collector
   that refuses an export is one warning naming the endpoint and the error, not

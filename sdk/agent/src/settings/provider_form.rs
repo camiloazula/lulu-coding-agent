@@ -119,7 +119,7 @@ impl FormView {
             base_url: cfg.provider_base_url(provider),
             key_set: cfg.api_key(provider).is_some(),
             from_variable: cfg.key_from_variable_in(provider, env).map(str::to_string),
-            key_held: cfg.resolved_keys.contains_key(provider),
+            key_held: cfg.held_keys.resolved_keys.contains_key(provider),
             key_env: cfg
                 .providers
                 .get(provider)
@@ -133,7 +133,7 @@ impl FormView {
                 sanitize_text(&words).into_owned()
             }),
             key_lost: cfg.key_withheld_in_use_in(provider, env).is_some(),
-            refused: cfg.refused_keys.get(provider).copied(),
+            refused: cfg.held_keys.refused_keys.get(provider).copied(),
             strict: provider_ops::strict_tools(provider, cfg),
             engine: cfg.provider_engine(provider),
             creating: false,

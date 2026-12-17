@@ -43,7 +43,7 @@ fn a_failed_open_is_remembered_then_tried_again() {
 
     // Age the failure past the retry interval.
     {
-        let mut backend = store.backend.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut backend = store.backend.lock().recover_poisoned();
         let (_, error) = backend.failure.take().expect("a remembered failure");
         let aged = Instant::now()
             .checked_sub(RETRY_AFTER + Duration::from_secs(1))

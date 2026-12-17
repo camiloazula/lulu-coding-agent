@@ -180,13 +180,16 @@ async fn assert_same(dir: &Path, indexed: &SessionStore, ids: &[&str]) {
 /// A corpus of every shape a log takes: the index says what replaying it
 /// says, before and after each log grows (read on from the row), and with
 /// lines a crash or a hand left.
-#[tokio::test]
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-async fn the_index_and_a_replay_agree_over_every_kind_of_log() {
-    let (sessions, store) = saved_store(&[]).await;
-    let dir = sessions.path();
-    let long = "a very long first line that goes on and on past what a list row can hold, and then some more";
-    let corpus: Vec<(&str, Vec<String>)> = vec![
+/// The logs the index and a replay must agree over: every kind of record,
+/// in the orders that matter, and logs a reader must survive; written in
+/// this order.
+fn corpus() -> Vec<(&'static str, Vec<String>)> {
+    [conversations(), marked(), odd()].concat()
+}
+
+/// Logs that hold a conversation: written once, replaced, cut, compacted.
+fn conversations() -> Vec<(&'static str, Vec<String>)> {
+    vec![
         (
             "plain",
             vec![
@@ -242,6 +245,13 @@ async fn the_index_and_a_replay_agree_over_every_kind_of_log() {
                 messages("2026-12-01T00:00:11Z", 3, &[message("user", "stale")]),
             ],
         ),
+    ]
+}
+
+/// Logs with marks: a title set and cleared, archived, pinned.
+fn marked() -> Vec<(&'static str, Vec<String>)> {
+    let long = "a very long first line that goes on and on past what a list row can hold, and then some more";
+    vec![
         (
             "named",
             vec![
@@ -301,6 +311,13 @@ async fn the_index_and_a_replay_agree_over_every_kind_of_log() {
                 mark("pinned", "7"),
             ],
         ),
+    ]
+}
+
+/// Logs a reader must survive: no head, another id, bad times, lines that
+/// are not records, an empty log, a log modified long before its save.
+fn odd() -> Vec<(&'static str, Vec<String>)> {
+    vec![
         (
             "headless",
             vec![
@@ -345,10 +362,19 @@ async fn the_index_and_a_replay_agree_over_every_kind_of_log() {
                 ),
             ],
         ),
-    ];
-    store.index.trust_mtimes();
-    let ids: Vec<&str> = corpus.iter().map(|(id, _)| *id).collect();
-    for (id, lines) in &corpus {
+    ]
+}
+
+/// Write `corpus` into `dir`, then save, name and pin `written` through
+/// `store`, whose notes keep the index current: the ids written, in order,
+/// and the writer of `written`.
+async fn write_corpus(
+    dir: &Path,
+    store: &SessionStore,
+    corpus: &[(&'static str, Vec<String>)],
+) -> (Vec<&'static str>, Writer) {
+    let mut ids: Vec<&'static str> = corpus.iter().map(|(id, _)| *id).collect();
+    for (id, lines) in corpus {
         if lines.is_empty() {
             std::fs::write(dir.join(format!("{id}.jsonl")), "").unwrap();
         } else {
@@ -361,19 +387,19 @@ async fn the_index_and_a_replay_agree_over_every_kind_of_log() {
         UNIX_EPOCH + Duration::from_secs(1_000_000_000),
     );
     // Saved through the store too: its notes keep the index current.
-    let mut writer = Writer::of(&store, "written").await;
+    let mut writer = Writer::of(store, "written").await;
     writer
         .save(&[Message::user("q1"), Message::assistant_text("a1")])
         .await;
     store.set_title("written", "by the store").await.unwrap();
     store.set_pinned("written", true).await.unwrap();
-    let mut ids = ids;
     ids.push("written");
-    assert_same(dir, &store, &ids).await;
-    let (full, _) = store.index.reads();
-    assert!(full >= corpus.len(), "each log was read whole once: {full}");
+    (ids, writer)
+}
 
-    // Each log grows: read on from where its row stopped.
+/// Each log of the corpus grows by a record of its kind; `same-time` by a
+/// torn line, `bad-time` by one whole without a newline.
+fn grow_every_log(dir: &Path) {
     append_raw(
         dir,
         "plain",
@@ -418,9 +444,23 @@ async fn the_index_and_a_replay_agree_over_every_kind_of_log() {
             messages("2026-12-03T00:00:04Z", 1, &[message("assistant", "ok")])
         ),
     );
-    // A torn line, then one whole without a newline.
     append_raw(dir, "same-time", "{\"type\":\"title\",\"ti");
     append_raw(dir, "bad-time", &mark("title", r#""unterminated""#));
+}
+
+#[tokio::test]
+async fn the_index_and_a_replay_agree_over_every_kind_of_log() {
+    let (sessions, store) = saved_store(&[]).await;
+    let dir = sessions.path();
+    let corpus = corpus();
+    store.index.trust_mtimes();
+    let (ids, mut writer) = write_corpus(dir, &store, &corpus).await;
+    assert_same(dir, &store, &ids).await;
+    let (full, _) = store.index.reads();
+    assert!(full >= corpus.len(), "each log was read whole once: {full}");
+
+    // Each log grows: read on from where its row stopped.
+    grow_every_log(dir);
     writer
         .save(&[
             Message::user("q1"),

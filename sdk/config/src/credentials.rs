@@ -118,7 +118,7 @@ pub struct Hydration {
     pub not_asked: Vec<ProviderName>,
     /// Providers whose saved key was read and NOT used, with why: it was entered
     /// for another address, or is not in the format lulu writes. A client says
-    /// so once ([`Config::refused_keys`] holds the same, for its notice).
+    /// so once ([`Config::held_keys`] holds the same, for its notice).
     pub refused: Vec<(ProviderName, KeyRefusal)>,
 }
 
@@ -154,17 +154,17 @@ pub fn hydrate_keys_for(
     selected_model: Option<&model::ModelRef>,
 ) -> Hydration {
     let mut outcome = Hydration::default();
-    cfg.keyring_service = store.keyring_service().map(str::to_string);
+    cfg.held_keys.keyring_service = store.keyring_service().map(str::to_string);
     let marked: Vec<ProviderName> = cfg
         .providers
         .iter()
         .filter(|(name, section)| {
-            section.has_keyring_secret && !cfg.resolved_keys.contains_key(*name)
+            section.has_keyring_secret && !cfg.held_keys.resolved_keys.contains_key(*name)
         })
         .map(|(name, _)| name.clone())
         .collect();
     for name in &marked {
-        cfg.refused_keys.remove(name);
+        cfg.held_keys.refused_keys.remove(name);
     }
     for (index, name) in marked.iter().enumerate() {
         match store.get(&provider_account(name.as_str())) {
@@ -173,7 +173,7 @@ pub fn hydrate_keys_for(
                 Err(refusal) => {
                     // The text of the entry is never logged or shown.
                     tracing::warn!(provider = %name, ?refusal, "a saved provider key is not used");
-                    cfg.refused_keys.insert(name.clone(), refusal);
+                    cfg.held_keys.refused_keys.insert(name.clone(), refusal);
                     outcome.refused.push((name.clone(), refusal));
                 }
             },
@@ -251,12 +251,15 @@ pub fn hydrate_pair_for(
     store: &dyn CredentialStore,
     selected_model: Option<&model::ModelRef>,
 ) -> Hydration {
-    let held_before: Vec<ProviderName> = global_cfg.resolved_keys.keys().cloned().collect();
+    let held_before: Vec<ProviderName> =
+        global_cfg.held_keys.resolved_keys.keys().cloned().collect();
     let outcome = hydrate_keys_for(global_cfg, store, selected_model);
     merged_cfg
+        .held_keys
         .keyring_service
-        .clone_from(&global_cfg.keyring_service);
+        .clone_from(&global_cfg.held_keys.keyring_service);
     let fetched: Vec<(ProviderName, SecretString)> = global_cfg
+        .held_keys
         .resolved_keys
         .iter()
         .filter(|(name, _)| {
@@ -285,13 +288,18 @@ pub fn hydrate_pair_for(
     for (name, key) in fetched {
         // A key the merged config already holds (an old project file's, a
         // host's) wins, as `hydrate_keys` documents.
-        if !merged_cfg.resolved_keys.contains_key(&name) {
+        if !merged_cfg.held_keys.resolved_keys.contains_key(&name) {
             merged_cfg.set_resolved_key(&name, Some(key));
         }
     }
-    for (name, refusal) in &global_cfg.refused_keys {
-        if merged_cfg.providers.contains_key(name) && !merged_cfg.resolved_keys.contains_key(name) {
-            merged_cfg.refused_keys.insert(name.clone(), *refusal);
+    for (name, refusal) in &global_cfg.held_keys.refused_keys {
+        if merged_cfg.providers.contains_key(name)
+            && !merged_cfg.held_keys.resolved_keys.contains_key(name)
+        {
+            merged_cfg
+                .held_keys
+                .refused_keys
+                .insert(name.clone(), *refusal);
         }
     }
     // The merged selection may differ from the global one (a project's model).

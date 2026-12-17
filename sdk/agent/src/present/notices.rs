@@ -216,10 +216,7 @@ pub fn thinking_repeat(thought: usize, looped: usize, recovery: crate::ThinkingR
 /// frontend still holds of a reply the run stopped for repeating itself. More
 /// than the text holds empties it.
 pub fn drop_tail(text: &mut String, bytes: usize) {
-    let mut keep = text.len().saturating_sub(bytes);
-    while !text.is_char_boundary(keep) {
-        keep -= 1;
-    }
+    let keep = text.floor_char_boundary(text.len().saturating_sub(bytes));
     text.truncate(keep);
 }
 

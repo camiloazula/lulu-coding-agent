@@ -202,12 +202,12 @@ fn parse_file(path: &Path) -> Result<Config, ConfigError> {
 
 /// The config in `text`, read from the file at `path` (named in an error). The
 /// document remembers which providers the file had
-/// ([`Config::providers_in_file`]).
+/// ([`Config::save_base`]).
 fn parse_text(path: &Path, text: &str) -> Result<Config, ConfigError> {
     let mut cfg: Config =
         serde_yaml::from_str(text).map_err(|error| ConfigError::yaml(path, error))?;
     migrate_capability_keys(&mut cfg);
-    cfg.providers_in_file = Some(cfg.providers.keys().cloned().collect());
+    cfg.save_base.providers_in_file = Some(cfg.providers.keys().cloned().collect());
     Ok(cfg)
 }
 

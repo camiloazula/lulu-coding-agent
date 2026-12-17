@@ -1,4 +1,4 @@
-use capabilities_core::{tidy_title, SessionMeta};
+use capabilities_core::{tidy_title, SessionMeta, TraceFile, TraceLine};
 use chrono::Utc;
 use model::{normalize_messages_default, Message};
 use serde::de::IgnoredAny;
@@ -37,6 +37,18 @@ pub enum SessionError {
 pub struct SessionStore {
     dir: PathBuf,
     index: Index,
+}
+
+/// What [`SessionStore::save`] writes: the conversation of `session_id`,
+/// with the model and workspace root it is saved under, and `tip`, what the
+/// holder knew of the log (`None` replays it once).
+#[derive(Debug)]
+pub struct ToSave<'a> {
+    pub messages: &'a [Message],
+    pub model_name: &'a str,
+    pub cwd: &'a str,
+    pub session_id: &'a str,
+    pub tip: Option<LogTip>,
 }
 
 /// A session removed from the store. `cwd` is the workspace root it last
@@ -124,32 +136,35 @@ impl SessionStore {
         Ok(Some(lock))
     }
 
-    /// Save `messages` as the conversation of `session_id`, whose writer lock
-    /// `lock` is: append only what the log does not hold yet. `tip` is what
-    /// the holder knew of the log (`None` replays it once); the returned tip
-    /// is the log's after the save, for the next. The save appends a
+    /// Save `save.messages` as the conversation of `save.session_id`, whose
+    /// writer lock `lock` is: append only what the log does not hold yet.
+    /// `save.tip` is what the holder knew of the log (`None` replays it once);
+    /// the returned tip is the log's after the save, for the next. The save appends a
     /// `messages` record from the first message that differs from what the
     /// log holds (a `/retry` or an edit writes only the changed tail), and the
     /// whole conversation as `history` only when not even the first message
     /// matches (a compaction). A log grown past twice its compact size, and
     /// past [`REWRITE_FLOOR`], is rewritten compactly instead.
+    // The span's fields are the ones it had when each was a parameter, in
+    // the same order: the three texts as values, then the two of its own.
     #[tracing::instrument(
-        skip(self, messages, lock, tip),
+        skip_all,
         fields(
-            session.model = %model_name,
-            session.message_count = messages.len(),
+            model_name = save.model_name,
+            cwd = save.cwd,
+            session_id = save.session_id,
+            session.model = %save.model_name,
+            session.message_count = save.messages.len(),
         ),
     )]
-    #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
-    pub async fn save(
-        &self,
-        lock: &SessionLock,
-        messages: &[Message],
-        model_name: &str,
-        cwd: &str,
-        session_id: &str,
-        tip: Option<LogTip>,
-    ) -> Result<LogTip, SessionError> {
+    pub async fn save(&self, lock: &SessionLock, save: ToSave<'_>) -> Result<LogTip, SessionError> {
+        let ToSave {
+            messages,
+            model_name,
+            cwd,
+            session_id,
+            tip,
+        } = save;
         if lock.dir != self.dir || lock.id != session_id {
             return Err(SessionError::LockMismatch);
         }
@@ -476,6 +491,26 @@ impl SessionStore {
     pub async fn prune(&self) -> Vec<RemovedTranscript> {
         prune_sessions(self).await
     }
+
+    /// Append `lines` to the trace record of the saved session `session_id`
+    /// in one write (a new line first when the file ends inside one, as a
+    /// write cut short leaves it), a version the record holds already left
+    /// out; past its bound the record is cut back instead, in one atomic
+    /// rewrite. [`SessionError::NotFound`] when no log is saved under the
+    /// id.
+    pub async fn append_trace(
+        &self,
+        session_id: &str,
+        lines: &[TraceLine],
+    ) -> Result<(), SessionError> {
+        trace::append(self, session_id, lines).await
+    }
+
+    /// The trace record of `session_id`: the lines that read, in order. A
+    /// missing record is an empty one.
+    pub async fn load_trace(&self, session_id: &str) -> TraceFile {
+        trace::load(self, session_id).await
+    }
 }
 
 /// The workspace root a session last saved from, from its log's summary:
@@ -488,23 +523,6 @@ fn recorded_cwd(summary: Option<Summary>, session_id: &str) -> Option<String> {
         .filter(|cwd| !cwd.is_empty())
 }
 
-/// What a save knows of the log before it takes the append lock.
-enum Learned {
-    /// Kept from the holder's last save.
-    Kept(LogTip),
-    /// Read just now, from a log of this many bytes.
-    Read(LogTip, u64),
-}
-
-/// An I/O error of a log write, an append lock that stayed busy saying so.
-fn busy_or_io(error: std::io::Error, session_id: &str) -> SessionError {
-    if error.kind() == std::io::ErrorKind::WouldBlock {
-        SessionError::Busy(session_id.to_string())
-    } else {
-        SessionError::Io(error)
-    }
-}
-
 /// How long taking a writer lock (to reserve, open or save) waits for
 /// another holder before the session is busy: long enough that a prune's
 /// brief look is never taken for a session open elsewhere.
@@ -513,137 +531,6 @@ const WRITER_WAIT: Duration = Duration::from_millis(250);
 /// How long a delete waits for another holder's save to settle before it
 /// says the session is busy.
 const LOCK_WAIT: Duration = Duration::from_secs(2);
-
-/// A log is rewritten compactly only once it is past this many bytes (and
-/// past twice its compact size): small logs are never rewritten.
-pub const REWRITE_FLOOR: u64 = 256 * 1024;
-
-/// The append of a save, the log's lock held: the `session` record when the
-/// log has none that reads, then only what the log does not hold. A log grown
-/// past twice its compact size and past [`REWRITE_FLOOR`] is rewritten
-/// compactly instead, in one atomic rename.
-fn write_conversation(
-    log: &mut log::Locked<'_>,
-    id: &str,
-    model: &str,
-    cwd: &str,
-    messages: &[String],
-    learned: Learned,
-) -> std::io::Result<(String, LogTip)> {
-    let tip = match learned {
-        _ if log.len == 0 => LogTip::default(),
-        Learned::Kept(tip) => tip,
-        Learned::Read(tip, len) if len == log.len => tip,
-        // It grew between the read and the lock: read again.
-        Learned::Read(..) => log::tip_of(id, &log.read()?),
-    };
-    let digests: Vec<u64> = messages
-        .iter()
-        .map(|message| log::digest(message))
-        .collect();
-    let common = tip
-        .digests
-        .iter()
-        .zip(&digests)
-        .take_while(|(held, new)| held == new)
-        .count();
-    let at = now();
-    let mut text = String::new();
-    if !tip.has_head {
-        text.push_str(&head_line(id, &at, cwd, model)?);
-    }
-    let unchanged = common == tip.digests.len() && common == digests.len();
-    if !unchanged {
-        // Not even the first message matches what the log holds: the whole
-        // conversation; else what follows the messages both share.
-        let from = (common > 0 || tip.digests.is_empty()).then_some(common);
-        text.push_str(&log::conversation_line(&log::ConversationWrite {
-            at: &at,
-            model,
-            cwd,
-            from,
-            messages: &messages[from.unwrap_or(0)..],
-        })?);
-    }
-    let after = LogTip {
-        has_head: true,
-        digests,
-    };
-    let grown = log.len + text.len() as u64;
-    // What a compact log of this conversation weighs, near enough to decide
-    // whether reading the log to rewrite it is worth it.
-    let conversation: u64 = messages
-        .iter()
-        .map(|message| message.len() as u64 + 1)
-        .sum();
-    // Only on unix: elsewhere a log is not compacted.
-    if cfg!(unix) && grown > REWRITE_FLOOR && grown > 2 * (conversation + 1024) {
-        let compact = compact_log(id, &log.read()?, &at, model, cwd, messages)?;
-        if grown > 2 * compact.len() as u64 {
-            log.rewrite(&compact)?;
-            return Ok((String::new(), after));
-        }
-    }
-    Ok((text, after))
-}
-
-/// A `session` record for a log that has none.
-fn head_line(id: &str, at: &str, cwd: &str, model: &str) -> Result<String, serde_json::Error> {
-    log::Mark::Session {
-        version: log::LOG_VERSION,
-        id,
-        at,
-        cwd,
-        model,
-    }
-    .line()
-}
-
-/// The log `content` written compactly: its `session` record, the marks it
-/// holds now (name, archive, pin), and `messages` as one `history` record.
-fn compact_log(
-    id: &str,
-    content: &str,
-    at: &str,
-    model: &str,
-    cwd: &str,
-    messages: &[String],
-) -> std::io::Result<String> {
-    let replayed = log::replay::<IgnoredAny>(id, content);
-    let mut out = match &replayed.head {
-        Some(head) => head_line(&head.id, &head.at, &head.cwd, &head.model)?,
-        None => head_line(id, at, cwd, model)?,
-    };
-    if let Some(title) = replayed.title.as_deref() {
-        out.push_str(
-            &log::Mark::Title {
-                at,
-                title: Some(title),
-            }
-            .line()?,
-        );
-    }
-    if replayed.archived {
-        out.push_str(&log::Mark::Archived { at, archived: true }.line()?);
-    }
-    if let Some(pinned) = replayed.pinned {
-        out.push_str(
-            &log::Mark::Pinned {
-                at,
-                pinned: Some(pinned),
-            }
-            .line()?,
-        );
-    }
-    out.push_str(&log::conversation_line(&log::ConversationWrite {
-        at,
-        model,
-        cwd,
-        from: None,
-        messages,
-    })?);
-    Ok(out)
-}
 
 /// Best-effort tighten of Unix permissions; a no-op on other platforms and
 /// silently ignored on error (a failed `chmod` must never fail a write).
@@ -666,6 +553,7 @@ async fn set_mode(path: &Path, mode: u32) {
 mod index;
 mod lock;
 mod log;
+mod log_write;
 mod retention;
 mod scan;
 mod summary;
@@ -674,6 +562,8 @@ mod trace;
 use index::{Index, Off};
 pub use lock::SessionLock;
 pub use log::LogTip;
+pub use log_write::REWRITE_FLOOR;
+use log_write::{busy_or_io, write_conversation, Learned};
 use retention::{delete_session_record, prune_sessions};
 use scan::scan_logs;
 use summary::Summary;

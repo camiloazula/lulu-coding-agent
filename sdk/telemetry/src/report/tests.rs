@@ -231,3 +231,36 @@ fn a_shut_down_exporter_still_reports_it() {
 
     assert!(matches!(outcomes[0], Err(OTelSdkError::AlreadyShutdown)));
 }
+
+/// A thread that panicked while it held the failure last said changes
+/// nothing: the same failure stays silent, and the recovery is said once.
+#[test]
+fn a_poisoned_failure_lock_is_read_as_before() {
+    let exporter = ReportOnce::new(
+        Scripted::new(vec![refused(), refused(), Ok(())]),
+        "http://127.0.0.1:5000/v1/traces",
+    );
+    let lines = Lines::default();
+    let subscriber = tracing_subscriber::registry().with(lines.clone());
+    tracing::subscriber::with_default(subscriber, || {
+        let _ = block_on(exporter.export(Vec::new()));
+        std::thread::scope(|scope| {
+            let holder = scope.spawn(|| {
+                let _held = exporter.failing.lock();
+                std::panic::resume_unwind(Box::new("the holder fails"));
+            });
+            assert!(holder.join().is_err(), "the holder panicked");
+        });
+        assert!(exporter.failing.is_poisoned());
+        let _ = block_on(exporter.export(Vec::new()));
+        let _ = block_on(exporter.export(Vec::new()));
+    });
+    let logged = lines.0.lock().unwrap().clone();
+    assert_eq!(
+        logged.len(),
+        2,
+        "the failure once, then the recovery: {logged:?}"
+    );
+    assert!(logged[0].starts_with("WARN"), "{}", logged[0]);
+    assert!(logged[1].starts_with("INFO"), "{}", logged[1]);
+}

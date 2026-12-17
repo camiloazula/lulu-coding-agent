@@ -26,7 +26,7 @@ pub(crate) struct ProjectContext {
     /// depends on what is below a root.
     pub(crate) subfolder_name: Option<&'static str>,
     /// What the project's `.lulu/config.yaml` adds as `instructions`
-    /// (`Config::project_instructions`), kept with the guides because it is the
+    /// (`FromProject::project_instructions`), kept with the guides because it is the
     /// same kind of text: workspace content, framed as untrusted.
     pub(crate) instructions: Option<ProjectGuide>,
 }

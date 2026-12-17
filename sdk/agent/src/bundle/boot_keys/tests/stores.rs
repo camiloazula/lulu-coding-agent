@@ -195,8 +195,14 @@ async fn a_headless_boot_stops_waiting_for_a_keyring_that_never_answers() {
     assert!(started.elapsed() < std::time::Duration::from_millis(500));
     assert!(cfg.keyring_unavailable() && global.keyring_unavailable());
     // The fallback configs still say which service the keys belong to.
-    assert_eq!(cfg.keyring_service.as_deref(), Some("slow-service"));
-    assert_eq!(global.keyring_service.as_deref(), Some("slow-service"));
+    assert_eq!(
+        cfg.held_keys.keyring_service.as_deref(),
+        Some("slow-service")
+    );
+    assert_eq!(
+        global.held_keys.keyring_service.as_deref(),
+        Some("slow-service")
+    );
     assert_eq!(notices.len(), 3, "{notices:?}");
     assert_eq!(notices[0], "a warning");
     assert!(

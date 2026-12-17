@@ -5,7 +5,9 @@
 //! and every streamed response hands it the exact bytes the server sent. With
 //! no sink installed, the default, nothing is buffered or written.
 
-use std::sync::{Arc, PoisonError, RwLock};
+use std::sync::{Arc, RwLock};
+
+use poisoned_lock::RecoverPoisonedLock;
 
 /// Receives one response's raw stream: a label (provider and URL) and the
 /// bytes exactly as they arrived.
@@ -16,9 +18,7 @@ static RAW_STREAM_SINK: RwLock<Option<RawStreamSink>> = RwLock::new(None);
 /// Install or remove the raw stream sink. `None` (the default) turns capture
 /// off; responses already streaming keep the sink they started with.
 pub fn set_raw_stream_sink(sink: Option<RawStreamSink>) {
-    *RAW_STREAM_SINK
-        .write()
-        .unwrap_or_else(PoisonError::into_inner) = sink;
+    *RAW_STREAM_SINK.write().recover_poisoned() = sink;
 }
 
 /// Whether a raw stream sink is installed: each response's raw stream is
@@ -29,10 +29,7 @@ pub fn raw_stream_capture_on() -> bool {
 }
 
 fn current_sink() -> Option<RawStreamSink> {
-    RAW_STREAM_SINK
-        .read()
-        .unwrap_or_else(PoisonError::into_inner)
-        .clone()
+    RAW_STREAM_SINK.read().recover_poisoned().clone()
 }
 
 /// The raw bytes of one response, handed to the sink when it is dropped, so a
@@ -79,6 +76,25 @@ mod tests {
         assert!(current_sink().is_none(), "no sink is installed by default");
         assert!(!raw_stream_capture_on());
         assert!(super::RawCapture::start("openai", "http://x").is_none());
+    }
+
+    /// A thread that panicked while it held the sink changes nothing: the
+    /// sink is installed, read and removed as before.
+    #[tokio::test]
+    async fn a_poisoned_sink_lock_is_used_as_before() {
+        let _lock = SINK_LOCK.lock().await;
+        std::thread::scope(|scope| {
+            let holder = scope.spawn(|| {
+                let _held = super::RAW_STREAM_SINK.write();
+                std::panic::resume_unwind(Box::new("the holder fails"));
+            });
+            assert!(holder.join().is_err(), "the holder panicked");
+        });
+        assert!(super::RAW_STREAM_SINK.is_poisoned());
+        set_raw_stream_sink(Some(Arc::new(|_, _| {})));
+        assert!(raw_stream_capture_on());
+        set_raw_stream_sink(None);
+        assert!(!raw_stream_capture_on());
     }
 
     /// One captured response: its label and its bytes.

@@ -2,7 +2,7 @@
 
 use super::{
     error_envelope, error_essentials, is_error_result, is_unchanged_result, model_body,
-    result_summary_line, spill_body, unchanged_summary, ToolResponse,
+    result_summary_line, spill_body, trim, unchanged_summary, ToolResponse,
 };
 
 /// The summary of a write that changed nothing is read back as one.
@@ -203,4 +203,46 @@ fn successes_and_non_json_are_not_errors() {
         r#"{"code":"ok","data":{"error":"inner"}}"#
     ));
     assert!(!is_error_result("just some text"));
+}
+
+/// The byte lengths `cut` leaves of `count` `a`s, a character and eight
+/// `b`s, for a two-, a three- and a four-byte character and each `count`
+/// from `from` to `to`: somewhere in the range the character goes across the
+/// cut, and somewhere it ends at it.
+fn kept(cut: impl Fn(&str) -> usize, from: usize, to: usize) -> String {
+    ["é", "€", "😀"]
+        .iter()
+        .map(|character| {
+            let lengths: Vec<String> = (from..=to)
+                .map(|count| {
+                    let text = format!("{}{character}bbbbbbbb", "a".repeat(count));
+                    cut(&text).to_string()
+                })
+                .collect();
+            format!("{character} {}", lengths.join(" "))
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// A trimmed text is cut before a character across the cut, then given its
+/// `…`, which goes two bytes past `max`: today's behaviour; phase 9c-b.
+#[test]
+fn a_trimmed_text_is_cut_before_a_character_across_the_cut() {
+    assert_eq!(
+        kept(|text| trim(text, 8).len(), 3, 7),
+        "é 10 10 10 9 10, € 10 10 8 9 10, 😀 10 7 8 9 10"
+    );
+    assert_eq!(trim(&"a".repeat(300), 200).len(), 202);
+}
+
+/// A summary line is cut before a character across the cut, its `…` inside
+/// the bytes asked for.
+#[test]
+fn a_summary_line_is_cut_before_a_character_across_the_cut() {
+    let line = |text: &str| {
+        let result = serde_json::json!({ "summary": text }).to_string();
+        result_summary_line(&result, 8).map_or(0, |line| line.len())
+    };
+    assert_eq!(kept(line, 1, 5), "é 8 8 8 7 8, € 8 8 6 7 8, 😀 8 5 6 7 8");
 }

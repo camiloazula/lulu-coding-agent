@@ -85,7 +85,7 @@ fn lock_for_save(path: &Path, wait: Duration) -> Option<File> {
 ///   or renamed it away (another process added it: it is not lost);
 /// - a provider `cfg` has and the file lacks is left out when another process
 ///   deleted or renamed it away: `cfg` had it when it was read from the file or
-///   last saved to it ([`Config::providers_in_file`], the base of a three-way
+///   last saved to it ([`Config::save_base`], the base of a three-way
 ///   merge by name), the file lacks it now, and this process has not changed it
 ///   since. Only a CLAIM counts as a change (created, renamed onto, re-pointed
 ///   or keyed; every key change is one): an edit of a section that claims
@@ -183,7 +183,7 @@ fn lock_for_save(path: &Path, wait: Duration) -> Option<File> {
 ///   the flush gave up), so it settles no document and moves no baseline. It can
 ///   mark a provider at an address other than the one the keyring's key was
 ///   entered for; the key is then refused, not sent. The documents' record of
-///   the file ([`Config::providers_in_file`]) stays what it was before that
+///   the file ([`Config::save_base`]) stays what it was before that
 ///   write (a failed or timed-out flush ends the claims and settles nothing, and
 ///   widening the record to cover a write that may not have landed could hide a
 ///   provider the file still has): a provider this process added in it, deleted
@@ -345,7 +345,7 @@ pub(super) fn save_reading(
 /// The providers `out_cfg` (a copy of the caller's document) holds that another
 /// process deleted or renamed away: the file lacks them now, the document had
 /// them when it was read from the file or last saved to it
-/// ([`Config::providers_in_file`]), and this process has not changed them since
+/// ([`Config::save_base`]), and this process has not changed them since
 /// (created, renamed onto, re-pointed or keyed: a claim in
 /// [`crate::schema::SessionChanges`]). The three-way merge of the providers: the
 /// base is the document's own record of the file, so an addition needs no
@@ -356,13 +356,13 @@ pub(super) fn save_reading(
 /// lost state, not a deletion (a save restores the providers, as the fail-safes
 /// above do for a wipe), and an unknown base never costs a section.
 fn deleted_elsewhere(out_cfg: &Config, disk_cfg: &Config, disk_exists: bool) -> Vec<ProviderName> {
-    let Some(read) = &out_cfg.providers_in_file else {
+    let Some(read) = &out_cfg.save_base.providers_in_file else {
         return Vec::new();
     };
     if !disk_exists || disk_cfg.providers.is_empty() {
         return Vec::new();
     }
-    let changes = &out_cfg.changed_this_session;
+    let changes = &out_cfg.save_base.changed_this_session;
     out_cfg
         .providers
         .keys()
@@ -399,7 +399,7 @@ fn take_recreated(
     changes: &crate::schema::SessionChanges,
 ) -> Vec<ProviderName> {
     let mut taken = Vec::new();
-    for name in &out_cfg.providers_deleted_elsewhere.clone() {
+    for name in &out_cfg.save_base.providers_deleted_elsewhere.clone() {
         if let (Some(section), true) = (
             disk_cfg.providers.get(name),
             out_cfg.providers.contains_key(name)
@@ -446,7 +446,7 @@ fn merge_over(
     disk_exists: bool,
     apply_deletions: bool,
 ) -> Merged {
-    let changes = out_cfg.changed_this_session.clone();
+    let changes = out_cfg.save_base.changed_this_session.clone();
     let mut deleted = if apply_deletions {
         deleted_elsewhere(out_cfg, disk_cfg, disk_exists)
     } else {

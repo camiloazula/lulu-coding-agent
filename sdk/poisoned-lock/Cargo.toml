@@ -1,0 +1,13 @@
+[package]
+publish = false
+name = "poisoned-lock"
+description = "Takes a poisoned lock back: the one helper every crate that recovers a lock names."
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true

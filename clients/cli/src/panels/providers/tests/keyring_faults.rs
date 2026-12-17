@@ -147,7 +147,9 @@ fn a_save_that_times_out_leaves_both_keyring_entries() {
 #[test]
 fn a_project_that_restates_the_model_keeps_the_rename_from_here() {
     let mut setup = Setup::new(config(Some("Groq:llama")));
-    Arc::make_mut(&mut setup.cfg).model_in_project_config = true;
+    Arc::make_mut(&mut setup.cfg)
+        .from_project
+        .model_in_project_config = true;
     setup.sheet.refresh(&setup.cfg, &setup.global);
     setup.focus("provider:Groq");
     setup.press(KeyCode::Enter);

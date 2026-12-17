@@ -197,17 +197,17 @@ fn a_project_file_marks_that_it_sets_the_model() {
     )
     .unwrap();
     let base = read_global(&global).unwrap();
-    assert!(!base.model_in_project_config);
+    assert!(!base.from_project.model_in_project_config);
 
     let project = unique_tmp_path();
     std::fs::write(&project, "model: {provider: Groq, id: llama}\n").unwrap();
     let merged = overlay_project(&base, &project).expect("the project file");
-    assert!(merged.model_in_project_config);
+    assert!(merged.from_project.model_in_project_config);
     assert_eq!(merged.model, base.model, "it restates the user's own");
 
     std::fs::write(&project, "capabilities_active: true\n").unwrap();
     let merged = overlay_project(&base, &project).expect("the project file");
-    assert!(!merged.model_in_project_config);
+    assert!(!merged.from_project.model_in_project_config);
     std::fs::remove_file(&global).ok();
     std::fs::remove_file(&project).ok();
 }

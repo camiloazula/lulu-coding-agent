@@ -9,6 +9,8 @@
 //! the store is chosen before the agent is built; what is in force now is
 //! [`KeysInForce`], stamped on the config at boot.
 
+use model::ProviderName;
+
 use super::Config;
 
 /// Where provider keys are kept, as the config saves it.
@@ -134,7 +136,7 @@ impl Config {
     /// save writes this choice over what another process saved, where any other
     /// takes the file's.
     pub fn set_key_store(&mut self, store: KeyStore) {
-        self.changed_this_session.key_store = true;
+        self.save_base.changed_this_session.key_store = true;
         self.key_store = match store {
             KeyStore::Keyring => None,
             other => Some(other.as_str().to_string()),
@@ -166,6 +168,70 @@ impl Config {
     #[must_use]
     pub fn keyring_off_by_choice(&self) -> bool {
         self.keyring_off_words().is_some()
+    }
+
+    /// What to tell someone whose OS keyring is unavailable, for `provider`:
+    /// the environment is the only place its key can come from: the variable
+    /// its `api_key_env` names, or (for the providers named `anthropic` and
+    /// `openai`, while they keep their own protocol) their own variable, so a
+    /// key from the environment never reaches another provider's endpoint.
+    ///
+    /// Where the keyring is off by the person's choice (`key_store: env`), it
+    /// says that instead: the machine may have one. (`LULU_KEYRING=unavailable`
+    /// stands in for a machine with none and is worded as one;
+    /// `LULU_KEYRING=memory` sets no unavailable flag, so no sentence about a
+    /// missing keyring is asked for.)
+    #[must_use]
+    pub fn keyring_unavailable_note(&self, provider: &ProviderName) -> String {
+        let lead = self.keyring_off_words().map_or_else(
+            || "No OS keyring on this machine".to_string(),
+            |words| format!("The OS keyring is off ({words})"),
+        );
+        self.environment_instead(provider, &lead)
+    }
+
+    /// What to tell someone who chose `key_store: env` in this run, which still
+    /// has the keyring (the choice applies from the next start): a key typed
+    /// now is not kept there, because the person said lulu is to leave it
+    /// alone. `None` where the keyring is already off or not chosen away.
+    #[must_use]
+    pub fn keyring_chosen_off_note(&self, provider: &ProviderName) -> Option<String> {
+        if self.keyring_unavailable() || self.key_store() != KeyStore::Env {
+            return None;
+        }
+        Some(self.environment_instead(
+            provider,
+            "key_store: env is chosen, so keys are not kept in the OS keyring (it applies from \
+             the next start)",
+        ))
+    }
+
+    /// `lead`, then where `provider`'s key can come from instead.
+    fn environment_instead(&self, provider: &ProviderName, lead: &str) -> String {
+        if let Some(var) = self
+            .key_variable(provider)
+            .or_else(|| self.env_key_var(provider))
+        {
+            return format!("{lead}. Set {var} in the environment instead.");
+        }
+        format!(
+            "{lead}, and only the providers named `anthropic` and \
+             `openai` read an environment variable of their own (ANTHROPIC_API_KEY, \
+             OPENAI_API_KEY): {provider} has no key source until it has an `api_key_env`."
+        )
+    }
+
+    /// What a missing key's error says about the keyring, when it was asked for
+    /// none: `OS keyring unavailable`, or `OS keyring off by choice`.
+    #[must_use]
+    pub fn keyring_missing_note(&self) -> Option<&'static str> {
+        self.keyring_unavailable().then(|| {
+            if self.keyring_off_by_choice() {
+                "OS keyring off by choice"
+            } else {
+                "OS keyring unavailable"
+            }
+        })
     }
 }
 

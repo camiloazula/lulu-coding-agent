@@ -291,31 +291,12 @@ impl CapabilityResources {
         self.guide_scope
     }
 
-    #[must_use]
-    pub fn with_session_memory(self, session_memory: Option<Arc<dyn SessionMemory>>) -> Self {
-        self.with::<dyn SessionMemory>(session_memory)
-    }
-
     /// Where the agent stores what it keeps outside the workspace, or `None`
     /// when it was given no storage and keeps nothing there.
     #[must_use]
     pub fn with_storage(mut self, storage: Option<config::StorageDirs>) -> Self {
         self.storage = storage;
         self
-    }
-
-    /// The plugin skill roots the plugins capability contributes, when it is
-    /// loaded ([`PluginSkillRoots`] is a [`Resource`]).
-    #[must_use]
-    pub fn with_plugin_skill_roots(self, roots: Option<Arc<dyn PluginSkillRoots>>) -> Self {
-        self.with::<dyn PluginSkillRoots>(roots)
-    }
-
-    /// The plugin MCP servers the plugins capability contributes, when it is
-    /// loaded ([`PluginMcpServers`] is a [`Resource`]).
-    #[must_use]
-    pub fn with_plugin_mcp_servers(self, servers: Option<Arc<dyn PluginMcpServers>>) -> Self {
-        self.with::<dyn PluginMcpServers>(servers)
     }
 
     /// The store secrets are kept in (the OS keyring for lulu), when the
@@ -338,30 +319,8 @@ impl CapabilityResources {
     }
 
     #[must_use]
-    pub fn code_intelligence(&self) -> Option<Arc<dyn CodeIntelligence>> {
-        self.get::<dyn CodeIntelligence>()
-    }
-
-    #[must_use]
     pub fn workspace_dirs(&self) -> Arc<[PathBuf]> {
         self.workspace_dirs.clone()
-    }
-
-    #[must_use]
-    pub fn session_memory(&self) -> Option<Arc<dyn SessionMemory>> {
-        self.get::<dyn SessionMemory>()
-    }
-
-    /// Where a plugin's skills are, when the plugins capability is loaded.
-    #[must_use]
-    pub fn plugin_skill_roots(&self) -> Option<Arc<dyn PluginSkillRoots>> {
-        self.get::<dyn PluginSkillRoots>()
-    }
-
-    /// The MCP servers plugins add, when the plugins capability is loaded.
-    #[must_use]
-    pub fn plugin_mcp_servers(&self) -> Option<Arc<dyn PluginMcpServers>> {
-        self.get::<dyn PluginMcpServers>()
     }
 
     /// The agent's storage directories (see [`Self::with_storage`]).
