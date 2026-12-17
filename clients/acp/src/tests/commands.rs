@@ -26,7 +26,7 @@ async fn provider_lists_the_configured_providers_read_only() {
             Arc::new(agent::Registry::new()),
         )
     };
-    let none = state(Config::default()).format_providers();
+    let none = format_providers(&state(Config::default()).current_config());
     assert!(none.contains("No providers yet"), "{none}");
 
     let mut cfg = Config::default();
@@ -66,7 +66,7 @@ async fn provider_lists_the_configured_providers_read_only() {
         changed: vec!["base_url"],
         had_key: true,
     });
-    let shown = state(cfg).format_providers();
+    let shown = format_providers(&state(cfg).current_config());
     assert!(
         shown.contains(
             "| Local | openai-compatible | http://localhost:11434/v1 | Ollama | key not used (project config) |"
@@ -101,7 +101,7 @@ async fn websearch_says_when_no_plugin_is_installed() {
         test_memory(),
         Arc::new(agent::Registry::new()),
     );
-    let shown = state.format_web_search(&[]);
+    let shown = format_web_search(&state.current_config(), &state.registry, &[]);
     assert!(shown.contains("| web search | off |"), "{shown}");
     assert!(shown.contains("| plugin | none |"), "{shown}");
     assert!(

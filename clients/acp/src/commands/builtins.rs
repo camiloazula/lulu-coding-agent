@@ -5,11 +5,12 @@ use agent::commands::Builtin;
 use agent::present::{self, SessionSetting};
 
 use super::super::{
-    format_command_help, format_profiles_markdown, markdown_table, merge_command_lists, oneshot,
-    AcpState, AgentOp, Client, ConnectionTo, Content, ContentBlock, Mode, PermissionOption,
-    PermissionOptionKind, RequestPermissionOutcome, RequestPermissionRequest, Result, SessionId,
-    SessionUpdate, SlashOutcome, StopReason, TextContent, ToolCallContent, ToolCallStatus,
-    ToolCallUpdate, ToolCallUpdateFields, ToolKind,
+    current_model_label, format_capabilities, format_command_help, format_logger,
+    format_profiles_markdown, format_providers, format_telemetry, format_web_search,
+    markdown_table, merge_command_lists, oneshot, AcpState, AgentOp, Client, ConnectionTo, Content,
+    ContentBlock, Mode, PermissionOption, PermissionOptionKind, RequestPermissionOutcome,
+    RequestPermissionRequest, Result, SessionId, SessionUpdate, SlashOutcome, StopReason,
+    TextContent, ToolCallContent, ToolCallStatus, ToolCallUpdate, ToolCallUpdateFields, ToolKind,
 };
 use crate::settings::{EffortRefusal, ThinkingRefusal};
 use crate::turn::Running;
@@ -343,7 +344,7 @@ impl AcpState {
     /// show (a sheet in the TUI), and `/model`.
     async fn run_local_command(&self, builtin: Option<Builtin>, arg: &str) -> Option<String> {
         match builtin? {
-            Builtin::Capabilities => Some(self.format_capabilities()),
+            Builtin::Capabilities => Some(format_capabilities(&self.current_config(), &self.registry)),
             Builtin::Copy => Some(
                 "Copy is handled by the editor in ACP. Select response text and use the editor copy command."
                     .to_string(),
@@ -352,14 +353,14 @@ impl AcpState {
                 "ACP sessions are owned by the editor. Close the chat/session from the editor UI, or stop the lulu ACP process."
                     .to_string(),
             ),
-            Builtin::Logger => Some(self.format_logger()),
+            Builtin::Logger => Some(format_logger(&self.current_config())),
             Builtin::Mcp => Some(
                 "ACP uses the MCP capability when configured. Use the TUI MCP panel to add, reload, or inspect servers."
                     .to_string(),
             ),
             Builtin::Model => Some(self.model_command(arg).await),
-            Builtin::Provider => Some(self.format_providers()),
-            Builtin::Telemetry => Some(self.format_telemetry()),
+            Builtin::Provider => Some(format_providers(&self.current_config())),
+            Builtin::Telemetry => Some(format_telemetry(&self.current_config())),
             _ => None,
         }
     }
@@ -424,7 +425,10 @@ impl AcpState {
 
     fn settings_rows_table(&self, conversation: &str) -> String {
         let mut rows = vec![
-            vec!["Model".to_string(), self.current_model_label()],
+            vec![
+                "Model".to_string(),
+                current_model_label(self.current_model()),
+            ],
             vec![
                 SessionSetting::Mode.label().to_string(),
                 self.session_mode(conversation).as_str().to_string(),
@@ -449,7 +453,10 @@ impl AcpState {
             let mut lines = vec![
                 markdown_table(
                     &["Field", "Value"],
-                    &[vec!["active".to_string(), self.current_model_label()]],
+                    &[vec![
+                        "active".to_string(),
+                        current_model_label(self.current_model()),
+                    ]],
                 ),
                 String::new(),
                 "## Configured Models".to_string(),
@@ -696,7 +703,9 @@ impl AcpState {
         use agent::capability_rows::{apply_web_search_choice, web_search_ask, WebSearchAsk};
         let folders = self.skills_folders(session_id);
         match web_search_ask(&self.current_config(), &self.registry, &folders, arg) {
-            WebSearchAsk::Open => self.format_web_search(&folders),
+            WebSearchAsk::Open => {
+                format_web_search(&self.current_config(), &self.registry, &folders)
+            }
             WebSearchAsk::Choose { id, said } => {
                 let registry = Arc::clone(&self.registry);
                 self.save_default(conversation, |cfg| {

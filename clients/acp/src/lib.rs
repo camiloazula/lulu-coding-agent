@@ -30,7 +30,10 @@ mod turn;
 use commands::Resume;
 use commands::{available_commands, command_parts, format_command_help, merge_command_lists};
 use error::{AskError, SettingsError};
-use presentation::{format_profiles_markdown, markdown_table};
+use presentation::{
+    current_model_label, format_capabilities, format_logger, format_profiles_markdown,
+    format_providers, format_telemetry, format_web_search, markdown_table,
+};
 use server::text_chunk;
 use settings::GlobalConfig;
 use state::AcpState;
