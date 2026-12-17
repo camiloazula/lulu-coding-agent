@@ -85,7 +85,7 @@ Every choice from the tray (the mode, the provider, the model, the effort and th
 
 A **sheet** for Settings and Help (§10), on the same overlay (`popover::PanelAnchor::Margin`) drawn by `Shell` (`views/shell/sheet.rs`): centred in the window, 1040 × 720 at most and never nearer than 40 px to its edges, and under 760 px of window width it fills the window with no margin and no rounding; 10 px radius, `surface`, a `line` border and the popovers' shadow; sections on the left (220 px, both pages) under a search field (§10), each with its icon (§5: 14 px, before its name, in the row's text colour), content on the right, no title bar, a 24 px close `×` at the page's top right (the panel toggles' button, `sidebar::corner_button`, tooltip `Close`), fields that save as you leave them. One sheet at a time: Settings asked for while Help is up replaces it, and the other way round; asked for again, it shows the section asked for. Overlays show one at a time too, so opening a sheet (the one place `Shell` makes it, whoever asked: `⌘,`, the menu bar, the palette, a link) first closes what else is up, as `esc` would: the session's palette, the composer's `/` list (its text kept), tray popover, meter card, image lightbox, `@` list (its text kept) and the pane's commit dialog or question, and the shell's own, a row's menu, the `⌃⇥` chooser, a title being renamed, and a Close ask, which is kept, as `esc` keeps it. Nothing is left drawn behind the scrim, and when the sheet closes the keyboard is in the composer. It closes on `esc` (after the search field's text, then what is open in it, §6), `⌘W`, the `×` and a press on the scrim, a field in hand being saved or refused as leaving it does (a settings sheet saves as it goes, so a press on the scrim loses nothing). It is modal: it is drawn beside the window's root, outside the key context the conversation's chords are bound in, so `⌘N`, `⌘O`, `⌘1…9`, `⌘K` and `⌘B` are not heard while it is up, and `⌘,`, `⌘W`, `esc`, `⌘Q` and the menu bar's Settings, Help and About are; `⌘Q` goes through the session in front, which guards a revert or a commit queued for the end of the turn (the first `⌘Q` with one queued closes the sheet, so that the guard's notice is seen, and the second quits); a turn goes on underneath, and a question that arrives does not take the keyboard from it, with the review pane open too (the pane gives way without moving the keyboard; the window tells the session, `SessionView::surface_open`, as it does for the palette, and `esc` that did reach the conversation under a sheet denies nothing: the ladder counts the sheet as a surface), while the sidebar's row and the system notification still say it. `⌘,`, the menu bar and the other openers find the one main window (closing it quits the app), bring it forward and open the sheet on it. Choice, toggle, value, link, action and locked rows as in the TUI; a toggle is a switch on its row's right with no word (the Settings pages' rows, §9 "The Settings sheet")
 
-**Widget:** own popover shell (`views/popover.rs`) over a `popover_rows::PopoverSheet` model; Settings and Help are pages of that sheet with their own sections and controls (`views/settings/kit.rs`) and gpui-component's `Switch` and `Input`
+**Widget:** own popover shell (`views/popover.rs`) over a `popover_rows::PopoverSheet` model; Settings and Help are pages of that sheet with their own sections and controls (`views/settings/kit.rs` and `kit/`) and gpui-component's `Switch` and `Input`
 
 ### 9.13 Palette
 
@@ -377,6 +377,15 @@ The sheet (`clients/app/src/views/settings/`, its sections and commands in
   A project config that moves a provider's address shows `key not used
   (project config)` and the same `Not used in this project: …` note as the
   TUI.
+- **A page is drawn in two steps.** Each page keeps its state in a part of
+  `SettingsSheet` (`ProvidersPageState`, `PluginsPageState` and the like). A
+  frame first makes the page's `Shown` (`ProvidersShown::of`,
+  `PluginsShown::of`, …), which does every write the frame needs (the boxes
+  it brings, a list read again) in the order the page draws them; then
+  `Shown::draw` draws the page from it and the sheet, which it only reads. A
+  page too long for one file has a folder of its parts beside it, such as
+  `providers/`, `appearance/`, `picker/`, `mcp_servers/`, `plugins/`,
+  `index/` and `kit/`.
 - **Rows.** A page is rows of two kinds (`views/settings/kit.rs`). A **switch
   row** (`kit::row`: Capabilities, the headless switch, the Effort page's
   Thinking, the Editor page's Notifications and Sound, Logs' Logging, Export
@@ -700,7 +709,7 @@ The sheet (`clients/app/src/views/settings/`, its sections and commands in
   files go to, with a folder icon button (`kit::icon_button`, 30 px) whose
   tooltip is `Show in Finder` (`Show in Explorer` on Windows, `Show in file
   manager` on Linux).
-- **Appearance** (`views/settings/appearance.rs`, the look of §4) is one page,
+- **Appearance** (`views/settings/appearance.rs` and `appearance/`, the look of §4) is one page,
   and every control on it is one `AppearanceLook` put in force and saved as
   `app.appearance` (`SettingsSheet::set_look`). Its rows, in order:
   - **Colour mode**: three pictures (`kit::picture`, ids `colour-mode` 0 to 2,
@@ -758,7 +767,7 @@ The sheet (`clients/app/src/views/settings/`, its sections and commands in
   font, <name>, is not installed here, so the font stays.` when the line names
   a font that is not installed) and `<preset>'s colours are back.` for Reset.
 
-  **The colour picker** (`views/settings/picker.rs`, which names no colour; the
+  **The colour picker** (`views/settings/picker.rs` and `picker/`, which names no colour; the
   colour model and the paints are in `theme/colour_model.rs`) is the popover that a press
   on a colour's dot opens. It hangs under the pill, its top right corner 4 px under
   the pill's bottom right one, and is 240 px wide and 194 px tall: `surface`, a 1 px
@@ -812,7 +821,8 @@ The sheet (`clients/app/src/views/settings/`, its sections and commands in
   every move. Those words show while the button is down, and give way to
   `Background saved for dark mode.` when it is let go.
 
-  The search index (`views/settings/index.rs`) names these rows under
+  The search index (`views/settings/index.rs`, its fixed rows in
+  `index/statics.rs`) names these rows under
   Appearance: **Theme** (`A preset, its colours and the font`), **Colour mode**,
   **Accent**, **Background** and **Foreground** (each also found by its key,
   `a.accent`, `a.background`, `a.foreground`, so a typed key finds its box) and
