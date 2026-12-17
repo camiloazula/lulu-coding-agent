@@ -68,7 +68,10 @@ the chords GPUI listens for, the command it duplicates). `keymap::bind`
 hands GPUI its chords, the menu bar and Help's Keys section read it, a
 and a command's key in the palette and in
 Help is `keymap::command_key`; a test walks the table and finds every
-binding in the menu bar or in Help. Keys a widget handles itself (`enter`,
+binding in the menu bar or in Help. A view that handles a key itself reads
+it through the keymap too (`keymap/typed.rs`): a reader for its place says
+what a keystroke asks of it, and the view keeps its own checks of what is
+held and what has the keyboard; no view matches a key by its name. Keys a widget handles itself (`enter`,
 `y a n`, `@`) are rows with no chord. The commands with a key are `/mode`
 (`⇧⇥`), `/settings` (`⌘,`), `/keys` (`?`) and `/exit` (`⌘Q`); `/model` opens the
 tray's popover (`⌘,` is Settings, not this popover).
