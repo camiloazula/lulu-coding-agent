@@ -110,7 +110,6 @@ expect-too_many_lines	capabilities/plugins/tests/live_chrome.rs	1
 expect-too_many_lines	capabilities/plugins/tests/mcp/listing.rs	1
 expect-too_many_lines	capabilities/plugins/tests/parity_search_plugin.rs	1
 expect-too_many_lines	capabilities/skills/src/ops/tests.rs	1
-expect-too_many_lines	clients/acp/src/commands/builtins.rs	1
 expect-too_many_lines	clients/acp/src/server.rs	1
 expect-too_many_lines	clients/acp/src/tests.rs	1
 expect-too_many_lines	clients/app/src/scene/scenes.rs	3
@@ -195,7 +194,6 @@ expect-too_many_lines	sdk/providers/src/openai/openai_stream.rs	1
 expect-too_many_lines	sdk/sessions/src/store/tests/indexed.rs	1
 expect-too_many_lines	sdk/shell-syntax/src/shell_line.rs	1
 expect-too_many_lines	sdk/tool-macro/src/lib.rs	1
-foreign-impl	clients/acp::AcpState	1
 foreign-impl	clients/app::AppearanceLook	1
 foreign-impl	clients/app::SessionView	13
 foreign-impl	clients/app::SettingsSheet	3

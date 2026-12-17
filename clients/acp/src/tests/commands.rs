@@ -476,11 +476,14 @@ async fn local_command_failures_are_marked_without_marking_information() {
         Arc::new(agent::Registry::new()),
     );
 
-    let (profile_info, _) = state.profile_command("", "").await;
-    let (profile_error, _) = state.profile_command("", "not-a-profile").await;
-    let (profile_failure, changed) = state
-        .profile_command("", agent::config::Profile::ALL[0].as_str())
-        .await;
+    let (profile_info, _) = profile_command(&state, "", "").await.into_parts();
+    let (profile_error, _) = profile_command(&state, "", "not-a-profile")
+        .await
+        .into_parts();
+    let (profile_failure, changed) =
+        profile_command(&state, "", agent::config::Profile::ALL[0].as_str())
+            .await
+            .into_parts();
     assert!(!profile_info.starts_with('✗'));
     let profiles: Vec<&str> = agent::config::Profile::ALL
         .iter()
@@ -498,16 +501,19 @@ async fn local_command_failures_are_marked_without_marking_information() {
     assert!(profile_failure.starts_with("✗ Profile unchanged"));
     assert!(!changed);
 
-    assert!(!state.model_command("").await.starts_with('✗'));
-    assert!(state
-        .model_command("openai:test")
+    assert!(!model_command(&state, "").await.starts_with('✗'));
+    assert!(model_command(&state, "openai:test")
         .await
         .starts_with("✗ Model switch failed"));
 
-    assert!(!state.mode_command("", "").await.0.starts_with('✗'));
-    assert!(state
-        .mode_command("", "unsafe")
+    assert!(!mode_command(&state, "", "")
         .await
+        .into_parts()
+        .0
+        .starts_with('✗'));
+    assert!(mode_command(&state, "", "unsafe")
+        .await
+        .into_parts()
         .0
         .starts_with(&format!(
             "✗ {}",
@@ -519,18 +525,26 @@ async fn local_command_failures_are_marked_without_marking_information() {
             )
         )));
     // `cycle` is not a mode: Shift+Tab and the ACP mode selector step through them.
-    assert!(state.mode_command("", "cycle").await.0.starts_with("✗"));
-
-    assert!(state
-        .effort_command("", "")
+    assert!(mode_command(&state, "", "cycle")
         .await
+        .into_parts()
+        .0
+        .starts_with("✗"));
+
+    assert!(effort_command(&state, "", "")
+        .await
+        .into_parts()
         .0
         .starts_with("✗ Assign a model"));
     *state.model_choice.model.lock().unwrap() = Some("openai:test".parse().unwrap());
-    assert!(!state.effort_command("", "").await.0.starts_with('✗'));
-    assert!(state
-        .effort_command("", "impossible")
+    assert!(!effort_command(&state, "", "")
         .await
+        .into_parts()
+        .0
+        .starts_with('✗'));
+    assert!(effort_command(&state, "", "impossible")
+        .await
+        .into_parts()
         .0
         .starts_with(&format!(
             "✗ {}",
@@ -541,7 +555,7 @@ async fn local_command_failures_are_marked_without_marking_information() {
                 &agent::providers::effort_level_names(agent::BackendProtocol::OpenAi)
             )
         )));
-    let (failed, changed) = state.effort_command("", "low").await;
+    let (failed, changed) = effort_command(&state, "", "low").await.into_parts();
     assert!(failed.starts_with("✗ Effort unchanged"), "{failed}");
     assert!(!changed);
 
@@ -549,20 +563,20 @@ async fn local_command_failures_are_marked_without_marking_information() {
         Resume::Done(text, _) => text,
         Resume::ConfirmDelete(id) => panic!("asked to delete {id}"),
     };
-    assert!(resumed(state.resume_command("load").await).starts_with("✗ Usage:"));
+    assert!(resumed(resume_command(&state, "load").await).starts_with("✗ Usage:"));
     assert!(
-        resumed(state.resume_command("load missing").await).starts_with("✗ Session load failed")
+        resumed(resume_command(&state, "load missing").await).starts_with("✗ Session load failed")
     );
     // The id alone loads it, as the TUI's `/resume <id>` does.
-    assert!(resumed(state.resume_command("missing").await).starts_with("✗ Session load failed"));
-    assert!(resumed(state.resume_command("delete").await).starts_with("✗ Usage:"));
-    assert!(resumed(state.resume_command("load a b").await).starts_with("✗ Session load failed"));
+    assert!(resumed(resume_command(&state, "missing").await).starts_with("✗ Session load failed"));
+    assert!(resumed(resume_command(&state, "delete").await).starts_with("✗ Usage:"));
+    assert!(resumed(resume_command(&state, "load a b").await).starts_with("✗ Session load failed"));
     assert!(
-        resumed(state.resume_command("unknown a").await).starts_with("✗ Unknown resume argument")
+        resumed(resume_command(&state, "unknown a").await).starts_with("✗ Unknown resume argument")
     );
     // A delete is never done here: it asks first.
     assert!(matches!(
-        state.resume_command("delete abc").await,
+        resume_command(&state, "delete abc").await,
         Resume::ConfirmDelete(id) if id == "abc"
     ));
 }

@@ -150,7 +150,7 @@ async fn websearch_lists_the_search_plugins_and_chooses_one_by_name() {
     );
     let session_id = SessionId::new("websearch");
 
-    let shown = state.websearch_command(&session_id, "websearch", "").await;
+    let shown = websearch_command(&state, &session_id, "websearch", "").await;
     assert!(shown.contains("| plugin | alpha-search |"), "{shown}");
     assert!(shown.contains("| alpha-search | plugin |"), "{shown}");
     assert!(
@@ -162,21 +162,15 @@ async fn websearch_lists_the_search_plugins_and_chooses_one_by_name() {
         "{shown}"
     );
 
-    let said = state
-        .websearch_command(&session_id, "websearch", "beta-search")
-        .await;
+    let said = websearch_command(&state, &session_id, "websearch", "beta-search").await;
     assert_eq!(said, present::web_search_chosen("beta-search"));
     assert!(state
         .current_config()
         .plugins_off()
         .contains(&alpha.display().to_string()));
-    let again = state
-        .websearch_command(&session_id, "websearch", "beta-search")
-        .await;
+    let again = websearch_command(&state, &session_id, "websearch", "beta-search").await;
     assert_eq!(again, present::web_search_already("beta-search"));
-    let unknown = state
-        .websearch_command(&session_id, "websearch", "brave")
-        .await;
+    let unknown = websearch_command(&state, &session_id, "websearch", "brave").await;
     assert!(
         unknown.contains("No web search choice is named brave"),
         "{unknown}"

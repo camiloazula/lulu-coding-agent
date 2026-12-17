@@ -101,7 +101,7 @@ async fn a_cancel_stops_an_aside_in_flight() {
     let thread = SessionId::new("thread-a");
     let running = state.queue.mark_running(&thread);
     let asking = Arc::clone(&state);
-    let aside = tokio::spawn(async move { asking.aside_command(&running, "", "why?").await });
+    let aside = tokio::spawn(async move { aside_command(&asking, &running, "", "why?").await });
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert!(!aside.is_finished(), "the provider never answers");
 
