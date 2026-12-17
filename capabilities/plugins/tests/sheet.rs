@@ -25,6 +25,9 @@ use config::{Config, Profile, StorageDirs};
 use serde_json::json;
 use tempfile::TempDir;
 
+#[path = "sheet/entries.rs"]
+mod entries;
+
 const SCHEMA: &str = "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json";
 const MCP_SCHEMA: &str = "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json";
 

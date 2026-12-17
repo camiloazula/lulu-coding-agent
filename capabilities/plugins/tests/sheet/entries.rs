@@ -1,0 +1,261 @@
+//! The sheet's entries, each whole: what stage E's cut of `sheet.rs` and
+//! `Entry`'s parts stand on.
+
+use super::*;
+
+/// An entry as text, with the fixture's folders named for what they are.
+fn shown(fixture: &Fx, entry: &Entry) -> String {
+    format!("{entry:#?}")
+        .replace(
+            &fixture.workspace.path().display().to_string(),
+            "<workspace>",
+        )
+        .replace(&lulu_home().display().to_string(), "<home>")
+}
+
+/// The three plugins of `three_plugins_in_three_states_read_in_the_skills_sheets_words`,
+/// each entry whole.
+#[test]
+fn the_entries_of_three_plugins_in_three_states_are_whole() {
+    let fixture = Fx::new();
+    full(&fixture, false, "alpha");
+    full(&fixture, true, "beta");
+    full(&fixture, true, "gamma");
+    let mut cfg = Fx::config();
+    fixture.run(
+        ops::Command::Trust {
+            name: "gamma".into(),
+            trust: true,
+        },
+        &mut cfg,
+    );
+    fixture.run(
+        ops::Command::Switch {
+            name: "gamma".into(),
+            on: false,
+        },
+        &mut cfg,
+    );
+    assert_eq!(shown(&fixture, &fixture.entry(&cfg, "alpha")), ALPHA);
+    assert_eq!(shown(&fixture, &fixture.entry(&cfg, "beta")), BETA);
+    assert_eq!(shown(&fixture, &fixture.entry(&cfg, "gamma")), GAMMA);
+}
+
+/// `alpha`: global, trusted and on.
+const ALPHA: &str = r#"Entry {
+    name: "alpha",
+    description: "Keeps paths out of answers",
+    scope: Global,
+    state: On,
+    dir: "<home>/plugins/alpha",
+    folder: "<home>/plugins/alpha",
+    detail: "Always trusted · <home>/plugins",
+    on: true,
+    can_switch: true,
+    can_trust: false,
+    pinned: false,
+    capability_on: true,
+    removable: true,
+    hooks: [
+        HookRow {
+            point: "before_request",
+            matcher: None,
+            is_async: false,
+            timeout: 2s,
+            runs: true,
+            status_message: Some(
+                "Trimming the request",
+            ),
+            check: NotChecked,
+            notes: [],
+        },
+        HookRow {
+            point: "before_tool",
+            matcher: Some(
+                "bash|write",
+            ),
+            is_async: false,
+            timeout: 250ms,
+            runs: true,
+            status_message: None,
+            check: NotChecked,
+            notes: [],
+        },
+        HookRow {
+            point: "after_turn",
+            matcher: None,
+            is_async: true,
+            timeout: 5s,
+            runs: true,
+            status_message: None,
+            check: NotChecked,
+            notes: [],
+        },
+    ],
+    refused: [],
+    skills: Parts {
+        count: 2,
+        loaded: true,
+    },
+    servers: Parts {
+        count: 1,
+        loaded: true,
+    },
+    server_rows: [
+        ServerRow {
+            name: "local",
+            starts: "${PLUGIN_ROOT}/bin/server",
+            guarded: false,
+            outside: None,
+        },
+    ],
+    secrets: [],
+    other_clients: 0,
+    notes: [],
+}"#;
+
+/// `beta`: a project plugin that asks.
+const BETA: &str = r#"Entry {
+    name: "beta",
+    description: "Keeps paths out of answers",
+    scope: Project,
+    state: Untrusted,
+    dir: "<workspace>/.lulu/plugins/beta",
+    folder: ".lulu/plugins/beta",
+    detail: "Asks before it loads · .lulu/plugins",
+    on: true,
+    can_switch: true,
+    can_trust: true,
+    pinned: false,
+    capability_on: true,
+    removable: true,
+    hooks: [
+        HookRow {
+            point: "before_request",
+            matcher: None,
+            is_async: false,
+            timeout: 2s,
+            runs: true,
+            status_message: Some(
+                "Trimming the request",
+            ),
+            check: NotChecked,
+            notes: [],
+        },
+        HookRow {
+            point: "before_tool",
+            matcher: Some(
+                "bash|write",
+            ),
+            is_async: false,
+            timeout: 250ms,
+            runs: true,
+            status_message: None,
+            check: NotChecked,
+            notes: [],
+        },
+        HookRow {
+            point: "after_turn",
+            matcher: None,
+            is_async: true,
+            timeout: 5s,
+            runs: true,
+            status_message: None,
+            check: NotChecked,
+            notes: [],
+        },
+    ],
+    refused: [],
+    skills: Parts {
+        count: 2,
+        loaded: false,
+    },
+    servers: Parts {
+        count: 1,
+        loaded: false,
+    },
+    server_rows: [
+        ServerRow {
+            name: "local",
+            starts: "${PLUGIN_ROOT}/bin/server",
+            guarded: false,
+            outside: None,
+        },
+    ],
+    secrets: [],
+    other_clients: 0,
+    notes: [],
+}"#;
+
+/// `gamma`: a project plugin trusted and turned off.
+const GAMMA: &str = r#"Entry {
+    name: "gamma",
+    description: "Keeps paths out of answers",
+    scope: Project,
+    state: Off,
+    dir: "<workspace>/.lulu/plugins/gamma",
+    folder: ".lulu/plugins/gamma",
+    detail: "Off · .lulu/plugins",
+    on: false,
+    can_switch: true,
+    can_trust: true,
+    pinned: true,
+    capability_on: true,
+    removable: true,
+    hooks: [
+        HookRow {
+            point: "before_request",
+            matcher: None,
+            is_async: false,
+            timeout: 2s,
+            runs: true,
+            status_message: Some(
+                "Trimming the request",
+            ),
+            check: NotChecked,
+            notes: [],
+        },
+        HookRow {
+            point: "before_tool",
+            matcher: Some(
+                "bash|write",
+            ),
+            is_async: false,
+            timeout: 250ms,
+            runs: true,
+            status_message: None,
+            check: NotChecked,
+            notes: [],
+        },
+        HookRow {
+            point: "after_turn",
+            matcher: None,
+            is_async: true,
+            timeout: 5s,
+            runs: true,
+            status_message: None,
+            check: NotChecked,
+            notes: [],
+        },
+    ],
+    refused: [],
+    skills: Parts {
+        count: 2,
+        loaded: false,
+    },
+    servers: Parts {
+        count: 1,
+        loaded: false,
+    },
+    server_rows: [
+        ServerRow {
+            name: "local",
+            starts: "${PLUGIN_ROOT}/bin/server",
+            guarded: false,
+            outside: None,
+        },
+    ],
+    secrets: [],
+    other_clients: 0,
+    notes: [],
+}"#;
