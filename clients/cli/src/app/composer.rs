@@ -1,7 +1,71 @@
-use agent::typed::{Newer, Recalled};
+//! The composer: its state, and the methods on `App` that work on it. The
+//! composer's long pastes (spec §9.1): holding a paste behind its chip,
+//! putting the text back when the message is sent, and treating a chip as one
+//! unit when it is deleted. The rules of a chip are `agent::paste`'s, the
+//! same in every frontend.
+
+use std::collections::HashMap;
+use std::ops::Range;
+use std::path::PathBuf;
+use std::time::Instant;
+
+use agent::file_picker;
+use agent::paste::{self, PastedText};
+use agent::typed::{Newer, Recalled, SentHistory};
 use agent::Part;
 
-use crate::app::{App, Attachment};
+use crate::app::App;
+
+/// An image attached in the composer via drag-drop. Held as structured state
+/// (not text) so the path never has to be re-parsed out of the input: the
+/// buffer shows a `[Image #id]` chip, and on submit the matching attachments
+/// become real `Part::Image` content parts. Numbering is monotonic (ids are
+/// never reused), so a chip's `[Image #id]` stays a stable, unambiguous handle.
+#[derive(Clone)]
+pub(crate) struct Attachment {
+    pub(crate) id: usize,
+    /// The encoded image (`Part::Image`).
+    pub(crate) part: Part,
+}
+
+impl Attachment {
+    /// The breadcrumb shown in the input buffer and matched on submit.
+    pub(crate) fn chip(&self) -> String {
+        agent::typed::image_chip(self.id)
+    }
+}
+
+/// Composer, history, command-palette, and file-picker state.
+pub(crate) struct ComposerState {
+    pub(crate) input_buf: String,
+    pub(crate) cursor_pos: usize,
+    pub(crate) attachments: Vec<Attachment>,
+    pub(crate) next_attachment_id: usize,
+    /// The long pastes the input stands for with a chip, by the id in the chip
+    /// (shared with `[Image #N]`, so no two chips ever repeat). Kept for the
+    /// session: a chip recalled from history, queued behind a turn or sent
+    /// back by a failed load still names its text.
+    pub(crate) pastes: HashMap<usize, PastedText>,
+    /// The messages sent, walked with `↑` and `↓`, and the images an entry
+    /// brings back with it (see `App::keep_images_in_history`): a failed
+    /// load's queued message returned while the input held other text. `↑` to
+    /// the entry puts them back under their chips.
+    pub(crate) history: SentHistory<Attachment>,
+    /// The `/` palette's focus: rows moved from where it starts (`cmd_focus`).
+    pub(crate) palette_idx: i32,
+    /// The `@` picker's state (`agent::file_picker`): the files read, the
+    /// mention it follows and its rows.
+    pub(crate) picker: file_picker::Picker,
+    pub(crate) file_index_rx: Option<std::sync::mpsc::Receiver<file_picker::Scan>>,
+    /// The folder the file picker lists from, named on its title row.
+    pub(crate) fp_root: PathBuf,
+    /// The input text `esc` closed the command list or the file picker at:
+    /// both stay closed until the text changes (the esc ladder, spec §6.2).
+    pub(crate) closed_for: Option<String>,
+    /// When a first `esc` on an idle input with text armed the clear the
+    /// second one does (the esc ladder's last step, spec §6.2).
+    pub(crate) esc_armed_at: Option<Instant>,
+}
 
 impl App {
     /// Hand the picker the files the background scan found, once it has
@@ -189,7 +253,7 @@ impl App {
     /// truth for "path string -> `Part::Image`", shared with the agent's
     /// `@`-expansion rather than reached for through the orchestrator crate.
     pub(crate) fn try_attach_dropped_image(&mut self, pasted: &str) -> Option<String> {
-        let cwd = std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
+        let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
         let (_name, part) = agent::capabilities_core::attach::load_dropped_image(pasted, &cwd)?;
         let id = self.composer.next_attachment_id;
         self.composer.next_attachment_id += 1;
@@ -259,5 +323,91 @@ fn recall_history_entry(
         if !held.iter().any(|kept| kept.id == attachment.id) {
             held.push(attachment.clone());
         }
+    }
+}
+
+impl App {
+    /// A paste into the main input: a lone dropped image becomes its
+    /// `[Image #N]` chip, a long text its `[Pasted text #N · …]` chip, and
+    /// anything else goes in as it is.
+    pub(crate) fn paste_into_input(&mut self, pasted: &str) {
+        if let Some(chip) = self.try_attach_dropped_image(pasted) {
+            self.insert_str(&chip);
+            return;
+        }
+        let text = paste::normalise_newlines(pasted);
+        if paste::is_long(&text) {
+            let chip = self.hold_paste(text);
+            self.insert_str(&chip);
+        } else {
+            self.insert_str(pasted);
+        }
+    }
+
+    /// Keep `text` under a new chip and return the chip. The id comes from the
+    /// counter `[Image #N]` uses, so a chip is never repeated.
+    fn hold_paste(&mut self, text: String) -> String {
+        let id = self.composer.next_attachment_id;
+        self.composer.next_attachment_id += 1;
+        let chip = paste::chip_label(id, &text);
+        self.composer.pastes.insert(
+            id,
+            PastedText {
+                chip: chip.clone(),
+                text,
+            },
+        );
+        chip
+    }
+
+    /// `text` with each chip of a paste this composer holds swapped for the
+    /// text it stands for (`agent::paste::expand`).
+    pub(crate) fn expand_pastes(&self, text: &str) -> String {
+        paste::expand(text, &self.composer.pastes)
+    }
+
+    /// Whether `chip`, written as `text`, stands for content this composer
+    /// holds: an image attachment still here, a paste whose chip reads exactly
+    /// so (`tui::typed`, the input colours only a held chip).
+    pub(crate) fn holds_chip(&self, chip: agent::typed::Chip, text: &str) -> bool {
+        match chip {
+            agent::typed::Chip::Image(id) => {
+                self.composer.attachments.iter().any(|held| held.id == id)
+            }
+            agent::typed::Chip::Paste(id) => paste::holds(id, text, &self.composer.pastes),
+        }
+    }
+
+    /// Where the chips of held pastes sit in `chars`.
+    pub(crate) fn paste_chip_ranges(&self, chars: &[char]) -> Vec<Range<usize>> {
+        paste::held_ranges(chars, &self.composer.pastes)
+    }
+
+    /// The chip of a held paste that ends at the caret (`backspace`) or starts
+    /// at it (`delete`), as char positions: a chip goes whole, since half of
+    /// one would be neither the text nor words.
+    pub(crate) fn chip_at_caret(&self, backwards: bool) -> Option<Range<usize>> {
+        if self.composer.pastes.is_empty() {
+            return None;
+        }
+        let chars: Vec<char> = self.composer.input_buf.chars().collect();
+        let caret = self.composer.cursor_pos;
+        self.paste_chip_ranges(&chars).into_iter().find(|range| {
+            if backwards {
+                range.end == caret
+            } else {
+                range.start == caret
+            }
+        })
+    }
+
+    /// Remove the chars in `range` from the buffer and put the caret where
+    /// they began.
+    pub(crate) fn remove_chars(&mut self, range: Range<usize>) {
+        let buf = &mut self.composer.input_buf;
+        let byte_at = |buf: &str, n: usize| buf.char_indices().nth(n).map_or(buf.len(), |(i, _)| i);
+        let (from, to) = (byte_at(buf, range.start), byte_at(buf, range.end));
+        buf.replace_range(from..to, "");
+        self.composer.cursor_pos = range.start;
     }
 }

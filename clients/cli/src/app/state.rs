@@ -18,9 +18,7 @@ use crate::turn::TurnBlock;
 pub(super) const TRANSCRIPT_CELL_CAP: usize = 10_000;
 
 mod effort;
-mod input;
 mod panel;
-mod paste;
 mod permission;
 pub(crate) use permission::SaveWaits;
 mod profile;
