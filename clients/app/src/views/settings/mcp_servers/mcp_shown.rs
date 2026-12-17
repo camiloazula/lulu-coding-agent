@@ -106,111 +106,44 @@ impl McpShown {
         }
     }
 
-    #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
     pub(in crate::views::settings) fn draw(
         &self,
         settings: &SettingsSheet,
         tokens: &Tokens,
         cx: &mut Context<SettingsSheet>,
     ) -> AnyElement {
-        let global = &self.global;
-        let statuses = &self.statuses;
-        let open = &self.open;
-        let plugin_servers = &self.plugin_servers;
+        let list_column = self.list_column(tokens, cx);
+        let form = match &self.form {
+            Some(shown) => shown.draw(settings, tokens, cx),
+            None => self.no_server(tokens),
+        };
+        h_flex()
+            .id("mcp")
+            .test_support()
+            .items_start()
+            .size_full()
+            .child(list_column)
+            .child(form)
+            .into_any_element()
+    }
+
+    /// The list: the servers of the config, then the servers plugins
+    /// bundle that are owed a key; under them the buttons that add a server,
+    /// reload them all or disconnect them, and what the list is.
+    fn list_column(&self, tokens: &Tokens, cx: &mut Context<SettingsSheet>) -> AnyElement {
         let mut list = Vec::new();
-        let ids = mcp_config::server_ids(global)
+        let ids = mcp_config::server_ids(&self.global)
             .into_iter()
             .map(|id| (id, None))
             .chain(
-                plugin_servers
+                self.plugin_servers
                     .iter()
                     .map(|(id, plugin)| (id.clone(), Some(plugin.as_str()))),
             );
         for (at, (id, plugin)) in ids.enumerate() {
-            let state = mcp_config::server_state(
-                &id,
-                statuses.iter().find(|status| status.id == id),
-                global,
-            );
-            // The row says the name the transcript and `/status` say; the
-            // server it opens is still the id's.
-            let name = mcp_config::server_name(
-                &id,
-                plugin,
-                statuses.iter().find(|status| status.id == id),
-                global,
-            );
-            let here = open.as_deref() == Some(id.as_str());
-            let target = id.clone();
-            list.push(
-                h_flex()
-                    .id(("mcp-server", at))
-                    .test_support()
-                    .items_baseline()
-                    .gap(px(10.))
-                    .px(px(14.))
-                    .py(px(6.))
-                    .rounded(px(4.))
-                    .cursor_pointer()
-                    .hover(|row| row.bg(tokens.raised))
-                    .bg(if here { tokens.raised } else { tokens.clear() })
-                    .aria_label(name.clone())
-                    .child(
-                        div()
-                            .w(px(12.))
-                            .flex_none()
-                            .text_color(tokens.accent)
-                            .child(if here { "›" } else { "" }),
-                    )
-                    .child(
-                        v_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .child(
-                                h_flex()
-                                    .items_center()
-                                    .gap(px(6.))
-                                    .child(
-                                        div()
-                                            .strong()
-                                            .text_color(if state.failed {
-                                                tokens.err
-                                            } else {
-                                                tokens.text
-                                            })
-                                            .child(name.clone()),
-                                    )
-                                    // A server that failed is marked by its
-                                    // name in `err` and the faulty glyph, not
-                                    // by words; what it failed with is on its
-                                    // form.
-                                    .children(state.failed.then(|| {
-                                        div()
-                                            .id(("mcp-server-faulty", at))
-                                            .test_support()
-                                            .aria_label(format!("{name} failed"))
-                                            .flex_none()
-                                            .child(Glyph::Faulty.element(tokens))
-                                    })),
-                            )
-                            .child(
-                                div()
-                                    .slot(TextRole::Meta, tokens)
-                                    .text_color(tokens.hint)
-                                    .child(if state.failed {
-                                        state.describe()
-                                    } else {
-                                        format!("{} · {}", state.describe(), state.state)
-                                    }),
-                            ),
-                    )
-                    .on_click(cx.listener(move |settings, _, _, cx| {
-                        settings.open_mcp(target.clone(), cx);
-                    }))
-                    .into_any_element(),
-            );
+            list.push(self.server_row(at, &id, plugin, tokens, cx));
         }
-        let list_column = v_flex()
+        v_flex()
             .id("mcp-list")
             .test_support()
             .w(px(300.))
@@ -264,47 +197,134 @@ impl McpShown {
                     .slot(TextRole::Meta, tokens)
                     .text_color(tokens.hint)
                     .child(mcp_config::LIST_NOTE),
-            );
-        let form = match &self.form {
-            Some(shown) => shown.draw(settings, tokens, cx),
-            None => v_flex()
-                .p(px(28.))
-                .gap(px(8.))
-                .child(kit::note(
-                    "mcp-empty",
-                    if mcp_config::server_count(global) == 0 {
-                        "No servers yet. Add one to give lulu its tools."
-                    } else {
-                        "Choose a server to edit it."
-                    },
-                    Tone::Muted,
-                    tokens,
-                ))
-                .child(kit::note(
-                    "mcp-add-detail",
-                    format!(
-                        "{} · {}",
-                        mcp_config::ADD_STDIO_DETAIL,
-                        mcp_config::ADD_HTTP_DETAIL
-                    ),
-                    Tone::Hint,
-                    tokens,
-                ))
-                .child(kit::note(
-                    "mcp-disconnect-detail",
-                    mcp_config::DISCONNECT_DETAIL,
-                    Tone::Hint,
-                    tokens,
-                ))
-                .into_any_element(),
-        };
+            )
+            .into_any_element()
+    }
+
+    /// A server's row in the list: its name (in `err`, with the faulty
+    /// glyph, when it failed), what it is and how it is doing; a press opens
+    /// its form. The row says the name the transcript and `/status` say; the
+    /// server it opens is still the id's.
+    fn server_row(
+        &self,
+        at: usize,
+        id: &str,
+        plugin: Option<&str>,
+        tokens: &Tokens,
+        cx: &mut Context<SettingsSheet>,
+    ) -> AnyElement {
+        let global = &self.global;
+        let statuses = &self.statuses;
+        let open = &self.open;
+        let state =
+            mcp_config::server_state(id, statuses.iter().find(|status| status.id == id), global);
+        let name = mcp_config::server_name(
+            id,
+            plugin,
+            statuses.iter().find(|status| status.id == id),
+            global,
+        );
+        let here = open.as_deref() == Some(id);
+        let target = id.to_string();
         h_flex()
-            .id("mcp")
+            .id(("mcp-server", at))
             .test_support()
-            .items_start()
-            .size_full()
-            .child(list_column)
-            .child(form)
+            .items_baseline()
+            .gap(px(10.))
+            .px(px(14.))
+            .py(px(6.))
+            .rounded(px(4.))
+            .cursor_pointer()
+            .hover(|row| row.bg(tokens.raised))
+            .bg(if here { tokens.raised } else { tokens.clear() })
+            .aria_label(name.clone())
+            .child(
+                div()
+                    .w(px(12.))
+                    .flex_none()
+                    .text_color(tokens.accent)
+                    .child(if here { "›" } else { "" }),
+            )
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .child(
+                        h_flex()
+                            .items_center()
+                            .gap(px(6.))
+                            .child(
+                                div()
+                                    .strong()
+                                    .text_color(if state.failed {
+                                        tokens.err
+                                    } else {
+                                        tokens.text
+                                    })
+                                    .child(name.clone()),
+                            )
+                            // A server that failed is marked by its
+                            // name in `err` and the faulty glyph, not
+                            // by words; what it failed with is on its
+                            // form.
+                            .children(state.failed.then(|| {
+                                div()
+                                    .id(("mcp-server-faulty", at))
+                                    .test_support()
+                                    .aria_label(format!("{name} failed"))
+                                    .flex_none()
+                                    .child(Glyph::Faulty.element(tokens))
+                            })),
+                    )
+                    .child(
+                        div()
+                            .slot(TextRole::Meta, tokens)
+                            .text_color(tokens.hint)
+                            .child(if state.failed {
+                                state.describe()
+                            } else {
+                                format!("{} · {}", state.describe(), state.state)
+                            }),
+                    ),
+            )
+            .on_click(cx.listener(move |settings, _, _, cx| {
+                settings.open_mcp(target.clone(), cx);
+            }))
+            .into_any_element()
+    }
+
+    /// Beside the list when no server is open: what to do, and what the
+    /// buttons under the list do.
+    fn no_server(&self, tokens: &Tokens) -> AnyElement {
+        v_flex()
+            .p(px(28.))
+            .gap(px(8.))
+            .child(kit::note(
+                "mcp-empty",
+                if mcp_config::server_count(&self.global) == 0 {
+                    "No servers yet. Add one to give lulu its tools."
+                } else {
+                    "Choose a server to edit it."
+                },
+                Tone::Muted,
+                tokens,
+            ))
+            .child(kit::note(
+                "mcp-add-detail",
+                format!(
+                    "{} · {}",
+                    mcp_config::ADD_STDIO_DETAIL,
+                    mcp_config::ADD_HTTP_DETAIL
+                ),
+                Tone::Hint,
+                tokens,
+            ))
+            .child(kit::note(
+                "mcp-disconnect-detail",
+                mcp_config::DISCONNECT_DETAIL,
+                Tone::Hint,
+                tokens,
+            ))
             .into_any_element()
     }
 }
