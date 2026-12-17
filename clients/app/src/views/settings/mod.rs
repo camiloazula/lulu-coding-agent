@@ -83,7 +83,8 @@ pub struct SettingsSheet {
     models: model_pages::ModelPagesState,
     /// The Context page's report from the agent.
     context: context::ContextPageState,
-    integrations: integrations::IntegrationsPageState,
+    capabilities: integrations::CapabilitiesPageState,
+    mcp_servers: integrations::McpPageState,
     skills: skills::SkillsPageState,
     plugins: plugins::PluginsPageState,
     /// The Security page, as last built.
@@ -117,7 +118,8 @@ impl SettingsSheet {
             picker: None,
             models: model_pages::ModelPagesState::default(),
             context: context::ContextPageState::default(),
-            integrations: integrations::IntegrationsPageState::default(),
+            capabilities: integrations::CapabilitiesPageState::default(),
+            mcp_servers: integrations::McpPageState::default(),
             skills: skills::SkillsPageState::default(),
             plugins: plugins::PluginsPageState::default(),
             security: security::SecurityPageState::default(),
@@ -498,9 +500,9 @@ impl SettingsSheet {
             || (self.section == NavSection::Plugins && self.plugins.dismiss())
         {
             cx.notify();
-        } else if self.providers.asking_delete || self.integrations.asking_delete {
+        } else if self.providers.asking_delete || self.mcp_servers.asking_delete {
             self.providers.asking_delete = false;
-            self.integrations.asking_delete = false;
+            self.mcp_servers.asking_delete = false;
             cx.notify();
         } else if self.editing(window, cx) {
             self.leave_for_close(window, cx);
