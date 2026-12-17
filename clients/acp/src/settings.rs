@@ -47,6 +47,7 @@ impl AcpState {
         };
         let cfg = self.current_config();
         let dirs = self
+            .threads
             .workspace_dirs
             .lock()
             .map(|held| held.clone())
@@ -129,7 +130,7 @@ impl AcpState {
 
     /// Hold the boot's one-time notices for the first reply.
     pub(crate) fn set_workspace_dirs(&self, dirs: Vec<std::path::PathBuf>) {
-        if let Ok(mut held) = self.workspace_dirs.lock() {
+        if let Ok(mut held) = self.threads.workspace_dirs.lock() {
             *held = dirs;
         }
     }
@@ -139,6 +140,7 @@ impl AcpState {
     /// the thread was opened in.
     pub(crate) fn skills_folders(&self, session_id: &SessionId) -> Vec<std::path::PathBuf> {
         let held = self
+            .threads
             .workspace_dirs
             .lock()
             .map(|held| held.clone())
@@ -611,6 +613,7 @@ impl AcpState {
     /// agent reports it. Nothing without an active thread or a change.
     pub(super) fn announce_changed_options(&self) {
         let Some(active) = self
+            .threads
             .active_session
             .lock()
             .ok()
