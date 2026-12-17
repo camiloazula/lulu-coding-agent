@@ -159,7 +159,7 @@ pub(super) fn tool_with_words(
         .into_any_element()
 }
 
-/// A search field drawn as the sessions' search is (`sidebar::search_field`):
+/// A search field drawn as the sessions' search is (`sidebar::head::search_field`):
 /// a search icon and the words in a bordered box, and at its end, once it
 /// holds words, `place` (`1 of 3`). A press in it is the field's, so the
 /// pane does not take the keyboard back from it; `esc` in it does
