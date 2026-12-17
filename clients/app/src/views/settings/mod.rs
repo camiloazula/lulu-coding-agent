@@ -49,6 +49,7 @@ use self::kit::Tone;
 use self::model_pages::{DefaultsShown, EffortShown};
 use self::opening::remembered;
 pub use self::opening::{current, open, open_plugins, open_skills, open_with, Show};
+use self::providers::ProvidersShown;
 use self::security::SecurityShown;
 use self::skills::SkillsShown;
 use super::shell::{self, Close, SECTIONS_WIDTH};
@@ -393,7 +394,7 @@ impl Render for SettingsSheet {
             aim.forget();
         }
         let content = kit::aiming(aim.as_ref(), || match self.section {
-            NavSection::Providers => self.providers_page(&tokens, window, cx),
+            NavSection::Providers => ProvidersShown::of(self, window, cx).draw(self, &tokens, cx),
             NavSection::Defaults => {
                 DefaultsShown::of(self, &tokens, window, cx).draw(self, &tokens, cx)
             }
