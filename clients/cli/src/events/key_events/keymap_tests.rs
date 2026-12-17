@@ -272,12 +272,21 @@ fn detail_app(typed: Option<&str>) -> App {
     app
 }
 
-/// Every context the TUI has today, in the states that change its keys.
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-fn states() -> Vec<Setup> {
+// Every context the TUI has today, in the states that change its keys,
+// family by family.
+
+/// The detail view, and searching it.
+fn detail_states() -> Vec<Setup> {
     vec![
         ("detail view", || detail_app(None)),
         ("detail view, searching", || detail_app(Some("line 1"))),
+    ]
+}
+
+/// The input, empty or with text, with a step to open, while a turn runs,
+/// with the command list or the file picker open, and after a problem.
+fn input_states() -> Vec<Setup> {
+    vec![
         ("input, empty", || {
             let mut app = test_app();
             app.composer.history.record("earlier");
@@ -370,6 +379,13 @@ fn states() -> Vec<Setup> {
             app.turn.redo = Some(crate::keymap::Redo::TryAgain);
             app
         }),
+    ]
+}
+
+/// The cards above the input: a `!cmd` run asking, an aside, a question and
+/// a confirmation.
+fn card_states() -> Vec<Setup> {
+    vec![
         // The shell card (§9.18): `enter save` on the empty input and `esc
         // skip`, before the aside's keys and before `esc stop`.
         ("shell, asking", || {
@@ -458,6 +474,13 @@ fn states() -> Vec<Setup> {
             app.start_stream();
             app
         }),
+    ]
+}
+
+/// The sheets that list, show or choose: settings pages, sessions, skills,
+/// context, status, keys and integrations.
+fn sheet_states() -> Vec<Setup> {
+    vec![
         ("sheet: permissions", || {
             with_panel(
                 ActivePanel::settings(PermissionsSheet::new(capability_permission::Mode::Manual)),
@@ -572,6 +595,12 @@ fn states() -> Vec<Setup> {
         ("sheet: telemetry", || {
             with_panel(telemetry(), &[KeyCode::Down, KeyCode::Down])
         }),
+    ]
+}
+
+/// The sheets with a form: an MCP server and the model.
+fn form_sheet_states() -> Vec<Setup> {
+    vec![
         ("sheet: mcp list", || mcp_app(&[KeyCode::Esc], None)),
         ("sheet: mcp list, a server", || {
             mcp_app(&[KeyCode::Esc], Some("server:stdio"))
@@ -607,6 +636,12 @@ fn states() -> Vec<Setup> {
             let down = key_event(Key::DOWN);
             model_app(&[down, down, key_event(Key::ENTER)])
         }),
+    ]
+}
+
+/// The `ctrl+k` palette, over typed text and filtered.
+fn palette_states() -> Vec<Setup> {
+    vec![
         ("palette", || palette_app("", &[])),
         ("palette, over typed text", || palette_app("draft", &[])),
         ("palette, a setting", || palette_app("", &['b', 'y', 'p'])),

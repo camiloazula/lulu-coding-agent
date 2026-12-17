@@ -18,13 +18,13 @@ fn drawn(setup: fn() -> App) -> App {
     app
 }
 
-/// Every key a hint row shows does something in that context, and every key
-/// that does something is on the row, unless it types into a field or is an
-/// app key (quit, stop, clear the screen), which the spec's rows leave out.
-#[tokio::test]
-async fn every_key_a_hint_row_shows_is_accepted_and_every_accepted_key_is_shown() {
+/// In each of `states`, every key a hint row shows does something in that
+/// context, and every key that does something is on the row, unless it types
+/// into a field or is an app key (quit, stop, clear the screen), which the
+/// spec's rows leave out.
+fn shown_keys_are_accepted_and_accepted_keys_shown(states: Vec<Setup>) {
     let events = universe();
-    for (name, setup) in states() {
+    for (name, setup) in states {
         let keymap = keymap(&setup());
         assert!(!keymap.bindings().is_empty(), "{name}: an empty hint row");
 
@@ -67,6 +67,42 @@ async fn every_key_a_hint_row_shows_is_accepted_and_every_accepted_key_is_shown(
             );
         }
     }
+}
+
+/// The detail view's hint rows show exactly the keys it answers to.
+#[tokio::test]
+async fn the_detail_views_hint_rows_show_the_keys_it_accepts() {
+    shown_keys_are_accepted_and_accepted_keys_shown(detail_states());
+}
+
+/// The input's hint rows show exactly the keys it answers to.
+#[tokio::test]
+async fn the_inputs_hint_rows_show_the_keys_it_accepts() {
+    shown_keys_are_accepted_and_accepted_keys_shown(input_states());
+}
+
+/// The cards' hint rows show exactly the keys they answer to.
+#[tokio::test]
+async fn the_cards_hint_rows_show_the_keys_they_accept() {
+    shown_keys_are_accepted_and_accepted_keys_shown(card_states());
+}
+
+/// The sheets' hint rows show exactly the keys they answer to.
+#[tokio::test]
+async fn the_sheets_hint_rows_show_the_keys_they_accept() {
+    shown_keys_are_accepted_and_accepted_keys_shown(sheet_states());
+}
+
+/// The form sheets' hint rows show exactly the keys they answer to.
+#[tokio::test]
+async fn the_form_sheets_hint_rows_show_the_keys_they_accept() {
+    shown_keys_are_accepted_and_accepted_keys_shown(form_sheet_states());
+}
+
+/// The palette's hint rows show exactly the keys it answers to.
+#[tokio::test]
+async fn the_palettes_hint_rows_show_the_keys_it_accepts() {
+    shown_keys_are_accepted_and_accepted_keys_shown(palette_states());
 }
 
 /// An approval's choices (§9.11): each letter picks its choice, `↑↓` move
