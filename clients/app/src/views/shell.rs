@@ -332,81 +332,16 @@ impl Shell {
 
     // -- what the window holds, for a reader ----------------------------
 
-    /// The sessions open in the window.
-    #[must_use]
-    pub const fn sessions(&self) -> &OpenSessions {
-        &self.sessions
-    }
-
-    /// What the sidebar lists, and how.
-    #[must_use]
-    pub const fn lists(&self) -> &SessionLists {
-        &self.lists
-    }
-
-    /// What was announced of the sessions not in front.
-    #[must_use]
-    pub fn announcements(&self) -> &Announcements {
-        &self.announcements
-    }
-
     /// Whether the window is in front.
     #[must_use]
     pub fn window_in_front(&self) -> bool {
         self.announcements.is_active()
     }
 
-    /// The close that waits for your word, if one does.
-    #[must_use]
-    pub fn closing(&self) -> &PendingClose {
-        &self.closing
-    }
-
-    /// The project dialog, while it is up.
-    #[must_use]
-    pub fn project_dialog(&self) -> &ProjectDialog {
-        &self.project_dialog
-    }
-
-    /// The menu of a row, while it is open.
-    #[must_use]
-    pub fn menus(&self) -> &RowMenus {
-        &self.menus
-    }
-
-    /// The top rows' press, and what they asked of the window.
-    #[must_use]
-    pub const fn top(&self) -> &TopRow {
-        &self.top
-    }
-
-    /// Where the sidebar is and how wide.
-    #[must_use]
-    pub fn dock(&self) -> &Dock {
-        &self.dock
-    }
-
-    /// The views that follow the session in front.
-    #[must_use]
-    pub const fn views(&self) -> &FrontViews {
-        &self.views
-    }
-
     /// How many times the shell has been drawn.
     #[must_use]
     pub const fn renders(&self) -> u64 {
         self.renders
-    }
-
-    /// The sessions that were in front.
-    #[must_use]
-    pub fn history(&self) -> &FrontHistory {
-        &self.history
-    }
-
-    /// The sidebar's search.
-    pub(in crate::views) fn search(&self) -> &Search {
-        &self.search
     }
 
     // -- the session in front -------------------------------------------

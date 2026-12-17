@@ -187,6 +187,12 @@ impl ProjectDialog {
 }
 
 impl Shell {
+    /// The project dialog, while it is up.
+    #[must_use]
+    pub fn project_dialog(&self) -> &ProjectDialog {
+        &self.project_dialog
+    }
+
     /// Create project: the dialog with nothing in it, Add folder… picks the
     /// primary first.
     pub fn create_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {

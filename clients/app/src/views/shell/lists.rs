@@ -513,6 +513,12 @@ impl SessionLists {
 }
 
 impl Shell {
+    /// What the sidebar lists, and how.
+    #[must_use]
+    pub const fn lists(&self) -> &SessionLists {
+        &self.lists
+    }
+
     /// Put the workspace at `from` where the one at `to` is, the ones
     /// between moving over by one. The open sessions' places follow it; an
     /// agent on its way is named by its folder, not its place.

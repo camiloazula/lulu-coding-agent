@@ -114,3 +114,11 @@ impl FrontViews {
             .update(cx, |neurons, cx| neurons.follow(front, cx));
     }
 }
+
+impl Shell {
+    /// The views that follow the session in front.
+    #[must_use]
+    pub const fn views(&self) -> &FrontViews {
+        &self.views
+    }
+}

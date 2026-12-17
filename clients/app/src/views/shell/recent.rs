@@ -191,6 +191,12 @@ impl FrontHistory {
 }
 
 impl Shell {
+    /// The sessions that were in front.
+    #[must_use]
+    pub fn history(&self) -> &FrontHistory {
+        &self.history
+    }
+
     /// The keys of the open sessions, in the window's order.
     fn open_keys(&self) -> Vec<u64> {
         self.sessions.open.iter().map(|slot| slot.key).collect()

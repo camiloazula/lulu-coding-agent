@@ -311,6 +311,12 @@ impl OpenSessions {
 }
 
 impl Shell {
+    /// The sessions open in the window.
+    #[must_use]
+    pub const fn sessions(&self) -> &OpenSessions {
+        &self.sessions
+    }
+
     /// Take `session_view` as an open session, listed under `path`, and bring it to the
     /// front.
     pub fn adopt(
