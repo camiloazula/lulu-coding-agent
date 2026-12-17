@@ -65,7 +65,7 @@ use lulu_sdk::capabilities::plugins::{
 
 use super::kit::{self, ButtonPurpose, PagePart, Tone};
 use super::skills::SkillsAt;
-use super::SettingsSheet;
+use super::{SettingsSheet, TextBox};
 use crate::icons::{Chrome, Glyph};
 use crate::platform::{run, Platform};
 use crate::theme::{space, TextRole, TextSize, Tokens, Type as _};
@@ -433,18 +433,12 @@ impl SettingsSheet {
 
     /// What the Add or New panel's text box holds.
     fn plugins_typed(&self, key: &str, cx: &gpui_kit::App) -> String {
-        self.fields
-            .get(key)
-            .map(|field| field.state.read(cx).value().trim().to_string())
-            .unwrap_or_default()
+        self.fields.typed(key, cx)
     }
 
     /// Empty the text box `key` at the next draw.
     fn plugins_clear(&mut self, key: &str) {
-        if let Some(field) = self.fields.get_mut(key) {
-            field.shown = String::new();
-            self.force.insert(key.to_string());
-        }
+        self.fields.clear(key);
     }
 
     /// Where a plugin the panels make goes: the project only when there is a
@@ -904,10 +898,12 @@ impl SettingsSheet {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let input = self.field(
-            ADD_KEY,
-            "",
-            "A name from the registry, a folder, or a git address",
-            false,
+            TextBox {
+                id: ADD_KEY,
+                value: "",
+                placeholder: "A name from the registry, a folder, or a git address",
+                masked: false,
+            },
             window,
             cx,
         );
@@ -966,7 +962,16 @@ impl SettingsSheet {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let input = self.field(NEW_KEY, "", "my-plugin", false, window, cx);
+        let input = self.field(
+            TextBox {
+                id: NEW_KEY,
+                value: "",
+                placeholder: "my-plugin",
+                masked: false,
+            },
+            window,
+            cx,
+        );
         let create = kit::button(
             "plugins-create",
             "Create plugin",
