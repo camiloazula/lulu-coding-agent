@@ -165,6 +165,29 @@ fn land_key(
 }
 
 impl SettingsSheet {
+    /// Another session came to the front under the sheet: the sheet is for
+    /// that one now, and what it read of the one before is read again (the
+    /// same one again changes nothing). A save in flight finishes for the
+    /// session it started for.
+    pub(in crate::views) fn follow(
+        &mut self,
+        link: Option<&Link>,
+        workspace: WeakEntity<SessionView>,
+        cx: &mut Context<Self>,
+    ) {
+        let same = self.backend.workspace.as_ref().map(|weak| weak.entity_id());
+        if same == Some(workspace.entity_id()) {
+            return;
+        }
+        self.backend.op_tx = link.map(|link| link.op_tx.clone());
+        self.backend.workspace = Some(workspace);
+        self.context.expire();
+        self.security.forget();
+        self.skills.forget();
+        self.plugins.forget();
+        cx.notify();
+    }
+
     /// A config change was handed to the writer: tell the tray, write the file
     /// off this thread, and rebuild the agent from it, saying `message` when it
     /// has. The work holds no sheet: it ends whether or not this one is up.
