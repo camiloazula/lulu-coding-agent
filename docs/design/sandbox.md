@@ -34,7 +34,8 @@ folders.
 lulu never sandboxes its own process: a sandbox cannot be lifted once applied,
 and the frontend has to go on writing its sessions, config and logs. The child
 is lulu's own program started again in launcher mode
-(`capabilities/io/src/sandbox.rs`):
+(`capabilities/io/src/sandbox.rs`; the plan is `sandbox/plan.rs`, its launch
+`sandbox/launch.rs`):
 
 1. `Inner::bash` builds a **plan** (`sandbox::Plan`: a version, a random
    nonce, the program and its arguments, the folders the command may read and
@@ -279,7 +280,7 @@ off; a token kept in a shell start-up file is not hidden.
 **How.** On macOS a Seatbelt deny of each hidden path comes after the read of
 `/`, and an allow of each readable file after that (the last matching rule
 wins). Landlock grants and never denies, so on Linux the reads are the disk
-listed without the hidden paths (`sandbox::reads_without`): every folder and
+listed without the hidden paths (`reads_without`, in `sandbox/read_rules.rs`): every folder and
 file beside them, the folders that hold one split into their entries, a link
 listed as what it lands on (`/bin -> usr/bin`). A folder made beside a hidden
 path while the command runs is not readable to it, one removed before it
