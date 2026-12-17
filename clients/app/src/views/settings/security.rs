@@ -11,6 +11,7 @@
 //! (the guards, the folders, the keyring) is a plain row under its heading:
 //! nothing in it can be changed, so the search takes you to the heading.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -23,9 +24,10 @@ use agent::config::KeyStore;
 use agent::present::{saved_as_default, SessionSetting};
 use agent::{Config, Registry};
 use capability_permission::{facts, Mode, PermissionConfigExt as _};
+use gpui_kit::component::input::InputState;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
-    div, px, AnyElement, Context, ElementId, InteractiveElement as _, IntoElement,
+    div, px, AnyElement, Context, ElementId, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window,
 };
 
@@ -219,18 +221,55 @@ impl SettingsSheet {
         self.backend.config_saved(&config, cx);
         self.say(Tone::Ok, security::key_store_saved(store), cx);
     }
+}
+
+/// What one frame of the Security page shows: the page as built for the
+/// session in front, and the boxes of its text settings, keyed as the field
+/// book keys them.
+pub(super) struct SecurityShown {
+    page: Rc<Page>,
+    boxes: HashMap<String, Entity<InputState>>,
+}
+
+impl SecurityShown {
+    /// What the page shows now: built again if what it reads has changed,
+    /// with each text setting's box brought, in the page's order.
+    pub(super) fn of(
+        settings: &mut SettingsSheet,
+        window: &mut Window,
+        cx: &mut Context<SettingsSheet>,
+    ) -> Self {
+        let page: Rc<Page> = settings.security_built(cx);
+        let mut boxes = HashMap::new();
+        for row in page.groups.iter().flat_map(|group| &group.rows) {
+            if let RowKind::Setting(SettingFieldKind::Text { stored, default }) = &row.kind {
+                let input_id = format!("i.{}", row.id);
+                let placeholder = agent::present::Unset::Default(Some(default)).render();
+                let state = settings.field(
+                    TextBox {
+                        id: &input_id,
+                        value: stored.as_deref().unwrap_or_default(),
+                        placeholder: &placeholder,
+                        masked: false,
+                    },
+                    window,
+                    cx,
+                );
+                boxes.insert(input_id, state);
+            }
+        }
+        Self { page, boxes }
+    }
 
     #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-    pub(super) fn security_page(
-        &mut self,
+    pub(super) fn draw(
+        &self,
+        settings: &SettingsSheet,
         tokens: &Tokens,
-        window: &mut Window,
-        cx: &mut Context<Self>,
+        cx: &mut Context<SettingsSheet>,
     ) -> AnyElement {
-        let page: Rc<Page> = self.security_built(cx);
-
         let mut body = Vec::new();
-        for (at, group) in page.groups.iter().enumerate() {
+        for (at, group) in self.page.groups.iter().enumerate() {
             // The sandbox's and the mode's rows are what the search finds, so
             // their headings are not; the other three are.
             body.push(if matches!(group.title, SANDBOX_GROUP | MODE_GROUP) {
@@ -288,19 +327,9 @@ impl SettingsSheet {
                             tokens,
                         ));
                     }
-                    RowKind::Setting(SettingFieldKind::Text { stored, default }) => {
+                    RowKind::Setting(SettingFieldKind::Text { .. }) => {
                         let input_id = format!("i.{}", row.id);
-                        let placeholder = agent::present::Unset::Default(Some(default)).render();
-                        let state = self.field(
-                            TextBox {
-                                id: &input_id,
-                                value: stored.as_deref().unwrap_or_default(),
-                                placeholder: &placeholder,
-                                masked: false,
-                            },
-                            window,
-                            cx,
-                        );
+                        let state = &self.boxes[&input_id];
                         let hint = Some((row.description.clone(), Tone::Hint));
                         if row.dormant {
                             listed.push(
@@ -309,7 +338,7 @@ impl SettingsSheet {
                                         ElementId::from(row.id.clone()),
                                         &row.label,
                                         kit::input_box_disabled(
-                                            &state,
+                                            state,
                                             input_id,
                                             row.label.clone(),
                                             tokens,
@@ -324,7 +353,7 @@ impl SettingsSheet {
                         listed.push(kit::field(
                             ElementId::from(row.id.clone()),
                             &row.label,
-                            kit::input_box_keyed(&state, input_id, row.label.clone(), tokens),
+                            kit::input_box_keyed(state, input_id, row.label.clone(), tokens),
                             hint,
                             tokens,
                         ));
@@ -387,7 +416,7 @@ impl SettingsSheet {
                 ));
             }
         }
-        kit::page(&self.scroll, "security", "Security", body, tokens)
+        kit::page(&settings.scroll, "security", "Security", body, tokens)
     }
 }
 
