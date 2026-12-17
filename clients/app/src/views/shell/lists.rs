@@ -17,6 +17,7 @@ use std::time::Duration;
 use agent::capabilities_core::SessionMeta;
 use gpui_kit::Context;
 
+use super::archiving::Moving;
 use super::{global_of, Env, Shell};
 use crate::clock::{Clock, Zone};
 use crate::directory::{self, GroupBy, SidebarList, WorkspaceGroup};
@@ -33,7 +34,7 @@ pub struct SessionLists {
     /// Sessions on their way between the lists (being archived or restored):
     /// a list read meanwhile leaves them out, so a row does not come back for
     /// the moment between the read and the change.
-    moving: HashSet<String>,
+    moving: Moving,
     /// Which reads of the lists are current (see [`directory::Fence`]).
     fence: directory::Fence,
     /// Which list the column shows (see [`directory::SidebarList`]).
@@ -52,7 +53,7 @@ impl SessionLists {
     pub(super) fn new(groups: Vec<WorkspaceGroup>, kept: &WindowState) -> Self {
         Self {
             groups,
-            moving: HashSet::new(),
+            moving: Moving::default(),
             fence: directory::Fence::default(),
             view: SidebarList::of(kept.group_by),
             group_by: kept.group_by,
@@ -302,15 +303,13 @@ impl SessionLists {
     /// Sessions are on their way between the lists, or being deleted: the
     /// lists read meanwhile leave them out.
     pub(super) fn begin_change(&mut self, ids: &[String]) {
-        self.moving.extend(ids.iter().cloned());
+        self.moving.begin(ids);
     }
 
     /// The change to `ids` is made: the reads issued before it are out of date
     /// and the ones to come see it.
     pub(super) fn end_change(&mut self, ids: &[String]) {
-        for id in ids {
-            self.moving.remove(id);
-        }
+        self.moving.end(ids);
         self.fence.settle();
     }
 
@@ -322,7 +321,7 @@ impl SessionLists {
 
     /// The sessions on their way between the lists.
     #[cfg(test)]
-    pub(super) const fn moving(&self) -> &HashSet<String> {
+    pub(super) const fn moving(&self) -> &Moving {
         &self.moving
     }
 
@@ -396,7 +395,7 @@ impl SessionLists {
             };
             let mut rows: Vec<SessionRow> = sessions::rows(listed, now, zone)
                 .into_iter()
-                .filter(|row| !self.moving.contains(&row.id))
+                .filter(|row| !self.moving.holds(&row.id))
                 .collect();
             // A worktree's branch is read apart (below): the one known
             // stays until the next reading.

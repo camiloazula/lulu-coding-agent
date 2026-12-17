@@ -88,7 +88,7 @@ fn an_archive_takes_the_row_at_once_and_a_restore_brings_it_back(cx: &mut TestAp
         shell.archive_session(away, window, cx);
         (
             shell.lists().is_listed(away),
-            shell.lists().moving().contains(away),
+            shell.lists().moving().holds(away),
         )
     });
     assert_eq!(at_once, (false, true));
@@ -126,7 +126,7 @@ fn an_archive_takes_the_row_at_once_and_a_restore_brings_it_back(cx: &mut TestAp
         shell.restore_session(away, cx);
         (
             shell.lists().groups()[0].archived.is_empty(),
-            shell.lists().moving().contains(away),
+            shell.lists().moving().holds(away),
         )
     });
     assert_eq!(at_once, (true, true));

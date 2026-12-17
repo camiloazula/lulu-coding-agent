@@ -11,6 +11,7 @@
 //! the change is made. Opening an archived session restores it (the agent's
 //! `LoadSession` does it, and says so).
 
+use std::collections::HashSet;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -90,6 +91,45 @@ pub(super) fn deleted_words(outcomes: &[agent::sessions::SessionChange]) -> Stri
         |outcome| matches!(outcome, agent::sessions::SessionChange::Deleted(_)),
         "Deleted",
     )
+}
+
+/// The sessions on their way between the lists (being archived, restored or
+/// deleted): a part of the lists, which a read meanwhile leaves out, so a row
+/// does not come back for the moment between the read and the change.
+#[derive(Default)]
+pub(super) struct Moving {
+    ids: HashSet<String>,
+}
+
+impl Moving {
+    /// The sessions `ids` are on their way.
+    pub(super) fn begin(&mut self, ids: &[String]) {
+        self.ids.extend(ids.iter().cloned());
+    }
+
+    /// The sessions `ids` have arrived.
+    pub(super) fn end(&mut self, ids: &[String]) {
+        for id in ids {
+            self.ids.remove(id);
+        }
+    }
+
+    /// Whether the session `id` is on its way.
+    pub(super) fn holds(&self, id: &str) -> bool {
+        self.ids.contains(id)
+    }
+
+    /// Whether no session is on its way.
+    #[cfg(test)]
+    pub(super) fn is_empty(&self) -> bool {
+        self.ids.is_empty()
+    }
+
+    /// How many sessions are on their way.
+    #[cfg(test)]
+    pub(super) fn len(&self) -> usize {
+        self.ids.len()
+    }
 }
 
 /// The sessions of a batch that leaves the window (archived, or deleted) and
