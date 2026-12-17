@@ -317,7 +317,7 @@ fn build_agent_rejects_ambiguous_session_memory_and_binds_the_sole_one() {
         }
 
         fn bind_resources(&self, resources: &CapabilityResources) {
-            *self.0.lock().recover_poisoned() = resources.session_memory().is_some();
+            *self.0.lock().recover_poisoned() = resources.get::<dyn SessionMemory>().is_some();
         }
     }
 
