@@ -89,15 +89,15 @@ async fn a_cancel_stops_an_aside_in_flight() {
         .insert("alpha".to_string(), agent::config::ModelSettings::default());
     let (op_tx, mut op_rx) = mpsc::channel(4);
     let (_event_tx, event_rx) = mpsc::channel(1);
-    let state = AcpState::new(
+    let state = AcpState::new(StateSeed {
         op_tx,
         event_rx,
-        Some("openai:alpha".parse().unwrap()),
-        Arc::new(cfg.clone()),
-        GlobalConfig::new(Arc::new(cfg), scratch_config()),
-        test_memory(),
-        Arc::new(agent::Registry::new()),
-    );
+        model: Some("openai:alpha".parse().unwrap()),
+        cfg: Arc::new(cfg.clone()),
+        global_config: GlobalConfig::new(Arc::new(cfg), scratch_config()),
+        memory: test_memory(),
+        registry: Arc::new(agent::Registry::new()),
+    });
     let thread = SessionId::new("thread-a");
     let running = state.queue.mark_running(&thread);
     let asking = Arc::clone(&state);
@@ -174,15 +174,15 @@ async fn a_cancel_waiting_for_room_misses_a_prompt_sent_after_it() {
     let thread = SessionId::new("thread-a");
     let (op_tx, mut op_rx) = mpsc::channel(1);
     let (_event_tx, event_rx) = mpsc::channel(1);
-    let state = AcpState::new(
-        op_tx.clone(),
+    let state = AcpState::new(StateSeed {
+        op_tx: op_tx.clone(),
         event_rx,
-        None,
-        Arc::new(Config::default()),
-        GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
-        test_memory(),
-        Arc::new(agent::Registry::new()),
-    );
+        model: None,
+        cfg: Arc::new(Config::default()),
+        global_config: GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
+        memory: test_memory(),
+        registry: Arc::new(agent::Registry::new()),
+    });
     let running = state.queue.mark_running(&thread);
     // The queue is full, so the cancel waits for room.
     op_tx.send(AgentOp::NewSession).await.unwrap();

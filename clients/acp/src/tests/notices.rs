@@ -7,15 +7,15 @@ use super::*;
 async fn startup_notices_are_taken_once() {
     let (op_tx, _op_rx) = mpsc::channel(1);
     let (_event_tx, event_rx) = mpsc::channel(1);
-    let state = AcpState::new(
+    let state = AcpState::new(StateSeed {
         op_tx,
         event_rx,
-        None,
-        Arc::new(Config::default()),
-        GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
-        test_memory(),
-        Arc::new(agent::Registry::new()),
-    );
+        model: None,
+        cfg: Arc::new(Config::default()),
+        global_config: GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
+        memory: test_memory(),
+        registry: Arc::new(agent::Registry::new()),
+    });
     assert!(state.take_startup_notices().is_empty());
     state.set_startup_notices(vec![
         "`api_key` in /home/me/.lulu/config.yaml (Groq) is ignored: lulu does not read it, and \
@@ -59,15 +59,15 @@ async fn a_save_settles_the_global_document() {
     loaded.claim_key_mark(&ProviderName::openai());
     let (op_tx, _op_rx) = mpsc::channel(4);
     let (_event_tx, event_rx) = mpsc::channel(1);
-    let state = AcpState::new(
+    let state = AcpState::new(StateSeed {
         op_tx,
         event_rx,
-        None,
-        Arc::new(Config::default()),
-        GlobalConfig::new(Arc::new(loaded), file.clone()),
-        test_memory(),
-        Arc::new(agent::Registry::new()),
-    );
+        model: None,
+        cfg: Arc::new(Config::default()),
+        global_config: GlobalConfig::new(Arc::new(loaded), file.clone()),
+        memory: test_memory(),
+        registry: Arc::new(agent::Registry::new()),
+    });
     // Another process enters Y's key, then this one saves a default.
     let mut other = agent::config::read_config_file(&file).unwrap();
     other.apply_key_change(&y, Some(SecretString::from("k".to_string())));
@@ -139,15 +139,15 @@ async fn websearch_lists_the_search_plugins_and_chooses_one_by_name() {
     let (op_tx, _op_rx) = mpsc::channel(4);
     let (_event_tx, event_rx) = mpsc::channel(1);
     let cfg = Config::default();
-    let state = AcpState::new(
+    let state = AcpState::new(StateSeed {
         op_tx,
         event_rx,
-        None,
-        Arc::new(cfg.clone()),
-        GlobalConfig::new(Arc::new(cfg), scratch_config()),
-        test_memory(),
-        Arc::new(registry),
-    );
+        model: None,
+        cfg: Arc::new(cfg.clone()),
+        global_config: GlobalConfig::new(Arc::new(cfg), scratch_config()),
+        memory: test_memory(),
+        registry: Arc::new(registry),
+    });
     let session_id = SessionId::new("websearch");
 
     let shown = websearch_command(&state, &session_id, "websearch", "").await;

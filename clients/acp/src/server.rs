@@ -14,7 +14,7 @@ use super::{
     PromptRequest, PromptResponse, ProtocolVersion, Result, SessionCapabilities,
     SessionConfigOptionValue, SessionInfo, SessionListCapabilities, SessionMode, SessionModeState,
     SetSessionConfigOptionRequest, SetSessionConfigOptionResponse, SetSessionModeRequest,
-    SetSessionModeResponse, Stdio, TextContent,
+    SetSessionModeResponse, StateSeed, Stdio, TextContent,
 };
 
 pub(super) fn text_chunk(text: impl Into<String>) -> ContentChunk {
@@ -90,15 +90,15 @@ pub async fn serve(
     memory: Arc<dyn agent::capabilities_core::SessionMemory>,
     registry: Arc<agent::Registry>,
 ) -> Result<()> {
-    let state = AcpState::new(
+    let state = AcpState::new(StateSeed {
         op_tx,
         event_rx,
         model,
-        settings.config,
-        GlobalConfig::new(settings.global_config, agent::config::user_config_path()),
+        cfg: settings.config,
+        global_config: GlobalConfig::new(settings.global_config, agent::config::user_config_path()),
         memory,
         registry,
-    );
+    });
     // One-time notices from the boot (an ignored `api_key:` line, the keyring
     // warnings): shown once, at the start of the first reply.
     state.set_startup_notices(settings.startup_notices);
