@@ -282,12 +282,12 @@ model:
   reason instead (`user denied`, `nobody was there to answer`), because a
   person reads it in the step.
 - **What the model sees later.** Only the newest tool results arrive whole.
-  An older failure the model has answered is cut to the first 199 bytes of its
-  first line and a `…` ([Weak-model guards](weak-model-guards.md#results-a-later-step-made-wrong)),
+  An older failure the model has answered has its first line kept, and a first
+  line over 200 bytes is cut to its first 197 and a `…` ([Weak-model guards](weak-model-guards.md#results-a-later-step-made-wrong)),
   and the instructions go first so they survive it. With the run loop's
   `denied: ` in front, the two sentences of the first two texts are 176 bytes
   and stay whole: the second text is not cut at all; the first keeps both
-  sentences and ` Why it needs approval:` to its colon (199 bytes), then `…`,
+  sentences and the start of ` Why it needs approval:` (197 bytes), then `…`,
   and none of the findings, which are the part that is cut. The third text is 104 bytes and
   stays whole. A test pins this (`conversation::denial::tests`), for a reason and a target
   of 120 characters each and for a multi-byte target.

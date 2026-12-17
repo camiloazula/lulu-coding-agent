@@ -31,7 +31,7 @@ const MAX_PART_CHARS: usize = 120;
 
 /// What a call nobody could be asked about is told first, in two sentences:
 /// it needs approval and there is nobody to ask, so it did not run; and what
-/// to do. A failure the model has answered is later cut to the first 199
+/// to do. A failure the model has answered is later cut to the first 197
 /// bytes of its first line (`capabilities_core::error_essentials`), so what
 /// the model must act on goes first and the findings, which can be long, go
 /// last. With the run loop's `denied: ` before them, the two sentences stay
@@ -45,7 +45,7 @@ const NOBODY_TO_ASK: &str = "needs the user's approval and this run has nobody t
 /// file with `write` runs unasked (the guard reads no file it did not see
 /// written on the same line), and a weak model that is only told "do it
 /// another way" sends new inline code until its budget ends. The whole text
-/// is under 191 bytes so it survives the later cut to 199 bytes with
+/// is at most 189 bytes so it survives the later cut to 197 bytes with
 /// `denied: ` before it.
 const NOBODY_TO_ASK_INLINE_CODE: &str = "needs the user's approval and this run has nobody to \
     ask, so it did not run. Do not send code inline: write it to a file with the write tool, then \

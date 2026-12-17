@@ -1764,7 +1764,7 @@ R6b, R6c and the test-file refusal read the outstanding failure:
   test command that failed, which a check of its kind passing lifts: a
   passing `cargo build` does not answer a failed `cargo test`), a `write` or
   `edit` of a test file is refused (the instruction first, so that the cut to
-  199 bytes keeps it; `{path}` is shown whole up to 40 bytes, else its end,
+  197 bytes keeps it; `{path}` is shown whole up to 40 bytes, else its end,
   and `{cmd}` is the outstanding failure's command as the task state shows
   one):
 
@@ -1845,11 +1845,11 @@ R6b, R6c and the test-file refusal read the outstanding failure:
   the turn wrote as well as the answer.
 
 A refusal that reaches the model as a tool result (the test file and the
-package refusals) is later cut to its first 199 bytes, `denied: ` prefix
-included (`error_essentials`). The path or the name in it is shown whole up to
-40 bytes, else its end after a `…`, so the package refusal is kept whole with
-the longest registry name (199 bytes), and the test-file refusal keeps its
-instruction, however long the path is.
+package refusals) is later cut, when over 200 bytes, to its first 197 bytes
+and a `…`, `denied: ` prefix included (`error_essentials`). The path or the
+name in it is shown whole up to 40 bytes, else its end after a `…`, so with
+the longest registry name the package refusal is 199 bytes and is not cut,
+and the test-file refusal keeps its instruction, however long the path is.
 
 ## Checking against a real model
 

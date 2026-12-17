@@ -2,7 +2,8 @@
 
 use super::{
     error_envelope, error_essentials, is_error_result, is_unchanged_result, model_body,
-    result_summary_line, spill_body, trim, unchanged_summary, ToolResponse,
+    result_summary_line, spill_body, trim, unchanged_summary, ToolResponse, MAX_ERROR_BYTES,
+    MAX_NEXT_BYTES, MAX_SUMMARY_BYTES,
 };
 
 /// The summary of a write that changed nothing is read back as one.
@@ -225,15 +226,26 @@ fn kept(cut: impl Fn(&str) -> usize, from: usize, to: usize) -> String {
         .join(", ")
 }
 
-/// A trimmed text is cut before a character across the cut, then given its
-/// `…`, which goes two bytes past `max`: today's behaviour; phase 9c-b.
+/// A trimmed text is cut before a character across the cut, its `…` inside
+/// `max`.
 #[test]
 fn a_trimmed_text_is_cut_before_a_character_across_the_cut() {
     assert_eq!(
-        kept(|text| trim(text, 8).len(), 3, 7),
-        "é 10 10 10 9 10, € 10 10 8 9 10, 😀 10 7 8 9 10"
+        kept(|text| trim(text, 8).len(), 1, 5),
+        "é 8 8 8 7 8, € 8 8 6 7 8, 😀 8 5 6 7 8"
     );
-    assert_eq!(trim(&"a".repeat(300), 200).len(), 202);
+    assert_eq!(trim(&"a".repeat(300), 200).len(), 200);
+}
+
+/// Every field an envelope cuts is within its cap, the `…` included.
+#[test]
+fn a_cut_field_is_within_its_cap() {
+    let long = "a".repeat(1_000);
+    let failed = ToolResponse::<()>::error(long.clone(), long.clone());
+    assert_eq!(failed.summary.len(), MAX_SUMMARY_BYTES);
+    assert_eq!(failed.error.expect("an error").len(), MAX_ERROR_BYTES);
+    let capped = ToolResponse::truncated(long.clone(), (), long);
+    assert_eq!(capped.next.expect("a next").len(), MAX_NEXT_BYTES);
 }
 
 /// A summary line is cut before a character across the cut, its `…` inside
