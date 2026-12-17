@@ -61,7 +61,7 @@ use crate::directory::{
 use crate::glint;
 use crate::history::Way;
 use crate::icons::{self, Chrome, Glyph};
-use crate::keymap::{self, Act, Do};
+use crate::keymap::{self, Act, Do, KeyName};
 use crate::sessions::Age;
 use crate::theme::{mono, space, tokens, TextRole, Tokens, Type as _};
 
@@ -162,7 +162,7 @@ pub(super) fn floating(
                 // Its own presses stay with it.
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_key_down(cx.listener(move |shell, event: &KeyDownEvent, _, cx| {
-                    if event.keystroke.key == "escape" && !searching {
+                    if KeyName::Escape.is(&event.keystroke) && !searching {
                         shell.close_float(cx);
                         cx.stop_propagation();
                     }

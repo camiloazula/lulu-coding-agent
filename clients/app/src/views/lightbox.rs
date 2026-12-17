@@ -20,6 +20,7 @@ use gpui_kit::{
 use super::popover::{overlay, shell, PanelAnchor, MARGIN};
 use super::SessionView;
 use crate::composer_draft::Attached;
+use crate::keymap::KeyName;
 use crate::pictures::{CachedPicture, Picture, PictureSize};
 use crate::theme::{self, tokens, Type as _};
 
@@ -190,7 +191,7 @@ pub(super) fn render(
         .track_focus(&open.focus)
         .on_key_down(
             cx.listener(|session_view, event: &KeyDownEvent, window, cx| {
-                if event.keystroke.key == "escape" {
+                if KeyName::Escape.is(&event.keystroke) {
                     session_view.close_lightbox(window, cx);
                     cx.stop_propagation();
                 }

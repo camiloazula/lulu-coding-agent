@@ -28,6 +28,7 @@ use lulu_sdk::capabilities::plugins::{self as plugins, session_skill_roots};
 use super::composer::{FactBounds, TrayFact};
 use super::{popover, settings, SessionView};
 use crate::icons::Chrome;
+use crate::keymap::KeyName;
 use crate::platform::{Choose, Choosers};
 use crate::popover_rows::{Answer, PopoverRowKind, PopoverSheet};
 use crate::theme::Tokens;
@@ -395,7 +396,7 @@ impl SessionView {
         cx: &mut Context<Self>,
     ) {
         cx.stop_propagation();
-        if matches!(event.keystroke.key.as_str(), "left" | "escape") {
+        if KeyName::Left.is(&event.keystroke) || KeyName::Escape.is(&event.keystroke) {
             self.close_submenu(window, cx);
             return;
         }
