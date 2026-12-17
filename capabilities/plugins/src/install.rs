@@ -13,8 +13,8 @@ use std::path::{Path, PathBuf};
 
 use crate::discovery::{discover, RootSpec, Roots, DATA_FOLDER};
 use crate::manifest::valid_name;
-use crate::plugin::{Discovered, Scope};
-use crate::probe;
+use crate::plugin::{Discovered, Plugin, Scope};
+use crate::probe::{self, Report};
 use crate::semver::is_greater;
 use crate::source::{self, plain_subdir, Source};
 
@@ -142,19 +142,71 @@ pub struct AddRequest<'a> {
 /// or would overwrite one without the right to. A plugin
 /// that installed and fails its check is an [`AddReport`] that
 /// [`failed`](AddReport::failed), not an error.
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub async fn add(request: AddRequest<'_>) -> Result<AddReport, InstallError> {
+    let AddRequest {
+        roots,
+        scope,
+        secret_env,
+        sandbox,
+        ..
+    } = request;
+    let root = make_root(roots, scope)?;
+    let staging = Staging::new(&root)?;
+    let StagedCopy {
+        folder,
+        copy: staged,
+        roots: stage_roots,
+    } = stage(request, &staging).await?;
+    let (name, incoming_version) = candidate(&stage_roots, folder)?;
+    if scope == Scope::Project {
+        refuse_global_name(roots, &name)?;
+    }
+
+    let target = root.join(&name);
+    let installed = put_in_place(
+        request,
+        &root,
+        &name,
+        &staged,
+        &target,
+        incoming_version.as_deref(),
+    )?;
+
+    let Some(found) = discover(roots)
+        .into_iter()
+        .find(|entry| entry.dir == target)
+    else {
+        return Err(InstallError::Lost { name });
+    };
+    let run_hooks = scope == Scope::Global;
+    let check = probe::check(&found, roots, run_hooks, secret_env, sandbox).await;
+    let Discovered::Loaded(plugin) = &found.discovered else {
+        return Err(InstallError::Unloadable { name });
+    };
+    Ok(add_report(plugin, name, scope, target, installed, check))
+}
+
+/// The plugin a source holds, copied into a stage that is a plugin root of
+/// its own.
+struct StagedCopy {
+    /// The name of the folder the source holds the plugin in.
+    folder: String,
+    /// Where the copy is.
+    copy: PathBuf,
+    /// The stage's roots: the stage, and the real data and checks roots.
+    roots: Roots,
+}
+
+/// Fetch `request`'s source into `staging`, and copy the plugin it holds into
+/// a stage of its own.
+async fn stage(request: AddRequest<'_>, staging: &Staging) -> Result<StagedCopy, InstallError> {
     let AddRequest {
         source,
         registry,
         roots,
         scope,
-        force,
-        secret_env,
-        sandbox,
+        ..
     } = request;
-    let root = make_root(roots, scope)?;
-    let staging = Staging::new(&root)?;
     // Git blocks while it fetches: it runs off the async thread.
     let (folder, from) = {
         let (source, registry, dir) = (source.clone(), registry.to_owned(), staging.dir.clone());
@@ -179,7 +231,20 @@ pub async fn add(request: AddRequest<'_>) -> Result<AddReport, InstallError> {
         data_root: roots.data_root.clone(),
         checks_root: roots.checks_root.clone(),
     };
-    let Some(candidate) = discover(&stage_roots).into_iter().next() else {
+    Ok(StagedCopy {
+        folder,
+        copy: staged,
+        roots: stage_roots,
+    })
+}
+
+/// The plugin the stage holds, as the loader reads it: its name and the
+/// version it declares, or why it is refused.
+fn candidate(
+    stage_roots: &Roots,
+    folder: String,
+) -> Result<(String, Option<String>), InstallError> {
+    let Some(candidate) = discover(stage_roots).into_iter().next() else {
         return Err(InstallError::NothingFound { folder });
     };
     let incoming_version = match &candidate.discovered {
@@ -192,32 +257,50 @@ pub async fn add(request: AddRequest<'_>) -> Result<AddReport, InstallError> {
         }
         Discovered::Shadowed => return Err(InstallError::Shadowed { folder }),
     };
-    let name = candidate.name.clone();
-    if scope == Scope::Project {
-        if let Ok(global) = spec_of(roots, Scope::Global) {
-            let taken = global.base.join(global.relative).join(&name);
-            // Anything of the name, a link included, is the global plugin's.
-            if std::fs::symlink_metadata(taken).is_ok() {
-                return Err(InstallError::GlobalWins { name });
-            }
+    Ok((candidate.name, incoming_version))
+}
+
+/// A project plugin may not take the name of a global one.
+fn refuse_global_name(roots: &Roots, name: &str) -> Result<(), InstallError> {
+    if let Ok(global) = spec_of(roots, Scope::Global) {
+        let taken = global.base.join(global.relative).join(name);
+        // Anything of the name, a link included, is the global plugin's.
+        if std::fs::symlink_metadata(taken).is_ok() {
+            return Err(InstallError::GlobalWins {
+                name: name.to_owned(),
+            });
         }
     }
+    Ok(())
+}
 
-    let target = root.join(&name);
-    let installed = match std::fs::symlink_metadata(&target) {
+/// Put the staged copy at `target`: renamed into place when nothing is there,
+/// swapped for the plugin that is when [`decide`] lets it.
+fn put_in_place(
+    request: AddRequest<'_>,
+    root: &Path,
+    name: &str,
+    staged: &Path,
+    target: &Path,
+    incoming_version: Option<&str>,
+) -> Result<Installed, InstallError> {
+    let AddRequest { roots, force, .. } = request;
+    let installed = match std::fs::symlink_metadata(target) {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            std::fs::rename(&staged, &target).map_err(|error| InstallError::Place { error })?;
+            std::fs::rename(staged, target).map_err(|error| InstallError::Place { error })?;
             Installed::New
         }
         Err(error) => {
             return Err(InstallError::LookAtTarget {
-                path: target,
+                path: target.to_path_buf(),
                 error,
             })
         }
         Ok(metadata) => {
             if !metadata.file_type().is_dir() || metadata.file_type().is_symlink() {
-                return Err(InstallError::NotPluginFolder { path: target });
+                return Err(InstallError::NotPluginFolder {
+                    path: target.to_path_buf(),
+                });
             }
             let installed_version = discover(roots)
                 .into_iter()
@@ -227,32 +310,27 @@ pub async fn add(request: AddRequest<'_>) -> Result<AddReport, InstallError> {
                         .plugin()
                         .and_then(|plugin| plugin.manifest.version.clone())
                 });
-            let decision = decide(
-                &name,
-                installed_version.as_deref(),
-                incoming_version.as_deref(),
-                force,
-            )?;
-            swap(&root, &name, &staged, &target)?;
+            let decision = decide(name, installed_version.as_deref(), incoming_version, force)?;
+            swap(root, name, staged, target)?;
             decision
         }
     };
+    Ok(installed)
+}
 
-    let Some(found) = discover(roots)
-        .into_iter()
-        .find(|entry| entry.dir == target)
-    else {
-        return Err(InstallError::Lost { name });
-    };
-    let run_hooks = scope == Scope::Global;
-    let check = probe::check(&found, roots, run_hooks, secret_env, sandbox).await;
-    let Discovered::Loaded(plugin) = &found.discovered else {
-        return Err(InstallError::Unloadable { name });
-    };
-    Ok(AddReport {
+/// What `add` reports of `plugin`, installed at `dir` and checked.
+fn add_report(
+    plugin: &Plugin,
+    name: String,
+    scope: Scope,
+    dir: PathBuf,
+    installed: Installed,
+    check: Report,
+) -> AddReport {
+    AddReport {
         name,
         scope,
-        dir: target,
+        dir,
         installed,
         version: plugin.manifest.version.clone(),
         hooks: plugin
@@ -292,7 +370,7 @@ pub async fn add(request: AddRequest<'_>) -> Result<AddReport, InstallError> {
             .map(capabilities_core::ServerSecrets::asks_for)
             .collect(),
         check,
-    })
+    }
 }
 
 /// The folder plugins of `scope` live in, made when it is missing: what a
