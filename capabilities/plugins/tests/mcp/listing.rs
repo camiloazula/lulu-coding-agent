@@ -83,7 +83,6 @@ async fn a_bundled_server_lists_its_tools_under_the_plugins_name() {
 /// the name. A second server keeps `<plugin>/<server>`, both in its tools'
 /// names and in what the model reads.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 async fn a_main_server_goes_by_its_plugins_name_and_a_second_by_both() {
     let fixture = Fx::new();
     let server =
@@ -96,6 +95,22 @@ async fn a_main_server_goes_by_its_plugins_name_and_a_second_by_both() {
     let _bundle = fixture.build(&config());
     fixture.settled();
 
+    every_tool_goes_by_both_names(&fixture);
+    the_servers_listing_shows_both_names(&fixture).await;
+    statuses_and_rows_show_both_names(&fixture);
+    the_name_and_the_id_reach_the_main_server(&fixture).await;
+    a_wrong_server_is_told_the_name(&fixture).await;
+    resources_and_prompts_answer_by_name(&fixture).await;
+    labels_show_the_server_name(&fixture);
+
+    fixture
+        .mcp
+        .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
+        .await;
+}
+
+/// Each server's tools are named for it: the main one's with no middle part.
+fn every_tool_goes_by_both_names(fixture: &Fx) {
     let names = fixture.tool_names();
     for tool in ["getenv", "lookup", "search_fixture", "where"] {
         assert!(names.contains(&format!("mcp__notes__{tool}")), "{names:?}");
@@ -104,7 +119,10 @@ async fn a_main_server_goes_by_its_plugins_name_and_a_second_by_both() {
             "{names:?}"
         );
     }
+}
 
+/// `mcp_list_servers` shows the main server by its plugin's name.
+async fn the_servers_listing_shows_both_names(fixture: &Fx) {
     let listed: Value =
         serde_json::from_str(&fixture.call("mcp_list_servers", json!({})).await).unwrap();
     let mut shown: Vec<&str> = listed["data"]["servers"]
@@ -115,7 +133,10 @@ async fn a_main_server_goes_by_its_plugins_name_and_a_second_by_both() {
         .collect();
     shown.sort_unstable();
     assert_eq!(shown, ["notes", "notes/local"], "{listed}");
+}
 
+/// What a person reads names the servers as the model does.
+fn statuses_and_rows_show_both_names(fixture: &Fx) {
     // A person reads the same names: the statuses carry the name beside the
     // id they are keyed by, and `/status` rows say the name.
     let statuses: Vec<(String, String)> = fixture
@@ -138,7 +159,10 @@ async fn a_main_server_goes_by_its_plugins_name_and_a_second_by_both() {
         .map(|row| row.field)
         .collect();
     assert_eq!(rows, ["mcp notes/local", "mcp notes"]);
+}
 
+/// The main server answers to its name and to its id.
+async fn the_name_and_the_id_reach_the_main_server(fixture: &Fx) {
     // The short name and the full id reach the same server, and the answer
     // says the name.
     for given in ["notes", "notes/notes"] {
@@ -182,7 +206,10 @@ async fn a_main_server_goes_by_its_plugins_name_and_a_second_by_both() {
         second["data"]["servers"].get("notes/local").is_some(),
         "{second}"
     );
+}
 
+/// A server named wrong is told the name to pass.
+async fn a_wrong_server_is_told_the_name(fixture: &Fx) {
     // A wrong guess is told the name to pass.
     let error = fixture
         .try_call("mcp_call_tool", json!({"server": "local", "tool": "where"}))
@@ -205,7 +232,10 @@ async fn a_main_server_goes_by_its_plugins_name_and_a_second_by_both() {
         error,
         "No MCP server \"mcp__notes__local__where\". Pass server \"notes/local\"."
     );
+}
 
+/// Resources and prompts are answered under the server's name.
+async fn resources_and_prompts_answer_by_name(fixture: &Fx) {
     // Resources and prompts answer under the name too, whichever is given.
     for given in ["notes", "notes/notes"] {
         for tool in ["mcp_list_resources", "mcp_list_prompts"] {
@@ -249,7 +279,10 @@ async fn a_main_server_goes_by_its_plugins_name_and_a_second_by_both() {
         second["data"]["servers"].get("notes/local").is_some(),
         "{second}"
     );
+}
 
+/// A tool's label names its server.
+fn labels_show_the_server_name(fixture: &Fx) {
     // A person reads a tool on its server by name; the key never shows.
     let label = |tool: &str| {
         let tool = fixture
@@ -270,9 +303,4 @@ async fn a_main_server_goes_by_its_plugins_name_and_a_second_by_both() {
         "{}",
         label("mcp__notes__local__lookup")
     );
-
-    fixture
-        .mcp
-        .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
-        .await;
 }
