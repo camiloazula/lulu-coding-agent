@@ -14,6 +14,7 @@
 //! what the window tells the session in front about it: where it could begin
 //! ([`Setup`]).
 
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -25,6 +26,30 @@ use crate::directory;
 use crate::starters;
 use crate::views::empty::setup::{Folder, Setup};
 use crate::views::SessionView;
+
+/// The agents on their way, each kept to one start by its marker: a part of
+/// the open sessions.
+#[derive(Default)]
+pub(super) struct Starts {
+    agents: HashSet<StartingAgent>,
+}
+
+impl Starts {
+    /// Whether an agent for `marker` is on its way.
+    pub(super) fn is_starting(&self, marker: &StartingAgent) -> bool {
+        self.agents.contains(marker)
+    }
+
+    /// An agent for `marker` is on its way; whether it was not already.
+    pub(super) fn begin_start(&mut self, marker: StartingAgent) -> bool {
+        self.agents.insert(marker)
+    }
+
+    /// The agent for `marker` is there, or will not be.
+    pub(super) fn end_start(&mut self, marker: &StartingAgent) {
+        self.agents.remove(marker);
+    }
+}
 
 /// What a session on its way takes from the empty session it replaces: that
 /// session's key. The text and what its chips stand for are read from it when

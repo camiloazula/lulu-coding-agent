@@ -2,14 +2,14 @@
 //! is listed under and what the window last saw of it, which is in front,
 //! the agents on their way, and what closes left to settle.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use gpui_kit::{App, Context, Entity, Subscription, Window};
 
 use super::super::{settings, CentreColumn, SessionView, Tab};
 use super::lists::SessionLists;
-use super::starting::Carry;
+use super::starting::{Carry, Starts};
 use super::Shell;
 use crate::directory::{LiveSession, SessionActivity};
 use crate::sessions::Tree;
@@ -108,7 +108,7 @@ pub struct OpenSessions {
     front: usize,
     next_key: u64,
     /// Agents on their way (see [`StartingAgent`]).
-    starting: HashSet<StartingAgent>,
+    starts: Starts,
     /// What a session on its way takes from the empty session it replaces
     /// (see [`super::welcome`]).
     carries: HashMap<StartingAgent, Carry>,
@@ -125,7 +125,7 @@ impl Default for OpenSessions {
             open: Vec::new(),
             front: 0,
             next_key: 1,
-            starting: HashSet::new(),
+            starts: Starts::default(),
             carries: HashMap::new(),
             closed: HashMap::new(),
             abandoning: Vec::new(),
@@ -254,17 +254,17 @@ impl OpenSessions {
 
     /// Whether an agent for `marker` is on its way.
     pub(super) fn is_starting(&self, marker: &StartingAgent) -> bool {
-        self.starting.contains(marker)
+        self.starts.is_starting(marker)
     }
 
     /// An agent for `marker` is on its way; whether it was not already.
     pub(super) fn begin_start(&mut self, marker: StartingAgent) -> bool {
-        self.starting.insert(marker)
+        self.starts.begin_start(marker)
     }
 
     /// The agent for `marker` is there, or will not be.
     pub(super) fn end_start(&mut self, marker: &StartingAgent) {
-        self.starting.remove(marker);
+        self.starts.end_start(marker);
     }
 
     /// The session on its way for `marker` takes `carry` from the empty

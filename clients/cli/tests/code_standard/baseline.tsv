@@ -102,7 +102,7 @@ expect-too_many_lines	sdk/agent/src/run/tests/thinking_cutoff/limits.rs	1
 expect-too_many_lines	sdk/agent/src/settings/mcp_config/form.rs	1
 foreign-impl	clients/app::AppearanceLook	1
 foreign-impl	clients/app::SessionView	5
-foreign-impl	clients/app::Shell	3
+foreign-impl	clients/app::Shell	2
 foreign-impl	clients/cli::ProviderForm	1
 foreign-impl	clients/cli::Sheet	1
 foreign-impl	sdk/agent::Agent	8
