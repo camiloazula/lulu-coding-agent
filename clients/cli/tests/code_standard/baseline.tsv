@@ -122,7 +122,7 @@ expect-too_many_lines	sdk/agent/src/run/tests/thinking_cutoff/limits.rs	1
 expect-too_many_lines	sdk/agent/src/settings/mcp_config/form.rs	1
 foreign-impl	clients/app::AppearanceLook	1
 foreign-impl	clients/app::SessionView	13
-foreign-impl	clients/app::SettingsSheet	2
+foreign-impl	clients/app::SettingsSheet	1
 foreign-impl	clients/app::Shell	3
 foreign-impl	clients/cli::ProviderForm	1
 foreign-impl	clients/cli::Sheet	1
@@ -179,7 +179,6 @@ mutable-draw	clients/app/src/views/rail.rs	1
 mutable-draw	clients/app/src/views/settings/appearance.rs	1
 mutable-draw	clients/app/src/views/settings/context.rs	4
 mutable-draw	clients/app/src/views/settings/integrations.rs	6
-mutable-draw	clients/app/src/views/settings/keys.rs	3
 mutable-draw	clients/app/src/views/settings/model_pages.rs	4
 mutable-draw	clients/app/src/views/settings/plugins.rs	7
 mutable-draw	clients/app/src/views/settings/providers.rs	2
