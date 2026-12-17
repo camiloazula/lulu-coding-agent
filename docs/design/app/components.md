@@ -358,7 +358,7 @@ is built:
 ### The Settings sheet
 
 The sheet (`clients/app/src/views/settings/`, its sections and commands in
-`nav_sections.rs`) is built as follows.
+`window_data/nav_sections.rs`) is built as follows.
 
 - **Everything the TUI's sheets reach is the SDK's.** The provider form's rows
   are `agent::provider_form` (the key field with every reason a key is not

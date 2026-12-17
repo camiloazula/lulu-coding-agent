@@ -334,9 +334,9 @@ The seam to understand first is **agent -> capabilities**.
     the SDK as the TUI does.
   - `fleet.rs` is one `Agent` per open session, so two sessions in two
     workspaces run at once; `views/shell.rs` is the window's root (the sidebar
-    and the session in front, each a `SessionView` entity), with `directory.rs`,
-    `notify.rs`, `session_data/starters.rs` and `window_state.rs` (`app-state.json`)
-    behind it.
+    and the session in front, each a `SessionView` entity), with
+    `window_data/directory.rs`, `notify.rs`, `session_data/starters.rs` and
+    `window_data/window_state.rs` (`app-state.json`) behind it.
   - The two views hold their state in parts: a part is a plain struct, declared
     in the file that holds its behaviour, whose fields only that file writes,
     with two exceptions. `OpenSessions.open` and `SessionLists.groups` stay
