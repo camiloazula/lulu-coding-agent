@@ -33,7 +33,7 @@ fn moved(sheet: &Sheet, cx: &mut TestAppContext, surface: Surface, stroke: &str)
     });
     let hsv = |sheet: &Sheet, cx: &mut TestAppContext| {
         sheet.read(cx, |settings, _| {
-            let open = settings.appearance.picker.as_ref()?;
+            let open = settings.picker.as_ref()?;
             Some((open.hsv.saturation, open.hsv.value, open.hsv.hue))
         })
     };
