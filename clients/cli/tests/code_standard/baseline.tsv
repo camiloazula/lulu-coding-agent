@@ -289,7 +289,6 @@ root-type	sdk/secure-storage/src/lib.rs	2
 root-type	sdk/telemetry/src/lib.rs	6
 stringified-error	examples/http-host/src/lib.rs	2
 vague-name	sdk/agent/src/run/api.rs	2
-wide-module	capabilities/plugins/src/lib.rs	21
 wide-module	clients/app/src/lib.rs	36
 wide-module	clients/app/src/views/mod.rs	36
 wide-module	clients/app/src/views/shell.rs	22

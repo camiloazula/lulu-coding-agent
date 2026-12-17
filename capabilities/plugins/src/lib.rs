@@ -19,10 +19,8 @@ pub mod manifest;
 mod mcp;
 pub mod ops;
 mod plugin;
-pub mod probe;
 pub mod registry;
 pub mod runner;
-mod semver;
 pub mod sheet;
 mod skill_roots;
 pub mod source;
@@ -31,6 +29,7 @@ pub mod tool_claims;
 mod trust;
 
 pub use capability::PluginsCapability;
+pub use check::probe;
 pub use config_access::PluginsConfigExt;
 pub use discovery::{
     discover, RootSpec, Roots, DATA_FOLDER, LULU_GLOBAL_RELATIVE, LULU_PROJECT_RELATIVE,

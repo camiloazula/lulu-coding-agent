@@ -15,7 +15,6 @@ use crate::discovery::{discover, RootSpec, Roots, DATA_FOLDER};
 use crate::manifest::valid_name;
 use crate::plugin::{Discovered, Plugin, Scope};
 use crate::probe::{self, Report};
-use crate::semver::is_greater;
 use crate::source::{self, plain_subdir, Source};
 
 mod error;
@@ -23,11 +22,13 @@ mod list_lines;
 mod removal;
 mod report;
 mod scaffold;
+pub(crate) mod semver;
 pub use error::InstallError;
 pub use list_lines::{find_plugin, list_lines};
 pub use removal::{apply_removal_changes, Pending, Removed};
 pub use report::{AddReport, Installed};
 pub use scaffold::{hook_example, new_plugin, HOOK_COMMANDS};
+use semver::is_greater;
 
 /// A folder `add` makes inside the plugin root and removes when it is dropped.
 struct Staging {

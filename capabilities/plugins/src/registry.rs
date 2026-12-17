@@ -39,8 +39,8 @@ use std::path::Path;
 
 use serde::Deserialize;
 
+use crate::install::semver::Version;
 use crate::manifest::valid_name;
-use crate::semver::Version;
 use crate::source::{clone_shallow, plain_subdir, Source, SourceError};
 
 /// The most an `index.json` may hold.
