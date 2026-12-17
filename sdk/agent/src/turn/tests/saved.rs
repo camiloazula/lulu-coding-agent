@@ -93,272 +93,303 @@ fn model(id: &str) -> Option<ModelRef> {
 
 /// A conversation of every shape: its turns' messages and runs, and the
 /// last instant it was read at.
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 fn conversation(rec: &mut Rec) -> (Held, Vec<(&'static str, &'static str)>, u64) {
-    let mut held = Held::new();
-    let mut turns = Vec::new();
-    let mut at = 0;
-    let turn = |turns: &mut Vec<(&'static str, &'static str)>,
-                held: &mut Held,
-                rec: &mut Rec,
-                message: &'static str,
-                run: &'static str,
-                events: Vec<(u64, AgentEvent)>,
-                at: &mut u64| {
-        let n = held.transcript.turn_count();
-        held.begin(*at, message);
-        for (ms, event) in events {
-            held.on(*at + ms, &event);
-        }
-        *at += 1_000;
-        rec.turn_ended(held, n, run);
-        turns.push((message, run));
+    let mut built = ConversationBuilder {
+        held: Held::new(),
+        rec,
+        turns: Vec::new(),
+        at: 0,
     };
-    // A plain answer, with a thought and the conversation's first prompt.
-    turn(
-        &mut turns,
-        &mut held,
-        rec,
-        "hi",
-        "r1",
-        vec![
-            (5, sent(1, "You are lulu.", false)),
-            (10, thinking("Say hello.\nThen stop.")),
-            (30, text_delta("Hello.")),
-            (40, request_end(1, 100, 5, 20, 12)),
-            (45, done()),
-            (50, idle()),
-        ],
-        &mut at,
-    );
-    // Between turns: a model switch and a compaction, drawn after turn 1.
-    held.on(
-        at - 400,
-        &AgentEvent::ModelChanged {
-            was: model("a"),
-            is: model("b"),
-        },
-    );
-    held.on(
-        at - 300,
-        &AgentEvent::Compacted {
-            before: 40,
-            after: 6,
-            in_turn: false,
-            summary: None,
-        },
-    );
-    // A fan of three reads, a prompt that changed (a tool), then the answer.
-    turn(
-        &mut turns,
-        &mut held,
-        rec,
-        "read three",
-        "r2",
-        vec![
-            (5, sent(1, "You are lulu.", true)),
-            (10, text_delta("Reading.\n")),
-            (20, request_end(1, 100, 5, 0, 8)),
-            (30, start_read("a", "src/a.rs")),
-            (31, start_read("b", "src/b.rs")),
-            (32, start_read("c", "src/c.rs")),
-            (40, end_ok("a")),
-            (41, end_ok("b")),
-            (42, end_ok("c")),
-            (50, sent(2, "You are lulu.", true)),
-            (60, text_delta("All three read.")),
-            (70, request_end(2, 120, 5, 100, 9)),
-            (80, done()),
-            (90, idle()),
-        ],
-        &mut at,
-    );
-    // A fold of six reads, a hook, a nudge, a setting, a shed and a cut.
-    let mut fold = vec![
-        (5, sent(1, "You are lulu, now longer.", true)),
-        (
-            6,
-            AgentEvent::HookRunning {
-                label: Some("grounding".to_string()),
-            },
-        ),
-        (9, AgentEvent::HookRunning { label: None }),
-        (20, request_end(1, 100, 5, 0, 8)),
-    ];
-    for (index, id) in ["f1", "f2", "f3", "f4", "f5", "f6"].into_iter().enumerate() {
-        let index = u64::try_from(index).unwrap();
-        fold.push((30 + index, start_read(id, &format!("src/{id}.rs"))));
-        fold.push((40 + index, end_ok(id)));
+    built.plain_answer();
+    built.between_turns();
+    built.fan_of_three();
+    built.fold_of_six();
+    built.waited_on_you();
+    built.answered_after_a_wait();
+    built.failed();
+    built.stopped_by_a_deny();
+    built.broke_during_a_call();
+    (built.held, built.turns, built.at)
+}
+
+/// What [`conversation`] builds a turn at a time: the reducer on a held
+/// clock, the record it writes, the turns so far (message and run), and
+/// the instant the next begins.
+struct ConversationBuilder<'r> {
+    held: Held,
+    rec: &'r mut Rec,
+    turns: Vec<(&'static str, &'static str)>,
+    at: u64,
+}
+
+impl ConversationBuilder<'_> {
+    /// A turn of `message` as run `run`, its `events` at their offsets from
+    /// its start; the next begins a second later.
+    fn turn(&mut self, message: &'static str, run: &'static str, events: Vec<(u64, AgentEvent)>) {
+        let n = self.held.transcript.turn_count();
+        self.held.begin(self.at, message);
+        for (ms, event) in events {
+            self.held.on(self.at + ms, &event);
+        }
+        self.at += 1_000;
+        self.rec.turn_ended(&self.held, n, run);
+        self.turns.push((message, run));
     }
-    fold.extend([
-        (
-            50,
-            AgentEvent::Nudged {
-                kind: NudgeKind::Announced,
-                text: Some("Make the call now.".to_string()),
-                calls: Vec::new(),
+
+    /// A plain answer, with a thought and the conversation's first prompt.
+    fn plain_answer(&mut self) {
+        self.turn(
+            "hi",
+            "r1",
+            vec![
+                (5, sent(1, "You are lulu.", false)),
+                (10, thinking("Say hello.\nThen stop.")),
+                (30, text_delta("Hello.")),
+                (40, request_end(1, 100, 5, 20, 12)),
+                (45, done()),
+                (50, idle()),
+            ],
+        );
+    }
+
+    /// Between turns: a model switch and a compaction, drawn after turn 1.
+    fn between_turns(&mut self) {
+        self.held.on(
+            self.at - 400,
+            &AgentEvent::ModelChanged {
+                was: model("a"),
+                is: model("b"),
             },
-        ),
-        (
-            52,
-            AgentEvent::SessionSettingChanged {
-                session_id: "s".to_string(),
-                name: "mode".to_string(),
-                value: "auto".to_string(),
-                was: Some("manual".to_string()),
+        );
+        self.held.on(
+            self.at - 300,
+            &AgentEvent::Compacted {
+                before: 40,
+                after: 6,
+                in_turn: false,
+                summary: None,
             },
-        ),
-        (
-            55,
-            AgentEvent::Shed {
-                n: 2,
-                results: 2,
-                tokens: 900,
-                calls: vec!["Read src/f1.rs".to_string()],
-            },
-        ),
-        (60, sent(2, "You are lulu, now longer.", true)),
-        (
-            61,
-            AgentEvent::PromptCut {
-                expected: 9_000,
-                reported: 4_000,
-            },
-        ),
-        (70, text_delta("Six read.")),
-        (80, request_end(2, 120, 5, 100, 9)),
-        (85, done()),
-        (90, idle()),
-    ]);
-    turn(&mut turns, &mut held, rec, "read six", "r3", fold, &mut at);
-    // A wait on you, allowed, and a draft sent back.
-    turn(
-        &mut turns,
-        &mut held,
-        rec,
-        "run it",
-        "r4",
-        vec![
+        );
+    }
+
+    /// A fan of three reads, a prompt that changed (a tool), then the answer.
+    fn fan_of_three(&mut self) {
+        self.turn(
+            "read three",
+            "r2",
+            vec![
+                (5, sent(1, "You are lulu.", true)),
+                (10, text_delta("Reading.\n")),
+                (20, request_end(1, 100, 5, 0, 8)),
+                (30, start_read("a", "src/a.rs")),
+                (31, start_read("b", "src/b.rs")),
+                (32, start_read("c", "src/c.rs")),
+                (40, end_ok("a")),
+                (41, end_ok("b")),
+                (42, end_ok("c")),
+                (50, sent(2, "You are lulu.", true)),
+                (60, text_delta("All three read.")),
+                (70, request_end(2, 120, 5, 100, 9)),
+                (80, done()),
+                (90, idle()),
+            ],
+        );
+    }
+
+    /// A fold of six reads, a hook, a nudge, a setting, a shed and a cut.
+    fn fold_of_six(&mut self) {
+        let mut fold = vec![
             (5, sent(1, "You are lulu, now longer.", true)),
-            (10, request_end(1, 100, 5, 0, 8)),
-            (20, ask_bash("x")),
-            (30, AgentEvent::TurnIdle),
-        ],
-        &mut at,
-    );
-    // (A turn that waited: its own script, the answer on the held clock.)
-    let n = held.transcript.turn_count();
-    held.begin(at, "run it again");
-    held.on(at + 5, &sent(1, "You are lulu, now longer.", true));
-    held.on(at + 10, &request_end(1, 100, 5, 0, 8));
-    held.on(at + 20, &ask_bash("y"));
-    let asked = held.at(at + 400);
-    held.transcript.answer_question(
-        "y",
-        crate::ApprovalAnswer::AllowOnce,
-        Unstarted::new(
-            "bash".into(),
-            capabilities_core::tool_label("bash", &serde_json::json!({"command": "echo hi"})),
-            serde_json::json!({"command": "echo hi"}),
-        ),
-        asked,
-    );
-    held.on(at + 410, &start_bash("y"));
-    held.on(at + 450, &end_ok("y"));
-    held.on(at + 460, &sent(2, "You are lulu, now longer.", true));
-    held.on(at + 470, &text_delta("Ran it, with a draft."));
-    held.on(
-        at + 480,
-        &AgentEvent::DraftRejected {
-            capability: "grounding".to_string(),
-            reason: "unsupported\nsay less".to_string(),
-            draft_solid_bytes: None,
-        },
-    );
-    held.on(at + 490, &text_delta("Ran it."));
-    held.on(at + 500, &request_end(2, 120, 5, 100, 9));
-    held.on(at + 510, &done());
-    held.on(at + 520, &idle());
-    at += 1_000;
-    rec.turn_ended(&held, n, "r5");
-    turns.push(("run it again", "r5"));
-    // A failed turn.
-    turn(
-        &mut turns,
-        &mut held,
-        rec,
-        "fail",
-        "r6",
-        vec![
-            (5, sent(1, "You are lulu, now longer.", true)),
-            (10, text_delta("Trying")),
             (
-                20,
-                AgentEvent::Error {
-                    source: AgentErrorSource::Run,
-                    message: "the server went away".to_string(),
+                6,
+                AgentEvent::HookRunning {
+                    label: Some("grounding".to_string()),
                 },
             ),
-            (25, idle()),
-        ],
-        &mut at,
-    );
-    // A turn stopped by a deny.
-    let n = held.transcript.turn_count();
-    held.begin(at, "deny it");
-    held.on(at + 5, &sent(1, "You are lulu, now longer.", true));
-    held.on(at + 10, &request_end(1, 100, 5, 0, 8));
-    held.on(at + 20, &ask_bash("z"));
-    let denied = held.at(at + 300);
-    held.transcript.answer_question(
-        "z",
-        crate::ApprovalAnswer::Deny,
-        Unstarted::new(
-            "bash".into(),
-            capabilities_core::tool_label("bash", &serde_json::json!({"command": "echo hi"})),
-            serde_json::json!({"command": "echo hi"}),
-        ),
-        denied,
-    );
-    held.on(
-        at + 310,
-        &AgentEvent::Error {
-            source: AgentErrorSource::Cancel,
-            message: "Cancelled".to_string(),
-        },
-    );
-    held.on(at + 320, &idle());
-    at += 1_000;
-    rec.turn_ended(&held, n, "r7");
-    turns.push(("deny it", "r7"));
-    // A stream that broke during a call: a long text, the call the server
-    // delivered, its own error, and no usage.
-    turn(
-        &mut turns,
-        &mut held,
-        rec,
-        "quote it",
-        "r8",
-        vec![
-            (5, sent(1, "You are lulu, now longer.", true)),
-            (10, text_delta(&long_text())),
-            (20, broken_end(1)),
+            (9, AgentEvent::HookRunning { label: None }),
+            (20, request_end(1, 100, 5, 0, 8)),
+        ];
+        for (index, id) in ["f1", "f2", "f3", "f4", "f5", "f6"].into_iter().enumerate() {
+            let index = u64::try_from(index).unwrap();
+            fold.push((30 + index, start_read(id, &format!("src/{id}.rs"))));
+            fold.push((40 + index, end_ok(id)));
+        }
+        fold.extend([
             (
-                22,
-                AgentEvent::TurnIncomplete {
-                    ending: crate::TurnIncomplete {
-                        reason: crate::IncompleteReason::Truncated,
-                        promised: "NAME".to_string(),
-                        recovery_spent: false,
+                50,
+                AgentEvent::Nudged {
+                    kind: NudgeKind::Announced,
+                    text: Some("Make the call now.".to_string()),
+                    calls: Vec::new(),
+                },
+            ),
+            (
+                52,
+                AgentEvent::SessionSettingChanged {
+                    session_id: "s".to_string(),
+                    name: "mode".to_string(),
+                    value: "auto".to_string(),
+                    was: Some("manual".to_string()),
+                },
+            ),
+            (
+                55,
+                AgentEvent::Shed {
+                    n: 2,
+                    results: 2,
+                    tokens: 900,
+                    calls: vec!["Read src/f1.rs".to_string()],
+                },
+            ),
+            (60, sent(2, "You are lulu, now longer.", true)),
+            (
+                61,
+                AgentEvent::PromptCut {
+                    expected: 9_000,
+                    reported: 4_000,
+                },
+            ),
+            (70, text_delta("Six read.")),
+            (80, request_end(2, 120, 5, 100, 9)),
+            (85, done()),
+            (90, idle()),
+        ]);
+        self.turn("read six", "r3", fold);
+    }
+
+    /// A wait on you, allowed, and a draft sent back.
+    fn waited_on_you(&mut self) {
+        self.turn(
+            "run it",
+            "r4",
+            vec![
+                (5, sent(1, "You are lulu, now longer.", true)),
+                (10, request_end(1, 100, 5, 0, 8)),
+                (20, ask_bash("x")),
+                (30, AgentEvent::TurnIdle),
+            ],
+        );
+    }
+
+    /// (A turn that waited: its own script, the answer on the held clock.)
+    fn answered_after_a_wait(&mut self) {
+        let n = self.held.transcript.turn_count();
+        self.held.begin(self.at, "run it again");
+        self.held
+            .on(self.at + 5, &sent(1, "You are lulu, now longer.", true));
+        self.held.on(self.at + 10, &request_end(1, 100, 5, 0, 8));
+        self.held.on(self.at + 20, &ask_bash("y"));
+        let asked = self.held.at(self.at + 400);
+        self.held.transcript.answer_question(
+            "y",
+            crate::ApprovalAnswer::AllowOnce,
+            Unstarted::new(
+                "bash".into(),
+                capabilities_core::tool_label("bash", &serde_json::json!({"command": "echo hi"})),
+                serde_json::json!({"command": "echo hi"}),
+            ),
+            asked,
+        );
+        self.held.on(self.at + 410, &start_bash("y"));
+        self.held.on(self.at + 450, &end_ok("y"));
+        self.held
+            .on(self.at + 460, &sent(2, "You are lulu, now longer.", true));
+        self.held
+            .on(self.at + 470, &text_delta("Ran it, with a draft."));
+        self.held.on(
+            self.at + 480,
+            &AgentEvent::DraftRejected {
+                capability: "grounding".to_string(),
+                reason: "unsupported\nsay less".to_string(),
+                draft_solid_bytes: None,
+            },
+        );
+        self.held.on(self.at + 490, &text_delta("Ran it."));
+        self.held.on(self.at + 500, &request_end(2, 120, 5, 100, 9));
+        self.held.on(self.at + 510, &done());
+        self.held.on(self.at + 520, &idle());
+        self.at += 1_000;
+        self.rec.turn_ended(&self.held, n, "r5");
+        self.turns.push(("run it again", "r5"));
+    }
+
+    /// A failed turn.
+    fn failed(&mut self) {
+        self.turn(
+            "fail",
+            "r6",
+            vec![
+                (5, sent(1, "You are lulu, now longer.", true)),
+                (10, text_delta("Trying")),
+                (
+                    20,
+                    AgentEvent::Error {
+                        source: AgentErrorSource::Run,
+                        message: "the server went away".to_string(),
                     },
-                },
+                ),
+                (25, idle()),
+            ],
+        );
+    }
+
+    /// A turn stopped by a deny.
+    fn stopped_by_a_deny(&mut self) {
+        let n = self.held.transcript.turn_count();
+        self.held.begin(self.at, "deny it");
+        self.held
+            .on(self.at + 5, &sent(1, "You are lulu, now longer.", true));
+        self.held.on(self.at + 10, &request_end(1, 100, 5, 0, 8));
+        self.held.on(self.at + 20, &ask_bash("z"));
+        let denied = self.held.at(self.at + 300);
+        self.held.transcript.answer_question(
+            "z",
+            crate::ApprovalAnswer::Deny,
+            Unstarted::new(
+                "bash".into(),
+                capabilities_core::tool_label("bash", &serde_json::json!({"command": "echo hi"})),
+                serde_json::json!({"command": "echo hi"}),
             ),
-            (24, done()),
-            (25, idle()),
-        ],
-        &mut at,
-    );
-    (held, turns, at)
+            denied,
+        );
+        self.held.on(
+            self.at + 310,
+            &AgentEvent::Error {
+                source: AgentErrorSource::Cancel,
+                message: "Cancelled".to_string(),
+            },
+        );
+        self.held.on(self.at + 320, &idle());
+        self.at += 1_000;
+        self.rec.turn_ended(&self.held, n, "r7");
+        self.turns.push(("deny it", "r7"));
+    }
+
+    /// A stream that broke during a call: a long text, the call the server
+    /// delivered, its own error, and no usage.
+    fn broke_during_a_call(&mut self) {
+        self.turn(
+            "quote it",
+            "r8",
+            vec![
+                (5, sent(1, "You are lulu, now longer.", true)),
+                (10, text_delta(&long_text())),
+                (20, broken_end(1)),
+                (
+                    22,
+                    AgentEvent::TurnIncomplete {
+                        ending: crate::TurnIncomplete {
+                            reason: crate::IncompleteReason::Truncated,
+                            promised: "NAME".to_string(),
+                            recovery_spent: false,
+                        },
+                    },
+                ),
+                (24, done()),
+                (25, idle()),
+            ],
+        );
+    }
 }
 
 /// Sixty lines of text: more than a record keeps of one end, the first line
