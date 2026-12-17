@@ -555,7 +555,11 @@ async fn a_rejected_draft_collapses_printed_and_live_text_into_one_row() {
     assert!(app.conversation.transcript.pending_blocks.is_empty());
     assert!(app.conversation.transcript.active_block.is_none());
     assert!(
-        app.conversation.transcript.last_response.is_empty(),
+        app.conversation
+            .transcript
+            .reply_so_far
+            .last_response
+            .is_empty(),
         "/copy must not hold the draft"
     );
     assert!(
@@ -568,7 +572,10 @@ async fn a_rejected_draft_collapses_printed_and_live_text_into_one_row() {
         &app.conversation.transcript.active_block,
         Some(TurnBlock::Text { text }) if text == "There are 3."
     ));
-    assert_eq!(app.conversation.transcript.last_response, "There are 3.");
+    assert_eq!(
+        app.conversation.transcript.reply_so_far.last_response,
+        "There are 3."
+    );
 
     // `ctrl+o` shows the draft: the rejected draft is the last step.
     assert!(app.open_detail());

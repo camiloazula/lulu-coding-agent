@@ -6,6 +6,27 @@
 use super::{Block, Transcript};
 use crate::present;
 
+/// The reply the run is writing, and what `/copy` and an incomplete turn
+/// take of it.
+#[derive(Debug, Default)]
+pub struct ReplySoFar {
+    /// What the model has written since the last tool call
+    /// ([`Transcript::reply`]).
+    pub last_response: String,
+    /// `last_response` is the answer text streamed since the last tool
+    /// call, which a rejection and an incomplete turn measure against
+    /// (`Transcript::run_text`).
+    pub copy_continues: bool,
+    /// The turn (from 0) the reply started over in: when that turn has the
+    /// last answer, `/copy` takes the reply, whole across a continuation, a
+    /// thought or a notice, rather than the answer's blocks joined
+    /// ([`Transcript::answer_back`]).
+    pub(super) reply_turn: Option<usize>,
+    /// The answer text of an incomplete turn that was narration, in solid
+    /// bytes, until a consumer takes it ([`Transcript::take_narration`]).
+    pub(super) narration_solid: usize,
+}
+
 impl Transcript {
     /// Collapse the draft a capability's `before_finish` just rejected into
     /// one [`Block::RejectedDraft`]. The draft is every `Text` block since the
@@ -37,11 +58,14 @@ impl Transcript {
         // else what it held before the draft (taken text included), which the
         // retry's text carries on.
         if let Some(solid) = draft_solid_bytes {
-            drop(present::take_draft(&mut self.last_response, solid));
+            drop(present::take_draft(
+                &mut self.reply_so_far.last_response,
+                solid,
+            ));
         } else {
-            self.last_response.clear();
+            self.reply_so_far.last_response.clear();
         }
-        self.copy_continues = !self.last_response.trim().is_empty();
+        self.reply_so_far.copy_continues = !self.reply_so_far.last_response.trim().is_empty();
         reprint
     }
 
@@ -49,8 +73,8 @@ impl Transcript {
     /// a rejected draft is looked for in, and what an incomplete turn's
     /// narration is. (Empty once a call has started and no text has followed.)
     pub(crate) fn run_text(&self) -> &str {
-        if self.copy_continues {
-            &self.last_response
+        if self.reply_so_far.copy_continues {
+            &self.reply_so_far.last_response
         } else {
             ""
         }
@@ -257,7 +281,7 @@ impl Transcript {
         else {
             return String::new();
         };
-        let need = std::mem::take(&mut self.narration_solid);
+        let need = std::mem::take(&mut self.reply_so_far.narration_solid);
         let refs: Vec<&Block> = blocks[..incomplete].iter().collect();
         let start = run_start(&refs, need);
         let mut narration = String::new();

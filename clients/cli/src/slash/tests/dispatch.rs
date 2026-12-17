@@ -146,7 +146,7 @@ async fn clear_slash_resets_view_and_requests_screen_clear() {
     });
     app.conversation.last_pushed_was_blank = false;
     app.conversation.last_pushed_kind = Some(crate::turn::BlockKind::Text);
-    app.conversation.transcript.last_response = "old response".to_string();
+    app.conversation.transcript.reply_so_far.last_response = "old response".to_string();
     app.turn.pending_user_msgs.push_back(PendingMsg {
         text: "queued".to_string(),
         images: Vec::new(),
@@ -162,7 +162,12 @@ async fn clear_slash_resets_view_and_requests_screen_clear() {
     assert!(app.conversation.transcript.active_block.is_none());
     assert!(app.conversation.last_pushed_was_blank);
     assert!(app.conversation.last_pushed_kind.is_none());
-    assert!(app.conversation.transcript.last_response.is_empty());
+    assert!(app
+        .conversation
+        .transcript
+        .reply_so_far
+        .last_response
+        .is_empty());
     assert!(app.turn.pending_user_msgs.is_empty());
     assert!(app.session_id.is_none());
     assert!(matches!(app.panel, panels::ActivePanel::None));

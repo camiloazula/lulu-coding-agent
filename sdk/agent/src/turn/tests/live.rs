@@ -102,6 +102,6 @@ fn the_front_of_the_active_text_can_be_taken() {
         &turn.active_block,
         Some(crate::turn::Block::Text { text }) if text == "Second"
     ));
-    assert_eq!(turn.last_response, "First.\n\nSecond");
+    assert_eq!(turn.reply_so_far.last_response, "First.\n\nSecond");
     assert_eq!(turn.take_text_front(99), None);
 }

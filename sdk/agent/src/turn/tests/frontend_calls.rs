@@ -15,8 +15,8 @@ fn clear_reply_forgets_the_reply() {
     assert_eq!(app.reply(), "Hello.");
     app.clear_reply();
     assert_eq!(app.reply(), "");
-    assert!(!app.copy_continues);
-    assert_eq!(app.reply_turn, None);
+    assert!(!app.reply_so_far.copy_continues);
+    assert_eq!(app.reply_so_far.reply_turn, None);
 }
 
 #[test]
