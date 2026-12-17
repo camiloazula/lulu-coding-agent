@@ -137,3 +137,26 @@ pub(crate) fn popover_key(keystroke: &Keystroke) -> Option<PopoverKey<'_>> {
         _ => typed_text(keystroke).map(PopoverKey::Typed),
     }
 }
+
+/// What a key asks of a question's card, once nothing over it is open
+/// and neither `⌘`, `⌃` nor `⌥` is held (`esc` is asked for by name
+/// before: it walks the ladder).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum QuestionKey<'a> {
+    /// `↑`, or `↓` (`down`): the focus moves among the choices.
+    Move { down: bool },
+    /// `⏎`: the choice in focus.
+    Enter,
+    /// Any other key, by its name: the choice whose letter it is, if any.
+    Named(&'a str),
+}
+
+/// What `keystroke` asks of a question's card.
+pub(crate) fn question_key(keystroke: &Keystroke) -> QuestionKey<'_> {
+    match keystroke.key.as_str() {
+        "up" => QuestionKey::Move { down: false },
+        "down" => QuestionKey::Move { down: true },
+        "enter" => QuestionKey::Enter,
+        key => QuestionKey::Named(key),
+    }
+}
