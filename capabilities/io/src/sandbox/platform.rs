@@ -9,9 +9,8 @@ use std::sync::OnceLock;
 
 use nono::{AccessMode, CapabilitySet, ProcessInfoMode, Sandbox, SignalMode};
 
-use super::{
-    failure_mark, LaunchError, Plan, Support, FAILURE_EXIT, INSIDE_VAR, PLAN_VAR, PLAN_VERSION,
-};
+use super::plan::PLAN_VERSION;
+use super::{failure_mark, LaunchError, Plan, Support, FAILURE_EXIT, INSIDE_VAR, PLAN_VAR};
 
 /// This program, once [`enter`] recorded it as the launcher.
 static LAUNCHER: OnceLock<PathBuf> = OnceLock::new();
