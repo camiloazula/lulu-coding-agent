@@ -26,16 +26,26 @@ use crate::icons::Chrome;
 use crate::theme::{mono, tokens, TextRole, Tokens, Type as _, STRONG};
 use crate::views::SessionView;
 
+/// The `@` list's state: the SDK's [`agent::file_picker::Picker`], with the
+/// workspace's files it lists from, and what the window keeps of the list
+/// while it is open.
+#[derive(Default)]
+pub(in crate::views) struct FileMenu {
+    picker: file_picker::Picker,
+    scroll: composer_list::Scroll,
+}
+
 impl SessionView {
     /// Whether the list shows now.
     pub fn files_open(&self) -> bool {
-        self.composer.files.is_open()
+        self.composer.files.picker.is_open()
     }
 
     /// The paths the list shows now, in order.
     pub fn file_rows(&self) -> Vec<String> {
         self.composer
             .files
+            .picker
             .rows()
             .iter()
             .map(|pick| pick.label.clone())
@@ -44,20 +54,20 @@ impl SessionView {
 
     /// The focused row's place in [`Self::file_rows`].
     pub fn file_focus(&self) -> usize {
-        self.composer.files.focus()
+        self.composer.files.picker.focus()
     }
 
     /// Hand the list the workspace's files (a scan that finished): in a
     /// window with no agent, the files a test chose.
     pub fn set_file_index(&mut self, files: Vec<FileEntry>, cx: &mut Context<Self>) {
-        self.composer.files.set_index(files);
+        self.composer.files.picker.set_index(files);
         self.files_follow(cx);
         cx.notify();
     }
 
     /// [`Self::set_file_index`] with the files of the project's other folders.
     pub fn set_file_scan(&mut self, scan: file_picker::Scan, cx: &mut Context<Self>) {
-        self.composer.files.set_scan(scan);
+        self.composer.files.picker.set_scan(scan);
         self.files_follow(cx);
         cx.notify();
     }
@@ -89,10 +99,10 @@ impl SessionView {
             return;
         }
         let (text, caret) = self.text_and_caret(cx);
-        let opened = self.composer.files.follow(&text, caret) == Follow::Opened;
+        let opened = self.composer.files.picker.follow(&text, caret) == Follow::Opened;
         // A window over an agent reads the files at every mention; one
         // without keeps what it was given.
-        if opened && (self.link.is_some() || !self.composer.files.has_index()) {
+        if opened && (self.link.is_some() || !self.composer.files.picker.has_index()) {
             self.scan_files(cx);
         }
     }
@@ -132,7 +142,7 @@ impl SessionView {
 
     /// `↑` (negative) or `↓` while the list is up.
     pub(in crate::views) fn files_move(&mut self, by: isize, cx: &mut Context<Self>) {
-        self.composer.files.move_focus(by);
+        self.composer.files.picker.move_focus(by);
         cx.notify();
     }
 
@@ -145,7 +155,7 @@ impl SessionView {
         cx: &mut Context<Self>,
     ) {
         let (text, caret) = self.text_and_caret(cx);
-        if let Some(done) = self.composer.files.choose(&text, caret, keep_typing) {
+        if let Some(done) = self.composer.files.picker.choose(&text, caret, keep_typing) {
             self.write_completion(&done, window, cx);
             self.files_follow(cx);
         }
@@ -154,7 +164,7 @@ impl SessionView {
 
     /// A press on a row: write it as `enter` does.
     fn click_file(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
-        self.composer.files.focus_row(at);
+        self.composer.files.picker.focus_row(at);
         self.files_pick(true, window, cx);
     }
 
@@ -180,11 +190,11 @@ impl SessionView {
     /// Hide the list when something else opens over the composer; whether it
     /// was up.
     pub(in crate::views) fn drop_files(&mut self, cx: &mut Context<Self>) -> bool {
-        if !self.composer.files.is_open() {
+        if !self.composer.files.picker.is_open() {
             return false;
         }
         let text = self.composer.text(cx);
-        self.composer.files.close(&text);
+        self.composer.files.picker.close(&text);
         true
     }
 }
@@ -210,7 +220,7 @@ pub(in crate::views) fn render(
     if !session_view.files_open() {
         return None;
     }
-    let picker = &session_view.composer.files;
+    let picker = &session_view.composer.files.picker;
     let tokens = *tokens(cx);
     let focus = picker.focus();
     let rows: Vec<AnyElement> = picker
@@ -222,7 +232,7 @@ pub(in crate::views) fn render(
     composer_list::over_composer(
         session_view,
         "files",
-        &session_view.composer.files_scroll,
+        &session_view.composer.files.scroll,
         focus,
         rows,
         window,

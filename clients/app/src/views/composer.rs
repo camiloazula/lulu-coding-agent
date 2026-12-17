@@ -59,6 +59,7 @@ use crate::popover_rows::{Answer, PopoverSheet};
 use crate::theme::{sans, tokens, TextRole, TextSize, Tokens, Type as _, STRONG};
 use crate::tray_popovers;
 use add_menu::Submenu;
+use files::FileMenu;
 use meter::MeterCard;
 use outbox::Outbox;
 
@@ -185,11 +186,8 @@ pub(super) struct Composer {
     pub(super) meter: MeterCard,
     /// The platform's file chooser is up for the Add menu, and what for.
     pub(super) choosing: Option<crate::platform::Choose>,
-    /// The `@` file dialog's state: the SDK's [`agent::file_picker::Picker`],
-    /// with the workspace's files it lists from, and what the window keeps
-    /// of the dialog while it is open.
-    pub(super) files: agent::file_picker::Picker,
-    pub(super) files_scroll: composer_list::Scroll,
+    /// The `@` list's state ([`files::FileMenu`]).
+    pub(super) files: FileMenu,
     /// The `/` list, while the text is a command word being typed
     /// ([`slash_menu`]).
     pub(super) slash: Option<slash_menu::SlashMenu>,
@@ -250,8 +248,7 @@ impl Composer {
             shut_by_press: None,
             meter: MeterCard::default(),
             choosing: None,
-            files: agent::file_picker::Picker::default(),
-            files_scroll: composer_list::Scroll::default(),
+            files: FileMenu::default(),
             slash: None,
             before: String::new(),
             tray_words: TrayWords::default(),
