@@ -142,7 +142,6 @@ inner-allow	clients/app/src/main.rs	1
 inner-allow	clients/app/tests/screenshots.rs	1
 inner-allow	clients/cli/tests/common/mod.rs	1
 long-file	clients/app/src/icons.rs	1
-long-file	clients/app/src/keymap.rs	1
 long-file	clients/app/src/neuron_field.rs	1
 long-file	clients/app/src/scene/scenes.rs	1
 long-file	clients/app/src/theme.rs	1

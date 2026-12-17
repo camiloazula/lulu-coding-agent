@@ -26,7 +26,7 @@ use source_scan::{is_test_file, production_lines, rust_files};
 /// not as a choice's label, and rewording it would change words on a help
 /// screen for the scan's sake.
 const KEY_HELP_NAMES_THE_CHOICES: (&str, &str) = (
-    "app/src/keymap.rs",
+    "app/src/keymap/table.rs",
     "Allow once, allow for this session, deny; ↑↓ and enter work too",
 );
 
@@ -161,7 +161,9 @@ fn no_client_keeps_its_own_copy_of_a_shared_word() {
         );
     }
     assert!(files.iter().any(|path| path.ends_with("acp/src/turn.rs")));
-    assert!(files.iter().any(|path| path.ends_with("app/src/keymap.rs")));
+    assert!(files
+        .iter()
+        .any(|path| path.ends_with("app/src/keymap/table.rs")));
     assert!(files
         .iter()
         .any(|path| path.ends_with("turn/render/problem.rs")));
