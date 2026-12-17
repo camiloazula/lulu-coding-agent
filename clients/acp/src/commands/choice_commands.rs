@@ -7,7 +7,7 @@ use agent::present::{self, SessionSetting};
 use super::super::{current_model_label, format_profiles_markdown, markdown_table, AcpState, Mode};
 use super::builtins::command_failure;
 use super::{CommandReply, FollowUp};
-use crate::settings::{EffortRefusal, ThinkingRefusal};
+use crate::session_settings::{EffortRefusal, ThinkingRefusal};
 
 /// `/profile [profile]` for the thread whose conversation is
 /// `conversation`: list the profiles with its current one, or switch it

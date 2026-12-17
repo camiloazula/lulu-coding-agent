@@ -34,8 +34,11 @@ use std::sync::{Arc, Mutex};
 
 use agent::capabilities_core::RecoverPoisonedLock;
 use agent::config::Profile;
-use agent::ProviderName;
-use capability_permission::Mode;
+use agent::present;
+use agent::{ModelRef, ProviderName, SessionSettingError};
+use capability_permission::{Mode, PermissionConfigExt};
+
+use crate::{AcpState, AgentOp, AskError};
 
 /// One conversation's settings and the counts that order the two sources
 /// of its mode.
@@ -272,3 +275,305 @@ impl SessionSettings {
 
 #[cfg(test)]
 mod tests;
+
+impl AcpState {
+    /// The convention profile `conversation` uses: the one it chose this
+    /// session, else the configured default.
+    pub(super) fn session_profile(&self, conversation: &str) -> Profile {
+        self.session_settings
+            .profile(conversation)
+            .unwrap_or_else(|| self.current_config().profile())
+    }
+
+    /// Switch `conversation`'s convention profile. The agent applies it at
+    /// once, mid-turn included (the next model request reads that profile's
+    /// instruction files and skills), and it is saved as the configured
+    /// default ([`Self::save_default`]), so a new thread starts with it.
+    pub(super) async fn apply_profile(
+        &self,
+        conversation: &str,
+        profile: Profile,
+    ) -> Result<(), AskError<SessionSettingError>> {
+        self.switch_profile(conversation, profile).await?;
+        self.save_default(conversation, |cfg| cfg.set_profile(profile))
+            .await;
+        Ok(())
+    }
+
+    /// [`Self::apply_profile`]'s switch of the session, under the thread's
+    /// order lock, which is let go before the save.
+    async fn switch_profile(
+        &self,
+        conversation: &str,
+        profile: Profile,
+    ) -> Result<(), AskError<SessionSettingError>> {
+        let order = self.session_settings.order(conversation);
+        let _order = order.lock().await;
+        self.ask_for(|reply| AgentOp::SetSessionSetting {
+            session_id: conversation.to_string(),
+            name: agent::PROFILE_SETTING.to_string(),
+            value: profile.as_str().to_string(),
+            reply,
+        })
+        .await?;
+        self.session_settings
+            .profile_answered(conversation, profile);
+        Ok(())
+    }
+
+    /// The permission mode `conversation` runs in: the one it chose this
+    /// session, else the configured default.
+    pub(super) fn session_mode(&self, conversation: &str) -> Mode {
+        self.session_settings
+            .get(conversation)
+            .unwrap_or_else(|| self.current_config().default_permission_mode())
+    }
+
+    /// Run a session boundary for `conversation` alone: `boundary` sends the
+    /// agent op and waits for its reply. On success the conversation is back
+    /// at the configured default; every other conversation keeps its mode,
+    /// as the agent's sessions do. No mode change for `conversation` can
+    /// cross it (see [`crate::session_settings`]).
+    pub(super) async fn session_boundary<T, E>(
+        &self,
+        conversation: &str,
+        boundary: impl std::future::Future<Output = Result<T, E>>,
+    ) -> Result<T, E> {
+        let order = self.session_settings.order(conversation);
+        let _order = order.lock().await;
+        let done = boundary.await?;
+        self.session_settings.boundary(conversation);
+        Ok(done)
+    }
+
+    /// Switch `conversation`'s permission mode. The agent applies it at
+    /// once, mid-turn included, and only then is it saved as the configured
+    /// default ([`Self::save_default`]), so a new thread starts in it: the
+    /// switch itself waits for nothing, and taking a runaway turn out of
+    /// `bypass` never queues behind a model switch.
+    pub(super) async fn apply_permission_mode(
+        &self,
+        conversation: &str,
+        mode: Mode,
+    ) -> Result<(), AskError<SessionSettingError>> {
+        self.switch_permission_mode(conversation, mode).await?;
+        self.save_default(conversation, |cfg| cfg.set_permission_mode(mode.as_str()))
+            .await;
+        Ok(())
+    }
+
+    /// [`Self::apply_permission_mode`]'s switch of the session, under the
+    /// thread's order lock, which is let go before the save.
+    async fn switch_permission_mode(
+        &self,
+        conversation: &str,
+        mode: Mode,
+    ) -> Result<(), AskError<SessionSettingError>> {
+        let order = self.session_settings.order(conversation);
+        let _order = order.lock().await;
+        self.session_settings.issue(conversation);
+        let answer = self
+            .ask_for(|reply| AgentOp::SetSessionSetting {
+                session_id: conversation.to_string(),
+                name: capability_permission::MODE_SETTING.to_string(),
+                value: mode.as_str().to_string(),
+                reply,
+            })
+            .await;
+        self.session_settings.answered(
+            conversation,
+            answer.as_deref().ok().map(Mode::from_config_str),
+        );
+        answer.map(drop)
+    }
+
+    /// The reasoning effort `conversation` runs at for `provider`: the one it
+    /// chose this session, else the configured default.
+    pub(super) fn session_effort(&self, conversation: &str, provider: &ProviderName) -> String {
+        self.session_settings
+            .effort(conversation, provider)
+            .unwrap_or_else(|| {
+                agent::effort_setting(&self.current_config(), provider).map_or_else(
+                    || agent::config::DEFAULT_EFFORT.to_string(),
+                    |setting| setting.default.to_string(),
+                )
+            })
+    }
+
+    /// [`Self::session_effort`] as the active `model` takes it
+    /// (`agent::effort_shown`): the level its request sends, so the editor's
+    /// select never holds a value that is not one of its options.
+    pub(super) fn shown_effort(&self, conversation: &str, model: &ModelRef) -> String {
+        agent::effort_shown(
+            &self.current_config(),
+            model,
+            &self.session_effort(conversation, &model.provider),
+        )
+    }
+
+    /// Switch `conversation`'s reasoning effort for the active model's
+    /// provider. The agent applies it at once, mid-turn included (the next
+    /// model request carries it), and it is saved as that provider's
+    /// configured default, so a new thread starts at it. Returns the provider
+    /// and the level's canonical spelling, or why it was refused.
+    ///
+    /// Holds `settings` throughout: the valid levels and the provider the
+    /// agent files the level under both follow the model, so a switch in
+    /// flight lands first. Model changes take `settings` only after the
+    /// prompt lock, so this waits for a rebuild, never for a turn.
+    pub(super) async fn apply_effort(
+        &self,
+        conversation: &str,
+        level: &str,
+    ) -> Result<(ProviderName, String), EffortRefusal> {
+        let _settings = self.config_files.settings.lock().await;
+        let model = self.current_model().ok_or(EffortRefusal::NoModel)?;
+        let provider = model.provider.clone();
+        if let Some(reason) = agent::effort_unavailable(&self.current_config(), &model) {
+            return Err(EffortRefusal::Unavailable(reason));
+        }
+        let levels = agent::effort_levels_for(&self.current_config(), &model);
+        if !levels.iter().any(|valid| valid.eq_ignore_ascii_case(level)) {
+            return Err(EffortRefusal::Unknown { provider, levels });
+        }
+        let order = self.session_settings.order(conversation);
+        let in_order = order.lock().await;
+        let level = self
+            .ask_for(|reply| AgentOp::SetSessionSetting {
+                session_id: conversation.to_string(),
+                name: agent::EFFORT_SETTING.to_string(),
+                value: level.to_string(),
+                reply,
+            })
+            .await
+            .map_err(EffortRefusal::Agent)?;
+        self.session_settings
+            .effort_answered(conversation, &provider, &level);
+        drop(in_order);
+        self.save_default_holding(conversation, |cfg| cfg.set_effort(&provider, &level))
+            .await;
+        Ok((provider, level))
+    }
+
+    /// Whether the active model's engine has an independent thinking switch
+    /// its profile records: only then is there a thinking state to show.
+    pub(super) fn has_thinking_switch(&self) -> bool {
+        self.current_model().is_some_and(|model| {
+            agent::model_facts::ModelFacts::has_thinking_switch(&model, &self.current_config())
+        })
+    }
+
+    /// The thinking state (`on` or `off`) `conversation` runs at for
+    /// `provider`: the one it chose this session, else the configured
+    /// default. `None` where the engine has no independent switch.
+    pub(super) fn session_thinking(
+        &self,
+        conversation: &str,
+        provider: &ProviderName,
+    ) -> Option<String> {
+        if !self.has_thinking_switch() {
+            return None;
+        }
+        self.session_settings
+            .thinking(conversation, provider)
+            .or_else(|| {
+                agent::thinking_setting(&self.current_config(), provider)
+                    .map(|setting| setting.default.to_string())
+            })
+    }
+
+    /// The reasoning `conversation` runs at, in the words every frontend
+    /// shows (`present::reasoning`); `None` with no model, or with neither
+    /// setting (a provider with no effort levels and no switch).
+    pub(super) fn reasoning_words(&self, conversation: &str) -> Option<String> {
+        let model = self.current_model()?;
+        // A provider with no effort levels shows only an effort the session
+        // itself chose, never the default it does not run at.
+        // An engine that ignores effort shows none at all.
+        let config = self.current_config();
+        let effort = if agent::effort_unavailable(&config, &model).is_some() {
+            None
+        } else if agent::effort_setting(&config, &model.provider).is_some() {
+            Some(self.shown_effort(conversation, &model))
+        } else {
+            self.session_settings.effort(conversation, &model.provider)
+        };
+        let thinking = self.session_thinking(conversation, &model.provider);
+        let words = present::reasoning(thinking.as_deref(), effort.as_deref());
+        (!words.is_empty()).then_some(words)
+    }
+
+    /// Turn `conversation`'s thinking `on` or `off` for the active model's
+    /// provider. The agent applies it at once, mid-turn included, and it is
+    /// saved as that provider's configured default. Returns the provider it
+    /// was filed under and the state's canonical spelling, or why it was
+    /// refused. Holds `settings` throughout, as [`Self::apply_effort`] does.
+    pub(super) async fn apply_thinking(
+        &self,
+        conversation: &str,
+        state: &str,
+    ) -> Result<(ProviderName, String), ThinkingRefusal> {
+        let _settings = self.config_files.settings.lock().await;
+        let provider = self
+            .current_model()
+            .ok_or(ThinkingRefusal::NoModel)?
+            .provider;
+        let state = ["on", "off"]
+            .into_iter()
+            .find(|valid| valid.eq_ignore_ascii_case(state))
+            .ok_or(ThinkingRefusal::Unknown)?;
+        // There is a switch only where the engine's profile records an off
+        // switch; the agent refuses `off` elsewhere too, but this says why in
+        // the words every frontend uses.
+        if !self.has_thinking_switch() {
+            return Err(ThinkingRefusal::Unsupported);
+        }
+        let order = self.session_settings.order(conversation);
+        let in_order = order.lock().await;
+        let state = self
+            .ask_for(|reply| AgentOp::SetSessionSetting {
+                session_id: conversation.to_string(),
+                name: agent::THINKING_SETTING.to_string(),
+                value: state.to_string(),
+                reply,
+            })
+            .await
+            .map_err(ThinkingRefusal::Agent)?;
+        self.session_settings
+            .thinking_answered(conversation, &provider, &state);
+        drop(in_order);
+        self.save_default_holding(conversation, |cfg| cfg.set_thinking(&provider, &state))
+            .await;
+        Ok((provider, state))
+    }
+}
+
+/// Why [`AcpState::apply_thinking`] left the thinking state unchanged.
+#[derive(Debug)]
+pub(super) enum ThinkingRefusal {
+    /// No model is assigned, so there is no engine to turn thinking off on.
+    NoModel,
+    /// The state is neither `on` nor `off`.
+    Unknown,
+    /// The engine has no independent thinking switch recorded.
+    Unsupported,
+    /// The agent is gone or rejected the state.
+    Agent(AskError<SessionSettingError>),
+}
+
+/// Why [`AcpState::apply_effort`] left the effort unchanged.
+#[derive(Debug)]
+pub(super) enum EffortRefusal {
+    /// No model is assigned, so no provider's levels apply.
+    NoModel,
+    /// The model has no effort to offer (`agent::effort_unavailable`): its
+    /// engine or list says it takes none, or lulu cannot tell which it takes.
+    Unavailable(agent::EffortUnavailable),
+    /// `provider` does not accept the level; `levels` are the ones it does.
+    Unknown {
+        provider: ProviderName,
+        levels: Vec<&'static str>,
+    },
+    /// The agent is gone or rejected the level.
+    Agent(AskError<SessionSettingError>),
+}
