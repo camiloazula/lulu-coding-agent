@@ -132,7 +132,8 @@ leaves the loop with a `LoopNext` (`sdk/agent/src/run/close.rs`). The config's
 store: `MemoryCapability` (`capabilities/memory/src/capability.rs`),
 exposing `SessionMemory` (`sdk/context-store/src/memory.rs`).
 Also used for: RAM (`LimitSource::Memory`, `sdk/model/src/limits.rs`); an
-in-process secret store, `MemoryStore` (`sdk/credential-store/src/lib.rs`).
+in-process secret store, `MemoryStore`
+(`sdk/credential-store/src/memory_store.rs`).
 
 **mode**: the permission mode, `manual`, `auto` or `bypass`:
 `capability_permission::Mode` (`capabilities/permission/src/modes.rs`).

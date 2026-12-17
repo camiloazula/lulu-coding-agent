@@ -180,7 +180,6 @@ long-file	clients/app/src/views/trace/timeline.rs	1
 long-file	clients/cli/src/panels/render_tests/screens_tests.rs	1
 long-file	clients/cli/src/panels/sheet.rs	1
 long-file	clients/cli/src/panels/sheet/sheet_rows.rs	1
-long-file	sdk/credential-store/src/lib.rs	1
 mutable-draw	clients/app/src/views/composer.rs	1
 mutable-draw	clients/app/src/views/empty.rs	1
 mutable-draw	clients/app/src/views/pane/changes.rs	1
@@ -233,7 +232,7 @@ raw-key	clients/app/src/views/shell/rows.rs	1
 raw-key	clients/app/src/views/sidebar.rs	9
 raw-key	clients/app/src/views/trace/mod.rs	1
 raw-key	clients/app/src/views/transcript/cards/question.rs	3
-root-type	sdk/credential-store/src/lib.rs	14
+root-type	sdk/credential-store/src/lib.rs	5
 root-type	sdk/redaction/src/lib.rs	5
 root-type	sdk/secure-storage/src/lib.rs	2
 root-type	sdk/telemetry/src/lib.rs	6
