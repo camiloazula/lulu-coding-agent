@@ -186,7 +186,7 @@ foreign-impl	clients/app::AppearanceLook	1
 foreign-impl	clients/app::SessionView	13
 foreign-impl	clients/app::SettingsSheet	3
 foreign-impl	clients/app::Shell	3
-foreign-impl	clients/cli::App	9
+foreign-impl	clients/cli::App	6
 foreign-impl	clients/cli::ProviderForm	1
 foreign-impl	clients/cli::Sheet	1
 foreign-impl	sdk/agent::Agent	8

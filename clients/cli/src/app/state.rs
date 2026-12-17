@@ -1,7 +1,4 @@
 //! State-mutating methods on `App`.
-
-use std::sync::Arc;
-
 use crate::app::{App, PendingAgentReply, PendingAgentReplyKind, PendingReplyResolution};
 use crate::turn::TurnBlock;
 
@@ -17,11 +14,7 @@ use crate::turn::TurnBlock;
 /// terminals' native scrollback retention anyway.
 pub(super) const TRANSCRIPT_CELL_CAP: usize = 10_000;
 
-mod effort;
 mod panel;
-mod permission;
-pub(crate) use permission::SaveWaits;
-mod profile;
 mod session_id;
 #[cfg(test)]
 pub(crate) use session_id::answering_agent;
@@ -137,42 +130,6 @@ impl App {
         }
     }
 
-    /// The profile of the engine behind the selected model, the one the agent
-    /// plans from (`ModelFacts::profile_of`): the gauge and the agent never
-    /// read different ones.
-    #[cfg(test)]
-    pub(crate) fn engine_profile(&self) -> agent::model::EngineProfile {
-        self.settings
-            .model
-            .as_ref()
-            .map_or(agent::model::EngineProfile::UNKNOWN, |model| {
-                agent::model_facts::ModelFacts::profile_of(model, &self.settings.config)
-            })
-    }
-
-    /// The plan the gauge draws against a `window` the agent reported
-    /// (`ModelFacts::gauge_plan`, which the app's meter reads too): the gauge's
-    /// compaction point is where compaction fires.
-    pub(crate) fn window_plan(
-        &self,
-        window: usize,
-    ) -> agent::capabilities_core::budget::WindowPlan {
-        agent::model_facts::ModelFacts::gauge_plan(
-            self.settings.model.as_ref(),
-            &self.settings.config,
-            window,
-        )
-    }
-
-    /// The selection rendered for display — `not set` when nothing is
-    /// selected. Never parsed back; read `settings.model` for logic.
-    pub(crate) fn model_label(&self) -> String {
-        self.settings.model.as_ref().map_or_else(
-            || crate::format::Unset::NotSet.render(),
-            ToString::to_string,
-        )
-    }
-
     /// Record a printed block as taken: the source of truth a reflow rebuilds
     /// the scrollback from. The transcript drops the oldest past its cap.
     pub(crate) fn push_transcript_cell(&mut self, block: TurnBlock) {
@@ -207,71 +164,6 @@ impl App {
         self.conversation.last_pushed_was_blank = true;
         self.conversation.last_pushed_kind = None;
         self.turn.pending_user_msgs.clear();
-    }
-
-    /// Apply a runtime settings mutation to both config views, then enqueue the
-    /// GLOBAL doc for the single config writer. The merged runtime view stays
-    /// current for the TUI/agent, but project-only keys are never persisted.
-    pub(crate) fn persist_config(&mut self, _label: &str, mutate: impl Fn(&mut agent::Config)) {
-        let mut global = (*self.settings.global_config).clone();
-        mutate(&mut global);
-        let mut runtime = (*self.settings.config).clone();
-        mutate(&mut runtime);
-
-        self.settings.config_writer.save(global.clone());
-        self.settings.global_config = Arc::new(global);
-        self.settings.config = Arc::new(runtime);
-        self.record_config_stamp();
-    }
-
-    /// Move the external-edit watcher's baseline past this process's own
-    /// saves. Call this after any TUI-initiated writer enqueue so the run-loop's
-    /// watcher (`maybe_reload_config`) doesn't see our own write and fire
-    /// a redundant `ReloadConfig` on the next tick.
-    ///
-    /// The baseline takes the stamp (modification time and inode) our saves LEFT
-    /// the file with, and only when they found it with the stamp the watcher
-    /// last saw: if the file had another stamp when a save read it, another
-    /// process wrote in between, and the baseline stays so the next tick reloads
-    /// (a baseline read back from disk after the save would take that edit for
-    /// ours for good, and the watcher does not run while a turn streams, so the
-    /// edit could wait a whole session). A flush that wrote nothing (every panel
-    /// key calls this) leaves the baseline alone for the same reason, and so does
-    /// a save whose stamp could not be read: the baseline then stays the old one
-    /// (the next tick may reload once for our own write, which costs nothing),
-    /// never `None`, which the watcher takes for "not sampled yet" and seeds
-    /// from the file as it is, an edit that went by included. The reload reads
-    /// what the save merged over the edit; settings the edit changed that this
-    /// save carried are still the save's (the writer's "Not guaranteed").
-    pub(crate) fn record_config_stamp(&mut self) {
-        match self.settings.config_writer.flush() {
-            // The write is done: the live documents take what it put on disk.
-            Ok(()) => self
-                .settings
-                .config_writer
-                .settle_documents(&mut self.settings.global_config, &mut self.settings.config),
-            Err(error) => {
-                tracing::warn!(error = %error, "failed to flush config writer");
-                self.settings
-                    .config_writer
-                    .abandon_claims(&mut self.settings.global_config, &mut self.settings.config);
-            }
-        }
-        if let Some(writes) = self.settings.config_writer.take_writes() {
-            self.settings.config_stamp = writes.baseline_after(self.settings.config_stamp);
-        }
-    }
-
-    /// Persist the active model to `~/.lulu/config.yaml` and update the
-    /// in-memory `config`. Slash `/model` and the model picker do a live
-    /// agent swap; without writing it back, the choice is lost on the next
-    /// launch — `build_bundle` reads `config.model`, and a missing model
-    /// drops the agent onto the bare-model code path (wrong `base_url`, etc.).
-    pub(crate) fn persist_model(&mut self, model: &agent::ModelRef) {
-        let model = model.clone();
-        self.persist_config("model selection", move |cfg| {
-            cfg.model = Some(model.clone());
-        });
     }
 
     /// Mark a turn as actively streaming and reset the per-turn counters.

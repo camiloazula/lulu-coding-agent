@@ -3,6 +3,7 @@ use crate::app::Attachment;
 use agent::config::ProviderName;
 use agent::Part;
 use capability_permission::PermissionConfigExt;
+use std::sync::Arc;
 
 fn img(id: usize) -> Attachment {
     Attachment {
