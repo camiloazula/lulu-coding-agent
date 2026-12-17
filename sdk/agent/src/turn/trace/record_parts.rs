@@ -70,6 +70,46 @@ impl<T> RequestLog<T> {
     }
 }
 
+impl<T: Copy> RequestLog<T> {
+    /// The same request with every time read through `at`
+    /// ([`super::TraceLog::timed`]).
+    pub(super) fn timed<U: Copy>(&self, at: &impl Fn(T) -> U) -> RequestLog<U> {
+        RequestLog {
+            id: self.id,
+            fold: self.fold,
+            n: self.n,
+            model: self.model.clone(),
+            began: at(self.began),
+            ended: map_time(at, self.ended),
+            ending: self.ending,
+            usage: self.usage.clone(),
+            cache_reported: self.cache_reported,
+            usage_reported: self.usage_reported,
+            first_token_ms: self.first_token_ms,
+            stop: self.stop.clone(),
+            broke: self.broke.clone(),
+            head: self.head.clone(),
+            drafted: map_time(at, self.drafted),
+            sent: self.sent.clone(),
+        }
+    }
+
+    /// Its node ids read through `own`, and those it refers to as
+    /// [`super::TraceLog::renumber`] reads them.
+    pub(super) fn renumber(
+        &mut self,
+        own: &impl Fn(NodeId) -> NodeId,
+        sent: &impl Fn(Option<usize>, NodeId) -> Option<NodeId>,
+        turn: &impl Fn(Option<usize>) -> Option<usize>,
+    ) {
+        self.id = own(self.id);
+        self.fold = own(self.fold);
+        if let Some(refs) = &mut self.sent {
+            refs.renumber(sent, turn);
+        }
+    }
+}
+
 /// A Prompt node: a request was sent another system prompt, tool set or
 /// blocks than the request before it (or is the conversation's first).
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -82,6 +122,41 @@ pub(super) struct PromptLog<T = Instant> {
     /// What the request was sent, and what the request before it was.
     pub(super) refs: SentRefs,
     pub(super) before: Option<SentRefs>,
+}
+
+impl<T: Copy> PromptLog<T> {
+    /// The same Prompt node with every time read through `at`
+    /// ([`super::TraceLog::timed`]).
+    pub(super) fn timed<U: Copy>(&self, at: &impl Fn(T) -> U) -> PromptLog<U> {
+        PromptLog {
+            id: self.id,
+            request: self.request,
+            began: at(self.began),
+            facts: self.facts.clone(),
+            refs: self.refs.clone(),
+            before: self.before.clone(),
+        }
+    }
+
+    /// Its node ids read through `own`, and those it refers to as
+    /// [`super::TraceLog::renumber`] reads them.
+    pub(super) fn renumber(
+        &mut self,
+        own: &impl Fn(NodeId) -> NodeId,
+        sent: &impl Fn(Option<usize>, NodeId) -> Option<NodeId>,
+        turn: &impl Fn(Option<usize>) -> Option<usize>,
+    ) {
+        self.id = own(self.id);
+        self.request = own(self.request);
+        self.refs.renumber(sent, turn);
+        if let Some(before) = &mut self.before {
+            before.renumber(sent, turn);
+        }
+        self.facts.since = self.facts.since.and_then(|(at, n)| match at {
+            Some(at) => turn(Some(at)).map(|at| (Some(at), n)),
+            None => Some((None, n)),
+        });
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -113,6 +188,33 @@ pub(super) struct CallLog<T = Instant> {
     pub(super) held: Option<crate::Held>,
 }
 
+impl<T: Copy> CallLog<T> {
+    /// The same call with every time read through `at`
+    /// ([`super::TraceLog::timed`]).
+    pub(super) fn timed<U: Copy>(&self, at: &impl Fn(T) -> U) -> CallLog<U> {
+        CallLog {
+            id: self.id,
+            call_id: self.call_id.clone(),
+            nth: self.nth,
+            request: self.request,
+            name: self.name.clone(),
+            label: self.label.clone(),
+            began: at(self.began),
+            ended: map_time(at, self.ended),
+            status: self.status,
+            size: self.size.clone(),
+            rewrite: self.rewrite.clone(),
+            held: self.held,
+        }
+    }
+
+    /// Its node ids read through `own`, and those it refers to as
+    /// [`super::TraceLog::renumber`] reads them.
+    pub(super) fn renumber(&mut self, own: &impl Fn(NodeId) -> NodeId) {
+        self.id = own(self.id);
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(super) struct WaitLog<T = Instant> {
     pub(super) id: NodeId,
@@ -137,6 +239,30 @@ pub(super) struct WaitLog<T = Instant> {
     pub(super) findings: Vec<model::RiskFinding>,
 }
 
+impl<T: Copy> WaitLog<T> {
+    /// The same wait with every time read through `at`
+    /// ([`super::TraceLog::timed`]).
+    pub(super) fn timed<U: Copy>(&self, at: &impl Fn(T) -> U) -> WaitLog<U> {
+        WaitLog {
+            id: self.id,
+            call: self.call,
+            began: at(self.began),
+            ended: map_time(at, self.ended),
+            allowed: self.allowed,
+            for_session: self.for_session,
+            rule: self.rule.clone(),
+            findings: self.findings.clone(),
+        }
+    }
+
+    /// Its node ids read through `own`, and those it refers to as
+    /// [`super::TraceLog::renumber`] reads them.
+    pub(super) fn renumber(&mut self, own: &impl Fn(NodeId) -> NodeId) {
+        self.id = own(self.id);
+        self.call = own(self.call);
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(super) enum PartKind {
@@ -159,6 +285,29 @@ pub(super) struct PartLog<T = Instant> {
     /// It carries on the block of the part before it, which a reply
     /// continued in the next request (past the length limit) left open.
     pub(super) continues: bool,
+}
+
+impl<T: Copy> PartLog<T> {
+    /// The same part with every time read through `at`
+    /// ([`super::TraceLog::timed`]).
+    pub(super) fn timed<U: Copy>(&self, at: &impl Fn(T) -> U) -> PartLog<U> {
+        PartLog {
+            id: self.id,
+            kind: self.kind.clone(),
+            request: self.request,
+            began: at(self.began),
+            ended: map_time(at, self.ended),
+            head: self.head.clone(),
+            shown: self.shown,
+            continues: self.continues,
+        }
+    }
+
+    /// Its node ids read through `own`, and those it refers to as
+    /// [`super::TraceLog::renumber`] reads them.
+    pub(super) fn renumber(&mut self, own: &impl Fn(NodeId) -> NodeId) {
+        self.id = own(self.id);
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -186,6 +335,32 @@ pub(super) struct AsideLog<T = Instant> {
     pub(super) placed: Placed,
 }
 
+impl<T: Copy> AsideLog<T> {
+    /// The same aside with every time read through `at`
+    /// ([`super::TraceLog::timed`]).
+    pub(super) fn timed<U: Copy>(&self, at: &impl Fn(T) -> U) -> AsideLog<U> {
+        AsideLog {
+            id: self.id,
+            kind: self.kind,
+            label: self.label.clone(),
+            request: self.request,
+            began: at(self.began),
+            ended: map_time(at, self.ended),
+            compacting: self.compacting,
+            context: self.context.clone(),
+            on: self.on,
+            placed: self.placed,
+        }
+    }
+
+    /// Its node ids read through `own`, and those it refers to as
+    /// [`super::TraceLog::renumber`] reads them.
+    pub(super) fn renumber(&mut self, own: &impl Fn(NodeId) -> NodeId) {
+        self.id = own(self.id);
+        self.on = self.on.map(own);
+    }
+}
+
 /// Lulu's own message to the model, after request `request`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(super) struct NudgeLog<T = Instant> {
@@ -195,6 +370,25 @@ pub(super) struct NudgeLog<T = Instant> {
     pub(super) at: T,
 }
 
+impl<T: Copy> NudgeLog<T> {
+    /// The same nudge with every time read through `at`
+    /// ([`super::TraceLog::timed`]).
+    pub(super) fn timed<U: Copy>(&self, at: &impl Fn(T) -> U) -> NudgeLog<U> {
+        NudgeLog {
+            id: self.id,
+            facts: self.facts.clone(),
+            request: self.request,
+            at: at(self.at),
+        }
+    }
+
+    /// Its node ids read through `own`, and those it refers to as
+    /// [`super::TraceLog::renumber`] reads them.
+    pub(super) fn renumber(&mut self, own: &impl Fn(NodeId) -> NodeId) {
+        self.id = own(self.id);
+    }
+}
+
 /// A change to the session.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(super) struct ChangeLog<T = Instant> {
@@ -202,6 +396,25 @@ pub(super) struct ChangeLog<T = Instant> {
     pub(super) change: Change,
     pub(super) at: T,
     pub(super) placed: Placed,
+}
+
+impl<T: Copy> ChangeLog<T> {
+    /// The same change with every time read through `at`
+    /// ([`super::TraceLog::timed`]).
+    pub(super) fn timed<U: Copy>(&self, at: &impl Fn(T) -> U) -> ChangeLog<U> {
+        ChangeLog {
+            id: self.id,
+            change: self.change.clone(),
+            at: at(self.at),
+            placed: self.placed,
+        }
+    }
+
+    /// Its node ids read through `own`, and those it refers to as
+    /// [`super::TraceLog::renumber`] reads them.
+    pub(super) fn renumber(&mut self, own: &impl Fn(NodeId) -> NodeId) {
+        self.id = own(self.id);
+    }
 }
 
 /// Your own `!cmd`, as it ended.
@@ -218,4 +431,33 @@ pub(super) struct LocalLog<T = Instant> {
     /// When it ended.
     pub(super) at: T,
     pub(super) placed: Placed,
+}
+
+impl<T: Copy> LocalLog<T> {
+    /// The same run of your own with every time read through `at`
+    /// ([`super::TraceLog::timed`]).
+    pub(super) fn timed<U: Copy>(&self, at: &impl Fn(T) -> U) -> LocalLog<U> {
+        LocalLog {
+            id: self.id,
+            call_id: self.call_id.clone(),
+            name: self.name.clone(),
+            label: self.label.clone(),
+            status: self.status,
+            size: self.size.clone(),
+            elapsed_ms: self.elapsed_ms,
+            at: at(self.at),
+            placed: self.placed,
+        }
+    }
+
+    /// Its node ids read through `own`, and those it refers to as
+    /// [`super::TraceLog::renumber`] reads them.
+    pub(super) fn renumber(&mut self, own: &impl Fn(NodeId) -> NodeId) {
+        self.id = own(self.id);
+    }
+}
+
+/// `time` read through `at`, when there is one.
+fn map_time<T, U>(at: &impl Fn(T) -> U, time: Option<T>) -> Option<U> {
+    time.map(at)
 }

@@ -71,10 +71,8 @@ impl<T: Copy> TraceLog<T> {
     /// The same record with every time read through `at`: from the
     /// reducer's clock to milliseconds from the turn's start, as a saved
     /// record keeps it, and back.
-    #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
     pub(in crate::turn) fn timed<U: Copy>(&self, at: impl Fn(T) -> U) -> TraceLog<U> {
         let at = &at;
-        let map_time = |time: Option<T>| time.map(at);
         TraceLog {
             you: self.you,
             end: self.end,
@@ -83,133 +81,19 @@ impl<T: Copy> TraceLog<T> {
             requests: self
                 .requests
                 .iter()
-                .map(|request| RequestLog {
-                    id: request.id,
-                    fold: request.fold,
-                    n: request.n,
-                    model: request.model.clone(),
-                    began: at(request.began),
-                    ended: map_time(request.ended),
-                    ending: request.ending,
-                    usage: request.usage.clone(),
-                    cache_reported: request.cache_reported,
-                    usage_reported: request.usage_reported,
-                    first_token_ms: request.first_token_ms,
-                    stop: request.stop.clone(),
-                    broke: request.broke.clone(),
-                    head: request.head.clone(),
-                    drafted: map_time(request.drafted),
-                    sent: request.sent.clone(),
-                })
+                .map(|request| request.timed(at))
                 .collect(),
-            calls: self
-                .calls
-                .iter()
-                .map(|call| CallLog {
-                    id: call.id,
-                    call_id: call.call_id.clone(),
-                    nth: call.nth,
-                    request: call.request,
-                    name: call.name.clone(),
-                    label: call.label.clone(),
-                    began: at(call.began),
-                    ended: map_time(call.ended),
-                    status: call.status,
-                    size: call.size.clone(),
-                    rewrite: call.rewrite.clone(),
-                    held: call.held,
-                })
-                .collect(),
-            waits: self
-                .waits
-                .iter()
-                .map(|wait| WaitLog {
-                    id: wait.id,
-                    call: wait.call,
-                    began: at(wait.began),
-                    ended: map_time(wait.ended),
-                    allowed: wait.allowed,
-                    for_session: wait.for_session,
-                    rule: wait.rule.clone(),
-                    findings: wait.findings.clone(),
-                })
-                .collect(),
-            parts: self
-                .parts
-                .iter()
-                .map(|part| PartLog {
-                    id: part.id,
-                    kind: part.kind.clone(),
-                    request: part.request,
-                    began: at(part.began),
-                    ended: map_time(part.ended),
-                    head: part.head.clone(),
-                    shown: part.shown,
-                    continues: part.continues,
-                })
-                .collect(),
-            asides: self
-                .asides
-                .iter()
-                .map(|aside| AsideLog {
-                    id: aside.id,
-                    kind: aside.kind,
-                    label: aside.label.clone(),
-                    request: aside.request,
-                    began: at(aside.began),
-                    ended: map_time(aside.ended),
-                    compacting: aside.compacting,
-                    context: aside.context.clone(),
-                    on: aside.on,
-                    placed: aside.placed,
-                })
-                .collect(),
-            prompts: self
-                .prompts
-                .iter()
-                .map(|prompt| PromptLog {
-                    id: prompt.id,
-                    request: prompt.request,
-                    began: at(prompt.began),
-                    facts: prompt.facts.clone(),
-                    refs: prompt.refs.clone(),
-                    before: prompt.before.clone(),
-                })
-                .collect(),
-            nudges: self
-                .nudges
-                .iter()
-                .map(|n| NudgeLog {
-                    id: n.id,
-                    facts: n.facts.clone(),
-                    request: n.request,
-                    at: at(n.at),
-                })
-                .collect(),
-            changes: self
-                .changes
-                .iter()
-                .map(|change| ChangeLog {
-                    id: change.id,
-                    change: change.change.clone(),
-                    at: at(change.at),
-                    placed: change.placed,
-                })
-                .collect(),
+            calls: self.calls.iter().map(|call| call.timed(at)).collect(),
+            waits: self.waits.iter().map(|wait| wait.timed(at)).collect(),
+            parts: self.parts.iter().map(|part| part.timed(at)).collect(),
+            asides: self.asides.iter().map(|aside| aside.timed(at)).collect(),
+            prompts: self.prompts.iter().map(|prompt| prompt.timed(at)).collect(),
+            nudges: self.nudges.iter().map(|n| n.timed(at)).collect(),
+            changes: self.changes.iter().map(|change| change.timed(at)).collect(),
             local: self
                 .local
                 .iter()
-                .map(|local_step| LocalLog {
-                    id: local_step.id,
-                    call_id: local_step.call_id.clone(),
-                    name: local_step.name.clone(),
-                    label: local_step.label.clone(),
-                    status: local_step.status,
-                    size: local_step.size.clone(),
-                    elapsed_ms: local_step.elapsed_ms,
-                    at: at(local_step.at),
-                    placed: local_step.placed,
-                })
+                .map(|local_step| local_step.timed(at))
                 .collect(),
             shed: self
                 .shed
@@ -260,46 +144,31 @@ impl<T: Copy> TraceLog<T> {
             *id = own(*id);
         }
         for request in &mut self.requests {
-            request.id = own(request.id);
-            request.fold = own(request.fold);
-            if let Some(refs) = &mut request.sent {
-                refs.renumber(sent, turn);
-            }
+            request.renumber(own, sent, turn);
         }
         for call in &mut self.calls {
-            call.id = own(call.id);
+            call.renumber(own);
         }
         for wait in &mut self.waits {
-            wait.id = own(wait.id);
-            wait.call = own(wait.call);
+            wait.renumber(own);
         }
         for part in &mut self.parts {
-            part.id = own(part.id);
+            part.renumber(own);
         }
         for aside in &mut self.asides {
-            aside.id = own(aside.id);
-            aside.on = aside.on.map(own);
+            aside.renumber(own);
         }
         for prompt in &mut self.prompts {
-            prompt.id = own(prompt.id);
-            prompt.request = own(prompt.request);
-            prompt.refs.renumber(sent, turn);
-            if let Some(before) = &mut prompt.before {
-                before.renumber(sent, turn);
-            }
-            prompt.facts.since = prompt.facts.since.and_then(|(at, n)| match at {
-                Some(at) => turn(Some(at)).map(|at| (Some(at), n)),
-                None => Some((None, n)),
-            });
+            prompt.renumber(own, sent, turn);
         }
         for n in &mut self.nudges {
-            n.id = own(n.id);
+            n.renumber(own);
         }
         for change in &mut self.changes {
-            change.id = own(change.id);
+            change.renumber(own);
         }
         for local_step in &mut self.local {
-            local_step.id = own(local_step.id);
+            local_step.renumber(own);
         }
         if let Some((id, ..)) = &mut self.shed {
             *id = own(*id);
