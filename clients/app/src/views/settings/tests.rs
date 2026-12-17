@@ -13,8 +13,11 @@ use std::sync::Arc;
 use agent::capabilities_core::{Capability, CapabilitySetting};
 use agent::config_writer::ConfigWriter;
 use agent::credentials::MemoryStore;
+use agent::ProviderName;
 use gpui::TestAppContext;
+use gpui_kit::AppContext as _;
 
+use super::fields::BoxDrawn;
 use super::*;
 use crate::bridge::Bridge;
 use crate::settings::Saver;
