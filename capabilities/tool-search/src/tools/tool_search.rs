@@ -199,13 +199,13 @@ pub(crate) fn no_words(query: &str) -> Option<NoWords> {
     }
 }
 
-/// A query as a summary quotes it: at most `MAX_QUOTED_QUERY` bytes, cut at a
-/// character.
+/// A query as a summary quotes it: at most `MAX_QUOTED_QUERY` bytes, the `…`
+/// of a cut one included, cut at a character.
 pub(crate) fn shown_query(query: &str) -> String {
     if query.len() <= MAX_QUOTED_QUERY {
         return query.to_string();
     }
-    let end = query.floor_char_boundary(MAX_QUOTED_QUERY);
+    let end = query.floor_char_boundary(MAX_QUOTED_QUERY.saturating_sub('…'.len_utf8()));
     format!("{}…", &query[..end])
 }
 

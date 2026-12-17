@@ -94,12 +94,12 @@ fn kept(cut: impl Fn(&str) -> String, from: usize, to: usize) -> String {
         .join(", ")
 }
 
-/// A quoted query keeps whole characters, and its `…` is past the limit:
-/// today's behaviour; phase 9c-b.
+/// A quoted query keeps whole characters, and its `…` is inside the limit.
 #[test]
 fn a_quoted_query_is_cut_before_a_character_across_the_cut() {
     assert_eq!(
-        kept(shown_query, 36, 40),
-        "é 43 43 43 42 43, € 43 43 41 42 43, 😀 43 40 41 42 43"
+        kept(shown_query, 33, 37),
+        "é 40 40 40 39 40, € 40 40 38 39 40, 😀 40 37 38 39 40"
     );
+    assert_eq!(shown_query(&"a".repeat(60)).len(), 40);
 }
