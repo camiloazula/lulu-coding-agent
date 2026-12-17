@@ -593,6 +593,12 @@ impl RailState {
         self.hovered
     }
 
+    /// The turn under the pointer; for a pin of what a frame writes.
+    #[cfg(test)]
+    pub(crate) const fn pointer(&self) -> Option<usize> {
+        self.pointer
+    }
+
     /// Whether a press on the rail is held: a scrub.
     #[must_use]
     pub const fn is_scrubbing(&self) -> bool {

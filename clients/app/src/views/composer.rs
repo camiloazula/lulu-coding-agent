@@ -324,6 +324,13 @@ impl Composer {
     pub(super) fn queued(&self) -> Vec<&str> {
         self.outbox.shown()
     }
+
+    /// Whether the text was last styled for the dark mode: what a frame
+    /// after a theme switch writes.
+    #[cfg(test)]
+    pub(super) const fn styled_dark(&self) -> bool {
+        self.dark
+    }
 }
 
 impl SessionView {
