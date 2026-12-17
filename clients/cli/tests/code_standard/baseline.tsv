@@ -93,7 +93,6 @@ expect-too_many_arguments	sdk/agent/src/bundle/tool_offload.rs	1
 expect-too_many_arguments	sdk/agent/src/commands/status_report.rs	1
 expect-too_many_arguments	sdk/agent/src/settings/model_ops/sampling.rs	1
 expect-too_many_arguments	sdk/agent/src/settings/provider_ops/key_job/write.rs	1
-expect-too_many_arguments	sdk/agent/src/turn/turn_view.rs	1
 expect-too_many_arguments	sdk/providers/src/engine/check.rs	1
 expect-too_many_arguments	sdk/sessions/src/store.rs	1
 expect-too_many_lines	capabilities/io/src/tools/bash.rs	1

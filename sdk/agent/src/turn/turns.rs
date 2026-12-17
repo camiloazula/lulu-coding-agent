@@ -13,7 +13,7 @@ use std::collections::HashMap;
 use std::time::{Instant, SystemTime};
 
 use super::trace::{ms, outcome, turn_title, TraceLog, TurnStanding, TurnSummary};
-use super::turn_view::{view, TurnView};
+use super::turn_view::{view, MarkedBlocks, TurnView};
 use super::{Block, Phase, Tally, Transcript, TurnStop, UnfinishedStep, UserMessage};
 
 /// Where a turn sits in the stream, and when it began and ended.
@@ -289,15 +289,15 @@ impl Transcript {
         let body = mark
             .closed_at
             .map_or(blocks.len(), |closed| at(closed).clamp(from, end) - from);
-        view(
+        view(MarkedBlocks {
             turn,
-            mark.message.as_deref(),
+            message: mark.message.as_deref(),
             blocks,
             body,
-            mark.ended.map(|ended| elapsed_ms(mark.began, ended)),
-            mark.saved,
-            &self.line_counts,
-        )
+            took: mark.ended.map(|ended| elapsed_ms(mark.began, ended)),
+            saved: mark.saved,
+            counts: &self.line_counts,
+        })
     }
 
     /// What `/copy N` copies: `back` 1 is the last answer, 2 the answer
