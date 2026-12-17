@@ -12,6 +12,7 @@ use super::super::{
     RequestPermissionRequest, Result, SessionId, SessionUpdate, SlashOutcome, StopReason,
     TextContent, ToolCallContent, ToolCallStatus, ToolCallUpdate, ToolCallUpdateFields, ToolKind,
 };
+use super::Answering;
 use crate::prompts::Running;
 use crate::settings::{EffortRefusal, ThinkingRefusal};
 
@@ -27,13 +28,19 @@ impl AcpState {
         verb: String,
         arg: String,
     ) -> Result<StopReason> {
+        let answering = Answering {
+            state: self,
+            cx,
+            session_id,
+            running,
+        };
         let builtin = Builtin::for_verb(&verb);
         let conversation = self.conversation_for(session_id);
         match builtin {
             // An editor has no lulu keys: `/keys` (and its alias `/help`)
             // lists the commands.
             Some(Builtin::Keys) => {
-                self.emit_agent_text(cx, session_id, self.command_help())?;
+                answering.say(self.command_help())?;
                 return Ok(StopReason::EndTurn);
             }
             Some(Builtin::Aside) => {
@@ -41,7 +48,7 @@ impl AcpState {
                 let Some(text) = self.aside_command(running, &conversation, &arg).await else {
                     return Ok(StopReason::Cancelled);
                 };
-                self.emit_agent_text(cx, session_id, text)?;
+                answering.say(text)?;
                 return Ok(StopReason::EndTurn);
             }
             // `/skills new`, `remove`, `trust`, `untrust`, `on` and `off`
@@ -56,9 +63,9 @@ impl AcpState {
                 let text = self
                     .skills_command(cx, session_id, &conversation, &arg)
                     .await?;
-                self.emit_agent_text(cx, session_id, text)?;
+                answering.say(text)?;
                 let commands = self.refresh_commands(&conversation).await;
-                self.advertise_commands(cx, session_id, commands)?;
+                answering.advertise(commands)?;
                 return Ok(StopReason::EndTurn);
             }
             // The same for `/plugins reload`, `on`, `off`, `trust`, `untrust`
@@ -68,46 +75,46 @@ impl AcpState {
                 let text = self
                     .plugins_command(cx, session_id, &conversation, &arg)
                     .await?;
-                self.emit_agent_text(cx, session_id, text)?;
+                answering.say(text)?;
                 // A plugin added or removed adds or drops the keys its servers are
                 // owed among the config options.
                 self.read_server_keys().await;
-                self.announce_config_options(cx, session_id, &conversation)?;
+                answering.announce_options(&conversation)?;
                 // A plugin's skills come and go with it.
                 let commands = self.refresh_commands(&conversation).await;
-                self.advertise_commands(cx, session_id, commands)?;
+                answering.advertise(commands)?;
                 return Ok(StopReason::EndTurn);
             }
             Some(Builtin::Websearch) => {
                 let text = self
                     .websearch_command(session_id, &conversation, &arg)
                     .await;
-                self.emit_agent_text(cx, session_id, text)?;
+                answering.say(text)?;
                 return Ok(StopReason::EndTurn);
             }
             Some(Builtin::Sandbox) => {
                 let text = self.sandbox_command(session_id, &conversation, &arg).await;
-                self.emit_agent_text(cx, session_id, text)?;
+                answering.say(text)?;
                 return Ok(StopReason::EndTurn);
             }
             Some(Builtin::Security) => {
                 let text = self.security_command(session_id, &conversation, &arg).await;
-                self.emit_agent_text(cx, session_id, text)?;
+                answering.say(text)?;
                 return Ok(StopReason::EndTurn);
             }
             Some(Builtin::Settings) => {
-                self.emit_agent_text(cx, session_id, self.settings_table(&conversation))?;
+                answering.say(self.settings_table(&conversation))?;
                 return Ok(StopReason::EndTurn);
             }
             Some(Builtin::Profile) => {
                 let (text, changed) = self.profile_command(&conversation, &arg).await;
-                self.emit_agent_text(cx, session_id, text)?;
+                answering.say(text)?;
                 if changed {
                     // The thread's skill commands and its profile selector
                     // follow.
                     let commands = self.refresh_commands(&conversation).await;
-                    self.advertise_commands(cx, session_id, commands)?;
-                    self.announce_config_options(cx, session_id, &conversation)?;
+                    answering.advertise(commands)?;
+                    answering.announce_options(&conversation)?;
                 }
                 return Ok(StopReason::EndTurn);
             }
@@ -126,25 +133,25 @@ impl AcpState {
             }
             Some(Builtin::Mode) => {
                 let (text, changed) = self.mode_command(&conversation, &arg).await;
-                self.emit_agent_text(cx, session_id, text)?;
+                answering.say(text)?;
                 if changed {
-                    self.announce_mode(cx, session_id, &conversation)?;
+                    answering.announce_mode(&conversation)?;
                 }
                 return Ok(StopReason::EndTurn);
             }
             Some(Builtin::Effort) => {
                 let (text, changed) = self.effort_command(&conversation, &arg).await;
-                self.emit_agent_text(cx, session_id, text)?;
+                answering.say(text)?;
                 if changed {
-                    self.announce_config_options(cx, session_id, &conversation)?;
+                    answering.announce_options(&conversation)?;
                 }
                 return Ok(StopReason::EndTurn);
             }
             Some(Builtin::Thinking) => {
                 let (text, changed) = self.thinking_command(&conversation, &arg).await;
-                self.emit_agent_text(cx, session_id, text)?;
+                answering.say(text)?;
                 if changed {
-                    self.announce_config_options(cx, session_id, &conversation)?;
+                    answering.announce_options(&conversation)?;
                 }
                 return Ok(StopReason::EndTurn);
             }
@@ -157,19 +164,19 @@ impl AcpState {
                     Ok(said) => said,
                     Err(why) => command_failure(why.to_string()),
                 };
-                self.emit_agent_text(cx, session_id, text)?;
+                answering.say(text)?;
                 return Ok(StopReason::EndTurn);
             }
             Some(Builtin::Archive) => {
                 let (text, reset) = self.archive_command(&conversation).await;
-                self.emit_agent_text(cx, session_id, text)?;
+                answering.say(text)?;
                 if reset {
                     // The thread runs in a fresh conversation at the
                     // configured default, as after a delete.
                     let conversation = self.conversation_for(session_id);
-                    self.announce_mode(cx, session_id, &conversation)?;
+                    answering.announce_mode(&conversation)?;
                     let commands = self.refresh_commands(&conversation).await;
-                    self.advertise_commands(cx, session_id, commands)?;
+                    answering.advertise(commands)?;
                 }
                 return Ok(StopReason::EndTurn);
             }
@@ -200,16 +207,16 @@ impl AcpState {
                     }
                 };
                 if !text.is_empty() {
-                    self.emit_agent_text(cx, session_id, text)?;
+                    answering.say(text)?;
                 }
                 if reset {
                     // The thread runs in a conversation at the configured
                     // default now: a loaded one, or a fresh one after a
                     // delete. Its commands follow the configured profile.
                     let conversation = self.conversation_for(session_id);
-                    self.announce_mode(cx, session_id, &conversation)?;
+                    answering.announce_mode(&conversation)?;
                     let commands = self.refresh_commands(&conversation).await;
-                    self.advertise_commands(cx, session_id, commands)?;
+                    answering.advertise(commands)?;
                 }
                 return Ok(StopReason::EndTurn);
             }
@@ -217,7 +224,7 @@ impl AcpState {
         }
 
         if let Some(text) = self.run_local_command(builtin, &arg).await {
-            self.emit_agent_text(cx, session_id, text)?;
+            answering.say(text)?;
             return Ok(StopReason::EndTurn);
         }
 
@@ -250,7 +257,7 @@ impl AcpState {
         let outcome = match rx.await {
             Ok(Ok(outcome)) => outcome,
             Ok(Err(error)) => {
-                self.emit_agent_text(cx, session_id, command_failure(error.to_string()))?;
+                answering.say(command_failure(error.to_string()))?;
                 return Ok(StopReason::EndTurn);
             }
             Err(_) => return self.agent_gone_turn(cx, session_id),
@@ -258,17 +265,17 @@ impl AcpState {
         if clear {
             self.session_settings.boundary(&conversation);
             drop(order_guard);
-            self.announce_mode(cx, session_id, &conversation)?;
+            answering.announce_mode(&conversation)?;
         }
         // A reload finds new skills; a clear returns the thread to the
         // configured profile's.
         if builtin == Some(Builtin::Skills) || clear {
             let commands = self.refresh_commands(&conversation).await;
-            self.advertise_commands(cx, session_id, commands)?;
+            answering.advertise(commands)?;
         }
         match outcome {
             SlashOutcome::SysMsg(text) => {
-                self.emit_agent_text(cx, session_id, text)?;
+                answering.say(text)?;
                 Ok(StopReason::EndTurn)
             }
             SlashOutcome::Chat(text) => {
@@ -276,11 +283,7 @@ impl AcpState {
                     .await
             }
             SlashOutcome::Unhandled => {
-                self.emit_agent_text(
-                    cx,
-                    session_id,
-                    command_failure(format!("Command /{verb} was not handled.")),
-                )?;
+                answering.say(command_failure(format!("Command /{verb} was not handled.")))?;
                 Ok(StopReason::EndTurn)
             }
         }
