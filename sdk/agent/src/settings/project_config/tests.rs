@@ -37,7 +37,7 @@ fn a_folders_project_model_wins_over_the_users() {
             .as_deref(),
         Some("openai:project")
     );
-    assert!(read.config.model_in_project_config);
+    assert!(read.config.from_project.model_in_project_config);
     assert!(
         read.notices.is_empty(),
         "a model is harmless: {:?}",

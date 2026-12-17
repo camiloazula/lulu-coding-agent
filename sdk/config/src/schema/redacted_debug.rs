@@ -134,7 +134,10 @@ pub(super) fn fmt_config(
         .field("tools", &cfg.tools)
         .field("instructions", &cfg.instructions)
         .field("system_prompt", &cfg.system_prompt)
-        .field("project_instructions", &cfg.project_instructions)
+        .field(
+            "project_instructions",
+            &cfg.from_project.project_instructions,
+        )
         .field("projects", &cfg.projects)
         .finish()
 }

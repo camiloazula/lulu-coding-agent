@@ -4,7 +4,7 @@ use super::project_overrides::{
 };
 use super::project_providers::keep_project_providers;
 use crate::schema::{
-    AgentSettings, AppSettings, CapabilityEntry, Config, HeldKeys, LoggerSettings,
+    AgentSettings, AppSettings, CapabilityEntry, Config, FromProject, HeldKeys, LoggerSettings,
     ProjectKeyVariable, ProviderConfig, SaveBase, TelemetrySettings,
 };
 use model::ProviderName;
@@ -96,7 +96,6 @@ fn merge_with(mut base_cfg: Config, overlay_cfg: Config, honour_keyring_flags: b
         tools,
         instructions,
         system_prompt,
-        project_instructions,
         projects,
         held_keys:
             HeldKeys {
@@ -119,17 +118,21 @@ fn merge_with(mut base_cfg: Config, overlay_cfg: Config, honour_keyring_flags: b
                 // What a save of this process left out: never read from a file.
                 providers_deleted_elsewhere: _,
             },
-        // Set below, from the overlay's own `model`.
-        model_in_project_config: _,
-        // Only the project merge sets it (`keep_project_tools`).
-        project_forbidden_tools,
+        from_project:
+            FromProject {
+                // Set below, from the overlay's own `model`.
+                model_in_project_config: _,
+                // Only the project merge sets it (`keep_project_tools`).
+                project_forbidden_tools,
+                project_instructions,
+            },
     } = overlay_cfg;
 
     // Scalars: overlay wins if set.
     if model.is_some() {
         base_cfg.model = model;
         if !honour_keyring_flags {
-            base_cfg.model_in_project_config = true;
+            base_cfg.from_project.model_in_project_config = true;
         }
     }
     if ui.theme.is_some() {
@@ -170,6 +173,7 @@ fn merge_with(mut base_cfg: Config, overlay_cfg: Config, honour_keyring_flags: b
     }
 
     base_cfg
+        .from_project
         .project_forbidden_tools
         .extend(project_forbidden_tools);
     // A project overlay holds only switch-offs (`keep_project_tools`), so it
@@ -192,7 +196,7 @@ fn merge_with(mut base_cfg: Config, overlay_cfg: Config, honour_keyring_flags: b
     // Only a project overlay holds this (`keep_project_prompt`): the text a
     // repository adds to the built-in prompt, apart from the user's own.
     if project_instructions.is_some() {
-        base_cfg.project_instructions = project_instructions;
+        base_cfg.from_project.project_instructions = project_instructions;
     }
 
     merge_runtime_flags(

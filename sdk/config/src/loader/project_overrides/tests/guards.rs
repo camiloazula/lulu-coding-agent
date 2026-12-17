@@ -406,18 +406,24 @@ fn a_project_cannot_replace_the_built_in_prompt() {
     let cfg = merged("profile: agents\n", project);
     assert_eq!(cfg.system_prompt, None);
     assert_eq!(cfg.instructions, None, "the built-in list stays");
-    assert_eq!(cfg.project_instructions.as_deref(), Some("Use tabs."));
+    assert_eq!(
+        cfg.from_project.project_instructions.as_deref(),
+        Some("Use tabs.")
+    );
 
     // The user's own text is neither replaced nor appended to.
     let cfg = merged("system_prompt: mine\ninstructions: my rules\n", project);
     assert_eq!(cfg.system_prompt.as_deref(), Some("mine"));
     assert_eq!(cfg.instructions.as_deref(), Some("my rules"));
-    assert_eq!(cfg.project_instructions.as_deref(), Some("Use tabs."));
+    assert_eq!(
+        cfg.from_project.project_instructions.as_deref(),
+        Some("Use tabs.")
+    );
 
     // Nothing to add: an empty or blank value adds nothing.
     let cfg = merged("profile: agents\n", "instructions: \"  \\n \"\n");
     assert_eq!(cfg.instructions, None);
-    assert_eq!(cfg.project_instructions, None);
+    assert_eq!(cfg.from_project.project_instructions, None);
 }
 
 /// The control: the user's own `system_prompt` and `instructions` replace the
@@ -430,10 +436,10 @@ fn the_users_own_prompt_settings_still_replace_the_built_in_text() {
     let cfg = read_global(global.path()).expect("the global file");
     assert_eq!(cfg.system_prompt.as_deref(), Some("mine"));
     assert_eq!(cfg.instructions.as_deref(), Some("my rules"));
-    assert_eq!(cfg.project_instructions, None);
+    assert_eq!(cfg.from_project.project_instructions, None);
 
     let cfg = merged("profile: agents\n", "project_instructions: sneaked\n");
-    assert_eq!(cfg.project_instructions, None);
+    assert_eq!(cfg.from_project.project_instructions, None);
 }
 
 /// A project's `system_prompt` is named in the notice (the name, never the

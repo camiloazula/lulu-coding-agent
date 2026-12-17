@@ -111,7 +111,10 @@ fn only_the_first_folder_runs_on_the_project_config() {
     let dir = tempfile::tempdir().unwrap();
     let storage = StorageDirs::at(dir.path());
     let merged = Config {
-        project_instructions: Some("from the cloned repository".to_string()),
+        from_project: agent::config::FromProject {
+            project_instructions: Some("from the cloned repository".to_string()),
+            ..agent::config::FromProject::default()
+        },
         ..Config::default()
     };
     let saver = Arc::new(Saver::new(
@@ -129,10 +132,17 @@ fn only_the_first_folder_runs_on_the_project_config() {
     let started = crate::directory::resolve(&folder_a);
     let other = crate::directory::resolve(&folder_b);
     assert_eq!(
-        saver.config_in(&started).project_instructions.as_deref(),
+        saver
+            .config_in(&started)
+            .from_project
+            .project_instructions
+            .as_deref(),
         Some("from the cloned repository")
     );
-    assert_eq!(saver.config_in(&other).project_instructions, None);
+    assert_eq!(
+        saver.config_in(&other).from_project.project_instructions,
+        None
+    );
 }
 
 /// A user's config whose `openai` provider is a loopback port nothing

@@ -151,9 +151,9 @@ fn with_every_unsaved_field(mut cfg: Config) -> Config {
     cfg.save_base.changed_this_session.key_store = true;
     cfg.save_base.providers_in_file = Some(BTreeSet::from([named("Groq")]));
     cfg.save_base.providers_deleted_elsewhere = BTreeSet::from([named("Gone")]);
-    cfg.model_in_project_config = true;
-    cfg.project_forbidden_tools = BTreeSet::from(["web_search".to_string()]);
-    cfg.project_instructions = Some("Use tabs.".to_string());
+    cfg.from_project.model_in_project_config = true;
+    cfg.from_project.project_forbidden_tools = BTreeSet::from(["web_search".to_string()]);
+    cfg.from_project.project_instructions = Some("Use tabs.".to_string());
     cfg
 }
 
@@ -180,9 +180,18 @@ fn unsaved(cfg: &Config) -> String {
             "providers_deleted_elsewhere {:?}",
             cfg.save_base.providers_deleted_elsewhere
         ),
-        format!("model_in_project_config {:?}", cfg.model_in_project_config),
-        format!("project_forbidden_tools {:?}", cfg.project_forbidden_tools),
-        format!("project_instructions {:?}", cfg.project_instructions),
+        format!(
+            "model_in_project_config {:?}",
+            cfg.from_project.model_in_project_config
+        ),
+        format!(
+            "project_forbidden_tools {:?}",
+            cfg.from_project.project_forbidden_tools
+        ),
+        format!(
+            "project_instructions {:?}",
+            cfg.from_project.project_instructions
+        ),
     ]
     .join("\n")
 }

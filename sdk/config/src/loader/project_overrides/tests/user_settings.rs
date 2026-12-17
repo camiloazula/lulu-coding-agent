@@ -235,7 +235,7 @@ fn the_old_search_backend_settings_are_ignored_like_any_unknown_key() {
     .notice();
     assert!(!notice.contains("theirs"), "{notice}");
     // Their settings forbid nothing: only an `enabled: false` does (below).
-    assert!(cfg.project_forbidden_tools.is_empty());
+    assert!(cfg.from_project.project_forbidden_tools.is_empty());
 }
 
 /// A project that forbade web search the old way, by switching off the search
@@ -256,7 +256,10 @@ fn a_project_that_switches_a_retired_search_backend_off_forbids_web_search() {
             let cfg = merged(global, &off);
             assert!(cfg.tool_switched_off("web_search"), "{off} over {global}");
             assert_eq!(
-                cfg.project_forbidden_tools.iter().collect::<Vec<_>>(),
+                cfg.from_project
+                    .project_forbidden_tools
+                    .iter()
+                    .collect::<Vec<_>>(),
                 ["web_search"],
                 "{off}"
             );
@@ -274,6 +277,7 @@ fn a_project_that_switches_a_retired_search_backend_off_forbids_web_search() {
     let all = "capabilities:\n  web-search-ddg:\n    enabled: false\n  web-search-exa:\n    enabled: false\n  web-search-tavily:\n    enabled: false\n  web-search-langsearch:\n    enabled: false\n";
     assert_eq!(
         merged("profile: agents\n", all)
+            .from_project
             .project_forbidden_tools
             .iter()
             .collect::<Vec<_>>(),
@@ -312,7 +316,10 @@ fn a_project_switches_web_search_off_by_its_canonical_name() {
         let cfg = merged(global, off);
         assert!(cfg.tool_switched_off("web_search"), "{global}");
         assert_eq!(
-            cfg.project_forbidden_tools.iter().collect::<Vec<_>>(),
+            cfg.from_project
+                .project_forbidden_tools
+                .iter()
+                .collect::<Vec<_>>(),
             ["web_search"]
         );
         assert!(
@@ -334,7 +341,7 @@ fn a_project_switches_web_search_off_by_its_canonical_name() {
     let cfg = merged(global, on);
     assert!(cfg.tool_switched_off("web_search"));
     assert!(
-        cfg.project_forbidden_tools.is_empty(),
+        cfg.from_project.project_forbidden_tools.is_empty(),
         "the user's, not the project's"
     );
     assert_eq!(project_keys(global, on), ["tools.web_search.enabled"]);
@@ -345,7 +352,7 @@ fn a_project_switches_web_search_off_by_its_canonical_name() {
     let unknown = "tools:\n  bash:\n    enabled: false\n";
     let cfg = merged("profile: agents\n", unknown);
     assert!(!cfg.tool_switched_off("bash"));
-    assert!(cfg.project_forbidden_tools.is_empty());
+    assert!(cfg.from_project.project_forbidden_tools.is_empty());
     assert_eq!(project_keys("profile: agents\n", unknown), ["tools.bash"]);
     assert_eq!(project_forbids_in(&cfg, "p".into()), None);
     assert!(SWITCHABLE_TOOLS.contains(&"web_search"));
