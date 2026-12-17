@@ -240,7 +240,8 @@ async fn edit_tolerates_whitespace_differences_when_the_match_is_unique() {
 
 #[test]
 fn locate_unique_prefers_the_exact_match_and_reports_ambiguity() {
-    use super::{locate_unique, SandboxError};
+    use super::edit_plan::locate_unique;
+    use super::SandboxError;
     // Exact wins even when the whitespace-free form would also match elsewhere.
     let text = "a  b\na b\n";
     assert_eq!(locate_unique(text, "a b").unwrap(), (5, 8));
