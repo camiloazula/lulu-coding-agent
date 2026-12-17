@@ -89,25 +89,21 @@ fn changed<'a>(was: &str, now: &'a str) -> Option<&'a str> {
     if let Some(added) = now.strip_suffix(was) {
         return trimmed(added);
     }
-    let mut start = was
-        .bytes()
-        .zip(now.bytes())
-        .take_while(|(before, after)| before == after)
-        .count();
-    while !now.is_char_boundary(start) {
-        start -= 1;
-    }
+    let start = now.floor_char_boundary(
+        was.bytes()
+            .zip(now.bytes())
+            .take_while(|(before, after)| before == after)
+            .count(),
+    );
     let (was, now) = (&was[start..], &now[start..]);
-    let mut end = was
+    let same = was
         .bytes()
         .rev()
         .zip(now.bytes().rev())
         .take_while(|(before, after)| before == after)
         .count();
-    while !now.is_char_boundary(now.len() - end) {
-        end -= 1;
-    }
-    trimmed(&now[..now.len() - end])
+    let end = now.ceil_char_boundary(now.len() - same);
+    trimmed(&now[..end])
 }
 
 /// The context at the end of `messages` inside the `context` label

@@ -366,10 +366,7 @@ pub(super) fn grow_head(head: &mut String, data: &str) {
     if whole {
         return;
     }
-    let mut end = data.len().min(HEAD_BYTES - head.len());
-    while !data.is_char_boundary(end) {
-        end -= 1;
-    }
+    let end = data.floor_char_boundary(data.len().min(HEAD_BYTES - head.len()));
     head.push_str(&data[..end]);
 }
 

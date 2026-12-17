@@ -26,15 +26,6 @@ bool-literals	sdk/shell-jobs/src/jobs.rs	1
 char-boundary	clients/app/src/views/composer.rs	1
 char-boundary	clients/app/src/views/transcript/frame.rs	1
 char-boundary	clients/cli/src/turn/render.rs	1
-char-boundary	sdk/agent/src/op_loop/turn_task.rs	1
-char-boundary	sdk/agent/src/present/notices.rs	1
-char-boundary	sdk/agent/src/run/reply/quoted_call.rs	1
-char-boundary	sdk/agent/src/run/request/sent_parts.rs	2
-char-boundary	sdk/agent/src/run/stream/repetition.rs	4
-char-boundary	sdk/agent/src/run/stream/stream_break.rs	1
-char-boundary	sdk/agent/src/turn/draft.rs	1
-char-boundary	sdk/agent/src/turn/trace/record.rs	1
-char-boundary	sdk/agent/src/turn/trace/record_body.rs	2
 expect-too_many_arguments	clients/app/src/neuron_field.rs	2
 expect-too_many_arguments	clients/app/src/views/composer_list.rs	1
 expect-too_many_arguments	clients/app/src/views/pane/page.rs	1
