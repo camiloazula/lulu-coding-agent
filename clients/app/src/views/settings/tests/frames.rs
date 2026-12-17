@@ -234,11 +234,7 @@ fn a_picker_open_in_one_mode_shuts_when_the_other_shows(cx: &mut TestAppContext)
     });
     let open = |cx: &mut TestAppContext| {
         sheet.read(cx, |settings, _| {
-            settings
-                .appearance
-                .picker
-                .as_ref()
-                .map(|open| (open.which, open.dark))
+            settings.picker.as_ref().map(|open| (open.which, open.dark))
         })
     };
     assert_eq!(open(cx), Some((appearance::AdjustedColour::Accent, true)));

@@ -25,7 +25,6 @@ pub(super) use self::appearance_shown::AppearanceShown;
 use self::choices::{size_items, Accented};
 use self::selects::AppearanceSelects;
 use super::kit::{self, Tone};
-use super::picker;
 use super::SettingsSheet;
 use crate::keymap::TextStep;
 use crate::settings::Saver;
@@ -150,15 +149,13 @@ impl AdjustedColour {
     }
 }
 
-/// What the Appearance page keeps between draws: its four selects, the
-/// colour picker, and where the colours' dots and pills were drawn.
+/// What the Appearance page keeps between draws: its four selects, and
+/// where the colours' dots and pills were drawn.
 #[derive(Default)]
 pub(super) struct AppearancePageState {
     selects: AppearanceSelects,
     /// `Custom` was chosen in the accent select and no colour typed yet.
     custom: bool,
-    /// The colour picker, while it is open.
-    pub(super) picker: Option<picker::OpenPicker>,
     /// Where each colour's dot was last drawn, in [`AdjustedColour::index`] order: a
     /// press on one is that dot's, not a press outside the picker.
     dots: [Rc<Cell<Option<Bounds<Pixels>>>>; 3],
