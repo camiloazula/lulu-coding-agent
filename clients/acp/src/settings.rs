@@ -1,5 +1,5 @@
 use super::{
-    oneshot, util, AcpState, AgentOp, AskError, Client, Config, ConfigOptionUpdate, ConnectionTo,
+    util, AcpState, AgentOp, AskError, Client, Config, ConfigOptionUpdate, ConnectionTo,
     CurrentModeUpdate, Error, Mode, ProviderName, Result, SessionConfigOption,
     SessionConfigOptionCategory, SessionConfigSelectOption, SessionId, SessionNotification,
     SessionUpdate, SettingsError,
@@ -519,20 +519,13 @@ impl AcpState {
     ) -> std::result::Result<(), AskError<SessionSettingError>> {
         let order = self.session_settings.order(conversation);
         let _order = order.lock().await;
-        let (reply, answer) = oneshot::channel();
-        self.op_tx
-            .send(AgentOp::SetSessionSetting {
-                session_id: conversation.to_string(),
-                name: agent::PROFILE_SETTING.to_string(),
-                value: profile.as_str().to_string(),
-                reply,
-            })
-            .await
-            .map_err(|_| AskError::ChannelClosed)?;
-        answer
-            .await
-            .map_err(|_| AskError::ReplyDropped)?
-            .map_err(AskError::Op)?;
+        self.ask_for(|reply| AgentOp::SetSessionSetting {
+            session_id: conversation.to_string(),
+            name: agent::PROFILE_SETTING.to_string(),
+            value: profile.as_str().to_string(),
+            reply,
+        })
+        .await?;
         self.session_settings
             .profile_answered(conversation, profile);
         Ok(())
@@ -543,24 +536,18 @@ impl AcpState {
         requested_model: ModelRef,
     ) -> std::result::Result<String, AskError<RebuildError>> {
         let _settings = self.settings.lock().await;
-        let (tx, rx) = oneshot::channel();
-        self.op_tx
-            .send(AgentOp::SetModel {
+        // The agent echoes back the selection it adopted; fall back to what we
+        // asked for if it reported none.
+        let resolved = self
+            .ask_for(|reply| AgentOp::SetModel {
                 model: requested_model.clone(),
                 // Carry ACP's current runtime state so permission/profile/
                 // thinking changes are not reset by the rebuild.
                 cfg: Some(self.current_config()),
                 session_id: self.active_conversation(),
-                reply: tx,
+                reply,
             })
-            .await
-            .map_err(|_| AskError::ChannelClosed)?;
-        // The agent echoes back the selection it adopted; fall back to what we
-        // asked for if it reported none.
-        let resolved = rx
-            .await
-            .map_err(|_| AskError::ReplyDropped)?
-            .map_err(AskError::Op)?
+            .await?
             .unwrap_or_else(|| requested_model.clone());
 
         // Store what the agent ADOPTED, not what we asked for. Storing
@@ -711,23 +698,14 @@ impl AcpState {
         let order = self.session_settings.order(conversation);
         let _order = order.lock().await;
         self.session_settings.issue(conversation);
-        let (reply, answer) = oneshot::channel();
-        let answer = match self
-            .op_tx
-            .send(AgentOp::SetSessionSetting {
+        let answer = self
+            .ask_for(|reply| AgentOp::SetSessionSetting {
                 session_id: conversation.to_string(),
                 name: capability_permission::MODE_SETTING.to_string(),
                 value: mode.as_str().to_string(),
                 reply,
             })
-            .await
-        {
-            Ok(()) => answer
-                .await
-                .map_err(|_| AskError::ReplyDropped)
-                .and_then(|answer| answer.map_err(AskError::Op)),
-            Err(_) => Err(AskError::ChannelClosed),
-        };
+            .await;
         self.session_settings.answered(
             conversation,
             answer.as_deref().ok().map(Mode::from_config_str),
@@ -786,20 +764,15 @@ impl AcpState {
         }
         let order = self.session_settings.order(conversation);
         let in_order = order.lock().await;
-        let (reply, answer) = oneshot::channel();
-        self.op_tx
-            .send(AgentOp::SetSessionSetting {
+        let level = self
+            .ask_for(|reply| AgentOp::SetSessionSetting {
                 session_id: conversation.to_string(),
                 name: agent::EFFORT_SETTING.to_string(),
                 value: level.to_string(),
                 reply,
             })
             .await
-            .map_err(|_| EffortRefusal::Agent(AskError::ChannelClosed))?;
-        let level = answer
-            .await
-            .map_err(|_| EffortRefusal::Agent(AskError::ReplyDropped))?
-            .map_err(|error| EffortRefusal::Agent(AskError::Op(error)))?;
+            .map_err(EffortRefusal::Agent)?;
         self.session_settings
             .effort_answered(conversation, &provider, &level);
         drop(in_order);
@@ -883,20 +856,15 @@ impl AcpState {
         }
         let order = self.session_settings.order(conversation);
         let in_order = order.lock().await;
-        let (reply, answer) = oneshot::channel();
-        self.op_tx
-            .send(AgentOp::SetSessionSetting {
+        let state = self
+            .ask_for(|reply| AgentOp::SetSessionSetting {
                 session_id: conversation.to_string(),
                 name: agent::THINKING_SETTING.to_string(),
                 value: state.to_string(),
                 reply,
             })
             .await
-            .map_err(|_| ThinkingRefusal::Agent(AskError::ChannelClosed))?;
-        let state = answer
-            .await
-            .map_err(|_| ThinkingRefusal::Agent(AskError::ReplyDropped))?
-            .map_err(|error| ThinkingRefusal::Agent(AskError::Op(error)))?;
+            .map_err(ThinkingRefusal::Agent)?;
         self.session_settings
             .thinking_answered(conversation, &provider, &state);
         drop(in_order);

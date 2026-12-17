@@ -7,7 +7,7 @@ use agent::commands::Builtin;
 use agent::sessions::SessionOpError;
 
 use super::super::{
-    oneshot, AcpState, ActiveSession, AgentOp, AskError, AvailableCommand, AvailableCommandInput,
+    AcpState, ActiveSession, AgentOp, AskError, AvailableCommand, AvailableCommandInput,
     AvailableCommandsUpdate, Client, ConnectionTo, Result, SessionId, SessionUpdate,
     SlashCommandSpec, UnstructuredCommandInput,
 };
@@ -52,17 +52,11 @@ impl AcpState {
         &self,
         cwd: &std::path::Path,
     ) -> Result<String, AskError<SessionOpError>> {
-        let (tx, rx) = oneshot::channel();
-        self.op_tx
-            .send(AgentOp::ReserveSessionId {
-                cwd: cwd.to_string_lossy().into_owned(),
-                reply: tx,
-            })
-            .await
-            .map_err(|_| AskError::ChannelClosed)?;
-        rx.await
-            .map_err(|_| AskError::ReplyDropped)?
-            .map_err(AskError::Op)
+        self.ask_for(|reply| AgentOp::ReserveSessionId {
+            cwd: cwd.to_string_lossy().into_owned(),
+            reply,
+        })
+        .await
     }
 
     /// Run the agent's session boundary for `conversation` alone (fresh
@@ -71,15 +65,11 @@ impl AcpState {
     /// empty, and its turns save under that id. Other threads keep theirs.
     pub(crate) async fn reset_agent_session(&self, conversation: &str) -> Result<(), AskError> {
         self.session_boundary(conversation, async {
-            let (tx, rx) = oneshot::channel();
-            self.op_tx
-                .send(AgentOp::ResetSession {
-                    session_id: conversation.to_string(),
-                    reply: tx,
-                })
-                .await
-                .map_err(|_| AskError::ChannelClosed)?;
-            rx.await.map_err(|_| AskError::ReplyDropped)
+            self.ask(|reply| AgentOp::ResetSession {
+                session_id: conversation.to_string(),
+                reply,
+            })
+            .await
         })
         .await
     }
@@ -94,17 +84,11 @@ impl AcpState {
         session_id: &str,
     ) -> Result<Option<String>, AskError<SessionOpError>> {
         self.session_boundary(session_id, async {
-            let (tx, rx) = oneshot::channel();
-            self.op_tx
-                .send(AgentOp::LoadSession {
-                    session_id: session_id.to_string(),
-                    reply: tx,
-                })
-                .await
-                .map_err(|_| AskError::ChannelClosed)?;
-            rx.await
-                .map_err(|_| AskError::ReplyDropped)?
-                .map_err(AskError::Op)
+            self.ask_for(|reply| AgentOp::LoadSession {
+                session_id: session_id.to_string(),
+                reply,
+            })
+            .await
         })
         .await
     }
@@ -114,21 +98,14 @@ impl AcpState {
     /// commands, and update the command table used to route future `/verb`
     /// prompts.
     pub(crate) async fn refresh_commands(&self, conversation: &str) -> Vec<AvailableCommand> {
-        let (tx, rx) = oneshot::channel();
-        let commands = if self
-            .op_tx
-            .send(AgentOp::SlashCommands {
+        // An agent gone, or its reply dropped, leaves the local commands.
+        let commands = self
+            .ask::<_, std::convert::Infallible>(|reply| AgentOp::SlashCommands {
                 session_id: conversation.to_string(),
-                reply: tx,
+                reply,
             })
             .await
-            .is_ok()
-        {
-            rx.await
-                .map_or_else(|_| merge_command_lists(Vec::new()), merge_command_lists)
-        } else {
-            merge_command_lists(Vec::new())
-        };
+            .map_or_else(|_| merge_command_lists(Vec::new()), merge_command_lists);
         if let Ok(mut known) = self.commands.lock() {
             known.clone_from(&commands);
         }
