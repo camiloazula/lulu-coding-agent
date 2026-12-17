@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use super::{can_dispatch_queued_turn, session_user_prompts};
 use crate::app::{App, PendingAgentReplyKind};
+use crate::events::senders::LoopSenders;
 use agent::model::{Message, Part, Role};
 
 fn message(role: Role, parts: Vec<Part>) -> Message {
@@ -151,7 +152,12 @@ async fn session_panel_delete_leaves_no_workspace_directory() {
     let mut app = app_with_memory(memory.clone());
     let (op_tx, _op_rx) = tokio::sync::mpsc::channel(1);
     let (pending_tx, _pending_rx) = tokio::sync::mpsc::unbounded_channel();
-    crate::slash::run_slash(&mut app, &op_tx, &pending_tx, "/session").await;
+    crate::slash::run_slash(
+        &mut app,
+        &LoopSenders::for_test(&op_tx, &pending_tx),
+        "/session",
+    )
+    .await;
     assert!(matches!(app.panel, crate::panels::ActivePanel::Session(_)));
 
     // A bare `d` filters the list (§6.1); `ctrl+d` asks first, and only
@@ -243,8 +249,7 @@ async fn resume_loads_a_session_saved_here_and_refuses_one_saved_elsewhere() {
 
     crate::slash::run_slash(
         &mut app,
-        &op_tx,
-        &pending_tx,
+        &LoopSenders::for_test(&op_tx, &pending_tx),
         &format!("/resume {saved_elsewhere}"),
     )
     .await;
@@ -265,8 +270,7 @@ async fn resume_loads_a_session_saved_here_and_refuses_one_saved_elsewhere() {
 
     crate::events::pending_reply::start_session_load(
         &mut app,
-        &op_tx,
-        &pending_tx,
+        &LoopSenders::for_test(&op_tx, &pending_tx),
         saved_here.clone(),
     )
     .await;
@@ -279,8 +283,7 @@ async fn resume_loads_a_session_saved_here_and_refuses_one_saved_elsewhere() {
 
     crate::events::pending_reply::start_session_load(
         &mut app,
-        &op_tx,
-        &pending_tx,
+        &LoopSenders::for_test(&op_tx, &pending_tx),
         unrecorded.clone(),
     )
     .await;
@@ -318,7 +321,12 @@ async fn delete_after_confirming(
     id: &str,
 ) {
     let (pending_tx, _pending_rx) = tokio::sync::mpsc::unbounded_channel();
-    crate::slash::run_slash(app, op_tx, &pending_tx, &format!("/session delete {id}")).await;
+    crate::slash::run_slash(
+        app,
+        &LoopSenders::for_test(op_tx, &pending_tx),
+        &format!("/session delete {id}"),
+    )
+    .await;
     let asked = app.confirmation.clone().expect("a delete asks first");
     assert_eq!(asked.question, format!("Delete session {id}"));
     assert_eq!(asked.detail, "keep me");
@@ -349,8 +357,7 @@ async fn a_session_delete_asks_and_esc_keeps_it() {
     let (pending_tx, _pending_rx) = tokio::sync::mpsc::unbounded_channel();
     crate::slash::run_slash(
         &mut app,
-        &op_tx,
-        &pending_tx,
+        &LoopSenders::for_test(&op_tx, &pending_tx),
         &format!("/resume delete {id}"),
     )
     .await;
@@ -404,8 +411,12 @@ async fn deleting_the_session_being_loaded_is_refused() {
     app.session_id = Some(other.clone());
     let (op_tx, mut op_rx) = tokio::sync::mpsc::channel(4);
     let (pending_tx, _pending_rx) = tokio::sync::mpsc::unbounded_channel();
-    crate::events::pending_reply::start_session_load(&mut app, &op_tx, &pending_tx, id.clone())
-        .await;
+    crate::events::pending_reply::start_session_load(
+        &mut app,
+        &LoopSenders::for_test(&op_tx, &pending_tx),
+        id.clone(),
+    )
+    .await;
     assert!(matches!(
         op_rx.try_recv(),
         Ok(agent::AgentOp::LoadSession { .. })
@@ -475,7 +486,12 @@ async fn the_picker_drops_a_row_only_when_its_session_is_gone() {
     app.turn.is_streaming = true;
     let (op_tx, _op_rx) = tokio::sync::mpsc::channel(4);
     let (pending_tx, _pending_rx) = tokio::sync::mpsc::unbounded_channel();
-    crate::slash::run_slash(&mut app, &op_tx, &pending_tx, "/session").await;
+    crate::slash::run_slash(
+        &mut app,
+        &LoopSenders::for_test(&op_tx, &pending_tx),
+        "/session",
+    )
+    .await;
     let picker_ids = |app: &App| match &app.panel {
         crate::panels::ActivePanel::Session(panel) => panel
             .session_ids()
@@ -621,7 +637,12 @@ async fn expand_leaves_the_inline_viewport_intact() {
 
     let (op_tx, _op_rx) = tokio::sync::mpsc::channel(1);
     let (pending_tx, _pending_rx) = tokio::sync::mpsc::unbounded_channel();
-    crate::slash::run_slash(&mut app, &op_tx, &pending_tx, "/expand").await;
+    crate::slash::run_slash(
+        &mut app,
+        &LoopSenders::for_test(&op_tx, &pending_tx),
+        "/expand",
+    )
+    .await;
     super::flush_and_draw(&mut terminal, &mut app).unwrap();
     assert!(terminal.in_alternate_screen());
     assert_eq!(terminal.viewport_area(), Rect::new(0, 0, 80, 30));

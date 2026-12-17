@@ -6,12 +6,11 @@
 //! agent, as the `/skills` forms do, so the plugin's hooks, skills and servers
 //! follow in the same step.
 
-use agent::AgentOp;
 use lulu_sdk::capabilities::plugins::ops::{self, Change, Place, PluginFormNext, Removal};
-use tokio::sync::mpsc;
 
 use crate::app::App;
-use crate::events::pending_reply::{self, PendingReplySender};
+use crate::events::pending_reply::{self};
+use crate::events::senders::LoopSenders;
 use crate::panels;
 
 use super::feedback::error_msg;
@@ -40,41 +39,26 @@ pub(crate) fn open(app: &mut App, text: &str) {
 }
 
 /// `/plugins` with whatever followed it.
-pub(crate) async fn plugins(
-    app: &mut App,
-    op_tx: &mpsc::Sender<AgentOp>,
-    pending_tx: &PendingReplySender,
-    arg: &str,
-) {
+pub(crate) async fn plugins(app: &mut App, senders: &LoopSenders, arg: &str) {
     let step = ops::run(ops::parse(arg), &place(app));
-    follow(app, op_tx, pending_tx, step).await;
+    follow(app, senders, step).await;
 }
 
 /// The question was answered yes: remove the plugin it named, if it is still
 /// the one listed by that name in that folder.
-pub(crate) async fn remove(
-    app: &mut App,
-    op_tx: &mpsc::Sender<AgentOp>,
-    pending_tx: &PendingReplySender,
-    removal: &Removal,
-) {
+pub(crate) async fn remove(app: &mut App, senders: &LoopSenders, removal: &Removal) {
     let step = removal.confirm(&place(app));
-    follow(app, op_tx, pending_tx, step).await;
+    follow(app, senders, step).await;
 }
 
 /// Do what the plugins capability says comes next: show the list (the
 /// agent's own `/plugins`), save and reload, ask before a removal (a
 /// destructive action always asks, §9.11), or say why nothing was done.
-async fn follow(
-    app: &mut App,
-    op_tx: &mpsc::Sender<AgentOp>,
-    pending_tx: &PendingReplySender,
-    step: PluginFormNext,
-) {
+async fn follow(app: &mut App, senders: &LoopSenders, step: PluginFormNext) {
     match step {
         PluginFormNext::Open(text) => open(app, &text),
         PluginFormNext::Save(saved) => {
-            apply_and_reload(app, op_tx, pending_tx, &saved.changes, saved.words).await;
+            apply_and_reload(app, senders, &saved.changes, saved.words).await;
         }
         PluginFormNext::Ask(removal) => {
             app.confirmation = Some(crate::app::Confirmation {
@@ -89,13 +73,7 @@ async fn follow(
 
 /// Write `changes` to the config the TUI holds and saves, then reload the
 /// agent from it; `words` are said once the agent has it.
-async fn apply_and_reload(
-    app: &mut App,
-    op_tx: &mpsc::Sender<AgentOp>,
-    pending_tx: &PendingReplySender,
-    changes: &[Change],
-    words: String,
-) {
+async fn apply_and_reload(app: &mut App, senders: &LoopSenders, changes: &[Change], words: String) {
     let settings = &mut app.settings;
     agent::config_writer::apply_config_change(
         &mut settings.config,
@@ -108,14 +86,6 @@ async fn apply_and_reload(
         },
     );
     let cfg = (*app.settings.config).clone();
-    let _ = pending_reply::start_config_reload(
-        app,
-        op_tx,
-        pending_tx,
-        cfg,
-        Some(words),
-        None,
-        Vec::new(),
-    )
-    .await;
+    let _ =
+        pending_reply::start_config_reload(app, senders, cfg, Some(words), None, Vec::new()).await;
 }

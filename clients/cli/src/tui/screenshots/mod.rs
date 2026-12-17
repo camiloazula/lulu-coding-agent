@@ -46,6 +46,7 @@ use crate::app::App;
 use crate::events::agent_events::apply_agent_event;
 use crate::events::key_events::{press_key, KeyAction};
 use crate::events::pending_reply::PendingReplyEvent;
+use crate::events::senders::LoopSenders;
 use crate::events::submit::submit_input;
 use crate::panels::{ActivePanel, ModelSheet};
 use crate::runtime::terminal::Frame;
@@ -208,9 +209,7 @@ impl Session {
         if let KeyAction::Submit(text) = self.key(KeyCode::Enter) {
             submit_input(
                 &mut self.app,
-                &self.op_tx,
-                &self.local_tx,
-                &self.pending_tx,
+                &LoopSenders::for_test(&self.op_tx, &self.pending_tx).with_local(&self.local_tx),
                 text,
                 Vec::new(),
             )

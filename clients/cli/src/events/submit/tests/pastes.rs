@@ -1,6 +1,7 @@
 //! Submit tests of a saved shell run, the reserved session, expand, a paste, and esc on a command.
 
 use super::*;
+use crate::events::senders::LoopSenders;
 
 /// A saved `!cmd` run goes with the next message, as a text part after
 /// its words; the message bar shows only the words typed (§9.18).
@@ -20,9 +21,7 @@ async fn a_saved_shell_run_goes_with_the_next_message() {
 
     submit_input(
         &mut app,
-        &op_tx,
-        &local_tx,
-        &pending_tx,
+        &LoopSenders::for_test(&op_tx, &pending_tx).with_local(&local_tx),
         "fix it".to_string(),
         Vec::new(),
     )
@@ -56,9 +55,7 @@ async fn chat_turns_name_one_reserved_session_until_cleared() {
     for text in ["first", "second"] {
         submit_input(
             &mut app,
-            &op_tx,
-            &local_tx,
-            &pending_tx,
+            &LoopSenders::for_test(&op_tx, &pending_tx).with_local(&local_tx),
             text.to_string(),
             Vec::new(),
         )
@@ -76,9 +73,7 @@ async fn chat_turns_name_one_reserved_session_until_cleared() {
     app.session_id = None; // what `/clear` and `SessionCleared` do
     submit_input(
         &mut app,
-        &op_tx,
-        &local_tx,
-        &pending_tx,
+        &LoopSenders::for_test(&op_tx, &pending_tx).with_local(&local_tx),
         "after clear".to_string(),
         Vec::new(),
     )
@@ -111,9 +106,7 @@ async fn expand_opens_the_detail_view_on_the_last_step() {
 
     let action = submit_input(
         &mut app,
-        &op_tx,
-        &local_tx,
-        &pending_tx,
+        &LoopSenders::for_test(&op_tx, &pending_tx).with_local(&local_tx),
         "/expand".to_string(),
         Vec::new(),
     )
@@ -161,9 +154,7 @@ async fn expand_mid_turn_opens_at_once() {
 
     submit_input(
         &mut app,
-        &op_tx,
-        &local_tx,
-        &pending_tx,
+        &LoopSenders::for_test(&op_tx, &pending_tx).with_local(&local_tx),
         "/expand".to_string(),
         Vec::new(),
     )
@@ -186,9 +177,7 @@ async fn expand_with_no_step_is_a_notice() {
 
     submit_input(
         &mut app,
-        &op_tx,
-        &local_tx,
-        &pending_tx,
+        &LoopSenders::for_test(&op_tx, &pending_tx).with_local(&local_tx),
         "/expand".to_string(),
         Vec::new(),
     )
@@ -231,7 +220,13 @@ async fn submit_with_paste(
     let (local_tx, local_rx) = mpsc::unbounded_channel();
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
     app.session_id = Some("s-1".to_string());
-    submit_input(app, &op_tx, &local_tx, &pending_tx, text, Vec::new()).await;
+    submit_input(
+        app,
+        &LoopSenders::for_test(&op_tx, &pending_tx).with_local(&local_tx),
+        text,
+        Vec::new(),
+    )
+    .await;
     drop(op_tx);
     (op_rx.recv().await, local_rx)
 }
@@ -269,7 +264,13 @@ async fn a_paste_glued_to_a_slash_does_not_pick_the_command() {
     let (local_tx, _local_rx) = mpsc::unbounded_channel();
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
 
-    let action = submit_input(&mut app, &op_tx, &local_tx, &pending_tx, text, Vec::new()).await;
+    let action = submit_input(
+        &mut app,
+        &LoopSenders::for_test(&op_tx, &pending_tx).with_local(&local_tx),
+        text,
+        Vec::new(),
+    )
+    .await;
 
     assert!(!matches!(action, SlashAction::Quit), "the paste said quit");
     drop(op_tx);
@@ -348,9 +349,7 @@ async fn esc_stops_a_running_command_and_then_the_turn() {
         let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
         submit_input(
             &mut app,
-            &op_tx,
-            &local_tx,
-            &pending_tx,
+            &LoopSenders::for_test(&op_tx, &pending_tx).with_local(&local_tx),
             "!echo $$ > shell; sleep 30 & echo $! > child; wait".to_string(),
             Vec::new(),
         )

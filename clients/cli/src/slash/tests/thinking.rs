@@ -1,6 +1,7 @@
 //! Slash tests of thinking and effort: the switch, the saved effort and each engine's levels.
 
 use super::*;
+use crate::events::senders::LoopSenders;
 
 /// An app on the `openai` provider, whose config names an engine (a
 /// thinking switch is recorded for it, or not) and declares the effort levels
@@ -55,7 +56,12 @@ async fn thinking_turns_off_and_on_apart_from_the_effort() {
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
     assert_eq!(app.reasoning_words(), "Thinking: on · Effort: low");
 
-    run_slash(&mut app, &op_tx, &pending_tx, "/thinking OFF").await;
+    run_slash(
+        &mut app,
+        &LoopSenders::for_test(&op_tx, &pending_tx),
+        "/thinking OFF",
+    )
+    .await;
     assert!(matches!(
         op_rx.try_recv(),
         Ok(AgentOp::SetSessionSetting { session_id, name, value, .. })
@@ -79,7 +85,12 @@ async fn thinking_turns_off_and_on_apart_from_the_effort() {
 
     // `/effort <level>` while thinking is off is accepted, and shown again
     // once thinking is on.
-    run_slash(&mut app, &op_tx, &pending_tx, "/effort high").await;
+    run_slash(
+        &mut app,
+        &LoopSenders::for_test(&op_tx, &pending_tx),
+        "/effort high",
+    )
+    .await;
     assert!(matches!(
         op_rx.try_recv(),
         Ok(AgentOp::SetSessionSetting { name, value, .. }) if name == "effort" && value == "high"
@@ -94,7 +105,12 @@ async fn thinking_turns_off_and_on_apart_from_the_effort() {
         system_rows(&app).last().map(String::as_str),
         Some("Saved as default: effort high for openai; it applies when thinking is on")
     );
-    run_slash(&mut app, &op_tx, &pending_tx, "/thinking on").await;
+    run_slash(
+        &mut app,
+        &LoopSenders::for_test(&op_tx, &pending_tx),
+        "/thinking on",
+    )
+    .await;
     assert!(matches!(
         op_rx.try_recv(),
         Ok(AgentOp::SetSessionSetting { name, value, .. }) if name == "thinking" && value == "on"
@@ -107,7 +123,12 @@ async fn thinking_turns_off_and_on_apart_from_the_effort() {
     assert_eq!(app.reasoning_words(), "Thinking: on · Effort: high");
 
     // A word that is neither state is refused before anything is sent.
-    run_slash(&mut app, &op_tx, &pending_tx, "/thinking maybe").await;
+    run_slash(
+        &mut app,
+        &LoopSenders::for_test(&op_tx, &pending_tx),
+        "/thinking maybe",
+    )
+    .await;
     assert!(op_rx.try_recv().is_err());
     assert!(system_rows(&app)
         .last()
@@ -121,8 +142,18 @@ async fn thinking_saves_and_leaves_the_saved_effort() {
     let mut app = thinking_app(Some(agent::model::Engine::LlamaCpp));
     let (op_tx, mut op_rx) = mpsc::channel(8);
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
-    run_slash(&mut app, &op_tx, &pending_tx, "/effort high").await;
-    run_slash(&mut app, &op_tx, &pending_tx, "/thinking off").await;
+    run_slash(
+        &mut app,
+        &LoopSenders::for_test(&op_tx, &pending_tx),
+        "/effort high",
+    )
+    .await;
+    run_slash(
+        &mut app,
+        &LoopSenders::for_test(&op_tx, &pending_tx),
+        "/thinking off",
+    )
+    .await;
     let provider = agent::ProviderName::openai();
     assert_eq!(app.settings.config.thinking(&provider), "off");
     assert_eq!(app.settings.config.effort(&provider), "high");
@@ -146,7 +177,12 @@ async fn thinking_reports_that_an_engine_has_no_switch() {
     let (op_tx, mut op_rx) = mpsc::channel(8);
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
     for command in ["/thinking off", "/thinking on", "/thinking off"] {
-        run_slash(&mut app, &op_tx, &pending_tx, command).await;
+        run_slash(
+            &mut app,
+            &LoopSenders::for_test(&op_tx, &pending_tx),
+            command,
+        )
+        .await;
     }
     assert!(op_rx.try_recv().is_err(), "nothing is sent");
     assert_eq!(
@@ -182,7 +218,12 @@ async fn an_engine_that_ignores_effort_has_none_to_set(engine: agent::model::Eng
     );
     assert!(app.settings_context().effort_levels.is_empty());
 
-    run_slash(&mut app, &op_tx, &pending_tx, "/effort high").await;
+    run_slash(
+        &mut app,
+        &LoopSenders::for_test(&op_tx, &pending_tx),
+        "/effort high",
+    )
+    .await;
     assert!(op_rx.try_recv().is_err(), "no level is sent");
     assert_eq!(
         system_rows(&app).last().map(String::as_str),
@@ -190,7 +231,12 @@ async fn an_engine_that_ignores_effort_has_none_to_set(engine: agent::model::Eng
     );
 
     // Thinking still works there.
-    run_slash(&mut app, &op_tx, &pending_tx, "/thinking off").await;
+    run_slash(
+        &mut app,
+        &LoopSenders::for_test(&op_tx, &pending_tx),
+        "/thinking off",
+    )
+    .await;
     assert!(matches!(
         op_rx.try_recv(),
         Ok(AgentOp::SetSessionSetting { name, value, .. }) if name == "thinking" && value == "off"
@@ -251,7 +297,12 @@ async fn the_effort_levels_are_the_models_published_ones() {
     assert_eq!(context.effort_levels, ["low", "medium", "xhigh"]);
     assert_eq!(context.effort_unavailable, None);
 
-    run_slash(&mut app, &op_tx, &pending_tx, "/effort max").await;
+    run_slash(
+        &mut app,
+        &LoopSenders::for_test(&op_tx, &pending_tx),
+        "/effort max",
+    )
+    .await;
     assert!(
         op_rx.try_recv().is_err(),
         "a level the model lacks is not sent"
@@ -267,7 +318,12 @@ async fn the_effort_levels_are_the_models_published_ones() {
     assert_eq!(app.effort_level(), "medium");
     assert!(app.reasoning_words().contains("Effort: medium"));
 
-    run_slash(&mut app, &op_tx, &pending_tx, "/effort xhigh").await;
+    run_slash(
+        &mut app,
+        &LoopSenders::for_test(&op_tx, &pending_tx),
+        "/effort xhigh",
+    )
+    .await;
     assert!(matches!(
         op_rx.try_recv(),
         Ok(AgentOp::SetSessionSetting { name, value, .. }) if name == "effort" && value == "xhigh"
@@ -288,7 +344,12 @@ async fn a_model_whose_list_says_it_takes_no_effort_has_none_to_set() {
         Some(agent::EffortUnavailable::Unsupported)
     );
 
-    run_slash(&mut app, &op_tx, &pending_tx, "/effort high").await;
+    run_slash(
+        &mut app,
+        &LoopSenders::for_test(&op_tx, &pending_tx),
+        "/effort high",
+    )
+    .await;
     assert!(op_rx.try_recv().is_err());
     assert_eq!(
         system_rows(&app).last().map(String::as_str),
@@ -312,7 +373,12 @@ async fn an_undeclared_engine_offers_no_effort_until_the_person_declares_levels(
     );
     assert_eq!(app.reasoning_words(), "Thinking: on");
 
-    run_slash(&mut app, &op_tx, &pending_tx, "/effort high").await;
+    run_slash(
+        &mut app,
+        &LoopSenders::for_test(&op_tx, &pending_tx),
+        "/effort high",
+    )
+    .await;
     assert!(op_rx.try_recv().is_err(), "nothing is sent");
     assert_eq!(
         system_rows(&app).last().map(String::as_str),

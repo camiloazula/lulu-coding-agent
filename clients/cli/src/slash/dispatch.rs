@@ -5,7 +5,8 @@ use agent::{AgentOp, Builtin};
 use tokio::sync::mpsc;
 
 use crate::app::App;
-use crate::events::pending_reply::{self, PendingReplySender};
+use crate::events::pending_reply::{self};
+use crate::events::senders::LoopSenders;
 use crate::panels::SettingsTab;
 
 use super::catalog::{agent_command_for_verb, builtin_for_verb, is_builtin_verb};
@@ -22,12 +23,7 @@ pub(crate) enum SlashAction {
     ClearScreen,
 }
 
-pub(crate) async fn run_slash(
-    app: &mut App,
-    op_tx: &mpsc::Sender<AgentOp>,
-    pending_tx: &PendingReplySender,
-    line: &str,
-) -> SlashAction {
+pub(crate) async fn run_slash(app: &mut App, senders: &LoopSenders, line: &str) -> SlashAction {
     // `line` is as typed, so a paste can never be the verb (§9.1); the
     // arguments get their pastes back here, and `/aside` alone also keeps
     // what was typed, for its card (§9.17).
@@ -40,13 +36,13 @@ pub(crate) async fn run_slash(
     if !is_builtin_verb(bare) {
         if let Some(command) = agent_command_for_verb(app, bare) {
             let canonical = command.name.clone();
-            run_agent_slash(app, op_tx, &canonical, arg).await;
+            run_agent_slash(app, &senders.op_tx, &canonical, arg).await;
             return SlashAction::Continue;
         }
     }
 
     if let Some(command) = builtin_for_verb(&verb) {
-        dispatch_builtin(command.builtin, app, op_tx, pending_tx, arg, typed_arg).await
+        dispatch_builtin(command.builtin, app, senders, arg, typed_arg).await
     } else {
         error_msg(app, agent::commands::plan::unknown_command(&verb));
         SlashAction::Continue
@@ -102,35 +98,34 @@ pub(super) async fn refresh_agent_commands(app: &mut App, op_tx: &mpsc::Sender<A
 async fn dispatch_builtin(
     builtin: Builtin,
     app: &mut App,
-    op_tx: &mpsc::Sender<AgentOp>,
-    pending_tx: &PendingReplySender,
+    senders: &LoopSenders,
     arg: &str,
     typed_arg: &str,
 ) -> SlashAction {
     match builtin {
         Builtin::Archive => {
-            if session_commands::archive(app, op_tx).await {
+            if session_commands::archive(app, &senders.op_tx).await {
                 return SlashAction::ClearScreen;
             }
         }
-        Builtin::Aside => aside_command::aside(app, pending_tx, typed_arg),
+        Builtin::Aside => aside_command::aside(app, &senders.pending_tx, typed_arg),
         Builtin::Capabilities => info::capabilities(app),
         Builtin::Clear => {
-            session_commands::clear(app, op_tx).await;
+            session_commands::clear(app, &senders.op_tx).await;
             return SlashAction::ClearScreen;
         }
-        Builtin::Compact => compact::compact(app, op_tx, pending_tx).await,
-        Builtin::Context => context_command::context(app, op_tx, pending_tx).await,
+        Builtin::Compact => compact::compact(app, senders).await,
+        Builtin::Context => context_command::context(app, senders).await,
         Builtin::Copy => session_commands::copy(app, arg),
-        Builtin::Effort => permissions::effort(app, op_tx, arg).await,
+        Builtin::Effort => permissions::effort(app, &senders.op_tx, arg).await,
         Builtin::Exit => return SlashAction::Quit,
         Builtin::Expand => info::expand(app),
         Builtin::Keys => info::keys(app),
         Builtin::Logger => info::logger(app),
         Builtin::Mcp => info::mcp(app),
-        Builtin::Skills => skills_command::skills(app, op_tx, pending_tx, arg).await,
-        Builtin::Plugins => plugins_command::plugins(app, op_tx, pending_tx, arg).await,
-        Builtin::Sandbox => sandbox::sandbox(app, op_tx, pending_tx, arg).await,
+        Builtin::Skills => skills_command::skills(app, senders, arg).await,
+        Builtin::Plugins => plugins_command::plugins(app, senders, arg).await,
+        Builtin::Sandbox => sandbox::sandbox(app, senders, arg).await,
         Builtin::Model => {
             if arg.is_empty() {
                 info::open(app, SettingsTab::Model, None);
@@ -138,25 +133,25 @@ async fn dispatch_builtin(
                 // `/model <id>` is a string boundary: parse strictly, once.
                 match arg.parse::<agent::ModelRef>() {
                     Ok(reference) => {
-                        pending_reply::start_model_change(app, op_tx, pending_tx, reference).await;
+                        pending_reply::start_model_change(app, senders, reference).await;
                     }
                     Err(error) => error_msg(app, error.to_string()),
                 }
             }
         }
-        Builtin::Mode => permissions::mode(app, op_tx, arg).await,
-        Builtin::Profile => profile_command::profile(app, op_tx, arg).await,
+        Builtin::Mode => permissions::mode(app, &senders.op_tx, arg).await,
+        Builtin::Profile => profile_command::profile(app, &senders.op_tx, arg).await,
         Builtin::Project => project::project(app, arg),
         Builtin::Provider => info::providers(app),
-        Builtin::Retry => session_commands::retry(app, op_tx).await,
-        Builtin::Resume => session_commands::resume(app, op_tx, pending_tx, arg).await,
+        Builtin::Retry => session_commands::retry(app, &senders.op_tx).await,
+        Builtin::Resume => session_commands::resume(app, senders, arg).await,
         Builtin::Security => info::security(app, arg),
         Builtin::Settings => info::settings(app),
-        Builtin::Status => status_command::status(app, op_tx).await,
+        Builtin::Status => status_command::status(app, &senders.op_tx).await,
         Builtin::Telemetry => info::telemetry(app),
-        Builtin::Thinking => permissions::thinking(app, op_tx, arg).await,
+        Builtin::Thinking => permissions::thinking(app, &senders.op_tx, arg).await,
         Builtin::Title => session_commands::title(app, arg).await,
-        Builtin::Websearch => info::websearch(app, op_tx, pending_tx, arg).await,
+        Builtin::Websearch => info::websearch(app, senders, arg).await,
     }
     SlashAction::Continue
 }

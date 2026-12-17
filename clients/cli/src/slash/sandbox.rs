@@ -5,21 +5,15 @@
 //! sheet's own flips do.
 
 use agent::commands::sandbox::{self, SandboxAsk};
-use agent::AgentOp;
-use tokio::sync::mpsc;
 
 use crate::app::App;
-use crate::events::pending_reply::{self, PendingReplySender};
+use crate::events::pending_reply::{self};
+use crate::events::senders::LoopSenders;
 
 use super::feedback::{error_msg, sys_msg};
 
 /// `/sandbox` with whatever followed it.
-pub(crate) async fn sandbox(
-    app: &mut App,
-    op_tx: &mpsc::Sender<AgentOp>,
-    pending_tx: &PendingReplySender,
-    arg: &str,
-) {
+pub(crate) async fn sandbox(app: &mut App, senders: &LoopSenders, arg: &str) {
     match sandbox::parse(arg, &app.settings.config) {
         SandboxAsk::Open => super::info::open_security(app),
         SandboxAsk::Set { key, on, said } => {
@@ -31,16 +25,9 @@ pub(crate) async fn sandbox(
                 |cfg| sandbox::apply(cfg, key, on),
             );
             let cfg = (*app.settings.config).clone();
-            let _ = pending_reply::start_config_reload(
-                app,
-                op_tx,
-                pending_tx,
-                cfg,
-                Some(said),
-                None,
-                Vec::new(),
-            )
-            .await;
+            let _ =
+                pending_reply::start_config_reload(app, senders, cfg, Some(said), None, Vec::new())
+                    .await;
         }
         SandboxAsk::Say(words) => sys_msg(app, words),
         SandboxAsk::Error(words) => error_msg(app, words),

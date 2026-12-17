@@ -77,8 +77,6 @@ expect-too_many_arguments	clients/app/src/views/transcript/step.rs	1
 expect-too_many_arguments	clients/app/src/views/transcript/turn.rs	1
 expect-too_many_arguments	clients/app/tests/screenshots/boards/working.rs	1
 expect-too_many_arguments	clients/cli/src/app/mod.rs	1
-expect-too_many_arguments	clients/cli/src/events/key_action.rs	1
-expect-too_many_arguments	clients/cli/src/events/pending_reply/start.rs	1
 expect-too_many_arguments	clients/cli/src/panels/mcp.rs	1
 expect-too_many_arguments	clients/cli/src/panels/model/sampling.rs	1
 expect-too_many_arguments	clients/cli/src/panels/server_keys.rs	1

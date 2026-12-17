@@ -1,6 +1,7 @@
 //! Pending-reply tests of a load in flight: messages sent or kept, a failed load, a load let go.
 
 use super::*;
+use crate::events::senders::LoopSenders;
 
 /// A message submitted while a `/resume` load is pending is queued, not
 /// sent, and goes out under the session it loaded once the load lands;
@@ -29,9 +30,7 @@ async fn a_message_during_a_pending_load_is_sent_under_the_loaded_session() {
     let (local_tx, _local_rx) = mpsc::unbounded_channel();
     crate::events::submit::submit_input(
         &mut app,
-        &op_tx,
-        &local_tx,
-        &pending_tx,
+        &LoopSenders::for_test(&op_tx, &pending_tx).with_local(&local_tx),
         message.text,
         message.images,
     )
@@ -232,7 +231,12 @@ async fn a_setting_mid_turn_stays_with_the_running_session() {
     app.start_stream();
     let (op_tx, mut op_rx) = mpsc::channel(8);
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
-    start_session_load(&mut app, &op_tx, &pending_tx, "3fa2c1".to_string()).await;
+    start_session_load(
+        &mut app,
+        &LoopSenders::for_test(&op_tx, &pending_tx),
+        "3fa2c1".to_string(),
+    )
+    .await;
     let _load = op_rx.recv().await;
 
     assert!(app.request_permission_mode(&op_tx, Mode::Manual).await);
@@ -254,7 +258,12 @@ async fn a_mid_turn_change_shows_even_when_the_load_names_the_same_session() {
     app.start_stream();
     let (op_tx, _op_rx) = mpsc::channel(8);
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
-    start_session_load(&mut app, &op_tx, &pending_tx, "same".to_string()).await;
+    start_session_load(
+        &mut app,
+        &LoopSenders::for_test(&op_tx, &pending_tx),
+        "same".to_string(),
+    )
+    .await;
     app.session_setting_changed("same", capability_permission::MODE_SETTING, "manual");
     assert_eq!(app.settings.session_permission_mode, Some(Mode::Manual));
     assert!(app
@@ -277,7 +286,12 @@ async fn resuming_ends_the_session_left_once_the_load_lands() {
         (Err("no such session".to_string()), false),
         (Ok(None), true),
     ] {
-        start_session_load(&mut app, &op_tx, &pending_tx, "3fa2c1".to_string()).await;
+        start_session_load(
+            &mut app,
+            &LoopSenders::for_test(&op_tx, &pending_tx),
+            "3fa2c1".to_string(),
+        )
+        .await;
         assert!(matches!(
             op_rx.recv().await,
             Some(AgentOp::LoadSession { .. })
@@ -292,7 +306,7 @@ async fn resuming_ends_the_session_left_once_the_load_lands() {
                 result: Ok(result.map_err(SessionOpError::Restore)),
             },
         );
-        settle_pending_reply(&mut app, event, &op_tx, &pending_tx).await;
+        settle_pending_reply(&mut app, event, &LoopSenders::for_test(&op_tx, &pending_tx)).await;
         let reset = op_rx.try_recv();
         if ended {
             assert!(
@@ -305,7 +319,12 @@ async fn resuming_ends_the_session_left_once_the_load_lands() {
         }
     }
     // Loading the session already in use ends nothing.
-    start_session_load(&mut app, &op_tx, &pending_tx, "3fa2c1".to_string()).await;
+    start_session_load(
+        &mut app,
+        &LoopSenders::for_test(&op_tx, &pending_tx),
+        "3fa2c1".to_string(),
+    )
+    .await;
     let _load = op_rx.recv().await;
     let generation = app.pending_reply.pending.expect("pending").generation;
     let event = PendingReplyEvent::new(
@@ -317,7 +336,7 @@ async fn resuming_ends_the_session_left_once_the_load_lands() {
             result: Ok(Ok(None)),
         },
     );
-    settle_pending_reply(&mut app, event, &op_tx, &pending_tx).await;
+    settle_pending_reply(&mut app, event, &LoopSenders::for_test(&op_tx, &pending_tx)).await;
     assert!(op_rx.try_recv().is_err());
 }
 
@@ -329,14 +348,24 @@ async fn a_load_that_no_longer_lands_is_forgotten() {
     let mut app = test_app();
     let (op_tx, _op_rx) = mpsc::channel(8);
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
-    start_session_load(&mut app, &op_tx, &pending_tx, "a".to_string()).await;
+    start_session_load(
+        &mut app,
+        &LoopSenders::for_test(&op_tx, &pending_tx),
+        "a".to_string(),
+    )
+    .await;
     let stale = app.pending_reply.pending.expect("pending").generation;
     app.invalidate_pending_agent_reply();
     assert!(app.pending_reply.loading.is_none());
 
     // A second load, then the first's late reply.
     app.finish_agent_reply(stale, PendingAgentReplyKind::SessionLoad);
-    start_session_load(&mut app, &op_tx, &pending_tx, "b".to_string()).await;
+    start_session_load(
+        &mut app,
+        &LoopSenders::for_test(&op_tx, &pending_tx),
+        "b".to_string(),
+    )
+    .await;
     deliver(
         &mut app,
         PendingReplyEvent::new(
@@ -367,7 +396,12 @@ async fn a_failed_load_says_its_settings_did_not_apply() {
     app.session_id = Some("old".to_string());
     let (op_tx, _op_rx) = mpsc::channel(8);
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
-    start_session_load(&mut app, &op_tx, &pending_tx, "3fa2c1".to_string()).await;
+    start_session_load(
+        &mut app,
+        &LoopSenders::for_test(&op_tx, &pending_tx),
+        "3fa2c1".to_string(),
+    )
+    .await;
     app.session_setting_changed("3fa2c1", capability_permission::MODE_SETTING, "bypass");
     let generation = app.pending_reply.pending.expect("pending").generation;
     deliver(

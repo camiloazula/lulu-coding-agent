@@ -14,10 +14,9 @@
 use std::sync::Arc;
 
 use agent::credentials::CredentialError;
-use agent::AgentOp;
-use tokio::sync::mpsc;
 
 use crate::app::{App, PendingAgentReplyKind};
+use crate::events::senders::LoopSenders;
 use crate::slash::{error_msg, sys_msg};
 use agent::provider_ops::{KeyAnswer, KeyJob, KeyJobEnd, Next};
 
@@ -70,8 +69,7 @@ pub(super) async fn finish_key_write(
     generation: u64,
     job: KeyJob,
     result: Result<KeyAnswer, CredentialError>,
-    op_tx: &mpsc::Sender<AgentOp>,
-    pending_tx: &PendingReplySender,
+    senders: &LoopSenders,
 ) {
     // The slot is freed whatever became of the wait: the result is applied
     // either way, or the keyring would hold a key nothing names.
@@ -92,7 +90,7 @@ pub(super) async fn finish_key_write(
             app.panel
                 .key_write_settled(&finished.settled, &app.settings.config);
         }
-        start_key_write(app, pending_tx, step);
+        start_key_write(app, &senders.pending_tx, step);
         return;
     }
     app.panel
@@ -100,21 +98,12 @@ pub(super) async fn finish_key_write(
     match finished.next {
         Next::Reload(message) => {
             let cfg = (*app.settings.config).clone();
-            let _ =
-                start_config_reload(app, op_tx, pending_tx, cfg, message, None, Vec::new()).await;
+            let _ = start_config_reload(app, senders, cfg, message, None, Vec::new()).await;
         }
         Next::Renamed { from, to, message } => {
             let cfg = (*app.settings.config).clone();
-            let _ = start_config_reload(
-                app,
-                op_tx,
-                pending_tx,
-                cfg,
-                Some(message),
-                None,
-                vec![(from, to)],
-            )
-            .await;
+            let _ =
+                start_config_reload(app, senders, cfg, Some(message), None, vec![(from, to)]).await;
         }
         Next::Refused(words) => error_msg(app, words),
         Next::Step(_) => {}

@@ -7,6 +7,7 @@ use super::*;
 use crate::panels::{ActivePanel, EffortSheet, PermissionsSheet};
 use crate::turn::TurnBlock;
 use capability_permission::PermissionConfigExt;
+use tokio::sync::mpsc;
 
 fn app() -> App {
     App::new(

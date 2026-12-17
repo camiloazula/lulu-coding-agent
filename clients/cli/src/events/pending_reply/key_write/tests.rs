@@ -6,6 +6,7 @@
 //! could never be released: it would sit in the store until the store's own
 //! deadline and fail the test.
 
+use crate::events::senders::LoopSenders;
 use std::sync::Arc;
 
 use agent::credentials::{
@@ -25,6 +26,7 @@ use crate::panels::{ActivePanel, PanelAction, ProvidersSheet};
 use crate::runtime::terminal::Frame;
 use crate::turn::TurnBlock;
 use agent::config_writer::ConfigWriter;
+use tokio::sync::mpsc;
 
 const KEY: &str = "sk-waiting-CANARY-0123456789";
 const PROVIDER: &str = "Local Ollama";
@@ -213,9 +215,7 @@ impl Fixture {
         let (local_tx, _local_rx) = mpsc::unbounded_channel();
         dispatch_panel_action(
             &mut self.app,
-            &self.op_tx,
-            &local_tx,
-            &self.pending_tx,
+            &LoopSenders::for_test(&self.op_tx, &self.pending_tx).with_local(&local_tx),
             action,
         )
         .await;
@@ -227,7 +227,12 @@ impl Fixture {
             .await
             .expect("a result arrives")
             .expect("the channel is open");
-        settle_pending_reply(&mut self.app, event, &self.op_tx, &self.pending_tx).await;
+        settle_pending_reply(
+            &mut self.app,
+            event,
+            &LoopSenders::for_test(&self.op_tx, &self.pending_tx),
+        )
+        .await;
     }
 
     /// The screen as the run loop would draw it now.

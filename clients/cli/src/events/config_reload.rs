@@ -1,8 +1,6 @@
-use agent::AgentOp;
-use tokio::sync::mpsc;
-
 use super::pending_reply::{self, off_loop::on_thread};
 use crate::app::{App, PendingAgentReplyKind, PendingReplyResolution};
+use crate::events::senders::LoopSenders;
 use crate::slash::sys_msg;
 
 /// Poll the user-global config file's stamp (modification time and inode); on
@@ -99,8 +97,7 @@ pub(super) async fn ship_config_read(
     generation: u64,
     saves: u64,
     result: ConfigRead,
-    op_tx: &mpsc::Sender<AgentOp>,
-    pending_tx: &pending_reply::PendingReplySender,
+    senders: &LoopSenders,
 ) {
     let resolution = app.finish_agent_reply(generation, PendingAgentReplyKind::ConfigRead);
     // The wait was stopped, the session moved on, or a turn started meanwhile:
@@ -166,8 +163,7 @@ pub(super) async fn ship_config_read(
     // failed rebuild cannot leave the TUI ahead of the agent.
     let _ = pending_reply::start_config_reload(
         app,
-        op_tx,
-        pending_tx,
+        senders,
         fresh,
         Some("Config reloaded from disk.".to_string()),
         Some(commit),

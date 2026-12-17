@@ -15,6 +15,7 @@ use super::super::key_action::{settle_operation, OperationNotice};
 use super::super::key_events::{press_key, KeyAction};
 use super::super::pending_reply::{settle_pending_reply, PendingReplyEvent};
 use crate::app::App;
+use crate::events::senders::LoopSenders;
 use crate::runtime::terminal::{tests::CaptureBackend, InlineTerminal};
 
 /// An 80×30 terminal with the inline viewport on its last row, as the loop
@@ -147,8 +148,7 @@ async fn a_pending_reply_is_printed_above_the_prompt() {
     settle_pending_reply(
         &mut app,
         PendingReplyEvent::server_keys(Some(said)),
-        &op_tx,
-        &pending_tx,
+        &LoopSenders::for_test(&op_tx, &pending_tx),
     )
     .await;
     assert_eq!(draw(&mut terminal, &mut app), idle_under_a_row());

@@ -1,6 +1,7 @@
 //! Pending-reply tests of an aside's answer and of a loaded session: its notice, turns and queue.
 
 use super::*;
+use crate::events::senders::LoopSenders;
 
 /// An aside's answer lands on its card by id, with no pending slot
 /// involved: one held by a model change neither blocks it nor is
@@ -336,7 +337,12 @@ async fn a_setting_during_a_pending_load_lands_on_the_loaded_session() {
     app.session_id = Some("old".to_string());
     let (op_tx, mut op_rx) = mpsc::channel(8);
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
-    start_session_load(&mut app, &op_tx, &pending_tx, "3fa2c1".to_string()).await;
+    start_session_load(
+        &mut app,
+        &LoopSenders::for_test(&op_tx, &pending_tx),
+        "3fa2c1".to_string(),
+    )
+    .await;
     assert!(matches!(
         op_rx.recv().await,
         Some(AgentOp::LoadSession { session_id, .. }) if session_id == "3fa2c1"

@@ -23,6 +23,7 @@ mod config_reload;
 pub(crate) mod key_action;
 pub(crate) mod key_events;
 pub(crate) mod pending_reply;
+pub(crate) mod senders;
 pub(crate) mod submit;
 pub(crate) mod viewport;
 
@@ -31,6 +32,7 @@ use config_reload::maybe_reload_config;
 use key_action::{dispatch_key_action, settle_operation, OperationNotice};
 use key_events::press_key;
 use pending_reply::{settle_pending_reply, ReplyLost};
+use senders::LoopSenders;
 use submit::submit_input;
 use viewport::{resize_viewport, schedule_reflow_if_needed};
 
@@ -96,6 +98,12 @@ pub(crate) async fn run_loop(
     app.settings.config_writer.server_keys().on_change(move || {
         let _ = woken.send(pending_reply::PendingReplyEvent::server_keys(None));
     });
+    let senders = LoopSenders {
+        op_tx: op_tx.clone(),
+        local_tx,
+        notice_tx,
+        pending_tx,
+    };
     let _key_thread = std::thread::spawn(move || {
         loop {
             match event::read() {
@@ -203,7 +211,7 @@ pub(crate) async fn run_loop(
                     terminal.draw(|frame| tui::render(app, frame))?;
                 }
 
-                if dispatch_key_action(app, op_tx, &local_tx, &notice_tx, &pending_tx, terminal, action)
+                if dispatch_key_action(app, &senders, terminal, action)
                     .await?
                     .is_break()
                 {
@@ -278,9 +286,9 @@ pub(crate) async fn run_loop(
             }
 
             Some(reply) = pending_rx.recv() => {
-                settle_pending_reply(app, reply, op_tx, &pending_tx).await;
+                settle_pending_reply(app, reply, &senders).await;
                 while let Ok(reply) = pending_rx.try_recv() {
-                    settle_pending_reply(app, reply, op_tx, &pending_tx).await;
+                    settle_pending_reply(app, reply, &senders).await;
                 }
             }
 
@@ -316,7 +324,7 @@ pub(crate) async fn run_loop(
             // bundle out from under the active provider call.
             () = &mut tick => {
                 if !app.turn.is_streaming {
-                    maybe_reload_config(app, &pending_tx);
+                    maybe_reload_config(app, &senders.pending_tx);
                 }
             }
 
@@ -330,16 +338,7 @@ pub(crate) async fn run_loop(
         // agent `Done`/`Error` will land here again.
         if can_dispatch_queued_turn(app) {
             if let Some(message) = app.turn.pending_user_msgs.pop_front() {
-                match submit_input(
-                    app,
-                    op_tx,
-                    &local_tx,
-                    &pending_tx,
-                    message.text,
-                    message.images,
-                )
-                .await
-                {
+                match submit_input(app, &senders, message.text, message.images).await {
                     SlashAction::Continue => {}
                     SlashAction::ClearScreen => {
                         terminal.clear_and_anchor_top()?;

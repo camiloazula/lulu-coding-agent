@@ -1,6 +1,7 @@
 //! Submit tests of where a line goes (a turn, a command, a shell line) and how a shell run ends.
 
 use super::*;
+use crate::events::senders::LoopSenders;
 
 /// The block a run that finished ended as.
 fn finished(ended: Ended) -> TurnBlock {
@@ -48,9 +49,7 @@ async fn the_first_turn_reserves_its_session_before_it_chats() {
 
     submit_input(
         &mut app,
-        &op_tx,
-        &local_tx,
-        &pending_tx,
+        &LoopSenders::for_test(&op_tx, &pending_tx).with_local(&local_tx),
         "hello".to_string(),
         Vec::new(),
     )
@@ -73,9 +72,7 @@ async fn slash_command_does_not_create_user_bar() {
 
     let action = submit_input(
         &mut app,
-        &op_tx,
-        &local_tx,
-        &pending_tx,
+        &LoopSenders::for_test(&op_tx, &pending_tx).with_local(&local_tx),
         "/help".to_string(),
         Vec::new(),
     )
@@ -99,9 +96,7 @@ async fn slash_text_with_an_image_is_a_model_turn() {
 
     submit_input(
         &mut app,
-        &op_tx,
-        &local_tx,
-        &pending_tx,
+        &LoopSenders::for_test(&op_tx, &pending_tx).with_local(&local_tx),
         "/status".to_string(),
         vec![image],
     )
@@ -131,9 +126,7 @@ async fn shell_text_with_an_image_is_a_model_turn() {
 
     submit_input(
         &mut app,
-        &op_tx,
-        &local_tx,
-        &pending_tx,
+        &LoopSenders::for_test(&op_tx, &pending_tx).with_local(&local_tx),
         "!pwd".to_string(),
         vec![image],
     )
@@ -156,9 +149,7 @@ async fn chat_send_failure_finishes_stream_with_a_typed_error() {
 
     submit_input(
         &mut app,
-        &op_tx,
-        &local_tx,
-        &pending_tx,
+        &LoopSenders::for_test(&op_tx, &pending_tx).with_local(&local_tx),
         "hello".to_string(),
         Vec::new(),
     )
@@ -216,9 +207,7 @@ async fn shell_command_does_not_create_user_bar() {
 
     let action = submit_input(
         &mut app,
-        &op_tx,
-        &local_tx,
-        &pending_tx,
+        &LoopSenders::for_test(&op_tx, &pending_tx).with_local(&local_tx),
         "!printf hi".to_string(),
         Vec::new(),
     )
@@ -258,9 +247,7 @@ async fn shell_command_runs_in_the_sessions_workspace_folder() {
 
     submit_input(
         &mut app,
-        &op_tx,
-        &local_tx,
-        &pending_tx,
+        &LoopSenders::for_test(&op_tx, &pending_tx).with_local(&local_tx),
         "!pwd".to_string(),
         Vec::new(),
     )
@@ -379,9 +366,7 @@ async fn chat_submit_still_creates_user_bar() {
 
     let action = submit_input(
         &mut app,
-        &op_tx,
-        &local_tx,
-        &pending_tx,
+        &LoopSenders::for_test(&op_tx, &pending_tx).with_local(&local_tx),
         "hello".to_string(),
         Vec::new(),
     )

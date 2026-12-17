@@ -3,37 +3,29 @@
 use std::sync::Arc;
 
 use agent::AgentOp;
-use tokio::sync::mpsc;
 
 use crate::app::{App, Attachment, PendingAgentReplyKind, PendingReplyResolution};
 use crate::events::agent_reply;
+use crate::events::senders::LoopSenders;
 use crate::panels::{ActivePanel, ContextSheet};
 use crate::slash::{error_msg, sys_msg};
 
 use super::start::send_failed;
-use super::{
-    ConfigCommit, PendingReplyEvent, PendingReplyPayload, PendingReplySender, ReplyResult,
-};
+use super::{ConfigCommit, PendingReplyEvent, PendingReplyPayload, ReplyResult};
 
 pub(crate) async fn settle_pending_reply(
     app: &mut App,
     event: PendingReplyEvent,
-    op_tx: &mpsc::Sender<AgentOp>,
-    pending_tx: &PendingReplySender,
+    senders: &LoopSenders,
 ) {
-    complete(app, event, op_tx, pending_tx).await;
+    complete(app, event, senders).await;
     // The slot may be free now: a reload skipped while the reply was pending is
     // sent.
-    super::start::start_queued_reload(app, op_tx, pending_tx).await;
+    super::start::start_queued_reload(app, senders).await;
 }
 
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-async fn complete(
-    app: &mut App,
-    event: PendingReplyEvent,
-    op_tx: &mpsc::Sender<AgentOp>,
-    pending_tx: &PendingReplySender,
-) {
+async fn complete(app: &mut App, event: PendingReplyEvent, senders: &LoopSenders) {
     let generation = event.generation();
     let Some(kind) = event.kind() else {
         // An aside is no pending operation: it takes no slot and blocks
@@ -51,19 +43,18 @@ async fn complete(
     };
     let payload = match event.payload {
         PendingReplyPayload::McpDiscovery { result } => {
-            apply_mcp_discovery(app, generation, result, op_tx, pending_tx).await;
+            apply_mcp_discovery(app, generation, result, senders).await;
             return;
         }
         // Applied whatever became of the wait, so it is no stale reply.
         PendingReplyPayload::ProviderKey { job, result } => {
-            super::key_write::finish_key_write(app, generation, *job, result, op_tx, pending_tx)
-                .await;
+            super::key_write::finish_key_write(app, generation, *job, result, senders).await;
             return;
         }
         // The read is no reply of the agent's: it is applied, or read again.
         PendingReplyPayload::ConfigRead { saves, result } => {
             crate::events::config_reload::ship_config_read(
-                app, generation, saves, *result, op_tx, pending_tx,
+                app, generation, saves, *result, senders,
             )
             .await;
             return;
@@ -224,7 +215,8 @@ async fn complete(
             // took the agent idle, and ops run in order.
             if let Some(left) = left.filter(|left| loaded && *left != session_id) {
                 let (reply, _) = tokio::sync::oneshot::channel();
-                let _ = op_tx
+                let _ = senders
+                    .op_tx
                     .send(AgentOp::ResetSession {
                         session_id: left,
                         reply,
@@ -232,7 +224,12 @@ async fn complete(
                     .await;
             }
             let reset = app.settings.session_profile.is_none();
-            crate::slash::profile_command::after_boundary(app, op_tx, had_profile && reset).await;
+            crate::slash::profile_command::after_boundary(
+                app,
+                &senders.op_tx,
+                had_profile && reset,
+            )
+            .await;
         }
         PendingReplyPayload::Compact { result } => {
             report_command_result(
@@ -386,8 +383,7 @@ async fn apply_mcp_discovery(
     app: &mut App,
     generation: u64,
     result: Result<usize, capability_mcp::McpError>,
-    op_tx: &mpsc::Sender<AgentOp>,
-    pending_tx: &PendingReplySender,
+    senders: &LoopSenders,
 ) {
     let is_current = generation == app.pending_reply.generation
         && app.pending_reply.pending.is_some_and(|pending| {
@@ -414,7 +410,8 @@ async fn apply_mcp_discovery(
     let cfg = (*app.settings.config).clone();
     app.pending_reply.sent_providers = Some(cfg.providers.keys().cloned().collect());
     let (tx, rx) = tokio::sync::oneshot::channel();
-    if op_tx
+    if senders
+        .op_tx
         .send(AgentOp::ReloadConfig {
             cfg,
             renames: Vec::new(),
@@ -427,7 +424,7 @@ async fn apply_mcp_discovery(
         send_failed(app, generation, PendingAgentReplyKind::McpReload);
         return;
     }
-    let pending_tx = pending_tx.clone();
+    let pending_tx = senders.pending_tx.clone();
     tokio::spawn(async move {
         let result = agent_reply(rx).await;
         let _ = pending_tx.send(PendingReplyEvent::new(

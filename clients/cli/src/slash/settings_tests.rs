@@ -1,6 +1,7 @@
 //! §10: the canonical command names and their aliases, `/settings` and the
 //! commands that open one of its tabs, and slash results as notices.
 
+use crate::events::senders::LoopSenders;
 use std::sync::Arc;
 
 use agent::AgentOp;
@@ -31,7 +32,7 @@ fn app() -> App {
 async fn run(app: &mut App, command: &str) -> SlashAction {
     let (op_tx, _op_rx) = mpsc::channel(8);
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
-    run_slash(app, &op_tx, &pending_tx, command).await
+    run_slash(app, &LoopSenders::for_test(&op_tx, &pending_tx), command).await
 }
 
 fn focused(app: &App) -> Option<String> {
@@ -173,7 +174,12 @@ async fn permissions_bypass_switches_and_saves() {
     let (op_tx, mut op_rx) = mpsc::channel(4);
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
 
-    run_slash(&mut app, &op_tx, &pending_tx, "/permissions bypass").await;
+    run_slash(
+        &mut app,
+        &LoopSenders::for_test(&op_tx, &pending_tx),
+        "/permissions bypass",
+    )
+    .await;
 
     assert!(matches!(
         op_rx.try_recv(),
@@ -205,7 +211,12 @@ async fn permissions_bypass_switches_and_saves() {
     assert_eq!(drawn, "  → Saved as default: permission mode bypass");
 
     // `/mode` is the same command.
-    run_slash(&mut app, &op_tx, &pending_tx, "/mode manual").await;
+    run_slash(
+        &mut app,
+        &LoopSenders::for_test(&op_tx, &pending_tx),
+        "/mode manual",
+    )
+    .await;
     assert!(matches!(
         op_rx.try_recv(),
         Ok(AgentOp::SetSessionSetting { name, value, .. }) if name == "mode" && value == "manual"
@@ -219,7 +230,12 @@ async fn resume_with_an_id_loads_the_session() {
         let mut app = app();
         let (op_tx, mut op_rx) = mpsc::channel(1);
         let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
-        run_slash(&mut app, &op_tx, &pending_tx, command).await;
+        run_slash(
+            &mut app,
+            &LoopSenders::for_test(&op_tx, &pending_tx),
+            command,
+        )
+        .await;
         assert!(
             matches!(
                 op_rx.try_recv(),
@@ -248,7 +264,12 @@ async fn no_slash_result_renders_as_a_tool_row() {
             drop(op_rx);
             let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
             let typed = format!("/{}{arg}", command.name);
-            run_slash(&mut app, &op_tx, &pending_tx, &typed).await;
+            run_slash(
+                &mut app,
+                &LoopSenders::for_test(&op_tx, &pending_tx),
+                &typed,
+            )
+            .await;
             assert!(
                 !app.conversation
                     .transcript
@@ -304,7 +325,12 @@ async fn sandbox_opens_io_and_a_form_saves_its_switch() {
     let mut tui = app();
     let (op_tx, mut op_rx) = mpsc::channel(4);
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
-    run_slash(&mut tui, &op_tx, &pending_tx, "/sandbox network off").await;
+    run_slash(
+        &mut tui,
+        &LoopSenders::for_test(&op_tx, &pending_tx),
+        "/sandbox network off",
+    )
+    .await;
     assert!(!Settings::from_config(&tui.settings.global_config).network);
     assert!(!Settings::from_config(&tui.settings.config).network);
     assert!(Settings::from_config(&tui.settings.config).enabled);

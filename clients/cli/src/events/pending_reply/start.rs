@@ -3,9 +3,9 @@
 use std::sync::Arc;
 
 use agent::AgentOp;
-use tokio::sync::mpsc;
 
 use crate::app::{App, PendingAgentReplyKind, QueuedReload};
+use crate::events::senders::LoopSenders;
 use crate::events::{agent_reply, session_user_prompts};
 use crate::slash::{error_msg, sys_msg};
 
@@ -47,8 +47,7 @@ pub(super) fn send_failed(app: &mut App, generation: u64, kind: PendingAgentRepl
 
 pub(crate) async fn start_model_change(
     app: &mut App,
-    op_tx: &mpsc::Sender<AgentOp>,
-    pending_tx: &PendingReplySender,
+    senders: &LoopSenders,
     model: agent::ModelRef,
 ) {
     let Some(generation) = begin(app, PendingAgentReplyKind::ModelChange) else {
@@ -58,7 +57,8 @@ pub(crate) async fn start_model_change(
     let cfg = Some((*app.settings.config).clone());
     app.pending_reply.sent_providers =
         Some(app.settings.config.providers.keys().cloned().collect());
-    if op_tx
+    if senders
+        .op_tx
         .send(AgentOp::SetModel {
             model,
             cfg,
@@ -71,7 +71,7 @@ pub(crate) async fn start_model_change(
         send_failed(app, generation, PendingAgentReplyKind::ModelChange);
         return;
     }
-    let pending_tx = pending_tx.clone();
+    let pending_tx = senders.pending_tx.clone();
     tokio::spawn(async move {
         let result = agent_reply(rx).await;
         let _ = pending_tx.send(PendingReplyEvent::new(
@@ -89,11 +89,9 @@ pub(crate) async fn start_model_change(
 /// the TUI made itself is kept, and goes out with the next reload that starts
 /// (its renames and its message joining that one's), so the agent hears of
 /// renames in the order they happened.
-#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
 pub(crate) async fn start_config_reload(
     app: &mut App,
-    op_tx: &mpsc::Sender<AgentOp>,
-    pending_tx: &PendingReplySender,
+    senders: &LoopSenders,
     cfg: agent::Config,
     success_message: Option<String>,
     commit: Option<ConfigCommit>,
@@ -117,7 +115,8 @@ pub(crate) async fn start_config_reload(
     let (success_message, renames) = (folded.message, folded.renames);
     app.pending_reply.sent_providers = Some(cfg.providers.keys().cloned().collect());
     let (tx, rx) = tokio::sync::oneshot::channel();
-    if op_tx
+    if senders
+        .op_tx
         .send(AgentOp::ReloadConfig {
             cfg,
             renames: renames.clone(),
@@ -130,7 +129,7 @@ pub(crate) async fn start_config_reload(
         send_failed(app, generation, PendingAgentReplyKind::ConfigReload);
         return false;
     }
-    let pending_tx = pending_tx.clone();
+    let pending_tx = senders.pending_tx.clone();
     tokio::spawn(async move {
         let result = agent_reply(rx).await;
         let _ = pending_tx.send(PendingReplyEvent::new(
@@ -164,11 +163,7 @@ fn queue_reload(
 /// Send the reload that was skipped for a pending reply, once nothing is
 /// pending: the config is the TUI's as it is now (a deletion or a setting made
 /// meanwhile is in it), its renames and its message those of the skipped ones.
-pub(super) async fn start_queued_reload(
-    app: &mut App,
-    op_tx: &mpsc::Sender<AgentOp>,
-    pending_tx: &PendingReplySender,
-) {
+pub(super) async fn start_queued_reload(app: &mut App, senders: &LoopSenders) {
     if app.pending_reply.pending.is_some() {
         return;
     }
@@ -176,16 +171,7 @@ pub(super) async fn start_queued_reload(
         return;
     };
     let cfg = (*app.settings.config).clone();
-    let _ = start_config_reload(
-        app,
-        op_tx,
-        pending_tx,
-        cfg,
-        queued.message,
-        None,
-        queued.renames,
-    )
-    .await;
+    let _ = start_config_reload(app, senders, cfg, queued.message, None, queued.renames).await;
 }
 
 /// Reserve the config mutation lane for the whole asynchronous MCP reload.
@@ -209,12 +195,7 @@ pub(crate) fn start_mcp_reload(app: &mut App, pending_tx: &PendingReplySender) -
     true
 }
 
-pub(crate) async fn start_session_load(
-    app: &mut App,
-    op_tx: &mpsc::Sender<AgentOp>,
-    pending_tx: &PendingReplySender,
-    session_id: String,
-) {
+pub(crate) async fn start_session_load(app: &mut App, senders: &LoopSenders, session_id: String) {
     let Some(generation) = begin(app, PendingAgentReplyKind::SessionLoad) else {
         return;
     };
@@ -240,7 +221,8 @@ pub(crate) async fn start_session_load(
         }
     }
     let (tx, rx) = tokio::sync::oneshot::channel();
-    if op_tx
+    if senders
+        .op_tx
         .send(AgentOp::LoadSession {
             session_id: session_id.clone(),
             reply: tx,
@@ -255,7 +237,7 @@ pub(crate) async fn start_session_load(
         id: session_id.clone(),
         settings: Vec::new(),
     });
-    let pending_tx = pending_tx.clone();
+    let pending_tx = senders.pending_tx.clone();
     let memory = app.settings.capabilities.memory.clone();
     tokio::spawn(async move {
         let saved = crate::scrollback::resume::Saved::read(memory.as_ref(), &session_id).await;
@@ -273,16 +255,13 @@ pub(crate) async fn start_session_load(
     });
 }
 
-pub(crate) async fn start_compact(
-    app: &mut App,
-    op_tx: &mpsc::Sender<AgentOp>,
-    pending_tx: &PendingReplySender,
-) {
+pub(crate) async fn start_compact(app: &mut App, senders: &LoopSenders) {
     let Some(generation) = begin(app, PendingAgentReplyKind::Compact) else {
         return;
     };
     let (tx, rx) = tokio::sync::oneshot::channel();
-    if op_tx
+    if senders
+        .op_tx
         .send(AgentOp::Compact {
             session_id: app.conversation_id(),
             reply: tx,
@@ -293,7 +272,7 @@ pub(crate) async fn start_compact(
         send_failed(app, generation, PendingAgentReplyKind::Compact);
         return;
     }
-    let pending_tx = pending_tx.clone();
+    let pending_tx = senders.pending_tx.clone();
     tokio::spawn(async move {
         let result = rx.await.map_err(|_| ReplyLost);
         let _ = pending_tx.send(PendingReplyEvent::new(
@@ -303,16 +282,13 @@ pub(crate) async fn start_compact(
     });
 }
 
-pub(crate) async fn start_context_report(
-    app: &mut App,
-    op_tx: &mpsc::Sender<AgentOp>,
-    pending_tx: &PendingReplySender,
-) {
+pub(crate) async fn start_context_report(app: &mut App, senders: &LoopSenders) {
     let Some(generation) = begin(app, PendingAgentReplyKind::ContextReport) else {
         return;
     };
     let (tx, rx) = tokio::sync::oneshot::channel();
-    if op_tx
+    if senders
+        .op_tx
         .send(AgentOp::ContextReport {
             session_id: app.conversation_id(),
             reply: tx,
@@ -323,7 +299,7 @@ pub(crate) async fn start_context_report(
         send_failed(app, generation, PendingAgentReplyKind::ContextReport);
         return;
     }
-    let pending_tx = pending_tx.clone();
+    let pending_tx = senders.pending_tx.clone();
     tokio::spawn(async move {
         let result = agent_reply(rx).await;
         let _ = pending_tx.send(PendingReplyEvent::new(
