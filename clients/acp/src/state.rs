@@ -146,4 +146,18 @@ impl AcpState {
     ) -> Result<T, AskError<E>> {
         self.ask(make).await?.map_err(AskError::Op)
     }
+
+    pub(crate) fn set_startup_notices(&self, notices: Vec<String>) {
+        if let Ok(mut held) = self.startup_notices.lock() {
+            *held = notices;
+        }
+    }
+
+    /// The notices not yet shown, once: a second call finds none.
+    pub(crate) fn take_startup_notices(&self) -> Vec<String> {
+        self.startup_notices
+            .lock()
+            .map(|mut held| std::mem::take(&mut *held))
+            .unwrap_or_default()
+    }
 }

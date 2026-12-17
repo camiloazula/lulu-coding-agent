@@ -227,7 +227,6 @@ long-file	capabilities/permission/src/policy/scripts/justfile.rs	1
 long-file	capabilities/plugins/src/hooks.rs	1
 long-file	capabilities/plugins/src/install.rs	1
 long-file	capabilities/plugins/src/sheet.rs	1
-long-file	clients/acp/src/settings.rs	1
 long-file	clients/app/src/icons.rs	1
 long-file	clients/app/src/keymap.rs	1
 long-file	clients/app/src/neuron_field.rs	1
