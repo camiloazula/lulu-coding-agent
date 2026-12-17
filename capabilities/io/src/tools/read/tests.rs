@@ -3,6 +3,7 @@ use super::*;
 use capabilities_core::ToolCode;
 use std::path::PathBuf;
 
+mod answers;
 mod missing;
 
 struct TempDir(PathBuf);
