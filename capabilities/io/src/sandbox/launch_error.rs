@@ -2,9 +2,10 @@
 
 use std::path::PathBuf;
 
+use super::read_rules::MAX_READ_RULES;
+use super::Refusal;
 #[cfg(any(not(unix), lulu_no_sandbox))]
 use super::Support;
-use super::{Refusal, MAX_READ_RULES};
 
 /// Why the sandbox could not be applied to a program, or a plan not made for
 /// it. Every one is fail-safe: the program does not start bare in its place.
