@@ -1,43 +1,180 @@
-//! A reset is whole: after `clear`, after `abandon` and after a second
-//! `begin`, every field of the transcript ([`Transcript::state_text`]) is
-//! the stated one, so a field that moves into a part and is not reset where
+//! A reset is whole: after `clear`, after `abandon`, after the turn's end
+//! and after a second `begin`, every field of the transcript
+//! ([`Transcript::state_text`]) is the stated one, so a field that moves into a part and is not reset where
 //! it was reset before fails here.
+use capabilities_core::TraceFile;
+
 use super::support::{
     ask_bash, draft_rejected, end_ok, request_end, request_start, start_bash, start_read,
     text_delta, thinking, Held,
 };
+use crate::turn::trace::{RecordWriter, Recorded};
+use crate::turn::{Transcript, Unstarted};
 use crate::AgentEvent;
 
-/// A turn left in the middle of everything a reset touches: a session and
-/// a provider followed, a window run started and one marked, a call
-/// running, one announced by its question, a read settled and held, a
-/// thought, a rejected draft, a reply and a part streaming.
+/// Where [`busy`]'s events come on the held clock: a minute after its start,
+/// after any instant of the wall clock a test reads, so a turn that an
+/// abandon ends on the wall clock ends before each of them.
+const LATER: u64 = 60_000;
+
+/// A turn left in the middle of everything a reset touches: a turn read back
+/// from a saved record, a session and a provider followed, a window run
+/// started and one marked, what happened before the first turn, a thought,
+/// a rejected draft, an edit and a read settled, the edit's lines read, the
+/// read held and the rest taken past the cap, the model stopping short (its
+/// narration, a way forward, a stop, and the call it left settled), the
+/// request's tokens, a call running and renamed by its question, one
+/// announced by the frontend before its question, a reply and a thought
+/// streaming.
 fn busy() -> Held {
     let mut held = Held::new();
+    let at = |ms: u64| LATER + ms;
+    held.transcript.restored = std::mem::take(&mut read_back().restored);
     let provider: model::ProviderName = "omlx".parse().unwrap();
     held.transcript.follow(Some("s"), Some(&provider));
     held.transcript.window_run("w1");
     held.transcript.window_run("w2");
+    let ls = serde_json::json!({"command": "ls"});
     held.on(
-        1,
+        at(1),
         &AgentEvent::ToolStart {
             name: "bash".to_string(),
-            label: capabilities_core::tool_label("bash", &serde_json::json!({"command": "ls"})),
-            args: serde_json::json!({"command": "ls"}),
+            label: capabilities_core::tool_label("bash", &ls),
+            args: ls,
             call_id: "w1".to_string(),
         },
     );
-    held.begin(10, "do it all");
-    held.on(11, &request_start(1));
-    held.on(12, &thinking("First this."));
-    held.on(13, &text_delta("A draft."));
-    held.on(14, &draft_rejected());
-    held.on(15, &start_read("r", "src/a.rs"));
-    held.on(16, &end_ok("r"));
-    held.on(17, &start_bash("b"));
-    held.on(18, &ask_bash("q"));
-    held.on(19, &text_delta("Now this."));
+    // What happens before the first turn is kept for it, and the turn takes
+    // it when it begins: it is put back once the turn runs, so each reset
+    // meets it.
+    held.on(at(2), &setting_changed());
+    let early = held.transcript.early.take();
+    held.begin(at(10), "do it all");
+    held.on(at(11), &request_start(1));
+    held.on(at(12), &thinking("First this."));
+    held.on(at(13), &text_delta("A draft."));
+    held.on(at(14), &draft_rejected());
+    let [start_edit, end_edit] = edit();
+    held.on(at(15), &start_edit);
+    held.on(at(16), &end_edit);
+    held.on(at(17), &start_read("r", "src/a.rs"));
+    held.on(at(18), &end_ok("r"));
+    // The frontend takes what settled, two blocks at most, and holds the
+    // read while the run may grow; it reads the turns, so the edit's lines
+    // are counted.
+    held.transcript.set_taken_cap(2);
+    let pending = held.transcript.take_pending();
+    for block in held.transcript.fold_settle(pending) {
+        held.transcript.mark_taken(block);
+    }
+    let _ = held.transcript.turns();
+    held.on(at(19), &start_bash("d"));
+    held.on(at(20), &text_delta("I will run it."));
+    held.on(
+        at(21),
+        &AgentEvent::TurnIncomplete {
+            ending: crate::TurnIncomplete {
+                reason: crate::IncompleteReason::Truncated,
+                promised: "NAME".to_string(),
+                recovery_spent: false,
+            },
+        },
+    );
+    held.on(at(22), &request_start(2));
+    held.on(
+        at(23),
+        &AgentEvent::UsageUpdate {
+            input_tokens: 10,
+            output_tokens: 7,
+        },
+    );
+    held.on(at(24), &start_bash("b"));
+    held.on(at(25), &ask("b", "echo hi there"));
+    let echo_bye = serde_json::json!({"command": "echo bye"});
+    held.transcript.announce(
+        "q",
+        Unstarted {
+            since: Some(held.at(at(26))),
+            ..Unstarted::new(
+                "bash".to_string(),
+                capabilities_core::tool_label("bash", &echo_bye),
+                echo_bye,
+            )
+        },
+    );
+    held.on(at(27), &ask_bash("q"));
+    held.on(at(28), &text_delta("Now this."));
+    held.on(at(29), &thinking("Then this."));
+    held.transcript.early = early;
     held
+}
+
+/// A reducer that read one turn back from a saved record: it knows where
+/// the turn is and how its node ids moved.
+fn read_back() -> Transcript {
+    let mut ran = Held::new();
+    ran.begin(0, "before");
+    ran.on(1, &request_start(1));
+    ran.on(2, &text_delta("Done before."));
+    ran.on(3, &request_end(1, 10, 2, 0, 1));
+    ran.on(4, &AgentEvent::TurnIdle);
+    let lines = RecordWriter::default().turn_lines(&ran.transcript, 0, "r0");
+    let recorded = Recorded::read(&TraceFile { lines, skipped: 0 });
+    let mut back = Transcript::new();
+    assert!(back.replay_recorded(
+        "before".to_string(),
+        "Done before.".to_string(),
+        "r0",
+        &recorded
+    ));
+    back
+}
+
+/// A setting of the followed session changed.
+fn setting_changed() -> AgentEvent {
+    AgentEvent::SessionSettingChanged {
+        session_id: "s".to_string(),
+        name: "mode".to_string(),
+        value: "auto".to_string(),
+        was: Some("manual".to_string()),
+    }
+}
+
+/// The start and the end of an edit of `src/b.rs` that changed one line and
+/// added one.
+fn edit() -> [AgentEvent; 2] {
+    let args = serde_json::json!({ "path": "src/b.rs" });
+    [
+        AgentEvent::ToolStart {
+            name: "edit".to_string(),
+            label: capabilities_core::tool_label("edit", &args),
+            args,
+            call_id: "e".to_string(),
+        },
+        AgentEvent::ToolEnd {
+            call_id: "e".to_string(),
+            result: serde_json::json!({
+                "code": "ok",
+                "data": { "path": "src/b.rs", "before": "one\ntwo\n", "after": "one\n2\nthree\n" },
+            })
+            .to_string(),
+            held: None,
+        },
+    ]
+}
+
+/// The question about bash call `call_id`, naming it by `command`.
+fn ask(call_id: &str, command: &str) -> AgentEvent {
+    let args = serde_json::json!({ "command": command });
+    AgentEvent::ApprovalRequest {
+        approval_id: 8,
+        call_id: call_id.to_string(),
+        tool_name: "bash".to_string(),
+        label: capabilities_core::tool_label("bash", &args),
+        args,
+        session_rule: None,
+        findings: Vec::new(),
+    }
 }
 
 #[test]
@@ -55,59 +192,109 @@ fn an_abandon_leaves_the_stated_state() {
     assert_eq!(unclocked(&held.transcript.state_text()), ABANDONED);
 }
 
-/// `text` with each turn's end as `_`: `abandon` ends the turn on the wall
-/// clock, not the held one.
+/// `text` with the turn's end as `_`, in its mark and wherever its record
+/// took it: `abandon` ends the turn on the wall clock, not the held one, and
+/// every held instant of [`busy`] comes after it.
 fn unclocked(text: &str) -> String {
+    let mut ended = None;
     text.lines()
-        .map(|line| match line.split_once(" ended ") {
-            Some((before, after)) if line.starts_with("marks[") => {
-                let rest = after.split_once(' ').map_or("", |(_, rest)| rest);
-                format!("{before} ended _ {rest}\n")
-            }
-            _ => format!("{line}\n"),
+        .map(|line| {
+            let masked = match line.split_once(" ended ") {
+                Some((before, after)) if line.starts_with("marks[") => {
+                    let (at, rest) = after.split_once(' ').unwrap_or((after, ""));
+                    ended = Some(format!("ended: Some({at})"));
+                    format!("{before} ended _ {rest}")
+                }
+                _ if line.starts_with("marks[") && line.contains("].log: ") => {
+                    ended.as_ref().map_or_else(
+                        || line.to_string(),
+                        |ended| line.replace(ended.as_str(), "ended: Some(_)"),
+                    )
+                }
+                _ => line.to_string(),
+            };
+            masked + "\n"
         })
         .collect()
 }
 
 #[test]
+fn a_turn_end_leaves_the_stated_state() {
+    let mut held = busy();
+    held.on(LATER + 30, &AgentEvent::TurnIdle);
+    assert_eq!(held.transcript.state_text(), ENDED);
+}
+
+/// A turn that thinks, with no call to settle: what the end and an abandon
+/// do to the thought. (In [`busy`]'s turn, settling the announced call
+/// closes the thought first.)
+fn thinking_turn() -> Held {
+    let mut held = Held::new();
+    held.begin(0, "think");
+    held.on(1, &request_start(1));
+    held.on(2, &thinking("Hmm."));
+    held
+}
+
+/// The end lets the trace's part go, and keeps the thought.
+#[test]
+fn a_turn_that_ends_thinking_lets_its_part_go() {
+    let mut held = thinking_turn();
+    held.on(3, &AgentEvent::TurnIdle);
+    let text = held.transcript.state_text();
+    assert!(text.contains("\nactive_block: Some(Thinking"), "{text}");
+    assert!(text.contains("\nactive_part: None\n"), "{text}");
+}
+
+/// An abandon drops the thought.
+#[test]
+fn an_abandon_while_thinking_drops_the_thought() {
+    let mut held = thinking_turn();
+    held.transcript.abandon();
+    let text = held.transcript.state_text();
+    assert!(text.contains("\nactive_block: None\n"), "{text}");
+}
+
+#[test]
 fn a_second_begin_leaves_the_stated_state() {
     let mut held = busy();
-    held.on(20, &request_end(1, 10, 2, 0, 5));
-    held.begin(30, "again");
+    held.on(LATER + 30, &request_end(2, 10, 2, 0, 5));
+    held.begin(LATER + 31, "again");
     assert_eq!(held.transcript.state_text(), BEGUN_AGAIN);
 }
 
 const CLEARED: &str = r#"pending_blocks: []
-transcript_cells: 0
+transcript_cells: []
 active_block: None
 running_steps: []
 held_steps: []
 live.streaming: true
-live.began: 10
-live.phase: Writing
-live.phase_at: 19
-live.out_tokens: 0
+live.began: 60010
+live.phase: Thinking
+live.phase_at: 60029
+live.out_tokens: 7
 live.redo: None
 live.stopped: None
-live.started: ["b"]
-live.announced: []
-live.settled: []
-live.work: Tally { steps: 1, added: 0, removed: 0 }
-live.models_own: []
+live.started: [b: bash ToolLabel { verb: "Run", target: Text("echo hi there") } {"command":"echo hi there"} at 60024]
+live.announced: [q: bash ToolLabel { verb: "Run", target: Text("echo hi") } {"command":"echo hi"} since 60026]
+live.settled: ["d"]
+live.work: Tally { steps: 3, added: 2, removed: 1 }
+live.models_own: [b: ToolLabel { verb: "Run", target: Text("echo hi") } {"command":"echo hi"}]
 live.thinking_began: -
 last_response: ""
 copy_continues: false
 reply_turn: None
-next_id: 0
-taken_cap: 18446744073709551615
+next_id: 4
+taken_cap: 2
 at: -
 dropped: 0
 marks: 0
-narration_solid: 0
-line_counts: 0
-node_ids: 21
+narration_solid: 11
+line_counts: []
+node_ids: 38
 active_part: None
-early: false
+sent: kept [] order {} bytes 0 tick 0 bound 8388608 last None
+early: None
 session: Some("s")
 provider: Some("omlx")
 window_runs: []
@@ -115,56 +302,59 @@ window_marked: []
 restored: []
 "#;
 
-const ABANDONED_STEPS: &str = r#"[ToolCall { call_id: "r", name: "read", label: ToolLabel { verb: "Read", target: Path("src/a.rs") }, args: Object {"path": String("src/a.rs")}, status: Done, result: Some("{\"code\":\"ok\",\"data\":{\"content\":\"a\\nb\\n\"}}"), progress: Progress { text: "", spent: false }, elapsed_ms: Some(1) }, ToolCall { call_id: "b", name: "bash", label: ToolLabel { verb: "Run", target: Text("echo hi") }, args: Object {"command": String("echo hi")}, status: Error, result: Some("{\"code\":\"error\",\"error\":\"Stopped before it finished\"}"), progress: Progress { text: "", spent: false }, elapsed_ms: Some(0) }]"#;
+const ABANDONED_STEPS: &str = r#"[ToolCall { call_id: "d", name: "bash", label: ToolLabel { verb: "Run", target: Text("echo hi") }, args: Object {"command": String("echo hi")}, status: Error, result: Some("{\"code\":\"error\",\"error\":\"Ended without a result\"}"), progress: Progress { text: "", spent: false }, elapsed_ms: Some(2) }, ToolCall { call_id: "b", name: "bash", label: ToolLabel { verb: "Run", target: Text("echo hi there") }, args: Object {"command": String("echo hi there")}, status: Error, result: Some("{\"code\":\"error\",\"error\":\"Stopped before it finished\"}"), progress: Progress { text: "", spent: false }, elapsed_ms: Some(0) }, ToolCall { call_id: "q", name: "bash", label: ToolLabel { verb: "Run", target: Text("echo hi") }, args: Object {"command": String("echo hi")}, status: Error, result: Some("{\"code\":\"error\",\"error\":\"Stopped before it finished\"}"), progress: Progress { text: "", spent: false }, elapsed_ms: Some(0) }]"#;
 
 const ABANDONED: &str = r#"pending_blocks: []
-transcript_cells: 0
+transcript_cells: [TakenBlock { id: 2, block: RejectedDraft { text: "A draft.", capability: "grounding", reason: "unsupported claim\nquote the search", continues: false } }, TakenBlock { id: 3, block: ToolCall { call_id: "e", name: "edit", label: ToolLabel { verb: "Edit", target: Path("src/b.rs") }, args: Object {"path": String("src/b.rs")}, status: Done, result: Some("{\"code\":\"ok\",\"data\":{\"path\":\"src/b.rs\",\"before\":\"one\\ntwo\\n\",\"after\":\"one\\n2\\nthree\\n\"}}"), progress: Progress { text: "", spent: false }, elapsed_ms: Some(1) } }]
 active_block: None
 running_steps: []
-held_steps: []
+held_steps: [ToolCall { call_id: "r", name: "read", label: ToolLabel { verb: "Read", target: Path("src/a.rs") }, args: Object {"path": String("src/a.rs")}, status: Done, result: Some("{\"code\":\"ok\",\"data\":{\"content\":\"a\\nb\\n\"}}"), progress: Progress { text: "", spent: false }, elapsed_ms: Some(1) }]
 live.streaming: false
 live.began: -
 live.phase: Working
-live.phase_at: 19
-live.out_tokens: 0
-live.redo: None
-live.stopped: None
+live.phase_at: 60029
+live.out_tokens: 7
+live.redo: Some(Resume)
+live.stopped: Some(Failed)
 live.started: []
 live.announced: []
 live.settled: []
-live.work: Tally { steps: 2, added: 0, removed: 0 }
+live.work: Tally { steps: 5, added: 2, removed: 1 }
 live.models_own: []
 live.thinking_began: -
 last_response: "Now this."
 copy_continues: true
 reply_turn: Some(0)
-next_id: 0
-taken_cap: 18446744073709551615
+next_id: 4
+taken_cap: 2
 at: -
-dropped: 0
-marks[0]: start 0 message Some("do it all") began 10 ended _ closed_at Some(6) saved false not_kept 0
+dropped: 2
+marks[0]: start 0 message Some("do it all") began 60010 ended _ closed_at Some(12) saved false wall 1764431149010
+marks[0].log: TraceLog { you: NodeId(7), end: NodeId(8), loose_fold: NodeId(9), gap: NodeId(10), requests: [RequestLog { id: NodeId(12), fold: NodeId(13), n: 1, model: "nemotron", began: 60011, ended: Some(60022), ending: None, usage: Usage { input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_creation_tokens: 0 }, cache_reported: false, usage_reported: false, first_token_ms: None, stop: None, broke: None, head: "A draft.I will run it.", drafted: Some(60014), sent: Some(SentRefs { system: (Version(23671645077906214446850304528054128315), 13), blocks: [], tools: [], tail: [], reasoning: None, max_tokens: None, tool_choice: Auto, from: [SentOrigin { turn: Some(0), n: 1, node: Some(NodeId(11)) }, SentOrigin { turn: Some(0), n: 1, node: Some(NodeId(11)) }, SentOrigin { turn: Some(0), n: 1, node: Some(NodeId(11)) }] }) }, RequestLog { id: NodeId(27), fold: NodeId(28), n: 2, model: "nemotron", began: 60022, ended: Some(_), ending: None, usage: Usage { input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_creation_tokens: 0 }, cache_reported: false, usage_reported: false, first_token_ms: None, stop: None, broke: None, head: "Now this.", drafted: None, sent: Some(SentRefs { system: (Version(23671645077906214446850304528054128315), 13), blocks: [], tools: [], tail: [], reasoning: None, max_tokens: None, tool_choice: Auto, from: [SentOrigin { turn: Some(0), n: 1, node: Some(NodeId(11)) }, SentOrigin { turn: Some(0), n: 1, node: Some(NodeId(11)) }, SentOrigin { turn: Some(0), n: 1, node: Some(NodeId(11)) }] }) }], calls: [CallLog { id: NodeId(20), call_id: "e", nth: 0, request: Some(1), name: "edit", label: ToolLabel { verb: "Edit", target: Path("src/b.rs") }, began: 60015, ended: Some(60016), status: Some(Done), size: "", rewrite: None, held: None }, CallLog { id: NodeId(22), call_id: "r", nth: 0, request: Some(1), name: "read", label: ToolLabel { verb: "Read", target: Path("src/a.rs") }, began: 60017, ended: Some(60018), status: Some(Done), size: "", rewrite: None, held: None }, CallLog { id: NodeId(24), call_id: "d", nth: 0, request: Some(1), name: "bash", label: ToolLabel { verb: "Run", target: Text("echo hi") }, began: 60019, ended: Some(60021), status: Some(Failed), size: "", rewrite: None, held: None }, CallLog { id: NodeId(30), call_id: "b", nth: 0, request: Some(2), name: "bash", label: ToolLabel { verb: "Run", target: Text("echo hi there") }, began: 60024, ended: Some(_), status: Some(Stopped), size: "", rewrite: None, held: None }, CallLog { id: NodeId(35), call_id: "q", nth: 0, request: Some(2), name: "bash", label: ToolLabel { verb: "Run", target: Text("echo hi") }, began: 60027, ended: Some(_), status: Some(Stopped), size: "", rewrite: None, held: None }], waits: [WaitLog { id: NodeId(31), call: NodeId(30), began: 60025, ended: Some(_), allowed: None, for_session: false, rule: None, findings: [] }, WaitLog { id: NodeId(34), call: NodeId(35), began: 60027, ended: Some(_), allowed: None, for_session: false, rule: None, findings: [] }], parts: [PartLog { id: NodeId(15), kind: Thinking, request: Some(1), began: 60012, ended: Some(60013), head: "First this.", shown: true, continues: false }, PartLog { id: NodeId(17), kind: Draft { capability: "grounding", reason: "unsupported claim\nquote the search" }, request: Some(1), began: 60013, ended: Some(60014), head: "", shown: true, continues: false }, PartLog { id: NodeId(25), kind: Text, request: Some(1), began: 60020, ended: Some(60021), head: "I will run it.", shown: true, continues: false }, PartLog { id: NodeId(37), kind: Text, request: Some(2), began: 60028, ended: Some(60029), head: "Now this.", shown: true, continues: false }, PartLog { id: NodeId(38), kind: Thinking, request: Some(2), began: 60029, ended: Some(_), head: "Then this.", shown: true, continues: false }], asides: [], prompts: [PromptLog { id: NodeId(11), request: NodeId(12), began: 60011, facts: PromptFacts { n: 1, initial: true, system: true, tools: true, context: true, since: None, system_bytes: 13, system_lines: Some(1), lines: None, offered: 0, added: [], removed: [], changed: [], blocks: [], blocks_changed: [], reasoning: "not asked", tool_choice: Auto }, refs: SentRefs { system: (Version(23671645077906214446850304528054128315), 13), blocks: [], tools: [], tail: [], reasoning: None, max_tokens: None, tool_choice: Auto, from: [SentOrigin { turn: Some(0), n: 1, node: Some(NodeId(11)) }, SentOrigin { turn: Some(0), n: 1, node: Some(NodeId(11)) }, SentOrigin { turn: Some(0), n: 1, node: Some(NodeId(11)) }] }, before: None }], nudges: [], changes: [], local: [], shed: None, unplaced: {}, current: Some(2), totals: None }
+marks[0].not_kept: []
 marks: 1
-narration_solid: 0
-line_counts: 0
-node_ids: 22
+narration_solid: 11
+line_counts: [(CallRef { turn: 0, id: "e", nth: 0 }, Some((2, 1))), (CallRef { turn: 0, id: "r", nth: 0 }, None)]
+node_ids: 40
 active_part: None
-early: false
+sent: kept [(Version(23671645077906214446850304528054128315), (Text("You are lulu."), 2, 13))] order {2: Version(23671645077906214446850304528054128315)} bytes 13 tick 2 bound 8388608 last Some((SentRefs { system: (Version(23671645077906214446850304528054128315), 13), blocks: [], tools: [], tail: [], reasoning: None, max_tokens: None, tool_choice: Auto, from: [SentOrigin { turn: Some(0), n: 1, node: Some(NodeId(11)) }, SentOrigin { turn: Some(0), n: 1, node: Some(NodeId(11)) }, SentOrigin { turn: Some(0), n: 1, node: Some(NodeId(11)) }] }, Some(0), 2))
+early: Some(TraceLog { you: NodeId(3), end: NodeId(4), loose_fold: NodeId(5), gap: NodeId(6), requests: [], calls: [], waits: [], parts: [], asides: [], prompts: [], nudges: [], changes: [ChangeLog { id: NodeId(2), change: Setting { setting: Mode, was: Some("manual"), is: "auto" }, at: 60002, placed: Before }], local: [], shed: None, unplaced: {}, current: None, totals: None })
 session: Some("s")
 provider: Some("omlx")
-window_runs: ["w1"]
+window_runs: [w1: bash ToolLabel { verb: "Run", target: Text("ls") } at 60001]
 window_marked: ["w2"]
-restored: []
+restored: [("r0", Restored { turn: 0, old_base: 1, new_base: 1 })]
 "#;
 
-const BEGUN_AGAIN: &str = r#"pending_blocks: [UserBar { text: "do it all", verb_len: None }, Thinking { text: "First this.", elapsed_ms: Some(1) }, RejectedDraft { text: "A draft.", capability: "grounding", reason: "unsupported claim\nquote the search", continues: false }, ToolCall { call_id: "r", name: "read", label: ToolLabel { verb: "Read", target: Path("src/a.rs") }, args: Object {"path": String("src/a.rs")}, status: Done, result: Some("{\"code\":\"ok\",\"data\":{\"content\":\"a\\nb\\n\"}}"), progress: Progress { text: "", spent: false }, elapsed_ms: Some(1) }, UserBar { text: "again", verb_len: None }]
-transcript_cells: 0
+const BEGUN_AGAIN: &str = r#"pending_blocks: [Text { text: "I will run it." }, ToolCall { call_id: "d", name: "bash", label: ToolLabel { verb: "Run", target: Text("echo hi") }, args: Object {"command": String("echo hi")}, status: Error, result: Some("{\"code\":\"error\",\"error\":\"Ended without a result\"}"), progress: Progress { text: "", spent: false }, elapsed_ms: Some(2) }, Incomplete { ending: TurnIncomplete { reason: Truncated, promised: "NAME", recovery_spent: false } }, Text { text: "Now this." }, UserBar { text: "again", verb_len: None }]
+transcript_cells: [TakenBlock { id: 2, block: RejectedDraft { text: "A draft.", capability: "grounding", reason: "unsupported claim\nquote the search", continues: false } }, TakenBlock { id: 3, block: ToolCall { call_id: "e", name: "edit", label: ToolLabel { verb: "Edit", target: Path("src/b.rs") }, args: Object {"path": String("src/b.rs")}, status: Done, result: Some("{\"code\":\"ok\",\"data\":{\"path\":\"src/b.rs\",\"before\":\"one\\ntwo\\n\",\"after\":\"one\\n2\\nthree\\n\"}}"), progress: Progress { text: "", spent: false }, elapsed_ms: Some(1) } }]
 active_block: None
-running_steps: [ToolCall { call_id: "b", name: "bash", label: ToolLabel { verb: "Run", target: Text("echo hi") }, args: Object {"command": String("echo hi")}, status: Running, result: None, progress: Progress { text: "", spent: false }, elapsed_ms: None }]
-held_steps: []
+running_steps: [ToolCall { call_id: "b", name: "bash", label: ToolLabel { verb: "Run", target: Text("echo hi there") }, args: Object {"command": String("echo hi there")}, status: Running, result: None, progress: Progress { text: "", spent: false }, elapsed_ms: None }]
+held_steps: [ToolCall { call_id: "r", name: "read", label: ToolLabel { verb: "Read", target: Path("src/a.rs") }, args: Object {"path": String("src/a.rs")}, status: Done, result: Some("{\"code\":\"ok\",\"data\":{\"content\":\"a\\nb\\n\"}}"), progress: Progress { text: "", spent: false }, elapsed_ms: Some(1) }]
 live.streaming: true
-live.began: 30
+live.began: 60031
 live.phase: Reading
-live.phase_at: 30
+live.phase_at: 60031
 live.out_tokens: 0
 live.redo: None
 live.stopped: None
@@ -173,25 +363,72 @@ live.announced: []
 live.settled: []
 live.work: Tally { steps: 0, added: 0, removed: 0 }
 live.models_own: []
-live.thinking_began: -
+live.thinking_began: 60029
 last_response: "Now this."
 copy_continues: false
 reply_turn: Some(0)
-next_id: 0
-taken_cap: 18446744073709551615
+next_id: 4
+taken_cap: 2
 at: -
-dropped: 0
-marks[0]: start 0 message Some("do it all") began 10 ended 30 closed_at Some(5) saved false not_kept 0
-marks[1]: start 5 message Some("again") began 30 ended - closed_at None saved false not_kept 0
+dropped: 2
+marks[0]: start 0 message Some("do it all") began 60010 ended 60031 closed_at Some(10) saved false wall 1764431149010
+marks[0].log: TraceLog { you: NodeId(7), end: NodeId(8), loose_fold: NodeId(9), gap: NodeId(10), requests: [RequestLog { id: NodeId(12), fold: NodeId(13), n: 1, model: "nemotron", began: 60011, ended: Some(60022), ending: None, usage: Usage { input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_creation_tokens: 0 }, cache_reported: false, usage_reported: false, first_token_ms: None, stop: None, broke: None, head: "A draft.I will run it.", drafted: Some(60014), sent: Some(SentRefs { system: (Version(23671645077906214446850304528054128315), 13), blocks: [], tools: [], tail: [], reasoning: None, max_tokens: None, tool_choice: Auto, from: [SentOrigin { turn: Some(0), n: 1, node: Some(NodeId(11)) }, SentOrigin { turn: Some(0), n: 1, node: Some(NodeId(11)) }, SentOrigin { turn: Some(0), n: 1, node: Some(NodeId(11)) }] }) }, RequestLog { id: NodeId(27), fold: NodeId(28), n: 2, model: "nemotron", began: 60022, ended: Some(60030), ending: Some(Answered), usage: Usage { input_tokens: 10, output_tokens: 2, cache_read_tokens: 0, cache_creation_tokens: 0 }, cache_reported: true, usage_reported: true, first_token_ms: Some(5), stop: Some(EndTurn), broke: None, head: "Now this.", drafted: None, sent: Some(SentRefs { system: (Version(23671645077906214446850304528054128315), 13), blocks: [], tools: [], tail: [], reasoning: None, max_tokens: None, tool_choice: Auto, from: [SentOrigin { turn: Some(0), n: 1, node: Some(NodeId(11)) }, SentOrigin { turn: Some(0), n: 1, node: Some(NodeId(11)) }, SentOrigin { turn: Some(0), n: 1, node: Some(NodeId(11)) }] }) }], calls: [CallLog { id: NodeId(20), call_id: "e", nth: 0, request: Some(1), name: "edit", label: ToolLabel { verb: "Edit", target: Path("src/b.rs") }, began: 60015, ended: Some(60016), status: Some(Done), size: "", rewrite: None, held: None }, CallLog { id: NodeId(22), call_id: "r", nth: 0, request: Some(1), name: "read", label: ToolLabel { verb: "Read", target: Path("src/a.rs") }, began: 60017, ended: Some(60018), status: Some(Done), size: "", rewrite: None, held: None }, CallLog { id: NodeId(24), call_id: "d", nth: 0, request: Some(1), name: "bash", label: ToolLabel { verb: "Run", target: Text("echo hi") }, began: 60019, ended: Some(60021), status: Some(Failed), size: "", rewrite: None, held: None }, CallLog { id: NodeId(30), call_id: "b", nth: 0, request: Some(2), name: "bash", label: ToolLabel { verb: "Run", target: Text("echo hi there") }, began: 60024, ended: Some(60031), status: Some(Stopped), size: "", rewrite: None, held: None }, CallLog { id: NodeId(35), call_id: "q", nth: 0, request: Some(2), name: "bash", label: ToolLabel { verb: "Run", target: Text("echo hi") }, began: 60027, ended: Some(60031), status: Some(Stopped), size: "", rewrite: None, held: None }], waits: [WaitLog { id: NodeId(31), call: NodeId(30), began: 60025, ended: Some(60031), allowed: None, for_session: false, rule: None, findings: [] }, WaitLog { id: NodeId(34), call: NodeId(35), began: 60027, ended: Some(60031), allowed: None, for_session: false, rule: None, findings: [] }], parts: [PartLog { id: NodeId(15), kind: Thinking, request: Some(1), began: 60012, ended: Some(60013), head: "First this.", shown: true, continues: false }, PartLog { id: NodeId(17), kind: Draft { capability: "grounding", reason: "unsupported claim\nquote the search" }, request: Some(1), began: 60013, ended: Some(60014), head: "", shown: true, continues: false }, PartLog { id: NodeId(25), kind: Text, request: Some(1), began: 60020, ended: Some(60021), head: "I will run it.", shown: true, continues: false }, PartLog { id: NodeId(37), kind: Text, request: Some(2), began: 60028, ended: Some(60029), head: "Now this.", shown: true, continues: false }, PartLog { id: NodeId(38), kind: Thinking, request: Some(2), began: 60029, ended: Some(60031), head: "Then this.", shown: true, continues: false }], asides: [], prompts: [PromptLog { id: NodeId(11), request: NodeId(12), began: 60011, facts: PromptFacts { n: 1, initial: true, system: true, tools: true, context: true, since: None, system_bytes: 13, system_lines: Some(1), lines: None, offered: 0, added: [], removed: [], changed: [], blocks: [], blocks_changed: [], reasoning: "not asked", tool_choice: Auto }, refs: SentRefs { system: (Version(23671645077906214446850304528054128315), 13), blocks: [], tools: [], tail: [], reasoning: None, max_tokens: None, tool_choice: Auto, from: [SentOrigin { turn: Some(0), n: 1, node: Some(NodeId(11)) }, SentOrigin { turn: Some(0), n: 1, node: Some(NodeId(11)) }, SentOrigin { turn: Some(0), n: 1, node: Some(NodeId(11)) }] }, before: None }], nudges: [], changes: [], local: [], shed: None, unplaced: {}, current: Some(2), totals: None }
+marks[0].not_kept: []
+marks[1]: start 10 message Some("again") began 60031 ended - closed_at None saved false wall 1764431149031
+marks[1].log: TraceLog { you: NodeId(39), end: NodeId(40), loose_fold: NodeId(41), gap: NodeId(42), requests: [], calls: [], waits: [], parts: [], asides: [], prompts: [], nudges: [], changes: [], local: [], shed: None, unplaced: {}, current: None, totals: None }
+marks[1].not_kept: []
 marks: 2
 narration_solid: 0
-line_counts: 0
-node_ids: 25
+line_counts: [(CallRef { turn: 0, id: "e", nth: 0 }, Some((2, 1))), (CallRef { turn: 0, id: "r", nth: 0 }, None)]
+node_ids: 42
 active_part: None
-early: false
+sent: kept [(Version(23671645077906214446850304528054128315), (Text("You are lulu."), 2, 13))] order {2: Version(23671645077906214446850304528054128315)} bytes 13 tick 2 bound 8388608 last Some((SentRefs { system: (Version(23671645077906214446850304528054128315), 13), blocks: [], tools: [], tail: [], reasoning: None, max_tokens: None, tool_choice: Auto, from: [SentOrigin { turn: Some(0), n: 1, node: Some(NodeId(11)) }, SentOrigin { turn: Some(0), n: 1, node: Some(NodeId(11)) }, SentOrigin { turn: Some(0), n: 1, node: Some(NodeId(11)) }] }, Some(0), 2))
+early: Some(TraceLog { you: NodeId(3), end: NodeId(4), loose_fold: NodeId(5), gap: NodeId(6), requests: [], calls: [], waits: [], parts: [], asides: [], prompts: [], nudges: [], changes: [ChangeLog { id: NodeId(2), change: Setting { setting: Mode, was: Some("manual"), is: "auto" }, at: 60002, placed: Before }], local: [], shed: None, unplaced: {}, current: None, totals: None })
 session: Some("s")
 provider: Some("omlx")
-window_runs: ["w1"]
+window_runs: [w1: bash ToolLabel { verb: "Run", target: Text("ls") } at 60001]
 window_marked: ["w2"]
-restored: []
+restored: [("r0", Restored { turn: 0, old_base: 1, new_base: 1 })]
+"#;
+
+const ENDED: &str = r#"pending_blocks: [Text { text: "I will run it." }, ToolCall { call_id: "d", name: "bash", label: ToolLabel { verb: "Run", target: Text("echo hi") }, args: Object {"command": String("echo hi")}, status: Error, result: Some("{\"code\":\"error\",\"error\":\"Ended without a result\"}"), progress: Progress { text: "", spent: false }, elapsed_ms: Some(2) }, Incomplete { ending: TurnIncomplete { reason: Truncated, promised: "NAME", recovery_spent: false } }, Text { text: "Now this." }, Thinking { text: "Then this.", elapsed_ms: Some(1) }, ToolCall { call_id: "b", name: "bash", label: ToolLabel { verb: "Run", target: Text("echo hi there") }, args: Object {"command": String("echo hi there")}, status: Error, result: Some("{\"code\":\"error\",\"error\":\"Stopped before it finished\"}"), progress: Progress { text: "", spent: false }, elapsed_ms: Some(6) }, ToolCall { call_id: "q", name: "bash", label: ToolLabel { verb: "Run", target: Text("echo hi") }, args: Object {"command": String("echo hi")}, status: Error, result: Some("{\"code\":\"error\",\"error\":\"Stopped before it finished\"}"), progress: Progress { text: "", spent: false }, elapsed_ms: Some(4) }]
+transcript_cells: [TakenBlock { id: 2, block: RejectedDraft { text: "A draft.", capability: "grounding", reason: "unsupported claim\nquote the search", continues: false } }, TakenBlock { id: 3, block: ToolCall { call_id: "e", name: "edit", label: ToolLabel { verb: "Edit", target: Path("src/b.rs") }, args: Object {"path": String("src/b.rs")}, status: Done, result: Some("{\"code\":\"ok\",\"data\":{\"path\":\"src/b.rs\",\"before\":\"one\\ntwo\\n\",\"after\":\"one\\n2\\nthree\\n\"}}"), progress: Progress { text: "", spent: false }, elapsed_ms: Some(1) } }]
+active_block: None
+running_steps: []
+held_steps: [ToolCall { call_id: "r", name: "read", label: ToolLabel { verb: "Read", target: Path("src/a.rs") }, args: Object {"path": String("src/a.rs")}, status: Done, result: Some("{\"code\":\"ok\",\"data\":{\"content\":\"a\\nb\\n\"}}"), progress: Progress { text: "", spent: false }, elapsed_ms: Some(1) }]
+live.streaming: false
+live.began: -
+live.phase: Working
+live.phase_at: 60030
+live.out_tokens: 7
+live.redo: Some(Resume)
+live.stopped: Some(Failed)
+live.started: []
+live.announced: []
+live.settled: []
+live.work: Tally { steps: 5, added: 2, removed: 1 }
+live.models_own: []
+live.thinking_began: -
+last_response: "Now this."
+copy_continues: true
+reply_turn: Some(0)
+next_id: 4
+taken_cap: 2
+at: -
+dropped: 2
+marks[0]: start 0 message Some("do it all") began 60010 ended 60030 closed_at Some(12) saved false wall 1764431149010
+marks[0].log: TraceLog { you: NodeId(7), end: NodeId(8), loose_fold: NodeId(9), gap: NodeId(10), requests: [RequestLog { id: NodeId(12), fold: NodeId(13), n: 1, model: "nemotron", began: 60011, ended: Some(60022), ending: None, usage: Usage { input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_creation_tokens: 0 }, cache_reported: false, usage_reported: false, first_token_ms: None, stop: None, broke: None, head: "A draft.I will run it.", drafted: Some(60014), sent: Some(SentRefs { system: (Version(23671645077906214446850304528054128315), 13), blocks: [], tools: [], tail: [], reasoning: None, max_tokens: None, tool_choice: Auto, from: [SentOrigin { turn: Some(0), n: 1, node: Some(NodeId(11)) }, SentOrigin { turn: Some(0), n: 1, node: Some(NodeId(11)) }, SentOrigin { turn: Some(0), n: 1, node: Some(NodeId(11)) }] }) }, RequestLog { id: NodeId(27), fold: NodeId(28), n: 2, model: "nemotron", began: 60022, ended: Some(60030), ending: None, usage: Usage { input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_creation_tokens: 0 }, cache_reported: false, usage_reported: false, first_token_ms: None, stop: None, broke: None, head: "Now this.", drafted: None, sent: Some(SentRefs { system: (Version(23671645077906214446850304528054128315), 13), blocks: [], tools: [], tail: [], reasoning: None, max_tokens: None, tool_choice: Auto, from: [SentOrigin { turn: Some(0), n: 1, node: Some(NodeId(11)) }, SentOrigin { turn: Some(0), n: 1, node: Some(NodeId(11)) }, SentOrigin { turn: Some(0), n: 1, node: Some(NodeId(11)) }] }) }], calls: [CallLog { id: NodeId(20), call_id: "e", nth: 0, request: Some(1), name: "edit", label: ToolLabel { verb: "Edit", target: Path("src/b.rs") }, began: 60015, ended: Some(60016), status: Some(Done), size: "", rewrite: None, held: None }, CallLog { id: NodeId(22), call_id: "r", nth: 0, request: Some(1), name: "read", label: ToolLabel { verb: "Read", target: Path("src/a.rs") }, began: 60017, ended: Some(60018), status: Some(Done), size: "", rewrite: None, held: None }, CallLog { id: NodeId(24), call_id: "d", nth: 0, request: Some(1), name: "bash", label: ToolLabel { verb: "Run", target: Text("echo hi") }, began: 60019, ended: Some(60021), status: Some(Failed), size: "", rewrite: None, held: None }, CallLog { id: NodeId(30), call_id: "b", nth: 0, request: Some(2), name: "bash", label: ToolLabel { verb: "Run", target: Text("echo hi there") }, began: 60024, ended: Some(60030), status: Some(Stopped), size: "", rewrite: None, held: None }, CallLog { id: NodeId(35), call_id: "q", nth: 0, request: Some(2), name: "bash", label: ToolLabel { verb: "Run", target: Text("echo hi") }, began: 60027, ended: Some(60030), status: Some(Stopped), size: "", rewrite: None, held: None }], waits: [WaitLog { id: NodeId(31), call: NodeId(30), began: 60025, ended: Some(60030), allowed: None, for_session: false, rule: None, findings: [] }, WaitLog { id: NodeId(34), call: NodeId(35), began: 60027, ended: Some(60030), allowed: None, for_session: false, rule: None, findings: [] }], parts: [PartLog { id: NodeId(15), kind: Thinking, request: Some(1), began: 60012, ended: Some(60013), head: "First this.", shown: true, continues: false }, PartLog { id: NodeId(17), kind: Draft { capability: "grounding", reason: "unsupported claim\nquote the search" }, request: Some(1), began: 60013, ended: Some(60014), head: "", shown: true, continues: false }, PartLog { id: NodeId(25), kind: Text, request: Some(1), began: 60020, ended: Some(60021), head: "I will run it.", shown: true, continues: false }, PartLog { id: NodeId(37), kind: Text, request: Some(2), began: 60028, ended: Some(60029), head: "Now this.", shown: true, continues: false }, PartLog { id: NodeId(38), kind: Thinking, request: Some(2), began: 60029, ended: Some(60030), head: "Then this.", shown: true, continues: false }], asides: [], prompts: [PromptLog { id: NodeId(11), request: NodeId(12), began: 60011, facts: PromptFacts { n: 1, initial: true, system: true, tools: true, context: true, since: None, system_bytes: 13, system_lines: Some(1), lines: None, offered: 0, added: [], removed: [], changed: [], blocks: [], blocks_changed: [], reasoning: "not asked", tool_choice: Auto }, refs: SentRefs { system: (Version(23671645077906214446850304528054128315), 13), blocks: [], tools: [], tail: [], reasoning: None, max_tokens: None, tool_choice: Auto, from: [SentOrigin { turn: Some(0), n: 1, node: Some(NodeId(11)) }, SentOrigin { turn: Some(0), n: 1, node: Some(NodeId(11)) }, SentOrigin { turn: Some(0), n: 1, node: Some(NodeId(11)) }] }, before: None }], nudges: [], changes: [], local: [], shed: None, unplaced: {}, current: Some(2), totals: None }
+marks[0].not_kept: []
+marks: 1
+narration_solid: 11
+line_counts: [(CallRef { turn: 0, id: "e", nth: 0 }, Some((2, 1))), (CallRef { turn: 0, id: "r", nth: 0 }, None)]
+node_ids: 40
+active_part: None
+sent: kept [(Version(23671645077906214446850304528054128315), (Text("You are lulu."), 2, 13))] order {2: Version(23671645077906214446850304528054128315)} bytes 13 tick 2 bound 8388608 last Some((SentRefs { system: (Version(23671645077906214446850304528054128315), 13), blocks: [], tools: [], tail: [], reasoning: None, max_tokens: None, tool_choice: Auto, from: [SentOrigin { turn: Some(0), n: 1, node: Some(NodeId(11)) }, SentOrigin { turn: Some(0), n: 1, node: Some(NodeId(11)) }, SentOrigin { turn: Some(0), n: 1, node: Some(NodeId(11)) }] }, Some(0), 2))
+early: Some(TraceLog { you: NodeId(3), end: NodeId(4), loose_fold: NodeId(5), gap: NodeId(6), requests: [], calls: [], waits: [], parts: [], asides: [], prompts: [], nudges: [], changes: [ChangeLog { id: NodeId(2), change: Setting { setting: Mode, was: Some("manual"), is: "auto" }, at: 60002, placed: Before }], local: [], shed: None, unplaced: {}, current: None, totals: None })
+session: Some("s")
+provider: Some("omlx")
+window_runs: [w1: bash ToolLabel { verb: "Run", target: Text("ls") } at 60001]
+window_marked: ["w2"]
+restored: [("r0", Restored { turn: 0, old_base: 1, new_base: 1 })]
 "#;

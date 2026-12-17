@@ -105,3 +105,17 @@ impl SentStore {
         }
     }
 }
+
+#[cfg(test)]
+impl SentStore {
+    /// Every field as text, the versions kept in their order, for
+    /// [`super::SentLedger::state_text`].
+    pub(super) fn state_text(&self) -> String {
+        let mut kept: Vec<_> = self.kept.iter().collect();
+        kept.sort_by_key(|(version, _)| **version);
+        format!(
+            "kept {kept:?} order {:?} bytes {} tick {} bound {}",
+            self.order, self.bytes, self.tick, self.bound
+        )
+    }
+}

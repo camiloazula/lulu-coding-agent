@@ -327,6 +327,14 @@ impl SentLedger {
     }
 }
 
+#[cfg(test)]
+impl SentLedger {
+    /// Every field as text, for [`Transcript::state_text`].
+    pub(in crate::turn) fn state_text(&self) -> String {
+        format!("{} last {:?}", self.store.state_text(), self.last)
+    }
+}
+
 /// What [`Transcript::take_sent`] gives the request's record: what it was
 /// sent, and its Prompt node when it makes one.
 pub(in crate::turn) struct TakenSent {
