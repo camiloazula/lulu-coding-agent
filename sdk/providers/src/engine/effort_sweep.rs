@@ -497,12 +497,14 @@ pub fn shows_off_switch_shape(probes: &[EffortProbe]) -> bool {
 pub fn sweep_recording_files(sweep: &EffortSweep, date: &str) -> Vec<(String, String)> {
     super::check::recorded_files(
         &sweep.recorded,
-        sweep.engine,
-        &sweep.endpoint,
-        sweep.version.as_deref(),
-        &sweep.model,
-        date,
-        "lulu engine check --efforts",
+        &super::check::RecordedRun {
+            engine: sweep.engine,
+            endpoint: &sweep.endpoint,
+            version: sweep.version.as_deref(),
+            model: &sweep.model,
+            date,
+            command: "lulu engine check --efforts",
+        },
     )
 }
 
