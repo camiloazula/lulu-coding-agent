@@ -30,8 +30,8 @@ expect-too_many_arguments	clients/app/src/views/pane/page.rs	1
 expect-too_many_arguments	clients/app/src/views/pane/steps.rs	2
 expect-too_many_arguments	clients/app/src/views/pane/widgets.rs	1
 expect-too_many_arguments	clients/app/src/views/rail.rs	2
-expect-too_many_arguments	clients/app/src/views/sidebar.rs	2
 expect-too_many_arguments	clients/app/src/views/sidebar/corner.rs	1
+expect-too_many_arguments	clients/app/src/views/sidebar/headings.rs	2
 expect-too_many_arguments	clients/app/src/views/trace/ground.rs	1
 expect-too_many_arguments	clients/app/src/views/transcript/cards/question.rs	1
 expect-too_many_arguments	clients/app/src/views/transcript/step.rs	1
@@ -54,7 +54,8 @@ expect-too_many_lines	clients/app/src/views/composer/popover.rs	1
 expect-too_many_lines	clients/app/src/views/composer/tray.rs	1
 expect-too_many_lines	clients/app/src/views/empty/setup.rs	1
 expect-too_many_lines	clients/app/src/views/pane/steps.rs	1
-expect-too_many_lines	clients/app/src/views/sidebar.rs	2
+expect-too_many_lines	clients/app/src/views/sidebar/headings.rs	1
+expect-too_many_lines	clients/app/src/views/sidebar/session_row.rs	1
 expect-too_many_lines	clients/app/src/views/strip.rs	1
 expect-too_many_lines	clients/app/src/views/trace/geometry.rs	1
 expect-too_many_lines	clients/app/src/views/trace/timeline.rs	1
@@ -129,7 +130,6 @@ long-file	clients/app/src/views/pane/page.rs	1
 long-file	clients/app/src/views/pane/steps.rs	1
 long-file	clients/app/src/views/pane/terminal/mod.rs	1
 long-file	clients/app/src/views/rail.rs	1
-long-file	clients/app/src/views/sidebar.rs	1
 long-file	clients/app/src/views/trace/geometry.rs	1
 long-file	clients/app/src/views/trace/mod.rs	1
 long-file	clients/app/src/views/trace/timeline.rs	1
