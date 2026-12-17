@@ -85,7 +85,8 @@ impl Shell {
         }
         let key = self.lists.groups[group].key.clone();
         let marker = StartingAgent::New(key.clone(), self.sessions.closes_of(&key));
-        self.start_carrying(path, marker, StartFolder::Folder, carry, window, cx);
+        let with = StartWith::new_session(path, marker, StartFolder::Folder);
+        self.start_carrying(with, carry, window, cx);
     }
 
     /// A session in a worktree made for it, in the workspace at `path`; with
@@ -99,27 +100,25 @@ impl Shell {
     ) {
         let key = directory::resolve(&path);
         let marker = StartingAgent::NewTree(key.clone(), self.sessions.closes_of(&key));
-        self.start_carrying(path, marker, StartFolder::New, carry, window, cx);
+        let with = StartWith::new_session(path, marker, StartFolder::New);
+        self.start_carrying(with, carry, window, cx);
     }
 
-    /// Start the agent for `marker`, with what the session that comes is to
+    /// Start the agent `with` says, with what the session that comes is to
     /// take along. One already on its way is not started again, and the one
     /// that comes takes the first carry asked for.
-    #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
     fn start_carrying(
         &mut self,
-        path: PathBuf,
-        marker: StartingAgent,
-        place: StartFolder,
+        with: StartWith,
         carry: Option<Carry>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         if let (Some(carry), Some(_)) = (carry, &self.env) {
-            self.sessions.carry(marker.clone(), carry);
+            self.sessions.carry(with.marker.clone(), carry);
             cx.notify();
         }
-        self.start(StartWith::new_session(path, marker, place), window, cx);
+        self.start(with, window, cx);
     }
 
     /// The empty session `from`, set up by its welcome, goes to the workspace

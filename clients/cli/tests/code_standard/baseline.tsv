@@ -30,7 +30,6 @@ expect-too_many_arguments	clients/app/src/views/pane/page.rs	1
 expect-too_many_arguments	clients/app/src/views/pane/steps.rs	2
 expect-too_many_arguments	clients/app/src/views/pane/widgets.rs	1
 expect-too_many_arguments	clients/app/src/views/rail.rs	2
-expect-too_many_arguments	clients/app/src/views/shell/carrying.rs	1
 expect-too_many_arguments	clients/app/src/views/shell/project.rs	1
 expect-too_many_arguments	clients/app/src/views/shell/rows.rs	1
 expect-too_many_arguments	clients/app/src/views/sidebar.rs	3
