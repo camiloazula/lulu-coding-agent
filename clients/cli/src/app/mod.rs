@@ -131,6 +131,19 @@ pub(crate) struct TurnState {
     pub(crate) redo: Option<crate::keymap::Redo>,
 }
 
+/// What an `App` starts from: the model, the session's and the global
+/// config, the session to resume, the agent's slash commands, the
+/// workspace's folders and the capabilities the TUI reaches directly.
+pub(crate) struct AppSeed {
+    pub(crate) model: Option<agent::ModelRef>,
+    pub(crate) cfg: Arc<Config>,
+    pub(crate) global_cfg: Arc<Config>,
+    pub(crate) session_id: Option<String>,
+    pub(crate) slash_commands: Vec<SlashCommandSpec>,
+    pub(crate) workspace_dirs: Arc<[PathBuf]>,
+    pub(crate) capabilities: CapabilityHandles,
+}
+
 /// Bundle-owned capability controllers that the TUI can operate directly.
 ///
 /// These are the same instances registered with the capability registry, so
@@ -446,27 +459,27 @@ impl App {
         slash_commands: Vec<SlashCommandSpec>,
         workspace_dirs: Arc<[PathBuf]>,
     ) -> Self {
-        Self::new_with_runtime_capabilities(
+        Self::new_with_runtime_capabilities(AppSeed {
             model,
             cfg,
             global_cfg,
             session_id,
             slash_commands,
             workspace_dirs,
-            CapabilityHandles::default(),
-        )
+            capabilities: CapabilityHandles::default(),
+        })
     }
 
-    #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
-    pub(crate) fn new_with_runtime_capabilities(
-        model: Option<agent::ModelRef>,
-        cfg: Arc<Config>,
-        global_cfg: Arc<Config>,
-        session_id: Option<String>,
-        slash_commands: Vec<SlashCommandSpec>,
-        workspace_dirs: Arc<[PathBuf]>,
-        capabilities: CapabilityHandles,
-    ) -> Self {
+    pub(crate) fn new_with_runtime_capabilities(seed: AppSeed) -> Self {
+        let AppSeed {
+            model,
+            cfg,
+            global_cfg,
+            session_id,
+            slash_commands,
+            workspace_dirs,
+            capabilities,
+        } = seed;
         let (file_index_tx, file_index_rx) = std::sync::mpsc::channel();
         let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
         let fp_root = file_picker::resolve_scan_root(&workspace_dirs, &cwd);

@@ -38,22 +38,22 @@ async fn app_with_sessions(
             .unwrap();
         tokio::time::sleep(std::time::Duration::from_millis(15)).await;
     }
-    let app = App::new_with_runtime_capabilities(
-        Some(agent::ModelRef::new(
+    let app = App::new_with_runtime_capabilities(crate::app::AppSeed {
+        model: Some(agent::ModelRef::new(
             agent::ProviderName::openai(),
             "test-model",
         )),
-        Arc::new(crate::app::test_config()),
-        Arc::new(crate::app::test_config()),
-        current.map(str::to_string),
-        vec![],
-        Arc::from([]),
-        crate::app::CapabilityHandles::new(
+        cfg: Arc::new(crate::app::test_config()),
+        global_cfg: Arc::new(crate::app::test_config()),
+        session_id: current.map(str::to_string),
+        slash_commands: vec![],
+        workspace_dirs: Arc::from([]),
+        capabilities: crate::app::CapabilityHandles::new(
             capability_mcp::McpCapability::shared(),
             memory.clone(),
             Arc::default(),
         ),
-    );
+    });
     (app, memory)
 }
 

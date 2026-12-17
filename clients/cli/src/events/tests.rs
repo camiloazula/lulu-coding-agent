@@ -112,19 +112,19 @@ fn queued_turn_waits_for_deferred_config_rebuild_reply() {
 
 /// An app whose session memory is a private temporary store.
 fn app_with_memory(memory: Arc<dyn agent::capabilities_core::SessionMemory>) -> App {
-    App::new_with_runtime_capabilities(
-        None,
-        Arc::new(agent::Config::default()),
-        Arc::new(agent::Config::default()),
-        None,
-        vec![],
-        Arc::from([]),
-        crate::app::CapabilityHandles::new(
+    App::new_with_runtime_capabilities(crate::app::AppSeed {
+        model: None,
+        cfg: Arc::new(agent::Config::default()),
+        global_cfg: Arc::new(agent::Config::default()),
+        session_id: None,
+        slash_commands: vec![],
+        workspace_dirs: Arc::from([]),
+        capabilities: crate::app::CapabilityHandles::new(
             capability_mcp::McpCapability::shared(),
             memory,
             Arc::default(),
         ),
-    )
+    })
 }
 
 #[tokio::test]
@@ -209,19 +209,19 @@ async fn saved_session(
 
 /// An app whose agent works in `here`, with `memory`'s sessions.
 fn app_in(memory: Arc<dyn agent::capabilities_core::SessionMemory>, here: &std::path::Path) -> App {
-    App::new_with_runtime_capabilities(
-        None,
-        Arc::new(agent::Config::default()),
-        Arc::new(agent::Config::default()),
-        None,
-        vec![],
-        Arc::from([here.to_path_buf()]),
-        crate::app::CapabilityHandles::new(
+    App::new_with_runtime_capabilities(crate::app::AppSeed {
+        model: None,
+        cfg: Arc::new(agent::Config::default()),
+        global_cfg: Arc::new(agent::Config::default()),
+        session_id: None,
+        slash_commands: vec![],
+        workspace_dirs: Arc::from([here.to_path_buf()]),
+        capabilities: crate::app::CapabilityHandles::new(
             capability_mcp::McpCapability::shared(),
             memory,
             Arc::default(),
         ),
-    )
+    })
 }
 
 /// `/resume` of a session saved in another folder is refused, naming where it

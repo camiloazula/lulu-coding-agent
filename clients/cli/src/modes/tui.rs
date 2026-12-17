@@ -88,7 +88,6 @@ pub(crate) async fn run(
     let outcome = Box::pin(runtime::run(
         op_tx,
         event_rx,
-        model,
         runtime::RunConfig {
             runtime: cfg,
             global: global_cfg,
@@ -107,9 +106,10 @@ pub(crate) async fn run(
                 registry,
             ),
             languages,
+            model,
+            initial_session: session,
+            slash_commands,
         },
-        session,
-        slash_commands,
         termination.recv(),
     ))
     .await;
