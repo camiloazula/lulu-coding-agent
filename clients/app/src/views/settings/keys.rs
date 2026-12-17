@@ -32,7 +32,7 @@ use gpui_kit::{
 };
 
 use super::kit::{self, ButtonPurpose, Tone};
-use super::SettingsSheet;
+use super::{SettingsSheet, TextBox};
 use crate::theme::{TextRole, Type as _};
 
 impl SettingsSheet {
@@ -202,7 +202,16 @@ impl SettingsSheet {
             (true, false) => PASTE,
             (false, _) => row.label(),
         };
-        let state = self.field(&format!("i.{id}"), "", asks, true, window, cx);
+        let state = self.field(
+            TextBox {
+                id: &format!("i.{id}"),
+                value: "",
+                placeholder: asks,
+                masked: true,
+            },
+            window,
+            cx,
+        );
         let forget = row.is_set().then(|| {
             let forget = id.clone();
             kit::button(

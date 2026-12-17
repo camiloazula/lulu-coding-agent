@@ -19,7 +19,7 @@ use gpui_kit::{
 
 use super::index::setting_element;
 use super::kit::{self, ButtonPurpose, Tone};
-use super::{SettingsSheet, Show};
+use super::{SettingsSheet, Show, TextBox};
 use crate::icons::Glyph;
 use crate::settings::SaveError;
 
@@ -268,7 +268,16 @@ impl SettingsSheet {
                     } else {
                         agent::present::Unset::NotSet.render()
                     };
-                    let state = self.field(&input_id, "", &placeholder, true, window, cx);
+                    let state = self.field(
+                        TextBox {
+                            id: &input_id,
+                            value: "",
+                            placeholder: &placeholder,
+                            masked: true,
+                        },
+                        window,
+                        cx,
+                    );
                     let reach = self.reach_of(&input_id);
                     rows.push(kit::field(
                         element,
@@ -281,10 +290,12 @@ impl SettingsSheet {
                 SettingFieldKind::Text { stored, default } => {
                     let placeholder = agent::present::Unset::Default(Some(&default)).render();
                     let state = self.field(
-                        &input_id,
-                        &stored.unwrap_or_default(),
-                        &placeholder,
-                        false,
+                        TextBox {
+                            id: &input_id,
+                            value: &stored.unwrap_or_default(),
+                            placeholder: &placeholder,
+                            masked: false,
+                        },
                         window,
                         cx,
                     );
@@ -1168,10 +1179,12 @@ impl SettingsSheet {
                 } => {
                     let input_id = format!("i.{}", mcp_key(*typed));
                     let state = self.field(
-                        &input_id,
-                        &field.value,
-                        &agent::present::Unset::NotSet.render(),
-                        *secret,
+                        TextBox {
+                            id: &input_id,
+                            value: &field.value,
+                            placeholder: &agent::present::Unset::NotSet.render(),
+                            masked: *secret,
+                        },
                         window,
                         cx,
                     );
@@ -1248,10 +1261,13 @@ impl SettingsSheet {
                     ..
                 } => {
                     let state = self.field(
-                        &format!("i.{}", mcp_key(*typed)),
-                        &field.value,
-                        &agent::present::Unset::Default(Some(default_words)).render(),
-                        false,
+                        TextBox {
+                            id: &format!("i.{}", mcp_key(*typed)),
+                            value: &field.value,
+                            placeholder: &agent::present::Unset::Default(Some(default_words))
+                                .render(),
+                            masked: false,
+                        },
                         window,
                         cx,
                     );

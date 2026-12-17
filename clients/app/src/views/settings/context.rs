@@ -35,7 +35,7 @@ use gpui_kit::{
 
 use super::index::FrontSession as Known;
 use super::kit::{self, ButtonPurpose, Tone};
-use super::SettingsSheet;
+use super::{SettingsSheet, TextBox};
 use crate::request_parts::Card;
 use crate::theme::{TextRole, Tokens, Type as _};
 
@@ -493,7 +493,16 @@ impl SettingsSheet {
             let title = limit.field.label();
             let value = limit.field.stored(&stored).unwrap_or_default();
             let placeholder = agent::present::limit_placeholder(limit.field, &automatic);
-            let state = self.field(limit.key, &value, &placeholder, false, window, cx);
+            let state = self.field(
+                TextBox {
+                    id: limit.key,
+                    value: &value,
+                    placeholder: &placeholder,
+                    masked: false,
+                },
+                window,
+                cx,
+            );
             out.push(kit::field(
                 limit.id,
                 title,

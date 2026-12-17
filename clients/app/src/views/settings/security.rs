@@ -30,7 +30,7 @@ use gpui_kit::{
 };
 
 use super::kit::{self, Tone};
-use super::SettingsSheet;
+use super::{SettingsSheet, TextBox};
 use crate::theme::{dimmed, TextRole, Tokens, Type as _};
 
 /// A fact the page states: its name and what it is on the left, its value on
@@ -292,10 +292,12 @@ impl SettingsSheet {
                         let input_id = format!("i.{}", row.id);
                         let placeholder = agent::present::Unset::Default(Some(default)).render();
                         let state = self.field(
-                            &input_id,
-                            stored.as_deref().unwrap_or_default(),
-                            &placeholder,
-                            false,
+                            TextBox {
+                                id: &input_id,
+                                value: stored.as_deref().unwrap_or_default(),
+                                placeholder: &placeholder,
+                                masked: false,
+                            },
                             window,
                             cx,
                         );

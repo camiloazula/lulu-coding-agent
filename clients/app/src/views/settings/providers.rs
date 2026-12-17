@@ -24,7 +24,7 @@ use gpui_kit::{
 };
 
 use super::kit::{self, ButtonPurpose, Tone};
-use super::SettingsSheet;
+use super::{SettingsSheet, TextBox};
 use crate::theme::{mono, space, TextRole, Tokens, Type as _};
 
 /// How often the window looks at a running test for its answer.
@@ -458,17 +458,34 @@ impl SettingsSheet {
         let name_value = view.name.clone().unwrap_or_default();
         let url_value = view.base_url.clone().unwrap_or_default();
         let env_value = variable.shown.clone().unwrap_or_default();
-        let name_input = self.field("p.name", &name_value, "not set", false, window, cx);
-        let url_input = self.field(
-            "p.url",
-            &url_value,
-            &view.base_url_unset().render(),
-            false,
-            window,
-            cx,
-        );
-        let key_input = self.field("p.key", "", &key.value.render(), true, window, cx);
-        let env_input = self.field("p.env", &env_value, "not set", false, window, cx);
+        let boxes = [
+            TextBox {
+                id: "p.name",
+                value: &name_value,
+                placeholder: "not set",
+                masked: false,
+            },
+            TextBox {
+                id: "p.url",
+                value: &url_value,
+                placeholder: &view.base_url_unset().render(),
+                masked: false,
+            },
+            TextBox {
+                id: "p.key",
+                value: "",
+                placeholder: &key.value.render(),
+                masked: true,
+            },
+            TextBox {
+                id: "p.env",
+                value: &env_value,
+                placeholder: "not set",
+                masked: false,
+            },
+        ];
+        let [name_input, url_input, key_input, env_input] =
+            boxes.map(|text_box| self.field(text_box, window, cx));
 
         let select = |id: &'static str, words: String, open: FieldMenu, cx: &mut Context<Self>| {
             h_flex()
