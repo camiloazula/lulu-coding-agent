@@ -424,10 +424,7 @@ impl SessionView {
         cx: &mut Context<Self>,
     ) {
         self.set_text(text, window, cx);
-        let mut caret = caret.min(text.len());
-        while !text.is_char_boundary(caret) {
-            caret -= 1;
-        }
+        let caret = text.floor_char_boundary(caret.min(text.len()));
         let before = &text[..caret];
         let line = before.matches('\n').count();
         let column = before

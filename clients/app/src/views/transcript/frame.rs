@@ -311,10 +311,7 @@ pub(super) fn stamp(block: &Block) -> u64 {
 
 /// The last bytes of a text, cut on a char boundary.
 fn end_of(text: &str) -> &str {
-    let mut from = text.len().saturating_sub(24);
-    while !text.is_char_boundary(from) {
-        from += 1;
-    }
+    let from = text.ceil_char_boundary(text.len().saturating_sub(24));
     &text[from..]
 }
 
