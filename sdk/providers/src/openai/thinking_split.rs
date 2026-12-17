@@ -2,6 +2,14 @@
 //! from `openai.rs`. `stream` drives [`ThinkingSplit`]; `partial_tag_start`
 //! is private to this module.
 
+/// A run of what a chunk held, in the order the model wrote it: text of the
+/// reply, or thinking from between a pair of tags.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Piece {
+    Text(String),
+    Thinking(String),
+}
+
 /// Streaming splitter for inline `<thinking>…</thinking>` markers.
 ///
 /// Models served by OpenAI-compatible endpoints sometimes reason inline,
@@ -40,24 +48,26 @@ impl ThinkingSplit {
         }
     }
 
-    pub(crate) fn push(&mut self, chunk: &str) -> (String, String) {
+    /// What `chunk` holds, with what was held back of the last one, as
+    /// pieces in the order written: none empty, and no two neighbours of one
+    /// kind.
+    pub(crate) fn push(&mut self, chunk: &str) -> Vec<Piece> {
         let mut buf = std::mem::take(&mut self.pending);
         buf.push_str(chunk);
 
-        let mut text_out = String::new();
-        let mut think_out = String::new();
+        let mut pieces = Vec::new();
 
         loop {
             // Inside a reasoning block: route to thinking until its closer.
             if let Some(close) = self.active_close {
                 if let Some(at) = buf.find(close) {
-                    think_out.push_str(&buf[..at]);
+                    add(&mut pieces, &buf[..at], Piece::Thinking);
                     buf.replace_range(..at + close.len(), "");
                     self.active_close = None;
                     continue;
                 }
                 let split = partial_tag_start(&buf, close);
-                think_out.push_str(&buf[..split]);
+                add(&mut pieces, &buf[..split], Piece::Thinking);
                 self.pending = buf[split..].to_string();
                 break;
             }
@@ -74,7 +84,7 @@ impl ThinkingSplit {
                 }
             }
             if let Some((at, open, close)) = earliest {
-                text_out.push_str(&buf[..at]);
+                add(&mut pieces, &buf[..at], Piece::Text);
                 buf.replace_range(..at + open.len(), "");
                 self.active_close = Some(close);
                 continue;
@@ -87,12 +97,12 @@ impl ThinkingSplit {
                 .map(|&(open, _)| partial_tag_start(&buf, open))
                 .min()
                 .unwrap_or(buf.len());
-            text_out.push_str(&buf[..split]);
+            add(&mut pieces, &buf[..split], Piece::Text);
             self.pending = buf[split..].to_string();
             break;
         }
 
-        (text_out, think_out)
+        pieces
     }
 
     pub(crate) fn finish(&mut self) -> (String, String) {
@@ -102,6 +112,19 @@ impl ThinkingSplit {
         } else {
             (rest, String::new())
         }
+    }
+}
+
+/// Add `run` to `pieces` as a piece of `kind`: nothing when it is empty, and
+/// onto the last piece when that is of the same kind.
+fn add(pieces: &mut Vec<Piece>, run: &str, kind: fn(String) -> Piece) {
+    if run.is_empty() {
+        return;
+    }
+    match (pieces.last_mut(), kind(String::new())) {
+        (Some(Piece::Text(last)), Piece::Text(_))
+        | (Some(Piece::Thinking(last)), Piece::Thinking(_)) => last.push_str(run),
+        _ => pieces.push(kind(run.to_string())),
     }
 }
 
