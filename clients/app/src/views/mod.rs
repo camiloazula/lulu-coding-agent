@@ -4,48 +4,42 @@
 //! controls, beside the session in front. No header, no status line, no hint
 //! row.
 
-mod attention;
 mod brand;
 mod column;
-mod commands;
 mod composer;
-pub use attention::Attention;
-pub use commands::on_app_action;
 pub use composer::add_menu::Submenu;
 pub use composer::TrayFact;
 mod empty;
-mod folders;
 pub mod help;
-mod in_window;
 mod keycap;
 mod lightbox;
 pub mod live_mark;
 pub mod neurons;
 pub mod palette;
-mod palette_host;
 pub mod pane;
 pub mod rail;
 pub mod run_line;
+mod session;
 pub mod settings;
 mod setup;
-mod sheets;
 mod shell;
 mod sidebar;
 mod strip;
-mod ticker;
 mod toast;
 pub mod trace;
 mod transcript;
 
 pub use empty::Welcome;
-pub use palette_host::PaletteHost;
 pub use pane::{Pane, ShownFile, StepKey, Tab, MOST_BYTES};
+pub use session::attention::Attention;
+pub use session::commands::on_app_action;
+pub use session::palette_host::PaletteHost;
+pub use session::ticker::Ticker;
 pub use setup::{Folder, Setup};
 pub use shell::{
     Announcements, Dock, Env, FrontHistory, FrontViews, GitReads, OpenSessions, PendingClose,
     ProjectDialog, RowMenus, Rows, Selection, SessionLists, Shell, TopRow,
 };
-pub use ticker::Ticker;
 pub use trace::{CentreColumn, TraceState};
 pub use transcript::{ScrollerState, TranscriptState};
 
@@ -64,8 +58,8 @@ use gpui_kit::{
 };
 
 use composer::{files, meter, popover, slash_menu};
-use folders::Folders;
-use in_window::{InWindow, Listed};
+use session::folders::Folders;
+use session::in_window::{InWindow, Listed};
 
 use crate::bridge::{drain_ready, AskError, Bridge};
 use crate::clock::Clock;

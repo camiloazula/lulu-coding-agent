@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 /// Where a session works: its folder, and the folders its agent started
 /// with.
-pub(super) struct Folders {
+pub(in crate::views) struct Folders {
     /// The folder the session works in.
     workspace: PathBuf,
     /// The folders the session's agent started with (the project's, the
@@ -17,7 +17,7 @@ pub(super) struct Folders {
 impl Folders {
     /// The session works in `workspace`; its agent's folders are not known
     /// yet.
-    pub(super) const fn new(workspace: PathBuf) -> Self {
+    pub(in crate::views) const fn new(workspace: PathBuf) -> Self {
         Self {
             workspace,
             run_folders: Vec::new(),
@@ -25,17 +25,17 @@ impl Folders {
     }
 
     /// The folder the session works in.
-    pub(super) fn folder(&self) -> &std::path::Path {
+    pub(in crate::views) fn folder(&self) -> &std::path::Path {
         &self.workspace
     }
 
     /// The folders the session's agent started with, the workspace first.
-    pub(super) fn run_folders(&self) -> &[PathBuf] {
+    pub(in crate::views) fn run_folders(&self) -> &[PathBuf] {
         &self.run_folders
     }
 
     /// The session's agent started with `folders`.
-    pub(super) fn set_run_folders(&mut self, folders: Vec<PathBuf>) {
+    pub(in crate::views) fn set_run_folders(&mut self, folders: Vec<PathBuf>) {
         self.run_folders = folders;
     }
 }

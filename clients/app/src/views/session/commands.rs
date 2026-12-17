@@ -11,13 +11,13 @@ use agent::commands::Builtin;
 use agent::AgentOp;
 use gpui_kit::{App, AppContext as _, Context, Entity, Focusable as _, KeyDownEvent, Window};
 
-use super::palette::{Palette, PaletteEvent};
-use super::{help, settings, SessionView, TrayFact};
 use crate::catalog::Catalog;
 use crate::help_sections::HelpSection;
 use crate::keymap::{typed_text, Act, Do};
 use crate::nav_sections::{opens_settings, NavSection};
 use crate::palette_entries::{self as listing, PaletteTarget, SettingValues};
+use crate::views::palette::{Palette, PaletteEvent};
+use crate::views::{help, settings, SessionView, TrayFact};
 
 /// How long the filter waits after a keystroke before it searches transcripts.
 const SEARCH_PAUSE: Duration = Duration::from_millis(150);
@@ -61,7 +61,7 @@ impl SessionView {
     }
 
     /// Read every workspace's sessions again, off the window's thread.
-    pub(super) fn refresh_all_sessions(&mut self, cx: &mut Context<Self>) {
+    pub(in crate::views) fn refresh_all_sessions(&mut self, cx: &mut Context<Self>) {
         let Some(link) = &self.link else {
             return;
         };
@@ -84,14 +84,14 @@ impl SessionView {
     /// it is saved, when there is nothing to pin. The shell hands it over: it
     /// cannot be read here, since the palette opens inside the shell's own
     /// update.
-    pub(super) fn set_pinned(&mut self, pinned: Option<bool>, cx: &mut Context<Self>) {
+    pub(in crate::views) fn set_pinned(&mut self, pinned: Option<bool>, cx: &mut Context<Self>) {
         if self.palette.set_pinned(pinned) {
             self.refresh_palette(cx);
         }
     }
 
     /// What the palette lists now.
-    pub(super) fn palette_entries(
+    pub(in crate::views) fn palette_entries(
         &self,
         cx: &App,
     ) -> (
@@ -215,7 +215,7 @@ impl SessionView {
     }
 
     /// Take the palette away and give the composer the keyboard back.
-    pub(super) fn close_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::views) fn close_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.palette.close();
         self.composer
             .editor
@@ -273,7 +273,7 @@ impl SessionView {
 
     /// Run a command line through the one dispatcher: a builtin by the
     /// window, any other verb (a skill) by the agent.
-    pub(super) fn dispatch_slash(
+    pub(in crate::views) fn dispatch_slash(
         &mut self,
         verb: &str,
         arg: &str,
@@ -583,7 +583,7 @@ impl SessionView {
             Act::CloseSession | Act::CloseWorkspace => self.ask_shell(act, window, cx),
             Act::ReviewPane => {
                 tracing::debug!(
-                    target: super::shell::POINTER_LOG,
+                    target: crate::views::shell::POINTER_LOG,
                     open = !self.pane_open(),
                     "the side panel's toggle was heard"
                 );
@@ -658,7 +658,12 @@ impl SessionView {
 
     /// Ask the window this session is one of to do `act`, once this update is
     /// over (it updates the sessions, this one among them).
-    pub(super) fn ask_shell(&mut self, act: Act, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::views) fn ask_shell(
+        &mut self,
+        act: Act,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(shell) = self.shell() else {
             self.unavailable(&act.name(), cx);
             return;
@@ -702,13 +707,18 @@ impl SessionView {
         cx.notify();
     }
 
-    pub(super) fn on_do(&mut self, action: &Do, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::views) fn on_do(
+        &mut self,
+        action: &Do,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.run(action.0, window, cx);
     }
 
     /// `?` at the start of an empty composer opens Help; anywhere else it is
     /// typed. (`/` there is typed and shows the `/` list, `slash_menu`.)
-    pub(super) fn on_key(
+    pub(in crate::views) fn on_key(
         &mut self,
         event: &KeyDownEvent,
         window: &mut Window,
