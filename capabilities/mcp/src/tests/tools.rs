@@ -443,7 +443,9 @@ async fn a_listing_is_answered_whole() {
         r#"{"code":"ok","summary":"tools listed from 1 server(s)","data":{"servers":{"fixture":{"count":1,"tools":"mcp__fixture__echo: Echo fixture text"}}}}"#
     );
     assert_eq!(
-        run_json(&list, json!({"server": "fixture"})).await.to_string(),
+        run_json(&list, json!({"server": "fixture"}))
+            .await
+            .to_string(),
         r#"{"code":"ok","summary":"tools listed from 1 server(s)","data":{"servers":{"fixture":{"count":1,"tools":"mcp__fixture__echo: Echo fixture text"}}}}"#
     );
     assert_eq!(
