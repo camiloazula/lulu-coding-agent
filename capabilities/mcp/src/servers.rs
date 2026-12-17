@@ -20,6 +20,9 @@ use super::inventory::{DiscoveredTool, PublishedAlias};
 use super::secrets::{Held, Keyed, Recheck, SecretRefusal, ServerKeys};
 use super::server_config::{file_uri, parse_server_configs, ServerConfig};
 use super::transport::{connect_client, timeout_call};
+use connections::Connections;
+
+mod connections;
 
 #[derive(Default, Clone)]
 pub(super) struct McpState {
@@ -145,17 +148,12 @@ pub(super) struct RefreshJob {
 
 pub(super) struct McpServers {
     runtime: OnceLock<Result<tokio::runtime::Runtime, McpError>>,
-    clients: Mutex<BTreeMap<String, ClientEntry>>,
+    connections: Connections,
     workspace_dirs: Arc<RwLock<Arc<[PathBuf]>>>,
     /// The servers plugins add, when the plugins capability is loaded.
     plugin_servers: RwLock<Option<Arc<dyn PluginMcpServers>>>,
     /// The credential store and what each server's last spawn found in it.
     pub(super) keys: Arc<ServerKeys>,
-    /// The serial of the next connection made.
-    serials: AtomicU64,
-    /// One lock per server, held while a request connects to it (at first,
-    /// or again for a key that changed): concurrent requests start it once.
-    connecting: Mutex<BTreeMap<String, Arc<tokio::sync::Mutex<()>>>>,
     refresh: Mutex<RefreshControl>,
 }
 
@@ -163,12 +161,14 @@ impl McpServers {
     pub(super) fn new() -> Self {
         Self {
             runtime: OnceLock::new(),
-            clients: Mutex::new(BTreeMap::new()),
+            connections: Connections {
+                clients: Mutex::new(BTreeMap::new()),
+                serials: AtomicU64::new(0),
+                connecting: Mutex::new(BTreeMap::new()),
+            },
             workspace_dirs: Arc::new(RwLock::new(Arc::from([]))),
             plugin_servers: RwLock::new(None),
             keys: Arc::default(),
-            serials: AtomicU64::new(0),
-            connecting: Mutex::new(BTreeMap::new()),
             refresh: Mutex::new(RefreshControl::default()),
         }
     }
@@ -500,7 +500,7 @@ impl McpServers {
         // non-shutdown disconnect reopens immediately at the new generation;
         // those successor connections must not be swept up after we await old
         // operation completion below.
-        let clients = std::mem::take(&mut *self.clients.lock().recover_poisoned())
+        let clients = std::mem::take(&mut *self.connections.clients.lock().recover_poisoned())
             .into_values()
             .collect();
         let mut state = state_store.write().recover_poisoned();
@@ -589,6 +589,7 @@ impl McpServers {
     /// so it is said once per reconnect.
     fn warn_if_dropped(&self, server: &str, cfg: &ServerConfig) {
         let dropped = self
+            .connections
             .clients
             .lock()
             .recover_poisoned()
@@ -608,7 +609,8 @@ impl McpServers {
     /// The lock one server's connects take.
     fn connect_lock(&self, server: &str) -> Arc<tokio::sync::Mutex<()>> {
         Arc::clone(
-            self.connecting
+            self.connections
+                .connecting
                 .lock()
                 .recover_poisoned()
                 .entry(server.to_owned())
@@ -645,7 +647,7 @@ impl McpServers {
         {
             let refresh = self.refresh.lock().recover_poisoned();
             if refresh.accepting_work && refresh.generation == generation {
-                let mut clients = self.clients.lock().recover_poisoned();
+                let mut clients = self.connections.clients.lock().recover_poisoned();
                 if let Some(entry) = clients
                     .get(server)
                     .filter(|entry| entry.config == *cfg && !entry.client.is_closed())
@@ -659,7 +661,7 @@ impl McpServers {
                         config: cfg.clone(),
                         client,
                         keyed,
-                        serial: self.serials.fetch_add(1, Ordering::Relaxed),
+                        serial: self.connections.serials.fetch_add(1, Ordering::Relaxed),
                     };
                     selected = Some(Connection::of(&entry));
                     displaced_client = clients.insert(server.to_string(), entry);
@@ -756,7 +758,8 @@ impl McpServers {
     /// The serial of the connection to `server` that runs now.
     #[cfg(test)]
     pub(super) fn running_serial(&self, server: &str) -> Option<u64> {
-        self.clients
+        self.connections
+            .clients
             .lock()
             .recover_poisoned()
             .get(server)
@@ -768,7 +771,12 @@ impl McpServers {
     /// it so and connects again.
     #[cfg(test)]
     pub(super) async fn close_and_keep(&self, server: &str) {
-        let removed = self.clients.lock().recover_poisoned().remove(server);
+        let removed = self
+            .connections
+            .clients
+            .lock()
+            .recover_poisoned()
+            .remove(server);
         let Some(mut entry) = removed else {
             return;
         };
@@ -776,7 +784,8 @@ impl McpServers {
             .client
             .close_with_timeout(Duration::from_secs(2))
             .await;
-        self.clients
+        self.connections
+            .clients
             .lock()
             .recover_poisoned()
             .insert(server.to_string(), entry);
@@ -787,7 +796,7 @@ impl McpServers {
     /// concurrent request made since is left alone.
     async fn evict(&self, server: &str, serial: u64) {
         let entry = {
-            let mut clients = self.clients.lock().recover_poisoned();
+            let mut clients = self.connections.clients.lock().recover_poisoned();
             if clients
                 .get(server)
                 .is_some_and(|entry| entry.serial == serial)
@@ -812,7 +821,7 @@ impl McpServers {
         if !refresh.accepting_work || refresh.generation != generation {
             return Err(McpError::Superseded);
         }
-        let clients = self.clients.lock().recover_poisoned();
+        let clients = self.connections.clients.lock().recover_poisoned();
         let Some(entry) = clients.get(server) else {
             return Ok(None);
         };
@@ -835,7 +844,7 @@ impl McpServers {
             if refresh.generation != generation {
                 return false;
             }
-            let mut clients = self.clients.lock().recover_poisoned();
+            let mut clients = self.connections.clients.lock().recover_poisoned();
             let stale_ids: Vec<String> = clients
                 .iter()
                 .filter(|(id, entry)| {
@@ -853,7 +862,8 @@ impl McpServers {
     }
 
     pub(super) fn connection_snapshot(&self) -> BTreeMap<String, ConnectedServer> {
-        self.clients
+        self.connections
+            .clients
             .lock()
             .recover_poisoned()
             .iter()
