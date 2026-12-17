@@ -23,8 +23,7 @@
 //! window's: the book answers through the bridge, and the page says `saving`
 //! until it has.
 
-use agent::capabilities_core::{SecretEnv, ServerSecrets};
-use agent::server_keys::{find_row, key_rows, KeyBook, KeyRow, KeyState, KEY_ROW};
+use agent::server_keys::{KeyRow, KeyState, KEY_ROW};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
     div, px, AnyElement, Context, ElementId, InteractiveElement as _, IntoElement as _,
@@ -36,122 +35,6 @@ use super::{SettingsSheet, TextBox};
 use crate::theme::{TextRole, Type as _};
 
 impl SettingsSheet {
-    /// The book of the keys servers are owed.
-    pub(super) fn key_book(&self) -> KeyBook {
-        self.backend.saver.server_keys()
-    }
-
-    /// Have the book wake the window when an answer lands (a read of a key
-    /// finished), through the bridge's channel, so the page draws it.
-    pub(super) fn watch_keys(&self, cx: &mut Context<Self>) {
-        let (tx, mut rx) = crate::bridge::channel::<()>();
-        self.key_book().on_change(move || {
-            let _ = tx.send(());
-        });
-        cx.spawn(async move |this, cx| {
-            use futures::StreamExt as _;
-            while rx.next().await.is_some() {
-                if this.update(cx, |_, cx| cx.notify()).is_err() {
-                    break;
-                }
-            }
-        })
-        .detach();
-    }
-
-    /// The keys every server declares: those of the servers the user
-    /// configured, then the plugins' (once each).
-    pub(super) fn declared_keys(&mut self, cx: &gpui_kit::App) -> Vec<ServerSecrets> {
-        let mut declared = agent::mcp_config::server_secrets(&self.backend.saver.global());
-        for entry in &self.plugins_found(cx).entries {
-            for secrets in &entry.secrets {
-                if !declared.iter().any(|held| held.server == secrets.server) {
-                    declared.push(secrets.clone());
-                }
-            }
-        }
-        declared
-    }
-
-    /// The key rows of the servers `declared` lists, as the book knows them.
-    pub(super) fn keys_of(&self, declared: &[ServerSecrets]) -> Vec<KeyRow> {
-        key_rows(
-            declared,
-            &self.key_book(),
-            &SecretEnv::of_config(&self.backend.saver.global()),
-        )
-    }
-
-    /// A key written or forgotten: the keyring is answered off the window's
-    /// thread, and the page says what happened.
-    fn edit_key(&mut self, row_id: &str, typed: String, cx: &mut Context<Self>) {
-        let declared = self.declared_keys(cx);
-        let rows = self.keys_of(&declared);
-        let Some(row) = find_row(&rows, row_id).cloned() else {
-            return;
-        };
-        let book = self.key_book();
-        let work = self
-            .backend
-            .bridge
-            .run(async move { book.edit(&row, &typed).await });
-        cx.spawn(async move |this, cx| {
-            let outcome = work.await;
-            let _ = this.update(cx, |settings, cx| match outcome {
-                Ok(said) if said.failed => settings.say(Tone::Err, said.text, cx),
-                Ok(said) => settings.say(Tone::Muted, said.text, cx),
-                Err(failed) => settings.say(Tone::Err, failed.to_string(), cx),
-            });
-        })
-        .detach();
-        cx.notify();
-    }
-
-    /// A key's box was left holding `typed`: write it (an empty box is no
-    /// edit: the box is empty until a key is typed in it).
-    pub(super) fn save_server_key(&mut self, row_id: &str, typed: &str, cx: &mut Context<Self>) {
-        if typed.trim().is_empty() {
-            return;
-        }
-        self.edit_key(row_id, typed.to_string(), cx);
-    }
-
-    /// **Use $VAR** (`allow`) or **Stop using $VAR** on a plugin's key where
-    /// the keyring is off: the person's one act that lets lulu read the key
-    /// from its environment, written to their own config; the servers start
-    /// again with it.
-    fn use_server_key(&mut self, row_id: &str, allow: bool, cx: &mut Context<Self>) {
-        if self.refuse_while_busy(cx) {
-            return;
-        }
-        let declared = self.declared_keys(cx);
-        let rows = self.keys_of(&declared);
-        let Some(row) = find_row(&rows, row_id).cloned() else {
-            return;
-        };
-        if allow && row.awaiting().is_none() || !allow && !row.can_stop_using() {
-            return;
-        }
-        let said = if allow {
-            row.allowed_words()
-        } else {
-            row.stopped_words()
-        };
-        self.backend.saver.change(|cfg| {
-            if allow {
-                row.allow(cfg);
-            } else {
-                row.stop_using(cfg);
-            }
-        });
-        self.saved(Some(said), Vec::new(), cx);
-    }
-
-    /// **Forget** on a key that is kept.
-    fn forget_server_key(&mut self, row_id: &str, cx: &mut Context<Self>) {
-        self.edit_key(row_id, String::new(), cx);
-    }
-
     /// The fields of `rows`, one after the other: each key's label over its
     /// masked box, the key's state and the address to get it at under the
     /// box, and, for a key that is kept, **Forget** beside it.

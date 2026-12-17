@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use super::*;
 use agent::config::ThemeChoice;
+use agent::AgentOp;
 
 use crate::theme;
 
