@@ -79,7 +79,7 @@ pub(crate) async fn reload_global_with(
     refresh_mcp_state(
         servers,
         mcp.manager.clone(),
-        mcp.state.clone(),
+        mcp.published.state.clone(),
         lifecycle_epoch,
     )
     .await;
@@ -92,7 +92,9 @@ pub(crate) async fn disconnect_clients(
     mcp: &McpCapability,
     clear_state: bool,
 ) -> Result<(), McpError> {
-    let (completions, clients) = mcp.manager.cancel_refresh(&mcp.state, clear_state);
+    let (completions, clients) = mcp
+        .manager
+        .cancel_refresh(&mcp.published.state, clear_state);
     // Cancellation is not, by itself, a join. Drain the current refresh
     // and every superseded generation before taking the client map,
     // otherwise an older task can outlive shutdown with a stdio child.

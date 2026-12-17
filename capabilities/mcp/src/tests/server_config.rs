@@ -265,10 +265,10 @@ capabilities:
     configure_mcp_state(
         &cfg,
         capability.manager.clone(),
-        capability.state.clone(),
+        capability.published.state.clone(),
         false,
     );
-    wait_for_refresh(&capability.state).await;
+    wait_for_refresh(&capability.published.state).await;
     let statuses = capability.server_statuses();
     assert_eq!(
         statuses[0].status,
@@ -327,7 +327,7 @@ capabilities:
     configure_mcp_state(
         &cfg,
         capability.manager.clone(),
-        capability.state.clone(),
+        capability.published.state.clone(),
         false,
     );
     tokio::time::timeout(Duration::from_secs(30), arrived.notified())

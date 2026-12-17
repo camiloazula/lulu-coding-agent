@@ -69,6 +69,7 @@ pub(crate) async fn list_tools(
             let server_names = capability.names();
             // The wrappers `tools` advertises: past the cap there is none.
             let advertised: Vec<DiscoveredTool> = capability
+                .published
                 .state
                 .read()
                 .recover_poisoned()

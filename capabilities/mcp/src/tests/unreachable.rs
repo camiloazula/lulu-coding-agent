@@ -101,10 +101,10 @@ async fn a_server_nothing_listens_on_is_warned_about_once_with_its_name_and_addr
     configure_mcp_state(
         &http_config("quiet-gateway", &url),
         capability.manager.clone(),
-        capability.state.clone(),
+        capability.published.state.clone(),
         false,
     );
-    wait_for_refresh(&capability.state).await;
+    wait_for_refresh(&capability.published.state).await;
 
     let ours = warnings_about("quiet-gateway");
     assert_eq!(ours.len(), 1, "one line for the server: {ours:?}");
@@ -202,10 +202,10 @@ async fn a_dropped_connection_is_said_once_when_the_next_request_connects_again(
     configure_mcp_state(
         &cfg,
         capability.manager.clone(),
-        capability.state.clone(),
+        capability.published.state.clone(),
         false,
     );
-    wait_for_refresh(&capability.state).await;
+    wait_for_refresh(&capability.published.state).await;
     assert!(warnings_about("fixture")
         .iter()
         .all(|fields| !fields["message"].contains("dropped")));

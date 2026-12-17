@@ -232,7 +232,7 @@ fn enable_empty(capability: &McpCapability) {
     configure_mcp_state(
         &config::Config::default(),
         capability.manager.clone(),
-        capability.state.clone(),
+        capability.published.state.clone(),
         false,
     );
 }
@@ -268,10 +268,10 @@ async fn fixture_capability_in(folder: &Path) -> McpCapability {
     configure_mcp_state(
         &fixture_config(),
         capability.manager.clone(),
-        capability.state.clone(),
+        capability.published.state.clone(),
         false,
     );
-    wait_for_refresh(&capability.state).await;
+    wait_for_refresh(&capability.published.state).await;
     capability
 }
 
