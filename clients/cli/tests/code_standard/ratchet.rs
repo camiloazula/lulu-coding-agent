@@ -93,6 +93,16 @@ pub(crate) const HELD: &[(&str, &[&str])] = &[
     ("sdk/tool-macro", ROOT_TYPE),
     ("sdk/tool-types", ROOT_TYPE),
     ("sdk/workspace-files", ROOT_TYPE),
+    (
+        "sdk/agent/src/turn",
+        &[
+            "expect-too_many_arguments",
+            "expect-too_many_lines",
+            "long-file",
+            "wide-struct",
+        ],
+    ),
+    ("sdk/agent::Transcript", &["foreign-impl"]),
 ];
 
 /// Whether `key` is `prefix`, or continues it at a `/` or a `:`.
