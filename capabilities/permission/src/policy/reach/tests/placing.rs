@@ -159,7 +159,15 @@ fn a_dot_pattern_can_pick_the_parent() {
     let inside = Inside(vec![root.clone()]);
     let expands = |folder: &Path, pattern: &str| {
         let segments = segments_of(pattern).expect("a pattern");
-        expands_inside(folder, &segments, &inside, &mut 0, 0)
+        expands_inside(
+            folder,
+            &segments,
+            &mut PatternWalk {
+                inside: &inside,
+                looked_at: &mut 0,
+                depth: 0,
+            },
+        )
     };
     for pattern in [".*", ".*/x", ".[a]*", "[.]*", "[+-0]*", "\\.*", "\".\"*"] {
         assert!(!expands(&root, pattern), "{pattern} can pick ..");

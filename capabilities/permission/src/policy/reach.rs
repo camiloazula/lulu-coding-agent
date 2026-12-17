@@ -77,7 +77,12 @@ fn read_stays_inside(read: &ReadPath, inside: &Inside, looked_at: &mut usize) ->
             let Some(segments) = segments_of(rest) else {
                 return false;
             };
-            expands_inside(&place, &segments, inside, looked_at, 0)
+            let mut walk = PatternWalk {
+                inside,
+                looked_at,
+                depth: 0,
+            };
+            expands_inside(&place, &segments, &mut walk)
         }
     }
 }
@@ -318,6 +323,25 @@ fn wild_matches(pattern: &[char], name: &OsStr) -> bool {
     pattern[pattern_at..].iter().all(|ch| *ch == '*')
 }
 
+/// Where a pattern's walk is: what counts as inside, the entries looked at so
+/// far (every level together), and how deep it is.
+struct PatternWalk<'a> {
+    inside: &'a Inside,
+    looked_at: &'a mut usize,
+    depth: usize,
+}
+
+impl PatternWalk<'_> {
+    /// The same walk, one level deeper.
+    fn below(&mut self) -> PatternWalk<'_> {
+        PatternWalk {
+            inside: self.inside,
+            looked_at: self.looked_at,
+            depth: self.depth + 1,
+        }
+    }
+}
+
 /// Counts one more entry looked at; `false` when there is no room for it.
 fn spend(looked_at: &mut usize) -> bool {
     *looked_at += 1;
@@ -328,36 +352,22 @@ fn spend(looked_at: &mut usize) -> bool {
 /// disk names it, and inside) is inside. It looks at every entry a part could
 /// pick, a name that starts with a dot too, so it may ask about a link that the
 /// shell would not have matched, and never lets one that it would match pass.
-fn expands_inside(
-    folder: &Path,
-    segments: &[Segment],
-    inside: &Inside,
-    looked_at: &mut usize,
-    depth: usize,
-) -> bool {
+fn expands_inside(folder: &Path, segments: &[Segment], walk: &mut PatternWalk<'_>) -> bool {
     let Some((head, rest)) = segments.split_first() else {
         return true;
     };
-    if depth > MAX_DEPTH {
+    if walk.depth > MAX_DEPTH {
         return false;
     }
-    let below = depth + 1;
+    let mut below = walk.below();
     match head {
         Segment::Name(name) => {
-            spend(looked_at)
-                && entry_inside(
-                    folder,
-                    OsStr::new(name),
-                    false,
-                    rest,
-                    inside,
-                    looked_at,
-                    below,
-                )
+            spend(below.looked_at)
+                && entry_inside(folder, OsStr::new(name), false, rest, &mut below)
         }
-        Segment::Deep => deep_inside(folder, segments, inside, looked_at, below),
+        Segment::Deep => deep_inside(folder, segments, &mut below),
         Segment::Wild(_) | Segment::Any { .. } => {
-            let Some(names) = names_in(folder, looked_at) else {
+            let Some(names) = names_in(folder, below.looked_at) else {
                 return false;
             };
             let dots = match head {
@@ -371,19 +381,11 @@ fn expands_inside(
                     Segment::Wild(pattern) => wild_matches(pattern, name),
                     _ => true,
                 })
-                .all(|name| entry_inside(folder, name, true, rest, inside, looked_at, below))
+                .all(|name| entry_inside(folder, name, true, rest, &mut below))
                 && (!dots
                     || [".", ".."].iter().all(|name| {
-                        spend(looked_at)
-                            && entry_inside(
-                                folder,
-                                OsStr::new(name),
-                                false,
-                                rest,
-                                inside,
-                                looked_at,
-                                below,
-                            )
+                        spend(below.looked_at)
+                            && entry_inside(folder, OsStr::new(name), false, rest, &mut below)
                     }))
         }
     }
@@ -392,33 +394,27 @@ fn expands_inside(
 /// `**` below `folder`, the first of `segments`: no level, then every entry
 /// read as `*` reads it (through a link too, as a shell with no `globstar`
 /// does), and the same `**` in every folder below, never through a link.
-fn deep_inside(
-    folder: &Path,
-    segments: &[Segment],
-    inside: &Inside,
-    looked_at: &mut usize,
-    depth: usize,
-) -> bool {
+fn deep_inside(folder: &Path, segments: &[Segment], walk: &mut PatternWalk<'_>) -> bool {
     // Each visit of a folder is a look, an empty one too, and a level of
     // depth, so no walk is free or bottomless.
-    if depth > MAX_DEPTH || !spend(looked_at) {
+    if walk.depth > MAX_DEPTH || !spend(walk.looked_at) {
         return false;
     }
-    let below = depth + 1;
+    let mut below = walk.below();
     let rest = segments.get(1..).unwrap_or_default();
-    if !expands_inside(folder, rest, inside, looked_at, below) {
+    if !expands_inside(folder, rest, &mut below) {
         return false;
     }
-    let Some(names) = names_in(folder, looked_at) else {
+    let Some(names) = names_in(folder, below.looked_at) else {
         return false;
     };
     names.iter().all(|name| {
-        if !entry_inside(folder, name, true, rest, inside, looked_at, below) {
+        if !entry_inside(folder, name, true, rest, &mut below) {
             return false;
         }
-        match checked_entry(folder, name, inside, true) {
+        match checked_entry(folder, name, below.inside, true) {
             Some(Entry::Folder(path)) if !is_link(&folder.join(name)) => {
-                deep_inside(&path, segments, inside, looked_at, below)
+                deep_inside(&path, segments, &mut below)
             }
             _ => true,
         }
@@ -434,18 +430,15 @@ enum Entry {
 /// Checks the entry `name` of `folder`, and goes on into it when it is a
 /// folder and the pattern goes on. `listed` says the name came from the
 /// folder's own listing, so it must be there.
-#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
 fn entry_inside(
     folder: &Path,
     name: &OsStr,
     listed: bool,
     rest: &[Segment],
-    inside: &Inside,
-    looked_at: &mut usize,
-    depth: usize,
+    walk: &mut PatternWalk<'_>,
 ) -> bool {
-    match checked_entry(folder, name, inside, listed) {
-        Some(Entry::Folder(path)) => expands_inside(&path, rest, inside, looked_at, depth),
+    match checked_entry(folder, name, walk.inside, listed) {
+        Some(Entry::Folder(path)) => expands_inside(&path, rest, walk),
         Some(Entry::Other) => true,
         None => false,
     }
