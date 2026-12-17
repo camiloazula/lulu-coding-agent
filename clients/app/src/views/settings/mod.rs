@@ -23,6 +23,8 @@ mod providers;
 mod security;
 mod settings_search;
 pub mod skills;
+#[cfg(test)]
+mod tests;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -1199,5 +1201,44 @@ impl SettingsSheet {
     #[must_use]
     pub fn placeholder_of(&self, id: &str) -> Option<String> {
         self.fields.get(id).map(|field| field.placeholder.clone())
+    }
+}
+
+/// A box the last frame drew, as a test reads it: its key, the text it holds,
+/// the words it shows when empty, and whether it was made masked.
+#[cfg(test)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct BoxDrawn {
+    id: String,
+    value: String,
+    placeholder: String,
+    masked: bool,
+}
+
+#[cfg(test)]
+impl SettingsSheet {
+    /// The boxes the last frame drew, by key: those of the field book whose
+    /// key is among the drawn.
+    fn boxes_drawn(&self, cx: &App) -> Vec<BoxDrawn> {
+        let mut boxes: Vec<BoxDrawn> = self
+            .fields
+            .iter()
+            .filter(|(id, _)| self.drawn.contains(*id))
+            .map(|(id, field)| BoxDrawn {
+                id: id.clone(),
+                value: field.state.read(cx).value().to_string(),
+                placeholder: field.placeholder.clone(),
+                masked: field.secret,
+            })
+            .collect();
+        boxes.sort_by(|one, other| one.id.cmp(&other.id));
+        boxes
+    }
+
+    /// The keys of every box the field book holds, drawn or not, in order.
+    fn boxes_held(&self) -> Vec<String> {
+        let mut held: Vec<String> = self.fields.keys().cloned().collect();
+        held.sort();
+        held
     }
 }

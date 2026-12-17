@@ -737,4 +737,4 @@ fn global_of(env: Option<&Env>) -> agent::Config {
 }
 
 #[cfg(test)]
-mod tests;
+pub(in crate::views) mod tests;

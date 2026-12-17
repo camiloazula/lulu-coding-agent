@@ -24,10 +24,10 @@ const FOLDERS: [&str; 4] = ["alpha", "beta", "gamma", "delta"];
 
 /// A window of scripted sessions: the shell, the sessions in the order they
 /// were adopted, and each workspace's folder.
-pub(super) struct Opened {
-    pub(super) window: WindowHandle<Root>,
-    pub(super) shell: Entity<Shell>,
-    pub(super) sessions: Vec<Entity<SessionView>>,
+pub(in crate::views) struct Opened {
+    pub(in crate::views) window: WindowHandle<Root>,
+    pub(in crate::views) shell: Entity<Shell>,
+    pub(in crate::views) sessions: Vec<Entity<SessionView>>,
     pub(super) folders: Vec<PathBuf>,
     /// Where the folders are; gone with the window.
     home: tempfile::TempDir,
@@ -61,7 +61,7 @@ pub(super) fn saved(rows: &[(&str, &str)]) -> Vec<SessionRow> {
 /// sessions (see [`saved`]), in folders named [`FOLDERS`], and the sessions
 /// `open` adopted one after the other, each `(workspace, saved id)`: the last
 /// is in front. The clocks are held.
-pub(super) fn window_of(
+pub(in crate::views) fn window_of(
     cx: &mut TestAppContext,
     groups: &[&[(&str, &str)]],
     open: &[(usize, Option<&str>)],
