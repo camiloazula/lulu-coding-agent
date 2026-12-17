@@ -120,6 +120,15 @@ pub(super) struct Removal {
     pub asked: bool,
 }
 
+/// A worktree left by a session that closed with nothing saved, until its
+/// agent is stopped and [`abandon_all`] settles it: a part of the open
+/// sessions.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Abandoned {
+    pub workspace: PathBuf,
+    pub name: String,
+}
+
 /// A session leaving, waiting for your word about its worktree.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct PendingLeave {
@@ -195,11 +204,11 @@ pub(super) async fn leave_all(
 /// one another session works in stays (`agent::worktree::abandon`).
 pub(super) async fn abandon_all(
     memory: Arc<dyn agent::capabilities_core::SessionMemory>,
-    trees: Vec<(PathBuf, String)>,
+    trees: Vec<Abandoned>,
     open: Vec<(PathBuf, String)>,
 ) -> Option<String> {
     let mut outcomes = Vec::new();
-    for (workspace, name) in trees {
+    for Abandoned { workspace, name } in trees {
         let used = in_use(memory.as_ref(), &open, &workspace, &name, &[]).await;
         let done =
             tokio::task::spawn_blocking(move || agent::worktree::abandon(&workspace, &name, used))

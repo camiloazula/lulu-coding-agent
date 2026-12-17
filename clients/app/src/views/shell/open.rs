@@ -11,6 +11,7 @@ use super::super::{settings, CentreColumn, SessionView, Tab};
 use super::carrying::{Carries, Carry};
 use super::lists::SessionLists;
 use super::starting::Starts;
+use super::trees::Abandoned;
 use super::Shell;
 use crate::directory::{LiveSession, SessionActivity};
 use crate::sessions::Tree;
@@ -117,7 +118,7 @@ pub struct OpenSessions {
     closed: HashMap<PathBuf, u64>,
     /// Worktrees (workspace, name) whose sessions closed with nothing saved,
     /// until their agents are stopped and `trees::abandon_all` settles them.
-    abandoning: Vec<(PathBuf, String)>,
+    abandoning: Vec<Abandoned>,
 }
 
 impl Default for OpenSessions {
@@ -299,11 +300,12 @@ impl OpenSessions {
     /// The worktree `found` (workspace, name) is left by a session that closed
     /// with nothing saved.
     pub(super) fn abandon(&mut self, found: (PathBuf, String)) {
-        self.abandoning.push(found);
+        let (workspace, name) = found;
+        self.abandoning.push(Abandoned { workspace, name });
     }
 
     /// The worktrees left by closed sessions, to settle now.
-    pub(super) fn take_abandoning(&mut self) -> Vec<(PathBuf, String)> {
+    pub(super) fn take_abandoning(&mut self) -> Vec<Abandoned> {
         std::mem::take(&mut self.abandoning)
     }
 }
