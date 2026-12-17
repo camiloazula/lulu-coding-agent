@@ -319,6 +319,8 @@ impl OpenAIModel {
     }
 }
 
+#[cfg(test)]
+mod decode_tests;
 mod openai_model;
 #[cfg(test)]
 mod stream_tests;

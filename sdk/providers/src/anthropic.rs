@@ -342,6 +342,8 @@ fn has_prompt_usage(usage: &Usage) -> bool {
 
 mod anthropic_model;
 #[cfg(test)]
+mod decode_tests;
+#[cfg(test)]
 mod stream_tests;
 #[cfg(test)]
 mod tests;

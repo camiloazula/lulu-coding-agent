@@ -6,6 +6,8 @@ use super::{
     shell_line_redirects_to_file, shell_line_words, sole_plain_command, ShellLine, ShellScope,
 };
 
+mod tokens;
+
 /// [`super::shell_line_writes_file`] with no workspace known.
 fn shell_line_writes_file(line: &str) -> bool {
     super::shell_line_writes_file(line, ShellScope::NONE)
