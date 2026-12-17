@@ -399,10 +399,9 @@ impl Transcript {
         let Some(Block::Text { text }) = &mut self.active_block else {
             return None;
         };
-        if split_at > text.len() || !text.is_char_boundary(split_at) {
-            return None;
-        }
-        let tail = text.split_off(split_at);
+        let (_, rest) = text.split_at_checked(split_at)?;
+        let tail = rest.to_string();
+        text.truncate(split_at);
         Some(std::mem::replace(text, tail))
     }
 }

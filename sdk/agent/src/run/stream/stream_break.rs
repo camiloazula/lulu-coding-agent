@@ -26,11 +26,7 @@ fn scrubbed(text: &str, max: usize) -> String {
     let mut whole = text.to_string();
     redaction::scrub_text(&mut whole);
     if whole.len() > max {
-        let mut end = max;
-        while !whole.is_char_boundary(end) {
-            end -= 1;
-        }
-        whole.truncate(end);
+        whole.truncate(whole.floor_char_boundary(max));
     }
     whole
 }

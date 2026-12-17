@@ -60,10 +60,9 @@ pub(in crate::run) fn restore_quoted_calls(stream: &mut StreamOutcome) {
     let mut restored = String::with_capacity(stream.text_buf.len());
     let mut taken = 0;
     for call in &stream.calls {
-        let mut at = call.text_at.clamp(taken, stream.text_buf.len());
-        while !stream.text_buf.is_char_boundary(at) {
-            at -= 1;
-        }
+        let at = stream
+            .text_buf
+            .floor_char_boundary(call.text_at.clamp(taken, stream.text_buf.len()));
         restored.push_str(stream.text_buf.get(taken..at).unwrap_or_default());
         restored.push_str(&call_text(&call.name, &call.args));
         taken = at;

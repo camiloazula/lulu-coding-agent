@@ -648,18 +648,14 @@ impl RepeatWatch {
         if matches!(first, '|' | '{' | '[' | '`' | '~') {
             return None;
         }
-        let mut from = len.saturating_sub(UNBROKEN_WINDOW);
-        while !self.line.is_char_boundary(from) {
-            from += 1;
-        }
+        let from = self
+            .line
+            .ceil_char_boundary(len.saturating_sub(UNBROKEN_WINDOW));
         let window = &self.line[from..];
         let bytes = window.as_bytes();
         let end = bytes.len();
         // The last MIN_LINE_CHARS bytes, where they last appeared before.
-        let mut needle = end - MIN_LINE_CHARS;
-        while !window.is_char_boundary(needle) {
-            needle += 1;
-        }
+        let needle = window.ceil_char_boundary(end - MIN_LINE_CHARS);
         window[..needle]
             .rmatch_indices(&window[needle..])
             .take(MAX_CANDIDATES)
@@ -675,9 +671,7 @@ impl RepeatWatch {
                 }
                 // (The run may have begun inside a multi-byte character whose
                 // last bytes match another's: it begins at the next boundary.)
-                while !window.is_char_boundary(start) {
-                    start += 1;
-                }
+                let start = window.ceil_char_boundary(start);
                 if end - start < copies * period
                     || !is_substantial([&window[start..start + period]])
                 {
@@ -687,7 +681,7 @@ impl RepeatWatch {
                 let unit = (1..=period)
                     .filter(|unit| period.is_multiple_of(*unit))
                     .find(|unit| {
-                        window.is_char_boundary(start + unit)
+                        window.get(..start + unit).is_some()
                             && (start..end - unit).all(|at| bytes[at] == bytes[at + unit])
                     })
                     .unwrap_or(period);

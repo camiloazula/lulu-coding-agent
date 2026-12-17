@@ -361,10 +361,7 @@ fn first_lines(text: &str) -> (String, bool) {
     for (at, line) in text.split_inclusive('\n').enumerate() {
         if at >= HEAD_LINES || out.len() + line.len() > HEAD_BYTES {
             if out.is_empty() {
-                let mut end = HEAD_BYTES.min(line.len());
-                while !line.is_char_boundary(end) {
-                    end -= 1;
-                }
+                let end = line.floor_char_boundary(HEAD_BYTES.min(line.len()));
                 out.push_str(&line[..end]);
             }
             return (out, true);
@@ -382,10 +379,7 @@ fn last_lines(text: &str) -> &str {
     for (at, line) in text.split_inclusive('\n').rev().enumerate() {
         if at >= HEAD_LINES || text.len() - start + line.len() > HEAD_BYTES {
             if start == text.len() {
-                start = text.len() - HEAD_BYTES.min(line.len());
-                while !text.is_char_boundary(start) {
-                    start += 1;
-                }
+                start = text.ceil_char_boundary(text.len() - HEAD_BYTES.min(line.len()));
             }
             break;
         }
