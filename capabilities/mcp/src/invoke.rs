@@ -1,6 +1,7 @@
 //! A call to a server's tool, from a wrapper, a plugin's alias or
 //! `mcp_call_tool`: how it is made, and how it ended.
 
+use crate::capability::reserved_refusal;
 use crate::error::McpError;
 use crate::images::save_images;
 use crate::summaries::summarize_call_result;
@@ -71,7 +72,7 @@ pub(crate) async fn invoke(
             });
         }
         if let Some(alias) = cfg.reserved(&tool).filter(|_| raw) {
-            return Err(capability.reserved_refusal(&server, &name, &tool, alias));
+            return Err(reserved_refusal(&capability, &server, &name, &tool, alias));
         }
         let timeout = cfg.tool_timeout();
         // A server whose key is missing never sees the call: the model

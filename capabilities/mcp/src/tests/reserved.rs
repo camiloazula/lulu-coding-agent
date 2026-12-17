@@ -20,6 +20,7 @@ use super::{
     configure_mcp_state, fixture_config, plugin_http, run_json, scratch_folder, tool_named,
     wait_for_refresh, StubPlugins, FIXTURE_CALLS_ENV, FIXTURE_EXTRA_ENV, FIXTURE_TOOL_ENV,
 };
+use crate::capability::{named_tool, reserved_tool};
 use crate::dynamic_tools::{dedupe_exposed_tool_names, discovered_tool};
 use crate::names::ServerNames;
 use crate::server_config::ServerConfig;
@@ -389,7 +390,7 @@ fn a_tool_that_holds_the_name_of_a_reserved_one_is_not_reserved() {
         tool("web.search.exa"),
         tool("web_search"),
     ]);
-    let reserved = |name: &str| crowded.reserved_tool("p/p", name, false);
+    let reserved = |name: &str| reserved_tool(&crowded, "p/p", name, false);
     assert!(reserved("web_search_exa").is_some(), "its own name");
     assert!(
         reserved("mcp__p__web_search_exa").is_none(),
@@ -401,16 +402,13 @@ fn a_tool_that_holds_the_name_of_a_reserved_one_is_not_reserved() {
 
     // Alone, the old name and the canonical name are the reserved tool's.
     let alone = with(vec![tool("web_search_exa")]);
-    assert!(alone
-        .reserved_tool("p/p", "mcp__p__web_search_exa", false)
-        .is_some());
-    assert!(alone.reserved_tool("p/p", "web_search", false).is_some());
+    assert!(reserved_tool(&alone, "p/p", "mcp__p__web_search_exa", false).is_some());
+    assert!(reserved_tool(&alone, "p/p", "web_search", false).is_some());
     // With no server given, a tool's own name is left to the listing.
-    assert!(alone.named_tool(None, "web_search_exa").server.is_none());
-    assert!(alone.named_tool(None, "web_search").server.is_none());
+    assert!(named_tool(&alone, None, "web_search_exa").server.is_none());
+    assert!(named_tool(&alone, None, "web_search").server.is_none());
     assert_eq!(
-        alone
-            .named_tool(None, "mcp__p__web_search_exa")
+        named_tool(&alone, None, "mcp__p__web_search_exa")
             .server
             .as_deref(),
         Some("p/p")
