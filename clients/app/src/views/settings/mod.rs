@@ -49,6 +49,7 @@ use self::context::ContextShown;
 use self::fields::{Fields, TextBox};
 pub use self::index::{Needs, PageRow, SettingsTarget};
 use self::kit::Tone;
+use self::mcp_servers::McpShown;
 use self::model_pages::{DefaultsShown, EffortShown};
 use self::opening::remembered;
 pub use self::opening::{current, open, open_plugins, open_skills, open_with, Show};
@@ -416,7 +417,7 @@ impl Render for SettingsSheet {
             }
             NavSection::Skills => SkillsShown::of(self, window, cx).draw(self, &tokens, cx),
             NavSection::Plugins => self.plugins_page(&tokens, window, cx),
-            NavSection::Mcp => self.mcp_page(&tokens, window, cx),
+            NavSection::Mcp => McpShown::of(self, window, cx).draw(self, &tokens, cx),
             NavSection::WebSearch => WebSearchShown::of(self, window, cx).draw(self, &tokens, cx),
             NavSection::Editor => EditorShown::of(self, window, cx).draw(self, &tokens, cx),
             NavSection::Appearance => {
