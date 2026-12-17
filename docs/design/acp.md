@@ -20,8 +20,10 @@ text, which waits behind that text, in order, so a rejected draft (a gate's,
 or a thinking cut-off) is never sent as a message because a thought or a
 notice followed its first piece. What is held, and what may go, is the turn
 reducer's (`agent::turn`, [frontends.md](frontends.md)); ACP maps the blocks it
-releases to chunks. If the agent goes away mid-turn, the calls still running
-are settled as stopped and the held text, thoughts and notices are not sent.
+releases to chunks. If the agent goes away mid-turn, a permission request
+open or just answered included, the calls still running are settled as
+stopped, the held text, thoughts and notices are not sent, and the prompt
+ends with the agent-stopped problem and `end_turn` (§9.10).
 
 Every user, agent and thought chunk names its message (`messageId`, stable in
 ACP v1 and in the pinned schema crate, 1.9.1; `message.rs`), and the chunks

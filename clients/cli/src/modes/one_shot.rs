@@ -339,7 +339,8 @@ impl<'a, O: Write, E: Write> OneShotRelay<'a, O, E> {
                 return ControlFlow::Break(self.on_error(&message, source));
             }
             // The agent went away: the answer it held back would never have
-            // been judged, so none of it is printed (`Transcript::abandon`).
+            // been judged, so none of it is printed (`Transcript::abandon`),
+            // and the error says so.
             None => return ControlFlow::Break(self.on_agent_gone()),
             // Everything else is the transcript's (reasoning, a call being
             // written, tool results, notices), a gauge for a status line
@@ -473,12 +474,20 @@ impl<'a, O: Write, E: Write> OneShotRelay<'a, O, E> {
     }
 
     fn on_agent_gone(&mut self) -> Result<()> {
+        let held = self.turn.holds_text();
         let _ = self.turn.abandon();
         if self.wrote_text && !self.output_done {
             let _ = writeln!(self.out);
         }
+        // The answer held back is dropped unjudged; the error says so, so a
+        // short stdout does not read as the whole answer.
+        let dropped = if held {
+            "; the unfinished answer was not printed"
+        } else {
+            ""
+        };
         Err(anyhow!(
-            "{} before completing the one-shot prompt",
+            "{} before completing the one-shot prompt{dropped}",
             TurnProblem::AgentGone.title()
         ))
     }

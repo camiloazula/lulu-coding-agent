@@ -336,7 +336,7 @@ async fn one_shot_drops_all_the_text_since_the_call_when_the_reply_is_rejected()
 }
 
 /// The agent going away judges nothing: the answer held back is not
-/// printed, only the failure.
+/// printed, only the failure, which says so.
 #[tokio::test]
 async fn one_shot_prints_nothing_it_held_when_the_agent_goes_away() {
     let (op_tx, _op_rx) = mpsc::channel(4);
@@ -359,9 +359,12 @@ async fn one_shot_prints_nothing_it_held_when_the_agent_goes_away() {
     )
     .await
     .expect_err("the agent went away");
-    assert!(error
-        .to_string()
-        .starts_with(TurnProblem::AgentGone.title()));
+    let error = error.to_string();
+    assert!(error.starts_with(TurnProblem::AgentGone.title()));
+    assert!(
+        error.ends_with("; the unfinished answer was not printed"),
+        "{error}"
+    );
     assert!(out.is_empty(), "{:?}", String::from_utf8(out));
 }
 

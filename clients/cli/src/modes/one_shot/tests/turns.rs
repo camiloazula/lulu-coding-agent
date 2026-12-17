@@ -375,18 +375,22 @@ async fn one_shot_reports_event_channel_closure() {
     let error = run_one_shot(&op_tx, &mut event_rx, String::new(), "hello".to_string())
         .await
         .expect_err("channel closure before Done must make one-shot fail");
-    assert!(error.to_string().contains("before completing"));
-    assert!(error
-        .to_string()
-        .starts_with(TurnProblem::AgentGone.title()));
+    // No answer was held, so the error says nothing of one.
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "{} before completing the one-shot prompt",
+            TurnProblem::AgentGone.title()
+        )
+    );
     assert!(matches!(op_rx.recv().await, Some(AgentOp::Chat { .. })));
     assert!(matches!(op_rx.recv().await, Some(AgentOp::Shutdown)));
 }
 
-/// The agent gone before the turn ends: the error is the run's, and neither
-/// stream carries a byte, not even the text that came before (an `Error`
-/// event keeps it: `one_shot_keeps_the_text_before_an_error`). Today's
-/// behaviour; phase 10b.
+/// The agent gone before the turn ends: the error is the run's, and says the
+/// text that came before was not printed; neither stream carries a byte. That
+/// text was never judged, so it is dropped (`Transcript::abandon`), where an
+/// `Error` event prints it (`one_shot_keeps_the_text_before_an_error`).
 #[tokio::test]
 async fn one_shot_writes_these_bytes_when_the_agent_is_gone() {
     let (op_tx, mut op_rx) = mpsc::channel(4);
@@ -411,7 +415,8 @@ async fn one_shot_writes_these_bytes_when_the_agent_is_gone() {
     .expect_err("the agent gone fails the run");
     assert_eq!(
         error.to_string(),
-        "The agent stopped unexpectedly before completing the one-shot prompt"
+        "The agent stopped unexpectedly before completing the one-shot prompt; \
+         the unfinished answer was not printed"
     );
     assert_eq!(String::from_utf8(out).unwrap(), "");
     assert_eq!(String::from_utf8(err).unwrap(), "");

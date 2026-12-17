@@ -21,8 +21,8 @@ use agent::turn::Block;
 
 use super::turn::{await_idle, is_terminal_event, Arrived, PermissionAsk, TurnRelay, Wire};
 use super::{
-    bang_shell_command, command_parts, mpsc, text_chunk, translate, util, AcpState, AgentEvent,
-    AgentOp, ApprovalAnswer, Client, ConnectionTo, Content, ContentBlock, Error, PermissionOption,
+    bang_shell_command, command_parts, mpsc, text_chunk, translate, AcpState, AgentEvent, AgentOp,
+    ApprovalAnswer, Client, ConnectionTo, Content, ContentBlock, PermissionOption,
     PermissionOptionKind, PromptRequest, RequestPermissionOutcome, RequestPermissionRequest,
     Result, SessionId, SessionNotification, SessionUpdate, StdMutex, StopReason, TextContent,
     ToolCallContent, ToolCallStatus, ToolCallUpdate, ToolCallUpdateFields,
@@ -341,10 +341,6 @@ impl AcpState {
         }
         prompts.shells.stop();
         self.queue.cancel_signal.notify_waiters();
-    }
-
-    pub(super) fn agent_gone() -> Error {
-        util::internal_error("agent channel closed")
     }
 
     /// Run one prompt turn: feed the agent, forward its event stream as ACP
