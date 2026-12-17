@@ -10,6 +10,10 @@
     clippy::print_stderr,
     reason = "a test hook writes its stderr line on purpose"
 )]
+#![expect(
+    clippy::exit,
+    reason = "a test hook's exit code is what its test reads"
+)]
 
 use std::io::{BufRead, Write};
 use std::path::PathBuf;
@@ -17,7 +21,6 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let behaviour = args
@@ -39,9 +42,43 @@ fn main() {
     let params = request.get("params").cloned().unwrap_or(Value::Null);
 
     match behaviour.as_str() {
+        name @ ("ack" | "echo" | "exit3" | "garbage" | "nothing" | "never_read" | "two_lines"
+        | "id2" | "protocol2" | "no_protocol" | "not_jsonrpc" | "result_and_error"
+        | "neither" | "rpc_error" | "unknown_field" | "describe") => {
+            wire_behaviour(name, &params);
+        }
+        name @ ("write" | "connect") => {
+            sandbox_behaviour(name, &args);
+        }
+        name @ ("big" | "stderr" | "stderr_reply" | "write_data" | "dump") => {
+            output_behaviour(name, &input);
+        }
+        name @ ("sleep" | "sleep_unread" | "write_then_read" | "orphan" | "slow") => {
+            timing_behaviour(name, &args, &mut input, &request);
+        }
+        // The behaviours below answer as a plugin would, by the hook the
+        // request names (`method`) and the arguments after the behaviour.
+        name @ ("deny_tool" | "deny_noisy" | "deny_writable" | "rewrite_path" | "grow_path") => {
+            gate_behaviour(name, &args, &params, &request);
+        }
+        name @ ("system_context" | "drop_tool" | "append_result" | "append_answer" | "retry"
+        | "abort") => {
+            edit_behaviour(name, &args, &params);
+        }
+        name @ ("pause_record" | "probe_ok" | "probe_id2" | "record") => {
+            recording_behaviour(name, &args, &request);
+        }
+        other => unknown(other),
+    }
+}
+
+/// The wire's cases: a reply that is right, the input echoed, an exit code,
+/// nothing at all, and each way a reply line can break the wire's order.
+fn wire_behaviour(behaviour: &str, params: &Value) {
+    match behaviour {
         "ack" => reply(&json!({"protocol": 1})),
         // The input comes back as the result.
-        "echo" => reply(&params),
+        "echo" => reply(params),
         "exit3" => std::process::exit(3),
         "garbage" => emit("this is not json\n"),
         "nothing" | "never_read" => {}
@@ -80,6 +117,13 @@ fn main() {
             json!({"jsonrpc": "2.0", "id": 1, "result": {"protocol": 1, "surprise": true}})
         )),
         "describe" => reply(&json!({"protocol": 1, "hooks": ["before_tool", "after_tool"]})),
+        other => unknown(other),
+    }
+}
+
+/// The sandbox's cases: what a hook may reach, named by `args`.
+fn sandbox_behaviour(behaviour: &str, args: &[String]) {
+    match behaviour {
         // The sandbox's cases: write the file named next, or connect to the
         // address named next; acknowledge when it could, exit 7 or 8 when not.
         "write" => match args.get(1).map(|path| std::fs::write(path, "hook\n")) {
@@ -93,6 +137,14 @@ fn main() {
             Some(Ok(_)) => reply(&json!({"protocol": 1})),
             _ => std::process::exit(8),
         },
+        other => unknown(other),
+    }
+}
+
+/// What a hook writes besides its reply: too much stdout, stderr, a file in
+/// its data folder, and a dump of what it was given, `input` its stdin.
+fn output_behaviour(behaviour: &str, input: &str) {
+    match behaviour {
         // More than the runner reads: one endless line.
         "big" => {
             let chunk = vec![b'a'; 64 * 1024];
@@ -137,6 +189,14 @@ fn main() {
             }
             reply(&json!({"protocol": 1}));
         }
+        other => unknown(other),
+    }
+}
+
+/// A hook that takes its time: one that outlasts its timeout, reads its
+/// request late into `input`, leaves a grandchild behind, or is slow.
+fn timing_behaviour(behaviour: &str, args: &[String], input: &mut String, request: &Value) {
+    match behaviour {
         // Writes its pid to PLUGIN_DATA/<name>.pid (the second argument,
         // `hook` by default) and then outlasts any timeout.
         "sleep" => {
@@ -159,7 +219,7 @@ fn main() {
         // reads anything waits on this one forever.
         "write_then_read" => {
             emit(&"\n".repeat(256 * 1024));
-            let _ = std::io::stdin().lock().read_line(&mut input);
+            let _ = std::io::stdin().lock().read_line(input);
             reply(&json!({"protocol": 1, "read": input.len()}));
         }
         // Starts a `sleep` grandchild that shares its stdout, waits until the
@@ -196,11 +256,16 @@ fn main() {
                 .and_then(|text| text.parse::<u64>().ok())
                 .unwrap_or(0);
             std::thread::sleep(Duration::from_millis(millis));
-            reply(&neutral(&request));
+            reply(&neutral(request));
         }
-        // The behaviours below answer as a plugin would, by the hook the
-        // request names (`method`) and the arguments after the behaviour.
-        //
+        other => unknown(other),
+    }
+}
+
+/// A gate as a plugin writes one: it refuses a call, or rewrites its
+/// arguments, by the call `params` names.
+fn gate_behaviour(behaviour: &str, args: &[String], params: &Value, request: &Value) {
+    match behaviour {
         // Refuses every call to the tool named by the second argument.
         "deny_tool" => {
             let tool = args.get(1).map_or("bash", String::as_str);
@@ -210,7 +275,7 @@ fn main() {
                     "reason": format!("{tool} is refused by the test plugin")
                 }));
             } else {
-                reply(&neutral(&request));
+                reply(&neutral(request));
             }
         }
         // Refuses every call with a reason a plugin must not be able to put
@@ -228,7 +293,7 @@ fn main() {
                     "reason": "writable tools are refused by the test plugin"
                 }));
             } else {
-                reply(&neutral(&request));
+                reply(&neutral(request));
             }
         }
         // Sets `path` of a `write` call to the second argument.
@@ -246,7 +311,7 @@ fn main() {
                 Some(call) => reply(&json!({
                     "protocol": 1, "action": "proceed", "updated_args": call
                 })),
-                None => reply(&neutral(&request)),
+                None => reply(&neutral(request)),
             }
         }
         // Appends `x` to the `path` of a `write` call each time it is asked,
@@ -266,9 +331,17 @@ fn main() {
                 Some(call) => reply(&json!({
                     "protocol": 1, "action": "proceed", "updated_args": call
                 })),
-                None => reply(&neutral(&request)),
+                None => reply(&neutral(request)),
             }
         }
+        other => unknown(other),
+    }
+}
+
+/// A hook that edits what it is told: the request, a tool's result, the
+/// answer, or the turn.
+fn edit_behaviour(behaviour: &str, args: &[String], params: &Value) {
+    match behaviour {
         // `before_request`: appends the second argument to the system prompt.
         "system_context" => reply(&json!({
             "protocol": 1,
@@ -310,14 +383,21 @@ fn main() {
             "protocol": 1, "action": "abort",
             "reason": args.get(1).map_or("aborted", String::as_str)
         })),
+        other => unknown(other),
+    }
+}
+
+/// A hook that keeps what it was asked, or answers a plugin check.
+fn recording_behaviour(behaviour: &str, args: &[String], request: &Value) {
+    match behaviour {
         // Waits the milliseconds of the third argument, then does what
         // `record` does.
         "pause_record" => {
             let pause = args.get(2).and_then(|ms| ms.parse().ok()).unwrap_or(200);
             std::thread::sleep(Duration::from_millis(pause));
             let name = args.get(1).map_or("record", String::as_str);
-            record(name, &request);
-            reply(&neutral(&request));
+            record(name, request);
+            reply(&neutral(request));
         }
         // A command a plugin check can probe: `plugin/describe` names the
         // hook points that follow the behaviour in the arguments, and every
@@ -329,23 +409,26 @@ fn main() {
             } else if behaviour == "probe_id2" {
                 emit(&format!(
                     "{}\n",
-                    json!({"jsonrpc": "2.0", "id": 2, "result": neutral(&request)})
+                    json!({"jsonrpc": "2.0", "id": 2, "result": neutral(request)})
                 ));
             } else {
-                reply(&neutral(&request));
+                reply(&neutral(request));
             }
         }
         // Appends the request to PLUGIN_DATA/<second argument>.jsonl, one
         // line each, and answers as every hook's neutral reply.
         "record" => {
-            record(args.get(1).map_or("record", String::as_str), &request);
-            reply(&neutral(&request));
+            record(args.get(1).map_or("record", String::as_str), request);
+            reply(&neutral(request));
         }
-        other => {
-            eprintln!("test_hook: unknown behaviour {other:?}");
-            std::process::exit(64);
-        }
+        other => unknown(other),
     }
+}
+
+/// Say `behaviour` is none this program knows, and exit 64.
+fn unknown(behaviour: &str) -> ! {
+    eprintln!("test_hook: unknown behaviour {behaviour:?}");
+    std::process::exit(64);
 }
 
 fn data_file(name: &str) -> Option<PathBuf> {
