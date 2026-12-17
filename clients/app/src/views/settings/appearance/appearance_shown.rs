@@ -337,20 +337,22 @@ impl AppearanceShown {
                 .items_center()
                 .children(leading)
                 .child(kit::hex_field(
-                    state,
-                    which.label(),
-                    kit::Dot {
-                        id: which.dot(),
-                        label: which.pick(),
-                        colour: colour.colour(),
-                        expanded: panel.is_some(),
-                        sensed: Rc::clone(&settings.appearance.dots[which.index()]),
-                        pill: Rc::clone(&settings.appearance.pills[which.index()]),
-                        on_click: Box::new(cx.listener(move |settings, _, window, cx| {
-                            settings.toggle_picker(which, window, cx);
-                        })),
+                    kit::HexField {
+                        state,
+                        id: which.label().into(),
+                        dot: kit::Dot {
+                            id: which.dot(),
+                            label: which.pick(),
+                            colour: colour.colour(),
+                            expanded: panel.is_some(),
+                            sensed: Rc::clone(&settings.appearance.dots[which.index()]),
+                            pill: Rc::clone(&settings.appearance.pills[which.index()]),
+                            on_click: Box::new(cx.listener(move |settings, _, window, cx| {
+                                settings.toggle_picker(which, window, cx);
+                            })),
+                        },
+                        popover: panel,
                     },
-                    panel,
                     tokens,
                     window,
                     cx,
