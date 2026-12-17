@@ -143,7 +143,8 @@ The events file on disk keeps every command whole. `history_lookup` shows each
 event as it records it: a command is cut to about 160 characters there
 (`target`, cut with `...`), and a `search` still matches the whole command. The
 task-state block shows each item bounded, so a long command or error never
-rides in every later request. (`context-store/src/history/state.rs`.) The
+rides in every later request. (The bounds are in
+`context-store/src/history/state.rs`, the block in `history/render.rs`.) The
 bounds are per-item display bounds, not a threshold on the context, so they are
 constants and not `WindowPlan` fields. The headings and their order are fixed.
 

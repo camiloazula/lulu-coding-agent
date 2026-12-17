@@ -180,7 +180,6 @@ long-file	clients/app/src/views/trace/timeline.rs	1
 long-file	clients/cli/src/panels/render_tests/screens_tests.rs	1
 long-file	clients/cli/src/panels/sheet.rs	1
 long-file	clients/cli/src/panels/sheet/sheet_rows.rs	1
-long-file	sdk/context-store/src/history/state.rs	1
 long-file	sdk/credential-store/src/lib.rs	1
 long-file	sdk/shell-syntax/src/shell_line.rs	1
 mutable-draw	clients/app/src/views/composer.rs	1
