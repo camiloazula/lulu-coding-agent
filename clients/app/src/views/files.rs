@@ -188,15 +188,15 @@ impl SessionView {
     }
 }
 
-/// Where the caret goes after `done`: its line and column (UTF-16 units, as
-/// the editor counts them).
+/// Where the caret goes after `done`: its line and column (characters, as the
+/// editor counts them).
 fn position_of(done: &Completion) -> Position {
     let before: String = done.text.chars().take(done.cursor).collect();
     let line = before.matches('\n').count();
     let column = before
         .rsplit('\n')
         .next()
-        .map_or(0, |last| last.encode_utf16().count());
+        .map_or(0, |last| last.chars().count());
     Position::new(line as u32, column as u32)
 }
 
@@ -318,9 +318,12 @@ mod tests {
     }
 
     #[test]
-    fn the_caret_is_placed_by_line_and_utf16_column() {
+    fn the_caret_is_placed_by_line_and_column_in_characters() {
         let at = position_of(&done("one\nsee @é.md ", 12));
         assert_eq!((at.line, at.character), (1, 8));
+        // A character of two UTF-16 units is one column.
+        let after = position_of(&done("😀 @a.md b", 7));
+        assert_eq!((after.line, after.character), (0, 7));
         let start = position_of(&done("@a", 0));
         assert_eq!((start.line, start.character), (0, 0));
     }
