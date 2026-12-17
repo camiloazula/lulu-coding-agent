@@ -5,8 +5,6 @@
 //! for itself, as the SDK's `profile` live setting (see
 //! `capabilities_core::profile_setting`).
 
-use super::Config;
-
 /// The profile a session uses when the config names none (or names one this
 /// build does not know).
 pub const DEFAULT_PROFILE: Profile = Profile::Agents;
@@ -96,25 +94,9 @@ impl Default for Profile {
     }
 }
 
-impl Config {
-    /// The configured default profile; [`DEFAULT_PROFILE`] when the config
-    /// names none or one this build does not know.
-    #[must_use]
-    pub fn profile(&self) -> Profile {
-        self.profile
-            .as_deref()
-            .and_then(Profile::parse)
-            .unwrap_or(DEFAULT_PROFILE)
-    }
-
-    /// Make `profile` the configured default, in its canonical spelling.
-    pub fn set_profile(&mut self, profile: Profile) {
-        self.profile = Some(profile.as_str().to_string());
-    }
-}
-
 #[cfg(test)]
 mod tests {
+    use super::super::Config;
     use super::*;
 
     #[test]
