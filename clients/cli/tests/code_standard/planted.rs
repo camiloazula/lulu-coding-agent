@@ -412,6 +412,11 @@ fn finds_a_raw_key_outside_the_keymap() {
     let app = "clients/app/src/views/x.rs";
     assert_eq!(found("raw-key", &[(app, source)]), one(app, 3));
     assert!(found("raw-key", &[("clients/app/src/keymap.rs", source)]).is_empty());
+    assert!(found("raw-key", &[("clients/app/src/keymap/typed.rs", source)]).is_empty());
+    let beside = "clients/app/src/keymap_notes.rs";
+    assert_eq!(found("raw-key", &[(beside, source)]), one(beside, 3));
+    let elsewhere = "clients/app/src/views/keymap/a.rs";
+    assert_eq!(found("raw-key", &[(elsewhere, source)]), one(elsewhere, 3));
     assert!(found("raw-key", &[("clients/app/tests/keys.rs", source)]).is_empty());
     assert!(found("raw-key", &[("clients/cli/src/keys.rs", source)]).is_empty());
 }
