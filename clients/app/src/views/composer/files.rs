@@ -21,9 +21,10 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, StyledText, Window,
 };
 
-use super::{composer_list, SessionView};
+use super::composer_list;
 use crate::icons::Chrome;
 use crate::theme::{mono, tokens, TextRole, Tokens, Type as _, STRONG};
+use crate::views::SessionView;
 
 impl SessionView {
     /// Whether the list shows now.
@@ -76,7 +77,7 @@ impl SessionView {
     /// narrowing it, while nothing else is over the composer. A mention just
     /// started reads the workspace again, so a file made a moment ago is
     /// found.
-    pub(super) fn files_follow(&mut self, cx: &mut Context<Self>) {
+    pub(in crate::views) fn files_follow(&mut self, cx: &mut Context<Self>) {
         let free = self.composer.open.is_none()
             && !self.palette.is_open()
             && !self.meter_card_open()
@@ -130,14 +131,14 @@ impl SessionView {
     }
 
     /// `↑` (negative) or `↓` while the list is up.
-    pub(super) fn files_move(&mut self, by: isize, cx: &mut Context<Self>) {
+    pub(in crate::views) fn files_move(&mut self, by: isize, cx: &mut Context<Self>) {
         self.composer.files.move_focus(by);
         cx.notify();
     }
 
     /// `enter` (`keep_typing`: a space after a file) or `⇥`: write the focused
     /// row in place of the mention; a folder keeps the list up inside it.
-    pub(super) fn files_pick(
+    pub(in crate::views) fn files_pick(
         &mut self,
         keep_typing: bool,
         window: &mut Window,
@@ -170,7 +171,7 @@ impl SessionView {
     }
 
     /// `esc` or `⌘W`: hide the list, the text as it is, until it changes.
-    pub(super) fn close_files(&mut self, cx: &mut Context<Self>) {
+    pub(in crate::views) fn close_files(&mut self, cx: &mut Context<Self>) {
         if self.drop_files(cx) {
             cx.notify();
         }
@@ -178,7 +179,7 @@ impl SessionView {
 
     /// Hide the list when something else opens over the composer; whether it
     /// was up.
-    pub(super) fn drop_files(&mut self, cx: &mut Context<Self>) -> bool {
+    pub(in crate::views) fn drop_files(&mut self, cx: &mut Context<Self>) -> bool {
         if !self.composer.files.is_open() {
             return false;
         }
@@ -201,7 +202,7 @@ fn position_of(done: &Completion) -> Position {
 }
 
 /// The list over the composer, while it is up.
-pub(super) fn render(
+pub(in crate::views) fn render(
     session_view: &SessionView,
     window: &Window,
     cx: &mut Context<SessionView>,

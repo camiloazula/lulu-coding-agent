@@ -15,12 +15,12 @@ use gpui_kit::{
 };
 
 use super::add_menu::{self, Submenu};
-use super::composer::{FactBounds, OpenPopover, TrayFact};
-use super::SessionView;
+use super::{FactBounds, OpenPopover, TrayFact};
 use crate::keymap::{popover_key, Context as KeyContext, PopoverKey, BINDINGS, POPOVER_LETTERS};
 use crate::popover_rows::{Answer, PopoverRow, PopoverRowKind, PopoverSheet};
 use crate::theme::{mono, space, tokens, TextRole, Tokens, Type as _};
 use crate::tray_popovers;
+use crate::views::SessionView;
 
 /// A popover's width.
 const WIDTH: f32 = 540.;
@@ -28,11 +28,11 @@ const WIDTH: f32 = 540.;
 const LIST_HEIGHT: f32 = 340.;
 
 /// The room an overlay leaves between its panel and the window's edges.
-pub(super) const MARGIN: f32 = 24.;
+pub(in crate::views) const MARGIN: f32 = 24.;
 
 /// Where an overlay's panel sits on its scrim.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) enum PanelAnchor {
+pub(in crate::views) enum PanelAnchor {
     /// Centred, both ways: every popover, the image lightbox, the
     /// file dialog and the commit dialog.
     Centre,
@@ -53,7 +53,7 @@ pub(super) enum PanelAnchor {
 /// is never taller than the window less a margin, and its list is the part
 /// that scrolls. The scrim blocks what is under it, and a press on it is
 /// `close`. The caller adds the panel's key context, its focus and its rows.
-pub(super) fn overlay(
+pub(in crate::views) fn overlay(
     id: &'static str,
     place: PanelAnchor,
     panel: impl IntoElement,
@@ -98,7 +98,7 @@ pub(super) fn overlay(
 
 /// The panel of an overlay: a column `width` wide that gives way, list
 /// first, when the workspace is shorter than its rows.
-pub(super) fn shell(
+pub(in crate::views) fn shell(
     id: &'static str,
     width: f32,
     tokens: &Tokens,
@@ -119,7 +119,7 @@ pub(super) fn shell(
 
 /// The shadow every overlay's panel casts, the sheet of Settings and Help
 /// too.
-pub(super) fn drop_shadow(tokens: &Tokens) -> Vec<BoxShadow> {
+pub(in crate::views) fn drop_shadow(tokens: &Tokens) -> Vec<BoxShadow> {
     vec![BoxShadow {
         color: tokens.shadow(),
         offset: point(px(0.), px(20.)),
@@ -130,7 +130,7 @@ pub(super) fn drop_shadow(tokens: &Tokens) -> Vec<BoxShadow> {
 }
 
 /// The popover over the session, if one is open.
-pub(super) fn render(
+pub(in crate::views) fn render(
     session_view: &SessionView,
     window: &Window,
     cx: &mut Context<SessionView>,
@@ -379,7 +379,7 @@ fn foot(sheet: &PopoverSheet, tokens: &Tokens) -> impl IntoElement {
 
 /// What a key in a popover asks for, read from the keystroke: the sheet moves
 /// or filters itself and the window is handed an answer to carry out.
-pub(super) fn answer_of(sheet: &mut PopoverSheet, event: &KeyDownEvent) -> Answer {
+pub(in crate::views) fn answer_of(sheet: &mut PopoverSheet, event: &KeyDownEvent) -> Answer {
     match popover_key(&event.keystroke) {
         Some(PopoverKey::Escape) => Answer::Close,
         Some(PopoverKey::Up) => {
@@ -417,7 +417,7 @@ fn menu_fact(which: TrayFact) -> Option<&'static [&'static str]> {
         TrayFact::Effort => Some(&["fact-reasoning", "fact-model"]),
         TrayFact::Profile => Some(&["fact-profile", "fact-mode"]),
         TrayFact::Add => Some(&[add_menu::BUTTON]),
-        TrayFact::Workspace => Some(&[super::setup::FACT]),
+        TrayFact::Workspace => Some(&[crate::views::setup::FACT]),
         TrayFact::Status | TrayFact::Clear => None,
     }
 }
@@ -572,7 +572,7 @@ fn menu(
 
 /// Which side of what it hangs from a menu opens on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Side {
+pub(in crate::views) enum Side {
     /// Over it, rising: the tray's menus, with the conversation above.
     Above,
     /// Under it, dropping.
@@ -584,7 +584,7 @@ impl Side {
     /// fits there or there is no less room than below, else below. `above` and
     /// `below` are the room each side leaves, `wanted` what the menu is tall
     /// when whole.
-    pub(super) fn of(above: f32, below: f32, wanted: f32) -> Self {
+    pub(in crate::views) fn of(above: f32, below: f32, wanted: f32) -> Self {
         if above >= wanted || above >= below {
             Self::Above
         } else {
@@ -594,7 +594,7 @@ impl Side {
 
     /// `above`'s anchor, the corner of a menu that sits on its point, turned
     /// to the corner a menu dropping from it sits on.
-    pub(super) fn anchor(self, above: gpui_kit::Anchor) -> gpui_kit::Anchor {
+    pub(in crate::views) fn anchor(self, above: gpui_kit::Anchor) -> gpui_kit::Anchor {
         match (self, above) {
             (Self::Above, anchor) => anchor,
             (Self::Below, gpui_kit::Anchor::BottomLeft) => gpui_kit::Anchor::TopLeft,

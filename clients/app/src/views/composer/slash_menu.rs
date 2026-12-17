@@ -21,13 +21,14 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, Window,
 };
 
-use super::palette::marked;
-use super::{composer_list, SessionView};
+use super::composer_list;
 use crate::palette_entries::{matching, PaletteEntry, PaletteGroup, PaletteRow, PaletteScope};
 use crate::theme::{tokens, TextRole, Tokens, Type as _};
+use crate::views::palette::marked;
+use crate::views::SessionView;
 
 /// The list while the caret is in a command word.
-pub(super) struct SlashMenu {
+pub(in crate::views) struct SlashMenu {
     /// The commands and skills, read when the list came up.
     entries: Vec<PaletteEntry>,
     /// The word the rows were matched for.
@@ -132,7 +133,7 @@ impl SessionView {
     /// The text changed (`before` is what it was): show, narrow or hide the
     /// list. Only an edit shows it, so a line put in by code (a recalled
     /// message) does not; once up, every change narrows it.
-    pub(super) fn slash_after_edit(&mut self, before: &str, cx: &mut Context<Self>) {
+    pub(in crate::views) fn slash_after_edit(&mut self, before: &str, cx: &mut Context<Self>) {
         let Some(verb) = self.verb_at_caret(cx) else {
             self.close_slash(cx);
             return;
@@ -146,7 +147,7 @@ impl SessionView {
     /// Each frame: the caret may have moved without the text changing (an
     /// arrow, a press in the text), so the list follows it, and goes when it
     /// leaves the word.
-    pub(super) fn slash_follow_caret(&mut self, cx: &mut Context<Self>) {
+    pub(in crate::views) fn slash_follow_caret(&mut self, cx: &mut Context<Self>) {
         if self.composer.slash.is_none() {
             return;
         }
@@ -162,7 +163,7 @@ impl SessionView {
 
     /// The Add menu's Slash commands: a slash at the start of the text (before
     /// what is written, with a space), the caret after it and the list up.
-    pub(super) fn open_slash(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::views) fn open_slash(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let text = self.composer.text(cx);
         let line = if text.starts_with('/') {
             text
@@ -179,14 +180,14 @@ impl SessionView {
     }
 
     /// Hide the list until the next edit (`esc`).
-    pub(super) fn close_slash(&mut self, cx: &mut Context<Self>) {
+    pub(in crate::views) fn close_slash(&mut self, cx: &mut Context<Self>) {
         if self.composer.slash.take().is_some() {
             cx.notify();
         }
     }
 
     /// `↑` or `↓` while the list is up: move its focus, round the ends.
-    pub(super) fn slash_move(&mut self, up: bool, cx: &mut Context<Self>) {
+    pub(in crate::views) fn slash_move(&mut self, up: bool, cx: &mut Context<Self>) {
         let Some(menu) = self.composer.slash.as_mut() else {
             return;
         };
@@ -204,7 +205,7 @@ impl SessionView {
 
     /// `enter`, `⇥` or a press on row `at` (the focused one when `None`): put
     /// that command or skill in place of the word; nothing runs.
-    pub(super) fn slash_pick(
+    pub(in crate::views) fn slash_pick(
         &mut self,
         at: Option<usize>,
         window: &mut Window,
@@ -224,7 +225,7 @@ impl SessionView {
     /// caret after it and the keyboard in the text: in place of the word a
     /// leading slash starts, else before what is written (`⌘K`'s `⇥`).
     /// Nothing runs.
-    pub(super) fn put_command(
+    pub(in crate::views) fn put_command(
         &mut self,
         command: &str,
         window: &mut Window,
@@ -238,7 +239,7 @@ impl SessionView {
 }
 
 /// The list over the composer, while it is up.
-pub(super) fn render(
+pub(in crate::views) fn render(
     session_view: &SessionView,
     window: &Window,
     cx: &mut Context<SessionView>,

@@ -37,7 +37,7 @@ use crate::directory::SessionActivity;
 use crate::icons::Glyph;
 use crate::keymap::KeyName;
 use crate::theme::{tokens, TextRole, Tokens, Type as _};
-use crate::views::popover::{overlay, PanelAnchor};
+use crate::views::composer::popover::{overlay, PanelAnchor};
 use crate::views::transcript::pill;
 use crate::views::SessionView;
 

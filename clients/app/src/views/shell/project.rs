@@ -35,7 +35,7 @@ use crate::keymap::KeyName;
 use crate::project_dialog::Draft;
 use crate::settings::{ProjectSave, SaveError};
 use crate::theme::{mono, space, tokens, TextRole, Tokens, Type as _};
-use crate::views::popover::{overlay, shell as panel, PanelAnchor};
+use crate::views::composer::popover::{overlay, shell as panel, PanelAnchor};
 use crate::views::sidebar::corner_button;
 use crate::views::transcript::{pill, pill_off};
 

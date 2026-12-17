@@ -18,9 +18,10 @@ use gpui_kit::{
     Window,
 };
 
+use super::add_menu;
 use super::popover::{drop_shadow, Side};
-use super::{add_menu, SessionView};
 use crate::theme::{TextRole, Tokens, Type as _};
+use crate::views::SessionView;
 
 /// The gap between the list and the composer's top edge.
 const GAP: f32 = 6.;
@@ -33,7 +34,7 @@ const MARGIN: f32 = 8.;
 
 /// Where a list is scrolled.
 #[derive(Default)]
-pub(super) struct Scroll {
+pub(in crate::views) struct Scroll {
     handle: ScrollHandle,
     /// The row the list was last scrolled to, so a wheel scroll is not pulled
     /// back to the focus on the next frame.
@@ -43,7 +44,7 @@ pub(super) struct Scroll {
 /// The list `id` over the composer, holding `rows`, scrolled to `focus`
 /// when it moved; none before the composer was drawn.
 #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
-pub(super) fn over_composer(
+pub(in crate::views) fn over_composer(
     session_view: &SessionView,
     id: &'static str,
     scroll: &Scroll,
@@ -110,7 +111,7 @@ pub(super) fn over_composer(
 }
 
 /// A row of a list, `id`: inset, rounded, `raised` when focused or hovered.
-pub(super) fn row(
+pub(in crate::views) fn row(
     id: SharedString,
     focused: bool,
     tokens: &Tokens,

@@ -20,15 +20,15 @@ use gpui_kit::{
 };
 
 use super::popover::Side;
-use super::{settings, Link, SessionView};
 use crate::bridge::AskError;
 use crate::icons::Chrome;
 use crate::nav_sections::NavSection;
 use crate::request_parts::Card;
 use crate::theme::{space, tokens, TextRole, Tokens, Type as _};
+use crate::views::{settings, Link, SessionView};
 
 /// The card's width.
-pub(super) const WIDTH: f32 = 300.;
+pub(in crate::views) const WIDTH: f32 = 300.;
 /// How far above the meter it opens (under it, where the composer is not at
 /// the bottom of the window and there is no room above).
 const GAP: f32 = 6.;
@@ -133,7 +133,7 @@ impl SessionView {
     }
 
     /// Take the card away.
-    pub(super) fn close_meter_card(&mut self, cx: &mut Context<Self>) {
+    pub(in crate::views) fn close_meter_card(&mut self, cx: &mut Context<Self>) {
         if self.composer.meter.close() {
             cx.notify();
         }
@@ -141,7 +141,11 @@ impl SessionView {
 
     /// A press on the meter: open the card, or close it when it is open. A
     /// press that closed it from outside is the same press: it opens nothing.
-    pub(super) fn toggle_meter_card(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::views) fn toggle_meter_card(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.composer.meter.take_shut_by_press() {
             return;
         }
@@ -197,7 +201,7 @@ impl SessionView {
 }
 
 /// The card, while it is open.
-pub(super) fn render(
+pub(in crate::views) fn render(
     session_view: &SessionView,
     window: &Window,
     cx: &mut Context<SessionView>,
@@ -314,7 +318,7 @@ fn head(card: &Card, tokens: &Tokens) -> impl IntoElement {
 /// The thin bar: each part its share of the window in its colour, from the
 /// left, on the `raised` track. The Context page draws the same bar under
 /// ids of its own (`id`).
-pub(super) fn bar(card: &Card, tokens: &Tokens, id: &'static str) -> impl IntoElement {
+pub(in crate::views) fn bar(card: &Card, tokens: &Tokens, id: &'static str) -> impl IntoElement {
     h_flex()
         .id(id)
         .test_support()
