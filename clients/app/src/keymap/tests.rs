@@ -319,3 +319,43 @@ fn a_question_takes_the_arrows_enter_and_any_other_key_by_its_name() {
         }
     }
 }
+
+#[test]
+fn the_trace_and_the_pane_take_their_keys_by_name() {
+    let traced = [
+        ("=", TraceKey::Nearer),
+        ("+", TraceKey::Nearer),
+        ("-", TraceKey::Farther),
+        ("0", TraceKey::Fit),
+        ("up", TraceKey::Up),
+        ("down", TraceKey::Down),
+        ("left", TraceKey::Left),
+        ("right", TraceKey::Right),
+        ("enter", TraceKey::Enter),
+        ("/", TraceKey::Find),
+        ("escape", TraceKey::Escape),
+    ];
+    for (key, expected) in traced {
+        assert_eq!(trace_key(&stroke(key)), Some(expected), "{key}");
+    }
+    let paned = [
+        ("escape", PaneKey::Escape),
+        ("left", PaneKey::Left),
+        ("right", PaneKey::Right),
+        ("up", PaneKey::Up),
+        ("down", PaneKey::Down),
+        ("enter", PaneKey::Enter),
+        ("/", PaneKey::Find),
+        ("y", PaneKey::Copy),
+    ];
+    for (key, expected) in paned {
+        assert_eq!(pane_key(&stroke(key)), Some(expected), "{key}");
+    }
+    // What is held is the view's to judge: the readers name the key.
+    assert_eq!(trace_key(&stroke("shift-up")), Some(TraceKey::Up));
+    assert_eq!(pane_key(&stroke("cmd-y")), Some(PaneKey::Copy));
+    for other in ["a", "tab", "space", "1"] {
+        assert_eq!(trace_key(&stroke(other)), None, "{other}");
+        assert_eq!(pane_key(&stroke(other)), None, "{other}");
+    }
+}
