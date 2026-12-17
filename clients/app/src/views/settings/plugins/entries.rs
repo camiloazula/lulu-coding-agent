@@ -6,8 +6,8 @@ use agent::server_keys::KeyRow;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, px, AnyElement, ClickEvent, Context, InteractiveElement as _, IntoElement as _,
-    MouseButton, ParentElement as _, StatefulInteractiveElement as _, Styled as _,
+    div, px, AnyElement, ClickEvent, Context, Div, InteractiveElement as _, IntoElement as _,
+    MouseButton, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
     TestSupportExt as _, Window,
 };
 use lulu_sdk::capabilities::plugins::sheet::{Entry, PillTone};
@@ -171,75 +171,98 @@ impl PluginEntryShown {
     /// trusted, the keys its servers are owed, its hooks, what it runs, what
     /// it contains, its folder), what can be done with it beside the line it
     /// is about, and the removal's question while one is asked.
-    #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
     fn detail(
         &self,
         settings: &SettingsSheet,
         tokens: &Tokens,
         cx: &mut Context<SettingsSheet>,
     ) -> AnyElement {
-        let (at, entry) = (self.at, &self.entry);
         let mono = crate::theme::mono(cx);
         let mut grid = v_flex()
-            .id(("plugin-detail", at))
+            .id(("plugin-detail", self.at))
             .test_support()
             .gap(px(space::MEDIUM));
-
-        // A plugin with no switch: why, in full. Its row says it on one line,
-        // which a long reason does not fit.
-        if !entry.actions.can_switch {
-            let why = entry.state_words();
-            grid = grid.child(line(
-                "State",
-                0.,
-                div()
-                    .id(("plugin-state", at))
-                    .test_support()
-                    .aria_label(why.clone())
-                    .slot(TextRole::Meta, tokens)
-                    .text_color(tokens.text)
-                    .child(why)
-                    .into_any_element(),
-                tokens,
-            ));
-        }
-
-        // How a project plugin loads, and the button that changes it.
-        if let Some(command) = entry.trust_toggle() {
-            let button = kit::button(
-                ("plugin-trust", at),
-                entry.trust_label(),
-                ButtonPurpose::Plain,
-                tokens,
-                cx.listener(move |settings, _, _, cx| {
-                    settings.plugins_command(command.clone(), cx);
-                }),
-            );
-            grid = grid.child(line(
-                "Trust",
-                control_lead(tokens.size),
-                beside(
-                    kit::note(
-                        ("plugin-trusted", at),
-                        entry.trust_words(),
-                        Tone::Text,
-                        tokens,
-                    ),
-                    vec![button],
-                    tokens,
-                ),
-                tokens,
-            ));
-        }
-
+        grid = grid.children(self.state_line(tokens));
+        grid = grid.children(self.trust_line(tokens, cx));
         // The keys its servers are owed, a masked box each.
         if let Some(boxes) = &self.key_boxes {
             for key in boxes.draw(settings, &self.keys, tokens, cx) {
                 grid = grid.child(line("Key", control_lead(tokens.size), key, tokens));
             }
         }
+        grid = grid.children(self.hooks_line(tokens));
+        grid = grid.children(self.runs_lines(&mono, tokens));
+        grid = grid.children(self.asks_for_line(tokens));
+        grid = grid.children(self.contains_line(tokens));
+        grid = grid.child(self.folder_line(mono, tokens));
+        let asking = self.removal_ask(settings, tokens, cx);
+        v_flex()
+            .gap(px(space::MEDIUM))
+            .pl(px(DETAIL_INDENT))
+            .pr(px(space::MEDIUM))
+            .pt(px(space::SMALL))
+            .pb(px(space::MEDIUM))
+            .child(grid)
+            .children(asking)
+            .into_any_element()
+    }
 
-        // The hooks and the refused entries, one line each.
+    /// A plugin with no switch: why, in full. Its row says it on one line,
+    /// which a long reason does not fit.
+    fn state_line(&self, tokens: &Tokens) -> Option<AnyElement> {
+        let (at, entry) = (self.at, &self.entry);
+        if entry.actions.can_switch {
+            return None;
+        }
+        let why = entry.state_words();
+        Some(line(
+            "State",
+            0.,
+            div()
+                .id(("plugin-state", at))
+                .test_support()
+                .aria_label(why.clone())
+                .slot(TextRole::Meta, tokens)
+                .text_color(tokens.text)
+                .child(why)
+                .into_any_element(),
+            tokens,
+        ))
+    }
+
+    /// How a project plugin loads, and the button that changes it.
+    fn trust_line(&self, tokens: &Tokens, cx: &mut Context<SettingsSheet>) -> Option<AnyElement> {
+        let (at, entry) = (self.at, &self.entry);
+        let command = entry.trust_toggle()?;
+        let button = kit::button(
+            ("plugin-trust", at),
+            entry.trust_label(),
+            ButtonPurpose::Plain,
+            tokens,
+            cx.listener(move |settings, _, _, cx| {
+                settings.plugins_command(command.clone(), cx);
+            }),
+        );
+        Some(line(
+            "Trust",
+            control_lead(tokens.size),
+            beside(
+                kit::note(
+                    ("plugin-trusted", at),
+                    entry.trust_words(),
+                    Tone::Text,
+                    tokens,
+                ),
+                vec![button],
+                tokens,
+            ),
+            tokens,
+        ))
+    }
+
+    /// The hooks and the refused entries, one line each.
+    fn hooks_line(&self, tokens: &Tokens) -> Option<AnyElement> {
+        let (at, entry) = (self.at, &self.entry);
         let mut hooks = Vec::new();
         for (line_at, hook) in entry.hooks.iter().enumerate() {
             hooks.push(kit::note(
@@ -261,17 +284,21 @@ impl PluginEntryShown {
                 tokens,
             ));
         }
-        if !hooks.is_empty() {
-            grid = grid.child(line(
+        (!hooks.is_empty()).then(|| {
+            line(
                 "Hooks",
                 0.,
                 v_flex().gap(px(2.)).children(hooks).into_any_element(),
                 tokens,
-            ));
-        }
+            )
+        })
+    }
 
-        // Each server it bundles: its name and how lulu guards it, then the
-        // command line that starts it, in the code face, read-only.
+    /// Each server it bundles: its name and how lulu guards it, then the
+    /// command line that starts it, in the code face, read-only.
+    fn runs_lines(&self, mono: &SharedString, tokens: &Tokens) -> Vec<AnyElement> {
+        let (at, entry) = (self.at, &self.entry);
+        let mut lines = Vec::new();
         for (line_at, server) in entry.server_rows.iter().enumerate() {
             let n = at * 100 + line_at;
             let guard = server.guarded.then(|| {
@@ -306,7 +333,7 @@ impl PluginEntryShown {
             let outside = server
                 .outside_words()
                 .map(|words| kit::note(("plugin-outside", n), words, Tone::Muted, tokens));
-            grid = grid.child(line(
+            lines.push(line(
                 "Runs",
                 0.,
                 v_flex()
@@ -318,53 +345,64 @@ impl PluginEntryShown {
                 tokens,
             ));
         }
+        lines
+    }
 
-        // The variables its servers name a key in, said before anything reads
-        // one (and where it asks to be trusted).
-        if !entry.secrets.is_empty() {
-            let asked: Vec<AnyElement> = entry
-                .secrets
-                .iter()
-                .enumerate()
-                .map(|(line_at, secrets)| {
-                    kit::note(
-                        ("plugin-asks-for", at * 100 + line_at),
-                        secrets.asks_for(),
-                        Tone::Muted,
-                        tokens,
-                    )
-                })
-                .collect();
-            grid = grid.child(line(
-                "Asks for",
-                0.,
-                v_flex().gap(px(2.)).children(asked).into_any_element(),
+    /// The variables its servers name a key in, said before anything reads
+    /// one (and where it asks to be trusted).
+    fn asks_for_line(&self, tokens: &Tokens) -> Option<AnyElement> {
+        let (at, entry) = (self.at, &self.entry);
+        if entry.secrets.is_empty() {
+            return None;
+        }
+        let asked: Vec<AnyElement> = entry
+            .secrets
+            .iter()
+            .enumerate()
+            .map(|(line_at, secrets)| {
+                kit::note(
+                    ("plugin-asks-for", at * 100 + line_at),
+                    secrets.asks_for(),
+                    Tone::Muted,
+                    tokens,
+                )
+            })
+            .collect();
+        Some(line(
+            "Asks for",
+            0.,
+            v_flex().gap(px(2.)).children(asked).into_any_element(),
+            tokens,
+        ))
+    }
+
+    /// Its skills and servers by count, then what the loader found about
+    /// them: the reason a count or a line is missing.
+    fn contains_line(&self, tokens: &Tokens) -> Option<AnyElement> {
+        let (at, entry) = (self.at, &self.entry);
+        let parts = entry.parts_words();
+        if parts.is_empty() && entry.notes.is_empty() {
+            return None;
+        }
+        let mut contains = v_flex().gap(px(2.));
+        if !parts.is_empty() {
+            contains = contains.child(kit::note(("plugin-parts", at), parts, Tone::Text, tokens));
+        }
+        for (line_at, note) in entry.notes.iter().enumerate() {
+            contains = contains.child(kit::note(
+                ("plugin-finding", at * 100 + line_at),
+                note.clone(),
+                Tone::Muted,
                 tokens,
             ));
         }
+        Some(line("Contains", 0., contains.into_any_element(), tokens))
+    }
 
-        // Its skills and servers by count, then what the loader found about
-        // them: the reason a count or a line is missing.
-        let parts = entry.parts_words();
-        if !parts.is_empty() || !entry.notes.is_empty() {
-            let mut contains = v_flex().gap(px(2.));
-            if !parts.is_empty() {
-                contains =
-                    contains.child(kit::note(("plugin-parts", at), parts, Tone::Text, tokens));
-            }
-            for (line_at, note) in entry.notes.iter().enumerate() {
-                contains = contains.child(kit::note(
-                    ("plugin-finding", at * 100 + line_at),
-                    note.clone(),
-                    Tone::Muted,
-                    tokens,
-                ));
-            }
-            grid = grid.child(line("Contains", 0., contains.into_any_element(), tokens));
-        }
-
-        // Its folder.
-        grid = grid.child(line(
+    /// Its folder.
+    fn folder_line(&self, mono: SharedString, tokens: &Tokens) -> AnyElement {
+        let (at, entry) = (self.at, &self.entry);
+        line(
             "Folder",
             0.,
             div()
@@ -376,9 +414,19 @@ impl PluginEntryShown {
                 .child(entry.folder.clone())
                 .into_any_element(),
             tokens,
-        ));
+        )
+    }
 
-        let asking = settings
+    /// The removal's question, with **Remove** and **Keep**, while one is
+    /// asked about this plugin.
+    fn removal_ask(
+        &self,
+        settings: &SettingsSheet,
+        tokens: &Tokens,
+        cx: &mut Context<SettingsSheet>,
+    ) -> Option<Div> {
+        let (at, entry) = (self.at, &self.entry);
+        settings
             .plugins
             .removing
             .as_ref()
@@ -420,15 +468,6 @@ impl PluginEntryShown {
                             }
                         }),
                     ))
-            });
-        v_flex()
-            .gap(px(space::MEDIUM))
-            .pl(px(DETAIL_INDENT))
-            .pr(px(space::MEDIUM))
-            .pt(px(space::SMALL))
-            .pb(px(space::MEDIUM))
-            .child(grid)
-            .children(asking)
-            .into_any_element()
+            })
     }
 }
