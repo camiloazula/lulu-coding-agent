@@ -2,6 +2,8 @@
 //! `next`, and the data, with the excerpt held by its length, its first and
 //! last lines (their first 40 characters) and a digest of its bytes.
 
+use std::fmt::Write as _;
+
 use super::*;
 
 /// FNV-1a over the bytes: a digest that does not depend on the toolchain.
@@ -23,7 +25,8 @@ fn answer(bytes: Vec<u8>, start_line: Option<i64>, end_line: Option<i64>) -> Str
     match &response.data {
         Some(data) => {
             let excerpt = &data.excerpt;
-            text.push_str(&format!(
+            let _ = write!(
+                text,
                 "{} {} {:?} {:?}\n{} chars {:x}\n{}\n{}",
                 data.lines,
                 data.bytes,
@@ -33,7 +36,7 @@ fn answer(bytes: Vec<u8>, start_line: Option<i64>, end_line: Option<i64>) -> Str
                 digest(excerpt),
                 start_of(excerpt.lines().next()),
                 start_of(excerpt.lines().last()),
-            ));
+            );
         }
         None => text.push('-'),
     }
@@ -48,11 +51,11 @@ fn start_of(line: Option<&str>) -> String {
 /// `count` lines of `width` characters: `N:` and the rest `x`.
 fn wide_lines(count: usize, width: usize) -> Vec<u8> {
     (1..=count)
-        .map(|n| {
+        .fold(String::new(), |mut text, n| {
             let label = format!("{n}:");
-            format!("{label}{}\n", "x".repeat(width - label.len()))
+            let _ = writeln!(text, "{label}{}", "x".repeat(width - label.len()));
+            text
         })
-        .collect::<String>()
         .into_bytes()
 }
 
