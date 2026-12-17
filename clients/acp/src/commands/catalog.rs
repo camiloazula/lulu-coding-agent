@@ -38,7 +38,7 @@ impl AcpState {
     /// store cannot reserve one, the conversation is still usable, only not
     /// reopenable.
     pub(crate) async fn mint_conversation_id(&self, cwd: &std::path::Path) -> String {
-        let n = self.next_session.fetch_add(1, Ordering::Relaxed);
+        let n = self.threads.next_session.fetch_add(1, Ordering::Relaxed);
         match self.reserve_session_id(cwd).await {
             Ok(id) => id,
             Err(error) => {
@@ -131,10 +131,10 @@ impl AcpState {
         cwd: std::path::PathBuf,
         client: ConnectionTo<Client>,
     ) {
-        if let Ok(mut folders) = self.thread_folders.lock() {
+        if let Ok(mut folders) = self.threads.thread_folders.lock() {
             folders.insert(session_id.0.to_string(), cwd.clone());
         }
-        if let Ok(mut active) = self.active_session.lock() {
+        if let Ok(mut active) = self.threads.active_session.lock() {
             let conversation = session_id.0.to_string();
             *active = Some(ActiveSession {
                 id: session_id,
@@ -148,7 +148,8 @@ impl AcpState {
     /// The folder thread `session_id` was opened in, as the editor named it: where
     /// its own `!cmd` runs, whichever thread was opened last.
     pub(crate) fn cwd_for(&self, session_id: &SessionId) -> Option<std::path::PathBuf> {
-        self.thread_folders
+        self.threads
+            .thread_folders
             .lock()
             .ok()
             .and_then(|folders| folders.get(session_id.0.as_ref()).cloned())
@@ -156,7 +157,8 @@ impl AcpState {
 
     /// The directory the active thread was opened in.
     pub(crate) fn active_cwd(&self) -> Option<std::path::PathBuf> {
-        self.active_session
+        self.threads
+            .active_session
             .lock()
             .ok()
             .and_then(|active| active.as_ref().map(|active| active.cwd.clone()))
@@ -167,11 +169,12 @@ impl AcpState {
     /// `activate_session` records it there as it makes the thread active).
     pub(crate) fn working_folders(&self) -> Vec<std::path::PathBuf> {
         let mut folders = self
+            .threads
             .workspace_dirs
             .lock()
             .map(|held| held.clone())
             .unwrap_or_default();
-        if let Ok(threads) = self.thread_folders.lock() {
+        if let Ok(threads) = self.threads.thread_folders.lock() {
             folders.extend(threads.values().cloned());
         }
         folders
@@ -180,7 +183,8 @@ impl AcpState {
     /// The session-memory id the agent ops for thread `session_id` name: the
     /// conversation the active thread was pointed at, else the thread id.
     pub(crate) fn conversation_for(&self, session_id: &SessionId) -> String {
-        self.active_session
+        self.threads
+            .active_session
             .lock()
             .ok()
             .and_then(|active| {
@@ -195,7 +199,8 @@ impl AcpState {
     /// The active thread's conversation, or empty before any session opens.
     /// Settings ops name it so the agent republishes the right gauge.
     pub(crate) fn active_conversation(&self) -> String {
-        self.active_session
+        self.threads
+            .active_session
             .lock()
             .ok()
             .and_then(|active| active.as_ref().map(|active| active.conversation.clone()))
@@ -206,7 +211,7 @@ impl AcpState {
     /// `session_id` (`/session load`). Returns the conversation it left, when
     /// there was one and it is another.
     pub(crate) fn switch_conversation(&self, session_id: &str) -> Option<String> {
-        let mut active = self.active_session.lock().ok()?;
+        let mut active = self.threads.active_session.lock().ok()?;
         let active = active.as_mut()?;
         let left = std::mem::replace(&mut active.conversation, session_id.to_string());
         (left != session_id).then_some(left)

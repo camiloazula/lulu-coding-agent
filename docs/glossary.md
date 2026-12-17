@@ -50,7 +50,7 @@ capability (`sdk/capabilities-core/src/context.rs`).
 
 **client**: a program that drives the SDK: the crates under `clients/`.
 Also used for: the editor in ACP (`ConnectionTo<Client>`,
-`clients/acp/src/state.rs`, `ActiveSession::client`); a live model connection
+`clients/acp/src/threads.rs`, `ActiveSession::client`); a live model connection
 (`sdk/model/src/inference.rs`, `Model::protocol`); an HTTP client
 (`sdk/keyed-http`).
 
@@ -65,7 +65,7 @@ its module doc).
 `sdk/agent/src/conversation.rs` loads and saves it, and the app holds the
 current session's as `Conversation` (`clients/app/src/conversation.rs`).
 Also used for: a session id, `ActiveSession::conversation`
-(`clients/acp/src/state.rs`).
+(`clients/acp/src/threads.rs`).
 
 **engine**: the inference server behind a provider (Ollama, vLLM, OpenAI):
 `model::Engine`, chosen by `EngineChoice` (`sdk/model/src/engine.rs`).
@@ -214,7 +214,7 @@ Also used for: a program a shell line runs (`docs/design/approvals.md`,
 **session**: a saved conversation with an id, owned by the memory capability
 (`mint_session_id`, `capabilities/memory/src/identity.rs`).
 Also used for: ACP's thread, `ActiveSession`, whose own id may point at another
-saved conversation (`clients/acp/src/state.rs`); the `sessions` crate,
+saved conversation (`clients/acp/src/threads.rs`); the `sessions` crate,
 memory's file backend.
 
 **sheet**: a panel drawn over the screen; in the TUI every open panel is one

@@ -22,6 +22,7 @@ mod settings;
 mod state;
 mod step;
 mod terminal;
+mod threads;
 mod translate;
 mod turn;
 
@@ -31,8 +32,9 @@ use commands::{available_commands, command_parts, format_command_help, merge_com
 use error::{AskError, SettingsError};
 use presentation::{format_profiles_markdown, markdown_table};
 use server::text_chunk;
-use state::{AcpState, ActiveSession, GlobalConfig};
+use state::{AcpState, GlobalConfig};
 use terminal::bang_shell_command;
+use threads::ActiveSession;
 use turn::route_agent_events;
 #[cfg(test)]
 use turn::{

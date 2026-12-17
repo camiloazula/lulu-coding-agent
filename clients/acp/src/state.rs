@@ -8,23 +8,11 @@ use std::sync::Mutex as StdMutex;
 
 use tokio::sync::{mpsc, oneshot, Mutex};
 
+use super::threads::Threads;
 use super::{
-    message, route_agent_events, turn, AgentEvent, AgentOp, AskError, Client, Config, ConnectionTo,
-    ModelRef, ProviderName, SessionId, SessionSettings, SlashCommandSpec,
+    message, route_agent_events, turn, AgentEvent, AgentOp, AskError, Config, ModelRef,
+    ProviderName, SessionSettings, SlashCommandSpec,
 };
-
-#[derive(Clone)]
-pub(crate) struct ActiveSession {
-    pub(crate) id: SessionId,
-    pub(crate) client: ConnectionTo<Client>,
-    /// The session-memory id this thread's turns run in: the thread's own id
-    /// unless `/session load <id>` pointed the thread at another saved
-    /// conversation. Every agent op for the thread names it.
-    pub(crate) conversation: String,
-    /// The working directory the editor opened the thread in, where a
-    /// replacement conversation id is reserved.
-    pub(crate) cwd: std::path::PathBuf,
-}
 
 /// Shared, `Arc`-cloned into every message handler. Owns the agent channels;
 /// `queue.prompt` serializes prompt requests before they touch the single
@@ -42,7 +30,9 @@ pub(crate) struct AcpState {
     /// boundary. An effort change takes this lock alone: its levels and its
     /// per-provider slot follow the model, so it waits out a switch.
     pub(crate) settings: Mutex<()>,
-    pub(crate) next_session: AtomicU64,
+    /// The threads the editor opened, the one last opened, and the folders
+    /// they work in ([`Threads`]).
+    pub(crate) threads: Threads,
     pub(crate) next_call: AtomicU64,
     /// The ids of the messages sent live (`messageId`): each chunk's.
     pub(crate) messages: message::Messages,
@@ -54,14 +44,6 @@ pub(crate) struct AcpState {
     /// `/verb` is in this set is executed as a command rather than sent to the
     /// model. Descriptions are retained so ACP `/help` can include local verbs.
     pub(crate) commands: Arc<StdMutex<Vec<SlashCommandSpec>>>,
-    /// The latest editor session to which live command-catalog changes should
-    /// be advertised. The agent event router owns no protocol handler, so it
-    /// uses this cloneable connection to publish updates directly.
-    pub(crate) active_session: Arc<StdMutex<Option<ActiveSession>>>,
-    /// The folder each thread was opened in, by thread id: what its own `!cmd`
-    /// runs in. The active session is only the last one opened, so it cannot
-    /// say where another thread's command runs.
-    pub(crate) thread_folders: StdMutex<BTreeMap<String, std::path::PathBuf>>,
     /// The active selection — mutated when the client picks a different model
     /// via `session/set_config_option`. Drives the model + reasoning-effort
     /// config-option dropdowns. Typed: the ACP wire carries a string, but it is
@@ -75,8 +57,6 @@ pub(crate) struct AcpState {
     /// One-time notices from the client's boot (an ignored `api_key:` line, the
     /// keyring warnings), shown at the start of the first reply and then gone.
     pub(crate) startup_notices: StdMutex<Vec<String>>,
-    /// The agent's workspace folders ([`ServeConfig::workspace_dirs`]).
-    pub(crate) workspace_dirs: StdMutex<Vec<std::path::PathBuf>>,
     /// The bundle's session memory: where `session/load`, `session/list` and
     /// the `/session` command list, load, and delete saved sessions. The
     /// user's store in production, a scratch one in tests.
@@ -138,7 +118,7 @@ impl AcpState {
         registry: Arc<agent::Registry>,
     ) -> Arc<Self> {
         let commands = Arc::new(StdMutex::new(Vec::new()));
-        let active_session = Arc::new(StdMutex::new(None));
+        let threads = Threads::new();
         let session_settings = SessionSettings::default();
         let (turn_tx, turn_rx) = mpsc::channel(1_024);
         Arc::new_cyclic(|weak| {
@@ -146,7 +126,7 @@ impl AcpState {
                 event_rx,
                 turn_tx,
                 Arc::clone(&commands),
-                Arc::clone(&active_session),
+                Arc::clone(&threads.active_session),
                 session_settings.clone(),
                 weak.clone(),
             ));
@@ -154,17 +134,14 @@ impl AcpState {
                 op_tx,
                 queue: turn::PromptQueue::new(turn_rx),
                 settings: Mutex::new(()),
-                next_session: AtomicU64::new(1),
+                threads,
                 next_call: AtomicU64::new(1),
                 messages: message::Messages::default(),
                 client_terminal: AtomicBool::new(false),
                 commands,
-                active_session,
-                thread_folders: StdMutex::new(BTreeMap::new()),
                 model: StdMutex::new(model),
                 live_models: StdMutex::new(BTreeMap::new()),
                 startup_notices: StdMutex::new(Vec::new()),
-                workspace_dirs: StdMutex::new(Vec::new()),
                 memory,
                 registry,
                 config: StdMutex::new((*cfg).clone()),
