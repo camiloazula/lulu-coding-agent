@@ -1,5 +1,7 @@
 //! The event router: state updates, a cancel, and a permission request's wait.
 
+use crate::turn::{TurnRelay, Wire};
+
 use super::*;
 
 struct PendingPermission {
@@ -265,14 +267,22 @@ async fn live_notification_failure_cancels_and_drains_through_turn_idle() {
     );
     let failed_state = Arc::clone(&state);
     let failed = tokio::spawn(async move {
-        let mut rx = failed_state.queue.turn.lock().await;
-        failed_state
-            .chunk_or_cancel_turn(
-                &cx,
-                &SessionId::from("lulu-test"),
-                SessionUpdate::AgentThoughtChunk(text_chunk("still working")),
-                &mut rx,
-            )
+        let session_id = SessionId::from("lulu-test");
+        let mut relay = TurnRelay {
+            state: &failed_state,
+            cx: &cx,
+            session_id: &session_id,
+            rx: failed_state.queue.turn.lock().await,
+            wire: Wire::new(std::time::Instant::now()),
+            cwd: None,
+            held: std::collections::VecDeque::new(),
+            output_done: false,
+            stop: StopReason::EndTurn,
+        };
+        relay
+            .chunk_or_cancel_turn(SessionUpdate::AgentThoughtChunk(text_chunk(
+                "still working",
+            )))
             .await
     });
 
