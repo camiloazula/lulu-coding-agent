@@ -430,3 +430,30 @@ fn an_unknown_server_is_answered_with_the_name_it_meant_or_the_list() {
         "No such MCP server. Next: call mcp_list_servers to see the servers."
     );
 }
+
+/// What `mcp_list_tools` answers, whole: every server, one server, and a
+/// tool named with no server.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_listing_is_answered_whole() {
+    let capability = discovered_fixture().await;
+    let list = tool_named(&capability, "mcp_list_tools");
+
+    assert_eq!(
+        run_json(&list, json!({})).await.to_string(),
+        r#"{"code":"ok","summary":"tools listed from 1 server(s)","data":{"servers":{"fixture":{"count":1,"tools":"mcp__fixture__echo: Echo fixture text"}}}}"#
+    );
+    assert_eq!(
+        run_json(&list, json!({"server": "fixture"}))
+            .await
+            .to_string(),
+        r#"{"code":"ok","summary":"tools listed from 1 server(s)","data":{"servers":{"fixture":{"count":1,"tools":"mcp__fixture__echo: Echo fixture text"}}}}"#
+    );
+    assert_eq!(
+        run_json(&list, json!({"tool": "echo"})).await.to_string(),
+        r#"{"code":"ok","summary":"tool \"echo\" found on fixture","data":{"servers":{"fixture":{"count":1,"tools":"mcp__fixture__echo: Echo fixture text","input_schema":{"type":"object","properties":{"message":{"type":"string","description":"Text to echo."}}}}}}}"#
+    );
+
+    capability
+        .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
+        .await;
+}
