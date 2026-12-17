@@ -9,7 +9,6 @@ use std::ops::ControlFlow;
 use agent::typed::QUEUE_CAP;
 use agent::AgentOp;
 use anyhow::Result;
-use ratatui::backend::CrosstermBackend;
 
 use crate::app::{App, PendingAgentReplyKind, PendingMsg};
 use crate::events::senders::LoopSenders;
@@ -23,12 +22,16 @@ use super::submit::{is_local_submission, submit_input};
 
 /// Dispatch one decoded keyboard action. Returns [`ControlFlow::Break`] to
 /// tell the run loop to exit (quit); [`ControlFlow::Continue`] otherwise.
-pub(crate) async fn dispatch_key_action(
+/// Any backend [`super::flush_and_draw`] draws on: a test drives it on its own.
+pub(crate) async fn dispatch_key_action<B>(
     app: &mut App,
     senders: &LoopSenders,
-    terminal: &mut InlineTerminal<CrosstermBackend<io::Stdout>>,
+    terminal: &mut InlineTerminal<B>,
     action: KeyAction,
-) -> Result<ControlFlow<()>> {
+) -> Result<ControlFlow<()>>
+where
+    B: ratatui::backend::Backend<Error = io::Error> + io::Write,
+{
     match action {
         KeyAction::Quit => {
             // Main owns the out-of-band AgentTask shutdown lane. This hint is
