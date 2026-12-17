@@ -199,5 +199,49 @@ pub(crate) fn next_tick(app: &App, now: Instant) -> Duration {
     Duration::from_millis(tick_ms)
 }
 
+/// The ends a test feeds the loop's own inputs through, in place of the
+/// terminal's reader thread.
+#[cfg(test)]
+pub(crate) struct WakeFeed {
+    pub(crate) keys: mpsc::UnboundedSender<KeyEvent>,
+    pub(crate) pastes: mpsc::UnboundedSender<String>,
+    pub(crate) resizes: mpsc::UnboundedSender<()>,
+}
+
+#[cfg(test)]
+impl Wakes {
+    /// Wakes made of plain channels, with no thread reading the terminal:
+    /// a test sends keys, pastes and resizes through the [`WakeFeed`].
+    pub(crate) fn plain(op_tx: &mpsc::Sender<AgentOp>) -> (Self, LoopSenders, WakeFeed) {
+        let (key_tx, keys) = mpsc::unbounded_channel();
+        let (paste_tx, pastes) = mpsc::unbounded_channel();
+        let (resize_tx, resizes) = mpsc::unbounded_channel();
+        let (local_tx, shell_ends) = mpsc::unbounded_channel();
+        let (notice_tx, notices) = mpsc::unbounded_channel();
+        let (pending_tx, replies) = mpsc::unbounded_channel();
+        let wakes = Self {
+            keys,
+            pastes,
+            resizes,
+            shell_ends,
+            notices,
+            replies,
+            _key_thread: std::thread::spawn(|| {}),
+        };
+        let senders = LoopSenders {
+            op_tx: op_tx.clone(),
+            local_tx,
+            notice_tx,
+            pending_tx,
+        };
+        let feed = WakeFeed {
+            keys: key_tx,
+            pastes: paste_tx,
+            resizes: resize_tx,
+        };
+        (wakes, senders, feed)
+    }
+}
+
 #[cfg(test)]
 mod tests;
