@@ -1,9 +1,10 @@
 //! The pins of the Settings sheet on gpui's test platform, on Linux as on
-//! macOS: a sheet opened over a window of no session ([`sheet_at`]), drawn,
+//! macOS: a sheet opened over a window ([`sheet_at`]), drawn,
 //! and read as state, never as pixels: which boxes a frame drew
 //! (`boxes.rs`). What a frame lays out is the boards'.
 
 mod boxes;
+mod frames;
 
 use std::path::Path;
 
@@ -70,12 +71,24 @@ struct Sheet {
     _home: tempfile::TempDir,
 }
 
-/// The sheet on `section` over a window of no session, on `cfg`, after one
-/// frame.
+/// The sheet on `section` over a window of one session, which the sheet
+/// does not reach, on `cfg`, after one frame.
 fn sheet_at(cx: &mut TestAppContext, cfg: &agent::Config, section: NavSection) -> Sheet {
+    sheet_over(cx, cfg, section, |_, _| {})
+}
+
+/// [`sheet_at`] over a backend `change` has changed, which may reach the
+/// window's one session.
+fn sheet_over(
+    cx: &mut TestAppContext,
+    cfg: &agent::Config,
+    section: NavSection,
+    change: impl FnOnce(&mut SettingsBackend, &Opened),
+) -> Sheet {
     let home = tempfile::tempdir().unwrap();
-    let opened = window_of(cx, &[], &[]);
-    let backend = backend_of(cfg, home.path());
+    let opened = window_of(cx, &[&[("s1", "first")]], &[(0, Some("s1"))]);
+    let mut backend = backend_of(cfg, home.path());
+    change(&mut backend, &opened);
     let sheet = cx
         .update(|cx| open_with(backend, Show::section(section), cx))
         .expect("Settings opens on the window");
@@ -186,6 +199,32 @@ fn rich_config() -> agent::Config {
         },
     );
     cfg
+}
+
+/// A list a frame shows, as a test reads it: which list, its entity, the
+/// value chosen in it, and what its items were made for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct ListShown {
+    pub(super) name: &'static str,
+    pub(super) entity: gpui::EntityId,
+    pub(super) selected: Option<String>,
+    pub(super) made_for: Option<String>,
+}
+
+impl ListShown {
+    pub(super) fn new(
+        name: &'static str,
+        entity: gpui::EntityId,
+        selected: Option<String>,
+        made_for: Option<String>,
+    ) -> Self {
+        Self {
+            name,
+            entity,
+            selected,
+            made_for,
+        }
+    }
 }
 
 /// A box as a pin states it: `(key, value, placeholder, masked)`.

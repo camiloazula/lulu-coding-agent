@@ -1229,6 +1229,59 @@ fn named_accent(look: &AppearanceLook) -> Accented {
 }
 
 #[cfg(test)]
+impl SettingsSheet {
+    /// The Appearance page's lists, for a test: each one's entity and value
+    /// chosen, and the mode the preset's and the accent's items were made for.
+    pub(super) fn appearance_lists(&self, cx: &App) -> Vec<super::tests::ListShown> {
+        use super::tests::ListShown;
+        let page = &self.appearance;
+        let mode = |dark: bool| format!("dark {dark}");
+        let mut lists = Vec::new();
+        if let Some((state, _)) = &page.preset {
+            let selected = state
+                .read(cx)
+                .selected_value()
+                .map(|value| format!("{value:?}"));
+            let made_for = page.preset_for.map(|(dark, _)| mode(dark));
+            lists.push(ListShown::new(
+                "preset",
+                state.entity_id(),
+                selected,
+                made_for,
+            ));
+        }
+        if let Some((state, _)) = &page.accent {
+            let selected = state
+                .read(cx)
+                .selected_value()
+                .map(|value| format!("{value:?}"));
+            let made_for = page.accent_for.map(|(_, dark, _)| mode(dark));
+            lists.push(ListShown::new(
+                "accent",
+                state.entity_id(),
+                selected,
+                made_for,
+            ));
+        }
+        if let Some((state, _)) = &page.font {
+            let selected = state
+                .read(cx)
+                .selected_value()
+                .map(|value| format!("{value:?}"));
+            lists.push(ListShown::new("font", state.entity_id(), selected, None));
+        }
+        if let Some((state, _)) = &page.size {
+            let selected = state
+                .read(cx)
+                .selected_value()
+                .map(|value| format!("{value:?}"));
+            lists.push(ListShown::new("size", state.entity_id(), selected, None));
+        }
+        lists
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
