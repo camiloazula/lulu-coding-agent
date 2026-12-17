@@ -82,7 +82,6 @@ expect-too_many_arguments	sdk/agent/src/settings/model_ops/sampling.rs	1
 expect-too_many_arguments	sdk/agent/src/settings/provider_ops/key_job/write.rs	1
 expect-too_many_arguments	sdk/providers/src/engine/check.rs	1
 expect-too_many_arguments	sdk/sessions/src/store.rs	1
-expect-too_many_lines	capabilities/plugins/src/tests/failure_ladder/cases.rs	1
 expect-too_many_lines	capabilities/plugins/src/tests/manifest.rs	1
 expect-too_many_lines	capabilities/plugins/tests/live_browsers.rs	1
 expect-too_many_lines	capabilities/plugins/tests/live_chrome.rs	1

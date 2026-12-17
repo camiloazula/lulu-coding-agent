@@ -32,7 +32,6 @@ fn outside_folder() -> &'static Path {
         .path()
 }
 
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(super) fn cases() -> Vec<Case> {
     let none = Keeps {
         skills: false,
@@ -40,8 +39,27 @@ pub(super) fn cases() -> Vec<Case> {
         gate: false,
         log: false,
     };
-    let mut cases = vec![
-        // --- Rejected -------------------------------------------------------
+    let mut cases = rejected_cases(none);
+    cases.extend(reported_cases());
+    cases.extend(invalid_skills_and_servers_cases());
+    cases.extend(invalid_hooks_cases());
+    // A fixed location that is a link invalidates its type, wherever it
+    // points.
+    #[cfg(unix)]
+    cases.extend(outside_link_cases(none));
+    // A link that stays inside the plugin is refused too: lulu follows no
+    // link in a plugin (stricter than §4.1, and said on the spec page).
+    #[cfg(unix)]
+    cases.extend(inside_link_cases());
+    cases.extend(gate_closed_cases());
+    cases.extend(skipped_cases());
+    cases.extend(clean_cases());
+    cases
+}
+
+/// The plugin is refused whole.
+fn rejected_cases(none: Keeps) -> Vec<Case> {
+    vec![
         Case {
             label: "no manifest",
             mutate: |dir| std::fs::remove_file(dir.join("plugin.json")).unwrap(),
@@ -106,7 +124,12 @@ pub(super) fn cases() -> Vec<Case> {
             expect: Expect::Rejected("both"),
             keeps: none,
         },
-        // --- Reported and ignored ------------------------------------------
+    ]
+}
+
+/// Reported and ignored: the plugin loads whole.
+fn reported_cases() -> Vec<Case> {
+    vec![
         Case {
             label: "unknown top-level field",
             mutate: |dir| {
@@ -157,7 +180,13 @@ pub(super) fn cases() -> Vec<Case> {
             expect: Expect::Finding(Rung::Reported, Component::Namespace, "org.other"),
             keeps: ALL,
         },
-        // --- One component type invalid ------------------------------------
+    ]
+}
+
+/// One component type invalid, the skills or the servers: their siblings
+/// load.
+fn invalid_skills_and_servers_cases() -> Vec<Case> {
+    vec![
         Case {
             label: "skills is a file",
             mutate: |dir| {
@@ -213,6 +242,12 @@ pub(super) fn cases() -> Vec<Case> {
             ),
             keeps: Keeps { mcp: false, ..ALL },
         },
+    ]
+}
+
+/// One component type invalid, of the hooks: their siblings load.
+fn invalid_hooks_cases() -> Vec<Case> {
+    vec![
         Case {
             label: "extensions ignored whole while it holds dev.lulu",
             mutate: |dir| {
@@ -282,67 +317,71 @@ pub(super) fn cases() -> Vec<Case> {
                 ..ALL
             },
         },
-    ];
-    // A fixed location that is a link invalidates its type, wherever it
-    // points.
-    #[cfg(unix)]
-    {
-        cases.push(Case {
-            label: "skills resolving outside the plugin",
-            mutate: |dir| {
-                std::fs::remove_dir_all(dir.join("skills")).unwrap();
-                symlink(&outside_folder().join("elsewhere"), &dir.join("skills"));
-            },
-            expect: Expect::Finding(Rung::TypeInvalid, Component::Skills, "symbolic link"),
-            keeps: Keeps {
-                skills: false,
-                ..ALL
-            },
-        });
-        cases.push(Case {
-            label: "mcp.json resolving outside the plugin",
-            mutate: |dir| {
-                std::fs::remove_file(dir.join("mcp.json")).unwrap();
-                symlink(
-                    &outside_folder().join("elsewhere.json"),
-                    &dir.join("mcp.json"),
-                );
-            },
-            expect: Expect::Finding(Rung::TypeInvalid, Component::Mcp, "symbolic link"),
-            keeps: Keeps { mcp: false, ..ALL },
-        });
-        cases.push(Case {
-            label: "hooks.json resolving outside the plugin",
-            mutate: |dir| {
-                std::fs::remove_file(dir.join("dev.lulu/hooks.json")).unwrap();
-                symlink(
-                    &outside_folder().join("elsewhere.json"),
-                    &dir.join("dev.lulu/hooks.json"),
-                );
-            },
-            expect: Expect::Finding(Rung::TypeInvalid, Component::Hooks, "symbolic link"),
-            keeps: Keeps {
-                gate: false,
-                log: false,
-                ..ALL
-            },
-        });
-        cases.push(Case {
-            label: "manifest resolving outside the plugin",
-            mutate: |dir| {
-                std::fs::remove_file(dir.join("plugin.json")).unwrap();
-                let outside = outside_folder().join("manifest-subject.json");
-                std::fs::write(&outside, manifest_text("subject")).unwrap();
-                symlink(&outside, &dir.join("plugin.json"));
-            },
-            expect: Expect::Rejected("plugin.json"),
-            keeps: none,
-        });
-    }
-    // A link that stays inside the plugin is refused too: lulu follows no
-    // link in a plugin (stricter than §4.1, and said on the spec page).
-    #[cfg(unix)]
-    cases.extend([
+    ]
+}
+
+/// A fixed location that is a link resolving outside the plugin.
+#[cfg(unix)]
+fn outside_link_cases(none: Keeps) -> Vec<Case> {
+    let mut cases = Vec::new();
+    cases.push(Case {
+        label: "skills resolving outside the plugin",
+        mutate: |dir| {
+            std::fs::remove_dir_all(dir.join("skills")).unwrap();
+            symlink(&outside_folder().join("elsewhere"), &dir.join("skills"));
+        },
+        expect: Expect::Finding(Rung::TypeInvalid, Component::Skills, "symbolic link"),
+        keeps: Keeps {
+            skills: false,
+            ..ALL
+        },
+    });
+    cases.push(Case {
+        label: "mcp.json resolving outside the plugin",
+        mutate: |dir| {
+            std::fs::remove_file(dir.join("mcp.json")).unwrap();
+            symlink(
+                &outside_folder().join("elsewhere.json"),
+                &dir.join("mcp.json"),
+            );
+        },
+        expect: Expect::Finding(Rung::TypeInvalid, Component::Mcp, "symbolic link"),
+        keeps: Keeps { mcp: false, ..ALL },
+    });
+    cases.push(Case {
+        label: "hooks.json resolving outside the plugin",
+        mutate: |dir| {
+            std::fs::remove_file(dir.join("dev.lulu/hooks.json")).unwrap();
+            symlink(
+                &outside_folder().join("elsewhere.json"),
+                &dir.join("dev.lulu/hooks.json"),
+            );
+        },
+        expect: Expect::Finding(Rung::TypeInvalid, Component::Hooks, "symbolic link"),
+        keeps: Keeps {
+            gate: false,
+            log: false,
+            ..ALL
+        },
+    });
+    cases.push(Case {
+        label: "manifest resolving outside the plugin",
+        mutate: |dir| {
+            std::fs::remove_file(dir.join("plugin.json")).unwrap();
+            let outside = outside_folder().join("manifest-subject.json");
+            std::fs::write(&outside, manifest_text("subject")).unwrap();
+            symlink(&outside, &dir.join("plugin.json"));
+        },
+        expect: Expect::Rejected("plugin.json"),
+        keeps: none,
+    });
+    cases
+}
+
+/// A fixed location that is a link inside the plugin.
+#[cfg(unix)]
+fn inside_link_cases() -> Vec<Case> {
+    vec![
         Case {
             label: "skills linked to a folder inside the plugin",
             mutate: |dir| {
@@ -397,19 +436,38 @@ pub(super) fn cases() -> Vec<Case> {
                 ..ALL
             },
         },
-    ]);
-    cases.extend([
-        // --- One gate fails closed -----------------------------------------
+    ]
+}
+
+/// One gate fails closed: the other hooks load.
+fn gate_closed_cases() -> Vec<Case> {
+    vec![
         Case {
             label: "a gate in mode server, which does not run",
-            mutate: |dir| write_hooks(dir, r#"{"command":["./dev.lulu/gate"],"mode":"server"}"#, LOG),
-            expect: Expect::Finding(Rung::GateClosed, Component::Hooks, "before_tool: mode server"),
+            mutate: |dir| {
+                write_hooks(
+                    dir,
+                    r#"{"command":["./dev.lulu/gate"],"mode":"server"}"#,
+                    LOG,
+                );
+            },
+            expect: Expect::Finding(
+                Rung::GateClosed,
+                Component::Hooks,
+                "before_tool: mode server",
+            ),
             // Listed, never run.
             keeps: ALL,
         },
         Case {
             label: "a gate with a bad matcher",
-            mutate: |dir| write_hooks(dir, r#"{"command":["./dev.lulu/gate"],"matcher":"(write"}"#, LOG),
+            mutate: |dir| {
+                write_hooks(
+                    dir,
+                    r#"{"command":["./dev.lulu/gate"],"matcher":"(write"}"#,
+                    LOG,
+                );
+            },
             expect: Expect::Finding(Rung::GateClosed, Component::Hooks, "before_tool: matcher"),
             keeps: Keeps { gate: false, ..ALL },
         },
@@ -433,7 +491,13 @@ pub(super) fn cases() -> Vec<Case> {
         },
         Case {
             label: "a gate with an unknown field",
-            mutate: |dir| write_hooks(dir, r#"{"command":["./dev.lulu/gate"],"tools":"bash"}"#, LOG),
+            mutate: |dir| {
+                write_hooks(
+                    dir,
+                    r#"{"command":["./dev.lulu/gate"],"tools":"bash"}"#,
+                    LOG,
+                );
+            },
             expect: Expect::Finding(Rung::GateClosed, Component::Hooks, "unknown field"),
             keeps: Keeps { gate: false, ..ALL },
         },
@@ -443,10 +507,21 @@ pub(super) fn cases() -> Vec<Case> {
             expect: Expect::Finding(Rung::GateClosed, Component::Hooks, "neither a bare name"),
             keeps: Keeps { gate: false, ..ALL },
         },
-        // --- One item skipped ------------------------------------------------
+    ]
+}
+
+/// One item skipped: the rest of its component loads.
+fn skipped_cases() -> Vec<Case> {
+    vec![
         Case {
             label: "an observer in mode server, which does not run",
-            mutate: |dir| write_hooks(dir, GATE, r#"{"command":["./dev.lulu/log"],"mode":"server"}"#),
+            mutate: |dir| {
+                write_hooks(
+                    dir,
+                    GATE,
+                    r#"{"command":["./dev.lulu/log"],"mode":"server"}"#,
+                );
+            },
             expect: Expect::Finding(Rung::Skipped, Component::Hooks, "after_turn: mode server"),
             keeps: ALL,
         },
@@ -481,7 +556,11 @@ pub(super) fn cases() -> Vec<Case> {
         Case {
             label: "a bad command on an observer",
             mutate: |dir| write_hooks(dir, GATE, r#"{"command":[]}"#),
-            expect: Expect::Finding(Rung::Skipped, Component::Hooks, "after_turn: command is empty"),
+            expect: Expect::Finding(
+                Rung::Skipped,
+                Component::Hooks,
+                "after_turn: command is empty",
+            ),
             keeps: Keeps { log: false, ..ALL },
         },
         Case {
@@ -504,18 +583,29 @@ pub(super) fn cases() -> Vec<Case> {
                 write_hooks(
                     dir,
                     GATE,
-                    &format!(r#"{{"command":["./dev.lulu/log"],"status_message":"{}"}}"#, "x".repeat(61)),
+                    &format!(
+                        r#"{{"command":["./dev.lulu/log"],"status_message":"{}"}}"#,
+                        "x".repeat(61)
+                    ),
                 );
             },
             expect: Expect::Finding(Rung::Skipped, Component::Hooks, "status_message"),
             keeps: Keeps { log: false, ..ALL },
         },
-        // --- Not an error ------------------------------------------------------
+    ]
+}
+
+/// Not an error: nothing is reported.
+fn clean_cases() -> Vec<Case> {
+    vec![
         Case {
             label: "no skills folder",
             mutate: |dir| std::fs::remove_dir_all(dir.join("skills")).unwrap(),
             expect: Expect::Clean,
-            keeps: Keeps { skills: false, ..ALL },
+            keeps: Keeps {
+                skills: false,
+                ..ALL
+            },
         },
         Case {
             label: "no mcp.json",
@@ -527,7 +617,11 @@ pub(super) fn cases() -> Vec<Case> {
             label: "no dev.lulu folder",
             mutate: |dir| std::fs::remove_dir_all(dir.join("dev.lulu")).unwrap(),
             expect: Expect::Clean,
-            keeps: Keeps { gate: false, log: false, ..ALL },
+            keeps: Keeps {
+                gate: false,
+                log: false,
+                ..ALL
+            },
         },
         Case {
             label: "a command that does not exist on disk",
@@ -535,6 +629,5 @@ pub(super) fn cases() -> Vec<Case> {
             expect: Expect::Clean,
             keeps: ALL,
         },
-    ]);
-    cases
+    ]
 }
