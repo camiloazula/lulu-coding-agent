@@ -39,6 +39,18 @@ pub struct SessionStore {
     index: Index,
 }
 
+/// What [`SessionStore::save`] writes: the conversation of `session_id`,
+/// with the model and workspace root it is saved under, and `tip`, what the
+/// holder knew of the log (`None` replays it once).
+#[derive(Debug)]
+pub struct ToSave<'a> {
+    pub messages: &'a [Message],
+    pub model_name: &'a str,
+    pub cwd: &'a str,
+    pub session_id: &'a str,
+    pub tip: Option<LogTip>,
+}
+
 /// A session removed from the store. `cwd` is the workspace root it last
 /// saved from, present only when its log names the id it was stored under,
 /// so a caller never cleans up another session's workspace state.
@@ -124,32 +136,35 @@ impl SessionStore {
         Ok(Some(lock))
     }
 
-    /// Save `messages` as the conversation of `session_id`, whose writer lock
-    /// `lock` is: append only what the log does not hold yet. `tip` is what
-    /// the holder knew of the log (`None` replays it once); the returned tip
-    /// is the log's after the save, for the next. The save appends a
+    /// Save `save.messages` as the conversation of `save.session_id`, whose
+    /// writer lock `lock` is: append only what the log does not hold yet.
+    /// `save.tip` is what the holder knew of the log (`None` replays it once);
+    /// the returned tip is the log's after the save, for the next. The save appends a
     /// `messages` record from the first message that differs from what the
     /// log holds (a `/retry` or an edit writes only the changed tail), and the
     /// whole conversation as `history` only when not even the first message
     /// matches (a compaction). A log grown past twice its compact size, and
     /// past [`REWRITE_FLOOR`], is rewritten compactly instead.
+    // The span's fields are the ones it had when each was a parameter, in
+    // the same order: the three texts as values, then the two of its own.
     #[tracing::instrument(
-        skip(self, messages, lock, tip),
+        skip_all,
         fields(
-            session.model = %model_name,
-            session.message_count = messages.len(),
+            model_name = save.model_name,
+            cwd = save.cwd,
+            session_id = save.session_id,
+            session.model = %save.model_name,
+            session.message_count = save.messages.len(),
         ),
     )]
-    #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
-    pub async fn save(
-        &self,
-        lock: &SessionLock,
-        messages: &[Message],
-        model_name: &str,
-        cwd: &str,
-        session_id: &str,
-        tip: Option<LogTip>,
-    ) -> Result<LogTip, SessionError> {
+    pub async fn save(&self, lock: &SessionLock, save: ToSave<'_>) -> Result<LogTip, SessionError> {
+        let ToSave {
+            messages,
+            model_name,
+            cwd,
+            session_id,
+            tip,
+        } = save;
         if lock.dir != self.dir || lock.id != session_id {
             return Err(SessionError::LockMismatch);
         }
