@@ -34,6 +34,16 @@ use crate::settings::{ProjectSave, SaveError};
 /// Said when Open is pressed with no folder chosen.
 const NO_FOLDER_TO_OPEN: &str = "Choose a folder to open.";
 
+/// A save the dialog asked for, kept until it answers: the dialog that asked
+/// (by its generation), the record it saves, whether the folders `changed`,
+/// and whether it `opens` (Open project).
+struct PendingSave {
+    generation: u64,
+    record: agent::config::ProjectConfig,
+    changed: bool,
+    opens: bool,
+}
+
 /// Which button asked for the folder chooser that is up.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Pick {
@@ -420,20 +430,24 @@ impl Shell {
             cx.notify();
             return;
         }
-        let (record, generation) = (dialog.draft.record(), dialog.generation);
-        let changed = dialog.draft.folders_changed();
+        let pending = PendingSave {
+            generation: dialog.generation,
+            record: dialog.draft.record(),
+            changed: dialog.draft.folders_changed(),
+            opens,
+        };
         let Some(env) = env else {
             let mut config = agent::Config::default();
-            let saved = agent::project::set(&mut config, record.clone())
+            let saved = agent::project::set(&mut config, pending.record.clone())
                 .map(|()| config)
                 .map_err(ProjectSave::Refused);
-            self.project_saved(generation, &record, (changed, opens), saved, window, cx);
+            self.project_saved(&pending, saved, window, cx);
             return;
         };
         dialog.saving = true;
         let saver = env.saver.clone();
         let job = env.bridge.run({
-            let record = record.clone();
+            let record = pending.record.clone();
             async move { tokio::task::spawn_blocking(move || saver.save_project(&record)).await }
         });
         cx.spawn_in(window, async move |this, cx| {
@@ -443,32 +457,30 @@ impl Shell {
                 Err(failed) => Err(ProjectSave::NotWritten(SaveError::Bridge(failed))),
             };
             let _ = this.update_in(cx, |shell, window, cx| {
-                shell.project_saved(generation, &record, (changed, opens), saved, window, cx);
+                shell.project_saved(&pending, saved, window, cx);
             });
         })
         .detach();
         cx.notify();
     }
 
-    /// A save of `record` from the dialog of `generation` answered. Refused,
-    /// the dialog says why and stays (or, gone meanwhile, the session in
-    /// front says it). Saved, the dialog goes, the workspaces are named
-    /// again, the session in front is told the folders reach new sessions
-    /// when they `changed`, and a primary not in the sidebar is opened (the
-    /// dialog of Open project, `opens`, brings its primary to the front
-    /// whether it was in the sidebar or not).
-    #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
+    /// A save of `pending.record` from the dialog of `pending.generation`
+    /// answered. Refused, the dialog says why and stays (or, gone meanwhile,
+    /// the session in front says it). Saved, the dialog goes, the workspaces
+    /// are named again, the session in front is told the folders reach new
+    /// sessions when they `changed`, and a primary not in the sidebar is
+    /// opened (the dialog of Open project, `opens`, brings its primary to the
+    /// front whether it was in the sidebar or not).
     fn project_saved(
         &mut self,
-        generation: u64,
-        record: &agent::config::ProjectConfig,
-        (changed, opens): (bool, bool),
+        pending: &PendingSave,
         saved: Result<agent::Config, ProjectSave>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let record = &pending.record;
         if let Err(why) = saved {
-            if let Some(dialog) = self.project_dialog.of(generation) {
+            if let Some(dialog) = self.project_dialog.of(pending.generation) {
                 dialog.saving = false;
                 dialog.draft.refused(&why);
             } else {
@@ -482,7 +494,7 @@ impl Shell {
             cx.notify();
             return;
         }
-        if self.project_dialog.of(generation).is_some() {
+        if self.project_dialog.of(pending.generation).is_some() {
             self.project_dialog.close();
             self.keyboard.give_back();
         }
@@ -493,11 +505,11 @@ impl Shell {
             self.set_project_name(primary, record.name.trim());
             self.set_project_extra(primary, record.folders.len() - 1);
         }
-        if changed {
+        if pending.changed {
             self.say(&agent::present::project_saved(&record.name), cx);
         }
         if let Some(primary) = record.folders.first() {
-            if opens || directory::position(&self.lists.groups, primary).is_none() {
+            if pending.opens || directory::position(&self.lists.groups, primary).is_none() {
                 self.open_workspace(primary.clone(), window, cx);
             }
         }
