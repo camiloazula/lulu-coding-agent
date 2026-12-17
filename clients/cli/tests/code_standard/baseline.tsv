@@ -30,7 +30,6 @@ expect-too_many_arguments	clients/app/src/views/pane/steps.rs	2
 expect-too_many_arguments	clients/app/src/views/pane/widgets.rs	1
 expect-too_many_arguments	clients/app/src/views/popover.rs	2
 expect-too_many_arguments	clients/app/src/views/rail.rs	2
-expect-too_many_arguments	clients/app/src/views/settings/context.rs	1
 expect-too_many_arguments	clients/app/src/views/settings/index.rs	1
 expect-too_many_arguments	clients/app/src/views/settings/integrations.rs	2
 expect-too_many_arguments	clients/app/src/views/settings/kit.rs	1
@@ -175,7 +174,6 @@ mutable-draw	clients/app/src/views/pane/picture.rs	1
 mutable-draw	clients/app/src/views/pane/steps.rs	1
 mutable-draw	clients/app/src/views/rail.rs	1
 mutable-draw	clients/app/src/views/settings/appearance.rs	1
-mutable-draw	clients/app/src/views/settings/context.rs	4
 mutable-draw	clients/app/src/views/settings/integrations.rs	6
 mutable-draw	clients/app/src/views/settings/model_pages.rs	4
 mutable-draw	clients/app/src/views/settings/plugins.rs	7
