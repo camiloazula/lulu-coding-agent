@@ -9,7 +9,7 @@ use super::support::{
     text_delta, thinking, Held,
 };
 use crate::turn::trace::{RecordWriter, Recorded};
-use crate::turn::{Transcript, Unstarted};
+use crate::turn::{Started, Transcript, UnfinishedStep, Unstarted};
 use crate::AgentEvent;
 
 /// Where [`busy`]'s events come on the held clock: a minute after its start,
@@ -253,6 +253,87 @@ fn an_abandon_while_thinking_drops_the_thought() {
     held.transcript.abandon();
     let text = held.transcript.state_text();
     assert!(text.contains("\nactive_block: None\n"), "{text}");
+}
+
+/// A turn that holds calls no step settles: `f`, drawn by the frontend with
+/// no block of the reducer's ([`Transcript::record_started`]) and renamed by
+/// a question with other arguments, so the model's own are kept; and `x`,
+/// settled as stopped and then announced by the frontend, so its
+/// announcement outlives the settling. The end's settling of the running
+/// steps reaches none of them: only its own clears forget them.
+fn unreached_calls() -> Held {
+    let mut held = Held::new();
+    held.begin(0, "unreached");
+    held.on(1, &request_start(1));
+    let ls = serde_json::json!({"command": "ls -a"});
+    held.transcript.record_started(
+        "f".to_string(),
+        Started {
+            name: "bash".to_string(),
+            label: capabilities_core::tool_label("bash", &ls),
+            args: ls,
+            at: held.at(2),
+        },
+    );
+    held.on(3, &ask("f", "ls -la"));
+    let pwd = serde_json::json!({"command": "pwd"});
+    let unstarted = Unstarted::new(
+        "bash".to_string(),
+        capabilities_core::tool_label("bash", &pwd),
+        pwd,
+    );
+    held.transcript
+        .settle_unfinished("x", UnfinishedStep::Stopped, Some(unstarted.clone()));
+    held.transcript.announce(
+        "x",
+        Unstarted {
+            since: Some(held.at(4)),
+            ..unstarted
+        },
+    );
+    assert_eq!(calls_text(&held.transcript), UNREACHED);
+    held
+}
+
+/// The lines of [`Transcript::state_text`] that show the calls started,
+/// announced and renamed.
+fn calls_text(transcript: &Transcript) -> String {
+    transcript
+        .state_text()
+        .lines()
+        .filter(|line| {
+            ["live.started: ", "live.announced: ", "live.models_own: "]
+                .iter()
+                .any(|name| line.starts_with(name))
+        })
+        .fold(String::new(), |mut text, line| {
+            text.push_str(line);
+            text.push('\n');
+            text
+        })
+}
+
+const UNREACHED: &str = r#"live.started: [f: bash ToolLabel { verb: "Run", target: Text("ls -la") } {"command":"ls -la"} at 2]
+live.announced: [x: bash ToolLabel { verb: "Run", target: Text("pwd") } {"command":"pwd"} since 4]
+live.models_own: [f: ToolLabel { verb: "Run", target: Text("ls -a") } {"command":"ls -a"}]
+"#;
+
+const FORGOTTEN: &str = "live.started: []\nlive.announced: []\nlive.models_own: []\n";
+
+/// The end forgets the calls its settling does not reach.
+#[test]
+fn a_turn_end_forgets_the_calls_no_step_holds() {
+    let mut held = unreached_calls();
+    held.on(5, &AgentEvent::TurnIdle);
+    assert_eq!(calls_text(&held.transcript), FORGOTTEN);
+}
+
+/// An abandon ends the turn the same way, and forgets them too.
+#[test]
+fn an_abandon_forgets_the_calls_no_step_holds() {
+    let mut held = unreached_calls();
+    held.transcript.abandon();
+    assert_eq!(calls_text(&held.transcript), FORGOTTEN);
 }
 
 #[test]
