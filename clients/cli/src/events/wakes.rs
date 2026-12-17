@@ -3,11 +3,14 @@
 //! itself (a `!cmd` run, a panel's background operation, an agent reply it
 //! waits on without blocking).
 
-use agent::AgentOp;
+use std::time::{Duration, Instant};
+
+use agent::{AgentEvent, AgentOp};
 use crossterm::event::{self, Event, KeyEvent, KeyEventKind};
 use tokio::sync::mpsc;
 
 use crate::app::App;
+use crate::tui;
 
 use super::key_action::OperationNotice;
 use super::pending_reply;
@@ -117,3 +120,84 @@ impl Wakes {
         (wakes, senders)
     }
 }
+
+/// What woke the loop, one variant per arm of [`Wakes::next`]'s `select!`.
+pub(crate) enum Wake {
+    Key(KeyEvent),
+    Paste(String),
+    Resize,
+    ShellEnded(agent::shell::Ended),
+    Notice(OperationNotice),
+    Reply(pending_reply::PendingReplyEvent),
+    /// The agent's next event, or `None`: its channel closed.
+    Agent(Option<AgentEvent>),
+    Tick,
+    /// Every arm disabled: the loop ends.
+    Closed,
+}
+
+impl Wakes {
+    /// The next wake, waiting at most `tick`. Biased, in this order: keys
+    /// first, so the UI feels responsive, then pastes, resizes, the ends of
+    /// work started off the loop, the agent's events while its channel is
+    /// open (`agent_events_open`), and the tick. Only the first of a burst
+    /// is taken here: its handler drains the rest.
+    pub(crate) async fn next(
+        &mut self,
+        tick: Duration,
+        event_rx: &mut mpsc::Receiver<AgentEvent>,
+        agent_events_open: bool,
+    ) -> Wake {
+        let tick = tokio::time::sleep(tick);
+        tokio::pin!(tick);
+
+        tokio::select! {
+            biased;
+
+            Some(key) = self.keys.recv() => Wake::Key(key),
+            Some(pasted) = self.pastes.recv() => Wake::Paste(pasted),
+            Some(()) = self.resizes.recv() => Wake::Resize,
+            Some(ended) = self.shell_ends.recv() => Wake::ShellEnded(ended),
+            Some(result) = self.notices.recv() => Wake::Notice(result),
+            Some(reply) = self.replies.recv() => Wake::Reply(reply),
+            event = event_rx.recv(), if agent_events_open => Wake::Agent(event),
+            () = &mut tick => Wake::Tick,
+            else => Wake::Closed,
+        }
+    }
+}
+
+/// How long the loop may sleep at `now` before it wakes to draw. Streaming
+/// wants a fast tick (≈12 fps) so the spinner and elapsed counter feel
+/// alive; otherwise it stays slow to keep CPU near zero. A pending reflow
+/// takes precedence: if its debounce deadline is sooner than the default,
+/// the tick shrinks to wake at the deadline so the rebuild fires without
+/// waiting up to 500ms.
+pub(crate) fn next_tick(app: &App, now: Instant) -> Duration {
+    let default_tick_ms: u64 = if app.turn.is_streaming {
+        tui::FRAME_MS
+    } else {
+        500
+    };
+    // The detail view holds a reflow back until it closes: its deadline
+    // must not spin the loop meanwhile.
+    let reflow_deadline = app
+        .conversation
+        .reflow
+        .pending_until()
+        .filter(|_| app.detail.is_none());
+    let tick_ms = if let Some(deadline) = reflow_deadline {
+        if deadline <= now {
+            0
+        } else {
+            let until = deadline.duration_since(now).as_millis() as u64;
+            until.min(default_tick_ms).max(1)
+        }
+    } else {
+        default_tick_ms
+    };
+    Duration::from_millis(tick_ms)
+}
+
+#[cfg(test)]
+mod tests;

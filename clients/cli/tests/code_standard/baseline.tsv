@@ -165,7 +165,6 @@ expect-too_many_lines	clients/app/tests/screenshots/worktrees/removing.rs	1
 expect-too_many_lines	clients/app/tests/screenshots/worktrees/starting.rs	1
 expect-too_many_lines	clients/cli/src/events/key_action.rs	1
 expect-too_many_lines	clients/cli/src/events/key_events/keymap_tests.rs	1
-expect-too_many_lines	clients/cli/src/events/mod.rs	1
 expect-too_many_lines	clients/cli/src/events/pending_reply/complete.rs	1
 expect-too_many_lines	clients/cli/src/keys_forget.rs	1
 expect-too_many_lines	clients/cli/src/markdown/highlighter.rs	1
