@@ -62,7 +62,7 @@ expect-too_many_lines	clients/app/src/views/settings/appearance.rs	1
 expect-too_many_lines	clients/app/src/views/settings/index.rs	1
 expect-too_many_lines	clients/app/src/views/settings/integrations.rs	3
 expect-too_many_lines	clients/app/src/views/settings/plugins.rs	1
-expect-too_many_lines	clients/app/src/views/settings/providers.rs	1
+expect-too_many_lines	clients/app/src/views/settings/providers/form_shown.rs	1
 expect-too_many_lines	clients/app/src/views/setup.rs	1
 expect-too_many_lines	clients/app/src/views/sidebar.rs	2
 expect-too_many_lines	clients/app/src/views/strip.rs	1
@@ -173,7 +173,6 @@ mutable-draw	clients/app/src/views/rail.rs	1
 mutable-draw	clients/app/src/views/settings/appearance.rs	1
 mutable-draw	clients/app/src/views/settings/integrations.rs	6
 mutable-draw	clients/app/src/views/settings/plugins.rs	7
-mutable-draw	clients/app/src/views/settings/providers.rs	2
 mutable-draw	clients/app/src/views/trace/plane.rs	1
 mutable-draw	clients/app/src/views/trace/timeline.rs	1
 mutable-draw	clients/app/src/views/transcript.rs	1
