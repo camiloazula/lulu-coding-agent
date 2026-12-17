@@ -131,6 +131,15 @@ struct PluginsState {
     egress: Arc<crate::egress::EgressHub>,
 }
 
+/// The observe-only hook [`PluginsCapability::observe`] runs: the `point` it
+/// is for, its `spec`, and the frontend `status` that shows it running, if
+/// any.
+struct ObservedHook<'hook> {
+    point: HookPoint,
+    spec: &'hook HookSpec,
+    status: Option<&'hook capabilities_core::HookStatus>,
+}
+
 /// The plugins capability: finds Agent Plugins folders and reports them. It
 /// is registered after every other capability, so what it will run sees a
 /// request each of them has edited.
@@ -314,16 +323,18 @@ impl PluginsCapability {
     /// Run an observe-only hook: an `async` one is started in the background
     /// (never after `shutdown`) and the reply of a synchronous one is read
     /// and dropped. A failure is logged by the runner and changes nothing.
-    #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
     async fn observe(
         &self,
         active: &Active,
-        point: HookPoint,
-        spec: &HookSpec,
+        hook: ObservedHook<'_>,
         run: &RunContext,
-        status: Option<&capabilities_core::HookStatus>,
         input: impl Serialize + Send,
     ) {
+        let ObservedHook {
+            point,
+            spec,
+            status,
+        } = hook;
         if spec.is_async {
             if self.state.closed.load(Ordering::SeqCst) {
                 tracing::debug!(
@@ -424,8 +435,12 @@ impl PluginsCapability {
                 source,
             };
             let run = self.run_context(active, "");
-            self.observe(active, HookPoint::SessionStart, spec, &run, None, input)
-                .await;
+            let hook = ObservedHook {
+                point: HookPoint::SessionStart,
+                spec,
+                status: None,
+            };
+            self.observe(active, hook, &run, input).await;
         }
     }
 
