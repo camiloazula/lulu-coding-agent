@@ -15,7 +15,7 @@ use agent::config_writer::ConfigWriter;
 use agent::credentials::MemoryStore;
 use agent::ProviderName;
 use gpui::TestAppContext;
-use gpui_kit::AppContext as _;
+use gpui_kit::{AppContext as _, Entity};
 
 use super::fields::BoxDrawn;
 use super::*;
