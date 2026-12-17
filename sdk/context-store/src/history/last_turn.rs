@@ -1,7 +1,8 @@
 //! How the session's last turn ended, read back from the journal: whether
 //! the next message resumes it, and what `/retry` runs again.
 
-use super::state::{inspection_of, push_latest_unique, tail, Inspection};
+use super::ran_command::{push_latest_unique, tail};
+use super::state::{inspection_of, Inspection};
 use super::{HistoryEvent, HistoryKind};
 
 /// How the latest run of a turn ended, as the journal recorded it.
