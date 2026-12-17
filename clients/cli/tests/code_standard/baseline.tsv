@@ -33,7 +33,6 @@ expect-too_many_arguments	clients/app/src/views/rail.rs	2
 expect-too_many_arguments	clients/app/src/views/settings/index.rs	1
 expect-too_many_arguments	clients/app/src/views/settings/integrations.rs	2
 expect-too_many_arguments	clients/app/src/views/settings/kit.rs	1
-expect-too_many_arguments	clients/app/src/views/settings/model_pages.rs	1
 expect-too_many_arguments	clients/app/src/views/settings/plugins.rs	2
 expect-too_many_arguments	clients/app/src/views/shell/project.rs	1
 expect-too_many_arguments	clients/app/src/views/shell/rows.rs	1
@@ -62,7 +61,6 @@ expect-too_many_lines	clients/app/src/views/popover.rs	1
 expect-too_many_lines	clients/app/src/views/settings/appearance.rs	1
 expect-too_many_lines	clients/app/src/views/settings/index.rs	1
 expect-too_many_lines	clients/app/src/views/settings/integrations.rs	3
-expect-too_many_lines	clients/app/src/views/settings/model_pages.rs	1
 expect-too_many_lines	clients/app/src/views/settings/plugins.rs	1
 expect-too_many_lines	clients/app/src/views/settings/providers.rs	1
 expect-too_many_lines	clients/app/src/views/setup.rs	1
@@ -153,7 +151,6 @@ long-file	clients/app/src/views/rail.rs	1
 long-file	clients/app/src/views/settings/appearance.rs	1
 long-file	clients/app/src/views/settings/integrations.rs	1
 long-file	clients/app/src/views/settings/kit.rs	1
-long-file	clients/app/src/views/settings/model_pages.rs	1
 long-file	clients/app/src/views/settings/plugins.rs	1
 long-file	clients/app/src/views/shell/project.rs	1
 long-file	clients/app/src/views/shell/rows.rs	1
@@ -175,7 +172,7 @@ mutable-draw	clients/app/src/views/pane/steps.rs	1
 mutable-draw	clients/app/src/views/rail.rs	1
 mutable-draw	clients/app/src/views/settings/appearance.rs	1
 mutable-draw	clients/app/src/views/settings/integrations.rs	6
-mutable-draw	clients/app/src/views/settings/model_pages.rs	4
+mutable-draw	clients/app/src/views/settings/model_pages.rs	3
 mutable-draw	clients/app/src/views/settings/plugins.rs	7
 mutable-draw	clients/app/src/views/settings/providers.rs	2
 mutable-draw	clients/app/src/views/trace/plane.rs	1
