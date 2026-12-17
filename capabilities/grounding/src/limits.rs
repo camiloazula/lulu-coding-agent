@@ -10,10 +10,11 @@ pub(super) const MAX_DIAGNOSTIC_LEN: usize = 2000;
 /// Cap on packages checked per install command (bounds the network fan-out).
 pub(super) const MAX_PKGS_CHECKED: usize = 20;
 /// The most bytes of a path or a package name a refusal shows. A refusal that
-/// reaches the model as a tool result is later cut to its first 199 bytes
-/// (`capabilities_core::error_essentials`), `denied: ` included. The package
-/// refusal is 159 bytes with `denied: ` and the longest registry name
-/// (`crates.io`) around its name, so a name of 40 bytes fits it whole in 199.
+/// reaches the model as a tool result is later cut, when over 200 bytes, to
+/// its first 197 bytes and a `…` (`capabilities_core::error_essentials`),
+/// `denied: ` included. The package refusal is 159 bytes with `denied: ` and
+/// the longest registry name (`crates.io`) around its name, so with a name of
+/// 40 bytes it is at most 199 and is never cut.
 pub(super) const REFUSAL_NAME_BYTES: usize = 40;
 
 pub(super) fn truncate(text: &str, max: usize) -> String {
