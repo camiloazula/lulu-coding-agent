@@ -18,6 +18,7 @@
 mod announce;
 mod archiving;
 mod arranging;
+mod carrying;
 mod closing;
 mod draw;
 mod front_views;
