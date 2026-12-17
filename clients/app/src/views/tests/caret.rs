@@ -7,10 +7,8 @@ use super::{session_of, Time};
 
 /// A caret asked for inside a character goes back to where it begins; past
 /// the end it is at the end. Each entry is the line and the column the editor
-/// reports for the bytes 0 to 13 of `aé€\n😀b`. The column is set in UTF-16
-/// units (`😀` is two) and the editor reports the end of `😀b` as column 2,
-/// so a caret asked for after `😀` is reported at the end of the line:
-/// today's behaviour; phase 9c-b.
+/// reports for the bytes 0 to 13 of `aé€\n😀b`. A character of two UTF-16
+/// units (`😀`) is one column, as the editor counts them.
 #[gpui::test]
 fn a_caret_inside_a_character_goes_back_to_where_it_begins(cx: &mut TestAppContext) {
     let session = session_of(cx, Time::Held, false);
@@ -38,7 +36,7 @@ fn a_caret_inside_a_character_goes_back_to_where_it_begins(cx: &mut TestAppConte
             (1, 0),
             (1, 0),
             (1, 0),
-            (1, 2),
+            (1, 1),
             (1, 2),
             (1, 2),
         ]
