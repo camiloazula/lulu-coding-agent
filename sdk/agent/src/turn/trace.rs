@@ -70,6 +70,7 @@ mod layout;
 mod nodes;
 mod record;
 mod record_body;
+mod record_events;
 mod record_parts;
 mod saved;
 mod sent_ledger;
