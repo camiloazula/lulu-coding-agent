@@ -219,16 +219,24 @@ The seam to understand first is **agent -> capabilities**.
   - `io` (`Slot("io")`: the local file system and shell backend, and the
     ast-grep/ripgrep `search` module). It also records, per session, the files
     its `write` and `edit` changed, with the content the session first saw
-    (`changes.rs`; [sessions.md](sessions.md)), so a frontend can list, diff and
-    revert them. Its `bash` runs in the OS sandbox (`sandbox.rs`, the `nono`
-    crate on Unix; [sandbox.md](sandbox.md)), whose launcher is the program
-    itself.
+    (`changes.rs`, with what a change is compared on in `changes/content.rs`
+    and where its record is saved in `changes/store.rs`;
+    [sessions.md](sessions.md)), so a frontend can list, diff and revert
+    them. Its `bash` runs in the OS sandbox (`sandbox.rs`, the `nono` crate on
+    Unix; [sandbox.md](sandbox.md)), whose launcher is the program itself:
+    `sandbox/` holds the plan (`plan.rs`), what it hides from reads
+    (`read_rules.rs`) and grants beyond the sources (`granted_paths.rs`), the
+    launch (`launch.rs`) and what a refusal says (`refusal.rs`).
   - `code` (a thin repo_map/ast_search surface over `io`).
   - `web-fetch`, `vision`, `skills`, `mcp`, `tool-search`. An `mcp`
     stdio server starts in the first workspace folder its capability is bound
     to (`bind_resources`), the same folder it lists as its roots; a capability
     bound to none starts it in the process's folder, and a bound folder that is
-    gone fails the start with a message that says so.
+    gone fails the start with a message that says so. `McpServers`
+    (`servers.rs`) keeps its connections in `servers/connections.rs` and the
+    work it tracks (a refresh, a configure) in `servers/tracked_work.rs`, a
+    part each; a server is connected by its transport in
+    `transport/connect.rs`.
   - `skills` reads a skill (a folder holding a `SKILL.md`) from lulu's own
     folders, `<lulu home>/skills` (global, always trusted) and the workspace's
     `.lulu/skills` (project, asks before it loads until trusted), under every
@@ -267,8 +275,14 @@ The seam to understand first is **agent -> capabilities**.
   - `plugins` ([plugins.md](plugins.md); registered last): a plugin is an
     Agent Plugins folder of skills, MCP servers and hooks that run as commands
     outside lulu's process, with the in-tree hooks' power and never `allow`.
-    It also runs the egress proxy a plugin's server can ask for. The two Agent
-    Plugins schemas are vendored in
+    It also runs the egress proxy a plugin's server can ask for. A plugin is
+    found in `discovery.rs` and loaded by the failure ladder in
+    `discovery/load.rs`; its hooks declaration is parsed in `hooks/parse.rs`
+    and `hooks/stanzas.rs`; a hook runs in `runner.rs`, and one that outlives
+    the call in `runner/async_processes.rs`; `install.rs` adds a plugin (its
+    report, scaffold, removal and listing in `install/`), `check/probe.rs` is
+    `lulu plugin check`, and the sheet's entries are read in
+    `sheet/entries.rs`. The two Agent Plugins schemas are vendored in
     `sdk/capabilities-core/golden/agent_plugins/1.0.0/`.
     The capabilities that are only tools are not in the tree: each is a
     first-party plugin that serves its tools through an MCP server, behind
@@ -424,12 +438,12 @@ at a redirect, lulu's egress proxy for a browser plugin) judges it exactly as th
 gate judges the one the model named. A change
 to a guard reaches lulu by a release of the crate (a new rule is a minor
 version there) and a pull request here that bumps the version, and a
-rule the guard adds does not compile in `policy.rs` until that PR says what
-Bypass does with it. Its crates are `MIT OR Apache-2.0` on crates.io, so the notices list them
-like any other dependency, with their own (tree-sitter and its grammars, the
-`url` crate and its ICU tables, `Unicode-3.0`). tree-sitter is
-held at 0.26 by the guards too (their workspace manifest), so moving it is a
-guard release first, then a version bump here.
+rule the guard adds does not compile in `policy/bypass.rs` until that PR says
+what Bypass does with it. Its crates are `MIT OR Apache-2.0` on crates.io, so
+the notices list them like any other dependency, with their own (tree-sitter
+and its grammars, the `url` crate and its ICU tables, `Unicode-3.0`).
+tree-sitter is held at 0.26 by the guards too (their workspace manifest), so
+moving it is a guard release first, then a version bump here.
 
 ## Capabilities and the SDK
 
@@ -498,13 +512,16 @@ where the tools' code is spread over several files (io's, mcp's).
 A crate whose one tool has no code beyond its method keeps them in
 `src/tools.rs` (web-fetch's).
 
-One `capability.rs` passes 800 lines: mcp's, about 870. Its seven `#[tool]`
-methods pass their arguments to a function in `tools/<tool>.rs`, a call to a
-server's tool is `invoke.rs`'s, and a test, reload or disconnect of the
-servers is `lifecycle.rs`'s; what stays are the methods that name, reserve
-and resolve a server and its tools, which every tool calls. An inherent impl
-lives in the file that declares the type (the `foreign-impl` ratchet), so
-the rest can move only as functions over the capability.
+No `capability.rs` passes 800 lines; plugins' is the largest, about 610, then
+grounding's, about 500, and mcp's, about 480. mcp's seven `#[tool]` methods
+pass their arguments to a function in `tools/<tool>.rs`, a call to a server's
+tool is `invoke.rs`'s, a test, reload or disconnect of the servers is
+`lifecycle.rs`'s, and the proxies of the servers' tools are built in
+`dynamic_tools.rs`. What mcp's capability has published is a part of it,
+`Published`, whose lookups (a server, its tools, its config) are in
+`published.rs`. An inherent impl lives in the file that declares the type or
+one of its parts (the `foreign-impl` ratchet), so the rest moves as functions
+over the capability or as a part.
 
 `clients/cli/tests/architecture.rs` checks four rules for every package
 under `capabilities/`: exactly one `impl Capability` outside test code, in
