@@ -5,7 +5,7 @@
 //! (read only), and at the right end a **Worktree** checkbox that shows
 //! whether the session is in a worktree and moves it into one or back out.
 //! The window knows the workspaces and the branch, not the session: it hands
-//! them down as a [`Setup`] when they change ([`super::Shell::setup`]), and a
+//! them down as a [`Setup`] when they change ([`crate::views::Shell::setup`]), and a
 //! choice is asked of the window, which replaces the empty session with
 //! another in the place chosen, carrying what was typed.
 
@@ -18,18 +18,18 @@ use gpui_kit::{
     SharedString, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window,
 };
 
-use super::column::COLUMN_MARGIN;
-use super::composer::TrayFact;
-use super::SessionView;
 use crate::icons::{Chrome, Glyph};
 use crate::keymap::Act;
 use crate::theme::{mono, TextRole, Tokens, Type as _};
 use crate::tray_popovers;
+use crate::views::column::COLUMN_MARGIN;
+use crate::views::composer::TrayFact;
+use crate::views::SessionView;
 
 /// How far in from the composer's box the row starts and ends.
-pub(super) const INSET: f32 = 4.;
+pub(in crate::views) const INSET: f32 = 4.;
 /// Where the workspace button is drawn, for its menu to hang from.
-pub(super) const FACT: &str = "fact-workspace";
+pub(in crate::views) const FACT: &str = "fact-workspace";
 /// The row's height, and what its controls are tall: a hit area of a
 /// button's.
 const HEIGHT: f32 = 28.;
@@ -89,7 +89,7 @@ impl Setup {
 impl SessionView {
     /// A row of the workspace menu was chosen: Open project… does what `⌘O`
     /// does, another workspace takes the empty session.
-    pub(super) fn workspace_chosen(
+    pub(in crate::views) fn workspace_chosen(
         &mut self,
         id: &str,
         window: &mut Window,
@@ -166,7 +166,7 @@ impl SessionView {
 /// The row, with its controls; none when the window has told the session
 /// nothing of where it is (a window of one scripted session).
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-pub(super) fn render(
+pub(in crate::views) fn render(
     session_view: &SessionView,
     tokens: &Tokens,
     cx: &mut Context<SessionView>,

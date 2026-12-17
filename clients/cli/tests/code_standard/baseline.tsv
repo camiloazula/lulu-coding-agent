@@ -54,8 +54,8 @@ expect-too_many_lines	clients/app/src/theme/share/tests.rs	1
 expect-too_many_lines	clients/app/src/views/composer.rs	1
 expect-too_many_lines	clients/app/src/views/composer/popover.rs	1
 expect-too_many_lines	clients/app/src/views/composer/tray.rs	1
+expect-too_many_lines	clients/app/src/views/empty/setup.rs	1
 expect-too_many_lines	clients/app/src/views/pane/steps.rs	1
-expect-too_many_lines	clients/app/src/views/setup.rs	1
 expect-too_many_lines	clients/app/src/views/sidebar.rs	2
 expect-too_many_lines	clients/app/src/views/strip.rs	1
 expect-too_many_lines	clients/app/src/views/trace/geometry.rs	1
@@ -168,7 +168,6 @@ prose-match	sdk/agent/src/run/guards/gathering.rs	1
 prose-match	sdk/context-store/src/history.rs	1
 stringified-error	examples/http-host/src/lib.rs	2
 vague-name	sdk/agent/src/run/api.rs	2
-wide-module	clients/app/src/views/mod.rs	22
 wide-module	clients/app/src/views/shell.rs	22
 wide-module	clients/cli/src/main.rs	27
 wide-module	clients/cli/src/panels/mod.rs	21

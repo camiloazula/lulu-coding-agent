@@ -13,7 +13,6 @@ mod empty;
 pub mod help;
 mod keycap;
 mod lightbox;
-pub mod live_mark;
 pub mod neurons;
 pub mod palette;
 pub mod pane;
@@ -21,7 +20,6 @@ pub mod rail;
 pub mod run_line;
 mod session;
 pub mod settings;
-mod setup;
 mod shell;
 mod sidebar;
 mod strip;
@@ -29,13 +27,14 @@ mod toast;
 pub mod trace;
 mod transcript;
 
+pub use empty::setup::{Folder, Setup};
 pub use empty::Welcome;
 pub use pane::{Pane, ShownFile, StepKey, Tab, MOST_BYTES};
+pub use run_line::live_mark;
 pub use session::attention::Attention;
 pub use session::commands::on_app_action;
 pub use session::palette_host::PaletteHost;
 pub use session::ticker::Ticker;
-pub use setup::{Folder, Setup};
 pub use shell::{
     Announcements, Dock, Env, FrontHistory, FrontViews, GitReads, OpenSessions, PendingClose,
     ProjectDialog, RowMenus, Rows, Selection, SessionLists, Shell, TopRow,

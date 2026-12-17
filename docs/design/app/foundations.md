@@ -113,7 +113,7 @@ is:
 
 The running line's critter is not this drawing but the same shapes drawn
 solid and moving, a scene for each phase of a turn (§5): it is drawn by
-`views/live_mark.rs` from the motion in `src/scene.rs`, in the four colours of
+`views/run_line/live_mark.rs` from the motion in `src/scene.rs`, in the four colours of
 `theme::brand_colours::Cast` (the brand's orange; the line's ground, in which the eyes
 and what a prop has cut out of it are drawn; `text`; `muted`).
 

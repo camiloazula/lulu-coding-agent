@@ -293,7 +293,7 @@ What the app adds is running several at once:
   send moves it down (`views/mod.rs` builds the centre column, `views/empty.rs`
   the block; the Empty board compares the composer's place before and after
   the send); the chip is a keyboard of its own. The setup row's choices
-  (`views/setup.rs`) are asked of the shell once the session's update is over
+  (`views/empty/setup.rs`) are asked of the shell once the session's update is over
   (it updates the sessions, this one among them): `Shell::move_empty` starts
   the session that replaces it (`begin_session` or `begin_tree_session`, what
   the new session takes along kept under the marker of the agent on its way: a
