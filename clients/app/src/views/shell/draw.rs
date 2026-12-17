@@ -144,7 +144,7 @@ fn tree(
                 .children(float)
                 .children(toast::render(shell, cx))
                 .children(closing::card::render(shell, window, cx))
-                .children(project::render(shell, window, cx))
+                .children(project::dialog::render(shell, window, cx))
                 .children(menu_layer(shell, window, cx)),
         )
         .children(sheet)
