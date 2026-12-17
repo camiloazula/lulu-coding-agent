@@ -71,18 +71,22 @@ fn a_pattern_over_too_many_entries_asks() {
     assert!(expands_inside(
         &folder,
         &segments,
-        &inside,
-        &mut looked_at,
-        0
+        &mut PatternWalk {
+            inside: &inside,
+            looked_at: &mut looked_at,
+            depth: 0,
+        }
     ));
     assert!(looked_at > 0, "the entries are counted");
     let mut nearly_full = MAX_ENTRIES - 1;
     assert!(!expands_inside(
         &folder,
         &segments,
-        &inside,
-        &mut nearly_full,
-        0
+        &mut PatternWalk {
+            inside: &inside,
+            looked_at: &mut nearly_full,
+            depth: 0,
+        }
     ));
 }
 
@@ -316,10 +320,26 @@ fn each_entry_is_counted_once_for_the_whole_line() {
     let inside = Inside(vec![root.clone()]);
     let segments = segments_of("*").expect("a pattern");
     let mut looked_at = 0;
-    assert!(expands_inside(&root, &segments, &inside, &mut looked_at, 0));
+    assert!(expands_inside(
+        &root,
+        &segments,
+        &mut PatternWalk {
+            inside: &inside,
+            looked_at: &mut looked_at,
+            depth: 0,
+        }
+    ));
     // The listing, and `a.rs`, `b.md`, `docs` and `src`.
     assert_eq!(looked_at, 5, "the listing and its four entries");
-    assert!(expands_inside(&root, &segments, &inside, &mut looked_at, 0));
+    assert!(expands_inside(
+        &root,
+        &segments,
+        &mut PatternWalk {
+            inside: &inside,
+            looked_at: &mut looked_at,
+            depth: 0,
+        }
+    ));
     assert_eq!(looked_at, 10, "a second pattern spends from the same room");
     // Two patterns of one line: `*` here (a listing and 4 entries) and `docs/*` (a listing and 1).
     let paths = Paths::new(&root, "/home/nobody", [root.clone()]);
