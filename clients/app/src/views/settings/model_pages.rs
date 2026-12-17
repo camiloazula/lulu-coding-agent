@@ -804,3 +804,70 @@ impl SettingsSheet {
         kit::page(&self.scroll, "profiles", "Profiles", body, tokens)
     }
 }
+
+#[cfg(test)]
+impl SettingsSheet {
+    /// The Defaults page's lists, for a test: the Provider select, its
+    /// provider chosen and the names it was made for, and the Model select,
+    /// its id chosen and the provider it was made for.
+    pub(super) fn defaults_lists(&self, cx: &App) -> Vec<super::tests::ListShown> {
+        use super::tests::ListShown;
+        let mut lists = Vec::new();
+        if let Some(select) = &self.models.provider {
+            let selected = select
+                .state
+                .read(cx)
+                .selected_value()
+                .map(|value| format!("{value:?}"));
+            let made_for = Some(format!("{:?}", select.made_for.0));
+            lists.push(ListShown::new(
+                "provider",
+                select.state.entity_id(),
+                selected,
+                made_for,
+            ));
+        }
+        if let Some(select) = &self.models.model {
+            let selected = select
+                .state
+                .read(cx)
+                .selected_value()
+                .map(|value| format!("{value:?}"));
+            let made_for = Some(format!("{:?}", select.provider));
+            lists.push(ListShown::new(
+                "model",
+                select.state.entity_id(),
+                selected,
+                made_for,
+            ));
+        }
+        lists
+    }
+
+    /// The Effort page's select, for a test: its level chosen and the
+    /// provider it was made for.
+    pub(super) fn effort_list(&self, cx: &App) -> Option<super::tests::ListShown> {
+        let select = self.models.effort.as_ref()?;
+        let selected = select
+            .state
+            .read(cx)
+            .selected_value()
+            .map(|value| format!("{value:?}"));
+        let made_for = Some(select.provider.to_string());
+        let entity = select.state.entity_id();
+        Some(super::tests::ListShown::new(
+            "effort", entity, selected, made_for,
+        ))
+    }
+
+    /// The provider the Defaults page browses, for a test.
+    pub(super) fn browsing(&self) -> Option<&ProviderName> {
+        self.models.browsing.as_ref()
+    }
+
+    /// Browse `provider` on the Defaults page, as choosing it in the
+    /// Provider select does, for a test.
+    pub(super) fn browse(&mut self, provider: Option<ProviderName>) {
+        self.models.browsing = provider;
+    }
+}

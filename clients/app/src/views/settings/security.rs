@@ -388,3 +388,15 @@ impl SettingsSheet {
         kit::page(&self.scroll, "security", "Security", body, tokens)
     }
 }
+
+#[cfg(test)]
+impl SettingsSheet {
+    /// Where the Security page as last built is, for a test that asks
+    /// whether a frame built it again.
+    pub(super) fn security_page_at(&self) -> Option<*const ()> {
+        self.security
+            .page
+            .as_ref()
+            .map(|(_, page)| Rc::as_ptr(page).cast::<()>())
+    }
+}
