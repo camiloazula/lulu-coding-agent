@@ -47,6 +47,7 @@ pub use self::index::{Needs, PageRow, SettingsTarget};
 use self::kit::Tone;
 use self::opening::remembered;
 pub use self::opening::{current, open, open_plugins, open_skills, open_with, Show};
+use self::security::SecurityShown;
 use super::shell::{self, Close, SECTIONS_WIDTH};
 use super::{Link, SessionView};
 use crate::icons::PageIcon;
@@ -394,7 +395,7 @@ impl Render for SettingsSheet {
             NavSection::Effort => self.effort_page(&tokens, window, cx),
             NavSection::Context => self.context_page(&tokens, window, cx),
             NavSection::Permissions => self.permissions_page(&tokens, cx),
-            NavSection::Security => self.security_page(&tokens, window, cx),
+            NavSection::Security => SecurityShown::of(self, window, cx).draw(self, &tokens, cx),
             NavSection::Profiles => self.profiles_page(&tokens, cx),
             NavSection::Capabilities => self.capabilities_page(&tokens, window, cx),
             NavSection::Skills => self.skills_page(&tokens, window, cx),
