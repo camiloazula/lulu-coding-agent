@@ -7,6 +7,7 @@
 //! [`SettingsSheet::set_look`].
 
 mod choices;
+mod selects;
 
 use std::cell::Cell;
 use std::fmt::Write as _;
@@ -14,18 +15,15 @@ use std::rc::Rc;
 
 use agent::config::{ThemeChoice, ThemePreset};
 use gpui_kit::component::input::InputState;
-use gpui_kit::component::select::{Select, SelectEvent, SelectState};
-use gpui_kit::component::{h_flex, v_flex, IndexPath};
+use gpui_kit::component::select::Select;
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
-    div, px, AnyElement, App, AppContext as _, Bounds, ClipboardItem, Context, Div, Entity,
-    FocusHandle, Focusable as _, IntoElement as _, ParentElement as _, Pixels, Point, Styled as _,
-    Subscription, Window,
+    div, px, AnyElement, App, Bounds, ClipboardItem, Context, Div, Entity, IntoElement as _,
+    ParentElement as _, Pixels, Point, Styled as _, Window,
 };
 
-use self::choices::{
-    size_items, AccentItem, Accented, Accents, FontItem, Fonts, PresetItem, Presets, SizeChoice,
-    Sizes,
-};
+use self::choices::{size_items, Accented};
+use self::selects::AppearanceSelects;
 use super::kit::{self, Tone};
 use super::picker;
 use super::{SettingsSheet, TextBox};
@@ -154,26 +152,13 @@ impl AdjustedColour {
     }
 }
 
-/// A select with what it listens to.
-type Chooser<D> = (Entity<SelectState<D>>, Subscription);
-
-/// What the Appearance page keeps between draws: its four selects, made the
-/// first time it is drawn (the font list is read then, never at boot), and
-/// what their items were made for.
+/// What the Appearance page keeps between draws: its four selects, the
+/// colour picker, and where the colours' dots and pills were drawn.
 #[derive(Default)]
 pub(super) struct AppearancePageState {
-    preset: Option<Chooser<Presets>>,
-    /// The mode and `line` the preset items were drawn for.
-    preset_for: Option<(bool, Colour)>,
-    accent: Option<Chooser<Accents>>,
-    /// The preset, mode and `line` the accent items were made for.
-    accent_for: Option<(ThemePreset, bool, Colour)>,
+    selects: AppearanceSelects,
     /// `Custom` was chosen in the accent select and no colour typed yet.
     custom: bool,
-    font: Option<Chooser<Fonts>>,
-    /// The Font select's own focus handle while its menu is shut.
-    font_trigger: Option<FocusHandle>,
-    size: Option<Chooser<Sizes>>,
     /// The colour picker, while it is open.
     pub(super) picker: Option<picker::OpenPicker>,
     /// Where each colour's dot was last drawn, in [`AdjustedColour::index`] order: a
@@ -302,220 +287,15 @@ impl AppearancePageState {
 // -- the page ---------------------------------------------------------------
 
 impl SettingsSheet {
-    /// The Theme select, made the first time and moved to the look's preset
-    /// after, its items redrawn when the mode or the page's `line` changed.
-    fn preset_select(
-        &mut self,
-        look: &AppearanceLook,
-        tokens: &Tokens,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Entity<SelectState<Presets>> {
-        let items = |tokens: &Tokens| -> Presets {
-            ThemePreset::ALL
-                .into_iter()
-                .map(|preset| PresetItem {
-                    preset,
-                    swatch: presets::swatch(preset, tokens.dark),
-                    line: tokens.line,
-                })
-                .collect()
-        };
-        let want = look.preset();
-        if let Some((state, _)) = &self.appearance.preset {
-            let state = state.clone();
-            if self.appearance.preset_for != Some((tokens.dark, tokens.line)) {
-                state.update(cx, |state, cx| state.set_items(items(tokens), window, cx));
-                self.appearance.preset_for = Some((tokens.dark, tokens.line));
-            }
-            if state.read(cx).selected_value() != Some(&want) {
-                state.update(cx, |state, cx| state.set_selected_value(&want, window, cx));
-            }
-            return state;
-        }
-        let items = items(tokens);
-        let at = items.iter().position(|item| item.preset == want);
-        let state = cx.new(|cx| SelectState::new(items, at.map(IndexPath::new), window, cx));
-        let subscription = cx.subscribe_in(
-            &state,
-            window,
-            |settings, _, event: &SelectEvent<Presets>, window, cx| {
-                if let SelectEvent::Confirm(Some(preset)) = event {
-                    settings.choose_preset(*preset, window, cx);
-                }
-            },
-        );
-        self.appearance.preset_for = Some((tokens.dark, tokens.line));
-        self.appearance.preset = Some((state.clone(), subscription));
-        state
-    }
-
-    /// The Accent select: the preset's accents and `Custom`.
-    fn accent_select(
-        &mut self,
-        look: &AppearanceLook,
-        tokens: &Tokens,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Entity<SelectState<Accents>> {
-        let items = |preset: ThemePreset, tokens: &Tokens| -> Accents {
-            let mut items: Accents = presets::accents(preset)
-                .iter()
-                .enumerate()
-                .map(|(at, accent)| AccentItem {
-                    which: Accented::Named(at),
-                    name: accent.name,
-                    dot: Some(
-                        if tokens.dark {
-                            accent.dark
-                        } else {
-                            accent.light
-                        }
-                        .colour(),
-                    ),
-                    ring: tokens.line,
-                })
-                .collect();
-            items.push(AccentItem {
-                which: Accented::Custom,
-                name: "Custom",
-                dot: None,
-                ring: tokens.hint,
-            });
-            items
-        };
-        let want = if self.appearance.custom {
-            Accented::Custom
-        } else {
-            named_accent(look)
-        };
-        let key = (look.preset(), tokens.dark, tokens.line);
-        if let Some((state, _)) = &self.appearance.accent {
-            let state = state.clone();
-            // `set_items` keeps the selected *index*, and the shown title is
-            // read by it: after new items the choice is made again, whatever
-            // value the select says it holds.
-            let renewed = self.appearance.accent_for != Some(key);
-            if renewed {
-                state.update(cx, |state, cx| {
-                    state.set_items(items(look.preset(), tokens), window, cx);
-                });
-                self.appearance.accent_for = Some(key);
-            }
-            if renewed || state.read(cx).selected_value() != Some(&want) {
-                state.update(cx, |state, cx| state.set_selected_value(&want, window, cx));
-            }
-            return state;
-        }
-        let items = items(look.preset(), tokens);
-        let at = items.iter().position(|item| item.which == want);
-        let state = cx.new(|cx| SelectState::new(items, at.map(IndexPath::new), window, cx));
-        let subscription = cx.subscribe_in(
-            &state,
-            window,
-            |settings, _, event: &SelectEvent<Accents>, window, cx| {
-                if let SelectEvent::Confirm(Some(accent)) = event {
-                    settings.choose_accent(*accent, window, cx);
-                }
-            },
-        );
-        self.appearance.accent_for = Some(key);
-        self.appearance.accent = Some((state.clone(), subscription));
-        state
-    }
-
     /// Whether the Font menu is open.
     pub(super) fn font_menu_open(&self, window: &Window, cx: &App) -> bool {
-        match (&self.appearance.font, &self.appearance.font_trigger) {
+        match (
+            &self.appearance.selects.font,
+            &self.appearance.selects.font_trigger,
+        ) {
             (Some((state, _)), Some(trigger)) => kit::menu_is_open(state, trigger, window, cx),
             _ => false,
         }
-    }
-
-    /// The Font select: Inter, System, then the installed families, which are
-    /// read the first time.
-    fn font_select(
-        &mut self,
-        look: &AppearanceLook,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Entity<SelectState<Fonts>> {
-        let want = look.font().clone();
-        if let Some((state, _)) = &self.appearance.font {
-            let state = state.clone();
-            if state.read(cx).selected_value() != Some(&want) {
-                state.update(cx, |state, cx| state.set_selected_value(&want, window, cx));
-            }
-            return state;
-        }
-        let mut items = vec![
-            FontItem {
-                font: Font::Inter,
-                title: "Inter".into(),
-            },
-            FontItem {
-                font: Font::System,
-                title: "System".into(),
-            },
-        ];
-        items.extend(
-            theme::fonts(cx)
-                .into_iter()
-                .filter(|name| name.as_ref() != "Inter")
-                .map(|name| FontItem {
-                    font: Font::Family(name.clone()),
-                    title: name,
-                }),
-        );
-        let at = items.iter().position(|item| item.font == want);
-        let state = cx.new(|cx| {
-            SelectState::new(Fonts::new(items), at.map(IndexPath::new), window, cx).searchable(true)
-        });
-        let subscription = cx.subscribe_in(
-            &state,
-            window,
-            |settings, _, event: &SelectEvent<Fonts>, window, cx| {
-                if let SelectEvent::Confirm(Some(font)) = event {
-                    settings.choose_font(font.clone(), window, cx);
-                }
-            },
-        );
-        self.appearance.font_trigger = Some(state.read(cx).focus_handle(cx));
-        self.appearance.font = Some((state.clone(), subscription));
-        state
-    }
-
-    /// The Font size select: Default, then each size of [`TextSize::RANGE`].
-    /// Whatever moved the size (this select, or `⌘=`, `⌘−`, `⌘0`) is shown, so
-    /// the selected item follows the look at every draw.
-    fn size_select(
-        &mut self,
-        look: &AppearanceLook,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Entity<SelectState<Sizes>> {
-        let want = SizeChoice::of(look.size());
-        if let Some((state, _)) = &self.appearance.size {
-            let state = state.clone();
-            if state.read(cx).selected_value() != Some(&want) {
-                state.update(cx, |state, cx| state.set_selected_value(&want, window, cx));
-            }
-            return state;
-        }
-        let items = size_items();
-        let at = items.iter().position(|item| item.choice == want);
-        let state = cx.new(|cx| SelectState::new(items, at.map(IndexPath::new), window, cx));
-        let subscription = cx.subscribe_in(
-            &state,
-            window,
-            |settings, _, event: &SelectEvent<Sizes>, window, cx| {
-                if let SelectEvent::Confirm(Some(choice)) = event {
-                    settings.choose_size(choice.size(), window, cx);
-                }
-            },
-        );
-        self.appearance.size = Some((state.clone(), subscription));
-        state
     }
 
     /// The words the Font size select shows, for a test: the item at its
@@ -523,7 +303,7 @@ impl SettingsSheet {
     #[must_use]
     pub fn size_shown(&self, cx: &App) -> Option<String> {
         use gpui_kit::component::searchable_list::SearchableListItem as _;
-        let (state, _) = self.appearance.size.as_ref()?;
+        let (state, _) = self.appearance.selects.size.as_ref()?;
         let at = state.read(cx).selected_index(cx)?.row;
         Some(size_items().get(at)?.title().to_string())
     }
@@ -532,8 +312,8 @@ impl SettingsSheet {
     /// place among the items it was last given.
     #[must_use]
     pub fn accent_shown(&self, cx: &App) -> Option<&'static str> {
-        let (state, _) = self.appearance.accent.as_ref()?;
-        let (preset, ..) = self.appearance.accent_for?;
+        let (state, _) = self.appearance.selects.accent.as_ref()?;
+        let (preset, ..) = self.appearance.selects.accent_for?;
         let at = state.read(cx).selected_index(cx)?.row;
         let accents = presets::accents(preset);
         match at.cmp(&accents.len()) {
@@ -600,7 +380,7 @@ impl SettingsSheet {
         );
 
         // The theme: a preset, and what is done with a look as a whole.
-        let preset = self.preset_select(&look, tokens, window, cx);
+        let preset = self.appearance.selects.preset(&look, tokens, window, cx);
         let name = presets::name(look.preset());
         let mut buttons = vec![
             kit::icon_button(
@@ -680,7 +460,10 @@ impl SettingsSheet {
             AdjustedColour::Background => drawn.background,
             AdjustedColour::Foreground => drawn.foreground,
         };
-        let accent = self.accent_select(&look, tokens, window, cx);
+        let accent =
+            self.appearance
+                .selects
+                .accent(&look, self.appearance.custom, tokens, window, cx);
         let dots = self.appearance.dots.clone();
         let pills = self.appearance.pills.clone();
         let mut panels = [
@@ -748,7 +531,7 @@ impl SettingsSheet {
             None,
         );
 
-        let font = self.font_select(&look, window, cx);
+        let font = self.appearance.selects.font(&look, window, cx);
         let font_row = kit::row(
             "appearance-font",
             "Font",
@@ -761,7 +544,7 @@ impl SettingsSheet {
             tokens,
         );
 
-        let size = self.size_select(&look, window, cx);
+        let size = self.appearance.selects.size(&look, window, cx);
         let size_row = kit::row(
             "appearance-font-size",
             "Font size",
@@ -1045,7 +828,7 @@ impl SettingsSheet {
     /// chosen, and the mode the preset's and the accent's items were made for.
     pub(super) fn appearance_lists(&self, cx: &App) -> Vec<super::tests::ListShown> {
         use super::tests::ListShown;
-        let page = &self.appearance;
+        let page = &self.appearance.selects;
         let mode = |dark: bool| format!("dark {dark}");
         let mut lists = Vec::new();
         if let Some((state, _)) = &page.preset {
