@@ -7,14 +7,48 @@
 //! a kept card is printed. `tui::aside_card` draws the card above the input, and
 //! `esc` dismisses it (the esc ladder, §6.2).
 
+use std::cell::RefCell;
+
+use agent::aside::{Asides, Card};
+use ratatui::text::Line;
+
 use super::App;
+
+/// The aside card: the side question on screen and the rows its answer was
+/// last drawn as.
+#[derive(Default)]
+pub(crate) struct AsideCard {
+    /// The side question on screen (§9.17), if any. It is never part of the
+    /// conversation.
+    asides: Asides,
+    /// The answer's rows as `tui::aside_card` last wrapped them, with the width
+    /// they were wrapped at: the card is measured and drawn every frame.
+    pub(crate) rows: RefCell<Option<(usize, Vec<Line<'static>>)>>,
+}
+
+impl AsideCard {
+    /// Whether a card is on screen.
+    pub(crate) fn is_open(&self) -> bool {
+        self.asides.is_open()
+    }
+
+    /// The card on screen, if any.
+    pub(crate) fn card(&self) -> Option<&Card> {
+        self.asides.card()
+    }
+
+    /// Whether the card on screen has its answer.
+    pub(crate) fn has_answer(&self) -> bool {
+        self.asides.has_answer()
+    }
+}
 
 impl App {
     /// Open a card for `question`, replacing any card on screen, and return
     /// the id its reply carries.
     pub(crate) fn open_aside(&mut self, question: &str) -> u64 {
-        self.aside_rows.replace(None);
-        self.aside.open(question)
+        self.aside.rows.replace(None);
+        self.aside.asides.open(question)
     }
 
     /// Record the reply to aside `id`. A reply to a card that is gone (it was
@@ -24,15 +58,15 @@ impl App {
         id: u64,
         result: Result<String, agent::aside::AsideError>,
     ) {
-        if self.aside.settle(id, result) {
-            self.aside_rows.replace(None);
+        if self.aside.asides.settle(id, result) {
+            self.aside.rows.replace(None);
         }
     }
 
     /// Close the card.
     pub(crate) fn dismiss_aside(&mut self) {
-        self.aside.dismiss();
-        self.aside_rows.replace(None);
+        self.aside.asides.dismiss();
+        self.aside.rows.replace(None);
     }
 
     /// `enter keep`: print the card into the terminal, a notice with the
@@ -40,8 +74,8 @@ impl App {
     /// The blocks are the view's: the transcript stays as it was. A card with
     /// no answer yet, or none at all, has nothing to keep and stays.
     pub(crate) fn keep_aside(&mut self) {
-        for block in self.aside.keep() {
-            self.aside_rows.replace(None);
+        for block in self.aside.asides.keep() {
+            self.aside.rows.replace(None);
             self.conversation.transcript.pending_blocks.push(block);
         }
     }
