@@ -157,7 +157,6 @@ long-file	clients/app/src/views/rail.rs	1
 long-file	clients/app/src/views/settings/appearance.rs	1
 long-file	clients/app/src/views/settings/integrations.rs	1
 long-file	clients/app/src/views/settings/kit.rs	1
-long-file	clients/app/src/views/settings/mod.rs	1
 long-file	clients/app/src/views/settings/model_pages.rs	1
 long-file	clients/app/src/views/settings/plugins.rs	1
 long-file	clients/app/src/views/shell/project.rs	1
