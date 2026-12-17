@@ -2,11 +2,11 @@ use model::{BackendProtocol, ModelRef, ProviderName};
 use secrecy::SecretString;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::path::PathBuf;
 
 mod access;
 mod agent;
 mod app;
+mod capability_entry;
 mod changed;
 mod guides;
 mod held_keys;
@@ -16,6 +16,7 @@ mod logger;
 mod model_access;
 mod model_ref_compat;
 mod profile;
+mod project_config;
 mod provider;
 mod redacted_debug;
 mod telemetry;
@@ -26,6 +27,7 @@ mod withheld_key;
 pub use access::{DEFAULT_EFFORT, DEFAULT_THINKING};
 pub use agent::AgentSettings;
 pub use app::{AppSettings, AppearanceSettings, ColourSettings, ThemePreset};
+pub use capability_entry::{CapabilityEntry, ToolSwitch};
 pub use changed::{Address, SaveBase, SessionChanges, Settlement};
 pub use guides::{switched_off, GuideScope};
 pub use held_keys::HeldKeys;
@@ -33,6 +35,7 @@ pub use key_store::{KeyStore, KeysInForce};
 pub use logger::LoggerSettings;
 pub use model_access::{api_key_env_var, is_key_variable_name, is_variable_name, SECRET_ENV_VARS};
 pub use profile::{Profile, DEFAULT_PROFILE};
+pub use project_config::ProjectConfig;
 pub use provider::ProviderConfig;
 pub use redacted_debug::is_secret_key;
 pub use telemetry::TelemetrySettings;
@@ -41,36 +44,6 @@ pub use withheld_key::{ProjectKeyVariable, WithheldKey};
 
 use model_ref_compat::de_model_ref;
 use telemetry_compat::de_telemetry_compat;
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct CapabilityEntry {
-    #[serde(default = "bool_true")]
-    pub enabled: bool,
-    #[serde(default)]
-    pub configurations: HashMap<String, serde_json::Value>,
-}
-
-fn bool_true() -> bool {
-    true
-}
-
-/// A canonical tool switched on or off by its name, under `tools:`
-/// (`tools: { web_search: { enabled: false } }`): off, the tool is served by
-/// nobody, not even a plugin that aliases the name.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ToolSwitch {
-    #[serde(default = "bool_true")]
-    pub enabled: bool,
-}
-
-impl Default for CapabilityEntry {
-    fn default() -> Self {
-        Self {
-            enabled: true,
-            configurations: HashMap::new(),
-        }
-    }
-}
 
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub struct Config {
@@ -212,52 +185,6 @@ pub struct FromProject {
     /// loader sets it from the project file. Public for the same reason as
     /// [`Config::held_keys`].
     pub project_instructions: Option<String>,
-}
-
-/// One project of [`Config::projects`]: what the user calls it and its folders,
-/// absolute, the first the primary. Kept as written: `agent::project` decides
-/// which entries it can use and says why it skips the others.
-///
-/// A missing or null `name` or `folders` reads as empty, never as an error: one
-/// half-written entry must not make the whole file unreadable (the loader would
-/// then run on the defaults, without the user's providers). The entry is skipped,
-/// and said so, instead.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ProjectConfig {
-    #[serde(default, deserialize_with = "null_is_default")]
-    pub name: String,
-    #[serde(default, deserialize_with = "null_is_default")]
-    pub folders: Vec<PathBuf>,
-    /// Whose guide files (`AGENTS.md`, `CLAUDE.md`) the session names and
-    /// requires read: the primary's alone when unset, or every folder's
-    /// (`guides: all`). Read it with [`ProjectConfig::guide_scope`]. Part of
-    /// the user's record like the folders: a repository's file cannot set it
-    /// (the project merge drops `projects` whole), and a save keeps it.
-    #[serde(
-        default,
-        deserialize_with = "guides::lenient_scope",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub guides: Option<GuideScope>,
-}
-
-impl ProjectConfig {
-    /// The scope of the guide files the project's sessions name and require
-    /// read: [`GuideScope::Primary`] unless `guides` says otherwise.
-    #[must_use]
-    pub fn guide_scope(&self) -> GuideScope {
-        self.guides.unwrap_or_default()
-    }
-}
-
-/// A value that may be written as `null` (`folders:` with nothing after it):
-/// the type's default then.
-fn null_is_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
-where
-    D: serde::Deserializer<'de>,
-    T: Default + Deserialize<'de>,
-{
-    Option::<T>::deserialize(deserializer).map(Option::unwrap_or_default)
 }
 
 impl Config {
