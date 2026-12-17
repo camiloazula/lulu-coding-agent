@@ -13,25 +13,17 @@ pub mod assets;
 pub mod authorization;
 pub mod boot;
 pub mod bridge;
-pub mod catalog;
 pub mod clock;
-pub mod directory;
 pub mod fleet;
 pub mod glint;
-pub mod help_sections;
-pub mod history;
 pub mod icons;
 pub mod keymap;
 pub mod menus;
-pub mod nav_sections;
 pub mod neuron_field;
 pub mod notify;
-pub mod palette_entries;
 pub mod platform;
-pub mod project_dialog;
 pub mod scene;
 pub mod session_data;
-pub mod sessions;
 pub mod settings;
 // The one rule of what a test file is, read by the theme's and icons' scans.
 // Built for the library's tests alone and included by path: no dependency on
@@ -41,11 +33,15 @@ pub mod settings;
 mod source_scan;
 pub mod theme;
 pub mod views;
-pub mod window_state;
+pub mod window_data;
 
 pub use session_data::{
     composer_draft, conversation, facts, pictures, popover_rows, request_parts, review, slash,
     starters, tray_popovers,
+};
+pub use window_data::{
+    catalog, directory, help_sections, history, nav_sections, palette_entries, project_dialog,
+    sessions, window_state,
 };
 
 use std::cell::RefCell;

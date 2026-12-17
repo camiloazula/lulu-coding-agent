@@ -280,4 +280,5 @@ of a window", `Asides`, `sdk/agent/src/commands/aside/card.rs`).
 them offers as the `WorkspaceDirs` resource
 (`sdk/capabilities-core/src/resources.rs`).
 Also used for: the Cargo workspace (`docs/design/architecture.md` "The
-layers"); a sidebar group, `WorkspaceGroup` (`clients/app/src/directory.rs`).
+layers"); a sidebar group, `WorkspaceGroup`
+(`clients/app/src/window_data/directory.rs`).
