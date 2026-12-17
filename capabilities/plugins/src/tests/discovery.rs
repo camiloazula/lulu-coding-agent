@@ -215,3 +215,181 @@ fn plugin_root_and_plugin_data_come_from_the_manifest() {
     );
     assert_eq!(plugin.manifest.plugin_data(), plugin.plugin_data());
 }
+
+/// A folder with everything a plugin may hold loads as this plugin, with
+/// these findings in this order: what stage E's cut of `load` stands on.
+#[test]
+fn a_folder_with_everything_loads_whole_with_its_findings_in_order() {
+    let fixture = Fx::new();
+    let dir = fixture.full_plugin(Scope::Global, "all");
+    write(
+        &dir,
+        "plugin.json",
+        &json!({"$schema": SCHEMA_ID, "name": "all", "version": "1.2.0",
+            "colour": "blue", "extensions": {"com.b": {}}})
+        .to_string(),
+    );
+    write(
+        &dir,
+        "mcp.json",
+        &json!({"$schema": MCP_SCHEMA_ID, "mcpServers": {
+            "all": {"type": "stdio", "command": "./serve", "args": ["--stdio"]}}})
+        .to_string(),
+    );
+    write(&dir, "com.a/run.sh", "x");
+    let found = fixture.discover();
+    let plugin = loaded(&found, Scope::Global, "all");
+    let home = fixture.home.path().display().to_string();
+    let shown = format!("{plugin:#?}").replace(&home, "<home>");
+    assert_eq!(
+        plugin
+            .findings
+            .iter()
+            .map(|finding| format!(
+                "{:?} {:?}: {}",
+                finding.rung, finding.component, finding.message
+            ))
+            .collect::<Vec<_>>(),
+        [
+            "Reported Manifest: unknown field \"colour\" ignored",
+            "Reported Namespace: namespace com.a belongs to another client: ignored",
+            "Reported Namespace: namespace com.b belongs to another client: ignored",
+        ]
+    );
+    assert_eq!(shown, PLUGIN_WITH_EVERYTHING);
+}
+
+/// The plugin of `a_folder_with_everything_loads_whole_with_its_findings_in_order`.
+const PLUGIN_WITH_EVERYTHING: &str = r#"Plugin {
+    name: "all",
+    dir: "<home>/plugins/all",
+    scope: Global,
+    manifest: Manifest {
+        name: "all",
+        version: Some(
+            "1.2.0",
+        ),
+        description: None,
+        author: None,
+        homepage: None,
+        repository: None,
+        license: None,
+        keywords: [],
+        extensions: {
+            "com.b": Object {},
+        },
+        unknown_fields: [
+            "colour",
+        ],
+        extensions_ignored: false,
+        lulu_extension_ignored: false,
+        root: "<home>/plugins/all",
+        data_dir: "<home>/plugins/data/all",
+    },
+    hooks: PluginHooks {
+        entries: {
+            BeforeTool: HookSpec {
+                command: [
+                    "./dev.lulu/gate",
+                ],
+                timeout: 1s,
+                timeout_given: false,
+                matcher: Some(
+                    Matcher {
+                        source: "bash|write",
+                        kind: Names(
+                            [
+                                "bash",
+                                "write",
+                            ],
+                        ),
+                    },
+                ),
+                is_async: false,
+                status_message: None,
+                mode: Command,
+                command_outside_root: false,
+            },
+            AfterTurn: HookSpec {
+                command: [
+                    "./dev.lulu/log",
+                ],
+                timeout: 5s,
+                timeout_given: false,
+                matcher: None,
+                is_async: true,
+                status_message: None,
+                mode: Command,
+                command_outside_root: false,
+            },
+        },
+        refused: [],
+        noted: [],
+        egress_proxy: None,
+        secrets: [],
+        tools: [],
+        refused_tools: [],
+        outside_sandbox: [],
+    },
+    gate_refusals: GateRefusals {
+        before_tool: None,
+        before_tool_egress: None,
+    },
+    skills_dir: Some(
+        "<home>/plugins/all/skills",
+    ),
+    skills: [
+        "one",
+    ],
+    mcp_file: Some(
+        "<home>/plugins/all/mcp.json",
+    ),
+    mcp_servers: [
+        PluginMcpServer {
+            plugin: "all",
+            name: "all",
+            transport: Stdio {
+                command: "<home>/plugins/all/serve",
+                args: [
+                    "--stdio",
+                ],
+                env: {
+                    "PLUGIN_DATA": "<home>/plugins/data/all",
+                    "PLUGIN_ROOT": "<home>/plugins/all",
+                },
+                cwd: "<home>/plugins/all",
+                root: "<home>/plugins/all",
+                data: "<home>/plugins/data/all",
+                guard: None,
+                egress: None,
+                secrets: [],
+                sandbox: None,
+            },
+            aliases: [],
+            withheld_tools: [],
+        },
+    ],
+    findings: [
+        Finding {
+            rung: Reported,
+            component: Manifest,
+            message: "unknown field \"colour\" ignored",
+        },
+        Finding {
+            rung: Reported,
+            component: Namespace,
+            message: "namespace com.a belongs to another client: ignored",
+        },
+        Finding {
+            rung: Reported,
+            component: Namespace,
+            message: "namespace com.b belongs to another client: ignored",
+        },
+    ],
+    other_namespaces: [
+        "com.a",
+        "com.b",
+    ],
+    content_hash: None,
+    pin_seen: None,
+}"#;

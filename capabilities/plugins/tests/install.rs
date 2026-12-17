@@ -558,3 +558,38 @@ async fn an_install_says_which_keys_the_plugin_asks_for() {
         report.lines()
     );
 }
+
+/// What `add` reports, whole: a new install, a replacement by a greater
+/// version, and the refusal of one that is not greater.
+#[tokio::test]
+async fn what_add_reports_is_its_lines_whole() {
+    let fixture = Fx::new();
+    let shown = |lines: Vec<String>| lines.join("\n");
+    let hooks = json!({ "before_tool": ["before_tool"] });
+    let first = fixture.source("told", "0.1.0", &hooks);
+    let report = fixture.add(&first, Scope::Project, false).await.unwrap();
+    assert_eq!(
+        shown(report.lines()),
+        "told: plugin.json and mcp.json are valid\n\
+        Installed plugin told 0.1.0 in .lulu/plugins/told.\n  hooks: before_tool  ./dev.lulu/hook before_tool\n  skills: none\n  servers: none\n\
+        told is a project plugin: it asks before it loads, and nothing of it has run. /plugins trust told in a session trusts it."
+    );
+
+    let second = fixture.source("told", "0.2.0", &hooks);
+    let report = fixture.add(&second, Scope::Project, false).await.unwrap();
+    assert_eq!(
+        shown(report.lines()),
+        "told: plugin.json and mcp.json are valid\n\
+        Updated plugin told from 0.1.0 to 0.2.0 in .lulu/plugins/told.\n  hooks: before_tool  ./dev.lulu/hook before_tool\n  skills: none\n  servers: none\n\
+        told is a project plugin: it asks before it loads, and nothing of it has run. /plugins trust told in a session trusts it."
+    );
+
+    let refused = fixture
+        .add(&second, Scope::Project, false)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        refused,
+        "plugin told is already installed (version: 0.2.0) and the new one (version: 0.2.0) is not a greater SemVer: pass --force to replace it"
+    );
+}
