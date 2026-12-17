@@ -291,7 +291,7 @@ Eight rules, one line each; the limits a machine holds are spelled out under
   into the repository and stays.
 - **The app matches keys only in its keymap** (`clients/app/src/keymap.rs`
   and `clients/app/src/keymap/`): no `.key.as_str()`, `.key == "…"` or
-  `.key_char` outside the app's keymap *(ratchet: `raw-key`, production
+  `.key_char` outside the app's keymap *(limit: `raw-key`, production
   code)*.
 - **A function that draws takes no view by `&mut`**: in the app, a function
   or method returning an element takes `&` a type with `impl Render` (`&self`

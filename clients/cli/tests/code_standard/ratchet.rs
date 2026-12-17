@@ -28,6 +28,7 @@ pub(crate) const LIMITS: &[&str] = &[
     "inline-tests",
     "param-name",
     "poison-recovery",
+    "raw-key",
     "root-type",
     "rule-number",
     "short-name",
