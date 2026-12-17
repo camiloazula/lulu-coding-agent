@@ -258,19 +258,25 @@ pub(super) fn report_lines(report: &Report, tokens: &Tokens) -> AnyElement {
 
 /// An inline panel under the header: a title, a field, the choice of where,
 /// its buttons and, when there is one, a report.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "a panel is its parts; two callers"
-)]
-pub(super) fn panel(
-    id: &'static str,
-    title: &str,
-    field: AnyElement,
-    choices: Vec<AnyElement>,
-    buttons: gpui_kit::Div,
-    report: Option<AnyElement>,
-    tokens: &Tokens,
-) -> AnyElement {
+pub(super) struct InlinePanel {
+    pub id: &'static str,
+    pub title: &'static str,
+    pub field: AnyElement,
+    pub choices: Vec<AnyElement>,
+    pub buttons: gpui_kit::Div,
+    pub report: Option<AnyElement>,
+}
+
+/// Draw an inline panel in `tokens`.
+pub(super) fn panel(panel: InlinePanel, tokens: &Tokens) -> AnyElement {
+    let InlinePanel {
+        id,
+        title,
+        field,
+        choices,
+        buttons,
+        report,
+    } = panel;
     v_flex()
         .id(id)
         .test_support()
