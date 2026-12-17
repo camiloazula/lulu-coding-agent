@@ -348,15 +348,11 @@ fn plugins_register_last_whatever_else_is_on() {
 /// enables, the first turn carrying them, a later turn referring to them.
 /// The sizes are printed (`--nocapture`) and held to a bound.
 #[tokio::test]
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 async fn a_turns_record_costs_little_with_a_real_prompt_and_tool_set() {
-    use std::sync::Arc;
-    use std::time::{Duration, Instant};
+    use std::time::Instant;
 
-    use agent::sent::{RequestSent, SentText, SentTool, ToolText, Version};
     use agent::turn::trace::RecordWriter;
-    use agent::turn::{Transcript, UserMessage};
-    use agent::AgentEvent;
+    use agent::turn::Transcript;
 
     let storage = tempfile::TempDir::new().expect("a storage directory");
     let bundle = crate::builder()
@@ -372,11 +368,39 @@ async fn a_turns_record_costs_little_with_a_real_prompt_and_tool_set() {
         .first()
         .map(Message::text_content)
         .unwrap_or_default();
-    let sent = |carried: bool| RequestSent {
+    let sent = |carried: bool| request_sent(&system, &tools, carried);
+    let t0 = Instant::now();
+    let mut transcript = Transcript::new();
+    let mut writer = RecordWriter::new(None);
+    let mut bytes = Vec::new();
+    for (turn, carried) in [(0usize, true), (1, false)] {
+        play_turn(&mut transcript, turn, carried, t0, &sent);
+        let lines = writer.turn_lines(&transcript, turn, &format!("run-{turn}"));
+        bytes.push(written_bytes(&lines, turn));
+    }
+    eprintln!(
+        "record with a real prompt ({} B) and {} tools: first turn {} B, a later turn {} B",
+        system.len(),
+        tools.len(),
+        bytes[0],
+        bytes[1]
+    );
+    assert!(bytes[1] < 64 * 1024, "{bytes:?}");
+    assert!(bytes[0] < 512 * 1024, "{bytes:?}");
+}
+
+/// What a request sends of `system` and `tools`, their text `carried` or
+/// only their versions.
+fn request_sent(system: &str, tools: &[ToolDef], carried: bool) -> agent::sent::RequestSent {
+    use std::sync::Arc;
+
+    use agent::sent::{RequestSent, SentText, SentTool, ToolText, Version};
+
+    RequestSent {
         system: SentText {
-            version: Version::of_text(&system),
+            version: Version::of_text(system),
             bytes: system.len(),
-            text: carried.then(|| Arc::from(system.as_str())),
+            text: carried.then(|| Arc::from(system)),
         },
         blocks: Vec::new(),
         tools: tools
@@ -397,99 +421,104 @@ async fn a_turns_record_costs_little_with_a_real_prompt_and_tool_set() {
         reasoning: None,
         max_tokens: None,
         tool_choice: agent::model::ToolChoice::Auto,
-    };
-    let t0 = Instant::now();
-    let at = |ms: u64| t0 + Duration::from_millis(ms);
-    let mut transcript = Transcript::new();
-    let mut writer = RecordWriter::new(None);
-    let mut bytes = Vec::new();
-    for (turn, carried) in [(0usize, true), (1, false)] {
-        let base = u64::try_from(turn).expect("small") * 100_000;
-        transcript.begin_at(
-            Some(UserMessage {
-                text: "what does this module do?".to_string(),
-                verb_len: None,
-            }),
-            at(base),
-        );
-        for n in 1..=4u32 {
-            let ms = base + u64::from(n) * 1_000;
-            let event = AgentEvent::RequestStart {
-                n,
-                model: "fake".to_string(),
-                sent: Arc::new(sent(carried && n == 1)),
-            };
-            transcript.apply_at(&event, at(ms));
-            let thought = AgentEvent::ThinkingDelta {
-                data: "Read the module, then its tests.\n".to_string(),
-            };
-            transcript.apply_at(&thought, at(ms + 1));
-            for index in 0..2 {
-                let id = format!("call_{index}");
-                let args = serde_json::json!({ "path": format!("src/module_{n}_{index}.rs") });
-                transcript.apply_at(
-                    &AgentEvent::ToolStart {
-                        name: "read".to_string(),
-                        label: agent::capabilities_core::tool_label("read", &args),
-                        args,
-                        call_id: id.clone(),
-                    },
-                    at(ms + 2),
-                );
-                let result = serde_json::json!({
-                    "code": "ok",
-                    "data": { "lines": 212, "excerpt": "fn main() {}\n".repeat(150) },
-                })
-                .to_string();
-                transcript.apply_at(
-                    &AgentEvent::ToolEnd {
-                        call_id: id,
-                        result,
-                        held: None,
-                    },
-                    at(ms + 50),
-                );
-            }
-        }
-        transcript.apply_at(
-            &AgentEvent::TextDelta {
-                data: "It parses the config and hands it to the runtime.".to_string(),
-            },
-            at(base + 6_000),
-        );
-        transcript.apply_at(
-            &AgentEvent::Done {
-                input_tokens: 40_000,
-                output_tokens: 900,
-            },
-            at(base + 6_100),
-        );
-        transcript.apply_at(&AgentEvent::TurnIdle, at(base + 6_200));
-        let lines = writer.turn_lines(&transcript, turn, &format!("run-{turn}"));
-        // Each version once a record, as memory writes it: the second turn
-        // offers what the first wrote, and only its turn line is new.
-        let written: usize = lines
-            .iter()
-            .filter(|line| {
-                turn == 0
-                    || !matches!(
-                        line.entry,
-                        agent::capabilities_core::TraceEntry::Version { .. }
-                    )
-            })
-            .map(|line| serde_json::to_string(line).expect("a line").len() + 1)
-            .sum();
-        bytes.push(written);
     }
-    eprintln!(
-        "record with a real prompt ({} B) and {} tools: first turn {} B, a later turn {} B",
-        system.len(),
-        tools.len(),
-        bytes[0],
-        bytes[1]
+}
+
+/// Turn `turn` of the record, timed from `t0`: four requests (the first
+/// carrying the prompt and tools when `carried`), each with a thought and two
+/// reads, then the answer.
+fn play_turn(
+    transcript: &mut agent::turn::Transcript,
+    turn: usize,
+    carried: bool,
+    t0: std::time::Instant,
+    sent: &dyn Fn(bool) -> agent::sent::RequestSent,
+) {
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use agent::turn::UserMessage;
+    use agent::AgentEvent;
+
+    let at = |ms: u64| t0 + Duration::from_millis(ms);
+    let base = u64::try_from(turn).expect("small") * 100_000;
+    transcript.begin_at(
+        Some(UserMessage {
+            text: "what does this module do?".to_string(),
+            verb_len: None,
+        }),
+        at(base),
     );
-    assert!(bytes[1] < 64 * 1024, "{bytes:?}");
-    assert!(bytes[0] < 512 * 1024, "{bytes:?}");
+    for n in 1..=4u32 {
+        let ms = base + u64::from(n) * 1_000;
+        let event = AgentEvent::RequestStart {
+            n,
+            model: "fake".to_string(),
+            sent: Arc::new(sent(carried && n == 1)),
+        };
+        transcript.apply_at(&event, at(ms));
+        let thought = AgentEvent::ThinkingDelta {
+            data: "Read the module, then its tests.\n".to_string(),
+        };
+        transcript.apply_at(&thought, at(ms + 1));
+        for index in 0..2 {
+            let id = format!("call_{index}");
+            let args = serde_json::json!({ "path": format!("src/module_{n}_{index}.rs") });
+            transcript.apply_at(
+                &AgentEvent::ToolStart {
+                    name: "read".to_string(),
+                    label: agent::capabilities_core::tool_label("read", &args),
+                    args,
+                    call_id: id.clone(),
+                },
+                at(ms + 2),
+            );
+            let result = serde_json::json!({
+                "code": "ok",
+                "data": { "lines": 212, "excerpt": "fn main() {}\n".repeat(150) },
+            })
+            .to_string();
+            transcript.apply_at(
+                &AgentEvent::ToolEnd {
+                    call_id: id,
+                    result,
+                    held: None,
+                },
+                at(ms + 50),
+            );
+        }
+    }
+    transcript.apply_at(
+        &AgentEvent::TextDelta {
+            data: "It parses the config and hands it to the runtime.".to_string(),
+        },
+        at(base + 6_000),
+    );
+    transcript.apply_at(
+        &AgentEvent::Done {
+            input_tokens: 40_000,
+            output_tokens: 900,
+        },
+        at(base + 6_100),
+    );
+    transcript.apply_at(&AgentEvent::TurnIdle, at(base + 6_200));
+}
+
+/// The bytes turn `turn`'s `lines` add to the record.
+fn written_bytes(lines: &[agent::capabilities_core::TraceLine], turn: usize) -> usize {
+    // Each version once a record, as memory writes it: the second turn
+    // offers what the first wrote, and only its turn line is new.
+    lines
+        .iter()
+        .filter(|line| {
+            turn == 0
+                || !matches!(
+                    line.entry,
+                    agent::capabilities_core::TraceEntry::Version { .. }
+                )
+        })
+        .map(|line| serde_json::to_string(line).expect("a line").len() + 1)
+        .sum()
 }
 
 /// What each capability says it is, in registration order: its name, kind,
