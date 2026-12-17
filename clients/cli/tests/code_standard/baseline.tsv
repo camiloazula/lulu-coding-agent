@@ -58,7 +58,6 @@ expect-too_many_lines	clients/app/src/theme/share/tests.rs	1
 expect-too_many_lines	clients/app/src/views/composer.rs	1
 expect-too_many_lines	clients/app/src/views/pane/steps.rs	1
 expect-too_many_lines	clients/app/src/views/popover.rs	1
-expect-too_many_lines	clients/app/src/views/settings/capabilities.rs	1
 expect-too_many_lines	clients/app/src/views/settings/index.rs	1
 expect-too_many_lines	clients/app/src/views/settings/mcp_servers.rs	2
 expect-too_many_lines	clients/app/src/views/settings/plugins.rs	1
