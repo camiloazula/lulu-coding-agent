@@ -21,8 +21,10 @@ use super::secrets::{Held, Keyed, Recheck, SecretRefusal, ServerKeys};
 use super::server_config::{file_uri, parse_server_configs, ServerConfig};
 use super::transport::{connect_client, timeout_call};
 use connections::Connections;
+use tracked_work::TrackedWork;
 
 mod connections;
+mod tracked_work;
 
 #[derive(Default, Clone)]
 pub(super) struct McpState {
@@ -154,7 +156,7 @@ pub(super) struct McpServers {
     plugin_servers: RwLock<Option<Arc<dyn PluginMcpServers>>>,
     /// The credential store and what each server's last spawn found in it.
     pub(super) keys: Arc<ServerKeys>,
-    refresh: Mutex<RefreshControl>,
+    tracked_work: TrackedWork,
 }
 
 impl McpServers {
@@ -169,7 +171,9 @@ impl McpServers {
             workspace_dirs: Arc::new(RwLock::new(Arc::from([]))),
             plugin_servers: RwLock::new(None),
             keys: Arc::default(),
-            refresh: Mutex::new(RefreshControl::default()),
+            tracked_work: TrackedWork {
+                control: Mutex::new(RefreshControl::default()),
+            },
         }
     }
 
@@ -281,7 +285,7 @@ impl McpServers {
         // Publication and generation advancement share this lock. That makes
         // concurrent configure/reload calls linearizable: an older caller can
         // never publish its config after a newer generation has started.
-        let mut refresh = self.refresh.lock().recover_poisoned();
+        let mut refresh = self.tracked_work.control.lock().recover_poisoned();
         refresh.accepting_work = enabled;
         let unchanged = state_store.read().recover_poisoned().servers == servers;
         if !force && unchanged {
@@ -300,7 +304,7 @@ impl McpServers {
         servers: BTreeMap<String, ServerConfig>,
         lifecycle_epoch: u64,
     ) -> Option<RefreshJob> {
-        let mut refresh = self.refresh.lock().recover_poisoned();
+        let mut refresh = self.tracked_work.control.lock().recover_poisoned();
         if !refresh.accepting_work || refresh.generation != lifecycle_epoch {
             return None;
         }
@@ -312,7 +316,7 @@ impl McpServers {
     }
 
     pub(super) fn work_ticket(&self) -> Option<u64> {
-        let refresh = self.refresh.lock().recover_poisoned();
+        let refresh = self.tracked_work.control.lock().recover_poisoned();
         refresh.accepting_work.then_some(refresh.generation)
     }
 
@@ -348,7 +352,7 @@ impl McpServers {
         cancel: tokio::sync::oneshot::Sender<()>,
         done: tokio::sync::oneshot::Receiver<()>,
     ) -> bool {
-        let mut refresh = self.refresh.lock().recover_poisoned();
+        let mut refresh = self.tracked_work.control.lock().recover_poisoned();
         if refresh.generation == generation {
             let background = BackgroundRefresh { cancel, done };
             if let Some(previous) = refresh.background.replace(background) {
@@ -388,7 +392,7 @@ impl McpServers {
     }
 
     fn reserve_operation(&self) -> Result<(u64, u64), McpError> {
-        let mut refresh = self.refresh.lock().recover_poisoned();
+        let mut refresh = self.tracked_work.control.lock().recover_poisoned();
         if !refresh.accepting_work {
             return Err(McpError::ShutDown);
         }
@@ -402,7 +406,7 @@ impl McpServers {
         operation_id: u64,
         operation: ActiveOperation,
     ) -> bool {
-        let mut refresh = self.refresh.lock().recover_poisoned();
+        let mut refresh = self.tracked_work.control.lock().recover_poisoned();
         if refresh.accepting_work && refresh.generation == generation {
             refresh.operations.insert(operation_id, operation);
             true
@@ -418,7 +422,7 @@ impl McpServers {
     }
 
     fn finish_operation(&self, operation_id: u64) {
-        let mut refresh = self.refresh.lock().recover_poisoned();
+        let mut refresh = self.tracked_work.control.lock().recover_poisoned();
         refresh.operations.remove(&operation_id);
         Self::reap_retired(&mut refresh);
     }
@@ -472,7 +476,7 @@ impl McpServers {
     }
 
     pub(super) fn finish_background(&self, generation: u64) {
-        let mut refresh = self.refresh.lock().recover_poisoned();
+        let mut refresh = self.tracked_work.control.lock().recover_poisoned();
         if refresh.generation == generation {
             refresh.background = None;
         }
@@ -483,7 +487,7 @@ impl McpServers {
         state_store: &RwLock<McpState>,
         clear_state: bool,
     ) -> (Vec<tokio::sync::oneshot::Receiver<()>>, Vec<ClientEntry>) {
-        let mut refresh = self.refresh.lock().recover_poisoned();
+        let mut refresh = self.tracked_work.control.lock().recover_poisoned();
         Self::retire_operations(&mut refresh);
         Self::reap_retired(&mut refresh);
         let mut completions = std::mem::take(&mut refresh.retired);
@@ -518,20 +522,27 @@ impl McpServers {
 
     #[cfg(test)]
     pub(super) fn has_background_refresh(&self) -> bool {
-        let mut refresh = self.refresh.lock().recover_poisoned();
+        let mut refresh = self.tracked_work.control.lock().recover_poisoned();
         Self::reap_retired(&mut refresh);
         refresh.background.is_some() || !refresh.retired.is_empty()
     }
 
     #[cfg(test)]
     pub(super) fn has_active_operations(&self) -> bool {
-        !self.refresh.lock().recover_poisoned().operations.is_empty()
+        !self
+            .tracked_work
+            .control
+            .lock()
+            .recover_poisoned()
+            .operations
+            .is_empty()
     }
 
     #[cfg(test)]
     pub(super) fn hold_retired_completion(&self) -> tokio::sync::oneshot::Sender<()> {
         let (release, completion) = tokio::sync::oneshot::channel();
-        self.refresh
+        self.tracked_work
+            .control
             .lock()
             .recover_poisoned()
             .retired
@@ -645,7 +656,7 @@ impl McpServers {
         // teardown removes it, or the lifecycle epoch advances first and this
         // stale pending service is closed below without ever entering cache.
         {
-            let refresh = self.refresh.lock().recover_poisoned();
+            let refresh = self.tracked_work.control.lock().recover_poisoned();
             if refresh.accepting_work && refresh.generation == generation {
                 let mut clients = self.connections.clients.lock().recover_poisoned();
                 if let Some(entry) = clients
@@ -817,7 +828,7 @@ impl McpServers {
         cfg: &ServerConfig,
         generation: u64,
     ) -> Result<Option<Connection>, McpError> {
-        let refresh = self.refresh.lock().recover_poisoned();
+        let refresh = self.tracked_work.control.lock().recover_poisoned();
         if !refresh.accepting_work || refresh.generation != generation {
             return Err(McpError::Superseded);
         }
@@ -840,7 +851,7 @@ impl McpServers {
             // Protect cache mutation with the same generation lock as client
             // adoption. A cancelled old refresh must not remove connections
             // established for a newer configuration.
-            let refresh = self.refresh.lock().recover_poisoned();
+            let refresh = self.tracked_work.control.lock().recover_poisoned();
             if refresh.generation != generation {
                 return false;
             }
