@@ -55,7 +55,9 @@ fn the_appearance_lists_follow_the_look_and_keep_their_entities(cx: &mut TestApp
 
 #[gpui::test]
 fn the_defaults_lists_follow_the_provider_browsed(cx: &mut TestAppContext) {
-    let sheet = sheet_at(cx, &rich_config(), NavSection::Defaults);
+    let sheet = sheet_at(cx, &rich_config(), NavSection::Editor);
+    sheet.script_lists(cx);
+    sheet.go(cx, NavSection::Defaults);
     let names = Some(r#"["Local Ollama", "anthropic"]"#.to_string());
     let quoted = |name: &str| Some(format!("{name:?}"));
     let first = sheet.read(cx, SettingsSheet::defaults_lists);

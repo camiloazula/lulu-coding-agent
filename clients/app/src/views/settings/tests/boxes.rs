@@ -36,6 +36,7 @@ fn server_form(name: &str, primary: &str, extra: &[BoxDrawn]) -> Vec<BoxDrawn> {
 #[gpui::test]
 fn each_page_draws_its_boxes(cx: &mut TestAppContext) {
     let sheet = sheet_at(cx, &rich_config(), NavSection::Providers);
+    sheet.script_lists(cx);
     let editor = Platform::current().editor_placeholder();
     let colour = |id: &str, value: &str| boxed(id, value, "#rrggbb", false);
     let pages = [
