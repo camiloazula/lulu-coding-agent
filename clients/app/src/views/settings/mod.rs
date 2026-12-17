@@ -53,6 +53,7 @@ use self::mcp_servers::McpShown;
 use self::model_pages::{DefaultsShown, EffortShown};
 use self::opening::remembered;
 pub use self::opening::{current, open, open_plugins, open_skills, open_with, Show};
+use self::plugins::PluginsShown;
 use self::providers::ProvidersShown;
 use self::security::SecurityShown;
 use self::skills::SkillsShown;
@@ -416,7 +417,7 @@ impl Render for SettingsSheet {
                 CapabilitiesShown::of(self, window, cx).draw(self, &tokens, cx)
             }
             NavSection::Skills => SkillsShown::of(self, window, cx).draw(self, &tokens, cx),
-            NavSection::Plugins => self.plugins_page(&tokens, window, cx),
+            NavSection::Plugins => PluginsShown::of(self, window, cx).draw(self, &tokens, cx),
             NavSection::Mcp => McpShown::of(self, window, cx).draw(self, &tokens, cx),
             NavSection::WebSearch => WebSearchShown::of(self, window, cx).draw(self, &tokens, cx),
             NavSection::Editor => EditorShown::of(self, window, cx).draw(self, &tokens, cx),
