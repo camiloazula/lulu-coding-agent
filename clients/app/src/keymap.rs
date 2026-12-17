@@ -285,8 +285,8 @@ pub use self::table::{
     chord_label, command_key, for_act, Binding, Chord, BINDINGS, POPOVER_LETTERS,
 };
 pub(crate) use self::typed::{
-    popover_key, question_key, row_key, selection_key, typed_text, KeyName, PopoverKey,
-    QuestionKey, RowKey, SelectionKey,
+    pane_key, popover_key, question_key, row_key, selection_key, trace_key, typed_text, KeyName,
+    PaneKey, PopoverKey, QuestionKey, RowKey, SelectionKey, TraceKey,
 };
 
 #[cfg(test)]

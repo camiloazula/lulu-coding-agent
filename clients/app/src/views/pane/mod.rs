@@ -67,6 +67,7 @@ use gpui_kit::{
 
 use super::transcript::DiffBlock;
 use super::SessionView;
+use crate::keymap::{self, KeyName, PaneKey};
 use crate::pictures::Picture;
 use crate::theme::{tokens, TextRole, TextSize, Tokens, Type as _};
 
@@ -923,82 +924,91 @@ impl SessionView {
         // those pressed in its code the editor's, but `esc`.
         if self.pane.tab == Tab::Files
             && self.file_has_keys(window, cx)
-            && (keystroke.key != "escape" || !self.file_editor_has_keys(window, cx))
+            && (!KeyName::Escape.is(keystroke) || !self.file_editor_has_keys(window, cx))
         {
             return;
         }
+        let Some(key) = keymap::pane_key(keystroke) else {
+            return;
+        };
         let tab = self.pane.tab;
-        let handled = match (tab, keystroke.key.as_str()) {
+        let handled = match (tab, key) {
             // A question of the pane's own run is answered with its safe
             // choice first: nothing runs.
-            (_, "escape") if self.pane_run_waits() => {
+            (_, PaneKey::Escape) if self.pane_run_waits() => {
                 self.stop(cx);
                 true
             }
-            (_, "escape") => {
+            (_, PaneKey::Escape) => {
                 self.close_pane_top(window, cx);
                 true
             }
             // An image or a file has no steps, no content to search and none
             // to copy: a file's keys are its editor's.
-            (Tab::Steps, "left" | "right" | "up" | "down" | "/" | "y") if self.pane.opened() => {
-                false
-            }
+            (
+                Tab::Steps,
+                PaneKey::Left
+                | PaneKey::Right
+                | PaneKey::Up
+                | PaneKey::Down
+                | PaneKey::Find
+                | PaneKey::Copy,
+            ) if self.pane.opened() => false,
             // A page with no text has nothing to search or copy.
-            (Tab::Steps, "/" | "y") if self.pane.page_holds_no_text() => false,
-            (Tab::Steps, "left") => {
+            (Tab::Steps, PaneKey::Find | PaneKey::Copy) if self.pane.page_holds_no_text() => false,
+            (Tab::Steps, PaneKey::Left) => {
                 self.step_by(false, cx);
                 true
             }
-            (Tab::Steps, "right") => {
+            (Tab::Steps, PaneKey::Right) => {
                 self.step_by(true, cx);
                 true
             }
-            (Tab::Steps, "up") => {
+            (Tab::Steps, PaneKey::Up) => {
                 self.pane.scroll_by(-1., cx);
                 true
             }
-            (Tab::Steps, "down") => {
+            (Tab::Steps, PaneKey::Down) => {
                 self.pane.scroll_by(1., cx);
                 true
             }
-            (Tab::Steps, "/") => {
+            (Tab::Steps, PaneKey::Find) => {
                 self.pane.open_find(window, cx);
                 true
             }
-            (Tab::Steps, "y") => {
+            (Tab::Steps, PaneKey::Copy) => {
                 self.copy_step(cx);
                 true
             }
-            (Tab::Files, "left") => {
+            (Tab::Files, PaneKey::Left) => {
                 self.file_by(false, window, cx);
                 true
             }
-            (Tab::Files, "right") => {
+            (Tab::Files, PaneKey::Right) => {
                 self.file_by(true, window, cx);
                 true
             }
-            (Tab::Files, "/") => {
+            (Tab::Files, PaneKey::Find) => {
                 self.focus_file_find(window, cx);
                 true
             }
-            (Tab::Files, "y") => {
+            (Tab::Files, PaneKey::Copy) => {
                 self.copy_file(cx);
                 true
             }
-            (Tab::Changes, "/") => {
+            (Tab::Changes, PaneKey::Find) => {
                 self.pane.focus_filter(window, cx);
                 true
             }
-            (Tab::Changes, "up") => {
+            (Tab::Changes, PaneKey::Up) => {
                 self.move_file(false, cx);
                 true
             }
-            (Tab::Changes, "down") => {
+            (Tab::Changes, PaneKey::Down) => {
                 self.move_file(true, cx);
                 true
             }
-            (Tab::Changes, "enter") => {
+            (Tab::Changes, PaneKey::Enter) => {
                 if self.pane.changes.asking().is_some() {
                     self.revert_asked(cx);
                 } else {
