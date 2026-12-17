@@ -56,7 +56,6 @@ fn has_keyboard(
 /// The search finds every row a page draws (`app.md` §10), and `enter` takes
 /// the sheet to it: a switch row scrolled into view and marked, a text box
 /// given the keyboard, a provider's form, a capability and its settings.
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(crate) fn search_finds_every_setting_and_enter_goes_to_it(mut cx: HeadlessAppContext) {
     cx.update(lulu_app::keymap::bind);
     let dir = tempfile::tempdir().unwrap();
@@ -70,100 +69,124 @@ pub(crate) fn search_finds_every_setting_and_enter_goes_to_it(mut cx: HeadlessAp
     let (handle, settings) = open_settings(&mut cx, backend, Show::section(NavSection::Providers));
     frame(&mut cx, handle);
 
+    lands_on_rows_of_the_app_pages(&mut cx, handle, &settings);
+    lands_in_the_model_pages(&mut cx, handle, &settings);
+    lands_on_a_server(&mut cx, handle, &settings, &saver.global());
+    lands_on_a_capability(&mut cx, handle, &settings, &saver.config(), &registry);
+    finds_no_value(&mut cx, handle, &settings);
+}
+
+/// A row of the App pages: a switch row and a text box far down a long page.
+fn lands_on_rows_of_the_app_pages(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    settings: &Entity<SettingsSheet>,
+) {
     // A switch row of a page that fits: `sound` finds it under its section
     // and `enter` opens the page with the row marked and in view.
-    go_to(
-        &mut cx,
-        handle,
-        &settings,
-        "sound",
-        NavSection::Editor,
-        "Sound",
-    );
-    assert!(in_view(&mut cx, handle, "editor-sound", "editor"));
-    assert!(landed_in(&mut cx, handle, &settings, "editor"));
+    go_to(cx, handle, settings, "sound", NavSection::Editor, "Sound");
+    assert!(in_view(cx, handle, "editor-sound", "editor"));
+    assert!(landed_in(cx, handle, settings, "editor"));
 
     // A text box far down a long page: the page scrolls to it and the box
     // has the keyboard.
     go_to(
-        &mut cx,
+        cx,
         handle,
-        &settings,
+        settings,
         "experiment",
         NavSection::Logs,
         "Experiment ID",
     );
-    assert!(in_view(&mut cx, handle, "telemetry-experiment", "logs"));
-    assert!(landed_in(&mut cx, handle, &settings, "logs"));
+    assert!(in_view(cx, handle, "telemetry-experiment", "logs"));
+    assert!(landed_in(cx, handle, settings, "logs"));
     assert!(
-        has_keyboard(&mut cx, handle, &settings, "a.experiment"),
+        has_keyboard(cx, handle, settings, "a.experiment"),
         "the box has the keyboard"
     );
     cx.update_window(handle.into(), |_, window, cx| {
         assert!(settings.read(cx).editing(window, cx));
     })
     .unwrap();
-    press(&mut cx, handle, "escape");
+    press(cx, handle, "escape");
     cx.update(|cx| assert!(settings::current(cx).is_some(), "esc left the box"));
+}
 
+/// The Model pages: a provider form's field, a provider by its name, and an
+/// Effort group.
+fn lands_in_the_model_pages(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    settings: &Entity<SettingsSheet>,
+) {
     // The provider form's field: `api key` finds it, and the box takes the
     // keyboard.
     go_to(
-        &mut cx,
+        cx,
         handle,
-        &settings,
+        settings,
         "api key",
         NavSection::Providers,
         "API key",
     );
-    assert!(has_keyboard(&mut cx, handle, &settings, "p.key"));
-    assert!(in_view(&mut cx, handle, "provider-key", "provider-form"));
-    assert!(landed_in(&mut cx, handle, &settings, "provider-form"));
+    assert!(has_keyboard(cx, handle, settings, "p.key"));
+    assert!(in_view(cx, handle, "provider-key", "provider-form"));
+    assert!(landed_in(cx, handle, settings, "provider-form"));
 
     // A provider is found by its name and opens its form.
-    go_to(
-        &mut cx,
-        handle,
-        &settings,
-        "groq",
-        NavSection::Providers,
-        "Groq",
-    );
-    assert_eq!(value_of(&mut cx, &settings, "p.name"), "Groq");
+    go_to(cx, handle, settings, "groq", NavSection::Providers, "Groq");
+    assert_eq!(value_of(cx, settings, "p.name"), "Groq");
 
     // The Effort page's groups, drawn for the default model.
     go_to(
-        &mut cx,
+        cx,
         handle,
-        &settings,
+        settings,
         "thinking",
         NavSection::Effort,
         "Thinking",
     );
-    assert!(landed_in(&mut cx, handle, &settings, "effort"));
+    assert!(landed_in(cx, handle, settings, "effort"));
+}
 
+/// An MCP server of `global_cfg` by its name, then a field of its form.
+fn lands_on_a_server(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    settings: &Entity<SettingsSheet>,
+    global_cfg: &Config,
+) {
     // An MCP server by its name, and a field of its form: the form opens.
-    let id = agent::mcp_config::server_ids(&saver.global()).remove(0);
-    go_to(&mut cx, handle, &settings, &id, NavSection::Mcp, &id);
+    let id = agent::mcp_config::server_ids(global_cfg).remove(0);
+    go_to(cx, handle, settings, &id, NavSection::Mcp, &id);
     assert!(cx
         .update_window(handle.into(), |_, window, _| {
             window.try_find("mcp.primary").is_some()
         })
         .unwrap());
     go_to(
-        &mut cx,
+        cx,
         handle,
-        &settings,
+        settings,
         "bearer token",
         NavSection::Mcp,
         "Bearer token",
     );
-    assert!(has_keyboard(&mut cx, handle, &settings, "i.mcp.token"));
-    assert!(landed_in(&mut cx, handle, &settings, "mcp-form"));
+    assert!(has_keyboard(cx, handle, settings, "i.mcp.token"));
+    assert!(landed_in(cx, handle, settings, "mcp-form"));
+}
 
+/// A capability of `cfg` that `registry` lists, by its name, then two
+/// of its settings.
+fn lands_on_a_capability(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    settings: &Entity<SettingsSheet>,
+    cfg: &Config,
+    registry: &agent::capabilities_core::Registry,
+) {
     // A capability by its name is marked on its page and in view.
-    let config = saver.config();
-    let nodes = agent::capability_rows::build_rows(&config, &registry);
+    let nodes = agent::capability_rows::build_rows(cfg, registry);
     let capability = nodes
         .iter()
         .find_map(|node| match node {
@@ -175,21 +198,21 @@ pub(crate) fn search_finds_every_setting_and_enter_goes_to_it(mut cx: HeadlessAp
         })
         .expect("the registry lists a capability");
     go_to(
-        &mut cx,
+        cx,
         handle,
-        &settings,
+        settings,
         &capability,
         NavSection::Capabilities,
         &capability,
     );
-    assert!(landed_in(&mut cx, handle, &settings, "capabilities"));
+    assert!(landed_in(cx, handle, settings, "capabilities"));
     // A setting of a capability that is not a slot's: landing on it opens the
     // capability's settings under its row (closed until now) and puts its box
     // in view, with the keyboard; a switch of them is marked and in view.
     let show = go_to(
-        &mut cx,
+        cx,
         handle,
-        &settings,
+        settings,
         "sample folder",
         NavSection::Capabilities,
         "Sample folder",
@@ -201,30 +224,32 @@ pub(crate) fn search_finds_every_setting_and_enter_goes_to_it(mut cx: HeadlessAp
         matches!(spot.needs, settings::Needs::Expanded(_)),
         "landing expands it"
     );
-    assert!(landed_in(&mut cx, handle, &settings, "capabilities"));
-    assert!(has_keyboard(
-        &mut cx,
-        handle,
-        &settings,
-        "i.set:sample/folder"
-    ));
+    assert!(landed_in(cx, handle, settings, "capabilities"));
+    assert!(has_keyboard(cx, handle, settings, "i.set:sample/folder"));
     go_to(
-        &mut cx,
+        cx,
         handle,
-        &settings,
+        settings,
         "fast mode",
         NavSection::Capabilities,
         "Fast mode",
     );
-    assert!(landed_in(&mut cx, handle, &settings, "capabilities"));
+    assert!(landed_in(cx, handle, settings, "capabilities"));
+}
 
+/// The search reads no value the sheet holds.
+fn finds_no_value(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    settings: &Entity<SettingsSheet>,
+) {
     // The sheet holds no value: `none` is what the palette shows for an empty
     // effort, and the effort is set here, so Reasoning is not a row it finds.
     cx.update_window(handle.into(), |_, window, cx| {
         settings.update(cx, |settings, cx| settings.set_search("none", window, cx));
     })
     .unwrap();
-    frame(&mut cx, handle);
+    frame(cx, handle);
     let rows = cx.update(|cx| settings.read(cx).found());
     assert!(
         rows.iter()
