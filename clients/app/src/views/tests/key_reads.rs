@@ -47,8 +47,10 @@ fn answered_typing(stroke: &str, text: Option<&str>) -> (Answer, Option<String>,
 }
 
 /// The popover's keys, whatever is held: `esc` closes, the arrows move,
-/// `⏎` chooses and `⌫` edits the filter, with ⌘, ⌃ or ⌥ held too (today's
-/// behaviour; a later fix may ask for them plain).
+/// `⏎` chooses and `⌫` edits the filter, with ⌘, ⌃ or ⌥ held too. The
+/// popover has the keyboard while it is open, so a key held with it is still
+/// the popover's: `⌥⌫` edits the filter as `⌫` does, and no key goes past it
+/// to the composer.
 #[test]
 fn the_popovers_keys_are_its_whatever_is_held() {
     let focus = |id: &str| Some(id.to_string());
