@@ -109,15 +109,15 @@ impl Fx {
         scope: Scope,
         force: bool,
     ) -> Result<install::AddReport, String> {
-        install::add(
-            &Source::Path(dir.to_path_buf()),
-            REGISTRY,
-            &self.roots,
+        install::add(install::AddRequest {
+            source: &Source::Path(dir.to_path_buf()),
+            registry: REGISTRY,
+            roots: &self.roots,
             scope,
             force,
-            &[],
-            None,
-        )
+            secret_env: &[],
+            sandbox: None,
+        })
         .await
         .map_err(|error| error.to_string())
     }

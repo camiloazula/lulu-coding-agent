@@ -84,18 +84,18 @@ async fn lulu_chrome_installs_from_the_registry_and_every_navigation_is_guarded(
         checks_root: home.path().join("plugin-checks"),
     };
     let address = format!("file://{}", registry.display());
-    let report = install::add(
-        &Source::Name {
+    let report = install::add(install::AddRequest {
+        source: &Source::Name {
             name: "lulu-chrome".to_owned(),
             tag: None,
         },
-        &address,
-        &roots,
-        Scope::Global,
-        false,
-        &[],
-        None,
-    )
+        registry: &address,
+        roots: &roots,
+        scope: Scope::Global,
+        force: false,
+        secret_env: &[],
+        sandbox: None,
+    })
     .await
     .expect("lulu-chrome installs from the registry");
     assert!(!report.failed(), "{report:?}");

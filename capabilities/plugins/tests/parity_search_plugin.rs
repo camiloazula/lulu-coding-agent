@@ -163,18 +163,18 @@ async fn a_search_plugin_serves_the_contract_and_without_one_there_is_none() {
         checks_root: home.path().join("plugin-checks"),
     };
     let address = format!("file://{}", registry.display());
-    let report = install::add(
-        &Source::Name {
+    let report = install::add(install::AddRequest {
+        source: &Source::Name {
             name: PLUGIN.to_owned(),
             tag: None,
         },
-        &address,
-        &roots,
-        Scope::Global,
-        false,
-        &[],
-        None,
-    )
+        registry: &address,
+        roots: &roots,
+        scope: Scope::Global,
+        force: false,
+        secret_env: &[],
+        sandbox: None,
+    })
     .await
     .expect("the search plugin installs from the registry");
     assert!(!report.failed(), "{report:?}");
