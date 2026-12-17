@@ -8,6 +8,7 @@ mod frames;
 mod picker_keys;
 
 use std::path::Path;
+use std::sync::Arc;
 
 use agent::capabilities_core::{Capability, CapabilitySetting};
 use agent::config_writer::ConfigWriter;
@@ -15,6 +16,8 @@ use agent::credentials::MemoryStore;
 use gpui::TestAppContext;
 
 use super::*;
+use crate::bridge::Bridge;
+use crate::settings::Saver;
 use crate::views::shell::tests::{window_of, Opened};
 use crate::views::test_support::settle;
 
