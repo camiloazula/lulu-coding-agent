@@ -20,8 +20,7 @@ use super::{
     configure_mcp_state, fixture_config, plugin_http, run_json, scratch_folder, tool_named,
     wait_for_refresh, StubPlugins, FIXTURE_CALLS_ENV, FIXTURE_EXTRA_ENV, FIXTURE_TOOL_ENV,
 };
-use crate::capability::{named_tool, reserved_tool};
-use crate::dynamic_tools::{dedupe_exposed_tool_names, discovered_tool};
+use crate::dynamic_tools::{dedupe_exposed_tool_names, discovered_tool, named_tool, reserved_tool};
 use crate::names::ServerNames;
 use crate::server_config::ServerConfig;
 use crate::transport::split_tools;

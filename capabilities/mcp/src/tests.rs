@@ -15,7 +15,7 @@ use rmcp::service::{RequestContext, RoleServer};
 use rmcp::{ErrorData as McpError, ServerHandler, ServiceExt};
 use serde_json::json;
 
-use crate::capability::named_tool;
+use crate::dynamic_tools::named_tool;
 use crate::dynamic_tools::{dedupe_exposed_tool_names, discovered_tool, sanitize_name};
 use crate::inventory::DiscoveredTool;
 use crate::names::ServerNames;

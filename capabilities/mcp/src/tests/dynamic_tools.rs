@@ -1,7 +1,7 @@
 //! The tools built from a server's list: their names, schemas, hints and gate.
 
 use super::*;
-use crate::capability::dynamic_tool;
+use crate::dynamic_tools::dynamic_tool;
 
 /// The provider tool-name constraint, mirrored for test assertions.
 fn is_valid_tool_name(name: &str) -> bool {

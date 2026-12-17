@@ -8,7 +8,7 @@ use super::unknown_tool;
 use super::CallToolArgs;
 use super::McpCallResult;
 use super::Resolved;
-use crate::capability::{reserved_refusal, reserved_tool};
+use crate::dynamic_tools::{reserved_refusal, reserved_tool};
 use crate::invoke::{self, Invoked};
 use crate::McpCapability;
 use capabilities_core::CapabilityContext;
