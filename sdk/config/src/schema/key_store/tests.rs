@@ -38,7 +38,7 @@ fn the_default_is_left_out_of_the_file() {
 /// Where the keyring is off by choice, no sentence says the machine has none.
 #[test]
 fn a_keyring_off_by_choice_is_not_said_to_be_missing() {
-    let provider = model::ProviderName::new("Groq").unwrap();
+    let provider = ProviderName::new("Groq").unwrap();
     let mut cfg = Config::default();
     cfg.set_keyring_unavailable(true);
     // Nothing says why: as before.

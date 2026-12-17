@@ -1,5 +1,4 @@
 use model::{BackendProtocol, ModelRef, ProviderName};
-use secrecy::SecretString;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -194,102 +193,6 @@ impl Config {
     pub fn tool_switched_off(&self, name: &str) -> bool {
         self.from_project.project_forbidden_tools.contains(name)
             || self.tools.get(name).is_some_and(|switch| !switch.enabled)
-    }
-
-    /// Hold `key` as this provider's key for this process, or forget it with
-    /// `None`. Touches no keyring and no file.
-    pub fn set_resolved_key(&mut self, provider: &ProviderName, key: Option<SecretString>) {
-        match key {
-            Some(key) => {
-                self.held_keys.refused_keys.remove(provider);
-                self.held_keys.resolved_keys.insert(provider.clone(), key);
-            }
-            None => {
-                self.held_keys.resolved_keys.remove(provider);
-            }
-        }
-    }
-
-    /// Whether the OS keyring is known not to answer; `false` until a read
-    /// fails, a refused write says so, or the selected model needs a key and a
-    /// probe finds no keyring.
-    #[must_use]
-    pub fn keyring_unavailable(&self) -> bool {
-        self.held_keys.keyring_unavailable
-    }
-
-    /// Record the keyring probe ([`crate::credentials::hydrate_keys`] does).
-    pub fn set_keyring_unavailable(&mut self, unavailable: bool) {
-        self.held_keys.keyring_unavailable = unavailable;
-    }
-
-    /// Keep the keys `old_cfg` holds that this config holds none for: a config just
-    /// re-read from disk has fetched what the keyring gave, and must not lose a
-    /// key the process already had (set this session, handed over by a host, or
-    /// one the keyring cannot give right now).
-    pub fn carry_keys_from(&mut self, old_cfg: &Config) {
-        self.carry_keys_where(old_cfg, |_| true);
-    }
-
-    /// [`Config::carry_keys_from`] for the keys of the providers `keep` accepts.
-    /// The merged config keeps only the names the NEW user-global config still
-    /// has a key source for (`new_global.has_key_source`): a provider the user
-    /// deleted from their own file mid-session, which a project file now defines
-    /// with an address of its own, must not inherit the session's key for the
-    /// old one.
-    ///
-    /// A key is carried only while the provider has the address it had in `old_cfg`
-    /// (another process may have re-pointed it in the file): a key held for one
-    /// address is not carried to another, and a provider either document does not
-    /// know has no address to compare, so nothing is carried for it (a section
-    /// deleted and added again, at whatever address, is not the one the key was
-    /// entered for).
-    pub fn carry_keys_where(&mut self, old_cfg: &Config, keep: impl Fn(&ProviderName) -> bool) {
-        self.held_keys.keyring_unavailable |= old_cfg.held_keys.keyring_unavailable;
-        // Where this process keeps keys is the boot's fact, not the file's.
-        if old_cfg.keys_in_force.is_some() {
-            self.keys_in_force = old_cfg.keys_in_force;
-        }
-        if self.held_keys.keyring_service.is_none() {
-            self.held_keys
-                .keyring_service
-                .clone_from(&old_cfg.held_keys.keyring_service);
-        }
-        for (name, key) in &old_cfg.held_keys.resolved_keys {
-            let same_address = matches!(
-                (
-                    crate::credentials::key_address(old_cfg, name),
-                    crate::credentials::key_address(self, name),
-                ),
-                (Some(was), Some(is)) if crate::credentials::same_key_address(&was, &is)
-            );
-            if keep(name) && same_address && !self.held_keys.resolved_keys.contains_key(name) {
-                self.held_keys.resolved_keys.insert(
-                    name.clone(),
-                    SecretString::from(secrecy::ExposeSecret::expose_secret(key).to_string()),
-                );
-            }
-        }
-    }
-
-    /// The names of the providers this process holds a key for.
-    pub fn resolved_key_names(&self) -> impl Iterator<Item = &ProviderName> {
-        self.held_keys.resolved_keys.keys()
-    }
-
-    /// Record a key change in this config: hold `key` (or forget it) and keep
-    /// `has_keyring_secret` in step. The keyring is written by
-    /// [`crate::credentials::set_provider_key`], which calls this.
-    pub fn apply_key_change(&mut self, provider: &ProviderName, key: Option<SecretString>) {
-        let present = key.is_some();
-        self.set_resolved_key(provider, key);
-        let section = self.providers.entry(provider.clone()).or_default();
-        section.has_keyring_secret = present;
-        self.record_claim(provider);
-        self.save_base
-            .changed_this_session
-            .entered
-            .insert(provider.clone());
     }
 
     /// The wire protocol of a configured provider: the entry's `protocol`, else
