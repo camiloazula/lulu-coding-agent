@@ -84,13 +84,13 @@ impl Transcript {
         self.live.streaming = true;
         self.live.began = Some(now);
         self.live.out_tokens = 0;
-        self.live.work = Tally::default();
+        self.calls.work = Tally::default();
         self.live.phase = Phase::Reading;
         self.live.phase_at = now;
-        self.live.started.clear();
-        self.live.announced.clear();
-        self.live.settled.clear();
-        self.live.models_own.clear();
+        self.calls.started.clear();
+        self.calls.announced.clear();
+        self.calls.settled.clear();
+        self.calls.models_own.clear();
         self.reply_so_far.narration_solid = 0;
         // What `/copy` carried on belonged to the last turn.
         self.reply_so_far.copy_continues = false;
@@ -140,10 +140,10 @@ impl Transcript {
         self.close_turn(now);
         self.live.streaming = false;
         self.live.phase = Phase::default();
-        self.live.started.clear();
-        self.live.announced.clear();
-        self.live.settled.clear();
-        self.live.models_own.clear();
+        self.calls.started.clear();
+        self.calls.announced.clear();
+        self.calls.settled.clear();
+        self.calls.models_own.clear();
         self.live.began = None;
     }
 

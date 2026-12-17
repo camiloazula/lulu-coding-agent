@@ -35,11 +35,17 @@ impl Transcript {
         line("live.out_tokens", live.out_tokens.to_string());
         line("live.redo", format!("{:?}", live.redo));
         line("live.stopped", format!("{:?}", live.stopped));
-        line("live.started", sorted(live.started.keys().collect()));
-        line("live.announced", sorted(live.announced.keys().collect()));
-        line("live.settled", sorted(live.settled.iter().collect()));
-        line("live.work", format!("{:?}", live.work));
-        line("live.models_own", sorted(live.models_own.keys().collect()));
+        line("live.started", sorted(self.calls.started.keys().collect()));
+        line(
+            "live.announced",
+            sorted(self.calls.announced.keys().collect()),
+        );
+        line("live.settled", sorted(self.calls.settled.iter().collect()));
+        line("live.work", format!("{:?}", self.calls.work));
+        line(
+            "live.models_own",
+            sorted(self.calls.models_own.keys().collect()),
+        );
         line("live.thinking_began", ms_of(live.thinking_began));
         line(
             "last_response",

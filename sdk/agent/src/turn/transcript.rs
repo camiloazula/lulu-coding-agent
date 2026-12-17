@@ -20,7 +20,7 @@
 //! and *taken* (the consumer drew or sent them; a rejected draft can still
 //! reach back into them, and says so in [`Applied::reprint`]).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::time::{Instant, SystemTime};
 
 use capabilities_core::ToolIdentity;
@@ -28,10 +28,11 @@ use model::ToolLabel;
 use serde_json::Value;
 
 use super::draft::ReplySoFar;
+use super::step_calls::StepCalls;
 use super::trace::{NodeStatus, TraceBook, TraceLog};
 use super::turns::TurnMark;
 use super::{
-    Block, Failure, Phase, Progress, Redo, TakenBlock, Tally, ToolStatus, TurnStop, UnfinishedStep,
+    Block, Failure, Phase, Progress, Redo, TakenBlock, ToolStatus, TurnStop, UnfinishedStep,
 };
 use crate::{present, AgentErrorSource, AgentEvent, Held};
 
@@ -104,16 +105,6 @@ pub struct Live {
     /// outside the transcript ([`Transcript::activity`]). Cleared when the
     /// next turn begins, like `redo`; [`Transcript::finish`] keeps it.
     pub stopped: Option<TurnStop>,
-    pub(super) started: HashMap<String, Started>,
-    /// Calls announced by their permission request whose start has not come.
-    pub(super) announced: HashMap<String, Unstarted>,
-    pub(super) settled: HashSet<String>,
-    /// What the turn's work has come to so far, counted as its steps settle:
-    /// the footer says it ([`Block::Stats`]).
-    pub(super) work: Tally,
-    /// The model's own label and arguments of a started call a question or
-    /// a rewrite renamed, until a rewrite says a hook changed them.
-    pub(super) models_own: HashMap<String, (ToolLabel, Value)>,
     pub(super) thinking_began: Option<Instant>,
 }
 
@@ -127,11 +118,6 @@ impl Live {
             out_tokens: 0,
             redo: None,
             stopped: None,
-            started: HashMap::new(),
-            announced: HashMap::new(),
-            settled: HashSet::new(),
-            work: Tally::default(),
-            models_own: HashMap::new(),
             thinking_began: None,
         }
     }
@@ -180,6 +166,8 @@ pub struct Transcript {
     pub held_steps: Vec<Block>,
     /// What the turn is and has done.
     pub live: Live,
+    /// The turn's calls, by call id, and the work they have done.
+    pub(super) calls: StepCalls,
     /// The reply the run is writing, the turn it began in, and what of an
     /// incomplete turn's answer was narration.
     pub reply_so_far: ReplySoFar,
@@ -280,6 +268,7 @@ impl Transcript {
             running_steps: Vec::new(),
             held_steps: Vec::new(),
             live: Live::new(Instant::now()),
+            calls: StepCalls::default(),
             reply_so_far: ReplySoFar::default(),
             next_id: 0,
             taken_cap: usize::MAX,
@@ -349,7 +338,7 @@ impl Transcript {
         // settled already (denied, stopped) asks nothing.
         if !matches!(
             event,
-            AgentEvent::ApprovalRequest { call_id, .. } if self.live.settled.contains(call_id)
+            AgentEvent::ApprovalRequest { call_id, .. } if self.calls.settled.contains(call_id)
         ) {
             self.trace_event(event);
         }
@@ -358,14 +347,14 @@ impl Transcript {
         let settled = matches!(
             event,
             AgentEvent::ToolStart { call_id, .. } | AgentEvent::ToolEnd { call_id, .. }
-                if self.live.settled.contains(call_id)
+                if self.calls.settled.contains(call_id)
         );
         if !settled {
             let tools_running = match event {
                 AgentEvent::ToolEnd { call_id, .. } => {
-                    self.live.started.keys().any(|id| id != call_id)
+                    self.calls.started.keys().any(|id| id != call_id)
                 }
-                _ => !self.live.started.is_empty(),
+                _ => !self.calls.started.is_empty(),
             };
             let next = self.live.phase.clone().after(event, tools_running);
             self.set_phase(next);
@@ -412,7 +401,7 @@ impl Transcript {
                 args,
                 call_id,
             } => {
-                if !self.live.settled.contains(call_id) {
+                if !self.calls.settled.contains(call_id) {
                     self.start_step(name, label, args, call_id);
                     applied.started = Some(call_id.clone());
                 }
@@ -422,7 +411,7 @@ impl Transcript {
                 label,
                 args,
             } => {
-                if !self.live.settled.contains(call_id) {
+                if !self.calls.settled.contains(call_id) {
                     self.rewrite_step(call_id, label, args, true);
                 }
             }
@@ -436,7 +425,7 @@ impl Transcript {
                 args,
                 ..
             } => {
-                if !self.live.settled.contains(call_id) {
+                if !self.calls.settled.contains(call_id) {
                     self.rewrite_step(call_id, label, args, false);
                 }
             }
@@ -445,7 +434,7 @@ impl Transcript {
                 chunk,
                 spent,
             } => {
-                if !self.live.settled.contains(call_id) {
+                if !self.calls.settled.contains(call_id) {
                     self.progress_step(call_id, chunk, *spent);
                 }
             }
@@ -454,7 +443,7 @@ impl Transcript {
                 result,
                 held,
             } => {
-                if !self.live.settled.contains(call_id) {
+                if !self.calls.settled.contains(call_id) {
                     self.end_step(call_id, result, *held);
                 }
             }
@@ -477,7 +466,7 @@ impl Transcript {
                         in_tok: *input_tokens,
                         out_tok: *output_tokens,
                         elapsed_ms: elapsed,
-                        work: self.live.work,
+                        work: self.calls.work,
                     });
                 }
             }
@@ -622,37 +611,37 @@ impl Transcript {
     /// ended without a result): a start or an end for it changes nothing.
     #[must_use]
     pub fn is_settled(&self, call_id: &str) -> bool {
-        self.live.settled.contains(call_id)
+        self.calls.settled.contains(call_id)
     }
 
     /// The call `call_id` as its `ToolStart` named it, while it has not ended.
     #[must_use]
     pub fn started(&self, call_id: &str) -> Option<&Started> {
-        self.live.started.get(call_id)
+        self.calls.started.get(call_id)
     }
 
     /// Every call started and not yet ended.
     pub fn started_calls(&self) -> impl Iterator<Item = (&String, &Started)> {
-        self.live.started.iter()
+        self.calls.started.iter()
     }
 
     /// Put the start of `call_id` at `at` (a frontend's test harness, or a
     /// call announced by its permission request whose own start arrived).
     pub fn set_started_at(&mut self, call_id: &str, at: Instant) {
-        if let Some(call) = self.live.started.get_mut(call_id) {
+        if let Some(call) = self.calls.started.get_mut(call_id) {
             call.at = at;
         }
     }
 
     /// Record a call as started without a block: the frontend drew it itself.
     pub fn record_started(&mut self, call_id: String, started: Started) {
-        self.live.started.insert(call_id, started);
+        self.calls.started.insert(call_id, started);
     }
 
     /// How long `call_id` has run, if it has started and not ended.
     #[must_use]
     pub fn running_ms(&self, call_id: &str) -> Option<u64> {
-        self.live
+        self.calls
             .started
             .get(call_id)
             .map(|call| self.clock.elapsed_ms(call.at))
@@ -668,9 +657,9 @@ impl Transcript {
         // The text before a call is no longer the start of an answer.
         self.reply_so_far.copy_continues = false;
         // A call announced by its permission request has started.
-        self.live.announced.remove(call_id);
+        self.calls.announced.remove(call_id);
         self.trace_call_started(call_id, name, label);
-        self.live.started.insert(
+        self.calls.started.insert(
             call_id.to_string(),
             Started {
                 name: name.to_string(),
@@ -725,20 +714,20 @@ impl Transcript {
         // keeps both. A question with other arguments and no rewrite after
         // it renames the call and says nothing of a hook.
         let model = self
-            .live
+            .calls
             .started
             .get(call_id)
             .filter(|started| started.args != *new_args)
             .map(|started| (started.label.clone(), started.args.clone()));
         if let Some(model) = model {
-            self.live
+            self.calls
                 .models_own
                 .entry(call_id.to_string())
                 .or_insert(model);
         }
         if rewritten {
             if let Some((label, args)) = self
-                .live
+                .calls
                 .models_own
                 .remove(call_id)
                 .filter(|(_, args)| args != new_args)
@@ -746,11 +735,11 @@ impl Transcript {
                 self.trace_call_rewritten(call_id, &label, &args, new_args);
             }
         }
-        if let Some(started) = self.live.started.get_mut(call_id) {
+        if let Some(started) = self.calls.started.get_mut(call_id) {
             started.label = new_label.clone();
             started.args = new_args.clone();
         }
-        if let Some(announced) = self.live.announced.get_mut(call_id) {
+        if let Some(announced) = self.calls.announced.get_mut(call_id) {
             announced.label = new_label.clone();
             announced.args = new_args.clone();
         }
@@ -768,9 +757,9 @@ impl Transcript {
     fn end_step(&mut self, call_id: &str, result: &str, held: Option<Held>) {
         // What the call's `ToolStart` said, taken before the active block is
         // borrowed mutably below.
-        let started = self.live.started.remove(call_id);
+        let started = self.calls.started.remove(call_id);
         // What it was before a question renamed it is no later call's.
-        self.live.models_own.remove(call_id);
+        self.calls.models_own.remove(call_id);
         let elapsed_ms = started.as_ref().map(|tool| self.clock.elapsed_ms(tool.at));
         // What the run says of the call wins over what its text looks like:
         // a guard's refusal reads as a failure to the model, and is none.
@@ -861,7 +850,7 @@ impl Transcript {
     /// file that went through, read as [`TurnView`](super::TurnView) reads
     /// them.
     fn tally_step(&mut self, name: &str, status: ToolStatus, result: &str) {
-        self.live.work.steps += 1;
+        self.calls.work.steps += 1;
         if status != ToolStatus::Done {
             return;
         }
@@ -869,8 +858,8 @@ impl Transcript {
             .and_then(|tool| present::file_change(tool, result))
             .map(|change| change.line_changes());
         if let Some((added, removed)) = lines {
-            self.live.work.added += added;
-            self.live.work.removed += removed;
+            self.calls.work.added += added;
+            self.calls.work.removed += removed;
         }
     }
 
@@ -935,14 +924,14 @@ impl Transcript {
     /// (now when `None`).
     pub fn announce(&mut self, call_id: &str, mut call: Unstarted) {
         call.since.get_or_insert_with(|| self.clock.now());
-        self.live.announced.insert(call_id.to_string(), call);
+        self.calls.announced.insert(call_id.to_string(), call);
     }
 
     /// The call `call_id`, announced by its request, while it has not
     /// started.
     #[must_use]
     pub fn announced(&self, call_id: &str) -> Option<&Unstarted> {
-        self.live.announced.get(call_id)
+        self.calls.announced.get(call_id)
     }
 
     /// Settle `call_id`'s step without its own end, as a failure that says
@@ -957,11 +946,11 @@ impl Transcript {
         why: UnfinishedStep,
         unstarted: Option<Unstarted>,
     ) {
-        if !self.live.settled.insert(call_id.to_string()) {
+        if !self.calls.settled.insert(call_id.to_string()) {
             return;
         }
-        let announced = self.live.announced.remove(call_id);
-        self.live.models_own.remove(call_id);
+        let announced = self.calls.announced.remove(call_id);
+        self.calls.models_own.remove(call_id);
         let unstarted = unstarted.map(|mut call| {
             call.since = call
                 .since
@@ -986,7 +975,7 @@ impl Transcript {
         );
         let result = present::unfinished_step(why.words());
         let elapsed = self
-            .live
+            .calls
             .started
             .remove(call_id)
             .map(|tool| self.clock.elapsed_ms(tool.at));
@@ -1041,17 +1030,17 @@ impl Transcript {
                 running.extend(block.call_id().map(str::to_string));
             }
         }
-        if self.live.announced.is_empty() {
+        if self.calls.announced.is_empty() {
             return running;
         }
         // A call that has not started starts last among those announced with
         // it; sorted by when each began, stably.
         let mut timed: Vec<(Option<Instant>, String)> = running
             .into_iter()
-            .map(|id| (self.live.started.get(&id).map(|call| call.at), id))
+            .map(|id| (self.calls.started.get(&id).map(|call| call.at), id))
             .collect();
         timed.extend(
-            self.live
+            self.calls
                 .announced
                 .iter()
                 .map(|(id, call)| (call.since, id.clone())),
