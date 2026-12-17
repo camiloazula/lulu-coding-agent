@@ -7,8 +7,7 @@ use serde_json::json;
 
 use super::names::{fixture_exe_dir, name_of, names, plugin_fixture};
 use super::{fixture_config, run_json, scratch_folder, tool_named, wait_for_refresh, StubPlugins};
-use crate::capability::dynamic_tool;
-use crate::dynamic_tools::{dedupe_exposed_tool_names, discovered_tool};
+use crate::dynamic_tools::{dedupe_exposed_tool_names, discovered_tool, dynamic_tool};
 use crate::inventory::DiscoveredTool;
 use crate::names::ServerNames;
 use crate::refresh::configure_mcp_state;

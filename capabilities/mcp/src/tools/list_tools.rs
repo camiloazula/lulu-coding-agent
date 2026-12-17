@@ -5,7 +5,8 @@ use super::reserved_tool;
 use super::ListToolsArgs;
 use super::ToolsByServer;
 use super::SUMMARY_NAME_BYTES;
-use crate::capability::{named_tool, MAX_DYNAMIC_TOOLS};
+use crate::capability::MAX_DYNAMIC_TOOLS;
+use crate::dynamic_tools::named_tool;
 use crate::inventory::DiscoveredTool;
 use crate::tool_listing::has_tool;
 use crate::tool_listing::listing_budget;
@@ -51,7 +52,7 @@ pub(crate) async fn list_tools(
         asked.as_deref(),
         named.as_ref().and_then(|named| named.server.as_deref()),
     ) {
-        if let Some(alias) = crate::capability::reserved_tool(mcp, id, tool, false) {
+        if let Some(alias) = crate::dynamic_tools::reserved_tool(mcp, id, tool, false) {
             if !mcp.serves(id, &alias) {
                 let name = mcp.names().name_of(id).to_owned();
                 return Ok(ToolResponse::error(

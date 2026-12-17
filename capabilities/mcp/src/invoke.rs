@@ -1,7 +1,7 @@
 //! A call to a server's tool, from a wrapper, a plugin's alias or
 //! `mcp_call_tool`: how it is made, and how it ended.
 
-use crate::capability::reserved_refusal;
+use crate::dynamic_tools::reserved_refusal;
 use crate::error::McpError;
 use crate::images::save_images;
 use crate::summaries::summarize_call_result;

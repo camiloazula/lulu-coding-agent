@@ -1,11 +1,21 @@
 use std::collections::HashSet;
 
-use capabilities_core::MAX_TOOL_NAME_LEN;
+use capabilities_core::RecoverPoisonedLock;
+use capabilities_core::{CapabilityContext, ToolResponse, MAX_TOOL_NAME_LEN};
+use model::{Tool, ToolDef, ToolDisplay, ToolFault};
+use rmcp::model::JsonObject;
 use rmcp::model::Tool as McpTool;
 use serde_json::Value;
 
 use super::inventory::DiscoveredTool;
 use super::names::ServerNames;
+use crate::capability::MAX_DYNAMIC_TOOLS;
+use crate::error::McpError;
+use crate::inventory::PublishedAlias;
+use crate::invoke;
+use crate::tool_listing::pasted_names;
+use crate::tools::{reserved_in, McpCallResult, NamedTool};
+use crate::McpCapability;
 
 /// Turn one tool a server listed into a proxy tool. Proxy tools are exempt from
 /// `ToolArgs`/`ToolResult`: their schema comes from the server, so the model-facing
@@ -165,4 +175,222 @@ pub(super) fn dedupe_exposed_tool_names(mut tools: Vec<DiscoveredTool>) -> Vec<D
 /// `raw` as a part of a tool's name ([`capabilities_core::tool_name_part`]).
 pub(super) fn sanitize_name(raw: &str) -> String {
     capabilities_core::tool_name_part(raw)
+}
+
+/// The tool for one discovered proxy. It is exempt from the `ToolArgs`/`ToolResult`
+/// derives because its schema comes from the server, not from a Rust type; the
+/// tool is built from `Tool::from_def`, so `#[tool]`'s bounds do not apply.
+pub(super) fn dynamic_tool(
+    mcp: &McpCapability,
+    discovered: DiscoveredTool,
+) -> Tool<CapabilityContext> {
+    let this = mcp.clone();
+    let server = discovered.server.clone();
+    let tool_name = discovered.original_name.clone();
+    // A person sees the server's own tool name made readable
+    // (`Search issues`), never the exposed `mcp__server__tool` id.
+    let def = ToolDef::new(
+        discovered.exposed_name,
+        discovered.description,
+        discovered.parameters,
+    )
+    .deferred()
+    .with_display(ToolDisplay::remote(
+        discovered.server_name.clone(),
+        &discovered.original_name,
+    ))
+    // The name can pass to another server, or to another tool of this one,
+    // when they change: a session rule is bound to this tool.
+    .owned_by(format!(
+        "{}\n{}",
+        discovered.server, discovered.original_name
+    ));
+    let def = match &discovered.home_name {
+        Some(home) => def.at_home(home.clone()),
+        None => def,
+    };
+    let tool = Tool::from_def(def, move |ctx: CapabilityContext, args: Value| {
+        let this = this.clone();
+        let server = server.clone();
+        let tool_name = tool_name.clone();
+        async move {
+            let args = match args {
+                Value::Object(obj) => obj,
+                Value::Null => JsonObject::new(),
+                other => return Err(McpError::ArgumentsNotObject { got: other }),
+            };
+            invoke::invoke_tool(&this, &ctx, &server, &tool_name, args, true)
+                .await
+                .and_then(|value| serde_json::to_string_pretty(&value).map_err(McpError::from))
+        }
+    });
+    if discovered.read_only {
+        tool.read_only()
+    } else {
+        tool
+    }
+}
+
+/// The canonical tool a plugin's server serves (`web_search`): the
+/// contract's name, description, schema and flags
+/// ([`capabilities_core::CanonicalTool::tool_def`]), so the model sees
+/// the same tool whichever plugin serves it. A call is read as the contract
+/// reads it (a count out of range is refused),
+/// its arguments renamed by the plugin's map, and forwarded to the
+/// server's tool through the same keyed path as every MCP call; the
+/// server's answer comes back whole, for the usual `after_tool` pipeline.
+pub(super) fn alias_tool(
+    mcp: &McpCapability,
+    published: PublishedAlias,
+) -> Tool<CapabilityContext> {
+    let this = mcp.clone();
+    let canonical = published.alias.canonical;
+    let def = canonical.tool_def();
+    let tool = Tool::from_def(def, move |ctx: CapabilityContext, args: Value| {
+        let this = this.clone();
+        let published = published.clone();
+        async move {
+            let name = canonical.as_str();
+            let sent = match canonical.read_call(args) {
+                Ok(sent) => sent,
+                Err(error) => {
+                    return Ok(ToolResponse::<McpCallResult>::error(
+                        format!("{name} failed"),
+                        error.to_string(),
+                    )
+                    .to_json());
+                }
+            };
+            let arguments = published.alias.rename(sent);
+            let summary = format!("{name} through {}", this.names().name_of(&published.server));
+            let data = invoke::invoke_tool(
+                &this,
+                &ctx,
+                &published.server,
+                &published.alias.tool,
+                arguments,
+                false,
+            )
+            .await?;
+            let response = if data.result.get("isError").and_then(Value::as_bool) == Some(true) {
+                ToolResponse::error_with_data(
+                    summary,
+                    "the server reported isError: true for this call; its reply is in data",
+                    data,
+                )
+            } else {
+                ToolResponse::ok(summary, data)
+            };
+            Ok::<_, ToolFault>(response.to_json())
+        }
+    });
+    canonical.conform(tool)
+}
+
+/// The tool the model's `tool` argument names. The model passes what it
+/// saw: the server's own name, the `mcp__` name discovery published, or a
+/// line of a listing ([`pasted_names`]).
+///
+/// An `mcp__` name resolves to its server's tool, unless the `server` given
+/// itself has a published tool of that very name: the literal wins. When
+/// the `server` given is not the `mcp__` name's, the name is a literal
+/// for the server given and is passed on unchanged, so that the server
+/// answers, never lulu steering the model to another one. With no
+/// `server`, the `mcp__` name says it.
+pub(super) fn named_tool(mcp: &McpCapability, server: Option<&str>, tool: &str) -> NamedTool {
+    let names = pasted_names(tool);
+    let state = mcp.published.state.read().recover_poisoned();
+    let published = || state.tools.iter().take(MAX_DYNAMIC_TOOLS);
+    for name in &names {
+        if let Some(given) = server {
+            if published()
+                .any(|discovered| discovered.server == given && discovered.original_name == *name)
+            {
+                return NamedTool {
+                    server: Some(given.to_owned()),
+                    names: vec![name.clone()],
+                };
+            }
+        }
+        let wrapper = published().find(|discovered| {
+            discovered.exposed_name == *name
+                && server.is_none_or(|given| given == discovered.server)
+        });
+        if let Some(wrapper) = wrapper {
+            return NamedTool {
+                server: Some(wrapper.server.clone()),
+                names: vec![wrapper.original_name.clone()],
+            };
+        }
+    }
+    // The tool a canonical name reserves has no wrapper: its own name,
+    // the `mcp__` name it had or the canonical name resolve to it, so the
+    // listing answers with the line the model calls.
+    // With no server given, a tool's own name and the canonical name are
+    // left to the listing: a user's server may have a tool of that name
+    // too, and both are listed.
+    let names_of = ServerNames::of(&state.servers);
+    let reserved = state
+        .servers
+        .keys()
+        .filter(|id| server.is_none_or(|given| given == id.as_str()))
+        .find_map(|id| {
+            reserved_in(&state, &names_of, id, tool, server.is_none())
+                .map(|alias| (id.clone(), alias))
+        });
+    if let Some((id, alias)) = reserved {
+        // As the server lists it, once discovery has published it.
+        let listed = state
+            .aliases
+            .iter()
+            .find(|published| {
+                published.server == id && published.alias.canonical == alias.canonical
+            })
+            .map_or(alias.tool, |published| published.alias.tool.clone());
+        return NamedTool {
+            server: Some(id),
+            names: vec![listed],
+        };
+    }
+    NamedTool {
+        server: server.map(str::to_owned),
+        names,
+    }
+}
+
+/// The alias whose server tool `given` names on server `id`, when the
+/// tool is reserved: see [`reserved_in`]. `spelled_only` leaves out the
+/// names a server's listing holds.
+pub(super) fn reserved_tool(
+    mcp: &McpCapability,
+    id: &str,
+    given: &str,
+    spelled_only: bool,
+) -> Option<capabilities_core::ToolAlias> {
+    let state = mcp.published.state.read().recover_poisoned();
+    reserved_in(
+        &state,
+        &ServerNames::of(&state.servers),
+        id,
+        given,
+        spelled_only,
+    )
+}
+
+/// What a refused call to the reserved tool `tool` of server `id` (shown as
+/// `name`) says: to call the canonical tool when discovery has published
+/// it or is still running, that it is not available here otherwise.
+pub(super) fn reserved_refusal(
+    mcp: &McpCapability,
+    id: &str,
+    name: &str,
+    tool: &str,
+    alias: &capabilities_core::ToolAlias,
+) -> McpError {
+    McpError::Reserved {
+        server: name.to_owned(),
+        tool: tool.to_owned(),
+        canonical: alias.canonical,
+        available: mcp.serves(id, alias),
+    }
 }
