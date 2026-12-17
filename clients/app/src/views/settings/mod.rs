@@ -12,12 +12,14 @@ mod app_prefs;
 mod appearance;
 mod backend;
 mod context;
+mod fields;
 pub mod index;
 mod integrations;
 pub mod jobs;
 mod keys;
 pub mod kit;
 mod model_pages;
+mod opening;
 mod picker;
 pub mod plugins;
 mod providers;
@@ -27,223 +29,29 @@ pub mod skills;
 #[cfg(test)]
 mod tests;
 
-use std::collections::{HashMap, HashSet};
-
-use agent::ProviderName;
-use gpui_kit::component::input::{InputEvent, InputState, MoveDown, MoveUp};
+use gpui_kit::component::input::{MoveDown, MoveUp};
 use gpui_kit::component::select::SelectState;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, point, px, AnyElement, App, AppContext as _, Context, Entity, EventEmitter, FocusHandle,
-    Global, InteractiveElement as _, IntoElement, ParentElement as _, Render, ScrollHandle,
+    div, point, px, AnyElement, App, Context, Entity, EventEmitter, FocusHandle,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render, ScrollHandle,
     StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _, Window,
 };
 
 pub(in crate::views) use self::appearance::{put_in_force, stepped};
 pub(super) use self::backend::register;
 pub use self::backend::{Hub, Integrations, SettingsBackend};
+use self::fields::{Fields, TextBox};
 pub use self::index::{Needs, PageRow, SettingsTarget};
-use self::kit::{Reach, Tone};
+use self::kit::Tone;
+use self::opening::remembered;
+pub use self::opening::{current, open, open_plugins, open_skills, open_with, Show};
 use super::shell::{self, Close, SECTIONS_WIDTH};
 use super::{Link, SessionView};
 use crate::icons::PageIcon;
 use crate::nav_sections::{NavGroup, NavSection};
 use crate::theme::{space, tokens, TextRole, Tokens, Type as _};
-
-/// An input box, the text it last showed from the config and the placeholder
-/// it shows now; a secret's box is masked, and where it was last drawn, its
-/// eye included, is its reach.
-struct SettingInput {
-    state: Entity<InputState>,
-    shown: String,
-    placeholder: String,
-    secret: bool,
-    reach: Reach,
-    _subscription: Subscription,
-}
-
-/// The sheet's text boxes, kept by key (`p.key`, `a.editor`) from one draw
-/// to the next, and what the frames say of them.
-#[derive(Default)]
-struct Fields {
-    inputs: HashMap<String, SettingInput>,
-    /// The fields the last draw put on the page: one that has the keyboard
-    /// and is not among them is gone, and the keyboard goes back to the sheet.
-    drawn: HashSet<String>,
-    /// Fields to show the config's value in at the next draw, whatever they
-    /// hold (a refusal puts the saved value back; a key typed is cleared).
-    force: HashSet<String>,
-}
-
-impl Fields {
-    /// A frame begins: no field is drawn yet.
-    fn begin_frame(&mut self) {
-        self.drawn.clear();
-    }
-
-    /// The box kept under `id`, marked drawn by this frame, and whether the
-    /// config's value was to be forced on it (which is taken): `None` when no
-    /// box is kept under `id` yet.
-    fn bring(&mut self, id: &str) -> Option<(&mut SettingInput, bool)> {
-        let forced = self.force.remove(id);
-        self.drawn.insert(id.to_string());
-        self.inputs.get_mut(id).map(|field| (field, forced))
-    }
-
-    /// What the box `id` holds, trimmed: nothing when there is no box.
-    fn typed(&self, id: &str, cx: &App) -> String {
-        self.inputs
-            .get(id)
-            .map(|field| field.state.read(cx).value().trim().to_string())
-            .unwrap_or_default()
-    }
-
-    /// Empty the box `id`, if there is one, at the next draw.
-    fn clear(&mut self, id: &str) {
-        if let Some(field) = self.inputs.get_mut(id) {
-            field.shown = String::new();
-            self.force.insert(id.to_string());
-        }
-    }
-}
-
-/// A text box a page draws: its key in the field book, the config's value
-/// it shows, the words it shows when empty, and whether it is a secret's,
-/// masked.
-pub(super) struct TextBox<'a> {
-    pub(super) id: &'a str,
-    pub(super) value: &'a str,
-    pub(super) placeholder: &'a str,
-    pub(super) masked: bool,
-}
-
-/// The section the sheet showed last: the one it opens on when it is asked
-/// for with none (`/settings`, `⌘,`). Kept for the run, not between launches.
-#[derive(Clone, Copy)]
-struct Remembered {
-    section: NavSection,
-}
-
-impl Global for Remembered {}
-
-fn remembered(cx: &App) -> Remembered {
-    cx.try_global::<Remembered>()
-        .copied()
-        .unwrap_or(Remembered {
-            section: NavSection::Providers,
-        })
-}
-
-/// What opens the sheet on a section: `None` is the one last shown
-/// (`/settings`, `⌘,`), and `place` is where in it: a provider's form (the
-/// model popover's link), a server's, or a row a search found.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Show {
-    pub section: Option<NavSection>,
-    pub place: SettingsTarget,
-}
-
-impl Show {
-    #[must_use]
-    pub fn section(section: NavSection) -> Self {
-        Self {
-            section: Some(section),
-            place: SettingsTarget::Top,
-        }
-    }
-
-    #[must_use]
-    pub fn provider(provider: ProviderName) -> Self {
-        Self {
-            section: Some(NavSection::Providers),
-            place: SettingsTarget::Provider(provider),
-        }
-    }
-}
-
-/// Open the Settings sheet on `show` over the main window, or show `show` in
-/// the one that is up (replacing Help if it is the sheet up). Needs the
-/// running app (`Hub`), set when a session came to the front. Done once the
-/// update that asked is over: the asking may be the window's own.
-pub fn open(show: Show, cx: &mut App) {
-    cx.defer(move |cx| {
-        let Some(hub) = cx.try_global::<Hub>() else {
-            tracing::warn!("Settings was asked for before the app started");
-            return;
-        };
-        let integrations = cx.try_global::<Integrations>().cloned();
-        let backend = SettingsBackend::of(hub, integrations);
-        let _ = open_with(backend, show, cx);
-    });
-}
-
-/// `/skills [text | form]`: Settings on Skills, its search holding `text`
-/// (`/skills reload` lands on Reload), or a form of `capability_skills::ops`
-/// carried out on the page (a removal asks on the skill's row).
-pub fn open_skills(arg: &str, cx: &mut App) {
-    let command = capability_skills::ops::parse(arg);
-    cx.defer(move |cx| {
-        let Some(hub) = cx.try_global::<Hub>() else {
-            tracing::warn!("Settings was asked for before the app started");
-            return;
-        };
-        let integrations = cx.try_global::<Integrations>().cloned();
-        let backend = SettingsBackend::of(hub, integrations);
-        let Some(sheet) = open_with(backend, Show::section(NavSection::Skills), cx) else {
-            return;
-        };
-        shell::in_main_window(cx, move |window, cx| {
-            sheet.update(cx, |sheet, cx| match command {
-                capability_skills::ops::Command::Open(text) if text.is_empty() => {}
-                capability_skills::ops::Command::Open(text) => sheet.set_search(&text, window, cx),
-                command => sheet.skills_command(command, cx),
-            });
-        });
-    });
-}
-
-/// `/plugins [text | form]`: Settings on Plugins, its search holding `text`,
-/// or a form of `capability_plugins::ops` carried out on the page (a removal
-/// asks on the plugin's row).
-pub fn open_plugins(arg: &str, cx: &mut App) {
-    let command = lulu_sdk::capabilities::plugins::ops::parse(arg);
-    cx.defer(move |cx| {
-        let Some(hub) = cx.try_global::<Hub>() else {
-            tracing::warn!("Settings was asked for before the app started");
-            return;
-        };
-        let integrations = cx.try_global::<Integrations>().cloned();
-        let backend = SettingsBackend::of(hub, integrations);
-        let Some(sheet) = open_with(backend, Show::section(NavSection::Plugins), cx) else {
-            return;
-        };
-        shell::in_main_window(cx, move |window, cx| {
-            sheet.update(cx, |sheet, cx| match command {
-                lulu_sdk::capabilities::plugins::ops::Command::Open(text) if text.is_empty() => {}
-                lulu_sdk::capabilities::plugins::ops::Command::Open(text) => {
-                    sheet.set_search(&text, window, cx);
-                }
-                command => sheet.plugins_command(command, cx),
-            });
-        });
-    });
-}
-
-/// [`open`] over `backend`, at once: a test's sheet has none of the app's.
-pub fn open_with(
-    backend: SettingsBackend,
-    show: Show,
-    cx: &mut App,
-) -> Option<Entity<SettingsSheet>> {
-    shell::open_settings(backend, show, cx)
-}
-
-/// The Settings sheet, if it is the sheet up.
-#[must_use]
-pub fn current(cx: &App) -> Option<Entity<SettingsSheet>> {
-    shell::settings_up(cx)
-}
 
 /// The Settings page, drawn inside the sheet.
 pub struct SettingsSheet {
@@ -431,147 +239,6 @@ impl SettingsSheet {
             cx,
         );
         true
-    }
-
-    // -- fields ---------------------------------------------------------
-
-    /// The input box `id`, made the first time it is asked for, showing
-    /// `value`. A box whose text is the config's last value follows the
-    /// config; one being edited is left alone.
-    fn field(
-        &mut self,
-        text_box: TextBox<'_>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Entity<InputState> {
-        let TextBox {
-            id,
-            value,
-            placeholder,
-            masked,
-        } = text_box;
-        if let Some((field, forced)) = self.fields.bring(id) {
-            let typed = field.state.read(cx).value().to_string();
-            if forced || (field.shown != value && typed == field.shown) {
-                field.state.update(cx, |state, cx| {
-                    state.set_value(value.to_string(), window, cx);
-                });
-                field.shown = value.to_string();
-            }
-            // The words a field shows when empty follow the config as it is now:
-            // `saving…` while a key is written, `•••••••• set` after, and this
-            // provider's state, not the first one drawn.
-            if field.placeholder != placeholder {
-                field.placeholder = placeholder.to_string();
-                field.state.update(cx, |state, cx| {
-                    state.set_placeholder(placeholder.to_string(), window, cx);
-                });
-            }
-            return field.state.clone();
-        }
-        let shown_placeholder = placeholder.to_string();
-        let state = cx.new(|cx| {
-            let state = InputState::new(window, cx).masked(masked);
-            state.placeholder(shown_placeholder)
-        });
-        state.update(cx, |state, cx| {
-            state.set_value(value.to_string(), window, cx);
-        });
-        let key = id.to_string();
-        let subscription = cx.subscribe_in(
-            &state,
-            window,
-            move |this, state, event: &InputEvent, window, cx| {
-                // `enter` in the Skills page's Name field creates the skill.
-                if key == skills::NAME_KEY && matches!(event, InputEvent::PressEnter { .. }) {
-                    this.create_named(cx);
-                    return;
-                }
-                // `enter` in the Plugins page's Add box installs, in its New
-                // box makes the plugin.
-                if matches!(event, InputEvent::PressEnter { .. }) {
-                    if key == plugins::ADD_KEY {
-                        this.plugins_install_typed(cx);
-                        return;
-                    }
-                    if key == plugins::NEW_KEY {
-                        this.plugins_create(cx);
-                        return;
-                    }
-                }
-                if matches!(event, InputEvent::Blur | InputEvent::PressEnter { .. }) {
-                    let text = state.read(cx).value().to_string();
-                    this.leave_field(&key, text, window, cx);
-                }
-            },
-        );
-        self.fields.inputs.insert(
-            id.to_string(),
-            SettingInput {
-                state: state.clone(),
-                shown: value.to_string(),
-                placeholder: placeholder.to_string(),
-                secret: masked,
-                reach: Reach::default(),
-                _subscription: subscription,
-            },
-        );
-        state
-    }
-
-    /// Show the config's value in every field at the next draw (another
-    /// provider was chosen, a form was reset).
-    fn resync_fields(&mut self, prefix: &str) {
-        for id in self.fields.inputs.keys() {
-            if id.starts_with(prefix) {
-                self.fields.force.insert(id.clone());
-            }
-        }
-    }
-
-    /// A field was left (`enter` or focus away) holding `text`: save it if
-    /// it is not what it showed.
-    fn leave_field(&mut self, id: &str, text: String, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(field) = self.fields.inputs.get_mut(id) else {
-            return;
-        };
-        // What a secret's eye showed is part of the edit: leaving the box,
-        // saved or not, masks it again (tui.md §6, `ctrl+r show`).
-        if field.secret {
-            field
-                .state
-                .update(cx, |state, cx| state.set_masked(true, window, cx));
-        }
-        if field.shown == text {
-            // `Custom` was chosen and the box left as it was: the select goes
-            // back to the accent in force.
-            if id == "a.accent" && self.appearance.custom_left_unchanged() {
-                cx.notify();
-            }
-            return;
-        }
-        // The Skills page's name is read by its Create button, and kept as
-        // typed until then.
-        if id.starts_with("s.") {
-            return;
-        }
-        field.shown.clone_from(&text);
-        // Whatever the save does, the field shows the config's value next.
-        self.fields.force.insert(id.to_string());
-        if self.refuse_while_busy(cx) {
-            return;
-        }
-        let Some((page, rest)) = id.split_once('.') else {
-            return;
-        };
-        match page {
-            "p" => self.save_provider_field(rest, &text, cx),
-            "m" => self.save_models_field(rest, &text, cx),
-            "i" => self.save_integrations_field(rest, &text, window, cx),
-            "a" => self.save_app_field(rest, &text, window, cx),
-            _ => {}
-        }
-        cx.notify();
     }
 
     /// A switch's handler that changes this sheet.
@@ -774,25 +441,6 @@ impl Render for SettingsSheet {
 impl EventEmitter<Close> for SettingsSheet {}
 
 impl SettingsSheet {
-    /// Where the box `id` takes its bounds as it is drawn: a secret's box
-    /// ([`kit::secret_box`]), made by [`Self::field`] first.
-    fn reach_of(&self, id: &str) -> Reach {
-        self.fields
-            .inputs
-            .get(id)
-            .map(|field| field.reach.clone())
-            .unwrap_or_default()
-    }
-
-    /// The input box `id` (`p.key`, `a.editor`), once a frame has drawn it; for
-    /// a test that types into it.
-    #[must_use]
-    pub fn input_of(&self, id: &str) -> Option<Entity<InputState>> {
-        self.fields.inputs.get(id).map(|field| field.state.clone())
-    }
-}
-
-impl SettingsSheet {
     /// Something was pressed outside the fields being typed in: leave every one
     /// that holds what it did not show, so a button or a row sees the typed
     /// values (Create provider with the key just typed, Test connection, a
@@ -879,18 +527,6 @@ impl SettingsSheet {
         });
     }
 
-    /// A field that has the keyboard and was not drawn this time (its page
-    /// is gone) gives it back to the sheet, so `esc` is the sheet's.
-    fn release_gone_fields(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let gone = self.fields.inputs.iter().any(|(id, field)| {
-            !self.fields.drawn.contains(id)
-                && gpui_kit::Focusable::focus_handle(&field.state, cx).is_focused(window)
-        });
-        if gone {
-            window.focus(&self.focus, cx);
-        }
-    }
-
     /// A field is being edited: it has the keyboard.
     #[must_use]
     pub fn editing(&self, window: &Window, cx: &App) -> bool {
@@ -954,57 +590,5 @@ impl SettingsSheet {
         for (id, text) in dirty {
             self.leave_field(&id, text, window, cx);
         }
-    }
-}
-
-impl SettingsSheet {
-    /// The words box `id` shows when it is empty, as the sheet last set them;
-    /// for a test.
-    #[must_use]
-    pub fn placeholder_of(&self, id: &str) -> Option<String> {
-        self.fields
-            .inputs
-            .get(id)
-            .map(|field| field.placeholder.clone())
-    }
-}
-
-/// A box the last frame drew, as a test reads it: its key, the text it holds,
-/// the words it shows when empty, and whether it was made masked.
-#[cfg(test)]
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct BoxDrawn {
-    id: String,
-    value: String,
-    placeholder: String,
-    masked: bool,
-}
-
-#[cfg(test)]
-impl SettingsSheet {
-    /// The boxes the last frame drew, by key: those of the field book whose
-    /// key is among the drawn.
-    fn boxes_drawn(&self, cx: &App) -> Vec<BoxDrawn> {
-        let mut boxes: Vec<BoxDrawn> = self
-            .fields
-            .inputs
-            .iter()
-            .filter(|(id, _)| self.fields.drawn.contains(*id))
-            .map(|(id, field)| BoxDrawn {
-                id: id.clone(),
-                value: field.state.read(cx).value().to_string(),
-                placeholder: field.placeholder.clone(),
-                masked: field.secret,
-            })
-            .collect();
-        boxes.sort_by(|one, other| one.id.cmp(&other.id));
-        boxes
-    }
-
-    /// The keys of every box the field book holds, drawn or not, in order.
-    fn boxes_held(&self) -> Vec<String> {
-        let mut held: Vec<String> = self.fields.inputs.keys().cloned().collect();
-        held.sort();
-        held
     }
 }
