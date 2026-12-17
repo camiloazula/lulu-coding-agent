@@ -279,3 +279,28 @@ fn sglang_scheduler_limit_tightens_the_prompt() {
     assert_eq!(sglang_limits(base, Some(&none)).input, None);
     assert_eq!(sglang_limits(base, None), base);
 }
+
+/// A thread that panicked while it held a recording server's log changes
+/// nothing: the next exchange is kept, and every one is read back in order.
+#[tokio::test]
+async fn a_recording_whose_lock_is_poisoned_keeps_every_exchange() {
+    let (root, _received) = crate::http::serve_recording().await;
+    let server = Server::new(BackendProtocol::OpenAi, &root, None).recording();
+    server.get("v1/models", &[]).await.expect("an answer");
+    let log = server.log.as_ref().expect("a recording server");
+    std::thread::scope(|scope| {
+        let holder = scope.spawn(|| {
+            let _held = log.lock();
+            std::panic::resume_unwind(Box::new("the holder fails"));
+        });
+        assert!(holder.join().is_err(), "the holder panicked");
+    });
+    assert!(log.is_poisoned());
+    server.get("api/version", &[]).await.expect("an answer");
+    let paths: Vec<String> = server
+        .exchanges()
+        .into_iter()
+        .map(|exchange| exchange.path)
+        .collect();
+    assert_eq!(paths, ["v1/models", "api/version"]);
+}

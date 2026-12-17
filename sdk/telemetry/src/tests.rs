@@ -521,3 +521,24 @@ fn apply_helpers_are_safe_before_init() {
     apply_logger(&LoggerSettings::default());
     apply_telemetry(&TelemetrySettings::default());
 }
+
+/// A thread that panicked while it held the export's provider changes
+/// nothing: the guard still takes the provider out when it is dropped, with
+/// no panic of its own.
+#[test]
+fn a_poisoned_provider_lock_is_taken_as_before() {
+    std::thread::scope(|scope| {
+        let holder = scope.spawn(|| {
+            let _held = OTEL_PROVIDER.lock();
+            std::panic::resume_unwind(Box::new("the holder fails"));
+        });
+        assert!(holder.join().is_err(), "the holder panicked");
+    });
+    assert!(OTEL_PROVIDER.is_poisoned());
+    let (_writer, file_guard) = tracing_appender::non_blocking(std::io::sink());
+    drop(TelemetryGuard {
+        _file_guard: file_guard,
+        export_notice: None,
+    });
+    apply_telemetry(&TelemetrySettings::default());
+}

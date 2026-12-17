@@ -161,6 +161,53 @@ fn debug_never_prints_a_secret() {
     assert!(format!("{keyring:?}").contains("lulu-coding-agent-debug-test"));
 }
 
+/// Panics on another thread while it holds `lock`, so the lock is poisoned.
+fn poison<T: Send>(lock: &Mutex<T>) {
+    std::thread::scope(|scope| {
+        let holder = scope.spawn(|| {
+            let _held = lock.lock();
+            std::panic::resume_unwind(Box::new("the holder fails"));
+        });
+        assert!(holder.join().is_err(), "the holder panicked");
+    });
+    assert!(lock.is_poisoned());
+}
+
+/// A thread that panicked while it held the memory store's lock changes
+/// nothing for the next call: every call answers as it would have.
+#[test]
+fn a_memory_store_whose_lock_is_poisoned_answers_as_before() {
+    let store = MemoryStore::new();
+    store.set("provider:kept", &secret("k")).unwrap();
+    poison(&store.entries);
+    contract(&store, ["provider:a", "provider:b"]);
+    assert_eq!(
+        exposed(store.get("provider:kept").unwrap()),
+        Some("k".to_string())
+    );
+    assert_eq!(
+        store.accounts().unwrap(),
+        Some(vec!["provider:kept".to_string()])
+    );
+    assert!(format!("{store:?}").contains("entries: 1"));
+}
+
+/// The same for the keyring store's open backend: it is kept, and reset after
+/// a failure, as if no holder had panicked.
+#[test]
+fn a_keyring_store_whose_lock_is_poisoned_answers_as_before() {
+    let (store, _, opens) = fake_keyring(0);
+    store.set("provider:kept", &secret("k")).unwrap();
+    poison(&store.backend);
+    contract(&store, ["provider:a", "provider:b"]);
+    assert_eq!(
+        exposed(store.get("provider:kept").unwrap()),
+        Some("k".to_string())
+    );
+    assert_eq!(opens.load(Ordering::SeqCst), 1, "the open store is kept");
+    store.delete("provider:kept").unwrap();
+}
+
 // --- A scripted backend ---------------------------------------------------
 // `KeyringStore`'s own logic (missing entries, errors, reopening, duplicates)
 // runs against a fake platform store that keeps entries in memory and fails
