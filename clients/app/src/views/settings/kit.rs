@@ -212,23 +212,28 @@ pub struct Dot {
     pub on_click: Clicked,
 }
 
+/// A colour field's parts: the text box `state`, the name `id` it goes by
+/// (the box is `{id}-box`), the [`Dot`] beside it, and the `popover` its
+/// owner places against the pill's bounds, which [`Dot::pill`] holds.
+pub struct HexField<'a> {
+    pub state: &'a Entity<InputState>,
+    pub id: SharedString,
+    pub dot: Dot,
+    pub popover: Option<AnyElement>,
+}
+
 /// A colour typed as `#rrggbb`, as one round-ended pill on `surface` and a
 /// `line` border (`hint` while the box has the keyboard): a button holding a
-/// 14 px round dot of `dot` (the colour in force, which may not be what was
-/// typed), then the text box `state` with no border of its own. `id` names
-/// the box (`{id}-box`). `popover` is placed by its owner against the pill's
-/// bounds, which [`Dot::pill`] holds.
-#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
-pub fn hex_field(
-    state: &Entity<InputState>,
-    id: impl Into<SharedString>,
-    dot: Dot,
-    popover: Option<AnyElement>,
-    tokens: &Tokens,
-    window: &Window,
-    cx: &App,
-) -> AnyElement {
-    let id: SharedString = id.into();
+/// 14 px round dot of the field's [`Dot`] (the colour in force, which may not
+/// be what was typed), then the field's text box with no border of its own,
+/// and its popover, if any.
+pub fn hex_field(hex: HexField<'_>, tokens: &Tokens, window: &Window, cx: &App) -> AnyElement {
+    let HexField {
+        state,
+        id,
+        dot,
+        popover,
+    } = hex;
     let focused = Focusable::focus_handle(state, cx).is_focused(window);
     let height = space::control(tokens.size);
     let raised = tokens.raised;
