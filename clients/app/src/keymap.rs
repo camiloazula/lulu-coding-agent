@@ -278,11 +278,13 @@ impl Context {
 
 mod bind;
 mod table;
+mod typed;
 
 pub use self::bind::bind;
 pub use self::table::{
     chord_label, command_key, for_act, Binding, Chord, BINDINGS, POPOVER_LETTERS,
 };
+pub(crate) use self::typed::{typed_text, KeyName};
 
 #[cfg(test)]
 mod tests;

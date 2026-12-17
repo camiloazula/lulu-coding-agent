@@ -15,7 +15,7 @@ use super::palette::{Palette, PaletteEvent};
 use super::{help, settings, SessionView, TrayFact};
 use crate::catalog::Catalog;
 use crate::help_sections::HelpSection;
-use crate::keymap::{Act, Do};
+use crate::keymap::{typed_text, Act, Do};
 use crate::nav_sections::{opens_settings, NavSection};
 use crate::palette_entries::{self as listing, PaletteTarget, SettingValues};
 
@@ -717,7 +717,7 @@ impl SessionView {
         if self.palette.is_open() || modifiers.control || modifiers.alt || modifiers.platform {
             return;
         }
-        if keystroke.key_char.as_deref() != Some("?") {
+        if typed_text(keystroke) != Some("?") {
             return;
         }
         let editor = self.composer.editor.read(cx);

@@ -146,3 +146,42 @@ fn a_chord_a_widget_could_want_is_bound_in_the_workspace_not_everywhere() {
     assert_eq!(Act::Command(Builtin::Exit).context(), None);
     assert_eq!(Act::Palette.context(), None);
 }
+
+/// Every modifier a reader's table holds a key with, and none.
+const HELD: [&str; 5] = ["", "cmd-", "shift-", "ctrl-", "alt-"];
+
+fn stroke(spelled: &str) -> gpui_kit::Keystroke {
+    gpui_kit::Keystroke::parse(spelled).unwrap()
+}
+
+#[test]
+fn a_key_by_name_is_the_same_key_whatever_is_held() {
+    let names = [
+        ("enter", Some(KeyName::Enter)),
+        ("escape", Some(KeyName::Escape)),
+        ("tab", Some(KeyName::Tab)),
+        ("space", Some(KeyName::Space)),
+        ("left", Some(KeyName::Left)),
+        ("right", Some(KeyName::Right)),
+        ("up", None),
+        ("a", None),
+        ("f2", None),
+    ];
+    for (key, name) in names {
+        for held in HELD {
+            let keystroke = stroke(&format!("{held}{key}"));
+            assert_eq!(KeyName::of(&keystroke), name, "{held}{key}");
+            for each in [KeyName::Enter, KeyName::Escape, KeyName::Left] {
+                assert_eq!(each.is(&keystroke), name == Some(each), "{held}{key}");
+            }
+        }
+    }
+}
+
+#[test]
+fn the_text_a_key_typed_is_what_the_platform_says() {
+    let mut question = stroke("shift-/");
+    question.key_char = Some("?".to_string());
+    assert_eq!(typed_text(&question), Some("?"));
+    assert_eq!(typed_text(&stroke("shift-/")), None);
+}

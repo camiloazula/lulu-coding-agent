@@ -35,6 +35,7 @@ use super::trees::{self, PendingLeave, StartFolder};
 use super::{Shell, StartingAgent};
 use crate::directory::SessionActivity;
 use crate::icons::Glyph;
+use crate::keymap::KeyName;
 use crate::theme::{tokens, TextRole, Tokens, Type as _};
 use crate::views::popover::{overlay, PanelAnchor};
 use crate::views::transcript::pill;
@@ -234,7 +235,7 @@ impl PendingClose {
             }
             // The composer has `⏎` for itself and the card guards a turn: both
             // keys keep. Only `⌘W` again and the button close.
-            if !matches!(key.key.as_str(), "enter" | "escape") {
+            if !matches!(KeyName::of(key), Some(KeyName::Enter | KeyName::Escape)) {
                 return;
             }
             let _ = this.update(cx, |shell, cx| shell.answer_close(false, window, cx));
