@@ -99,7 +99,7 @@ async fn a_cancel_stops_an_aside_in_flight() {
         Arc::new(agent::Registry::new()),
     );
     let thread = SessionId::new("thread-a");
-    let running = state.mark_running(&thread);
+    let running = state.queue.mark_running(&thread);
     let asking = Arc::clone(&state);
     let aside = tokio::spawn(async move { asking.aside_command(&running, "", "why?").await });
     tokio::time::sleep(Duration::from_millis(200)).await;
@@ -161,7 +161,7 @@ async fn a_cancel_before_the_first_step_keeps_it_from_starting() {
         .start_shell("touch never", folder, agent::shell::TIMEOUT)
         .is_none());
     drop(running);
-    let next = state.mark_running(&thread);
+    let next = state.queue.mark_running(&thread);
     assert!(next.begin_step(|_| ()).is_some(), "a new prompt");
     assert!(op_rx.try_recv().is_err(), "only the one `Cancel`");
 }
@@ -183,13 +183,13 @@ async fn a_cancel_waiting_for_room_misses_a_prompt_sent_after_it() {
         test_memory(),
         Arc::new(agent::Registry::new()),
     );
-    let running = state.mark_running(&thread);
+    let running = state.queue.mark_running(&thread);
     // The queue is full, so the cancel waits for room.
     op_tx.send(AgentOp::NewSession).await.unwrap();
     // A prompt of the thread waiting for the lock: the cancel marks it in the
     // same hold of the mutex in which it finds the running prompt, so its
     // wake says the cancel has found the old one.
-    let waiting = state.queue_prompt(&thread);
+    let waiting = state.queue.queue_prompt(&thread);
     let cancelling = Arc::clone(&state);
     let waiting_thread = thread.clone();
     let cancel = tokio::spawn(async move { cancelling.cancel_prompt(&waiting_thread).await });
@@ -200,7 +200,7 @@ async fn a_cancel_waiting_for_room_misses_a_prompt_sent_after_it() {
     drop(waiting);
     // The prompt ends, and another of the thread runs, before there is room.
     drop(running);
-    let later = state.mark_running(&thread);
+    let later = state.queue.mark_running(&thread);
     assert!(matches!(op_rx.recv().await, Some(AgentOp::NewSession)));
     tokio::time::timeout(Duration::from_secs(2), cancel)
         .await

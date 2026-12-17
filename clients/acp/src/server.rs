@@ -174,7 +174,7 @@ pub(crate) async fn serve_on(
                 let load_cx = cx.clone();
                 cx.spawn(async move {
                     let cx = load_cx;
-                    let _prompt = state.prompt.lock().await;
+                    let _prompt = state.queue.prompt.lock().await;
                     let id = session_id.0.to_string();
                     // A session the editor remembers but the store never
                     // saved (no turn happened, or the id predates persistent
@@ -321,7 +321,7 @@ pub(crate) async fn serve_on(
                         ) {
                         None
                     } else {
-                        Some(state.prompt.lock().await)
+                        Some(state.queue.prompt.lock().await)
                     };
                     if let Err(error) = state
                         .set_config_option(&conversation, &config_id, value)
@@ -356,7 +356,7 @@ pub(crate) async fn serve_on(
                 // before it is polled.
                 let state = s_prompt.clone();
                 let turn_cx = cx.clone();
-                let waiting = state.queue_prompt(&request.session_id);
+                let waiting = state.queue.queue_prompt(&request.session_id);
                 cx.spawn(async move {
                     match state.run_prompt(&request, &turn_cx, waiting).await {
                         Ok(stop) => responder.respond(PromptResponse::new(stop)),

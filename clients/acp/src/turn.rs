@@ -70,7 +70,7 @@ fn locked(prompts: &StdMutex<Prompts>) -> MutexGuard<'_, Prompts> {
 }
 
 /// A prompt's place in the queue for the prompt lock, from
-/// [`AcpState::queue_prompt`] until the wait ends; forgotten when this drops.
+/// [`PromptQueue::queue_prompt`] until the wait ends; forgotten when this drops.
 /// It owns its share of the record, so the request handler can take it before
 /// the prompt's task is spawned and hand it over.
 pub(super) struct Waiting {
@@ -177,64 +177,43 @@ impl Drop for Running {
     }
 }
 
-impl AcpState {
-    /// `session/cancel` for thread `session_id`: stop the turn in flight (the session
-    /// agent's `Cancel`), an `/aside` waiting on its side agent and a running
-    /// `!cmd`, when it is `session_id`'s prompt that runs, and mark each of `session_id`'s
-    /// prompts still waiting for the prompt lock, which then ends `Cancelled`
-    /// without running. A cancel for another thread, or for one with nothing
-    /// running and nothing waiting, stops nothing and is not remembered: the
-    /// agent's `Cancel` and the signal reach whatever runs, whichever thread
-    /// it is.
-    ///
-    /// A running prompt is marked too ([`RunningPrompt::cancelled`]), so one
-    /// that has not taken its first step yet never takes it
-    /// ([`Running::begin_step`]). Everything a cancel does to the running
-    /// prompt is done under one hold of the mutex, after the agent's queue has
-    /// a place for the `Cancel` (`reserve`, which waits for room outside the
-    /// mutex): the mark, the `Cancel`, the stop of the `!cmd` and the signal.
-    /// So a `Chat` sent before the mark is ahead of the `Cancel` on the queue,
-    /// the `Cancel` is ahead of whatever the stopped `!cmd` lets in (the next
-    /// prompt's `Chat`), and the stop cannot reach a command a later prompt
-    /// of the thread started.
-    pub(super) async fn cancel_prompt(&self, session_id: &SessionId) {
-        let running = {
-            let mut prompts = locked(&self.prompts);
-            for queued in prompts
-                .queued
-                .iter_mut()
-                .filter(|queued| queued.thread == *session_id)
-            {
-                queued.cancelled = true;
-                queued.wake.notify_one();
-            }
-            prompts
-                .running
-                .as_ref()
-                .filter(|prompt| prompt.thread == *session_id)
-                .map(|prompt| prompt.id)
-        };
-        let Some(running) = running else {
-            return;
-        };
-        // An agent that is gone has no turn to stop; the rest still holds.
-        let cancel = self.op_tx.reserve().await.ok();
-        let mut prompts = locked(&self.prompts);
-        // The prompt ended while this waited for room: it is over, and a
-        // prompt of the thread that runs now was sent after this cancel.
-        let Some(prompt) = prompts
-            .running
-            .as_mut()
-            .filter(|prompt| prompt.id == running)
-        else {
-            return;
-        };
-        prompt.cancelled = true;
-        if let Some(cancel) = cancel {
-            cancel.send(AgentOp::Cancel);
+/// The prompts of every thread: the lock that serializes them, the queue
+/// that waits for it, the turn's events, and the signal a `session/cancel`
+/// sends. Each keeps its own lock.
+pub(crate) struct PromptQueue {
+    /// ACP clients normally issue one prompt at a time, matching lulu's single
+    /// agent turn. Serialize at the adapter boundary so each request consumes
+    /// exactly its own ordered segment of the shared agent event stream.
+    pub(crate) prompt: tokio::sync::Mutex<()>,
+    /// The thread whose prompt holds [`Self::prompt`] now, and the prompts
+    /// waiting for it: a `session/cancel` names a thread, and stops only that
+    /// thread's prompts, the running one and the waiting alike.
+    pub(crate) prompts: Arc<StdMutex<Prompts>>,
+    /// Turn events forwarded by the continuous agent router. A prompt locks
+    /// this receiver for its full model turn; state-only events never enter it.
+    pub(crate) turn: tokio::sync::Mutex<mpsc::Receiver<AgentEvent>>,
+    /// Woken by `session/cancel`: what the session agent's `Cancel` and the shell
+    /// record's stop do not reach, an `/aside` waiting on its side agent and a
+    /// `!cmd` the editor's terminal runs, stops too. A run takes it with
+    /// [`PromptQueue::cancel_watch`], as its first step ([`Running::begin_step`]).
+    pub(crate) cancel_signal: Notify,
+    /// Held by a test to keep a prompt that has started from taking its first
+    /// step.
+    #[cfg(test)]
+    pub(crate) before_first_step: tokio::sync::Mutex<()>,
+}
+
+impl PromptQueue {
+    /// No prompt yet, the turn's events read from `turn_rx`.
+    pub(crate) fn new(turn_rx: mpsc::Receiver<AgentEvent>) -> Self {
+        Self {
+            prompt: tokio::sync::Mutex::new(()),
+            prompts: Arc::default(),
+            turn: tokio::sync::Mutex::new(turn_rx),
+            cancel_signal: Notify::new(),
+            #[cfg(test)]
+            before_first_step: tokio::sync::Mutex::new(()),
         }
-        prompts.shells.stop();
-        self.cancel_signal.notify_waiters();
     }
 
     /// Join the queue for the prompt lock as thread `session_id`'s prompt. The
@@ -296,6 +275,67 @@ impl AcpState {
     pub(super) fn cancel_watch(&self) -> Pin<Box<Notified<'_>>> {
         Box::pin(self.cancel_signal.notified())
     }
+}
+
+impl AcpState {
+    /// `session/cancel` for thread `session_id`: stop the turn in flight (the session
+    /// agent's `Cancel`), an `/aside` waiting on its side agent and a running
+    /// `!cmd`, when it is `session_id`'s prompt that runs, and mark each of `session_id`'s
+    /// prompts still waiting for the prompt lock, which then ends `Cancelled`
+    /// without running. A cancel for another thread, or for one with nothing
+    /// running and nothing waiting, stops nothing and is not remembered: the
+    /// agent's `Cancel` and the signal reach whatever runs, whichever thread
+    /// it is.
+    ///
+    /// A running prompt is marked too ([`RunningPrompt::cancelled`]), so one
+    /// that has not taken its first step yet never takes it
+    /// ([`Running::begin_step`]). Everything a cancel does to the running
+    /// prompt is done under one hold of the mutex, after the agent's queue has
+    /// a place for the `Cancel` (`reserve`, which waits for room outside the
+    /// mutex): the mark, the `Cancel`, the stop of the `!cmd` and the signal.
+    /// So a `Chat` sent before the mark is ahead of the `Cancel` on the queue,
+    /// the `Cancel` is ahead of whatever the stopped `!cmd` lets in (the next
+    /// prompt's `Chat`), and the stop cannot reach a command a later prompt
+    /// of the thread started.
+    pub(super) async fn cancel_prompt(&self, session_id: &SessionId) {
+        let running = {
+            let mut prompts = locked(&self.queue.prompts);
+            for queued in prompts
+                .queued
+                .iter_mut()
+                .filter(|queued| queued.thread == *session_id)
+            {
+                queued.cancelled = true;
+                queued.wake.notify_one();
+            }
+            prompts
+                .running
+                .as_ref()
+                .filter(|prompt| prompt.thread == *session_id)
+                .map(|prompt| prompt.id)
+        };
+        let Some(running) = running else {
+            return;
+        };
+        // An agent that is gone has no turn to stop; the rest still holds.
+        let cancel = self.op_tx.reserve().await.ok();
+        let mut prompts = locked(&self.queue.prompts);
+        // The prompt ended while this waited for room: it is over, and a
+        // prompt of the thread that runs now was sent after this cancel.
+        let Some(prompt) = prompts
+            .running
+            .as_mut()
+            .filter(|prompt| prompt.id == running)
+        else {
+            return;
+        };
+        prompt.cancelled = true;
+        if let Some(cancel) = cancel {
+            cancel.send(AgentOp::Cancel);
+        }
+        prompts.shells.stop();
+        self.queue.cancel_signal.notify_waiters();
+    }
 
     pub(super) fn agent_gone() -> Error {
         util::internal_error("agent channel closed")
@@ -307,7 +347,7 @@ impl AcpState {
     /// settles. Holds the event receiver for the whole turn.
     ///
     /// `waiting` is the prompt's place in the queue, taken when its request
-    /// arrived (see [`AcpState::queue_prompt`]). A `session/cancel` for the
+    /// arrived (see [`PromptQueue::queue_prompt`]). A `session/cancel` for the
     /// thread while the prompt waits ends it at once, without the lock; one
     /// that lands as the lock is won marks the prompt for `start`. Either way
     /// it ends `Cancelled` before anything runs, the boot's notices included,
@@ -320,7 +360,7 @@ impl AcpState {
     ) -> Result<StopReason> {
         let session_id = request.session_id.clone();
         let _prompt = tokio::select! {
-            prompt = self.prompt.lock() => prompt,
+            prompt = self.queue.prompt.lock() => prompt,
             () = waiting.cancelled() => return Ok(StopReason::Cancelled),
         };
         let Some(running) = waiting.start() else {
@@ -329,7 +369,7 @@ impl AcpState {
         // A test holds the prompt here, after it started and before its first
         // step.
         #[cfg(test)]
-        drop(self.before_first_step.lock().await);
+        drop(self.queue.before_first_step.lock().await);
         // The boot's one-time notices come before the first reply, once.
         for notice in self.take_startup_notices() {
             self.chunk(
@@ -413,7 +453,7 @@ impl AcpState {
             return Ok(StopReason::Cancelled);
         }
 
-        let mut rx = self.turn.lock().await;
+        let mut rx = self.queue.turn.lock().await;
         let mut output_done = false;
         // What the turn is, as the transcript (`agent::turn`) holds it. ACP
         // cannot take a message chunk back, and a capability's `before_finish`

@@ -29,7 +29,7 @@ impl AcpState {
     /// not reach it. The fallback is a run in the shell record
     /// (`agent::shell::Runs`), which `session/cancel` stops; the editor's
     /// terminal races its wait against `session/cancel`
-    /// ([`Self::cancel_watch`]). Either way the first step is taken through
+    /// ([`turn::PromptQueue::cancel_watch`]). Either way the first step is taken through
     /// `running` ([`Running::begin_step`]): a cancel that came in before it
     /// ends the prompt `Cancelled` with nothing started, and one that comes
     /// after it finds the run or the watch in place, even while the terminal
@@ -43,7 +43,7 @@ impl AcpState {
         command: &str,
     ) -> Result<StopReason> {
         if self.client_terminal.load(Ordering::Relaxed) {
-            let Some(mut cancelled) = running.begin_step(|_| self.cancel_watch()) else {
+            let Some(mut cancelled) = running.begin_step(|_| self.queue.cancel_watch()) else {
                 return Ok(StopReason::Cancelled);
             };
             match self

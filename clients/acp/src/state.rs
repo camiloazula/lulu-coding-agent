@@ -27,18 +27,14 @@ pub(crate) struct ActiveSession {
 }
 
 /// Shared, `Arc`-cloned into every message handler. Owns the agent channels;
-/// `prompt` serializes prompt requests before they touch the single agent;
-/// `turn` is the event receiver, locked while streaming agent events.
+/// `queue.prompt` serializes prompt requests before they touch the single
+/// agent; `queue.turn` is the event receiver, locked while streaming agent
+/// events.
 pub(crate) struct AcpState {
     pub(crate) op_tx: mpsc::Sender<AgentOp>,
-    /// ACP clients normally issue one prompt at a time, matching lulu's single
-    /// agent turn. Serialize at the adapter boundary so each request consumes
-    /// exactly its own ordered segment of the shared agent event stream.
-    pub(crate) prompt: Mutex<()>,
-    /// The thread whose prompt holds [`Self::prompt`] now, and the prompts
-    /// waiting for it: a `session/cancel` names a thread, and stops only that
-    /// thread's prompts, the running one and the waiting alike.
-    pub(crate) prompts: Arc<StdMutex<turn::Prompts>>,
+    /// The prompts: the lock that serializes them, the queue that waits for
+    /// it, the turn's events and the cancel signal ([`turn::PromptQueue`]).
+    pub(crate) queue: turn::PromptQueue,
     /// Serialize settings transactions that rebuild the bundle or update a
     /// process-global capability knob. This is separate from `prompt`: mode,
     /// effort and profile changes (per-session live settings, no rebuild) are
@@ -46,9 +42,6 @@ pub(crate) struct AcpState {
     /// boundary. An effort change takes this lock alone: its levels and its
     /// per-provider slot follow the model, so it waits out a switch.
     pub(crate) settings: Mutex<()>,
-    /// Turn events forwarded by the continuous agent router. A prompt locks
-    /// this receiver for its full model turn; state-only events never enter it.
-    pub(crate) turn: Mutex<mpsc::Receiver<AgentEvent>>,
     pub(crate) next_session: AtomicU64,
     pub(crate) next_call: AtomicU64,
     /// The ids of the messages sent live (`messageId`): each chunk's.
@@ -100,15 +93,6 @@ pub(crate) struct AcpState {
     /// Where [`Self::global_config`] is saved: the client's choice, the
     /// user's `config.yaml` in the Lulu home for `lulu acp`.
     pub(crate) config_file: std::path::PathBuf,
-    /// Woken by `session/cancel`: what the session agent's `Cancel` and the shell
-    /// record's stop do not reach, an `/aside` waiting on its side agent and a
-    /// `!cmd` the editor's terminal runs, stops too. A run takes it with
-    /// [`AcpState::cancel_watch`], as its first step ([`turn::Running::begin_step`]).
-    pub(crate) cancel_signal: tokio::sync::Notify,
-    /// Held by a test to keep a prompt that has started from taking its first
-    /// step.
-    #[cfg(test)]
-    pub(crate) before_first_step: Mutex<()>,
     /// The permission mode and reasoning effort each conversation chose, as
     /// the agent confirmed them, shared with the event router. A boundary for
     /// one conversation drops its own only, as the agent does (see
@@ -168,10 +152,8 @@ impl AcpState {
             ));
             Self {
                 op_tx,
-                prompt: Mutex::new(()),
-                prompts: Arc::default(),
+                queue: turn::PromptQueue::new(turn_rx),
                 settings: Mutex::new(()),
-                turn: Mutex::new(turn_rx),
                 next_session: AtomicU64::new(1),
                 next_call: AtomicU64::new(1),
                 messages: message::Messages::default(),
@@ -188,9 +170,6 @@ impl AcpState {
                 config: StdMutex::new((*cfg).clone()),
                 global_config: StdMutex::new((*global_config.config).clone()),
                 config_file: global_config.file,
-                cancel_signal: tokio::sync::Notify::new(),
-                #[cfg(test)]
-                before_first_step: Mutex::new(()),
                 session_settings,
                 sent_option_ids: StdMutex::new(BTreeMap::new()),
                 server_keys: StdMutex::new(None),

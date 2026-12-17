@@ -381,7 +381,7 @@ impl AcpState {
         if question.is_empty() {
             return Some(command_failure(present::ASIDE_NEEDS_QUESTION));
         }
-        let mut cancelled = running.begin_step(|_| self.cancel_watch())?;
+        let mut cancelled = running.begin_step(|_| self.queue.cancel_watch())?;
         let side = agent::aside::builder(&self.current_config(), capability_sanitizer::register());
         let ask = agent::aside::ask(
             side,

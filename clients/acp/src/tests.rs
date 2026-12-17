@@ -53,7 +53,7 @@ fn state_running(
         test_memory(),
         Arc::new(agent::Registry::new()),
     );
-    let running = state.mark_running(session_id);
+    let running = state.queue.mark_running(session_id);
     (state, running, op_rx)
 }
 
