@@ -39,6 +39,7 @@ use gpui_kit::{
 };
 
 use self::app_prefs::{EditorShown, LogsShown};
+use self::appearance::AppearanceShown;
 pub(in crate::views) use self::appearance::{put_in_force, stepped};
 pub(super) use self::backend::register;
 pub use self::backend::{Hub, Integrations, SettingsBackend};
@@ -409,7 +410,9 @@ impl Render for SettingsSheet {
             NavSection::Mcp => self.mcp_page(&tokens, window, cx),
             NavSection::WebSearch => self.web_search_page(&tokens, window, cx),
             NavSection::Editor => EditorShown::of(self, window, cx).draw(self, &tokens, cx),
-            NavSection::Appearance => self.appearance_page(&tokens, window, cx),
+            NavSection::Appearance => {
+                AppearanceShown::of(self, &tokens, window, cx).draw(self, &tokens, window, cx)
+            }
             NavSection::Logs => LogsShown::of(self, window, cx).draw(self, &tokens, cx),
         });
         self.release_gone_fields(window, cx);

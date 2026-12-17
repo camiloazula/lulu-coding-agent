@@ -6,6 +6,7 @@
 //! change is one [`AppearanceLook`] put in force (`theme::apply`) and saved, through
 //! [`SettingsSheet::set_look`].
 
+mod appearance_shown;
 mod choices;
 mod selects;
 
@@ -13,23 +14,20 @@ use std::cell::Cell;
 use std::fmt::Write as _;
 use std::rc::Rc;
 
-use agent::config::{ThemeChoice, ThemePreset};
-use gpui_kit::component::input::InputState;
-use gpui_kit::component::select::Select;
+use agent::config::ThemePreset;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
-    div, px, AnyElement, App, Bounds, ClipboardItem, Context, Div, Entity, IntoElement as _,
-    ParentElement as _, Pixels, Point, Styled as _, Window,
+    div, px, App, Bounds, ClipboardItem, Context, Div, ParentElement as _, Pixels, Point,
+    Styled as _, Window,
 };
 
+pub(super) use self::appearance_shown::AppearanceShown;
 use self::choices::{size_items, Accented};
 use self::selects::AppearanceSelects;
 use super::kit::{self, Tone};
 use super::picker;
-use super::{SettingsSheet, TextBox};
-use crate::icons::Chrome;
+use super::SettingsSheet;
 use crate::keymap::TextStep;
-use crate::nav_sections::NavSection;
 use crate::settings::Saver;
 use crate::theme::presets;
 use crate::theme::{self, AppearanceLook, Colour, Font, Hex, Refusal, TextSize, Tokens};
@@ -323,261 +321,6 @@ impl SettingsSheet {
             // a place the new items do not have.
             std::cmp::Ordering::Greater => None,
         }
-    }
-
-    #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-    pub(super) fn appearance_page(
-        &mut self,
-        tokens: &Tokens,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let look = theme::look(cx).clone();
-        let dark = tokens.dark;
-        self.keep_picker(dark, window, cx);
-        let drawn = look.drawn(dark);
-        let (light_room, dark_room) = (look.tokens(false), look.tokens(true));
-        let chosen = self.backend.saver.config().ui.theme.unwrap_or_default();
-
-        // The colour mode: three pictures.
-        let pictures: Vec<AnyElement> = [
-            (ThemeChoice::Auto, "System"),
-            (ThemeChoice::Light, "Light"),
-            (ThemeChoice::Dark, "Dark"),
-        ]
-        .into_iter()
-        .enumerate()
-        .map(|(at, (choice, label))| {
-            let art = match choice {
-                ThemeChoice::Auto => halves(&light_room, &dark_room),
-                ThemeChoice::Light => room(&light_room),
-                ThemeChoice::Dark => room(&dark_room),
-            };
-            kit::picture(
-                ("colour-mode", at),
-                label,
-                chosen == choice,
-                art,
-                tokens,
-                cx.listener(move |settings, _, window, cx| {
-                    settings
-                        .backend
-                        .saver
-                        .change(move |cfg| cfg.ui.theme = Some(choice));
-                    theme::choose(choice, window.appearance(), Some(window), cx);
-                    cx.refresh_windows();
-                    settings.written(None, cx);
-                }),
-            )
-        })
-        .collect();
-        let mode = kit::row(
-            "appearance-mode",
-            "Colour mode",
-            h_flex().gap(px(8.)).children(pictures),
-            Some(MODE_DESCRIPTION),
-            tokens,
-        );
-
-        // The theme: a preset, and what is done with a look as a whole.
-        let preset = self.appearance.selects.preset(&look, tokens, window, cx);
-        let name = presets::name(look.preset());
-        let mut buttons = vec![
-            kit::icon_button(
-                "appearance-import",
-                Chrome::Import,
-                "Import a theme from the clipboard",
-                tokens,
-                cx.listener(|settings, _, window, cx| settings.import_theme(window, cx)),
-            ),
-            kit::icon_button(
-                "appearance-copy",
-                Chrome::Copy,
-                "Copy this theme",
-                tokens,
-                cx.listener(|settings, _, _, cx| settings.copy_theme(cx)),
-            ),
-        ];
-        if look.is_adjusted() {
-            buttons.push(kit::icon_button(
-                "appearance-reset",
-                Chrome::Revert,
-                format!("Put {name}'s colours back"),
-                tokens,
-                cx.listener(|settings, _, window, cx| settings.reset_theme(window, cx)),
-            ));
-        }
-        let theme_row = kit::row(
-            "appearance-theme",
-            "Theme",
-            h_flex()
-                .gap(px(8.))
-                .items_center()
-                .child(
-                    Select::new(&preset)
-                        .id("appearance-preset")
-                        .accessibility_label("Theme")
-                        .w(px(PRESET_WIDTH)),
-                )
-                .children(buttons),
-            Some(THEME_DESCRIPTION),
-            tokens,
-        );
-
-        let (this, other) = if dark {
-            ("dark", "light")
-        } else {
-            ("light", "dark")
-        };
-        let note = kit::note(
-            "appearance-mode-note",
-            format!(
-                "Accent, background and foreground are {this} mode's here; {other} mode keeps its own."
-            ),
-            Tone::Hint,
-            tokens,
-        );
-
-        // The three colours, each a box for the mode on show.
-        let mut colour_box = |which: AdjustedColour| {
-            let text = which.shown(&look, dark);
-            self.field(
-                TextBox {
-                    id: which.key(),
-                    value: &text,
-                    placeholder: "#rrggbb",
-                    masked: false,
-                },
-                window,
-                cx,
-            )
-        };
-        let accent_box = colour_box(AdjustedColour::Accent);
-        let background_box = colour_box(AdjustedColour::Background);
-        let foreground_box = colour_box(AdjustedColour::Foreground);
-        let shown = |which: AdjustedColour| match which {
-            AdjustedColour::Accent => drawn.accent,
-            AdjustedColour::Background => drawn.background,
-            AdjustedColour::Foreground => drawn.foreground,
-        };
-        let accent =
-            self.appearance
-                .selects
-                .accent(&look, self.appearance.custom, tokens, window, cx);
-        let dots = self.appearance.dots.clone();
-        let pills = self.appearance.pills.clone();
-        let mut panels = [
-            AdjustedColour::Accent,
-            AdjustedColour::Background,
-            AdjustedColour::Foreground,
-        ]
-        .map(|which| self.picker_panel(which, tokens, window, cx));
-        let mut colour_row = |which: AdjustedColour,
-                              state: &Entity<InputState>,
-                              words: &str,
-                              leading: Option<AnyElement>| {
-            kit::row(
-                which.row(),
-                which.label(),
-                h_flex()
-                    .gap(px(8.))
-                    .items_center()
-                    .children(leading)
-                    .child(kit::hex_field(
-                        state,
-                        which.label(),
-                        kit::Dot {
-                            id: which.dot(),
-                            label: which.pick(),
-                            colour: shown(which).colour.colour(),
-                            expanded: panels[which.index()].is_some(),
-                            sensed: Rc::clone(&dots[which.index()]),
-                            pill: Rc::clone(&pills[which.index()]),
-                            on_click: Box::new(cx.listener(move |settings, _, window, cx| {
-                                settings.toggle_picker(which, window, cx);
-                            })),
-                        },
-                        panels[which.index()].take(),
-                        tokens,
-                        window,
-                        cx,
-                    )),
-                Some(words),
-                tokens,
-            )
-        };
-        let accent_row = colour_row(
-            AdjustedColour::Accent,
-            &accent_box,
-            ACCENT_DESCRIPTION,
-            Some(
-                Select::new(&accent)
-                    .id("appearance-accent-select")
-                    .accessibility_label("Accent")
-                    .w(px(ACCENT_WIDTH))
-                    .into_any_element(),
-            ),
-        );
-        let background_row = colour_row(
-            AdjustedColour::Background,
-            &background_box,
-            BACKGROUND_DESCRIPTION,
-            None,
-        );
-        let foreground_row = colour_row(
-            AdjustedColour::Foreground,
-            &foreground_box,
-            FOREGROUND_DESCRIPTION,
-            None,
-        );
-
-        let font = self.appearance.selects.font(&look, window, cx);
-        let font_row = kit::row(
-            "appearance-font",
-            "Font",
-            Select::new(&font)
-                .id("appearance-font-select")
-                .accessibility_label("Font")
-                .search_placeholder("Find a font")
-                .w(px(FONT_WIDTH)),
-            Some(FONT_DESCRIPTION),
-            tokens,
-        );
-
-        let size = self.appearance.selects.size(&look, window, cx);
-        let size_row = kit::row(
-            "appearance-font-size",
-            "Font size",
-            Select::new(&size)
-                .id("appearance-size-select")
-                .accessibility_label("Font size")
-                .w(px(SIZE_WIDTH)),
-            Some(FONT_SIZE_DESCRIPTION),
-            tokens,
-        );
-
-        let body = vec![
-            kit::heading(VISUAL_STYLE, tokens).into_any_element(),
-            kit::rows(vec![mode, theme_row], tokens),
-            note,
-            kit::rows(
-                vec![
-                    accent_row,
-                    background_row,
-                    foreground_row,
-                    font_row,
-                    size_row,
-                ],
-                tokens,
-            ),
-        ];
-        kit::page(
-            &self.scroll,
-            "appearance",
-            NavSection::Appearance.name(),
-            body,
-            tokens,
-        )
     }
 
     // -- what the controls do ------------------------------------------------
