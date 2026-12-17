@@ -5,7 +5,9 @@
 //! and every streamed response hands it the exact bytes the server sent. With
 //! no sink installed, the default, nothing is buffered or written.
 
-use std::sync::{Arc, PoisonError, RwLock};
+use std::sync::{Arc, RwLock};
+
+use poisoned_lock::RecoverPoisonedLock;
 
 /// Receives one response's raw stream: a label (provider and URL) and the
 /// bytes exactly as they arrived.
@@ -16,9 +18,7 @@ static RAW_STREAM_SINK: RwLock<Option<RawStreamSink>> = RwLock::new(None);
 /// Install or remove the raw stream sink. `None` (the default) turns capture
 /// off; responses already streaming keep the sink they started with.
 pub fn set_raw_stream_sink(sink: Option<RawStreamSink>) {
-    *RAW_STREAM_SINK
-        .write()
-        .unwrap_or_else(PoisonError::into_inner) = sink;
+    *RAW_STREAM_SINK.write().recover_poisoned() = sink;
 }
 
 /// Whether a raw stream sink is installed: each response's raw stream is
@@ -29,10 +29,7 @@ pub fn raw_stream_capture_on() -> bool {
 }
 
 fn current_sink() -> Option<RawStreamSink> {
-    RAW_STREAM_SINK
-        .read()
-        .unwrap_or_else(PoisonError::into_inner)
-        .clone()
+    RAW_STREAM_SINK.read().recover_poisoned().clone()
 }
 
 /// The raw bytes of one response, handed to the sink when it is dropped, so a

@@ -13,12 +13,13 @@
 //! of the log.
 
 use std::fmt;
-use std::sync::{Mutex, PoisonError};
+use std::sync::Mutex;
 use std::time::Duration;
 
 use opentelemetry_sdk::error::OTelSdkResult;
 use opentelemetry_sdk::trace::{SpanData, SpanExporter};
 use opentelemetry_sdk::Resource;
+use poisoned_lock::RecoverPoisonedLock;
 
 /// An exporter that reports its failures to the log once and tells the batch
 /// processor every export went through, so the processor adds no line of its
@@ -42,7 +43,7 @@ impl<E> ReportOnce<E> {
 
     /// Record the outcome of one export, and say it when it is news.
     fn note(&self, outcome: &OTelSdkResult) {
-        let mut failing = self.failing.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut failing = self.failing.lock().recover_poisoned();
         match outcome {
             Ok(()) => {
                 if failing.take().is_some() {

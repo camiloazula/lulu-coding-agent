@@ -11,6 +11,7 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use model::{BackendProtocol, Engine, LimitSource, ModelLimits};
+use poisoned_lock::RecoverPoisonedLock;
 use reqwest::header::HeaderMap;
 use secrecy::{ExposeSecret, SecretString};
 use serde_json::{json, Value};
@@ -183,11 +184,7 @@ impl<'a> Server<'a> {
     pub(crate) fn exchanges(&self) -> Vec<Exchange> {
         self.log
             .as_ref()
-            .map(|log| {
-                log.lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .clone()
-            })
+            .map(|log| log.lock().recover_poisoned().clone())
             .unwrap_or_default()
     }
 
@@ -209,14 +206,12 @@ impl<'a> Server<'a> {
         let headers = response.headers().clone();
         let body = response.text().await.ok()?;
         if let Some(log) = &self.log {
-            log.lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .push(Exchange {
-                    method,
-                    path,
-                    status,
-                    body: body.clone(),
-                });
+            log.lock().recover_poisoned().push(Exchange {
+                method,
+                path,
+                status,
+                body: body.clone(),
+            });
         }
         Some((status, headers, body))
     }

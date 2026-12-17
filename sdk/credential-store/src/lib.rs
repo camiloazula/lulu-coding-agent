@@ -63,10 +63,11 @@ mod bound;
 use std::collections::HashMap;
 use std::fmt;
 use std::path::Path;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use keyring_core::api::CredentialStore as PlatformStore;
+use poisoned_lock::RecoverPoisonedLock;
 use secrecy::{ExposeSecret, SecretString};
 use zeroize::Zeroize;
 
@@ -328,11 +329,7 @@ impl Default for MemoryStore {
 /// Counts, never contents.
 impl fmt::Debug for MemoryStore {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let entries = self
-            .entries
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .len();
+        let entries = self.entries.lock().recover_poisoned().len();
         formatter
             .debug_struct("MemoryStore")
             .field("entries", &entries)
@@ -344,7 +341,7 @@ impl fmt::Debug for MemoryStore {
 impl CredentialStore for MemoryStore {
     fn get(&self, account: &str) -> Result<Option<SecretString>, CredentialError> {
         self.guard()?;
-        let entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
+        let entries = self.entries.lock().recover_poisoned();
         Ok(entries
             .get(account)
             .map(|secret| SecretString::from(secret.expose_secret().to_string())))
@@ -355,17 +352,14 @@ impl CredentialStore for MemoryStore {
         let copy = SecretString::from(secret.expose_secret().to_string());
         self.entries
             .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+            .recover_poisoned()
             .insert(account.to_string(), copy);
         Ok(())
     }
 
     fn delete(&self, account: &str) -> Result<(), CredentialError> {
         self.guard()?;
-        self.entries
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .remove(account);
+        self.entries.lock().recover_poisoned().remove(account);
         Ok(())
     }
 
@@ -375,7 +369,7 @@ impl CredentialStore for MemoryStore {
 
     fn accounts(&self) -> Result<Option<Vec<String>>, CredentialError> {
         self.guard()?;
-        let entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
+        let entries = self.entries.lock().recover_poisoned();
         let mut accounts: Vec<String> = entries.keys().cloned().collect();
         accounts.sort();
         Ok(Some(accounts))
@@ -441,7 +435,7 @@ impl KeyringStore {
     /// The open store, opening it if it is not, unless opening failed within
     /// [`RETRY_AFTER`].
     fn backend(&self) -> Result<Arc<PlatformStore>, CredentialError> {
-        let mut backend = self.backend.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut backend = self.backend.lock().recover_poisoned();
         if let Some(store) = &backend.store {
             return Ok(Arc::clone(store));
         }
@@ -466,10 +460,7 @@ impl KeyringStore {
     /// Drop the open store: its connection may be stale (a daemon that
     /// restarted), so the next call opens it again.
     fn reset(&self) {
-        self.backend
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .store = None;
+        self.backend.lock().recover_poisoned().store = None;
     }
 
     /// `result`, with the open store dropped when it failed in a way that may

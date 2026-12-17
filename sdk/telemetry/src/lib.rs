@@ -75,7 +75,7 @@ pub use error::TelemetryError;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use config::{Config, LoggerSettings, TelemetrySettings};
 use opentelemetry::trace::TracerProvider as _;
@@ -83,6 +83,7 @@ use opentelemetry::KeyValue;
 use opentelemetry_otlp::{Protocol, WithExportConfig, WithHttpConfig};
 use opentelemetry_sdk::trace::{Sampler, SdkTracerProvider};
 use opentelemetry_sdk::Resource;
+use poisoned_lock::RecoverPoisonedLock;
 use tracing_appender::non_blocking::{NonBlocking, WorkerGuard};
 use tracing_subscriber::fmt::format::FmtSpan;
 use tracing_subscriber::layer::Identity;
@@ -321,11 +322,7 @@ impl TelemetryGuard {
 
 impl Drop for TelemetryGuard {
     fn drop(&mut self) {
-        if let Some(provider) = OTEL_PROVIDER
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take()
-        {
+        if let Some(provider) = OTEL_PROVIDER.lock().recover_poisoned().take() {
             // Bounded by the shorter `DROP_SHUTDOWN_TIMEOUT`, not
             // `SHUTDOWN_TIMEOUT` — this runs synchronously on process exit
             // (it can't be detached: the whole point is flushing before the
@@ -388,7 +385,7 @@ pub fn init(cfg: &Config, log_dir: &Path) -> Result<TelemetryGuard, TelemetryErr
 
     let file_layer = build_file_layer(writer);
     let (otel_layer, provider, export_error) = otel_layer_or_off(&cfg.telemetry);
-    *OTEL_PROVIDER.lock().unwrap_or_else(PoisonError::into_inner) = provider;
+    *OTEL_PROVIDER.lock().recover_poisoned() = provider;
 
     // `tracing-subscriber` assigns per-layer filter IDs only when the subscriber
     // is built. Keep every `with_filter(...)` wrapper stable, and reload the
@@ -469,7 +466,7 @@ pub fn apply_telemetry(settings: &TelemetrySettings) {
             // Swap the provider and flush the old one *after* the layer is
             // live, so no spans are dropped during the handover.
             let old = {
-                let mut guard = OTEL_PROVIDER.lock().unwrap_or_else(PoisonError::into_inner);
+                let mut guard = OTEL_PROVIDER.lock().recover_poisoned();
                 std::mem::replace(&mut *guard, provider)
             };
             if let Some(old) = old {
