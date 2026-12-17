@@ -16,6 +16,7 @@ mod error;
 mod history;
 mod message;
 mod presentation;
+mod prompts;
 mod server;
 mod session_settings;
 mod settings;

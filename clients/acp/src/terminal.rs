@@ -7,7 +7,7 @@ use agent::present::{self, StepSource};
 use agent::shell::{Ended, SavedRun};
 use agent::turn::Block;
 
-use crate::turn::Running;
+use crate::prompts::Running;
 
 use super::{
     step, AcpState, Client, ConnectionTo, CreateTerminalRequest, KillTerminalRequest,
@@ -29,7 +29,7 @@ impl AcpState {
     /// not reach it. The fallback is a run in the shell record
     /// (`agent::shell::Runs`), which `session/cancel` stops; the editor's
     /// terminal races its wait against `session/cancel`
-    /// ([`turn::PromptQueue::cancel_watch`]). Either way the first step is taken through
+    /// ([`crate::prompts::PromptQueue::cancel_watch`]). Either way the first step is taken through
     /// `running` ([`Running::begin_step`]): a cancel that came in before it
     /// ends the prompt `Cancelled` with nothing started, and one that comes
     /// after it finds the run or the watch in place, even while the terminal

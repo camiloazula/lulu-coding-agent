@@ -12,8 +12,8 @@ use super::super::{
     RequestPermissionRequest, Result, SessionId, SessionUpdate, SlashOutcome, StopReason,
     TextContent, ToolCallContent, ToolCallStatus, ToolCallUpdate, ToolCallUpdateFields, ToolKind,
 };
+use crate::prompts::Running;
 use crate::settings::{EffortRefusal, ThinkingRefusal};
-use crate::turn::Running;
 
 impl AcpState {
     /// Execute an advertised slash command headlessly (via `AgentOp::Slash`)
