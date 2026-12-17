@@ -47,7 +47,6 @@ char-boundary	sdk/capabilities-core/src/held.rs	1
 char-boundary	sdk/model/src/history.rs	1
 char-boundary	sdk/providers/src/openai/thinking_split.rs	1
 char-boundary	sdk/tool-types/src/tool_response.rs	2
-expect-too_many_arguments	capabilities/grounding/src/claims_pass.rs	1
 expect-too_many_arguments	capabilities/plugins/src/capability.rs	1
 expect-too_many_arguments	capabilities/plugins/src/install.rs	1
 expect-too_many_arguments	capabilities/plugins/src/runner.rs	1

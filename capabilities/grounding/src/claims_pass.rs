@@ -162,15 +162,13 @@ pub(super) fn run(input: &PassInput) -> Vec<Issue> {
         for (citation, resolved) in cited.iter().zip(&resolved) {
             citation_issue(&mut issues, &resolver, input, place, citation, resolved);
         }
-        quote_issue(
-            &mut issues,
-            &mut resolver,
-            input,
+        let at = CitedSentence {
             place,
             sentence,
-            &cited,
-            &resolved,
-        );
+            cited: &cited,
+            resolved: &resolved,
+        };
+        quote_issue(&mut issues, &mut resolver, input, &at);
     }
     issues
 }
@@ -338,19 +336,31 @@ fn citation_issue(
     });
 }
 
+/// One sentence of the answer or of the prose, with what it cites: where it
+/// is, its text, its citations, and the file each citation resolved to.
+#[derive(Clone, Copy)]
+struct CitedSentence<'a> {
+    place: &'a Place,
+    sentence: &'a str,
+    cited: &'a [Citation],
+    resolved: &'a [Resolved],
+}
+
 /// The unshown-citation rule's quote check: a call the sentence quotes is on
 /// none of the lines it cites, or what it calls non-test (or only tests) is the
 /// other.
-#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
 fn quote_issue(
     issues: &mut Vec<Issue>,
     resolver: &mut Resolver<'_>,
     input: &PassInput,
-    place: &Place,
-    sentence: &str,
-    cited: &[Citation],
-    resolved: &[Resolved],
+    at: &CitedSentence<'_>,
 ) {
+    let CitedSentence {
+        place,
+        sentence,
+        cited,
+        resolved,
+    } = *at;
     // One file, and it is known which: a citation of two files, or of a name
     // two files share, says too little of where a quote is.
     let files: Vec<&String> = resolved
