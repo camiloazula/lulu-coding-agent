@@ -359,3 +359,32 @@ fn the_trace_and_the_pane_take_their_keys_by_name() {
         assert_eq!(pane_key(&stroke(other)), None, "{other}");
     }
 }
+
+#[test]
+fn a_row_menu_and_the_colour_picker_take_their_keys_by_name() {
+    let menu = [
+        ("escape", MenuKey::Leave),
+        ("up", MenuKey::Up),
+        ("down", MenuKey::Down),
+        ("enter", MenuKey::Choose),
+    ];
+    for (key, expected) in menu {
+        assert_eq!(menu_key(&stroke(key)), Some(expected), "{key}");
+    }
+    let picker = [
+        ("enter", PickerKey::Enter),
+        ("left", PickerKey::Left),
+        ("right", PickerKey::Right),
+        ("up", PickerKey::Up),
+        ("down", PickerKey::Down),
+    ];
+    for (key, expected) in picker {
+        assert_eq!(picker_key(&stroke(key)), Some(expected), "{key}");
+    }
+    for other in ["a", "tab", "space"] {
+        assert_eq!(menu_key(&stroke(other)), None, "{other}");
+        assert_eq!(picker_key(&stroke(other)), None, "{other}");
+    }
+    assert_eq!(menu_key(&stroke("left")), None);
+    assert_eq!(picker_key(&stroke("escape")), None);
+}

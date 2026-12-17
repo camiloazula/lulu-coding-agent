@@ -207,8 +207,6 @@ prose-match	sdk/agent/src/run/guards/gathering.rs	1
 prose-match	sdk/context-store/src/history.rs	1
 raw-key	clients/app/src/views/pane/terminal/key_bytes.rs	3
 raw-key	clients/app/src/views/pane/terminal/mod.rs	2
-raw-key	clients/app/src/views/settings/picker.rs	1
-raw-key	clients/app/src/views/shell/rows.rs	1
 stringified-error	examples/http-host/src/lib.rs	2
 vague-name	sdk/agent/src/run/api.rs	2
 wide-module	clients/app/src/lib.rs	36

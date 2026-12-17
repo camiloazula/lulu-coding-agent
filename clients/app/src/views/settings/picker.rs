@@ -19,6 +19,7 @@ use gpui_kit::{
 use super::appearance::{preview_look, AdjustedColour};
 use super::kit::Tone;
 use super::SettingsSheet;
+use crate::keymap::{self, PickerKey};
 use crate::theme::colour_model::{self, Hsv};
 use crate::theme::{self, Hex, Refusal, Tokens};
 
@@ -344,18 +345,21 @@ impl SettingsSheet {
             return;
         }
         let step = if keys.shift { 10. } else { 1. };
-        let (ds, dv, dh) = match (surface, event.keystroke.key.as_str()) {
-            (_, "enter") => {
+        let Some(key) = keymap::picker_key(&event.keystroke) else {
+            return;
+        };
+        let (ds, dv, dh) = match (surface, key) {
+            (_, PickerKey::Enter) => {
                 cx.stop_propagation();
                 self.close_picker(window, cx);
                 return;
             }
-            (Surface::Square, "left") => (-step * SQUARE_STEP, 0., 0.),
-            (Surface::Square, "right") => (step * SQUARE_STEP, 0., 0.),
-            (Surface::Square, "up") => (0., step * SQUARE_STEP, 0.),
-            (Surface::Square, "down") => (0., -step * SQUARE_STEP, 0.),
-            (Surface::Hue, "left") => (0., 0., -step / DEGREES),
-            (Surface::Hue, "right") => (0., 0., step / DEGREES),
+            (Surface::Square, PickerKey::Left) => (-step * SQUARE_STEP, 0., 0.),
+            (Surface::Square, PickerKey::Right) => (step * SQUARE_STEP, 0., 0.),
+            (Surface::Square, PickerKey::Up) => (0., step * SQUARE_STEP, 0.),
+            (Surface::Square, PickerKey::Down) => (0., -step * SQUARE_STEP, 0.),
+            (Surface::Hue, PickerKey::Left) => (0., 0., -step / DEGREES),
+            (Surface::Hue, PickerKey::Right) => (0., 0., step / DEGREES),
             _ => return,
         };
         cx.stop_propagation();
