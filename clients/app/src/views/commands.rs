@@ -115,12 +115,14 @@ impl SessionView {
             .try_global::<settings::Integrations>()
             .map(|i| i.registry.clone());
         let settings = settings::index::settings(
-            config,
-            &global,
-            registry.as_deref(),
-            &settings::skills::FoundSkills::read(config, self.skills_at()),
-            &settings::plugins::FoundPlugins::read(config, self.skills_at()),
-            &crate::settings::home_label(),
+            settings::index::IndexSources {
+                cfg: config,
+                global_cfg: &global,
+                registry: registry.as_deref(),
+                skills: &settings::skills::FoundSkills::read(config, self.skills_at()),
+                plugins: &settings::plugins::FoundPlugins::read(config, self.skills_at()),
+                home: &crate::settings::home_label(),
+            },
             self.settings_front(),
         );
         let now = self.ticker.clock().now_utc();

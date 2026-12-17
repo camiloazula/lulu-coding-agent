@@ -7,12 +7,14 @@ use crate::views::settings::index;
 /// config's own.
 fn settings() -> Vec<Setting> {
     index::settings(
-        &agent::Config::default(),
-        &agent::Config::default(),
-        None,
-        &crate::views::settings::skills::FoundSkills::default(),
-        &crate::views::settings::plugins::FoundPlugins::default(),
-        "~/.lulu",
+        index::IndexSources {
+            cfg: &agent::Config::default(),
+            global_cfg: &agent::Config::default(),
+            registry: None,
+            skills: &crate::views::settings::skills::FoundSkills::default(),
+            plugins: &crate::views::settings::plugins::FoundPlugins::default(),
+            home: "~/.lulu",
+        },
         index::FrontSession::default(),
     )
 }
@@ -357,12 +359,14 @@ fn the_rest_of_the_sheets_index_is_found_by_a_query_and_never_listed_by_an_empty
         &Catalog::default(),
         &SettingValues::default(),
         &index::settings(
-            &config,
-            &config,
-            None,
-            &crate::views::settings::skills::FoundSkills::default(),
-            &crate::views::settings::plugins::FoundPlugins::default(),
-            "~/.lulu",
+            index::IndexSources {
+                cfg: &config,
+                global_cfg: &config,
+                registry: None,
+                skills: &crate::views::settings::skills::FoundSkills::default(),
+                plugins: &crate::views::settings::plugins::FoundPlugins::default(),
+                home: "~/.lulu",
+            },
             index::FrontSession::default(),
         ),
         &[],
@@ -397,12 +401,14 @@ fn a_row_with_a_short_name_is_found_by_its_whole_name() {
         &Catalog::default(),
         &SettingValues::default(),
         &index::settings(
-            &config,
-            &config,
-            None,
-            &crate::views::settings::skills::FoundSkills::default(),
-            &crate::views::settings::plugins::FoundPlugins::default(),
-            "~/.lulu",
+            index::IndexSources {
+                cfg: &config,
+                global_cfg: &config,
+                registry: None,
+                skills: &crate::views::settings::skills::FoundSkills::default(),
+                plugins: &crate::views::settings::plugins::FoundPlugins::default(),
+                home: "~/.lulu",
+            },
             index::FrontSession::default(),
         ),
         &[],
