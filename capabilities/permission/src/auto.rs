@@ -35,11 +35,11 @@ pub(crate) enum Verdict {
 /// cost minutes elsewhere); past this, the answer is the safe one anyway.
 const CLASSIFY_TIMEOUT: Duration = Duration::from_secs(20);
 
-/// Cap on the serialized tool arguments included in the prompt. Keeps prefill
-/// cheap on local models (an oversized `write` body would otherwise ship its
-/// whole file) while leaving plenty for the classifier to judge. Truncation
-/// SUPPRESSES auto-allow below — a verdict formed on half the arguments is not
-/// a verdict about the call.
+/// The most bytes of serialized arguments a call may have and still be judged.
+/// Keeps prefill cheap on local models (an oversized `write` body would
+/// otherwise ship its whole file) while leaving plenty for the classifier to
+/// judge. A call with more asks with no model call, since a verdict formed on
+/// half the arguments is not a verdict about the call.
 const ARGS_PROMPT_CAP: usize = 4_000;
 
 /// Classify one writable tool call with the run's live model.
@@ -49,16 +49,7 @@ pub(crate) async fn classify(
     args: &serde_json::Value,
 ) -> Verdict {
     let args_text = serde_json::to_string(args).unwrap_or_else(|_| "<unserializable>".to_string());
-    let truncated = args_text.len() > ARGS_PROMPT_CAP;
-    let shown: String = if truncated {
-        // Cut on a char boundary; the marker tells the classifier (and any
-        // human reading the trace) that the tail is missing.
-        let cut = args_text.floor_char_boundary(ARGS_PROMPT_CAP);
-        format!("{}…[truncated]", &args_text[..cut])
-    } else {
-        args_text
-    };
-    if truncated {
+    if args_text.len() > ARGS_PROMPT_CAP {
         // An unseen tail can hide the dangerous part (a `&& rm -rf` after a
         // benign build command, a path outside the workspace at the end of an
         // edit). No verdict formed on a prefix may auto-allow.
@@ -66,7 +57,7 @@ pub(crate) async fn classify(
     }
 
     let request = CompletionRequest {
-        messages: vec![Message::user(prompt(tool_name, &shown))],
+        messages: vec![Message::user(prompt(tool_name, &args_text))],
         tools: Vec::new(),
         reasoning: None,
         // The instruction asks for one word, but chatty/thinking-distilled
