@@ -143,7 +143,7 @@ fn tree(
                 .children(shell.dock.edge_shown().then(|| sidebar::edge(width, cx)))
                 .children(float)
                 .children(toast::render(shell, cx))
-                .children(closing::render(shell, window, cx))
+                .children(closing::card::render(shell, window, cx))
                 .children(project::render(shell, window, cx))
                 .children(menu_layer(shell, window, cx)),
         )
