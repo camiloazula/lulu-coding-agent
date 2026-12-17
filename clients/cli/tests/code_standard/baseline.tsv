@@ -40,9 +40,9 @@ char-boundary	sdk/agent/src/run/reply/quoted_call.rs	1
 char-boundary	sdk/agent/src/run/request/sent_parts.rs	2
 char-boundary	sdk/agent/src/run/stream/repetition.rs	4
 char-boundary	sdk/agent/src/run/stream/stream_break.rs	1
+char-boundary	sdk/agent/src/turn/draft.rs	1
 char-boundary	sdk/agent/src/turn/trace/record.rs	1
 char-boundary	sdk/agent/src/turn/trace/record_body.rs	2
-char-boundary	sdk/agent/src/turn/transcript.rs	1
 char-boundary	sdk/capabilities-core/src/held.rs	1
 char-boundary	sdk/model/src/history.rs	1
 char-boundary	sdk/providers/src/openai/thinking_split.rs	1
