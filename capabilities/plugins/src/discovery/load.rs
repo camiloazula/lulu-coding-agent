@@ -2,9 +2,10 @@
 //! its servers and its hooks, each checked against the others, read into a
 //! [`Plugin`] or a rejection.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use capabilities_core::{PluginMcpServer, PluginMcpTransport};
+use serde_json::Value;
 
 use crate::hooks::{
     is_gate, parse_hooks, parse_hooks_text, EgressStanza, GateRefusals, PluginHooks, GATES,
@@ -20,7 +21,6 @@ use super::{
 };
 
 /// Load the plugin in `dir`, a child of `root`.
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(super) fn load(root: &RootSpec, dir: &Path, name: &str, data_root: &Path) -> Discovered {
     let reject = |reason: String| {
         tracing::warn!(plugin = %name, reason = %reason, "plugin rejected");
@@ -39,8 +39,111 @@ pub(super) fn load(root: &RootSpec, dir: &Path, name: &str, data_root: &Path) ->
         Err(error) => return reject(error.to_string()),
     };
 
-    let mut findings = Vec::new();
     // Rung 2: reported and ignored.
+    let mut findings = manifest_findings(&manifest);
+
+    // Every read below goes through the no-follow helpers from the root's
+    // base, so a location swapped for a link after it was looked at is not
+    // followed either.
+    let plugin_relative = Path::new(root.relative).join(name);
+    let base = root.base.as_path();
+
+    // Rung 3: one component type.
+    let skills_folder = skills_folder(base, &plugin_relative, dir);
+    findings.extend(skills_folder.findings);
+    let servers_file = servers_file(base, &plugin_relative, dir, name, data_root);
+    findings.extend(servers_file.findings);
+    let mut mcp_servers = servers_file.servers;
+
+    // Hooks: the extension folder and the inline declaration.
+    let file = hooks_file(dir);
+    let inline = manifest
+        .extensions
+        .get(LULU_NAMESPACE)
+        .and_then(|data| data.get("hooks"))
+        .cloned();
+    if !matches!(file, HooksFile::Missing) && inline.is_some() {
+        return reject(
+            "hooks are declared both in dev.lulu/hooks.json and in plugin.json extensions[\"dev.lulu\"].hooks"
+                .to_owned(),
+        );
+    }
+    let parsed = hooks_declaration(&manifest, file, inline, base, &plugin_relative);
+    // A secret that names no stdio server of the plugin cannot be told where
+    // it goes: the declaration is refused whole, as one lulu cannot read.
+    let parsed = parsed.map(|result| {
+        result.and_then(|loaded| match secrets_problem(&loaded, &mcp_servers) {
+            Some(why) => Err(HooksDeclarationError::SecretsUnplaced { why }),
+            None => Ok(loaded),
+        })
+    });
+    let mut hooks = PluginHooks::default();
+    let mut gate_refusals = GateRefusals::default();
+    match parsed {
+        None => {}
+        Some(Ok(loaded)) => {
+            findings.extend(entry_findings(&loaded, name, &mut gate_refusals));
+            hooks = loaded;
+            findings.extend(server_findings(&mut hooks, name, &mut mcp_servers));
+        }
+        Some(Err(why)) => {
+            findings.extend(declaration_refused(
+                &why,
+                name,
+                &mut gate_refusals,
+                &mut mcp_servers,
+            ));
+        }
+    }
+
+    // Rung 2 again: other clients' namespaces, counted once each.
+    let other_namespaces = other_namespaces(&manifest, dir);
+    findings.extend(namespace_findings(&other_namespaces));
+
+    // The content hash is taken later, and only for a project plugin the
+    // config pins ([`crate::trust::hash_pinned`]): an unpinned plugin is untrusted
+    // whatever its hash, so discovery never reads a whole folder for nothing.
+    let content_hash = None;
+    let pin_seen = None;
+
+    Discovered::Loaded(Box::new(Plugin {
+        name: name.to_owned(),
+        dir: dir.to_path_buf(),
+        scope: root.scope,
+        manifest,
+        hooks,
+        gate_refusals,
+        skills_dir: skills_folder.dir,
+        skills: skills_folder.skills,
+        mcp_file: servers_file.file,
+        mcp_servers,
+        findings,
+        other_namespaces,
+        content_hash,
+        pin_seen,
+    }))
+}
+
+/// A plugin's `skills/` folder when it is one, the skills in it that load,
+/// and what was found reading them.
+struct SkillsFolder {
+    dir: Option<PathBuf>,
+    skills: Vec<String>,
+    findings: Vec<Finding>,
+}
+
+/// A plugin's `mcp.json` when it is a file that reads, the servers it
+/// declares that load, and what was found reading it.
+struct ServersFile {
+    file: Option<PathBuf>,
+    servers: Vec<PluginMcpServer>,
+    findings: Vec<Finding>,
+}
+
+/// What the manifest reports and ignores: its unknown fields, and an
+/// `extensions` that is not an object of objects.
+fn manifest_findings(manifest: &Manifest) -> Vec<Finding> {
+    let mut findings = Vec::new();
     for field in &manifest.unknown_fields {
         findings.push(Finding {
             rung: Rung::Reported,
@@ -55,14 +158,13 @@ pub(super) fn load(root: &RootSpec, dir: &Path, name: &str, data_root: &Path) ->
             message: "extensions is not an object of objects: ignored".to_owned(),
         });
     }
+    findings
+}
 
-    // Every read below goes through the no-follow helpers from the root's
-    // base, so a location swapped for a link after it was looked at is not
-    // followed either.
-    let plugin_relative = Path::new(root.relative).join(name);
-    let base = root.base.as_path();
-
-    // Rung 3: one component type.
+/// The plugin's `skills/` folder in `dir` and the skills in it that load,
+/// read from `base` by `plugin_relative`.
+fn skills_folder(base: &Path, plugin_relative: &Path, dir: &Path) -> SkillsFolder {
+    let mut findings = Vec::new();
     let skills_dir = match locate(&dir.join("skills")) {
         Location::Missing => None,
         Location::Dir(path) => Some(path),
@@ -76,8 +178,26 @@ pub(super) fn load(root: &RootSpec, dir: &Path, name: &str, data_root: &Path) ->
         }
     };
     let skills = skills_dir.as_ref().map_or_else(Vec::new, |path| {
-        check_skills(base, &plugin_relative, path, &mut findings)
+        check_skills(base, plugin_relative, path, &mut findings)
     });
+    SkillsFolder {
+        dir: skills_dir,
+        skills,
+        findings,
+    }
+}
+
+/// The plugin's `mcp.json` in `dir` and the servers it declares that load,
+/// read from `base` by `plugin_relative`; each server's data folder is under
+/// `data_root`.
+fn servers_file(
+    base: &Path,
+    plugin_relative: &Path,
+    dir: &Path,
+    name: &str,
+    data_root: &Path,
+) -> ServersFile {
+    let mut findings = Vec::new();
     let mut mcp_servers = Vec::new();
     let mcp_file = match locate(&dir.join("mcp.json")) {
         Location::Missing => None,
@@ -112,201 +232,227 @@ pub(super) fn load(root: &RootSpec, dir: &Path, name: &str, data_root: &Path) ->
             None
         }
     };
-
-    // Hooks: the extension folder and the inline declaration.
-    let file = hooks_file(dir);
-    let inline = manifest
-        .extensions
-        .get(LULU_NAMESPACE)
-        .and_then(|data| data.get("hooks"))
-        .cloned();
-    if !matches!(file, HooksFile::Missing) && inline.is_some() {
-        return reject(
-            "hooks are declared both in dev.lulu/hooks.json and in plugin.json extensions[\"dev.lulu\"].hooks"
-                .to_owned(),
-        );
+    ServersFile {
+        file: mcp_file,
+        servers: mcp_servers,
+        findings,
     }
-    let parsed: Option<Result<PluginHooks, HooksDeclarationError>> =
-        if manifest.lulu_extension_ignored {
-            // `extensions` was ignored whole, and it held lulu's own namespace: a
-            // declaration nobody can read may have held gates.
-            Some(Err(HooksDeclarationError::ExtensionsIgnored))
-        } else {
-            match (file, inline) {
-                (HooksFile::Missing, None) => None,
-                (HooksFile::Missing, Some(value)) => {
-                    Some(parse_hooks(&value).map_err(HooksDeclarationError::Parse))
-                }
-                (HooksFile::File, _) => Some(
-                    match read_component(
-                        base,
-                        &plugin_relative.join(LULU_NAMESPACE).join("hooks.json"),
-                    ) {
-                        Ok(text) => parse_hooks_text(&text).map_err(HooksDeclarationError::Parse),
-                        Err(error) => Err(HooksDeclarationError::Unreadable { error }),
-                    },
-                ),
-                (HooksFile::Invalid(why), _) => Some(Err(why)),
+}
+
+/// The hooks declaration the plugin makes, read from `base` by
+/// `plugin_relative`: the one in `file` or the one `inline` in its
+/// manifest, or `None` when it makes none.
+fn hooks_declaration(
+    manifest: &Manifest,
+    file: HooksFile,
+    inline: Option<Value>,
+    base: &Path,
+    plugin_relative: &Path,
+) -> Option<Result<PluginHooks, HooksDeclarationError>> {
+    if manifest.lulu_extension_ignored {
+        // `extensions` was ignored whole, and it held lulu's own namespace: a
+        // declaration nobody can read may have held gates.
+        Some(Err(HooksDeclarationError::ExtensionsIgnored))
+    } else {
+        match (file, inline) {
+            (HooksFile::Missing, None) => None,
+            (HooksFile::Missing, Some(value)) => {
+                Some(parse_hooks(&value).map_err(HooksDeclarationError::Parse))
             }
-        };
-    // A secret that names no stdio server of the plugin cannot be told where
-    // it goes: the declaration is refused whole, as one lulu cannot read.
-    let parsed = parsed.map(|result| {
-        result.and_then(|loaded| match secrets_problem(&loaded, &mcp_servers) {
-            Some(why) => Err(HooksDeclarationError::SecretsUnplaced { why }),
-            None => Ok(loaded),
-        })
-    });
-    let mut hooks = PluginHooks::default();
-    let mut gate_refusals = GateRefusals::default();
-    match parsed {
-        None => {}
-        Some(Ok(loaded)) => {
-            for refused in &loaded.refused {
-                let point = refused.point;
-                let message = format!("{}: {}", point.as_str(), refused.reason);
-                if is_gate(point) {
-                    gate_refusals.refuse(
-                        point,
-                        format!(
-                            "plugin {name}: its {} hook was refused ({}), so its gate denies every call in this phase",
-                            point.as_str(),
-                            refused.reason
-                        ),
-                    );
-                    findings.push(Finding {
-                        rung: Rung::GateClosed,
-                        component: Component::Hooks,
-                        message,
-                    });
-                } else {
-                    findings.push(Finding {
-                        rung: Rung::Skipped,
-                        component: Component::Hooks,
-                        message,
-                    });
-                }
-            }
-            // What the loader noted about an entry that loads: a clamped
-            // timeout, a command that leaves the folder.
-            for note in &loaded.noted {
-                findings.push(Finding {
-                    rung: Rung::Reported,
-                    component: Component::Hooks,
-                    message: format!("{}: {}", note.point.as_str(), note.message),
-                });
-            }
-            // A `mode: server` hook loads, is listed and does not run. A gate
-            // that does not run must not let calls through: it denies.
-            for (point, spec) in &loaded.entries {
-                if spec.runs() {
-                    continue;
-                }
-                let message = format!(
-                    "{}: mode server is not supported yet, so the hook does not run",
-                    point.as_str()
-                );
-                if is_gate(*point) {
-                    gate_refusals.refuse(
-                        *point,
-                        format!(
-                            "plugin {name}: its {} hook uses mode server, which is not supported yet, so its gate denies every call in this phase",
-                            point.as_str()
-                        ),
-                    );
-                    findings.push(Finding {
-                        rung: Rung::GateClosed,
-                        component: Component::Hooks,
-                        message,
-                    });
-                } else {
-                    findings.push(Finding {
-                        rung: Rung::Skipped,
-                        component: Component::Hooks,
-                        message,
-                    });
-                }
-            }
-            hooks = loaded;
-            // A name that is no stdio server of the plugin lets nothing out
-            // of the sandbox: the server it meant (a typo) starts inside it.
-            for declared in &hooks.outside_sandbox {
-                if let Some(why) = outside_sandbox_problem(&declared.server, &mcp_servers) {
-                    findings.push(Finding {
-                        rung: Rung::Skipped,
-                        component: Component::Hooks,
-                        message: format!("outside_sandbox: {why}"),
-                    });
-                }
-            }
-            if let Some(stanza) = &hooks.egress_proxy {
-                if let Some(why) = egress_problem(stanza, &mcp_servers) {
-                    findings.push(Finding {
-                        rung: Rung::Skipped,
-                        component: Component::Hooks,
-                        message: format!("egress_proxy: {why}"),
-                    });
-                    // The plugin asked for lulu's proxy and the stanza guards
-                    // nothing (a typo, a remote server): the server it meant
-                    // cannot be told apart, so none of its servers starts
-                    // unguarded.
-                    if !mcp_servers.is_empty() {
-                        mcp_servers.clear();
-                        findings.push(type_invalid(
-                            Component::Mcp,
-                            "MCP is off: the egress_proxy stanza guards none of the plugin's local servers",
-                        ));
-                    }
-                }
-            }
-            // An alias of a server the plugin does not have serves nothing:
-            // that entry is refused, and the plugin's other parts load.
-            let (kept, unknown): (Vec<_>, Vec<_>) = std::mem::take(&mut hooks.tools)
-                .into_iter()
-                .partition(|alias| mcp_servers.iter().any(|server| server.name == alias.server));
-            hooks.tools = kept;
-            hooks.refused_tools.extend(unknown.into_iter().map(|alias| {
-                crate::hooks::RefusedTool {
-                    name: alias.canonical.as_str().to_owned(),
-                    reason: format!(
-                        "it names the server {:?}, and mcp.json has no such server that loaded",
-                        alias.server
-                    ),
-                }
-            }));
-            for refused in &hooks.refused_tools {
-                tracing::warn!(plugin = %name, reason = %refused.words(), "plugin tool alias refused");
-                findings.push(Finding {
-                    rung: Rung::Skipped,
-                    component: Component::Hooks,
-                    message: refused.words(),
-                });
-            }
+            (HooksFile::File, _) => Some(
+                match read_component(
+                    base,
+                    &plugin_relative.join(LULU_NAMESPACE).join("hooks.json"),
+                ) {
+                    Ok(text) => parse_hooks_text(&text).map_err(HooksDeclarationError::Parse),
+                    Err(error) => Err(HooksDeclarationError::Unreadable { error }),
+                },
+            ),
+            (HooksFile::Invalid(why), _) => Some(Err(why)),
         }
-        Some(Err(why)) => {
-            findings.push(type_invalid(Component::Hooks, &why.to_string()));
-            // A refused declaration may have held gates nobody can read.
-            for phase in GATES {
-                gate_refusals.refuse(
-                    phase,
-                    format!(
-                        "plugin {name}: its hooks declaration was refused ({why}), so its gate denies every call in this phase"
-                    ),
-                );
-            }
-            // It may also have asked for lulu's egress proxy for a server
-            // nobody can read: no server of the plugin starts unguarded.
+    }
+}
+
+/// What the entries of `hooks`, a declaration of the plugin `name` that
+/// loaded, say: an entry refused, an entry noted, an entry that does not
+/// run. A gate among the refused and the ones that do not run is closed in
+/// `gate_refusals`.
+fn entry_findings(
+    hooks: &PluginHooks,
+    name: &str,
+    gate_refusals: &mut GateRefusals,
+) -> Vec<Finding> {
+    let mut findings = Vec::new();
+    for refused in &hooks.refused {
+        let point = refused.point;
+        let message = format!("{}: {}", point.as_str(), refused.reason);
+        if is_gate(point) {
+            gate_refusals.refuse(
+                point,
+                format!(
+                    "plugin {name}: its {} hook was refused ({}), so its gate denies every call in this phase",
+                    point.as_str(),
+                    refused.reason
+                ),
+            );
+            findings.push(Finding {
+                rung: Rung::GateClosed,
+                component: Component::Hooks,
+                message,
+            });
+        } else {
+            findings.push(Finding {
+                rung: Rung::Skipped,
+                component: Component::Hooks,
+                message,
+            });
+        }
+    }
+    // What the loader noted about an entry that loads: a clamped
+    // timeout, a command that leaves the folder.
+    for note in &hooks.noted {
+        findings.push(Finding {
+            rung: Rung::Reported,
+            component: Component::Hooks,
+            message: format!("{}: {}", note.point.as_str(), note.message),
+        });
+    }
+    // A `mode: server` hook loads, is listed and does not run. A gate
+    // that does not run must not let calls through: it denies.
+    for (point, spec) in &hooks.entries {
+        if spec.runs() {
+            continue;
+        }
+        let message = format!(
+            "{}: mode server is not supported yet, so the hook does not run",
+            point.as_str()
+        );
+        if is_gate(*point) {
+            gate_refusals.refuse(
+                *point,
+                format!(
+                    "plugin {name}: its {} hook uses mode server, which is not supported yet, so its gate denies every call in this phase",
+                    point.as_str()
+                ),
+            );
+            findings.push(Finding {
+                rung: Rung::GateClosed,
+                component: Component::Hooks,
+                message,
+            });
+        } else {
+            findings.push(Finding {
+                rung: Rung::Skipped,
+                component: Component::Hooks,
+                message,
+            });
+        }
+    }
+    findings
+}
+
+/// What `hooks`, the loaded declaration of the plugin `name`, asks of
+/// `mcp_servers`, the plugin's servers that loaded: its `outside_sandbox`
+/// entries, its `egress_proxy` stanza and its tool aliases, each checked
+/// against them. A stanza that guards none of them turns them all off, and
+/// an alias of a server that is not among them is refused.
+fn server_findings(
+    hooks: &mut PluginHooks,
+    name: &str,
+    mcp_servers: &mut Vec<PluginMcpServer>,
+) -> Vec<Finding> {
+    let mut findings = Vec::new();
+    // A name that is no stdio server of the plugin lets nothing out
+    // of the sandbox: the server it meant (a typo) starts inside it.
+    for declared in &hooks.outside_sandbox {
+        if let Some(why) = outside_sandbox_problem(&declared.server, mcp_servers) {
+            findings.push(Finding {
+                rung: Rung::Skipped,
+                component: Component::Hooks,
+                message: format!("outside_sandbox: {why}"),
+            });
+        }
+    }
+    if let Some(stanza) = &hooks.egress_proxy {
+        if let Some(why) = egress_problem(stanza, mcp_servers) {
+            findings.push(Finding {
+                rung: Rung::Skipped,
+                component: Component::Hooks,
+                message: format!("egress_proxy: {why}"),
+            });
+            // The plugin asked for lulu's proxy and the stanza guards
+            // nothing (a typo, a remote server): the server it meant
+            // cannot be told apart, so none of its servers starts
+            // unguarded.
             if !mcp_servers.is_empty() {
                 mcp_servers.clear();
                 findings.push(type_invalid(
                     Component::Mcp,
-                    "MCP is off: the hooks declaration was refused, and it may have asked for lulu's egress proxy",
+                    "MCP is off: the egress_proxy stanza guards none of the plugin's local servers",
                 ));
             }
         }
     }
+    // An alias of a server the plugin does not have serves nothing:
+    // that entry is refused, and the plugin's other parts load.
+    let (kept, unknown): (Vec<_>, Vec<_>) = std::mem::take(&mut hooks.tools)
+        .into_iter()
+        .partition(|alias| mcp_servers.iter().any(|server| server.name == alias.server));
+    hooks.tools = kept;
+    hooks
+        .refused_tools
+        .extend(unknown.into_iter().map(|alias| crate::hooks::RefusedTool {
+            name: alias.canonical.as_str().to_owned(),
+            reason: format!(
+                "it names the server {:?}, and mcp.json has no such server that loaded",
+                alias.server
+            ),
+        }));
+    for refused in &hooks.refused_tools {
+        tracing::warn!(plugin = %name, reason = %refused.words(), "plugin tool alias refused");
+        findings.push(Finding {
+            rung: Rung::Skipped,
+            component: Component::Hooks,
+            message: refused.words(),
+        });
+    }
+    findings
+}
 
-    // Rung 2 again: other clients' namespaces, counted once each.
+/// What follows from the hooks declaration of the plugin `name` being
+/// refused for `why`: every gate is closed in `gate_refusals`, and
+/// `mcp_servers` are turned off.
+fn declaration_refused(
+    why: &HooksDeclarationError,
+    name: &str,
+    gate_refusals: &mut GateRefusals,
+    mcp_servers: &mut Vec<PluginMcpServer>,
+) -> Vec<Finding> {
+    let mut findings = vec![type_invalid(Component::Hooks, &why.to_string())];
+    // A refused declaration may have held gates nobody can read.
+    for phase in GATES {
+        gate_refusals.refuse(
+            phase,
+            format!(
+                "plugin {name}: its hooks declaration was refused ({why}), so its gate denies every call in this phase"
+            ),
+        );
+    }
+    // It may also have asked for lulu's egress proxy for a server
+    // nobody can read: no server of the plugin starts unguarded.
+    if !mcp_servers.is_empty() {
+        mcp_servers.clear();
+        findings.push(type_invalid(
+            Component::Mcp,
+            "MCP is off: the hooks declaration was refused, and it may have asked for lulu's egress proxy",
+        ));
+    }
+    findings
+}
+
+/// The namespaces of other clients the plugin in `dir` holds, in its
+/// manifest and as folders, each once and in order.
+fn other_namespaces(manifest: &Manifest, dir: &Path) -> Vec<String> {
     let mut other_namespaces = manifest.foreign_namespaces();
     for folder in foreign_folders(dir) {
         if !other_namespaces.contains(&folder) {
@@ -314,36 +460,20 @@ pub(super) fn load(root: &RootSpec, dir: &Path, name: &str, data_root: &Path) ->
         }
     }
     other_namespaces.sort();
-    for namespace in &other_namespaces {
+    other_namespaces
+}
+
+/// A report of each of `other_namespaces`, which lulu ignores.
+fn namespace_findings(other_namespaces: &[String]) -> Vec<Finding> {
+    let mut findings = Vec::new();
+    for namespace in other_namespaces {
         findings.push(Finding {
             rung: Rung::Reported,
             component: Component::Namespace,
             message: format!("namespace {namespace} belongs to another client: ignored"),
         });
     }
-
-    // The content hash is taken later, and only for a project plugin the
-    // config pins ([`crate::trust::hash_pinned`]): an unpinned plugin is untrusted
-    // whatever its hash, so discovery never reads a whole folder for nothing.
-    let content_hash = None;
-    let pin_seen = None;
-
-    Discovered::Loaded(Box::new(Plugin {
-        name: name.to_owned(),
-        dir: dir.to_path_buf(),
-        scope: root.scope,
-        manifest,
-        hooks,
-        gate_refusals,
-        skills_dir,
-        skills,
-        mcp_file,
-        mcp_servers,
-        findings,
-        other_namespaces,
-        content_hash,
-        pin_seen,
-    }))
+    findings
 }
 
 /// Why the `secrets` of `hooks` cannot be used with `servers`, the plugin's
