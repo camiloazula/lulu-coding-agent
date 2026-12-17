@@ -64,7 +64,7 @@ fn a_read_issued_before_a_change_does_not_land(cx: &mut TestAppContext) {
         let before = shell.lists.fence().issue();
         shell.lists.begin_change(&ids);
         assert!(
-            shell.lists.moving().contains("s1"),
+            shell.lists.moving().holds("s1"),
             "on its way between the lists"
         );
         let during = shell.lists.fence().issue();
