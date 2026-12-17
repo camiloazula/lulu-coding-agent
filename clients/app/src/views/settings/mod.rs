@@ -218,6 +218,10 @@ impl SettingsSheet {
         if self.section != section {
             self.status = None;
             self.scroll.set_offset(point(px(0.), px(0.)));
+            // A question asked on the page being left goes with it.
+            self.providers.asking_delete = false;
+            self.providers.menu = None;
+            self.mcp_servers.asking_delete = false;
         }
         self.section = section;
         let mut now = remembered(cx);

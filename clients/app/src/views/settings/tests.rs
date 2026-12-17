@@ -6,6 +6,7 @@
 mod boxes;
 mod frames;
 mod picker_keys;
+mod questions;
 
 use std::path::Path;
 use std::sync::{Arc, Mutex};
