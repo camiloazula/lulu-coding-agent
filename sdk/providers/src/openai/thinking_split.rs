@@ -109,10 +109,7 @@ impl ThinkingSplit {
 /// prefix of `tag`. If no such index exists, returns `buf.len()` (the
 /// whole buffer can be safely emitted).
 fn partial_tag_start(buf: &str, tag: &str) -> usize {
-    for i in 0..buf.len() {
-        if !buf.is_char_boundary(i) {
-            continue;
-        }
+    for (i, _) in buf.char_indices() {
         let tail = &buf[i..];
         if !tail.is_empty() && tag.starts_with(tail) {
             return i;

@@ -23,10 +23,7 @@ fn trim(text: &str, max: usize) -> String {
     if text.len() <= max {
         return text.to_string();
     }
-    let mut cut = max.saturating_sub(1);
-    while cut > 0 && !text.is_char_boundary(cut) {
-        cut -= 1;
-    }
+    let cut = text.floor_char_boundary(max.saturating_sub(1));
     format!("{}…", &text[..cut])
 }
 
@@ -322,10 +319,7 @@ pub fn result_summary_line(result: &str, max_bytes: usize) -> Option<String> {
         return Some(line.to_string());
     }
     // The ellipsis is part of the bytes, and the cut is on a character.
-    let mut cut = max_bytes.saturating_sub('…'.len_utf8());
-    while !line.is_char_boundary(cut) {
-        cut -= 1;
-    }
+    let cut = line.floor_char_boundary(max_bytes.saturating_sub('…'.len_utf8()));
     Some(format!("{}…", &line[..cut]))
 }
 
