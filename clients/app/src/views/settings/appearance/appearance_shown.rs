@@ -20,7 +20,7 @@ use super::{
 };
 use crate::icons::Chrome;
 use crate::nav_sections::NavSection;
-use crate::theme::{self, presets, AppearanceLook, Tokens};
+use crate::theme::{self, presets, AppearanceLook, Hex, Tokens};
 use crate::views::settings::kit::{self, Tone};
 use crate::views::settings::{SettingsSheet, TextBox};
 
@@ -91,7 +91,6 @@ impl AppearanceShown {
         }
     }
 
-    #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
     pub(in crate::views::settings) fn draw(
         &self,
         settings: &SettingsSheet,
@@ -99,13 +98,59 @@ impl AppearanceShown {
         window: &Window,
         cx: &mut Context<SettingsSheet>,
     ) -> AnyElement {
+        let mode = self.mode_row(settings, tokens, cx);
+        let theme_row = self.theme_row(tokens, cx);
+        let (this, other) = if tokens.dark {
+            ("dark", "light")
+        } else {
+            ("light", "dark")
+        };
+        let note = kit::note(
+            "appearance-mode-note",
+            format!(
+                "Accent, background and foreground are {this} mode's here; {other} mode keeps its own."
+            ),
+            Tone::Hint,
+            tokens,
+        );
+        let [accent_row, background_row, foreground_row] =
+            self.colour_rows(settings, tokens, window, cx);
+        let [font_row, size_row] = self.type_rows(tokens);
+
+        let body = vec![
+            kit::heading(VISUAL_STYLE, tokens).into_any_element(),
+            kit::rows(vec![mode, theme_row], tokens),
+            note,
+            kit::rows(
+                vec![
+                    accent_row,
+                    background_row,
+                    foreground_row,
+                    font_row,
+                    size_row,
+                ],
+                tokens,
+            ),
+        ];
+        kit::page(
+            &settings.scroll,
+            "appearance",
+            NavSection::Appearance.name(),
+            body,
+            tokens,
+        )
+    }
+
+    /// The colour mode: three pictures, System, Light and Dark.
+    fn mode_row(
+        &self,
+        settings: &SettingsSheet,
+        tokens: &Tokens,
+        cx: &mut Context<SettingsSheet>,
+    ) -> AnyElement {
         let look = &self.look;
-        let dark = tokens.dark;
-        let drawn = look.drawn(dark);
         let (light_room, dark_room) = (look.tokens(false), look.tokens(true));
         let chosen = settings.backend.saver.config().ui.theme.unwrap_or_default();
-
-        // The colour mode: three pictures.
         let pictures: Vec<AnyElement> = [
             (ThemeChoice::Auto, "System"),
             (ThemeChoice::Light, "Light"),
@@ -137,15 +182,19 @@ impl AppearanceShown {
             )
         })
         .collect();
-        let mode = kit::row(
+        kit::row(
             "appearance-mode",
             "Colour mode",
             h_flex().gap(px(8.)).children(pictures),
             Some(MODE_DESCRIPTION),
             tokens,
-        );
+        )
+    }
 
-        // The theme: a preset, and what is done with a look as a whole.
+    /// The theme: a preset, and what is done with a look as a whole (import,
+    /// copy, and reset once it is adjusted).
+    fn theme_row(&self, tokens: &Tokens, cx: &mut Context<SettingsSheet>) -> AnyElement {
+        let look = &self.look;
         let name = presets::name(look.preset());
         let mut buttons = vec![
             kit::icon_button(
@@ -172,7 +221,7 @@ impl AppearanceShown {
                 cx.listener(|settings, _, window, cx| settings.reset_theme(window, cx)),
             ));
         }
-        let theme_row = kit::row(
+        kit::row(
             "appearance-theme",
             "Theme",
             h_flex()
@@ -187,95 +236,132 @@ impl AppearanceShown {
                 .children(buttons),
             Some(THEME_DESCRIPTION),
             tokens,
-        );
+        )
+    }
 
-        let (this, other) = if dark {
-            ("dark", "light")
-        } else {
-            ("light", "dark")
-        };
-        let note = kit::note(
-            "appearance-mode-note",
-            format!(
-                "Accent, background and foreground are {this} mode's here; {other} mode keeps its own."
-            ),
-            Tone::Hint,
-            tokens,
-        );
-
-        // The three colours, each a box for the mode on show.
+    /// The three colours, each a box for the mode on show; the picker's
+    /// panel, when it is open, hangs from its colour's box.
+    fn colour_rows(
+        &self,
+        settings: &SettingsSheet,
+        tokens: &Tokens,
+        window: &Window,
+        cx: &mut Context<SettingsSheet>,
+    ) -> [AnyElement; 3] {
+        let drawn = self.look.drawn(tokens.dark);
         let shown = |which: AdjustedColour| match which {
             AdjustedColour::Accent => drawn.accent,
             AdjustedColour::Background => drawn.background,
             AdjustedColour::Foreground => drawn.foreground,
         };
-        let dots = settings.appearance.dots.clone();
-        let pills = settings.appearance.pills.clone();
-        let mut panels = [
+        let [accent_panel, background_panel, foreground_panel] = [
             AdjustedColour::Accent,
             AdjustedColour::Background,
             AdjustedColour::Foreground,
         ]
         .map(|which| settings.picker_panel(which, tokens, window, cx));
-        let mut colour_row = |which: AdjustedColour,
-                              state: &Entity<InputState>,
-                              words: &str,
-                              leading: Option<AnyElement>| {
-            kit::row(
-                which.row(),
-                which.label(),
-                h_flex()
-                    .gap(px(8.))
-                    .items_center()
-                    .children(leading)
-                    .child(kit::hex_field(
-                        state,
-                        which.label(),
-                        kit::Dot {
-                            id: which.dot(),
-                            label: which.pick(),
-                            colour: shown(which).colour.colour(),
-                            expanded: panels[which.index()].is_some(),
-                            sensed: Rc::clone(&dots[which.index()]),
-                            pill: Rc::clone(&pills[which.index()]),
-                            on_click: Box::new(cx.listener(move |settings, _, window, cx| {
-                                settings.toggle_picker(which, window, cx);
-                            })),
-                        },
-                        panels[which.index()].take(),
-                        tokens,
-                        window,
-                        cx,
-                    )),
-                Some(words),
-                tokens,
-            )
-        };
-        let accent_row = colour_row(
-            AdjustedColour::Accent,
-            &self.accent_box,
-            ACCENT_DESCRIPTION,
-            Some(
-                Select::new(&self.accent)
-                    .id("appearance-accent-select")
-                    .accessibility_label("Accent")
-                    .w(px(ACCENT_WIDTH))
-                    .into_any_element(),
-            ),
+        let accent_row = self.colour_row(
+            ColourRow {
+                which: AdjustedColour::Accent,
+                state: &self.accent_box,
+                colour: shown(AdjustedColour::Accent).colour,
+                words: ACCENT_DESCRIPTION,
+                leading: Some(
+                    Select::new(&self.accent)
+                        .id("appearance-accent-select")
+                        .accessibility_label("Accent")
+                        .w(px(ACCENT_WIDTH))
+                        .into_any_element(),
+                ),
+                panel: accent_panel,
+            },
+            settings,
+            tokens,
+            window,
+            cx,
         );
-        let background_row = colour_row(
-            AdjustedColour::Background,
-            &self.background_box,
-            BACKGROUND_DESCRIPTION,
-            None,
+        let background_row = self.colour_row(
+            ColourRow {
+                which: AdjustedColour::Background,
+                state: &self.background_box,
+                colour: shown(AdjustedColour::Background).colour,
+                words: BACKGROUND_DESCRIPTION,
+                leading: None,
+                panel: background_panel,
+            },
+            settings,
+            tokens,
+            window,
+            cx,
         );
-        let foreground_row = colour_row(
-            AdjustedColour::Foreground,
-            &self.foreground_box,
-            FOREGROUND_DESCRIPTION,
-            None,
+        let foreground_row = self.colour_row(
+            ColourRow {
+                which: AdjustedColour::Foreground,
+                state: &self.foreground_box,
+                colour: shown(AdjustedColour::Foreground).colour,
+                words: FOREGROUND_DESCRIPTION,
+                leading: None,
+                panel: foreground_panel,
+            },
+            settings,
+            tokens,
+            window,
+            cx,
         );
+        [accent_row, background_row, foreground_row]
+    }
 
+    /// One colour's row: what stands before its box, the box with its dot,
+    /// and the picker's panel when it is open on it.
+    fn colour_row(
+        &self,
+        row: ColourRow<'_>,
+        settings: &SettingsSheet,
+        tokens: &Tokens,
+        window: &Window,
+        cx: &mut Context<SettingsSheet>,
+    ) -> AnyElement {
+        let ColourRow {
+            which,
+            state,
+            colour,
+            words,
+            leading,
+            panel,
+        } = row;
+        kit::row(
+            which.row(),
+            which.label(),
+            h_flex()
+                .gap(px(8.))
+                .items_center()
+                .children(leading)
+                .child(kit::hex_field(
+                    state,
+                    which.label(),
+                    kit::Dot {
+                        id: which.dot(),
+                        label: which.pick(),
+                        colour: colour.colour(),
+                        expanded: panel.is_some(),
+                        sensed: Rc::clone(&settings.appearance.dots[which.index()]),
+                        pill: Rc::clone(&settings.appearance.pills[which.index()]),
+                        on_click: Box::new(cx.listener(move |settings, _, window, cx| {
+                            settings.toggle_picker(which, window, cx);
+                        })),
+                    },
+                    panel,
+                    tokens,
+                    window,
+                    cx,
+                )),
+            Some(words),
+            tokens,
+        )
+    }
+
+    /// The type: the window's font and its text size.
+    fn type_rows(&self, tokens: &Tokens) -> [AnyElement; 2] {
         let font_row = kit::row(
             "appearance-font",
             "Font",
@@ -287,7 +373,6 @@ impl AppearanceShown {
             Some(FONT_DESCRIPTION),
             tokens,
         );
-
         let size_row = kit::row(
             "appearance-font-size",
             "Font size",
@@ -298,28 +383,21 @@ impl AppearanceShown {
             Some(FONT_SIZE_DESCRIPTION),
             tokens,
         );
-
-        let body = vec![
-            kit::heading(VISUAL_STYLE, tokens).into_any_element(),
-            kit::rows(vec![mode, theme_row], tokens),
-            note,
-            kit::rows(
-                vec![
-                    accent_row,
-                    background_row,
-                    foreground_row,
-                    font_row,
-                    size_row,
-                ],
-                tokens,
-            ),
-        ];
-        kit::page(
-            &settings.scroll,
-            "appearance",
-            NavSection::Appearance.name(),
-            body,
-            tokens,
-        )
+        [font_row, size_row]
     }
+}
+
+/// What one colour's row is drawn from.
+struct ColourRow<'a> {
+    which: AdjustedColour,
+    /// The colour's `#rrggbb` box.
+    state: &'a Entity<InputState>,
+    /// The colour its dot shows.
+    colour: Hex,
+    /// What the row says it does.
+    words: &'static str,
+    /// What stands before the box: the Accent select, on the accent's row.
+    leading: Option<AnyElement>,
+    /// The picker's panel, while it is open on this colour.
+    panel: Option<AnyElement>,
 }
