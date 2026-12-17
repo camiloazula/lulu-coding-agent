@@ -8,7 +8,6 @@ use std::time::{Duration, Instant};
 use agent::model::Message;
 use agent::{AgentEvent, AgentOp};
 use anyhow::Result;
-use crossterm::event::{self, Event, KeyEvent, KeyEventKind};
 use ratatui::backend::CrosstermBackend;
 use tokio::sync::mpsc;
 
@@ -26,15 +25,16 @@ pub(crate) mod pending_reply;
 pub(crate) mod senders;
 pub(crate) mod submit;
 pub(crate) mod viewport;
+pub(crate) mod wakes;
 
 use agent_events::{apply_agent_event, settle_agent_gone};
 use config_reload::maybe_reload_config;
-use key_action::{dispatch_key_action, settle_operation, OperationNotice};
+use key_action::{dispatch_key_action, settle_operation};
 use key_events::press_key;
 use pending_reply::{settle_pending_reply, ReplyLost};
-use senders::LoopSenders;
 use submit::submit_input;
 use viewport::{resize_viewport, schedule_reflow_if_needed};
+use wakes::Wakes;
 
 /// Await a oneshot agent reply without dropping the authoritative receiver.
 /// Rebuilds and loads can be deferred behind an in-flight turn or automatic
@@ -76,81 +76,7 @@ pub(crate) async fn run_loop(
     op_tx: &mpsc::Sender<AgentOp>,
     event_rx: &mut mpsc::Receiver<AgentEvent>,
 ) -> Result<()> {
-    // Spawn a dedicated keyboard reader thread that forwards key events into
-    // the async loop via an unbounded channel. crossterm's `event::read` is
-    // blocking, so polling it inline would either spin (small timeouts) or
-    // freeze the UI when waiting on agent events (large timeouts). A blocked
-    // OS thread is the cheapest, most reliable bridge.
-    let (key_tx, mut key_rx) = mpsc::unbounded_channel::<KeyEvent>();
-    let (paste_tx, mut paste_rx) = mpsc::unbounded_channel::<String>();
-    let (resize_tx, mut resize_rx) = mpsc::unbounded_channel::<()>();
-    // Output from spawned `!cmd` shell escapes flows back here so the loop
-    // can push it into scrollback without the command blocking the loop.
-    let (local_tx, mut local_rx) = mpsc::unbounded_channel::<agent::shell::Ended>();
-    // How a panel-started background operation (an MCP reload or
-    // disconnect) settled: a notice row, none of the `!cmd` runs'.
-    let (notice_tx, mut notice_rx) = mpsc::unbounded_channel::<OperationNotice>();
-    let (pending_tx, mut pending_rx) =
-        mpsc::unbounded_channel::<pending_reply::PendingReplyEvent>();
-    // The keyring answers a read or a write of a server's key on a thread of
-    // its own; the loop wakes to draw what the open sheet shows of it.
-    let woken = pending_tx.clone();
-    app.settings.config_writer.server_keys().on_change(move || {
-        let _ = woken.send(pending_reply::PendingReplyEvent::server_keys(None));
-    });
-    let senders = LoopSenders {
-        op_tx: op_tx.clone(),
-        local_tx,
-        notice_tx,
-        pending_tx,
-    };
-    let _key_thread = std::thread::spawn(move || {
-        loop {
-            match event::read() {
-                Ok(Event::Key(key_event)) => {
-                    // Filter to Press events only. Without this, terminals
-                    // that report Press+Release (kitty protocol, modern
-                    // Windows consoles) fire each handler twice, which makes
-                    // Esc immediately re-clear what we just cleared, etc.
-                    if (key_event.kind == KeyEventKind::Press
-                        || key_event.kind == KeyEventKind::Repeat)
-                        && key_tx
-                            .send(crate::keymap::with_caps_lock(key_event))
-                            .is_err()
-                    {
-                        break;
-                    }
-                }
-                Ok(Event::Paste(pasted)) => {
-                    // Bracketed-paste delivery: the terminal wraps the
-                    // pasted block in ESC[200~/ESC[201~ and crossterm
-                    // hands us the inner text as one event, bypassing
-                    // per-key processing (no slash-palette trigger, no
-                    // history capture).
-                    if paste_tx.send(pasted).is_err() {
-                        break;
-                    }
-                }
-                Ok(Event::Resize(_, _)) => {
-                    // Wake the select loop so it can re-anchor the inline
-                    // viewport against the new screen size and redraw.
-                    // Without this, a resize only takes effect on the next
-                    // tick (up to 500ms idle), and rows abandoned by the
-                    // viewport top moving up keep their stale chrome
-                    // (orange `❯` ghosts, doubled status bar).
-                    //
-                    // Payload is `()` — `resize_viewport` re-queries the
-                    // real size at draw time, so the dimensions in the
-                    // event would be redundant.
-                    if resize_tx.send(()).is_err() {
-                        break;
-                    }
-                }
-                Ok(_) => continue,
-                Err(_) => break,
-            }
-        }
-    });
+    let (mut wakes, senders) = Wakes::spawn(app, op_tx);
 
     // Initial draw before any event arrives.
     flush_and_draw(terminal, app)?;
@@ -192,7 +118,7 @@ pub(crate) async fn run_loop(
             biased;
 
             // Keyboard events take priority — UI must feel responsive.
-            Some(key) = key_rx.recv() => {
+            Some(key) = wakes.keys.recv() => {
                 let repaint_prompt_mark = should_repaint_prompt_mark(&key);
                 let action = press_key(app, key);
 
@@ -224,7 +150,7 @@ pub(crate) async fn run_loop(
             // history triggers. Paste is accepted during streaming too so
             // the user can compose (or queue) the next message without
             // waiting.
-            Some(pasted) = paste_rx.recv() => {
+            Some(pasted) = wakes.pastes.recv() => {
                 if app.detail.is_some() {
                     // The detail view's only field is its search: a paste
                     // types its first line there, or goes nowhere.
@@ -260,8 +186,8 @@ pub(crate) async fn run_loop(
             // of the loop once its debounce deadline has passed, so a
             // continuous drag coalesces into one rebuild at the final
             // width instead of one per intermediate size.
-            Some(()) = resize_rx.recv() => {
-                while resize_rx.try_recv().is_ok() {}
+            Some(()) = wakes.resizes.recv() => {
+                while wakes.resizes.try_recv().is_ok() {}
                 schedule_reflow_if_needed(terminal, app)?;
             }
 
@@ -269,25 +195,25 @@ pub(crate) async fn run_loop(
             // held in the shell card during one, and asking either way to be
             // saved into the conversation or skipped (§9.18). Draining
             // extras coalesces a burst.
-            Some(ended) = local_rx.recv() => {
+            Some(ended) = wakes.shell_ends.recv() => {
                 app.shell_run_ended(ended);
-                while let Ok(ended) = local_rx.try_recv() {
+                while let Ok(ended) = wakes.shell_ends.try_recv() {
                     app.shell_run_ended(ended);
                 }
             }
 
             // A panel-started background operation settled: its notice row, no
             // run's end, so no card and nothing to save.
-            Some(result) = notice_rx.recv() => {
+            Some(result) = wakes.notices.recv() => {
                 settle_operation(app, result);
-                while let Ok(result) = notice_rx.try_recv() {
+                while let Ok(result) = wakes.notices.try_recv() {
                     settle_operation(app, result);
                 }
             }
 
-            Some(reply) = pending_rx.recv() => {
+            Some(reply) = wakes.replies.recv() => {
                 settle_pending_reply(app, reply, &senders).await;
-                while let Ok(reply) = pending_rx.try_recv() {
+                while let Ok(reply) = wakes.replies.try_recv() {
                     settle_pending_reply(app, reply, &senders).await;
                 }
             }
