@@ -29,7 +29,7 @@ use gpui_kit::{
     TestSupportExt as _, Window,
 };
 
-use super::archiving::closed_words;
+use super::archiving::words::closed_words;
 use super::starting::StartWith;
 use super::trees::{self, PendingLeave, StartFolder};
 use super::{Shell, StartingAgent};
