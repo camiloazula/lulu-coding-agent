@@ -23,14 +23,6 @@ bool-literals	sdk/providers/src/engine/check/tests.rs	5
 bool-literals	sdk/providers/src/engine/listed_thinking/tests.rs	6
 bool-literals	sdk/providers/src/engine/thinking/tests/model_lists.rs	5
 bool-literals	sdk/shell-jobs/src/jobs.rs	1
-char-boundary	capabilities/grounding/src/limits.rs	2
-char-boundary	capabilities/grounding/src/result_parse.rs	1
-char-boundary	capabilities/io/src/tools/bash.rs	1
-char-boundary	capabilities/io/src/tools/jobs.rs	1
-char-boundary	capabilities/mcp/src/tools/texts.rs	1
-char-boundary	capabilities/permission/src/auto.rs	1
-char-boundary	capabilities/skills/src/skill.rs	1
-char-boundary	capabilities/tool-search/src/tools/tool_search.rs	1
 char-boundary	clients/app/src/views/composer.rs	1
 char-boundary	clients/app/src/views/transcript/frame.rs	1
 char-boundary	clients/cli/src/turn/render.rs	1
