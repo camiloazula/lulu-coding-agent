@@ -240,22 +240,22 @@ async fn aliases_route_to_canonical_commands_and_unknown_slashes_remain_prompts(
         test_memory(),
         Arc::new(agent::Registry::new()),
     );
-    *state.commands.lock().unwrap() = merge_command_lists(Vec::new());
+    *state.commands.known.lock().unwrap() = merge_command_lists(Vec::new());
 
     assert_eq!(
-        state.parse_command("/quit"),
+        state.commands.parse("/quit"),
         Some(("exit".to_string(), String::new()))
     );
     assert_eq!(
-        state.parse_command("/websearch"),
+        state.commands.parse("/websearch"),
         Some(("websearch".to_string(), String::new()))
     );
     // One command for web search: no provider has one of its own.
     for provider in ["/ddg", "/duckduckgo", "/exa", "/tavily", "/langsearch"] {
-        assert_eq!(state.parse_command(provider), None, "{provider}");
+        assert_eq!(state.commands.parse(provider), None, "{provider}");
     }
-    assert_eq!(state.parse_command("/tmp/report.pdf"), None);
-    assert_eq!(state.parse_command("/not-a-command explain this"), None);
+    assert_eq!(state.commands.parse("/tmp/report.pdf"), None);
+    assert_eq!(state.commands.parse("/not-a-command explain this"), None);
     tokio::task::yield_now().await;
 }
 
