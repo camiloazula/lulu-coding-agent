@@ -142,7 +142,7 @@ fn a_file_that_alone_declares_a_part_may_tie_it_to_the_whole() {
         // A handle exempts nothing.
         ("p/src/git.rs", "pub struct Git; impl Shell { fn d() {} }"),
         ("p/src/view.rs", "pub struct View; impl Shell { fn e() {} }"),
-        // Nor does a field of a field.
+        // A part of a part is a part.
         ("p/src/lists.rs", "pub struct Lists { group: Group }"),
         (
             "p/src/group.rs",
@@ -178,7 +178,7 @@ fn a_file_that_alone_declares_a_part_may_tie_it_to_the_whole() {
         ),
     ];
     let foreign = [
-        "fake", "git", "group", "id", "keys", "mark", "pair", "span", "state", "view",
+        "fake", "git", "id", "keys", "mark", "pair", "span", "state", "view",
     ]
     .map(|name| format!("p/src/{name}.rs"));
     assert_eq!(
@@ -188,6 +188,48 @@ fn a_file_that_alone_declares_a_part_may_tie_it_to_the_whole() {
     assert_eq!(
         found_files("foreign-impl", &files),
         vec![("p::Shell".to_string(), foreign.to_vec())]
+    );
+}
+
+#[test]
+fn a_part_of_a_part_to_any_depth_may_tie_it_to_the_whole() {
+    let files = [
+        (
+            "p/src/shell.rs",
+            "pub struct Shell { lists: Lists, state: State }",
+        ),
+        (
+            "p/src/lists.rs",
+            "pub struct Lists { group: Option<Group>, kept: HashMap<u8, Kept> }",
+        ),
+        // Two levels down, and three.
+        (
+            "p/src/group.rs",
+            "pub struct Group { fold: Vec<Fold> } impl Shell { fn a() {} }",
+        ),
+        (
+            "p/src/fold.rs",
+            "pub enum Fold { Open } impl Shell { fn b() {} }",
+        ),
+        // A struct held only in a map is no part, at any depth.
+        (
+            "p/src/kept.rs",
+            "pub struct Kept { on: bool } impl Shell { fn c() {} }",
+        ),
+        // Nor does a part declared twice lead to the parts it holds.
+        ("p/src/state.rs", "pub struct State { inner: Inner }"),
+        ("p/src/other.rs", "pub enum State { On }"),
+        (
+            "p/src/inner.rs",
+            "pub struct Inner { on: bool } impl Shell { fn d() {} }",
+        ),
+    ];
+    assert_eq!(
+        found_files("foreign-impl", &files),
+        vec![(
+            "p::Shell".to_string(),
+            vec!["p/src/inner.rs".to_string(), "p/src/kept.rs".to_string()]
+        )]
     );
 }
 

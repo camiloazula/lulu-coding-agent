@@ -10,7 +10,7 @@
 //! |---|---|---|
 //! | `long-file`: a file over 800 lines, tests included | file | 1 |
 //! | `wide-struct`: a struct with more than 20 named fields | `file:Type` | fields |
-//! | `foreign-impl`: an inherent `impl` outside the file declaring the type, except in a file that alone in the package declares a part the type holds by value: a struct with named fields, or an enum, in one of its named fields (read through `Option`, `Vec` and `Box` only); a type declared twice in the package has no part | `package::Type` | files |
+//! | `foreign-impl`: an inherent `impl` outside the file declaring the type, except in a file that alone in the package declares a part the type holds by value, or a part of one of its parts, to any depth: a struct with named fields, or an enum, in one of its named fields (read through `Option`, `Vec` and `Box` only); a type declared twice in the package has no part, and a part declared twice leads to none | `package::Type` | files |
 //! | `duplicate-file-name`: a file name used twice in a package, but [`SHARED_FILE_NAMES`] | `package::name.rs` | files |
 //! | `duplicate-type-name`: a struct, enum, union or trait name declared in two files of a package | `package::Name` | files |
 //! | `audit-tag`: an audit tag, `C`, `H`, `M` or `L` and a number in brackets, or `Fix`, a space and a capital letter in brackets | file | tags |
