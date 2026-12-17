@@ -189,7 +189,6 @@ impl CapabilitiesShown {
         }
     }
 
-    #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
     pub(super) fn draw(
         &self,
         settings: &SettingsSheet,
@@ -221,70 +220,8 @@ impl CapabilitiesShown {
         let mut group: Option<CapabilityGroup> = None;
         let mut listed: Vec<AnyElement> = Vec::new();
         for (at, node) in nodes.iter().enumerate() {
-            let (this_group, element) = match node {
-                CapabilityRow::Group {
-                    slot,
-                    label,
-                    group,
-                    children,
-                    state,
-                } => {
-                    let control = if *state == GroupState::Locked {
-                        kit::locked_word(tokens)
-                    } else {
-                        let slot = (*slot).to_string();
-                        kit::switch(
-                            ("capability-switch", at),
-                            slot_on(children),
-                            label,
-                            tokens,
-                            SettingsSheet::on_switch(cx, move |settings, _, cx| {
-                                settings.toggle_slot_of(&slot, cx);
-                            }),
-                        )
-                    };
-                    (
-                        *group,
-                        kit::row(
-                            ("capability", at),
-                            label,
-                            control,
-                            Some(capability_rows::SLOT_DESCRIPTION),
-                            tokens,
-                        ),
-                    )
-                }
-                CapabilityRow::Capability {
-                    level: 0,
-                    capability,
-                } => {
-                    let control = if capability.locked {
-                        kit::locked_word(tokens)
-                    } else {
-                        let id = capability.id.clone();
-                        kit::switch(
-                            ("capability-switch", at),
-                            capability.enabled,
-                            &capability.name,
-                            tokens,
-                            SettingsSheet::on_switch(cx, move |settings, _, cx| {
-                                settings.toggle_cap(&id, cx);
-                            }),
-                        )
-                    };
-                    (
-                        capability.group,
-                        kit::row(
-                            ("capability", at),
-                            &capability.name,
-                            control,
-                            Some(&capability.description),
-                            tokens,
-                        ),
-                    )
-                }
-                // A slot's members are on the Web search page.
-                CapabilityRow::Capability { .. } => continue,
+            let Some((this_group, element)) = node_row(at, node, tokens, cx) else {
+                continue;
             };
             if group != Some(this_group) {
                 if !listed.is_empty() {
@@ -299,33 +236,7 @@ impl CapabilitiesShown {
                 capability,
             } = node
             {
-                // A locked capability's settings are still the user's (io's
-                // sandbox switches): only its own switch is locked.
-                if !capability.settings.is_empty() {
-                    let open =
-                        settings.capabilities.expanded.as_deref() == Some(capability.id.as_str());
-                    let id = capability.id.clone();
-                    entry.push(
-                        div()
-                            .child(kit::button(
-                                ("capability-settings", at),
-                                if open { "Hide settings" } else { "Settings" },
-                                ButtonPurpose::Plain,
-                                tokens,
-                                cx.listener(move |settings, _, _, cx| {
-                                    let open = settings.capabilities.expanded.as_deref()
-                                        == Some(id.as_str());
-                                    settings.capabilities.expanded = (!open).then(|| id.clone());
-                                    cx.notify();
-                                }),
-                            ))
-                            .into_any_element(),
-                    );
-                    if open {
-                        let rows = self.setting_rows(settings, capability, tokens, cx);
-                        entry.push(kit::rows(rows, tokens));
-                    }
-                }
+                entry.extend(self.settings_entry(settings, at, capability, tokens, cx));
             }
             // The row, and under it the button and the fields of its settings,
             // are one entry of the list.
@@ -341,6 +252,46 @@ impl CapabilitiesShown {
             body,
             tokens,
         )
+    }
+
+    /// Under a capability's row, when it has settings: the button that shows
+    /// or hides them, and the fields of its settings while they show. A
+    /// locked capability's settings are still the user's (io's sandbox
+    /// switches): only its own switch is locked.
+    fn settings_entry(
+        &self,
+        settings: &SettingsSheet,
+        at: usize,
+        capability: &CapabilityNode,
+        tokens: &Tokens,
+        cx: &mut Context<SettingsSheet>,
+    ) -> Vec<AnyElement> {
+        let mut entry = Vec::new();
+        if capability.settings.is_empty() {
+            return entry;
+        }
+        let open = settings.capabilities.expanded.as_deref() == Some(capability.id.as_str());
+        let id = capability.id.clone();
+        entry.push(
+            div()
+                .child(kit::button(
+                    ("capability-settings", at),
+                    if open { "Hide settings" } else { "Settings" },
+                    ButtonPurpose::Plain,
+                    tokens,
+                    cx.listener(move |settings, _, _, cx| {
+                        let open = settings.capabilities.expanded.as_deref() == Some(id.as_str());
+                        settings.capabilities.expanded = (!open).then(|| id.clone());
+                        cx.notify();
+                    }),
+                ))
+                .into_any_element(),
+        );
+        if open {
+            let rows = self.setting_rows(settings, capability, tokens, cx);
+            entry.push(kit::rows(rows, tokens));
+        }
+        entry
     }
 
     /// The fields of a capability's settings, as rows under it.
@@ -436,6 +387,83 @@ impl CapabilitiesShown {
         }
         rows
     }
+}
+
+/// A row of the list: a slot's switch over its members, or a capability's
+/// own switch, with the group it is listed under. A slot's members are on
+/// the Web search page: they have no row here.
+fn node_row(
+    at: usize,
+    node: &CapabilityRow,
+    tokens: &Tokens,
+    cx: &mut Context<SettingsSheet>,
+) -> Option<(CapabilityGroup, AnyElement)> {
+    let row = match node {
+        CapabilityRow::Group {
+            slot,
+            label,
+            group,
+            children,
+            state,
+        } => {
+            let control = if *state == GroupState::Locked {
+                kit::locked_word(tokens)
+            } else {
+                let slot = (*slot).to_string();
+                kit::switch(
+                    ("capability-switch", at),
+                    slot_on(children),
+                    label,
+                    tokens,
+                    SettingsSheet::on_switch(cx, move |settings, _, cx| {
+                        settings.toggle_slot_of(&slot, cx);
+                    }),
+                )
+            };
+            (
+                *group,
+                kit::row(
+                    ("capability", at),
+                    label,
+                    control,
+                    Some(capability_rows::SLOT_DESCRIPTION),
+                    tokens,
+                ),
+            )
+        }
+        CapabilityRow::Capability {
+            level: 0,
+            capability,
+        } => {
+            let control = if capability.locked {
+                kit::locked_word(tokens)
+            } else {
+                let id = capability.id.clone();
+                kit::switch(
+                    ("capability-switch", at),
+                    capability.enabled,
+                    &capability.name,
+                    tokens,
+                    SettingsSheet::on_switch(cx, move |settings, _, cx| {
+                        settings.toggle_cap(&id, cx);
+                    }),
+                )
+            };
+            (
+                capability.group,
+                kit::row(
+                    ("capability", at),
+                    &capability.name,
+                    control,
+                    Some(&capability.description),
+                    tokens,
+                ),
+            )
+        }
+        // A slot's members are on the Web search page.
+        CapabilityRow::Capability { .. } => return None,
+    };
+    Some(row)
 }
 
 /// What one frame of the Web search page shows: the plugins that claim web
