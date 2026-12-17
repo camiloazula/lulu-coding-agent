@@ -393,8 +393,28 @@ impl LogsShown {
         }
     }
 
-    #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
     pub(super) fn draw(
+        &self,
+        settings: &SettingsSheet,
+        tokens: &Tokens,
+        cx: &mut Context<SettingsSheet>,
+    ) -> AnyElement {
+        let mut body = vec![
+            kit::note("logs-note", logs::NOTE, Tone::Muted, tokens),
+            self.logging(settings, tokens, cx),
+        ];
+        self.telemetry(&mut body, tokens, cx);
+        kit::page(
+            &settings.scroll,
+            "logs",
+            crate::nav_sections::NavSection::Logs.name(),
+            body,
+            tokens,
+        )
+    }
+
+    /// The logging group: the switch, the level and the log files' folder.
+    fn logging(
         &self,
         settings: &SettingsSheet,
         tokens: &Tokens,
@@ -402,60 +422,67 @@ impl LogsShown {
     ) -> AnyElement {
         let folder = agent::StorageDirs::lulu_home().logs();
         let shown = format!("{}/logs", settings.backend.home);
-        let mut body = vec![
-            kit::note("logs-note", logs::NOTE, Tone::Muted, tokens),
-            kit::rows(
-                vec![
-                    kit::row(
-                        "logs-logging",
+        kit::rows(
+            vec![
+                kit::row(
+                    "logs-logging",
+                    logs::LOGGING.label,
+                    kit::switch(
+                        "logs-logging-switch",
+                        self.config.logger.enabled(),
                         logs::LOGGING.label,
-                        kit::switch(
-                            "logs-logging-switch",
-                            self.config.logger.enabled(),
-                            logs::LOGGING.label,
-                            tokens,
-                            SettingsSheet::on_switch(cx, |settings, _, cx| {
-                                settings.backend.saver.with_docs(|cfg, global, writer| {
-                                    logs::toggle_logging(cfg, global, writer);
-                                });
-                                settings.written(None, cx);
-                            }),
-                        ),
-                        Some(&logs::logging_description(&settings.backend.home)),
                         tokens,
+                        SettingsSheet::on_switch(cx, |settings, _, cx| {
+                            settings.backend.saver.with_docs(|cfg, global, writer| {
+                                logs::toggle_logging(cfg, global, writer);
+                            });
+                            settings.written(None, cx);
+                        }),
                     ),
-                    kit::row(
-                        "log-level",
-                        logs::LEVEL_GROUP,
-                        Select::new(&self.level)
-                            .id("log-level-select")
-                            .accessibility_label(logs::LEVEL_GROUP)
-                            .w(px(LEVEL_WIDTH)),
-                        Some(self.chosen.description),
+                    Some(&logs::logging_description(&settings.backend.home)),
+                    tokens,
+                ),
+                kit::row(
+                    "log-level",
+                    logs::LEVEL_GROUP,
+                    Select::new(&self.level)
+                        .id("log-level-select")
+                        .accessibility_label(logs::LEVEL_GROUP)
+                        .w(px(LEVEL_WIDTH)),
+                    Some(self.chosen.description),
+                    tokens,
+                ),
+                kit::row(
+                    "logs-folder",
+                    "Log files",
+                    kit::icon_button(
+                        "logs-reveal",
+                        Chrome::Folder,
+                        format!("Show in {}", Platform::current().file_manager()),
                         tokens,
+                        move |_, _, _| {
+                            run(
+                                "the logs folder",
+                                &[Platform::current().show_folder(&folder)],
+                            );
+                        },
                     ),
-                    kit::row(
-                        "logs-folder",
-                        "Log files",
-                        kit::icon_button(
-                            "logs-reveal",
-                            Chrome::Folder,
-                            format!("Show in {}", Platform::current().file_manager()),
-                            tokens,
-                            move |_, _, _| {
-                                run(
-                                    "the logs folder",
-                                    &[Platform::current().show_folder(&folder)],
-                                );
-                            },
-                        ),
-                        Some(&shown),
-                        tokens,
-                    ),
-                ],
-                tokens,
-            ),
-        ];
+                    Some(&shown),
+                    tokens,
+                ),
+            ],
+            tokens,
+        )
+    }
+
+    /// The telemetry group, after `body`'s: its heading and note, its two
+    /// switches, and the endpoint's and the experiment's boxes.
+    fn telemetry(
+        &self,
+        body: &mut Vec<AnyElement>,
+        tokens: &Tokens,
+        cx: &mut Context<SettingsSheet>,
+    ) {
         body.push(kit::heading(logs::TELEMETRY_GROUP, tokens).into_any_element());
         body.push(kit::note(
             "telemetry-note",
@@ -518,13 +545,6 @@ impl LogsShown {
             Some((logs::EXPERIMENT_NOTE.to_string(), Tone::Hint)),
             tokens,
         ));
-        kit::page(
-            &settings.scroll,
-            "logs",
-            crate::nav_sections::NavSection::Logs.name(),
-            body,
-            tokens,
-        )
     }
 }
 
