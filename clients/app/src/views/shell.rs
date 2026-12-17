@@ -48,6 +48,7 @@ use open::{Glance, Resume, StartingAgent};
 pub use project::ProjectDialog;
 pub use recent::FrontHistory;
 pub(super) use row_menu::layer::layer as menu_layer;
+pub(super) use row_menu::MenuRow;
 pub use row_menu::RowMenus;
 pub use rows::selecting::Selection;
 pub use rows::Rows;

@@ -52,7 +52,7 @@ use gpui_kit::{
 use agent::worktree::WorktreeStatus;
 
 use super::shell::{
-    archived_key, mirror_key, Hit, Mirror, Shell, TopRow, BACK, NEW_BUTTON, PINNED_HEADER,
+    archived_key, mirror_key, Hit, MenuRow, Mirror, Shell, TopRow, BACK, NEW_BUTTON, PINNED_HEADER,
     VIEW_MENU,
 };
 use crate::directory::{
@@ -1644,7 +1644,12 @@ fn session(
                             }
                             // The context-menu key, `⇧F10` and `⌘.`.
                             Some(RowKey::Menu) => {
-                                shell.open_menu(group, &entry, mirror, None, window, cx);
+                                let row = MenuRow {
+                                    group,
+                                    entry: &entry,
+                                    mirror,
+                                };
+                                shell.open_menu(row, None, window, cx);
                             }
                             _ => return,
                         }
@@ -1656,7 +1661,12 @@ fn session(
         .on_mouse_down(
             MouseButton::Right,
             cx.listener(move |shell, event: &MouseDownEvent, window, cx| {
-                shell.open_menu(group, &menu_entry, mirror, Some(event.position), window, cx);
+                let row = MenuRow {
+                    group,
+                    entry: &menu_entry,
+                    mirror,
+                };
+                shell.open_menu(row, Some(event.position), window, cx);
             }),
         )
         // Where the row is laid out, for its menu to hang from.
@@ -1780,7 +1790,12 @@ fn actions(
             more_button(ids.more, number, menu_here, "More", tokens).on_click(cx.listener(
                 move |shell, _: &ClickEvent, window, cx| {
                     cx.stop_propagation();
-                    shell.open_menu(group, &menu_entry, mirror, None, window, cx);
+                    let row = MenuRow {
+                        group,
+                        entry: &menu_entry,
+                        mirror,
+                    };
+                    shell.open_menu(row, None, window, cx);
                 },
             )),
         )
