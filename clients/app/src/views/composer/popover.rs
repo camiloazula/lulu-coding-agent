@@ -417,7 +417,7 @@ fn menu_fact(which: TrayFact) -> Option<&'static [&'static str]> {
         TrayFact::Effort => Some(&["fact-reasoning", "fact-model"]),
         TrayFact::Profile => Some(&["fact-profile", "fact-mode"]),
         TrayFact::Add => Some(&[add_menu::BUTTON]),
-        TrayFact::Workspace => Some(&[crate::views::setup::FACT]),
+        TrayFact::Workspace => Some(&[crate::views::empty::setup::FACT]),
         TrayFact::Status | TrayFact::Clear => None,
     }
 }

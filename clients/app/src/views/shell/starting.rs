@@ -23,7 +23,7 @@ use super::trees::{self, StartFolder};
 use super::{Clock, Link, Resume, Shell, Started, StartingAgent};
 use crate::directory;
 use crate::starters;
-use crate::views::setup::{Folder, Setup};
+use crate::views::empty::setup::{Folder, Setup};
 use crate::views::SessionView;
 
 /// What a session on its way takes from the empty session it replaces: that

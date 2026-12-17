@@ -14,6 +14,8 @@
 //! that runs is a still line. A held clock never asks for a frame, so a test
 //! that settles the window returns.
 
+pub mod live_mark;
+
 use std::time::Instant;
 
 use agent::turn::Signal;

@@ -115,7 +115,7 @@ pub enum TrayFact {
     /// and the plugins (§9.1).
     Add,
     /// The welcome's workspace button: the workspaces open in the sidebar
-    /// and Open project… (`views::setup`).
+    /// and Open project… (`views::empty::setup`).
     Workspace,
 }
 

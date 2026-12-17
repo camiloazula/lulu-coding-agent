@@ -15,8 +15,10 @@ use gpui_kit::{
     ParentElement as _, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window,
 };
 
+pub(super) mod setup;
+
 use super::column::COLUMN_MARGIN;
-use super::{brand, composer, setup, SessionView, Setup};
+use super::{brand, composer, SessionView, Setup};
 use crate::icons::{Chrome, Glyph};
 use crate::keymap::KeyName;
 use crate::neuron_field::At;
