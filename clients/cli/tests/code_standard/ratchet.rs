@@ -72,15 +72,8 @@ const LOOP_SHAPE: &[&str] = &[
 /// prefix is a package, a folder or one key. When a rule has no row left
 /// anywhere it moves to [`LIMITS`] and its entries go.
 pub(crate) const HELD: &[(&str, &[&str])] = &[
-    ("capabilities/code", SHAPE),
-    ("capabilities/compaction", SHAPE),
-    ("capabilities/memory", SHAPE),
-    ("capabilities/redaction", SHAPE),
-    ("capabilities/sanitizer", SHAPE),
-    ("capabilities/tool-search", SHAPE),
-    ("capabilities/vision", SHAPE),
-    ("capabilities/web-fetch", SHAPE),
-    ("capabilities/workspace-context", SHAPE),
+    ("capabilities", SHAPE),
+    ("capabilities", &["char-boundary"]),
     ("examples/http-host", SHAPE),
     ("examples/plugins/redact-paths/dev.lulu/hook", SHAPE),
     ("examples/sdk-agent", SHAPE),
