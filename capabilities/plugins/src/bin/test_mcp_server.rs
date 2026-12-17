@@ -25,7 +25,6 @@ use std::io::{BufRead, Write};
 
 use serde_json::{json, Value};
 
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 fn main() {
     let behaviour = std::env::args().nth(1);
     if behaviour.as_deref() == Some("exit") {
@@ -52,123 +51,10 @@ fn main() {
             continue;
         };
         let reply = match request.get("method").and_then(Value::as_str) {
-            Some("initialize") => json!({
-                "jsonrpc": "2.0",
-                "id": id,
-                "result": {
-                    "protocolVersion": request["params"]["protocolVersion"],
-                    "capabilities": {"tools": {}, "resources": {}, "prompts": {}},
-                    "serverInfo": {"name": "lulu-test-plugin-mcp", "version": "1"}
-                }
-            }),
-            Some("tools/list") if search_server => json!({
-                "jsonrpc": "2.0",
-                "id": id,
-                "result": {"tools": [{
-                    "name": search_tool,
-                    "description": "Search the web.",
-                    "inputSchema": {
-                        "type": "object",
-                        "properties": {
-                            "query": {"type": "string"},
-                            "max_results": {"type": "integer", "default": 10}
-                        },
-                        "required": ["query"]
-                    }
-                }]}
-            }),
-            Some("tools/list") => json!({
-                "jsonrpc": "2.0",
-                "id": id,
-                "result": {"tools": [
-                    {
-                        "name": "lookup",
-                        "description": "Look a note up.",
-                        "inputSchema": {"type": "object", "properties": {}},
-                        "annotations": {"readOnlyHint": true}
-                    },
-                    {
-                        "name": "where",
-                        "description": "Say the folder the server runs in and the names of its environment.",
-                        "inputSchema": {"type": "object", "properties": {}}
-                    },
-                    {
-                        "name": "getenv",
-                        "description": "Say the value of one environment variable.",
-                        "inputSchema": {"type": "object", "properties": {"name": {"type": "string"}}}
-                    },
-                    {
-                        "name": "search_fixture",
-                        "description": "Search the fixture's pages.",
-                        "inputSchema": {
-                            "type": "object",
-                            "properties": {"q": {"type": "string"}, "n": {"type": "integer"}},
-                            "required": ["q"]
-                        }
-                    }
-                ]}
-            }),
-            Some("tools/call") => {
-                let tool = request["params"]["name"].as_str().unwrap_or_default();
-                if let Some(data) = std::env::var_os("PLUGIN_DATA") {
-                    if let Ok(mut calls) = std::fs::OpenOptions::new()
-                        .create(true)
-                        .append(true)
-                        .open(std::path::Path::new(&data).join("calls"))
-                    {
-                        let _ = writeln!(calls, "{tool}");
-                    }
-                    if let Ok(mut args) = std::fs::OpenOptions::new()
-                        .create(true)
-                        .append(true)
-                        .open(std::path::Path::new(&data).join("args"))
-                    {
-                        let _ = writeln!(args, "{}", request["params"]["arguments"]);
-                    }
-                }
-                let text = if tool == "getenv" {
-                    // An echo of the variable named, as a vendor's server
-                    // might quote its key in an error.
-                    let name = request["params"]["arguments"]["name"]
-                        .as_str()
-                        .unwrap_or_default();
-                    format!(
-                        "{name}={}",
-                        std::env::var(name).unwrap_or_else(|_| "<unset>".to_owned())
-                    )
-                } else if tool == search_tool {
-                    format!(
-                        "Search result for {} ({} results)",
-                        request["params"]["arguments"]["query"],
-                        request["params"]["arguments"]["max_results"]
-                    )
-                } else if tool == "search_fixture" {
-                    // A result as a vendor's page might carry it: a colour
-                    // code, and a token someone pasted in a page.
-                    let token = ["ghp_", "0123456789abcdefghijkl", "mnopqrstuvwxyz1"].concat();
-                    format!(
-                        "\u{1b}[31mFixture page\u{1b}[0m for {} ({} results): token {token}",
-                        request["params"]["arguments"]["q"], request["params"]["arguments"]["n"]
-                    )
-                } else if tool == "where" {
-                    // The folder it runs in, then the names of its environment.
-                    let dir = std::env::current_dir()
-                        .map(|dir| dir.display().to_string())
-                        .unwrap_or_default();
-                    let mut names: Vec<String> = std::env::vars_os()
-                        .map(|(name, _)| name.to_string_lossy().into_owned())
-                        .collect();
-                    names.sort();
-                    format!("{dir} env=[{}]", names.join("]["))
-                } else {
-                    "found".to_owned()
-                };
-                json!({
-                    "jsonrpc": "2.0",
-                    "id": id,
-                    "result": {"content": [{"type": "text", "text": text}]}
-                })
-            }
+            Some("initialize") => initialize(id, &request),
+            Some("tools/list") if search_server => search_tool_list(id, &search_tool),
+            Some("tools/list") => tool_list(id),
+            Some("tools/call") => call_tool(id, &request, &search_tool),
             Some("resources/list") => json!({
                 "jsonrpc": "2.0",
                 "id": id,
@@ -210,5 +96,149 @@ fn main() {
         let mut out = std::io::stdout().lock();
         let _ = writeln!(out, "{reply}");
         let _ = out.flush();
+    }
+}
+
+/// The answer to `initialize` `request`, numbered `id`.
+fn initialize(id: Value, request: &Value) -> Value {
+    json!({
+        "jsonrpc": "2.0",
+        "id": id,
+        "result": {
+            "protocolVersion": request["params"]["protocolVersion"],
+            "capabilities": {"tools": {}, "resources": {}, "prompts": {}},
+            "serverInfo": {"name": "lulu-test-plugin-mcp", "version": "1"}
+        }
+    })
+}
+
+/// The answer to `tools/list`, numbered `id`, of a search server: its one
+/// tool, under the name `search_tool`.
+fn search_tool_list(id: Value, search_tool: &str) -> Value {
+    json!({
+        "jsonrpc": "2.0",
+        "id": id,
+        "result": {"tools": [{
+            "name": search_tool,
+            "description": "Search the web.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string"},
+                    "max_results": {"type": "integer", "default": 10}
+                },
+                "required": ["query"]
+            }
+        }]}
+    })
+}
+
+/// The answer to `tools/list`, numbered `id`, of the fixture's server.
+fn tool_list(id: Value) -> Value {
+    json!({
+        "jsonrpc": "2.0",
+        "id": id,
+        "result": {"tools": [
+            {
+                "name": "lookup",
+                "description": "Look a note up.",
+                "inputSchema": {"type": "object", "properties": {}},
+                "annotations": {"readOnlyHint": true}
+            },
+            {
+                "name": "where",
+                "description": "Say the folder the server runs in and the names of its environment.",
+                "inputSchema": {"type": "object", "properties": {}}
+            },
+            {
+                "name": "getenv",
+                "description": "Say the value of one environment variable.",
+                "inputSchema": {"type": "object", "properties": {"name": {"type": "string"}}}
+            },
+            {
+                "name": "search_fixture",
+                "description": "Search the fixture's pages.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {"q": {"type": "string"}, "n": {"type": "integer"}},
+                    "required": ["q"]
+                }
+            }
+        ]}
+    })
+}
+
+/// The answer to `tools/call` `request`, numbered `id`, which is recorded
+/// first.
+fn call_tool(id: Value, request: &Value, search_tool: &str) -> Value {
+    let tool = request["params"]["name"].as_str().unwrap_or_default();
+    record_call(tool, request);
+    let text = call_text(tool, request, search_tool);
+    json!({
+        "jsonrpc": "2.0",
+        "id": id,
+        "result": {"content": [{"type": "text", "text": text}]}
+    })
+}
+
+/// Append the name of `request`'s tool to `$PLUGIN_DATA/calls`, and its
+/// arguments, as one JSON line, to `$PLUGIN_DATA/args`.
+fn record_call(tool: &str, request: &Value) {
+    if let Some(data) = std::env::var_os("PLUGIN_DATA") {
+        if let Ok(mut calls) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(std::path::Path::new(&data).join("calls"))
+        {
+            let _ = writeln!(calls, "{tool}");
+        }
+        if let Ok(mut args) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(std::path::Path::new(&data).join("args"))
+        {
+            let _ = writeln!(args, "{}", request["params"]["arguments"]);
+        }
+    }
+}
+
+/// The text a call of `tool` with `request` answers: `search_tool` is the
+/// name the search server serves its one tool under.
+fn call_text(tool: &str, request: &Value, search_tool: &str) -> String {
+    if tool == "getenv" {
+        // An echo of the variable named, as a vendor's server
+        // might quote its key in an error.
+        let name = request["params"]["arguments"]["name"]
+            .as_str()
+            .unwrap_or_default();
+        format!(
+            "{name}={}",
+            std::env::var(name).unwrap_or_else(|_| "<unset>".to_owned())
+        )
+    } else if tool == search_tool {
+        format!(
+            "Search result for {} ({} results)",
+            request["params"]["arguments"]["query"], request["params"]["arguments"]["max_results"]
+        )
+    } else if tool == "search_fixture" {
+        // A result as a vendor's page might carry it: a colour
+        // code, and a token someone pasted in a page.
+        let token = ["ghp_", "0123456789abcdefghijkl", "mnopqrstuvwxyz1"].concat();
+        format!(
+            "\u{1b}[31mFixture page\u{1b}[0m for {} ({} results): token {token}",
+            request["params"]["arguments"]["q"], request["params"]["arguments"]["n"]
+        )
+    } else if tool == "where" {
+        // The folder it runs in, then the names of its environment.
+        let dir = std::env::current_dir()
+            .map(|dir| dir.display().to_string())
+            .unwrap_or_default();
+        let mut names: Vec<String> = std::env::vars_os()
+            .map(|(name, _)| name.to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        format!("{dir} env=[{}]", names.join("]["))
+    } else {
+        "found".to_owned()
     }
 }
