@@ -15,25 +15,6 @@ use agent::config_writer::ConfigWriter;
 use agent::file_picker;
 use agent::typed::SentHistory;
 
-/// An image attached in the composer via drag-drop. Held as structured state
-/// (not text) so the path never has to be re-parsed out of the input: the
-/// buffer shows a `[Image #id]` chip, and on submit the matching attachments
-/// become real `Part::Image` content parts. Numbering is monotonic (ids are
-/// never reused), so a chip's `[Image #id]` stays a stable, unambiguous handle.
-#[derive(Clone)]
-pub(crate) struct Attachment {
-    pub(crate) id: usize,
-    /// The encoded image (`Part::Image`).
-    pub(crate) part: Part,
-}
-
-impl Attachment {
-    /// The breadcrumb shown in the input buffer and matched on submit.
-    pub(crate) fn chip(&self) -> String {
-        agent::typed::image_chip(self.id)
-    }
-}
-
 /// A composed user message parked in the send queue while a turn streams.
 /// Carries its attachments so a drop made mid-stream isn't lost.
 pub(crate) struct PendingMsg {
@@ -42,11 +23,14 @@ pub(crate) struct PendingMsg {
 }
 
 pub(crate) mod aside_run;
+pub(crate) mod composer;
 pub(crate) mod detail_view;
 
 pub(crate) mod question;
 pub(crate) mod shell;
 pub(crate) use agent::turn::Phase;
+pub(crate) use composer::Attachment;
+use composer::ComposerState;
 pub(crate) use detail_view::DetailView;
 pub(crate) use question::{ApprovalPrompt, Confirmation};
 pub(crate) mod reflow;
@@ -74,38 +58,6 @@ pub(crate) struct ConversationState {
     /// What a loaded session's turns print in place of their cells
     /// (`scrollback::resume`).
     pub(crate) folds: crate::scrollback::resume::Folds,
-}
-
-/// Composer, history, command-palette, and file-picker state.
-pub(crate) struct ComposerState {
-    pub(crate) input_buf: String,
-    pub(crate) cursor_pos: usize,
-    pub(crate) attachments: Vec<Attachment>,
-    pub(crate) next_attachment_id: usize,
-    /// The long pastes the input stands for with a chip, by the id in the chip
-    /// (shared with `[Image #N]`, so no two chips ever repeat). Kept for the
-    /// session: a chip recalled from history, queued behind a turn or sent
-    /// back by a failed load still names its text.
-    pub(crate) pastes: HashMap<usize, agent::paste::PastedText>,
-    /// The messages sent, walked with `↑` and `↓`, and the images an entry
-    /// brings back with it (see `App::keep_images_in_history`): a failed
-    /// load's queued message returned while the input held other text. `↑` to
-    /// the entry puts them back under their chips.
-    pub(crate) history: SentHistory<Attachment>,
-    /// The `/` palette's focus: rows moved from where it starts (`cmd_focus`).
-    pub(crate) palette_idx: i32,
-    /// The `@` picker's state (`agent::file_picker`): the files read, the
-    /// mention it follows and its rows.
-    pub(crate) picker: file_picker::Picker,
-    pub(crate) file_index_rx: Option<std::sync::mpsc::Receiver<file_picker::Scan>>,
-    /// The folder the file picker lists from, named on its title row.
-    pub(crate) fp_root: PathBuf,
-    /// The input text `esc` closed the command list or the file picker at:
-    /// both stay closed until the text changes (the esc ladder, spec §6.2).
-    pub(crate) closed_for: Option<String>,
-    /// When a first `esc` on an idle input with text armed the clear the
-    /// second one does (the esc ladder's last step, spec §6.2).
-    pub(crate) esc_armed_at: Option<Instant>,
 }
 
 /// State that exists only while coordinating a model turn.
