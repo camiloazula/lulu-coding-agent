@@ -193,9 +193,8 @@ impl Transcript {
         // The gaps between turns' ids stay as they were, so a session read
         // back in order gives its nodes the ids they had.
         let shift = self
-            .restored
-            .values()
-            .max_by_key(|restored| restored.turn)
+            .replayed
+            .last()
             .map(|last| i128::from(last.new_base) - i128::from(last.old_base));
         let fresh = self.book.node_ids.checked_add(1);
         let new_base = shift
@@ -215,7 +214,7 @@ impl Transcript {
         let new_base = top - (max - old_base) - u64::try_from(foreign_ids).unwrap_or(0);
         self.book.node_ids = top - u64::try_from(foreign_ids).unwrap_or(0);
         let turn = self.marks.len();
-        self.restored.insert(
+        self.replayed.insert(
             run.to_string(),
             Restored {
                 turn,
@@ -223,10 +222,10 @@ impl Transcript {
                 new_base,
             },
         );
-        let restored = &self.restored;
+        let replayed = &self.replayed;
         let runs = &body.runs;
         let moved =
-            |at: Option<usize>| -> Option<Restored> { restored.get(&runs.get(at?)?.run).copied() };
+            |at: Option<usize>| -> Option<Restored> { replayed.of_run(&runs.get(at?)?.run) };
         let turn_of = |at: Option<usize>| moved(at).map(|to| to.turn);
         let sent_node = |at: Option<usize>, id: NodeId| {
             let to = moved(at)?;
@@ -472,6 +471,42 @@ impl Transcript {
             }),
             at,
         );
+    }
+}
+
+/// The turns read back from a saved record, by their run: where each is
+/// and how its node ids moved, so a later turn's record that refers to one
+/// finds it.
+#[derive(Debug, Default)]
+pub(in crate::turn) struct ReplayedTurns {
+    by_run: HashMap<String, Restored>,
+}
+
+impl ReplayedTurns {
+    /// The turn read back last.
+    fn last(&self) -> Option<&Restored> {
+        self.by_run.values().max_by_key(|restored| restored.turn)
+    }
+
+    /// Where the turn of run `run` was read back to.
+    fn of_run(&self, run: &str) -> Option<Restored> {
+        self.by_run.get(run).copied()
+    }
+
+    /// The turn of run `run` was read back to `restored`.
+    fn insert(&mut self, run: String, restored: Restored) {
+        self.by_run.insert(run, restored);
+    }
+
+    /// Forget every turn read back.
+    pub(in crate::turn) fn clear(&mut self) {
+        self.by_run.clear();
+    }
+
+    /// Each turn read back, by its run, in no order.
+    #[cfg(test)]
+    pub(in crate::turn) fn entries(&self) -> impl Iterator<Item = (&String, &Restored)> {
+        self.by_run.iter()
     }
 }
 

@@ -29,7 +29,7 @@ const LATER: u64 = 60_000;
 fn busy() -> Held {
     let mut held = Held::new();
     let at = |ms: u64| LATER + ms;
-    held.transcript.restored = std::mem::take(&mut read_back().restored);
+    held.transcript.replayed = std::mem::take(&mut read_back().replayed);
     let provider: model::ProviderName = "omlx".parse().unwrap();
     held.transcript.follow(Some("s"), Some(&provider));
     held.transcript.window_run("w1");

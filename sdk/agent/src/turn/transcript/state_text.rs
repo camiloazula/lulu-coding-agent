@@ -121,7 +121,7 @@ impl Transcript {
             ),
         );
         line("window_marked", sorted_debug(book.window_marked.iter()));
-        line("restored", sorted_debug(self.restored.iter()));
+        line("restored", sorted_debug(self.replayed.entries()));
         text
     }
 }

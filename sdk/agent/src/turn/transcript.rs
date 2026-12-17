@@ -153,10 +153,8 @@ pub struct Transcript {
     /// switch, a setting, your own `!cmd`), for the trace: the first turn
     /// takes it when it begins.
     pub(super) early: Option<TraceLog>,
-    /// The turns read back from a saved record, by their run: where each
-    /// is and how its node ids moved, so a later turn's record that refers
-    /// to one finds it.
-    pub(super) restored: HashMap<String, super::trace::Restored>,
+    /// The turns read back from a saved record.
+    pub(super) replayed: super::trace::ReplayedTurns,
 }
 
 /// The reducer's clock: the instant the event being applied came at, when a
@@ -238,7 +236,7 @@ impl Transcript {
             book: TraceBook::default(),
             sent: super::trace::SentLedger::default(),
             early: None,
-            restored: HashMap::new(),
+            replayed: super::trace::ReplayedTurns::default(),
         }
     }
 
