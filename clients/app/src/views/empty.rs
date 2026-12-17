@@ -18,6 +18,7 @@ use gpui_kit::{
 use super::column::COLUMN_MARGIN;
 use super::{brand, composer, setup, SessionView, Setup};
 use crate::icons::{Chrome, Glyph};
+use crate::keymap::KeyName;
 use crate::neuron_field::At;
 use crate::starters::Starters;
 use crate::theme::brand_colours::BrandColours;
@@ -211,13 +212,12 @@ impl SessionView {
         if modifiers.control || modifiers.alt || modifiers.platform {
             return;
         }
-        let key = event.keystroke.key.as_str();
-        match key {
-            "enter" => self.run_starter(0, window, cx),
-            "escape" => self.leave_starters(window, cx),
+        match KeyName::of(&event.keystroke) {
+            Some(KeyName::Enter) => self.run_starter(0, window, cx),
+            Some(KeyName::Escape) => self.leave_starters(window, cx),
             // Under the window's tab stop (`keymap::bind`), which would go on
             // from the chips to whatever follows them.
-            "tab" => self.leave_starters(window, cx),
+            Some(KeyName::Tab) => self.leave_starters(window, cx),
             _ => return,
         }
         cx.stop_propagation();
