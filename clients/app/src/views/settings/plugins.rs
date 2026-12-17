@@ -68,7 +68,7 @@ use lulu_sdk::capabilities::plugins::{
 pub use self::found::FoundPlugins;
 use self::marks::{
     beside, control_lead, labelled_button, line, panel, pill_element, report_lines, section_title,
-    tile, titles,
+    tile, titles, InlinePanel,
 };
 use super::keys::KeyBoxes;
 use super::kit::{self, ButtonPurpose, PagePart, Tone};
@@ -929,18 +929,20 @@ impl SettingsSheet {
             .as_ref()
             .map(|report| report_lines(report, tokens));
         panel(
-            "plugins-add-panel",
-            "Add plugin",
-            kit::field(
-                "plugin-add-field",
-                "Plugin",
-                kit::input_box(&input, "plugin-add-field", tokens),
-                None,
-                tokens,
-            ),
-            self.where_choices(tokens, cx),
-            h_flex().gap(px(space::SMALL)).child(install).child(cancel),
-            report,
+            InlinePanel {
+                id: "plugins-add-panel",
+                title: "Add plugin",
+                field: kit::field(
+                    "plugin-add-field",
+                    "Plugin",
+                    kit::input_box(&input, "plugin-add-field", tokens),
+                    None,
+                    tokens,
+                ),
+                choices: self.where_choices(tokens, cx),
+                buttons: h_flex().gap(px(space::SMALL)).child(install).child(cancel),
+                report,
+            },
             tokens,
         )
     }
@@ -980,9 +982,10 @@ impl SettingsSheet {
             }),
         );
         panel(
-            "plugins-new-panel",
-            "New plugin",
-            kit::field(
+            InlinePanel {
+            id: "plugins-new-panel",
+            title: "New plugin",
+            field: kit::field(
                 "plugin-new-field",
                 "Name",
                 kit::input_box(&input, "plugin-new-field", tokens),
@@ -993,9 +996,10 @@ impl SettingsSheet {
                 )),
                 tokens,
             ),
-            self.where_choices(tokens, cx),
-            h_flex().gap(px(space::SMALL)).child(create).child(cancel),
-            None,
+            choices: self.where_choices(tokens, cx),
+            buttons: h_flex().gap(px(space::SMALL)).child(create).child(cancel),
+            report: None,
+            },
             tokens,
         )
     }
