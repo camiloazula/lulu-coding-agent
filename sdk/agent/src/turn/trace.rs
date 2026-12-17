@@ -485,7 +485,6 @@ impl TraceTurn {
 
     /// What the card of `node`, one of this turn's, says.
     #[must_use]
-    #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
     pub fn words(&self, node: &TraceNode) -> NodeWords {
         let took = Some(present::duration(node.elapsed_ms));
         let (word, title, meta, took) = match &node.kind {
@@ -496,36 +495,7 @@ impl TraceTurn {
                 Some(facts.meta()),
                 None,
             ),
-            NodeKind::Request(facts) => {
-                let meta = facts.counted().then(|| {
-                    if facts.output_counted() {
-                        present::tokens_in_out(
-                            u64::from(facts.usage.input_tokens),
-                            u64::from(facts.usage.output_tokens),
-                        )
-                    } else {
-                        present::tokens_in_only(u64::from(facts.usage.input_tokens))
-                    }
-                });
-                // What it said, else what it did: the calls its reply made.
-                let calls = self
-                    .nodes
-                    .iter()
-                    .filter(|other| {
-                        other.request == Some(facts.n) && matches!(other.kind, NodeKind::Tool(_))
-                    })
-                    .count();
-                let title = if !facts.text.is_empty() {
-                    facts.text.clone()
-                } else if calls > 0 {
-                    present::called_tools(calls)
-                } else if node.status == NodeStatus::Running {
-                    present::NO_REPLY_YET.to_string()
-                } else {
-                    present::NO_REPLY.to_string()
-                };
-                ("Model".to_string(), title, meta, took)
-            }
+            NodeKind::Request(facts) => self.request_words(node, facts, took),
             NodeKind::Thinking => ("Thinking".to_string(), node.label.clone(), None, took),
             NodeKind::Text { answer } => (
                 if *answer { "Answer" } else { "Text" }.to_string(),
@@ -534,61 +504,8 @@ impl TraceTurn {
                 None,
             ),
             NodeKind::Draft { .. } => ("Draft".to_string(), node.label.clone(), None, took),
-            NodeKind::Tool(facts) => {
-                let target = match &facts.label.target {
-                    model::LabelTarget::None => String::new(),
-                    model::LabelTarget::Path(text) | model::LabelTarget::Text(text) => text.clone(),
-                };
-                let word = if facts.label.verb.is_empty() {
-                    "Call".to_string()
-                } else {
-                    facts.label.verb.clone()
-                };
-                let title = if target.is_empty() {
-                    node.label.clone()
-                } else {
-                    target
-                };
-                let meta = (!facts.size.is_empty()).then(|| facts.size.clone());
-                (word, title, meta, took)
-            }
-            NodeKind::Fold { calls } => {
-                // The verb its calls share (`Read`), else what they are.
-                let held: Vec<&TraceNode> = calls
-                    .iter()
-                    .filter_map(|id| self.nodes.iter().find(|node| node.id == *id))
-                    .collect();
-                let verbs: Vec<&str> = held
-                    .iter()
-                    .filter_map(|node| match &node.kind {
-                        NodeKind::Tool(facts) => Some(facts.label.verb.as_str()),
-                        _ => None,
-                    })
-                    .collect();
-                let word = match verbs.first() {
-                    Some(first) if !first.is_empty() && verbs.iter().all(|verb| verb == first) => {
-                        (*first).to_string()
-                    }
-                    _ => "Calls".to_string(),
-                };
-                // What went wrong among its calls, so a failure or a deny
-                // is not hidden in the fold: `1 failed · 2 denied`.
-                let counted =
-                    |status: NodeStatus| held.iter().filter(|n| n.status == status).count();
-                let meta = [
-                    (NodeStatus::Failed, "failed"),
-                    (NodeStatus::Denied, "denied"),
-                    (NodeStatus::Held, "held"),
-                ]
-                .into_iter()
-                .filter_map(|(status, word)| {
-                    let n = counted(status);
-                    (n > 0).then(|| format!("{n} {word}"))
-                })
-                .collect::<Vec<_>>();
-                let meta = (!meta.is_empty()).then(|| meta.join(" · "));
-                (word, node.label.clone(), meta, took)
-            }
+            NodeKind::Tool(facts) => Self::tool_words(node, facts, took),
+            NodeKind::Fold { calls } => self.fold_words(node, calls, took),
             NodeKind::Waiting { .. } => ("Waiting".to_string(), node.label.clone(), None, took),
             NodeKind::Hook => ("Hook".to_string(), node.label.clone(), None, took),
             NodeKind::Context(ContextAside::Shed(shed)) => (
@@ -633,6 +550,113 @@ impl TraceTurn {
             took,
             thought,
         }
+    }
+
+    /// The word, title, meta and time of the card of `node`, a request
+    /// that did what `facts` say.
+    fn request_words(
+        &self,
+        node: &TraceNode,
+        facts: &RequestFacts,
+        took: Option<String>,
+    ) -> (String, String, Option<String>, Option<String>) {
+        let meta = facts.counted().then(|| {
+            if facts.output_counted() {
+                present::tokens_in_out(
+                    u64::from(facts.usage.input_tokens),
+                    u64::from(facts.usage.output_tokens),
+                )
+            } else {
+                present::tokens_in_only(u64::from(facts.usage.input_tokens))
+            }
+        });
+        // What it said, else what it did: the calls its reply made.
+        let calls = self
+            .nodes
+            .iter()
+            .filter(|other| {
+                other.request == Some(facts.n) && matches!(other.kind, NodeKind::Tool(_))
+            })
+            .count();
+        let title = if !facts.text.is_empty() {
+            facts.text.clone()
+        } else if calls > 0 {
+            present::called_tools(calls)
+        } else if node.status == NodeStatus::Running {
+            present::NO_REPLY_YET.to_string()
+        } else {
+            present::NO_REPLY.to_string()
+        };
+        ("Model".to_string(), title, meta, took)
+    }
+
+    /// The word, title, meta and time of the card of `node`, a call that
+    /// is what `facts` say.
+    fn tool_words(
+        node: &TraceNode,
+        facts: &ToolFacts,
+        took: Option<String>,
+    ) -> (String, String, Option<String>, Option<String>) {
+        let target = match &facts.label.target {
+            model::LabelTarget::None => String::new(),
+            model::LabelTarget::Path(text) | model::LabelTarget::Text(text) => text.clone(),
+        };
+        let word = if facts.label.verb.is_empty() {
+            "Call".to_string()
+        } else {
+            facts.label.verb.clone()
+        };
+        let title = if target.is_empty() {
+            node.label.clone()
+        } else {
+            target
+        };
+        let meta = (!facts.size.is_empty()).then(|| facts.size.clone());
+        (word, title, meta, took)
+    }
+
+    /// The word, title, meta and time of the card of `node`, a fold of
+    /// `calls`.
+    fn fold_words(
+        &self,
+        node: &TraceNode,
+        calls: &[NodeId],
+        took: Option<String>,
+    ) -> (String, String, Option<String>, Option<String>) {
+        // The verb its calls share (`Read`), else what they are.
+        let held: Vec<&TraceNode> = calls
+            .iter()
+            .filter_map(|id| self.nodes.iter().find(|node| node.id == *id))
+            .collect();
+        let verbs: Vec<&str> = held
+            .iter()
+            .filter_map(|node| match &node.kind {
+                NodeKind::Tool(facts) => Some(facts.label.verb.as_str()),
+                _ => None,
+            })
+            .collect();
+        let word = match verbs.first() {
+            Some(first) if !first.is_empty() && verbs.iter().all(|verb| verb == first) => {
+                (*first).to_string()
+            }
+            _ => "Calls".to_string(),
+        };
+        // What went wrong among its calls, so a failure or a deny
+        // is not hidden in the fold: `1 failed · 2 denied`.
+        let counted = |status: NodeStatus| held.iter().filter(|n| n.status == status).count();
+        let meta = [
+            (NodeStatus::Failed, "failed"),
+            (NodeStatus::Denied, "denied"),
+            (NodeStatus::Held, "held"),
+        ]
+        .into_iter()
+        .filter_map(|(status, word)| {
+            let n = counted(status);
+            (n > 0).then(|| format!("{n} {word}"))
+        })
+        .collect::<Vec<_>>();
+        let meta = (!meta.is_empty()).then(|| meta.join(" · "));
+        (word, node.label.clone(), meta, took)
     }
 
     /// Whether a thought with words rides in the request `id`.
