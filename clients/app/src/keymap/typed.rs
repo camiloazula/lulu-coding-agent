@@ -228,3 +228,50 @@ pub(crate) fn pane_key(keystroke: &Keystroke) -> Option<PaneKey> {
         _ => None,
     }
 }
+
+/// What a key asks of a sidebar row's open menu, once nothing is held.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum MenuKey {
+    Up,
+    Down,
+    /// `⏎`: the item the keyboard is on.
+    Choose,
+    /// `esc`: the menu closes.
+    Leave,
+}
+
+/// What `keystroke` asks of an open row menu, if anything.
+pub(crate) fn menu_key(keystroke: &Keystroke) -> Option<MenuKey> {
+    match keystroke.key.as_str() {
+        "escape" => Some(MenuKey::Leave),
+        "up" => Some(MenuKey::Up),
+        "down" => Some(MenuKey::Down),
+        "enter" => Some(MenuKey::Choose),
+        _ => None,
+    }
+}
+
+/// What a key asks of the colour picker's square or hue strip, once
+/// neither `⌘`, `⌃`, `⌥` nor `fn` is held (`⇧` makes a step ten times as
+/// long). Each surface keeps the arrows it answers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PickerKey {
+    /// `⏎`: the picker closes.
+    Enter,
+    Left,
+    Right,
+    Up,
+    Down,
+}
+
+/// What `keystroke` asks of the colour picker, if anything.
+pub(crate) fn picker_key(keystroke: &Keystroke) -> Option<PickerKey> {
+    match keystroke.key.as_str() {
+        "enter" => Some(PickerKey::Enter),
+        "left" => Some(PickerKey::Left),
+        "right" => Some(PickerKey::Right),
+        "up" => Some(PickerKey::Up),
+        "down" => Some(PickerKey::Down),
+        _ => None,
+    }
+}

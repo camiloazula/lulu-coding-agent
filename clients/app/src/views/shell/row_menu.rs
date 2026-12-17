@@ -14,6 +14,7 @@ use super::rows::Mirror;
 use super::selecting::Picked;
 use crate::directory::SidebarList;
 use crate::icons::Chrome;
+use crate::keymap::MenuKey;
 use crate::theme::{space, TextRole, TextSize};
 
 /// What a menu's width holds besides its words, at any text size: the
@@ -245,15 +246,6 @@ pub(super) struct RowMenu {
     pub(super) right: bool,
     /// The item the keyboard is on.
     pub(super) current: usize,
-}
-
-/// A key of the open menu.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum MenuKey {
-    Up,
-    Down,
-    Choose,
-    Leave,
 }
 
 /// The items offered for `target`: an unsaved session can be revealed and

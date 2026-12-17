@@ -32,11 +32,12 @@ use gpui_kit::{
 
 use super::archiving::{delete_body, deleted_words};
 use super::closing::{in_use_stay, sessions, Ask, Closing};
-use super::row_menu::{Chip, Item, MenuKey, MenuTarget, RowMenu, SWITCH_AFTER_FIRST};
+use super::row_menu::{Chip, Item, MenuTarget, RowMenu, SWITCH_AFTER_FIRST};
 use super::selecting::{Pickable, Picked, Selection};
 use super::trees::{self, Departure, Removal};
 use super::{Shell, Sidebar};
 use crate::directory::{self, ArchivedRow, DirectoryEntry, SidebarList};
+use crate::keymap::{self, MenuKey};
 use crate::sessions;
 
 /// How far the `…` button's right edge is inside its row's.
@@ -584,12 +585,8 @@ impl Shell {
             if window.window_handle() != own || key.modifiers.modified() {
                 return;
             }
-            let step = match key.key.as_str() {
-                "escape" => MenuKey::Leave,
-                "up" => MenuKey::Up,
-                "down" => MenuKey::Down,
-                "enter" => MenuKey::Choose,
-                _ => return,
+            let Some(step) = keymap::menu_key(key) else {
+                return;
             };
             let _ = this.update(cx, |shell, cx| shell.menu_key(step, window, cx));
             cx.stop_propagation();
