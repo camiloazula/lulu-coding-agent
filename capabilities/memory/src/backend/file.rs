@@ -15,7 +15,7 @@ use capabilities_core::{
     TraceLine,
 };
 use model::Message;
-use sessions::{LogTip, RemovedTranscript, SessionError, SessionLock, SessionStore};
+use sessions::{LogTip, RemovedTranscript, SessionError, SessionLock, SessionStore, ToSave};
 
 use super::MemoryBackend;
 use crate::identity::mint_session_id;
@@ -304,7 +304,16 @@ impl SessionMemory for FileMemory {
             .and_then(|held| held.tip.take());
         let tip = self
             .store
-            .save(&lock, messages, model, cwd, session_id, tip)
+            .save(
+                &lock,
+                ToSave {
+                    messages,
+                    model_name: model,
+                    cwd,
+                    session_id,
+                    tip,
+                },
+            )
             .await
             .map_err(backend_error)?;
         if let Some(held) = self.held().get_mut(session_id) {

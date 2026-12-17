@@ -12,6 +12,6 @@
 pub mod store;
 
 pub use store::{
-    LogTip, RemovedTranscript, SessionError, SessionLock, SessionStore, TRACE_MAX_BYTES,
+    LogTip, RemovedTranscript, SessionError, SessionLock, SessionStore, ToSave, TRACE_MAX_BYTES,
     TRACE_MAX_TURNS,
 };

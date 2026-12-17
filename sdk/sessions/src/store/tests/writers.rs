@@ -19,7 +19,16 @@ async fn a_held_lock_keeps_other_writers_out_until_it_is_let_go() {
     other.set_title("one", "named").await.unwrap();
     assert!(matches!(
         other
-            .save(&held, &[], "m", "/w", "two", None)
+            .save(
+                &held,
+                ToSave {
+                    messages: &[],
+                    model_name: "m",
+                    cwd: "/w",
+                    session_id: "two",
+                    tip: None,
+                },
+            )
             .await
             .unwrap_err(),
         SessionError::LockMismatch
