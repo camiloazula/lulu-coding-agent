@@ -47,6 +47,15 @@ const SHAPE: &[&str] = &[
 /// A crate's root file declares no type.
 const ROOT_TYPE: &[&str] = &["root-type"];
 
+/// The rules of shape the turn's module (its folder and `turn.rs`) has
+/// emptied: not `foreign-impl`, which the trace's model keeps.
+const TURN_SHAPE: &[&str] = &[
+    "expect-too_many_arguments",
+    "expect-too_many_lines",
+    "long-file",
+    "wide-struct",
+];
+
 /// The places that have emptied a rule, each `(key prefix, rules)`: a row of
 /// one of those rules whose key is the prefix, or continues it at a `/` or a
 /// `:`, fails, observed or in the baseline, and a bless does not write it. A
@@ -93,15 +102,8 @@ pub(crate) const HELD: &[(&str, &[&str])] = &[
     ("sdk/tool-macro", ROOT_TYPE),
     ("sdk/tool-types", ROOT_TYPE),
     ("sdk/workspace-files", ROOT_TYPE),
-    (
-        "sdk/agent/src/turn",
-        &[
-            "expect-too_many_arguments",
-            "expect-too_many_lines",
-            "long-file",
-            "wide-struct",
-        ],
-    ),
+    ("sdk/agent/src/turn", TURN_SHAPE),
+    ("sdk/agent/src/turn.rs", TURN_SHAPE),
     ("sdk/agent::Transcript", &["foreign-impl"]),
 ];
 
