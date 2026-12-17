@@ -551,3 +551,5 @@ pub const AGENT_DEFAULT_TEMPERATURE: f64 = 0.2;
 mod key_variable_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod unsaved_tests;
