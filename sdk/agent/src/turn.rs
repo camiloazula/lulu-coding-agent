@@ -39,6 +39,7 @@ mod fold;
 pub mod job;
 mod phase;
 mod release;
+mod step_calls;
 pub mod steps;
 pub mod trace;
 mod turn_view;

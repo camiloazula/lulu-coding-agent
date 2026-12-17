@@ -20,7 +20,7 @@ impl Transcript {
             wall.duration_since(SystemTime::UNIX_EPOCH)
                 .map_or(0, |since| since.as_millis())
         };
-        let live = &self.live;
+        let (live, calls, reply, book) = (&self.live, &self.calls, &self.reply_so_far, &self.book);
         let mut text = String::new();
         let mut line = |name: &str, value: String| {
             let _ = writeln!(text, "{name}: {value}");
@@ -39,14 +39,14 @@ impl Transcript {
         line("live.stopped", format!("{:?}", live.stopped));
         line(
             "live.started",
-            sorted(live.started.iter().map(|(id, call)| {
+            sorted(calls.started.iter().map(|(id, call)| {
                 let at = ms(call.at);
                 format!("{id}: {} {:?} {} at {at}", call.name, call.label, call.args)
             })),
         );
         line(
             "live.announced",
-            sorted(live.announced.iter().map(|(id, call)| {
+            sorted(calls.announced.iter().map(|(id, call)| {
                 let since = ms_of(call.since);
                 format!(
                     "{id}: {} {:?} {} since {since}",
@@ -54,26 +54,21 @@ impl Transcript {
                 )
             })),
         );
-        line("live.settled", sorted_debug(live.settled.iter()));
-        line("live.work", format!("{:?}", live.work));
+        line("live.settled", sorted_debug(calls.settled.iter()));
+        line("live.work", format!("{:?}", calls.work));
         line(
             "live.models_own",
             sorted(
-                live.models_own
+                calls
+                    .models_own
                     .iter()
                     .map(|(id, (label, args))| format!("{id}: {label:?} {args}")),
             ),
         );
         line("live.thinking_began", ms_of(live.thinking_began));
-        line(
-            "last_response",
-            format!("{:?}", self.reply_so_far.last_response),
-        );
-        line(
-            "copy_continues",
-            self.reply_so_far.copy_continues.to_string(),
-        );
-        line("reply_turn", format!("{:?}", self.reply_so_far.reply_turn));
+        line("last_response", format!("{:?}", reply.last_response));
+        line("copy_continues", reply.copy_continues.to_string());
+        line("reply_turn", format!("{:?}", reply.reply_turn));
         line("next_id", self.next_id.to_string());
         line("taken_cap", self.taken_cap.to_string());
         line("at", ms_of(self.clock.at));
@@ -102,36 +97,30 @@ impl Transcript {
             );
         }
         line("marks", self.marks.len().to_string());
-        line(
-            "narration_solid",
-            self.reply_so_far.narration_solid.to_string(),
-        );
+        line("narration_solid", reply.narration_solid.to_string());
         let counts = self.line_counts.lock().map_or_else(
             |_| "poisoned".to_string(),
             |counts| sorted_debug(counts.iter()),
         );
         line("line_counts", counts);
-        line("node_ids", self.book.node_ids.to_string());
-        line("active_part", format!("{:?}", self.book.active_part));
+        line("node_ids", book.node_ids.to_string());
+        line("active_part", format!("{:?}", book.active_part));
         line("sent", self.sent.state_text());
         line(
             "early",
             format!("{:?}", self.early.as_ref().map(|log| log.timed(ms))),
         );
-        line("session", format!("{:?}", self.book.session));
-        line("provider", format!("{:?}", self.book.provider));
+        line("session", format!("{:?}", book.session));
+        line("provider", format!("{:?}", book.provider));
         line(
             "window_runs",
             sorted(
-                self.book.window_runs.iter().map(|(id, (name, label, at))| {
+                book.window_runs.iter().map(|(id, (name, label, at))| {
                     format!("{id}: {name} {label:?} at {}", ms(*at))
                 }),
             ),
         );
-        line(
-            "window_marked",
-            sorted_debug(self.book.window_marked.iter()),
-        );
+        line("window_marked", sorted_debug(book.window_marked.iter()));
         line("restored", sorted_debug(self.restored.iter()));
         text
     }
