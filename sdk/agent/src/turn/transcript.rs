@@ -308,26 +308,6 @@ impl Transcript {
         self.trim_taken();
     }
 
-    /// The reply the run is writing: what the model has written since the
-    /// last tool call, carried across thoughts, notices and a rejected draft
-    /// that left the earlier part standing; empty once a whole-reply
-    /// rejection or an incomplete turn took it back. A rejected draft and a
-    /// repeat are measured against it. It is what `/copy` takes only while it
-    /// is the last answer's ([`Self::answer_back`]): the narration before a
-    /// call stays in it until new text starts over, and a turn read back
-    /// from a saved session never streamed one.
-    #[must_use]
-    pub fn reply(&self) -> &str {
-        &self.reply_so_far.last_response
-    }
-
-    /// Forget the reply (a new conversation).
-    pub fn clear_reply(&mut self) {
-        self.reply_so_far.last_response.clear();
-        self.reply_so_far.copy_continues = false;
-        self.reply_so_far.reply_turn = None;
-    }
-
     // ------------------------------------------------------------------
     // Local blocks and what the consumer takes.
 
@@ -679,96 +659,6 @@ impl Transcript {
     }
 
     // ------------------------------------------------------------------
-    // Streaming blocks.
-
-    /// Finalize the active block. A text or thought with nothing in it is
-    /// dropped; a thought is stamped with how long the model thought.
-    pub fn flush_active(&mut self) {
-        let Some(mut block) = self.active_block.take() else {
-            return;
-        };
-        let drop_empty = match &block {
-            Block::Text { text } | Block::Thinking { text, .. } => {
-                self.trace_part_ended();
-                text.is_empty()
-            }
-            _ => false,
-        };
-        if let Block::Thinking {
-            elapsed_ms: elapsed_ms @ None,
-            ..
-        } = &mut block
-        {
-            if let Some(began) = self.live.thinking_began.take() {
-                *elapsed_ms = Some(self.clock.elapsed_ms(began));
-            }
-        }
-        if !drop_empty {
-            self.pending_blocks.push(block);
-        }
-    }
-
-    /// Append `data` to the active block when it is already text, or finalize
-    /// whatever else was active and start a new text block.
-    pub fn append_text(&mut self, data: &str) {
-        let starting_new = !matches!(self.active_block, Some(Block::Text { .. }));
-        if starting_new {
-            self.park_running_step();
-            self.flush_active();
-            self.active_block = Some(Block::Text {
-                text: String::new(),
-            });
-            self.trace_part_began(false);
-            // The reply starts over with this text, unless it carries on the
-            // reply so far (after a thought or a notice, or after a rejected
-            // draft left the earlier part standing).
-            if !self.reply_so_far.copy_continues {
-                self.reply_so_far.last_response.clear();
-                self.reply_so_far.reply_turn = self.marks.len().checked_sub(1);
-            }
-        }
-        if let Some(Block::Text { text }) = &mut self.active_block {
-            text.push_str(data);
-            self.reply_so_far.last_response.push_str(data);
-            self.reply_so_far.copy_continues = true;
-            self.trace_part_grew(data);
-        }
-    }
-
-    /// Same shape as [`Self::append_text`], for reasoning.
-    pub fn append_thinking(&mut self, data: &str) {
-        if !matches!(self.active_block, Some(Block::Thinking { .. })) {
-            self.park_running_step();
-            self.flush_active();
-            self.active_block = Some(Block::Thinking {
-                text: String::new(),
-                elapsed_ms: None,
-            });
-            self.live.thinking_began = Some(self.clock.now());
-            self.trace_part_began(true);
-        }
-        if let Some(Block::Thinking { text, .. }) = &mut self.active_block {
-            text.push_str(data);
-            self.trace_part_grew(data);
-        }
-    }
-
-    /// Take the first `split_at` bytes off the active text, for a consumer
-    /// that prints a block as soon as it closes. The rest stays active.
-    /// Returns what was taken; the consumer records it with
-    /// [`Self::mark_taken`] once it has drawn it.
-    pub fn take_text_front(&mut self, split_at: usize) -> Option<String> {
-        let Some(Block::Text { text }) = &mut self.active_block else {
-            return None;
-        };
-        if split_at > text.len() || !text.is_char_boundary(split_at) {
-            return None;
-        }
-        let tail = text.split_off(split_at);
-        Some(std::mem::replace(text, tail))
-    }
-
-    // ------------------------------------------------------------------
     // Steps.
 
     fn start_step(&mut self, name: &str, label: &ToolLabel, args: &Value, call_id: &str) {
@@ -987,7 +877,7 @@ impl Transcript {
     /// A step still running when text, reasoning or another step opens a
     /// block of its own leaves the active block for the running steps rather
     /// than being taken running: its `ToolEnd` takes it once, settled.
-    fn park_running_step(&mut self) {
+    pub(super) fn park_running_step(&mut self) {
         if matches!(&self.active_block, Some(block) if block.is_running_step()) {
             if let Some(step) = self.active_block.take() {
                 self.running_steps.push(step);
