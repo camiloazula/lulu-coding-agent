@@ -12,7 +12,7 @@ use super::commands::CommandList;
 use super::settings::{ModelChoice, SentOptions, ServerKeyBooks};
 use super::threads::Threads;
 use super::{
-    message, route_agent_events, turn, AgentEvent, AgentOp, AskError, Config, ModelRef,
+    message, prompts, route_agent_events, AgentEvent, AgentOp, AskError, Config, ModelRef,
     SessionSettings,
 };
 use super::{settings::ConfigFiles, GlobalConfig};
@@ -24,8 +24,8 @@ use super::{settings::ConfigFiles, GlobalConfig};
 pub(crate) struct AcpState {
     pub(crate) op_tx: mpsc::Sender<AgentOp>,
     /// The prompts: the lock that serializes them, the queue that waits for
-    /// it, the turn's events and the cancel signal ([`turn::PromptQueue`]).
-    pub(crate) queue: turn::PromptQueue,
+    /// it, the turn's events and the cancel signal ([`prompts::PromptQueue`]).
+    pub(crate) queue: prompts::PromptQueue,
     /// The threads the editor opened, the one last opened, and the folders
     /// they work in ([`Threads`]).
     pub(crate) threads: Threads,
@@ -92,7 +92,7 @@ impl AcpState {
             ));
             Self {
                 op_tx,
-                queue: turn::PromptQueue::new(turn_rx),
+                queue: prompts::PromptQueue::new(turn_rx),
                 threads,
                 next_call: AtomicU64::new(1),
                 messages: message::Messages::default(),

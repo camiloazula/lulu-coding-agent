@@ -41,7 +41,7 @@ fn declared_config() -> Config {
 /// running on it, for a test that works below the protocol.
 fn state_running(
     session_id: &SessionId,
-) -> (Arc<AcpState>, turn::Running, mpsc::Receiver<AgentOp>) {
+) -> (Arc<AcpState>, prompts::Running, mpsc::Receiver<AgentOp>) {
     let (op_tx, op_rx) = mpsc::channel(4);
     let (_event_tx, event_rx) = mpsc::channel(1);
     let state = AcpState::new(

@@ -31,8 +31,9 @@ use agent::present;
 use agent::turn::trace::Recorded;
 use agent::turn::{saved, Block, ToolStatus, Transcript, UnfinishedStep};
 
+use super::prompts::agent_gone_problem;
 use super::server::text_chunk;
-use super::turn::{agent_gone_problem, call_start, Wire};
+use super::turn::{call_start, Wire};
 use super::{step, terminal, SessionUpdate, ToolCallStatus, ToolCallUpdate};
 
 /// The updates that replay `messages`, in order, a diff's path made
