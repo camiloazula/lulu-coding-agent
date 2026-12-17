@@ -11,13 +11,14 @@
 mod app_prefs;
 mod appearance;
 mod backend;
+mod capabilities;
 mod context;
 mod fields;
 pub mod index;
-mod integrations;
 pub mod jobs;
 mod keys;
 pub mod kit;
+mod mcp_servers;
 mod model_pages;
 mod opening;
 mod picker;
@@ -83,8 +84,8 @@ pub struct SettingsSheet {
     models: model_pages::ModelPagesState,
     /// The Context page's report from the agent.
     context: context::ContextPageState,
-    capabilities: integrations::CapabilitiesPageState,
-    mcp_servers: integrations::McpPageState,
+    capabilities: capabilities::CapabilitiesPageState,
+    mcp_servers: mcp_servers::McpPageState,
     skills: skills::SkillsPageState,
     plugins: plugins::PluginsPageState,
     /// The Security page, as last built.
@@ -118,8 +119,8 @@ impl SettingsSheet {
             picker: None,
             models: model_pages::ModelPagesState::default(),
             context: context::ContextPageState::default(),
-            capabilities: integrations::CapabilitiesPageState::default(),
-            mcp_servers: integrations::McpPageState::default(),
+            capabilities: capabilities::CapabilitiesPageState::default(),
+            mcp_servers: mcp_servers::McpPageState::default(),
             skills: skills::SkillsPageState::default(),
             plugins: plugins::PluginsPageState::default(),
             security: security::SecurityPageState::default(),
