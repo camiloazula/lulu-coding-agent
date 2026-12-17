@@ -40,3 +40,6 @@ pub(super) fn shown_name(name: &str) -> String {
     }
     format!("…{}", &name[start..])
 }
+
+#[cfg(test)]
+mod tests;

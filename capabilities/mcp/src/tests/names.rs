@@ -523,3 +523,32 @@ pub(super) fn plugin_fixture(
         withheld_tools: Vec::new(),
     }
 }
+
+/// The byte lengths `cut` leaves of `count` `a`s, a character and eight
+/// `b`s, for a two-, a three- and a four-byte character and each `count`
+/// from `from` to `to`: somewhere in the range the character goes across the
+/// cut, and somewhere it ends at it.
+fn kept(cut: impl Fn(&str) -> String, from: usize, to: usize) -> String {
+    ["é", "€", "😀"]
+        .iter()
+        .map(|character| {
+            let lengths: Vec<String> = (from..=to)
+                .map(|count| {
+                    let text = format!("{}{character}bbbbbbbb", "a".repeat(count));
+                    cut(&text).len().to_string()
+                })
+                .collect();
+            format!("{character} {}", lengths.join(" "))
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// `clip` keeps whole characters and its `…` inside the limit.
+#[test]
+fn a_clipped_name_is_cut_before_a_character_across_the_cut() {
+    assert_eq!(
+        kept(|text| crate::tools::clip(text, 8), 1, 5),
+        "é 8 8 8 7 8, € 8 8 6 7 8, 😀 8 5 6 7 8"
+    );
+}

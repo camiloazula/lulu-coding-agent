@@ -105,3 +105,35 @@ fn crlf_authored_skill_still_parses() {
     assert_eq!(skill.name, "crlf");
     assert_eq!(skill.description, "Useful");
 }
+
+/// The byte lengths `cut` leaves of `count` `a`s, a character and eight
+/// `b`s, for a two-, a three- and a four-byte character and each `count`
+/// from `from` to `to`: somewhere in the range the character goes across the
+/// cut, and somewhere it ends at it.
+fn kept(cut: impl Fn(&str) -> String, from: usize, to: usize) -> String {
+    ["é", "€", "😀"]
+        .iter()
+        .map(|character| {
+            let lengths: Vec<String> = (from..=to)
+                .map(|count| {
+                    let text = format!("{}{character}bbbbbbbb", "a".repeat(count));
+                    cut(&text).len().to_string()
+                })
+                .collect();
+            format!("{character} {}", lengths.join(" "))
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// A body over the limit keeps whole characters and its marker inside it.
+#[test]
+fn a_cut_body_keeps_whole_characters() {
+    let cut = MAX_SKILL_BODY_BYTES - TRUNCATED_BODY_MARKER.len();
+    // A hundred more bytes, so the body is over the limit.
+    let long = |text: &str| truncate_body(&format!("{text}{}", "b".repeat(100)));
+    assert_eq!(
+        kept(long, cut - 4, cut),
+        "é 65536 65536 65536 65535 65536, € 65536 65536 65534 65535 65536, 😀 65536 65533 65534 65535 65536"
+    );
+}

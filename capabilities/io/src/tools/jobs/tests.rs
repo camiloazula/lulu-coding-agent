@@ -153,3 +153,36 @@ async fn wait_to_the_end(env: &Env) -> ToolResponse<BashData> {
     }
     panic!("the job did not end");
 }
+
+/// The byte lengths `cut` leaves of `count` `a`s, a character and eight
+/// `b`s, for a two-, a three- and a four-byte character and each `count`
+/// from `from` to `to`: somewhere in the range the character goes across the
+/// cut, and somewhere it ends at it.
+fn kept(cut: impl Fn(&str) -> String, from: usize, to: usize) -> String {
+    ["é", "€", "😀"]
+        .iter()
+        .map(|character| {
+            let lengths: Vec<String> = (from..=to)
+                .map(|count| {
+                    let text = format!("{}{character}bbbbbbbb", "a".repeat(count));
+                    cut(&text).len().to_string()
+                })
+                .collect();
+            format!("{character} {}", lengths.join(" "))
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// `fit` keeps whole characters within the summary's limit.
+#[test]
+fn a_fitted_summary_is_cut_before_a_character_across_the_cut() {
+    assert_eq!(
+        kept(
+            |text| fit(text.to_string()),
+            MAX_SUMMARY_BYTES - 4,
+            MAX_SUMMARY_BYTES
+        ),
+        "é 200 200 200 199 200, € 200 200 198 199 200, 😀 200 197 198 199 200"
+    );
+}
