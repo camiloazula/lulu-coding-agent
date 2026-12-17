@@ -502,13 +502,12 @@ impl TurnRelay<'_> {
                 // and tell Lulu why` does: the user says why in
                 // the next prompt, which resumes it (§9.11).
                 for op in AgentOp::answer_approval(approval_id, answer) {
-                    // Today's behaviour; phase 10b: an agent gone here
-                    // answers with an error, not the text and `end_turn`.
-                    self.state
-                        .op_tx
-                        .send(op)
-                        .await
-                        .map_err(|_| AcpState::agent_gone())?;
+                    // The agent went away before it took the answer: the
+                    // call will never run, so it settles as stopped, and
+                    // the prompt ends as any other turn the agent left.
+                    if self.state.op_tx.send(op).await.is_err() {
+                        return self.agent_gone();
+                    }
                 }
                 // The answer settles the pending call: it runs,
                 // or it failed, in the TUI's words (§9.11). The
@@ -547,13 +546,20 @@ impl TurnRelay<'_> {
                 await_idle(&event, &mut self.rx).await;
                 stop.map(ControlFlow::Break)
             }
-            PermissionResolution::ChannelClosed => {
-                // Today's behaviour; phase 10b: the calls settle as
-                // stopped, and the prompt answers with an error.
-                self.settle_stopped()?;
-                Err(AcpState::agent_gone())
-            }
+            // The agent went away while the editor's request was open:
+            // returning drops that request, as a cancel's does.
+            PermissionResolution::ChannelClosed => self.agent_gone(),
         }
+    }
+
+    /// The agent went away mid-turn: the calls still running settle as
+    /// stopped, and the prompt ends with the text that says so
+    /// ([`AcpState::agent_gone_turn`]).
+    fn agent_gone(&mut self) -> Result<ControlFlow<StopReason>> {
+        self.settle_stopped()?;
+        self.state
+            .agent_gone_turn(self.cx, self.session_id)
+            .map(ControlFlow::Break)
     }
 
     fn finish_terminal_event(&self, event: &AgentEvent) -> Result<StopReason> {
