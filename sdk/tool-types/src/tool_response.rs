@@ -15,15 +15,16 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Trim `text` to at most `max` bytes, snapping the cut down to a UTF-8 char
-/// boundary so we never slice through a multi-byte codepoint (em dashes,
-/// emoji, accented chars, …). Appends an ellipsis when truncation happens.
+/// Trim `text` to at most `max` bytes, the `…` of a cut one included, snapping
+/// the cut down to a UTF-8 char boundary so we never slice through a
+/// multi-byte codepoint (em dashes, emoji, accented chars, …). Appends an
+/// ellipsis when truncation happens.
 /// Internal helper of the `ToolResponse` constructors below.
 fn trim(text: &str, max: usize) -> String {
     if text.len() <= max {
         return text.to_string();
     }
-    let cut = text.floor_char_boundary(max.saturating_sub(1));
+    let cut = text.floor_char_boundary(max.saturating_sub('…'.len_utf8()));
     format!("{}…", &text[..cut])
 }
 

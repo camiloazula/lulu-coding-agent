@@ -44,7 +44,7 @@ async fn rereading_the_same_lines_ends_in_an_answer() {
         };
         match said {
             None => assert!(body.contains("line-"), "call {i}: {body}"),
-            // A failure the model has answered is cut to its first 199
+            // A failure the model has answered is cut to its first 197
             // bytes, which hold the whole of both texts.
             Some(said) => assert!(body.contains(&said), "call {i}: {body}"),
         }
