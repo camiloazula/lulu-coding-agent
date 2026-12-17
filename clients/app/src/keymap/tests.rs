@@ -258,3 +258,44 @@ fn the_selection_grows_with_shift_and_takes_all_with_cmd_a() {
         ]
     );
 }
+
+#[test]
+fn a_popover_takes_its_keys_whatever_is_held_and_text_unless_cmd_or_ctrl() {
+    let keys = ["escape", "up", "down", "enter", "backspace", "f2"];
+    let mut found = answered(&keys, |keystroke| {
+        popover_key(keystroke).map(|answer| format!("{answer:?}"))
+    });
+    let mut expected: Vec<(String, String)> = Vec::new();
+    for held in HELD {
+        for (key, answer) in [
+            ("escape", PopoverKey::Escape),
+            ("up", PopoverKey::Up),
+            ("down", PopoverKey::Down),
+            ("enter", PopoverKey::Enter),
+            ("backspace", PopoverKey::Backspace),
+        ] {
+            expected.push((format!("{held}{key}"), format!("{answer:?}")));
+        }
+    }
+    found.sort_by(|one, other| one.0.cmp(&other.0));
+    expected.sort_by(|one, other| one.0.cmp(&other.0));
+    assert_eq!(found, expected);
+    for (spelled, typed) in [
+        ("g", Some("g")),
+        ("shift-g", Some("G")),
+        ("alt-g", Some("©")),
+    ] {
+        let mut keystroke = stroke(spelled);
+        keystroke.key_char = typed.map(str::to_string);
+        assert_eq!(
+            popover_key(&keystroke),
+            typed.map(PopoverKey::Typed),
+            "{spelled}"
+        );
+    }
+    for spelled in ["cmd-g", "ctrl-g"] {
+        let mut keystroke = stroke(spelled);
+        keystroke.key_char = Some("g".to_string());
+        assert_eq!(popover_key(&keystroke), None, "{spelled}");
+    }
+}

@@ -284,7 +284,9 @@ pub use self::bind::bind;
 pub use self::table::{
     chord_label, command_key, for_act, Binding, Chord, BINDINGS, POPOVER_LETTERS,
 };
-pub(crate) use self::typed::{row_key, selection_key, typed_text, KeyName, RowKey, SelectionKey};
+pub(crate) use self::typed::{
+    popover_key, row_key, selection_key, typed_text, KeyName, PopoverKey, RowKey, SelectionKey,
+};
 
 #[cfg(test)]
 mod tests;

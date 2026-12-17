@@ -110,3 +110,30 @@ pub(crate) fn selection_key(keystroke: &Keystroke) -> Option<SelectionKey> {
         _ => None,
     }
 }
+
+/// What a key asks of a popover's list: `esc`, the arrows, `⏎` and `⌫`
+/// whatever is held, else the text it typed, unless `⌘` or `⌃` is held.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PopoverKey<'a> {
+    Escape,
+    Up,
+    Down,
+    Enter,
+    Backspace,
+    /// The text a key typed, for the filter.
+    Typed(&'a str),
+}
+
+/// What `keystroke` asks of a popover's list, if anything.
+pub(crate) fn popover_key(keystroke: &Keystroke) -> Option<PopoverKey<'_>> {
+    let keys = keystroke.modifiers;
+    match keystroke.key.as_str() {
+        "escape" => Some(PopoverKey::Escape),
+        "up" => Some(PopoverKey::Up),
+        "down" => Some(PopoverKey::Down),
+        "enter" => Some(PopoverKey::Enter),
+        "backspace" => Some(PopoverKey::Backspace),
+        _ if keys.platform || keys.control => None,
+        _ => typed_text(keystroke).map(PopoverKey::Typed),
+    }
+}
