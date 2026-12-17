@@ -24,6 +24,7 @@ pub(crate) struct PendingMsg {
 
 pub(crate) mod aside_run;
 pub(crate) mod composer;
+pub(crate) mod config_state;
 pub(crate) mod detail_view;
 
 pub(crate) mod question;
@@ -31,6 +32,7 @@ pub(crate) mod shell;
 pub(crate) use agent::turn::Phase;
 pub(crate) use composer::Attachment;
 use composer::ComposerState;
+use config_state::ConfigState;
 pub(crate) use detail_view::DetailView;
 pub(crate) use question::{ApprovalPrompt, Confirmation};
 pub(crate) mod reflow;
@@ -202,47 +204,6 @@ pub(crate) fn with_cloud_providers(cfg: &mut Config) {
             },
         );
     }
-}
-
-/// Runtime settings and the agent-authoritative command/model catalog.
-pub(crate) struct ConfigState {
-    pub(crate) model: Option<agent::ModelRef>,
-    pub(crate) config: Arc<Config>,
-    pub(crate) global_config: Arc<Config>,
-    /// Workspace roots owned by the active agent bundle. Frontend-only
-    /// discovery (file mentions and the skills panel) must use this snapshot
-    /// instead of process-global workspace state.
-    pub(crate) workspace_dirs: Arc<[PathBuf]>,
-    pub(crate) capabilities: CapabilityHandles,
-    pub(crate) config_writer: ConfigWriter,
-    pub(crate) slash_commands: Vec<SlashCommandSpec>,
-    /// The stamp (modification time and inode) of the user-global config file
-    /// as this process last saw it: the external-edit watcher reloads when the
-    /// file has another.
-    pub(crate) config_stamp: Option<agent::config::FileStamp>,
-    /// A reload from disk is wanted whatever the stamp says: the one that was
-    /// under way was dropped because this process saved meanwhile.
-    pub(crate) config_reload_wanted: bool,
-    /// The providers the config the agent runs on has: what the last config it
-    /// accepted named. A provider in it that a later config lacks was deleted
-    /// (or renamed by hand), and the agent forgets the session's levels for it.
-    pub(crate) agent_providers: BTreeSet<agent::ProviderName>,
-    /// The permission mode the current session chose, as the agent confirmed
-    /// it (`SessionSettingChanged`); `None` runs at the configured default.
-    /// Reset at every session boundary, as the agent resets it.
-    pub(crate) session_permission_mode: Option<capability_permission::Mode>,
-    /// The reasoning effort the current session chose, per provider, as the
-    /// agent confirmed it; a provider missing here runs at the configured
-    /// default. Reset at every session boundary, as the agent resets it.
-    pub(crate) session_effort: HashMap<agent::ProviderName, String>,
-    /// The thinking switch the current session chose, per provider, as the
-    /// agent confirmed it; a provider missing here runs at the configured
-    /// default. Reset at every session boundary, as the agent resets it.
-    pub(crate) session_thinking: HashMap<agent::ProviderName, String>,
-    /// The convention profile the current session chose, as the agent
-    /// confirmed it; `None` runs at the configured default. Reset at every
-    /// session boundary, as the agent resets it.
-    pub(crate) session_profile: Option<agent::config::Profile>,
 }
 
 /// Generation-guarded reply operation currently awaiting agent acknowledgement.

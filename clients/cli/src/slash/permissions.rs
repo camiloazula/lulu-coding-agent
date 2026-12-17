@@ -5,7 +5,7 @@ use agent::AgentOp;
 use capability_permission::Mode;
 use tokio::sync::mpsc;
 
-use crate::app::state::SaveWaits;
+use crate::app::config_state::SaveWaits;
 use crate::app::App;
 use crate::panels::SettingsTab;
 

@@ -4,7 +4,7 @@ use super::*;
 
 /// An app on an llama.cpp `openai` provider: an independent thinking switch.
 fn switch_app() -> App {
-    let mut cfg = agent::Config::default();
+    let mut cfg = Config::default();
     cfg.providers.insert(
         ProviderName::openai(),
         agent::ProviderConfig {
@@ -17,8 +17,8 @@ fn switch_app() -> App {
     );
     let mut app = App::new(
         Some("openai:test".parse().unwrap()),
-        std::sync::Arc::new(cfg.clone()),
-        std::sync::Arc::new(cfg),
+        Arc::new(cfg.clone()),
+        Arc::new(cfg),
         None,
         Vec::new(),
     );
@@ -31,15 +31,15 @@ fn switch_app() -> App {
 /// the status row's reasoning brief.
 #[test]
 fn a_provider_with_no_effort_levels_shows_no_effort() {
-    let mut cfg = agent::Config::default();
+    let mut cfg = Config::default();
     cfg.providers.insert(
         ProviderName::new("Stray").unwrap(),
         agent::ProviderConfig::default(),
     );
     let mut app = App::new(
         Some("Stray:test".parse().unwrap()),
-        std::sync::Arc::new(cfg.clone()),
-        std::sync::Arc::new(cfg),
+        Arc::new(cfg.clone()),
+        Arc::new(cfg),
         None,
         Vec::new(),
     );
