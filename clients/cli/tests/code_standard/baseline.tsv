@@ -172,7 +172,6 @@ mutable-draw	clients/app/src/views/pane/steps.rs	1
 mutable-draw	clients/app/src/views/rail.rs	1
 mutable-draw	clients/app/src/views/settings/appearance.rs	1
 mutable-draw	clients/app/src/views/settings/integrations.rs	6
-mutable-draw	clients/app/src/views/settings/model_pages.rs	3
 mutable-draw	clients/app/src/views/settings/plugins.rs	7
 mutable-draw	clients/app/src/views/settings/providers.rs	2
 mutable-draw	clients/app/src/views/trace/plane.rs	1
