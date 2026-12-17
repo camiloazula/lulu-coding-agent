@@ -5,13 +5,15 @@
 //! the keys it listens for) and what an item does are the window's
 //! (`rows.rs`); its sheet is drawn by `rows::layer`.
 
+pub(super) mod layer;
+
 use std::path::{Path, PathBuf};
 
 use gpui_kit::{Pixels, Point, Subscription};
 
 use super::closing::sessions;
+use super::rows::selecting::Picked;
 use super::rows::Mirror;
-use super::selecting::Picked;
 use crate::directory::SidebarList;
 use crate::icons::Chrome;
 use crate::keymap::MenuKey;

@@ -7,6 +7,8 @@
 //! lands only while it is current ([`directory::Fence`]), and leaves out the
 //! sessions on their way between the lists.
 
+pub(super) mod pinning;
+
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -15,7 +17,7 @@ use std::time::Duration;
 use agent::capabilities_core::SessionMeta;
 use gpui_kit::Context;
 
-use super::{global_of, pinning, Env, Shell};
+use super::{global_of, Env, Shell};
 use crate::clock::{Clock, Zone};
 use crate::directory::{self, GroupBy, SidebarList, WorkspaceGroup};
 use crate::sessions::{self, SessionRow, Tree};
