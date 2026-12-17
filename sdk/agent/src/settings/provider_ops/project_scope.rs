@@ -43,7 +43,7 @@ pub(super) fn project_sets_provider(
         .as_ref()
         .is_some_and(|model| model.provider == *provider);
     let model_is_the_projects =
-        on_it && (cfg.model != global_cfg.model || cfg.model_in_project_config);
+        on_it && (cfg.model != global_cfg.model || cfg.from_project.model_in_project_config);
     cfg.protocol_of(provider) != global_cfg.protocol_of(provider)
         || section(cfg) != section(global_cfg)
         || in_project(|section| section.project_api_key_env.is_some())

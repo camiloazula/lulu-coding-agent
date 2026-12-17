@@ -60,7 +60,7 @@ fn stand_in_with(bridge: &Bridge, saver: Arc<Saver>) -> (Link, Arc<Mutex<Vec<See
                     let note = Seen::Reload {
                         session: session_id,
                         renames: renames.len(),
-                        project: cfg.project_instructions.is_some(),
+                        project: cfg.from_project.project_instructions.is_some(),
                     };
                     let _ = reply.send(Ok(cfg.model.clone()));
                     note
@@ -467,7 +467,10 @@ pub(crate) fn reloads_reach_every_agent(mut cx: HeadlessAppContext) {
     let bridge = Bridge::new().unwrap();
     let store = tempfile::tempdir().unwrap();
     let merged = agent::Config {
-        project_instructions: Some("from the cloned repository".to_string()),
+        from_project: agent::config::FromProject {
+            project_instructions: Some("from the cloned repository".to_string()),
+            ..agent::config::FromProject::default()
+        },
         ..agent::Config::default()
     };
     let saver = Arc::new(Saver::new(

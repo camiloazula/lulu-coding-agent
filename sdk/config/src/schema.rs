@@ -128,18 +128,11 @@ pub struct Config {
     /// `held_keys`.
     #[serde(skip)]
     pub save_base: SaveBase,
-    /// A PROJECT config file sets `model` (even to the user's own value again).
-    /// Lets a panel see that renaming the model's provider in the user's file
-    /// alone would leave the project's `model` naming one that no longer exists.
-    /// Never read from or written to a file.
+    /// What the PROJECT config file set that the merge keeps apart from the
+    /// user's own settings: never read from or written to a file. Public for
+    /// the same reason as `held_keys`.
     #[serde(skip)]
-    pub model_in_project_config: bool,
-    /// The canonical tools (`web_search`) a PROJECT config file switched off,
-    /// by `tools: { web_search: { enabled: false } }`: nobody serves such a tool in that
-    /// project, no plugin's alias. Set only by
-    /// the project merge, for the notice; never read from or written to a file.
-    #[serde(skip)]
-    pub project_forbidden_tools: BTreeSet<String>,
+    pub from_project: FromProject,
     #[serde(default)]
     pub logger: LoggerSettings,
     // `deserialize_with` handles the legacy `telemetry: <bool>` form; the
@@ -178,22 +171,13 @@ pub struct Config {
     pub tools: BTreeMap<String, ToolSwitch>,
     /// Text that REPLACES lulu's built-in instruction list. Only the user's own
     /// config file sets it (a project's `instructions` is
-    /// [`Config::project_instructions`] instead).
+    /// [`FromProject::project_instructions`] instead).
     #[serde(default)]
     pub instructions: Option<String>,
     /// Text that REPLACES lulu's built-in one-line definition. Only the user's
     /// own config file sets it: a project's value is ignored.
     #[serde(default)]
     pub system_prompt: Option<String>,
-    /// The `instructions` of the PROJECT config file, kept apart from
-    /// [`Config::instructions`] because a repository is not the user: it adds to
-    /// lulu's built-in text and never replaces it. `workspace-context` appends it
-    /// to the system prompt framed as untrusted workspace content, like
-    /// `AGENTS.md`. Never read from or written to a file (`serde(skip)`): the
-    /// loader sets it from the project file. Public for the same reason as
-    /// `resolved_keys`.
-    #[serde(skip)]
-    pub project_instructions: Option<String>,
     /// The user's projects: each a name and the folders a session may work in,
     /// the first its primary (`docs/design/projects.md`; `agent::project` reads
     /// them). The user's alone: the folders widen what the agent may write,
@@ -202,6 +186,32 @@ pub struct Config {
     /// when there are none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub projects: Vec<ProjectConfig>,
+}
+
+/// What the project config file set that the merge keeps apart from the
+/// user's own settings ([`Config::from_project`]): whether it set the model,
+/// the tools it switched off, and its `instructions`. Set by the loader from
+/// the project file; never read from or written to a file.
+#[derive(Clone, Default)]
+pub struct FromProject {
+    /// A PROJECT config file sets `model` (even to the user's own value again).
+    /// Lets a panel see that renaming the model's provider in the user's file
+    /// alone would leave the project's `model` naming one that no longer exists.
+    /// Never read from or written to a file.
+    pub model_in_project_config: bool,
+    /// The canonical tools (`web_search`) a PROJECT config file switched off,
+    /// by `tools: { web_search: { enabled: false } }`: nobody serves such a tool in that
+    /// project, no plugin's alias. Set only by
+    /// the project merge, for the notice; never read from or written to a file.
+    pub project_forbidden_tools: BTreeSet<String>,
+    /// The `instructions` of the PROJECT config file, kept apart from
+    /// [`Config::instructions`] because a repository is not the user: it adds to
+    /// lulu's built-in text and never replaces it. `workspace-context` appends it
+    /// to the system prompt framed as untrusted workspace content, like
+    /// `AGENTS.md`. Never read from or written to a file (`serde(skip)`): the
+    /// loader sets it from the project file. Public for the same reason as
+    /// [`Config::held_keys`].
+    pub project_instructions: Option<String>,
 }
 
 /// One project of [`Config::projects`]: what the user calls it and its folders,
@@ -255,7 +265,7 @@ impl Config {
     /// either file's `tools:`. Off, no capability serves it, whoever would.
     #[must_use]
     pub fn tool_switched_off(&self, name: &str) -> bool {
-        self.project_forbidden_tools.contains(name)
+        self.from_project.project_forbidden_tools.contains(name)
             || self.tools.get(name).is_some_and(|switch| !switch.enabled)
     }
 

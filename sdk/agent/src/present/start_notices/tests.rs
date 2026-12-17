@@ -50,6 +50,7 @@ fn the_notices_come_in_the_one_order() {
     let global = global_with_an_unusable_project();
     let mut merged = global.clone();
     merged
+        .from_project
         .project_forbidden_tools
         .insert("web_search".to_string());
     let notices = gather(facts(dir.path(), global.clone(), merged));

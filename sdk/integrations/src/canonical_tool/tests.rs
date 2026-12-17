@@ -309,7 +309,9 @@ fn the_config_switches_off_exactly_the_canonical_names() {
     );
     assert!(CanonicalTool::WebSearch.switched_off(&cfg));
     let mut cfg = config::Config::default();
-    cfg.project_forbidden_tools.insert("web_search".to_owned());
+    cfg.from_project
+        .project_forbidden_tools
+        .insert("web_search".to_owned());
     assert_eq!(
         CanonicalTool::switched_off_in(&cfg),
         BTreeSet::from([CanonicalTool::WebSearch])

@@ -114,7 +114,7 @@ async fn the_project_instructions_still_render_under_off() {
     );
     let mut cfg = config::Config::default();
     cfg.set_profile(config::Profile::Off);
-    cfg.project_instructions = Some("house-rule-marker: run the gates.".to_string());
+    cfg.from_project.project_instructions = Some("house-rule-marker: run the gates.".to_string());
     capability.configure(&cfg);
     let mut ctx = CapabilityContext::detached();
     ctx.session.workspace_dirs = std::sync::Arc::from([dir.path().to_path_buf()]);

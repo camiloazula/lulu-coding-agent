@@ -10,7 +10,7 @@ pub(crate) const PROJECT_CONFIG_FILE: &str = ".lulu/config.yaml";
 
 /// `rules.profile`'s project context: the root guide of each folder whose
 /// guides count under `scope` (`docs/design/projects.md`), and the
-/// `instructions` a project config adds (`config::Config::project_instructions`).
+/// `instructions` a project config adds (`config::FromProject::project_instructions`).
 pub(crate) fn discover_project_context(
     workspace_dirs: &[PathBuf],
     scope: GuideScope,

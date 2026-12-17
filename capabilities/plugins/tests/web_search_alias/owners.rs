@@ -147,7 +147,9 @@ async fn a_project_that_forbids_web_search_gets_none_from_any_plugin() {
     fixture.plugin("second", &alias_of("search_fixture"));
     let mut cfg = config();
     // What the project merge leaves (`tools:`).
-    cfg.project_forbidden_tools.insert("web_search".to_owned());
+    cfg.from_project
+        .project_forbidden_tools
+        .insert("web_search".to_owned());
     let before = fixture.quiet(&cfg);
     assert!(named(&before, "web_search").is_empty());
     fixture.settled();
@@ -221,7 +223,7 @@ async fn a_project_that_forbids_web_search_gets_none_from_any_plugin() {
     }
 
     // Switched back on, the owner serves it again.
-    cfg.project_forbidden_tools.clear();
+    cfg.from_project.project_forbidden_tools.clear();
     let _on = fixture.quiet(&cfg);
     fixture.settled();
     assert!(fixture.mcp_tool("web_search").is_some());
