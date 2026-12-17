@@ -221,7 +221,7 @@ foreign-impl	sdk/agent::RunnerBuilder	1
 foreign-impl	sdk/agent::StreamFilter	1
 foreign-impl	sdk/agent::Trace	1
 foreign-impl	sdk/agent::TraceTurn	3
-foreign-impl	sdk/agent::Transcript	7
+foreign-impl	sdk/agent::Transcript	6
 foreign-impl	sdk/agent::TurnStatus	1
 foreign-impl	sdk/config::Config	5
 foreign-impl	sdk/sessions::SessionStore	1
@@ -274,7 +274,6 @@ long-file	clients/cli/src/panels/sheet.rs	1
 long-file	clients/cli/src/panels/sheet/sheet_rows.rs	1
 long-file	sdk/agent/src/turn/trace/record.rs	1
 long-file	sdk/agent/src/turn/trace/saved.rs	1
-long-file	sdk/agent/src/turn/transcript.rs	1
 long-file	sdk/context-store/src/history/state.rs	1
 long-file	sdk/credential-store/src/lib.rs	1
 long-file	sdk/sessions/src/store/index.rs	1
