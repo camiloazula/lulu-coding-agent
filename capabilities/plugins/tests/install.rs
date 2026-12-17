@@ -564,11 +564,7 @@ async fn an_install_says_which_keys_the_plugin_asks_for() {
 #[tokio::test]
 async fn what_add_reports_is_its_lines_whole() {
     let fixture = Fx::new();
-    let shown = |lines: Vec<String>| {
-        lines
-            .join("\n")
-            .replace(&fixture._tmp.path().display().to_string(), "<tmp>")
-    };
+    let shown = |lines: Vec<String>| lines.join("\n");
     let hooks = json!({ "before_tool": ["before_tool"] });
     let first = fixture.source("told", "0.1.0", &hooks);
     let report = fixture.add(&first, Scope::Project, false).await.unwrap();
@@ -593,7 +589,7 @@ async fn what_add_reports_is_its_lines_whole() {
         .await
         .unwrap_err();
     assert_eq!(
-        refused.replace(&fixture._tmp.path().display().to_string(), "<tmp>"),
+        refused,
         "plugin told is already installed (version: 0.2.0) and the new one (version: 0.2.0) is not a greater SemVer: pass --force to replace it"
     );
 }
