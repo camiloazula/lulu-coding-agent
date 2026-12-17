@@ -129,7 +129,6 @@ expect-too_many_lines	sdk/providers/src/anthropic/anthropic_stream.rs	1
 expect-too_many_lines	sdk/providers/src/auth_wire_tests.rs	1
 expect-too_many_lines	sdk/providers/src/engine/cloud_thinking_tests.rs	1
 expect-too_many_lines	sdk/providers/src/openai/openai_stream.rs	1
-expect-too_many_lines	sdk/sessions/src/store/tests/indexed.rs	1
 expect-too_many_lines	sdk/shell-syntax/src/shell_line.rs	1
 expect-too_many_lines	sdk/tool-macro/src/lib.rs	1
 foreign-impl	clients/app::AppearanceLook	1
