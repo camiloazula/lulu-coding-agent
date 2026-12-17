@@ -38,9 +38,16 @@ enum ServersSaveError {
 use crate::nav_sections::NavSection;
 use crate::theme::{TextRole, Tokens, Type as _};
 
-/// What the integration pages keep between draws.
+/// What the Capabilities page keeps between draws.
 #[derive(Default)]
-pub(super) struct IntegrationsPageState {
+pub(super) struct CapabilitiesPageState {
+    /// The capability whose settings are shown under its row.
+    expanded: Option<String>,
+}
+
+/// What the MCP servers page keeps between draws.
+#[derive(Default)]
+pub(super) struct McpPageState {
     /// The MCP server whose form is open.
     pub(super) server: Option<String>,
     /// Delete was pressed on that server and is waiting to be confirmed.
@@ -49,8 +56,6 @@ pub(super) struct IntegrationsPageState {
     pub(super) test: ServerTestStanding,
     /// The open server's raw error is shown under its status.
     pub(super) raw_open: bool,
-    /// The capability whose settings are shown under its row.
-    expanded: Option<String>,
 }
 
 /// The id of an MCP form's trust row.
@@ -91,12 +96,12 @@ impl SettingsSheet {
     pub(super) fn enter_mcp(&mut self, cx: &mut Context<Self>) {
         let global = self.backend.saver.global();
         let plugin_servers = self.declared_keys(cx);
-        let gone = self.integrations.server.as_ref().is_some_and(|id| {
+        let gone = self.mcp_servers.server.as_ref().is_some_and(|id| {
             mcp_config::server_object(&global, id).is_none()
                 && !plugin_servers.iter().any(|server| &server.server == id)
         });
         if gone {
-            self.integrations.server = None;
+            self.mcp_servers.server = None;
         }
         cx.notify();
     }
@@ -138,7 +143,7 @@ impl SettingsSheet {
             });
             self.setting_changed(change, cx);
         } else if let (Some(mcp_field), Some(id)) =
-            (mcp_field(field), self.integrations.server.clone())
+            (mcp_field(field), self.mcp_servers.server.clone())
         {
             let outcome = saver.with_docs(|cfg, global, writer| {
                 mcp_config::save_field(&id, mcp_field, text, cfg, global, writer)
@@ -146,7 +151,7 @@ impl SettingsSheet {
             match outcome {
                 Ok(Some(saved)) => {
                     if let Some(renamed) = saved.renamed_to {
-                        self.integrations.server = Some(renamed);
+                        self.mcp_servers.server = Some(renamed);
                         self.resync_fields("i.mcp");
                     }
                     self.mcp_changed(saved.message, cx);
@@ -164,8 +169,8 @@ impl SettingsSheet {
             return;
         };
         // What was tested is not what is saved now.
-        self.integrations.test = ServerTestStanding::Idle;
-        self.integrations.raw_open = false;
+        self.mcp_servers.test = ServerTestStanding::Idle;
+        self.mcp_servers.raw_open = false;
         let saver = self.backend.saver.clone();
         let work = self.backend.bridge.run(async move {
             let config = {
@@ -494,7 +499,7 @@ impl SettingsSheet {
                 // sandbox switches): only its own switch is locked.
                 if !capability.settings.is_empty() {
                     let open =
-                        self.integrations.expanded.as_deref() == Some(capability.id.as_str());
+                        self.capabilities.expanded.as_deref() == Some(capability.id.as_str());
                     let id = capability.id.clone();
                     entry.push(
                         div()
@@ -504,9 +509,9 @@ impl SettingsSheet {
                                 ButtonPurpose::Plain,
                                 tokens,
                                 cx.listener(move |settings, _, _, cx| {
-                                    let open = settings.integrations.expanded.as_deref()
+                                    let open = settings.capabilities.expanded.as_deref()
                                         == Some(id.as_str());
-                                    settings.integrations.expanded = (!open).then(|| id.clone());
+                                    settings.capabilities.expanded = (!open).then(|| id.clone());
                                     cx.notify();
                                 }),
                             ))
@@ -610,15 +615,15 @@ impl SettingsSheet {
         let id = saver.with_docs(|cfg, global, writer| {
             mcp_config::add_server(cfg, global, writer, transport)
         });
-        self.integrations.server = Some(id.clone());
-        self.integrations.asking_delete = false;
+        self.mcp_servers.server = Some(id.clone());
+        self.mcp_servers.asking_delete = false;
         self.resync_fields("i.mcp");
         self.mcp_changed(mcp_config::added_notice(&id), cx);
     }
 
     /// Show the settings of capability `id` under its row.
     pub(super) fn expand_capability(&mut self, id: String) {
-        self.integrations.expanded = Some(id);
+        self.capabilities.expanded = Some(id);
     }
 
     /// Open the form of a server of `transport` (any, for `None`): the one
@@ -634,7 +639,7 @@ impl SettingsSheet {
             mcp_config::server_object(&global, id).is_some()
                 && transport.is_none_or(|kind| mcp_config::server_transport(&global, id) == kind)
         };
-        if self.integrations.server.as_deref().is_some_and(fits) {
+        if self.mcp_servers.server.as_deref().is_some_and(fits) {
             return;
         }
         if let Some(first) = mcp_config::server_ids(&global)
@@ -646,10 +651,10 @@ impl SettingsSheet {
     }
 
     pub(super) fn open_mcp(&mut self, id: String, cx: &mut Context<Self>) {
-        self.integrations.server = Some(id);
-        self.integrations.asking_delete = false;
-        self.integrations.test = ServerTestStanding::Idle;
-        self.integrations.raw_open = false;
+        self.mcp_servers.server = Some(id);
+        self.mcp_servers.asking_delete = false;
+        self.mcp_servers.test = ServerTestStanding::Idle;
+        self.mcp_servers.raw_open = false;
         self.resync_fields("i.mcp");
         cx.notify();
     }
@@ -658,10 +663,10 @@ impl SettingsSheet {
     /// loaded stays as it is; a server that passed while the list still says
     /// it failed has MCP read the servers again, so the list agrees.
     fn test_mcp(&mut self, cx: &mut Context<Self>) {
-        let Some(id) = self.integrations.server.clone() else {
+        let Some(id) = self.mcp_servers.server.clone() else {
             return;
         };
-        if self.integrations.test == ServerTestStanding::Testing {
+        if self.mcp_servers.test == ServerTestStanding::Testing {
             return;
         }
         let Some(integ) = self.backend.integrations.clone() else {
@@ -674,14 +679,14 @@ impl SettingsSheet {
             .backend
             .bridge
             .run(async move { integ.mcp.test_server(&config, &target).await });
-        self.integrations.test = ServerTestStanding::Testing;
+        self.mcp_servers.test = ServerTestStanding::Testing;
         cx.spawn(async move |this, cx| {
             let outcome = work.await;
             let _ = this.update(cx, |settings, cx| {
                 // The window moved to another server, or the server was
                 // changed, while it ran: the answer is of what is gone.
-                if settings.integrations.server.as_deref() != Some(id.as_str())
-                    || settings.integrations.test != ServerTestStanding::Testing
+                if settings.mcp_servers.server.as_deref() != Some(id.as_str())
+                    || settings.mcp_servers.test != ServerTestStanding::Testing
                 {
                     return;
                 }
@@ -699,7 +704,7 @@ impl SettingsSheet {
                     ));
                     settings.mcp_changed(words, cx);
                 }
-                settings.integrations.test = standing;
+                settings.mcp_servers.test = standing;
                 cx.notify();
             });
         })
@@ -708,8 +713,8 @@ impl SettingsSheet {
     }
 
     fn delete_mcp(&mut self, cx: &mut Context<Self>) {
-        self.integrations.asking_delete = false;
-        let Some(id) = self.integrations.server.take() else {
+        self.mcp_servers.asking_delete = false;
+        let Some(id) = self.mcp_servers.server.take() else {
             return;
         };
         if self.refuse_while_busy(cx) {
@@ -786,7 +791,7 @@ impl SettingsSheet {
     ) -> AnyElement {
         let global = self.backend.saver.global();
         let statuses = self.mcp_statuses();
-        let open = self.integrations.server.clone();
+        let open = self.mcp_servers.server.clone();
         // The servers plugins bundle that are owed a key are listed after the
         // configured ones, each a form of its keys.
         let declared = self.declared_keys(cx);
@@ -1039,7 +1044,7 @@ impl SettingsSheet {
         tokens: &Tokens,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let test = &self.integrations.test;
+        let test = &self.mcp_servers.test;
         let raw = match test {
             ServerTestStanding::Failed(why) => Some(why.as_str()),
             _ => state.raw_error(),
@@ -1050,7 +1055,7 @@ impl SettingsSheet {
             (None, _) => (state.status_word(), tokens.hint),
         };
         let testing = *test == ServerTestStanding::Testing;
-        let open = self.integrations.raw_open && raw.is_some();
+        let open = self.mcp_servers.raw_open && raw.is_some();
         let status: AnyElement = if raw.is_some() {
             kit::problem_pill(
                 "mcp-status",
@@ -1059,7 +1064,7 @@ impl SettingsSheet {
                 colour,
                 tokens,
                 cx.listener(|settings, _, _, cx| {
-                    settings.integrations.raw_open = !settings.integrations.raw_open;
+                    settings.mcp_servers.raw_open = !settings.mcp_servers.raw_open;
                     cx.notify();
                 }),
             )
@@ -1169,7 +1174,7 @@ impl SettingsSheet {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let asking = self.integrations.asking_delete;
+        let asking = self.mcp_servers.asking_delete;
         let status = self.mcp_status(&state, crate::theme::mono(cx), tokens, cx);
         let mut fields: Vec<AnyElement> = Vec::new();
         let mut delete_words = String::new();
@@ -1313,7 +1318,7 @@ impl SettingsSheet {
                     ButtonPurpose::Plain,
                     tokens,
                     cx.listener(|settings, _, _, cx| {
-                        settings.integrations.asking_delete = false;
+                        settings.mcp_servers.asking_delete = false;
                         cx.notify();
                     }),
                 ))
@@ -1324,7 +1329,7 @@ impl SettingsSheet {
                 ButtonPurpose::Danger,
                 tokens,
                 cx.listener(|settings, _, _, cx| {
-                    settings.integrations.asking_delete = true;
+                    settings.mcp_servers.asking_delete = true;
                     cx.notify();
                 }),
             ))
