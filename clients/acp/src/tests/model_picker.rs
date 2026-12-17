@@ -20,15 +20,15 @@ async fn config_options_carry_mode_model_and_effort_with_categories() {
     cfg.providers.insert(ProviderName::openai(), provider);
     let (op_tx, _op_rx) = mpsc::channel(1);
     let (_event_tx, event_rx) = mpsc::channel(1);
-    let state = AcpState::new(
+    let state = AcpState::new(StateSeed {
         op_tx,
         event_rx,
-        Some("openai:alpha".parse().unwrap()),
-        Arc::new(cfg),
-        GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
-        test_memory(),
-        Arc::new(agent::Registry::new()),
-    );
+        model: Some("openai:alpha".parse().unwrap()),
+        cfg: Arc::new(cfg),
+        global_config: GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
+        memory: test_memory(),
+        registry: Arc::new(agent::Registry::new()),
+    });
     let options = state.config_options("");
     let ids: Vec<&str> = options.iter().map(|option| option.id.0.as_ref()).collect();
     assert_eq!(ids, ["mode", "model", "effort", "profile"]);
@@ -68,15 +68,15 @@ async fn the_model_picker_merges_the_live_list_with_the_config() {
     cfg.providers.insert(ProviderName::openai(), provider);
     let (op_tx, _op_rx) = mpsc::channel(1);
     let (_event_tx, event_rx) = mpsc::channel(1);
-    let state = AcpState::new(
+    let state = AcpState::new(StateSeed {
         op_tx,
         event_rx,
-        Some("openai:alpha".parse().unwrap()),
-        Arc::new(cfg),
-        GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
-        test_memory(),
-        Arc::new(agent::Registry::new()),
-    );
+        model: Some("openai:alpha".parse().unwrap()),
+        cfg: Arc::new(cfg),
+        global_config: GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
+        memory: test_memory(),
+        registry: Arc::new(agent::Registry::new()),
+    });
     state.set_live_models(
         ProviderName::openai(),
         vec![
@@ -141,15 +141,15 @@ async fn the_model_picker_lists_a_keyless_custom_endpoint() {
     assert!(cfg.api_key(&ProviderName::openai()).is_none());
     let (op_tx, _op_rx) = mpsc::channel(1);
     let (_event_tx, event_rx) = mpsc::channel(1);
-    let state = AcpState::new(
+    let state = AcpState::new(StateSeed {
         op_tx,
         event_rx,
-        None,
-        Arc::new(cfg),
-        GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
-        test_memory(),
-        Arc::new(agent::Registry::new()),
-    );
+        model: None,
+        cfg: Arc::new(cfg),
+        global_config: GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
+        memory: test_memory(),
+        registry: Arc::new(agent::Registry::new()),
+    });
     state.refresh_live_models_within(LOOPBACK_TIMEOUT).await;
     let option = state
         .config_options("")
@@ -227,15 +227,15 @@ async fn the_model_picker_lists_every_configured_providers_models() {
     }
     let (op_tx, _op_rx) = mpsc::channel(1);
     let (_event_tx, event_rx) = mpsc::channel(1);
-    let state = AcpState::new(
+    let state = AcpState::new(StateSeed {
         op_tx,
         event_rx,
-        Some("Lab Server:lab-model".parse().unwrap()),
-        Arc::new(cfg),
-        GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
-        test_memory(),
-        Arc::new(agent::Registry::new()),
-    );
+        model: Some("Lab Server:lab-model".parse().unwrap()),
+        cfg: Arc::new(cfg),
+        global_config: GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
+        memory: test_memory(),
+        registry: Arc::new(agent::Registry::new()),
+    });
     state.refresh_live_models_within(LOOPBACK_TIMEOUT).await;
     let option = state
         .config_options("")
@@ -281,15 +281,15 @@ async fn a_provider_name_with_a_space_is_listed_selected_and_has_effort_levels()
     cfg.providers.insert(ollama.clone(), section);
     let (op_tx, mut op_rx) = mpsc::channel(1);
     let (_event_tx, event_rx) = mpsc::channel(1);
-    let state = AcpState::new(
+    let state = AcpState::new(StateSeed {
         op_tx,
         event_rx,
-        Some(ModelRef::new(ollama.clone(), "qwen3:latest")),
-        Arc::new(cfg),
-        GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
-        test_memory(),
-        Arc::new(agent::Registry::new()),
-    );
+        model: Some(ModelRef::new(ollama.clone(), "qwen3:latest")),
+        cfg: Arc::new(cfg),
+        global_config: GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
+        memory: test_memory(),
+        registry: Arc::new(agent::Registry::new()),
+    });
     let options = state.config_options("");
     let select_values = |id: &str| -> Vec<String> {
         let option = options
@@ -377,17 +377,17 @@ async fn an_unreachable_provider_keeps_the_others_and_model_groups_by_provider()
     }
     let (op_tx, _op_rx) = mpsc::channel(1);
     let (_event_tx, event_rx) = mpsc::channel(1);
-    let state = AcpState::new(
+    let state = AcpState::new(StateSeed {
         op_tx,
         event_rx,
-        None,
-        Arc::new(cfg),
-        GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
-        test_memory(),
-        Arc::new(agent::Registry::new()),
-    );
+        model: None,
+        cfg: Arc::new(cfg),
+        global_config: GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
+        memory: test_memory(),
+        registry: Arc::new(agent::Registry::new()),
+    });
     state.refresh_live_models_within(LOOPBACK_TIMEOUT).await;
-    let text = state.model_command("").await;
+    let text = model_command(&state, "").await;
     // Each provider's group, its models as `provider:id`.
     let short = text.find("### Dead\n").expect("a group each");
     let dead = text.find("### Dead Server").expect("a group each");

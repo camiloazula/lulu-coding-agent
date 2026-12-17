@@ -46,6 +46,7 @@ use crate::app::App;
 use crate::events::agent_events::apply_agent_event;
 use crate::events::key_events::{press_key, KeyAction};
 use crate::events::pending_reply::PendingReplyEvent;
+use crate::events::senders::LoopSenders;
 use crate::events::submit::submit_input;
 use crate::panels::{ActivePanel, ModelSheet};
 use crate::runtime::terminal::Frame;
@@ -133,7 +134,7 @@ impl Screen {
         let mut viewport = Buffer::empty(Rect::new(0, 0, COLS, chrome));
         let cursor = {
             let mut frame = Frame::for_test(&mut viewport);
-            tui::render(app, &mut frame);
+            tui::tests::draw(app, &mut frame);
             frame.cursor_position()
         };
         let (buffer, cursor) = crate::panels::render_tests::compose(
@@ -176,7 +177,7 @@ impl Session {
         welcome.terminal_app = false;
         app.welcome = welcome;
         let screen = Screen::new(&app);
-        let (op_tx, op_rx) = crate::app::state::answering_agent(16);
+        let (op_tx, op_rx) = crate::app::answering_agent(16);
         let (local_tx, local_rx) = mpsc::unbounded_channel();
         let (pending_tx, pending_rx) = mpsc::unbounded_channel();
         Self {
@@ -208,9 +209,7 @@ impl Session {
         if let KeyAction::Submit(text) = self.key(KeyCode::Enter) {
             submit_input(
                 &mut self.app,
-                &self.op_tx,
-                &self.local_tx,
-                &self.pending_tx,
+                &LoopSenders::for_test(&self.op_tx, &self.pending_tx).with_local(&self.local_tx),
                 text,
                 Vec::new(),
             )

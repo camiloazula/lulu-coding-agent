@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use super::{can_dispatch_queued_turn, session_user_prompts};
 use crate::app::{App, PendingAgentReplyKind};
+use crate::events::senders::LoopSenders;
 use agent::model::{Message, Part, Role};
 
 fn message(role: Role, parts: Vec<Part>) -> Message {
@@ -111,19 +112,19 @@ fn queued_turn_waits_for_deferred_config_rebuild_reply() {
 
 /// An app whose session memory is a private temporary store.
 fn app_with_memory(memory: Arc<dyn agent::capabilities_core::SessionMemory>) -> App {
-    App::new_with_runtime_capabilities(
-        None,
-        Arc::new(agent::Config::default()),
-        Arc::new(agent::Config::default()),
-        None,
-        vec![],
-        Arc::from([]),
-        crate::app::CapabilityHandles::new(
+    App::new_with_runtime_capabilities(crate::app::AppSeed {
+        model: None,
+        cfg: Arc::new(agent::Config::default()),
+        global_cfg: Arc::new(agent::Config::default()),
+        session_id: None,
+        slash_commands: vec![],
+        workspace_dirs: Arc::from([]),
+        capabilities: crate::app::CapabilityHandles::new(
             capability_mcp::McpCapability::shared(),
             memory,
             Arc::default(),
         ),
-    )
+    })
 }
 
 #[tokio::test]
@@ -151,7 +152,12 @@ async fn session_panel_delete_leaves_no_workspace_directory() {
     let mut app = app_with_memory(memory.clone());
     let (op_tx, _op_rx) = tokio::sync::mpsc::channel(1);
     let (pending_tx, _pending_rx) = tokio::sync::mpsc::unbounded_channel();
-    crate::slash::run_slash(&mut app, &op_tx, &pending_tx, "/session").await;
+    crate::slash::run_slash(
+        &mut app,
+        &LoopSenders::for_test(&op_tx, &pending_tx),
+        "/session",
+    )
+    .await;
     assert!(matches!(app.panel, crate::panels::ActivePanel::Session(_)));
 
     // A bare `d` filters the list (§6.1); `ctrl+d` asks first, and only
@@ -203,19 +209,19 @@ async fn saved_session(
 
 /// An app whose agent works in `here`, with `memory`'s sessions.
 fn app_in(memory: Arc<dyn agent::capabilities_core::SessionMemory>, here: &std::path::Path) -> App {
-    App::new_with_runtime_capabilities(
-        None,
-        Arc::new(agent::Config::default()),
-        Arc::new(agent::Config::default()),
-        None,
-        vec![],
-        Arc::from([here.to_path_buf()]),
-        crate::app::CapabilityHandles::new(
+    App::new_with_runtime_capabilities(crate::app::AppSeed {
+        model: None,
+        cfg: Arc::new(agent::Config::default()),
+        global_cfg: Arc::new(agent::Config::default()),
+        session_id: None,
+        slash_commands: vec![],
+        workspace_dirs: Arc::from([here.to_path_buf()]),
+        capabilities: crate::app::CapabilityHandles::new(
             capability_mcp::McpCapability::shared(),
             memory,
             Arc::default(),
         ),
-    )
+    })
 }
 
 /// `/resume` of a session saved in another folder is refused, naming where it
@@ -243,8 +249,7 @@ async fn resume_loads_a_session_saved_here_and_refuses_one_saved_elsewhere() {
 
     crate::slash::run_slash(
         &mut app,
-        &op_tx,
-        &pending_tx,
+        &LoopSenders::for_test(&op_tx, &pending_tx),
         &format!("/resume {saved_elsewhere}"),
     )
     .await;
@@ -265,8 +270,7 @@ async fn resume_loads_a_session_saved_here_and_refuses_one_saved_elsewhere() {
 
     crate::events::pending_reply::start_session_load(
         &mut app,
-        &op_tx,
-        &pending_tx,
+        &LoopSenders::for_test(&op_tx, &pending_tx),
         saved_here.clone(),
     )
     .await;
@@ -279,8 +283,7 @@ async fn resume_loads_a_session_saved_here_and_refuses_one_saved_elsewhere() {
 
     crate::events::pending_reply::start_session_load(
         &mut app,
-        &op_tx,
-        &pending_tx,
+        &LoopSenders::for_test(&op_tx, &pending_tx),
         unrecorded.clone(),
     )
     .await;
@@ -318,7 +321,12 @@ async fn delete_after_confirming(
     id: &str,
 ) {
     let (pending_tx, _pending_rx) = tokio::sync::mpsc::unbounded_channel();
-    crate::slash::run_slash(app, op_tx, &pending_tx, &format!("/session delete {id}")).await;
+    crate::slash::run_slash(
+        app,
+        &LoopSenders::for_test(op_tx, &pending_tx),
+        &format!("/session delete {id}"),
+    )
+    .await;
     let asked = app.confirmation.clone().expect("a delete asks first");
     assert_eq!(asked.question, format!("Delete session {id}"));
     assert_eq!(asked.detail, "keep me");
@@ -349,8 +357,7 @@ async fn a_session_delete_asks_and_esc_keeps_it() {
     let (pending_tx, _pending_rx) = tokio::sync::mpsc::unbounded_channel();
     crate::slash::run_slash(
         &mut app,
-        &op_tx,
-        &pending_tx,
+        &LoopSenders::for_test(&op_tx, &pending_tx),
         &format!("/resume delete {id}"),
     )
     .await;
@@ -404,8 +411,12 @@ async fn deleting_the_session_being_loaded_is_refused() {
     app.session_id = Some(other.clone());
     let (op_tx, mut op_rx) = tokio::sync::mpsc::channel(4);
     let (pending_tx, _pending_rx) = tokio::sync::mpsc::unbounded_channel();
-    crate::events::pending_reply::start_session_load(&mut app, &op_tx, &pending_tx, id.clone())
-        .await;
+    crate::events::pending_reply::start_session_load(
+        &mut app,
+        &LoopSenders::for_test(&op_tx, &pending_tx),
+        id.clone(),
+    )
+    .await;
     assert!(matches!(
         op_rx.try_recv(),
         Ok(agent::AgentOp::LoadSession { .. })
@@ -440,7 +451,7 @@ async fn deleting_the_active_session_when_idle_starts_a_new_one() {
 
     let mut app = app_with_memory(memory.clone());
     app.session_id = Some(id.clone());
-    app.conversation.transcript.last_response = "old answer".to_string();
+    app.conversation.transcript.reply_so_far.last_response = "old answer".to_string();
     let (op_tx, mut op_rx) = tokio::sync::mpsc::channel(4);
     delete_after_confirming(&mut app, &memory, &op_tx, &id).await;
 
@@ -448,7 +459,12 @@ async fn deleting_the_active_session_when_idle_starts_a_new_one() {
     // Exactly as `/clear`: the next message must not name the deleted id,
     // and the old conversation is gone from the screen.
     assert_eq!(app.session_id, None);
-    assert!(app.conversation.transcript.last_response.is_empty());
+    assert!(app
+        .conversation
+        .transcript
+        .reply_so_far
+        .last_response
+        .is_empty());
     assert!(matches!(op_rx.try_recv(), Ok(agent::AgentOp::NewSession)));
     let (notice, message) = last_command_row(&app);
     assert!(notice);
@@ -470,7 +486,12 @@ async fn the_picker_drops_a_row_only_when_its_session_is_gone() {
     app.turn.is_streaming = true;
     let (op_tx, _op_rx) = tokio::sync::mpsc::channel(4);
     let (pending_tx, _pending_rx) = tokio::sync::mpsc::unbounded_channel();
-    crate::slash::run_slash(&mut app, &op_tx, &pending_tx, "/session").await;
+    crate::slash::run_slash(
+        &mut app,
+        &LoopSenders::for_test(&op_tx, &pending_tx),
+        "/session",
+    )
+    .await;
     let picker_ids = |app: &App| match &app.panel {
         crate::panels::ActivePanel::Session(panel) => panel
             .session_ids()
@@ -616,7 +637,12 @@ async fn expand_leaves_the_inline_viewport_intact() {
 
     let (op_tx, _op_rx) = tokio::sync::mpsc::channel(1);
     let (pending_tx, _pending_rx) = tokio::sync::mpsc::unbounded_channel();
-    crate::slash::run_slash(&mut app, &op_tx, &pending_tx, "/expand").await;
+    crate::slash::run_slash(
+        &mut app,
+        &LoopSenders::for_test(&op_tx, &pending_tx),
+        "/expand",
+    )
+    .await;
     super::flush_and_draw(&mut terminal, &mut app).unwrap();
     assert!(terminal.in_alternate_screen());
     assert_eq!(terminal.viewport_area(), Rect::new(0, 0, 80, 30));
@@ -745,3 +771,6 @@ fn a_turn_sets_the_progress_bar_once_and_its_end_takes_it_down() {
     assert_eq!(count(&terminal, WORKING), 2);
     assert_eq!(count(&terminal, OFF), 1, "taken down once");
 }
+
+mod loop_frames;
+mod loop_steps;

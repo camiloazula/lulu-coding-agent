@@ -14,15 +14,15 @@ async fn a_mode_change_is_saved_as_the_default_for_new_threads() {
     let (_event_tx, event_rx) = mpsc::channel(1);
     let mut configured = Config::default();
     configured.set_permission_mode("auto");
-    let state = AcpState::new(
+    let state = AcpState::new(StateSeed {
         op_tx,
         event_rx,
-        None,
-        Arc::new(configured.clone()),
-        GlobalConfig::new(Arc::new(configured), scratch_config()),
-        test_memory(),
-        Arc::new(agent::Registry::new()),
-    );
+        model: None,
+        cfg: Arc::new(configured.clone()),
+        global_config: GlobalConfig::new(Arc::new(configured), scratch_config()),
+        memory: test_memory(),
+        registry: Arc::new(agent::Registry::new()),
+    });
     let agent = tokio::spawn(async move {
         let Some(AgentOp::SetSessionSetting {
             session_id,
@@ -46,7 +46,7 @@ async fn a_mode_change_is_saved_as_the_default_for_new_threads() {
     assert_eq!(state.session_mode("thread-a"), Mode::Bypass);
     for cfg in [
         state.current_config(),
-        state.global_config.lock().unwrap().clone(),
+        state.config_files.global_config.lock().unwrap().clone(),
     ] {
         assert_eq!(
             cfg.permission_mode().as_deref(),
@@ -90,19 +90,19 @@ async fn a_mode_change_is_saved_as_the_default_for_new_threads() {
 async fn an_effort_change_waits_for_a_model_switch_in_flight() {
     let (op_tx, mut op_rx) = mpsc::channel(4);
     let (_event_tx, event_rx) = mpsc::channel(1);
-    let state = AcpState::new(
+    let state = AcpState::new(StateSeed {
         op_tx,
         event_rx,
-        Some("openai:test".parse().unwrap()),
-        Arc::new(declared_config()),
-        GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
-        test_memory(),
-        Arc::new(agent::Registry::new()),
-    );
+        model: Some("openai:test".parse().unwrap()),
+        cfg: Arc::new(declared_config()),
+        global_config: GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
+        memory: test_memory(),
+        registry: Arc::new(agent::Registry::new()),
+    });
     // Stand in for `switch_model`: hold `settings`, let the effort change
     // start, then adopt the new model and release.
     let switch_to_anthropic = |state: &Arc<AcpState>| {
-        *state.model.lock().unwrap() = Some("anthropic:test".parse().unwrap());
+        *state.model_choice.model.lock().unwrap() = Some("anthropic:test".parse().unwrap());
     };
     async fn waits<F: std::future::Future>(change: &mut std::pin::Pin<&mut F>) {
         for _ in 0..8 {
@@ -114,9 +114,9 @@ async fn an_effort_change_waits_for_a_model_switch_in_flight() {
         }
     }
 
-    let settings = state.settings.lock().await;
+    let settings = state.config_files.settings.lock().await;
     let config_option = state.set_config_option("thread-a", "effort", "none".to_string());
-    let command = state.effort_command("thread-a", "none");
+    let command = effort_command(&state, "thread-a", "none");
     tokio::pin!(config_option, command);
     waits(&mut config_option).await;
     waits(&mut command).await;
@@ -127,7 +127,7 @@ async fn an_effort_change_waits_for_a_model_switch_in_flight() {
         config_option.await.is_err(),
         "`none` is not an Anthropic level"
     );
-    let (text, changed) = command.await;
+    let (text, changed) = command.await.into_parts();
     assert_eq!(
         text,
         format!(
@@ -143,8 +143,8 @@ async fn an_effort_change_waits_for_a_model_switch_in_flight() {
     assert!(!changed);
     assert!(op_rx.try_recv().is_err());
 
-    *state.model.lock().unwrap() = Some("openai:test".parse().unwrap());
-    let settings = state.settings.lock().await;
+    *state.model_choice.model.lock().unwrap() = Some("openai:test".parse().unwrap());
+    let settings = state.config_files.settings.lock().await;
     let change = state.set_config_option("thread-a", "effort", "high".to_string());
     tokio::pin!(change);
     waits(&mut change).await;

@@ -1,6 +1,7 @@
 //! Slash tests of the commands that open a panel: help, skills and profile.
 
 use super::*;
+use crate::events::senders::LoopSenders;
 
 #[tokio::test]
 async fn help_slash_dispatch_opens_panel_without_output_block() {
@@ -17,7 +18,12 @@ async fn help_slash_dispatch_opens_panel_without_output_block() {
     let (op_tx, _op_rx) = mpsc::channel(1);
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
 
-    let action = run_slash(&mut app, &op_tx, &pending_tx, "/help").await;
+    let action = run_slash(
+        &mut app,
+        &LoopSenders::for_test(&op_tx, &pending_tx),
+        "/help",
+    )
+    .await;
 
     assert_eq!(action, SlashAction::Continue);
     assert!(matches!(app.panel, panels::ActivePanel::Keys(_)));
@@ -39,7 +45,12 @@ async fn skills_slash_dispatch_opens_panel() {
     let (op_tx, _op_rx) = mpsc::channel(1);
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
 
-    let action = run_slash(&mut app, &op_tx, &pending_tx, "/skills").await;
+    let action = run_slash(
+        &mut app,
+        &LoopSenders::for_test(&op_tx, &pending_tx),
+        "/skills",
+    )
+    .await;
 
     assert_eq!(action, SlashAction::Continue);
     assert!(matches!(app.panel, panels::ActivePanel::Skills(_)));
@@ -60,7 +71,12 @@ async fn profile_slash_dispatch_opens_panel() {
     let (op_tx, _op_rx) = mpsc::channel(1);
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
 
-    let action = run_slash(&mut app, &op_tx, &pending_tx, "/profile").await;
+    let action = run_slash(
+        &mut app,
+        &LoopSenders::for_test(&op_tx, &pending_tx),
+        "/profile",
+    )
+    .await;
 
     assert_eq!(action, SlashAction::Continue);
     assert!(matches!(

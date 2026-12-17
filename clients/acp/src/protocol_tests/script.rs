@@ -113,6 +113,9 @@ pub(super) enum Beat {
     Hold(Duration),
     /// Go away: the agent's channels close.
     Die,
+    /// Stop reading ops: what the server sends the agent fails, while its
+    /// events still come.
+    Deafen,
 }
 
 impl Turn {
@@ -185,6 +188,11 @@ impl Turn {
     /// The agent goes away: its channels close.
     pub(super) fn dies() -> Self {
         Self::beat(Beat::Die)
+    }
+
+    /// The agent stops reading its ops ([`Beat::Deafen`]).
+    pub(super) fn deafens() -> Self {
+        Self::beat(Beat::Deafen)
     }
 
     /// The turn waits `wait`.

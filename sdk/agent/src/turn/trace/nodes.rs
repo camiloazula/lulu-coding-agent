@@ -1,16 +1,20 @@
 //! A turn's nodes and edges read from its record: a turn this launch ran, or a saved one.
 
+use std::collections::BTreeMap;
 use std::time::Instant;
 
 use super::layout::{Clock, Layout};
 use super::record::{self, AsideKind, CallLog, PartKind, Placed, TraceLog};
 use super::{
-    first_line_of, is_own_card, steps, Asked, Block, CallRef, Lane, NodeCell, NodeId, NodeKind,
-    NodeStatus, RequestFacts, StepRef, ToolFacts, TraceNode, TraceTurn, TurnStatus, TurnView,
-    Unplaced,
+    first_line_of, steps, Block, CallRef, Lane, NodeCell, NodeId, NodeKind, NodeStatus, StepRef,
+    ToolFacts, TraceNode, TraceTurn, TurnStatus, TurnView, Unplaced,
 };
+use crate::present;
 use crate::turn::detail;
-use crate::{present, RequestEnding};
+
+mod live_record;
+
+use live_record::LiveRecord;
 
 fn plain(id: NodeId, kind: NodeKind, label: String) -> TraceNode {
     TraceNode {
@@ -182,7 +186,7 @@ fn after(
     log: &TraceLog,
     view: &TurnView<'_>,
     clock: Clock,
-    unplaced: &std::collections::BTreeMap<Unplaced, u32>,
+    unplaced: &BTreeMap<Unplaced, u32>,
 ) {
     for (.., node) in beside(turn, log, view, clock, Placed::After) {
         layout.loose(node);
@@ -346,7 +350,6 @@ fn step_refs(turn: usize, log: &TraceLog, view: &TurnView<'_>) -> Vec<(NodeId, S
 }
 
 /// A turn this launch ran, from its record.
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(super) fn live(
     built: &mut TraceTurn,
     turn: usize,
@@ -357,188 +360,23 @@ pub(super) fn live(
 ) {
     let mut layout = Layout::new();
     let mut unplaced = log.unplaced.clone();
-    let refs = step_refs(turn, log, view);
+    let read = LiveRecord {
+        turn,
+        log,
+        clock,
+        refs: step_refs(turn, log, view),
+        outcome: built.outcome,
+    };
     before(&mut layout, turn, log, view, clock);
     if let Some(message) = message {
         layout.spine(plain(log.you, NodeKind::You, first_line_of(message)));
     }
-    let calls_of = |request: Option<u32>| -> Vec<TraceNode> {
-        log.calls
-            .iter()
-            .filter(|call| call.request == request)
-            .map(|call| call_node(turn, log, call, clock))
-            .collect()
-    };
-    // When a reply's row of calls was first under way: its first call
-    // started or was asked about.
-    let opened = |request: Option<u32>| -> u64 {
-        let calls = || log.calls.iter().filter(move |call| call.request == request);
-        let asked = log
-            .waits
-            .iter()
-            .filter(|wait| calls().any(|call| call.id == wait.call))
-            .map(|wait| wait.began);
-        calls()
-            .map(|call| call.began)
-            .chain(asked)
-            .min()
-            .map_or(0, |at| clock.at(at))
-    };
-    // Lulu's own messages to the model after `request`, on the spine
-    // between it (or its calls) and the next.
-    let nudges = |layout: &mut Layout, request: Option<u32>| {
-        for nudge in log.nudges.iter().filter(|nudge| nudge.request == request) {
-            layout.spine(TraceNode {
-                began_ms: clock.at(nudge.at),
-                request,
-                ..plain(
-                    nudge.id,
-                    NodeKind::Nudge(nudge.facts.clone()),
-                    nudge.facts.kind.title().to_string(),
-                )
-            });
-        }
-    };
     // Calls made before any request (a run resumed on them).
-    layout.fan(calls_of(None), log.loose_fold, opened(None));
-    nudges(&mut layout, None);
+    layout.fan(read.calls_of(None), log.loose_fold, read.opened(None));
+    read.nudges(&mut layout, None);
     let last = log.requests.last().map(|request| request.id);
     for request in &log.requests {
-        let calls = calls_of(Some(request.n));
-        let parts: Vec<_> = log
-            .parts
-            .iter()
-            .filter(|part| part.request == Some(request.n))
-            .filter(|part| part.shown || matches!(part.kind, PartKind::Draft { .. }))
-            .collect();
-        let thought_ms = parts
-            .iter()
-            .filter(|part| part.kind == PartKind::Thinking)
-            .map(|part| clock.took(part.began, part.ended))
-            .sum();
-        let text = first_line_of(&request.head);
-        let answer = built.outcome == TurnStatus::Done
-            && Some(request.id) == last
-            && calls.is_empty()
-            && request.drafted.is_none()
-            && !text.is_empty();
-        let status = match (request.ending, request.ended, built.outcome) {
-            (Some(RequestEnding::Answered), _, _) => NodeStatus::Done,
-            (Some(RequestEnding::Failed), _, _) => NodeStatus::Failed,
-            (Some(RequestEnding::Stopped), _, _) => NodeStatus::Stopped,
-            (None, None, _) => NodeStatus::Running,
-            (None, Some(_), TurnStatus::Cancelled) => NodeStatus::Stopped,
-            (None, Some(_), _) => NodeStatus::Failed,
-        };
-        // What it was sent, where that changed, just before it: found by the
-        // request's node, not its number, which a run resumed in the same
-        // turn gives again from 1.
-        if let Some(prompt) = log
-            .prompts
-            .iter()
-            .find(|prompt| prompt.request == request.id)
-        {
-            layout.spine(TraceNode {
-                id: prompt.id,
-                kind: NodeKind::Prompt(prompt.facts.clone()),
-                label: prompt.facts.title(),
-                began_ms: clock.at(prompt.began),
-                elapsed_ms: 0,
-                status: NodeStatus::Done,
-                request: Some(request.n),
-                cell: NodeCell {
-                    row: 0,
-                    lane: Lane::Spine,
-                },
-                inside: None,
-                step: None,
-            });
-        }
-        let usage = &request.usage;
-        // Unknown, not none, where the server did not report it.
-        let cache_read_percent = (request.cache_reported && usage.input_tokens > 0).then(|| {
-            let share = u64::from(usage.cache_read_tokens) * 100 / u64::from(usage.input_tokens);
-            u8::try_from(share.min(100)).unwrap_or(100)
-        });
-        layout.spine(TraceNode {
-            id: request.id,
-            kind: NodeKind::Request(RequestFacts {
-                n: request.n,
-                ending: request.ending,
-                model: request.model.clone(),
-                usage: usage.clone(),
-                usage_reported: request.counted(),
-                cache_read_percent,
-                first_token_ms: request.first_token_ms,
-                thought_ms,
-                text,
-                answer,
-                stop: request.stop.clone(),
-                broke: request.broke.clone(),
-            }),
-            label: request.model.clone(),
-            began_ms: clock.at(request.began),
-            elapsed_ms: clock.took(request.began, request.ended),
-            status,
-            request: Some(request.n),
-            // The spine places it.
-            cell: NodeCell {
-                row: 0,
-                lane: Lane::Spine,
-            },
-            inside: None,
-            step: None,
-        });
-        let row = layout.rows.len() - 1;
-        let mut beside = 0;
-        for part in parts {
-            let (kind, label) = match &part.kind {
-                PartKind::Thinking => (NodeKind::Thinking, first_line_of(&part.head)),
-                PartKind::Text => (NodeKind::Text { answer }, first_line_of(&part.head)),
-                PartKind::Draft { capability, reason } => (
-                    NodeKind::Draft {
-                        capability: capability.clone(),
-                    },
-                    first_line_of(reason),
-                ),
-            };
-            let node = TraceNode {
-                id: part.id,
-                kind,
-                label,
-                began_ms: clock.at(part.began),
-                elapsed_ms: clock.took(part.began, part.ended),
-                status: if part.ended.is_some() {
-                    NodeStatus::Done
-                } else {
-                    NodeStatus::Running
-                },
-                request: part.request,
-                cell: NodeCell {
-                    row,
-                    lane: Lane::Beside { at: beside },
-                },
-                inside: Some(request.id),
-                step: refs
-                    .iter()
-                    .find(|(id, _)| *id == part.id)
-                    .map(|(_, step)| step.clone()),
-            };
-            // A rejected draft is a card of its own, on the spine under its
-            // request in the order it streamed them ([`is_own_card`]); the
-            // text is the request's title, a thought its mark.
-            if is_own_card(part) {
-                layout.spine(TraceNode {
-                    inside: None,
-                    ..node
-                });
-            } else {
-                beside += 1;
-                layout.nodes.push(node);
-            }
-        }
-        layout.fan(calls, request.fold, opened(Some(request.n)));
-        nudges(&mut layout, Some(request.n));
+        read.request_rows(&mut layout, request, last);
     }
     // What streamed before any request has no request to ride in. A turn
     // with no request at all came from a source that says no request's
@@ -552,84 +390,37 @@ pub(super) fn live(
             *unplaced.entry(Unplaced::Part).or_default() += 1;
         }
     }
-    // Each wait sits on the edge into the call it held.
-    let mut waits = Vec::new();
-    for wait in &log.waits {
-        let Some(held) = layout.node(wait.call) else {
-            *unplaced.entry(Unplaced::Wait).or_default() += 1;
-            continue;
-        };
-        let status = match (wait.ended, wait.allowed) {
-            (None, _) => NodeStatus::Waiting,
-            (Some(_), Some(true)) => NodeStatus::Done,
-            (Some(_), Some(false)) => NodeStatus::Denied,
-            (Some(_), None) => NodeStatus::Stopped,
-        };
-        waits.push(TraceNode {
-            id: wait.id,
-            kind: NodeKind::Waiting {
-                held: held.id,
-                asked: Asked {
-                    for_session: wait.for_session,
-                    rule: wait.rule.clone(),
-                    findings: wait.findings.clone(),
-                },
-            },
-            label: held.label.clone(),
-            began_ms: clock.at(wait.began),
-            elapsed_ms: clock.took(wait.began, wait.ended),
-            status,
-            request: held.request,
-            cell: NodeCell {
-                row: held.cell.row,
-                lane: Lane::OnEdge,
-            },
-            inside: held.inside,
-            step: held.step.clone(),
-        });
-    }
+    let waits = read.waits(&layout, &mut unplaced);
     layout.nodes.extend(waits);
-    // What happened during a row, aside it: a hook, a compaction or a cut, a
-    // shed on its request's row, a change to the session, your own run.
-    let mut per_row: Vec<usize> = vec![0; layout.rows.len().max(1)];
-    let mut asides = Vec::new();
-    for (_, on, node) in beside(turn, log, view, clock, Placed::During) {
-        let row = on
-            .and_then(|on| layout.node(on))
-            .map_or_else(|| layout.row_at(node.began_ms), |on| on.cell.row);
-        let at = per_row[row];
-        per_row[row] += 1;
-        asides.push(TraceNode {
-            cell: NodeCell {
-                row,
-                lane: Lane::Aside { at },
-            },
-            ..node
-        });
-    }
+    let asides = read.asides(&layout, view);
     layout.nodes.extend(asides);
     if built.outcome != TurnStatus::Running {
-        let label = view.problem.map_or_else(
-            || {
-                present::footer(
-                    built.elapsed_ms,
-                    u64::from(built.tokens_in),
-                    u64::from(built.tokens_out),
-                )
-            },
-            super::super::turns::problem_title,
-        );
-        layout.spine(TraceNode {
-            began_ms: built.elapsed_ms,
-            status: match built.outcome {
-                TurnStatus::Done => NodeStatus::Done,
-                TurnStatus::Cancelled => NodeStatus::Stopped,
-                _ => NodeStatus::Failed,
-            },
-            ..plain(log.end, NodeKind::End(built.outcome), label)
-        });
+        layout.spine(end_node(built, log, view));
     }
     after(&mut layout, turn, log, view, clock, &unplaced);
     built.nodes = layout.nodes;
     built.edges = layout.edges;
+}
+
+/// The node `built`'s end is, for a turn that ended.
+fn end_node(built: &TraceTurn, log: &TraceLog, view: &TurnView<'_>) -> TraceNode {
+    let label = view.problem.map_or_else(
+        || {
+            present::footer(
+                built.elapsed_ms,
+                u64::from(built.tokens_in),
+                u64::from(built.tokens_out),
+            )
+        },
+        super::super::turn_view::problem_title,
+    );
+    TraceNode {
+        began_ms: built.elapsed_ms,
+        status: match built.outcome {
+            TurnStatus::Done => NodeStatus::Done,
+            TurnStatus::Cancelled => NodeStatus::Stopped,
+            _ => NodeStatus::Failed,
+        },
+        ..plain(log.end, NodeKind::End(built.outcome), label)
+    }
 }

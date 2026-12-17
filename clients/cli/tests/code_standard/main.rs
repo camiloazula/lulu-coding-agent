@@ -22,8 +22,10 @@
 //! | `stringified-error`: in production code, a `map_err` whose argument makes the error text: a closure that is only a `to_string()` call or a `format!` (alone or alone in a block), or a path to a `to_string` (`ToString::to_string`); not in a macro's body | file | calls |
 //! | `raw-key`: a key matched outside `clients/app/src/keymap.rs` | file | reads |
 //! | `mutable-draw`: a function or method of `clients/app` that returns an element (`IntoElement`, `Element`, `AnyElement`, `AnyView`, `Div`, `Stateful`, also in an `Option` or a `Vec`) and takes `&mut` (`&mut self` too) a type the package writes `impl Render for`, or an alias of one; but the `render` of `impl Render` and `impl RenderOnce` | file | functions |
+//! | `mutable-draw`, in [`TERMINAL`]: a production function or method with a parameter whose type ends in `Frame` and another taken by `&mut`, or `&mut self` | file | functions |
 //! | `poison-recovery`: a poisoned lock taken back by hand | file | sites |
 //! | `char-boundary`: an `is_char_boundary` call | file | calls |
+//! | `root-type`: a struct, enum, union or `impl` in the production `src/lib.rs` or `src/main.rs` of a package under `clients/`, `sdk/` or `capabilities/`, an inline module's too, but a `#[cfg(test)]` one's | file | items |
 //! | `inner-allow`: an inner `#![allow(…)]` | file | attributes |
 //! | `inline-tests`: an inline `#[cfg(test)]` module over 80 lines, from `mod` to its closing brace, also one in a function body; a module the scan cannot read fails it, and one in a macro's body is not read | file | modules |
 //! | `wide-module`: a module with more than 20 child modules (`mod x;` and `mod x { }` at the top of its file, but a `#[cfg(test)]` one) | file | child modules |
@@ -55,7 +57,9 @@
 //! `UPDATE_CODE_STANDARD=1 cargo test -p lulu --test code_standard` rewrites
 //! the baseline from the code. A rule with no row left is a limit
 //! (`ratchet::LIMITS`): the test fails on any count of it, before a bless
-//! writes one, and on a row of it in the baseline.
+//! writes one, and on a row of it in the baseline. A place (a package, a
+//! folder or one key) that has emptied a rule of shape is held at zero for
+//! it the same way (`ratchet::HELD`) while the rule has rows elsewhere.
 
 #![expect(
     clippy::expect_used,
@@ -67,8 +71,10 @@ mod glossary;
 mod items;
 mod modules;
 mod names;
+mod package_rows;
 mod planted;
 mod planted_names;
+mod planted_ratchet;
 mod ratchet;
 #[path = "../../src/source_scan.rs"]
 #[expect(
@@ -84,6 +90,7 @@ use std::path::{Path, PathBuf};
 use std::thread;
 
 use items::TestModule;
+use package_rows::{frame_draws, mutable_draws, package_rows};
 use ratchet::{Files, Rows, BLESS};
 use source_scan::is_test_file;
 
@@ -107,8 +114,15 @@ const SHARED_FILE_NAMES: &[&str] = &["mod.rs", "lib.rs", "main.rs", "tests.rs", 
 /// The one file that may match raw keys.
 const KEYMAP: &str = "clients/app/src/keymap.rs";
 
+/// The folders whose packages' root files `root-type` reads; an example is
+/// one file to read from the top.
+const ROOT_TYPE_ROOTS: &[&str] = &["clients/", "sdk/", "capabilities/"];
+
 /// The package whose drawing functions `mutable-draw` reads.
 const APP: &str = "clients/app";
+
+/// The package whose terminal drawing functions `mutable-draw` reads.
+const TERMINAL: &str = "clients/cli";
 
 /// A Rust file, its path and package folder relative to the repository root,
 /// with `/` between folders.
@@ -145,6 +159,7 @@ struct FileReport {
     held: Vec<(String, Vec<String>)>,
     renders: Vec<String>,
     mutable_draws: Vec<Vec<String>>,
+    frame_draws: usize,
     aliases: Vec<(String, String)>,
     types: Vec<String>,
 }
@@ -249,7 +264,10 @@ pub(crate) fn observe(files: &[SourceFile]) -> Result<Observed, Vec<String>> {
             observed.rows.insert((rule.clone(), key.clone()), *count);
         }
     }
-    for (key, count) in mutable_draws(&parsed) {
+    for (key, count) in mutable_draws(&parsed)
+        .into_iter()
+        .chain(frame_draws(&parsed))
+    {
         observed
             .rows
             .insert(("mutable-draw".to_string(), key), count);
@@ -369,6 +387,7 @@ fn file_report(file: &SourceFile) -> Result<FileReport, String> {
         held: facts.held,
         renders: facts.renders,
         mutable_draws: facts.mutable_draws,
+        frame_draws: facts.frame_draws,
         aliases: facts.aliases,
         ..FileReport::default()
     };
@@ -411,6 +430,9 @@ fn file_report(file: &SourceFile) -> Result<FileReport, String> {
     row("raw-key", counts.raw_keys);
     row("poison-recovery", counts.poison_recoveries);
     row("char-boundary", counts.char_boundaries);
+    if !test_file && is_root_file(file) {
+        row("root-type", facts.type_items);
+    }
     row("inner-allow", counts.inner_allows);
     for (lint, count) in counts.expects {
         row(&format!("expect-{lint}"), count);
@@ -424,6 +446,17 @@ fn file_report(file: &SourceFile) -> Result<FileReport, String> {
         report.rows.push(("wide-struct".into(), key, fields));
     }
     Ok(report)
+}
+
+/// Whether `file` is the `src/lib.rs` or `src/main.rs` of a package under
+/// [`ROOT_TYPE_ROOTS`]: a map of the crate, which declares no type.
+fn is_root_file(file: &SourceFile) -> bool {
+    ROOT_TYPE_ROOTS
+        .iter()
+        .any(|top| file.package.starts_with(top))
+        && ["src/lib.rs", "src/main.rs"]
+            .iter()
+            .any(|root| file.path == format!("{}/{root}", file.package))
 }
 
 /// Audit tags, a severity (`C`, `H`, `M` or `L`) and one or two digits
@@ -455,137 +488,6 @@ pub(crate) fn audit_tags(text: &str) -> usize {
                     }
             })
             .count()
-}
-
-/// The `mutable-draw` rows, `(file, functions)`, over the production files of
-/// [`APP`]: a function or method that draws takes no view by `&mut`, so that
-/// drawing reads what an update wrote. A `type` alias the package declares is
-/// read as the type it names.
-fn mutable_draws(parsed: &[(&SourceFile, FileReport)]) -> Vec<(String, usize)> {
-    let app: Vec<(&SourceFile, &FileReport)> = parsed
-        .iter()
-        .filter(|(file, report)| file.package == APP && report.production)
-        .map(|(file, report)| (*file, report))
-        .collect();
-    let aliases: BTreeMap<&str, &str> = app
-        .iter()
-        .flat_map(|(_, report)| &report.aliases)
-        .map(|(alias, aliased)| (alias.as_str(), aliased.as_str()))
-        .collect();
-    let views: BTreeSet<&str> = app
-        .iter()
-        .flat_map(|(_, report)| &report.renders)
-        .map(|name| resolve(&aliases, name))
-        .collect();
-    app.iter()
-        .map(|(file, report)| {
-            let count = report
-                .mutable_draws
-                .iter()
-                .filter(|taken| {
-                    taken
-                        .iter()
-                        .any(|name| views.contains(resolve(&aliases, name)))
-                })
-                .count();
-            (file.path.clone(), count)
-        })
-        .filter(|(_, count)| *count > 0)
-        .collect()
-}
-
-/// The type `name` stands for, through `aliases`; bounded, so that an alias
-/// cycle ends.
-fn resolve<'a>(aliases: &BTreeMap<&'a str, &'a str>, mut name: &'a str) -> &'a str {
-    for _ in 0..=aliases.len() {
-        match aliases.get(name) {
-            Some(aliased) => name = aliased,
-            None => break,
-        }
-    }
-    name
-}
-
-/// The package-wide rows over production files, each `(rule, key, files)`:
-/// `foreign-impl`, `duplicate-file-name` and `duplicate-type-name`.
-fn package_rows(parsed: &[(&SourceFile, FileReport)]) -> Vec<(String, String, Vec<String>)> {
-    let mut by_package: BTreeMap<&str, Vec<(&SourceFile, &FileReport)>> = BTreeMap::new();
-    for (file, report) in parsed {
-        if report.production {
-            by_package
-                .entry(&file.package)
-                .or_default()
-                .push((file, report));
-        }
-    }
-    let mut rows = Vec::new();
-    for (package, files) in by_package {
-        let mut names: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
-        let mut homes: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
-        for (file, report) in &files {
-            let name = file.path.rsplit('/').next().unwrap_or_default();
-            if !SHARED_FILE_NAMES.contains(&name) {
-                names.entry(name).or_default().insert(&file.path);
-            }
-            for declared in &report.declared {
-                homes.entry(declared).or_default().insert(&file.path);
-            }
-        }
-        let mut held: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
-        let mut parts: BTreeSet<&str> = BTreeSet::new();
-        for (_, report) in &files {
-            for (whole, fields) in &report.held {
-                held.entry(whole)
-                    .or_default()
-                    .extend(fields.iter().map(String::as_str));
-            }
-            parts.extend(report.parts.iter().map(String::as_str));
-        }
-        // One declaration of a name, in `path`.
-        let alone_in = |name: &str, path: &str| {
-            homes
-                .get(name)
-                .is_some_and(|home| home.len() == 1 && home.contains(path))
-        };
-        // A file that alone declares a struct with named fields, or an enum,
-        // that the target holds in a field holds one of its parts, and may
-        // tie the part to the whole. A target declared twice in the package
-        // exempts nothing: which of the two holds the part is not known.
-        let holds_a_part = |target: &str, path: &str| {
-            homes.get(target).is_some_and(|home| home.len() == 1)
-                && held.get(target).is_some_and(|fields| {
-                    fields
-                        .iter()
-                        .any(|field| parts.contains(field) && alone_in(field, path))
-                })
-        };
-        let mut foreign: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
-        for (file, report) in &files {
-            for target in &report.inherent_impls {
-                if homes
-                    .get(target.as_str())
-                    .is_some_and(|home| !home.contains(file.path.as_str()))
-                    && !holds_a_part(target, &file.path)
-                {
-                    foreign.entry(target).or_default().insert(&file.path);
-                }
-            }
-        }
-        let mut push = |rule: &str, name: &str, involved: &BTreeSet<&str>| {
-            let involved = involved.iter().map(ToString::to_string).collect();
-            rows.push((rule.to_string(), format!("{package}::{name}"), involved));
-        };
-        for (name, involved) in names.iter().filter(|(_, involved)| involved.len() > 1) {
-            push("duplicate-file-name", name, involved);
-        }
-        for (name, involved) in homes.iter().filter(|(_, involved)| involved.len() > 1) {
-            push("duplicate-type-name", name, involved);
-        }
-        for (name, involved) in &foreign {
-            push("foreign-impl", name, involved);
-        }
-    }
-    rows
 }
 
 /// The glossary's entries, or why it cannot be read, or what it states that
@@ -637,6 +539,11 @@ fn the_code_keeps_to_its_ratchet() {
             "the code breaks a rule held at zero (GUIDELINES.md, \"Code standard\"):\n{message}"
         );
     }
+    if let Some(message) = ratchet::over_held(&observed.rows) {
+        panic!(
+            "the code breaks a rule a place has emptied (GUIDELINES.md, \"Code standard\"):\n{message}"
+        );
+    }
     if std::env::var(BLESS).is_ok_and(|value| value == "1") {
         fs::write(&path, ratchet::render(&observed.rows)).expect("the baseline is written");
         return;
@@ -645,6 +552,9 @@ fn the_code_keeps_to_its_ratchet() {
     let baseline = ratchet::parse(&text).unwrap_or_else(|why| panic!("{BASELINE}: {why}"));
     if let Some(message) = ratchet::over_limits(&baseline) {
         panic!("{BASELINE} holds a row of a rule held at zero:\n{message}");
+    }
+    if let Some(message) = ratchet::over_held(&baseline) {
+        panic!("{BASELINE} holds a row of a rule a place has emptied:\n{message}");
     }
     assert_eq!(
         ratchet::render(&baseline),
@@ -656,4 +566,21 @@ fn the_code_keeps_to_its_ratchet() {
             "the code no longer matches {BASELINE} (GUIDELINES.md, \"Code standard\"):\n{message}"
         );
     }
+}
+
+#[test]
+fn every_held_place_exists() {
+    let root = repository_root();
+    let gone: Vec<&str> = ratchet::HELD
+        .iter()
+        .map(|(prefix, _)| *prefix)
+        .filter(|prefix| match prefix.split_once("::") {
+            Some((package, _)) => !root.join(package).join("Cargo.toml").is_file(),
+            None => !root.join(prefix).exists(),
+        })
+        .collect();
+    assert!(
+        gone.is_empty(),
+        "`ratchet::HELD` names a place that is gone (rename or remove the entry): {gone:?}"
+    );
 }

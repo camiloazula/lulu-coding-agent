@@ -3,6 +3,7 @@
 use super::*;
 use crate::app::App;
 use crate::events::key_action::{submit_route, SubmitRoute};
+use crate::events::senders::LoopSenders;
 use agent::{AgentEvent, AgentOp};
 use std::sync::Arc;
 
@@ -19,7 +20,7 @@ fn test_app() -> App {
 async fn deliver(app: &mut App, event: PendingReplyEvent) {
     let (op_tx, _op_rx) = mpsc::channel(8);
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
-    settle_pending_reply(app, event, &op_tx, &pending_tx).await;
+    settle_pending_reply(app, event, &LoopSenders::for_test(&op_tx, &pending_tx)).await;
 }
 
 /// A session in bypass, a `/resume` load of `3fa2c1` started from it, and
@@ -38,7 +39,12 @@ async fn loading_from_a_bypass_session(
         .into_iter()
         .find(|profile| *profile != app.profile())
         .expect("two profiles");
-    start_session_load(&mut app, op_tx, pending_tx, "3fa2c1".to_string()).await;
+    start_session_load(
+        &mut app,
+        &LoopSenders::for_test(op_tx, pending_tx),
+        "3fa2c1".to_string(),
+    )
+    .await;
     app.session_setting_changed("3fa2c1", MODE_SETTING, "auto");
     app.session_setting_changed("3fa2c1", agent::PROFILE_SETTING, other.as_str());
     app

@@ -91,7 +91,7 @@ fn an_incomplete_turn_ends_on_the_problem_not_on_its_narration() {
         turn.pending_blocks
     );
     assert!(
-        turn.last_response.is_empty(),
+        turn.reply_so_far.last_response.is_empty(),
         "the narration is not the answer"
     );
     assert_eq!(turn.live.redo, Some(Redo::Resume));

@@ -115,7 +115,7 @@ A few boundaries genuinely require a string. Each is a *rendering* of
 |---|---|
 | `-m/--model` flag | shells pass strings (quote a name with spaces: `-m "Work OpenAI:gpt-5.5"`) |
 | `/model <id>` | takes the rest of the line, so a name with spaces needs no quoting |
-| ACP wire | `SessionConfigOption::select("model", …)` and `session/set_config_option` (`clients/acp/src/settings.rs`) are protocol-defined strings |
+| ACP wire | `SessionConfigOption::select("model", …)` and `session/set_config_option` (`clients/acp/src/settings/sent_options.rs`) are protocol-defined strings |
 | `SessionMeta.model` / `SessionFile.model` | a historical label of what ran, not a selector |
 
 `ModelRef` has `Display` (canonical `name:id`) and `FromStr`, with one rule that

@@ -14,13 +14,11 @@
 use std::collections::BTreeMap;
 use std::time::Instant;
 
-use model::{ToolLabel, Usage};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::changes::{
-    Change, ContextAside, NudgeFacts, RewrittenCall, SettingName, ShedFacts, ToolChange, Unplaced,
-};
+use super::changes::{Change, ContextAside, ShedFacts, Unplaced};
+use super::record_events::{changes_of, turns_own, NewNode};
 pub(super) use super::record_parts::{
     AsideKind, AsideLog, CallLog, ChangeLog, LocalLog, NudgeLog, PartKind, PartLog, Placed,
     PromptLog, RequestLog, WaitLog,
@@ -28,7 +26,7 @@ pub(super) use super::record_parts::{
 use super::sent_ledger::TakenSent;
 use super::{NodeId, NodeStatus};
 use crate::turn::{Block, Transcript};
-use crate::{present, AgentEvent, ApprovalAnswer, RequestEnding};
+use crate::{present, AgentEvent, RequestEnding};
 
 /// How much of a part's text is kept for its first line: past this, or once
 /// a line with words in it is whole, the rest is not.
@@ -71,10 +69,8 @@ impl<T: Copy> TraceLog<T> {
     /// The same record with every time read through `at`: from the
     /// reducer's clock to milliseconds from the turn's start, as a saved
     /// record keeps it, and back.
-    #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
     pub(in crate::turn) fn timed<U: Copy>(&self, at: impl Fn(T) -> U) -> TraceLog<U> {
         let at = &at;
-        let map_time = |time: Option<T>| time.map(at);
         TraceLog {
             you: self.you,
             end: self.end,
@@ -83,133 +79,19 @@ impl<T: Copy> TraceLog<T> {
             requests: self
                 .requests
                 .iter()
-                .map(|request| RequestLog {
-                    id: request.id,
-                    fold: request.fold,
-                    n: request.n,
-                    model: request.model.clone(),
-                    began: at(request.began),
-                    ended: map_time(request.ended),
-                    ending: request.ending,
-                    usage: request.usage.clone(),
-                    cache_reported: request.cache_reported,
-                    usage_reported: request.usage_reported,
-                    first_token_ms: request.first_token_ms,
-                    stop: request.stop.clone(),
-                    broke: request.broke.clone(),
-                    head: request.head.clone(),
-                    drafted: map_time(request.drafted),
-                    sent: request.sent.clone(),
-                })
+                .map(|request| request.timed(at))
                 .collect(),
-            calls: self
-                .calls
-                .iter()
-                .map(|call| CallLog {
-                    id: call.id,
-                    call_id: call.call_id.clone(),
-                    nth: call.nth,
-                    request: call.request,
-                    name: call.name.clone(),
-                    label: call.label.clone(),
-                    began: at(call.began),
-                    ended: map_time(call.ended),
-                    status: call.status,
-                    size: call.size.clone(),
-                    rewrite: call.rewrite.clone(),
-                    held: call.held,
-                })
-                .collect(),
-            waits: self
-                .waits
-                .iter()
-                .map(|wait| WaitLog {
-                    id: wait.id,
-                    call: wait.call,
-                    began: at(wait.began),
-                    ended: map_time(wait.ended),
-                    allowed: wait.allowed,
-                    for_session: wait.for_session,
-                    rule: wait.rule.clone(),
-                    findings: wait.findings.clone(),
-                })
-                .collect(),
-            parts: self
-                .parts
-                .iter()
-                .map(|part| PartLog {
-                    id: part.id,
-                    kind: part.kind.clone(),
-                    request: part.request,
-                    began: at(part.began),
-                    ended: map_time(part.ended),
-                    head: part.head.clone(),
-                    shown: part.shown,
-                    continues: part.continues,
-                })
-                .collect(),
-            asides: self
-                .asides
-                .iter()
-                .map(|aside| AsideLog {
-                    id: aside.id,
-                    kind: aside.kind,
-                    label: aside.label.clone(),
-                    request: aside.request,
-                    began: at(aside.began),
-                    ended: map_time(aside.ended),
-                    compacting: aside.compacting,
-                    context: aside.context.clone(),
-                    on: aside.on,
-                    placed: aside.placed,
-                })
-                .collect(),
-            prompts: self
-                .prompts
-                .iter()
-                .map(|prompt| PromptLog {
-                    id: prompt.id,
-                    request: prompt.request,
-                    began: at(prompt.began),
-                    facts: prompt.facts.clone(),
-                    refs: prompt.refs.clone(),
-                    before: prompt.before.clone(),
-                })
-                .collect(),
-            nudges: self
-                .nudges
-                .iter()
-                .map(|n| NudgeLog {
-                    id: n.id,
-                    facts: n.facts.clone(),
-                    request: n.request,
-                    at: at(n.at),
-                })
-                .collect(),
-            changes: self
-                .changes
-                .iter()
-                .map(|change| ChangeLog {
-                    id: change.id,
-                    change: change.change.clone(),
-                    at: at(change.at),
-                    placed: change.placed,
-                })
-                .collect(),
+            calls: self.calls.iter().map(|call| call.timed(at)).collect(),
+            waits: self.waits.iter().map(|wait| wait.timed(at)).collect(),
+            parts: self.parts.iter().map(|part| part.timed(at)).collect(),
+            asides: self.asides.iter().map(|aside| aside.timed(at)).collect(),
+            prompts: self.prompts.iter().map(|prompt| prompt.timed(at)).collect(),
+            nudges: self.nudges.iter().map(|n| n.timed(at)).collect(),
+            changes: self.changes.iter().map(|change| change.timed(at)).collect(),
             local: self
                 .local
                 .iter()
-                .map(|local_step| LocalLog {
-                    id: local_step.id,
-                    call_id: local_step.call_id.clone(),
-                    name: local_step.name.clone(),
-                    label: local_step.label.clone(),
-                    status: local_step.status,
-                    size: local_step.size.clone(),
-                    elapsed_ms: local_step.elapsed_ms,
-                    at: at(local_step.at),
-                    placed: local_step.placed,
-                })
+                .map(|local_step| local_step.timed(at))
                 .collect(),
             shed: self
                 .shed
@@ -260,46 +142,31 @@ impl<T: Copy> TraceLog<T> {
             *id = own(*id);
         }
         for request in &mut self.requests {
-            request.id = own(request.id);
-            request.fold = own(request.fold);
-            if let Some(refs) = &mut request.sent {
-                refs.renumber(sent, turn);
-            }
+            request.renumber(own, sent, turn);
         }
         for call in &mut self.calls {
-            call.id = own(call.id);
+            call.renumber(own);
         }
         for wait in &mut self.waits {
-            wait.id = own(wait.id);
-            wait.call = own(wait.call);
+            wait.renumber(own);
         }
         for part in &mut self.parts {
-            part.id = own(part.id);
+            part.renumber(own);
         }
         for aside in &mut self.asides {
-            aside.id = own(aside.id);
-            aside.on = aside.on.map(own);
+            aside.renumber(own);
         }
         for prompt in &mut self.prompts {
-            prompt.id = own(prompt.id);
-            prompt.request = own(prompt.request);
-            prompt.refs.renumber(sent, turn);
-            if let Some(before) = &mut prompt.before {
-                before.renumber(sent, turn);
-            }
-            prompt.facts.since = prompt.facts.since.and_then(|(at, n)| match at {
-                Some(at) => turn(Some(at)).map(|at| (Some(at), n)),
-                None => Some((None, n)),
-            });
+            prompt.renumber(own, sent, turn);
         }
         for n in &mut self.nudges {
-            n.id = own(n.id);
+            n.renumber(own);
         }
         for change in &mut self.changes {
-            change.id = own(change.id);
+            change.renumber(own);
         }
         for local_step in &mut self.local {
-            local_step.id = own(local_step.id);
+            local_step.renumber(own);
         }
         if let Some((id, ..)) = &mut self.shed {
             *id = own(*id);
@@ -336,7 +203,7 @@ impl TraceLog {
 
     /// The turn's tokens, in and out: what `Done` said, else the sum of its
     /// requests' so far.
-    pub(super) fn tokens(&self) -> (u32, u32) {
+    pub(in crate::turn) fn tokens(&self) -> (u32, u32) {
         self.totals.unwrap_or_else(|| {
             self.requests.iter().fold((0, 0), |(i, output), request| {
                 (
@@ -367,24 +234,24 @@ impl TraceLog {
     }
 
     /// A question waits on you: a wait not yet answered.
-    pub(super) fn waits_on_you(&self) -> bool {
+    pub(in crate::turn) fn waits_on_you(&self) -> bool {
         self.waits.iter().any(|wait| wait.ended.is_none())
     }
 
-    fn request_mut(&mut self, n: u32) -> Option<&mut RequestLog> {
+    pub(super) fn request_mut(&mut self, n: u32) -> Option<&mut RequestLog> {
         self.requests
             .iter_mut()
             .rev()
             .find(|request| request.n == n)
     }
 
-    fn current_mut(&mut self) -> Option<&mut RequestLog> {
+    pub(super) fn current_mut(&mut self) -> Option<&mut RequestLog> {
         let n = self.current?;
         self.request_mut(n)
     }
 
     /// The call `call_id` names now: the last the turn heard of with it.
-    fn call_mut(&mut self, call_id: &str) -> Option<&mut CallLog> {
+    pub(super) fn call_mut(&mut self, call_id: &str) -> Option<&mut CallLog> {
         self.calls
             .iter_mut()
             .rev()
@@ -393,7 +260,7 @@ impl TraceLog {
 
     /// A new call `call_id`, with what it is numbered among the turn's
     /// calls of that id.
-    fn push_call(&mut self, mut call: CallLog) {
+    pub(super) fn push_call(&mut self, mut call: CallLog) {
         call.nth = self
             .calls
             .iter()
@@ -404,7 +271,7 @@ impl TraceLog {
 
     /// The waits on the call `call_id` names that are still open close at
     /// `at`, answered or not.
-    fn close_waits(
+    pub(super) fn close_waits(
         &mut self,
         call_id: &str,
         at: Instant,
@@ -423,7 +290,7 @@ impl TraceLog {
         }
     }
 
-    fn close_aside(&mut self, kind: AsideKind, at: Instant) -> Option<&mut AsideLog> {
+    pub(super) fn close_aside(&mut self, kind: AsideKind, at: Instant) -> Option<&mut AsideLog> {
         let aside = self
             .asides
             .iter_mut()
@@ -439,7 +306,7 @@ impl TraceLog {
     }
 
     /// A shed whose request never started sits aside at its own time.
-    fn settle_shed(&mut self) {
+    pub(super) fn settle_shed(&mut self) {
         if let Some((id, at, facts)) = self.shed.take() {
             self.asides.push(AsideLog {
                 id,
@@ -491,7 +358,7 @@ impl TraceLog {
 
 /// Add `data` to `head` until it holds a whole line with words in it, and
 /// never past [`HEAD_BYTES`] (cut where a character ends).
-fn grow_head(head: &mut String, data: &str) {
+pub(super) fn grow_head(head: &mut String, data: &str) {
     let whole = head.len() >= HEAD_BYTES
         || head
             .split_inclusive('\n')
@@ -506,107 +373,16 @@ fn grow_head(head: &mut String, data: &str) {
     head.push_str(&data[..end]);
 }
 
-/// The changes to the session `event` says, for a conversation following
-/// `session` (`None`: any): a model or a setting, a kept default, the tools
-/// a rebuild added, removed and changed. Nothing for any other event, or a
-/// setting of another session's.
-fn changes_of(
-    event: &AgentEvent,
-    session: Option<&str>,
-    provider: Option<&model::ProviderName>,
-) -> Vec<Change> {
-    let ours = |id: &str| session.is_none_or(|session| session == id);
-    match event {
-        AgentEvent::ModelChanged { was, is } => vec![Change::Model {
-            was: was.clone(),
-            is: is.clone(),
-        }],
-        AgentEvent::ToolsChanged {
-            added,
-            removed,
-            changed,
-        } => [
-            (ToolChange::Added, added),
-            (ToolChange::Removed, removed),
-            (ToolChange::Changed, changed),
-        ]
-        .into_iter()
-        .filter(|(_, names)| !names.is_empty())
-        .map(|(how, names)| Change::Tools {
-            how,
-            names: names.clone(),
-        })
-        .collect(),
-        AgentEvent::SessionSettingChanged {
-            session_id,
-            name,
-            value,
-            was,
-        } if ours(session_id) => vec![Change::Setting {
-            setting: SettingName::named(name),
-            was: was.clone(),
-            is: value.clone(),
-        }],
-        // A setting kept for another provider (an effort, the thinking
-        // switch) is not what this session runs at, as the app's tray says.
-        AgentEvent::SessionSettingKept {
-            session_id,
-            name,
-            value,
-            provider: kept_for,
-        } if ours(session_id) && (kept_for.is_none() || kept_for.as_ref() == provider) => {
-            vec![Change::Kept {
-                setting: SettingName::named(name),
-                value: value.clone(),
-            }]
-        }
-        _ => Vec::new(),
-    }
-}
-
-/// An event only a turn sends: one that arrives with no turn open has no
-/// place, and is counted ([`Unplaced::OutsideTurn`]).
-const fn turns_own(event: &AgentEvent) -> bool {
-    matches!(
-        event,
-        AgentEvent::TextDelta { .. }
-            | AgentEvent::ThinkingDelta { .. }
-            | AgentEvent::ToolStart { .. }
-            | AgentEvent::ToolArgsRewritten { .. }
-            | AgentEvent::ToolCalling { .. }
-            | AgentEvent::StreamQuiet { .. }
-            | AgentEvent::ToolProgress { .. }
-            | AgentEvent::ToolEnd { .. }
-            | AgentEvent::DraftRejected { .. }
-            | AgentEvent::TurnIncomplete { .. }
-            | AgentEvent::RequestStart { .. }
-            | AgentEvent::RequestEnd { .. }
-            | AgentEvent::HookRunning { label: Some(_) }
-            | AgentEvent::Nudged { .. }
-            | AgentEvent::Shed { .. }
-            | AgentEvent::Compacting
-            | AgentEvent::PromptCut { .. }
-            | AgentEvent::ThinkingCut { .. }
-            | AgentEvent::ThinkingRepeat { .. }
-            | AgentEvent::RepeatCut { .. }
-    )
-}
-
 /// What a Context aside is, by the event that made it.
-fn compaction(summary: Option<&capabilities_core::SummaryCall>) -> ContextAside {
+pub(super) fn compaction(summary: Option<&capabilities_core::SummaryCall>) -> ContextAside {
     ContextAside::Compaction {
         summary: summary.cloned(),
     }
 }
 
 impl Transcript {
-    pub(super) fn next_node(&mut self) -> NodeId {
-        self.node_ids += 1;
-        NodeId(self.node_ids)
-    }
-
     /// The running turn's record: the last turn's, while it has not ended.
-    fn log_mut(&mut self) -> Option<&mut TraceLog> {
+    pub(super) fn log_mut(&mut self) -> Option<&mut TraceLog> {
         self.marks
             .last_mut()
             .filter(|mark| mark.ended.is_none())
@@ -629,7 +405,7 @@ impl Transcript {
 
     /// The record what happens now goes to: the running turn's, else the
     /// one kept between turns (after the last turn, or before the first).
-    fn record_mut(&mut self) -> (&mut TraceLog, Placed) {
+    pub(super) fn record_mut(&mut self) -> (&mut TraceLog, Placed) {
         let placed = match self.marks.last() {
             Some(mark) if mark.ended.is_none() => Placed::During,
             Some(_) => Placed::After,
@@ -638,7 +414,7 @@ impl Transcript {
         if let Some(mark) = self.marks.last_mut() {
             (&mut mark.log, placed)
         } else {
-            let ids = &mut self.node_ids;
+            let ids = &mut self.book.node_ids;
             (self.early.get_or_insert_with(|| TraceLog::new(ids)), placed)
         }
     }
@@ -654,26 +430,29 @@ impl Transcript {
     /// nudge, a change to the session. The calls, thoughts and text are
     /// recorded where their blocks are made, so a call settled already is
     /// passed over as it is there.
-    #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
     pub(in crate::turn) fn trace_event(&mut self, event: &AgentEvent) {
-        let now = self.now();
+        let now = self.clock.now();
         // The session this conversation follows: a setting of another one
         // (an agent may run several) is not this conversation's.
         if let AgentEvent::SessionSaved { session_id } | AgentEvent::SessionReset { session_id } =
             event
         {
-            self.session = Some(session_id.clone());
+            self.book.session = Some(session_id.clone());
         }
         // What a request was sent is kept whether or not a turn is open, so
         // a later request that refers to it finds it.
-        let mut taken: Option<TakenSent> = match event {
+        let taken: Option<TakenSent> = match event {
             AgentEvent::RequestStart { n, sent, .. } => Some(self.take_sent(*n, sent)),
             _ => None,
         };
         if let AgentEvent::ModelChanged { is: Some(is), .. } = event {
-            self.provider = Some(is.provider.clone());
+            self.book.provider = Some(is.provider.clone());
         }
-        let changes = changes_of(event, self.session.as_deref(), self.provider.as_ref());
+        let changes = changes_of(
+            event,
+            self.book.session.as_deref(),
+            self.book.provider.as_ref(),
+        );
         if self.log_mut().is_none() {
             self.trace_between(event, changes, now);
             return;
@@ -711,310 +490,55 @@ impl Transcript {
         } else {
             (NodeId(0), NodeId(0), NodeId(0))
         };
-        let mut active = self.active_part;
+        let mut active = self.book.active_part;
         let Some(log) = self.log_mut() else {
             return;
         };
-        let current = log.current;
-        let point = |kind: AsideKind, label: String| AsideLog {
+        let node = NewNode {
             id,
-            kind,
-            label,
-            request: current,
-            began: now,
-            ended: Some(now),
-            compacting: false,
-            context: ContextAside::Cut,
-            on: None,
-            placed: Placed::During,
+            fold,
+            carried,
+            now,
+            current: log.current,
         };
         match event {
-            AgentEvent::RequestStart { n, model, .. } => {
-                // A request left open (its end lost) ends where the next
-                // begins.
-                if let Some(open) = log.current_mut().filter(|open| open.ended.is_none()) {
-                    open.ended = Some(now);
-                }
-                log.requests.push(RequestLog {
-                    id,
-                    fold,
-                    n: *n,
-                    model: model.clone(),
-                    began: now,
-                    ended: None,
-                    ending: None,
-                    usage: Usage::default(),
-                    cache_reported: false,
-                    usage_reported: false,
-                    first_token_ms: None,
-                    stop: None,
-                    broke: None,
-                    head: String::new(),
-                    drafted: None,
-                    sent: taken.as_ref().map(|taken| taken.refs.clone()),
-                });
-                if let Some(prompt) = taken.take().and_then(|taken| taken.prompt) {
-                    log.prompts.push(PromptLog {
-                        id: prompt.id,
-                        request: id,
-                        began: now,
-                        facts: prompt.facts,
-                        refs: prompt.refs,
-                        before: prompt.before,
-                    });
-                }
-                // What it had shed to fit sits on its row.
-                match log.shed.take() {
-                    Some((shed, _, facts)) if facts.request == *n => {
-                        log.asides.push(AsideLog {
-                            id: shed,
-                            kind: AsideKind::Context,
-                            label: present::shed(facts.results),
-                            request: Some(*n),
-                            began: now,
-                            ended: Some(now),
-                            compacting: false,
-                            context: ContextAside::Shed(facts),
-                            on: Some(id),
-                            placed: Placed::During,
-                        });
-                    }
-                    other => {
-                        log.shed = other;
-                        log.settle_shed();
-                    }
-                }
-                log.current = Some(*n);
-                // A block still open (a reply cut at the length limit, which
-                // this request continues) is a part of each request: the
-                // part so far ends here, and the rest is this one's.
-                let open = active
-                    .and_then(|open| log.parts.iter_mut().rev().find(|part| part.id == open))
-                    .filter(|part| part.ended.is_none());
-                if let Some(part) = open {
-                    part.ended = Some(now);
-                    let kind = part.kind.clone();
-                    log.parts.push(PartLog {
-                        id: carried,
-                        kind,
-                        request: Some(*n),
-                        began: now,
-                        ended: None,
-                        head: String::new(),
-                        shown: false,
-                        continues: true,
-                    });
-                    active = Some(carried);
-                }
+            AgentEvent::RequestStart { .. } => {
+                active = node.request_started(log, event, taken, active);
             }
-            AgentEvent::RequestEnd {
-                n,
-                ending,
-                usage,
-                cache_reported,
-                usage_reported,
-                first_token_ms,
-                stop,
-                broke,
-            } => {
-                if let Some(request) = log.request_mut(*n) {
-                    request.ended = Some(now);
-                    request.ending = Some(*ending);
-                    request.usage = usage.clone();
-                    request.cache_reported = *cache_reported;
-                    request.usage_reported = *usage_reported;
-                    request.first_token_ms = *first_token_ms;
-                    request.stop.clone_from(stop);
-                    request.broke.clone_from(broke);
-                }
-            }
+            AgentEvent::RequestEnd { .. } => node.request_ended(log, event),
             AgentEvent::TextDelta { data } => {
                 if let Some(request) = log.current_mut() {
                     grow_head(&mut request.head, data);
                 }
             }
-            AgentEvent::ApprovalRequest {
-                call_id,
-                tool_name,
-                label,
-                session_rule,
-                findings,
-                ..
-            } => {
-                // The question may come before the call's start: the call is
-                // heard of here, and its start times it.
-                if log
-                    .call_mut(call_id)
-                    .is_none_or(|call| call.ended.is_some())
-                {
-                    log.push_call(CallLog {
-                        id: fold,
-                        call_id: call_id.clone(),
-                        nth: 0,
-                        request: current,
-                        name: tool_name.clone(),
-                        label: label.clone(),
-                        began: now,
-                        ended: None,
-                        status: None,
-                        size: String::new(),
-                        rewrite: None,
-                        held: None,
-                    });
-                }
-                if let Some(call) = log.call_mut(call_id).filter(|call| call.ended.is_none()) {
-                    let call = call.id;
-                    log.waits.push(WaitLog {
-                        id,
-                        call,
-                        began: now,
-                        ended: None,
-                        allowed: None,
-                        for_session: false,
-                        rule: session_rule.clone(),
-                        findings: findings.clone(),
-                    });
-                }
+            AgentEvent::ApprovalRequest { .. } => node.approval_asked(log, event),
+            AgentEvent::DraftRejected { .. } => node.draft_rejected(log, event),
+            AgentEvent::HookRunning { .. } => node.hook_ran(log, event),
+            AgentEvent::Compacting => node.compacting(log),
+            AgentEvent::Compacted { .. } => node.compacted(log, event),
+            AgentEvent::PromptCut { expected, reported } => {
+                node.cut(log, present::prompt_cut(*expected, *reported));
             }
-            AgentEvent::DraftRejected {
-                capability,
-                reason,
-                draft_solid_bytes,
-            } => {
-                if let Some(request) = log.current_mut() {
-                    request.drafted = Some(now);
-                }
-                // The text that was the draft is the draft's, as the blocks
-                // make it one `RejectedDraft`: the text since the last call
-                // (the whole reply), or with a count only this stream's, the
-                // current request's (what came before it stands).
-                let since = log.calls.iter().map(|call| call.began).max();
-                let drafted = |part: &PartLog| {
-                    part.kind == PartKind::Text
-                        && since.is_none_or(|since| part.began >= since)
-                        && (draft_solid_bytes.is_none() || part.request == current)
-                };
-                let began = log
-                    .parts
-                    .iter()
-                    .filter(|part| drafted(part))
-                    .map(|part| part.began)
-                    .min()
-                    .unwrap_or(now);
-                log.parts.retain(|part| !drafted(part));
-                log.parts.push(PartLog {
-                    id,
-                    kind: PartKind::Draft {
-                        capability: capability.clone(),
-                        reason: reason.clone(),
-                    },
-                    request: current,
-                    began,
-                    ended: Some(now),
-                    head: String::new(),
-                    shown: true,
-                    continues: false,
-                });
-            }
-            AgentEvent::HookRunning { label } => {
-                // One hook's word at a time, as the live line shows it: a new
-                // one ends the last.
-                log.close_aside(AsideKind::Hook, now);
-                if let Some(label) = label {
-                    log.asides.push(AsideLog {
-                        ended: None,
-                        ..point(AsideKind::Hook, label.clone())
-                    });
-                }
-            }
-            AgentEvent::Compacting => log.asides.push(AsideLog {
-                ended: None,
-                compacting: true,
-                context: compaction(None),
-                ..point(AsideKind::Context, present::COMPACTING.to_string())
-            }),
-            AgentEvent::Compacted {
-                before,
-                after,
-                summary,
-                ..
-            } => {
-                let words = present::compacted(*before, *after);
-                match log
-                    .close_aside(AsideKind::Context, now)
-                    .filter(|aside| aside.compacting)
-                {
-                    Some(aside) => {
-                        aside.label = words;
-                        aside.compacting = false;
-                        aside.context = compaction(summary.as_ref());
-                    }
-                    None => log.asides.push(AsideLog {
-                        context: compaction(summary.as_ref()),
-                        ..point(AsideKind::Context, words)
-                    }),
-                }
-            }
-            AgentEvent::PromptCut { expected, reported } => log.asides.push(point(
-                AsideKind::Context,
-                present::prompt_cut(*expected, *reported),
-            )),
             AgentEvent::ThinkingCut {
                 thought,
                 limit,
                 recovery,
-            } => log.asides.push(point(
-                AsideKind::Context,
-                present::thinking_cut(*thought, *limit, *recovery),
-            )),
+            } => node.cut(log, present::thinking_cut(*thought, *limit, *recovery)),
             AgentEvent::ThinkingRepeat {
                 thought,
                 looped,
                 recovery,
-            } => log.asides.push(point(
-                AsideKind::Context,
-                present::thinking_repeat(*thought, *looped, *recovery),
-            )),
-            AgentEvent::RepeatCut { dropped, .. } => log
-                .asides
-                .push(point(AsideKind::Context, present::repeat_cut(*dropped))),
-            AgentEvent::Nudged { kind, text, calls } => log.nudges.push(NudgeLog {
-                id,
-                facts: NudgeFacts {
-                    kind: *kind,
-                    text: text.clone(),
-                    calls: calls.clone(),
-                },
-                request: current,
-                at: now,
-            }),
-            AgentEvent::Shed {
-                n,
-                results,
-                tokens,
-                calls,
-            } => {
-                // The request built again (after a compaction) says it again:
-                // the last stands.
-                let id = log.shed.take().map_or(id, |(was, ..)| was);
-                log.shed = Some((
-                    id,
-                    now,
-                    ShedFacts {
-                        request: *n,
-                        results: *results,
-                        tokens: *tokens,
-                        calls: calls.clone(),
-                    },
-                ));
-            }
+            } => node.cut(log, present::thinking_repeat(*thought, *looped, *recovery)),
+            AgentEvent::RepeatCut { dropped, .. } => node.cut(log, present::repeat_cut(*dropped)),
+            AgentEvent::Nudged { .. } => node.nudged(log, event),
+            AgentEvent::Shed { .. } => node.shed(log, event),
             AgentEvent::Done {
                 input_tokens,
                 output_tokens,
             } => log.totals = Some((*input_tokens, *output_tokens)),
             _ => {}
         }
-        self.active_part = active;
+        self.book.active_part = active;
     }
 
     /// `event` came with no turn open: a change to the session, or a
@@ -1063,14 +587,15 @@ impl Transcript {
                 name,
                 label,
                 ..
-            } if self.window_marked.remove(call_id) => {
-                self.window_runs
+            } if self.book.window_marked.remove(call_id) => {
+                self.book
+                    .window_runs
                     .insert(call_id.clone(), (name.clone(), label.clone(), now));
             }
             AgentEvent::ToolEnd {
                 call_id, result, ..
-            } if self.window_runs.contains_key(call_id) => {
-                if let Some((name, label, began)) = self.window_runs.remove(call_id) {
+            } if self.book.window_runs.contains_key(call_id) => {
+                if let Some((name, label, began)) = self.book.window_runs.remove(call_id) {
                     let status =
                         if super::super::status_of(result) == super::super::ToolStatus::Done {
                             super::super::ToolStatus::Done
@@ -1093,312 +618,9 @@ impl Transcript {
             }
             AgentEvent::ToolProgress { call_id, .. }
             | AgentEvent::ToolArgsRewritten { call_id, .. }
-                if self.window_runs.contains_key(call_id) => {}
+                if self.book.window_runs.contains_key(call_id) => {}
             event if turns_own(event) => self.between_mut().0.count(Unplaced::OutsideTurn),
             _ => {}
         }
     }
-
-    /// The call `call_id` the frontend is about to play with no turn open is
-    /// its own run (a revert, a commit from its Changes tab), not the
-    /// model's: its start and end make a node of yours after the turn, as
-    /// your own `!cmd` does. A start with no turn open that is not said so
-    /// stays counted among what could not be placed.
-    pub fn window_run(&mut self, call_id: &str) {
-        self.window_marked.insert(call_id.to_string());
-    }
-
-    /// The session this conversation follows, and the provider of the model
-    /// it runs on, as the frontend knows them: a setting of another session
-    /// of the same agent, or one kept for another provider, is not drawn. A
-    /// `None` leaves what was known.
-    pub fn follow(&mut self, session: Option<&str>, provider: Option<&model::ProviderName>) {
-        if let Some(session) = session {
-            self.session = Some(session.to_string());
-        }
-        if let Some(provider) = provider {
-            self.provider = Some(provider.clone());
-        }
-    }
-
-    /// Your own `!cmd` ended as `block`: it joins the turn that runs (aside
-    /// the row it ended in), or the turn before (after its end), or the
-    /// first turn (before its message). Its step is the block, once the
-    /// block is in the conversation (a run skipped never is).
-    pub fn ran_locally(&mut self, block: &Block) {
-        let Block::ToolCall {
-            call_id,
-            name,
-            label,
-            status,
-            result,
-            elapsed_ms,
-            ..
-        } = block
-        else {
-            return;
-        };
-        let now = self.now();
-        let id = self.next_node();
-        let failed = *status != super::super::ToolStatus::Done;
-        let size = present::size(
-            super::super::steps::present_step(name),
-            failed,
-            result.as_deref().unwrap_or_default(),
-        )
-        .unwrap_or_default();
-        let (log, placed) = self.record_mut();
-        log.local.push(LocalLog {
-            id,
-            call_id: call_id.clone(),
-            name: name.clone(),
-            label: label.clone(),
-            status: if failed {
-                NodeStatus::Failed
-            } else {
-                NodeStatus::Done
-            },
-            size,
-            elapsed_ms: elapsed_ms.unwrap_or(0),
-            at: now,
-            placed,
-        });
-    }
-
-    /// The person answered the question on `call_id` with `answer`: the
-    /// turn stops waiting on them now, and the call's own time starts.
-    /// [`crate::input::question::Prompt::settle`] says it for every frontend that
-    /// answers through it.
-    pub fn answered(&mut self, call_id: &str, answer: ApprovalAnswer) {
-        let now = self.now();
-        self.answered_at(call_id, answer, now);
-    }
-
-    /// The person answered the question on `call_id` (the call `unstarted`
-    /// names) with `answer`, at `at`: the turn stops waiting on them
-    /// ([`Self::answered_at`]), and a deny settles the call's step as
-    /// denied now ([`Self::deny`]), because the stop that follows usually
-    /// ends the turn before the call's own end arrives. What every reducer
-    /// that hears an answer does: a frontend's
-    /// ([`crate::input::question::Prompt::settle`]) and the session layer's record.
-    pub fn answer_question(
-        &mut self,
-        call_id: &str,
-        answer: ApprovalAnswer,
-        unstarted: super::super::Unstarted,
-        at: Instant,
-    ) {
-        self.answered_at(call_id, answer, at);
-        if !allows(answer) {
-            self.deny(call_id, Some(unstarted));
-        }
-    }
-
-    /// [`Self::answered`] at `at`.
-    pub fn answered_at(&mut self, call_id: &str, answer: ApprovalAnswer, at: Instant) {
-        if let Some(log) = self.log_mut() {
-            log.close_waits(
-                call_id,
-                at,
-                Some(allows(answer)),
-                answer == ApprovalAnswer::AllowForSession,
-            );
-        }
-    }
-
-    /// A call started (its `ToolStart`, not for a call settled already).
-    pub(in crate::turn) fn trace_call_started(
-        &mut self,
-        call_id: &str,
-        name: &str,
-        label: &ToolLabel,
-    ) {
-        let now = self.now();
-        let id = self.next_node();
-        let Some(log) = self.log_mut() else {
-            return;
-        };
-        let current = log.current;
-        match log.call_mut(call_id) {
-            // Heard of by its question first: it starts now.
-            Some(call) if call.ended.is_none() => {
-                call.began = now;
-                call.name = name.to_string();
-                call.label = label.clone();
-            }
-            // A new call, or one that gives an ended call's id again.
-            _ => log.push_call(CallLog {
-                id,
-                call_id: call_id.to_string(),
-                nth: 0,
-                request: current,
-                name: name.to_string(),
-                label: label.clone(),
-                began: now,
-                ended: None,
-                status: None,
-                size: String::new(),
-                rewrite: None,
-                held: None,
-            }),
-        }
-    }
-
-    /// A gate renamed a running call (a rewrite, or its question).
-    pub(in crate::turn) fn trace_call_renamed(&mut self, call_id: &str, label: &ToolLabel) {
-        if let Some(call) = self
-            .log_mut()
-            .and_then(|log| log.call_mut(call_id))
-            .filter(|call| call.ended.is_none())
-        {
-            call.label = label.clone();
-        }
-    }
-
-    /// A hook rewrote the arguments of the running call `call_id`, which the
-    /// model sent as `label` and `args`, to `ran`. The model's are the first
-    /// heard; a later rewrite moves what ran.
-    pub(in crate::turn) fn trace_call_rewritten(
-        &mut self,
-        call_id: &str,
-        label: &ToolLabel,
-        args: &Value,
-        ran: &Value,
-    ) {
-        if let Some(call) = self
-            .log_mut()
-            .and_then(|log| log.call_mut(call_id))
-            .filter(|call| call.ended.is_none())
-        {
-            match &mut call.rewrite {
-                Some(rewrite) => rewrite.ran = RewrittenCall::shown(ran),
-                None => call.rewrite = Some(RewrittenCall::of(label.clone(), args, ran)),
-            }
-        }
-    }
-
-    /// A call ended `status`, with `result` when it has one; `held` says
-    /// which guard of the run refused it, when one did (its `status` is then
-    /// [`NodeStatus::Held`], kept in the log as a failure beside the kind).
-    /// One the record has not heard of is taken from `unstarted` (a call
-    /// denied before its start), timed from `since`.
-    pub(in crate::turn) fn trace_call_ended(
-        &mut self,
-        call_id: &str,
-        status: NodeStatus,
-        result: Option<&str>,
-        held: Option<crate::Held>,
-        unstarted: Option<(&str, &ToolLabel, Option<Instant>)>,
-    ) {
-        let now = self.now();
-        let id = self.next_node();
-        let Some(log) = self.log_mut() else {
-            return;
-        };
-        log.close_waits(call_id, now, None, false);
-        if log
-            .call_mut(call_id)
-            .is_none_or(|call| call.ended.is_some())
-        {
-            let Some((name, label, since)) = unstarted else {
-                return;
-            };
-            let current = log.current;
-            log.push_call(CallLog {
-                id,
-                call_id: call_id.to_string(),
-                nth: 0,
-                request: current,
-                name: name.to_string(),
-                label: label.clone(),
-                began: since.unwrap_or(now),
-                ended: None,
-                status: None,
-                size: String::new(),
-                rewrite: None,
-                held: None,
-            });
-        }
-        if let Some(call) = log.call_mut(call_id).filter(|call| call.ended.is_none()) {
-            call.ended = Some(now);
-            // A held call is a failure to a reader that does not know the
-            // kind: the record keeps that, and the kind beside it.
-            call.status = Some(if held.is_some() {
-                NodeStatus::Failed
-            } else {
-                status
-            });
-            call.held = held;
-            call.size = present::size(
-                super::super::steps::present_step(&call.name),
-                status != NodeStatus::Done,
-                result.unwrap_or_default(),
-            )
-            .unwrap_or_default();
-        }
-    }
-
-    /// A thought or a text block opens: a part of the current request,
-    /// whose id the active block keeps until it settles.
-    pub(in crate::turn) fn trace_part_began(&mut self, thinking: bool) {
-        let now = self.now();
-        let id = self.next_node();
-        self.active_part = None;
-        let Some(log) = self.log_mut() else {
-            return;
-        };
-        let request = log.current;
-        log.parts.push(PartLog {
-            id,
-            kind: if thinking {
-                PartKind::Thinking
-            } else {
-                PartKind::Text
-            },
-            request,
-            began: now,
-            ended: None,
-            head: String::new(),
-            shown: false,
-            continues: false,
-        });
-        self.active_part = Some(id);
-    }
-
-    /// The active part streamed `data`.
-    pub(in crate::turn) fn trace_part_grew(&mut self, data: &str) {
-        let Some(id) = self.active_part else {
-            return;
-        };
-        if let Some(part) = self
-            .log_mut()
-            .and_then(|log| log.parts.iter_mut().rev().find(|part| part.id == id))
-        {
-            part.shown |= !data.trim().is_empty();
-            grow_head(&mut part.head, data);
-        }
-    }
-
-    /// The active part settled (its block was flushed).
-    pub(in crate::turn) fn trace_part_ended(&mut self) {
-        let now = self.now();
-        let Some(id) = self.active_part.take() else {
-            return;
-        };
-        if let Some(part) = self
-            .log_mut()
-            .and_then(|log| log.parts.iter_mut().rev().find(|part| part.id == id))
-        {
-            part.ended.get_or_insert(now);
-        }
-    }
-}
-
-/// Whether `answer` lets the call run: an allow, once or for the session.
-/// Nobody to ask (`Unattended`) denies it as a no does.
-const fn allows(answer: ApprovalAnswer) -> bool {
-    matches!(
-        answer,
-        ApprovalAnswer::AllowOnce | ApprovalAnswer::AllowForSession
-    )
 }

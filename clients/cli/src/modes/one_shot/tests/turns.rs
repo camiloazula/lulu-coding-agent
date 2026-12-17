@@ -382,3 +382,39 @@ async fn one_shot_reports_event_channel_closure() {
     assert!(matches!(op_rx.recv().await, Some(AgentOp::Chat { .. })));
     assert!(matches!(op_rx.recv().await, Some(AgentOp::Shutdown)));
 }
+
+/// The agent gone before the turn ends: the error is the run's, and neither
+/// stream carries a byte, not even the text that came before (an `Error`
+/// event keeps it: `one_shot_keeps_the_text_before_an_error`). Today's
+/// behaviour; phase 10b.
+#[tokio::test]
+async fn one_shot_writes_these_bytes_when_the_agent_is_gone() {
+    let (op_tx, mut op_rx) = mpsc::channel(4);
+    let (event_tx, mut event_rx) = mpsc::channel(4);
+    event_tx
+        .send(AgentEvent::TextDelta {
+            data: "Half".to_string(),
+        })
+        .await
+        .unwrap();
+    drop(event_tx);
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let error = run_one_shot_to(
+        &op_tx,
+        &mut event_rx,
+        "s".to_string(),
+        "hello".to_string(),
+        &mut out,
+        &mut err,
+    )
+    .await
+    .expect_err("the agent gone fails the run");
+    assert_eq!(
+        error.to_string(),
+        "The agent stopped unexpectedly before completing the one-shot prompt"
+    );
+    assert_eq!(String::from_utf8(out).unwrap(), "");
+    assert_eq!(String::from_utf8(err).unwrap(), "");
+    assert!(matches!(op_rx.recv().await, Some(AgentOp::Chat { .. })));
+    assert!(matches!(op_rx.recv().await, Some(AgentOp::Shutdown)));
+}

@@ -1,8 +1,10 @@
-use super::*;
+use super::App;
 use crate::app::Attachment;
+use crate::turn::TurnBlock;
 use agent::config::ProviderName;
 use agent::Part;
 use capability_permission::PermissionConfigExt;
+use std::sync::Arc;
 
 fn img(id: usize) -> Attachment {
     Attachment {
@@ -651,3 +653,6 @@ fn the_at_picker_lists_the_files_of_the_projects_other_folders() {
     let (expanded, _) = agent::at_expand::expand_at_refs(&done.text, &primary);
     assert!(expanded.contains("pub fn parse() {}"), "{expanded}");
 }
+
+mod composer_calls;
+mod shell;

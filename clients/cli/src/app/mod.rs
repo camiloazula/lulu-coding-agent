@@ -1,7 +1,19 @@
-//! The `App` struct: all transient TUI state. Methods that mutate this state
-//! live in `state.rs`.
+//! The `App` struct: all transient TUI state. Each part of it lives in its
+//! own file with its methods; what belongs to no part is here: the `!cmd`
+//! runs and the open sheet.
+//!
+//! What becomes of a `!cmd` run's output (design spec §9.18): `enter` saves
+//! it into the conversation, `esc` leaves it out.
+//!
+//! The rules (a run that ends between turns is printed at once, one that ends
+//! while a turn runs waits in the card, saved runs go with the next message
+//! as a text part of their own) are `agent::shell::Runs`, the same in every
+//! frontend. What is here is the terminal's: where a printed run goes (the
+//! blocks the view prints) and when the turn is over.
+//!
+//! The open sheet, kept up to date with the session.
 
-use std::collections::{BTreeSet, HashMap, VecDeque};
+use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
@@ -10,47 +22,41 @@ use agent::Config;
 use agent::Part;
 use agent::SlashCommandSpec;
 
-use crate::panels::ActivePanel;
+use crate::panels::palette::{palette_command_entries, session_entries, setting_entries};
+use crate::panels::{every_row, ActivePanel, PaletteSheet, SettingsContext};
+use crate::turn::TurnBlock;
 use agent::config_writer::ConfigWriter;
 use agent::file_picker;
+use agent::shell::Ended;
 use agent::typed::SentHistory;
 
-/// An image attached in the composer via drag-drop. Held as structured state
-/// (not text) so the path never has to be re-parsed out of the input: the
-/// buffer shows a `[Image #id]` chip, and on submit the matching attachments
-/// become real `Part::Image` content parts. Numbering is monotonic (ids are
-/// never reused), so a chip's `[Image #id]` stays a stable, unambiguous handle.
-#[derive(Clone)]
-pub(crate) struct Attachment {
-    pub(crate) id: usize,
-    /// The encoded image (`Part::Image`).
-    pub(crate) part: Part,
-}
-
-impl Attachment {
-    /// The breadcrumb shown in the input buffer and matched on submit.
-    pub(crate) fn chip(&self) -> String {
-        agent::typed::image_chip(self.id)
-    }
-}
-
-/// A composed user message parked in the send queue while a turn streams.
-/// Carries its attachments so a drop made mid-stream isn't lost.
-pub(crate) struct PendingMsg {
-    pub(crate) text: String,
-    pub(crate) images: Vec<Part>,
-}
-
 pub(crate) mod aside_run;
+pub(crate) mod composer;
+pub(crate) mod config_state;
 pub(crate) mod detail_view;
 
+pub(crate) mod conversation;
+pub(crate) mod pending_reply_state;
 pub(crate) mod question;
-pub(crate) mod shell;
+pub(crate) mod turn_state;
 pub(crate) use agent::turn::Phase;
+use aside_run::AsideCard;
+pub(crate) use composer::Attachment;
+use composer::ComposerState;
+use config_state::ConfigState;
+#[cfg(test)]
+pub(crate) use conversation::answering_agent;
+pub(crate) use conversation::reserve_session_id;
+use conversation::ConversationState;
 pub(crate) use detail_view::DetailView;
+use pending_reply_state::PendingReplyState;
+pub(crate) use pending_reply_state::{
+    LoadingSession, PendingAgentReplyKind, PendingReplyResolution, QueuedReload,
+};
 pub(crate) use question::{ApprovalPrompt, Confirmation};
+pub(crate) use turn_state::PendingMsg;
+use turn_state::TurnState;
 pub(crate) mod reflow;
-pub(crate) mod state;
 
 use reflow::ReflowState;
 
@@ -60,75 +66,17 @@ use reflow::ReflowState;
 /// minutes later.
 pub(crate) const DOUBLE_PRESS_WINDOW: std::time::Duration = std::time::Duration::from_secs(2);
 
-/// Durable conversation and scrollback state: the SDK's transcript of it
-/// (`agent::turn`, which owns every rule of what a turn is), plus what only a
-/// terminal needs to print it.
-///
-pub(crate) struct ConversationState {
-    pub(crate) transcript: agent::turn::Transcript,
-    /// What each taken block rendered to (`scrollback::reflow_now`).
-    pub(crate) render_cache: crate::turn::RenderCache,
-    pub(crate) last_pushed_was_blank: bool,
-    pub(crate) last_pushed_kind: Option<crate::turn::BlockKind>,
-    pub(crate) reflow: ReflowState,
-    /// What a loaded session's turns print in place of their cells
-    /// (`scrollback::resume`).
-    pub(crate) folds: crate::scrollback::resume::Folds,
-}
-
-/// Composer, history, command-palette, and file-picker state.
-pub(crate) struct ComposerState {
-    pub(crate) input_buf: String,
-    pub(crate) cursor_pos: usize,
-    pub(crate) attachments: Vec<Attachment>,
-    pub(crate) next_attachment_id: usize,
-    /// The long pastes the input stands for with a chip, by the id in the chip
-    /// (shared with `[Image #N]`, so no two chips ever repeat). Kept for the
-    /// session: a chip recalled from history, queued behind a turn or sent
-    /// back by a failed load still names its text.
-    pub(crate) pastes: HashMap<usize, agent::paste::PastedText>,
-    /// The messages sent, walked with `↑` and `↓`, and the images an entry
-    /// brings back with it (see `App::keep_images_in_history`): a failed
-    /// load's queued message returned while the input held other text. `↑` to
-    /// the entry puts them back under their chips.
-    pub(crate) history: SentHistory<Attachment>,
-    /// The `/` palette's focus: rows moved from where it starts (`cmd_focus`).
-    pub(crate) palette_idx: i32,
-    /// The `@` picker's state (`agent::file_picker`): the files read, the
-    /// mention it follows and its rows.
-    pub(crate) picker: file_picker::Picker,
-    pub(crate) file_index_rx: Option<std::sync::mpsc::Receiver<file_picker::Scan>>,
-    /// The folder the file picker lists from, named on its title row.
-    pub(crate) fp_root: PathBuf,
-    /// The input text `esc` closed the command list or the file picker at:
-    /// both stay closed until the text changes (the esc ladder, spec §6.2).
-    pub(crate) closed_for: Option<String>,
-    /// When a first `esc` on an idle input with text armed the clear the
-    /// second one does (the esc ladder's last step, spec §6.2).
-    pub(crate) esc_armed_at: Option<Instant>,
-}
-
-/// State that exists only while coordinating a model turn.
-pub(crate) struct TurnState {
-    pub(crate) is_streaming: bool,
-    pub(crate) ctrl_c_armed_at: Option<Instant>,
-    pub(crate) pending_user_msgs: VecDeque<PendingMsg>,
-    pub(crate) stream_start: Option<Instant>,
-    pub(crate) stream_out_tokens: u32,
-    pub(crate) context_used_tokens: usize,
-    pub(crate) context_window_tokens: usize,
-    /// What the turn is doing now, from the last event that says so: the
-    /// live line's label and the pending step row (§7). Reset when a turn
-    /// starts and ends.
-    pub(crate) phase: Phase,
-    /// When the live line's word last changed: the light's sweep counts
-    /// its frames from here, so a new word starts a fresh sweep (§7).
-    pub(crate) phase_at: Instant,
-    pub(crate) approval_prompt: Option<ApprovalPrompt>,
-    pub(crate) suppress_agent_events_until_session_cleared: bool,
-    /// What `enter` on the empty input does: the last turn ended on a problem
-    /// with an `enter` key (§9.10). Cleared when the next turn starts.
-    pub(crate) redo: Option<crate::keymap::Redo>,
+/// What an `App` starts from: the model, the session's and the global
+/// config, the session to resume, the agent's slash commands, the
+/// workspace's folders and the capabilities the TUI reaches directly.
+pub(crate) struct AppSeed {
+    pub(crate) model: Option<agent::ModelRef>,
+    pub(crate) cfg: Arc<Config>,
+    pub(crate) global_cfg: Arc<Config>,
+    pub(crate) session_id: Option<String>,
+    pub(crate) slash_commands: Vec<SlashCommandSpec>,
+    pub(crate) workspace_dirs: Arc<[PathBuf]>,
+    pub(crate) capabilities: CapabilityHandles,
 }
 
 /// Bundle-owned capability controllers that the TUI can operate directly.
@@ -239,107 +187,6 @@ pub(crate) fn with_cloud_providers(cfg: &mut Config) {
     }
 }
 
-/// Runtime settings and the agent-authoritative command/model catalog.
-pub(crate) struct ConfigState {
-    pub(crate) model: Option<agent::ModelRef>,
-    pub(crate) config: Arc<Config>,
-    pub(crate) global_config: Arc<Config>,
-    /// Workspace roots owned by the active agent bundle. Frontend-only
-    /// discovery (file mentions and the skills panel) must use this snapshot
-    /// instead of process-global workspace state.
-    pub(crate) workspace_dirs: Arc<[PathBuf]>,
-    pub(crate) capabilities: CapabilityHandles,
-    pub(crate) config_writer: ConfigWriter,
-    pub(crate) slash_commands: Vec<SlashCommandSpec>,
-    /// The stamp (modification time and inode) of the user-global config file
-    /// as this process last saw it: the external-edit watcher reloads when the
-    /// file has another.
-    pub(crate) config_stamp: Option<agent::config::FileStamp>,
-    /// A reload from disk is wanted whatever the stamp says: the one that was
-    /// under way was dropped because this process saved meanwhile.
-    pub(crate) config_reload_wanted: bool,
-    /// The providers the config the agent runs on has: what the last config it
-    /// accepted named. A provider in it that a later config lacks was deleted
-    /// (or renamed by hand), and the agent forgets the session's levels for it.
-    pub(crate) agent_providers: BTreeSet<agent::ProviderName>,
-    /// The permission mode the current session chose, as the agent confirmed
-    /// it (`SessionSettingChanged`); `None` runs at the configured default.
-    /// Reset at every session boundary, as the agent resets it.
-    pub(crate) session_permission_mode: Option<capability_permission::Mode>,
-    /// The reasoning effort the current session chose, per provider, as the
-    /// agent confirmed it; a provider missing here runs at the configured
-    /// default. Reset at every session boundary, as the agent resets it.
-    pub(crate) session_effort: HashMap<agent::ProviderName, String>,
-    /// The thinking switch the current session chose, per provider, as the
-    /// agent confirmed it; a provider missing here runs at the configured
-    /// default. Reset at every session boundary, as the agent resets it.
-    pub(crate) session_thinking: HashMap<agent::ProviderName, String>,
-    /// The convention profile the current session chose, as the agent
-    /// confirmed it; `None` runs at the configured default. Reset at every
-    /// session boundary, as the agent resets it.
-    pub(crate) session_profile: Option<agent::config::Profile>,
-}
-
-/// Generation-guarded reply operation currently awaiting agent acknowledgement.
-pub(crate) struct PendingReplyState {
-    pub(crate) pending: Option<PendingAgentReply>,
-    pub(crate) generation: u64,
-    /// The session a `/resume` load is switching to, while it is pending:
-    /// a setting changed meanwhile names it (the agent applies it after the
-    /// load, in op order), and what the agent confirms for it is kept here
-    /// until the load lands. `None` when no load is pending.
-    pub(crate) loading: Option<LoadingSession>,
-    /// A config reload asked for while another operation held the slot (the
-    /// TUI's config is ahead of the agent's until it is sent): sent when the slot
-    /// frees, from the config as it is then.
-    pub(crate) queued_reload: Option<QueuedReload>,
-    /// The providers the config handed to the agent with the operation now
-    /// pending names (a reload, a model change): what the agent's config has once
-    /// it answers ([`App::agent_adopted`]).
-    pub(crate) sent_providers: Option<BTreeSet<agent::ProviderName>>,
-    /// The part of the pending reload's message that a skipped reload owed (the
-    /// rename notice folded into it), apart from the reload's own: a disk read
-    /// whose result is not adopted drops its own words and keeps these.
-    pub(crate) owed_message: Option<String>,
-}
-
-/// What a skipped config reload still owes the agent: the message to say when it
-/// lands and the provider renames it names (`AgentOp::ReloadConfig { renames }`).
-/// Several skipped reloads are one: their messages join and their renames
-/// follow in order, a rename of a name an earlier one made composing with it.
-#[derive(Debug, Default)]
-pub(crate) struct QueuedReload {
-    pub(crate) message: Option<String>,
-    pub(crate) renames: Vec<(agent::ProviderName, agent::ProviderName)>,
-}
-
-impl QueuedReload {
-    /// This reload and the `later` one, as one.
-    pub(crate) fn then(mut self, later: Self) -> Self {
-        self.message = match (self.message, later.message) {
-            (Some(first), Some(second)) => Some(format!("{first} {second}")),
-            (first, second) => first.or(second),
-        };
-        for (from, to) in later.renames {
-            match self.renames.iter().position(|(_, made)| *made == from) {
-                Some(at) if self.renames[at].0 == to => {
-                    self.renames.remove(at);
-                }
-                Some(at) => self.renames[at].1 = to,
-                None => self.renames.push((from, to)),
-            }
-        }
-        self
-    }
-}
-
-/// A session being loaded, and the live settings the agent confirmed for it
-/// before the load landed (`name`, `value`).
-pub(crate) struct LoadingSession {
-    pub(crate) id: String,
-    pub(crate) settings: Vec<(String, String)>,
-}
-
 /// Aggregate root for transient TUI state.
 pub(crate) struct App {
     pub(crate) conversation: ConversationState,
@@ -351,12 +198,8 @@ pub(crate) struct App {
     pub(crate) panel: ActivePanel,
     /// A destructive action waiting on its confirmation (§9.11).
     pub(crate) confirmation: Option<Confirmation>,
-    /// The side question on screen (§9.17), if any. It is never part of the
-    /// conversation.
-    pub(crate) aside: agent::aside::Asides,
-    /// The answer's rows as `tui::aside_card` last wrapped them, with the width
-    /// they were wrapped at: the card is measured and drawn every frame.
-    pub(crate) aside_rows: std::cell::RefCell<Option<(usize, Vec<ratatui::text::Line<'static>>)>>,
+    /// The side question on screen (§9.17), if any, and its answer's rows.
+    pub(crate) aside: AsideCard,
     /// Finished `!cmd` runs waiting on save or skip, and the saved ones
     /// that go with the next message (§9.18).
     pub(crate) shell: agent::shell::Runs,
@@ -371,50 +214,6 @@ pub(crate) struct App {
     /// then, and in tests that draw no terminal: no share applies.
     pub(crate) screen_rows: Option<u16>,
     pub(crate) app_start: Instant,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum PendingAgentReplyKind {
-    ModelChange,
-    ConfigReload,
-    McpReload,
-    SessionLoad,
-    Compact,
-    ContextReport,
-    /// A provider's API key being written to the OS keyring, off the event loop.
-    ProviderKey,
-    /// The config files read, and the keys fetched, for an external edit, off the
-    /// event loop.
-    ConfigRead,
-}
-
-impl PendingAgentReplyKind {
-    pub(crate) fn label(self) -> &'static str {
-        match self {
-            Self::ModelChange => "model change",
-            Self::ConfigReload => "config reload",
-            Self::McpReload => "MCP reload",
-            Self::SessionLoad => "session load",
-            Self::Compact => "compaction",
-            Self::ContextReport => "context report",
-            Self::ProviderKey => "API key save",
-            Self::ConfigRead => "config reload",
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct PendingAgentReply {
-    pub(crate) generation: u64,
-    pub(crate) kind: PendingAgentReplyKind,
-    pub(crate) abandoned: bool,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum PendingReplyResolution {
-    Active,
-    Abandoned,
-    Stale,
 }
 
 impl App {
@@ -446,27 +245,27 @@ impl App {
         slash_commands: Vec<SlashCommandSpec>,
         workspace_dirs: Arc<[PathBuf]>,
     ) -> Self {
-        Self::new_with_runtime_capabilities(
+        Self::new_with_runtime_capabilities(AppSeed {
             model,
             cfg,
             global_cfg,
             session_id,
             slash_commands,
             workspace_dirs,
-            CapabilityHandles::default(),
-        )
+            capabilities: CapabilityHandles::default(),
+        })
     }
 
-    #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
-    pub(crate) fn new_with_runtime_capabilities(
-        model: Option<agent::ModelRef>,
-        cfg: Arc<Config>,
-        global_cfg: Arc<Config>,
-        session_id: Option<String>,
-        slash_commands: Vec<SlashCommandSpec>,
-        workspace_dirs: Arc<[PathBuf]>,
-        capabilities: CapabilityHandles,
-    ) -> Self {
+    pub(crate) fn new_with_runtime_capabilities(seed: AppSeed) -> Self {
+        let AppSeed {
+            model,
+            cfg,
+            global_cfg,
+            session_id,
+            slash_commands,
+            workspace_dirs,
+            capabilities,
+        } = seed;
         let (file_index_tx, file_index_rx) = std::sync::mpsc::channel();
         let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
         let fp_root = file_picker::resolve_scan_root(&workspace_dirs, &cwd);
@@ -483,7 +282,7 @@ impl App {
             conversation: ConversationState {
                 transcript: {
                     let mut transcript = agent::turn::Transcript::new();
-                    transcript.set_taken_cap(state::TRANSCRIPT_CELL_CAP);
+                    transcript.set_taken_cap(conversation::TRANSCRIPT_CELL_CAP);
                     transcript
                 },
                 render_cache: crate::turn::RenderCache::default(),
@@ -550,8 +349,7 @@ impl App {
             session_id,
             panel: ActivePanel::None,
             confirmation: None,
-            aside: agent::aside::Asides::default(),
-            aside_rows: std::cell::RefCell::new(None),
+            aside: AsideCard::default(),
             shell: agent::shell::Runs::default(),
             detail: None,
             settings_tab: crate::panels::SettingsTab::default(),
@@ -559,6 +357,131 @@ impl App {
             screen_rows: None,
             app_start: Instant::now(),
         }
+    }
+}
+
+impl App {
+    /// A `!cmd` run ended with `block`, as [`Self::shell_run_ended`] has it
+    /// without the run's conversation: a test's way to put a run in the card.
+    #[cfg(test)]
+    pub(crate) fn shell_run_finished(&mut self, block: TurnBlock) {
+        let printed = self.shell.finished(block, self.turn.is_streaming);
+        self.print_shell(printed);
+    }
+
+    /// A `!cmd` run ended as `ended`: a finished one asks; one you stopped is
+    /// printed (during a turn, when it ends) and asks nothing.
+    pub(crate) fn shell_run_ended(&mut self, ended: Ended) {
+        let printed = self.shell.ended(ended, self.turn.is_streaming);
+        self.print_shell(printed);
+    }
+
+    /// `esc`: stop the `!cmd` runs going. Each ends as the stopped step,
+    /// which comes back through the run's channel like any other end.
+    pub(crate) fn stop_shell_runs(&mut self) {
+        self.shell.stop();
+    }
+
+    /// `enter save`, or a message sent or queued with the card up: every
+    /// run asking is saved. One that waited out a turn is printed now if
+    /// the turn is over, else when it ends.
+    pub(crate) fn save_shell_runs(&mut self) {
+        let printed = self.shell.save(self.turn.is_streaming);
+        self.print_shell(printed);
+    }
+
+    /// `esc skip`: every run asking stays out of the conversation. A
+    /// printed one gets a notice saying so; one that waited out a turn
+    /// leaves nothing behind.
+    pub(crate) fn skip_shell_runs(&mut self) {
+        for notice in self.shell.skip() {
+            crate::slash::sys_msg(self, notice);
+        }
+    }
+
+    /// Print the saved runs that waited out a turn: called when the turn
+    /// ends, after its own rows.
+    pub(crate) fn print_saved_shell_runs(&mut self) {
+        let printed = self.shell.print_saved();
+        self.print_shell(printed);
+    }
+
+    /// The saved runs as parts for the message being sent (a card still up
+    /// counts as saved: sending is saving), in the order they ran, each cut
+    /// to the tool-output budget of the window. Empties the saved list.
+    pub(crate) fn take_shell_parts(&mut self) -> Vec<Part> {
+        let budget =
+            agent::capabilities_core::spill::offload_budget(self.turn.context_window_tokens);
+        let taken = self.shell.take_parts(self.turn.is_streaming, budget);
+        self.print_shell(taken.print);
+        taken.parts
+    }
+
+    fn print_shell(&mut self, blocks: Vec<TurnBlock>) {
+        self.conversation.transcript.pending_blocks.extend(blocks);
+    }
+}
+
+impl App {
+    /// Open the palette (`ctrl+k`, §9.13) on every command, settings row
+    /// and skill, and `sessions`, the recent ones. The command list and the
+    /// file picker close under it. `tab` completes a command into the input
+    /// only while the input is empty: it never replaces what was typed.
+    pub(crate) fn open_palette(&mut self, sessions: &[agent::capabilities_core::SessionMeta]) {
+        self.close_lists();
+        let commands = crate::slash::palette(self);
+        let completes = self.composer.input_buf.is_empty() && self.composer.attachments.is_empty();
+        let settings = every_row(
+            &self.settings_context(),
+            &self.settings.config,
+            &self.settings.global_config,
+        );
+        let mut entries = palette_command_entries(&commands, completes);
+        entries.extend(setting_entries(settings));
+        entries.extend(session_entries(sessions, chrono::Utc::now()));
+        self.panel = ActivePanel::Palette(PaletteSheet::new(entries));
+    }
+    /// What the settings sheet's pages are built from: the agent's handles,
+    /// and the session's settings as they stand now.
+    pub(crate) fn settings_context(&self) -> SettingsContext {
+        let handles = &self.settings.capabilities;
+        SettingsContext {
+            registry: Arc::clone(&handles.registry),
+            mcp: Arc::clone(&handles.mcp),
+            mode: self.permission_mode(),
+            profile: self.profile(),
+            effort_levels: self
+                .settings
+                .model
+                .as_ref()
+                .map(|model| agent::effort_levels_for(&self.settings.config, model))
+                .unwrap_or_default(),
+            effort_unavailable: self
+                .settings
+                .model
+                .as_ref()
+                .and_then(|model| agent::effort_unavailable(&self.settings.config, model)),
+            effort: self.effort_level(),
+            thinking: self.thinking_state(),
+            workspace_dirs: Arc::clone(&self.settings.workspace_dirs),
+            keys: Some(self.settings.config_writer.server_keys().clone()),
+        }
+    }
+
+    /// Bring the open sheet up to date before the viewport is sized, before
+    /// every frame and before every key: the settings sheet takes the
+    /// session's settings as they are now (a model chosen on its Model tab
+    /// changes the Effort tab's levels), then the sheet reads its rows again
+    /// (see [`crate::panels::sheet::SheetOwner::refresh`]).
+    pub(crate) fn refresh_panel(&mut self) {
+        if matches!(self.panel, ActivePanel::Settings(_)) {
+            let context = self.settings_context();
+            if let ActivePanel::Settings(settings) = &mut self.panel {
+                settings.set_context(context, &self.settings.config, &self.settings.global_config);
+            }
+        }
+        self.panel
+            .refresh(&self.settings.config, &self.settings.global_config);
     }
 }
 
@@ -582,3 +505,6 @@ pub(crate) fn watched_config_file() -> PathBuf {
 pub(crate) fn file_stamp(path: &std::path::Path) -> Option<agent::config::FileStamp> {
     agent::config::FileStamp::of_path(path)
 }
+
+#[cfg(test)]
+mod tests;

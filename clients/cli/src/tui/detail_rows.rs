@@ -31,11 +31,10 @@ use crate::turn::detail::highlight;
 use crate::turn::render::{LEFT_GUTTER, RIGHT_MARGIN};
 use crate::ui_text::{display_width, line_width};
 
-pub(crate) fn render(app: &mut App, frame: &mut Frame) {
+pub(crate) fn render(app: &App, frame: &mut Frame) {
     let area = frame.area();
     frame.render_widget(Clear, area);
-    app.fit_detail(area.width, area.height);
-    let Some((content, _)) = app.detail_content() else {
+    let Some(content) = app.fitted_detail() else {
         return;
     };
     let Some(view) = app.detail.as_ref() else {

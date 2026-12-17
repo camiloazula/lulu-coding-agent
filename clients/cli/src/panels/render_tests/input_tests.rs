@@ -40,7 +40,9 @@ fn a_new_sessions_chrome_is_the_box_and_a_short_terminal_drops_its_rule_first() 
 
     let mut app = status_app();
     let height = live_area_height(&mut app, 80) - 1;
-    let rows = draw_sized(80, height, |frame, _| crate::tui::render(&mut app, frame));
+    let rows = draw_sized(80, height, |frame, _| {
+        crate::tui::tests::draw(&mut app, frame);
+    });
     assert!(rows[0].starts_with('╭'), "{rows:#?}");
     assert!(rows[1].starts_with("│ ❯"), "{rows:#?}");
     assert!(rows[2].starts_with("│ ‖ Manual"), "{rows:#?}");

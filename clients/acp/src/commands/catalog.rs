@@ -1,135 +1,53 @@
 use std::collections::HashSet;
 use std::fmt::Write as _;
-use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex as StdMutex};
 
 use agent::commands::Builtin;
 
-use agent::sessions::SessionOpError;
-
 use super::super::{
-    oneshot, AcpState, ActiveSession, AgentOp, AskError, AvailableCommand, AvailableCommandInput,
-    AvailableCommandsUpdate, Client, ConnectionTo, Result, SessionId, SessionUpdate,
-    SlashCommandSpec, UnstructuredCommandInput,
+    AcpState, AgentOp, AvailableCommand, AvailableCommandInput, AvailableCommandsUpdate, Client,
+    ConnectionTo, Result, SessionId, SessionUpdate, SlashCommandSpec, UnstructuredCommandInput,
 };
 
+/// The slash commands last advertised to the client. A prompt whose leading
+/// `/verb` is in this set is executed as a command rather than sent to the
+/// model. Descriptions are retained so ACP `/help` can include local verbs.
+/// The event router holds the same list, to merge the agent's live changes.
+#[derive(Default)]
+pub(crate) struct CommandList {
+    pub(crate) known: Arc<StdMutex<Vec<SlashCommandSpec>>>,
+}
+
+impl CommandList {
+    /// If `text` is a `/verb …` invoking one of the advertised commands, return
+    /// `(verb, arg)`; otherwise `None` (treat it as a normal prompt).
+    pub(crate) fn parse(&self, text: &str) -> Option<(String, String)> {
+        let (verb, arg) = command_parts(text)?;
+        let canonical = self.known.lock().ok().and_then(|commands| {
+            commands
+                .iter()
+                .find(|command| command.matches(&verb))
+                .map(|command| command.name.clone())
+        });
+        canonical.map(|verb| (verb, arg.trim().to_string()))
+    }
+}
+
 impl AcpState {
-    /// Mint a fresh ACP session id and advertise lulu's headless slash
-    /// commands to the client (populating the `/` menu). The id is opaque.
-    /// No session boundary runs: a freshly minted id has no history and no
-    /// state yet, and the agent's global `NewSession` would reset every
-    /// other open thread too (its settings, and any turn it is running).
-    pub(crate) async fn new_session(
-        &self,
-        cwd: &std::path::Path,
-    ) -> (SessionId, Vec<AvailableCommand>) {
-        // The session id is the one the conversation will be saved under,
-        // so the editor can hand it back to `session/load` after a restart.
-        let id = SessionId::from(self.mint_conversation_id(cwd).await);
-        // A new thread has chosen nothing yet: the configured defaults.
-        let commands = self.refresh_commands("").await;
-        // The model picker lists what the endpoint offers, not only what
-        // the config names; asked once here, within the same budget the
-        // agent's metadata probe uses, so a dead endpoint costs seconds.
-        self.refresh_live_models().await;
-        (id, commands)
-    }
-
-    /// A new conversation id reserved in the store under `cwd`. When the
-    /// store cannot reserve one, the conversation is still usable, only not
-    /// reopenable.
-    pub(crate) async fn mint_conversation_id(&self, cwd: &std::path::Path) -> String {
-        let n = self.next_session.fetch_add(1, Ordering::Relaxed);
-        match self.reserve_session_id(cwd).await {
-            Ok(id) => id,
-            Err(error) => {
-                tracing::warn!(%error, "no persistent session id; the session cannot be reopened");
-                format!("lulu-{n}")
-            }
-        }
-    }
-
-    async fn reserve_session_id(
-        &self,
-        cwd: &std::path::Path,
-    ) -> Result<String, AskError<SessionOpError>> {
-        let (tx, rx) = oneshot::channel();
-        self.op_tx
-            .send(AgentOp::ReserveSessionId {
-                cwd: cwd.to_string_lossy().into_owned(),
-                reply: tx,
-            })
-            .await
-            .map_err(|_| AskError::ChannelClosed)?;
-        rx.await
-            .map_err(|_| AskError::ReplyDropped)?
-            .map_err(AskError::Op)
-    }
-
-    /// Run the agent's session boundary for `conversation` alone (fresh
-    /// capability state, settings back at their defaults) without loading
-    /// anything: a thread reopened under an id the store never saved starts
-    /// empty, and its turns save under that id. Other threads keep theirs.
-    pub(crate) async fn reset_agent_session(&self, conversation: &str) -> Result<(), AskError> {
-        self.session_boundary(conversation, async {
-            let (tx, rx) = oneshot::channel();
-            self.op_tx
-                .send(AgentOp::ResetSession {
-                    session_id: conversation.to_string(),
-                    reply: tx,
-                })
-                .await
-                .map_err(|_| AskError::ChannelClosed)?;
-            rx.await.map_err(|_| AskError::ReplyDropped)
-        })
-        .await
-    }
-
-    /// Check a saved session reads and run the agent's session boundary for
-    /// it alone; other threads keep their state. The agent stores nothing:
-    /// the caller decides which thread names it.
-    /// The words of taking the session out of the archive when it was
-    /// archived (the agent's load does it).
-    pub(crate) async fn load_agent_session(
-        &self,
-        session_id: &str,
-    ) -> Result<Option<String>, AskError<SessionOpError>> {
-        self.session_boundary(session_id, async {
-            let (tx, rx) = oneshot::channel();
-            self.op_tx
-                .send(AgentOp::LoadSession {
-                    session_id: session_id.to_string(),
-                    reply: tx,
-                })
-                .await
-                .map_err(|_| AskError::ChannelClosed)?;
-            rx.await
-                .map_err(|_| AskError::ReplyDropped)?
-                .map_err(AskError::Op)
-        })
-        .await
-    }
-
     /// Ask the agent for its headless command set as `conversation` sees it
     /// (its skills follow its profile; empty names none), merge ACP-local
     /// commands, and update the command table used to route future `/verb`
     /// prompts.
     pub(crate) async fn refresh_commands(&self, conversation: &str) -> Vec<AvailableCommand> {
-        let (tx, rx) = oneshot::channel();
-        let commands = if self
-            .op_tx
-            .send(AgentOp::SlashCommands {
+        // An agent gone, or its reply dropped, leaves the local commands.
+        let commands = self
+            .ask::<_, std::convert::Infallible>(|reply| AgentOp::SlashCommands {
                 session_id: conversation.to_string(),
-                reply: tx,
+                reply,
             })
             .await
-            .is_ok()
-        {
-            rx.await
-                .map_or_else(|_| merge_command_lists(Vec::new()), merge_command_lists)
-        } else {
-            merge_command_lists(Vec::new())
-        };
-        if let Ok(mut known) = self.commands.lock() {
+            .map_or_else(|_| merge_command_lists(Vec::new()), merge_command_lists);
+        if let Ok(mut known) = self.commands.known.lock() {
             known.clone_from(&commands);
         }
         available_commands(&commands)
@@ -146,106 +64,6 @@ impl AcpState {
             session_id,
             SessionUpdate::AvailableCommandsUpdate(AvailableCommandsUpdate::new(commands)),
         )
-    }
-
-    pub(crate) fn activate_session(
-        &self,
-        session_id: SessionId,
-        cwd: std::path::PathBuf,
-        client: ConnectionTo<Client>,
-    ) {
-        if let Ok(mut folders) = self.thread_folders.lock() {
-            folders.insert(session_id.0.to_string(), cwd.clone());
-        }
-        if let Ok(mut active) = self.active_session.lock() {
-            let conversation = session_id.0.to_string();
-            *active = Some(ActiveSession {
-                id: session_id,
-                client,
-                conversation,
-                cwd,
-            });
-        }
-    }
-
-    /// The folder thread `session_id` was opened in, as the editor named it: where
-    /// its own `!cmd` runs, whichever thread was opened last.
-    pub(crate) fn cwd_for(&self, session_id: &SessionId) -> Option<std::path::PathBuf> {
-        self.thread_folders
-            .lock()
-            .ok()
-            .and_then(|folders| folders.get(session_id.0.as_ref()).cloned())
-    }
-
-    /// The directory the active thread was opened in.
-    pub(crate) fn active_cwd(&self) -> Option<std::path::PathBuf> {
-        self.active_session
-            .lock()
-            .ok()
-            .and_then(|active| active.as_ref().map(|active| active.cwd.clone()))
-    }
-
-    /// The folders this server works in: the agent's workspace folders and the
-    /// folder of every thread an editor opened (the active thread's included:
-    /// `activate_session` records it there as it makes the thread active).
-    pub(crate) fn working_folders(&self) -> Vec<std::path::PathBuf> {
-        let mut folders = self
-            .workspace_dirs
-            .lock()
-            .map(|held| held.clone())
-            .unwrap_or_default();
-        if let Ok(threads) = self.thread_folders.lock() {
-            folders.extend(threads.values().cloned());
-        }
-        folders
-    }
-
-    /// The session-memory id the agent ops for thread `session_id` name: the
-    /// conversation the active thread was pointed at, else the thread id.
-    pub(crate) fn conversation_for(&self, session_id: &SessionId) -> String {
-        self.active_session
-            .lock()
-            .ok()
-            .and_then(|active| {
-                active
-                    .as_ref()
-                    .filter(|active| active.id == *session_id)
-                    .map(|active| active.conversation.clone())
-            })
-            .unwrap_or_else(|| session_id.0.to_string())
-    }
-
-    /// The active thread's conversation, or empty before any session opens.
-    /// Settings ops name it so the agent republishes the right gauge.
-    pub(crate) fn active_conversation(&self) -> String {
-        self.active_session
-            .lock()
-            .ok()
-            .and_then(|active| active.as_ref().map(|active| active.conversation.clone()))
-            .unwrap_or_default()
-    }
-
-    /// Point the active thread's turns at the saved conversation
-    /// `session_id` (`/session load`). Returns the conversation it left, when
-    /// there was one and it is another.
-    pub(crate) fn switch_conversation(&self, session_id: &str) -> Option<String> {
-        let mut active = self.active_session.lock().ok()?;
-        let active = active.as_mut()?;
-        let left = std::mem::replace(&mut active.conversation, session_id.to_string());
-        (left != session_id).then_some(left)
-    }
-
-    /// If `text` is a `/verb …` invoking one of the advertised commands, return
-    /// `(verb, arg)`; otherwise `None` (treat it as a normal prompt).
-    pub(crate) fn parse_command(&self, text: &str) -> Option<(String, String)> {
-        let (verb, arg) = command_parts(text)?;
-        let canonical = self.commands.lock().ok().and_then(|commands| {
-            commands
-                .iter()
-                .find(|command| command.matches(&verb))
-                .map(|command| command.name.clone())
-        });
-        canonical.map(|verb| (verb, arg.trim().to_string()))
     }
 }
 

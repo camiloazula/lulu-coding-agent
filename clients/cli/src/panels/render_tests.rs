@@ -198,11 +198,11 @@ fn draw_screens(theme: Theme) -> Vec<Buffer> {
         }
     }
     let screens: [Screen<'_>; 23] = [
-        Box::new(|frame, _| crate::tui::detail_rows::render(&mut detail.borrow_mut(), frame)),
-        Box::new(|frame, _| crate::tui::detail_rows::render(&mut searching.borrow_mut(), frame)),
-        Box::new(|frame, _| crate::tui::render(&mut slash.borrow_mut(), frame)),
+        Box::new(|frame, _| crate::tui::tests::draw_detail(&mut detail.borrow_mut(), frame)),
+        Box::new(|frame, _| crate::tui::tests::draw_detail(&mut searching.borrow_mut(), frame)),
+        Box::new(|frame, _| crate::tui::tests::draw(&mut slash.borrow_mut(), frame)),
         Box::new(|frame, area| everything.panel.render(frame, area, true)),
-        Box::new(|frame, _| crate::tui::render(&mut picking.borrow_mut(), frame)),
+        Box::new(|frame, _| crate::tui::tests::draw(&mut picking.borrow_mut(), frame)),
         Box::new(|frame, area| {
             let lines = crate::runtime::welcome::Welcome::sample().lines(usize::from(area.width));
             frame.render_widget(ratatui::widgets::Paragraph::new(lines), area);
@@ -290,9 +290,9 @@ fn draw_screens(theme: Theme) -> Vec<Buffer> {
             let row = Rect::new(area.x, area.y, area.width, 1);
             crate::tui::status_row::render_status_bar(&app, frame, row);
         }),
-        Box::new(|frame, _| crate::tui::render(&mut typing.borrow_mut(), frame)),
-        Box::new(|frame, _| crate::tui::render(&mut approving.borrow_mut(), frame)),
-        Box::new(|frame, _| crate::tui::render(&mut confirming.borrow_mut(), frame)),
+        Box::new(|frame, _| crate::tui::tests::draw(&mut typing.borrow_mut(), frame)),
+        Box::new(|frame, _| crate::tui::tests::draw(&mut approving.borrow_mut(), frame)),
+        Box::new(|frame, _| crate::tui::tests::draw(&mut confirming.borrow_mut(), frame)),
     ];
     with_theme(theme, || {
         screens
@@ -335,7 +335,7 @@ fn live_area(app: &mut crate::app::App, width: u16) -> (Buffer, Option<ratatui::
     let mut buffer = Buffer::empty(Rect::new(0, 0, width, height));
     let cursor = {
         let mut frame = Frame::for_test(&mut buffer);
-        crate::tui::render(app, &mut frame);
+        crate::tui::tests::draw(app, &mut frame);
         frame.cursor_position()
     };
     (buffer, cursor)
@@ -485,6 +485,8 @@ mod question_tests;
 mod transcript_tests;
 
 mod detail_tests;
+
+mod redraw_tests;
 
 mod narrow_tests;
 

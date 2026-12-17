@@ -1,6 +1,7 @@
 //! Slash tests of dispatch: status, clear, exit, permissions, retry and the settings tabs.
 
 use super::*;
+use crate::events::senders::LoopSenders;
 
 #[tokio::test]
 async fn mcp_slash_dispatch_opens_panel() {
@@ -17,7 +18,12 @@ async fn mcp_slash_dispatch_opens_panel() {
     let (op_tx, _op_rx) = mpsc::channel(1);
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
 
-    let action = run_slash(&mut app, &op_tx, &pending_tx, "/mcp").await;
+    let action = run_slash(
+        &mut app,
+        &LoopSenders::for_test(&op_tx, &pending_tx),
+        "/mcp",
+    )
+    .await;
 
     assert_eq!(action, SlashAction::Continue);
     assert!(matches!(
@@ -64,7 +70,12 @@ async fn status_slash_dispatch_opens_result_panel() {
             .unwrap();
     });
 
-    let action = run_slash(&mut app, &op_tx, &pending_tx, "/status").await;
+    let action = run_slash(
+        &mut app,
+        &LoopSenders::for_test(&op_tx, &pending_tx),
+        "/status",
+    )
+    .await;
     responder.await.unwrap();
 
     assert_eq!(action, SlashAction::Continue);
@@ -87,7 +98,12 @@ async fn unknown_slash_dispatch_is_an_error_row() {
     let (op_tx, _op_rx) = mpsc::channel(1);
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
 
-    let action = run_slash(&mut app, &op_tx, &pending_tx, "/wat").await;
+    let action = run_slash(
+        &mut app,
+        &LoopSenders::for_test(&op_tx, &pending_tx),
+        "/wat",
+    )
+    .await;
 
     assert_eq!(action, SlashAction::Continue);
     assert!(matches!(app.panel, panels::ActivePanel::None));
@@ -113,7 +129,12 @@ async fn exit_slash_returns_quit_action() {
     let (op_tx, mut op_rx) = mpsc::channel(1);
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
 
-    let action = run_slash(&mut app, &op_tx, &pending_tx, "/exit").await;
+    let action = run_slash(
+        &mut app,
+        &LoopSenders::for_test(&op_tx, &pending_tx),
+        "/exit",
+    )
+    .await;
 
     assert_eq!(action, SlashAction::Quit);
     assert!(op_rx.try_recv().is_err());
@@ -146,7 +167,7 @@ async fn clear_slash_resets_view_and_requests_screen_clear() {
     });
     app.conversation.last_pushed_was_blank = false;
     app.conversation.last_pushed_kind = Some(crate::turn::BlockKind::Text);
-    app.conversation.transcript.last_response = "old response".to_string();
+    app.conversation.transcript.reply_so_far.last_response = "old response".to_string();
     app.turn.pending_user_msgs.push_back(PendingMsg {
         text: "queued".to_string(),
         images: Vec::new(),
@@ -154,7 +175,12 @@ async fn clear_slash_resets_view_and_requests_screen_clear() {
     let (op_tx, mut op_rx) = mpsc::channel(1);
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
 
-    let action = run_slash(&mut app, &op_tx, &pending_tx, "/clear").await;
+    let action = run_slash(
+        &mut app,
+        &LoopSenders::for_test(&op_tx, &pending_tx),
+        "/clear",
+    )
+    .await;
 
     assert_eq!(action, SlashAction::ClearScreen);
     assert!(matches!(op_rx.try_recv().unwrap(), AgentOp::NewSession));
@@ -162,7 +188,12 @@ async fn clear_slash_resets_view_and_requests_screen_clear() {
     assert!(app.conversation.transcript.active_block.is_none());
     assert!(app.conversation.last_pushed_was_blank);
     assert!(app.conversation.last_pushed_kind.is_none());
-    assert!(app.conversation.transcript.last_response.is_empty());
+    assert!(app
+        .conversation
+        .transcript
+        .reply_so_far
+        .last_response
+        .is_empty());
     assert!(app.turn.pending_user_msgs.is_empty());
     assert!(app.session_id.is_none());
     assert!(matches!(app.panel, panels::ActivePanel::None));
@@ -191,7 +222,12 @@ async fn clear_slash_sends_one_atomic_reset_while_streaming() {
     let (op_tx, mut op_rx) = mpsc::channel(2);
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
 
-    let action = run_slash(&mut app, &op_tx, &pending_tx, "/clear").await;
+    let action = run_slash(
+        &mut app,
+        &LoopSenders::for_test(&op_tx, &pending_tx),
+        "/clear",
+    )
+    .await;
 
     assert_eq!(action, SlashAction::ClearScreen);
     assert!(matches!(op_rx.try_recv().unwrap(), AgentOp::NewSession));
@@ -404,7 +440,12 @@ async fn retry_starts_a_turn_over_the_last_question() {
     let (op_tx, mut op_rx) = mpsc::channel(4);
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
 
-    let action = run_slash(&mut app, &op_tx, &pending_tx, "/retry").await;
+    let action = run_slash(
+        &mut app,
+        &LoopSenders::for_test(&op_tx, &pending_tx),
+        "/retry",
+    )
+    .await;
 
     assert_eq!(action, SlashAction::Continue);
     assert!(app.turn.is_streaming, "the retried turn streams");
@@ -425,7 +466,12 @@ async fn retry_starts_a_turn_over_the_last_question() {
         None,
         vec![],
     );
-    run_slash(&mut app, &op_tx, &pending_tx, "/retry").await;
+    run_slash(
+        &mut app,
+        &LoopSenders::for_test(&op_tx, &pending_tx),
+        "/retry",
+    )
+    .await;
     assert!(!app.turn.is_streaming);
 }
 
@@ -449,7 +495,12 @@ async fn provider_opens_the_providers_tab() {
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
     for command in ["/provider", "/providers"] {
         app.panel = panels::ActivePanel::None;
-        run_slash(&mut app, &op_tx, &pending_tx, command).await;
+        run_slash(
+            &mut app,
+            &LoopSenders::for_test(&op_tx, &pending_tx),
+            command,
+        )
+        .await;
         assert_eq!(
             app.panel.settings_tab(),
             Some(panels::SettingsTab::Providers),
@@ -490,7 +541,12 @@ async fn websearch_opens_the_web_search_section() {
         capability_memory::register(),
         capability_mcp::register(),
     ));
-    run_slash(&mut app, &op_tx, &pending_tx, "/websearch").await;
+    run_slash(
+        &mut app,
+        &LoopSenders::for_test(&op_tx, &pending_tx),
+        "/websearch",
+    )
+    .await;
     assert_eq!(
         app.panel.settings_tab(),
         Some(panels::SettingsTab::Integrations)

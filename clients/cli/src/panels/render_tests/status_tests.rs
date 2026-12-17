@@ -316,7 +316,7 @@ fn a_short_terminal_keeps_the_input_above_a_sheet_inside_the_box() {
     app.panel = super::super::ActivePanel::settings(super::super::PermissionsSheet::new(
         capability_permission::Mode::Manual,
     ));
-    let rows = draw_sized(80, 6, |frame, _| crate::tui::render(&mut app, frame));
+    let rows = draw_sized(80, 6, |frame, _| crate::tui::tests::draw(&mut app, frame));
     assert!(rows[0].starts_with('╭'), "{rows:#?}");
     assert!(rows[1].starts_with("│ ❯"), "{rows:#?}");
     assert!(rows[2].starts_with("│ filter"), "{rows:#?}");
@@ -328,7 +328,7 @@ fn a_short_terminal_keeps_the_input_above_a_sheet_inside_the_box() {
     );
     // The status line is back once the sheet closes.
     app.panel = super::super::ActivePanel::None;
-    let rows = draw_sized(80, 6, |frame, _| crate::tui::render(&mut app, frame));
+    let rows = draw_sized(80, 6, |frame, _| crate::tui::tests::draw(&mut app, frame));
     assert!(
         rows.iter().any(|row| row.starts_with("│ ‖ Manual")),
         "{rows:#?}"

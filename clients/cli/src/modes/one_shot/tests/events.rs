@@ -119,14 +119,10 @@ async fn one_shot_shows_a_clamped_bash_result_as_no_step() {
     }
 }
 
-/// Every event variant goes through the one-shot drain without a panic.
-/// The drain names every variant, so a new one fails to compile there
-/// until it has a place; the names below list them all once. Only the
-/// answer reaches stdout, and an approval is denied.
-#[tokio::test]
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-async fn every_event_variant_has_its_place_in_one_shot() {
-    let events = vec![
+/// The reply and its call: text, thinking, a step from its start to its end,
+/// and a rejected draft.
+fn reply_events() -> Vec<AgentEvent> {
+    vec![
         AgentEvent::TextDelta {
             data: "Answer.".to_string(),
         },
@@ -168,6 +164,12 @@ async fn every_event_variant_has_its_place_in_one_shot() {
             reason: "unsupported".to_string(),
             draft_solid_bytes: None,
         },
+    ]
+}
+
+/// A request to the model, its usage, and an idle with no `Done` before it.
+fn request_events() -> Vec<AgentEvent> {
+    vec![
         AgentEvent::RequestStart {
             n: 1,
             model: "m".to_string(),
@@ -188,6 +190,12 @@ async fn every_event_variant_has_its_place_in_one_shot() {
             output_tokens: 1,
         },
         AgentEvent::TurnIdle,
+    ]
+}
+
+/// The shared notices: a compaction and the cuts.
+fn notice_events() -> Vec<AgentEvent> {
+    vec![
         AgentEvent::Compacted {
             before: 4,
             after: 2,
@@ -213,6 +221,12 @@ async fn every_event_variant_has_its_place_in_one_shot() {
             dropped: 600,
             bytes: 2_400,
         },
+    ]
+}
+
+/// The session: its context, its commands, a save, a setting and a clear.
+fn session_events() -> Vec<AgentEvent> {
+    vec![
         AgentEvent::ContextUsage {
             used_tokens: 1,
             window_tokens: 2,
@@ -231,6 +245,13 @@ async fn every_event_variant_has_its_place_in_one_shot() {
             was: None,
         },
         AgentEvent::SessionCleared,
+    ]
+}
+
+/// The run's own housekeeping: a nudge, shed results, the model and the tools
+/// changed, a file written.
+fn housekeeping_events() -> Vec<AgentEvent> {
+    vec![
         AgentEvent::Nudged {
             kind: agent::NudgeKind::EmptyReply,
             text: Some("Your last reply was empty.".into()),
@@ -258,6 +279,13 @@ async fn every_event_variant_has_its_place_in_one_shot() {
                 file: None,
             },
         },
+    ]
+}
+
+/// The end: an approval, text after it, an incomplete turn, `Done` and an
+/// error.
+fn ending_events() -> Vec<AgentEvent> {
+    vec![
         AgentEvent::ApprovalRequest {
             approval_id: 7,
             tool_name: "bash".to_string(),
@@ -285,48 +313,68 @@ async fn every_event_variant_has_its_place_in_one_shot() {
             message: "boom".to_string(),
             source: AgentErrorSource::Run,
         },
-    ];
-    let mut names: Vec<&str> = events
-        .iter()
-        .map(|event| match event {
-            AgentEvent::TextDelta { .. } => "TextDelta",
-            AgentEvent::ThinkingDelta { .. } => "ThinkingDelta",
-            AgentEvent::ToolStart { .. } => "ToolStart",
-            AgentEvent::ToolArgsRewritten { .. } => "ToolArgsRewritten",
-            AgentEvent::ToolCalling { .. } => "ToolCalling",
-            AgentEvent::HookRunning { .. } => "HookRunning",
-            AgentEvent::StreamQuiet { .. } => "StreamQuiet",
-            AgentEvent::ToolProgress { .. } => "ToolProgress",
-            AgentEvent::ToolEnd { .. } => "ToolEnd",
-            AgentEvent::DraftRejected { .. } => "DraftRejected",
-            AgentEvent::TurnIncomplete { .. } => "TurnIncomplete",
-            AgentEvent::RequestStart { .. } => "RequestStart",
-            AgentEvent::RequestEnd { .. } => "RequestEnd",
-            AgentEvent::UsageUpdate { .. } => "UsageUpdate",
-            AgentEvent::Done { .. } => "Done",
-            AgentEvent::TurnIdle => "TurnIdle",
-            AgentEvent::Error { .. } => "Error",
-            AgentEvent::Compacted { .. } => "Compacted",
-            AgentEvent::Compacting => "Compacting",
-            AgentEvent::PromptCut { .. } => "PromptCut",
-            AgentEvent::ThinkingCut { .. } => "ThinkingCut",
-            AgentEvent::ThinkingRepeat { .. } => "ThinkingRepeat",
-            AgentEvent::RepeatCut { .. } => "RepeatCut",
-            AgentEvent::ContextUsage { .. } => "ContextUsage",
-            AgentEvent::SlashCommandsUpdated { .. } => "SlashCommandsUpdated",
-            AgentEvent::SessionSaved { .. } => "SessionSaved",
-            AgentEvent::SessionSettingChanged { .. } => "SessionSettingChanged",
-            AgentEvent::SessionSettingKept { .. } => "SessionSettingKept",
-            AgentEvent::SessionReset { .. } => "SessionReset",
-            AgentEvent::SessionCleared => "SessionCleared",
-            AgentEvent::WorkingSetChanged { .. } => "WorkingSetChanged",
-            AgentEvent::ApprovalRequest { .. } => "ApprovalRequest",
-            AgentEvent::Nudged { .. } => "Nudged",
-            AgentEvent::Shed { .. } => "Shed",
-            AgentEvent::ModelChanged { .. } => "ModelChanged",
-            AgentEvent::ToolsChanged { .. } => "ToolsChanged",
-        })
-        .collect();
+    ]
+}
+
+/// The name of `event`'s variant. The match names every variant, so a new one
+/// fails to compile here until it has its place in the one-shot test.
+fn variant_name(event: &AgentEvent) -> &'static str {
+    match event {
+        AgentEvent::TextDelta { .. } => "TextDelta",
+        AgentEvent::ThinkingDelta { .. } => "ThinkingDelta",
+        AgentEvent::ToolStart { .. } => "ToolStart",
+        AgentEvent::ToolArgsRewritten { .. } => "ToolArgsRewritten",
+        AgentEvent::ToolCalling { .. } => "ToolCalling",
+        AgentEvent::HookRunning { .. } => "HookRunning",
+        AgentEvent::StreamQuiet { .. } => "StreamQuiet",
+        AgentEvent::ToolProgress { .. } => "ToolProgress",
+        AgentEvent::ToolEnd { .. } => "ToolEnd",
+        AgentEvent::DraftRejected { .. } => "DraftRejected",
+        AgentEvent::TurnIncomplete { .. } => "TurnIncomplete",
+        AgentEvent::RequestStart { .. } => "RequestStart",
+        AgentEvent::RequestEnd { .. } => "RequestEnd",
+        AgentEvent::UsageUpdate { .. } => "UsageUpdate",
+        AgentEvent::Done { .. } => "Done",
+        AgentEvent::TurnIdle => "TurnIdle",
+        AgentEvent::Error { .. } => "Error",
+        AgentEvent::Compacted { .. } => "Compacted",
+        AgentEvent::Compacting => "Compacting",
+        AgentEvent::PromptCut { .. } => "PromptCut",
+        AgentEvent::ThinkingCut { .. } => "ThinkingCut",
+        AgentEvent::ThinkingRepeat { .. } => "ThinkingRepeat",
+        AgentEvent::RepeatCut { .. } => "RepeatCut",
+        AgentEvent::ContextUsage { .. } => "ContextUsage",
+        AgentEvent::SlashCommandsUpdated { .. } => "SlashCommandsUpdated",
+        AgentEvent::SessionSaved { .. } => "SessionSaved",
+        AgentEvent::SessionSettingChanged { .. } => "SessionSettingChanged",
+        AgentEvent::SessionSettingKept { .. } => "SessionSettingKept",
+        AgentEvent::SessionReset { .. } => "SessionReset",
+        AgentEvent::SessionCleared => "SessionCleared",
+        AgentEvent::WorkingSetChanged { .. } => "WorkingSetChanged",
+        AgentEvent::ApprovalRequest { .. } => "ApprovalRequest",
+        AgentEvent::Nudged { .. } => "Nudged",
+        AgentEvent::Shed { .. } => "Shed",
+        AgentEvent::ModelChanged { .. } => "ModelChanged",
+        AgentEvent::ToolsChanged { .. } => "ToolsChanged",
+    }
+}
+
+/// Every event variant goes through the one-shot drain without a panic.
+/// The drain names every variant, so a new one fails to compile there
+/// until it has a place; `variant_name` lists them all once. Only the
+/// answer reaches stdout, and an approval is denied.
+#[tokio::test]
+async fn every_event_variant_has_its_place_in_one_shot() {
+    let events = [
+        reply_events(),
+        request_events(),
+        notice_events(),
+        session_events(),
+        housekeeping_events(),
+        ending_events(),
+    ]
+    .concat();
+    let mut names: Vec<&str> = events.iter().map(variant_name).collect();
     names.sort_unstable();
     names.dedup();
     assert_eq!(names.len(), 34, "one of each variant");
@@ -365,6 +413,19 @@ async fn every_event_variant_has_its_place_in_one_shot() {
             && !stdout.contains("Final.")
             && !stdout.contains("the command printed"),
         "{stdout:?}"
+    );
+    // The bytes of both streams, whole.
+    assert_eq!(stdout, "Answer.\n");
+    assert_eq!(
+        String::from_utf8(err).unwrap(),
+        concat!(
+        "↻ grounding rejected this draft: unsupported\n",
+        "→ Compacting the conversation to make room\n",
+        "→ The server read 4 of 9 tokens and dropped the rest; old tool output was shed to fit\n",
+        "→ The model thought for 2.5k tokens, past its 2k limit; turned thinking off for the rest of this turn\n",
+        "→ The model's thinking began to repeat itself after 1.2k tokens, about 300 of them the loop; asked again without thinking\n",
+        "→ The reply began to repeat itself; it was stopped and about 600 tokens of the loop dropped\n",
+        )
     );
 }
 

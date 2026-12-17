@@ -16,17 +16,17 @@ async fn provider_lists_the_configured_providers_read_only() {
     let state = |cfg: Config| {
         let (op_tx, _op_rx) = mpsc::channel(1);
         let (_event_tx, event_rx) = mpsc::channel(1);
-        AcpState::new(
+        AcpState::new(StateSeed {
             op_tx,
             event_rx,
-            None,
-            Arc::new(cfg.clone()),
-            GlobalConfig::new(Arc::new(cfg), scratch_config()),
-            test_memory(),
-            Arc::new(agent::Registry::new()),
-        )
+            model: None,
+            cfg: Arc::new(cfg.clone()),
+            global_config: GlobalConfig::new(Arc::new(cfg), scratch_config()),
+            memory: test_memory(),
+            registry: Arc::new(agent::Registry::new()),
+        })
     };
-    let none = state(Config::default()).format_providers();
+    let none = format_providers(&state(Config::default()).current_config());
     assert!(none.contains("No providers yet"), "{none}");
 
     let mut cfg = Config::default();
@@ -66,7 +66,7 @@ async fn provider_lists_the_configured_providers_read_only() {
         changed: vec!["base_url"],
         had_key: true,
     });
-    let shown = state(cfg).format_providers();
+    let shown = format_providers(&state(cfg).current_config());
     assert!(
         shown.contains(
             "| Local | openai-compatible | http://localhost:11434/v1 | Ollama | key not used (project config) |"
@@ -92,16 +92,16 @@ async fn websearch_says_when_no_plugin_is_installed() {
     let (op_tx, _op_rx) = mpsc::channel(1);
     let (_event_tx, event_rx) = mpsc::channel(1);
     let cfg = Config::default();
-    let state = AcpState::new(
+    let state = AcpState::new(StateSeed {
         op_tx,
         event_rx,
-        None,
-        Arc::new(cfg.clone()),
-        GlobalConfig::new(Arc::new(cfg), scratch_config()),
-        test_memory(),
-        Arc::new(agent::Registry::new()),
-    );
-    let shown = state.format_web_search(&[]);
+        model: None,
+        cfg: Arc::new(cfg.clone()),
+        global_config: GlobalConfig::new(Arc::new(cfg), scratch_config()),
+        memory: test_memory(),
+        registry: Arc::new(agent::Registry::new()),
+    });
+    let shown = format_web_search(&state.current_config(), &state.registry, &[]);
     assert!(shown.contains("| web search | off |"), "{shown}");
     assert!(shown.contains("| plugin | none |"), "{shown}");
     assert!(
@@ -231,31 +231,31 @@ fn available_commands_expose_hints_and_aliases() {
 async fn aliases_route_to_canonical_commands_and_unknown_slashes_remain_prompts() {
     let (op_tx, _op_rx) = mpsc::channel(1);
     let (_event_tx, event_rx) = mpsc::channel(1);
-    let state = AcpState::new(
+    let state = AcpState::new(StateSeed {
         op_tx,
         event_rx,
-        None,
-        Arc::new(Config::default()),
-        GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
-        test_memory(),
-        Arc::new(agent::Registry::new()),
-    );
-    *state.commands.lock().unwrap() = merge_command_lists(Vec::new());
+        model: None,
+        cfg: Arc::new(Config::default()),
+        global_config: GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
+        memory: test_memory(),
+        registry: Arc::new(agent::Registry::new()),
+    });
+    *state.commands.known.lock().unwrap() = merge_command_lists(Vec::new());
 
     assert_eq!(
-        state.parse_command("/quit"),
+        state.commands.parse("/quit"),
         Some(("exit".to_string(), String::new()))
     );
     assert_eq!(
-        state.parse_command("/websearch"),
+        state.commands.parse("/websearch"),
         Some(("websearch".to_string(), String::new()))
     );
     // One command for web search: no provider has one of its own.
     for provider in ["/ddg", "/duckduckgo", "/exa", "/tavily", "/langsearch"] {
-        assert_eq!(state.parse_command(provider), None, "{provider}");
+        assert_eq!(state.commands.parse(provider), None, "{provider}");
     }
-    assert_eq!(state.parse_command("/tmp/report.pdf"), None);
-    assert_eq!(state.parse_command("/not-a-command explain this"), None);
+    assert_eq!(state.commands.parse("/tmp/report.pdf"), None);
+    assert_eq!(state.commands.parse("/not-a-command explain this"), None);
     tokio::task::yield_now().await;
 }
 
@@ -263,15 +263,15 @@ async fn aliases_route_to_canonical_commands_and_unknown_slashes_remain_prompts(
 async fn invalid_config_selections_return_protocol_errors_without_agent_ops() {
     let (op_tx, mut op_rx) = mpsc::channel(4);
     let (_event_tx, event_rx) = mpsc::channel(1);
-    let state = AcpState::new(
+    let state = AcpState::new(StateSeed {
         op_tx,
         event_rx,
-        Some("anthropic:test".parse().unwrap()),
-        Arc::new(Config::default()),
-        GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
-        test_memory(),
-        Arc::new(agent::Registry::new()),
-    );
+        model: Some("anthropic:test".parse().unwrap()),
+        cfg: Arc::new(Config::default()),
+        global_config: GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
+        memory: test_memory(),
+        registry: Arc::new(agent::Registry::new()),
+    });
 
     assert!(state
         .set_config_option("", "model", "openai:".to_string())
@@ -295,15 +295,15 @@ async fn invalid_config_selections_return_protocol_errors_without_agent_ops() {
 async fn unset_model_hides_and_rejects_reasoning_effort() {
     let (op_tx, mut op_rx) = mpsc::channel(1);
     let (_event_tx, event_rx) = mpsc::channel(1);
-    let state = AcpState::new(
+    let state = AcpState::new(StateSeed {
         op_tx,
         event_rx,
-        None,
-        Arc::new(Config::default()),
-        GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
-        test_memory(),
-        Arc::new(agent::Registry::new()),
-    );
+        model: None,
+        cfg: Arc::new(Config::default()),
+        global_config: GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
+        memory: test_memory(),
+        registry: Arc::new(agent::Registry::new()),
+    });
 
     assert!(state
         .config_options("")
@@ -333,15 +333,15 @@ async fn unset_model_selector_advertises_its_placeholder_as_a_choice() {
 
     let (op_tx, _op_rx) = mpsc::channel(1);
     let (_event_tx, event_rx) = mpsc::channel(1);
-    let state = AcpState::new(
+    let state = AcpState::new(StateSeed {
         op_tx,
         event_rx,
-        None,
-        Arc::new(cfg),
-        GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
-        test_memory(),
-        Arc::new(agent::Registry::new()),
-    );
+        model: None,
+        cfg: Arc::new(cfg),
+        global_config: GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
+        memory: test_memory(),
+        registry: Arc::new(agent::Registry::new()),
+    });
 
     let option = state
         .config_options("")
@@ -381,15 +381,15 @@ async fn unset_model_with_one_configured_model_still_advertises_selector() {
 
     let (op_tx, _op_rx) = mpsc::channel(1);
     let (_event_tx, event_rx) = mpsc::channel(1);
-    let state = AcpState::new(
+    let state = AcpState::new(StateSeed {
         op_tx,
         event_rx,
-        None,
-        Arc::new(cfg),
-        GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
-        test_memory(),
-        Arc::new(agent::Registry::new()),
-    );
+        model: None,
+        cfg: Arc::new(cfg),
+        global_config: GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
+        memory: test_memory(),
+        registry: Arc::new(agent::Registry::new()),
+    });
 
     let option = state
         .config_options("")
@@ -440,15 +440,15 @@ async fn a_model_a_project_lists_without_settings_is_in_the_picker() {
 
     let (op_tx, _op_rx) = mpsc::channel(1);
     let (_event_tx, event_rx) = mpsc::channel(1);
-    let state = AcpState::new(
+    let state = AcpState::new(StateSeed {
         op_tx,
         event_rx,
-        None,
-        Arc::new(cfg),
-        GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
-        test_memory(),
-        Arc::new(agent::Registry::new()),
-    );
+        model: None,
+        cfg: Arc::new(cfg),
+        global_config: GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
+        memory: test_memory(),
+        registry: Arc::new(agent::Registry::new()),
+    });
     let listed: Vec<String> = state
         .configured_models(&state.current_config(), None)
         .iter()
@@ -466,21 +466,24 @@ async fn local_command_failures_are_marked_without_marking_information() {
     let (op_tx, op_rx) = mpsc::channel(1);
     drop(op_rx);
     let (_event_tx, event_rx) = mpsc::channel(1);
-    let state = AcpState::new(
+    let state = AcpState::new(StateSeed {
         op_tx,
         event_rx,
-        None,
-        Arc::new(declared_config()),
-        GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
-        test_memory(),
-        Arc::new(agent::Registry::new()),
-    );
+        model: None,
+        cfg: Arc::new(declared_config()),
+        global_config: GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
+        memory: test_memory(),
+        registry: Arc::new(agent::Registry::new()),
+    });
 
-    let (profile_info, _) = state.profile_command("", "").await;
-    let (profile_error, _) = state.profile_command("", "not-a-profile").await;
-    let (profile_failure, changed) = state
-        .profile_command("", agent::config::Profile::ALL[0].as_str())
-        .await;
+    let (profile_info, _) = profile_command(&state, "", "").await.into_parts();
+    let (profile_error, _) = profile_command(&state, "", "not-a-profile")
+        .await
+        .into_parts();
+    let (profile_failure, changed) =
+        profile_command(&state, "", agent::config::Profile::ALL[0].as_str())
+            .await
+            .into_parts();
     assert!(!profile_info.starts_with('✗'));
     let profiles: Vec<&str> = agent::config::Profile::ALL
         .iter()
@@ -498,16 +501,19 @@ async fn local_command_failures_are_marked_without_marking_information() {
     assert!(profile_failure.starts_with("✗ Profile unchanged"));
     assert!(!changed);
 
-    assert!(!state.model_command("").await.starts_with('✗'));
-    assert!(state
-        .model_command("openai:test")
+    assert!(!model_command(&state, "").await.starts_with('✗'));
+    assert!(model_command(&state, "openai:test")
         .await
         .starts_with("✗ Model switch failed"));
 
-    assert!(!state.mode_command("", "").await.0.starts_with('✗'));
-    assert!(state
-        .mode_command("", "unsafe")
+    assert!(!mode_command(&state, "", "")
         .await
+        .into_parts()
+        .0
+        .starts_with('✗'));
+    assert!(mode_command(&state, "", "unsafe")
+        .await
+        .into_parts()
         .0
         .starts_with(&format!(
             "✗ {}",
@@ -519,18 +525,26 @@ async fn local_command_failures_are_marked_without_marking_information() {
             )
         )));
     // `cycle` is not a mode: Shift+Tab and the ACP mode selector step through them.
-    assert!(state.mode_command("", "cycle").await.0.starts_with("✗"));
-
-    assert!(state
-        .effort_command("", "")
+    assert!(mode_command(&state, "", "cycle")
         .await
+        .into_parts()
+        .0
+        .starts_with("✗"));
+
+    assert!(effort_command(&state, "", "")
+        .await
+        .into_parts()
         .0
         .starts_with("✗ Assign a model"));
-    *state.model.lock().unwrap() = Some("openai:test".parse().unwrap());
-    assert!(!state.effort_command("", "").await.0.starts_with('✗'));
-    assert!(state
-        .effort_command("", "impossible")
+    *state.model_choice.model.lock().unwrap() = Some("openai:test".parse().unwrap());
+    assert!(!effort_command(&state, "", "")
         .await
+        .into_parts()
+        .0
+        .starts_with('✗'));
+    assert!(effort_command(&state, "", "impossible")
+        .await
+        .into_parts()
         .0
         .starts_with(&format!(
             "✗ {}",
@@ -541,7 +555,7 @@ async fn local_command_failures_are_marked_without_marking_information() {
                 &agent::providers::effort_level_names(agent::BackendProtocol::OpenAi)
             )
         )));
-    let (failed, changed) = state.effort_command("", "low").await;
+    let (failed, changed) = effort_command(&state, "", "low").await.into_parts();
     assert!(failed.starts_with("✗ Effort unchanged"), "{failed}");
     assert!(!changed);
 
@@ -549,20 +563,20 @@ async fn local_command_failures_are_marked_without_marking_information() {
         Resume::Done(text, _) => text,
         Resume::ConfirmDelete(id) => panic!("asked to delete {id}"),
     };
-    assert!(resumed(state.resume_command("load").await).starts_with("✗ Usage:"));
+    assert!(resumed(resume_command(&state, "load").await).starts_with("✗ Usage:"));
     assert!(
-        resumed(state.resume_command("load missing").await).starts_with("✗ Session load failed")
+        resumed(resume_command(&state, "load missing").await).starts_with("✗ Session load failed")
     );
     // The id alone loads it, as the TUI's `/resume <id>` does.
-    assert!(resumed(state.resume_command("missing").await).starts_with("✗ Session load failed"));
-    assert!(resumed(state.resume_command("delete").await).starts_with("✗ Usage:"));
-    assert!(resumed(state.resume_command("load a b").await).starts_with("✗ Session load failed"));
+    assert!(resumed(resume_command(&state, "missing").await).starts_with("✗ Session load failed"));
+    assert!(resumed(resume_command(&state, "delete").await).starts_with("✗ Usage:"));
+    assert!(resumed(resume_command(&state, "load a b").await).starts_with("✗ Session load failed"));
     assert!(
-        resumed(state.resume_command("unknown a").await).starts_with("✗ Unknown resume argument")
+        resumed(resume_command(&state, "unknown a").await).starts_with("✗ Unknown resume argument")
     );
     // A delete is never done here: it asks first.
     assert!(matches!(
-        state.resume_command("delete abc").await,
+        resume_command(&state, "delete abc").await,
         Resume::ConfirmDelete(id) if id == "abc"
     ));
 }

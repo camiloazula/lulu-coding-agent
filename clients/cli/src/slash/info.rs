@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use crate::app::App;
+use crate::events::senders::LoopSenders;
 use crate::panels::integrations::MCP;
 use crate::panels::integrations::WEB_SEARCH;
 use crate::panels::{self, ActivePanel, SettingsSheet, SettingsTab};
@@ -97,12 +98,7 @@ pub(crate) fn mcp(app: &mut App) {
 /// `/websearch`: the web search section, on the one chosen. `/websearch
 /// <name>` chooses one (`agent::capability_rows::web_search_ask`, ACP's flow
 /// too): saved, and the agent reloaded from it.
-pub(crate) async fn websearch(
-    app: &mut App,
-    op_tx: &tokio::sync::mpsc::Sender<agent::AgentOp>,
-    pending_tx: &crate::events::pending_reply::PendingReplySender,
-    arg: &str,
-) {
+pub(crate) async fn websearch(app: &mut App, senders: &LoopSenders, arg: &str) {
     use agent::capability_rows::{apply_web_search_choice, web_search_ask, WebSearchAsk};
     let registry = Arc::clone(&app.settings.capabilities.registry);
     let folders = Arc::clone(&app.settings.workspace_dirs);
@@ -121,8 +117,7 @@ pub(crate) async fn websearch(
             let cfg = (*app.settings.config).clone();
             let _ = crate::events::pending_reply::start_config_reload(
                 app,
-                op_tx,
-                pending_tx,
+                senders,
                 cfg,
                 Some(said),
                 None,

@@ -5,7 +5,8 @@ use agent::AgentOp;
 use tokio::sync::mpsc;
 
 use crate::app::App;
-use crate::events::pending_reply::{self, PendingReplySender};
+use crate::events::pending_reply::{self};
+use crate::events::senders::LoopSenders;
 use crate::panels::{self, ActivePanel};
 
 use super::feedback::{error_msg, outcome, sys_msg};
@@ -145,12 +146,7 @@ pub(crate) fn copy(app: &mut App, arg: &str) {
 /// `/resume --archived` lists those alone, and loading one restores it.
 /// `/resume <id>` loads that session. The old sub-commands (`list`,
 /// `load <id>`, `delete <id>`) still work.
-pub(crate) async fn resume(
-    app: &mut App,
-    op_tx: &mpsc::Sender<AgentOp>,
-    pending_tx: &PendingReplySender,
-    arg: &str,
-) {
+pub(crate) async fn resume(app: &mut App, senders: &LoopSenders, arg: &str) {
     match plan::resume(arg) {
         plan::Resume::Pick { limit } => {
             // Open interactive session picker. Loading the list is
@@ -166,7 +162,7 @@ pub(crate) async fn resume(
             app.panel = ActivePanel::Session(panels::SessionsSheet::archived(list));
         }
         plan::Resume::Load(id) => {
-            pending_reply::start_session_load(app, op_tx, pending_tx, id).await;
+            pending_reply::start_session_load(app, senders, id).await;
         }
         plan::Resume::Delete(id) => ask_to_delete(app, &id).await,
         plan::Resume::Usage(words) => error_msg(app, words),

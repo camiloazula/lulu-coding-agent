@@ -1,6 +1,7 @@
 //! Slash tests of the session commands: title, archive, resume and the palette's sessions.
 
 use super::*;
+use crate::events::senders::LoopSenders;
 
 #[tokio::test]
 async fn session_subcommands_accept_tabs_and_newlines() {
@@ -17,7 +18,12 @@ async fn session_subcommands_accept_tabs_and_newlines() {
     let (op_tx, mut op_rx) = mpsc::channel(1);
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
 
-    run_slash(&mut app, &op_tx, &pending_tx, "/session\tload\nsession-id").await;
+    run_slash(
+        &mut app,
+        &LoopSenders::for_test(&op_tx, &pending_tx),
+        "/session\tload\nsession-id",
+    )
+    .await;
 
     assert!(matches!(
         op_rx.try_recv(),
@@ -41,26 +47,31 @@ async fn title_names_the_session_the_list_then_shows() {
         )
         .await
         .unwrap();
-    let mut app = App::new_with_runtime_capabilities(
-        Some(agent::ModelRef::new(
+    let mut app = App::new_with_runtime_capabilities(crate::app::AppSeed {
+        model: Some(agent::ModelRef::new(
             agent::ProviderName::openai(),
             "test-model",
         )),
-        Arc::new(crate::app::test_config()),
-        Arc::new(crate::app::test_config()),
-        Some("session-1".to_string()),
-        vec![],
-        Arc::from([]),
-        crate::app::CapabilityHandles::new(
+        cfg: Arc::new(crate::app::test_config()),
+        global_cfg: Arc::new(crate::app::test_config()),
+        session_id: Some("session-1".to_string()),
+        slash_commands: vec![],
+        workspace_dirs: Arc::from([]),
+        capabilities: crate::app::CapabilityHandles::new(
             capability_mcp::McpCapability::shared(),
             memory.clone(),
             Arc::default(),
         ),
-    );
+    });
     let (op_tx, mut op_rx) = mpsc::channel(1);
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
 
-    run_slash(&mut app, &op_tx, &pending_tx, "/title  Bridge   rewrite").await;
+    run_slash(
+        &mut app,
+        &LoopSenders::for_test(&op_tx, &pending_tx),
+        "/title  Bridge   rewrite",
+    )
+    .await;
 
     assert_eq!(
         memory
@@ -78,7 +89,12 @@ async fn title_names_the_session_the_list_then_shows() {
     assert!(op_rx.try_recv().is_err(), "the agent is not asked");
 
     app.conversation.transcript.pending_blocks.clear();
-    run_slash(&mut app, &op_tx, &pending_tx, "/title").await;
+    run_slash(
+        &mut app,
+        &LoopSenders::for_test(&op_tx, &pending_tx),
+        "/title",
+    )
+    .await;
     assert!(matches!(
         app.conversation.transcript.pending_blocks.as_slice(),
         [TurnBlock::Error { text }] if text == agent::present::TITLE_USAGE
@@ -111,7 +127,12 @@ async fn title_before_anything_is_saved_says_to_send_a_message() {
     let (op_tx, _op_rx) = mpsc::channel(1);
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
 
-    run_slash(&mut app, &op_tx, &pending_tx, "/title A name").await;
+    run_slash(
+        &mut app,
+        &LoopSenders::for_test(&op_tx, &pending_tx),
+        "/title A name",
+    )
+    .await;
 
     assert!(matches!(
         app.conversation.transcript.pending_blocks.as_slice(),
@@ -142,7 +163,12 @@ async fn archive_puts_the_session_away_and_starts_a_new_one() {
     let (op_tx, mut op_rx) = mpsc::channel(4);
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
 
-    let action = run_slash(&mut app, &op_tx, &pending_tx, "/archive").await;
+    let action = run_slash(
+        &mut app,
+        &LoopSenders::for_test(&op_tx, &pending_tx),
+        "/archive",
+    )
+    .await;
 
     assert_eq!(action, SlashAction::ClearScreen);
     assert!(matches!(op_rx.try_recv().unwrap(), AgentOp::NewSession));
@@ -158,7 +184,12 @@ async fn archive_puts_the_session_away_and_starts_a_new_one() {
     ));
 
     app.conversation.transcript.pending_blocks.clear();
-    run_slash(&mut app, &op_tx, &pending_tx, "/resume").await;
+    run_slash(
+        &mut app,
+        &LoopSenders::for_test(&op_tx, &pending_tx),
+        "/resume",
+    )
+    .await;
     assert!(sheet_ids(&app).is_empty(), "left out of /resume");
 }
 
@@ -174,7 +205,12 @@ async fn archive_is_refused_while_a_turn_runs_and_needs_a_saved_session() {
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
 
     app.turn.is_streaming = true;
-    let action = run_slash(&mut app, &op_tx, &pending_tx, "/archive").await;
+    let action = run_slash(
+        &mut app,
+        &LoopSenders::for_test(&op_tx, &pending_tx),
+        "/archive",
+    )
+    .await;
     assert_eq!(action, SlashAction::Continue);
     assert!(matches!(
         app.conversation.transcript.pending_blocks.as_slice(),
@@ -187,7 +223,12 @@ async fn archive_is_refused_while_a_turn_runs_and_needs_a_saved_session() {
     app.turn.is_streaming = false;
     app.conversation.transcript.pending_blocks.clear();
     app.session_id = None;
-    run_slash(&mut app, &op_tx, &pending_tx, "/archive").await;
+    run_slash(
+        &mut app,
+        &LoopSenders::for_test(&op_tx, &pending_tx),
+        "/archive",
+    )
+    .await;
     assert!(matches!(
         app.conversation.transcript.pending_blocks.as_slice(),
         [TurnBlock::System { text }] if text == agent::present::ARCHIVE_NOTHING_SAVED
@@ -205,14 +246,34 @@ async fn resume_leaves_archived_sessions_out_and_archived_lists_them_alone() {
     let (op_tx, _op_rx) = mpsc::channel(4);
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
 
-    run_slash(&mut app, &op_tx, &pending_tx, "/resume").await;
+    run_slash(
+        &mut app,
+        &LoopSenders::for_test(&op_tx, &pending_tx),
+        "/resume",
+    )
+    .await;
     assert_eq!(sheet_ids(&app), ["kept"]);
-    run_slash(&mut app, &op_tx, &pending_tx, "/session list").await;
+    run_slash(
+        &mut app,
+        &LoopSenders::for_test(&op_tx, &pending_tx),
+        "/session list",
+    )
+    .await;
     assert_eq!(sheet_ids(&app), ["kept"]);
 
-    run_slash(&mut app, &op_tx, &pending_tx, "/resume --archived").await;
+    run_slash(
+        &mut app,
+        &LoopSenders::for_test(&op_tx, &pending_tx),
+        "/resume --archived",
+    )
+    .await;
     assert_eq!(sheet_ids(&app), ["away"]);
-    run_slash(&mut app, &op_tx, &pending_tx, "/resume list --archived").await;
+    run_slash(
+        &mut app,
+        &LoopSenders::for_test(&op_tx, &pending_tx),
+        "/resume list --archived",
+    )
+    .await;
     assert_eq!(sheet_ids(&app), ["away"]);
 }
 
@@ -232,12 +293,27 @@ async fn resume_lists_the_pinned_sessions_first_in_pin_order() {
     let (op_tx, _op_rx) = mpsc::channel(4);
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
 
-    run_slash(&mut app, &op_tx, &pending_tx, "/resume").await;
+    run_slash(
+        &mut app,
+        &LoopSenders::for_test(&op_tx, &pending_tx),
+        "/resume",
+    )
+    .await;
     assert_eq!(sheet_ids(&app), ["mid", "old", "new"]);
-    run_slash(&mut app, &op_tx, &pending_tx, "/resume list").await;
+    run_slash(
+        &mut app,
+        &LoopSenders::for_test(&op_tx, &pending_tx),
+        "/resume list",
+    )
+    .await;
     assert_eq!(sheet_ids(&app), ["mid", "old", "new"]);
 
-    run_slash(&mut app, &op_tx, &pending_tx, "/resume --archived").await;
+    run_slash(
+        &mut app,
+        &LoopSenders::for_test(&op_tx, &pending_tx),
+        "/resume --archived",
+    )
+    .await;
     assert!(sheet_ids(&app).is_empty());
 }
 
@@ -282,26 +358,31 @@ async fn the_palette_leaves_archived_sessions_out() {
 #[tokio::test]
 async fn session_subcommands_are_case_insensitive_like_acp() {
     let home = tempfile::TempDir::new().unwrap();
-    let mut app = App::new_with_runtime_capabilities(
-        Some(agent::ModelRef::new(
+    let mut app = App::new_with_runtime_capabilities(crate::app::AppSeed {
+        model: Some(agent::ModelRef::new(
             agent::ProviderName::openai(),
             "test-model",
         )),
-        Arc::new(crate::app::test_config()),
-        Arc::new(crate::app::test_config()),
-        None,
-        vec![],
-        Arc::from([]),
-        crate::app::CapabilityHandles::new(
+        cfg: Arc::new(crate::app::test_config()),
+        global_cfg: Arc::new(crate::app::test_config()),
+        session_id: None,
+        slash_commands: vec![],
+        workspace_dirs: Arc::from([]),
+        capabilities: crate::app::CapabilityHandles::new(
             capability_mcp::McpCapability::shared(),
             Arc::new(capability_memory::FileMemory::at(home.path().to_path_buf())),
             Arc::default(),
         ),
-    );
+    });
     let (op_tx, _op_rx) = mpsc::channel(1);
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
 
-    run_slash(&mut app, &op_tx, &pending_tx, "/session LIST").await;
+    run_slash(
+        &mut app,
+        &LoopSenders::for_test(&op_tx, &pending_tx),
+        "/session LIST",
+    )
+    .await;
 
     assert!(matches!(app.panel, panels::ActivePanel::Session(_)));
 }

@@ -1,9 +1,6 @@
 use std::io::{self, Write};
 
-use ratatui::{
-    backend::{Backend, CrosstermBackend},
-    layout::Rect,
-};
+use ratatui::{backend::Backend, layout::Rect};
 
 use crate::app::App;
 use crate::runtime::terminal::InlineTerminal;
@@ -15,10 +12,13 @@ use crate::tui;
 /// covered). Called on every resize event so a continuous drag coalesces
 /// into a single rebuild at the final size — `ReflowState::schedule`
 /// always pushes the deadline forward to "now + debounce".
-pub(super) fn schedule_reflow_if_needed(
-    terminal: &mut InlineTerminal<CrosstermBackend<io::Stdout>>,
+pub(super) fn schedule_reflow_if_needed<B>(
+    terminal: &mut InlineTerminal<B>,
     app: &mut App,
-) -> io::Result<()> {
+) -> io::Result<()>
+where
+    B: Backend<Error = io::Error> + Write,
+{
     let size = terminal.size()?;
     let observation = app.conversation.reflow.note_width(size.width);
     if observation.initialized {

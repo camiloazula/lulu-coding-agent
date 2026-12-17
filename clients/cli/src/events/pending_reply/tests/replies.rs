@@ -1,6 +1,7 @@
 //! Pending-reply tests of model, effort and config replies: stale ones, reloads, MCP rebuilds.
 
 use super::*;
+use crate::events::senders::LoopSenders;
 
 #[tokio::test]
 async fn active_reply_applies_continuation() {
@@ -329,8 +330,7 @@ async fn a_read_that_is_not_adopted_still_says_what_a_skipped_reload_owed() {
     assert!(
         start_config_reload(
             &mut app,
-            &op_tx,
-            &pending_tx,
+            &LoopSenders::for_test(&op_tx, &pending_tx),
             cfg,
             Some("Config reloaded from disk.".to_string()),
             Some(commit),
@@ -345,7 +345,7 @@ async fn a_read_that_is_not_adopted_still_says_what_a_skipped_reload_owed() {
     app.persist_config("profile", |cfg| cfg.profile = Some("claude".to_string()));
     reply.send(Ok(None)).unwrap();
     let event = pending_rx.recv().await.unwrap();
-    settle_pending_reply(&mut app, event, &op_tx, &pending_tx).await;
+    settle_pending_reply(&mut app, event, &LoopSenders::for_test(&op_tx, &pending_tx)).await;
 
     assert!(app.settings.config_reload_wanted, "the file is read again");
     assert_eq!(app.settings.config.profile.as_deref(), Some("claude"));
@@ -593,8 +593,7 @@ async fn mcp_completion_rebuilds_from_latest_app_config() {
             generation,
             PendingReplyPayload::McpDiscovery { result: Ok(3) },
         ),
-        &op_tx,
-        &pending_tx,
+        &LoopSenders::for_test(&op_tx, &pending_tx),
     )
     .await;
 
@@ -604,7 +603,7 @@ async fn mcp_completion_rebuilds_from_latest_app_config() {
     assert_eq!(cfg.profile.as_deref(), Some("claude"));
     reply.send(Ok(Some("openai:old".parse().unwrap()))).unwrap();
     let event = pending_rx.recv().await.unwrap();
-    settle_pending_reply(&mut app, event, &op_tx, &pending_tx).await;
+    settle_pending_reply(&mut app, event, &LoopSenders::for_test(&op_tx, &pending_tx)).await;
     assert!(app.pending_reply.pending.is_none());
     assert!(matches!(
         app.conversation.transcript.pending_blocks.last(),

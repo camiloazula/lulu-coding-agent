@@ -438,7 +438,10 @@ fn text_after_the_last_request_extends_the_answer() {
         "{blocks:?}"
     );
     // `/copy` takes the same answer.
-    assert_eq!(held.transcript.last_response.trim_end(), answer);
+    assert_eq!(
+        held.transcript.reply_so_far.last_response.trim_end(),
+        answer
+    );
     // The trace has one answer, the request's text, and no second part.
     let trace = held.trace(100);
     let turn = &trace.turns[0];

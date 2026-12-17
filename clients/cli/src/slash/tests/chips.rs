@@ -1,6 +1,7 @@
 //! Slash tests of chips: an agent command's expanded arguments and a chip glued to the verb.
 
 use super::*;
+use crate::events::senders::LoopSenders;
 
 /// A skill's arguments get their pastes back; the verb is what was typed, so a
 /// paste can never be the command (§9.1).
@@ -43,7 +44,12 @@ async fn an_agent_command_gets_its_arguments_expanded() {
             other => panic!("expected agent slash dispatch, got {other:?}"),
         }
     });
-    run_slash(&mut app, &op_tx, &pending_tx, &typed).await;
+    run_slash(
+        &mut app,
+        &LoopSenders::for_test(&op_tx, &pending_tx),
+        &typed,
+    )
+    .await;
     responder.await.unwrap();
 }
 
@@ -67,7 +73,12 @@ async fn a_chip_glued_to_the_verb_is_an_unknown_command() {
     for typed in [format!("/compact{chip}"), format!("/aside{chip}")] {
         let (op_tx, mut op_rx) = mpsc::channel(1);
         let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
-        let action = run_slash(&mut app, &op_tx, &pending_tx, &typed).await;
+        let action = run_slash(
+            &mut app,
+            &LoopSenders::for_test(&op_tx, &pending_tx),
+            &typed,
+        )
+        .await;
         assert!(matches!(action, SlashAction::Continue), "{typed}");
         assert!(!app.aside.is_open(), "{typed}: no card");
         drop(op_tx);

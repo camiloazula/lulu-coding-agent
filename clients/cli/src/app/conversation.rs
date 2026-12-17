@@ -1,3 +1,6 @@
+//! The conversation: its state (`ConversationState`), and the methods on
+//! `App` that keep it and name its session.
+//!
 //! Which session the TUI's agent ops name.
 //!
 //! The agent holds no session: every op that touches the conversation names
@@ -8,7 +11,75 @@
 use agent::AgentOp;
 use tokio::sync::{mpsc, oneshot};
 
+use crate::app::reflow::ReflowState;
 use crate::app::App;
+use crate::turn::TurnBlock;
+
+/// Durable conversation and scrollback state: the SDK's transcript of it
+/// (`agent::turn`, which owns every rule of what a turn is), plus what only a
+/// terminal needs to print it.
+///
+pub(crate) struct ConversationState {
+    pub(crate) transcript: agent::turn::Transcript,
+    /// What each taken block rendered to (`scrollback::reflow_now`).
+    pub(crate) render_cache: crate::turn::RenderCache,
+    pub(crate) last_pushed_was_blank: bool,
+    pub(crate) last_pushed_kind: Option<crate::turn::BlockKind>,
+    pub(crate) reflow: ReflowState,
+    /// What a loaded session's turns print in place of their cells
+    /// (`scrollback::resume`).
+    pub(crate) folds: crate::scrollback::resume::Folds,
+}
+
+/// Cap on retained transcript cells. Each reflow walks the full vec to
+/// re-render at the current width, so very long sessions would pay a
+/// proportional cost on every resize. 10k cells comfortably exceeds
+/// even a long working session (typical messages stream into 5–20
+/// cells), and the cost stays in the tens-of-ms range at that size.
+///
+/// Cells are dropped FIFO when over cap — the user is more likely to
+/// care about recent context than the start of the session, and any
+/// scrollback that fell out of the retained set was already past most
+/// terminals' native scrollback retention anyway.
+pub(super) const TRANSCRIPT_CELL_CAP: usize = 10_000;
+
+impl App {
+    /// Record a printed block as taken: the source of truth a reflow rebuilds
+    /// the scrollback from. The transcript drops the oldest past its cap.
+    pub(crate) fn push_transcript_cell(&mut self, block: TurnBlock) {
+        self.conversation.transcript.mark_taken(block);
+    }
+
+    /// Leave the conversation: empty the reducer and everything that reads
+    /// it or was about it. `/copy`, `/copy N`, the detail view and the
+    /// reflow's source of truth read the reducer; an aside (§9.17) and the
+    /// `!cmd` runs asking or saved (§9.18) were about the conversation. Both
+    /// ways out of one, `/clear` and a load of another session, do this; a
+    /// load does it alone, as what it keeps (the screen's spacing, the
+    /// messages queued for it, which go out under the session loaded) is
+    /// not the old conversation's.
+    pub(crate) fn forget_conversation(&mut self) {
+        self.conversation.transcript.clear();
+        self.conversation.render_cache = crate::turn::RenderCache::default();
+        self.conversation.folds = crate::scrollback::resume::Folds::default();
+        self.turn.redo = None;
+        // The steps it showed are gone.
+        self.detail = None;
+        // An aside's answer still on its way is dropped by id.
+        self.dismiss_aside();
+        self.shell.clear();
+    }
+
+    /// Reset the TUI-side conversation source of truth for a new session.
+    /// This mirrors the agent's `NewSession` history reset so terminal
+    /// reflow cannot resurrect blocks that were visible before `/clear`.
+    pub(crate) fn clear_conversation_view(&mut self) {
+        self.forget_conversation();
+        self.conversation.last_pushed_was_blank = true;
+        self.conversation.last_pushed_kind = None;
+        self.turn.pending_user_msgs.clear();
+    }
+}
 
 /// Why no session id was reserved: the agent is gone, it dropped the reply,
 /// or its session memory could not reserve one.

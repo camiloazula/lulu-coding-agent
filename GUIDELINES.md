@@ -182,7 +182,10 @@ Eight rules, one line each; the limits a machine holds are spelled out under
   when a count differs from `clients/cli/tests/code_standard/baseline.tsv`.
   New code keeps the rule; old code is fixed over time, and its row lowered.
   A rule marked *(limit)* has no row left: the test fails on any count of
-  it, and the baseline cannot take one back (`ratchet::LIMITS`).
+  it, and the baseline cannot take one back (`ratchet::LIMITS`). A place (a
+  package, a folder or one key) that has emptied a rule of shape is held at
+  zero for it the same way while the rule has rows elsewhere
+  (`ratchet::HELD`).
 - **Decompose by responsibility.** The smell is a giant *method*: a
   function that does several jobs, which the 120-line limit below catches.
 - **`dbg!`, `unimplemented!` and `mem::forget` are `deny`**;
@@ -241,6 +244,11 @@ Eight rules, one line each; the limits a machine holds are spelled out under
   `cfg(any(test, …))` are test modules too, and so is one in a function
   body; one in a macro's body is not read, and a module the scan cannot read
   fails it.
+- **A crate's root file is a map**: the `src/lib.rs` or `src/main.rs` of a
+  package under `clients/`, `sdk/` or `capabilities/` declares no `struct`,
+  `enum`, `union` or `impl` (an inline module's neither): it holds `mod`,
+  `use`, constants and the entry functions, and each type lives in a file
+  named for it *(ratchet: `root-type`, production code)*.
 - **A struct has at most 20 named fields** *(ratchet: `wide-struct`)*.
 - **A module has at most 20 child modules**: past that, its children are
   grouped by subject, each group a folder with a map file *(ratchet:
@@ -265,7 +273,11 @@ Eight rules, one line each; the limits a machine holds are spelled out under
   fields, or an enum). When the type holds that smaller type by value in a
   field, the file that declares the part may hold the `impl` that ties the
   part to the whole; what changes only the part is the part's method
-  *(ratchet: `foreign-impl`, production code)*.
+  *(ratchet: `foreign-impl`, production code)*. A part is declared in the
+  file that holds its methods: `Transcript` keeps the calls of its turn's
+  steps in `StepCalls`, declared in `sdk/agent/src/turn/step_calls.rs`
+  beside the methods that follow them, and the reply so far in
+  `ReplySoFar`, in `turn/draft.rs`.
 - **File names and type names are unique within a package**, apart from
   `mod.rs`, `lib.rs`, `main.rs`, `tests.rs` and `build.rs` *(ratchet:
   `duplicate-file-name`, `duplicate-type-name`, production code)*.
@@ -283,8 +295,10 @@ Eight rules, one line each; the limits a machine holds are spelled out under
 - **A function that draws takes no view by `&mut`**: in the app, a function
   or method returning an element takes `&` a type with `impl Render` (`&self`
   for its own methods), so a draw reads what an update wrote; only the
-  `render` of `impl Render` and `impl RenderOnce` is exempt *(ratchet:
-  `mutable-draw`, production code)*.
+  `render` of `impl Render` and `impl RenderOnce` is exempt; and a function
+  that draws the terminal (`clients/cli`, a parameter whose type ends in
+  `Frame`) takes the frame and nothing else by `&mut`, `&mut self` neither
+  *(ratchet: `mutable-draw`, production code)*.
 - **One helper per decision**: a poisoned lock taken back by hand and an
   `is_char_boundary` call are counted, to be routed through one helper each
   *(ratchet: `poison-recovery`, `char-boundary`)*.

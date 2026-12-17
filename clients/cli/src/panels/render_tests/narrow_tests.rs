@@ -99,7 +99,7 @@ fn on_terminal(app: &mut crate::app::App, width: u16, height: u16) -> Live {
     let mut buffer = Buffer::empty(area);
     let cursor = {
         let mut frame = Frame::for_test(&mut buffer);
-        crate::tui::render(app, &mut frame);
+        crate::tui::tests::draw(app, &mut frame);
         frame.cursor_position()
     };
     Live {

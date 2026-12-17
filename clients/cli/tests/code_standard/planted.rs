@@ -1,10 +1,7 @@
 //! One planted violation per rule: each checker finds it, and passes over a
 //! near miss.
 
-use std::collections::BTreeMap;
-
 use super::modules::{lex, Lexed};
-use super::ratchet::{self, Files, Rows, BLESS};
 use super::{audit_tags, observe, Observed, SourceFile};
 
 /// What the scan observes in `files`, each `(path, text)` in the package
@@ -590,43 +587,52 @@ fn the_lexer_finds_each_module_and_its_lines() {
 }
 
 #[test]
-fn the_ratchet_names_what_grew_with_its_files_and_what_shrank() {
-    let row = |rule: &str, key: &str, count: usize| ((rule.to_string(), key.to_string()), count);
-    let baseline: Rows = BTreeMap::from([
-        row("long-file", "a.rs", 1),
-        row("long-file", "b.rs", 1),
-        row("foreign-impl", "p::Shell", 1),
-    ]);
-    let files = Files::from([(
-        ("foreign-impl".to_string(), "p::Shell".to_string()),
-        vec!["p/src/keys.rs".to_string(), "p/src/draw.rs".to_string()],
-    )]);
-    assert!(ratchet::mismatch(&baseline, &baseline, &files).is_none());
-    let observed: Rows = BTreeMap::from([
-        row("long-file", "a.rs", 1),
-        row("foreign-impl", "p::Shell", 2),
-        row("audit-tag", "c.rs", 1),
-    ]);
-    let message = ratchet::mismatch(&baseline, &observed, &files).expect("a mismatch");
-    let (grew, shrank) = message.split_once("Shrunk").expect("both sections");
-    assert!(grew.contains("p::Shell\t2\t(baseline 1)\n      p/src/keys.rs\n      p/src/draw.rs"));
-    assert!(grew.contains("c.rs\t1\t(new)") && !grew.contains(BLESS));
-    assert!(shrank.contains("b.rs\t0\t(baseline 1: remove the row)") && shrank.contains(BLESS));
-    assert_eq!(ratchet::parse(&ratchet::render(&observed)), Ok(observed));
-    assert!(ratchet::parse("long-file\ta.rs\n").is_err());
+fn finds_a_type_in_a_crates_root_file() {
+    let root = "pub mod a;\nmod b { pub struct Inner; impl Inner {} }\n\
+                pub struct S { at: u8 }\npub enum E { One }\nunion U { a: u8 }\n\
+                impl S {}\nimpl Default for S { fn default() -> Self { S { at: 0 } } }\n\
+                pub fn f() {}\nconst C: u8 = 1;\npub use a::A;\n\
+                #[cfg(test)] mod tests { struct T; impl T {} }\n\
+                #[cfg(test)] struct Fake;\n";
+    let map = "pub mod a;\npub use a::A;\npub fn run() {}\nconst C: u8 = 1;\n";
+    let rows = found(
+        "root-type",
+        &[
+            ("sdk/p/src/lib.rs", root),
+            ("clients/q/src/main.rs", "struct S; impl S {} fn main() {}"),
+            ("capabilities/r/src/lib.rs", map),
+            ("sdk/p/src/a.rs", "pub struct A; impl A {}"),
+            ("sdk/p/src/bin/tool.rs", "struct S; fn main() {}"),
+            ("examples/e/src/lib.rs", "pub struct S;"),
+            ("sdk/p/tests/lib.rs", "struct S;"),
+        ],
+    );
+    assert_eq!(
+        rows,
+        vec![
+            ("clients/q/src/main.rs".to_string(), 2),
+            ("sdk/p/src/lib.rs".to_string(), 7),
+        ]
+    );
 }
 
 #[test]
-fn a_rule_held_at_zero_takes_no_row() {
-    let row = |rule: &str, key: &str, count: usize| ((rule.to_string(), key.to_string()), count);
-    let clean: Rows = BTreeMap::from([row("long-file", "a.rs", 1)]);
-    assert!(ratchet::over_limits(&clean).is_none());
-    let over: Rows = BTreeMap::from([
-        row("long-file", "a.rs", 1),
-        row("string-error", "p/src/a.rs", 2),
-    ]);
-    let message = ratchet::over_limits(&over).expect("a row of a limit");
-    assert!(message.contains("This rule has no rows: fix the code."));
-    assert!(message.contains("string-error:\n    p/src/a.rs\t2"));
-    assert!(!message.contains("a.rs\t1"));
+fn finds_a_terminal_draw_that_takes_more_than_the_frame_by_mut() {
+    let rows = found(
+        "mutable-draw",
+        &[
+            (
+                "clients/cli/src/tui/a.rs",
+                "pub fn render(app: &mut App, frame: &mut Frame) {}\n\
+                 pub fn fine(app: &App, frame: &mut Frame) {}\n\
+                 pub fn grow(app: &mut App) {}\n\
+                 fn queue(app: &App, frame: &mut crate::terminal::Frame, list: &mut Vec<u8>) {}\n\
+                 impl Card { fn draw(&mut self, frame: &mut Frame) {} fn read(&self, frame: &mut Frame) {} }\n\
+                 #[cfg(test)] fn fake(app: &mut App, frame: &mut Frame) {}\n",
+            ),
+            ("clients/cli/src/tui/tests.rs", "fn render(app: &mut App, frame: &mut Frame) {}"),
+            ("clients/acp/src/a.rs", "fn render(app: &mut App, frame: &mut Frame) {}"),
+        ],
+    );
+    assert_eq!(rows, one("clients/cli/src/tui/a.rs", 3));
 }

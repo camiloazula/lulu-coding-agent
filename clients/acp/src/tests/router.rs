@@ -1,5 +1,7 @@
 //! The event router: state updates, a cancel, and a permission request's wait.
 
+use crate::turn::{TurnRelay, Wire};
+
 use super::*;
 
 struct PendingPermission {
@@ -27,15 +29,15 @@ impl Drop for PendingPermission {
 async fn event_router_drains_state_updates_and_refreshes_commands() {
     let (op_tx, _op_rx) = mpsc::channel(1);
     let (event_tx, event_rx) = mpsc::channel(8);
-    let state = AcpState::new(
+    let state = AcpState::new(StateSeed {
         op_tx,
         event_rx,
-        None,
-        Arc::new(Config::default()),
-        GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
-        test_memory(),
-        Arc::new(agent::Registry::new()),
-    );
+        model: None,
+        cfg: Arc::new(Config::default()),
+        global_config: GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
+        memory: test_memory(),
+        registry: Arc::new(agent::Registry::new()),
+    });
 
     // More state events than the source channel can hold proves the pump
     // runs independently of a model chat consumer.
@@ -84,7 +86,7 @@ async fn event_router_drains_state_updates_and_refreshes_commands() {
         .unwrap();
 
     let event = tokio::time::timeout(Duration::from_secs(2), async {
-        state.turn.lock().await.recv().await
+        state.queue.turn.lock().await.recv().await
     })
     .await
     .expect("turn event should not be blocked behind state updates")
@@ -97,7 +99,7 @@ async fn event_router_drains_state_updates_and_refreshes_commands() {
     assert_eq!(state.session_mode("thread-b"), Mode::Auto);
     assert_eq!(state.session_mode("thread-c"), Mode::Manual);
     assert_eq!(
-        state.parse_command("/fresh-skill details"),
+        state.commands.parse("/fresh-skill details"),
         Some(("fresh-skill".to_string(), "details".to_string()))
     );
 }
@@ -175,18 +177,18 @@ async fn events_during_a_permission_request_are_held_for_after_it() {
 async fn permission_failure_cancels_the_agent_and_drains_its_terminal_event() {
     let (op_tx, mut op_rx) = mpsc::channel(1);
     let (event_tx, event_rx) = mpsc::channel(1);
-    let state = AcpState::new(
+    let state = AcpState::new(StateSeed {
         op_tx,
         event_rx,
-        None,
-        Arc::new(Config::default()),
-        GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
-        test_memory(),
-        Arc::new(agent::Registry::new()),
-    );
+        model: None,
+        cfg: Arc::new(Config::default()),
+        global_config: GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
+        memory: test_memory(),
+        registry: Arc::new(agent::Registry::new()),
+    });
     let drain_state = Arc::clone(&state);
     let drain = tokio::spawn(async move {
-        let mut rx = drain_state.turn.lock().await;
+        let mut rx = drain_state.queue.turn.lock().await;
         drain_state.cancel_and_drain_turn(&mut rx).await
     });
 
@@ -218,7 +220,7 @@ async fn permission_failure_cancels_the_agent_and_drains_its_terminal_event() {
         })
     ));
     // The turn's `TurnIdle` was read too: none is left for the next prompt.
-    assert!(state.turn.lock().await.try_recv().is_err());
+    assert!(state.queue.turn.lock().await.try_recv().is_err());
 }
 
 #[tokio::test]
@@ -254,25 +256,33 @@ async fn live_notification_failure_cancels_and_drains_through_turn_idle() {
 
     let (op_tx, mut op_rx) = mpsc::channel(1);
     let (event_tx, event_rx) = mpsc::channel(4);
-    let state = AcpState::new(
+    let state = AcpState::new(StateSeed {
         op_tx,
         event_rx,
-        None,
-        Arc::new(Config::default()),
-        GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
-        test_memory(),
-        Arc::new(agent::Registry::new()),
-    );
+        model: None,
+        cfg: Arc::new(Config::default()),
+        global_config: GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
+        memory: test_memory(),
+        registry: Arc::new(agent::Registry::new()),
+    });
     let failed_state = Arc::clone(&state);
     let failed = tokio::spawn(async move {
-        let mut rx = failed_state.turn.lock().await;
-        failed_state
-            .chunk_or_cancel_turn(
-                &cx,
-                &SessionId::from("lulu-test"),
-                SessionUpdate::AgentThoughtChunk(text_chunk("still working")),
-                &mut rx,
-            )
+        let session_id = SessionId::from("lulu-test");
+        let mut relay = TurnRelay {
+            state: &failed_state,
+            cx: &cx,
+            session_id: &session_id,
+            rx: failed_state.queue.turn.lock().await,
+            wire: Wire::new(std::time::Instant::now()),
+            cwd: None,
+            held: std::collections::VecDeque::new(),
+            output_done: false,
+            stop: StopReason::EndTurn,
+        };
+        relay
+            .chunk_or_cancel_turn(SessionUpdate::AgentThoughtChunk(text_chunk(
+                "still working",
+            )))
             .await
     });
 
@@ -299,7 +309,7 @@ async fn live_notification_failure_cancels_and_drains_through_turn_idle() {
         .expect("failure task should not panic");
     assert!(failure.is_err());
     assert!(matches!(
-        state.turn.lock().await.try_recv(),
+        state.queue.turn.lock().await.try_recv(),
         Err(mpsc::error::TryRecvError::Empty)
     ));
 }

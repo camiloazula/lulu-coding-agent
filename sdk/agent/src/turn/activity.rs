@@ -114,23 +114,25 @@ impl Signaller {
     }
 }
 
-impl Transcript {
-    /// What the conversation is doing now. The question belongs to the
-    /// frontend (an `agent::question::Prompt`), so it says whether one is
-    /// open: a question beats a running turn, as the live line stops for it. A
-    /// card left open after its turn ended (a reset, an error that did not
-    /// close it) asks nothing of anyone, so it never reads as waiting.
-    pub fn activity(&self, question_open: bool) -> Activity {
-        if self.live.streaming {
+impl Activity {
+    /// What the conversation `transcript` holds is doing now. The question
+    /// belongs to the frontend (an `agent::question::Prompt`), so it says
+    /// whether one is open: a question beats a running turn, as the live line
+    /// stops for it. A card left open after its turn ended (a reset, an error
+    /// that did not close it) asks nothing of anyone, so it never reads as
+    /// waiting.
+    #[must_use]
+    pub fn of(transcript: &Transcript, question_open: bool) -> Self {
+        if transcript.live.streaming {
             if question_open {
-                Activity::Waiting
+                Self::Waiting
             } else {
-                Activity::Working
+                Self::Working
             }
-        } else if let Some(stop) = self.live.stopped {
-            Activity::Stopped(stop)
+        } else if let Some(stop) = transcript.live.stopped {
+            Self::Stopped(stop)
         } else {
-            Activity::Idle
+            Self::Idle
         }
     }
 }
