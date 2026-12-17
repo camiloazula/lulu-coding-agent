@@ -4,9 +4,8 @@
 //! the turn's record and its blocks, never its nodes, so a frontend that
 //! draws no trace (the conversation) pays for no graph.
 
-use super::{ms, outcome, turn_title, TurnStatus};
+use super::TurnStatus;
 use crate::present;
-use crate::turn::Transcript;
 
 /// What a turn's mark says of it, beyond where it is: nothing, or the one
 /// thing a reader should see from afar.
@@ -70,34 +69,5 @@ impl TurnStanding {
             Self::Waiting => present::WAITING_ON_YOU,
             Self::Failed => "failed",
         }
-    }
-}
-
-impl Transcript {
-    /// Turn `turn` (from 0) summed up, read without the others and without
-    /// its nodes; `None` for a turn the conversation does not have.
-    #[must_use]
-    pub fn turn_summary(&self, turn: usize) -> Option<TurnSummary> {
-        let view = self.turn_view(turn)?;
-        let mark = self.marks.get(turn)?;
-        let outcome = outcome(&view);
-        let elapsed_ms = match mark.ended {
-            Some(ended) if !mark.saved => ms(mark.began, ended),
-            _ => 0,
-        };
-        // A saved turn kept no tokens; its record says none.
-        let tokens = mark.log.tokens();
-        Some(TurnSummary {
-            n: turn + 1,
-            outcome,
-            standing: TurnStanding::of(outcome, mark.log.waits_on_you()),
-            saved: mark.saved,
-            title: turn_title(turn + 1, outcome, mark.saved, elapsed_ms, tokens),
-            message: mark
-                .message
-                .as_deref()
-                .map(|message| crate::first_line(message).to_string())
-                .unwrap_or_default(),
-        })
     }
 }

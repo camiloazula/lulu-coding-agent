@@ -9,9 +9,11 @@ use model::ToolLabel;
 use serde_json::Value;
 
 use super::changes::RewrittenCall;
+use super::layout::Clock;
+use super::nodes::{live, saved};
 use super::record::{grow_head, CallLog, LocalLog, PartKind, PartLog};
-use super::{NodeId, NodeStatus};
-use crate::turn::{Block, Transcript};
+use super::{ms, outcome, NodeId, NodeStatus, Trace, TraceTurn};
+use crate::turn::{Block, Transcript, TurnView};
 use crate::{present, ApprovalAnswer};
 
 /// The recorder's state that outlives a turn's log ([`super::TraceLog`]).
@@ -336,6 +338,147 @@ impl Transcript {
         {
             part.ended.get_or_insert(now);
         }
+    }
+
+    /// The conversation's trace now.
+    #[must_use]
+    pub fn trace(&self) -> Trace {
+        self.trace_at(self.clock.now())
+    }
+
+    /// The trace as it stands at `now`: what still runs has run until then.
+    #[must_use]
+    pub fn trace_at(&self, now: Instant) -> Trace {
+        let views = self.turns();
+        let turns = views
+            .iter()
+            .enumerate()
+            .map(|(turn, view)| self.trace_of(turn, view, now))
+            .collect();
+        Trace { turns }
+    }
+
+    /// Turn `turn` (from 0) of the trace as it stands at `now`, read without
+    /// the others: a reader that keeps the turns that ended reads again only
+    /// the one that runs. The same turn [`Self::trace_at`] gives.
+    #[must_use]
+    pub fn trace_turn_at(&self, turn: usize, now: Instant) -> Option<TraceTurn> {
+        let view = self.turn_view(turn)?;
+        Some(self.trace_of(turn, &view, now))
+    }
+
+    /// Turn `turn`, whose blocks are `view`, at `now`.
+    fn trace_of(&self, turn: usize, view: &TurnView<'_>, now: Instant) -> TraceTurn {
+        let mark = &self.marks[turn];
+        let ended = mark.ended.unwrap_or(now);
+        let mut built = TraceTurn {
+            n: turn + 1,
+            began: mark.wall,
+            elapsed_ms: ms(mark.began, ended),
+            tokens_in: 0,
+            tokens_out: 0,
+            unreported: 0,
+            outcome: outcome(view),
+            saved: mark.saved,
+            nodes: Vec::new(),
+            edges: Vec::new(),
+        };
+        let log = &mark.log;
+        let clock = Clock {
+            began: mark.began,
+            now: ended,
+        };
+        if mark.saved {
+            built.elapsed_ms = 0;
+            saved(&mut built, turn, log, mark.message.as_deref(), view, clock);
+        } else {
+            let (tokens_in, tokens_out) = log.tokens();
+            built.tokens_in = tokens_in;
+            built.tokens_out = tokens_out;
+            built.unreported = log.unreported();
+            live(&mut built, turn, log, mark.message.as_deref(), view, clock);
+        }
+        built
+    }
+
+    /// The text request `n` of turn `turn` (from 0) wrote, whole: the text
+    /// blocks its parts became, a reply continued past the length limit
+    /// whole in each request it ran in. `None` when it wrote none, or the
+    /// blocks no longer count what the record does (some were dropped past
+    /// the cap or taken back); then the first of it the record kept stands
+    /// in, cut.
+    #[must_use]
+    pub fn request_text(&self, turn: usize, n: u32) -> Option<String> {
+        let log = &self.marks.get(turn)?.log;
+        let request = log.requests.iter().rev().find(|request| request.n == n)?;
+        self.request_blocks(turn, n, PartKind::Text).or_else(|| {
+            let head = request.head.trim_end();
+            (!head.trim().is_empty()).then(|| head.to_string())
+        })
+    }
+
+    /// What request `n` of turn `turn` (from 0) thought, whole: the thought
+    /// blocks its parts became, a thought carried on past the length limit
+    /// whole in each request it ran in. `None` when it thought nothing with
+    /// words, or the blocks no longer count what the record does; then the
+    /// first line of each of its thoughts the record kept stands in.
+    #[must_use]
+    pub fn request_thought(&self, turn: usize, n: u32) -> Option<String> {
+        let log = &self.marks.get(turn)?.log;
+        self.request_blocks(turn, n, PartKind::Thinking)
+            .or_else(|| {
+                let heads: Vec<&str> = log
+                    .parts
+                    .iter()
+                    .filter(|part| {
+                        part.kind == PartKind::Thinking && part.request == Some(n) && part.shown
+                    })
+                    .map(|part| part.head.trim_end())
+                    .collect();
+                (!heads.is_empty()).then(|| heads.join("\n\n"))
+            })
+    }
+
+    /// The blocks of `kind` (text or thought) request `n` of turn `turn`
+    /// streamed, whole and joined, matched to the record's parts of that
+    /// kind; `None` when it streamed none with words, or the blocks no
+    /// longer count what the record does.
+    fn request_blocks(&self, turn: usize, n: u32, kind: PartKind) -> Option<String> {
+        let view = self.turn_view(turn)?;
+        let log = &self.marks.get(turn)?.log;
+        // The parts of `kind`, grouped by the block each group is.
+        let mut groups: Vec<Vec<&PartLog>> = Vec::new();
+        for part in &log.parts {
+            if part.kind != kind {
+                continue;
+            }
+            match groups.last_mut() {
+                Some(group) if part.continues => group.push(part),
+                _ => groups.push(vec![part]),
+            }
+        }
+        groups.retain(|group| group.iter().any(|part| part.shown));
+        let thinking = kind == PartKind::Thinking;
+        let blocks: Vec<&str> = view
+            .blocks
+            .iter()
+            .filter_map(|block| match block {
+                Block::Text { text } if !thinking => Some(text.as_str()),
+                Block::Thinking { text, .. } if thinking => Some(text.as_str()),
+                _ => None,
+            })
+            .filter(|text| !text.trim().is_empty())
+            .collect();
+        if groups.len() != blocks.len() {
+            return None;
+        }
+        let texts: Vec<&str> = groups
+            .iter()
+            .zip(&blocks)
+            .filter(|(group, _)| group.iter().any(|part| part.request == Some(n)))
+            .map(|(_, text)| text.trim_end())
+            .collect();
+        (!texts.is_empty()).then(|| texts.join("\n\n"))
     }
 }
 

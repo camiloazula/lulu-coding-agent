@@ -60,6 +60,9 @@
 //! nudge after a stall or a malformed call), after the next `RequestStart`,
 //! and then it counts as the next request's. The trace has no way to tell
 //! without changing the stream, so it does not.
+//!
+//! [`Transcript::turns`]: super::Transcript::turns
+//! [`Transcript::turn_summary`]: super::Transcript::turn_summary
 
 mod book;
 mod caption;
@@ -92,9 +95,7 @@ pub use changes::{
     Unplaced,
 };
 pub use lanes::{Bar, BarTone, Lanes, Track};
-use layout::Clock;
 pub use nodes::steps_of;
-use nodes::{live, saved};
 use record::PartKind;
 pub(super) use record::TraceLog;
 pub(super) use sent_ledger::SentLedger;
@@ -108,7 +109,7 @@ pub use saved::RecordWriter;
 pub use summary::{TurnStanding, TurnSummary};
 pub use walk::{stop_place, Opens, WalkStop};
 
-use super::{steps, Block, Transcript, TurnView};
+use super::{steps, Block, TurnView};
 use crate::{present, RequestEnding};
 
 /// A reply's calls stand side by side up to this many; more fold into one
@@ -146,8 +147,12 @@ pub enum TurnStatus {
 #[derive(Debug, Clone)]
 pub struct TraceTurn {
     /// Its number, from 1: [`Transcript::turns`]`()[n - 1]` is the same turn.
+    ///
+    /// [`Transcript::turns`]: super::Transcript::turns
     pub n: usize,
     /// When it began, by the wall clock ([`Transcript::set_clock_origin`]).
+    ///
+    /// [`Transcript::set_clock_origin`]: super::Transcript::set_clock_origin
     pub began: SystemTime,
     /// How long it ran, or has run so far.
     pub elapsed_ms: u64,
@@ -638,72 +643,9 @@ impl TraceTurn {
     }
 }
 
-impl Transcript {
-    /// The conversation's trace now.
-    #[must_use]
-    pub fn trace(&self) -> Trace {
-        self.trace_at(self.clock.now())
-    }
-
-    /// The trace as it stands at `now`: what still runs has run until then.
-    #[must_use]
-    pub fn trace_at(&self, now: Instant) -> Trace {
-        let views = self.turns();
-        let turns = views
-            .iter()
-            .enumerate()
-            .map(|(turn, view)| self.trace_of(turn, view, now))
-            .collect();
-        Trace { turns }
-    }
-
-    /// Turn `turn` (from 0) of the trace as it stands at `now`, read without
-    /// the others: a reader that keeps the turns that ended reads again only
-    /// the one that runs. The same turn [`Self::trace_at`] gives.
-    #[must_use]
-    pub fn trace_turn_at(&self, turn: usize, now: Instant) -> Option<TraceTurn> {
-        let view = self.turn_view(turn)?;
-        Some(self.trace_of(turn, &view, now))
-    }
-
-    /// Turn `turn`, whose blocks are `view`, at `now`.
-    fn trace_of(&self, turn: usize, view: &TurnView<'_>, now: Instant) -> TraceTurn {
-        let mark = &self.marks[turn];
-        let ended = mark.ended.unwrap_or(now);
-        let mut built = TraceTurn {
-            n: turn + 1,
-            began: mark.wall,
-            elapsed_ms: ms(mark.began, ended),
-            tokens_in: 0,
-            tokens_out: 0,
-            unreported: 0,
-            outcome: outcome(view),
-            saved: mark.saved,
-            nodes: Vec::new(),
-            edges: Vec::new(),
-        };
-        let log = &mark.log;
-        let clock = Clock {
-            began: mark.began,
-            now: ended,
-        };
-        if mark.saved {
-            built.elapsed_ms = 0;
-            saved(&mut built, turn, log, mark.message.as_deref(), view, clock);
-        } else {
-            let (tokens_in, tokens_out) = log.tokens();
-            built.tokens_in = tokens_in;
-            built.tokens_out = tokens_out;
-            built.unreported = log.unreported();
-            live(&mut built, turn, log, mark.message.as_deref(), view, clock);
-        }
-        built
-    }
-}
-
 /// The title of turn `n`: `Turn 2 · 18.4s · 41k → 1.1k`, `running` for its
 /// time while it runs, no time for a saved turn, no tokens when it has none.
-fn turn_title(
+pub(super) fn turn_title(
     n: usize,
     outcome: TurnStatus,
     saved: bool,
@@ -726,7 +668,7 @@ fn turn_title(
 }
 
 /// How `view` ended.
-fn outcome(view: &TurnView<'_>) -> TurnStatus {
+pub(super) fn outcome(view: &TurnView<'_>) -> TurnStatus {
     match view.problem {
         _ if !view.done => TurnStatus::Running,
         None => TurnStatus::Done,
@@ -749,6 +691,6 @@ fn first_line_of(text: &str) -> String {
     crate::first_line(text).to_string()
 }
 
-fn ms(from: Instant, to: Instant) -> u64 {
+pub(super) fn ms(from: Instant, to: Instant) -> u64 {
     u64::try_from(to.saturating_duration_since(from).as_millis()).unwrap_or(u64::MAX)
 }

@@ -12,7 +12,7 @@
 use std::collections::HashMap;
 use std::time::{Instant, SystemTime};
 
-use super::trace::TraceLog;
+use super::trace::{ms, outcome, turn_title, TraceLog, TurnStanding, TurnSummary};
 use super::turn_view::{view, TurnView};
 use super::{Block, Phase, Tally, Transcript, TurnStop, UnfinishedStep, UserMessage};
 
@@ -336,6 +336,46 @@ impl Transcript {
             .rev()
             .map(move |turn| (turn, self.view_of(turn, &stream, 0).answer()))
             .filter(|(_, answer)| !answer.trim().is_empty())
+    }
+
+    /// The message that began turn `turn` (from 0), whole.
+    #[must_use]
+    pub fn message_of(&self, turn: usize) -> Option<String> {
+        self.marks.get(turn)?.message.clone()
+    }
+
+    /// The answer of turn `turn` (from 0), whole: what a saved turn keeps.
+    #[must_use]
+    pub fn answer_of(&self, turn: usize) -> Option<String> {
+        let answer = self.turn_view(turn)?.answer();
+        (!answer.trim().is_empty()).then_some(answer)
+    }
+
+    /// Turn `turn` (from 0) summed up, read without the others and without
+    /// its nodes; `None` for a turn the conversation does not have.
+    #[must_use]
+    pub fn turn_summary(&self, turn: usize) -> Option<TurnSummary> {
+        let view = self.turn_view(turn)?;
+        let mark = self.marks.get(turn)?;
+        let outcome = outcome(&view);
+        let elapsed_ms = match mark.ended {
+            Some(ended) if !mark.saved => ms(mark.began, ended),
+            _ => 0,
+        };
+        // A saved turn kept no tokens; its record says none.
+        let tokens = mark.log.tokens();
+        Some(TurnSummary {
+            n: turn + 1,
+            outcome,
+            standing: TurnStanding::of(outcome, mark.log.waits_on_you()),
+            saved: mark.saved,
+            title: turn_title(turn + 1, outcome, mark.saved, elapsed_ms, tokens),
+            message: mark
+                .message
+                .as_deref()
+                .map(|message| crate::first_line(message).to_string())
+                .unwrap_or_default(),
+        })
     }
 }
 
