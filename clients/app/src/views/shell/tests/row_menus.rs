@@ -9,7 +9,7 @@ use gpui::{point, px, AppContext as _, TestAppContext};
 
 use super::{saved, settle, window_of, Opened};
 use crate::directory::SidebarList;
-use crate::views::shell::row_menu::SWITCH_AFTER_FIRST;
+use crate::views::shell::row_menu::{MenuRow, SWITCH_AFTER_FIRST};
 use crate::views::shell::rows::{archived_key, Mirror, STRIP_PROJECT, STRIP_TITLE, VIEW_MENU};
 use crate::views::test_support::question;
 
@@ -75,14 +75,12 @@ fn a_session_row_and_its_mirror_open_their_own_menus(cx: &mut TestAppContext) {
     });
     let (group, entry) = s1.unwrap();
     opened.update(cx, |shell, window, cx| {
-        shell.open_menu(
+        let row = MenuRow {
             group,
-            &entry,
-            None,
-            Some(point(px(40.), px(90.))),
-            window,
-            cx,
-        );
+            entry: &entry,
+            mirror: None,
+        };
+        shell.open_menu(row, Some(point(px(40.), px(90.))), window, cx);
     });
     assert!(is_for(&opened, cx, "s1"));
     assert_eq!(
@@ -106,7 +104,12 @@ fn a_session_row_and_its_mirror_open_their_own_menus(cx: &mut TestAppContext) {
     });
     let (group, entry) = s2.unwrap();
     opened.update(cx, |shell, window, cx| {
-        shell.open_menu(group, &entry, Some(Mirror::NeedsYou), None, window, cx);
+        let row = MenuRow {
+            group,
+            entry: &entry,
+            mirror: Some(Mirror::NeedsYou),
+        };
+        shell.open_menu(row, None, window, cx);
     });
     assert!(is_for(&opened, cx, "needs-s2") && !is_for(&opened, cx, "s2"));
     assert_eq!(

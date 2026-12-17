@@ -25,6 +25,14 @@ pub(in crate::views) use items::{Chip, Item, MenuTarget, SWITCH_AFTER_FIRST};
 /// How far the `…` button's right edge is inside its row's.
 const BUTTON_EDGE: f32 = 4.;
 
+/// The session row a menu opens for: `entry`, listed under the workspace at
+/// `group`, drawn in the section `mirror` names (none: in its workspace).
+pub(in crate::views) struct MenuRow<'a> {
+    pub(in crate::views) group: usize,
+    pub(in crate::views) entry: &'a DirectoryEntry,
+    pub(in crate::views) mirror: Option<Mirror>,
+}
+
 /// The menu of a row while it is open, and the listener for its keys, up
 /// while it is.
 #[derive(Default)]
@@ -318,20 +326,22 @@ impl Shell {
         self.show_menu(target, group_key(group), pointer, window, cx);
     }
 
-    /// Open the menu of `entry`: of its row in the section `mirror` names, else
+    /// Open the menu of `row`: of its row in the section `mirror` names, else
     /// of its row in its workspace. At the pointer when `pointer` is given (a
     /// right click), else hung from the row's `…` button, its right edge on the
     /// button's (it covers the row's meta, which the button replaced).
-    #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
     pub(in crate::views) fn open_menu(
         &mut self,
-        group: usize,
-        entry: &DirectoryEntry,
-        mirror: Option<Mirror>,
+        row: MenuRow<'_>,
         pointer: Option<Point<Pixels>>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let MenuRow {
+            group,
+            entry,
+            mirror,
+        } = row;
         let mut target = self.target_of(group, entry);
         target.mirror = mirror;
         target.selection = self.picked_for(entry.id.as_deref(), cx);
@@ -405,7 +415,12 @@ impl Shell {
     pub fn open_menu_of(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         let found = self.find_entry(cx, |entry| entry.id.as_deref() == Some(id));
         if let Some((group, entry)) = found {
-            self.open_menu(group, &entry, None, None, window, cx);
+            let row = MenuRow {
+                group,
+                entry: &entry,
+                mirror: None,
+            };
+            self.open_menu(row, None, window, cx);
         }
     }
 
