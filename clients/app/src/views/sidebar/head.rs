@@ -11,7 +11,7 @@ use gpui_kit::{
     TestSupportExt as _, Window,
 };
 
-use super::{corner_button, corner_control, Corner};
+use super::{corner_button, corner_control, Corner, CornerButton};
 use crate::directory::SidebarList;
 use crate::history::Way;
 use crate::icons::Chrome;
@@ -294,11 +294,14 @@ fn history_button(shell: &Shell, way: Way, tokens: &Tokens) -> impl IntoElement 
         Way::Back => ("history-back", Chrome::HistoryBack),
         Way::Forward => ("history-forward", Chrome::HistoryForward),
     };
-    corner_control(
+    let button = CornerButton {
         id,
-        chrome.icon(),
-        way.words(),
-        way.words().to_string(),
+        icon: chrome.icon(),
+        label: way.words(),
+        tip: way.words().to_string(),
+    };
+    corner_control(
+        button,
         if shell.history().can_go(way) {
             Corner::Button
         } else {

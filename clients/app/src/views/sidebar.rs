@@ -59,7 +59,7 @@ use crate::keymap::{self, KeyName};
 use crate::theme::{space, tokens, TextRole, Tokens, Type as _};
 use archived::{archived_view, current_mark};
 pub(super) use corner::{corner_button, corner_choice};
-use corner::{corner_control, Corner};
+use corner::{corner_control, Corner, CornerButton};
 use head::search_field;
 pub(super) use head::{panel_toggle, title_buttons};
 use headings::{count_pill, fold, header, pinned_section};
