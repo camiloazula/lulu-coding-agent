@@ -20,7 +20,7 @@ mod inputs;
 mod messages;
 mod replies;
 
-pub use crate::lifecycle::{SessionEndReason, SessionSource};
+pub use crate::{SessionEndReason, SessionSource};
 pub use envelope::{
     DescribeIn, DescribeReply, HookFailure, HookRequest, HookResponse, HookSuccess, JsonRpc,
     Protocol, RpcError, PROTOCOL,

@@ -98,8 +98,8 @@ the app (`docs/design/frontends.md` "Every frontend shows a turn the same
 way"), all four reading one reducer, `agent::turn::Transcript`.
 
 **gate**: the check a tool call passes before it runs: a `ToolGates` hook
-(`sdk/capabilities-core/src/hook_traits.rs`), which answers a `ToolGate`
-(`sdk/capabilities-core/src/hook_values.rs`).
+(`sdk/capabilities-core/src/hooks/hook_traits.rs`), which answers a `ToolGate`
+(`sdk/capabilities-core/src/hooks/hook_values.rs`).
 Also used for: grounding as a draft gate on answer text
 (`docs/design/acp.md`, its opening section); `just verify` (`CONTRIBUTING.md`
 "The gates").
@@ -108,11 +108,11 @@ Also used for: grounding as a draft gate on answer text
 file, secrets or url (`capabilities/permission/src/policy/summary.rs`).
 Also used for: a structural fix in the harness for a weak model
 (`docs/design/weak-model-guards.md`); a drop guard, `HookStatusGuard`
-(`sdk/capabilities-core/src/hook_status.rs`).
+(`sdk/capabilities-core/src/hooks/hook_status.rs`).
 
 **hook**: a point where a capability acts on the run (`before_turn`,
 `before_tool`, `after_tool`): a method of a hook trait the capability names
-in `Capability::hooks` (`Hooks`, `sdk/capabilities-core/src/hook_traits.rs`).
+in `Capability::hooks` (`Hooks`, `sdk/capabilities-core/src/hooks/hook_traits.rs`).
 Also used for: a plugin's hook, a program run at those points, `HookSpec`,
 which a plugin declares in its `PluginHooks`
 (`capabilities/plugins/src/hooks.rs`).

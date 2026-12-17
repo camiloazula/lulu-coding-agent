@@ -14,11 +14,8 @@ mod context;
 mod defaults;
 pub mod guard_paths;
 pub mod held;
-mod hook_status;
-mod hook_traits;
-mod hook_values;
+mod hooks;
 mod instruction;
-mod lifecycle;
 mod permission_facts;
 pub mod plugin_wire;
 mod registry;
@@ -52,13 +49,10 @@ pub use context_store::{
 };
 pub use defaults::materialize_defaults;
 pub use held::{GuideFiles, Held};
-pub use hook_status::{HookStatus, HookStatusGuard, SHOW_AFTER};
-pub use hook_traits::{
-    FinishHooks, Hooks, RequestHooks, ToolGates, ToolResultHooks, TurnAbort, TurnHooks,
-};
-pub use hook_values::{
-    DeferredApproval, DeniedApproval, OutputVerdict, RequestEdit, ToolGate, TAIL_CONTEXT_CLOSE,
-    TAIL_CONTEXT_OPEN,
+pub use hooks::{
+    DeferredApproval, DeniedApproval, FinishHooks, HookStatus, HookStatusGuard, Hooks, Lifecycle,
+    OutputVerdict, RequestEdit, RequestHooks, SessionEndReason, SessionSource, ToolGate, ToolGates,
+    ToolResultHooks, TurnAbort, TurnHooks, SHOW_AFTER, TAIL_CONTEXT_CLOSE, TAIL_CONTEXT_OPEN,
 };
 pub use instruction::{Instruction, Position, WorkflowStep};
 pub use integrations::{
@@ -75,7 +69,6 @@ pub use integrations::{
     DEFAULT_MCP_TOOL_TIMEOUT_SECS, MAX_ALIAS_NAME, MAX_RESULTS_ARG, MAX_SECRET_LABEL, WEB_SEARCH,
     WEB_SEARCH_RESULTS,
 };
-pub use lifecycle::{Lifecycle, SessionEndReason, SessionSource};
 pub use permission_facts::{
     GuardFact, ModeFact, Outcome, PermissionFacts, ProtectedAct, ProtectedFact,
 };

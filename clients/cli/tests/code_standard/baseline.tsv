@@ -232,7 +232,6 @@ wide-module	clients/app/src/views/mod.rs	36
 wide-module	clients/app/src/views/shell.rs	22
 wide-module	clients/cli/src/main.rs	27
 wide-module	clients/cli/src/panels/mod.rs	21
-wide-module	sdk/capabilities-core/src/lib.rs	23
 wide-struct	clients/app/src/theme.rs:Tokens	29
 wide-struct	clients/app/src/views/trace/geometry.rs:TraceMetrics	30
 wide-struct	clients/app/src/views/transcript.rs:RowPaint	22
