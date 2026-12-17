@@ -28,7 +28,7 @@ use super::release::TakenBlock;
 use super::step_calls::StepCalls;
 use super::trace::{TraceBook, TraceLog};
 use super::turns::TurnMark;
-use super::{Block, Failure, Phase, Redo, TurnStop, UnfinishedStep};
+use super::{Activity, Block, Failure, Phase, Redo, TurnStop, UnfinishedStep};
 use crate::{present, AgentErrorSource, AgentEvent};
 
 #[cfg(test)]
@@ -248,6 +248,11 @@ impl Transcript {
     /// fixed too.
     pub fn set_clock_origin(&mut self, at: Instant, wall: SystemTime) {
         self.clock.set_origin(at, wall);
+    }
+
+    /// What the conversation is doing now ([`Activity::of`]).
+    pub fn activity(&self, question_open: bool) -> Activity {
+        Activity::of(self, question_open)
     }
 
     /// Keep at most `limit` taken blocks, the oldest dropping first.
