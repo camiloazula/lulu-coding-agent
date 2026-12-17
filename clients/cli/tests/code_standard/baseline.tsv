@@ -219,7 +219,6 @@ foreign-impl	sdk/agent::RunnerBuilder	1
 foreign-impl	sdk/agent::StreamFilter	1
 foreign-impl	sdk/agent::Trace	1
 foreign-impl	sdk/agent::TraceTurn	3
-foreign-impl	sdk/agent::Transcript	1
 foreign-impl	sdk/agent::TurnStatus	1
 foreign-impl	sdk/config::Config	5
 foreign-impl	sdk/sessions::SessionStore	1

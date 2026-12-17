@@ -195,7 +195,7 @@ impl Transcript {
         self.early = None;
         self.book.window_runs.clear();
         self.book.window_marked.clear();
-        self.restored.clear();
+        self.replayed.clear();
         self.sent = super::trace::SentLedger::default();
         self.marks.clear();
         self.pending_blocks.clear();
