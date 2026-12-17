@@ -4,6 +4,7 @@
 //! the turn's record and its blocks, never its nodes, so a frontend that
 //! draws no trace (the conversation) pays for no graph.
 
+use super::super::{Block, TurnView};
 use super::TurnStatus;
 use crate::present;
 
@@ -69,5 +70,40 @@ impl TurnStanding {
             Self::Waiting => present::WAITING_ON_YOU,
             Self::Failed => "failed",
         }
+    }
+}
+
+/// The title of turn `n`: `Turn 2 · 18.4s · 41k → 1.1k`, `running` for its
+/// time while it runs, no time for a saved turn, no tokens when it has none.
+pub(in crate::turn) fn turn_title(
+    n: usize,
+    outcome: TurnStatus,
+    saved: bool,
+    elapsed_ms: u64,
+    (tokens_in, tokens_out): (u32, u32),
+) -> String {
+    let mut facts = vec![format!("Turn {n}")];
+    if outcome == TurnStatus::Running {
+        facts.push("running".to_string());
+    } else if !saved {
+        facts.push(present::duration(elapsed_ms));
+    }
+    if tokens_in > 0 || tokens_out > 0 {
+        facts.push(present::tokens_in_out(
+            u64::from(tokens_in),
+            u64::from(tokens_out),
+        ));
+    }
+    facts.join(present::FACT_SEPARATOR)
+}
+
+/// How `view` ended.
+pub(in crate::turn) fn outcome(view: &TurnView<'_>) -> TurnStatus {
+    match view.problem {
+        _ if !view.done => TurnStatus::Running,
+        None => TurnStatus::Done,
+        Some(Block::Cancelled { .. }) => TurnStatus::Cancelled,
+        Some(Block::Incomplete { .. }) => TurnStatus::Incomplete,
+        Some(_) => TurnStatus::Failed,
     }
 }
