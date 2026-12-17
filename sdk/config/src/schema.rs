@@ -1,8 +1,8 @@
 use model::{BackendProtocol, ModelRef, ProviderName};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-mod access;
 mod agent;
 mod app;
 mod capability_entry;
@@ -11,8 +11,8 @@ mod guides;
 mod held_keys;
 mod key_for_route;
 mod key_store;
+mod key_variable;
 mod logger;
-mod model_access;
 mod model_ref_compat;
 mod profile;
 mod project_config;
@@ -23,7 +23,6 @@ mod telemetry_compat;
 mod ui;
 mod withheld_key;
 
-pub use access::{DEFAULT_EFFORT, DEFAULT_THINKING};
 pub use agent::AgentSettings;
 pub use app::{AppSettings, AppearanceSettings, ColourSettings, ThemePreset};
 pub use capability_entry::{CapabilityEntry, ToolSwitch};
@@ -31,8 +30,8 @@ pub use changed::{Address, SaveBase, SessionChanges, Settlement};
 pub use guides::{switched_off, GuideScope};
 pub use held_keys::HeldKeys;
 pub use key_store::{KeyStore, KeysInForce};
+pub use key_variable::{api_key_env_var, is_key_variable_name, is_variable_name, SECRET_ENV_VARS};
 pub use logger::LoggerSettings;
-pub use model_access::{api_key_env_var, is_key_variable_name, is_variable_name, SECRET_ENV_VARS};
 pub use profile::{Profile, DEFAULT_PROFILE};
 pub use project_config::ProjectConfig;
 pub use provider::ProviderConfig;
@@ -185,6 +184,22 @@ pub struct FromProject {
     /// [`Config::held_keys`].
     pub project_instructions: Option<String>,
 }
+
+/// The reasoning effort a session starts at when the config names none for
+/// its provider. `low` is a level every supported provider accepts.
+pub const DEFAULT_EFFORT: &str = "low";
+
+/// Where the default effort is kept: the section the `thinking` capability
+/// used before effort became an SDK setting, so existing configs keep theirs.
+const EFFORT_SECTION: &str = "thinking";
+
+/// Whether a session starts with thinking `on` or `off` when the config names
+/// none for its provider.
+pub const DEFAULT_THINKING: &str = "on";
+
+/// Where the saved thinking default is kept: beside the effort, in its own
+/// section, one value per provider name.
+const THINKING_SECTION: &str = "thinking-switch";
 
 impl Config {
     /// Whether the canonical tool `name` (`web_search`) is switched off: by
@@ -339,6 +354,232 @@ impl Config {
         self.move_effort(old_provider, new_provider);
         self.move_thinking(old_provider, new_provider);
         true
+    }
+
+    /// The configured default profile; [`DEFAULT_PROFILE`] when the config
+    /// names none or one this build does not know.
+    #[must_use]
+    pub fn profile(&self) -> Profile {
+        self.profile
+            .as_deref()
+            .and_then(Profile::parse)
+            .unwrap_or(DEFAULT_PROFILE)
+    }
+
+    /// Make `profile` the configured default, in its canonical spelling.
+    pub fn set_profile(&mut self, profile: Profile) {
+        self.profile = Some(profile.as_str().to_string());
+    }
+
+    /// The configured default reasoning effort for `provider`: one of
+    /// that provider's own levels, as written (the agent validates it).
+    #[must_use]
+    pub fn effort(&self, provider: &ProviderName) -> String {
+        self.capability_config_str(EFFORT_SECTION, provider.as_str(), DEFAULT_EFFORT)
+    }
+
+    /// Make `level` the default reasoning effort for `provider`.
+    pub fn set_effort(&mut self, provider: &ProviderName, level: &str) {
+        self.set_capability_config_str(EFFORT_SECTION, provider.as_str(), level);
+    }
+
+    /// Move the saved default reasoning effort of `old_provider` to `new_provider`.
+    pub fn move_effort(&mut self, old_provider: &ProviderName, new_provider: &ProviderName) {
+        if let Some(effort) = self
+            .capability_config_value(EFFORT_SECTION, old_provider.as_str())
+            .cloned()
+        {
+            self.set_capability_config_value(EFFORT_SECTION, new_provider.as_str(), effort);
+            self.clear_effort(old_provider);
+        }
+    }
+
+    /// The configured default for whether `provider`'s model thinks: `on` or
+    /// `off`, as written (the agent validates it). Independent of the effort,
+    /// which is kept while thinking is off.
+    #[must_use]
+    pub fn thinking(&self, provider: &ProviderName) -> String {
+        self.capability_config_str(THINKING_SECTION, provider.as_str(), DEFAULT_THINKING)
+    }
+
+    /// Make `state` (`on` or `off`) the default for whether `provider`'s
+    /// model thinks.
+    pub fn set_thinking(&mut self, provider: &ProviderName, state: &str) {
+        self.set_capability_config_str(THINKING_SECTION, provider.as_str(), state);
+    }
+
+    /// Move the saved thinking default of `old_provider` to `new_provider`.
+    pub fn move_thinking(&mut self, old_provider: &ProviderName, new_provider: &ProviderName) {
+        if let Some(state) = self
+            .capability_config_value(THINKING_SECTION, old_provider.as_str())
+            .cloned()
+        {
+            self.set_capability_config_value(THINKING_SECTION, new_provider.as_str(), state);
+            self.clear_thinking(old_provider);
+        }
+    }
+
+    /// Forget the thinking default `provider` had (it was deleted).
+    pub fn clear_thinking(&mut self, provider: &ProviderName) {
+        self.remove_capability_config(THINKING_SECTION, provider.as_str());
+    }
+
+    /// Forget the default reasoning effort `provider` had (it was deleted: one
+    /// added later under the same name starts fresh).
+    pub fn clear_effort(&mut self, provider: &ProviderName) {
+        self.remove_capability_config(EFFORT_SECTION, provider.as_str());
+    }
+
+    pub fn capability_config_str(&self, capability: &str, key: &str, fallback: &str) -> String {
+        self.capabilities
+            .get(capability)
+            .and_then(|entry| entry.configurations.get(key))
+            .and_then(|value| value.as_str())
+            .unwrap_or(fallback)
+            .to_string()
+    }
+
+    pub fn set_capability_config_str(&mut self, capability: &str, key: &str, value: &str) {
+        self.set_capability_config_value(capability, key, Value::String(value.to_string()));
+    }
+
+    #[must_use]
+    pub fn capability_config_value(&self, capability: &str, key: &str) -> Option<&Value> {
+        self.capabilities
+            .get(capability)
+            .and_then(|entry| entry.configurations.get(key))
+    }
+
+    pub fn set_capability_config_value(&mut self, capability: &str, key: &str, value: Value) {
+        self.capabilities
+            .entry(capability.to_string())
+            .or_default()
+            .configurations
+            .insert(key.to_string(), value);
+    }
+
+    pub fn remove_capability_config(&mut self, capability: &str, key: &str) {
+        if let Some(entry) = self.capabilities.get_mut(capability) {
+            entry.configurations.remove(key);
+        }
+    }
+
+    #[must_use]
+    pub fn capabilities_active(&self) -> bool {
+        self.capabilities_active.unwrap_or(true)
+    }
+
+    pub fn capability_enabled(&self, name: &str) -> bool {
+        self.capabilities_active()
+            && self
+                .capabilities
+                .get(name)
+                .is_none_or(|entry| entry.enabled)
+    }
+
+    pub fn capability_slots(&self) -> &HashMap<String, String> {
+        &self.capability_slots
+    }
+
+    pub fn set_capability_slot(&mut self, slot: impl Into<String>, name: impl Into<String>) {
+        self.capability_slots.insert(slot.into(), name.into());
+    }
+
+    // Provider- and model-scoped config reads. Every accessor takes a typed
+    // `ProviderName` or `ModelRef`. There is no string-splitting seam here any
+    // more: the document already nests models under their provider, so a
+    // selection is a key pair, not a name to take apart.
+
+    /// Whether the user opted into a cleartext `http` `base_url` for a host
+    /// outside loopback/private networks. See
+    /// [`ProviderConfig::allow_insecure_http`](super::ProviderConfig).
+    #[must_use]
+    pub fn allow_insecure_http(&self, provider: &ProviderName) -> bool {
+        self.providers
+            .get(provider)
+            .and_then(|config| config.allow_insecure_http)
+            .unwrap_or(false)
+    }
+
+    pub fn provider_base_url(&self, provider: &ProviderName) -> Option<String> {
+        self.providers
+            .get(provider)
+            .and_then(|config| config.base_url.clone())
+    }
+
+    /// The provider section's `engine`: detect it (`auto`, also when unset) or
+    /// the one named (`docs/design/engines.md`).
+    pub fn provider_engine(&self, provider: &ProviderName) -> model::EngineChoice {
+        self.providers
+            .get(provider)
+            .and_then(|config| config.engine)
+            .unwrap_or_default()
+    }
+
+    pub fn constrain_tools(&self, provider: &ProviderName) -> Option<bool> {
+        self.providers
+            .get(provider)
+            .and_then(|config| config.constrain_tools)
+    }
+
+    /// The effort levels the person declared for `provider` (`effort_levels`),
+    /// as written: the protocol decides which of them it names
+    /// (`agent::effort_levels_for`). Empty when none are declared.
+    #[must_use]
+    pub fn provider_effort_levels(&self, provider: &ProviderName) -> Vec<String> {
+        self.providers
+            .get(provider)
+            .and_then(|config| config.effort_levels.clone())
+            .unwrap_or_default()
+    }
+
+    /// The provider section's `stream_watchdog`: how long to wait on a silent
+    /// stream, as written (`None` when the section sets none). The resolver
+    /// folds it under each model's own.
+    #[must_use]
+    pub fn provider_stream_watchdog(
+        &self,
+        provider: &ProviderName,
+    ) -> Option<model::StreamWatchdog> {
+        self.providers
+            .get(provider)
+            .and_then(|config| config.stream_watchdog)
+    }
+
+    #[must_use]
+    pub fn provider_extra_body(
+        &self,
+        provider: &ProviderName,
+    ) -> Option<serde_json::Map<String, Value>> {
+        self.providers
+            .get(provider)
+            .and_then(|config| config.extra_body.clone())
+    }
+
+    #[must_use]
+    pub fn is_active_model(&self, model: &ModelRef) -> bool {
+        self.model.as_ref() == Some(model)
+    }
+
+    #[must_use]
+    pub fn model_settings(&self, model: &ModelRef) -> model::ModelSettings {
+        self.providers
+            .get(&model.provider)
+            .and_then(|config| config.models.get(&model.id))
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    pub fn set_model_settings(&mut self, model: &ModelRef, settings: model::ModelSettings) {
+        if settings.is_empty() {
+            if let Some(config) = self.providers.get_mut(&model.provider) {
+                config.models.remove(&model.id);
+            }
+        } else {
+            self.provider_mut(&model.provider)
+                .models
+                .insert(model.id.clone(), settings);
+        }
     }
 }
 
