@@ -458,7 +458,6 @@ fn other_folders(workspace: &[std::path::PathBuf]) -> Option<String> {
     (!rows.is_empty()).then(|| rows.join("\n"))
 }
 
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub fn run_repo_map(
     workspace: &[std::path::PathBuf],
     path_arg: Option<&str>,
@@ -506,6 +505,20 @@ pub fn run_repo_map(
         _ => default_languages(),
     };
 
+    let scanned = symbols_by_file(&langs, &root, limit);
+    map_answer(scanned, limit, &root, workspace, path_arg)
+}
+
+/// What [`symbols_by_file`] found: each file's public symbols, and whether a
+/// pattern filled its limit, so that symbols may be missing.
+struct ScannedSymbols {
+    files: Vec<FileSymbols>,
+    capped: bool,
+}
+
+/// The public symbols of the files under `root` in `langs`, by file, each
+/// file's in line order, at most `limit` hits a pattern.
+fn symbols_by_file(langs: &[Language], root: &Path, limit: usize) -> ScannedSymbols {
     // file → its public symbols, each a name and its line
     let mut by_file: BTreeMap<String, Vec<(String, usize)>> = BTreeMap::new();
 
@@ -527,7 +540,7 @@ pub fn run_repo_map(
         ..SearchOptions::default()
     };
 
-    let outcomes = search_all(&query_refs, &root, &options);
+    let outcomes = search_all(&query_refs, root, &options);
     // A pattern that filled its per-pattern limit may have dropped symbols:
     // the map is then partial, and the call says so.
     let capped = outcomes.iter().any(|outcome| outcome.hits.len() >= limit);
@@ -551,10 +564,22 @@ pub fn run_repo_map(
         .into_iter()
         .map(|(file, symbols)| FileSymbols { file, symbols })
         .collect();
+    ScannedSymbols { files, capped }
+}
 
+/// The map of what was scanned, with its notes: the summary, the data, and
+/// what to do when a cap left something out.
+fn map_answer(
+    scanned: ScannedSymbols,
+    limit: usize,
+    root: &Path,
+    workspace: &[std::path::PathBuf],
+    path_arg: Option<&str>,
+) -> ToolResponse<RepoMapData> {
+    let ScannedSymbols { files, capped } = scanned;
     let total_symbols: usize = files.iter().map(|file| file.symbols.len()).sum();
     let file_count = files.len();
-    let paths = ResultPaths::new(workspace, &root);
+    let paths = ResultPaths::new(workspace, root);
     let fitted = fit_to_budget(&files, &paths);
     let root_name = paths.name(".");
     // Self-diagnostic for the recurring "empty repo_map" report: a code repo
@@ -563,7 +588,7 @@ pub fn run_repo_map(
     let zero_result_reason = (total_symbols == 0).then(|| RepoMapZeroReason {
         scanned_root: root.to_string_lossy().into_owned(),
         workspace_roots_supplied: !workspace.is_empty(),
-        worktrees_not_searched: not_searched(&root, workspace),
+        worktrees_not_searched: not_searched(root, workspace),
     });
 
     // The facts. What to do about a cap is the envelope's `next`; the one case
