@@ -27,7 +27,7 @@ use super::{
     Result, SessionId, SessionNotification, SessionUpdate, StdMutex, StopReason, TextContent,
     ToolCallContent, ToolCallStatus, ToolCallUpdate, ToolCallUpdateFields,
 };
-use crate::commands::Answering;
+use crate::commands::{run_command, Answering};
 use crate::terminal::run_bang_shell;
 
 /// Which prompts run and which wait, by thread: what a `session/cancel`, which
@@ -403,7 +403,13 @@ impl AcpState {
         // the agent's slash seam rather than being sent to the model.
         if images.is_empty() {
             if let Some((verb, arg)) = self.commands.parse(&text) {
-                return self.run_command(&running, &session_id, cx, verb, arg).await;
+                let answering = Answering {
+                    state: self,
+                    cx,
+                    session_id: &session_id,
+                    running: &running,
+                };
+                return run_command(&answering, verb, arg).await;
             }
             if let Some((verb, _)) = command_parts(&text) {
                 let commands = self
@@ -411,7 +417,13 @@ impl AcpState {
                     .await;
                 self.advertise_commands(cx, &session_id, commands)?;
                 if let Some((verb, arg)) = self.commands.parse(&text) {
-                    return self.run_command(&running, &session_id, cx, verb, arg).await;
+                    let answering = Answering {
+                        state: self,
+                        cx,
+                        session_id: &session_id,
+                        running: &running,
+                    };
+                    return run_command(&answering, verb, arg).await;
                 }
                 tracing::debug!(
                     verb = %verb,

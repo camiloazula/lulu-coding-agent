@@ -387,7 +387,7 @@ async fn an_unreachable_provider_keeps_the_others_and_model_groups_by_provider()
         Arc::new(agent::Registry::new()),
     );
     state.refresh_live_models_within(LOOPBACK_TIMEOUT).await;
-    let text = state.model_command("").await;
+    let text = model_command(&state, "").await;
     // Each provider's group, its models as `provider:id`.
     let short = text.find("### Dead\n").expect("a group each");
     let dead = text.find("### Dead Server").expect("a group each");

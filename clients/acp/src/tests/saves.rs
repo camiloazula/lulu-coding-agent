@@ -116,7 +116,7 @@ async fn an_effort_change_waits_for_a_model_switch_in_flight() {
 
     let settings = state.config_files.settings.lock().await;
     let config_option = state.set_config_option("thread-a", "effort", "none".to_string());
-    let command = state.effort_command("thread-a", "none");
+    let command = effort_command(&state, "thread-a", "none");
     tokio::pin!(config_option, command);
     waits(&mut config_option).await;
     waits(&mut command).await;
@@ -127,7 +127,7 @@ async fn an_effort_change_waits_for_a_model_switch_in_flight() {
         config_option.await.is_err(),
         "`none` is not an Anthropic level"
     );
-    let (text, changed) = command.await;
+    let (text, changed) = command.await.into_parts();
     assert_eq!(
         text,
         format!(

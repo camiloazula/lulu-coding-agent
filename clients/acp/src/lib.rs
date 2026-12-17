@@ -28,7 +28,10 @@ mod translate;
 mod turn;
 
 #[cfg(test)]
-use commands::Resume;
+use commands::{
+    aside_command, effort_command, mode_command, model_command, profile_command, resume_command,
+    websearch_command, Resume,
+};
 use commands::{available_commands, command_parts, format_command_help, merge_command_lists};
 use error::{AskError, SettingsError};
 use presentation::{
