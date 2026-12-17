@@ -6,7 +6,7 @@ use std::time::Instant;
 
 use model::Usage;
 
-use super::changes::{ContextAside, NudgeFacts, ShedFacts};
+use super::changes::{Change, ContextAside, NudgeFacts, SettingName, ShedFacts, ToolChange};
 use super::record::{
     compaction, AsideKind, AsideLog, CallLog, NudgeLog, PartKind, PartLog, Placed, PromptLog,
     RequestLog, TraceLog, WaitLog,
@@ -384,4 +384,92 @@ impl NewNode {
             },
         ));
     }
+}
+
+/// The changes to the session `event` says, for a conversation following
+/// `session` (`None`: any): a model or a setting, a kept default, the tools
+/// a rebuild added, removed and changed. Nothing for any other event, or a
+/// setting of another session's.
+pub(super) fn changes_of(
+    event: &AgentEvent,
+    session: Option<&str>,
+    provider: Option<&model::ProviderName>,
+) -> Vec<Change> {
+    let ours = |id: &str| session.is_none_or(|session| session == id);
+    match event {
+        AgentEvent::ModelChanged { was, is } => vec![Change::Model {
+            was: was.clone(),
+            is: is.clone(),
+        }],
+        AgentEvent::ToolsChanged {
+            added,
+            removed,
+            changed,
+        } => [
+            (ToolChange::Added, added),
+            (ToolChange::Removed, removed),
+            (ToolChange::Changed, changed),
+        ]
+        .into_iter()
+        .filter(|(_, names)| !names.is_empty())
+        .map(|(how, names)| Change::Tools {
+            how,
+            names: names.clone(),
+        })
+        .collect(),
+        AgentEvent::SessionSettingChanged {
+            session_id,
+            name,
+            value,
+            was,
+        } if ours(session_id) => vec![Change::Setting {
+            setting: SettingName::named(name),
+            was: was.clone(),
+            is: value.clone(),
+        }],
+        // A setting kept for another provider (an effort, the thinking
+        // switch) is not what this session runs at, as the app's tray says.
+        AgentEvent::SessionSettingKept {
+            session_id,
+            name,
+            value,
+            provider: kept_for,
+        } if ours(session_id) && (kept_for.is_none() || kept_for.as_ref() == provider) => {
+            vec![Change::Kept {
+                setting: SettingName::named(name),
+                value: value.clone(),
+            }]
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// An event only a turn sends: one that arrives with no turn open has no
+/// place, and is counted ([`Unplaced::OutsideTurn`]).
+///
+/// [`Unplaced::OutsideTurn`]: super::Unplaced::OutsideTurn
+pub(super) const fn turns_own(event: &AgentEvent) -> bool {
+    matches!(
+        event,
+        AgentEvent::TextDelta { .. }
+            | AgentEvent::ThinkingDelta { .. }
+            | AgentEvent::ToolStart { .. }
+            | AgentEvent::ToolArgsRewritten { .. }
+            | AgentEvent::ToolCalling { .. }
+            | AgentEvent::StreamQuiet { .. }
+            | AgentEvent::ToolProgress { .. }
+            | AgentEvent::ToolEnd { .. }
+            | AgentEvent::DraftRejected { .. }
+            | AgentEvent::TurnIncomplete { .. }
+            | AgentEvent::RequestStart { .. }
+            | AgentEvent::RequestEnd { .. }
+            | AgentEvent::HookRunning { label: Some(_) }
+            | AgentEvent::Nudged { .. }
+            | AgentEvent::Shed { .. }
+            | AgentEvent::Compacting
+            | AgentEvent::PromptCut { .. }
+            | AgentEvent::ThinkingCut { .. }
+            | AgentEvent::ThinkingRepeat { .. }
+            | AgentEvent::RepeatCut { .. }
+    )
 }
