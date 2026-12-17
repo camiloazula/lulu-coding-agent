@@ -5,6 +5,7 @@
 
 mod lists;
 mod redraw;
+mod row_keys;
 mod sessions;
 mod sidebar;
 

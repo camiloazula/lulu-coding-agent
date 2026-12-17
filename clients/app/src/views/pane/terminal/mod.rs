@@ -20,6 +20,8 @@
 mod grid;
 mod key_bytes;
 mod session;
+#[cfg(test)]
+mod tests;
 
 use std::ops::Range;
 use std::path::PathBuf;
