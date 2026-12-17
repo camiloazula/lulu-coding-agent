@@ -78,7 +78,7 @@ async fn a_save_settles_the_global_document() {
         })
         .await;
 
-    let document = state.global_config.lock().unwrap();
+    let document = state.config_files.global_config.lock().unwrap();
     assert!(
         document.providers[&y].has_keyring_secret,
         "the mark as written"

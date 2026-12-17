@@ -14,6 +14,11 @@ const LIVE_MODELS_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(
 /// servers are owed are kept: a keyring that asks the person first never
 /// holds up the editor; its answer lands in the book later.
 const KEY_READ_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex as StdMutex};
+
+use tokio::sync::Mutex;
+
 use agent::capabilities_core::SecretEnv;
 use agent::config::Profile;
 use agent::op_loop::RebuildError;
@@ -21,18 +26,95 @@ use agent::present;
 use agent::{ModelRef, SessionSettingError};
 use capability_permission::PermissionConfigExt;
 
+/// The config in force, the user-global config ACP edits and the file it
+/// is saved to, and the lock a settings change holds. Each keeps its own
+/// lock.
+pub(crate) struct ConfigFiles {
+    /// Serialize settings transactions that rebuild the bundle or update a
+    /// process-global capability knob. This is separate from `prompt`: mode,
+    /// effort and profile changes (per-session live settings, no rebuild) are
+    /// allowed during a turn, while model changes wait for the prompt
+    /// boundary. An effort change takes this lock alone: its levels and its
+    /// per-provider slot follow the model, so it waits out a switch.
+    pub(crate) settings: Mutex<()>,
+    /// The runtime config, used to enumerate the configured models for the
+    /// model dropdown.
+    pub(crate) config: StdMutex<Config>,
+    /// The writable user-global config. ACP settings persist here without
+    /// leaking project-local overlays into the Lulu home's `config.yaml`.
+    pub(crate) global_config: StdMutex<Config>,
+    /// Where [`Self::global_config`] is saved: the client's choice, the
+    /// user's `config.yaml` in the Lulu home for `lulu acp`.
+    pub(crate) config_file: std::path::PathBuf,
+}
+
+/// The user-global config ACP edits, and the file it is saved to: the
+/// client's choice (`lulu acp` passes the Lulu home's `config.yaml`).
+pub(crate) struct GlobalConfig {
+    pub(crate) config: Arc<Config>,
+    pub(crate) file: std::path::PathBuf,
+}
+
+impl GlobalConfig {
+    pub(crate) const fn new(cfg: Arc<Config>, file: std::path::PathBuf) -> Self {
+        Self { config: cfg, file }
+    }
+}
+
+/// The model in use, and the models each provider's endpoint lists. Each
+/// keeps its own lock.
+pub(crate) struct ModelChoice {
+    /// The active selection — mutated when the client picks a different model
+    /// via `session/set_config_option`. Drives the model + reasoning-effort
+    /// config-option dropdowns. Typed: the ACP wire carries a string, but it is
+    /// parsed once on the way in and rendered on the way out.
+    pub(crate) model: StdMutex<Option<ModelRef>>,
+    /// The models each provider's endpoint listed when last asked, as bare
+    /// ids: what the model picker shows beyond the config's own entries, so
+    /// a local server's whole catalogue is selectable. Fetched at session
+    /// start and again when the selection moves to another provider.
+    pub(crate) live_models: StdMutex<BTreeMap<ProviderName, Vec<String>>>,
+}
+
+/// What each thread's editor was last sent of the config options.
+pub(crate) struct SentOptions {
+    /// The ids of the config options last sent to the editor for each
+    /// conversation, in order: the router compares them to the options now (a
+    /// detected engine adds the `thinking` one) and announces the list when
+    /// they differ.
+    pub(crate) sent_option_ids: StdMutex<BTreeMap<String, Vec<String>>>,
+}
+
+/// The keys the MCP servers are owed: the book they are read from and
+/// saved to, and the plugins' servers that ask for one. Each keeps its own
+/// lock.
+pub(crate) struct ServerKeyBooks {
+    /// The keys MCP servers are owed from the credential store, and the store
+    /// (`agent::server_keys`): set by the client's boot. With none, the config
+    /// options list no key.
+    pub(crate) server_keys: StdMutex<Option<agent::server_keys::KeyBook>>,
+    /// The servers plugins bundle that are owed keys, as the last look at the
+    /// plugin folders found them (`settings::read_server_keys`): the config
+    /// options are built on every step, so they never read the folders.
+    pub(crate) plugin_key_servers: StdMutex<Vec<agent::capabilities_core::ServerSecrets>>,
+}
+
 impl AcpState {
     /// Keep the keys MCP servers are owed in `book`: the config options then
     /// list one for each key a server declares.
     pub(crate) fn set_server_keys(&self, book: agent::server_keys::KeyBook) {
-        if let Ok(mut held) = self.server_keys.lock() {
+        if let Ok(mut held) = self.key_books.server_keys.lock() {
             *held = Some(book);
         }
     }
 
     /// The book of server keys, when the boot gave ACP a credential store.
     fn server_key_book(&self) -> Option<agent::server_keys::KeyBook> {
-        self.server_keys.lock().ok().and_then(|held| held.clone())
+        self.key_books
+            .server_keys
+            .lock()
+            .ok()
+            .and_then(|held| held.clone())
     }
 
     /// Look at the plugins again for the keys their servers declare, then read
@@ -65,7 +147,7 @@ impl AcpState {
             servers
         })
         .await;
-        if let (Ok(servers), Ok(mut held)) = (scanned, self.plugin_key_servers.lock()) {
+        if let (Ok(servers), Ok(mut held)) = (scanned, self.key_books.plugin_key_servers.lock()) {
             *held = servers;
         }
         let accounts: Vec<String> = self
@@ -87,7 +169,7 @@ impl AcpState {
         };
         let cfg = self.current_config();
         let mut declared = agent::mcp_config::server_secrets(&cfg);
-        if let Ok(plugins) = self.plugin_key_servers.lock() {
+        if let Ok(plugins) = self.key_books.plugin_key_servers.lock() {
             for secrets in plugins.iter() {
                 if !declared.iter().any(|held| held.server == secrets.server) {
                     declared.push(secrets.clone());
@@ -143,11 +225,16 @@ impl AcpState {
     }
 
     pub(super) fn current_model(&self) -> Option<ModelRef> {
-        self.model.lock().ok().and_then(|model| model.clone())
+        self.model_choice
+            .model
+            .lock()
+            .ok()
+            .and_then(|model| model.clone())
     }
 
     pub(super) fn current_config(&self) -> Config {
-        self.config
+        self.config_files
+            .config
             .lock()
             .map(|cfg| cfg.clone())
             .unwrap_or_default()
@@ -327,7 +414,7 @@ impl AcpState {
     }
 
     pub(super) fn set_live_models(&self, provider: ProviderName, ids: Vec<String>) {
-        if let Ok(mut live) = self.live_models.lock() {
+        if let Ok(mut live) = self.model_choice.live_models.lock() {
             live.insert(provider, ids);
         }
     }
@@ -353,7 +440,7 @@ impl AcpState {
                     .map(move |id| ModelRef::new(provider.clone(), id.clone()))
             })
             .collect();
-        if let Ok(live) = self.live_models.lock() {
+        if let Ok(live) = self.model_choice.live_models.lock() {
             for (provider, ids) in live.iter() {
                 models.extend(
                     ids.iter()
@@ -511,7 +598,7 @@ impl AcpState {
         &self,
         requested_model: ModelRef,
     ) -> std::result::Result<String, AskError<RebuildError>> {
-        let _settings = self.settings.lock().await;
+        let _settings = self.config_files.settings.lock().await;
         // The agent echoes back the selection it adopted; fall back to what we
         // asked for if it reported none.
         let resolved = self
@@ -531,10 +618,10 @@ impl AcpState {
         // the reply is the agent's authority on which bundle is live, so
         // persisting anything else would leave ACP's state, the config on disk
         // and the running agent disagreeing.
-        if let Ok(mut model) = self.model.lock() {
+        if let Ok(mut model) = self.model_choice.model.lock() {
             *model = Some(resolved.clone());
         }
-        if let Ok(mut cfg) = self.config.lock() {
+        if let Ok(mut cfg) = self.config_files.config.lock() {
             cfg.model = Some(resolved.clone());
         }
         self.persist_global_config(|cfg| cfg.model = Some(resolved.clone()))
@@ -573,7 +660,7 @@ impl AcpState {
     /// no change. Computed under the lock that orders the records, so a list
     /// computed before a model switch never overwrites the switch's.
     pub(super) fn options_for_client(&self, conversation: &str) -> Vec<SessionConfigOption> {
-        let Ok(mut sent) = self.sent_option_ids.lock() else {
+        let Ok(mut sent) = self.sent_options.sent_option_ids.lock() else {
             return self.config_options(conversation);
         };
         let options = self.config_options(conversation);
@@ -595,7 +682,7 @@ impl AcpState {
         else {
             return;
         };
-        let Ok(mut sent) = self.sent_option_ids.lock() else {
+        let Ok(mut sent) = self.sent_options.sent_option_ids.lock() else {
             return;
         };
         let options = self.config_options(&active.conversation);
@@ -729,7 +816,7 @@ impl AcpState {
         conversation: &str,
         level: &str,
     ) -> std::result::Result<(ProviderName, String), EffortRefusal> {
-        let _settings = self.settings.lock().await;
+        let _settings = self.config_files.settings.lock().await;
         let model = self.current_model().ok_or(EffortRefusal::NoModel)?;
         let provider = model.provider.clone();
         if let Some(reason) = agent::effort_unavailable(&self.current_config(), &model) {
@@ -816,7 +903,7 @@ impl AcpState {
         conversation: &str,
         state: &str,
     ) -> std::result::Result<(ProviderName, String), ThinkingRefusal> {
-        let _settings = self.settings.lock().await;
+        let _settings = self.config_files.settings.lock().await;
         let provider = self
             .current_model()
             .ok_or(ThinkingRefusal::NoModel)?
@@ -867,21 +954,21 @@ impl AcpState {
         edit: impl FnOnce(&mut Config),
     ) -> Result<(), SettingsError> {
         let mut saved = None;
-        if let Ok(mut cfg) = self.global_config.lock() {
+        if let Ok(mut cfg) = self.config_files.global_config.lock() {
             edit(&mut cfg);
             saved = Some(cfg.clone());
         }
         let Some(cfg) = saved else {
             return Err(SettingsError::Unavailable);
         };
-        let path = self.config_file.clone();
+        let path = self.config_files.config_file.clone();
         let saving = tokio::task::spawn_blocking(move || {
             agent::config::save_config_to_path_settling(&path, &cfg, agent::config::Removal::NONE)
         });
         match saving.await {
             // The document takes what the write put on disk.
             Ok(Ok(settled)) => {
-                if let Ok(mut cfg) = self.global_config.lock() {
+                if let Ok(mut cfg) = self.config_files.global_config.lock() {
                     cfg.settle(&settled);
                 }
                 Ok(())
@@ -909,12 +996,16 @@ impl AcpState {
         conversation: &str,
         store: agent::config::KeyStore,
     ) -> Result<(), SettingsError> {
-        let _settings = self.settings.lock().await;
+        let _settings = self.config_files.settings.lock().await;
         let before = (
-            self.config.lock().ok().map(|cfg| cfg.clone()),
-            self.global_config.lock().ok().map(|cfg| cfg.clone()),
+            self.config_files.config.lock().ok().map(|cfg| cfg.clone()),
+            self.config_files
+                .global_config
+                .lock()
+                .ok()
+                .map(|cfg| cfg.clone()),
         );
-        if let Ok(mut cfg) = self.config.lock() {
+        if let Ok(mut cfg) = self.config_files.config.lock() {
             agent::commands::security::apply_key_store(&mut cfg, store);
         }
         let saved = self
@@ -923,10 +1014,11 @@ impl AcpState {
             })
             .await;
         if saved.is_err() {
-            if let (Some(config), Ok(mut held)) = (before.0, self.config.lock()) {
+            if let (Some(config), Ok(mut held)) = (before.0, self.config_files.config.lock()) {
                 *held = config;
             }
-            if let (Some(global), Ok(mut held)) = (before.1, self.global_config.lock()) {
+            if let (Some(global), Ok(mut held)) = (before.1, self.config_files.global_config.lock())
+            {
                 *held = global;
             }
             return saved;
@@ -955,13 +1047,13 @@ impl AcpState {
     /// flight, as the TUI's save waits out a rebuild, so the config it hands
     /// the agent carries the model the agent is switching to.
     pub(super) async fn save_default(&self, conversation: &str, edit: impl Fn(&mut Config)) {
-        let _settings = self.settings.lock().await;
+        let _settings = self.config_files.settings.lock().await;
         self.save_default_holding(conversation, edit).await;
     }
 
     /// [`Self::save_default`] for a caller that already holds `settings`.
     async fn save_default_holding(&self, conversation: &str, edit: impl Fn(&mut Config)) {
-        if let Ok(mut cfg) = self.config.lock() {
+        if let Ok(mut cfg) = self.config_files.config.lock() {
             edit(&mut cfg);
         }
         self.persist_global_config(&edit).await;

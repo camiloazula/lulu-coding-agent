@@ -526,7 +526,7 @@ async fn local_command_failures_are_marked_without_marking_information() {
         .await
         .0
         .starts_with("✗ Assign a model"));
-    *state.model.lock().unwrap() = Some("openai:test".parse().unwrap());
+    *state.model_choice.model.lock().unwrap() = Some("openai:test".parse().unwrap());
     assert!(!state.effort_command("", "").await.0.starts_with('✗'));
     assert!(state
         .effort_command("", "impossible")

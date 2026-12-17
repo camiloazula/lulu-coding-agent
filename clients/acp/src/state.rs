@@ -9,11 +9,13 @@ use std::sync::Mutex as StdMutex;
 use tokio::sync::{mpsc, oneshot, Mutex};
 
 use super::commands::CommandList;
+use super::settings::{ModelChoice, SentOptions, ServerKeyBooks};
 use super::threads::Threads;
 use super::{
     message, route_agent_events, turn, AgentEvent, AgentOp, AskError, Config, ModelRef,
-    ProviderName, SessionSettings,
+    SessionSettings,
 };
+use super::{settings::ConfigFiles, GlobalConfig};
 
 /// Shared, `Arc`-cloned into every message handler. Owns the agent channels;
 /// `queue.prompt` serializes prompt requests before they touch the single
@@ -24,13 +26,6 @@ pub(crate) struct AcpState {
     /// The prompts: the lock that serializes them, the queue that waits for
     /// it, the turn's events and the cancel signal ([`turn::PromptQueue`]).
     pub(crate) queue: turn::PromptQueue,
-    /// Serialize settings transactions that rebuild the bundle or update a
-    /// process-global capability knob. This is separate from `prompt`: mode,
-    /// effort and profile changes (per-session live settings, no rebuild) are
-    /// allowed during a turn, while model changes wait for the prompt
-    /// boundary. An effort change takes this lock alone: its levels and its
-    /// per-provider slot follow the model, so it waits out a switch.
-    pub(crate) settings: Mutex<()>,
     /// The threads the editor opened, the one last opened, and the folders
     /// they work in ([`Threads`]).
     pub(crate) threads: Threads,
@@ -43,16 +38,17 @@ pub(crate) struct AcpState {
     pub(crate) client_terminal: AtomicBool,
     /// The slash commands last advertised to the client ([`CommandList`]).
     pub(crate) commands: CommandList,
-    /// The active selection — mutated when the client picks a different model
-    /// via `session/set_config_option`. Drives the model + reasoning-effort
-    /// config-option dropdowns. Typed: the ACP wire carries a string, but it is
-    /// parsed once on the way in and rendered on the way out.
-    pub(crate) model: StdMutex<Option<ModelRef>>,
-    /// The models each provider's endpoint listed when last asked, as bare
-    /// ids: what the model picker shows beyond the config's own entries, so
-    /// a local server's whole catalogue is selectable. Fetched at session
-    /// start and again when the selection moves to another provider.
-    pub(crate) live_models: StdMutex<BTreeMap<ProviderName, Vec<String>>>,
+    /// The model in use and what each provider's endpoint lists
+    /// ([`ModelChoice`]).
+    pub(crate) model_choice: ModelChoice,
+    /// The config in force, the user-global one and its file, and the lock
+    /// a settings change holds ([`ConfigFiles`]).
+    pub(crate) config_files: ConfigFiles,
+    /// What each thread's editor was sent of the config options
+    /// ([`SentOptions`]).
+    pub(crate) sent_options: SentOptions,
+    /// The keys the MCP servers are owed ([`ServerKeyBooks`]).
+    pub(crate) key_books: ServerKeyBooks,
     /// One-time notices from the client's boot (an ignored `api_key:` line, the
     /// keyring warnings), shown at the start of the first reply and then gone.
     pub(crate) startup_notices: StdMutex<Vec<String>>,
@@ -63,46 +59,11 @@ pub(crate) struct AcpState {
     /// The capability registry the agent was built from: `/capabilities` and
     /// `/websearch` list its capabilities and plugins, and no other agent's.
     pub(crate) registry: Arc<agent::Registry>,
-    /// The runtime config, used to enumerate the configured models for the
-    /// model dropdown.
-    pub(crate) config: StdMutex<Config>,
-    /// The writable user-global config. ACP settings persist here without
-    /// leaking project-local overlays into the Lulu home's `config.yaml`.
-    pub(crate) global_config: StdMutex<Config>,
-    /// Where [`Self::global_config`] is saved: the client's choice, the
-    /// user's `config.yaml` in the Lulu home for `lulu acp`.
-    pub(crate) config_file: std::path::PathBuf,
     /// The permission mode and reasoning effort each conversation chose, as
     /// the agent confirmed them, shared with the event router. A boundary for
     /// one conversation drops its own only, as the agent does (see
     /// [`session_settings`]).
     pub(crate) session_settings: SessionSettings,
-    /// The ids of the config options last sent to the editor for each
-    /// conversation, in order: the router compares them to the options now (a
-    /// detected engine adds the `thinking` one) and announces the list when
-    /// they differ.
-    pub(crate) sent_option_ids: StdMutex<BTreeMap<String, Vec<String>>>,
-    /// The keys MCP servers are owed from the credential store, and the store
-    /// (`agent::server_keys`): set by the client's boot. With none, the config
-    /// options list no key.
-    pub(crate) server_keys: StdMutex<Option<agent::server_keys::KeyBook>>,
-    /// The servers plugins bundle that are owed keys, as the last look at the
-    /// plugin folders found them (`settings::read_server_keys`): the config
-    /// options are built on every step, so they never read the folders.
-    pub(crate) plugin_key_servers: StdMutex<Vec<agent::capabilities_core::ServerSecrets>>,
-}
-
-/// The user-global config ACP edits, and the file it is saved to: the
-/// client's choice (`lulu acp` passes the Lulu home's `config.yaml`).
-pub(crate) struct GlobalConfig {
-    config: Arc<Config>,
-    file: std::path::PathBuf,
-}
-
-impl GlobalConfig {
-    pub(crate) const fn new(cfg: Arc<Config>, file: std::path::PathBuf) -> Self {
-        Self { config: cfg, file }
-    }
 }
 
 impl AcpState {
@@ -132,24 +93,32 @@ impl AcpState {
             Self {
                 op_tx,
                 queue: turn::PromptQueue::new(turn_rx),
-                settings: Mutex::new(()),
                 threads,
                 next_call: AtomicU64::new(1),
                 messages: message::Messages::default(),
                 client_terminal: AtomicBool::new(false),
                 commands,
-                model: StdMutex::new(model),
-                live_models: StdMutex::new(BTreeMap::new()),
+                model_choice: ModelChoice {
+                    model: StdMutex::new(model),
+                    live_models: StdMutex::new(BTreeMap::new()),
+                },
+                config_files: ConfigFiles {
+                    settings: Mutex::new(()),
+                    config: StdMutex::new((*cfg).clone()),
+                    global_config: StdMutex::new((*global_config.config).clone()),
+                    config_file: global_config.file,
+                },
+                sent_options: SentOptions {
+                    sent_option_ids: StdMutex::new(BTreeMap::new()),
+                },
+                key_books: ServerKeyBooks {
+                    server_keys: StdMutex::new(None),
+                    plugin_key_servers: StdMutex::new(Vec::new()),
+                },
                 startup_notices: StdMutex::new(Vec::new()),
                 memory,
                 registry,
-                config: StdMutex::new((*cfg).clone()),
-                global_config: StdMutex::new((*global_config.config).clone()),
-                config_file: global_config.file,
                 session_settings,
-                sent_option_ids: StdMutex::new(BTreeMap::new()),
-                server_keys: StdMutex::new(None),
-                plugin_key_servers: StdMutex::new(Vec::new()),
             }
         })
     }
