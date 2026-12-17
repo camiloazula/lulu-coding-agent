@@ -41,7 +41,6 @@ fn shell_limit(timeout_secs: u32) -> Duration {
     Duration::from_secs(u64::from(timeout_secs).clamp(1, crate::state::HARD_LIMIT_SECS))
 }
 
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(crate) async fn run_bash(
     inner: &Arc<Inner>,
     ctx: &CapabilityContext,
@@ -78,15 +77,8 @@ pub(crate) async fn run_bash(
     // not a second run. The user's own shell is never redirected. A command
     // asked to run in the background while a job runs is not started: there
     // is one job, and the model is told which.
-    if matches!(mode, BashCaller::Model { .. }) {
-        if let Some(job) = JobBoard::of(&ctx.session.state).running() {
-            if bash_guard::is_the_jobs(&job.command, &command) {
-                return cut_note(jobs::status_again(ctx, &job), exec_cat_cut);
-            }
-            if matches!(mode, BashCaller::Model { background: true }) {
-                return cut_note(background_refused(&job), exec_cat_cut);
-            }
-        }
+    if let Some(answer) = job_answer(ctx, mode, &command) {
+        return cut_note(answer, exec_cat_cut);
     }
     // Where the line starts: the shell may end the command somewhere else.
     let started_in =
@@ -125,19 +117,67 @@ pub(crate) async fn run_bash(
         started_in.as_deref(),
         &inner.workspace,
     );
-    // A search stage that failed, whose result does not say why: look at the
-    // paths it names, and run that stage alone to hear it. Only then.
-    if let Some(failed) = failed_search.filter(|failed| !failed.explained) {
-        if let Some(why) =
-            search_failure::explain(inner, ctx, &command, failed.stage(), started_in.as_deref())
-                .await
-        {
-            failed.explain(&mut response, &why);
+    explain_failed_search(
+        &mut response,
+        failed_search,
+        inner,
+        ctx,
+        &command,
+        started_in.as_deref(),
+    )
+    .await;
+    response = cut_note(response, exec_cat_cut);
+    left_notes(&mut response, &left, beside.as_ref());
+    hint_note(&mut response, inner, ctx, &command);
+    worktrees_note(&mut response, inner, &command, started_in).await;
+    response
+}
+
+/// The answer to a model's call while its job runs, before anything runs:
+/// the job's status when the call is the job's own command, and a refusal
+/// when it asks for a second job in the background.
+fn job_answer(
+    ctx: &CapabilityContext,
+    mode: BashCaller,
+    command: &str,
+) -> Option<ToolResponse<BashData>> {
+    if matches!(mode, BashCaller::Model { .. }) {
+        if let Some(job) = JobBoard::of(&ctx.session.state).running() {
+            if bash_guard::is_the_jobs(&job.command, command) {
+                return Some(jobs::status_again(ctx, &job));
+            }
+            if matches!(mode, BashCaller::Model { background: true }) {
+                return Some(background_refused(&job));
+            }
         }
     }
-    response = cut_note(response, exec_cat_cut);
+    None
+}
+
+/// A search stage that failed, whose result does not say why: look at the
+/// paths it names, and run that stage alone to hear it. Only then.
+async fn explain_failed_search(
+    response: &mut ToolResponse<BashData>,
+    failed_search: Option<FailedSearch>,
+    inner: &Arc<Inner>,
+    ctx: &CapabilityContext,
+    command: &str,
+    started_in: Option<&Path>,
+) {
+    if let Some(failed) = failed_search.filter(|failed| !failed.explained) {
+        if let Some(why) =
+            search_failure::explain(inner, ctx, command, failed.stage(), started_in).await
+        {
+            failed.explain(response, &why);
+        }
+    }
+}
+
+/// What the command left running, and the job that kept it in the
+/// foreground.
+fn left_notes(response: &mut ToolResponse<BashData>, left: &Left, beside: Option<&JobReport>) {
     if let Some(data) = response.data.as_mut() {
-        match &left {
+        match left {
             Left::Nothing => {}
             Left::Job(job) => {
                 data.job = Some(job.id);
@@ -146,7 +186,7 @@ pub(crate) async fn run_bash(
                     job.id
                 ));
             }
-            Left::Untracked => data.notes.push(match &beside {
+            Left::Untracked => data.notes.push(match beside {
                 Some(job) => format!(
                     "The command left a process running that nothing tracks: job {} runs, and \
                      one job runs at a time. `wait` for job {} or `stop` it before starting \
@@ -164,7 +204,7 @@ pub(crate) async fn run_bash(
             ),
         }
         // `Untracked` has said it, with the job it was refused for.
-        if let Some(job) = beside.as_ref().filter(|_| !matches!(left, Left::Untracked)) {
+        if let Some(job) = beside.filter(|_| !matches!(left, Left::Untracked)) {
             data.notes.push(format!(
                 "Job {} was running, so this command stayed in the foreground. `wait` for job {} \
                  or `stop` it before starting another in the background.",
@@ -172,24 +212,40 @@ pub(crate) async fn run_bash(
             ));
         }
     }
-    // The hint is said once a turn, to the first command that only reads, and
-    // not for a line a capped `read` asked the model to run.
+}
+
+/// The hint is said once a turn, to the first command that only reads, and
+/// not for a line a capped `read` asked the model to run.
+fn hint_note(
+    response: &mut ToolResponse<BashData>,
+    inner: &Arc<Inner>,
+    ctx: &CapabilityContext,
+    command: &str,
+) {
     if let Some(data) = response.data.as_mut() {
         data.inspection_hint = ctx
             .session
             .state
             .get_or_insert_with(STATE_OWNER, shell_hint::SLOT_NAME, ShellHint::default)
-            .hint_for(&ctx.run.id, &command, |word| {
+            .hint_for(&ctx.run.id, command, |word| {
                 inner.resolve(Path::new(word)).display().to_string()
             });
     }
-    // Other checkouts of the repository the line went through: said each time
-    // it is so (`worktrees`). A line with none of the programs it reads is
-    // left alone; the look otherwise is a few file reads, off the runtime.
+}
+
+/// Other checkouts of the repository the line went through: said each time
+/// it is so (`worktrees`). A line with none of the programs it reads is
+/// left alone; the look otherwise is a few file reads, off the runtime.
+async fn worktrees_note(
+    response: &mut ToolResponse<BashData>,
+    inner: &Arc<Inner>,
+    command: &str,
+    started_in: Option<std::path::PathBuf>,
+) {
     if let (Some(data), Some(cwd)) = (response.data.as_mut(), started_in) {
-        let line = ShellLine::parse(&command);
+        let line = ShellLine::parse(command);
         if worktrees::models(&line) {
-            let command = command.clone();
+            let command = command.to_owned();
             let workspace = inner.workspace.clone();
             data.nested_worktrees = tokio::task::spawn_blocking(move || {
                 worktrees::shell_note(&line, &command, &cwd, &workspace)
@@ -199,7 +255,6 @@ pub(crate) async fn run_bash(
             .flatten();
         }
     }
-    response
 }
 
 /// What a `find … -exec cat` that ran as its listing says of itself.
@@ -474,10 +529,7 @@ fn fitted(text: &str, max: usize) -> String {
     if text.len() <= max {
         return text.to_string();
     }
-    let mut cut = max.saturating_sub('…'.len_utf8());
-    while !text.is_char_boundary(cut) {
-        cut -= 1;
-    }
+    let cut = text.floor_char_boundary(max.saturating_sub('…'.len_utf8()));
     format!("{}…", &text[..cut])
 }
 

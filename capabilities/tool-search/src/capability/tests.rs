@@ -73,3 +73,33 @@ fn found(cat: &[CatalogEntry], query: &str) -> (Vec<String>, Vec<String>) {
 fn loaded(cat: &[CatalogEntry], query: &str) -> Vec<String> {
     found(cat, query).0
 }
+
+/// The byte lengths `cut` leaves of `count` `a`s, a character and eight
+/// `b`s, for a two-, a three- and a four-byte character and each `count`
+/// from `from` to `to`: somewhere in the range the character goes across the
+/// cut, and somewhere it ends at it.
+fn kept(cut: impl Fn(&str) -> String, from: usize, to: usize) -> String {
+    ["é", "€", "😀"]
+        .iter()
+        .map(|character| {
+            let lengths: Vec<String> = (from..=to)
+                .map(|count| {
+                    let text = format!("{}{character}bbbbbbbb", "a".repeat(count));
+                    cut(&text).len().to_string()
+                })
+                .collect();
+            format!("{character} {}", lengths.join(" "))
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// A quoted query keeps whole characters, and its `…` is past the limit:
+/// today's behaviour; phase 9c-b.
+#[test]
+fn a_quoted_query_is_cut_before_a_character_across_the_cut() {
+    assert_eq!(
+        kept(shown_query, 36, 40),
+        "é 43 43 43 42 43, € 43 43 41 42 43, 😀 43 40 41 42 43"
+    );
+}

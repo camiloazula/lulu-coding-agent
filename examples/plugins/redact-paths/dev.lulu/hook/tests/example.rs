@@ -102,15 +102,15 @@ impl Fx {
     }
 
     async fn add(&self) -> install::AddReport {
-        install::add(
-            &Source::Path(self.source()),
-            REGISTRY,
-            &self.roots,
-            Scope::Global,
-            false,
-            &[],
-            None,
-        )
+        install::add(install::AddRequest {
+            source: &Source::Path(self.source()),
+            registry: REGISTRY,
+            roots: &self.roots,
+            scope: Scope::Global,
+            force: false,
+            secret_env: &[],
+            sandbox: None,
+        })
         .await
         .unwrap()
     }

@@ -461,3 +461,25 @@ async fn none_or_only_in_tests_from_a_cut_search_is_bounced() {
         );
     }
 }
+
+/// A quote is held to the lines of the one file its sentence cites: a call
+/// cited in two files, or in none, is not looked for.
+#[tokio::test]
+async fn a_quote_is_checked_only_against_one_cited_file() {
+    let dir = workspace();
+    let ctx = context(dir.path());
+    let capability = GroundingCapability::new();
+    the_sessions_reads(&capability, &ctx).await;
+    for unchecked in [
+        "`ProviderName::new(...).unwrap()` is called (`withheld_key.rs:80`, `hooks.rs:69-73`).",
+        "`ProviderName::new(...).unwrap()` is called in the key code.",
+    ] {
+        assert!(
+            matches!(
+                capability.before_finish(&ctx, unchecked).await,
+                OutputVerdict::Accept
+            ),
+            "{unchecked}"
+        );
+    }
+}

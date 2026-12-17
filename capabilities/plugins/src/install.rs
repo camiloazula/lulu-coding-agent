@@ -9,130 +9,26 @@
 //! else. `PLUGIN_DATA` lives outside the folder, so an update never touches
 //! it and a removal leaves it unless asked.
 
-use std::collections::HashSet;
-use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use config::Config;
-
-use crate::config_access::PluginsConfigExt as _;
 use crate::discovery::{discover, RootSpec, Roots, DATA_FOLDER};
-use crate::manifest::{valid_name, MCP_SCHEMA_ID, SCHEMA_ID};
-use crate::ops::{self, Change, Place, PluginFormNext, Removal};
-use crate::plugin::{Discovered, Found, Scope};
+use crate::manifest::valid_name;
+use crate::plugin::{Discovered, Plugin, Scope};
 use crate::probe::{self, Report};
-use crate::semver::is_greater;
-use crate::sheet;
 use crate::source::{self, plain_subdir, Source};
-use crate::trust::hash_pinned;
 
 mod error;
+mod list_lines;
+mod removal;
+mod report;
+mod scaffold;
+pub(crate) mod semver;
 pub use error::InstallError;
-
-/// What `add` did to the plugin root.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Installed {
-    /// No plugin of that name was there.
-    New,
-    /// A greater `version` replaced the installed one, in place.
-    Updated {
-        from: Option<String>,
-        to: Option<String>,
-    },
-    /// `--force` replaced what was there.
-    Replaced,
-}
-
-/// A plugin `add` put in a plugin root, and what it checked.
-#[derive(Debug, Clone)]
-pub struct AddReport {
-    pub name: String,
-    pub scope: Scope,
-    /// The plugin's folder.
-    pub dir: PathBuf,
-    pub installed: Installed,
-    /// The manifest's `version`.
-    pub version: Option<String>,
-    /// Each hook as `before_tool  ./dev.lulu/gate`, an `async` one marked.
-    pub hooks: Vec<String>,
-    pub skills: Vec<String>,
-    /// Servers by their `<plugin>/<server>` name.
-    pub servers: Vec<String>,
-    /// The servers its `outside_sandbox` lets out of the OS sandbox, each as
-    /// `<plugin>/<server>: <why>`: said at install, as on the sheet.
-    pub outside_sandbox: Vec<String>,
-    /// The variables its servers declare a key in, each server as
-    /// `<plugin>/<server>: BRAVE_API_KEY (Brave API key)`: what the person
-    /// will be asked for, said before they are (and with `key_store: env`
-    /// what they will be asked to allow lulu to read from its environment).
-    pub secrets: Vec<String>,
-    /// What the check found: the schema half always, the probe for a global
-    /// plugin.
-    pub check: Report,
-}
-
-impl AddReport {
-    /// Whether the plugin is installed and a hook or a component the check
-    /// found is broken: the folder stays so the author can fix it.
-    #[must_use]
-    pub fn failed(&self) -> bool {
-        self.check.failed()
-    }
-
-    /// What to print: the check, then what was installed.
-    #[must_use]
-    pub fn lines(&self) -> Vec<String> {
-        let mut lines = self.check.lines();
-        let label = ops::folder_label(&self.dir, self.scope);
-        let version = self
-            .version
-            .as_deref()
-            .map_or_else(String::new, |version| format!(" {version}"));
-        let verb = match &self.installed {
-            Installed::New => format!("Installed plugin {}{version}", self.name),
-            Installed::Updated { from, to } => format!(
-                "Updated plugin {} from {} to {}",
-                self.name,
-                from.as_deref().unwrap_or("an unversioned release"),
-                to.as_deref().unwrap_or("an unversioned release")
-            ),
-            Installed::Replaced => format!("Replaced plugin {}{version}", self.name),
-        };
-        if self.failed() {
-            lines.push(format!(
-                "{} is in {label}/{} but its check failed: fix it, then run `lulu plugin check {}`.",
-                self.name, self.name, self.name
-            ));
-        } else {
-            lines.push(format!("{verb} in {label}/{}.", self.name));
-        }
-        lines.push(parts_line("hooks", &self.hooks));
-        lines.push(parts_line("skills", &self.skills));
-        lines.push(parts_line("servers", &self.servers));
-        for outside in &self.outside_sandbox {
-            lines.push(format!("Runs outside the OS sandbox: {outside}"));
-        }
-        for asked in &self.secrets {
-            lines.push(format!("Asks for a key: {asked}"));
-        }
-        if self.scope == Scope::Project {
-            lines.push(format!(
-                "{} is a project plugin: it asks before it loads, and nothing of it has run. \
-                 /plugins trust {} in a session trusts it.",
-                self.name, self.name
-            ));
-        }
-        lines
-    }
-}
-
-fn parts_line(what: &str, parts: &[String]) -> String {
-    if parts.is_empty() {
-        format!("  {what}: none")
-    } else {
-        format!("  {what}: {}", parts.join("; "))
-    }
-}
+pub use list_lines::{find_plugin, list_lines};
+pub use removal::{apply_removal_changes, Pending, Removed};
+pub use report::{AddReport, Installed};
+pub use scaffold::{hook_example, new_plugin, HOOK_COMMANDS};
+use semver::is_greater;
 
 /// A folder `add` makes inside the plugin root and removes when it is dropped.
 struct Staging {
@@ -213,10 +109,30 @@ fn make_root(roots: &Roots, scope: Scope) -> Result<PathBuf, InstallError> {
     Ok(dir)
 }
 
-/// Install the plugin `source` names into the plugin root of `scope`, check it
-/// and report. A global plugin is probed (its hooks run); a project plugin
-/// only has its schema half checked, because nothing of an untrusted plugin
-/// runs.
+/// What `add` is asked to install, where, and how.
+#[derive(Debug, Clone, Copy)]
+pub struct AddRequest<'a> {
+    /// Where the plugin comes from.
+    pub source: &'a Source,
+    /// The registry a plugin named by its name is looked up in.
+    pub registry: &'a str,
+    /// The plugin roots, and where plugins keep their data and checks.
+    pub roots: &'a Roots,
+    /// The plugin root it goes into.
+    pub scope: Scope,
+    /// Whether it replaces an installed plugin of the same name whatever the
+    /// two versions say.
+    pub force: bool,
+    /// The variables of lulu's environment its secrets may be read from.
+    pub secret_env: &'a [String],
+    /// The sandbox its hooks are probed in; `None` probes them outside one.
+    pub sandbox: Option<&'a capabilities_core::sandbox::Settings>,
+}
+
+/// Install the plugin `source` names into the plugin root of `scope` (the
+/// fields of `request`), check it and report. A global plugin is probed (its
+/// hooks run); a project plugin only has its schema half checked, because
+/// nothing of an untrusted plugin runs.
 ///
 /// An installed plugin of the same name is replaced only by a greater `SemVer`
 /// `version` (in place, `PLUGIN_DATA` kept) or with `force`.
@@ -227,19 +143,71 @@ fn make_root(roots: &Roots, scope: Scope) -> Result<PathBuf, InstallError> {
 /// or would overwrite one without the right to. A plugin
 /// that installed and fails its check is an [`AddReport`] that
 /// [`failed`](AddReport::failed), not an error.
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
-pub async fn add(
-    source: &Source,
-    registry: &str,
-    roots: &Roots,
-    scope: Scope,
-    force: bool,
-    secret_env: &[String],
-    sandbox: Option<&capabilities_core::sandbox::Settings>,
-) -> Result<AddReport, InstallError> {
+pub async fn add(request: AddRequest<'_>) -> Result<AddReport, InstallError> {
+    let AddRequest {
+        roots,
+        scope,
+        secret_env,
+        sandbox,
+        ..
+    } = request;
     let root = make_root(roots, scope)?;
     let staging = Staging::new(&root)?;
+    let StagedCopy {
+        folder,
+        copy: staged,
+        roots: stage_roots,
+    } = stage(request, &staging).await?;
+    let (name, incoming_version) = candidate(&stage_roots, folder)?;
+    if scope == Scope::Project {
+        refuse_global_name(roots, &name)?;
+    }
+
+    let target = root.join(&name);
+    let installed = put_in_place(
+        request,
+        &root,
+        &name,
+        &staged,
+        &target,
+        incoming_version.as_deref(),
+    )?;
+
+    let Some(found) = discover(roots)
+        .into_iter()
+        .find(|entry| entry.dir == target)
+    else {
+        return Err(InstallError::Lost { name });
+    };
+    let run_hooks = scope == Scope::Global;
+    let check = probe::check(&found, roots, run_hooks, secret_env, sandbox).await;
+    let Discovered::Loaded(plugin) = &found.discovered else {
+        return Err(InstallError::Unloadable { name });
+    };
+    Ok(add_report(plugin, name, scope, target, installed, check))
+}
+
+/// The plugin a source holds, copied into a stage that is a plugin root of
+/// its own.
+struct StagedCopy {
+    /// The name of the folder the source holds the plugin in.
+    folder: String,
+    /// Where the copy is.
+    copy: PathBuf,
+    /// The stage's roots: the stage, and the real data and checks roots.
+    roots: Roots,
+}
+
+/// Fetch `request`'s source into `staging`, and copy the plugin it holds into
+/// a stage of its own.
+async fn stage(request: AddRequest<'_>, staging: &Staging) -> Result<StagedCopy, InstallError> {
+    let AddRequest {
+        source,
+        registry,
+        roots,
+        scope,
+        ..
+    } = request;
     // Git blocks while it fetches: it runs off the async thread.
     let (folder, from) = {
         let (source, registry, dir) = (source.clone(), registry.to_owned(), staging.dir.clone());
@@ -264,7 +232,20 @@ pub async fn add(
         data_root: roots.data_root.clone(),
         checks_root: roots.checks_root.clone(),
     };
-    let Some(candidate) = discover(&stage_roots).into_iter().next() else {
+    Ok(StagedCopy {
+        folder,
+        copy: staged,
+        roots: stage_roots,
+    })
+}
+
+/// The plugin the stage holds, as the loader reads it: its name and the
+/// version it declares, or why it is refused.
+fn candidate(
+    stage_roots: &Roots,
+    folder: String,
+) -> Result<(String, Option<String>), InstallError> {
+    let Some(candidate) = discover(stage_roots).into_iter().next() else {
         return Err(InstallError::NothingFound { folder });
     };
     let incoming_version = match &candidate.discovered {
@@ -277,32 +258,50 @@ pub async fn add(
         }
         Discovered::Shadowed => return Err(InstallError::Shadowed { folder }),
     };
-    let name = candidate.name.clone();
-    if scope == Scope::Project {
-        if let Ok(global) = spec_of(roots, Scope::Global) {
-            let taken = global.base.join(global.relative).join(&name);
-            // Anything of the name, a link included, is the global plugin's.
-            if std::fs::symlink_metadata(taken).is_ok() {
-                return Err(InstallError::GlobalWins { name });
-            }
+    Ok((candidate.name, incoming_version))
+}
+
+/// A project plugin may not take the name of a global one.
+fn refuse_global_name(roots: &Roots, name: &str) -> Result<(), InstallError> {
+    if let Ok(global) = spec_of(roots, Scope::Global) {
+        let taken = global.base.join(global.relative).join(name);
+        // Anything of the name, a link included, is the global plugin's.
+        if std::fs::symlink_metadata(taken).is_ok() {
+            return Err(InstallError::GlobalWins {
+                name: name.to_owned(),
+            });
         }
     }
+    Ok(())
+}
 
-    let target = root.join(&name);
-    let installed = match std::fs::symlink_metadata(&target) {
+/// Put the staged copy at `target`: renamed into place when nothing is there,
+/// swapped for the plugin that is when [`decide`] lets it.
+fn put_in_place(
+    request: AddRequest<'_>,
+    root: &Path,
+    name: &str,
+    staged: &Path,
+    target: &Path,
+    incoming_version: Option<&str>,
+) -> Result<Installed, InstallError> {
+    let AddRequest { roots, force, .. } = request;
+    let installed = match std::fs::symlink_metadata(target) {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            std::fs::rename(&staged, &target).map_err(|error| InstallError::Place { error })?;
+            std::fs::rename(staged, target).map_err(|error| InstallError::Place { error })?;
             Installed::New
         }
         Err(error) => {
             return Err(InstallError::LookAtTarget {
-                path: target,
+                path: target.to_path_buf(),
                 error,
             })
         }
         Ok(metadata) => {
             if !metadata.file_type().is_dir() || metadata.file_type().is_symlink() {
-                return Err(InstallError::NotPluginFolder { path: target });
+                return Err(InstallError::NotPluginFolder {
+                    path: target.to_path_buf(),
+                });
             }
             let installed_version = discover(roots)
                 .into_iter()
@@ -312,32 +311,27 @@ pub async fn add(
                         .plugin()
                         .and_then(|plugin| plugin.manifest.version.clone())
                 });
-            let decision = decide(
-                &name,
-                installed_version.as_deref(),
-                incoming_version.as_deref(),
-                force,
-            )?;
-            swap(&root, &name, &staged, &target)?;
+            let decision = decide(name, installed_version.as_deref(), incoming_version, force)?;
+            swap(root, name, staged, target)?;
             decision
         }
     };
+    Ok(installed)
+}
 
-    let Some(found) = discover(roots)
-        .into_iter()
-        .find(|entry| entry.dir == target)
-    else {
-        return Err(InstallError::Lost { name });
-    };
-    let run_hooks = scope == Scope::Global;
-    let check = probe::check(&found, roots, run_hooks, secret_env, sandbox).await;
-    let Discovered::Loaded(plugin) = &found.discovered else {
-        return Err(InstallError::Unloadable { name });
-    };
-    Ok(AddReport {
+/// What `add` reports of `plugin`, installed at `dir` and checked.
+fn add_report(
+    plugin: &Plugin,
+    name: String,
+    scope: Scope,
+    dir: PathBuf,
+    installed: Installed,
+    check: Report,
+) -> AddReport {
+    AddReport {
         name,
         scope,
-        dir: target,
+        dir,
         installed,
         version: plugin.manifest.version.clone(),
         hooks: plugin
@@ -377,7 +371,7 @@ pub async fn add(
             .map(capabilities_core::ServerSecrets::asks_for)
             .collect(),
         check,
-    })
+    }
 }
 
 /// The folder plugins of `scope` live in, made when it is missing: what a
@@ -582,317 +576,4 @@ fn inside_clone(
             subdir: subdir.to_owned(),
         })?;
     Ok((folder, dir))
-}
-
-/// The example `before_tool` entry `lulu plugin new` prints beside the empty
-/// `dev.lulu/hooks.json`, in the three ways to write a hook's command. JSON has
-/// no comments, so this is where an author sees that a hook is not Rust-only.
-#[must_use]
-pub fn hook_example() -> String {
-    let mut text = String::from(
-        "dev.lulu/hooks.json declares no hooks yet. To add a gate, put an entry under \"hooks\":\n\n  \"before_tool\": { \"command\": [\"./dev.lulu/gate\"], \"matcher\": \"bash\" }\n\nThe command is any program that reads one JSON-RPC line and writes one. Three ways to write it:\n",
-    );
-    for (what, command) in HOOK_COMMANDS {
-        let _ = writeln!(text, "  {command}    {what}");
-    }
-    text
-}
-
-/// The command forms `lulu plugin new` shows, with what each runs.
-pub const HOOK_COMMANDS: [(&str, &str); 3] = [
-    ("a built binary", r#"["./dev.lulu/gate"]"#),
-    ("a Python script", r#"["python3", "./dev.lulu/gate.py"]"#),
-    ("a Node script", r#"["node", "./dev.lulu/gate.js"]"#),
-];
-
-/// Scaffold a conforming plugin called `name` in the plugin root of `scope`:
-/// `plugin.json`, an empty `skills/`, an `mcp.json` with no servers and a
-/// `dev.lulu/hooks.json` with no hooks. Returns its folder.
-///
-/// # Errors
-///
-/// `name` is not a plugin name, the folder exists, or it cannot be written.
-pub fn new_plugin(name: &str, roots: &Roots, scope: Scope) -> Result<PathBuf, InstallError> {
-    if !valid_name(name) || (scope == Scope::Global && name == DATA_FOLDER) {
-        return Err(InstallError::BadName {
-            name: name.to_owned(),
-        });
-    }
-    let root = make_root(roots, scope)?;
-    let dir = root.join(name);
-    if std::fs::symlink_metadata(&dir).is_ok() {
-        return Err(InstallError::Exists { path: dir });
-    }
-    let manifest = serde_json::json!({
-        "$schema": SCHEMA_ID,
-        "name": name,
-        "version": "0.1.0",
-        "description": format!("The {name} plugin."),
-    });
-    let mcp = serde_json::json!({ "$schema": MCP_SCHEMA_ID, "mcpServers": {} });
-    let hooks = serde_json::json!({ "protocol": 1, "hooks": {} });
-    let write = |relative: &'static str, value: &serde_json::Value| -> Result<(), InstallError> {
-        let text = serde_json::to_string_pretty(value).map_err(InstallError::Encode)?;
-        std::fs::write(dir.join(relative), format!("{text}\n"))
-            .map_err(|error| InstallError::Write { relative, error })
-    };
-    // Made here first, so a failure below removes only what this made.
-    std::fs::create_dir(&dir).map_err(|error| InstallError::MakePlugin {
-        path: dir.clone(),
-        error,
-    })?;
-    let made = (|| {
-        std::fs::create_dir(dir.join("skills")).map_err(InstallError::MakePart)?;
-        std::fs::create_dir(dir.join("dev.lulu")).map_err(InstallError::MakePart)?;
-        write("plugin.json", &manifest)?;
-        write("mcp.json", &mcp)?;
-        write("dev.lulu/hooks.json", &hooks)
-    })();
-    if let Err(why) = made {
-        let _ = std::fs::remove_dir_all(&dir);
-        return Err(why);
-    }
-    Ok(dir)
-}
-
-/// What `lulu plugin remove` found to do.
-#[derive(Debug)]
-pub struct Pending {
-    removal: Removal,
-}
-
-impl Pending {
-    /// Look `name` up and see whether lulu may remove it. Returns the question
-    /// to ask.
-    ///
-    /// # Errors
-    ///
-    /// No such plugin, or its folder is not a plugin folder of a plugin root:
-    /// the /plugins form's refusal, in its words.
-    pub fn of(name: &str, place: &Place<'_>) -> Result<Self, InstallError> {
-        match ops::run(ops::Command::Remove(name.to_owned()), place) {
-            PluginFormNext::Ask(removal) => Ok(Self { removal }),
-            PluginFormNext::Refuse(words) => Err(InstallError::Refused(words)),
-            PluginFormNext::Open(_) | PluginFormNext::Save(_) => {
-                Err(InstallError::Refused(ops::unknown(name)))
-            }
-        }
-    }
-
-    /// What to ask, and where the plugin is.
-    #[must_use]
-    pub fn question(&self, data: bool) -> String {
-        let removal = &self.removal;
-        if data {
-            format!(
-                "Remove plugin {}? Its folder ({}) and its data folder are deleted.",
-                removal.name, removal.detail
-            )
-        } else {
-            format!("{} ({})", removal.question, removal.detail)
-        }
-    }
-
-    /// The question was answered yes: remove the folder (and with `data`, the
-    /// plugin's data), forget its check record, and say what happened. The
-    /// config changes (the plugin's switch and pin) come back for the caller
-    /// to write, also when the data could not go.
-    ///
-    /// # Errors
-    ///
-    /// The plugin changed since it was asked about, or could not be removed;
-    /// nothing was removed then.
-    pub fn confirm(
-        &self,
-        place: &Place<'_>,
-        roots: &Roots,
-        data: bool,
-    ) -> Result<Removed, InstallError> {
-        let saved = match self.removal.confirm(place) {
-            PluginFormNext::Save(saved) => saved,
-            PluginFormNext::Refuse(words) => return Err(InstallError::Refused(words)),
-            PluginFormNext::Ask(_) | PluginFormNext::Open(_) => {
-                return Err(InstallError::Changed);
-            }
-        };
-        let mut removed = Removed {
-            words: saved.words,
-            changes: saved.changes,
-            data_error: None,
-        };
-        if data {
-            match remove_data(&roots.data_root, &self.removal.name) {
-                Ok(true) => {
-                    removed.words = format!("Removed plugin {} and its data.", self.removal.name);
-                }
-                Ok(false) => {}
-                Err(error) => removed.data_error = Some(error.to_string()),
-            }
-        }
-        Ok(removed)
-    }
-}
-
-/// What a confirmed removal did.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Removed {
-    /// What to say.
-    pub words: String,
-    /// The config changes to write: the plugin's switch and pin go.
-    pub changes: Vec<Change>,
-    /// The folder went but `--data` could not take the data; why.
-    pub data_error: Option<String>,
-}
-
-/// Delete the data folder of the plugin `name`, `data_root/<name>`, and
-/// nothing else: a `data_root` that is a link is not gone through, and a
-/// link in the plugin's place is removed itself, never followed. `true` when
-/// there was something to delete.
-fn remove_data(data_root: &Path, name: &str) -> Result<bool, InstallError> {
-    if !valid_name(name) {
-        return Err(InstallError::DataName {
-            name: name.to_owned(),
-        });
-    }
-    match std::fs::symlink_metadata(data_root) {
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
-        Err(error) => {
-            return Err(InstallError::LookAtData {
-                path: data_root.to_path_buf(),
-                error,
-            })
-        }
-        Ok(meta) if meta.file_type().is_symlink() || !meta.is_dir() => {
-            return Err(InstallError::DataRootNotFolder {
-                path: data_root.to_path_buf(),
-            });
-        }
-        Ok(_) => {}
-    }
-    let folder = data_root.join(name);
-    let removed = match std::fs::symlink_metadata(&folder) {
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
-        Err(error) => Err(error),
-        Ok(meta) if meta.is_dir() => std::fs::remove_dir_all(&folder),
-        Ok(_) => std::fs::remove_file(&folder),
-    };
-    removed
-        .map(|()| true)
-        .map_err(|error| InstallError::DataRemove {
-            path: folder,
-            error,
-        })
-}
-
-/// Write `changes` into the user-global config `global_cfg` (and `save` it) when they would change
-/// it (a plugin that was never switched off or pinned leaves the file alone).
-///
-/// # Errors
-///
-/// The config cannot be saved: `save`'s error.
-pub fn apply_removal_changes<E>(
-    changes: &[Change],
-    global_cfg: &mut Config,
-    save: impl FnOnce(&Config) -> Result<(), E>,
-) -> Result<(), E> {
-    let off: HashSet<String> = global_cfg.plugins_off();
-    let pins = global_cfg.plugins_trusted_pins();
-    let needed = changes.iter().any(|change| match change {
-        Change::On { key } => off.contains(key),
-        Change::Unpin { key } => pins.contains_key(key),
-        Change::Pin { .. } | Change::Off { .. } => true,
-    });
-    if !needed {
-        return Ok(());
-    }
-    for change in changes {
-        change.apply(global_cfg);
-    }
-    save(global_cfg)
-}
-
-/// The plugins found, one block each: what `/status` says of the plugin,
-/// each hook with its last check, and each secret its `secrets` stanza
-/// declares, as `store` keeps it (`key set`, `key missing`, `no key
-/// (optional)`) with the account `lulu keys set` takes, or, where the keyring is
-/// off by choice, the variable of lulu's environment it is read from. Never a
-/// value. With no store every secret is missing. Reading the store may block (a
-/// keyring).
-#[must_use]
-pub fn list_lines(
-    cfg: &Config,
-    workspace_dirs: &[PathBuf],
-    store: Option<&dyn config::credentials::CredentialStore>,
-) -> Vec<String> {
-    let mut found = discover(&Roots::lulu(workspace_dirs));
-    hash_pinned(&mut found, &cfg.plugins_trusted_pins());
-    if found.is_empty() {
-        return vec!["No plugins found.".to_owned()];
-    }
-    let rows = crate::status::status_rows(
-        &found,
-        &cfg.plugins_off(),
-        &cfg.plugins_trusted_pins(),
-        &capabilities_core::CanonicalTool::switched_off_in(cfg),
-    );
-    let entries = sheet::entries(cfg, workspace_dirs);
-    let mut lines = Vec::new();
-    for (entry, row) in found.iter().zip(rows) {
-        lines.push(format!("{}: {}", row.field, row.value));
-        if let Some(listed) = sheet::find(&entries, &entry.name) {
-            for line in listed.hook_lines() {
-                lines.push(format!("  {line}"));
-            }
-        }
-        if let Some(plugin) = entry.plugin() {
-            lines.extend(key_lines(cfg, plugin, store));
-        }
-    }
-    lines
-}
-
-/// One line per secret `plugin` declares: its state in `store` and its
-/// account. Where the store is the OS keyring left off by the person's choice
-/// (`key_store: env`) the secret is read from lulu's environment: the line says
-/// from which variable (the one of its own name, or the user's `secret_env`
-/// mapping in `cfg`) and whether it is set there.
-fn key_lines(
-    cfg: &Config,
-    plugin: &crate::plugin::Plugin,
-    store: Option<&dyn config::credentials::CredentialStore>,
-) -> Vec<String> {
-    let from_environment = store.is_some_and(|store| store.off_because().is_some());
-    let env = capabilities_core::SecretEnv::of_config(cfg);
-    plugin
-        .hooks
-        .secrets
-        .iter()
-        .map(|declared| {
-            let server = format!("{}/{}", plugin.name, declared.server);
-            let secret = declared.secret();
-            if from_environment {
-                let source = env.source_of(&server, &secret);
-                let set = source.variable().is_some_and(|variable| {
-                    std::env::var_os(variable).is_some_and(|value| !value.is_empty())
-                });
-                return format!("  {}", secret.env_note(&source, set));
-            }
-            let account = secret.account(&server);
-            let kept = store.is_some_and(|store| {
-                store.get(&account).ok().flatten().is_some_and(|value| {
-                    !config::credentials::ExposeSecret::expose_secret(&value).is_empty()
-                })
-            });
-            format!("  {} ({account})", secret.note(kept))
-        })
-        .collect()
-}
-
-/// The plugin named `name` among `found`, hashed for its pin, for a command
-/// that acts on one plugin.
-#[must_use]
-pub fn find_plugin(cfg: &Config, roots: &Roots, name: &str) -> Option<Found> {
-    let mut found = discover(roots);
-    hash_pinned(&mut found, &cfg.plugins_trusted_pins());
-    ops::find(&found, name).cloned()
 }

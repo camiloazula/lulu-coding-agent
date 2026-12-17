@@ -35,12 +35,15 @@ use std::sync::{Arc, Mutex};
 use capabilities_core::RecoverPoisonedLock;
 use tokio::sync::mpsc;
 
-use capabilities_core::workspace_fs;
 use capabilities_core::{CapabilityContext, ChangeEvent, ChangeKind};
-use serde::{Deserialize, Serialize};
 
 use crate::format::sha256_hex;
-use crate::state::{ReadOutput, SandboxError, STATE_OWNER};
+use crate::state::STATE_OWNER;
+
+pub(crate) use content::{kind_of, line_counts, Content, Seen};
+use content::{recorded_kind, RecordedBase};
+pub use store::recorded_paths;
+use store::{Line, Store};
 
 const RECORD_KEY: &str = "changes";
 const INDEX_FILE: &str = "index.jsonl";
@@ -60,159 +63,6 @@ const MAX_SEEN_BYTES: usize = 16 * 1024 * 1024;
 /// Most bytes of the index read back. An index is a line per write; a bigger
 /// one is not something this session wrote.
 const MAX_INDEX_BYTES: u64 = 16 * 1024 * 1024;
-
-/// What a path holds: on disk, or as a base on its way into the record.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Content {
-    /// The path holds no file.
-    Absent,
-    Bytes(Arc<Vec<u8>>),
-    /// A file was there but its content was not kept (too large, or not a
-    /// regular file we could read).
-    Unavailable,
-}
-
-impl Content {
-    pub(crate) fn from_bytes(bytes: Vec<u8>) -> Self {
-        if bytes.len() > MAX_BASE_BYTES {
-            Self::Unavailable
-        } else {
-            Self::Bytes(Arc::new(bytes))
-        }
-    }
-
-    /// What a read before a write found: the file, nothing, or something not
-    /// kept.
-    pub(crate) fn of_read(read: &Result<ReadOutput, SandboxError>) -> Self {
-        match read {
-            Ok(ReadOutput::File(bytes)) if bytes.len() <= MAX_BASE_BYTES => {
-                Self::Bytes(Arc::new(bytes.clone()))
-            }
-            Err(SandboxError::NotFound) => Self::Absent,
-            Ok(_) | Err(_) => Self::Unavailable,
-        }
-    }
-
-    /// What `path` holds now, read without following a symlink. The path may
-    /// be outside the workspace `roots`: a tracked path is one the session's
-    /// own tools wrote, which the permission gate allowed, and a saved line
-    /// naming a path outside them is dropped on load (`Store::sound`).
-    pub(crate) fn read_now(roots: &[PathBuf], path: &Path) -> Self {
-        use std::io::Read as _;
-
-        let resolved = match workspace_fs::resolve_existing_anywhere(roots, Some(path)) {
-            Ok(resolved) => resolved.path,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Self::Absent,
-            Err(_) => return Self::Unavailable,
-        };
-        let metadata = match workspace_fs::metadata_nofollow(&resolved, "io") {
-            Ok(metadata) => metadata,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Self::Absent,
-            Err(_) => return Self::Unavailable,
-        };
-        if !metadata.is_file() || metadata.len() > MAX_BASE_BYTES as u64 {
-            return Self::Unavailable;
-        }
-        let file = match workspace_fs::open_read_nofollow(&resolved) {
-            Ok(file) => file,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Self::Absent,
-            Err(_) => return Self::Unavailable,
-        };
-        let mut bytes = Vec::new();
-        match file.take(MAX_BASE_BYTES as u64 + 1).read_to_end(&mut bytes) {
-            Ok(_) => Self::from_bytes(bytes),
-            Err(_) => Self::Unavailable,
-        }
-    }
-
-    fn kept_bytes(&self) -> usize {
-        match self {
-            Self::Bytes(bytes) => bytes.len(),
-            Self::Absent | Self::Unavailable => 0,
-        }
-    }
-}
-
-/// A base, as the record keeps it: the content itself is a file named by its
-/// digest.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub(crate) enum RecordedBase {
-    Absent,
-    Unavailable,
-    Blob { sha: String, len: usize },
-}
-
-/// What the session last left at a path.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub(crate) enum Seen {
-    /// A write is under way, or was cut short: it may have changed the file.
-    Unknown,
-    Absent,
-    /// The digest of the content.
-    Sha(String),
-}
-
-impl Seen {
-    /// The state of a path that still holds `base`.
-    pub(crate) fn of_base(base: &RecordedBase) -> Self {
-        match base {
-            RecordedBase::Absent => Self::Absent,
-            RecordedBase::Blob { sha, .. } => Self::Sha(sha.clone()),
-            RecordedBase::Unavailable => Self::Unknown,
-        }
-    }
-
-    pub(crate) fn of_bytes(bytes: &[u8]) -> Self {
-        Self::Sha(sha256_hex(bytes))
-    }
-}
-
-/// How `current` differs from `base`, or `None` when it does not.
-pub(crate) fn kind_of(base: &Content, current: &Content) -> Option<ChangeKind> {
-    match (base, current) {
-        (Content::Absent, Content::Absent) => None,
-        (Content::Absent, _) => Some(ChangeKind::Added),
-        (_, Content::Absent) => Some(ChangeKind::Deleted),
-        (Content::Bytes(base), Content::Bytes(current)) if base == current => None,
-        _ => Some(ChangeKind::Modified),
-    }
-}
-
-/// How what the session last left differs from the base, from the record
-/// alone.
-fn recorded_kind(base: &RecordedBase, seen: &Seen) -> Option<ChangeKind> {
-    match (base, seen) {
-        (RecordedBase::Absent, Seen::Absent) => None,
-        (RecordedBase::Absent, _) => Some(ChangeKind::Added),
-        (_, Seen::Absent) => Some(ChangeKind::Deleted),
-        (RecordedBase::Blob { sha, .. }, Seen::Sha(left)) if sha == left => None,
-        _ => Some(ChangeKind::Modified),
-    }
-}
-
-/// Lines `(added, removed)` going from `base` to `current`. Content that was
-/// not kept counts for nothing.
-pub(crate) fn line_counts(base: &Content, current: &Content) -> (usize, usize) {
-    fn text(content: &Content) -> String {
-        match content {
-            Content::Bytes(bytes) => String::from_utf8_lossy(bytes).into_owned(),
-            Content::Absent | Content::Unavailable => String::new(),
-        }
-    }
-    if matches!(base, Content::Unavailable) || matches!(current, Content::Unavailable) {
-        return (0, 0);
-    }
-    let (old, new) = (text(base), text(current));
-    let diff = similar::TextDiff::from_lines(&old, &new);
-    diff.iter_all_changes()
-        .fold((0, 0), |(added, removed), change| match change.tag() {
-            similar::ChangeTag::Insert => (added + 1, removed),
-            similar::ChangeTag::Delete => (added, removed + 1),
-            similar::ChangeTag::Equal => (added, removed),
-        })
-}
 
 /// What [`ChangeRecord::begin`] found, for [`ChangeRecord::undo`] if the
 /// change does not happen.
@@ -307,200 +157,6 @@ impl State {
             }
         }
     }
-}
-
-/// One line of the index.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(tag = "op", rename_all = "snake_case")]
-enum Line {
-    /// The session is about to write `path` (the first time, with its base).
-    Begin {
-        path: PathBuf,
-        base: Option<RecordedBase>,
-        /// See [`Entry::drifted`]; only the first write of a path says it.
-        #[serde(default, skip_serializing_if = "is_false")]
-        drifted: bool,
-    },
-    /// The write is over: this is what the path holds. `reverted`: it was a
-    /// revert, which puts the base back.
-    Settle {
-        path: PathBuf,
-        seen: Seen,
-        #[serde(default, skip_serializing_if = "is_false")]
-        reverted: bool,
-    },
-    /// The first write of `path` failed before it changed anything: the
-    /// session never touched it.
-    Forget { path: PathBuf },
-}
-
-#[expect(
-    clippy::trivially_copy_pass_by_ref,
-    reason = "serde's skip_serializing_if passes a reference"
-)]
-fn is_false(flag: &bool) -> bool {
-    !flag
-}
-
-/// Where a session's record is saved: a folder under a workspace root.
-#[derive(Debug, Clone)]
-struct Store {
-    workspace: PathBuf,
-    /// Relative to `workspace`.
-    dir: PathBuf,
-    /// The workspace roots a recorded path must lie under.
-    roots: Vec<PathBuf>,
-}
-
-fn is_digest(text: &str) -> bool {
-    text.len() == 64 && text.bytes().all(|byte| byte.is_ascii_hexdigit())
-}
-
-impl Store {
-    fn blob_relative(&self, sha: &str) -> PathBuf {
-        self.dir.join(sha)
-    }
-
-    /// Whether `path` is a normalised absolute path under a workspace root.
-    fn contains(&self, path: &Path) -> bool {
-        path.is_absolute()
-            && workspace_fs::normalize_absolute(path) == path
-            && self
-                .roots
-                .iter()
-                .any(|root| path.starts_with(workspace_fs::normalize_absolute(root)))
-    }
-
-    /// Whether a saved line is well-formed and names a path under the
-    /// workspace. The folder is writable by the session's own `write` tool,
-    /// so what it holds is not trusted.
-    fn sound(&self, line: &Line) -> bool {
-        match line {
-            Line::Begin { path, base, .. } => {
-                self.contains(path)
-                    && match base {
-                        Some(RecordedBase::Blob { sha, len }) => {
-                            is_digest(sha) && *len <= MAX_BASE_BYTES
-                        }
-                        Some(RecordedBase::Absent | RecordedBase::Unavailable) | None => true,
-                    }
-            }
-            Line::Settle { path, seen, .. } => {
-                self.contains(path)
-                    && match seen {
-                        Seen::Sha(sha) => is_digest(sha),
-                        Seen::Unknown | Seen::Absent => true,
-                    }
-            }
-            Line::Forget { path } => self.contains(path),
-        }
-    }
-
-    /// The record as saved: one line at a time, an unusable line skipped.
-    fn load(&self) -> State {
-        use std::io::Read as _;
-
-        let mut state = State::default();
-        let relative = self.dir.join(INDEX_FILE);
-        let file = match workspace_fs::open_file_nofollow(&self.workspace, &relative, "io") {
-            Ok(file) => file,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return state,
-            Err(error) => {
-                tracing::warn!(%error, "the session's change record was unreadable; starting empty");
-                return state;
-            }
-        };
-        let mut text = String::new();
-        if let Err(error) = file.take(MAX_INDEX_BYTES).read_to_string(&mut text) {
-            tracing::warn!(%error, "the session's change record was unreadable; starting empty");
-            return State::default();
-        }
-        let mut skipped = 0_usize;
-        for line in text.lines().filter(|line| !line.trim().is_empty()) {
-            match serde_json::from_str::<Line>(line) {
-                Ok(line) if self.sound(&line) => state.apply(&line),
-                Ok(_) | Err(_) => skipped += 1,
-            }
-        }
-        if skipped > 0 {
-            tracing::warn!(
-                skipped,
-                "the session's change record had lines that were not used"
-            );
-        }
-        state
-    }
-
-    /// The content saved under `sha`, checked against its digest.
-    fn read_blob(&self, sha: &str) -> Option<Arc<Vec<u8>>> {
-        use std::io::Read as _;
-
-        if !is_digest(sha) {
-            return None;
-        }
-        let file =
-            workspace_fs::open_file_nofollow(&self.workspace, &self.blob_relative(sha), "io")
-                .ok()?;
-        let mut bytes = Vec::new();
-        file.take(MAX_BASE_BYTES as u64 + 1)
-            .read_to_end(&mut bytes)
-            .ok()?;
-        (sha256_hex(&bytes) == sha).then(|| Arc::new(bytes))
-    }
-
-    /// Save a base (once: its name is its digest), then append `line`.
-    fn append(&self, blob: Option<(&str, &[u8])>, line: &Line) -> std::io::Result<()> {
-        let dir = workspace_fs::ensure_dir_nofollow(&self.workspace, &self.dir, "io")?;
-        if let Some((sha, bytes)) = blob {
-            let relative = self.blob_relative(sha);
-            if std::fs::symlink_metadata(self.workspace.join(&relative)).is_err() {
-                workspace_fs::write_workspace_file_atomic_nofollow(
-                    &self.workspace,
-                    &relative,
-                    bytes,
-                    "io",
-                )?;
-            }
-        }
-        let options = workspace_fs::LockedJsonlOptions {
-            lock_file_name: "index.lock",
-            // The index is never pruned: it holds the whole record.
-            max_bytes: u64::MAX,
-            tail_read_bytes: 0,
-            keep_lines: usize::MAX,
-            lock_timeout: std::time::Duration::from_secs(2),
-            retry_interval: std::time::Duration::from_millis(5),
-        };
-        let json = serde_json::to_string(line)?;
-        match workspace_fs::append_jsonl_locked(&dir.join(INDEX_FILE), &json, &options)? {
-            workspace_fs::LockedJsonlOutcome::Appended => Ok(()),
-            workspace_fs::LockedJsonlOutcome::LockTimeout => {
-                Err(std::io::Error::other("the change record's lock was busy"))
-            }
-        }
-    }
-}
-
-/// The files a saved session's tools wrote, from its record on disk, without
-/// an agent or any file's content: `dir` is the session's `changes` folder
-/// (relative to `workspace`, as `SessionLayout::changes` gives it). Paths
-/// come back relative to `workspace`, sorted; a file the session put back is
-/// still listed, since the record keeps what the session touched. Lines the
-/// record does not trust (a path outside the workspace) are skipped, as on a
-/// resume. For a frontend's starters (`app.md` §9.16).
-#[must_use]
-pub fn recorded_paths(workspace: &Path, dir: &Path) -> Vec<PathBuf> {
-    let store = Store {
-        workspace: workspace.to_path_buf(),
-        dir: dir.to_path_buf(),
-        roots: vec![workspace.to_path_buf()],
-    };
-    store
-        .load()
-        .files
-        .into_keys()
-        .filter_map(|path| path.strip_prefix(workspace).ok().map(Path::to_path_buf))
-        .collect()
 }
 
 /// How long a changed path waits before it is compared with its base, so the
@@ -886,6 +542,9 @@ impl ChangeRecord {
         }
     }
 }
+
+mod content;
+mod store;
 
 #[cfg(test)]
 mod tests;

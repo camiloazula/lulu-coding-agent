@@ -36,10 +36,10 @@ async fn a_tool_asked_of_servers_that_all_failed_points_at_the_failures() {
     configure_mcp_state(
         &cfg,
         capability.manager.clone(),
-        capability.state.clone(),
+        capability.published.state.clone(),
         false,
     );
-    wait_for_refresh(&capability.state).await;
+    wait_for_refresh(&capability.published.state).await;
     let list = list_tools_tool(&capability);
 
     let body = run_json(&list, json!({"tool": "nope"})).await;
@@ -73,10 +73,10 @@ async fn a_tool_asked_with_no_server_configured_says_so() {
     configure_mcp_state(
         &cfg,
         capability.manager.clone(),
-        capability.state.clone(),
+        capability.published.state.clone(),
         false,
     );
-    wait_for_refresh(&capability.state).await;
+    wait_for_refresh(&capability.published.state).await;
     let list = list_tools_tool(&capability);
 
     let body = run_json(&list, json!({"tool": "nope"})).await;
@@ -106,10 +106,10 @@ async fn a_down_server_is_reported_beside_the_listed_ones() {
     configure_mcp_state(
         &fixture_and_dead_config(),
         capability.manager.clone(),
-        capability.state.clone(),
+        capability.published.state.clone(),
         false,
     );
-    wait_for_refresh(&capability.state).await;
+    wait_for_refresh(&capability.published.state).await;
     let list = list_tools_tool(&capability);
 
     let all = (list.handler)(CapabilityContext::detached(), json!({}))
@@ -165,11 +165,11 @@ async fn the_tools_generation_changes_when_discovery_publishes() {
     configure_mcp_state(
         &cfg,
         capability.manager.clone(),
-        capability.state.clone(),
+        capability.published.state.clone(),
         false,
     );
     let before = capability.tools_generation();
-    wait_for_refresh(&capability.state).await;
+    wait_for_refresh(&capability.published.state).await;
     let after = capability.tools_generation();
     assert_ne!(before, after, "discovery found a tool");
     assert!(capability
@@ -181,7 +181,7 @@ async fn the_tools_generation_changes_when_discovery_publishes() {
     configure_mcp_state(
         &cfg,
         capability.manager.clone(),
-        capability.state.clone(),
+        capability.published.state.clone(),
         false,
     );
     assert_eq!(capability.tools_generation(), after);

@@ -12,7 +12,7 @@ use capabilities_core::{CapabilityContext, RequestEdit, RequestHooks, TurnAbort,
 use crate::runner::{run_hook, HookOutcome};
 
 use super::tool_hooks::clean_reason;
-use super::PluginsCapability;
+use super::{ObservedHook, PluginsCapability};
 #[async_trait]
 impl TurnHooks for PluginsCapability {
     async fn before_turn(&self, ctx: &CapabilityContext) -> Result<(), TurnAbort> {
@@ -66,15 +66,12 @@ impl TurnHooks for PluginsCapability {
                 common: self.common(active, ctx),
             };
             let run = self.run_context(active, &ctx.session.id);
-            self.observe(
-                active,
-                HookPoint::AfterTurn,
+            let hook = ObservedHook {
+                point: HookPoint::AfterTurn,
                 spec,
-                &run,
-                ctx.run.hook_status.as_ref(),
-                input,
-            )
-            .await;
+                status: ctx.run.hook_status.as_ref(),
+            };
+            self.observe(active, hook, &run, input).await;
         }
     }
 }

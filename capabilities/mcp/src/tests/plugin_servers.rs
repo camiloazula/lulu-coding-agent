@@ -117,8 +117,12 @@ fn a_servers_status_and_row_say_the_name_the_model_is_shown() {
                 plugin_http("acme", "other"),
             ]))));
         let cfg: config::Config = serde_yaml::from_str(user).unwrap();
-        capability.state.write().recover_poisoned().servers =
-            capability.manager.server_configs(&cfg, &cfg);
+        capability
+            .published
+            .state
+            .write()
+            .recover_poisoned()
+            .servers = capability.manager.server_configs(&cfg, &cfg);
         let pairs: Vec<(String, String)> = capability
             .server_statuses()
             .into_iter()
@@ -205,10 +209,10 @@ async fn a_stdio_server_starts_in_its_own_cwd_when_it_names_one() {
     configure_mcp_state(
         &cfg,
         capability.manager.clone(),
-        capability.state.clone(),
+        capability.published.state.clone(),
         false,
     );
-    wait_for_refresh(&capability.state).await;
+    wait_for_refresh(&capability.published.state).await;
     assert_eq!(capability.server_statuses()[0].status, "ok");
     let tools = capability.tools();
     let call_tool = tools
@@ -235,10 +239,10 @@ async fn a_stdio_server_starts_in_its_own_cwd_when_it_names_one() {
     configure_mcp_state(
         &cfg,
         capability.manager.clone(),
-        capability.state.clone(),
+        capability.published.state.clone(),
         false,
     );
-    wait_for_refresh(&capability.state).await;
+    wait_for_refresh(&capability.published.state).await;
     let status = &capability.server_statuses()[0].status;
     assert!(
         status.starts_with("error: the working folder of MCP stdio server"),

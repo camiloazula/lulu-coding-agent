@@ -53,10 +53,7 @@ pub(crate) async fn classify(
     let shown: String = if truncated {
         // Cut on a char boundary; the marker tells the classifier (and any
         // human reading the trace) that the tail is missing.
-        let mut cut = ARGS_PROMPT_CAP;
-        while !args_text.is_char_boundary(cut) {
-            cut -= 1;
-        }
+        let cut = args_text.floor_char_boundary(ARGS_PROMPT_CAP);
         format!("{}…[truncated]", &args_text[..cut])
     } else {
         args_text

@@ -373,7 +373,6 @@ fn shown_ranges(excerpt: &str) -> Vec<(usize, usize)> {
     ranges
 }
 
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 fn format_file(
     path: String,
     on_disk: &str,
@@ -389,90 +388,7 @@ fn format_file(
     let lines: Vec<&str> = text.lines().collect();
     let total = lines.len();
     if start_line.is_none() && end_line.is_none() && total > MAX_FILE_PREVIEW_LINES {
-        let head = &lines[..LARGE_FILE_HEAD];
-        let tail = &lines[total.saturating_sub(LARGE_FILE_TAIL)..];
-        let head_str: String = head
-            .iter()
-            .enumerate()
-            .map(|(i, line)| format!("{}: {line}", i + 1))
-            .collect::<Vec<_>>()
-            .join("\n");
-        let tail_str: String = tail
-            .iter()
-            .enumerate()
-            .map(|(i, line)| format!("{}: {line}", total - LARGE_FILE_TAIL + i + 1))
-            .collect::<Vec<_>>()
-            .join("\n");
-        let elided = total - LARGE_FILE_HEAD - LARGE_FILE_TAIL;
-        let body = format!(
-            "{head_str}\n--- ({elided} lines elided) ---\n--- last {LARGE_FILE_TAIL} lines ---\n{tail_str}"
-        );
-        let full_label = format!("--- first {LARGE_FILE_HEAD} lines ---");
-        // The head as shown: long lines leave fewer than LARGE_FILE_HEAD of
-        // them under the character budget, and the label says so.
-        let cut_label = |shown: usize| {
-            match shown {
-            0 => format!(
-                "--- first {LARGE_FILE_HEAD} lines: line 1 is over the budget ---"
-            ),
-            1 => format!("--- first line (of the first {LARGE_FILE_HEAD}; long lines cut the rest) ---"),
-            shown => format!(
-                "--- first {shown} lines (of the first {LARGE_FILE_HEAD}; long lines cut the rest) ---"
-            ),
-        }
-        };
-        let head_end_of = |excerpt: &str| match shown_ranges(excerpt).first() {
-            Some(&(1, end)) => end.min(LARGE_FILE_HEAD),
-            _ => 0,
-        };
-        let mut excerpt = clamp_excerpt_chars(&format!("{full_label}\n{body}"));
-        let mut head_end = head_end_of(&excerpt);
-        if head_end < LARGE_FILE_HEAD {
-            // Clamped again under the longer label, so the budget holds; the
-            // label is then set to the head that clamp left, which is no
-            // longer than the label it replaces and leaves the lines as they
-            // are.
-            let label = cut_label(head_end);
-            excerpt = clamp_excerpt_chars(&format!("{label}\n{body}"));
-            head_end = head_end_of(&excerpt);
-            excerpt = excerpt.replacen(&label, &cut_label(head_end), 1);
-        }
-        let excerpt_ranges = shown_ranges(&excerpt);
-        // The next range starts after the head as shown and ends where the
-        // lines that fit one excerpt end: a range over the character budget
-        // would be cut again.
-        let next_start = head_end + 1;
-        let next_end = fitting_end(
-            &lines,
-            next_start,
-            (head_end + MAX_FILE_PREVIEW_LINES).min(total - LARGE_FILE_TAIL),
-        );
-        return ToolResponse::truncated(
-            format!(
-                "FILE {path} (showing {} of {total} lines, {size} bytes)",
-                ranges_text(&excerpt_ranges)
-            ),
-            ReadData {
-                path,
-                lines: total,
-                bytes: size,
-                // The span from the first line shown to the last; the lines
-                // between the head and the tail are not in it, and
-                // `excerpt_ranges` says which are.
-                excerpt_range: (1, total),
-                excerpt_ranges,
-                excerpt,
-            },
-            // "At most": the excerpt is clamped by characters as well, so
-            // long lines leave it with less than the 150.
-            format!(
-                "The excerpt holds at most the first {LARGE_FILE_HEAD} and the last \
-                 {LARGE_FILE_TAIL} of the file's {total} lines. Call `read` again with \
-                 `start_line` and `end_line` for the part you need, at most \
-                 {MAX_FILE_PREVIEW_LINES} lines and {MAX_EXCERPT_CHARS} characters at a time, \
-                 starting with `start_line` {next_start} and `end_line` {next_end}."
-            ),
-        );
+        return head_and_tail(path, &lines, size);
     }
     let start = start_line.map_or(1, |n| (n.max(1) as usize).min(total));
     let end = end_line.map_or(total, |n| (n.max(1) as usize).min(total));
@@ -508,38 +424,153 @@ fn format_file(
     }
     let fits = fitting_count(&numbered);
     if fits > 0 {
-        let last_shown = start + fits - 1;
-        let excerpt = numbered[..fits].join("\n");
-        let next_end = fitting_end(&lines, last_shown + 1, end);
-        let data = ReadData {
-            path: path.clone(),
+        return fitting_lines(path, &lines, &numbered, fits, (start, end), size);
+    }
+    long_line(path, on_disk, &whole, (start, end), total, size)
+}
+
+/// A file over the preview limit, read with no range: its head and its tail,
+/// both under the character budget, and the range to read next.
+fn head_and_tail(path: String, lines: &[&str], size: usize) -> ToolResponse<ReadData> {
+    let total = lines.len();
+    let head = &lines[..LARGE_FILE_HEAD];
+    let tail = &lines[total.saturating_sub(LARGE_FILE_TAIL)..];
+    let head_str: String = head
+        .iter()
+        .enumerate()
+        .map(|(i, line)| format!("{}: {line}", i + 1))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let tail_str: String = tail
+        .iter()
+        .enumerate()
+        .map(|(i, line)| format!("{}: {line}", total - LARGE_FILE_TAIL + i + 1))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let elided = total - LARGE_FILE_HEAD - LARGE_FILE_TAIL;
+    let body = format!(
+        "{head_str}\n--- ({elided} lines elided) ---\n--- last {LARGE_FILE_TAIL} lines ---\n{tail_str}"
+    );
+    let full_label = format!("--- first {LARGE_FILE_HEAD} lines ---");
+    // The head as shown: long lines leave fewer than LARGE_FILE_HEAD of
+    // them under the character budget, and the label says so.
+    let cut_label = |shown: usize| match shown {
+        0 => format!("--- first {LARGE_FILE_HEAD} lines: line 1 is over the budget ---"),
+        1 => {
+            format!("--- first line (of the first {LARGE_FILE_HEAD}; long lines cut the rest) ---")
+        }
+        shown => format!(
+            "--- first {shown} lines (of the first {LARGE_FILE_HEAD}; long lines cut the rest) ---"
+        ),
+    };
+    let head_end_of = |excerpt: &str| match shown_ranges(excerpt).first() {
+        Some(&(1, end)) => end.min(LARGE_FILE_HEAD),
+        _ => 0,
+    };
+    let mut excerpt = clamp_excerpt_chars(&format!("{full_label}\n{body}"));
+    let mut head_end = head_end_of(&excerpt);
+    if head_end < LARGE_FILE_HEAD {
+        // Clamped again under the longer label, so the budget holds; the
+        // label is then set to the head that clamp left, which is no
+        // longer than the label it replaces and leaves the lines as they
+        // are.
+        let label = cut_label(head_end);
+        excerpt = clamp_excerpt_chars(&format!("{label}\n{body}"));
+        head_end = head_end_of(&excerpt);
+        excerpt = excerpt.replacen(&label, &cut_label(head_end), 1);
+    }
+    let excerpt_ranges = shown_ranges(&excerpt);
+    // The next range starts after the head as shown and ends where the
+    // lines that fit one excerpt end: a range over the character budget
+    // would be cut again.
+    let next_start = head_end + 1;
+    let next_end = fitting_end(
+        lines,
+        next_start,
+        (head_end + MAX_FILE_PREVIEW_LINES).min(total - LARGE_FILE_TAIL),
+    );
+    ToolResponse::truncated(
+        format!(
+            "FILE {path} (showing {} of {total} lines, {size} bytes)",
+            ranges_text(&excerpt_ranges)
+        ),
+        ReadData {
+            path,
             lines: total,
             bytes: size,
-            excerpt_ranges: shown_ranges(&excerpt),
+            // The span from the first line shown to the last; the lines
+            // between the head and the tail are not in it, and
+            // `excerpt_ranges` says which are.
+            excerpt_range: (1, total),
+            excerpt_ranges,
             excerpt,
-            excerpt_range: (start, last_shown),
-        };
-        return ToolResponse::truncated(
-            format!(
-                "FILE {path} (lines {start}-{last_shown} of {total}; asked {start}-{end}, stopped at \
-                 {MAX_EXCERPT_CHARS} characters)"
-            ),
-            data,
-            format!(
-                "Lines {start} to {end} are more than {MAX_EXCERPT_CHARS} characters, so the excerpt \
-                 stops at line {last_shown}; lines {} to {end} were not shown. Call `read` again with \
-                 `start_line` {} and `end_line` {next_end}.",
-                last_shown + 1,
-                last_shown + 1
-            ),
-        );
-    }
+        },
+        // "At most": the excerpt is clamped by characters as well, so
+        // long lines leave it with less than the 150.
+        format!(
+            "The excerpt holds at most the first {LARGE_FILE_HEAD} and the last \
+             {LARGE_FILE_TAIL} of the file's {total} lines. Call `read` again with \
+             `start_line` and `end_line` for the part you need, at most \
+             {MAX_FILE_PREVIEW_LINES} lines and {MAX_EXCERPT_CHARS} characters at a time, \
+             starting with `start_line` {next_start} and `end_line` {next_end}."
+        ),
+    )
+}
+
+/// A range over the excerpt budget: its first `fits` lines of `numbered`, and
+/// the range that goes on from them.
+fn fitting_lines(
+    path: String,
+    lines: &[&str],
+    numbered: &[String],
+    fits: usize,
+    (start, end): (usize, usize),
+    size: usize,
+) -> ToolResponse<ReadData> {
+    let total = lines.len();
+    let last_shown = start + fits - 1;
+    let excerpt = numbered[..fits].join("\n");
+    let next_end = fitting_end(lines, last_shown + 1, end);
+    let data = ReadData {
+        path: path.clone(),
+        lines: total,
+        bytes: size,
+        excerpt_ranges: shown_ranges(&excerpt),
+        excerpt,
+        excerpt_range: (start, last_shown),
+    };
+    ToolResponse::truncated(
+        format!(
+            "FILE {path} (lines {start}-{last_shown} of {total}; asked {start}-{end}, stopped at \
+             {MAX_EXCERPT_CHARS} characters)"
+        ),
+        data,
+        format!(
+            "Lines {start} to {end} are more than {MAX_EXCERPT_CHARS} characters, so the excerpt \
+             stops at line {last_shown}; lines {} to {end} were not shown. Call `read` again with \
+             `start_line` {} and `end_line` {next_end}.",
+            last_shown + 1,
+            last_shown + 1
+        ),
+    )
+}
+
+/// Line `start` alone over the excerpt budget: `whole` clamped, and how to
+/// cut the rest of the line with the shell.
+fn long_line(
+    path: String,
+    on_disk: &str,
+    whole: &str,
+    (start, end): (usize, usize),
+    total: usize,
+    size: usize,
+) -> ToolResponse<ReadData> {
     // Line `start` alone is over the budget. `text_search` shows the start of a
     // matching line and no more, so the rest of one long line is cut out with
     // the shell, a piece small enough to come back whole and not as a spill.
     // With `head` and `tail` alone: the manual mode runs those without a
     // question, and asks about `sed` and `cut`.
-    let body = clamp_excerpt_chars(&whole);
+    let body = clamp_excerpt_chars(whole);
     let data = ReadData {
         path: path.clone(),
         lines: total,

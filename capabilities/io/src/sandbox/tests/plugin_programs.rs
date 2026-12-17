@@ -135,7 +135,7 @@ fn a_plugin_programs_plan_crosses_to_the_launcher_whole() {
     let back: Plan = serde_json::from_str(&json).unwrap();
     assert_eq!(back.reopen_read, plan.reopen_read);
     assert_eq!(back.reopen_write, plan.reopen_write);
-    assert_eq!(back.version, super::super::PLAN_VERSION);
+    assert_eq!(back.version, super::super::plan::PLAN_VERSION);
 }
 
 /// A program may write its data folder, so it could put a link where the

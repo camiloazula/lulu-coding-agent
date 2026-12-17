@@ -49,10 +49,7 @@ fn fit(summary: String) -> String {
     if summary.len() <= MAX_SUMMARY_BYTES {
         return summary;
     }
-    let mut cut = MAX_SUMMARY_BYTES;
-    while !summary.is_char_boundary(cut) {
-        cut -= 1;
-    }
+    let cut = summary.floor_char_boundary(MAX_SUMMARY_BYTES);
     summary[..cut].to_string()
 }
 

@@ -18,6 +18,7 @@ mod inventory;
 mod invoke;
 mod lifecycle;
 mod names;
+mod published;
 mod refresh;
 mod secrets;
 mod server_config;

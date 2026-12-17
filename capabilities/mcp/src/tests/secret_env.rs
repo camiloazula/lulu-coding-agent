@@ -742,10 +742,10 @@ async fn allowing_a_variable_starts_the_server_again_with_it() {
         &allowed,
         &allowed,
         capability.manager.clone(),
-        capability.state.clone(),
+        capability.published.state.clone(),
         false,
     );
-    super::wait_for_refresh(&capability.state).await;
+    super::wait_for_refresh(&capability.published.state).await;
     let said = echo_on(&capability, PLUGIN_NAME, "env:BRAVE_API_KEY")
         .await
         .unwrap();

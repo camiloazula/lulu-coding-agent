@@ -263,14 +263,14 @@ fn the_refusal_is_asked_without_a_command() {
     let inside = dirs.source.join("target/debug/lulu");
     std::fs::create_dir_all(inside.parent().unwrap()).unwrap();
     std::fs::write(&inside, "").unwrap();
-    let refusal = super::super::refusal_with(&input, Some(&inside)).unwrap();
+    let refusal = super::super::refusal::refusal_with(&input, Some(&inside)).unwrap();
     assert!(refusal.fix.is_some(), "{refusal:?}");
     assert_eq!(
-        super::super::refusal_with(&input, Some(Path::new("/usr/local/bin/lulu"))),
+        super::super::refusal::refusal_with(&input, Some(Path::new("/usr/local/bin/lulu"))),
         None
     );
     // No launcher to name: that is `blocked`'s to say, not the plan's.
-    assert_eq!(super::super::refusal_with(&input, None), None);
+    assert_eq!(super::super::refusal::refusal_with(&input, None), None);
 }
 
 #[test]

@@ -37,6 +37,7 @@
 #![cfg(unix)]
 #![expect(
     clippy::unwrap_used,
+    clippy::expect_used,
     clippy::panic,
     clippy::print_stderr,
     reason = "tests: a failed step should fail the test loudly, and a skip says why"
@@ -112,7 +113,6 @@ fn proxy_values(lines: &[String], marker: &str) -> BTreeSet<String> {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 async fn chrome_and_playwright_run_side_by_side_behind_one_proxy() {
     let registry = match checkout() {
         Ok(path) => path,
@@ -126,6 +126,78 @@ async fn chrome_and_playwright_run_side_by_side_behind_one_proxy() {
     StorageDirs::set_lulu_home_override(home.path())
         .expect("nothing in this test process picked a Lulu home first");
 
+    install_both(&registry, &home).await;
+
+    let (mcp, plugins, _bundle) = start_session(&home, &workspace);
+
+    discovered(&mcp).await;
+
+    let tools = browser_tools(&mcp);
+
+    let proxy = the_proxy(&plugins);
+
+    // The same pages, one at a time through each browser. Both are plain
+    // http, so the browser shows the proxy's `403` body (`lulu blocked the
+    // connection to <host>:<port>: <why>`) as the page: a refusal by anything
+    // else (a timeout, no route to the address) does not pass.
+    let origin = origin_redirecting_to("http://169.254.169.254/latest/meta-data/").await;
+    let metadata = "http://169.254.169.254/latest/meta-data/";
+    let refused = |text: &str| refused_at_proxy(text, "169.254.169.254:80");
+
+    // Playwright first: its browser is a download of its own, and when it is
+    // missing the first browser tool answers with how to install it. That is
+    // an environment gap, not a lulu failure: skip before anything else runs.
+    // Otherwise `browser_navigate` answers with the page's snapshot.
+    let local_page = call(
+        &mcp,
+        tools.navigate_playwright.clone(),
+        json!({"url": format!("http://{origin}/")}),
+    )
+    .await;
+    let local_page = with_snapshot(local_page, workspace.path());
+    eprintln!("playwright local page: {local_page}");
+    if browser_missing(&local_page) {
+        eprintln!(
+            "skipped: Playwright's Chromium is not installed; run `npx {} install-browser chromium --no-shell` once ({local_page})",
+            playwright_package(&registry)
+        );
+        plugins
+            .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
+            .await;
+        mcp.shutdown(capabilities_core::SessionEndReason::AgentShutdown)
+            .await;
+        return;
+    }
+    assert!(
+        local_page.contains("hello local"),
+        "playwright did not open the page: {local_page}"
+    );
+
+    chrome_navigations_are_refused(&mcp, &tools, &origin, metadata, refused).await;
+
+    playwright_navigations_are_refused(&mcp, &tools, &origin, metadata, refused, &workspace).await;
+
+    every_process_carries_the_proxy(&home, &proxy);
+
+    plugins
+        .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
+        .await;
+    mcp.shutdown(capabilities_core::SessionEndReason::AgentShutdown)
+        .await;
+}
+
+/// The tools of the two servers the test calls, each one listed.
+struct BrowserTools {
+    navigate_chrome: String,
+    new_page: String,
+    snapshot_chrome: String,
+    navigate_playwright: String,
+    snapshot_playwright: String,
+}
+
+/// `lulu plugin add` each of [`PLUGINS`] into `home`, from the checkout at
+/// `registry`.
+async fn install_both(registry: &Path, home: &TempDir) {
     // `lulu plugin add ./lulu-chrome` and `./lulu-playwright`, into one home.
     let roots = Roots {
         roots: vec![RootSpec {
@@ -137,15 +209,15 @@ async fn chrome_and_playwright_run_side_by_side_behind_one_proxy() {
         checks_root: home.path().join("plugin-checks"),
     };
     for plugin in PLUGINS {
-        let report = install::add(
-            &Source::Path(registry.join(plugin)),
-            &format!("file://{}", registry.display()),
-            &roots,
-            Scope::Global,
-            false,
-            &[],
-            None,
-        )
+        let report = install::add(install::AddRequest {
+            source: &Source::Path(registry.join(plugin)),
+            registry: &format!("file://{}", registry.display()),
+            roots: &roots,
+            scope: Scope::Global,
+            force: false,
+            secret_env: &[],
+            sandbox: None,
+        })
         .await
         .unwrap_or_else(|why| panic!("{plugin} does not install: {why}"));
         assert!(!report.failed(), "{plugin}: {report:?}");
@@ -154,7 +226,18 @@ async fn chrome_and_playwright_run_side_by_side_behind_one_proxy() {
             .join(format!("plugins/{plugin}/plugin.json"))
             .is_file());
     }
+}
 
+/// A session in `home`, its workspace `workspace`: its MCP capability, its
+/// plugins capability and the agent.
+fn start_session(
+    home: &TempDir,
+    workspace: &TempDir,
+) -> (
+    Arc<capability_mcp::McpCapability>,
+    Arc<PluginsCapability>,
+    AgentBundle,
+) {
     // One session with MCP and plugins, as `lulu` registers them.
     let mut cfg = Config::default();
     cfg.set_profile(Profile::Off);
@@ -166,7 +249,7 @@ async fn chrome_and_playwright_run_side_by_side_behind_one_proxy() {
     // their servers outside the sandbox all the same (`outside_sandbox`).
     let plugins =
         Arc::new(PluginsCapability::with_storage(StorageDirs::at(home.path())).without_sandbox());
-    let _bundle: AgentBundle = agent::AgentBuilder::new()
+    let bundle: AgentBundle = agent::AgentBuilder::new()
         .config(cfg)
         .own_model(Arc::new(NoModel))
         .storage(StorageDirs::at(home.path()))
@@ -175,7 +258,12 @@ async fn chrome_and_playwright_run_side_by_side_behind_one_proxy() {
         .capability_arc(plugins.clone())
         .build()
         .expect("the agent builds");
+    (mcp, plugins, bundle)
+}
 
+/// Wait until `mcp` has discovered both servers, each of which goes by its
+/// plugin's name.
+async fn discovered(mcp: &Arc<capability_mcp::McpCapability>) {
     // npx may download both packages: give discovery time.
     let deadline = Instant::now() + Duration::from_secs(300);
     while mcp
@@ -202,7 +290,11 @@ async fn chrome_and_playwright_run_side_by_side_behind_one_proxy() {
         statuses.iter().all(|server| server.status == "ok"),
         "{statuses:?}"
     );
+}
 
+/// The tools the test calls, after checking every tool is under one of the
+/// two plugins' names.
+fn browser_tools(mcp: &Arc<capability_mcp::McpCapability>) -> BrowserTools {
     // Two sets of tools, told apart by the plugin's name.
     let names: Vec<String> = mcp
         .tools()
@@ -232,7 +324,17 @@ async fn chrome_and_playwright_run_side_by_side_behind_one_proxy() {
     let snapshot_chrome = chrome_tools("take_snapshot");
     let navigate_playwright = playwright_tools("browser_navigate");
     let snapshot_playwright = playwright_tools("browser_snapshot");
+    BrowserTools {
+        navigate_chrome,
+        new_page,
+        snapshot_chrome,
+        navigate_playwright,
+        snapshot_playwright,
+    }
+}
 
+/// The address of the one proxy `plugins` runs.
+fn the_proxy(plugins: &PluginsCapability) -> String {
     // One proxy, shared.
     let proxy = plugins
         .status_rows(&CapabilityContext::detached())
@@ -241,50 +343,29 @@ async fn chrome_and_playwright_run_side_by_side_behind_one_proxy() {
         .and_then(|row| row.value.strip_prefix("egress proxy ").map(str::to_owned))
         .expect("the proxy runs while the servers do");
     assert!(proxy.starts_with("127.0.0.1:"), "{proxy}");
+    proxy
+}
 
-    // The same pages, one at a time through each browser. Both are plain
-    // http, so the browser shows the proxy's `403` body (`lulu blocked the
-    // connection to <host>:<port>: <why>`) as the page: a refusal by anything
-    // else (a timeout, no route to the address) does not pass.
-    let origin = origin_redirecting_to("http://169.254.169.254/latest/meta-data/").await;
-    let metadata = "http://169.254.169.254/latest/meta-data/";
-    let refused = |text: &str| refused_at_proxy(text, "169.254.169.254:80");
-
-    // Playwright first: its browser is a download of its own, and when it is
-    // missing the first browser tool answers with how to install it. That is
-    // an environment gap, not a lulu failure: skip before anything else runs.
-    // Otherwise `browser_navigate` answers with the page's snapshot.
-    let local_page = call(
-        &mcp,
-        navigate_playwright.clone(),
+/// In Chrome, a navigation to `metadata`, straight or through `origin`'s
+/// redirect, is `refused` at lulu's proxy.
+async fn chrome_navigations_are_refused(
+    mcp: &Arc<capability_mcp::McpCapability>,
+    tools: &BrowserTools,
+    origin: &str,
+    metadata: &str,
+    refused: impl Fn(&str) -> bool,
+) {
+    // Chrome: `new_page` lists the pages, the new one selected:
+    // `2: http://127.0.0.1:…/ [selected]`.
+    let page = call(
+        mcp,
+        tools.new_page.clone(),
         json!({"url": format!("http://{origin}/")}),
     )
     .await;
-    let local_page = with_snapshot(local_page, workspace.path());
-    eprintln!("playwright local page: {local_page}");
-    if browser_missing(&local_page) {
-        eprintln!(
-            "skipped: Playwright's Chromium is not installed; run `npx {} install-browser chromium --no-shell` once ({local_page})",
-            playwright_package(&registry)
-        );
-        plugins
-            .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
-            .await;
-        mcp.shutdown(capabilities_core::SessionEndReason::AgentShutdown)
-            .await;
-        return;
-    }
-    assert!(
-        local_page.contains("hello local"),
-        "playwright did not open the page: {local_page}"
-    );
-
-    // Chrome: `new_page` lists the pages, the new one selected:
-    // `2: http://127.0.0.1:…/ [selected]`.
-    let page = call(&mcp, new_page, json!({"url": format!("http://{origin}/")})).await;
     eprintln!("chrome local page: {page}");
     assert!(
-        page.contains(&origin),
+        page.contains(origin),
         "chrome did not open the page: {page}"
     );
     let page_id: u64 = page
@@ -298,12 +379,17 @@ async fn chrome_and_playwright_run_side_by_side_behind_one_proxy() {
         ("redirect", format!("http://{origin}/hop")),
     ] {
         let reply = call(
-            &mcp,
-            navigate_chrome.clone(),
+            mcp,
+            tools.navigate_chrome.clone(),
             json!({"pageId": page_id, "type": "url", "url": url}),
         )
         .await;
-        let snapshot = call(&mcp, snapshot_chrome.clone(), json!({"pageId": page_id})).await;
+        let snapshot = call(
+            mcp,
+            tools.snapshot_chrome.clone(),
+            json!({"pageId": page_id}),
+        )
+        .await;
         eprintln!("chrome {what}: {reply}\nsnapshot: {snapshot}");
         assert!(
             refused(&reply) || refused(&snapshot),
@@ -314,18 +400,30 @@ async fn chrome_and_playwright_run_side_by_side_behind_one_proxy() {
             "chrome: metadata content reached the page"
         );
     }
+}
 
+/// In Playwright, a navigation to `metadata`, straight or through
+/// `origin`'s redirect, is `refused` at lulu's proxy; its snapshots are read
+/// from `workspace`.
+async fn playwright_navigations_are_refused(
+    mcp: &Arc<capability_mcp::McpCapability>,
+    tools: &BrowserTools,
+    origin: &str,
+    metadata: &str,
+    refused: impl Fn(&str) -> bool,
+    workspace: &TempDir,
+) {
     // Playwright: the same two navigations, from the local page it has open.
     for (what, url) in [
         ("direct", metadata.to_owned()),
         ("redirect", format!("http://{origin}/hop")),
     ] {
         let reply = with_snapshot(
-            call(&mcp, navigate_playwright.clone(), json!({"url": url})).await,
+            call(mcp, tools.navigate_playwright.clone(), json!({"url": url})).await,
             workspace.path(),
         );
         let snapshot = with_snapshot(
-            call(&mcp, snapshot_playwright.clone(), json!({})).await,
+            call(mcp, tools.snapshot_playwright.clone(), json!({})).await,
             workspace.path(),
         );
         eprintln!("playwright {what}: {reply}\nsnapshot: {snapshot}");
@@ -338,7 +436,11 @@ async fn chrome_and_playwright_run_side_by_side_behind_one_proxy() {
             "playwright: metadata content reached the page"
         );
     }
+}
 
+/// Each plugin's browser profile is in its data folder under `home`, and
+/// every process of either plugin carries the one `proxy`.
+fn every_process_carries_the_proxy(home: &TempDir, proxy: &str) {
     // Both browsers are up now. Each wrote its profile in its own plugin's
     // data folder (lulu makes the data folder; the browser makes `profile`),
     // and every `--proxy-server` on a process of either plugin (the server and
@@ -355,7 +457,7 @@ async fn chrome_and_playwright_run_side_by_side_behind_one_proxy() {
         let seen = proxy_values(&processes, &profile.display().to_string());
         assert_eq!(
             seen,
-            BTreeSet::from([proxy.clone()]),
+            BTreeSet::from([proxy.to_owned()]),
             "{plugin}: every process should carry exactly --proxy-server={proxy}"
         );
     }
@@ -382,12 +484,6 @@ async fn chrome_and_playwright_run_side_by_side_behind_one_proxy() {
         ) > 0,
         "no @playwright/mcp process with --proxy-server=http://{proxy}"
     );
-
-    plugins
-        .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
-        .await;
-    mcp.shutdown(capabilities_core::SessionEndReason::AgentShutdown)
-        .await;
 }
 
 /// The skip reads the error `@playwright/mcp` 0.0.84 gives when its browser

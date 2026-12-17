@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 
+use super::braces::glob_matches;
 use super::*;
 
 /// A checkout at `root` with a linked worktree at each of `folders`, laid out

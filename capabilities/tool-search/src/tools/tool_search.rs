@@ -205,10 +205,7 @@ pub(crate) fn shown_query(query: &str) -> String {
     if query.len() <= MAX_QUOTED_QUERY {
         return query.to_string();
     }
-    let mut end = MAX_QUOTED_QUERY;
-    while !query.is_char_boundary(end) {
-        end -= 1;
-    }
+    let end = query.floor_char_boundary(MAX_QUOTED_QUERY);
     format!("{}…", &query[..end])
 }
 

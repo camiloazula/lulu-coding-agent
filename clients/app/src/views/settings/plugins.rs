@@ -515,15 +515,15 @@ impl SettingsSheet {
         // Its hooks are probed in the sandbox, as they run in a session.
         let sandbox = lulu_sdk::capabilities::io::sandbox::Settings::from_config(&config);
         let work = self.backend.bridge.run(async move {
-            install::add(
-                &source,
-                &registry,
-                &roots,
+            install::add(install::AddRequest {
+                source: &source,
+                registry: &registry,
+                roots: &roots,
                 scope,
-                false,
-                &secret_env,
-                Some(&sandbox),
-            )
+                force: false,
+                secret_env: &secret_env,
+                sandbox: Some(&sandbox),
+            })
             .await
         });
         self.plugins.installing = Some(what);
@@ -1112,7 +1112,7 @@ impl SettingsSheet {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let opened = self.plugins.open.contains(&entry.dir);
-        let switch = entry.can_switch.then(|| {
+        let switch = entry.actions.can_switch.then(|| {
             let command = entry.clone();
             kit::switch(
                 ("plugin-switch", at),
@@ -1156,13 +1156,13 @@ impl SettingsSheet {
         let pill = entry
             .pill(needs_key)
             .map(|pill| pill_element(("plugin-pill", at), pill.text, pill.tone, tokens));
-        let words = if entry.can_switch {
+        let words = if entry.actions.can_switch {
             entry.description.clone()
         } else {
             entry.state_words()
         };
         // The switch says on and off; the name of one that is off steps back.
-        let name = if entry.can_switch && !entry.on {
+        let name = if entry.actions.can_switch && !entry.on {
             tokens.muted
         } else {
             tokens.text
@@ -1237,7 +1237,7 @@ impl SettingsSheet {
 
         // A plugin with no switch: why, in full. Its row says it on one line,
         // which a long reason does not fit.
-        if !entry.can_switch {
+        if !entry.actions.can_switch {
             let why = entry.state_words();
             grid = grid.child(line(
                 "State",

@@ -1,3 +1,4 @@
+use super::store::is_digest;
 use super::*;
 
 fn bytes(text: &str) -> Content {

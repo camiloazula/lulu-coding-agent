@@ -1,6 +1,7 @@
 //! The tools built from a server's list: their names, schemas, hints and gate.
 
 use super::*;
+use crate::dynamic_tools::dynamic_tool;
 
 /// The provider tool-name constraint, mirrored for test assertions.
 fn is_valid_tool_name(name: &str) -> bool {
@@ -104,7 +105,7 @@ fn discovered_tool_backfills_missing_param_descriptions() {
     assert_eq!(props["count"]["description"], json!("count")); // from name
 
     // The resulting dynamic tool satisfies the agent-assembly metadata check.
-    let dynamic = McpCapability::default().dynamic_tool(discovered);
+    let dynamic = dynamic_tool(&McpCapability::default(), discovered);
     capabilities_core::check_tool_metadata(&[dynamic]).unwrap();
 }
 
@@ -136,7 +137,7 @@ fn proxy_tool_is_built_from_the_server_schema_without_the_derives() {
     expected["properties"]["exact"]["description"] = json!("exact");
     assert_eq!(discovered.parameters, expected);
 
-    let dynamic = McpCapability::default().dynamic_tool(discovered);
+    let dynamic = dynamic_tool(&McpCapability::default(), discovered);
     assert_eq!(dynamic.def.parameters, expected);
     assert_eq!(dynamic.def.name, "mcp__srv__search");
 }
@@ -157,7 +158,7 @@ fn an_mcp_tool_reads_as_its_name_in_words() {
         false,
         McpTool::new("search_issues", "Search issues", schema),
     );
-    let dynamic = McpCapability::default().dynamic_tool(discovered);
+    let dynamic = dynamic_tool(&McpCapability::default(), discovered);
     assert_eq!(dynamic.def.name, "mcp__github__search_issues");
     let label = dynamic.def.label(&json!({ "query": "is:open" }));
     assert_eq!(label.text(), "Search issues github: is:open");
@@ -203,12 +204,15 @@ fn trusted_tool_can_use_read_only_hint() {
 /// arguments in `arguments`. The gate and this capability cannot disagree.
 #[test]
 fn the_gate_reads_an_mcp_call_by_the_names_this_capability_gives_its_tools() {
-    let dynamic = McpCapability::default().dynamic_tool(discovered_tool(
-        "fetch",
-        &ServerNames::default(),
-        false,
-        McpTool::new("get", "", JsonObject::new()),
-    ));
+    let dynamic = dynamic_tool(
+        &McpCapability::default(),
+        discovered_tool(
+            "fetch",
+            &ServerNames::default(),
+            false,
+            McpTool::new("get", "", JsonObject::new()),
+        ),
+    );
     assert!(dynamic
         .def
         .name

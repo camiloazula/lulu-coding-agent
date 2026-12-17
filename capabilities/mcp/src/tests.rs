@@ -15,6 +15,7 @@ use rmcp::service::{RequestContext, RoleServer};
 use rmcp::{ErrorData as McpError, ServerHandler, ServiceExt};
 use serde_json::json;
 
+use crate::dynamic_tools::named_tool;
 use crate::dynamic_tools::{dedupe_exposed_tool_names, discovered_tool, sanitize_name};
 use crate::inventory::DiscoveredTool;
 use crate::names::ServerNames;
@@ -232,7 +233,7 @@ fn enable_empty(capability: &McpCapability) {
     configure_mcp_state(
         &config::Config::default(),
         capability.manager.clone(),
-        capability.state.clone(),
+        capability.published.state.clone(),
         false,
     );
 }
@@ -268,10 +269,10 @@ async fn fixture_capability_in(folder: &Path) -> McpCapability {
     configure_mcp_state(
         &fixture_config(),
         capability.manager.clone(),
-        capability.state.clone(),
+        capability.published.state.clone(),
         false,
     );
-    wait_for_refresh(&capability.state).await;
+    wait_for_refresh(&capability.published.state).await;
     capability
 }
 
@@ -359,7 +360,7 @@ fn named(
     server: Option<&str>,
     tool: &str,
 ) -> (Option<String>, Vec<String>) {
-    let named = capability.named_tool(server, tool);
+    let named = named_tool(capability, server, tool);
     (named.server, named.names)
 }
 

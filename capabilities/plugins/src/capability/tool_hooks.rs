@@ -9,7 +9,7 @@ use serde_json::Value;
 
 use crate::runner::{run_hook, HookOutcome};
 
-use super::PluginsCapability;
+use super::{ObservedHook, PluginsCapability};
 #[async_trait]
 impl ToolGates for PluginsCapability {
     async fn before_tool(
@@ -81,15 +81,12 @@ impl ToolResultHooks for PluginsCapability {
             };
             let run = self.run_context(active, &ctx.session.id);
             if spec.is_async {
-                self.observe(
-                    active,
-                    HookPoint::AfterTool,
+                let hook = ObservedHook {
+                    point: HookPoint::AfterTool,
                     spec,
-                    &run,
-                    ctx.run.hook_status.as_ref(),
-                    input,
-                )
-                .await;
+                    status: ctx.run.hook_status.as_ref(),
+                };
+                self.observe(active, hook, &run, input).await;
             } else if let HookOutcome::Reply(reply) = {
                 let _word = Self::word(active, HookPoint::AfterTool, ctx.run.hook_status.as_ref());
                 run_hook::<AfterToolReply>(&run, HookPoint::AfterTool, spec, input).await

@@ -9,9 +9,8 @@ use std::sync::OnceLock;
 
 use nono::{AccessMode, CapabilitySet, ProcessInfoMode, Sandbox, SignalMode};
 
-use super::{
-    failure_mark, LaunchError, Plan, Support, FAILURE_EXIT, INSIDE_VAR, PLAN_VAR, PLAN_VERSION,
-};
+use super::plan::PLAN_VERSION;
+use super::{failure_mark, LaunchError, Plan, Support, FAILURE_EXIT, INSIDE_VAR, PLAN_VAR};
 
 /// This program, once [`enter`] recorded it as the launcher.
 static LAUNCHER: OnceLock<PathBuf> = OnceLock::new();
@@ -94,7 +93,10 @@ pub(super) fn launch(
 /// carries, so the line is never one a command could print.
 fn run_launcher(plan: &str) -> i32 {
     let (nonce, reason) = match serde_json::from_str::<Plan>(plan) {
-        Err(error) => (nonce_of(plan), format!("{} ({error})", super::UNREAD_PLAN)),
+        Err(error) => (
+            nonce_of(plan),
+            format!("{} ({error})", super::refusal::UNREAD_PLAN),
+        ),
         Ok(plan) if plan.version != PLAN_VERSION => (
             plan.nonce.clone(),
             format!(

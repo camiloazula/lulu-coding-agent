@@ -219,15 +219,15 @@ async fn add(
         }
     };
     let secret_env = env.config.secret_env_vars();
-    match install::add(
-        &source,
-        &env.registry,
-        &env.roots,
-        scope_of(project),
+    match install::add(install::AddRequest {
+        source: &source,
+        registry: &env.registry,
+        roots: &env.roots,
+        scope: scope_of(project),
         force,
-        &secret_env,
-        Some(&capability_io::sandbox::Settings::from_config(&env.config)),
-    )
+        secret_env: &secret_env,
+        sandbox: Some(&capability_io::sandbox::Settings::from_config(&env.config)),
+    })
     .await
     {
         Ok(report) => {

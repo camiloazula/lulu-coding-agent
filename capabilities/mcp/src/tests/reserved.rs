@@ -20,7 +20,7 @@ use super::{
     configure_mcp_state, fixture_config, plugin_http, run_json, scratch_folder, tool_named,
     wait_for_refresh, StubPlugins, FIXTURE_CALLS_ENV, FIXTURE_EXTRA_ENV, FIXTURE_TOOL_ENV,
 };
-use crate::dynamic_tools::{dedupe_exposed_tool_names, discovered_tool};
+use crate::dynamic_tools::{dedupe_exposed_tool_names, discovered_tool, named_tool, reserved_tool};
 use crate::names::ServerNames;
 use crate::server_config::ServerConfig;
 use crate::transport::split_tools;
@@ -82,10 +82,10 @@ async fn serve(capability: &McpCapability, server: capabilities_core::PluginMcpS
     configure_mcp_state(
         &cfg,
         capability.manager.clone(),
-        capability.state.clone(),
+        capability.published.state.clone(),
         false,
     );
-    wait_for_refresh(&capability.state).await;
+    wait_for_refresh(&capability.published.state).await;
 }
 
 async fn acme_serving_web_search(calls: &Path) -> McpCapability {
@@ -376,7 +376,7 @@ fn a_tool_that_holds_the_name_of_a_reserved_one_is_not_reserved() {
             .map(|tool| discovered_tool(&id, &names, false, tool))
             .collect();
         {
-            let mut state = capability.state.write().unwrap();
+            let mut state = capability.published.state.write().unwrap();
             state.servers = servers;
             state.tools = dedupe_exposed_tool_names(wrappers);
             state.aliases = split.aliases;
@@ -389,7 +389,7 @@ fn a_tool_that_holds_the_name_of_a_reserved_one_is_not_reserved() {
         tool("web.search.exa"),
         tool("web_search"),
     ]);
-    let reserved = |name: &str| crowded.reserved_tool("p/p", name, false);
+    let reserved = |name: &str| reserved_tool(&crowded, "p/p", name, false);
     assert!(reserved("web_search_exa").is_some(), "its own name");
     assert!(
         reserved("mcp__p__web_search_exa").is_none(),
@@ -401,16 +401,13 @@ fn a_tool_that_holds_the_name_of_a_reserved_one_is_not_reserved() {
 
     // Alone, the old name and the canonical name are the reserved tool's.
     let alone = with(vec![tool("web_search_exa")]);
-    assert!(alone
-        .reserved_tool("p/p", "mcp__p__web_search_exa", false)
-        .is_some());
-    assert!(alone.reserved_tool("p/p", "web_search", false).is_some());
+    assert!(reserved_tool(&alone, "p/p", "mcp__p__web_search_exa", false).is_some());
+    assert!(reserved_tool(&alone, "p/p", "web_search", false).is_some());
     // With no server given, a tool's own name is left to the listing.
-    assert!(alone.named_tool(None, "web_search_exa").server.is_none());
-    assert!(alone.named_tool(None, "web_search").server.is_none());
+    assert!(named_tool(&alone, None, "web_search_exa").server.is_none());
+    assert!(named_tool(&alone, None, "web_search").server.is_none());
     assert_eq!(
-        alone
-            .named_tool(None, "mcp__p__web_search_exa")
+        named_tool(&alone, None, "mcp__p__web_search_exa")
             .server
             .as_deref(),
         Some("p/p")
@@ -516,7 +513,7 @@ async fn a_listed_reserved_tool_whose_alias_is_not_served_is_not_offered() {
     let calls = scratch_folder("reserved-unserved").join("calls");
     let capability = acme_serving_web_search(&calls).await;
     {
-        let mut state = capability.state.write().unwrap();
+        let mut state = capability.published.state.write().unwrap();
         state.aliases.clear();
         assert!(!state.refreshing);
     }
@@ -586,10 +583,10 @@ async fn a_name_a_plugin_serves_and_a_user_server_has_is_answered_on_both() {
     configure_mcp_state(
         &cfg,
         capability.manager.clone(),
-        capability.state.clone(),
+        capability.published.state.clone(),
         false,
     );
-    wait_for_refresh(&capability.state).await;
+    wait_for_refresh(&capability.published.state).await;
 
     let list = tool_named(&capability, "mcp_list_tools");
     let body = run_json(&list, json!({"tool": "web_search"})).await;

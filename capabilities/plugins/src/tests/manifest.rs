@@ -120,21 +120,22 @@ fn the_name_rule_equals_the_schemas_pattern_on_every_short_string() {
     }
 }
 
-#[test]
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-fn a_table_of_manifests_is_judged_as_the_schema_judges_it() {
-    #[derive(Debug)]
-    enum Want {
-        Ok,
-        Err(fn(&ManifestError) -> bool),
-    }
+/// What a manifest of the table must come to.
+#[derive(Debug)]
+enum Want {
+    Ok,
+    Err(fn(&ManifestError) -> bool),
+}
+
+/// The table of manifests: each with its label and what it must come to.
+fn manifest_table() -> Vec<(&'static str, Value, Want)> {
     let ok_fields = json!({
         "$schema": SCHEMA_ID, "name": "p", "version": "1.2.3", "description": "d",
         "author": {"name": "n", "email": "e", "url": "u"}, "homepage": "h",
         "repository": "r", "license": "MIT", "keywords": ["a", "b"],
         "extensions": {"dev.lulu": {}, "com.example": {"x": 1}}
     });
-    let table: Vec<(&str, Value, Want)> = vec![
+    vec![
         ("every field", ok_fields, Want::Ok),
         (
             "minimal",
@@ -245,8 +246,12 @@ fn a_table_of_manifests_is_judged_as_the_schema_judges_it() {
             json!({"$schema": SCHEMA_ID, "name": "p", "extensions": {"dev.lulu": 1}}),
             Want::Ok,
         ),
-    ];
-    for (label, value, want) in table {
+    ]
+}
+
+#[test]
+fn a_table_of_manifests_is_judged_as_the_schema_judges_it() {
+    for (label, value, want) in manifest_table() {
         let root = Path::new("/plugins/p");
         let got = Manifest::parse(value.to_string().as_bytes(), root, PathBuf::from("/data/p"));
         match (&got, &want) {

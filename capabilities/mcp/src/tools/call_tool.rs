@@ -8,6 +8,7 @@ use super::unknown_tool;
 use super::CallToolArgs;
 use super::McpCallResult;
 use super::Resolved;
+use crate::dynamic_tools::{reserved_refusal, reserved_tool};
 use crate::invoke::{self, Invoked};
 use crate::McpCapability;
 use capabilities_core::CapabilityContext;
@@ -31,11 +32,10 @@ pub(crate) async fn call_tool(
     // The tool a canonical name reserves is called as that name, whatever
     // it is written as (its own name, a line copied from a listing, or
     // the `mcp__` name it had): one way to search.
-    if let Some(alias) = mcp.reserved_tool(&id, &args.tool, false) {
+    if let Some(alias) = reserved_tool(mcp, &id, &args.tool, false) {
         return Ok(ToolResponse::error(
             format!("did not call a tool on {name}"),
-            mcp.reserved_refusal(&id, &name, &args.tool, &alias)
-                .to_string(),
+            reserved_refusal(mcp, &id, &name, &args.tool, &alias).to_string(),
         ));
     }
     let tool = mcp.called_tool(&id, &args.tool);
