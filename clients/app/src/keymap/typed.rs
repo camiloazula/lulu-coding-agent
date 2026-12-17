@@ -41,3 +41,72 @@ impl KeyName {
 pub(crate) fn typed_text(keystroke: &Keystroke) -> Option<&str> {
     keystroke.key_char.as_deref()
 }
+
+/// What a key asks of a row of the sidebar. Not every row answers every
+/// key: each row's handler keeps the ones it answers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RowKey {
+    /// `↑`, plain.
+    Up,
+    /// `↓`, plain.
+    Down,
+    /// `⇥` whatever is held; `back` with `⇧`.
+    Tab { back: bool },
+    /// `esc`, plain.
+    Escape,
+    /// `←`, plain: the row's list folds.
+    Fold,
+    /// `→`, plain: the row's list unfolds.
+    Unfold,
+    /// `F2`, plain.
+    Rename,
+    /// `⌫` or `⌦` with `⌘`.
+    Delete,
+    /// The context-menu key or `F10` whatever is held, or `⌘.`.
+    Menu,
+}
+
+/// What `keystroke` asks of a sidebar row, if anything.
+pub(crate) fn row_key(keystroke: &Keystroke) -> Option<RowKey> {
+    let keys = keystroke.modifiers;
+    let plain = !keys.modified();
+    match keystroke.key.as_str() {
+        "up" if plain => Some(RowKey::Up),
+        "down" if plain => Some(RowKey::Down),
+        "tab" => Some(RowKey::Tab { back: keys.shift }),
+        "escape" if plain => Some(RowKey::Escape),
+        "left" if plain => Some(RowKey::Fold),
+        "right" if plain => Some(RowKey::Unfold),
+        "f2" if plain => Some(RowKey::Rename),
+        "backspace" | "delete" if keys.platform => Some(RowKey::Delete),
+        "menu" | "f10" => Some(RowKey::Menu),
+        "." if keys.platform => Some(RowKey::Menu),
+        _ => None,
+    }
+}
+
+/// What a key asks of the sidebar's selection, from a row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SelectionKey {
+    /// `⇧↑` (`back`) or `⇧↓`, nothing else held: the selection grows from
+    /// the row.
+    Extend { back: bool },
+    /// `⌘A`, nothing else held: every row drawn.
+    All,
+}
+
+/// What `keystroke` asks of the sidebar's selection, if anything.
+pub(crate) fn selection_key(keystroke: &Keystroke) -> Option<SelectionKey> {
+    let keys = keystroke.modifiers;
+    match keystroke.key.as_str() {
+        which @ ("up" | "down") if keys.shift && !keys.platform && !keys.control && !keys.alt => {
+            Some(SelectionKey::Extend {
+                back: which == "up",
+            })
+        }
+        "a" if keys.platform && !keys.shift && !keys.control && !keys.alt => {
+            Some(SelectionKey::All)
+        }
+        _ => None,
+    }
+}
