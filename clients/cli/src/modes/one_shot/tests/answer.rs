@@ -335,10 +335,10 @@ async fn one_shot_drops_all_the_text_since_the_call_when_the_reply_is_rejected()
     );
 }
 
-/// The agent going away judges nothing: the answer held back is not
-/// printed, only the failure.
+/// The agent going away judges nothing, but what it had sent is printed, as
+/// before an error, and the run fails.
 #[tokio::test]
-async fn one_shot_prints_nothing_it_held_when_the_agent_goes_away() {
+async fn one_shot_prints_what_it_held_when_the_agent_goes_away() {
     let (op_tx, _op_rx) = mpsc::channel(4);
     let (event_tx, mut event_rx) = mpsc::channel(16);
     event_tx
@@ -362,7 +362,10 @@ async fn one_shot_prints_nothing_it_held_when_the_agent_goes_away() {
     assert!(error
         .to_string()
         .starts_with(TurnProblem::AgentGone.title()));
-    assert!(out.is_empty(), "{:?}", String::from_utf8(out));
+    assert_eq!(
+        String::from_utf8(out).unwrap(),
+        "a draft the gate may still reject\n"
+    );
 }
 
 /// The first part of a continued reply is provisional: a gate that then

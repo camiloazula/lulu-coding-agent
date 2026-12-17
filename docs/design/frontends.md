@@ -79,9 +79,11 @@ a rule it wants changed is changed there (below).
   `finish` settles it as stopped (a `TurnIdle` before `Done`, or one that ends a
   permission wait).
 - When the agent goes away mid-turn (no terminal event) the steps stop and the
-  agent being gone is the problem. A client that holds the answer back until
-  it is judged (ACP, one-shot) sends none of it, nor the thoughts and notices
-  behind it (`Transcript::abandon`); the TUI keeps what it already shows.
+  agent being gone is the problem. ACP, which holds the answer back until it
+  is judged, sends none of it, nor the thoughts and notices behind it
+  (`Transcript::abandon`); one-shot prints the answer text it holds, as it
+  does before an error, then fails with the problem; the TUI keeps what it
+  already shows.
 - A failed run offers to try again; a session-layer failure and a turn you
   stopped offer nothing. A stop closes the turn with how long it ran.
 - Three or more settled reads (or searches) in a row fold into one block.

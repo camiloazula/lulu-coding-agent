@@ -153,10 +153,10 @@ async fn run_one_shot(
 /// Answer text is held until its segment ends, as ACP holds it: a capability's
 /// `before_finish` may still reject the answer being streamed, and stdout is
 /// what a script takes as the answer, so a draft must never reach it. A
-/// segment followed by a tool call, an approval request, `Done` or an error
-/// is printed; a rejected draft is dropped with a notice on `err`. An
-/// incomplete turn's narration is dropped too, and the run fails with the
-/// incomplete notice as its error.
+/// segment followed by a tool call, an approval request, `Done`, an error or
+/// the agent going away is printed; a rejected draft is dropped with a
+/// notice on `err`. An incomplete turn's narration is dropped too, and the
+/// run fails with the incomplete notice as its error.
 async fn run_one_shot_to(
     op_tx: &tokio::sync::mpsc::Sender<AgentOp>,
     event_rx: &mut tokio::sync::mpsc::Receiver<agent::AgentEvent>,
@@ -338,8 +338,9 @@ impl<'a, O: Write, E: Write> OneShotRelay<'a, O, E> {
             Some(agent::AgentEvent::Error { message, source }) => {
                 return ControlFlow::Break(self.on_error(&message, source));
             }
-            // The agent went away: the answer it held back would never have
-            // been judged, so none of it is printed (`Transcript::abandon`).
+            // The agent went away: what it had sent is printed, as before an
+            // error, and the run fails with the problem every frontend
+            // shows (§9.10).
             None => return ControlFlow::Break(self.on_agent_gone()),
             // Everything else is the transcript's (reasoning, a call being
             // written, tool results, notices), a gauge for a status line
@@ -458,6 +459,24 @@ impl<'a, O: Write, E: Write> OneShotRelay<'a, O, E> {
     }
 
     fn on_error(&mut self, message: &str, source: agent::AgentErrorSource) -> Result<()> {
+        self.print_received();
+        // One-shot has no user to cancel, so a cancel reads as a
+        // failed run, as it always has.
+        let problem = TurnProblem::of_error(source).unwrap_or(TurnProblem::Failed);
+        Err(anyhow!("{}: {message}", problem.title()))
+    }
+
+    fn on_agent_gone(&mut self) -> Result<()> {
+        self.print_received();
+        Err(anyhow!(
+            "{} before completing the one-shot prompt",
+            TurnProblem::AgentGone.title()
+        ))
+    }
+
+    /// The run ends before `Done`: the answer text held so far is printed,
+    /// then the newline that ends the answer.
+    fn print_received(&mut self) {
         self.wrote_text |= print_segment(
             self.out,
             &mut answer_of(&self.turn.release()),
@@ -466,21 +485,6 @@ impl<'a, O: Write, E: Write> OneShotRelay<'a, O, E> {
         if self.wrote_text && !self.output_done {
             let _ = writeln!(self.out);
         }
-        // One-shot has no user to cancel, so a cancel reads as a
-        // failed run, as it always has.
-        let problem = TurnProblem::of_error(source).unwrap_or(TurnProblem::Failed);
-        Err(anyhow!("{}: {message}", problem.title()))
-    }
-
-    fn on_agent_gone(&mut self) -> Result<()> {
-        let _ = self.turn.abandon();
-        if self.wrote_text && !self.output_done {
-            let _ = writeln!(self.out);
-        }
-        Err(anyhow!(
-            "{} before completing the one-shot prompt",
-            TurnProblem::AgentGone.title()
-        ))
     }
 }
 

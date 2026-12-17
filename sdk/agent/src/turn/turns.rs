@@ -171,10 +171,9 @@ impl Transcript {
     }
 
     /// The agent went away and the consumer holds the answer back until it is
-    /// judged (ACP, one-shot): the steps stop, and they are all the turn
-    /// leaves to say. Text that may yet have been a rejected draft, and the
-    /// thoughts and notices behind it, are never sent: the agent will not
-    /// judge them. (A frontend that already shows its text calls
+    /// judged (ACP): the steps stop, and they are all the turn leaves to say.
+    /// Text that may yet have been a rejected draft, and the thoughts and
+    /// notices behind it, are never sent: the agent will not judge them. (A frontend that already shows its text calls
     /// [`Self::agent_gone`] and keeps it.)
     pub fn abandon(&mut self) -> Vec<Block> {
         self.settle_running_steps(UnfinishedStep::Stopped);
