@@ -234,7 +234,6 @@ opaque-error	sdk/agent/src/bundle/errors.rs	2
 opaque-error	sdk/agent/src/run/error.rs	4
 opaque-error	sdk/agent/src/sessions/session_errors.rs	1
 opaque-error	sdk/model/src/error.rs	2
-poison-recovery	sdk/poisoned-lock/src/recover.rs	1
 prose-match	capabilities/grounding/src/result_parse.rs	1
 prose-match	capabilities/grounding/src/rules/missing_file.rs	5
 prose-match	capabilities/io/src/sandbox/platform.rs	1

@@ -9,7 +9,8 @@
 //!
 //! [`RecoverPoisonedLock::recover_poisoned`] is the one helper for that
 //! decision (GUIDELINES.md, "One helper per decision"). A site that takes a
-//! poisoned lock back by hand is counted by the `poison-recovery` ratchet.
+//! poisoned lock back by hand is refused by the `poison-recovery` limit,
+//! which reads every file but this one.
 
 use std::sync::{LockResult, PoisonError, TryLockError, TryLockResult};
 
