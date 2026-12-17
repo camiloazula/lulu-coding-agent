@@ -55,10 +55,10 @@ pub(super) async fn capability_in(
     configure_mcp_state(
         cfg,
         capability.manager.clone(),
-        capability.state.clone(),
+        capability.published.state.clone(),
         false,
     );
-    wait_for_refresh(&capability.state).await;
+    wait_for_refresh(&capability.published.state).await;
     capability
 }
 

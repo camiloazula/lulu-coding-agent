@@ -129,10 +129,10 @@ async fn a_user_server_and_a_plugins_main_server_of_one_name_both_run() {
     configure_mcp_state(
         &cfg,
         capability.manager.clone(),
-        capability.state.clone(),
+        capability.published.state.clone(),
         false,
     );
-    wait_for_refresh(&capability.state).await;
+    wait_for_refresh(&capability.published.state).await;
 
     let rows = run_json(&tool_named(&capability, "mcp_list_servers"), json!({})).await;
     let mut shown: Vec<(String, String)> = rows["data"]["servers"]

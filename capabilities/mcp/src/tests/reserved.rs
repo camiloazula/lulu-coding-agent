@@ -82,10 +82,10 @@ async fn serve(capability: &McpCapability, server: capabilities_core::PluginMcpS
     configure_mcp_state(
         &cfg,
         capability.manager.clone(),
-        capability.state.clone(),
+        capability.published.state.clone(),
         false,
     );
-    wait_for_refresh(&capability.state).await;
+    wait_for_refresh(&capability.published.state).await;
 }
 
 async fn acme_serving_web_search(calls: &Path) -> McpCapability {
@@ -376,7 +376,7 @@ fn a_tool_that_holds_the_name_of_a_reserved_one_is_not_reserved() {
             .map(|tool| discovered_tool(&id, &names, false, tool))
             .collect();
         {
-            let mut state = capability.state.write().unwrap();
+            let mut state = capability.published.state.write().unwrap();
             state.servers = servers;
             state.tools = dedupe_exposed_tool_names(wrappers);
             state.aliases = split.aliases;
@@ -516,7 +516,7 @@ async fn a_listed_reserved_tool_whose_alias_is_not_served_is_not_offered() {
     let calls = scratch_folder("reserved-unserved").join("calls");
     let capability = acme_serving_web_search(&calls).await;
     {
-        let mut state = capability.state.write().unwrap();
+        let mut state = capability.published.state.write().unwrap();
         state.aliases.clear();
         assert!(!state.refreshing);
     }
@@ -586,10 +586,10 @@ async fn a_name_a_plugin_serves_and_a_user_server_has_is_answered_on_both() {
     configure_mcp_state(
         &cfg,
         capability.manager.clone(),
-        capability.state.clone(),
+        capability.published.state.clone(),
         false,
     );
-    wait_for_refresh(&capability.state).await;
+    wait_for_refresh(&capability.published.state).await;
 
     let list = tool_named(&capability, "mcp_list_tools");
     let body = run_json(&list, json!({"tool": "web_search"})).await;

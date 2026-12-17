@@ -48,6 +48,7 @@ capabilities:
 
     assert!(statuses.is_empty());
     assert!(capability
+        .published
         .state
         .read()
         .recover_poisoned()
@@ -64,10 +65,17 @@ async fn shutdown_cancels_in_flight_discovery_and_is_idempotent() {
     configure_mcp_state(
         &fixture_config(),
         capability.manager.clone(),
-        capability.state.clone(),
+        capability.published.state.clone(),
         false,
     );
-    assert!(capability.state.read().recover_poisoned().refreshing);
+    assert!(
+        capability
+            .published
+            .state
+            .read()
+            .recover_poisoned()
+            .refreshing
+    );
 
     capability
         .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
@@ -79,7 +87,7 @@ async fn shutdown_cancels_in_flight_discovery_and_is_idempotent() {
     assert!(!capability.manager.has_background_refresh());
     assert!(capability.manager.connection_snapshot().is_empty());
     {
-        let state = capability.state.read().recover_poisoned();
+        let state = capability.published.state.read().recover_poisoned();
         assert!(!state.refreshing);
         assert!(state.servers.is_empty());
         assert!(state.tools.is_empty());
@@ -102,10 +110,17 @@ async fn shutdown_cancels_in_flight_discovery_and_is_idempotent() {
     configure_mcp_state(
         &fixture_config(),
         capability.manager.clone(),
-        capability.state.clone(),
+        capability.published.state.clone(),
         false,
     );
-    assert!(capability.state.read().recover_poisoned().refreshing);
+    assert!(
+        capability
+            .published
+            .state
+            .read()
+            .recover_poisoned()
+            .refreshing
+    );
     capability
         .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
         .await;
@@ -138,7 +153,7 @@ async fn reload_epoch_cannot_cross_shutdown_and_reenable() {
     configure_mcp_state(
         &config::Config::default(),
         capability.manager.clone(),
-        capability.state.clone(),
+        capability.published.state.clone(),
         false,
     );
     resume_load_tx.send(()).unwrap();
@@ -148,6 +163,7 @@ async fn reload_epoch_cannot_cross_shutdown_and_reenable() {
     assert!(!capability.manager.has_background_refresh());
     assert!(capability.manager.connection_snapshot().is_empty());
     assert!(capability
+        .published
         .state
         .read()
         .recover_poisoned()
@@ -201,7 +217,7 @@ async fn tool_server_snapshot_must_match_its_reserved_generation() {
         // generation 0 while a newer state snapshot is already visible. Tool
         // selection must reject the mismatch before connecting to that newer
         // endpoint under the older ticket.
-        let mut state = capability.state.write().recover_poisoned();
+        let mut state = capability.published.state.write().recover_poisoned();
         state.servers = parse_server_configs(&fixture_config());
         state.generation = 1;
     }
@@ -304,20 +320,32 @@ async fn disconnect_does_not_close_a_client_adopted_by_the_new_generation() {
     configure_mcp_state(
         &cfg,
         capability.manager.clone(),
-        capability.state.clone(),
+        capability.published.state.clone(),
         false,
     );
-    wait_for_refresh(&capability.state).await;
+    wait_for_refresh(&capability.published.state).await;
     assert_eq!(capability.manager.connection_snapshot().len(), 1);
 
     // Keep disconnect waiting after it publishes the next generation. This
     // creates a deterministic window for a new operation to reconnect.
     let release_disconnect = capability.manager.hold_retired_completion();
-    let prior_generation = capability.state.read().recover_poisoned().generation;
+    let prior_generation = capability
+        .published
+        .state
+        .read()
+        .recover_poisoned()
+        .generation;
     let disconnect_capability = capability.clone();
     let disconnect = tokio::spawn(async move { disconnect_capability.disconnect_all().await });
     tokio::time::timeout(Duration::from_secs(2), async {
-        while capability.state.read().recover_poisoned().generation == prior_generation {
+        while capability
+            .published
+            .state
+            .read()
+            .recover_poisoned()
+            .generation
+            == prior_generation
+        {
             tokio::task::yield_now().await;
         }
     })
@@ -463,7 +491,13 @@ async fn a_connection_for_a_replaced_generation_is_superseded() {
     let server_cfg = parse_server_configs(&fixture_config())
         .remove("fixture")
         .expect("fixture server config");
-    let stale = capability.state.read().recover_poisoned().generation + 1;
+    let stale = capability
+        .published
+        .state
+        .read()
+        .recover_poisoned()
+        .generation
+        + 1;
 
     let refused = words(
         capability

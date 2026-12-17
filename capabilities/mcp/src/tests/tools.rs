@@ -9,10 +9,10 @@ async fn discovered_fixture() -> McpCapability {
     configure_mcp_state(
         &fixture_config(),
         capability.manager.clone(),
-        capability.state.clone(),
+        capability.published.state.clone(),
         false,
     );
-    wait_for_refresh(&capability.state).await;
+    wait_for_refresh(&capability.published.state).await;
     capability
 }
 
@@ -141,10 +141,10 @@ async fn a_copied_line_is_refused_with_the_name_to_pass_and_nothing_is_sent() {
     configure_mcp_state(
         &serde_json::from_value(cfg).unwrap(),
         capability.manager.clone(),
-        capability.state.clone(),
+        capability.published.state.clone(),
         false,
     );
-    wait_for_refresh(&capability.state).await;
+    wait_for_refresh(&capability.published.state).await;
     let call = tool_named(&capability, "mcp_call_tool");
     let sent = || std::fs::read_to_string(&calls).unwrap_or_default();
 

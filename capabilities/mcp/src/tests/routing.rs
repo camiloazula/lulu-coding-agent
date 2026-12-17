@@ -4,7 +4,7 @@ use super::*;
 
 fn capability_publishing(tools: Vec<DiscoveredTool>) -> McpCapability {
     let capability = McpCapability::default();
-    capability.state.write().recover_poisoned().tools = tools;
+    capability.published.state.write().recover_poisoned().tools = tools;
     capability
 }
 
@@ -129,10 +129,10 @@ async fn a_listing_of_every_server_too_long_to_show_gives_counts_and_the_servers
     configure_mcp_state(
         &serde_json::from_value(cfg).unwrap(),
         capability.manager.clone(),
-        capability.state.clone(),
+        capability.published.state.clone(),
         false,
     );
-    wait_for_refresh(&capability.state).await;
+    wait_for_refresh(&capability.published.state).await;
     let list = tool_named(&capability, "mcp_list_tools");
 
     let all = run_json(&list, json!({})).await;

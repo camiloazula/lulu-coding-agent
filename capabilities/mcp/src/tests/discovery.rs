@@ -60,7 +60,7 @@ async fn management_tools_are_hidden_with_no_server_and_two_are_advertised_with_
     configure_mcp_state(
         &fixture_config(),
         some.manager.clone(),
-        some.state.clone(),
+        some.published.state.clone(),
         false,
     );
     let tools = some.tools();
@@ -108,7 +108,7 @@ async fn startup_discovery_is_non_blocking_and_initial_generic_tools_remain_live
     configure_mcp_state(
         &cfg,
         capability.manager.clone(),
-        capability.state.clone(),
+        capability.published.state.clone(),
         false,
     );
     assert!(
@@ -147,13 +147,14 @@ async fn startup_discovery_is_non_blocking_and_initial_generic_tools_remain_live
         "unexpected tool list: {listed}"
     );
 
-    wait_for_refresh(&capability.state).await;
+    wait_for_refresh(&capability.published.state).await;
     assert!(!capability.manager.has_background_refresh());
     let statuses = capability.server_statuses();
     assert_eq!(statuses.len(), 1);
     assert_eq!(statuses[0].status, "ok");
     assert!(statuses[0].connected);
     assert!(capability
+        .published
         .state
         .read()
         .recover_poisoned()
