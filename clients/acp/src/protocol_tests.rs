@@ -53,6 +53,7 @@ mod settings;
 mod settle;
 mod steps;
 mod updates;
+mod wire_pins;
 
 use editor::{ClientSide, LATE_ANSWER_WAIT};
 use fake_agent::{FakeAgent, Seen, NEXT_RESERVED_ID, RESERVED_ID};
