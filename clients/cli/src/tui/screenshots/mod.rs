@@ -177,7 +177,7 @@ impl Session {
         welcome.terminal_app = false;
         app.welcome = welcome;
         let screen = Screen::new(&app);
-        let (op_tx, op_rx) = crate::app::state::answering_agent(16);
+        let (op_tx, op_rx) = crate::app::answering_agent(16);
         let (local_tx, local_rx) = mpsc::unbounded_channel();
         let (pending_tx, pending_rx) = mpsc::unbounded_channel();
         Self {

@@ -1534,7 +1534,7 @@ output: no card, nothing to save or skip, never sent with a message. A card
 asking about earlier runs closes first (`esc` skips them), then the command
 stops. Each run that ends by itself
 ends with a choice, made with its output in front of you: `enter` saves it into the
-conversation, `esc` skips it. Save is the default (`app/shell.rs`,
+conversation, `esc` skips it. Save is the default (`app/mod.rs`,
 `tui/shell_card.rs`).
 
 ```

@@ -8,7 +8,7 @@ use crate::events::senders::LoopSenders;
 #[tokio::test]
 async fn a_saved_shell_run_goes_with_the_next_message() {
     let mut app = test_app();
-    let (op_tx, mut op_rx) = crate::app::state::answering_agent(4);
+    let (op_tx, mut op_rx) = crate::app::answering_agent(4);
     let (local_tx, _local_rx) = mpsc::unbounded_channel();
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
     app.shell_run_finished(local_tool_block(
@@ -48,7 +48,7 @@ async fn a_saved_shell_run_goes_with_the_next_message() {
 #[tokio::test]
 async fn chat_turns_name_one_reserved_session_until_cleared() {
     let mut app = test_app();
-    let (op_tx, mut op_rx) = crate::app::state::answering_agent(4);
+    let (op_tx, mut op_rx) = crate::app::answering_agent(4);
     let (local_tx, _local_rx) = mpsc::unbounded_channel();
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
     let mut named = Vec::new();
