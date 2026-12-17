@@ -81,6 +81,25 @@ mod tests {
         assert!(super::RawCapture::start("openai", "http://x").is_none());
     }
 
+    /// A thread that panicked while it held the sink changes nothing: the
+    /// sink is installed, read and removed as before.
+    #[tokio::test]
+    async fn a_poisoned_sink_lock_is_used_as_before() {
+        let _lock = SINK_LOCK.lock().await;
+        std::thread::scope(|scope| {
+            let holder = scope.spawn(|| {
+                let _held = super::RAW_STREAM_SINK.write();
+                std::panic::resume_unwind(Box::new("the holder fails"));
+            });
+            assert!(holder.join().is_err(), "the holder panicked");
+        });
+        assert!(super::RAW_STREAM_SINK.is_poisoned());
+        set_raw_stream_sink(Some(Arc::new(|_, _| {})));
+        assert!(raw_stream_capture_on());
+        set_raw_stream_sink(None);
+        assert!(!raw_stream_capture_on());
+    }
+
     /// One captured response: its label and its bytes.
     type Record = (String, Vec<u8>);
 
