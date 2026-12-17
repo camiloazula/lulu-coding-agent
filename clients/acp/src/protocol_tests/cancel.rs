@@ -378,7 +378,7 @@ async fn a_cancel_ends_a_queued_prompt_without_running_it() {
                 &thread_b,
                 format!("!touch {}", dir.join("b-ran").display()),
             );
-            until("B waits", || harness.state.queued_prompts() == 1).await;
+            until("B waits", || harness.state.queue.queued_prompts() == 1).await;
             cx.send_notification(CancelNotification::new(thread_b))?;
             // A's command is held until `release`, so B ends before A does or
             // not within the bound.
@@ -397,7 +397,7 @@ async fn a_cancel_ends_a_queued_prompt_without_running_it() {
         .map(|(kind, ..)| *kind)
         .collect();
     assert_eq!(kinds, ["call", "call_update"], "A's call alone");
-    assert_eq!(harness.state.queued_prompts(), 0);
+    assert_eq!(harness.state.queue.queued_prompts(), 0);
 }
 
 /// A cancel lasts as long as the wait it came in. After one, B's next prompt
@@ -421,12 +421,15 @@ async fn a_cancel_does_not_carry_over_to_the_next_prompt() {
                 .set_startup_notices(vec!["a boot notice".into()]);
             let touch = format!("!touch {}", dir.join("b-ran").display());
             let first = send_prompt(&cx, &thread_b, touch.clone());
-            until("B waits", || harness.state.queued_prompts() == 1).await;
+            until("B waits", || harness.state.queue.queued_prompts() == 1).await;
             cx.send_notification(CancelNotification::new(thread_b.clone()))?;
             assert_eq!(ends(first).await, StopReason::Cancelled);
             let seen = message_texts(&harness.client.lock().unwrap().updates);
             let second = send_prompt(&cx, &thread_b, touch);
-            until("B waits again", || harness.state.queued_prompts() == 1).await;
+            until("B waits again", || {
+                harness.state.queue.queued_prompts() == 1
+            })
+            .await;
             std::fs::write(&release, "").unwrap();
             assert_eq!(ends(turn_a).await, StopReason::EndTurn);
             assert_eq!(ends(second).await, StopReason::EndTurn);
@@ -461,7 +464,7 @@ async fn a_cancel_with_nothing_queued_is_not_kept() {
             until("A's command runs", || started.exists()).await;
             cx.send_notification(CancelNotification::new(thread_b.clone()))?;
             let busy = send_prompt(&cx, &thread_b, touch("busy"));
-            until("B waits", || harness.state.queued_prompts() == 1).await;
+            until("B waits", || harness.state.queue.queued_prompts() == 1).await;
             std::fs::write(&release, "").unwrap();
             assert_eq!(ends(turn_a).await, StopReason::EndTurn);
             Ok((idle, ends(busy).await))
@@ -532,9 +535,9 @@ async fn a_cancel_skips_only_the_queued_prompt_of_its_thread() {
             until("A's command runs", || started.exists()).await;
             let touch = |name: &str| format!("!touch {}", dir.join(name).display());
             let turn_b = send_prompt(&cx, &thread_b, touch("b-ran"));
-            until("B waits", || harness.state.queued_prompts() == 1).await;
+            until("B waits", || harness.state.queue.queued_prompts() == 1).await;
             let turn_c = send_prompt(&cx, &thread_c, touch("c-ran"));
-            until("C waits", || harness.state.queued_prompts() == 2).await;
+            until("C waits", || harness.state.queue.queued_prompts() == 2).await;
             cx.send_notification(CancelNotification::new(thread_b))?;
             let turn_b = ends(turn_b).await;
             std::fs::write(&release, "").unwrap();
@@ -564,10 +567,10 @@ async fn cancelled_before_its_first_step(
     session_id: &SessionId,
     text: String,
 ) -> Result<StopReason> {
-    let held = harness.state.before_first_step.lock().await;
+    let held = harness.state.queue.before_first_step.lock().await;
     let prompt = send_prompt(cx, session_id, text);
     until("the prompt starts", || {
-        harness.state.running_thread().as_ref() == Some(session_id)
+        harness.state.queue.running_thread().as_ref() == Some(session_id)
     })
     .await;
     let before = harness.seen.lock().unwrap().cancels;

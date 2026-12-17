@@ -84,7 +84,7 @@ async fn event_router_drains_state_updates_and_refreshes_commands() {
         .unwrap();
 
     let event = tokio::time::timeout(Duration::from_secs(2), async {
-        state.turn.lock().await.recv().await
+        state.queue.turn.lock().await.recv().await
     })
     .await
     .expect("turn event should not be blocked behind state updates")
@@ -186,7 +186,7 @@ async fn permission_failure_cancels_the_agent_and_drains_its_terminal_event() {
     );
     let drain_state = Arc::clone(&state);
     let drain = tokio::spawn(async move {
-        let mut rx = drain_state.turn.lock().await;
+        let mut rx = drain_state.queue.turn.lock().await;
         drain_state.cancel_and_drain_turn(&mut rx).await
     });
 
@@ -218,7 +218,7 @@ async fn permission_failure_cancels_the_agent_and_drains_its_terminal_event() {
         })
     ));
     // The turn's `TurnIdle` was read too: none is left for the next prompt.
-    assert!(state.turn.lock().await.try_recv().is_err());
+    assert!(state.queue.turn.lock().await.try_recv().is_err());
 }
 
 #[tokio::test]
@@ -265,7 +265,7 @@ async fn live_notification_failure_cancels_and_drains_through_turn_idle() {
     );
     let failed_state = Arc::clone(&state);
     let failed = tokio::spawn(async move {
-        let mut rx = failed_state.turn.lock().await;
+        let mut rx = failed_state.queue.turn.lock().await;
         failed_state
             .chunk_or_cancel_turn(
                 &cx,
@@ -299,7 +299,7 @@ async fn live_notification_failure_cancels_and_drains_through_turn_idle() {
         .expect("failure task should not panic");
     assert!(failure.is_err());
     assert!(matches!(
-        state.turn.lock().await.try_recv(),
+        state.queue.turn.lock().await.try_recv(),
         Err(mpsc::error::TryRecvError::Empty)
     ));
 }
