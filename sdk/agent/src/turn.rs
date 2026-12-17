@@ -53,9 +53,10 @@ pub use saved_turn as saved;
 mod tests;
 
 pub use activity::{Activity, Signal, Signaller, TurnStop, FAILED_FOR};
-pub use block::{Block, Failure, Progress, Redo, TakenBlock, Tally, ToolStatus, UnfinishedStep};
+pub use block::{Block, Failure, Progress, Redo, Tally, ToolStatus, UnfinishedStep};
 pub use draft::ReplySoFar;
 pub use phase::Phase;
+pub use release::TakenBlock;
 pub use step_calls::{status_of, Started, Unstarted};
 pub use steps::{Verb, FOLD_AT, LOCAL_RUN};
 pub use transcript::{Applied, Live, Transcript, UserMessage};

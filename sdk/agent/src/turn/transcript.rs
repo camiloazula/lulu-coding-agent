@@ -24,10 +24,11 @@ use std::collections::HashMap;
 use std::time::{Instant, SystemTime};
 
 use super::draft::ReplySoFar;
+use super::release::TakenBlock;
 use super::step_calls::StepCalls;
 use super::trace::{TraceBook, TraceLog};
 use super::turns::TurnMark;
-use super::{Block, Failure, Phase, Redo, TakenBlock, TurnStop, UnfinishedStep};
+use super::{Block, Failure, Phase, Redo, TurnStop, UnfinishedStep};
 use crate::{present, AgentErrorSource, AgentEvent};
 
 #[cfg(test)]
@@ -129,8 +130,8 @@ pub struct Transcript {
     /// The reply the run is writing, the turn it began in, and what of an
     /// incomplete turn's answer was narration.
     pub reply_so_far: ReplySoFar,
-    next_id: u64,
-    taken_cap: usize,
+    pub(super) next_id: u64,
+    pub(super) taken_cap: usize,
     /// When an event is applied, and the wall-clock time a turn began.
     pub(super) clock: TurnClock,
     /// Taken blocks dropped past the cap: the stream index of the first one
@@ -262,27 +263,6 @@ impl Transcript {
     /// output): settled at once, in order with the rest.
     pub fn push(&mut self, block: Block) {
         self.pending_blocks.push(block);
-    }
-
-    /// The settled blocks not yet taken, oldest first.
-    pub fn take_pending(&mut self) -> Vec<Block> {
-        std::mem::take(&mut self.pending_blocks)
-    }
-
-    /// Record `block` as taken (drawn, sent) and give it its id.
-    pub fn mark_taken(&mut self, block: Block) {
-        let id = self.next_id;
-        self.next_id += 1;
-        self.transcript_cells.push(TakenBlock { id, block });
-        self.trim_taken();
-    }
-
-    fn trim_taken(&mut self) {
-        if self.transcript_cells.len() > self.taken_cap {
-            let excess = self.transcript_cells.len() - self.taken_cap;
-            self.transcript_cells.drain(0..excess);
-            self.dropped += excess;
-        }
     }
 
     // ------------------------------------------------------------------
