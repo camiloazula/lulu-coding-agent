@@ -137,15 +137,15 @@ async fn chrome_and_playwright_run_side_by_side_behind_one_proxy() {
         checks_root: home.path().join("plugin-checks"),
     };
     for plugin in PLUGINS {
-        let report = install::add(
-            &Source::Path(registry.join(plugin)),
-            &format!("file://{}", registry.display()),
-            &roots,
-            Scope::Global,
-            false,
-            &[],
-            None,
-        )
+        let report = install::add(install::AddRequest {
+            source: &Source::Path(registry.join(plugin)),
+            registry: &format!("file://{}", registry.display()),
+            roots: &roots,
+            scope: Scope::Global,
+            force: false,
+            secret_env: &[],
+            sandbox: None,
+        })
         .await
         .unwrap_or_else(|why| panic!("{plugin} does not install: {why}"));
         assert!(!report.failed(), "{plugin}: {report:?}");

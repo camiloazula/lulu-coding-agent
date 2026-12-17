@@ -515,15 +515,15 @@ impl SettingsSheet {
         // Its hooks are probed in the sandbox, as they run in a session.
         let sandbox = lulu_sdk::capabilities::io::sandbox::Settings::from_config(&config);
         let work = self.backend.bridge.run(async move {
-            install::add(
-                &source,
-                &registry,
-                &roots,
+            install::add(install::AddRequest {
+                source: &source,
+                registry: &registry,
+                roots: &roots,
                 scope,
-                false,
-                &secret_env,
-                Some(&sandbox),
-            )
+                force: false,
+                secret_env: &secret_env,
+                sandbox: Some(&sandbox),
+            })
             .await
         });
         self.plugins.installing = Some(what);

@@ -108,10 +108,30 @@ fn make_root(roots: &Roots, scope: Scope) -> Result<PathBuf, InstallError> {
     Ok(dir)
 }
 
-/// Install the plugin `source` names into the plugin root of `scope`, check it
-/// and report. A global plugin is probed (its hooks run); a project plugin
-/// only has its schema half checked, because nothing of an untrusted plugin
-/// runs.
+/// What `add` is asked to install, where, and how.
+#[derive(Debug, Clone, Copy)]
+pub struct AddRequest<'a> {
+    /// Where the plugin comes from.
+    pub source: &'a Source,
+    /// The registry a plugin named by its name is looked up in.
+    pub registry: &'a str,
+    /// The plugin roots, and where plugins keep their data and checks.
+    pub roots: &'a Roots,
+    /// The plugin root it goes into.
+    pub scope: Scope,
+    /// Whether it replaces an installed plugin of the same name whatever the
+    /// two versions say.
+    pub force: bool,
+    /// The variables of lulu's environment its secrets may be read from.
+    pub secret_env: &'a [String],
+    /// The sandbox its hooks are probed in; `None` probes them outside one.
+    pub sandbox: Option<&'a capabilities_core::sandbox::Settings>,
+}
+
+/// Install the plugin `source` names into the plugin root of `scope` (the
+/// fields of `request`), check it and report. A global plugin is probed (its
+/// hooks run); a project plugin only has its schema half checked, because
+/// nothing of an untrusted plugin runs.
 ///
 /// An installed plugin of the same name is replaced only by a greater `SemVer`
 /// `version` (in place, `PLUGIN_DATA` kept) or with `force`.
@@ -123,16 +143,16 @@ fn make_root(roots: &Roots, scope: Scope) -> Result<PathBuf, InstallError> {
 /// that installed and fails its check is an [`AddReport`] that
 /// [`failed`](AddReport::failed), not an error.
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
-pub async fn add(
-    source: &Source,
-    registry: &str,
-    roots: &Roots,
-    scope: Scope,
-    force: bool,
-    secret_env: &[String],
-    sandbox: Option<&capabilities_core::sandbox::Settings>,
-) -> Result<AddReport, InstallError> {
+pub async fn add(request: AddRequest<'_>) -> Result<AddReport, InstallError> {
+    let AddRequest {
+        source,
+        registry,
+        roots,
+        scope,
+        force,
+        secret_env,
+        sandbox,
+    } = request;
     let root = make_root(roots, scope)?;
     let staging = Staging::new(&root)?;
     // Git blocks while it fetches: it runs off the async thread.
