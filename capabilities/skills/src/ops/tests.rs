@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::SkillsConfigExt as _;
+use tempfile::TempDir;
 
 mod picked;
 
@@ -296,7 +297,6 @@ fn the_folder_forms_are_read_with_the_rest_of_the_line_as_the_path() {
 /// Every folder form against a workspace and one plugin: what each saves
 /// and says, and what it refuses and why.
 #[test]
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 fn the_folder_forms_save_or_refuse_in_words() {
     let workspace = tempfile::tempdir().unwrap();
     let elsewhere = tempfile::tempdir().unwrap();
@@ -307,12 +307,6 @@ fn the_folder_forms_save_or_refuse_in_words() {
     };
     let mut cfg = Config::default();
     let roots = std::slice::from_ref(&plugin);
-    let add = |path: &str| Command::FolderAdd(path.to_string());
-    let remove = |path: &str| Command::FolderRemove(path.to_string());
-    let switch = |path: &str, on| Command::FolderSwitch {
-        path: path.to_string(),
-        on,
-    };
     let plugin_label = {
         let rows = place_with(&cfg, &dirs, roots).folder_rows();
         rows.iter()
@@ -322,14 +316,46 @@ fn the_folder_forms_save_or_refuse_in_words() {
             .clone()
     };
 
+    let absolute = adding_saves_in_words(&mut cfg, &dirs, roots, &elsewhere);
+    adding_refuses_in_words(&cfg, &dirs, roots, &workspace, &plugin_label, &absolute);
+    removing_saves_or_refuses_in_words(&mut cfg, &dirs, roots, &plugin_label, &absolute);
+    switching_saves_or_refuses_in_words(&mut cfg, &dirs, roots, &plugin_label);
+}
+
+/// The form that adds `path` as a skills folder.
+fn add_folder(path: &str) -> Command {
+    Command::FolderAdd(path.to_string())
+}
+
+/// The form that removes the skills folder `path`.
+fn remove_folder(path: &str) -> Command {
+    Command::FolderRemove(path.to_string())
+}
+
+/// The form that turns the skills folder `path` on or off.
+fn switch_folder(path: &str, on: bool) -> Command {
+    Command::FolderSwitch {
+        path: path.to_string(),
+        on,
+    }
+}
+
+/// Adding saves a global folder and a project one, each with its words:
+/// the global one, under `elsewhere`, as it was typed.
+fn adding_saves_in_words(
+    cfg: &mut Config,
+    dirs: &[PathBuf],
+    roots: &[PluginSkillRoot],
+    elsewhere: &TempDir,
+) -> String {
     // Add: global and project, each with its words and its change.
     let absolute = elsewhere.path().join("skills").display().to_string();
     let words = saved(
         run(
-            add(&format!("{absolute}/")),
-            &place_with(&cfg, &dirs, roots),
+            add_folder(&format!("{absolute}/")),
+            &place_with(cfg, dirs, roots),
         ),
-        &mut cfg,
+        cfg,
     )
     .words;
     assert_eq!(
@@ -337,8 +363,11 @@ fn the_folder_forms_save_or_refuse_in_words() {
         format!("Reading skills from {absolute}: always trusted, in every project.")
     );
     let words = saved(
-        run(add("./.github/skills/"), &place_with(&cfg, &dirs, roots)),
-        &mut cfg,
+        run(
+            add_folder("./.github/skills/"),
+            &place_with(cfg, dirs, roots),
+        ),
+        cfg,
     )
     .words;
     assert_eq!(
@@ -346,8 +375,8 @@ fn the_folder_forms_save_or_refuse_in_words() {
         "Reading skills from .github/skills in each project: its skills ask before they load."
     );
     saved(
-        run(add("~/my-skills"), &place_with(&cfg, &dirs, roots)),
-        &mut cfg,
+        run(add_folder("~/my-skills"), &place_with(cfg, dirs, roots)),
+        cfg,
     );
     assert_eq!(
         cfg.skills_folders()
@@ -360,14 +389,25 @@ fn the_folder_forms_save_or_refuse_in_words() {
             ("~/my-skills", true)
         ]
     );
-    let rows = place_with(&cfg, &dirs, roots).folder_rows();
+    let rows = place_with(cfg, dirs, roots).folder_rows();
     let added: Vec<&str> = rows
         .iter()
         .filter(|row| row.folder == Folder::Added)
         .map(|row| row.label.as_str())
         .collect();
     assert_eq!(added, [absolute.as_str(), "~/my-skills", ".github/skills"]);
+    absolute
+}
 
+/// Adding refuses what it cannot add or already lists, `absolute` among them.
+fn adding_refuses_in_words(
+    cfg: &Config,
+    dirs: &[PathBuf],
+    roots: &[PluginSkillRoot],
+    workspace: &TempDir,
+    plugin_label: &str,
+    absolute: &str,
+) {
     // Add refuses what it cannot or already lists, by any spelling: an
     // absolute path to a folder the workspace's rows list is that row.
     let doubled = format!("{absolute}//");
@@ -399,22 +439,31 @@ fn the_folder_forms_save_or_refuse_in_words() {
         ),
         (".agents/skills", "listed already"),
         (".lulu/skills", "lulu's own folder"),
-        (plugin_label.as_str(), "/plugins manages it"),
+        (plugin_label, "/plugins manages it"),
     ] {
         let words = refused(run(
             parse(&format!("folder add {typed}")),
-            &place_with(&cfg, &dirs, roots),
+            &place_with(cfg, dirs, roots),
         ));
         assert!(words.contains(expected), "{typed}: {words}");
     }
+}
 
+/// Removing saves only a folder the user added, `absolute` here.
+fn removing_saves_or_refuses_in_words(
+    cfg: &mut Config,
+    dirs: &[PathBuf],
+    roots: &[PluginSkillRoot],
+    plugin_label: &str,
+    absolute: &str,
+) {
     // Remove: only a folder the user added.
     let words = saved(
         run(
-            remove(&format!("{absolute}/")),
-            &place_with(&cfg, &dirs, roots),
+            remove_folder(&format!("{absolute}/")),
+            &place_with(cfg, dirs, roots),
         ),
-        &mut cfg,
+        cfg,
     )
     .words;
     assert_eq!(
@@ -435,30 +484,39 @@ fn the_folder_forms_save_or_refuse_in_words() {
             "turn it off with /skills folder off .claude/skills",
         ),
         (".lulu/skills", "cannot remove it"),
-        (plugin_label.as_str(), "/plugins manages it"),
+        (plugin_label, "/plugins manages it"),
         ("nowhere/else", "not a listed skills folder"),
         ("../x", "`..` is not allowed"),
     ] {
-        let words = refused(run(remove(typed), &place_with(&cfg, &dirs, roots)));
+        let words = refused(run(remove_folder(typed), &place_with(cfg, dirs, roots)));
         assert!(words.contains(expected), "{typed}: {words}");
     }
+}
 
+/// Switching saves a convention's folder or an added one, never lulu's or
+/// a plugin's.
+fn switching_saves_or_refuses_in_words(
+    cfg: &mut Config,
+    dirs: &[PathBuf],
+    roots: &[PluginSkillRoot],
+    plugin_label: &str,
+) {
     // On and off: a convention's folder, one added, never lulu's or a plugin's.
     let words = saved(
         run(
-            switch(".claude/skills", true),
-            &place_with(&cfg, &dirs, roots),
+            switch_folder(".claude/skills", true),
+            &place_with(cfg, dirs, roots),
         ),
-        &mut cfg,
+        cfg,
     )
     .words;
     assert_eq!(words, "Skills folder .claude/skills is on.");
     let words = saved(
         run(
-            switch(".github/skills/", false),
-            &place_with(&cfg, &dirs, roots),
+            switch_folder(".github/skills/", false),
+            &place_with(cfg, dirs, roots),
         ),
-        &mut cfg,
+        cfg,
     )
     .words;
     assert_eq!(
@@ -479,21 +537,21 @@ fn the_folder_forms_save_or_refuse_in_words() {
         ]
     );
     let words = refused(run(
-        switch(".lulu/skills", false),
-        &place_with(&cfg, &dirs, roots),
+        switch_folder(".lulu/skills", false),
+        &place_with(cfg, dirs, roots),
     ));
     assert!(
         words.contains("lulu always reads its own folders"),
         "{words}"
     );
     let words = refused(run(
-        switch(&plugin_label, true),
-        &place_with(&cfg, &dirs, roots),
+        switch_folder(plugin_label, true),
+        &place_with(cfg, dirs, roots),
     ));
     assert!(words.contains("/plugins"), "{words}");
     let words = refused(run(
-        switch("nowhere/else", true),
-        &place_with(&cfg, &dirs, roots),
+        switch_folder("nowhere/else", true),
+        &place_with(cfg, dirs, roots),
     ));
     assert!(
         words.contains("not a listed skills folder")
