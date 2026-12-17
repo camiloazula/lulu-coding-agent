@@ -103,6 +103,8 @@ pub(crate) fn package_rows(
             }
             parts.extend(report.parts.iter().map(String::as_str));
         }
+        // One declaration of a name.
+        let once = |name: &str| homes.get(name).is_some_and(|home| home.len() == 1);
         // One declaration of a name, in `path`.
         let alone_in = |name: &str, path: &str| {
             homes
@@ -110,16 +112,28 @@ pub(crate) fn package_rows(
                 .is_some_and(|home| home.len() == 1 && home.contains(path))
         };
         // A file that alone declares a struct with named fields, or an enum,
-        // that the target holds in a field holds one of its parts, and may
-        // tie the part to the whole. A target declared twice in the package
-        // exempts nothing: which of the two holds the part is not known.
+        // that the target holds in a field, or that one of its parts holds,
+        // to any depth, holds one of its parts, and may tie the part to the
+        // whole. A target declared twice in the package exempts nothing:
+        // which of the two holds the part is not known; nor does a part
+        // declared twice lead to the parts it holds.
         let holds_a_part = |target: &str, path: &str| {
-            homes.get(target).is_some_and(|home| home.len() == 1)
-                && held.get(target).is_some_and(|fields| {
-                    fields
-                        .iter()
-                        .any(|field| parts.contains(field) && alone_in(field, path))
-                })
+            if !once(target) {
+                return false;
+            }
+            let mut seen: BTreeSet<&str> = BTreeSet::new();
+            let mut next = vec![target];
+            while let Some(whole) = next.pop() {
+                for &field in held.get(whole).into_iter().flatten() {
+                    if parts.contains(field) && once(field) && seen.insert(field) {
+                        if alone_in(field, path) {
+                            return true;
+                        }
+                        next.push(field);
+                    }
+                }
+            }
+            false
         };
         let mut foreign: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
         for (file, report) in &files {
