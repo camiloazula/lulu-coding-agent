@@ -36,6 +36,7 @@ use super::*;
 mod asides;
 mod cancel;
 mod command_output;
+mod command_pins;
 mod commands;
 mod compaction;
 mod drafts;
