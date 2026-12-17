@@ -2211,6 +2211,7 @@ version = "0.1.0"
 dependencies = [
  "apple-native-keyring-store",
  "keyring-core",
+ "poisoned-lock",
  "secrecy",
  "secret-service",
  "security-framework",
@@ -7604,6 +7605,7 @@ dependencies = [
  "futures",
  "keyed-http",
  "model",
+ "poisoned-lock",
  "reqwest",
  "secrecy",
  "serde_json",
@@ -9906,6 +9908,7 @@ dependencies = [
  "opentelemetry",
  "opentelemetry-otlp",
  "opentelemetry_sdk",
+ "poisoned-lock",
  "redaction",
  "secure-storage",
  "tempfile",

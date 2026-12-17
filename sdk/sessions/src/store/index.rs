@@ -23,7 +23,7 @@ use std::fs::File;
 use std::io::{Read as _, Seek as _, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, TryLockError};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use capabilities_core::RecoverPoisonedLock;
@@ -400,10 +400,9 @@ impl Index {
         }
         let mut state = match wait {
             Wait::Yes => shared.state.lock().recover_poisoned(),
-            Wait::No => match shared.state.try_lock() {
-                Ok(state) => state,
-                Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
-                Err(TryLockError::WouldBlock) => return Err(Off),
+            Wait::No => match shared.state.try_lock().recover_poisoned() {
+                Some(state) => state,
+                None => return Err(Off),
             },
         };
         // An index file moved or removed under the open one: a new one is
