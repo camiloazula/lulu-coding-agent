@@ -18,10 +18,7 @@
 //! the person typed them.
 
 mod grid;
-mod key_bytes;
 mod session;
-#[cfg(test)]
-mod tests;
 
 use std::ops::Range;
 use std::path::PathBuf;
@@ -413,10 +410,10 @@ impl Terminal {
         if self.session.is_none() {
             return;
         }
-        if is_paste(keystroke) {
+        if keymap::terminal_bytes::is_paste(keystroke) {
             let text = cx.read_from_clipboard().and_then(|item| item.text());
             if let Some(text) = text {
-                let bytes = key_bytes::paste(&text, self.mode());
+                let bytes = keymap::terminal_bytes::paste(&text, self.mode());
                 self.type_bytes(bytes, cx);
             }
             cx.stop_propagation();
@@ -424,11 +421,11 @@ impl Terminal {
         }
         // Copying is for a selection, which the terminal does not have:
         // the key is not a `^C`.
-        if is_copy(keystroke) {
+        if keymap::terminal_bytes::is_copy(keystroke) {
             cx.stop_propagation();
             return;
         }
-        if let Some(bytes) = key_bytes::encode(keystroke, self.mode()) {
+        if let Some(bytes) = keymap::terminal_bytes::encode(keystroke, self.mode()) {
             self.type_bytes(bytes, cx);
             cx.stop_propagation();
         }
@@ -455,7 +452,7 @@ impl Terminal {
         {
             let key = if lines > 0 { "up" } else { "down" };
             if let Ok(stroke) = gpui_kit::Keystroke::parse(key) {
-                if let Some(bytes) = key_bytes::encode(&stroke, mode) {
+                if let Some(bytes) = keymap::terminal_bytes::encode(&stroke, mode) {
                     for _ in 0..lines.unsigned_abs() {
                         session.write(bytes.clone());
                     }
@@ -511,7 +508,7 @@ impl EntityInputHandler for Terminal {
 
     fn paste(&mut self, item: ClipboardItem, _: &mut Window, cx: &mut Context<Self>) {
         if let Some(text) = item.text() {
-            let bytes = key_bytes::paste(&text, self.mode());
+            let bytes = keymap::terminal_bytes::paste(&text, self.mode());
             self.type_bytes(bytes, cx);
         }
     }
@@ -574,32 +571,6 @@ impl EntityInputHandler for Terminal {
     fn accepts_text_input(&self, _: &mut Window, _: &mut Context<Self>) -> bool {
         self.is_running()
     }
-}
-
-/// Whether `keystroke` is a paste: `⌘V` on a Mac, `Ctrl+Shift+V` and
-/// `Shift+Insert` elsewhere (`Ctrl+V` is the shell's).
-fn is_paste(keystroke: &gpui_kit::Keystroke) -> bool {
-    let modifiers = keystroke.modifiers;
-    match keystroke.key.as_str() {
-        "v" if cfg!(target_os = "macos") => {
-            modifiers.platform && !modifiers.control && !modifiers.alt && !modifiers.shift
-        }
-        "v" => modifiers.control && modifiers.shift && !modifiers.alt,
-        "insert" => {
-            !cfg!(target_os = "macos") && modifiers.shift && !modifiers.control && !modifiers.alt
-        }
-        _ => false,
-    }
-}
-
-/// `Ctrl+Shift+C`, off a Mac, the key that copies in a terminal.
-fn is_copy(keystroke: &gpui_kit::Keystroke) -> bool {
-    let modifiers = keystroke.modifiers;
-    !cfg!(target_os = "macos")
-        && modifiers.control
-        && modifiers.shift
-        && !modifiers.alt
-        && keystroke.key == "c"
 }
 
 /// What the grid's canvas hands from measuring to painting.
