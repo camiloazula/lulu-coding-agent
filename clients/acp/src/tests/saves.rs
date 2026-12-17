@@ -46,7 +46,7 @@ async fn a_mode_change_is_saved_as_the_default_for_new_threads() {
     assert_eq!(state.session_mode("thread-a"), Mode::Bypass);
     for cfg in [
         state.current_config(),
-        state.global_config.lock().unwrap().clone(),
+        state.config_files.global_config.lock().unwrap().clone(),
     ] {
         assert_eq!(
             cfg.permission_mode().as_deref(),
@@ -102,7 +102,7 @@ async fn an_effort_change_waits_for_a_model_switch_in_flight() {
     // Stand in for `switch_model`: hold `settings`, let the effort change
     // start, then adopt the new model and release.
     let switch_to_anthropic = |state: &Arc<AcpState>| {
-        *state.model.lock().unwrap() = Some("anthropic:test".parse().unwrap());
+        *state.model_choice.model.lock().unwrap() = Some("anthropic:test".parse().unwrap());
     };
     async fn waits<F: std::future::Future>(change: &mut std::pin::Pin<&mut F>) {
         for _ in 0..8 {
@@ -114,7 +114,7 @@ async fn an_effort_change_waits_for_a_model_switch_in_flight() {
         }
     }
 
-    let settings = state.settings.lock().await;
+    let settings = state.config_files.settings.lock().await;
     let config_option = state.set_config_option("thread-a", "effort", "none".to_string());
     let command = state.effort_command("thread-a", "none");
     tokio::pin!(config_option, command);
@@ -143,8 +143,8 @@ async fn an_effort_change_waits_for_a_model_switch_in_flight() {
     assert!(!changed);
     assert!(op_rx.try_recv().is_err());
 
-    *state.model.lock().unwrap() = Some("openai:test".parse().unwrap());
-    let settings = state.settings.lock().await;
+    *state.model_choice.model.lock().unwrap() = Some("openai:test".parse().unwrap());
+    let settings = state.config_files.settings.lock().await;
     let change = state.set_config_option("thread-a", "effort", "high".to_string());
     tokio::pin!(change);
     waits(&mut change).await;
