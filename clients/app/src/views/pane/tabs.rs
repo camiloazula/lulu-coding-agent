@@ -57,7 +57,7 @@ pub(super) fn toolbar(
     let shown = session_view.pane.shown.clone()?;
     let (before, after) = around?;
     let text = !shown.is_page() || !session_view.pane.shown_lines().is_empty();
-    // The field the sessions' search is (`sidebar::search_field`): a search
+    // The field the sessions' search is (`sidebar::head::search_field`): a search
     // icon and the words in a bordered box; its place among the matches at
     // its end once it holds words. No button opens it: it is always there.
     let field: AnyElement = match session_view.pane.find.as_ref().filter(|_| text) {
