@@ -6,11 +6,11 @@ use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::sync::Arc;
 use std::sync::Mutex as StdMutex;
 
-use tokio::sync::{mpsc, Mutex};
+use tokio::sync::{mpsc, oneshot, Mutex};
 
 use super::{
-    message, route_agent_events, turn, AgentEvent, AgentOp, Client, Config, ConnectionTo, ModelRef,
-    ProviderName, SessionId, SessionSettings, SlashCommandSpec,
+    message, route_agent_events, turn, AgentEvent, AgentOp, AskError, Client, Config, ConnectionTo,
+    ModelRef, ProviderName, SessionId, SessionSettings, SlashCommandSpec,
 };
 
 #[derive(Clone)]
@@ -197,5 +197,29 @@ impl AcpState {
                 plugin_key_servers: StdMutex::new(Vec::new()),
             }
         })
+    }
+
+    /// Send the agent the op `make` builds around a reply channel, and wait
+    /// for its reply: an agent that is gone is `ChannelClosed`, one that
+    /// dropped the reply `ReplyDropped`.
+    pub(crate) async fn ask<R, E>(
+        &self,
+        make: impl FnOnce(oneshot::Sender<R>) -> AgentOp,
+    ) -> Result<R, AskError<E>> {
+        let (reply, answer) = oneshot::channel();
+        self.op_tx
+            .send(make(reply))
+            .await
+            .map_err(|_| AskError::ChannelClosed)?;
+        answer.await.map_err(|_| AskError::ReplyDropped)
+    }
+
+    /// [`Self::ask`] for an op whose reply is a `Result`: its error is
+    /// `AskError::Op`.
+    pub(crate) async fn ask_for<T, E>(
+        &self,
+        make: impl FnOnce(oneshot::Sender<Result<T, E>>) -> AgentOp,
+    ) -> Result<T, AskError<E>> {
+        self.ask(make).await?.map_err(AskError::Op)
     }
 }
