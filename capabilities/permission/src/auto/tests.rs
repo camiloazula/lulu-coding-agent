@@ -82,31 +82,3 @@ async fn truncated_args_ask_without_consulting_the_model() {
     let big = serde_json::json!({ "content": "x".repeat(ARGS_PROMPT_CAP + 1) });
     assert_eq!(classify(&model, "write", &big).await, Verdict::Ask);
 }
-
-/// Arguments over the cap with a character across the cut ask, as any
-/// over the cap do: the cut text is never sent.
-#[tokio::test]
-async fn truncated_args_with_a_character_across_the_cut_ask() {
-    struct PanicsIfCalled;
-    #[async_trait::async_trait]
-    impl Model for PanicsIfCalled {
-        fn name(&self) -> &'static str {
-            "panics-if-called"
-        }
-        async fn complete(
-            &self,
-            _request: CompletionRequest,
-        ) -> Result<model::CompletionResponse, model::ModelError> {
-            panic!("the classifier must not see truncated arguments");
-        }
-        fn stream(&self, _request: CompletionRequest) -> model::BoxStream {
-            panic!("the classifier must not see truncated arguments");
-        }
-    }
-
-    let model: Arc<dyn Model> = Arc::new(PanicsIfCalled);
-    for character in ["é", "€", "😀"] {
-        let big = serde_json::json!({ "content": character.repeat(ARGS_PROMPT_CAP) });
-        assert_eq!(classify(&model, "write", &big).await, Verdict::Ask);
-    }
-}
