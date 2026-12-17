@@ -5,12 +5,15 @@
 //! the terminal's Logs tab). A project's config can set none of the `app.*`
 //! preferences (`sdk/config`'s merge drops them).
 
+use agent::config::schema::AppSettings;
 use agent::settings_fields::logs;
+use agent::Config;
+use gpui_kit::component::input::InputState;
 use gpui_kit::component::select::{Select, SelectEvent, SelectState};
 use gpui_kit::component::{h_flex, IndexPath};
 use gpui_kit::{
     px, AnyElement, AppContext as _, Context, Entity, IntoElement as _, ParentElement as _,
-    Styled as _, Window,
+    Styled as _, Subscription, Window,
 };
 
 use super::appearance::AdjustedColour;
@@ -27,6 +30,13 @@ const LEVEL_WIDTH: f32 = 160.;
 /// The Level select's menu: the levels by name, least to most verbose; the
 /// chosen one's description is under the row's name.
 pub(super) type Levels = Vec<&'static str>;
+
+/// What the Editor and Logs pages keep between draws.
+#[derive(Default)]
+pub(super) struct AppPrefsPageState {
+    /// The Logs page's Level select, once it has been drawn.
+    pub(super) log_level: Option<(Entity<SelectState<Levels>>, Subscription)>,
+}
 
 /// What the Notifications row says it does.
 pub(super) const NOTIFICATIONS_DESCRIPTION: &str =
@@ -160,111 +170,6 @@ impl SettingsSheet {
         }
     }
 
-    pub(super) fn editor_page(
-        &mut self,
-        tokens: &Tokens,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let app = self.backend.saver.config().app;
-        let macos = standing(app.notifications(), authorization::current(cx));
-        let editor = self.field(
-            TextBox {
-                id: "a.editor",
-                value: app.editor().unwrap_or_default(),
-                placeholder: Platform::current().editor_placeholder(),
-                masked: false,
-            },
-            window,
-            cx,
-        );
-        let body = vec![
-            kit::note(
-                "editor-note",
-                "Where a path in the transcript opens, and what the system is told while the window is not in front.",
-                Tone::Muted,
-                tokens,
-            ),
-            kit::field(
-                "editor-editor",
-                "Editor",
-                kit::input_box(&editor, "Editor", tokens),
-                Some((
-                    Platform::current().editor_words().to_string(),
-                    Tone::Hint,
-                )),
-                tokens,
-            ),
-            kit::rows(
-                vec![
-                    kit::row(
-                        "editor-notifications",
-                        "Notifications",
-                        kit::switch(
-                            "editor-notifications-switch",
-                            app.notifications(),
-                            "Notifications",
-                            tokens,
-                            SettingsSheet::on_switch(cx, |settings, on, cx| {
-                                settings.backend.saver.change(move |cfg| cfg.app.notifications = Some(on));
-                                settings.written(None, cx);
-                                // Turned on, it asks macOS at once if macOS has not
-                                // been asked, so the first notice is never the ask.
-                                if on {
-                                    authorization::refresh(cx);
-                                }
-                            }),
-                        ),
-                        Some(NOTIFICATIONS_DESCRIPTION),
-                        tokens,
-                    ),
-                    kit::field(
-                        "editor-macos",
-                        "macOS",
-                        h_flex()
-                            .gap(px(10.))
-                            .items_center()
-                            .child(kit::note("editor-macos-words", macos.words, macos.tone, tokens))
-                            .children(macos.buttons.iter().copied().map(|button| {
-                                kit::button(button.id(), button.label(), ButtonPurpose::Plain, tokens, move |_, _, cx| {
-                                    match button {
-                                        Button::Ask => authorization::refresh(cx),
-                                        Button::OpenSystemSettings => authorization::open_system_settings(),
-                                    }
-                                })
-                            })),
-                        None,
-                        tokens,
-                    ),
-                    kit::row(
-                        "editor-sound",
-                        "Sound",
-                        kit::switch(
-                            "editor-sound-switch",
-                            app.sound(),
-                            "Sound",
-                            tokens,
-                            SettingsSheet::on_switch(cx, |settings, on, cx| {
-                                settings.backend.saver.change(move |cfg| cfg.app.sound = Some(on));
-                                settings.written(None, cx);
-                            }),
-                        ),
-                        Some(SOUND_DESCRIPTION),
-                        tokens,
-                    ),
-                ],
-                tokens,
-            ),
-        ];
-        kit::page(
-            &self.scroll,
-            "editor",
-            crate::nav_sections::NavSection::Editor.name(),
-            body,
-            tokens,
-        )
-    }
-
     /// The Level select, made the first time the page is drawn and moved to
     /// `chosen` after, so a level set elsewhere (`/logger`, the config file)
     /// shows. Choosing a level saves it, applied at once.
@@ -275,7 +180,7 @@ impl SettingsSheet {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Entity<SelectState<Levels>> {
-        if let Some((state, _)) = &self.log_level {
+        if let Some((state, _)) = &self.app_prefs.log_level {
             let state = state.clone();
             if state.read(cx).selected_value() != Some(&chosen) {
                 state.update(cx, |state, cx| {
@@ -301,18 +206,155 @@ impl SettingsSheet {
                 settings.written(None, cx);
             },
         );
-        self.log_level = Some((state.clone(), subscription));
+        self.app_prefs.log_level = Some((state.clone(), subscription));
         state
     }
+}
 
-    #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-    pub(super) fn logs_page(
-        &mut self,
-        tokens: &Tokens,
+/// What one frame of the Editor page shows: the app's preferences, what
+/// macOS says of notifications, and the Editor box.
+pub(super) struct EditorShown {
+    app: AppSettings,
+    macos: NotificationsStanding,
+    editor: Entity<InputState>,
+}
+
+impl EditorShown {
+    /// What the page shows now; brings the Editor box.
+    pub(super) fn of(
+        settings: &mut SettingsSheet,
         window: &mut Window,
-        cx: &mut Context<Self>,
+        cx: &mut Context<SettingsSheet>,
+    ) -> Self {
+        let app = settings.backend.saver.config().app;
+        let macos = standing(app.notifications(), authorization::current(cx));
+        let editor = settings.field(
+            TextBox {
+                id: "a.editor",
+                value: app.editor().unwrap_or_default(),
+                placeholder: Platform::current().editor_placeholder(),
+                masked: false,
+            },
+            window,
+            cx,
+        );
+        Self { app, macos, editor }
+    }
+
+    pub(super) fn draw(
+        &self,
+        settings: &SettingsSheet,
+        tokens: &Tokens,
+        cx: &mut Context<SettingsSheet>,
     ) -> AnyElement {
-        let config = self.backend.saver.config();
+        let body = vec![
+            kit::note(
+                "editor-note",
+                "Where a path in the transcript opens, and what the system is told while the window is not in front.",
+                Tone::Muted,
+                tokens,
+            ),
+            kit::field(
+                "editor-editor",
+                "Editor",
+                kit::input_box(&self.editor, "Editor", tokens),
+                Some((
+                    Platform::current().editor_words().to_string(),
+                    Tone::Hint,
+                )),
+                tokens,
+            ),
+            kit::rows(
+                vec![
+                    kit::row(
+                        "editor-notifications",
+                        "Notifications",
+                        kit::switch(
+                            "editor-notifications-switch",
+                            self.app.notifications(),
+                            "Notifications",
+                            tokens,
+                            SettingsSheet::on_switch(cx, |settings, on, cx| {
+                                settings.backend.saver.change(move |cfg| cfg.app.notifications = Some(on));
+                                settings.written(None, cx);
+                                // Turned on, it asks macOS at once if macOS has not
+                                // been asked, so the first notice is never the ask.
+                                if on {
+                                    authorization::refresh(cx);
+                                }
+                            }),
+                        ),
+                        Some(NOTIFICATIONS_DESCRIPTION),
+                        tokens,
+                    ),
+                    kit::field(
+                        "editor-macos",
+                        "macOS",
+                        h_flex()
+                            .gap(px(10.))
+                            .items_center()
+                            .child(kit::note("editor-macos-words", self.macos.words, self.macos.tone, tokens))
+                            .children(self.macos.buttons.iter().copied().map(|button| {
+                                kit::button(button.id(), button.label(), ButtonPurpose::Plain, tokens, move |_, _, cx| {
+                                    match button {
+                                        Button::Ask => authorization::refresh(cx),
+                                        Button::OpenSystemSettings => authorization::open_system_settings(),
+                                    }
+                                })
+                            })),
+                        None,
+                        tokens,
+                    ),
+                    kit::row(
+                        "editor-sound",
+                        "Sound",
+                        kit::switch(
+                            "editor-sound-switch",
+                            self.app.sound(),
+                            "Sound",
+                            tokens,
+                            SettingsSheet::on_switch(cx, |settings, on, cx| {
+                                settings.backend.saver.change(move |cfg| cfg.app.sound = Some(on));
+                                settings.written(None, cx);
+                            }),
+                        ),
+                        Some(SOUND_DESCRIPTION),
+                        tokens,
+                    ),
+                ],
+                tokens,
+            ),
+        ];
+        kit::page(
+            &settings.scroll,
+            "editor",
+            crate::nav_sections::NavSection::Editor.name(),
+            body,
+            tokens,
+        )
+    }
+}
+
+/// What one frame of the Logs page shows: the config, its telemetry and
+/// the level chosen, the Level select and the telemetry's two boxes.
+pub(super) struct LogsShown {
+    config: Config,
+    telemetry: logs::TelemetryFields,
+    chosen: logs::LevelOption,
+    level: Entity<SelectState<Levels>>,
+    endpoint: Entity<InputState>,
+    experiment: Entity<InputState>,
+}
+
+impl LogsShown {
+    /// What the page shows now; makes or moves the Level select and brings
+    /// the boxes.
+    pub(super) fn of(
+        settings: &mut SettingsSheet,
+        window: &mut Window,
+        cx: &mut Context<SettingsSheet>,
+    ) -> Self {
+        let config = settings.backend.saver.config();
         let telemetry = logs::telemetry_fields(&config);
         let levels = logs::level_options(&config);
         let chosen = levels
@@ -320,8 +362,8 @@ impl SettingsSheet {
             .find(|level| level.chosen)
             .copied()
             .unwrap_or(levels[0]);
-        let level = self.log_level(&levels, chosen.name, window, cx);
-        let endpoint = self.field(
+        let level = settings.log_level(&levels, chosen.name, window, cx);
+        let endpoint = settings.field(
             TextBox {
                 id: "a.endpoint",
                 value: telemetry.endpoint.as_deref().unwrap_or_default(),
@@ -331,7 +373,7 @@ impl SettingsSheet {
             window,
             cx,
         );
-        let experiment = self.field(
+        let experiment = settings.field(
             TextBox {
                 id: "a.experiment",
                 value: telemetry.experiment_id.as_deref().unwrap_or_default(),
@@ -341,8 +383,25 @@ impl SettingsSheet {
             window,
             cx,
         );
+        Self {
+            config,
+            telemetry,
+            chosen,
+            level,
+            endpoint,
+            experiment,
+        }
+    }
+
+    #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
+    pub(super) fn draw(
+        &self,
+        settings: &SettingsSheet,
+        tokens: &Tokens,
+        cx: &mut Context<SettingsSheet>,
+    ) -> AnyElement {
         let folder = agent::StorageDirs::lulu_home().logs();
-        let shown = format!("{}/logs", self.backend.home);
+        let shown = format!("{}/logs", settings.backend.home);
         let mut body = vec![
             kit::note("logs-note", logs::NOTE, Tone::Muted, tokens),
             kit::rows(
@@ -352,7 +411,7 @@ impl SettingsSheet {
                         logs::LOGGING.label,
                         kit::switch(
                             "logs-logging-switch",
-                            config.logger.enabled(),
+                            self.config.logger.enabled(),
                             logs::LOGGING.label,
                             tokens,
                             SettingsSheet::on_switch(cx, |settings, _, cx| {
@@ -362,17 +421,17 @@ impl SettingsSheet {
                                 settings.written(None, cx);
                             }),
                         ),
-                        Some(&logs::logging_description(&self.backend.home)),
+                        Some(&logs::logging_description(&settings.backend.home)),
                         tokens,
                     ),
                     kit::row(
                         "log-level",
                         logs::LEVEL_GROUP,
-                        Select::new(&level)
+                        Select::new(&self.level)
                             .id("log-level-select")
                             .accessibility_label(logs::LEVEL_GROUP)
                             .w(px(LEVEL_WIDTH)),
-                        Some(chosen.description),
+                        Some(self.chosen.description),
                         tokens,
                     ),
                     kit::row(
@@ -411,7 +470,7 @@ impl SettingsSheet {
                     logs::TELEMETRY_ENABLED.label,
                     kit::switch(
                         "telemetry-enabled-switch",
-                        telemetry.enabled,
+                        self.telemetry.enabled,
                         logs::TELEMETRY_ENABLED.label,
                         tokens,
                         SettingsSheet::on_switch(cx, |settings, _, cx| {
@@ -429,7 +488,7 @@ impl SettingsSheet {
                     logs::TELEMETRY_PAYLOADS.label,
                     kit::switch(
                         "telemetry-payloads-switch",
-                        telemetry.capture_payloads,
+                        self.telemetry.capture_payloads,
                         logs::TELEMETRY_PAYLOADS.label,
                         tokens,
                         SettingsSheet::on_switch(cx, |settings, _, cx| {
@@ -448,19 +507,19 @@ impl SettingsSheet {
         body.push(kit::field(
             "telemetry-endpoint",
             logs::TELEMETRY_ENDPOINT.label,
-            kit::input_box(&endpoint, "Endpoint", tokens),
+            kit::input_box(&self.endpoint, "Endpoint", tokens),
             None,
             tokens,
         ));
         body.push(kit::field(
             "telemetry-experiment",
             logs::TELEMETRY_EXPERIMENT.label,
-            kit::input_box(&experiment, "Experiment ID", tokens),
+            kit::input_box(&self.experiment, "Experiment ID", tokens),
             Some((logs::EXPERIMENT_NOTE.to_string(), Tone::Hint)),
             tokens,
         ));
         kit::page(
-            &self.scroll,
+            &settings.scroll,
             "logs",
             crate::nav_sections::NavSection::Logs.name(),
             body,

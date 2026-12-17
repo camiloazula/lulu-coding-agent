@@ -134,7 +134,7 @@ fn the_logs_level_list_holds_the_saved_level(cx: &mut TestAppContext) {
     let sheet = sheet_at(cx, &rich_config(), NavSection::Logs);
     let level = |cx: &mut TestAppContext| {
         sheet.read(cx, |settings, cx| {
-            let (state, _) = settings.log_level.as_ref().unwrap();
+            let (state, _) = settings.app_prefs.log_level.as_ref().unwrap();
             (state.entity_id(), state.read(cx).selected_value().copied())
         })
     };
