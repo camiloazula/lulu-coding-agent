@@ -103,7 +103,7 @@ impl GroundingCapability {
         // created is the model's own, which it must be able to fix. Without
         // that pressure, editing/adding tests is legitimate and falls through
         // to the normal read-before-edit gate below. The instruction comes
-        // first: the refusal is later cut to its first 199 bytes.
+        // first: the refusal is later cut to its first 197 bytes.
         if is_test_path(path) && exists && !ledger.writes.created_path(&normalized) {
             if let Some(failure) = ledger.runs.outstanding_failure() {
                 let command =

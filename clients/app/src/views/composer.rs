@@ -430,7 +430,7 @@ impl SessionView {
         let column = before
             .rsplit('\n')
             .next()
-            .map_or(0, |last| last.encode_utf16().count());
+            .map_or(0, |last| last.chars().count());
         self.composer.editor.update(cx, |state, cx| {
             state.set_cursor_position(
                 gpui_kit::component::input::Position::new(line as u32, column as u32),

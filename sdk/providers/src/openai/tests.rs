@@ -214,8 +214,9 @@ mod chunk_usage_tests {
             .collect()
             .await;
 
-        assert!(matches!(&events[0], StreamEvent::TextDelta(text) if text == "ac"));
+        assert!(matches!(&events[0], StreamEvent::TextDelta(text) if text == "a"));
         assert!(matches!(&events[1], StreamEvent::ThinkingDelta(text) if text == "b"));
+        assert!(matches!(&events[2], StreamEvent::TextDelta(text) if text == "c"));
     }
 
     /// No step's thinking is sent, the newest's included: an earlier chain of

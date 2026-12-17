@@ -20,7 +20,7 @@ use request::{
     cached_prompt_tokens, chunk_usage, TcState,
 };
 use strict_schema::strictify_schema;
-use thinking_split::ThinkingSplit;
+use thinking_split::{Piece, ThinkingSplit};
 
 pub struct OpenAIModel {
     client: Client,

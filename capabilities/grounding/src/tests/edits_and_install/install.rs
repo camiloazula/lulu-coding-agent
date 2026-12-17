@@ -343,9 +343,10 @@ async fn the_package_gate_refuses_a_name_the_registry_does_not_have() {
     assert!(reason.contains("not a package on crates.io"), "{reason}");
 }
 
-/// A refusal reaches the model as a tool result and is later cut to its first
-/// 199 bytes, `denied: ` included (`error_essentials`): the instruction must
-/// be in what is left, with a long path or a long name.
+/// A refusal reaches the model as a tool result and is later cut, when over
+/// 200 bytes, to its first 197 bytes and a `…`, `denied: ` included
+/// (`error_essentials`): the instruction must be in what is left, with a long
+/// path or a long name.
 #[tokio::test]
 async fn the_gate_refusals_keep_their_instruction_when_the_result_is_cut() {
     fn kept(reason: &str) -> String {
@@ -403,9 +404,9 @@ async fn the_gate_refusals_keep_their_instruction_when_the_result_is_cut() {
         summary.starts_with("denied: fix the code under test, not the test: `"),
         "{summary}"
     );
-    // The first 199 bytes and the `…` that says it was cut.
+    // The first 197 bytes and the `…` that says it was cut.
     assert!(
-        summary.len() <= 199 + '…'.len_utf8(),
+        summary.len() <= capabilities_core::MAX_SUMMARY_BYTES,
         "{} bytes: {summary}",
         summary.len()
     );
@@ -434,8 +435,9 @@ async fn the_gate_refusals_keep_their_instruction_when_the_result_is_cut() {
     );
 }
 
-/// The package refusal fits the 199-byte cut whole with the longest registry
-/// name: the name it shows is cut, the sentence is not.
+/// The package refusal is at most 199 bytes with the longest registry name, so
+/// the later cut never reaches it: the name it shows is cut, the sentence is
+/// not.
 #[tokio::test]
 async fn the_package_refusal_fits_the_cut_whole_on_every_registry() {
     let name = "a".repeat(300);

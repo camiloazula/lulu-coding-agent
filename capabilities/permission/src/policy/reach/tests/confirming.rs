@@ -411,26 +411,43 @@ fn a_pattern_with_too_many_parts_asks_without_overflowing() {
 }
 
 /// Every visit is a look, an empty folder and `.` and `..` too, so a pattern of
-/// `**` parts over a hundred empty folders ends when the room is spent, fast,
-/// and asks (it once took seconds). The line is 63 parts and 100 folders.
+/// `**` parts over a hundred empty folders ends when the room is spent, and
+/// asks. The line is 63 parts and 100 folders. It once took seconds; the
+/// count of looks, not a clock, shows the walk stops at the room.
+///
+/// The folders are 16 levels below the workspace, so neither line leaves it
+/// before the room is spent. The `.` line takes `.` before `..` at each part,
+/// so it climbs a level only once it has walked every way of staying below it.
+/// With the folders at the top it climbed out at its third `..` to the
+/// workspace's parent: a folder outside when the tempdir is under a home, or a
+/// temporary folder with whatever the machine left in it, so the count was
+/// 545, 960 or 20,001 by machine (960 on the Linux runner). Eight levels
+/// already keep it in.
 #[test]
 fn an_empty_listing_is_a_look_too() {
     let workspace = plain_workspace();
-    let root = workspace.path();
+    let root = resolve(workspace.path()).expect("the workspace");
+    let below = "n/".repeat(16);
     for at in 0..100 {
-        fs::create_dir_all(root.join("e").join(format!("d{at}"))).expect("a folder");
+        fs::create_dir_all(root.join(&below).join("e").join(format!("d{at}"))).expect("a folder");
     }
-    let line = format!("cat e/{}x", "**/".repeat(MAX_PARTS - 2));
-    let started = std::time::Instant::now();
-    assert_eq!(stance_in(Mode::Manual, root, &line, None), Stance::Ask);
-    let took = started.elapsed();
-    assert!(took < std::time::Duration::from_secs(1), "took {took:?}");
+    let paths = Paths::new(&root, "/home/nobody", [root.clone()]);
+    let inside = Inside::new(&paths, Path::new("/nowhere/.lulu"));
+    let spent = |line: &str| {
+        let reads = effect_paths(line, Shell::Posix, &paths).expect("a list");
+        let mut looked_at = 0;
+        let confirmed = reads
+            .iter()
+            .all(|read| read_stays_inside(read, &inside, &mut looked_at));
+        (confirmed, looked_at)
+    };
+    let line = format!("cat {below}e/{}x", "**/".repeat(MAX_PARTS - 2));
+    assert_eq!(stance_in(Mode::Manual, &root, &line, None), Stance::Ask);
+    assert_eq!(spent(&line), (false, MAX_ENTRIES + 1), "the room is spent");
     // The same over `.` parts: each `.` and `..` it names is a look.
-    let dots = format!("cat e/*{}x", "/.*".repeat(MAX_PARTS - 2));
-    let started = std::time::Instant::now();
-    assert_eq!(stance_in(Mode::Manual, root, &dots, None), Stance::Ask);
-    let took = started.elapsed();
-    assert!(took < std::time::Duration::from_secs(1), "took {took:?}");
+    let dots = format!("cat {below}e/*{}x", "/.*".repeat(MAX_PARTS - 2));
+    assert_eq!(stance_in(Mode::Manual, &root, &dots, None), Stance::Ask);
+    assert_eq!(spent(&dots), (false, MAX_ENTRIES + 1), "the room is spent");
 }
 
 /// A walk below a `**` nests once for each folder level, and a disk's folders

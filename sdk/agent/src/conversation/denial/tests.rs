@@ -195,7 +195,7 @@ fn a_control_character_in_a_target_cannot_break_the_line() {
 
 /// What the model reads of a denial once it has answered it: the run
 /// loop wraps the reason as `denied: {reason}`, and a later request
-/// carries the failure cut to the first 199 bytes of its first line.
+/// carries the failure cut to the first 197 bytes of its first line.
 fn after_the_cut(reason: &str) -> String {
     let result = capabilities_core::error_envelope(&format!("denied: {reason}"));
     let essentials = capabilities_core::error_essentials(&result).expect("a failure");
@@ -225,8 +225,12 @@ fn the_two_sentences_survive_the_later_cut_whole() {
             "cut to {} bytes: {summary}",
             summary.len()
         );
-        // 199 bytes of the line and the three of the `…` that marks the cut.
-        assert!(summary.len() <= 199 + '…'.len_utf8(), "{}", summary.len());
+        // 197 bytes of the line and the three of the `…` that marks the cut.
+        assert!(
+            summary.len() <= capabilities_core::MAX_SUMMARY_BYTES,
+            "{}",
+            summary.len()
+        );
     }
     // Without findings nothing is cut at all.
     assert_eq!(after_the_cut(&nobody(&[])), want);
