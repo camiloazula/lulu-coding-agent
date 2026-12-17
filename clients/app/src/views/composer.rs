@@ -59,6 +59,7 @@ use crate::popover_rows::{Answer, PopoverSheet};
 use crate::theme::{sans, tokens, TextRole, TextSize, Tokens, Type as _, STRONG};
 use crate::tray_popovers;
 use add_menu::Submenu;
+use meter::MeterCard;
 use outbox::Outbox;
 
 /// The reservation of the window's session id, shared by whoever needs it first.
@@ -132,45 +133,6 @@ pub(super) struct OpenPopover {
     pub(super) scroll: ScrollHandle,
     /// The Add menu's Plugins submenu, while it is open.
     pub(super) sub: Option<add_menu::Sub>,
-}
-
-/// The meter's card: whether it is open, and whether the press that closed
-/// it landed on the meter.
-#[derive(Default)]
-pub(super) struct MeterCard {
-    /// The card is open (`views::composer::meter`).
-    open: bool,
-    /// A press outside the card that closed it landed on the meter: that
-    /// press's click does not open it again at once.
-    shut_by_press: bool,
-}
-
-impl MeterCard {
-    /// Whether the card is open.
-    pub(super) const fn is_open(&self) -> bool {
-        self.open
-    }
-
-    /// The card opens.
-    pub(super) const fn open(&mut self) {
-        self.open = true;
-    }
-
-    /// The card closes; whether it was open.
-    pub(super) const fn close(&mut self) -> bool {
-        std::mem::replace(&mut self.open, false)
-    }
-
-    /// The press that closed the card landed on the meter (`on`), or not.
-    pub(super) const fn shut_by(&mut self, on: bool) {
-        self.shut_by_press = on;
-    }
-
-    /// Whether the press that closed the card landed on the meter; asked
-    /// once.
-    pub(super) const fn take_shut_by_press(&mut self) -> bool {
-        std::mem::replace(&mut self.shut_by_press, false)
-    }
 }
 
 /// Words the tray shows for a moment, and which saying they are.

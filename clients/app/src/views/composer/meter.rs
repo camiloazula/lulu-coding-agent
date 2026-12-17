@@ -47,6 +47,45 @@ const BAR: f32 = 4.;
 /// What the card's bar and its segments are named by (`{BAR_ID}-0`).
 const BAR_ID: &str = "meter-card-bar";
 
+/// The meter's card: whether it is open, and whether the press that closed
+/// it landed on the meter.
+#[derive(Default)]
+pub(in crate::views) struct MeterCard {
+    /// The card is open (`views::composer::meter`).
+    open: bool,
+    /// A press outside the card that closed it landed on the meter: that
+    /// press's click does not open it again at once.
+    shut_by_press: bool,
+}
+
+impl MeterCard {
+    /// Whether the card is open.
+    pub(in crate::views) const fn is_open(&self) -> bool {
+        self.open
+    }
+
+    /// The card opens.
+    pub(in crate::views) const fn open(&mut self) {
+        self.open = true;
+    }
+
+    /// The card closes; whether it was open.
+    pub(in crate::views) const fn close(&mut self) -> bool {
+        std::mem::replace(&mut self.open, false)
+    }
+
+    /// The press that closed the card landed on the meter (`on`), or not.
+    pub(in crate::views) const fn shut_by(&mut self, on: bool) {
+        self.shut_by_press = on;
+    }
+
+    /// Whether the press that closed the card landed on the meter; asked
+    /// once.
+    pub(in crate::views) const fn take_shut_by_press(&mut self) -> bool {
+        std::mem::replace(&mut self.shut_by_press, false)
+    }
+}
+
 /// Why a compaction the window asked for did not happen. Its `Display` is
 /// the sentence the caller shows.
 #[derive(Debug, thiserror::Error)]
