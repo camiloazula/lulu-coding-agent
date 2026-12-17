@@ -4,6 +4,8 @@
 //! these choose the saved default, with the choices and the words the TUI's
 //! sheets use (`agent::choices`, `agent::commands::plan`, `agent::present`).
 
+mod defaults_shown;
+
 use std::time::Duration;
 
 use agent::capabilities_core::RecoverPoisonedLock;
@@ -23,11 +25,12 @@ use gpui_kit::{
     IntoElement, ParentElement as _, SharedString, Styled as _, Subscription, Window,
 };
 
-use super::kit::{self, ButtonPurpose, Tone};
+pub(super) use self::defaults_shown::DefaultsShown;
+use super::kit::{self, Tone};
 use super::SettingsSheet;
 use crate::facts::Facts;
 use crate::icons::Glyph;
-use crate::theme::{mono, Colour, Tokens};
+use crate::theme::{Colour, Tokens};
 
 /// How often the window looks at model lists still loading.
 const POLL: Duration = Duration::from_millis(200);
@@ -131,6 +134,14 @@ struct ModelSelect {
     trigger: FocusHandle,
     state: Entity<SelectState<Models>>,
     _changed: Subscription,
+}
+
+/// What the Provider select offers: the providers, which of them fail,
+/// and the one it shows (the provider browsed).
+struct ProviderChoices<'a> {
+    names: &'a [ProviderName],
+    failing: Vec<bool>,
+    wanted: Option<&'a ProviderName>,
 }
 
 /// Where the browsed provider's list stands, for the page.
@@ -262,184 +273,22 @@ impl SettingsSheet {
         }
     }
 
-    #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-    pub(super) fn defaults_page(
-        &mut self,
-        tokens: &Tokens,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let config = self.backend.saver.config();
-        let names = config.provider_names();
-        let browsing = self
-            .models
-            .browsing
-            .clone()
-            .filter(|provider| names.contains(provider))
-            .or_else(|| {
-                config
-                    .model
-                    .as_ref()
-                    .map(|model| model.provider.clone())
-                    .filter(|provider| names.contains(provider))
-            })
-            .or_else(|| names.first().cloned());
-        self.models.browsing.clone_from(&browsing);
-
-        let (listing, problem) = self.listing_of(browsing.as_ref(), &config);
-        // The default's own id, when the provider browsed is its provider: it
-        // is always an item, so the select shows it whatever the server says.
-        let default_id = config
-            .model
-            .as_ref()
-            .filter(|model| Some(&model.provider) == browsing.as_ref())
-            .map(|model| model.id.clone());
-        let mut ids = match &listing {
-            ModelListing::Models(models) => models.clone(),
-            ModelListing::Loading | ModelListing::Empty | ModelListing::Failed => Vec::new(),
-        };
-        if let Some(id) = &default_id {
-            if !ids.contains(id) {
-                ids.insert(0, id.clone());
-            }
-        }
-        let listed = matches!(listing, ModelListing::Models(_));
-        let needs_fix =
-            browsing.is_some() && matches!(listing, ModelListing::Empty | ModelListing::Failed);
-        let placeholder = match listing {
-            ModelListing::Loading => "loading models…",
-            ModelListing::Models(_) => "Choose a model",
-            ModelListing::Empty | ModelListing::Failed => "no models",
-        };
-
-        let failing: Vec<bool> = names
-            .iter()
-            .map(|provider| {
-                problem_in(&self.models.lists, provider, &config, ActionWords::App).is_some()
-            })
-            .collect();
-        let provider_state =
-            self.provider_select(&names, failing, browsing.as_ref(), tokens, window, cx);
-        let model_state =
-            self.model_select(browsing.as_ref(), ids, default_id.as_deref(), window, cx);
-
-        let hint = tokens.hint;
-        let provider_row = kit::row(
-            "defaults-provider",
-            "Provider",
-            Select::new(&provider_state)
-                .id("defaults-provider-select")
-                .accessibility_label("Provider")
-                .placeholder(agent::present::Unset::NotSet.render())
-                .disabled(names.is_empty())
-                .w(px(SELECT_WIDTH)),
-            None,
-            tokens,
-        );
-        let model_control = Select::new(&model_state)
-            .id("defaults-model-select")
-            .accessibility_label("Model")
-            .search_placeholder("Search models")
-            .placeholder(placeholder)
-            .disabled(!listed)
-            .empty(move |_, _| {
-                div()
-                    .py(px(12.))
-                    .px(px(10.))
-                    .text_color(hint)
-                    .child("no models")
-            })
-            .w(px(SELECT_WIDTH));
-        let model_row = kit::row("defaults-model", "Model", model_control, None, tokens);
-
-        let mut body = vec![
-            kit::note(
-                "defaults-note",
-                "The model a new session starts with. The tray's model popover changes the model of the session in front of you.",
-                Tone::Muted,
-                tokens,
-            ),
-            kit::rows(vec![provider_row, model_row], tokens),
-        ];
-        if names.is_empty() {
-            body.push(kit::note(
-                "defaults-empty",
-                "no providers yet: add one in Providers",
-                Tone::Hint,
-                tokens,
-            ));
-        }
-        if !needs_fix {
-            return kit::page(&self.scroll, "defaults", "Defaults", body, tokens);
-        }
-        let open = problem
-            .as_ref()
-            .and_then(|problem| problem.detail.as_ref())
-            .map(|_| self.models.details_open);
-        let mut line = h_flex().gap(px(10.)).items_center();
-        if let Some(problem) = &problem {
-            line = line.child(kit::problem_pill(
-                "defaults-problem",
-                problem.summary.clone(),
-                open,
-                tokens.err,
-                tokens,
-                cx.listener(|settings, _, _, cx| {
-                    settings.models.details_open = !settings.models.details_open;
-                    cx.notify();
-                }),
-            ));
-        }
-        let target = browsing.clone();
-        body.push(
-            line.children(problem.is_some().then(|| div().flex_1()))
-                .child(kit::button(
-                    "default-fix",
-                    "Fix in Providers",
-                    ButtonPurpose::Plain,
-                    tokens,
-                    cx.listener(move |settings, _, window, cx| {
-                        settings.open_section(
-                            crate::nav_sections::NavSection::Providers,
-                            window,
-                            cx,
-                        );
-                        if let Some(target) = target.clone() {
-                            settings.select_provider(target, cx);
-                        }
-                    }),
-                ))
-                .into_any_element(),
-        );
-        if let Some(words) = problem
-            .as_ref()
-            .and_then(|problem| problem.detail.as_ref())
-            .filter(|_| self.models.details_open)
-        {
-            body.push(kit::problem_details(
-                "defaults-problem-details",
-                words,
-                mono(cx),
-                tokens,
-            ));
-        }
-        kit::page(&self.scroll, "defaults", "Defaults", body, tokens)
-    }
-
     /// The Provider select for `names`, made the first time and kept after:
     /// its items are made again when the providers, which of them fail, or the
     /// colour they fail in changed, and it shows `wanted_provider` (the provider browsed)
     /// whatever it showed.
-    #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
     fn provider_select(
         &mut self,
-        names: &[ProviderName],
-        failing: Vec<bool>,
-        wanted_provider: Option<&ProviderName>,
+        choices: ProviderChoices<'_>,
         tokens: &Tokens,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Entity<SelectState<Vec<ProviderItem>>> {
+        let ProviderChoices {
+            names,
+            failing,
+            wanted: wanted_provider,
+        } = choices;
         let items = |names: &[ProviderName], failing: &[bool]| -> Vec<ProviderItem> {
             names
                 .iter()
