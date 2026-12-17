@@ -1,7 +1,7 @@
 //! A turn's trace kept on disk (`docs/design/sessions.md`, "What a turn did
 //! is kept beside the transcript"): what [`Transcript::trace`] needs to draw
 //! a turn again as it ran, written as one line of the session's trace record
-//! when the turn ends ([`Transcript::record_turn`]), and read back into the
+//! when the turn ends ([`RecordWriter`]), and read back into the
 //! reducer when the session is opened ([`Transcript::replay_recorded`]).
 //!
 //! The record is the reducer's own state at the turn's end, not the events
@@ -41,7 +41,8 @@ use super::record_body::{
 use super::sent_store::Kept;
 use super::{steps_of, CallRef, NodeId, StepRef};
 use crate::conversation::sent::Version;
-use crate::turn::{Block, Tally, Transcript, UserMessage};
+use crate::turn::turns::TurnMark;
+use crate::turn::{Block, Tally, Transcript, TurnView, UserMessage};
 
 /// The blocks (by place in `blocks`) that a request whose stream broke
 /// during a call wrote: a text, a thought or a rejected draft the log's
@@ -131,328 +132,6 @@ fn ms_since_epoch(wall: SystemTime) -> u64 {
 }
 
 impl Transcript {
-    /// The record of turn `turn` (from 0), which ended, as the line a
-    /// session's trace record keeps for run `run`, and the versions it
-    /// refers to. `runs` names the turns of this conversation already
-    /// recorded (their run and lowest node id), which a request's origins
-    /// may point at; `is_spill` says which word of a result is the path of
-    /// its spill (the session layout's). `None` for a turn that has not
-    /// ended. A turn whose line would be past [`TURN_MAX_BYTES`] keeps less
-    /// ([`TurnBody::shrink`]), and its pages say what was not kept.
-    #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-    pub(crate) fn record_turn(
-        &self,
-        turn: usize,
-        run: &str,
-        runs: &impl Fn(usize) -> Option<(String, u64)>,
-        is_spill: &dyn Fn(&str) -> bool,
-        before_moved: bool,
-    ) -> Option<(TraceLine, Vec<Version>, u64)> {
-        let mark = self.marks.get(turn)?;
-        let ended = mark.ended?;
-        let view = self.turn_view(turn)?;
-        let base = mark.log.own_ids().into_iter().map(|id| id.0).min()?;
-        let answered = view.done && view.problem.is_none();
-        // Where the answer begins: the one rule of the turn's work.
-        let last_step = view.blocks.len() - view.after_work().len();
-        let answer_texts = view.blocks[last_step..]
-            .iter()
-            .filter(|block| matches!(block, Block::Text { .. }))
-            .count();
-        let by_reference = answered && answer_texts == 1;
-        let tailed = broken_blocks(&view.blocks, &mark.log);
-        let blocks: Vec<BlockRec> = view
-            .blocks
-            .iter()
-            .enumerate()
-            .map(|(at, block)| match block {
-                Block::UserBar { verb_len, .. } => BlockRec::You {
-                    verb_len: *verb_len,
-                },
-                Block::Text { .. } if by_reference && at >= last_step => BlockRec::Answer,
-                Block::Text { text } => {
-                    let (text, cut, tail) = ends(text, tailed.contains(&at));
-                    BlockRec::Text { text, cut, tail }
-                }
-                Block::Thinking { text, elapsed_ms } => {
-                    let (text, cut, tail) = ends(text, tailed.contains(&at));
-                    BlockRec::Thinking {
-                        text,
-                        cut,
-                        tail,
-                        elapsed_ms: *elapsed_ms,
-                    }
-                }
-                Block::RejectedDraft {
-                    text,
-                    capability,
-                    reason,
-                    continues,
-                } => {
-                    let (text, cut, tail) = ends(text, tailed.contains(&at));
-                    BlockRec::Draft {
-                        text,
-                        cut,
-                        tail,
-                        capability: capability.clone(),
-                        reason: head(reason).0,
-                        continues: *continues,
-                    }
-                }
-                Block::ToolCall { .. } => call_rec(block, is_spill)
-                    .map_or(BlockRec::AgentGone, |call| BlockRec::Call(Box::new(call))),
-                Block::Steps { steps } => BlockRec::Steps {
-                    steps: steps
-                        .iter()
-                        .filter_map(|step| call_rec(step, is_spill))
-                        .collect(),
-                },
-                // What the work came to is read again from the turn's own
-                // blocks when it is read back.
-                Block::Stats {
-                    in_tok,
-                    out_tok,
-                    elapsed_ms,
-                    ..
-                } => BlockRec::Stats {
-                    in_tok: *in_tok,
-                    out_tok: *out_tok,
-                    elapsed_ms: *elapsed_ms,
-                },
-                Block::Cancelled { elapsed_ms } => BlockRec::Cancelled {
-                    elapsed_ms: *elapsed_ms,
-                },
-                Block::Incomplete { ending } => BlockRec::Incomplete {
-                    ending: ending.clone(),
-                },
-                Block::Failed { failure, message } => BlockRec::Failed {
-                    failure: *failure,
-                    message: head(message).0,
-                },
-                Block::AgentGone => BlockRec::AgentGone,
-                Block::System { text } => BlockRec::System { text: head(text).0 },
-                Block::Error { text } => BlockRec::Error { text: head(text).0 },
-            })
-            .collect();
-        // What a request was sent, and where it was first sent as it is:
-        // a turn by its place among the turns the record names.
-        let table = RefCell::new(vec![RunRef {
-            run: run.to_string(),
-            base,
-        }]);
-        let index_of = |at: Option<usize>| -> Option<usize> {
-            let at = at?;
-            let (run, base) = if at == turn {
-                (table.borrow()[0].run.clone(), base)
-            } else {
-                runs(at)?
-            };
-            let mut table = table.borrow_mut();
-            Some(
-                table
-                    .iter()
-                    .position(|known| known.run == run)
-                    .unwrap_or_else(|| {
-                        table.push(RunRef { run, base });
-                        table.len() - 1
-                    }),
-            )
-        };
-        let mut log = mark.log.timed(|at| ms(mark.began, at));
-        log.renumber(&|id| id, &|_, id| Some(id), &index_of);
-        // What happened before it, written as the last saved turn's.
-        if before_moved {
-            log.changes.retain(|change| change.placed != Placed::Before);
-            log.asides.retain(|aside| aside.placed != Placed::Before);
-        }
-        // The first lines the reducer kept of a reply or a part, redacted;
-        // one it cut at its bound loses its last word, which the cut may have
-        // split.
-        for head in log
-            .requests
-            .iter_mut()
-            .map(|request| &mut request.head)
-            .chain(log.parts.iter_mut().map(|part| &mut part.head))
-        {
-            scrub_head(head);
-        }
-        let mut counts: Vec<LineCount> = self
-            .line_counts
-            .lock()
-            .map(|counts| {
-                counts
-                    .iter()
-                    .filter(|(call, _)| call.turn == turn)
-                    .map(|(call, lines)| LineCount {
-                        call: call.id.clone(),
-                        nth: call.nth,
-                        lines: *lines,
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        counts.sort_by(|first, second| (&first.call, first.nth).cmp(&(&second.call, second.nth)));
-        // A turn that failed, was cancelled or ended incomplete has no `Done`,
-        // so no footer and no totals: its requests' tokens are what it spent,
-        // and the record says so (a failed turn can be the one that spent
-        // millions).
-        let footed = blocks
-            .iter()
-            .any(|block| matches!(block, BlockRec::Stats { .. }));
-        let elapsed_ms = ms(mark.began, ended);
-        let stats = (!footed).then(|| {
-            let (in_tok, out_tok) = mark.log.tokens();
-            StatsRec {
-                in_tok,
-                out_tok,
-                unreported: mark.log.unreported(),
-                elapsed_ms,
-            }
-        });
-        if log.totals.is_none() {
-            log.totals = Some(mark.log.tokens());
-        }
-        let mut body = TurnBody {
-            schema: RECORD_SCHEMA,
-            wall_ms: ms_since_epoch(mark.wall),
-            elapsed_ms,
-            message: mark.message.is_some(),
-            runs: table.into_inner(),
-            blocks,
-            body: Some(view.body).filter(|body| *body < view.blocks.len()),
-            log,
-            counts,
-            stats,
-        };
-        let mut value = serde_json::to_value(&body).ok()?;
-        for stage in 0..SHRINK_STAGES {
-            if value.to_string().len() <= TURN_MAX_BYTES {
-                break;
-            }
-            body.shrink(stage);
-            value = serde_json::to_value(&body).ok()?;
-        }
-        let refs = body.refs();
-        let line = TraceLine::new(TraceEntry::Turn {
-            run: run.to_string(),
-            refs: refs.iter().map(ToString::to_string).collect(),
-            body: value,
-        });
-        Some((line, refs, base))
-    }
-
-    /// What happened after turn `turn` ended that the record has not been
-    /// told (beyond the first `changes` changes and `asides` asides placed
-    /// after it), as a line of run `run`; with how many of each it has been
-    /// told now. `None` when nothing new happened.
-    pub(crate) fn record_after(
-        &self,
-        turn: usize,
-        run: &str,
-        told: (usize, usize),
-    ) -> Option<(TraceLine, (usize, usize))> {
-        let mark = self.marks.get(turn)?;
-        let log = mark.log.timed(|at| ms(mark.began, at));
-        let changes: Vec<_> = log
-            .changes
-            .into_iter()
-            .filter(|change| change.placed == Placed::After)
-            .collect();
-        let asides: Vec<_> = log
-            .asides
-            .into_iter()
-            .filter(|aside| aside.placed == Placed::After)
-            .collect();
-        let now = (changes.len(), asides.len());
-        if now.0 <= told.0 && now.1 <= told.1 {
-            return None;
-        }
-        let body = AfterBody {
-            schema: RECORD_SCHEMA,
-            foreign: false,
-            changes: changes.into_iter().skip(told.0).collect(),
-            asides: asides.into_iter().skip(told.1).collect(),
-            unplaced: log.unplaced,
-        };
-        let line = TraceLine::new(TraceEntry::After {
-            run: run.to_string(),
-            body: serde_json::to_value(&body).ok()?,
-        });
-        Some((line, now))
-    }
-
-    /// What happened before turn `turn` began that belongs after the turn
-    /// a record already holds (`last`: its run, when it began by the wall
-    /// clock and how long it ran), as a line of that run, its ids marked as
-    /// another launch's; the turn's own line then leaves it out
-    /// ([`Self::record_turn`]'s `before_moved`): a session read back takes
-    /// no turn before this one, so what happened before it is placed after
-    /// the last turn it saved.
-    pub(crate) fn record_before(
-        &self,
-        turn: usize,
-        last: &(String, u64, u64),
-    ) -> Option<TraceLine> {
-        let origin = self.clock.wall_at(self.marks.get(turn)?.began);
-        let mark = self.marks.get(turn)?;
-        let began = mark.began;
-        let (run, wall_ms, elapsed_ms) = last;
-        // When something happened, from the start of the turn it follows.
-        let since = |at: Instant| {
-            let wall = origin
-                .checked_sub(began.saturating_duration_since(at))
-                .unwrap_or(origin);
-            ms_since_epoch(wall)
-                .saturating_sub(*wall_ms)
-                .max(*elapsed_ms)
-        };
-        let before = |placed: Placed| placed == Placed::Before;
-        let changes: Vec<ChangeLog<u64>> = mark
-            .log
-            .changes
-            .iter()
-            .filter(|change| before(change.placed))
-            .map(|change| ChangeLog {
-                id: change.id,
-                change: change.change.clone(),
-                at: since(change.at),
-                placed: Placed::After,
-            })
-            .collect();
-        let asides: Vec<AsideLog<u64>> = mark
-            .log
-            .asides
-            .iter()
-            .filter(|aside| before(aside.placed))
-            .map(|aside| AsideLog {
-                id: aside.id,
-                kind: aside.kind,
-                label: aside.label.clone(),
-                request: aside.request,
-                began: since(aside.began),
-                ended: aside.ended.map(since),
-                compacting: aside.compacting,
-                context: aside.context.clone(),
-                on: aside.on,
-                placed: Placed::After,
-            })
-            .collect();
-        if changes.is_empty() && asides.is_empty() {
-            return None;
-        }
-        let body = AfterBody {
-            schema: RECORD_SCHEMA,
-            foreign: true,
-            changes,
-            asides,
-            unplaced: BTreeMap::new(),
-        };
-        Some(TraceLine::new(TraceEntry::After {
-            run: run.clone(),
-            body: serde_json::to_value(&body).ok()?,
-        }))
-    }
-
     /// Put one turn of a saved session into the conversation from its
     /// record (`record`, the turn of run `run`): its blocks and its trace as
     /// they were when it ended, with real times of day, your message and the
@@ -722,7 +401,7 @@ impl Transcript {
         let first = self.pending_blocks.len();
         self.pending_blocks.extend(blocks);
         let closed_at = Some(self.stream_len().saturating_sub(after_end));
-        self.marks.push(super::super::turns::TurnMark {
+        self.marks.push(TurnMark {
             start,
             message: message.filter(|_| body.message),
             began,
@@ -796,25 +475,6 @@ impl Transcript {
     }
 }
 
-impl Transcript {
-    /// What `version` is, as a version line of a trace record: not kept
-    /// (`null`) past [`PIECE_BYTES`], or when the reducer let it go, and a
-    /// page says so.
-    pub(crate) fn version_line(&self, version: Version) -> TraceLine {
-        let body = self
-            .sent
-            .piece(version)
-            .as_ref()
-            .and_then(|kept| serde_json::to_value(kept).ok())
-            .filter(|body| body.to_string().len() <= PIECE_BYTES)
-            .unwrap_or(Value::Null);
-        TraceLine::new(TraceEntry::Version {
-            key: version.to_string(),
-            body,
-        })
-    }
-}
-
 /// What a session's trace record is told, turn by turn: the lines of each
 /// turn that ends and of what happens after it. The one writer the session
 /// layer's recorder and a scripted session ([`Recorded::of`]) share. Every
@@ -877,7 +537,7 @@ impl RecordWriter {
         let before = self.before.take();
         let moved = before
             .as_ref()
-            .and_then(|last| transcript.record_before(turn, last));
+            .and_then(|last| record_before(transcript, turn, last));
         let before_moved = moved.is_some();
         lines.extend(moved);
         lines.extend(self.after_lines(transcript));
@@ -888,7 +548,8 @@ impl RecordWriter {
                 .as_ref()
                 .is_some_and(|layout| layout.is_spill_path(word))
         };
-        let Some((line, refs, base)) = transcript.record_turn(
+        let Some((line, refs, base)) = record_turn(
+            transcript,
             turn,
             run,
             &|at| runs.get(at).cloned().flatten(),
@@ -899,7 +560,7 @@ impl RecordWriter {
         };
         lines.extend(
             refs.into_iter()
-                .map(|version| transcript.version_line(version)),
+                .map(|version| version_line(transcript, version)),
         );
         lines.push(line);
         if self.runs.len() <= turn {
@@ -919,7 +580,7 @@ impl RecordWriter {
         let Some((run, _)) = self.runs.get(last).cloned().flatten() else {
             return Vec::new();
         };
-        match transcript.record_after(last, &run, told) {
+        match record_after(transcript, last, &run, told) {
             Some((line, now)) => {
                 self.told = Some((last, now));
                 vec![line]
@@ -927,4 +588,386 @@ impl RecordWriter {
             None => Vec::new(),
         }
     }
+}
+
+/// The record of turn `turn` (from 0), which ended, as the line a
+/// session's trace record keeps for run `run`, and the versions it
+/// refers to. `runs` names the turns of this conversation already
+/// recorded (their run and lowest node id), which a request's origins
+/// may point at; `is_spill` says which word of a result is the path of
+/// its spill (the session layout's). `None` for a turn that has not
+/// ended. A turn whose line would be past [`TURN_MAX_BYTES`] keeps less
+/// ([`TurnBody::shrink`]), and its pages say what was not kept.
+fn record_turn(
+    transcript: &Transcript,
+    turn: usize,
+    run: &str,
+    runs: &impl Fn(usize) -> Option<(String, u64)>,
+    is_spill: &dyn Fn(&str) -> bool,
+    before_moved: bool,
+) -> Option<(TraceLine, Vec<Version>, u64)> {
+    let mark = transcript.marks.get(turn)?;
+    let ended = mark.ended?;
+    let view = transcript.turn_view(turn)?;
+    let base = mark.log.own_ids().into_iter().map(|id| id.0).min()?;
+    let blocks = block_recs(&view, &mark.log, is_spill);
+    let (mut log, runs_named) = saved_log(mark, turn, run, base, runs, before_moved);
+    let counts = line_counts_of(transcript, turn);
+    let elapsed_ms = ms(mark.began, ended);
+    let stats = unfooted_stats(&blocks, &mark.log, elapsed_ms);
+    if log.totals.is_none() {
+        log.totals = Some(mark.log.tokens());
+    }
+    let body = TurnBody {
+        schema: RECORD_SCHEMA,
+        wall_ms: ms_since_epoch(mark.wall),
+        elapsed_ms,
+        message: mark.message.is_some(),
+        runs: runs_named,
+        blocks,
+        body: Some(view.body).filter(|body| *body < view.blocks.len()),
+        log,
+        counts,
+        stats,
+    };
+    let (line, refs) = turn_line(body, run)?;
+    Some((line, refs, base))
+}
+
+/// The blocks of `view` as the record keeps them: the answer by reference
+/// when it is the one text after the work, the rest bounded, a block `log`
+/// says a broken stream wrote with its last lines too.
+fn block_recs(
+    view: &TurnView<'_>,
+    log: &TraceLog,
+    is_spill: &dyn Fn(&str) -> bool,
+) -> Vec<BlockRec> {
+    let answered = view.done && view.problem.is_none();
+    // Where the answer begins: the one rule of the turn's work.
+    let last_step = view.blocks.len() - view.after_work().len();
+    let answer_texts = view.blocks[last_step..]
+        .iter()
+        .filter(|block| matches!(block, Block::Text { .. }))
+        .count();
+    let by_reference = answered && answer_texts == 1;
+    let tailed = broken_blocks(&view.blocks, log);
+    view.blocks
+        .iter()
+        .enumerate()
+        .map(|(at, block)| match block {
+            Block::UserBar { verb_len, .. } => BlockRec::You {
+                verb_len: *verb_len,
+            },
+            Block::Text { .. } if by_reference && at >= last_step => BlockRec::Answer,
+            Block::Text { text } => {
+                let (text, cut, tail) = ends(text, tailed.contains(&at));
+                BlockRec::Text { text, cut, tail }
+            }
+            Block::Thinking { text, elapsed_ms } => {
+                let (text, cut, tail) = ends(text, tailed.contains(&at));
+                BlockRec::Thinking {
+                    text,
+                    cut,
+                    tail,
+                    elapsed_ms: *elapsed_ms,
+                }
+            }
+            Block::RejectedDraft {
+                text,
+                capability,
+                reason,
+                continues,
+            } => {
+                let (text, cut, tail) = ends(text, tailed.contains(&at));
+                BlockRec::Draft {
+                    text,
+                    cut,
+                    tail,
+                    capability: capability.clone(),
+                    reason: head(reason).0,
+                    continues: *continues,
+                }
+            }
+            Block::ToolCall { .. } => call_rec(block, is_spill)
+                .map_or(BlockRec::AgentGone, |call| BlockRec::Call(Box::new(call))),
+            Block::Steps { steps } => BlockRec::Steps {
+                steps: steps
+                    .iter()
+                    .filter_map(|step| call_rec(step, is_spill))
+                    .collect(),
+            },
+            // What the work came to is read again from the turn's own
+            // blocks when it is read back.
+            Block::Stats {
+                in_tok,
+                out_tok,
+                elapsed_ms,
+                ..
+            } => BlockRec::Stats {
+                in_tok: *in_tok,
+                out_tok: *out_tok,
+                elapsed_ms: *elapsed_ms,
+            },
+            Block::Cancelled { elapsed_ms } => BlockRec::Cancelled {
+                elapsed_ms: *elapsed_ms,
+            },
+            Block::Incomplete { ending } => BlockRec::Incomplete {
+                ending: ending.clone(),
+            },
+            Block::Failed { failure, message } => BlockRec::Failed {
+                failure: *failure,
+                message: head(message).0,
+            },
+            Block::AgentGone => BlockRec::AgentGone,
+            Block::System { text } => BlockRec::System { text: head(text).0 },
+            Block::Error { text } => BlockRec::Error { text: head(text).0 },
+        })
+        .collect()
+}
+
+/// `mark`'s log in milliseconds from the turn's start, its requests'
+/// origins named by run (turn `turn` is run `run`, whose lowest id is
+/// `base`; `runs` names the others), what came before it left out when it
+/// was `before_moved`, and its heads scrubbed; with the runs it names.
+fn saved_log(
+    mark: &TurnMark,
+    turn: usize,
+    run: &str,
+    base: u64,
+    runs: &impl Fn(usize) -> Option<(String, u64)>,
+    before_moved: bool,
+) -> (TraceLog<u64>, Vec<RunRef>) {
+    // What a request was sent, and where it was first sent as it is:
+    // a turn by its place among the turns the record names.
+    let table = RefCell::new(vec![RunRef {
+        run: run.to_string(),
+        base,
+    }]);
+    let index_of = |at: Option<usize>| -> Option<usize> {
+        let at = at?;
+        let (run, base) = if at == turn {
+            (table.borrow()[0].run.clone(), base)
+        } else {
+            runs(at)?
+        };
+        let mut table = table.borrow_mut();
+        Some(
+            table
+                .iter()
+                .position(|known| known.run == run)
+                .unwrap_or_else(|| {
+                    table.push(RunRef { run, base });
+                    table.len() - 1
+                }),
+        )
+    };
+    let mut log = mark.log.timed(|at| ms(mark.began, at));
+    log.renumber(&|id| id, &|_, id| Some(id), &index_of);
+    // What happened before it, written as the last saved turn's.
+    if before_moved {
+        log.changes.retain(|change| change.placed != Placed::Before);
+        log.asides.retain(|aside| aside.placed != Placed::Before);
+    }
+    // The first lines the reducer kept of a reply or a part, redacted;
+    // one it cut at its bound loses its last word, which the cut may have
+    // split.
+    for head in log
+        .requests
+        .iter_mut()
+        .map(|request| &mut request.head)
+        .chain(log.parts.iter_mut().map(|part| &mut part.head))
+    {
+        scrub_head(head);
+    }
+    (log, table.into_inner())
+}
+
+/// The line counts of turn `turn`'s calls, by call and by nth.
+fn line_counts_of(transcript: &Transcript, turn: usize) -> Vec<LineCount> {
+    let mut counts: Vec<LineCount> = transcript
+        .line_counts
+        .lock()
+        .map(|counts| {
+            counts
+                .iter()
+                .filter(|(call, _)| call.turn == turn)
+                .map(|(call, lines)| LineCount {
+                    call: call.id.clone(),
+                    nth: call.nth,
+                    lines: *lines,
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    counts.sort_by(|first, second| (&first.call, first.nth).cmp(&(&second.call, second.nth)));
+    counts
+}
+
+/// What the turn spent, for a turn whose `blocks` have no footer.
+fn unfooted_stats(blocks: &[BlockRec], log: &TraceLog, elapsed_ms: u64) -> Option<StatsRec> {
+    // A turn that failed, was cancelled or ended incomplete has no `Done`,
+    // so no footer and no totals: its requests' tokens are what it spent,
+    // and the record says so (a failed turn can be the one that spent
+    // millions).
+    let footed = blocks
+        .iter()
+        .any(|block| matches!(block, BlockRec::Stats { .. }));
+    (!footed).then(|| {
+        let (in_tok, out_tok) = log.tokens();
+        StatsRec {
+            in_tok,
+            out_tok,
+            unreported: log.unreported(),
+            elapsed_ms,
+        }
+    })
+}
+
+/// `body` as the line of run `run`, shrunk until it fits, and the versions
+/// it refers to.
+fn turn_line(mut body: TurnBody, run: &str) -> Option<(TraceLine, Vec<Version>)> {
+    let mut value = serde_json::to_value(&body).ok()?;
+    for stage in 0..SHRINK_STAGES {
+        if value.to_string().len() <= TURN_MAX_BYTES {
+            break;
+        }
+        body.shrink(stage);
+        value = serde_json::to_value(&body).ok()?;
+    }
+    let refs = body.refs();
+    let line = TraceLine::new(TraceEntry::Turn {
+        run: run.to_string(),
+        refs: refs.iter().map(ToString::to_string).collect(),
+        body: value,
+    });
+    Some((line, refs))
+}
+
+/// What happened after turn `turn` ended that the record has not been
+/// told (beyond the first `changes` changes and `asides` asides placed
+/// after it), as a line of run `run`; with how many of each it has been
+/// told now. `None` when nothing new happened.
+fn record_after(
+    transcript: &Transcript,
+    turn: usize,
+    run: &str,
+    told: (usize, usize),
+) -> Option<(TraceLine, (usize, usize))> {
+    let mark = transcript.marks.get(turn)?;
+    let log = mark.log.timed(|at| ms(mark.began, at));
+    let changes: Vec<_> = log
+        .changes
+        .into_iter()
+        .filter(|change| change.placed == Placed::After)
+        .collect();
+    let asides: Vec<_> = log
+        .asides
+        .into_iter()
+        .filter(|aside| aside.placed == Placed::After)
+        .collect();
+    let now = (changes.len(), asides.len());
+    if now.0 <= told.0 && now.1 <= told.1 {
+        return None;
+    }
+    let body = AfterBody {
+        schema: RECORD_SCHEMA,
+        foreign: false,
+        changes: changes.into_iter().skip(told.0).collect(),
+        asides: asides.into_iter().skip(told.1).collect(),
+        unplaced: log.unplaced,
+    };
+    let line = TraceLine::new(TraceEntry::After {
+        run: run.to_string(),
+        body: serde_json::to_value(&body).ok()?,
+    });
+    Some((line, now))
+}
+
+/// What happened before turn `turn` began that belongs after the turn
+/// a record already holds (`last`: its run, when it began by the wall
+/// clock and how long it ran), as a line of that run, its ids marked as
+/// another launch's; the turn's own line then leaves it out
+/// ([`record_turn`]'s `before_moved`): a session read back takes
+/// no turn before this one, so what happened before it is placed after
+/// the last turn it saved.
+fn record_before(
+    transcript: &Transcript,
+    turn: usize,
+    last: &(String, u64, u64),
+) -> Option<TraceLine> {
+    let origin = transcript.clock.wall_at(transcript.marks.get(turn)?.began);
+    let mark = transcript.marks.get(turn)?;
+    let began = mark.began;
+    let (run, wall_ms, elapsed_ms) = last;
+    // When something happened, from the start of the turn it follows.
+    let since = |at: Instant| {
+        let wall = origin
+            .checked_sub(began.saturating_duration_since(at))
+            .unwrap_or(origin);
+        ms_since_epoch(wall)
+            .saturating_sub(*wall_ms)
+            .max(*elapsed_ms)
+    };
+    let before = |placed: Placed| placed == Placed::Before;
+    let changes: Vec<ChangeLog<u64>> = mark
+        .log
+        .changes
+        .iter()
+        .filter(|change| before(change.placed))
+        .map(|change| ChangeLog {
+            id: change.id,
+            change: change.change.clone(),
+            at: since(change.at),
+            placed: Placed::After,
+        })
+        .collect();
+    let asides: Vec<AsideLog<u64>> = mark
+        .log
+        .asides
+        .iter()
+        .filter(|aside| before(aside.placed))
+        .map(|aside| AsideLog {
+            id: aside.id,
+            kind: aside.kind,
+            label: aside.label.clone(),
+            request: aside.request,
+            began: since(aside.began),
+            ended: aside.ended.map(since),
+            compacting: aside.compacting,
+            context: aside.context.clone(),
+            on: aside.on,
+            placed: Placed::After,
+        })
+        .collect();
+    if changes.is_empty() && asides.is_empty() {
+        return None;
+    }
+    let body = AfterBody {
+        schema: RECORD_SCHEMA,
+        foreign: true,
+        changes,
+        asides,
+        unplaced: BTreeMap::new(),
+    };
+    Some(TraceLine::new(TraceEntry::After {
+        run: run.clone(),
+        body: serde_json::to_value(&body).ok()?,
+    }))
+}
+
+/// What `version` is, as a version line of a trace record: not kept
+/// (`null`) past [`PIECE_BYTES`], or when the reducer let it go, and a
+/// page says so.
+fn version_line(transcript: &Transcript, version: Version) -> TraceLine {
+    let body = transcript
+        .sent
+        .piece(version)
+        .as_ref()
+        .and_then(|kept| serde_json::to_value(kept).ok())
+        .filter(|body| body.to_string().len() <= PIECE_BYTES)
+        .unwrap_or(Value::Null);
+    TraceLine::new(TraceEntry::Version {
+        key: version.to_string(),
+        body,
+    })
 }
