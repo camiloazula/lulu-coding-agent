@@ -6,7 +6,7 @@ use agent::sheet::Filtering;
 use gpui::{KeyDownEvent, Keystroke};
 
 use crate::popover_rows::{Answer, ChoiceScope, PopoverRow, PopoverSheet};
-use crate::views::popover::answer_of;
+use crate::views::composer::popover::answer_of;
 
 /// Every modifier a pin holds a key with, and none.
 const HELD: [&str; 5] = ["", "cmd-", "shift-", "ctrl-", "alt-"];

@@ -2,13 +2,22 @@
 //! its colours (the TUI's rules, `agent::typed`), with the round send button
 //! at its right, which is a square Stop while a turn runs and grey under a
 //! question; the attachments on a row above the text; and under a `line`
-//! rule the tray ([`super::tray`]), whose facts open the popovers
-//! ([`super::popover`]).
+//! rule the tray ([`tray`]), whose facts open the popovers
+//! ([`popover`]).
 //!
 //! `enter` sends, or queues while a turn runs; `⇧enter` is a new line; `↑`
 //! and `↓` walk what was sent; an image or a file dropped or pasted is
 //! attached, and a long paste becomes an attachment with its size, both
 //! reaching the model as the TUI's chips do ([`crate::composer_draft::ComposerHeld`]).
+
+pub(super) mod add_menu;
+pub(super) mod composer_list;
+pub(super) mod files;
+pub(super) mod meter;
+pub(super) mod outbox;
+pub(super) mod popover;
+pub(super) mod slash_menu;
+pub(super) mod tray;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -39,10 +48,8 @@ use gpui_kit::{
 
 use futures::FutureExt as _;
 
-use super::add_menu::Submenu;
 use super::column::{self, COLUMN_MARGIN};
-use super::outbox::Outbox;
-use super::{popover, settings, tray, Link, SessionView};
+use super::{settings, Link, SessionView};
 use crate::bridge::{AskError, ChangeError};
 use crate::composer_draft::{self, Attached, Carried, ComposerHeld, HeldPaste, Submission};
 use crate::icons::{self, Chrome};
@@ -51,6 +58,8 @@ use crate::pictures::Picture;
 use crate::popover_rows::{Answer, PopoverSheet};
 use crate::theme::{sans, tokens, TextRole, TextSize, Tokens, Type as _, STRONG};
 use crate::tray_popovers;
+use add_menu::Submenu;
+use outbox::Outbox;
 
 /// The reservation of the window's session id, shared by whoever needs it first.
 pub(super) type Reserved = futures::future::Shared<
@@ -122,14 +131,14 @@ pub(super) struct OpenPopover {
     pub(super) focus: FocusHandle,
     pub(super) scroll: ScrollHandle,
     /// The Add menu's Plugins submenu, while it is open.
-    pub(super) sub: Option<super::add_menu::Sub>,
+    pub(super) sub: Option<add_menu::Sub>,
 }
 
 /// The meter's card: whether it is open, and whether the press that closed
 /// it landed on the meter.
 #[derive(Default)]
 pub(super) struct MeterCard {
-    /// The card is open (`views::meter`).
+    /// The card is open (`views::composer::meter`).
     open: bool,
     /// A press outside the card that closed it landed on the meter: that
     /// press's click does not open it again at once.
@@ -210,7 +219,7 @@ pub(super) struct Composer {
     /// The fact a press outside the menu landed on as it closed the menu:
     /// that press's click does not open the menu again at once.
     pub(super) shut_by_press: Option<TrayFact>,
-    /// The meter's card (`views::meter`).
+    /// The meter's card (`views::composer::meter`).
     pub(super) meter: MeterCard,
     /// The platform's file chooser is up for the Add menu, and what for.
     pub(super) choosing: Option<crate::platform::Choose>,
@@ -218,17 +227,17 @@ pub(super) struct Composer {
     /// with the workspace's files it lists from, and what the window keeps
     /// of the dialog while it is open.
     pub(super) files: agent::file_picker::Picker,
-    pub(super) files_scroll: super::composer_list::Scroll,
+    pub(super) files_scroll: composer_list::Scroll,
     /// The `/` list, while the text is a command word being typed
-    /// ([`super::slash_menu`]).
-    pub(super) slash: Option<super::slash_menu::SlashMenu>,
+    /// ([`slash_menu`]).
+    pub(super) slash: Option<slash_menu::SlashMenu>,
     /// The text as of the last change, to tell what an edit changed.
     pub(super) before: String,
     /// Words the tray shows for a moment.
     tray_words: TrayWords,
     /// The instant the first `esc` of a clearing pair was pressed.
     pub(super) esc_armed: Option<Instant>,
-    /// What waits behind the turn, and what holds it (see [`super::outbox`]).
+    /// What waits behind the turn, and what holds it (see [`outbox`]).
     pub(super) outbox: Outbox,
     /// The text a recall put in the editor, so its own change does not end
     /// the walk through the history.
@@ -280,7 +289,7 @@ impl Composer {
             meter: MeterCard::default(),
             choosing: None,
             files: agent::file_picker::Picker::default(),
-            files_scroll: super::composer_list::Scroll::default(),
+            files_scroll: composer_list::Scroll::default(),
             slash: None,
             before: String::new(),
             tray_words: TrayWords::default(),
@@ -1660,9 +1669,7 @@ pub(super) fn render(
                 .child(
                     gpui_kit::canvas(
                         move |drawn, _, _| {
-                            bounds
-                                .borrow_mut()
-                                .insert(super::add_menu::COMPOSER_BOX, drawn);
+                            bounds.borrow_mut().insert(add_menu::COMPOSER_BOX, drawn);
                         },
                         |_, (), _, _| {},
                     )
@@ -1693,7 +1700,7 @@ pub(super) fn render(
                         .gap(px(10.))
                         .px(px(10.))
                         .py(px(10.))
-                        .child(super::add_menu::button(session_view, &tokens, cx))
+                        .child(add_menu::button(session_view, &tokens, cx))
                         .child(
                             div()
                                 // The composer's key context (Help's Composer keys).

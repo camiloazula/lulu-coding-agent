@@ -32,7 +32,7 @@ use gpui_kit::{
 use super::Shell;
 use crate::history::{History, Way};
 use crate::theme::{space, tokens, TextRole, Type as _};
-use crate::views::popover::{overlay, shell, PanelAnchor};
+use crate::views::composer::popover::{overlay, shell, PanelAnchor};
 use crate::views::sidebar::{slot_icon, state_slot, workspace_label, TITLE_FLOOR};
 
 /// The chooser's width.

@@ -17,7 +17,7 @@ use gpui_kit::{
     StyledImage as _, TestSupportExt as _, Window,
 };
 
-use super::popover::{overlay, shell, PanelAnchor, MARGIN};
+use super::composer::popover::{overlay, shell, PanelAnchor, MARGIN};
 use super::SessionView;
 use crate::composer_draft::Attached;
 use crate::keymap::KeyName;

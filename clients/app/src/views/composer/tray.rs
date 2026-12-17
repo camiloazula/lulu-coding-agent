@@ -17,11 +17,11 @@ use gpui_kit::{
     StatefulInteractiveElement, Styled, TestSupportExt as _, Window,
 };
 
-use super::composer::{FactBounds, TrayFact};
-use super::SessionView;
+use super::{FactBounds, TrayFact};
 use crate::icons::{self, Chrome, Glyph, PageIcon};
 use crate::nav_sections::NavSection;
 use crate::theme::{tokens, TextRole, Tokens, Type as _};
+use crate::views::SessionView;
 
 /// The centre column under this width drops the profile from the tray, and
 /// under [`NARROW`] shortens the model to its short name (§7).
@@ -56,7 +56,7 @@ fn least(marks: u8) -> f32 {
     2. * FACT_PAD + NAME_LEAST + f32::from(marks) * (NAME_GAP + icons::SIZE)
 }
 
-pub(super) fn render(
+pub(in crate::views) fn render(
     session_view: &SessionView,
     window: &Window,
     cx: &mut Context<SessionView>,
@@ -80,7 +80,7 @@ pub(super) fn render(
 
     let near_full = facts.near_full();
     // The pill: the ring and the percent. A press opens its card
-    // (`views::meter`), which hangs from where it was drawn.
+    // (`views::composer::meter`), which hangs from where it was drawn.
     let bounds = session_view.composer.fact_bounds.clone();
     let meter = h_flex()
         .id("meter")

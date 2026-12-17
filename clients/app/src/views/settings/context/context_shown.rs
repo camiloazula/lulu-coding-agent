@@ -119,7 +119,10 @@ impl ContextShown {
                 tokens,
             ));
         }
-        out.push(crate::views::meter::bar(&front.card, tokens, "context-bar").into_any_element());
+        out.push(
+            crate::views::composer::meter::bar(&front.card, tokens, "context-bar")
+                .into_any_element(),
+        );
         let parts = front.card.parts.iter().enumerate().map(|(at, part)| {
             let note = report.and_then(|report| match at {
                 0 => (report.detail.workspace_tokens > 0)

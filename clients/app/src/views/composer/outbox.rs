@@ -9,13 +9,13 @@ use std::collections::VecDeque;
 
 use agent::typed::QUEUE_CAP;
 
-use super::composer::Reserved;
+use super::Reserved;
 use crate::composer_draft::Submission;
 
 /// The queue behind the running turn, the reservation of the session's id,
 /// and the `/clear` that holds them.
 #[derive(Default)]
-pub(super) struct Outbox {
+pub(in crate::views) struct Outbox {
     /// What was written while a turn ran, sent in order when it ends.
     queue: VecDeque<Submission>,
     /// The session id being reserved, while it is.
@@ -30,7 +30,7 @@ impl Outbox {
     /// `sent` waits behind the turn, unless the queue is full; whether it
     /// was taken.
     #[must_use]
-    pub(super) fn push(&mut self, sent: Submission) -> bool {
+    pub(in crate::views) fn push(&mut self, sent: Submission) -> bool {
         if self.is_full() {
             return false;
         }
@@ -40,13 +40,13 @@ impl Outbox {
 
     /// Whether as many wait as may ([`QUEUE_CAP`], the TUI's number).
     #[must_use]
-    pub(super) fn is_full(&self) -> bool {
+    pub(in crate::views) fn is_full(&self) -> bool {
         self.queue.len() >= QUEUE_CAP
     }
 
     /// The next message to send, taken off the queue, when nothing holds it:
     /// no turn `running`, no question `waiting`, no clear on its way.
-    pub(super) fn next(&mut self, running: bool, waiting: bool) -> Option<Submission> {
+    pub(in crate::views) fn next(&mut self, running: bool, waiting: bool) -> Option<Submission> {
         if running || waiting || self.clearing {
             return None;
         }
@@ -54,43 +54,43 @@ impl Outbox {
     }
 
     /// Take the waiting message `at` off the queue.
-    pub(super) fn take(&mut self, at: usize) -> Option<Submission> {
+    pub(in crate::views) fn take(&mut self, at: usize) -> Option<Submission> {
         self.queue.remove(at)
     }
 
     /// Drop everything that waits.
-    pub(super) fn clear(&mut self) {
+    pub(in crate::views) fn clear(&mut self) {
         self.queue.clear();
     }
 
     /// The waiting messages as they are shown, oldest first.
-    pub(super) fn shown(&self) -> Vec<&str> {
+    pub(in crate::views) fn shown(&self) -> Vec<&str> {
         self.queue.iter().map(|sent| sent.shown.as_str()).collect()
     }
 
     /// A `/clear` the agent has not finished holds what waits.
-    pub(super) const fn hold_for_clear(&mut self) {
+    pub(in crate::views) const fn hold_for_clear(&mut self) {
         self.clearing = true;
     }
 
     /// The `/clear` is over, answered or given up.
-    pub(super) const fn cleared(&mut self) {
+    pub(in crate::views) const fn cleared(&mut self) {
         self.clearing = false;
     }
 
     /// Whether a `/clear` waits for the agent.
     #[must_use]
-    pub(super) const fn is_clearing(&self) -> bool {
+    pub(in crate::views) const fn is_clearing(&self) -> bool {
         self.clearing
     }
 
     /// The reservation of the session's id on its way, if one is.
-    pub(super) const fn reserving(&self) -> Option<&Reserved> {
+    pub(in crate::views) const fn reserving(&self) -> Option<&Reserved> {
         self.reserving.as_ref()
     }
 
     /// `reserving` is the reservation on its way now, or none is.
-    pub(super) fn reserve(&mut self, reserving: Option<Reserved>) {
+    pub(in crate::views) fn reserve(&mut self, reserving: Option<Reserved>) {
         self.reserving = reserving;
     }
 }

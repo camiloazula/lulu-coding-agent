@@ -4,7 +4,7 @@
 //! `ContextUsage`, the count and its three parts (`agent::ContextSplit`),
 //! which add up; the words and the counts' format are `agent::present`'s.
 //! Under the parts is one row that opens Settings on the Context page.
-//! `views::meter` draws it.
+//! `views::composer::meter` draws it.
 
 use crate::facts::Facts;
 use crate::theme::Role;

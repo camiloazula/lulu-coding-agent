@@ -2,7 +2,7 @@
 //! scope, a filter, rows in groups, a detail
 //! line for the focused row, and a keys row. This holds what a popover shows
 //! and how its focus and filter move (its rows, filter and focus are an
-//! `agent::sheet::List`, the TUI's sheet's); `views::popover` draws it and
+//! `agent::sheet::List`, the TUI's sheet's); `views::composer::popover` draws it and
 //! `popovers` builds one from the agent's facts. Nothing here touches a
 //! window, so its tests run without one.
 //!

@@ -8,7 +8,7 @@
 //! rebuilt, then `Manage skills…` or `Manage plugins…`, which opens that page.
 //!
 //! The menu is the composer's popover ([`TrayFact::Add`]); the submenu rides on
-//! it ([`Sub`]) and goes when it closes. `views::popover` draws both. One row
+//! it ([`Sub`]) and goes when it closes. `views::composer::popover` draws both. One row
 //! shows the focus, nothing until a key or the pointer picks one; the
 //! pointer moves it, and on its way to the submenu across the rows between,
 //! the submenu stays ([`SessionView::add_pointer`]).
@@ -25,22 +25,23 @@ use gpui_kit::{
 };
 use lulu_sdk::capabilities::plugins::{self as plugins, session_skill_roots};
 
-use super::composer::{FactBounds, TrayFact};
-use super::{popover, settings, SessionView};
+use super::popover;
+use super::{FactBounds, TrayFact};
 use crate::icons::Chrome;
 use crate::keymap::KeyName;
 use crate::platform::{Choose, Choosers};
 use crate::popover_rows::{Answer, PopoverRowKind, PopoverSheet};
 use crate::theme::Tokens;
 use crate::tray_popovers;
+use crate::views::{settings, SessionView};
 
 /// Where the `+` is drawn, in the composer's fact bounds.
-pub(super) const BUTTON: &str = "composer-add";
+pub(in crate::views) const BUTTON: &str = "composer-add";
 /// Where the composer's box is drawn: the menu opens over it, not over the
 /// `+` inside it, so it never covers the box's edge.
-pub(super) const COMPOSER_BOX: &str = "composer-box";
+pub(in crate::views) const COMPOSER_BOX: &str = "composer-box";
 /// Where the submenu is drawn: a press there is not a press outside the menu.
-pub(super) const SUBMENU: &str = "add-submenu";
+pub(in crate::views) const SUBMENU: &str = "add-submenu";
 /// The `+`'s side, the send button's.
 const SIZE: f32 = 30.;
 /// How far past the submenu's edges the way to it reaches, so a pointer
@@ -104,7 +105,7 @@ impl Submenu {
 
 /// The Add menu's rows, each drawn under its own id in the fact bounds: the
 /// pointer finds its row by them.
-pub(super) const ROWS: [&str; 5] = [
+pub(in crate::views) const ROWS: [&str; 5] = [
     tray_popovers::ADD_FILES,
     tray_popovers::ADD_FOLDER,
     tray_popovers::ADD_COMMANDS,
@@ -114,11 +115,11 @@ pub(super) const ROWS: [&str; 5] = [
 
 /// A submenu that is open: which, its rows, its keyboard and what each switch
 /// turns on or off.
-pub(super) struct Sub {
-    pub(super) kind: Submenu,
-    pub(super) sheet: PopoverSheet,
-    pub(super) focus: FocusHandle,
-    pub(super) scroll: ScrollHandle,
+pub(in crate::views) struct Sub {
+    pub(in crate::views) kind: Submenu,
+    pub(in crate::views) sheet: PopoverSheet,
+    pub(in crate::views) focus: FocusHandle,
+    pub(in crate::views) scroll: ScrollHandle,
     /// Each switch row's skill or plugin, by the row's id.
     names: HashMap<String, String>,
     /// Where the pointer last was on the row that opened it: the corner of
@@ -173,7 +174,12 @@ impl SessionView {
     }
 
     /// A row of the Add menu chosen, the menu closed: what it asks for.
-    pub(super) fn add_chosen(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::views) fn add_chosen(
+        &mut self,
+        id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         match id {
             tray_popovers::ADD_FILES => self.choose_attachments(Choose::Files, window, cx),
             tray_popovers::ADD_FOLDER => self.choose_attachments(Choose::Folders, window, cx),
@@ -243,7 +249,7 @@ impl SessionView {
     /// one); with `keyboard` it has the keys and its first row the focus
     /// (`enter`, `→`, a press), else the pointer opened it and the menu
     /// keeps them.
-    pub(super) fn open_submenu(
+    pub(in crate::views) fn open_submenu(
         &mut self,
         kind: Submenu,
         keyboard: bool,
@@ -313,7 +319,7 @@ impl SessionView {
     /// opens it and another row closes it, unless the pointer is on its way
     /// to the open submenu across the rows between, inside the triangle from
     /// where it left that row to the submenu's near edge.
-    pub(super) fn add_pointer(
+    pub(in crate::views) fn add_pointer(
         &mut self,
         position: Point<Pixels>,
         window: &mut Window,
@@ -375,7 +381,7 @@ impl SessionView {
     }
 
     /// The pointer on a row of the submenu: it takes the focus.
-    pub(super) fn submenu_pointer(&mut self, id: &str, cx: &mut Context<Self>) {
+    pub(in crate::views) fn submenu_pointer(&mut self, id: &str, cx: &mut Context<Self>) {
         if let Some(sub) = self
             .composer
             .open
@@ -389,7 +395,7 @@ impl SessionView {
 
     /// A key while the submenu has the keyboard: `←` and `esc` go back to
     /// the Add menu, the rest as in any menu.
-    pub(super) fn submenu_key(
+    pub(in crate::views) fn submenu_key(
         &mut self,
         event: &KeyDownEvent,
         window: &mut Window,
@@ -414,7 +420,7 @@ impl SessionView {
     }
 
     /// A press on a row of the submenu.
-    pub(super) fn click_submenu_row(
+    pub(in crate::views) fn click_submenu_row(
         &mut self,
         id: &str,
         window: &mut Window,
@@ -648,7 +654,7 @@ fn heading_for(position: Point<Pixels>, apex: Point<Pixels>, to: Bounds<Pixels>)
 /// tooltip `Add files and more` while its menu is closed, `raised` under the
 /// pointer and while its menu is open. A press opens the Add menu over the
 /// composer; a press that closed it does not open it again.
-pub(super) fn button(
+pub(in crate::views) fn button(
     session_view: &SessionView,
     tokens: &Tokens,
     cx: &mut Context<SessionView>,
