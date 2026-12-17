@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use gpui_kit::{App, Context, Entity, Subscription, Window};
 
 use super::super::{settings, CentreColumn, SessionView, Tab};
+use super::carrying::Carries;
 use super::lists::SessionLists;
 use super::starting::{Carry, Starts};
 use super::Shell;
@@ -111,7 +112,7 @@ pub struct OpenSessions {
     starts: Starts,
     /// What a session on its way takes from the empty session it replaces
     /// (see [`super::welcome`]).
-    carries: HashMap<StartingAgent, Carry>,
+    carries: Carries,
     /// How many times each workspace (by its folder, resolved) was closed.
     closed: HashMap<PathBuf, u64>,
     /// Worktrees (workspace, name) whose sessions closed with nothing saved,
@@ -126,7 +127,7 @@ impl Default for OpenSessions {
             front: 0,
             next_key: 1,
             starts: Starts::default(),
-            carries: HashMap::new(),
+            carries: Carries::default(),
             closed: HashMap::new(),
             abandoning: Vec::new(),
         }
@@ -270,17 +271,17 @@ impl OpenSessions {
     /// The session on its way for `marker` takes `carry` from the empty
     /// session it replaces, unless it has one already.
     pub(super) fn carry(&mut self, marker: StartingAgent, carry: Carry) {
-        self.carries.entry(marker).or_insert(carry);
+        self.carries.carry(marker, carry);
     }
 
     /// What the session on its way for `marker` takes, once.
     pub(super) fn take_carry(&mut self, marker: &StartingAgent) -> Option<Carry> {
-        self.carries.remove(marker)
+        self.carries.take_carry(marker)
     }
 
     /// What the sessions on their way take.
     pub(super) fn carries(&self) -> impl Iterator<Item = &Carry> {
-        self.carries.values()
+        self.carries.carries()
     }
 
     // -- what closes leave ------------------------------------------------
