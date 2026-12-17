@@ -80,7 +80,7 @@ impl Capability for McpCapability {
         self.manager.set_workspace_dirs(resources.workspace_dirs());
         self.manager.keys.set_store(resources.credentials());
         self.manager
-            .set_plugin_servers(resources.plugin_mcp_servers());
+            .set_plugin_servers(resources.get::<dyn capabilities_core::PluginMcpServers>());
     }
 
     fn configure(&self, cfg: &config::Config) {

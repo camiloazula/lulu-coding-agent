@@ -335,19 +335,21 @@ fn the_sole_offer_reaches_every_capability_at_bind() {
     .expect("one owner of each is valid");
     let bound = seen.lock().recover_poisoned().take().expect("bound");
     assert!(Arc::ptr_eq(
-        &bound.code_intelligence().expect("code intelligence"),
+        &bound
+            .get::<dyn CodeIntelligence>()
+            .expect("code intelligence"),
         &handles.code_intelligence
     ));
     assert!(Arc::ptr_eq(
-        &bound.plugin_skill_roots().expect("skill roots"),
+        &bound.get::<dyn PluginSkillRoots>().expect("skill roots"),
         &handles.plugin_skill_roots
     ));
     assert!(Arc::ptr_eq(
-        &bound.plugin_mcp_servers().expect("MCP servers"),
+        &bound.get::<dyn PluginMcpServers>().expect("MCP servers"),
         &handles.plugin_mcp_servers
     ));
     assert!(Arc::ptr_eq(
-        &bound.session_memory().expect("session memory"),
+        &bound.get::<dyn SessionMemory>().expect("session memory"),
         &handles.session_memory
     ));
     assert_eq!(*bound.workspace_dirs(), [PathBuf::from("/offered")]);
@@ -366,8 +368,8 @@ fn the_sole_offer_reaches_every_capability_at_bind() {
         bound.get::<WorkspaceDirs>(),
         Some(bound.workspace_dirs().to_vec())
     );
-    assert!(bound.code_intelligence().is_none());
-    assert!(bound.session_memory().is_none());
+    assert!(bound.get::<dyn CodeIntelligence>().is_none());
+    assert!(bound.get::<dyn SessionMemory>().is_none());
 }
 
 /// `AgentBundle::new` over a runner of `capabilities`, built without a bundle.

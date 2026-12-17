@@ -286,9 +286,9 @@ pub fn build_bundle(options: BundleOptions) -> Result<AgentBundle, BundleBuildEr
             secret_store: options.secret_store,
         }),
         workspace_dirs: Arc::from(singletons.workspace_dirs),
-        code_intelligence: singletons.offered.code_intelligence(),
+        code_intelligence: singletons.offered.get::<dyn CodeIntelligence>(),
         history_maintainer: singletons.offered.get::<dyn HistoryMaintainer>(),
-        session_memory: singletons.offered.session_memory(),
+        session_memory: singletons.offered.get::<dyn SessionMemory>(),
         session_states: loaded.session_states,
         tools_generation: tools.generation,
     })

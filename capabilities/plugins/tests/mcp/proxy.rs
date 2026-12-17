@@ -219,7 +219,7 @@ async fn a_server_is_not_spawned_unguarded_when_the_proxy_cannot_run() {
     fixture.mcp.bind_resources(
         &capabilities_core::CapabilityResources::new(None)
             .with_workspace_dirs(vec![fixture.workspace.path().to_path_buf()])
-            .with_plugin_mcp_servers(
+            .with::<dyn capabilities_core::PluginMcpServers>(
                 Provided::of(fixture.plugins.as_ref())
                     .take::<dyn capabilities_core::PluginMcpServers>(),
             ),

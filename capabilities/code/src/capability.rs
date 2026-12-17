@@ -43,7 +43,7 @@ impl Capability for CodeCapability {
     }
 
     fn bind_resources(&self, resources: &CapabilityResources) {
-        *self.backend.write().recover_poisoned() = resources.code_intelligence();
+        *self.backend.write().recover_poisoned() = resources.get::<dyn CodeIntelligence>();
     }
 
     fn instructions(&self) -> Vec<Instruction> {
