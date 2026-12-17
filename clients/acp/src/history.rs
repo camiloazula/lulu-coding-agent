@@ -33,10 +33,7 @@ use agent::turn::{saved, Block, ToolStatus, Transcript, UnfinishedStep};
 
 use super::server::text_chunk;
 use super::turn::{agent_gone_problem, call_start, Wire};
-use super::{
-    step, terminal, AcpState, Client, ConnectionTo, Result, SessionId, SessionUpdate,
-    ToolCallStatus, ToolCallUpdate,
-};
+use super::{step, terminal, SessionUpdate, ToolCallStatus, ToolCallUpdate};
 
 /// The updates that replay `messages`, in order, a diff's path made
 /// absolute against `cwd`. `recorded` is the session's record of what its
@@ -288,29 +285,6 @@ fn replay_steps<'a>(
                 | (Role::Assistant, Part::ToolResult { .. }) => {}
             }
         }
-    }
-}
-
-impl AcpState {
-    /// Send the reopened session's transcript to the client, its turns as
-    /// `recorded` keeps what they did. Its diffs' paths are made absolute
-    /// against `saved_cwd`, the folder the session ran in, when it is known;
-    /// else against the active one.
-    pub(super) fn replay_history(
-        &self,
-        cx: &ConnectionTo<Client>,
-        session_id: &SessionId,
-        messages: &[Message],
-        saved_cwd: Option<&Path>,
-        recorded: &Recorded,
-    ) -> Result<()> {
-        let cwd = saved_cwd
-            .map(Path::to_path_buf)
-            .or_else(|| self.active_cwd());
-        for update in history_updates(messages, cwd.as_deref(), recorded) {
-            self.chunk(cx, session_id, update)?;
-        }
-        Ok(())
     }
 }
 
