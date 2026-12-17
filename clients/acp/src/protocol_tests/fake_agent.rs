@@ -294,6 +294,7 @@ impl FakeAgent {
                 Beat::AwaitCancel => self.await_cancel().await,
                 Beat::Hold(wait) => tokio::time::sleep(wait).await,
                 Beat::Die => return ControlFlow::Break(()),
+                Beat::Deafen => self.ops.close(),
             }
         }
         ControlFlow::Continue(())
