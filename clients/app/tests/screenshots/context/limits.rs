@@ -116,12 +116,14 @@ pub(crate) fn the_index_and_the_context_page_agree_with_a_session(mut cx: Headle
     let drawn = kit::recording(|| frame(&mut cx, rig.handle)).1;
     let config = rig.saver.config();
     let all = index::settings(
-        &config,
-        &rig.saver.global(),
-        Some(&registry),
-        &settings::skills::FoundSkills::default(),
-        &settings::plugins::FoundPlugins::default(),
-        "~/.lulu",
+        index::IndexSources {
+            cfg: &config,
+            global_cfg: &rig.saver.global(),
+            registry: Some(&registry),
+            skills: &settings::skills::FoundSkills::default(),
+            plugins: &settings::plugins::FoundPlugins::default(),
+            home: "~/.lulu",
+        },
         index::FrontSession {
             session: true,
             model: true,
