@@ -278,6 +278,7 @@ impl Context {
 
 mod bind;
 mod table;
+pub(crate) mod terminal_bytes;
 mod typed;
 
 pub use self::bind::bind;
