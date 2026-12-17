@@ -4,6 +4,7 @@
 //! ([`session_of`]), on Linux as on macOS, and reads state, never bounds.
 
 mod attention;
+mod caret;
 mod outbox;
 mod pane;
 mod ticker;

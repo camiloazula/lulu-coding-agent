@@ -207,3 +207,38 @@ fn copy_and_clear_say_the_same_words_in_every_frontend() {
         "The local view was cleared, but the agent is unavailable."
     );
 }
+
+/// The byte lengths `cut` leaves of eight `a`s, a character and `count`
+/// `b`s, for a two-, a three- and a four-byte character and each `count`
+/// from `from` to `to`: a cut counted from the end goes across the character
+/// somewhere in the range, and somewhere ends at it.
+fn kept_tail(cut: impl Fn(&str) -> usize, from: usize, to: usize) -> String {
+    ["é", "€", "😀"]
+        .iter()
+        .map(|character| {
+            let lengths: Vec<String> = (from..=to)
+                .map(|count| {
+                    let text = format!("aaaaaaaa{character}{}", "b".repeat(count));
+                    cut(&text).to_string()
+                })
+                .collect();
+            format!("{character} {}", lengths.join(" "))
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// The tail of a held reply is cut back before a character across the cut,
+/// for a character of each width.
+#[test]
+fn a_dropped_tail_is_cut_before_a_character_across_the_cut() {
+    let dropped = |text: &str| {
+        let mut held = text.to_string();
+        super::drop_tail(&mut held, 4);
+        held.len()
+    };
+    assert_eq!(
+        kept_tail(dropped, 0, 4),
+        "é 6 7 8 8 10, € 7 8 8 8 11, 😀 8 8 8 8 12"
+    );
+}

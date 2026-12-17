@@ -332,3 +332,27 @@ fn a_streamed_text_changes_its_stamp_and_a_settled_one_does_not() {
     };
     let _ = stamp(&multibyte);
 }
+
+/// The end of a text a frame hashes starts where a character begins, at or
+/// after its last 24 bytes: the bytes kept of eight `a`s, a character and
+/// `count` `b`s.
+#[test]
+fn the_end_of_a_text_starts_where_a_character_begins() {
+    let kept = ["é", "€", "😀"]
+        .iter()
+        .map(|character| {
+            let lengths: Vec<String> = (20..=24)
+                .map(|count| {
+                    let text = format!("aaaaaaaa{character}{}", "b".repeat(count));
+                    end_of(&text).len().to_string()
+                })
+                .collect();
+            format!("{character} {}", lengths.join(" "))
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    assert_eq!(
+        kept,
+        "é 24 24 24 23 24, € 24 24 22 23 24, 😀 24 21 22 23 24"
+    );
+}

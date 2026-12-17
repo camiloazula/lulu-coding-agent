@@ -105,3 +105,15 @@ fn the_front_of_the_active_text_can_be_taken() {
     assert_eq!(turn.reply_so_far.last_response, "First.\n\nSecond");
     assert_eq!(turn.take_text_front(99), None);
 }
+
+/// A split inside a character takes nothing; one where it ends takes it.
+#[test]
+fn the_front_of_the_active_text_is_taken_only_where_a_character_ends() {
+    let mut turn = turn();
+    turn.apply(&text_delta("aé😀b"));
+    assert_eq!(turn.take_text_front(2), None);
+    assert_eq!(turn.take_text_front(4), None);
+    assert_eq!(turn.take_text_front(3).as_deref(), Some("aé"));
+    assert_eq!(turn.take_text_front(2), None);
+    assert_eq!(turn.take_text_front(4).as_deref(), Some("😀"));
+}

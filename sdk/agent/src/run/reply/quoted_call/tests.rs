@@ -87,3 +87,19 @@ fn a_position_that_is_not_a_place_in_the_text_puts_the_call_at_the_end() {
     restore_quoted_calls(&mut stream);
     assert_eq!(stream.text_buf, "é<function=A></function>");
 }
+
+/// A call that arrived inside a character's bytes goes back before it.
+#[test]
+fn a_call_inside_a_character_goes_back_before_it() {
+    for (at, text) in [
+        (2, "a<function=A></function>é b"),
+        (3, "aé<function=A></function> b"),
+    ] {
+        let mut stream = outcome("aé b", &[(at, "A", "")]);
+        restore_quoted_calls(&mut stream);
+        assert_eq!(stream.text_buf, text, "{at}");
+    }
+    let mut stream = outcome("a😀 b", &[(3, "A", "")]);
+    restore_quoted_calls(&mut stream);
+    assert_eq!(stream.text_buf, "a<function=A></function>😀 b");
+}
