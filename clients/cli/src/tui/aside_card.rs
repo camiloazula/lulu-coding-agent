@@ -102,14 +102,15 @@ fn body(app: &App, width: usize) -> Vec<Line<'static>> {
             // question's diff), since the card is measured and drawn on
             // every frame.
             let cached = app
-                .aside_rows
+                .aside
+                .rows
                 .borrow()
                 .as_ref()
                 .filter(|(at, _)| *at == width)
                 .map(|(_, rows)| rows.clone());
             let rows = cached.unwrap_or_else(|| {
                 let rows = answer_rows(answer, width);
-                app.aside_rows.replace(Some((width, rows.clone())));
+                app.aside.rows.replace(Some((width, rows.clone())));
                 rows
             });
             lines.extend(rows);

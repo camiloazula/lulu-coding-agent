@@ -40,6 +40,7 @@ pub(crate) mod pending_reply_state;
 pub(crate) mod question;
 pub(crate) mod turn_state;
 pub(crate) use agent::turn::Phase;
+use aside_run::AsideCard;
 pub(crate) use composer::Attachment;
 use composer::ComposerState;
 use config_state::ConfigState;
@@ -197,12 +198,8 @@ pub(crate) struct App {
     pub(crate) panel: ActivePanel,
     /// A destructive action waiting on its confirmation (§9.11).
     pub(crate) confirmation: Option<Confirmation>,
-    /// The side question on screen (§9.17), if any. It is never part of the
-    /// conversation.
-    pub(crate) aside: agent::aside::Asides,
-    /// The answer's rows as `tui::aside_card` last wrapped them, with the width
-    /// they were wrapped at: the card is measured and drawn every frame.
-    pub(crate) aside_rows: std::cell::RefCell<Option<(usize, Vec<ratatui::text::Line<'static>>)>>,
+    /// The side question on screen (§9.17), if any, and its answer's rows.
+    pub(crate) aside: AsideCard,
     /// Finished `!cmd` runs waiting on save or skip, and the saved ones
     /// that go with the next message (§9.18).
     pub(crate) shell: agent::shell::Runs,
@@ -352,8 +349,7 @@ impl App {
             session_id,
             panel: ActivePanel::None,
             confirmation: None,
-            aside: agent::aside::Asides::default(),
-            aside_rows: std::cell::RefCell::new(None),
+            aside: AsideCard::default(),
             shell: agent::shell::Runs::default(),
             detail: None,
             settings_tab: crate::panels::SettingsTab::default(),
