@@ -51,11 +51,13 @@ const ALPHA: &str = r#"Entry {
     folder: "<home>/plugins/alpha",
     detail: "Always trusted · <home>/plugins",
     on: true,
-    can_switch: true,
-    can_trust: false,
+    actions: EntryActions {
+        can_switch: true,
+        can_trust: false,
+        removable: true,
+    },
     pinned: false,
     capability_on: true,
-    removable: true,
     hooks: [
         HookRow {
             point: "before_request",
@@ -124,11 +126,13 @@ const BETA: &str = r#"Entry {
     folder: ".lulu/plugins/beta",
     detail: "Asks before it loads · .lulu/plugins",
     on: true,
-    can_switch: true,
-    can_trust: true,
+    actions: EntryActions {
+        can_switch: true,
+        can_trust: true,
+        removable: true,
+    },
     pinned: false,
     capability_on: true,
-    removable: true,
     hooks: [
         HookRow {
             point: "before_request",
@@ -197,11 +201,13 @@ const GAMMA: &str = r#"Entry {
     folder: ".lulu/plugins/gamma",
     detail: "Off · .lulu/plugins",
     on: false,
-    can_switch: true,
-    can_trust: true,
+    actions: EntryActions {
+        can_switch: true,
+        can_trust: true,
+        removable: true,
+    },
     pinned: true,
     capability_on: true,
-    removable: true,
     hooks: [
         HookRow {
             point: "before_request",

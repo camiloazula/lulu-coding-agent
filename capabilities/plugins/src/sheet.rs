@@ -235,6 +235,18 @@ impl ServerRow {
     }
 }
 
+/// What a person may do to a plugin's row.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct EntryActions {
+    /// Whether the switch does anything: a shadowed or rejected plugin has
+    /// nothing to switch.
+    pub can_switch: bool,
+    /// Whether its trust is a choice: a loaded project plugin.
+    pub can_trust: bool,
+    /// Whether lulu may remove it: a real folder directly under a plugin root.
+    pub removable: bool,
+}
+
 /// One plugin the sheet lists.
 #[derive(Debug, Clone)]
 pub struct Entry {
@@ -252,18 +264,13 @@ pub struct Entry {
     pub detail: String,
     /// The switch's position: not in the config's off list.
     pub on: bool,
-    /// Whether the switch does anything: a shadowed or rejected plugin has
-    /// nothing to switch.
-    pub can_switch: bool,
-    /// Whether its trust is a choice: a loaded project plugin.
-    pub can_trust: bool,
+    /// What a person may do to it.
+    pub actions: EntryActions,
     /// Whether the config pins it to its current content.
     pub pinned: bool,
     /// Whether the plugins capability is on: with it off the agent loads no
     /// plugin, whatever this one's switch and trust say.
     pub capability_on: bool,
-    /// Whether lulu may remove it: a real folder directly under a plugin root.
-    pub removable: bool,
     pub hooks: Vec<HookRow>,
     pub refused: Vec<RefusedRow>,
     pub skills: Parts,
@@ -349,7 +356,7 @@ impl Entry {
     /// `None` when its trust is no choice.
     #[must_use]
     pub fn trust_command(&self, trust: bool) -> Option<Command> {
-        self.can_trust.then(|| Command::Trust {
+        self.actions.can_trust.then(|| Command::Trust {
             name: self.name.clone(),
             trust,
         })
@@ -396,7 +403,9 @@ impl Entry {
     /// The form that removes it; it asks first.
     #[must_use]
     pub fn remove_command(&self) -> Option<Command> {
-        self.removable.then(|| Command::Remove(self.name.clone()))
+        self.actions
+            .removable
+            .then(|| Command::Remove(self.name.clone()))
     }
 
     /// `2 skills · 1 server · 1 other client`. Parts the agent does not read

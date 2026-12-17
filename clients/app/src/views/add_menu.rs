@@ -481,7 +481,7 @@ impl SessionView {
                 let entries = plugins::sheet::entries(&config, &at.folders);
                 let names = entries
                     .iter()
-                    .filter(|entry| entry.can_switch)
+                    .filter(|entry| entry.actions.can_switch)
                     .map(|entry| (tray_popovers::plugin_id(&entry.dir), entry.name.clone()))
                     .collect();
                 (tray_popovers::plugins(&entries), names)

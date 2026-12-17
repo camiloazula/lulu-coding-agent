@@ -319,7 +319,7 @@ pub fn plugins(entries: &[PluginEntry]) -> PopoverSheet {
         .iter()
         .map(|entry| {
             let id = plugin_id(&entry.dir);
-            if entry.can_switch {
+            if entry.actions.can_switch {
                 PopoverRow::toggle(&id, &entry.name, entry.on).describe(&entry.description)
             } else {
                 PopoverRow::locked(&id, &entry.name).describe(&entry.state_words())
