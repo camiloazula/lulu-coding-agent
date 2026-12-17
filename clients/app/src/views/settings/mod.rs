@@ -30,15 +30,15 @@ pub mod skills;
 mod tests;
 
 use gpui_kit::component::input::{MoveDown, MoveUp};
-use gpui_kit::component::select::SelectState;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, point, px, AnyElement, App, Context, Entity, EventEmitter, FocusHandle,
-    InteractiveElement as _, IntoElement, ParentElement as _, Render, ScrollHandle,
-    StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _, Window,
+    div, point, px, AnyElement, App, Context, EventEmitter, FocusHandle, InteractiveElement as _,
+    IntoElement, ParentElement as _, Render, ScrollHandle, StatefulInteractiveElement as _,
+    Styled as _, TestSupportExt as _, Window,
 };
 
+use self::app_prefs::{EditorShown, LogsShown};
 pub(in crate::views) use self::appearance::{put_in_force, stepped};
 pub(super) use self::backend::register;
 pub use self::backend::{Hub, Integrations, SettingsBackend};
@@ -69,8 +69,7 @@ pub struct SettingsSheet {
     /// box the keyboard and has the page bring the row into view.
     arrival: Option<PageRow>,
     providers: providers::ProvidersPageState,
-    /// The Logs page's Level select, once it has been drawn.
-    log_level: Option<(Entity<SelectState<app_prefs::Levels>>, Subscription)>,
+    app_prefs: app_prefs::AppPrefsPageState,
     /// The Appearance page's selects and fonts, once it has been drawn.
     appearance: appearance::AppearancePageState,
     models: model_pages::ModelPagesState,
@@ -105,7 +104,7 @@ impl SettingsSheet {
             aim: None,
             arrival: None,
             providers: providers::ProvidersPageState::default(),
-            log_level: None,
+            app_prefs: app_prefs::AppPrefsPageState::default(),
             appearance: appearance::AppearancePageState::default(),
             models: model_pages::ModelPagesState::default(),
             context: context::ContextPageState::default(),
@@ -402,9 +401,9 @@ impl Render for SettingsSheet {
             NavSection::Plugins => self.plugins_page(&tokens, window, cx),
             NavSection::Mcp => self.mcp_page(&tokens, window, cx),
             NavSection::WebSearch => self.web_search_page(&tokens, window, cx),
-            NavSection::Editor => self.editor_page(&tokens, window, cx),
+            NavSection::Editor => EditorShown::of(self, window, cx).draw(self, &tokens, cx),
             NavSection::Appearance => self.appearance_page(&tokens, window, cx),
-            NavSection::Logs => self.logs_page(&tokens, window, cx),
+            NavSection::Logs => LogsShown::of(self, window, cx).draw(self, &tokens, cx),
         });
         self.release_gone_fields(window, cx);
         self.arrive(window, cx);
