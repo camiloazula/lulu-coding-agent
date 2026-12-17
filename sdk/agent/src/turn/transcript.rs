@@ -274,7 +274,6 @@ impl Transcript {
     // Events.
 
     /// Apply one event of the turn.
-    #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
     pub fn apply(&mut self, event: &AgentEvent) -> Applied {
         let mut applied = Applied::default();
         // When the event happened, for the trace. A question about a call
@@ -285,24 +284,7 @@ impl Transcript {
         ) {
             self.trace_event(event);
         }
-        // What the turn does now (§7). A start or an end for a call settled
-        // already (a deny, a stop) says nothing of it.
-        let settled = matches!(
-            event,
-            AgentEvent::ToolStart { call_id, .. } | AgentEvent::ToolEnd { call_id, .. }
-                if self.calls.settled.contains(call_id)
-        );
-        if !settled {
-            let tools_running = match event {
-                AgentEvent::ToolEnd { call_id, .. } => {
-                    self.calls.started.keys().any(|id| id != call_id)
-                }
-                _ => !self.calls.started.is_empty(),
-            };
-            let next = self.live.phase.clone().after(event, tools_running);
-            self.set_phase(next);
-            applied.phase = Some((self.live.phase.clone(), self.live.phase_at));
-        }
+        applied.phase = self.move_phase(event);
         match event {
             AgentEvent::TextDelta { data } => self.append_text(data),
             AgentEvent::ThinkingDelta { data } => self.append_thinking(data),
@@ -323,73 +305,14 @@ impl Transcript {
             // The model stopped before finishing: the narration stays where it
             // streamed, and the problem closes it where an answer would be.
             AgentEvent::TurnIncomplete { ending } => {
-                self.settle_running_steps(UnfinishedStep::NoResult);
-                self.flush_active();
-                // The text since the last call was the model saying what it
-                // would do ([`Transcript::take_narration`]); `/copy` takes the
-                // last answer, and the narration is not one.
-                self.reply_so_far.narration_solid = present::solid_bytes(self.run_text());
-                self.reply_so_far.last_response.clear();
-                self.reply_so_far.copy_continues = false;
-                self.live.redo = (!ending.recovery_spent).then_some(Redo::Resume);
-                self.live.stopped = Some(TurnStop::Failed);
+                self.apply_incomplete(ending);
                 applied.redo = Some(self.live.redo);
-                self.pending_blocks.push(Block::Incomplete {
-                    ending: ending.clone(),
-                });
             }
-            AgentEvent::ToolStart {
-                name,
-                label,
-                args,
-                call_id,
-            } => {
-                if !self.calls.settled.contains(call_id) {
-                    self.start_step(name, label, args, call_id);
-                    applied.started = Some(call_id.clone());
-                }
-            }
-            AgentEvent::ToolArgsRewritten {
-                call_id,
-                label,
-                args,
-            } => {
-                if !self.calls.settled.contains(call_id) {
-                    self.rewrite_step(call_id, label, args, true);
-                }
-            }
-            // The question names the call by the arguments that would run:
-            // the step takes them from it as from the rewrite that set them
-            // (the same label, the same arguments), whichever a frontend reads
-            // first, so it never shows the model's while it is asked.
-            AgentEvent::ApprovalRequest {
-                call_id,
-                label,
-                args,
-                ..
-            } => {
-                if !self.calls.settled.contains(call_id) {
-                    self.rewrite_step(call_id, label, args, false);
-                }
-            }
-            AgentEvent::ToolProgress {
-                call_id,
-                chunk,
-                spent,
-            } => {
-                if !self.calls.settled.contains(call_id) {
-                    self.progress_step(call_id, chunk, *spent);
-                }
-            }
-            AgentEvent::ToolEnd {
-                call_id,
-                result,
-                held,
-            } => {
-                if !self.calls.settled.contains(call_id) {
-                    self.end_step(call_id, result, *held);
-                }
-            }
+            AgentEvent::ToolStart { .. } => applied.started = self.apply_call(event),
+            AgentEvent::ToolArgsRewritten { .. } => applied.started = self.apply_call(event),
+            AgentEvent::ApprovalRequest { .. } => applied.started = self.apply_call(event),
+            AgentEvent::ToolProgress { .. } => applied.started = self.apply_call(event),
+            AgentEvent::ToolEnd { .. } => applied.started = self.apply_call(event),
             AgentEvent::UsageUpdate { output_tokens, .. } => {
                 self.live.out_tokens = *output_tokens;
                 applied.out_tokens = Some(*output_tokens);
@@ -399,51 +322,14 @@ impl Transcript {
             AgentEvent::Done {
                 input_tokens,
                 output_tokens,
-            } => {
-                // A step that lost its end settles above the footer.
-                self.settle_running_steps(UnfinishedStep::NoResult);
-                self.flush_active();
-                let elapsed = self.live.began.map_or(0, |began| self.clock.elapsed_ms(began));
-                if *input_tokens > 0 || *output_tokens > 0 || elapsed > 0 {
-                    self.pending_blocks.push(Block::Stats {
-                        in_tok: *input_tokens,
-                        out_tok: *output_tokens,
-                        elapsed_ms: elapsed,
-                        work: self.calls.work,
-                    });
-                }
-            }
+            } => self.apply_done(*input_tokens, *output_tokens),
             AgentEvent::TurnIdle => {
                 self.finish();
                 applied.finished = true;
             }
             AgentEvent::Error { message, source } => {
-                self.settle_running_steps(UnfinishedStep::Stopped);
-                self.flush_active();
-                // A user-initiated cancel arrives on this channel too, but
-                // it is not a failure: it closes the turn in place of the
-                // footer.
-                let failure = match source {
-                    AgentErrorSource::Cancel => {
-                        let elapsed_ms = self.live.began.map_or(0, |began| self.clock.elapsed_ms(began));
-                        self.pending_blocks.push(Block::Cancelled { elapsed_ms });
-                        self.live.stopped = Some(TurnStop::ByYou);
-                        None
-                    }
-                    AgentErrorSource::Run => Some(Failure::Run),
-                    AgentErrorSource::OutOfMemory => Some(Failure::OutOfMemory),
-                    AgentErrorSource::Agent => Some(Failure::Session),
-                };
-                if let Some(failure) = failure {
-                    self.pending_blocks.push(Block::Failed {
-                        failure,
-                        message: message.clone(),
-                    });
-                    // Only a failed run is worth running again: a
-                    // session-layer failure would fail the same way.
-                    self.live.redo = failure.worth_retrying().then_some(Redo::TryAgain);
+                if self.apply_failed(message, *source) {
                     applied.redo = Some(self.live.redo);
-                    self.live.stopped = Some(TurnStop::Failed);
                 }
                 self.finish();
                 applied.finished = true;
@@ -475,22 +361,7 @@ impl Transcript {
             // rejected draft's row stands for its text); the saved reply ends
             // before it, and so does the reply.
             AgentEvent::RepeatCut { dropped, bytes } => {
-                self.flush_active();
-                let run = self.run_text().to_string();
-                let mut kept = run.clone();
-                present::drop_tail(&mut kept, *bytes);
-                let looped = present::solid_bytes(&run[kept.len()..]);
-                self.reply_so_far.last_response = kept;
-                // The loop is the last `bytes` of the text streamed. Where
-                // that text is all still here it is cut by those bytes, its
-                // indentation with it; what a consumer took (and trimmed) is
-                // found by its non-whitespace bytes.
-                if !self.cut_untaken_tail(*bytes, &run) && looped > 0 {
-                    applied.reprint = self.collapse_tail(Some(looped), None);
-                }
-                self.pending_blocks.push(Block::System {
-                    text: present::repeat_cut(*dropped),
-                });
+                applied.reprint = self.apply_repeat_cut(*dropped, *bytes);
             }
             // Not the turn's: the frontend's own business (the context
             // meter belongs to the conversation, not to one turn).
@@ -517,6 +388,185 @@ impl Transcript {
             | AgentEvent::ToolsChanged { .. } => {}
         }
         applied
+    }
+
+    /// What the turn does now (§7), moved by `event`: the phase and when its
+    /// word last changed. `None`: a start or an end for a call settled
+    /// already (a deny, a stop) says nothing of it, and the phase stays.
+    fn move_phase(&mut self, event: &AgentEvent) -> Option<(Phase, Instant)> {
+        let settled = matches!(
+            event,
+            AgentEvent::ToolStart { call_id, .. } | AgentEvent::ToolEnd { call_id, .. }
+                if self.calls.settled.contains(call_id)
+        );
+        if settled {
+            return None;
+        }
+        let tools_running = match event {
+            AgentEvent::ToolEnd { call_id, .. } => {
+                self.calls.started.keys().any(|id| id != call_id)
+            }
+            _ => !self.calls.started.is_empty(),
+        };
+        let next = self.live.phase.clone().after(event, tools_running);
+        self.set_phase(next);
+        Some((self.live.phase.clone(), self.live.phase_at))
+    }
+
+    /// One of the five events that name a call: its start, a rewrite of its
+    /// arguments, its question, its output, its end. A call settled already
+    /// (a deny, a stop) takes none of them. Answers the call whose step the
+    /// event started ([`Applied::started`]).
+    fn apply_call(&mut self, event: &AgentEvent) -> Option<String> {
+        let mut started = None;
+        match event {
+            AgentEvent::ToolStart {
+                name,
+                label,
+                args,
+                call_id,
+            } if !self.calls.settled.contains(call_id) => {
+                self.start_step(name, label, args, call_id);
+                started = Some(call_id.clone());
+            }
+            AgentEvent::ToolArgsRewritten {
+                call_id,
+                label,
+                args,
+            } if !self.calls.settled.contains(call_id) => {
+                self.rewrite_step(call_id, label, args, true);
+            }
+            // The question names the call by the arguments that would run:
+            // the step takes them from it as from the rewrite that set them
+            // (the same label, the same arguments), whichever a frontend reads
+            // first, so it never shows the model's while it is asked.
+            AgentEvent::ApprovalRequest {
+                call_id,
+                label,
+                args,
+                ..
+            } if !self.calls.settled.contains(call_id) => {
+                self.rewrite_step(call_id, label, args, false);
+            }
+            AgentEvent::ToolProgress {
+                call_id,
+                chunk,
+                spent,
+            } if !self.calls.settled.contains(call_id) => {
+                self.progress_step(call_id, chunk, *spent);
+            }
+            AgentEvent::ToolEnd {
+                call_id,
+                result,
+                held,
+            } if !self.calls.settled.contains(call_id) => {
+                self.end_step(call_id, result, *held);
+            }
+            // One of the five for a call settled already, which says nothing;
+            // `apply` sends no other event here.
+            _ => {}
+        }
+        started
+    }
+
+    /// The model stopped before finishing (`TurnIncomplete`): the problem
+    /// closes the turn's work, and `enter` offers to resume while a recovery
+    /// is left ([`Live::redo`]).
+    fn apply_incomplete(&mut self, ending: &crate::TurnIncomplete) {
+        self.settle_running_steps(UnfinishedStep::NoResult);
+        self.flush_active();
+        // The text since the last call was the model saying what it
+        // would do ([`Transcript::take_narration`]); `/copy` takes the
+        // last answer, and the narration is not one.
+        self.reply_so_far.narration_solid = present::solid_bytes(self.run_text());
+        self.reply_so_far.last_response.clear();
+        self.reply_so_far.copy_continues = false;
+        self.live.redo = (!ending.recovery_spent).then_some(Redo::Resume);
+        self.live.stopped = Some(TurnStop::Failed);
+        self.pending_blocks.push(Block::Incomplete {
+            ending: ending.clone(),
+        });
+    }
+
+    /// The model's output is complete (`Done`): the answer settles and the
+    /// footer follows it.
+    fn apply_done(&mut self, input_tokens: u32, output_tokens: u32) {
+        // A step that lost its end settles above the footer.
+        self.settle_running_steps(UnfinishedStep::NoResult);
+        self.flush_active();
+        let elapsed = self
+            .live
+            .began
+            .map_or(0, |began| self.clock.elapsed_ms(began));
+        if input_tokens > 0 || output_tokens > 0 || elapsed > 0 {
+            self.pending_blocks.push(Block::Stats {
+                in_tok: input_tokens,
+                out_tok: output_tokens,
+                elapsed_ms: elapsed,
+                work: self.calls.work,
+            });
+        }
+    }
+
+    /// The turn stopped on an `Error`: the block that says why closes its
+    /// work. Answers whether it failed: a failure sets what `enter` offers
+    /// ([`Live::redo`]), and the person's own cancel sets nothing.
+    fn apply_failed(&mut self, message: &str, source: AgentErrorSource) -> bool {
+        self.settle_running_steps(UnfinishedStep::Stopped);
+        self.flush_active();
+        // A user-initiated cancel arrives on this channel too, but
+        // it is not a failure: it closes the turn in place of the
+        // footer.
+        let failure = match source {
+            AgentErrorSource::Cancel => {
+                let elapsed_ms = self
+                    .live
+                    .began
+                    .map_or(0, |began| self.clock.elapsed_ms(began));
+                self.pending_blocks.push(Block::Cancelled { elapsed_ms });
+                self.live.stopped = Some(TurnStop::ByYou);
+                None
+            }
+            AgentErrorSource::Run => Some(Failure::Run),
+            AgentErrorSource::OutOfMemory => Some(Failure::OutOfMemory),
+            AgentErrorSource::Agent => Some(Failure::Session),
+        };
+        if let Some(failure) = failure {
+            self.pending_blocks.push(Block::Failed {
+                failure,
+                message: message.to_string(),
+            });
+            // Only a failed run is worth running again: a
+            // session-layer failure would fail the same way.
+            self.live.redo = failure.worth_retrying().then_some(Redo::TryAgain);
+            self.live.stopped = Some(TurnStop::Failed);
+        }
+        failure.is_some()
+    }
+
+    /// The reply began repeating itself and was stopped (`RepeatCut`): the
+    /// loop's last `bytes` come off the reply and a notice says `dropped`.
+    /// Answers whether the cut reached blocks the consumer had taken
+    /// ([`Applied::reprint`]).
+    fn apply_repeat_cut(&mut self, dropped: usize, bytes: usize) -> bool {
+        self.flush_active();
+        let run = self.run_text().to_string();
+        let mut kept = run.clone();
+        present::drop_tail(&mut kept, bytes);
+        let looped = present::solid_bytes(&run[kept.len()..]);
+        self.reply_so_far.last_response = kept;
+        // The loop is the last `bytes` of the text streamed. Where
+        // that text is all still here it is cut by those bytes, its
+        // indentation with it; what a consumer took (and trimmed) is
+        // found by its non-whitespace bytes.
+        let mut reprint = false;
+        if !self.cut_untaken_tail(bytes, &run) && looped > 0 {
+            reprint = self.collapse_tail(Some(looped), None);
+        }
+        self.pending_blocks.push(Block::System {
+            text: present::repeat_cut(dropped),
+        });
+        reprint
     }
 
     /// [`Self::apply`] for an event that arrived at `at` rather than now (one
