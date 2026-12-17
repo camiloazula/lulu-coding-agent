@@ -69,7 +69,6 @@ fn with_borders(area: Rect) -> Rect {
     )
 }
 
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(crate) fn render(app: &App, frame: &mut crate::runtime::terminal::Frame) {
     let area = frame.area();
     let width = area.width as usize;
@@ -152,34 +151,7 @@ pub(crate) fn render(app: &App, frame: &mut crate::runtime::terminal::Frame) {
     // ── the live line (above the input's top border) ─────────────────────────
     // The section is exactly one row; it owns no vertical padding.
     if let Some(section_area) = working_area {
-        let elapsed = working_elapsed(app.turn.stream_start);
-        let bar_row = section_area;
-        let step = (app.app_start.elapsed().as_millis() / u128::from(FRAME_MS)) as usize;
-        let spinner = Glyph::spinner(step);
-        let label = app.turn.phase.label();
-        // The light passes while lulu works, and stops while a turn waits
-        // on you: an approval is your move. A new word starts a sweep (§7).
-        let glint = if app.turn.approval_prompt.is_some() {
-            0..0
-        } else {
-            let frame = app.turn.phase_at.elapsed().as_millis() / u128::from(FRAME_MS);
-            glint_band(label.chars().count(), frame as usize)
-        };
-        // `esc stop` only while `esc` would stop the turn: with a list, a
-        // sheet or a question open, `esc` deals with that first (§6.2).
-        let stop = crate::events::key_events::keymap(app).binding(Action::Stop);
-        frame.render_widget(
-            Paragraph::new(working_line(
-                spinner,
-                label,
-                glint,
-                &elapsed,
-                app.turn.stream_out_tokens,
-                stop,
-                bar_row.width as usize,
-            )),
-            bar_row,
-        );
+        render_live_line(app, frame, section_area);
     }
 
     // ── the question card (above the input chrome, §9.11) ───────────────────
@@ -215,29 +187,7 @@ pub(crate) fn render(app: &App, frame: &mut crate::runtime::terminal::Frame) {
     // Drawn first, one row taller above and below: its own borders fall on
     // the box's rule and bottom border, which the box then draws over, so
     // the list reads as part of the one box.
-    if let Some(section_area) = palette_area {
-        render_palette(
-            app,
-            frame,
-            with_borders(section_area),
-            focus == focus::Focus::List,
-        );
-    }
-    if let Some(section_area) = panel_area {
-        app.panel.render(
-            frame,
-            with_borders(section_area),
-            focus == focus::Focus::Sheet,
-        );
-    }
-    if let Some(section_area) = fp_area {
-        render_file_picker(
-            app,
-            frame,
-            with_borders(section_area),
-            focus == focus::Focus::List,
-        );
-    }
+    render_open_list(app, frame, [palette_area, panel_area, fp_area], focus);
 
     let box_area = Rect::new(
         area.x,
@@ -251,40 +201,7 @@ pub(crate) fn render(app: &App, frame: &mut crate::runtime::terminal::Frame) {
             .border_style(look.border()),
         box_area,
     );
-    {
-        let text_area = Rect::new(
-            input_area.x + input_box::BOX_SIDE,
-            input_area.y,
-            input_area.width.saturating_sub(2 * input_box::BOX_SIDE),
-            input_area.height,
-        );
-        // The visual row count can exceed the input area's height (capped at
-        // INPUT_MAX_ROWS). Scroll the Paragraph so the caret's row stays within
-        // the visible window — keeps the caret inside the box and its rows
-        // from spilling onto the rule and the status row below.
-        let visible = text_area.height.max(1);
-        let scroll = cur_row.saturating_sub(visible - 1);
-        // On a short screen the rule gives up its row and a list's top
-        // border would fall on the text's last row: the text clears it.
-        frame.render_widget(
-            Clear,
-            Rect::new(
-                input_area.x + 1,
-                input_area.y,
-                input_area.width.saturating_sub(2),
-                input_area.height,
-            ),
-        );
-        frame.render_widget(Paragraph::new(input_lines).scroll((scroll, 0)), text_area);
-        // Place the real terminal cursor only while typing lands in the
-        // input (a list under it may have the moves). An open panel parks the
-        // cursor in its own field (or hides it), and a question leaves the
-        // disabled input without one.
-        if look.takes_typing() {
-            let cur_y = cur_row.saturating_sub(scroll);
-            frame.set_cursor_position((text_area.x + cur_x, text_area.y + cur_y));
-        }
-    }
+    render_input_text(frame, input_area, input_lines, (cur_x, cur_row), look);
 
     // ── inside the box: the rule, then the status row (§9.3) ────────────────
     // The rule is drawn in the box's own border style, so it dims with the
@@ -379,6 +296,128 @@ fn activity_spans(spinner: &str, label: &str, glint: std::ops::Range<usize>) -> 
     spans
 }
 
+/// What the live line says, for [`working_line`] to fit to a width.
+struct WorkingLine<'a> {
+    spinner: &'a str,
+    label: &'a str,
+    glint: std::ops::Range<usize>,
+    elapsed: &'a str,
+    out_tok: u32,
+    stop: Option<Binding>,
+}
+
+/// The live line in its one row: the spinner, the word under the light,
+/// the facts and the key that stops the turn ([`working_line`]).
+fn render_live_line(app: &App, frame: &mut crate::runtime::terminal::Frame, section_area: Rect) {
+    let elapsed = working_elapsed(app.turn.stream_start);
+    let bar_row = section_area;
+    let step = (app.app_start.elapsed().as_millis() / u128::from(FRAME_MS)) as usize;
+    let spinner = Glyph::spinner(step);
+    let label = app.turn.phase.label();
+    // The light passes while lulu works, and stops while a turn waits
+    // on you: an approval is your move. A new word starts a sweep (§7).
+    let glint = if app.turn.approval_prompt.is_some() {
+        0..0
+    } else {
+        let frame = app.turn.phase_at.elapsed().as_millis() / u128::from(FRAME_MS);
+        glint_band(label.chars().count(), frame as usize)
+    };
+    // `esc stop` only while `esc` would stop the turn: with a list, a
+    // sheet or a question open, `esc` deals with that first (§6.2).
+    let stop = crate::events::key_events::keymap(app).binding(Action::Stop);
+    frame.render_widget(
+        Paragraph::new(working_line(
+            WorkingLine {
+                spinner,
+                label,
+                glint,
+                elapsed: &elapsed,
+                out_tok: app.turn.stream_out_tokens,
+                stop,
+            },
+            bar_row.width as usize,
+        )),
+        bar_row,
+    );
+}
+
+/// The palette, the open panel or the file picker, whichever has its
+/// section this frame (`[palette, panel, file picker]`), one row taller
+/// above and below than its section.
+fn render_open_list(
+    app: &App,
+    frame: &mut crate::runtime::terminal::Frame,
+    [palette_area, panel_area, fp_area]: [Option<Rect>; 3],
+    focus: focus::Focus,
+) {
+    if let Some(section_area) = palette_area {
+        render_palette(
+            app,
+            frame,
+            with_borders(section_area),
+            focus == focus::Focus::List,
+        );
+    }
+    if let Some(section_area) = panel_area {
+        app.panel.render(
+            frame,
+            with_borders(section_area),
+            focus == focus::Focus::Sheet,
+        );
+    }
+    if let Some(section_area) = fp_area {
+        render_file_picker(
+            app,
+            frame,
+            with_borders(section_area),
+            focus == focus::Focus::List,
+        );
+    }
+}
+
+/// The input's text rows inside the box, scrolled so the caret's row shows,
+/// and the terminal's cursor on the caret while typing lands there.
+fn render_input_text(
+    frame: &mut crate::runtime::terminal::Frame,
+    input_area: Rect,
+    input_lines: Vec<Line<'static>>,
+    (cur_x, cur_row): (u16, u16),
+    look: input_box::InputLook,
+) {
+    let text_area = Rect::new(
+        input_area.x + input_box::BOX_SIDE,
+        input_area.y,
+        input_area.width.saturating_sub(2 * input_box::BOX_SIDE),
+        input_area.height,
+    );
+    // The visual row count can exceed the input area's height (capped at
+    // INPUT_MAX_ROWS). Scroll the Paragraph so the caret's row stays within
+    // the visible window — keeps the caret inside the box and its rows
+    // from spilling onto the rule and the status row below.
+    let visible = text_area.height.max(1);
+    let scroll = cur_row.saturating_sub(visible - 1);
+    // On a short screen the rule gives up its row and a list's top
+    // border would fall on the text's last row: the text clears it.
+    frame.render_widget(
+        Clear,
+        Rect::new(
+            input_area.x + 1,
+            input_area.y,
+            input_area.width.saturating_sub(2),
+            input_area.height,
+        ),
+    );
+    frame.render_widget(Paragraph::new(input_lines).scroll((scroll, 0)), text_area);
+    // Place the real terminal cursor only while typing lands in the
+    // input (a list under it may have the moves). An open panel parks the
+    // cursor in its own field (or hides it), and a question leaves the
+    // disabled input without one.
+    if look.takes_typing() {
+        let cur_y = cur_row.saturating_sub(scroll);
+        frame.set_cursor_position((text_area.x + cur_x, text_area.y + cur_y));
+    }
+}
+
 /// The live line (§7): `⠋ Reading  14s · 3.1k tokens · esc stop`. The
 /// spinner in `accent`, the word in bold `accent` with the light (`glint`)
 /// passing over it ([`activity_spans`]), the facts in `hint`, then the key that
@@ -386,16 +425,15 @@ fn activity_spans(spinner: &str, label: &str, glint: std::ops::Range<usize>) -> 
 /// else to do first). The count is the tokens the model has written this
 /// turn (`out_tok`); what it reads is the status row's meter. When the row
 /// is too narrow the count goes first, then the time.
-#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
-fn working_line(
-    spinner: &str,
-    label: &str,
-    glint: std::ops::Range<usize>,
-    elapsed: &str,
-    out_tok: u32,
-    stop: Option<Binding>,
-    width: usize,
-) -> Line<'static> {
+fn working_line(line: WorkingLine<'_>, width: usize) -> Line<'static> {
+    let WorkingLine {
+        spinner,
+        label,
+        glint,
+        elapsed,
+        out_tok,
+        stop,
+    } = line;
     let activity = activity_spans(spinner, label, glint);
     let token_text =
         (out_tok > 0).then(|| format!("{} tokens", crate::format::tokens(u64::from(out_tok))));
