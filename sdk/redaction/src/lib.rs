@@ -51,50 +51,25 @@
 //!
 //! Person-name detection is intentionally out of scope.
 
-use std::sync::atomic::Ordering;
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 
 use capabilities_core::RecoverPoisonedLock;
 use model::{Message, Part};
 
+mod cache;
 mod learned;
+mod options;
 mod redacting_model;
 mod spans;
 mod supplements;
 
+pub use cache::RedactionCache;
 pub use learned::{learn_secret, LEARNED_RULE, MIN_LEARNED_SECRET};
+pub use options::{options, set_options, Options};
 pub use redacting_model::RedactingModel;
 
-use spans::{redact, ENTROPY_ON, PHONE_ON};
-
-// ── Opt-in passes ──────────────────────────────────────────────────────────
-
-/// The engine's opt-in passes, both off by default. The structured rules are
-/// always on and have no switch.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct Options {
-    /// The Shannon-entropy pass for prefix-less secrets. Off by default: it
-    /// garbles a coding agent's hashes, base64 and minified code.
-    pub entropy: bool,
-    /// E.164-shaped phone numbers. Off by default: they are common in docs
-    /// and examples, and phone PII in tool output is rare.
-    pub phone: bool,
-}
-
-/// Set the opt-in passes for every later scrub in this process. The
-/// redaction capability calls this from its config at boot.
-pub fn set_options(options: Options) {
-    ENTROPY_ON.store(options.entropy, Ordering::Relaxed);
-    PHONE_ON.store(options.phone, Ordering::Relaxed);
-}
-
-/// The opt-in passes currently in force (for status and tests).
-pub fn options() -> Options {
-    Options {
-        entropy: ENTROPY_ON.load(Ordering::Relaxed),
-        phone: PHONE_ON.load(Ordering::Relaxed),
-    }
-}
+use cache::{CachedMessage, PartKey};
+use spans::redact;
 
 /// Redact secrets + PII from a free-standing string in place (a telemetry
 /// payload, a log line). Same pass as the message-boundary scrub; returns the
@@ -138,64 +113,6 @@ fn redact_part(part: &mut Part) -> u32 {
 }
 
 // ── Request-boundary cache ─────────────────────────────────────────────────
-
-/// Cache identity of one message part, positional so a per-message entry
-/// lines up 1:1 with `Message.parts` regardless of part kind.
-enum PartKey {
-    /// `Text`/`ToolResult`: the pre-redaction content `Arc`, recognised via
-    /// `Arc::ptr_eq` — not value equality, which would cost as much as just
-    /// re-redacting — so a later `before_request` call can tell it is looking
-    /// at the exact same source message.
-    Content(Arc<str>),
-    /// `ToolCall`: its (unique) call id. Args are scrubbed too, and history is
-    /// append-only, so the id pins the exact call whose scrubbed args the
-    /// entry holds.
-    Call(String),
-    /// `Thinking`/`Image`: passed through untouched by [`redact_part`].
-    PassThrough,
-}
-
-impl PartKey {
-    fn of(part: &Part) -> Self {
-        match part {
-            Part::Text { content } | Part::ToolResult { content, .. } => {
-                Self::Content(Arc::clone(content))
-            }
-            Part::ToolCall { id, .. } => Self::Call(id.clone()),
-            Part::Thinking { .. } | Part::Image { .. } => Self::PassThrough,
-        }
-    }
-
-    fn same(&self, other: &Self) -> bool {
-        match (self, other) {
-            (Self::Content(mine), Self::Content(theirs)) => Arc::ptr_eq(mine, theirs),
-            (Self::Call(mine), Self::Call(theirs)) => mine == theirs,
-            (Self::PassThrough, Self::PassThrough) => true,
-            _ => false,
-        }
-    }
-}
-
-/// One message's redaction cache entry: `originals` is the [`PartKey`] of
-/// each part, used to recognize that a later `before_request` call is looking
-/// at the exact same source message; `redacted` is the already-scrubbed
-/// replacement parts to splice back in on a hit.
-struct CachedMessage {
-    originals: Vec<PartKey>,
-    redacted: Vec<Part>,
-}
-
-/// Per-message cache scoped by the caller to one active session. Request
-/// assembly receives the full accumulated history as a fresh clone every model
-/// call; pointer-identical messages can reuse their scrubbed parts without a
-/// process-global cache retaining another session's history.
-#[derive(Default)]
-pub struct RedactionCache {
-    messages: Vec<CachedMessage>,
-    /// The learned secrets the entries were scrubbed with: one learned since
-    /// makes every entry stale.
-    learned: u64,
-}
 
 /// Scrub outgoing request messages at the final serialization boundary.
 ///

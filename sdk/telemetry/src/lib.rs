@@ -68,10 +68,15 @@
 //! Use `127.0.0.1`, not `localhost`: `localhost` may resolve to `::1`
 //! first, and a server bound to `127.0.0.1` does not answer there.
 
+mod daily_appender;
 mod error;
+mod guard;
 mod report;
 
 pub use error::TelemetryError;
+pub use guard::TelemetryGuard;
+
+use daily_appender::{prune_old_logs, PrivateDailyAppender, RAW_STREAM_FILE_PREFIX};
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -84,7 +89,7 @@ use opentelemetry_otlp::{Protocol, WithExportConfig, WithHttpConfig};
 use opentelemetry_sdk::trace::{Sampler, SdkTracerProvider};
 use opentelemetry_sdk::Resource;
 use poisoned_lock::RecoverPoisonedLock;
-use tracing_appender::non_blocking::{NonBlocking, WorkerGuard};
+use tracing_appender::non_blocking::NonBlocking;
 use tracing_subscriber::fmt::format::FmtSpan;
 use tracing_subscriber::layer::Identity;
 use tracing_subscriber::prelude::*;
@@ -115,136 +120,6 @@ static LOG_RETENTION_DAYS: OnceLock<Arc<AtomicU32>> = OnceLock::new();
 /// The directory [`init`] was given (lulu's is `~/.lulu/logs`). The raw
 /// stream captures land there too.
 static LOG_DIR: OnceLock<PathBuf> = OnceLock::new();
-
-/// File-name prefix of the daily log files: `lulu.log.YYYY-MM-DD`.
-const LOG_FILE_PREFIX: &str = "lulu.log";
-
-/// File-name prefix of the daily raw model stream captures
-/// (`logger.capture_raw_streams`): `lulu.raw.YYYY-MM-DD`.
-const RAW_STREAM_FILE_PREFIX: &str = "lulu.raw";
-
-/// Every daily file the retention prune manages.
-const DAILY_FILE_PREFIXES: &[&str] = &[LOG_FILE_PREFIX, RAW_STREAM_FILE_PREFIX];
-
-/// Daily-rolling log writer whose files are owner-private.
-///
-/// `tracing_appender::rolling::daily` opens each day's file with the umask
-/// default (`0644`), which left prompts, tool arguments and tool output in the
-/// JSON log readable by every local account. This keeps the same
-/// `lulu.log.YYYY-MM-DD` naming (UTC day, like the upstream appender) but
-/// opens every file through [`secure_storage::open_private_append`], so the
-/// `0600` mode is applied at creation rather than fixed up afterwards. Runs
-/// on the `non_blocking` worker thread, so the per-write day check is off the
-/// hot path.
-///
-/// Files older than the retention window (`logger.retention_days`, read live
-/// from `retention` so `/logger` changes apply without a restart) are deleted
-/// when the appender is created and at every day rollover.
-struct PrivateDailyAppender {
-    dir: PathBuf,
-    day: String,
-    file: Option<std::fs::File>,
-    retention: Arc<AtomicU32>,
-}
-
-impl PrivateDailyAppender {
-    fn new(dir: PathBuf, retention: Arc<AtomicU32>) -> Self {
-        prune_old_logs(
-            &dir,
-            chrono::Utc::now().date_naive(),
-            retention.load(Ordering::Relaxed),
-        );
-        Self {
-            dir,
-            day: String::new(),
-            file: None,
-            retention,
-        }
-    }
-
-    fn current_day() -> String {
-        chrono::Utc::now().format("%Y-%m-%d").to_string()
-    }
-
-    /// The open handle for today's file, rolling over when the UTC day has
-    /// changed. A failed open leaves no handle, so the next write retries
-    /// instead of wedging on a stale one.
-    fn current_file(&mut self) -> std::io::Result<&mut std::fs::File> {
-        let day = Self::current_day();
-        let file = match self.file.take() {
-            Some(file) if self.day == day => file,
-            _ => {
-                // A new day (not the first open, which `new` already pruned
-                // for): the oldest file has aged out of the window.
-                if !self.day.is_empty() && self.day != day {
-                    prune_old_logs(
-                        &self.dir,
-                        chrono::Utc::now().date_naive(),
-                        self.retention.load(Ordering::Relaxed),
-                    );
-                }
-                let path = self.dir.join(format!("{LOG_FILE_PREFIX}.{day}"));
-                let file = secure_storage::open_private_append(&path)?;
-                self.day = day;
-                file
-            }
-        };
-        Ok(self.file.insert(file))
-    }
-}
-
-/// Delete the daily log files in `dir` dated more than `retention_days`
-/// before `today`; `0` keeps everything. Only regular files named
-/// `lulu.log.YYYY-MM-DD` or `lulu.raw.YYYY-MM-DD` are touched: symlinks, directories, and any other
-/// name are left alone. Best-effort: a file that cannot be removed is
-/// skipped.
-fn prune_old_logs(dir: &Path, today: chrono::NaiveDate, retention_days: u32) {
-    if retention_days == 0 {
-        return;
-    }
-    let Some(cutoff) = today.checked_sub_days(chrono::Days::new(u64::from(retention_days))) else {
-        return;
-    };
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        // `DirEntry::file_type` does not follow symlinks.
-        if !entry.file_type().is_ok_and(|kind| kind.is_file()) {
-            continue;
-        }
-        let name = entry.file_name();
-        let Some(date) = name
-            .to_str()
-            .and_then(|name| {
-                DAILY_FILE_PREFIXES
-                    .iter()
-                    .find_map(|prefix| name.strip_prefix(prefix))
-            })
-            .and_then(|rest| rest.strip_prefix('.'))
-            .filter(|date| date.len() == "YYYY-MM-DD".len())
-            .and_then(|date| chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d").ok())
-        else {
-            continue;
-        };
-        if date < cutoff {
-            let _ = std::fs::remove_file(entry.path());
-        }
-    }
-}
-
-impl std::io::Write for PrivateDailyAppender {
-    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        self.current_file()?.write(buf)
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        match self.file.as_mut() {
-            Some(file) => file.flush(),
-            None => Ok(()),
-        }
-    }
-}
 
 /// Save one model response's raw stream, as the server sent it, to today's
 /// `lulu.raw.YYYY-MM-DD` in the log directory [`init`] was given. This is the
@@ -301,40 +176,6 @@ fn append_raw_stream_in(
     secure_storage::open_private_append(&path)?.write_all(&record)
 }
 
-/// Drop guard returned by [`init`]. Holds the `tracing-appender` worker guard
-/// (flushes the file on drop) and, via [`Drop`], shuts down the OTLP batch
-/// span processor so in-flight spans are flushed before the process exits.
-pub struct TelemetryGuard {
-    _file_guard: WorkerGuard,
-    /// Why the configured OTLP export is off for this run, as a notice.
-    export_notice: Option<String>,
-}
-
-impl TelemetryGuard {
-    /// The notice a frontend shows when telemetry was configured but its
-    /// exporter could not be built, so this run exports nothing (the log file
-    /// is still written). `None` when export runs or was never configured.
-    #[must_use]
-    pub fn export_notice(&self) -> Option<&str> {
-        self.export_notice.as_deref()
-    }
-}
-
-impl Drop for TelemetryGuard {
-    fn drop(&mut self) {
-        if let Some(provider) = OTEL_PROVIDER.lock().recover_poisoned().take() {
-            // Bounded by the shorter `DROP_SHUTDOWN_TIMEOUT`, not
-            // `SHUTDOWN_TIMEOUT` — this runs synchronously on process exit
-            // (it can't be detached: the whole point is flushing before the
-            // process actually ends), and an 8s hang against a degraded OTLP
-            // endpoint is far more noticeable on a `lulu -1` one-shot script
-            // than mid-session. A few lost in-flight spans is an acceptable
-            // trade for a snappier exit.
-            shutdown_provider(provider, DROP_SHUTDOWN_TIMEOUT);
-        }
-    }
-}
-
 /// OTLP per-export network timeout. Without it a dead or black-holed
 /// endpoint lets a single export hang indefinitely, which in turn makes
 /// `shutdown()` (which drains pending exports) block forever.
@@ -343,9 +184,6 @@ const OTLP_EXPORT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(
 /// Upper bound on how long [`apply_telemetry`] lets the OLD provider flush
 /// before abandoning it.
 const SHUTDOWN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(8);
-
-/// Shorter bound used only by [`TelemetryGuard::drop`] — see its doc comment.
-const DROP_SHUTDOWN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// Flush and shut down a tracer provider, bounded by `timeout`.
 fn shutdown_provider(provider: SdkTracerProvider, timeout: std::time::Duration) {
