@@ -42,6 +42,7 @@ use self::app_prefs::{EditorShown, LogsShown};
 pub(in crate::views) use self::appearance::{put_in_force, stepped};
 pub(super) use self::backend::register;
 pub use self::backend::{Hub, Integrations, SettingsBackend};
+use self::context::ContextShown;
 use self::fields::{Fields, TextBox};
 pub use self::index::{Needs, PageRow, SettingsTarget};
 use self::kit::Tone;
@@ -394,7 +395,7 @@ impl Render for SettingsSheet {
             NavSection::Providers => self.providers_page(&tokens, window, cx),
             NavSection::Defaults => self.defaults_page(&tokens, window, cx),
             NavSection::Effort => self.effort_page(&tokens, window, cx),
-            NavSection::Context => self.context_page(&tokens, window, cx),
+            NavSection::Context => ContextShown::of(self, window, cx).draw(self, &tokens, cx),
             NavSection::Permissions => self.permissions_page(&tokens, cx),
             NavSection::Security => SecurityShown::of(self, window, cx).draw(self, &tokens, cx),
             NavSection::Profiles => self.profiles_page(&tokens, cx),
