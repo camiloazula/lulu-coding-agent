@@ -192,7 +192,7 @@ expect-too_many_lines	sdk/agent/src/settings/mcp_config/form.rs	1
 expect-too_many_lines	sdk/agent/src/turn/tests/saved.rs	1
 expect-too_many_lines	sdk/agent/src/turn/trace.rs	1
 expect-too_many_lines	sdk/agent/src/turn/trace/nodes.rs	1
-expect-too_many_lines	sdk/agent/src/turn/trace/record.rs	2
+expect-too_many_lines	sdk/agent/src/turn/trace/record.rs	1
 expect-too_many_lines	sdk/agent/src/turn/trace/saved.rs	2
 expect-too_many_lines	sdk/capabilities-core/src/session_rule/tests.rs	1
 expect-too_many_lines	sdk/lulu-sdk/src/tests.rs	1
