@@ -168,11 +168,19 @@ async fn a_turn_of_every_event_sends_the_stated_updates() {
 }
 
 /// How a prompt ended: its stop reason, or the JSON-RPC error it was
-/// answered with.
+/// answered with, its code, its message and its data (the reason, as JSON).
 fn ended(result: Result<StopReason>) -> String {
     match result {
         Ok(stop) => format!("{stop:?}"),
-        Err(error) => format!("error {} {:?}", i32::from(error.code), error.message),
+        Err(error) => format!(
+            "error {} {:?} {}",
+            i32::from(error.code),
+            error.message,
+            error
+                .data
+                .as_ref()
+                .map_or_else(|| "-".to_string(), ToString::to_string)
+        ),
     }
 }
 
@@ -333,12 +341,12 @@ const GONE_BEFORE_AND_IN: &str = r#"{"sessionUpdate":"agent_message_chunk","cont
 {"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"✗ The agent stopped unexpectedly\nRestart the agent from your editor."},"messageId":"lulu-message-2"}
 "#;
 
-const GONE_WHILE_ASKED: &str = r#"error -32603 "Internal error"
+const GONE_WHILE_ASKED: &str = r#"error -32603 "Internal error" "agent channel closed"
 {"sessionUpdate":"tool_call","toolCallId":"call_1","title":"Run echo hi","kind":"execute","status":"in_progress","rawInput":{"command":"echo hi"}}
 {"sessionUpdate":"tool_call_update","toolCallId":"call_1","status":"failed","title":"Run echo hi · _ms","content":[{"type":"content","content":{"type":"text","text":"Stopped before it finished"}}]}
 "#;
 
-const GONE_AS_ANSWERED: &str = r#"error -32603 "Internal error"
+const GONE_AS_ANSWERED: &str = r#"error -32603 "Internal error" "agent channel closed"
 {"sessionUpdate":"tool_call","toolCallId":"call_1","title":"Run echo hi","kind":"execute","status":"in_progress","rawInput":{"command":"echo hi"}}
 "#;
 
@@ -382,7 +390,7 @@ approvals [Deny] cancels 0
 {"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"1 step · _ms · 1 in · 1 out"},"messageId":"lulu-message-4"}
 "#;
 
-const EDITOR_FAILED: &str = r#"error -32603 "Internal error"
+const EDITOR_FAILED: &str = r#"error -32603 "Internal error" "the editor failed"
 approvals [Deny] cancels 0
 {"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Let me run it."},"messageId":"lulu-message-1"}
 {"sessionUpdate":"tool_call","toolCallId":"call_1","title":"Run echo hi","kind":"execute","status":"in_progress","rawInput":{"command":"echo hi"}}
