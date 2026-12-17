@@ -56,6 +56,16 @@ const TURN_SHAPE: &[&str] = &[
     "wide-struct",
 ];
 
+/// The rules of shape the TUI's loop (the cli's `events`, `app`, `modes` and
+/// `runtime` folders) has emptied: `foreign-impl` is keyed by type, and held
+/// for `App`.
+const LOOP_SHAPE: &[&str] = &[
+    "expect-too_many_arguments",
+    "expect-too_many_lines",
+    "long-file",
+    "wide-struct",
+];
+
 /// The places that have emptied a rule, each `(key prefix, rules)`: a row of
 /// one of those rules whose key is the prefix, or continues it at a `/` or a
 /// `:`, fails, observed or in the baseline, and a bless does not write it. A
@@ -117,6 +127,12 @@ pub(crate) const HELD: &[(&str, &[&str])] = &[
             "wide-struct",
         ],
     ),
+    ("clients/cli/src/app", LOOP_SHAPE),
+    ("clients/cli/src/events", LOOP_SHAPE),
+    ("clients/cli/src/modes", LOOP_SHAPE),
+    ("clients/cli/src/runtime", LOOP_SHAPE),
+    ("clients/cli::App", &["foreign-impl"]),
+    ("clients/cli", &["mutable-draw"]),
 ];
 
 /// Whether `key` is `prefix`, or continues it at a `/` or a `:`.
