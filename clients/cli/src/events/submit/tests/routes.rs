@@ -86,7 +86,7 @@ async fn slash_command_does_not_create_user_bar() {
 #[tokio::test]
 async fn slash_text_with_an_image_is_a_model_turn() {
     let mut app = test_app();
-    let (op_tx, mut op_rx) = crate::app::state::answering_agent(4);
+    let (op_tx, mut op_rx) = crate::app::answering_agent(4);
     let (local_tx, _local_rx) = mpsc::unbounded_channel();
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
     let image = Part::Image {
@@ -116,7 +116,7 @@ async fn slash_text_with_an_image_is_a_model_turn() {
 #[tokio::test]
 async fn shell_text_with_an_image_is_a_model_turn() {
     let mut app = test_app();
-    let (op_tx, mut op_rx) = crate::app::state::answering_agent(4);
+    let (op_tx, mut op_rx) = crate::app::answering_agent(4);
     let (local_tx, mut local_rx) = mpsc::unbounded_channel();
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
     let image = Part::Image {
@@ -360,7 +360,7 @@ async fn shell_is_killed_when_it_times_out() {
 #[tokio::test]
 async fn chat_submit_still_creates_user_bar() {
     let mut app = test_app();
-    let (op_tx, mut op_rx) = crate::app::state::answering_agent(4);
+    let (op_tx, mut op_rx) = crate::app::answering_agent(4);
     let (local_tx, _local_rx) = mpsc::unbounded_channel();
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
 

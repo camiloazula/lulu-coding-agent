@@ -1,5 +1,6 @@
-use super::*;
+use super::App;
 use crate::app::Attachment;
+use crate::turn::TurnBlock;
 use agent::config::ProviderName;
 use agent::Part;
 use capability_permission::PermissionConfigExt;
@@ -654,3 +655,4 @@ fn the_at_picker_lists_the_files_of_the_projects_other_folders() {
 }
 
 mod composer_calls;
+mod shell;

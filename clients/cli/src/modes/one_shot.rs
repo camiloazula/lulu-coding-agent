@@ -93,7 +93,7 @@ async fn one_shot_session(
         .first()
         .cloned()
         .unwrap_or_else(|| std::path::PathBuf::from("."));
-    app::state::reserve_session_id(op_tx, &cwd)
+    app::reserve_session_id(op_tx, &cwd)
         .await
         .unwrap_or_else(|error| {
             tracing::warn!(%error, "no session id reserved; the one-shot prompt will not be saved");
