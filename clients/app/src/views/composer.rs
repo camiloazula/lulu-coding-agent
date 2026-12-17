@@ -46,7 +46,7 @@ use super::{popover, settings, tray, Link, SessionView};
 use crate::bridge::{AskError, ChangeError};
 use crate::composer_draft::{self, Attached, Carried, ComposerHeld, HeldPaste, Submission};
 use crate::icons::{self, Chrome};
-use crate::keymap::COMPOSER;
+use crate::keymap::{KeyName, COMPOSER};
 use crate::pictures::Picture;
 use crate::popover_rows::{Answer, PopoverSheet};
 use crate::theme::{sans, tokens, TextRole, TextSize, Tokens, Type as _, STRONG};
@@ -1199,7 +1199,7 @@ impl SessionView {
             .sheet
             .shown_focus()
             .and_then(|row| Submenu::of_row(&row.id))
-            .filter(|_| open.which == TrayFact::Add && event.keystroke.key == "right");
+            .filter(|_| open.which == TrayFact::Add && KeyName::Right.is(&event.keystroke));
         if let Some(kind) = submenu {
             cx.stop_propagation();
             self.open_submenu(kind, true, window, cx);

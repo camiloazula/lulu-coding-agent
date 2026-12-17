@@ -45,7 +45,7 @@ use self::grid::{GridSize, TerminalFrame};
 use self::session::{Start, TerminalShell};
 use super::widgets;
 use crate::bridge::{drain_ready, Receiver};
-use crate::keymap;
+use crate::keymap::{self, KeyName};
 use crate::theme::terminal::{face, Ansi, TerminalMetrics};
 use crate::theme::{space, tokens, TextRole, Type as _};
 
@@ -404,7 +404,7 @@ impl Terminal {
         let modifiers = keystroke.modifiers;
         if !matches!(self.phase, Phase::Running) {
             // A shell that ended starts again with return.
-            if keystroke.key == "enter" && !modifiers.modified() {
+            if KeyName::Enter.is(keystroke) && !modifiers.modified() {
                 self.restart(window, cx);
                 cx.stop_propagation();
             }
