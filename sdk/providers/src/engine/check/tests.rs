@@ -83,12 +83,14 @@ fn a_runs_answers_are_written_with_their_sidecars() {
     ];
     let files = recorded_files(
         &recorded,
-        Engine::Vllm,
-        "http://h:8000/v1/",
-        None,
-        "qwen3",
-        "2026-12-17",
-        "lulu engine check --efforts",
+        &RecordedRun {
+            engine: Engine::Vllm,
+            endpoint: "http://h:8000/v1/",
+            version: None,
+            model: "qwen3",
+            date: "2026-12-17",
+            command: "lulu engine check --efforts",
+        },
     );
     let files: Vec<(&str, &str)> = files
         .iter()
