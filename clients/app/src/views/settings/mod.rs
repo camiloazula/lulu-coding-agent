@@ -48,6 +48,7 @@ use self::kit::Tone;
 use self::opening::remembered;
 pub use self::opening::{current, open, open_plugins, open_skills, open_with, Show};
 use self::security::SecurityShown;
+use self::skills::SkillsShown;
 use super::shell::{self, Close, SECTIONS_WIDTH};
 use super::{Link, SessionView};
 use crate::icons::PageIcon;
@@ -398,7 +399,7 @@ impl Render for SettingsSheet {
             NavSection::Security => SecurityShown::of(self, window, cx).draw(self, &tokens, cx),
             NavSection::Profiles => self.profiles_page(&tokens, cx),
             NavSection::Capabilities => self.capabilities_page(&tokens, window, cx),
-            NavSection::Skills => self.skills_page(&tokens, window, cx),
+            NavSection::Skills => SkillsShown::of(self, window, cx).draw(self, &tokens, cx),
             NavSection::Plugins => self.plugins_page(&tokens, window, cx),
             NavSection::Mcp => self.mcp_page(&tokens, window, cx),
             NavSection::WebSearch => self.web_search_page(&tokens, window, cx),

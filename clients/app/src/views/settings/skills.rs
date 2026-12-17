@@ -24,6 +24,8 @@
 //! the session in front changes, or the page is opened again: discovery reads
 //! every `SKILL.md`, too much for each draw.
 
+mod skills_shown;
+
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -32,11 +34,12 @@ use capability_skills::ops::{self, Place, Removal, SkillFormNext};
 use capability_skills::sheet::{self, Change, Entry, FolderRow, FOLDERS_GROUP};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
-    div, px, AnyElement, Context, IntoElement as _, ParentElement as _, PathPromptOptions,
-    Styled as _, Window,
+    px, AnyElement, Context, IntoElement as _, ParentElement as _, PathPromptOptions, Styled as _,
+    Window,
 };
 use lulu_sdk::capabilities::plugins::session_skill_roots;
 
+pub(super) use self::skills_shown::SkillsShown;
 use super::kit::{self, ButtonPurpose, Tone};
 use super::{SettingsSheet, TextBox};
 use crate::platform::{run, Platform};
@@ -351,131 +354,6 @@ impl SettingsSheet {
                 cx,
             );
         }
-    }
-
-    pub(super) fn skills_page(
-        &mut self,
-        tokens: &Tokens,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let found = self.skills_found(cx);
-        let mut body = vec![kit::note(
-            "skills-note",
-            "Changes apply from the next turn.",
-            Tone::Muted,
-            tokens,
-        )];
-        for (group, (heading, root, empty)) in [
-            (
-                PROJECT,
-                capability_skills::SkillRoot::Project,
-                "No project skills in this project.",
-            ),
-            (
-                GLOBAL,
-                capability_skills::SkillRoot::Global,
-                "No global skills.",
-            ),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            body.push(kit::heading(heading, tokens).into_any_element());
-            let listed: Vec<AnyElement> = found
-                .skills
-                .iter()
-                .enumerate()
-                .filter(|(_, entry)| entry.skill.root == root)
-                .map(|(at, entry)| self.skill_entry(at, entry, tokens, cx))
-                .collect();
-            body.push(if listed.is_empty() {
-                kit::note(("skills-none", group), empty, Tone::Hint, tokens)
-            } else {
-                kit::rows(listed, tokens)
-            });
-        }
-
-        body.push(kit::heading(FOLDERS, tokens).into_any_element());
-        let mut folders: Vec<AnyElement> = found
-            .folders
-            .iter()
-            .enumerate()
-            .map(|(row, folder)| self.folder_entry(row, folder, tokens, cx))
-            .collect();
-        folders.push(kit::row(
-            ADD_FOLDER_ID,
-            ADD_FOLDER_LABEL,
-            kit::button(
-                ADD_FOLDER_BUTTON_ID,
-                ADD_FOLDER_BUTTON,
-                ButtonPurpose::Plain,
-                tokens,
-                cx.listener(|settings, _, window, cx| settings.choose_skills_folder(window, cx)),
-            ),
-            Some(ADD_FOLDER_DESCRIPTION),
-            tokens,
-        ));
-        folders.push(kit::row(
-            RELOAD_ID,
-            sheet::RELOAD_LABEL,
-            kit::button(
-                "skills-reload",
-                sheet::RELOAD_LABEL,
-                ButtonPurpose::Plain,
-                tokens,
-                cx.listener(|settings, _, _, cx| {
-                    if !settings.refuse_while_busy(cx) {
-                        settings.skills_change(&[], sheet::REFRESHED.to_string(), cx);
-                    }
-                }),
-            ),
-            Some(sheet::RELOAD_DESCRIPTION),
-            tokens,
-        ));
-        body.push(kit::rows(folders, tokens));
-
-        body.push(kit::heading(ADD, tokens).into_any_element());
-        let name = self.field(NAME_BOX, window, cx);
-        body.push(kit::field(
-            NAME_ID,
-            NAME,
-            kit::input_box(&name, NAME_ID, tokens),
-            Some((NAME_NOTE.to_string(), Tone::Hint)),
-            tokens,
-        ));
-        for (at, (label, description)) in WHERE.iter().enumerate() {
-            let project = at == 1;
-            body.push(kit::choice(
-                (WHERE_ID, at),
-                label,
-                description,
-                self.skills.project == project,
-                tokens,
-                cx.listener(move |settings, _, _, cx| {
-                    settings.skills.project = project;
-                    cx.notify();
-                }),
-            ));
-        }
-        body.push(
-            div()
-                .child(kit::button(
-                    "skill-create",
-                    "Create skill",
-                    ButtonPurpose::Primary,
-                    tokens,
-                    cx.listener(|settings, _, _, cx| settings.create_named(cx)),
-                ))
-                .into_any_element(),
-        );
-        body.push(kit::note(
-            "skills-trust-note",
-            sheet::NOTE,
-            Tone::Hint,
-            tokens,
-        ));
-        kit::page(&self.scroll, "skills", "Skills", body, tokens)
     }
 
     /// A folder's row. One with a switch (a convention's, or one the user
