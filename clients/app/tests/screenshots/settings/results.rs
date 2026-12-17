@@ -187,26 +187,28 @@ pub(crate) fn the_index_and_the_pages_agree(mut cx: HeadlessAppContext) {
     });
     let registry = backend.integrations.as_ref().unwrap().registry.clone();
     let all = index::settings(
-        &saver.config(),
-        &saver.global(),
-        Some(&registry),
-        // What the page reads with no session in front: lulu's global folder
-        // and the configured profile's.
-        &settings::skills::FoundSkills::read(
-            &saver.config(),
-            settings::skills::SkillsAt {
-                profile: saver.config().profile(),
-                folders: Vec::new(),
-            },
-        ),
-        &settings::plugins::FoundPlugins::read(
-            &saver.config(),
-            settings::skills::SkillsAt {
-                profile: saver.config().profile(),
-                folders: Vec::new(),
-            },
-        ),
-        "~/.lulu",
+        index::IndexSources {
+            cfg: &saver.config(),
+            global_cfg: &saver.global(),
+            registry: Some(&registry),
+            // What the page reads with no session in front: lulu's global
+            // folder and the configured profile's.
+            skills: &settings::skills::FoundSkills::read(
+                &saver.config(),
+                settings::skills::SkillsAt {
+                    profile: saver.config().profile(),
+                    folders: Vec::new(),
+                },
+            ),
+            plugins: &settings::plugins::FoundPlugins::read(
+                &saver.config(),
+                settings::skills::SkillsAt {
+                    profile: saver.config().profile(),
+                    folders: Vec::new(),
+                },
+            ),
+            home: "~/.lulu",
+        },
         // No session in front: the Context page draws no session's rows.
         index::FrontSession::default(),
     );
