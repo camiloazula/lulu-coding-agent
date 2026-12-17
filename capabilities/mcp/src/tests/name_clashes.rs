@@ -7,6 +7,7 @@ use serde_json::json;
 
 use super::names::{fixture_exe_dir, name_of, names, plugin_fixture};
 use super::{fixture_config, run_json, scratch_folder, tool_named, wait_for_refresh, StubPlugins};
+use crate::capability::dynamic_tool;
 use crate::dynamic_tools::{dedupe_exposed_tool_names, discovered_tool};
 use crate::inventory::DiscoveredTool;
 use crate::names::ServerNames;
@@ -70,27 +71,36 @@ fn a_clamped_name_never_pushes_a_whole_one_to_a_suffix() {
 #[test]
 fn a_dynamic_tool_is_owned_by_its_servers_id() {
     let names = names(&[("acme/acme", Some("acme"))]);
-    let tool = McpCapability::default().dynamic_tool(discovered_tool(
-        "acme/acme",
-        &names,
-        false,
-        rmcp::model::Tool::new("echo", "", rmcp::model::JsonObject::new()),
-    ));
+    let tool = dynamic_tool(
+        &McpCapability::default(),
+        discovered_tool(
+            "acme/acme",
+            &names,
+            false,
+            rmcp::model::Tool::new("echo", "", rmcp::model::JsonObject::new()),
+        ),
+    );
     assert_eq!(tool.def.name, "mcp__acme__echo");
     assert_eq!(tool.def.owner.as_deref(), Some("acme/acme\necho"));
     // Two tools of one server that come to share a name are not one owner's.
-    let dotted = McpCapability::default().dynamic_tool(discovered_tool(
-        "acme/acme",
-        &names,
-        false,
-        rmcp::model::Tool::new("e.cho", "", rmcp::model::JsonObject::new()),
-    ));
-    let underscored = McpCapability::default().dynamic_tool(discovered_tool(
-        "acme/acme",
-        &names,
-        false,
-        rmcp::model::Tool::new("e_cho", "", rmcp::model::JsonObject::new()),
-    ));
+    let dotted = dynamic_tool(
+        &McpCapability::default(),
+        discovered_tool(
+            "acme/acme",
+            &names,
+            false,
+            rmcp::model::Tool::new("e.cho", "", rmcp::model::JsonObject::new()),
+        ),
+    );
+    let underscored = dynamic_tool(
+        &McpCapability::default(),
+        discovered_tool(
+            "acme/acme",
+            &names,
+            false,
+            rmcp::model::Tool::new("e_cho", "", rmcp::model::JsonObject::new()),
+        ),
+    );
     assert_eq!(dotted.def.name, underscored.def.name);
     assert_ne!(dotted.def.owner, underscored.def.owner);
 }

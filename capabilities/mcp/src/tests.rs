@@ -15,6 +15,7 @@ use rmcp::service::{RequestContext, RoleServer};
 use rmcp::{ErrorData as McpError, ServerHandler, ServiceExt};
 use serde_json::json;
 
+use crate::capability::named_tool;
 use crate::dynamic_tools::{dedupe_exposed_tool_names, discovered_tool, sanitize_name};
 use crate::inventory::DiscoveredTool;
 use crate::names::ServerNames;
@@ -359,7 +360,7 @@ fn named(
     server: Option<&str>,
     tool: &str,
 ) -> (Option<String>, Vec<String>) {
-    let named = capability.named_tool(server, tool);
+    let named = named_tool(capability, server, tool);
     (named.server, named.names)
 }
 

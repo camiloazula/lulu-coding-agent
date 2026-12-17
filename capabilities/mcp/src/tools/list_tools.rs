@@ -5,7 +5,7 @@ use super::reserved_tool;
 use super::ListToolsArgs;
 use super::ToolsByServer;
 use super::SUMMARY_NAME_BYTES;
-use crate::capability::MAX_DYNAMIC_TOOLS;
+use crate::capability::{named_tool, MAX_DYNAMIC_TOOLS};
 use crate::inventory::DiscoveredTool;
 use crate::tool_listing::has_tool;
 use crate::tool_listing::listing_budget;
@@ -38,16 +38,20 @@ pub(crate) async fn list_tools(
         .map(|given| mcp.resolve(given))
         .transpose()?;
     let asked = args.tool;
-    let named = asked
-        .as_deref()
-        .map(|tool| mcp.named_tool(given.as_ref().map(|resolved| resolved.id.as_str()), tool));
+    let named = asked.as_deref().map(|tool| {
+        named_tool(
+            mcp,
+            given.as_ref().map(|resolved| resolved.id.as_str()),
+            tool,
+        )
+    });
     // The reserved tool of a server whose alias is not served answers as a
     // call to it does, not with the vendor's schema.
     if let (Some(tool), Some(id)) = (
         asked.as_deref(),
         named.as_ref().and_then(|named| named.server.as_deref()),
     ) {
-        if let Some(alias) = mcp.reserved_tool(id, tool, false) {
+        if let Some(alias) = crate::capability::reserved_tool(mcp, id, tool, false) {
             if !mcp.serves(id, &alias) {
                 let name = mcp.names().name_of(id).to_owned();
                 return Ok(ToolResponse::error(
