@@ -238,4 +238,27 @@ mod tests {
         assert_eq!(job_end_command(STILL), None, "still running: no exit");
         assert_eq!(job_end_command(STARTED), None);
     }
+
+    /// `tail` keeps whole characters: the byte lengths it leaves of eight
+    /// `a`s, a two-, three- or four-byte character and `count` `b`s, with
+    /// the character across the cut and ending at it somewhere in the range.
+    #[test]
+    fn a_tail_starts_after_a_character_across_the_cut() {
+        let kept: Vec<String> = ["é", "€", "😀"]
+            .iter()
+            .map(|character| {
+                let lengths: Vec<String> = (0..=6)
+                    .map(|count| {
+                        let text = format!("aaaaaaaa{character}{}", "b".repeat(count));
+                        tail(&text, 6).len().to_string()
+                    })
+                    .collect();
+                format!("{character} {}", lengths.join(" "))
+            })
+            .collect();
+        assert_eq!(
+            kept.join(", "),
+            "é 9 9 9 9 9 8 9, € 9 9 9 9 7 8 9, 😀 9 9 9 6 7 8 9"
+        );
+    }
 }
