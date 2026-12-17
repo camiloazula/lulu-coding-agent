@@ -134,7 +134,7 @@ impl Config {
     /// save writes this choice over what another process saved, where any other
     /// takes the file's.
     pub fn set_key_store(&mut self, store: KeyStore) {
-        self.changed_this_session.key_store = true;
+        self.save_base.changed_this_session.key_store = true;
         self.key_store = match store {
             KeyStore::Keyring => None,
             other => Some(other.as_str().to_string()),

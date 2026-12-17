@@ -86,7 +86,7 @@ fn a_provider_this_process_changed_stays_though_another_deleted_it() {
         cfg.providers.insert(named("Groq"), section());
         cfg.providers.insert(named("Slow"), section_at(2));
         cfg.providers.insert(named("Fast"), section_at(3));
-        cfg.providers_in_file = Some(cfg.providers.keys().cloned().collect());
+        cfg.save_base.providers_in_file = Some(cfg.providers.keys().cloned().collect());
         cfg
     };
     mine.claim_key_mark(&named("Slow"));
@@ -139,7 +139,7 @@ fn nothing_is_deleted_without_a_record_of_the_file_or_a_provider_in_it() {
     };
     built.providers.insert(named("Groq"), section());
     built.providers.insert(named("Mine"), section_at(4));
-    assert!(built.providers_in_file.is_none());
+    assert!(built.save_base.providers_in_file.is_none());
     persist(&home, &mut built);
     assert_eq!(provider_names(&home), ["Fast", "Groq", "Mine", "Slow"]);
 
@@ -165,7 +165,8 @@ fn a_document_remembers_the_providers_the_file_had() {
     let home = seeded_with_three();
     let cfg = home.load();
     let names = |cfg: &Config| -> Vec<String> {
-        cfg.providers_in_file
+        cfg.save_base
+            .providers_in_file
             .iter()
             .flatten()
             .map(|name| name.as_str().to_string())

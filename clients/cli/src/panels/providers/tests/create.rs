@@ -16,7 +16,7 @@ fn creating_a_provider_writes_the_section_and_the_key_to_the_keyring() {
         PanelAction::ReloadConfigWithMessage(ref text) if text == "Created provider Groq."
     ));
     assert_eq!(
-        setup.global.changed_this_session,
+        setup.global.save_base.changed_this_session,
         agent::config::schema::SessionChanges::default(),
         "a save ends the claims it acted on"
     );

@@ -127,11 +127,11 @@ fn a_flushed_change_ends_the_claims_it_acted_on() {
         config.claim_key_mark(&ProviderName::openai());
     });
     assert_eq!(
-        global.changed_this_session,
+        global.save_base.changed_this_session,
         config::schema::SessionChanges::default()
     );
     assert_eq!(
-        cfg.changed_this_session,
+        cfg.save_base.changed_this_session,
         config::schema::SessionChanges::default()
     );
     drop(writer);

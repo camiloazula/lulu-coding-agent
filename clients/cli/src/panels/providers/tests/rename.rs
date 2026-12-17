@@ -22,7 +22,7 @@ fn renaming_a_provider_moves_its_model_effort_and_keyring_entry() {
     ));
     assert_eq!(setup.sheet.sheet().title(), "Fast Groq", "the form follows");
     assert_eq!(
-        setup.global.changed_this_session,
+        setup.global.save_base.changed_this_session,
         agent::config::schema::SessionChanges::default(),
         "a save ends the claims it acted on"
     );

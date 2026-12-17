@@ -207,7 +207,7 @@ fn a_mark_the_writer_dropped_does_not_come_back_with_the_next_save() {
         cfg.apply_key_change(&y, Some(SecretString::from("k2".to_string())));
     });
     assert_eq!(
-        app.settings.global_config.changed_this_session,
+        app.settings.global_config.save_base.changed_this_session,
         agent::config::schema::SessionChanges::default(),
         "a save ends the claims it acted on"
     );
@@ -306,7 +306,7 @@ fn a_failed_save_leaves_no_claim_to_license_a_mark_later() {
         cfg.apply_key_change(&y, Some(SecretString::from("k3".to_string())));
     });
     assert_eq!(
-        app.settings.global_config.changed_this_session,
+        app.settings.global_config.save_base.changed_this_session,
         agent::config::schema::SessionChanges::default(),
         "a failed save ends its claims"
     );
