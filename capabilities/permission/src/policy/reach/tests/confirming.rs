@@ -411,26 +411,33 @@ fn a_pattern_with_too_many_parts_asks_without_overflowing() {
 }
 
 /// Every visit is a look, an empty folder and `.` and `..` too, so a pattern of
-/// `**` parts over a hundred empty folders ends when the room is spent, fast,
-/// and asks (it once took seconds). The line is 63 parts and 100 folders.
+/// `**` parts over a hundred empty folders ends when the room is spent, and
+/// asks. The line is 63 parts and 100 folders. It once took seconds; the
+/// count of looks, not a clock, shows the walk stops at the room.
 #[test]
 fn an_empty_listing_is_a_look_too() {
     let workspace = plain_workspace();
-    let root = workspace.path();
+    let root = resolve(workspace.path()).expect("the workspace");
     for at in 0..100 {
         fs::create_dir_all(root.join("e").join(format!("d{at}"))).expect("a folder");
     }
+    let paths = Paths::new(&root, "/home/nobody", [root.clone()]);
+    let inside = Inside::new(&paths, Path::new("/nowhere/.lulu"));
+    let spent = |line: &str| {
+        let reads = effect_paths(line, Shell::Posix, &paths).expect("a list");
+        let mut looked_at = 0;
+        let confirmed = reads
+            .iter()
+            .all(|read| read_stays_inside(read, &inside, &mut looked_at));
+        (confirmed, looked_at)
+    };
     let line = format!("cat e/{}x", "**/".repeat(MAX_PARTS - 2));
-    let started = std::time::Instant::now();
-    assert_eq!(stance_in(Mode::Manual, root, &line, None), Stance::Ask);
-    let took = started.elapsed();
-    assert!(took < std::time::Duration::from_secs(1), "took {took:?}");
+    assert_eq!(stance_in(Mode::Manual, &root, &line, None), Stance::Ask);
+    assert_eq!(spent(&line), (false, MAX_ENTRIES + 1), "the room is spent");
     // The same over `.` parts: each `.` and `..` it names is a look.
     let dots = format!("cat e/*{}x", "/.*".repeat(MAX_PARTS - 2));
-    let started = std::time::Instant::now();
-    assert_eq!(stance_in(Mode::Manual, root, &dots, None), Stance::Ask);
-    let took = started.elapsed();
-    assert!(took < std::time::Duration::from_secs(1), "took {took:?}");
+    assert_eq!(stance_in(Mode::Manual, &root, &dots, None), Stance::Ask);
+    assert_eq!(spent(&dots), (false, MAX_ENTRIES + 1), "the room is spent");
 }
 
 /// A walk below a `**` nests once for each folder level, and a disk's folders
