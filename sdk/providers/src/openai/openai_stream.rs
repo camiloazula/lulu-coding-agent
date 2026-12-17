@@ -4,7 +4,9 @@ use futures::StreamExt;
 use model::{ModelError, StopReason, StreamErrorKind, StreamEvent, Usage};
 use serde_json::Value;
 
-use super::{buffer_tool_call_delta, cached_prompt_tokens, chunk_usage, TcState, ThinkingSplit};
+use super::{
+    buffer_tool_call_delta, cached_prompt_tokens, chunk_usage, Piece, TcState, ThinkingSplit,
+};
 use crate::http::Skipped;
 
 const PROVIDER: &str = "openai";
@@ -239,20 +241,17 @@ impl ChunkDecoder {
         Some(delta)
     }
 
-    /// The delta's content: text, or text and thinking when the splitter
-    /// reads thinking tags in it.
+    /// The delta's content: text, or text and thinking in the order written
+    /// when the splitter reads thinking tags in it.
     fn content(&mut self, delta: &Value) -> Vec<StreamEvent> {
         let mut events = Vec::new();
         if let Some(text) = delta.get("content").and_then(Value::as_str) {
             if !text.is_empty() {
                 if let Some(splitter) = &mut self.thinking_split {
-                    let (text, thinking) = splitter.push(text);
-                    if !text.is_empty() {
-                        events.push(StreamEvent::TextDelta(text));
-                    }
-                    if !thinking.is_empty() {
-                        events.push(StreamEvent::ThinkingDelta(thinking));
-                    }
+                    events.extend(splitter.push(text).into_iter().map(|piece| match piece {
+                        Piece::Text(text) => StreamEvent::TextDelta(text),
+                        Piece::Thinking(thinking) => StreamEvent::ThinkingDelta(thinking),
+                    }));
                 } else {
                     events.push(StreamEvent::TextDelta(text.to_string()));
                 }
