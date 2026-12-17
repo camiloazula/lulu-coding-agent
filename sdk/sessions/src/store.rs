@@ -1,4 +1,4 @@
-use capabilities_core::{tidy_title, SessionMeta};
+use capabilities_core::{tidy_title, SessionMeta, TraceFile, TraceLine};
 use chrono::Utc;
 use model::{normalize_messages_default, Message};
 use serde::de::IgnoredAny;
@@ -475,6 +475,26 @@ impl SessionStore {
     /// reported.
     pub async fn prune(&self) -> Vec<RemovedTranscript> {
         prune_sessions(self).await
+    }
+
+    /// Append `lines` to the trace record of the saved session `session_id`
+    /// in one write (a new line first when the file ends inside one, as a
+    /// write cut short leaves it), a version the record holds already left
+    /// out; past its bound the record is cut back instead, in one atomic
+    /// rewrite. [`SessionError::NotFound`] when no log is saved under the
+    /// id.
+    pub async fn append_trace(
+        &self,
+        session_id: &str,
+        lines: &[TraceLine],
+    ) -> Result<(), SessionError> {
+        trace::append(self, session_id, lines).await
+    }
+
+    /// The trace record of `session_id`: the lines that read, in order. A
+    /// missing record is an empty one.
+    pub async fn load_trace(&self, session_id: &str) -> TraceFile {
+        trace::load(self, session_id).await
     }
 }
 

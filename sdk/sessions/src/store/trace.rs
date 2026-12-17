@@ -141,56 +141,48 @@ fn read_record(path: &Path) -> std::io::Result<String> {
     }
 }
 
-impl SessionStore {
-    /// Append `lines` to the trace record of the saved session `session_id`
-    /// in one write (a new line first when the file ends inside one, as a
-    /// write cut short leaves it), a version the record holds already left
-    /// out; past its bound the record is cut back instead, in one atomic
-    /// rewrite. [`SessionError::NotFound`] when no log is saved under the
-    /// id.
-    pub async fn append_trace(
-        &self,
-        session_id: &str,
-        lines: &[TraceLine],
-    ) -> Result<(), SessionError> {
-        let path = trace_file_path_in(self.dir(), session_id)?;
-        let lock_path = trace_lock_path_in(self.dir(), session_id)?;
-        let transcript = log_path_in(self.dir(), session_id)?;
-        if !self.contains(session_id) {
-            return Err(SessionError::NotFound(session_id.to_string()));
-        }
-        let lines = lines
-            .iter()
-            .map(serde_json::to_string)
-            .collect::<Result<Vec<String>, _>>()?;
-        let written = path.clone();
-        tokio::task::spawn_blocking(move || {
-            let _held = lock(&lock_path)?;
-            write(&written, &transcript, &lines)
-        })
-        .await
-        .map_err(std::io::Error::other)??;
-        // A delete that raced the write took the session: the record does
-        // not outlive it.
-        if !self.contains(session_id) {
-            let _ = tokio::fs::remove_file(&path).await;
-            return Err(SessionError::NotFound(session_id.to_string()));
-        }
-        Ok(())
+/// [`SessionStore::append_trace`]: the record of `session_id` in `store`.
+pub(super) async fn append(
+    store: &SessionStore,
+    session_id: &str,
+    lines: &[TraceLine],
+) -> Result<(), SessionError> {
+    let path = trace_file_path_in(store.dir(), session_id)?;
+    let lock_path = trace_lock_path_in(store.dir(), session_id)?;
+    let transcript = log_path_in(store.dir(), session_id)?;
+    if !store.contains(session_id) {
+        return Err(SessionError::NotFound(session_id.to_string()));
     }
+    let lines = lines
+        .iter()
+        .map(serde_json::to_string)
+        .collect::<Result<Vec<String>, _>>()?;
+    let written = path.clone();
+    tokio::task::spawn_blocking(move || {
+        let _held = lock(&lock_path)?;
+        write(&written, &transcript, &lines)
+    })
+    .await
+    .map_err(std::io::Error::other)??;
+    // A delete that raced the write took the session: the record does
+    // not outlive it.
+    if !store.contains(session_id) {
+        let _ = tokio::fs::remove_file(&path).await;
+        return Err(SessionError::NotFound(session_id.to_string()));
+    }
+    Ok(())
+}
 
-    /// The trace record of `session_id`: the lines that read, in order. A
-    /// missing record is an empty one.
-    pub async fn load_trace(&self, session_id: &str) -> TraceFile {
-        let Ok(path) = trace_file_path_in(self.dir(), session_id) else {
-            return TraceFile::default();
-        };
-        tokio::task::spawn_blocking(move || read_record(&path))
-            .await
-            .ok()
-            .and_then(Result::ok)
-            .map_or_else(TraceFile::default, |content| parse(&content))
-    }
+/// [`SessionStore::load_trace`]: the record of `session_id` in `store`.
+pub(super) async fn load(store: &SessionStore, session_id: &str) -> TraceFile {
+    let Ok(path) = trace_file_path_in(store.dir(), session_id) else {
+        return TraceFile::default();
+    };
+    tokio::task::spawn_blocking(move || read_record(&path))
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .map_or_else(TraceFile::default, |content| parse(&content))
 }
 
 /// Add `lines` to the record at `path`, its lock held: appended, or, past
