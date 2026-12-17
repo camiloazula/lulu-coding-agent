@@ -486,6 +486,8 @@ mod transcript_tests;
 
 mod detail_tests;
 
+mod redraw_tests;
+
 mod narrow_tests;
 
 mod screens_tests;

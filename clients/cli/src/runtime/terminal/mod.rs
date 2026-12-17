@@ -395,6 +395,13 @@ where
         &mut self.buffers[1 - self.current]
     }
 
+    /// The frame the last draw painted, for a test to read back: after a
+    /// draw swaps the buffers it is the one the next draw diffs against.
+    #[cfg(test)]
+    pub(crate) fn last_frame(&self) -> &Buffer {
+        self.previous_buffer()
+    }
+
     /// Immutable backend access — needed by `insert_before` to query the
     /// screen size before manipulating scroll regions.
     pub(crate) fn backend(&self) -> &B {

@@ -366,6 +366,19 @@ async fn every_event_variant_has_its_place_in_one_shot() {
             && !stdout.contains("the command printed"),
         "{stdout:?}"
     );
+    // The bytes of both streams, whole.
+    assert_eq!(stdout, "Answer.\n");
+    assert_eq!(
+        String::from_utf8(err).unwrap(),
+        concat!(
+        "↻ grounding rejected this draft: unsupported\n",
+        "→ Compacting the conversation to make room\n",
+        "→ The server read 4 of 9 tokens and dropped the rest; old tool output was shed to fit\n",
+        "→ The model thought for 2.5k tokens, past its 2k limit; turned thinking off for the rest of this turn\n",
+        "→ The model's thinking began to repeat itself after 1.2k tokens, about 300 of them the loop; asked again without thinking\n",
+        "→ The reply began to repeat itself; it was stopped and about 600 tokens of the loop dropped\n",
+        )
+    );
 }
 
 /// One-shot `/status` prints the shared report, the model's engine and

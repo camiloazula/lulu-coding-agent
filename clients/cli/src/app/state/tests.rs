@@ -651,3 +651,5 @@ fn the_at_picker_lists_the_files_of_the_projects_other_folders() {
     let (expanded, _) = agent::at_expand::expand_at_refs(&done.text, &primary);
     assert!(expanded.contains("pub fn parse() {}"), "{expanded}");
 }
+
+mod composer_calls;
