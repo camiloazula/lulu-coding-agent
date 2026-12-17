@@ -46,6 +46,7 @@ use self::context::ContextShown;
 use self::fields::{Fields, TextBox};
 pub use self::index::{Needs, PageRow, SettingsTarget};
 use self::kit::Tone;
+use self::model_pages::DefaultsShown;
 use self::opening::remembered;
 pub use self::opening::{current, open, open_plugins, open_skills, open_with, Show};
 use self::security::SecurityShown;
@@ -393,7 +394,9 @@ impl Render for SettingsSheet {
         }
         let content = kit::aiming(aim.as_ref(), || match self.section {
             NavSection::Providers => self.providers_page(&tokens, window, cx),
-            NavSection::Defaults => self.defaults_page(&tokens, window, cx),
+            NavSection::Defaults => {
+                DefaultsShown::of(self, &tokens, window, cx).draw(self, &tokens, cx)
+            }
             NavSection::Effort => self.effort_page(&tokens, window, cx),
             NavSection::Context => ContextShown::of(self, window, cx).draw(self, &tokens, cx),
             NavSection::Permissions => self.permissions_page(&tokens, cx),
