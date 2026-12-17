@@ -41,7 +41,7 @@ hold. Each part names only the workspace crates its arrow lists
 
 - `shell-syntax` -> `model`
 - `tool-types` -> `model`, `shell-syntax`
-- `session-state` -> `config`
+- `session-state` -> `config`, `poisoned-lock`
 - `workspace-files` -> `model`
 - `shell-jobs` -> `session-state`
 - `context-store` -> `model`, `session-state`, `shell-syntax`, `tool-types`,
@@ -167,6 +167,8 @@ The seam to understand first is **agent -> capabilities**.
 - `sessions` - `capability-memory`'s file backend: each session's append-only
   log and writer lock, and the SQLite index of the logs that lists read
   (rebuilt from the logs, never the truth); no other crate uses it.
+- `poisoned-lock` - `RecoverPoisonedLock`, the one way to take a poisoned
+  lock back; a leaf crate, so a crate below `session-state` names it too.
 - The seven parts of `capabilities-core`, each re-exported by it whole:
   - `shell-syntax` - a `bash` line read by its words (`ShellLine`), what a
     line is to the guards and the io capability's hint
@@ -179,7 +181,7 @@ The seam to understand first is **agent -> capabilities**.
     the model reads (plain text, code fences, turn markers, external content).
   - `session-state` - what one session keeps: its typed state store
     (`SessionState`), the live settings it chose (`LiveSetting`), its
-    profile, and `RecoverPoisonedLock`.
+    profile, and `RecoverPoisonedLock`, re-exported from `poisoned-lock`.
   - `workspace-files` - `workspace_fs`, the one way to walk, read and write
     the workspace without following a symlink out of it, and `attach`, which
     turns an image file into a message part.
