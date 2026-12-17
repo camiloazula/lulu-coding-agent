@@ -212,7 +212,6 @@ raw-key	clients/app/src/views/pane/terminal/mod.rs	2
 raw-key	clients/app/src/views/popover.rs	2
 raw-key	clients/app/src/views/settings/picker.rs	1
 raw-key	clients/app/src/views/shell/rows.rs	1
-raw-key	clients/app/src/views/sidebar.rs	8
 raw-key	clients/app/src/views/trace/mod.rs	1
 raw-key	clients/app/src/views/transcript/cards/question.rs	3
 stringified-error	examples/http-host/src/lib.rs	2
