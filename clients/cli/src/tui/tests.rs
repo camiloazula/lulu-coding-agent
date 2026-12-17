@@ -40,6 +40,18 @@ fn stop() -> Option<Binding> {
     .binding(Action::Stop)
 }
 
+/// The live line of a turn `Working`, no light on it, `esc stop` shown.
+fn line<'a>(spinner: &'a str, elapsed: &'a str, out_tok: u32) -> WorkingLine<'a> {
+    WorkingLine {
+        spinner,
+        label: "Working",
+        glint: 0..0,
+        elapsed,
+        out_tok,
+        stop: stop(),
+    }
+}
+
 fn thinking() -> TurnBlock {
     TurnBlock::Thinking {
         text: "…".into(),
@@ -49,7 +61,7 @@ fn thinking() -> TurnBlock {
 
 #[test]
 fn narrow_working_row_keeps_interrupt_hint() {
-    let line = working_line("⠋", "Working", 0..0, "12s", 1_024, stop(), 36);
+    let line = working_line(line("⠋", "12s", 1_024), 36);
     let text = line
         .spans
         .iter()
@@ -66,15 +78,8 @@ fn narrow_working_row_keeps_interrupt_hint() {
 
 #[test]
 fn wide_working_row_reads_counts_through_the_token_formatter() {
-    let line = working_line(
-        Glyph::spinner(0),
-        "Working",
-        0..0,
-        &crate::format::whole_seconds(14),
-        3_150,
-        stop(),
-        120,
-    );
+    let elapsed = crate::format::whole_seconds(14);
+    let line = working_line(line(Glyph::spinner(0), &elapsed, 3_150), 120);
     let text = line
         .spans
         .iter()
@@ -89,7 +94,7 @@ fn wide_working_row_reads_counts_through_the_token_formatter() {
 fn a_turn_that_just_started_reads_zero_seconds() {
     let elapsed = working_elapsed(Some(std::time::Instant::now()));
     assert_eq!(elapsed, "0s");
-    let line = working_line(Glyph::spinner(0), "Working", 0..0, &elapsed, 0, stop(), 120);
+    let line = working_line(line(Glyph::spinner(0), &elapsed, 0), 120);
     let text = line
         .spans
         .iter()
