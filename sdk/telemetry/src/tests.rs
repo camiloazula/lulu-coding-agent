@@ -1,5 +1,6 @@
 //! The telemetry's tests: log files and their retention, captures, filters and export.
 use super::*;
+use crate::daily_appender::LOG_FILE_PREFIX;
 use config::{LoggerSettings, TelemetrySettings};
 
 fn appender_in(dir: &Path) -> PrivateDailyAppender {

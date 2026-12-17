@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use capabilities_core::RecoverPoisonedLock;
 
 use super::*;
