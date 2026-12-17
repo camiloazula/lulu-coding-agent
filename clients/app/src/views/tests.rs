@@ -5,6 +5,7 @@
 
 mod attention;
 mod caret;
+mod composer;
 mod key_reads;
 mod outbox;
 mod pane;
