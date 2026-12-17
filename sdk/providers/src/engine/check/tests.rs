@@ -66,6 +66,54 @@ fn answers_are_named_like_the_fixtures() {
     );
 }
 
+/// `recorded_files` on one run of two answers: each answer under the
+/// engine's folder, and its sidecar naming the command, the version (none
+/// known), the request at the server's root and the day.
+#[test]
+fn a_runs_answers_are_written_with_their_sidecars() {
+    let recorded = [
+        Recorded {
+            name: "models.json".to_string(),
+            exchange: exchange("GET", "v1/models", 200, "{\"data\":[]}"),
+        },
+        Recorded {
+            name: "error-effort-max.json".to_string(),
+            exchange: exchange("POST", "v1/chat/completions", 400, "bad effort"),
+        },
+    ];
+    let files = recorded_files(
+        &recorded,
+        Engine::Vllm,
+        "http://h:8000/v1/",
+        None,
+        "qwen3",
+        "2026-12-17",
+        "lulu engine check --efforts",
+    );
+    let files: Vec<(&str, &str)> = files
+        .iter()
+        .map(|(path, text)| (path.as_str(), text.as_str()))
+        .collect();
+    assert_eq!(
+        files,
+        [
+            ("vllm/models.json", "{\"data\":[]}"),
+            (
+                "vllm/models.json.provenance",
+                "provenance: live (lulu engine check --efforts)\nversion: unknown\n\
+                 from: GET http://h:8000/v1/models (HTTP 200), model qwen3, on 2026-12-17\n",
+            ),
+            ("vllm/error-effort-max.json", "bad effort"),
+            (
+                "vllm/error-effort-max.json.provenance",
+                "provenance: live (lulu engine check --efforts)\nversion: unknown\n\
+                 from: POST http://h:8000/v1/chat/completions (HTTP 400), model qwen3, \
+                 on 2026-12-17\n",
+            ),
+        ]
+    );
+}
+
 #[test]
 fn a_recording_carries_live_provenance() {
     let report = EngineReport {
