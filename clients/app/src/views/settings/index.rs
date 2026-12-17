@@ -210,24 +210,37 @@ fn nothing(_: &SettingValues) -> String {
     String::new()
 }
 
+/// What the index is read from: the config of the session in front, the
+/// user's own (`global_cfg`, what the MCP servers page lists), the agent's
+/// registry where it is at hand, the skills and the plugins the session in
+/// front finds (as the pages last read them), and the home folder the Logs
+/// page names.
+#[derive(Clone, Copy)]
+pub struct IndexSources<'a> {
+    pub cfg: &'a Config,
+    pub global_cfg: &'a Config,
+    pub registry: Option<&'a Registry>,
+    pub skills: &'a skills::FoundSkills,
+    pub plugins: &'a plugins::FoundPlugins,
+    pub home: &'a str,
+}
+
 /// The rows the config's data adds to [`statics`]: the providers, the MCP
-/// servers (`global_cfg` is what the page lists), the skills and skill folders
-/// of the session in front (`skills`, as the page last read them), its plugins
-/// (`plugins`, the same), and, where the agent's registry is at
-/// hand, the capabilities and the Web search members with their settings. A
-/// row tied to a kind the config has none of is left out, and so is one that
-/// is drawn only for a session when none is in front (`front`).
+/// servers, the skills and skill folders, the plugins, and, where the
+/// agent's registry is at hand, the capabilities and the Web search members
+/// with their settings, all read from `sources`. A row tied to a kind the
+/// config has none of is left out, and so is one that is drawn only for a
+/// session when none is in front (`front`).
 #[must_use]
-#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
-pub fn settings(
-    cfg: &Config,
-    global_cfg: &Config,
-    registry: Option<&Registry>,
-    skills: &skills::FoundSkills,
-    plugins: &plugins::FoundPlugins,
-    home: &str,
-    front: FrontSession,
-) -> Vec<Setting> {
+pub fn settings(sources: IndexSources<'_>, front: FrontSession) -> Vec<Setting> {
+    let IndexSources {
+        cfg,
+        global_cfg,
+        registry,
+        skills,
+        plugins,
+        home,
+    } = sources;
     let mut all = statics(home);
     all.extend(provider_rows(cfg));
     all.extend(server_rows(global_cfg));
