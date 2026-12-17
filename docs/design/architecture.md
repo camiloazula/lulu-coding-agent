@@ -103,7 +103,17 @@ The seam to understand first is **agent -> capabilities**.
   - `turn/` - the turn reducer, `Transcript`: `AgentEvent`s in, blocks and
     turns out, with the diff model (`turn::diff`) and the detail view's
     behaviour (`turn::detail`, with `turn::job`, which ties a `wait` or a `stop` to the
-    job it is about). The one place a turn's rules live.
+    job it is about). The one place a turn's rules live. `Transcript`
+    (`turn/transcript.rs`, whose `apply` calls a function per family of
+    events) keeps each of its parts in the file of the part's methods: the
+    reply so far (`ReplySoFar`, `draft.rs`), the steps' calls (`StepCalls`,
+    `step_calls.rs`), the turns and their marks (`turns.rs`, with
+    `turn_view.rs` for one turn as a frontend lists it) and the blocks it
+    releases (`release.rs`). Its trace's record is cut by what it does:
+    `trace/record.rs` and `trace/record_events.rs` write each event of a
+    turn (`NewNode`), `trace/book.rs` keeps what the recorder holds across
+    turns (`TraceBook`), `trace/saved.rs` writes a turn to disk and
+    `trace/replay.rs` reads one back (`ReplayedTurns`).
   - `input/` - what a person types and picks. `typed` and `paste`: which
     characters of a line are a command, a path, an image chip or a held
     paste, what a long paste becomes when sent, and the messages sent that
@@ -273,8 +283,21 @@ The seam to understand first is **agent -> capabilities**.
     model call its tool makes.
 - `cli` - the `lulu` TUI and the `lulu acp` entry point. It builds its
   `Registry` with `lulu_sdk::capabilities::registry`, in the one registration
-  order every frontend shares. `acp` is the Agent Client Protocol frontend
-  for editors. Both drive `agent::Agent`.
+  order every frontend shares. Its loop (`events/mod.rs`, `run_loop`) waits
+  for a `Wake` (`events/wakes.rs`: keys, pastes and resizes read off the
+  terminal, the loop's own channels and the agent's events, in one biased
+  `select!`), runs the wake's handler, then draws; its four senders travel
+  as one (`LoopSenders`, `events/senders.rs`). `App` (`app/mod.rs`) keeps
+  each of its parts in the file of the part's methods: `composer.rs`,
+  `config_state.rs`, `conversation.rs`, `turn_state.rs`,
+  `pending_reply_state.rs` and `aside_run.rs`. `acp` is the Agent Client
+  Protocol frontend for editors: `AcpState` (`state.rs`) keeps its parts the
+  same way (`PromptQueue` in `prompts.rs`, `Threads` in `threads.rs`,
+  `CommandList` in `commands/catalog.rs`, and the settings' four in
+  `settings/`); a prompt's turn is relayed by a `TurnRelay` (`turn.rs`), a
+  method per event; a command answers through `Answering`
+  (`commands/answering.rs`); and `server.rs` registers a function per
+  request. Both drive `agent::Agent`.
 - `app` - the `lulu-app` desktop window, on GPUI through `gpui-kit` (pinned
   exactly in the workspace manifest, used by no other crate). It builds on
   `agent`, `lulu-sdk`'s registry and four capability crates (memory, mcp and
