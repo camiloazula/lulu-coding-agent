@@ -1,6 +1,7 @@
 //! The keymap's tests: chords gpui parses, rows, the keys app.md names, where each is bound.
 
 use super::*;
+use Context::Files;
 
 #[test]
 fn every_chord_is_a_stroke_gpui_parses_and_none_is_bound_twice() {
