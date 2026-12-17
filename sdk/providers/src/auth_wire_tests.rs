@@ -46,241 +46,221 @@ struct Case {
     key: Option<&'static str>,
 }
 
-#[tokio::test]
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-async fn every_provider_request_path_sends_only_the_expected_auth_headers() {
-    let cases = [
-        Case {
-            name: "OpenAI stream inference",
-            path: Path::OpenAiStream,
-            provider: BackendProtocol::OpenAi,
-            request_count: 1,
-            key: None,
-        },
-        Case {
-            name: "OpenAI complete inference",
-            path: Path::OpenAiComplete,
-            provider: BackendProtocol::OpenAi,
-            request_count: 1,
-            key: None,
-        },
-        Case {
-            name: "Anthropic stream inference",
-            path: Path::AnthropicStream,
-            provider: BackendProtocol::Anthropic,
-            request_count: 1,
-            key: None,
-        },
-        Case {
-            name: "Anthropic complete inference",
-            path: Path::AnthropicComplete,
-            provider: BackendProtocol::Anthropic,
-            request_count: 1,
-            key: None,
-        },
-        Case {
-            name: "OpenAI model infos and native probes",
-            path: Path::OpenAiModelInfosAndNative,
-            provider: BackendProtocol::OpenAi,
-            request_count: 6,
-            key: None,
-        },
-        Case {
-            name: "Anthropic model infos",
-            path: Path::AnthropicModelInfos,
-            provider: BackendProtocol::Anthropic,
-            request_count: 1,
-            key: None,
-        },
-        Case {
-            name: "OpenAI resolver model list",
-            path: Path::OpenAiListModels,
-            provider: BackendProtocol::OpenAi,
-            request_count: 6,
-            key: None,
-        },
-        Case {
-            name: "Anthropic resolver model list",
-            path: Path::AnthropicListModels,
-            provider: BackendProtocol::Anthropic,
-            request_count: 1,
-            key: None,
-        },
-        Case {
-            name: "engine detection and probes",
-            path: Path::EngineDetectionAndProbes,
-            provider: BackendProtocol::OpenAi,
-            request_count: 4,
-            key: None,
-        },
-        Case {
-            name: "engine check",
-            path: Path::EngineCheck,
-            provider: BackendProtocol::OpenAi,
-            request_count: 1,
-            key: None,
-        },
-        Case {
-            name: "OpenAI tokenizer count",
-            path: Path::OpenAiTokenCount,
-            provider: BackendProtocol::OpenAi,
-            request_count: 1,
-            key: None,
-        },
-        Case {
-            name: "Anthropic tokenizer count",
-            path: Path::AnthropicTokenCount,
-            provider: BackendProtocol::Anthropic,
-            request_count: 1,
-            key: None,
-        },
-        Case {
-            name: "OpenAI model infos with key",
-            path: Path::OpenAiModelInfosWithKey,
-            provider: BackendProtocol::OpenAi,
-            request_count: 6,
-            key: Some("fixture-key"),
-        },
-        Case {
-            name: "Anthropic model infos with key",
-            path: Path::AnthropicModelInfosWithKey,
-            provider: BackendProtocol::Anthropic,
-            request_count: 1,
-            key: Some("fixture-key"),
-        },
-        Case {
-            name: "OpenAI stream inference with key",
-            path: Path::OpenAiStreamWithKey,
-            provider: BackendProtocol::OpenAi,
-            request_count: 1,
-            key: Some("fixture-key"),
-        },
-        Case {
-            name: "OpenAI complete inference with key",
-            path: Path::OpenAiCompleteWithKey,
-            provider: BackendProtocol::OpenAi,
-            request_count: 1,
-            key: Some("fixture-key"),
-        },
-        Case {
-            name: "Anthropic stream inference with key",
-            path: Path::AnthropicStreamWithKey,
-            provider: BackendProtocol::Anthropic,
-            request_count: 1,
-            key: Some("fixture-key"),
-        },
-        Case {
-            name: "Anthropic complete inference with key",
-            path: Path::AnthropicCompleteWithKey,
-            provider: BackendProtocol::Anthropic,
-            request_count: 1,
-            key: Some("fixture-key"),
-        },
-        Case {
-            name: "OpenAI resolver model list with key",
-            path: Path::OpenAiListModelsWithKey,
-            provider: BackendProtocol::OpenAi,
-            request_count: 6,
-            key: Some("fixture-key"),
-        },
-        Case {
-            name: "Anthropic resolver model list with key",
-            path: Path::AnthropicListModelsWithKey,
-            provider: BackendProtocol::Anthropic,
-            request_count: 1,
-            key: Some("fixture-key"),
-        },
-        Case {
-            name: "OpenAI engine detection and probes with key",
-            path: Path::OpenAiEngineDetectionAndProbesWithKey,
-            provider: BackendProtocol::OpenAi,
-            request_count: 4,
-            key: Some("fixture-key"),
-        },
-        Case {
-            name: "Anthropic engine detection and probes with key",
-            path: Path::AnthropicEngineDetectionAndProbesWithKey,
-            provider: BackendProtocol::Anthropic,
-            request_count: 4,
-            key: Some("fixture-key"),
-        },
-        Case {
-            name: "OpenAI engine check with key",
-            path: Path::OpenAiEngineCheckWithKey,
-            provider: BackendProtocol::OpenAi,
-            request_count: 1,
-            key: Some("fixture-key"),
-        },
-        Case {
-            name: "OpenAI tokenizer count with key",
-            path: Path::OpenAiTokenCountWithKey,
-            provider: BackendProtocol::OpenAi,
-            request_count: 1,
-            key: Some("fixture-key"),
-        },
-        Case {
-            name: "Anthropic tokenizer count with key",
-            path: Path::AnthropicTokenCountWithKey,
-            provider: BackendProtocol::Anthropic,
-            request_count: 1,
-            key: Some("fixture-key"),
-        },
-    ];
+/// Each request path, with and without a key: how many requests it sends.
+const CASES: [Case; 25] = [
+    Case {
+        name: "OpenAI stream inference",
+        path: Path::OpenAiStream,
+        provider: BackendProtocol::OpenAi,
+        request_count: 1,
+        key: None,
+    },
+    Case {
+        name: "OpenAI complete inference",
+        path: Path::OpenAiComplete,
+        provider: BackendProtocol::OpenAi,
+        request_count: 1,
+        key: None,
+    },
+    Case {
+        name: "Anthropic stream inference",
+        path: Path::AnthropicStream,
+        provider: BackendProtocol::Anthropic,
+        request_count: 1,
+        key: None,
+    },
+    Case {
+        name: "Anthropic complete inference",
+        path: Path::AnthropicComplete,
+        provider: BackendProtocol::Anthropic,
+        request_count: 1,
+        key: None,
+    },
+    Case {
+        name: "OpenAI model infos and native probes",
+        path: Path::OpenAiModelInfosAndNative,
+        provider: BackendProtocol::OpenAi,
+        request_count: 6,
+        key: None,
+    },
+    Case {
+        name: "Anthropic model infos",
+        path: Path::AnthropicModelInfos,
+        provider: BackendProtocol::Anthropic,
+        request_count: 1,
+        key: None,
+    },
+    Case {
+        name: "OpenAI resolver model list",
+        path: Path::OpenAiListModels,
+        provider: BackendProtocol::OpenAi,
+        request_count: 6,
+        key: None,
+    },
+    Case {
+        name: "Anthropic resolver model list",
+        path: Path::AnthropicListModels,
+        provider: BackendProtocol::Anthropic,
+        request_count: 1,
+        key: None,
+    },
+    Case {
+        name: "engine detection and probes",
+        path: Path::EngineDetectionAndProbes,
+        provider: BackendProtocol::OpenAi,
+        request_count: 4,
+        key: None,
+    },
+    Case {
+        name: "engine check",
+        path: Path::EngineCheck,
+        provider: BackendProtocol::OpenAi,
+        request_count: 1,
+        key: None,
+    },
+    Case {
+        name: "OpenAI tokenizer count",
+        path: Path::OpenAiTokenCount,
+        provider: BackendProtocol::OpenAi,
+        request_count: 1,
+        key: None,
+    },
+    Case {
+        name: "Anthropic tokenizer count",
+        path: Path::AnthropicTokenCount,
+        provider: BackendProtocol::Anthropic,
+        request_count: 1,
+        key: None,
+    },
+    Case {
+        name: "OpenAI model infos with key",
+        path: Path::OpenAiModelInfosWithKey,
+        provider: BackendProtocol::OpenAi,
+        request_count: 6,
+        key: Some("fixture-key"),
+    },
+    Case {
+        name: "Anthropic model infos with key",
+        path: Path::AnthropicModelInfosWithKey,
+        provider: BackendProtocol::Anthropic,
+        request_count: 1,
+        key: Some("fixture-key"),
+    },
+    Case {
+        name: "OpenAI stream inference with key",
+        path: Path::OpenAiStreamWithKey,
+        provider: BackendProtocol::OpenAi,
+        request_count: 1,
+        key: Some("fixture-key"),
+    },
+    Case {
+        name: "OpenAI complete inference with key",
+        path: Path::OpenAiCompleteWithKey,
+        provider: BackendProtocol::OpenAi,
+        request_count: 1,
+        key: Some("fixture-key"),
+    },
+    Case {
+        name: "Anthropic stream inference with key",
+        path: Path::AnthropicStreamWithKey,
+        provider: BackendProtocol::Anthropic,
+        request_count: 1,
+        key: Some("fixture-key"),
+    },
+    Case {
+        name: "Anthropic complete inference with key",
+        path: Path::AnthropicCompleteWithKey,
+        provider: BackendProtocol::Anthropic,
+        request_count: 1,
+        key: Some("fixture-key"),
+    },
+    Case {
+        name: "OpenAI resolver model list with key",
+        path: Path::OpenAiListModelsWithKey,
+        provider: BackendProtocol::OpenAi,
+        request_count: 6,
+        key: Some("fixture-key"),
+    },
+    Case {
+        name: "Anthropic resolver model list with key",
+        path: Path::AnthropicListModelsWithKey,
+        provider: BackendProtocol::Anthropic,
+        request_count: 1,
+        key: Some("fixture-key"),
+    },
+    Case {
+        name: "OpenAI engine detection and probes with key",
+        path: Path::OpenAiEngineDetectionAndProbesWithKey,
+        provider: BackendProtocol::OpenAi,
+        request_count: 4,
+        key: Some("fixture-key"),
+    },
+    Case {
+        name: "Anthropic engine detection and probes with key",
+        path: Path::AnthropicEngineDetectionAndProbesWithKey,
+        provider: BackendProtocol::Anthropic,
+        request_count: 4,
+        key: Some("fixture-key"),
+    },
+    Case {
+        name: "OpenAI engine check with key",
+        path: Path::OpenAiEngineCheckWithKey,
+        provider: BackendProtocol::OpenAi,
+        request_count: 1,
+        key: Some("fixture-key"),
+    },
+    Case {
+        name: "OpenAI tokenizer count with key",
+        path: Path::OpenAiTokenCountWithKey,
+        provider: BackendProtocol::OpenAi,
+        request_count: 1,
+        key: Some("fixture-key"),
+    },
+    Case {
+        name: "Anthropic tokenizer count with key",
+        path: Path::AnthropicTokenCountWithKey,
+        provider: BackendProtocol::Anthropic,
+        request_count: 1,
+        key: Some("fixture-key"),
+    },
+];
 
-    for case in cases {
+/// The loopback server a case talks to, and the key it sends, if any.
+struct Fixture {
+    root: String,
+    /// `root` with `/v1`, where an OpenAI-compatible server answers.
+    openai_url: String,
+    api_key: Option<SecretString>,
+}
+
+#[tokio::test]
+async fn every_provider_request_path_sends_only_the_expected_auth_headers() {
+    for case in CASES {
         let (root, mut received) = crate::http::serve_recording().await;
         let openai_url = format!("{root}/v1");
         let api_key = case.key.map(SecretString::from);
-
+        let fixture = Fixture {
+            root,
+            openai_url,
+            api_key,
+        };
         match case.path {
             Path::OpenAiStream
             | Path::OpenAiComplete
             | Path::OpenAiStreamWithKey
-            | Path::OpenAiCompleteWithKey => {
-                let provider = OpenAIProvider::with_optional_api_key(&openai_url, api_key, false);
-                let model = provider.model("m");
-                match case.path {
-                    Path::OpenAiStream | Path::OpenAiStreamWithKey => {
-                        for event in model.stream(request()).collect::<Vec<_>>().await {
-                            event.unwrap_or_else(|error| panic!("{}: {error}", case.name));
-                        }
-                    }
-                    _ => {
-                        model
-                            .complete(request())
-                            .await
-                            .unwrap_or_else(|error| panic!("{}: {error}", case.name));
-                    }
-                }
-            }
+            | Path::OpenAiCompleteWithKey => openai_inference(case, fixture).await,
             Path::AnthropicStream
             | Path::AnthropicComplete
             | Path::AnthropicStreamWithKey
-            | Path::AnthropicCompleteWithKey => {
-                let provider = AnthropicProvider::with_optional_api_key(&root, api_key, false);
-                let model = provider.model("m");
-                match case.path {
-                    Path::AnthropicStream | Path::AnthropicStreamWithKey => {
-                        for event in model.stream(request()).collect::<Vec<_>>().await {
-                            event.unwrap_or_else(|error| panic!("{}: {error}", case.name));
-                        }
-                    }
-                    _ => {
-                        model
-                            .complete(request())
-                            .await
-                            .unwrap_or_else(|error| panic!("{}: {error}", case.name));
-                    }
-                }
-            }
+            | Path::AnthropicCompleteWithKey => anthropic_inference(case, fixture).await,
             Path::OpenAiModelInfosAndNative | Path::OpenAiModelInfosWithKey => {
-                OpenAIProvider::with_optional_api_key(&openai_url, api_key, false)
+                OpenAIProvider::with_optional_api_key(&fixture.openai_url, fixture.api_key, false)
                     .list_model_infos()
                     .await
                     .unwrap_or_else(|error| panic!("{}: {error}", case.name));
             }
             Path::AnthropicModelInfos | Path::AnthropicModelInfosWithKey => {
-                AnthropicProvider::with_optional_api_key(&root, api_key, false)
+                AnthropicProvider::with_optional_api_key(&fixture.root, fixture.api_key, false)
                     .list_model_infos()
                     .await
                     .unwrap_or_else(|error| panic!("{}: {error}", case.name));
@@ -288,106 +268,17 @@ async fn every_provider_request_path_sends_only_the_expected_auth_headers() {
             Path::OpenAiListModels
             | Path::AnthropicListModels
             | Path::OpenAiListModelsWithKey
-            | Path::AnthropicListModelsWithKey => {
-                let mut config = config::Config::default();
-                config.providers.insert(
-                    model::ProviderName::new("wire").unwrap(),
-                    config::schema::ProviderConfig {
-                        protocol: Some(case.provider),
-                        base_url: Some(root.clone()),
-                        ..Default::default()
-                    },
-                );
-                config
-                    .set_resolved_key(&model::ProviderName::new("wire").unwrap(), api_key.clone());
-                crate::resolver::list_models(
-                    &model::ProviderName::new("wire").unwrap(),
-                    &config,
-                    Duration::from_secs(4),
-                )
-                .await
-                .unwrap_or_else(|error| panic!("{}: {error}", case.name));
-            }
+            | Path::AnthropicListModelsWithKey => list_models(case, fixture).await,
             Path::EngineDetectionAndProbes
             | Path::OpenAiEngineDetectionAndProbesWithKey
             | Path::AnthropicEngineDetectionAndProbesWithKey => {
-                let engine = crate::engine::ensure_detected(
-                    case.provider,
-                    if case.provider == BackendProtocol::OpenAi {
-                        &openai_url
-                    } else {
-                        &root
-                    },
-                    api_key.as_ref(),
-                    EngineChoice::Auto,
-                    false,
-                )
-                .await;
-                assert_eq!(engine, Engine::Generic, "{}", case.name);
+                engine_detection(case, fixture).await;
             }
-            Path::EngineCheck | Path::OpenAiEngineCheckWithKey => {
-                let mut config = config::Config::default();
-                config.providers.insert(
-                    model::ProviderName::new("wire").unwrap(),
-                    config::schema::ProviderConfig {
-                        protocol: Some(case.provider),
-                        base_url: Some(if case.provider == BackendProtocol::OpenAi {
-                            openai_url.clone()
-                        } else {
-                            root.clone()
-                        }),
-                        engine: Some(EngineChoice::Named(Engine::Generic)),
-                        ..Default::default()
-                    },
-                );
-                config
-                    .set_resolved_key(&model::ProviderName::new("wire").unwrap(), api_key.clone());
-                crate::resolver::check_model_engine(
-                    &ModelRef::new(model::ProviderName::new("wire").unwrap(), "m"),
-                    &config,
-                )
-                .await
-                .unwrap_or_else(|error| panic!("{}: {error}", case.name));
-            }
+            Path::EngineCheck | Path::OpenAiEngineCheckWithKey => engine_check(case, fixture).await,
             Path::OpenAiTokenCount
             | Path::AnthropicTokenCount
             | Path::OpenAiTokenCountWithKey
-            | Path::AnthropicTokenCountWithKey => {
-                let engine = if case.provider == BackendProtocol::OpenAi {
-                    Engine::Vllm
-                } else {
-                    Engine::Omlx
-                };
-                crate::engine::ensure_detected(
-                    case.provider,
-                    if case.provider == BackendProtocol::OpenAi {
-                        &openai_url
-                    } else {
-                        &root
-                    },
-                    api_key.as_ref(),
-                    EngineChoice::Named(engine),
-                    false,
-                )
-                .await;
-                let base_url = if case.provider == BackendProtocol::OpenAi {
-                    openai_url.as_str()
-                } else {
-                    root.as_str()
-                };
-                assert_eq!(
-                    crate::engine::count_request_tokens(
-                        case.provider,
-                        base_url,
-                        api_key.as_ref(),
-                        &serde_json::json!({ "model": "m", "messages": [] }),
-                    )
-                    .await,
-                    Some(7),
-                    "{}",
-                    case.name
-                );
-            }
+            | Path::AnthropicTokenCountWithKey => token_count(case, fixture).await,
         }
 
         for _ in 0..case.request_count {
@@ -406,6 +297,167 @@ async fn every_provider_request_path_sends_only_the_expected_auth_headers() {
             case.request_count
         );
     }
+}
+
+/// An OpenAI-compatible model streamed from or asked to complete.
+async fn openai_inference(case: Case, fixture: Fixture) {
+    let Fixture {
+        openai_url,
+        api_key,
+        ..
+    } = fixture;
+    let provider = OpenAIProvider::with_optional_api_key(&openai_url, api_key, false);
+    let model = provider.model("m");
+    match case.path {
+        Path::OpenAiStream | Path::OpenAiStreamWithKey => {
+            for event in model.stream(request()).collect::<Vec<_>>().await {
+                event.unwrap_or_else(|error| panic!("{}: {error}", case.name));
+            }
+        }
+        _ => {
+            model
+                .complete(request())
+                .await
+                .unwrap_or_else(|error| panic!("{}: {error}", case.name));
+        }
+    }
+}
+
+/// An Anthropic model streamed from or asked to complete.
+async fn anthropic_inference(case: Case, fixture: Fixture) {
+    let Fixture { root, api_key, .. } = fixture;
+    let provider = AnthropicProvider::with_optional_api_key(&root, api_key, false);
+    let model = provider.model("m");
+    match case.path {
+        Path::AnthropicStream | Path::AnthropicStreamWithKey => {
+            for event in model.stream(request()).collect::<Vec<_>>().await {
+                event.unwrap_or_else(|error| panic!("{}: {error}", case.name));
+            }
+        }
+        _ => {
+            model
+                .complete(request())
+                .await
+                .unwrap_or_else(|error| panic!("{}: {error}", case.name));
+        }
+    }
+}
+
+/// The resolver's list of a provider's models.
+async fn list_models(case: Case, fixture: Fixture) {
+    let Fixture { root, api_key, .. } = fixture;
+    let mut config = config::Config::default();
+    config.providers.insert(
+        model::ProviderName::new("wire").unwrap(),
+        config::schema::ProviderConfig {
+            protocol: Some(case.provider),
+            base_url: Some(root.clone()),
+            ..Default::default()
+        },
+    );
+    config.set_resolved_key(&model::ProviderName::new("wire").unwrap(), api_key.clone());
+    crate::resolver::list_models(
+        &model::ProviderName::new("wire").unwrap(),
+        &config,
+        Duration::from_secs(4),
+    )
+    .await
+    .unwrap_or_else(|error| panic!("{}: {error}", case.name));
+}
+
+/// The engine's detection and its probes.
+async fn engine_detection(case: Case, fixture: Fixture) {
+    let Fixture {
+        root,
+        openai_url,
+        api_key,
+    } = fixture;
+    let engine = crate::engine::ensure_detected(
+        case.provider,
+        if case.provider == BackendProtocol::OpenAi {
+            &openai_url
+        } else {
+            &root
+        },
+        api_key.as_ref(),
+        EngineChoice::Auto,
+        false,
+    )
+    .await;
+    assert_eq!(engine, Engine::Generic, "{}", case.name);
+}
+
+/// The check of a model's engine.
+async fn engine_check(case: Case, fixture: Fixture) {
+    let Fixture {
+        root,
+        openai_url,
+        api_key,
+    } = fixture;
+    let mut config = config::Config::default();
+    config.providers.insert(
+        model::ProviderName::new("wire").unwrap(),
+        config::schema::ProviderConfig {
+            protocol: Some(case.provider),
+            base_url: Some(if case.provider == BackendProtocol::OpenAi {
+                openai_url.clone()
+            } else {
+                root.clone()
+            }),
+            engine: Some(EngineChoice::Named(Engine::Generic)),
+            ..Default::default()
+        },
+    );
+    config.set_resolved_key(&model::ProviderName::new("wire").unwrap(), api_key.clone());
+    crate::resolver::check_model_engine(
+        &ModelRef::new(model::ProviderName::new("wire").unwrap(), "m"),
+        &config,
+    )
+    .await
+    .unwrap_or_else(|error| panic!("{}: {error}", case.name));
+}
+
+/// A count of a request's tokens by the engine's tokenizer.
+async fn token_count(case: Case, fixture: Fixture) {
+    let Fixture {
+        root,
+        openai_url,
+        api_key,
+    } = fixture;
+    let engine = if case.provider == BackendProtocol::OpenAi {
+        Engine::Vllm
+    } else {
+        Engine::Omlx
+    };
+    crate::engine::ensure_detected(
+        case.provider,
+        if case.provider == BackendProtocol::OpenAi {
+            &openai_url
+        } else {
+            &root
+        },
+        api_key.as_ref(),
+        EngineChoice::Named(engine),
+        false,
+    )
+    .await;
+    let base_url = if case.provider == BackendProtocol::OpenAi {
+        openai_url.as_str()
+    } else {
+        root.as_str()
+    };
+    assert_eq!(
+        crate::engine::count_request_tokens(
+            case.provider,
+            base_url,
+            api_key.as_ref(),
+            &serde_json::json!({ "model": "m", "messages": [] }),
+        )
+        .await,
+        Some(7),
+        "{}",
+        case.name
+    );
 }
 
 fn request() -> CompletionRequest {
