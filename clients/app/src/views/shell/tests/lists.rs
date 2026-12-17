@@ -6,6 +6,8 @@ use gpui::TestAppContext;
 
 use super::{env_in, window_of, window_with, Opened};
 use crate::directory::{GroupBy, SidebarList};
+use crate::sessions::Age;
+use crate::views::shell::lists::SessionLists;
 use crate::views::Tab;
 use crate::window_state::WindowState;
 
@@ -117,4 +119,43 @@ fn the_window_keeps_what_keep_now_writes(cx: &mut TestAppContext) {
     // Written off the window's thread, to the same.
     let path = opened.home().join(crate::window_state::FILE);
     opened.wait(cx, "the file", |_, _| WindowState::load(&path) == kept);
+}
+
+#[test]
+fn the_lists_fold_collapse_and_move_their_workspaces() {
+    let folders = [tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap()];
+    let mut lists = SessionLists::new(Vec::new(), &WindowState::default());
+    let first = lists.group_index(folders[0].path(), None);
+    let second = lists.group_index(folders[1].path(), None);
+    assert_eq!((first, second), (0, 1));
+    assert_eq!(lists.group_index(folders[0].path(), None), 0, "met again");
+
+    assert!(lists.toggle_fold(0) && lists.groups()[0].show_all);
+    assert!(!lists.toggle_fold(5), "no workspace there");
+    assert!(lists.set_collapsed(1, true) && lists.groups()[1].collapsed);
+    assert!(!lists.set_collapsed(1, true), "collapsed already");
+    lists.reveal_group(1);
+    assert!(!lists.groups()[1].collapsed);
+    assert!(lists.set_pinned_collapsed(true) && lists.pinned_collapsed());
+    assert!(!lists.set_pinned_collapsed(true));
+    lists.toggle_day(Age::Today);
+    assert!(lists.unfolded_days().contains(&Age::Today));
+    lists.toggle_day(Age::Today);
+    assert!(lists.unfolded_days().is_empty());
+
+    let place = lists.move_group(0, 1).expect("both are there");
+    assert_eq!((place(0), place(1)), (1, 0));
+    assert_eq!(lists.groups()[1].path, folders[0].path());
+    assert!(lists.move_group(1, 1).is_none() && lists.move_group(0, 2).is_none());
+
+    lists.set_view(SidebarList::Time);
+    assert!(lists.time_shown());
+    lists.set_view(SidebarList::Archived);
+    assert!(lists.archived_shown());
+    lists.back_from_archived();
+    assert_eq!(lists.view(), SidebarList::Time, "the grouping it came from");
+    assert_eq!(
+        lists.new_session_folder(None),
+        Some(lists.groups()[0].path.clone())
+    );
 }

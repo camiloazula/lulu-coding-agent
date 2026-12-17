@@ -32,7 +32,7 @@ use gpui_kit::{
     Point, Subscription, Window,
 };
 
-use super::archiving::{delete_body, deleted_words};
+use super::archiving::words::{delete_body, deleted_words};
 use super::closing::{in_use_stay, sessions, Ask, Closing};
 use super::row_menu::{Chip, Item, MenuTarget, RowMenu, SWITCH_AFTER_FIRST};
 use super::trees::{self, Departure, Removal};
