@@ -185,3 +185,76 @@ fn the_text_a_key_typed_is_what_the_platform_says() {
     assert_eq!(typed_text(&question), Some("?"));
     assert_eq!(typed_text(&stroke("shift-/")), None);
 }
+
+/// What `reads` answers for each of `keys` with each of [`HELD`], the
+/// strokes it answers `None` for left out.
+fn answered<T>(keys: &[&str], reads: fn(&gpui_kit::Keystroke) -> Option<T>) -> Vec<(String, T)> {
+    keys.iter()
+        .flat_map(|key| HELD.iter().map(move |held| format!("{held}{key}")))
+        .filter_map(|spelled| reads(&stroke(&spelled)).map(|answer| (spelled, answer)))
+        .collect()
+}
+
+#[test]
+fn a_sidebar_row_takes_its_keys_plain_but_tab_the_menu_and_delete() {
+    let keys = [
+        "up",
+        "down",
+        "tab",
+        "escape",
+        "left",
+        "right",
+        "f2",
+        "backspace",
+        "delete",
+        "menu",
+        "f10",
+        ".",
+        "a",
+        "enter",
+    ];
+    let back = |back| RowKey::Tab { back };
+    let mut expected: Vec<(String, RowKey)> = [
+        ("up", RowKey::Up),
+        ("down", RowKey::Down),
+        ("tab", back(false)),
+        ("cmd-tab", back(false)),
+        ("shift-tab", back(true)),
+        ("ctrl-tab", back(false)),
+        ("alt-tab", back(false)),
+        ("escape", RowKey::Escape),
+        ("left", RowKey::Fold),
+        ("right", RowKey::Unfold),
+        ("f2", RowKey::Rename),
+        ("cmd-backspace", RowKey::Delete),
+        ("cmd-delete", RowKey::Delete),
+        ("cmd-.", RowKey::Menu),
+    ]
+    .into_iter()
+    .map(|(spelled, key)| (spelled.to_string(), key))
+    .collect();
+    for held in HELD {
+        expected.push((format!("{held}menu"), RowKey::Menu));
+        expected.push((format!("{held}f10"), RowKey::Menu));
+    }
+    let mut found = answered(&keys, row_key);
+    expected.sort_by(|one, other| one.0.cmp(&other.0));
+    found.sort_by(|one, other| one.0.cmp(&other.0));
+    assert_eq!(found, expected);
+}
+
+#[test]
+fn the_selection_grows_with_shift_and_takes_all_with_cmd_a() {
+    let found = answered(&["up", "down", "a", "left"], selection_key);
+    assert_eq!(
+        found,
+        [
+            ("shift-up".to_string(), SelectionKey::Extend { back: true }),
+            (
+                "shift-down".to_string(),
+                SelectionKey::Extend { back: false }
+            ),
+            ("cmd-a".to_string(), SelectionKey::All),
+        ]
+    );
+}
