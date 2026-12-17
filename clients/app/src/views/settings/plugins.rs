@@ -63,6 +63,7 @@ use lulu_sdk::capabilities::plugins::{
     PluginsConfigExt as _, Roots, Scope, Source, DEFAULT_REGISTRY,
 };
 
+use super::keys::KeyBoxes;
 use super::kit::{self, ButtonPurpose, PagePart, Tone};
 use super::skills::SkillsAt;
 use super::{SettingsSheet, TextBox};
@@ -1288,7 +1289,7 @@ impl SettingsSheet {
         }
 
         // The keys its servers are owed, a masked box each.
-        for key in self.key_boxes(keys, tokens, window, cx) {
+        for key in KeyBoxes::unlabelled(self, keys, window, cx).draw(self, keys, tokens, cx) {
             grid = grid.child(line("Key", control_lead(tokens.size), key, tokens));
         }
 

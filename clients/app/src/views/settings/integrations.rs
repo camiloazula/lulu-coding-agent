@@ -18,6 +18,7 @@ use gpui_kit::{
 };
 
 use super::index::setting_element;
+use super::keys::KeyBoxes;
 use super::kit::{self, ButtonPurpose, Tone};
 use super::{SettingsSheet, Show, TextBox};
 use crate::icons::Glyph;
@@ -586,7 +587,8 @@ impl SettingsSheet {
             if let Some(keys) = &member.keys {
                 // A plugin's server is owed a key: its box sits under the plugin.
                 let rows = self.keys_of(std::slice::from_ref(keys));
-                let fields = self.key_fields(&rows, tokens, window, cx);
+                let fields =
+                    KeyBoxes::labelled(self, &rows, window, cx).draw(self, &rows, tokens, cx);
                 body.push(
                     div()
                         .pl(px(32.))
@@ -1132,7 +1134,7 @@ impl SettingsSheet {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let status = self.mcp_status(&state, crate::theme::mono(cx), tokens, cx);
-        let key_fields = self.key_fields(keys, tokens, window, cx);
+        let key_fields = KeyBoxes::labelled(self, keys, window, cx).draw(self, keys, tokens, cx);
         v_flex()
             .id("mcp-form")
             .test_support()
@@ -1287,7 +1289,7 @@ impl SettingsSheet {
                 ServerFormKind::Delete { asking: words } => delete_words.clone_from(words),
             }
         }
-        let key_fields = self.key_fields(keys, tokens, window, cx);
+        let key_fields = KeyBoxes::labelled(self, keys, window, cx).draw(self, keys, tokens, cx);
         let bar = if asking {
             h_flex()
                 .gap(px(10.))
