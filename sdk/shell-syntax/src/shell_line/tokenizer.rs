@@ -78,241 +78,327 @@ type Tokenized = (Vec<Token>, bool, Vec<String>, Vec<(usize, String)>);
 
 /// [`tokenize`], and the spelling of each word token as the line has it, quotes
 /// and escapes kept: one entry for each [`Token::Word`], in order.
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(super) fn tokenize_raw(command: &str) -> Tokenized {
-    let chars: Vec<char> = command.chars().collect();
-    let mut tokens: Vec<Token> = Vec::new();
-    let mut raws: Vec<String> = Vec::new();
-    // The descriptor written in front of a redirect, by the index of its token.
-    let mut fds: Vec<(usize, String)> = Vec::new();
-    let mut word = String::new();
-    // Where the word being read starts in `chars`.
-    let mut word_start = 0;
-    let mut unmodelled = false;
-    // Whether a word is being read (it may be empty: `''`).
-    let mut in_word = false;
-    // Every character of the word was bare (not quoted, not escaped): only
-    // such a word of digits is a file descriptor in front of a redirect.
-    let mut bare = true;
-    // Inside `[[ … ]]`, where `<` and `>` compare.
-    let mut in_test = false;
-    // The next word is a heredoc's delimiter.
-    let mut expect_delimiter: Option<bool> = None;
-    let mut heredocs: Vec<Heredoc> = Vec::new();
-    let mut i = 0;
+    let mut tokenizer = Tokenizer::new(command);
+    while tokenizer.at < tokenizer.chars.len() {
+        tokenizer.step();
+    }
+    tokenizer.finish()
+}
 
-    // Ends the word being read.
-    macro_rules! flush {
-        () => {
-            if in_word {
-                let text = std::mem::take(&mut word);
-                if let Some(strip_tabs) = expect_delimiter.take() {
-                    heredocs.push(Heredoc {
-                        delimiter: text.clone(),
-                        strip_tabs,
-                    });
-                }
-                if text == "[[" && at_test_start(&tokens) {
-                    in_test = true;
-                } else if text == "]]" {
-                    in_test = false;
-                }
-                raws.push(chars[word_start..i.min(chars.len())].iter().collect());
-                tokens.push(Token::Word(text));
-                in_word = false;
-                bare = true;
-            }
-        };
+/// A shell line being cut into tokens: where the reading is, and what it has
+/// read so far.
+struct Tokenizer {
+    chars: Vec<char>,
+    /// The next character to read.
+    at: usize,
+    tokens: Vec<Token>,
+    raws: Vec<String>,
+    /// The descriptor written in front of a redirect, by the index of its token.
+    fds: Vec<(usize, String)>,
+    word: String,
+    /// Where the word being read starts in `chars`.
+    word_start: usize,
+    unmodelled: bool,
+    /// Whether a word is being read (it may be empty: `''`).
+    in_word: bool,
+    /// Every character of the word was bare (not quoted, not escaped): only
+    /// such a word of digits is a file descriptor in front of a redirect.
+    bare: bool,
+    /// Inside `[[ … ]]`, where `<` and `>` compare.
+    in_test: bool,
+    /// The next word is a heredoc's delimiter.
+    expect_delimiter: Option<bool>,
+    heredocs: Vec<Heredoc>,
+}
+
+impl Tokenizer {
+    fn new(command: &str) -> Self {
+        Self {
+            chars: command.chars().collect(),
+            at: 0,
+            tokens: Vec::new(),
+            raws: Vec::new(),
+            fds: Vec::new(),
+            word: String::new(),
+            word_start: 0,
+            unmodelled: false,
+            in_word: false,
+            bare: true,
+            in_test: false,
+            expect_delimiter: None,
+            heredocs: Vec::new(),
+        }
     }
 
-    while i < chars.len() {
-        let ch = chars[i];
-        let (was_in_word, here) = (in_word, i);
+    /// The character `ahead` places after the one being read.
+    fn peek(&self, ahead: usize) -> Option<char> {
+        self.chars.get(self.at + ahead).copied()
+    }
+
+    /// Reads the character at `at` and what belongs with it.
+    fn step(&mut self) {
+        let ch = self.chars[self.at];
+        let (was_in_word, here) = (self.in_word, self.at);
         match ch {
-            '\\' => match chars.get(i + 1) {
-                // A backslash before a newline joins the lines.
-                Some('\n') => i += 2,
-                Some(&next) => {
-                    word.push(next);
-                    in_word = true;
-                    bare = false;
-                    i += 2;
-                }
-                None => i += 1,
-            },
-            '\'' => {
-                in_word = true;
-                bare = false;
-                i += 1;
-                while i < chars.len() && chars[i] != '\'' {
-                    word.push(chars[i]);
-                    i += 1;
-                }
-                i += 1;
-            }
-            '"' => {
-                in_word = true;
-                bare = false;
-                i += 1;
-                while i < chars.len() && chars[i] != '"' {
-                    // A substitution inside double quotes runs a command.
-                    if chars[i] == '`' || (chars[i] == '$' && chars.get(i + 1) == Some(&'(')) {
-                        unmodelled = true;
-                    }
-                    let escaped = chars[i] == '\\'
-                        && chars
-                            .get(i + 1)
-                            .is_some_and(|next| matches!(next, '"' | '\\' | '$' | '`'));
-                    if escaped {
-                        i += 1;
-                    }
-                    word.push(chars[i]);
-                    i += 1;
-                }
-                i += 1;
-            }
-            '`' => {
-                unmodelled = true;
-                word.push('`');
-                in_word = true;
-                i += 1;
-            }
-            '$' => match (chars.get(i + 1), chars.get(i + 2)) {
-                // `$(( … ))`: arithmetic, whose `<<` is a shift.
-                (Some('('), Some('(')) => {
-                    unmodelled = true;
-                    let end = skip_parenthesised(&chars, i + 1);
-                    word.extend(&chars[i..end]);
-                    in_word = true;
-                    bare = false;
-                    i = end;
-                }
-                (Some('('), _) => {
-                    unmodelled = true;
-                    word.push('$');
-                    in_word = true;
-                    i += 1;
-                }
-                // `$'…'`: a backslash escapes the character after it, a
-                // quote included.
-                (Some('\''), _) => {
-                    unmodelled = true;
-                    in_word = true;
-                    bare = false;
-                    i += 2;
-                    while i < chars.len() && chars[i] != '\'' {
-                        if chars[i] == '\\' && i + 1 < chars.len() {
-                            i += 1;
-                        }
-                        word.push(chars[i]);
-                        i += 1;
-                    }
-                    i += 1;
-                }
-                _ => {
-                    word.push('$');
-                    in_word = true;
-                    i += 1;
-                }
-            },
-            '#' if !in_word => {
-                while i < chars.len() && chars[i] != '\n' {
-                    i += 1;
-                }
-            }
-            '\n' => {
-                flush!();
-                tokens.push(Token::Op("\n"));
-                i += 1;
-                for heredoc in heredocs.drain(..) {
-                    i = skip_heredoc_body(&chars, i, &heredoc);
-                }
-            }
+            '\\' => self.backslash(),
+            '\'' => self.single_quoted(),
+            '"' => self.double_quoted(),
+            '`' => self.backtick(),
+            '$' => self.dollar(),
+            '#' if !self.in_word => self.comment(),
+            '\n' => self.newline(),
             ch if ch.is_whitespace() => {
-                flush!();
-                i += 1;
+                self.flush();
+                self.at += 1;
             }
-            '(' if !in_word && chars.get(i + 1) == Some(&'(') && at_command_start(&tokens) => {
-                // `(( … ))`: an arithmetic command.
-                unmodelled = true;
-                let end = skip_parenthesised(&chars, i);
-                raws.push(chars[i..end].iter().collect());
-                tokens.push(Token::Word(chars[i..end].iter().collect()));
-                i = end;
+            '(' if !self.in_word && self.peek(1) == Some('(') && at_command_start(&self.tokens) => {
+                self.arithmetic_command();
             }
-            ';' | '(' | ')' => {
-                flush!();
-                tokens.push(Token::Op(match ch {
-                    ';' => ";",
-                    '(' => "(",
-                    _ => ")",
-                }));
-                i += 1;
-            }
-            '|' => {
-                flush!();
-                let (op, len) = match chars.get(i + 1) {
-                    Some('|') => ("||", 2),
-                    Some('&') => ("|&", 2),
-                    _ => ("|", 1),
-                };
-                tokens.push(Token::Op(op));
-                i += len;
-            }
-            '&' => {
-                flush!();
-                let (op, len) = match (chars.get(i + 1), chars.get(i + 2)) {
-                    (Some('&'), _) => ("&&", 2),
-                    (Some('>'), Some('>')) => ("&>>", 3),
-                    (Some('>'), _) => ("&>", 2),
-                    _ => ("&", 1),
-                };
-                tokens.push(Token::Op(op));
-                i += len;
-            }
-            // Inside `[[ … ]]` a `<` or `>` compares.
-            '<' | '>' if in_test => {
-                word.push(ch);
-                in_word = true;
-                i += 1;
-            }
-            '<' | '>' => {
-                // A descriptor in front (`2>`) belongs to the redirect.
-                let mut fd = None;
-                if in_word && bare && word.bytes().all(|byte| byte.is_ascii_digit()) {
-                    fd = Some(std::mem::take(&mut word));
-                    in_word = false;
-                }
-                flush!();
-                let (op, len) = redirect_at(&chars, i);
-                if op == "<<" || op == "<<-" {
-                    expect_delimiter = Some(op == "<<-");
-                }
-                // Read and write at once: not modelled.
-                if op == "<>" {
-                    unmodelled = true;
-                }
-                if let Some(fd) = fd.filter(|fd| !fd.is_empty()) {
-                    fds.push((tokens.len(), fd));
-                }
-                tokens.push(Token::Op(op));
-                i += len;
-            }
-            ch => {
-                word.push(ch);
-                in_word = true;
-                i += 1;
-            }
+            ';' | '(' | ')' => self.separator(ch),
+            '|' => self.pipe(),
+            '&' => self.ampersand(),
+            // Inside `[[ … ]]` a `<` or `>` compares: it is part of a word.
+            '<' | '>' if self.in_test => self.plain(ch),
+            '<' | '>' => self.redirect(),
+            ch => self.plain(ch),
         }
-        if in_word && !was_in_word {
-            word_start = here;
+        if self.in_word && !was_in_word {
+            self.word_start = here;
         }
     }
-    if in_word {
-        raws.push(chars[word_start..].iter().collect());
-        tokens.push(Token::Word(word));
+
+    /// Ends the word being read.
+    fn flush(&mut self) {
+        if !self.in_word {
+            return;
+        }
+        let text = std::mem::take(&mut self.word);
+        if let Some(strip_tabs) = self.expect_delimiter.take() {
+            self.heredocs.push(Heredoc {
+                delimiter: text.clone(),
+                strip_tabs,
+            });
+        }
+        if text == "[[" && at_test_start(&self.tokens) {
+            self.in_test = true;
+        } else if text == "]]" {
+            self.in_test = false;
+        }
+        let end = self.at.min(self.chars.len());
+        self.raws
+            .push(self.chars[self.word_start..end].iter().collect());
+        self.tokens.push(Token::Word(text));
+        self.in_word = false;
+        self.bare = true;
     }
-    (tokens, unmodelled, raws, fds)
+
+    /// The tokens read, once the line has no character left: a word still
+    /// being read is the last token.
+    fn finish(mut self) -> Tokenized {
+        if self.in_word {
+            self.raws
+                .push(self.chars[self.word_start..].iter().collect());
+            self.tokens.push(Token::Word(self.word));
+        }
+        (self.tokens, self.unmodelled, self.raws, self.fds)
+    }
+
+    /// A `\`: the character after it is part of the word as it is.
+    fn backslash(&mut self) {
+        match self.peek(1) {
+            // A backslash before a newline joins the lines.
+            Some('\n') => self.at += 2,
+            Some(next) => {
+                self.word.push(next);
+                self.in_word = true;
+                self.bare = false;
+                self.at += 2;
+            }
+            None => self.at += 1,
+        }
+    }
+
+    /// A `'…'`: everything up to the closing quote, as it is.
+    fn single_quoted(&mut self) {
+        self.in_word = true;
+        self.bare = false;
+        self.at += 1;
+        while self.at < self.chars.len() && self.chars[self.at] != '\'' {
+            self.word.push(self.chars[self.at]);
+            self.at += 1;
+        }
+        self.at += 1;
+    }
+
+    /// A `"…"`: up to the closing quote, a backslash escaping only `"`, `\`,
+    /// `$` and `` ` ``.
+    fn double_quoted(&mut self) {
+        self.in_word = true;
+        self.bare = false;
+        self.at += 1;
+        while self.at < self.chars.len() && self.chars[self.at] != '"' {
+            let ch = self.chars[self.at];
+            // A substitution inside double quotes runs a command.
+            if ch == '`' || (ch == '$' && self.peek(1) == Some('(')) {
+                self.unmodelled = true;
+            }
+            let escaped = ch == '\\'
+                && self
+                    .peek(1)
+                    .is_some_and(|next| matches!(next, '"' | '\\' | '$' | '`'));
+            if escaped {
+                self.at += 1;
+            }
+            self.word.push(self.chars[self.at]);
+            self.at += 1;
+        }
+        self.at += 1;
+    }
+
+    /// A `` ` ``: a command substitution, not modelled.
+    fn backtick(&mut self) {
+        self.unmodelled = true;
+        self.word.push('`');
+        self.in_word = true;
+        self.at += 1;
+    }
+
+    /// A `$`: arithmetic, a substitution, a `$'…'` string or a plain `$`.
+    fn dollar(&mut self) {
+        match (self.peek(1), self.peek(2)) {
+            // `$(( … ))`: arithmetic, whose `<<` is a shift.
+            (Some('('), Some('(')) => {
+                self.unmodelled = true;
+                let end = skip_parenthesised(&self.chars, self.at + 1);
+                self.word.extend(&self.chars[self.at..end]);
+                self.in_word = true;
+                self.bare = false;
+                self.at = end;
+            }
+            (Some('('), _) => {
+                self.unmodelled = true;
+                self.word.push('$');
+                self.in_word = true;
+                self.at += 1;
+            }
+            // `$'…'`: a backslash escapes the character after it, a
+            // quote included.
+            (Some('\''), _) => {
+                self.unmodelled = true;
+                self.in_word = true;
+                self.bare = false;
+                self.at += 2;
+                while self.at < self.chars.len() && self.chars[self.at] != '\'' {
+                    if self.chars[self.at] == '\\' && self.at + 1 < self.chars.len() {
+                        self.at += 1;
+                    }
+                    self.word.push(self.chars[self.at]);
+                    self.at += 1;
+                }
+                self.at += 1;
+            }
+            _ => {
+                self.word.push('$');
+                self.in_word = true;
+                self.at += 1;
+            }
+        }
+    }
+
+    /// A `#` that starts a word: a comment, to the end of the line.
+    fn comment(&mut self) {
+        while self.at < self.chars.len() && self.chars[self.at] != '\n' {
+            self.at += 1;
+        }
+    }
+
+    /// A newline: it ends the command, and the bodies of the line's heredocs
+    /// follow it.
+    fn newline(&mut self) {
+        self.flush();
+        self.tokens.push(Token::Op("\n"));
+        self.at += 1;
+        for heredoc in self.heredocs.drain(..) {
+            self.at = skip_heredoc_body(&self.chars, self.at, &heredoc);
+        }
+    }
+
+    /// `(( … ))` where a command starts: an arithmetic command, one word.
+    fn arithmetic_command(&mut self) {
+        self.unmodelled = true;
+        let end = skip_parenthesised(&self.chars, self.at);
+        let text: String = self.chars[self.at..end].iter().collect();
+        self.raws.push(text.clone());
+        self.tokens.push(Token::Word(text));
+        self.at = end;
+    }
+
+    /// A `;`, `(` or `)`.
+    fn separator(&mut self, ch: char) {
+        self.flush();
+        self.tokens.push(Token::Op(match ch {
+            ';' => ";",
+            '(' => "(",
+            _ => ")",
+        }));
+        self.at += 1;
+    }
+
+    /// A `|`, `||` or `|&`.
+    fn pipe(&mut self) {
+        self.flush();
+        let (op, len) = match self.peek(1) {
+            Some('|') => ("||", 2),
+            Some('&') => ("|&", 2),
+            _ => ("|", 1),
+        };
+        self.tokens.push(Token::Op(op));
+        self.at += len;
+    }
+
+    /// A `&`, `&&`, `&>` or `&>>`.
+    fn ampersand(&mut self) {
+        self.flush();
+        let (op, len) = match (self.peek(1), self.peek(2)) {
+            (Some('&'), _) => ("&&", 2),
+            (Some('>'), Some('>')) => ("&>>", 3),
+            (Some('>'), _) => ("&>", 2),
+            _ => ("&", 1),
+        };
+        self.tokens.push(Token::Op(op));
+        self.at += len;
+    }
+
+    /// A redirect, with the descriptor written in front of it (`2>`).
+    fn redirect(&mut self) {
+        let mut fd = None;
+        if self.in_word && self.bare && self.word.bytes().all(|byte| byte.is_ascii_digit()) {
+            fd = Some(std::mem::take(&mut self.word));
+            self.in_word = false;
+        }
+        self.flush();
+        let (op, len) = redirect_at(&self.chars, self.at);
+        if op == "<<" || op == "<<-" {
+            self.expect_delimiter = Some(op == "<<-");
+        }
+        // Read and write at once: not modelled.
+        if op == "<>" {
+            self.unmodelled = true;
+        }
+        if let Some(fd) = fd.filter(|fd| !fd.is_empty()) {
+            self.fds.push((self.tokens.len(), fd));
+        }
+        self.tokens.push(Token::Op(op));
+        self.at += len;
+    }
+
+    /// Any other character: part of the word.
+    fn plain(&mut self, ch: char) {
+        self.word.push(ch);
+        self.in_word = true;
+        self.at += 1;
+    }
 }
 
 /// The redirect operator that starts at `chars[at]` (a `<` or a `>`) and its
