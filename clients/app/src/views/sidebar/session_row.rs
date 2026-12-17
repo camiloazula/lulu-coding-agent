@@ -256,7 +256,6 @@ pub(super) fn select_key(
 /// light where the shell last put it. The row's tooltip is its meta, and while
 /// it is renamed the title is a field. A mirrored row (in Needs you) is not renamed: the title is
 /// edited in the row of its workspace.
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(super) fn session(
     place: RowPlace,
     entry: DirectoryEntry,
@@ -290,40 +289,7 @@ pub(super) fn session(
         || shell.menus().is_for(&key);
     let menu_here = shell.menus().is_for(&key);
     let selected = shell.rows().selection().holds(id.as_deref());
-    let title = if renaming {
-        shell
-            .rows()
-            .renaming()
-            .map(|renaming| rename_field(number, renaming, tokens, cx).into_any_element())
-    } else {
-        None
-    }
-    .unwrap_or_else(|| {
-        let name = div()
-            .id((ids.title, number))
-            .test_support()
-            .flex_1()
-            .min_w(px(TITLE_FLOOR))
-            .truncate()
-            .slot(TextRole::Ui, tokens)
-            .text_color(if entry.current {
-                tokens.text
-            } else {
-                tokens.muted
-            });
-        // The light on a running session's title, where the shell last put it.
-        match slot.and_then(|slot| shell.glow(slot)) {
-            Some(head) if entry.state == SessionActivity::Running => name
-                .child(
-                    StyledText::new(SharedString::from(entry.title.clone()))
-                        .with_highlights(glint::marks(&entry.title, head, tokens)),
-                )
-                .into_any_element(),
-            _ => name
-                .child(SharedString::from(entry.title.clone()))
-                .into_any_element(),
-        }
-    });
+    let title = session_label(place, &entry, renaming, shell, tokens, cx);
     let menu_entry = entry.clone();
     h_flex()
         .id((ids.row, number))
@@ -356,51 +322,7 @@ pub(super) fn session(
         .when_some(handle, |row, handle| {
             row.track_focus(&handle)
                 .tab_stop(true)
-                .on_key_down(cx.listener({
-                    let (key, entry) = (key.clone(), entry.clone());
-                    move |shell, event: &KeyDownEvent, window, cx| {
-                        // The field has its own keys.
-                        if shell.rows().renaming().is_some() {
-                            return;
-                        }
-                        let stroke = &event.keystroke;
-                        let id = entry.id.as_deref();
-                        if select_key(shell, stroke, &key, window, cx) {
-                            window.prevent_default();
-                            cx.stop_propagation();
-                            return;
-                        }
-                        match row_key(stroke) {
-                            Some(RowKey::Up) => shell.move_row_focus(&key, -1, window, cx),
-                            Some(RowKey::Down) => shell.move_row_focus(&key, 1, window, cx),
-                            // `esc` clears a selection first.
-                            Some(RowKey::Escape) => shell.escape_rows(cx),
-                            // `⏎` and space open it: the click GPUI makes of them.
-                            Some(RowKey::Rename) if mirror.is_none() => {
-                                if let Some(id) = id {
-                                    shell.rename_session(id, window, cx);
-                                }
-                            }
-                            Some(RowKey::Delete) => {
-                                if let Some(id) = id {
-                                    shell.delete_row(id, window, cx);
-                                }
-                            }
-                            // The context-menu key, `⇧F10` and `⌘.`.
-                            Some(RowKey::Menu) => {
-                                let row = MenuRow {
-                                    group,
-                                    entry: &entry,
-                                    mirror,
-                                };
-                                shell.open_menu(row, None, window, cx);
-                            }
-                            _ => return,
-                        }
-                        window.prevent_default();
-                        cx.stop_propagation();
-                    }
-                }))
+                .on_key_down(cx.listener(session_keys(place, entry.clone(), key.clone())))
         })
         .on_mouse_down(
             MouseButton::Right,
@@ -437,18 +359,9 @@ pub(super) fn session(
                 .map(|name| workspace_label(ids.workspace, number, name, tokens)),
         )
         // The slot, or in its place, in the same box, the `…`.
-        .children((!renaming && !acts_shown).then(|| {
-            let git = entry.git.as_ref();
-            let id = if slot_holds_git(entry.state, git) {
-                place.git_id()
-            } else {
-                ids.state
-            };
-            state_slot(slot_icon(entry.state, git, tokens))
-                .id((id, number))
-                .test_support()
-        }))
-        .children((acts_shown && !renaming).then(|| actions(place, &entry, menu_here, tokens, cx)))
+        .children(
+            (!renaming).then(|| session_side(place, &entry, acts_shown, menu_here, tokens, cx)),
+        )
         .on_click(cx.listener(move |shell, event: &ClickEvent, window, cx| {
             if event.is_right_click()
                 || shell
@@ -469,6 +382,134 @@ pub(super) fn session(
                 (None, None) => {}
             }
         }))
+}
+
+/// What a key does with the keyboard on the row of `entry` at `place`, drawn
+/// under `key`: the selection's keys first, then `↑` `↓` along the rows,
+/// `esc`, Rename (`F2`, not on a mirror), Delete and the context-menu key.
+fn session_keys(
+    place: RowPlace,
+    entry: DirectoryEntry,
+    key: String,
+) -> impl Fn(&mut Shell, &KeyDownEvent, &mut Window, &mut Context<Shell>) + 'static {
+    let RowPlace { group, mirror, .. } = place;
+    move |shell, event, window, cx| {
+        // The field has its own keys.
+        if shell.rows().renaming().is_some() {
+            return;
+        }
+        let stroke = &event.keystroke;
+        let id = entry.id.as_deref();
+        if select_key(shell, stroke, &key, window, cx) {
+            window.prevent_default();
+            cx.stop_propagation();
+            return;
+        }
+        match row_key(stroke) {
+            Some(RowKey::Up) => shell.move_row_focus(&key, -1, window, cx),
+            Some(RowKey::Down) => shell.move_row_focus(&key, 1, window, cx),
+            // `esc` clears a selection first.
+            Some(RowKey::Escape) => shell.escape_rows(cx),
+            // `⏎` and space open it: the click GPUI makes of them.
+            Some(RowKey::Rename) if mirror.is_none() => {
+                if let Some(id) = id {
+                    shell.rename_session(id, window, cx);
+                }
+            }
+            Some(RowKey::Delete) => {
+                if let Some(id) = id {
+                    shell.delete_row(id, window, cx);
+                }
+            }
+            // The context-menu key, `⇧F10` and `⌘.`.
+            Some(RowKey::Menu) => {
+                let row = MenuRow {
+                    group,
+                    entry: &entry,
+                    mirror,
+                };
+                shell.open_menu(row, None, window, cx);
+            }
+            _ => return,
+        }
+        window.prevent_default();
+        cx.stop_propagation();
+    }
+}
+
+/// The row's title, in `text` on the current row and `muted` on the others,
+/// with the light on a running session's title; or, while it is renamed, the
+/// field it is renamed in.
+fn session_label(
+    place: RowPlace,
+    entry: &DirectoryEntry,
+    renaming: bool,
+    shell: &Shell,
+    tokens: &Tokens,
+    cx: &mut Context<Shell>,
+) -> AnyElement {
+    let (number, ids, slot) = (place.number, place.ids(), entry.slot);
+    if renaming {
+        shell
+            .rows()
+            .renaming()
+            .map(|renaming| rename_field(number, renaming, tokens, cx).into_any_element())
+    } else {
+        None
+    }
+    .unwrap_or_else(|| {
+        let name = div()
+            .id((ids.title, number))
+            .test_support()
+            .flex_1()
+            .min_w(px(TITLE_FLOOR))
+            .truncate()
+            .slot(TextRole::Ui, tokens)
+            .text_color(if entry.current {
+                tokens.text
+            } else {
+                tokens.muted
+            });
+        // The light on a running session's title, where the shell last put it.
+        match slot.and_then(|slot| shell.glow(slot)) {
+            Some(head) if entry.state == SessionActivity::Running => name
+                .child(
+                    StyledText::new(SharedString::from(entry.title.clone()))
+                        .with_highlights(glint::marks(&entry.title, head, tokens)),
+                )
+                .into_any_element(),
+            _ => name
+                .child(SharedString::from(entry.title.clone()))
+                .into_any_element(),
+        }
+    })
+}
+
+/// The right end of the row of `entry` at `place`: the slot (the icon of a
+/// state that needs you, else the git icon of its folder), or in its place,
+/// in the same box, the row's actions while they are shown (`acts_shown`),
+/// its `…` held open while its menu is (`menu_here`).
+fn session_side(
+    place: RowPlace,
+    entry: &DirectoryEntry,
+    acts_shown: bool,
+    menu_here: bool,
+    tokens: &Tokens,
+    cx: &mut Context<Shell>,
+) -> AnyElement {
+    if acts_shown {
+        return actions(place, entry, menu_here, tokens, cx).into_any_element();
+    }
+    let git = entry.git.as_ref();
+    let id = if slot_holds_git(entry.state, git) {
+        place.git_id()
+    } else {
+        place.ids().state
+    };
+    state_slot(slot_icon(entry.state, git, tokens))
+        .id((id, place.number))
+        .test_support()
+        .into_any_element()
 }
 
 /// The title as a field in its row, with an `accent` border: `⏎` saves it,
