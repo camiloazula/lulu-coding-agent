@@ -27,6 +27,8 @@ use super::{
     Result, SessionId, SessionNotification, SessionUpdate, StdMutex, StopReason, TextContent,
     ToolCallContent, ToolCallStatus, ToolCallUpdate, ToolCallUpdateFields,
 };
+use crate::commands::Answering;
+use crate::terminal::run_bang_shell;
 
 /// Which prompts run and which wait, by thread: what a `session/cancel`, which
 /// names a thread, needs to stop the prompts that are its.
@@ -388,9 +390,13 @@ impl AcpState {
         // execute it directly, do not send it to the model, and do not route it
         // through the approval-gated bash tool.
         if let Some(command) = bang_shell_command(&text, !images.is_empty()) {
-            return self
-                .run_bang_shell(&running, &session_id, cx, command)
-                .await;
+            let answering = Answering {
+                state: self,
+                cx,
+                session_id: &session_id,
+                running: &running,
+            };
+            return run_bang_shell(&answering, command).await;
         }
 
         // A bare `/verb …` invoking an advertised command runs headlessly via
