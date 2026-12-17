@@ -25,7 +25,7 @@ use gpui_kit::{
 use super::keycap::keycap;
 use super::popover::{overlay, shell, PanelAnchor};
 use crate::icons::Chrome;
-use crate::keymap::{Context as KeyContext, BINDINGS};
+use crate::keymap::{Context as KeyContext, KeyName, BINDINGS};
 use crate::palette_entries::{matching, PaletteEntry, PaletteRow, PaletteScope};
 use crate::theme::{space, tokens, TextRole, TextSize, Tokens, Type as _, STRONG};
 
@@ -110,7 +110,7 @@ impl Palette {
             if window.window_handle() != own || key.modifiers.modified() {
                 return;
             }
-            if key.key == "tab" {
+            if KeyName::Tab.is(key) {
                 let _ = this.update(cx, Palette::complete_focused);
                 cx.stop_propagation();
             }

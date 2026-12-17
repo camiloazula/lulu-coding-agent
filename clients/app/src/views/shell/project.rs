@@ -31,6 +31,7 @@ use gpui_kit::{
 use super::{global_of, Shell};
 use crate::directory;
 use crate::icons::Chrome;
+use crate::keymap::KeyName;
 use crate::project_dialog::Draft;
 use crate::settings::{ProjectSave, SaveError};
 use crate::theme::{mono, space, tokens, TextRole, Tokens, Type as _};
@@ -789,12 +790,12 @@ fn main_row(
                     if stroke.modifiers.modified() {
                         return;
                     }
-                    match stroke.key.as_str() {
-                        "enter" | "space" => {
+                    match KeyName::of(stroke) {
+                        Some(KeyName::Enter | KeyName::Space) => {
                             shell.choose_project_folder(Pick::Main, window, cx);
                         }
                         // Nothing here is a text field to give `esc` to.
-                        "escape" => shell.close_project_dialog(window, cx),
+                        Some(KeyName::Escape) => shell.close_project_dialog(window, cx),
                         _ => return,
                     }
                     window.prevent_default();
