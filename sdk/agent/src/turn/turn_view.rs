@@ -170,16 +170,30 @@ pub fn work_end(blocks: &[&Block]) -> usize {
     last_step + 1 + after_step
 }
 
-#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
-pub(super) fn view<'a>(
-    turn: usize,
-    message: Option<&'a str>,
-    blocks: Vec<&'a Block>,
-    body: usize,
-    took: Option<u64>,
-    saved: bool,
-    counts: &super::transcript::LineCounts,
-) -> TurnView<'a> {
+/// What a turn's mark places in the stream, as [`view`] reads it: turn
+/// `turn` (from 0), your `message`, its `blocks`, of which the first `body`
+/// are the turn's own, how long it `took` once it ended, whether it was
+/// `saved`, and the line counts its settled edits are read into.
+pub(super) struct MarkedBlocks<'a> {
+    pub(super) turn: usize,
+    pub(super) message: Option<&'a str>,
+    pub(super) blocks: Vec<&'a Block>,
+    pub(super) body: usize,
+    pub(super) took: Option<u64>,
+    pub(super) saved: bool,
+    pub(super) counts: &'a super::transcript::LineCounts,
+}
+
+pub(super) fn view<'a>(marked: MarkedBlocks<'a>) -> TurnView<'a> {
+    let MarkedBlocks {
+        turn,
+        message,
+        blocks,
+        body,
+        took,
+        saved,
+        counts,
+    } = marked;
     let mut steps = 0;
     let (mut added, mut removed) = (0, 0);
     // The facts are the work's: a `!cmd` kept with the turn after it ended
