@@ -134,13 +134,16 @@ fn the_keyring_service_is_recorded_beside_the_keys() {
     hydrate_pair(&mut merged, &mut global, &store);
     for cfg in [&merged, &global] {
         assert_eq!(
-            cfg.keyring_service.as_deref(),
+            cfg.held_keys.keyring_service.as_deref(),
             Some("lulu-coding-agent:/tmp/agent-1")
         );
     }
     let mut fresh = Config::default();
     fresh.carry_keys_from(&merged);
-    assert_eq!(fresh.keyring_service, merged.keyring_service);
+    assert_eq!(
+        fresh.held_keys.keyring_service,
+        merged.held_keys.keyring_service
+    );
     let text = serde_yaml::to_string(&merged).unwrap();
     assert!(
         !text.contains("keyring_service") && !text.contains("tmp/agent-1"),
@@ -149,7 +152,7 @@ fn the_keyring_service_is_recorded_beside_the_keys() {
 
     let mut plain = Config::default();
     hydrate_keys(&mut plain, &MemoryStore::new());
-    assert_eq!(plain.keyring_service, None);
+    assert_eq!(plain.held_keys.keyring_service, None);
 }
 
 /// A key entered for one address is used for that address and refused for
@@ -176,8 +179,11 @@ fn a_key_is_used_only_for_the_address_it_was_entered_for() {
     let outcome = hydrate_keys(&mut other, &store);
     assert_eq!(outcome.refused, [(name("Groq"), KeyRefusal::OtherAddress)]);
     assert!(!outcome.is_complete());
-    assert!(other.resolved_keys.is_empty());
-    assert_eq!(other.refused_keys[&name("Groq")], KeyRefusal::OtherAddress);
+    assert!(other.held_keys.resolved_keys.is_empty());
+    assert_eq!(
+        other.held_keys.refused_keys[&name("Groq")],
+        KeyRefusal::OtherAddress
+    );
     assert!(!format!("{outcome:?} {other:?}").contains("CANARY"));
 
     // The protocol is half of the address.
@@ -191,7 +197,7 @@ fn a_key_is_used_only_for_the_address_it_was_entered_for() {
 
     // Entering a key again lifts the refusal.
     other.set_resolved_key(&name("Groq"), Some(key("sk-new")));
-    assert!(other.refused_keys.is_empty());
+    assert!(other.held_keys.refused_keys.is_empty());
 }
 
 /// Spellings that go to the same place match, on either side; the official
@@ -255,7 +261,7 @@ fn an_entry_that_is_not_in_the_format_is_refused_without_a_panic_or_a_print() {
         store.set("provider:Groq", &key(stored)).unwrap();
         let mut cfg = at(None, true);
         let outcome = hydrate_keys(&mut cfg, &store);
-        assert!(cfg.resolved_keys.is_empty(), "{stored:?}");
+        assert!(cfg.held_keys.resolved_keys.is_empty(), "{stored:?}");
         assert_eq!(outcome.refused.len(), 1, "{stored:?}");
         assert_eq!(outcome.refused[0].1, KeyRefusal::Unreadable, "{stored:?}");
         assert!(!format!("{outcome:?} {cfg:?}").contains("CANARY"));
@@ -282,7 +288,7 @@ fn the_merged_config_takes_a_key_only_at_the_address_it_was_entered_for() {
         "the user's own file is fine: {outcome:?}"
     );
     assert!(global_copy.api_key(&name("Groq")).is_some());
-    assert!(moved.resolved_keys.is_empty());
+    assert!(moved.held_keys.resolved_keys.is_empty());
 }
 
 /// A refusal reaches the merged config too, for its notice.
@@ -298,8 +304,14 @@ fn a_refusal_is_recorded_on_the_merged_config_too() {
     let moved = at(Some("https://b.example/v1"), true);
     let (mut merged, mut global) = (moved.clone(), moved);
     hydrate_pair(&mut merged, &mut global, &store);
-    assert_eq!(merged.refused_keys[&name("Groq")], KeyRefusal::OtherAddress);
-    assert_eq!(global.refused_keys[&name("Groq")], KeyRefusal::OtherAddress);
+    assert_eq!(
+        merged.held_keys.refused_keys[&name("Groq")],
+        KeyRefusal::OtherAddress
+    );
+    assert_eq!(
+        global.held_keys.refused_keys[&name("Groq")],
+        KeyRefusal::OtherAddress
+    );
 }
 
 /// A key a process holds for one address is not carried to a document another
@@ -311,11 +323,11 @@ fn a_held_key_is_not_carried_to_another_address() {
 
     let mut same = at(Some("https://a.example/v1/"), true);
     same.carry_keys_from(&old);
-    assert!(same.resolved_keys.contains_key(&name("Groq")));
+    assert!(same.held_keys.resolved_keys.contains_key(&name("Groq")));
 
     let mut moved = at(Some("https://b.example/v1"), true);
     moved.carry_keys_from(&old);
-    assert!(moved.resolved_keys.is_empty());
+    assert!(moved.held_keys.resolved_keys.is_empty());
 }
 
 /// A provider either document does not know has no address to compare, so no
@@ -327,13 +339,19 @@ fn nothing_is_carried_for_a_provider_a_document_does_not_know() {
     old.set_resolved_key(&name("Groq"), Some(key("sk-held")));
     let mut gone = Config::default();
     gone.carry_keys_from(&old);
-    assert!(gone.resolved_keys.is_empty(), "no section in the new one");
+    assert!(
+        gone.held_keys.resolved_keys.is_empty(),
+        "no section in the new one"
+    );
 
     let mut sectionless = Config::default();
     sectionless.set_resolved_key(&name("Groq"), Some(key("sk-held")));
     let mut back = at(Some("https://b.example/v1"), true);
     back.carry_keys_from(&sectionless);
-    assert!(back.resolved_keys.is_empty(), "no section in the old one");
+    assert!(
+        back.held_keys.resolved_keys.is_empty(),
+        "no section in the old one"
+    );
 }
 
 /// Every writer records the address: `set_provider_key` binds to the address
@@ -381,5 +399,5 @@ fn an_entry_a_newer_lulu_wrote_is_refused_as_such() {
     let mut cfg = at(None, true);
     let outcome = hydrate_keys(&mut cfg, &store);
     assert_eq!(outcome.refused, [(name("Groq"), KeyRefusal::NewerLulu)]);
-    assert!(cfg.resolved_keys.is_empty());
+    assert!(cfg.held_keys.resolved_keys.is_empty());
 }

@@ -11,7 +11,11 @@ fn a_key_a_project_withheld_is_held_and_the_form_warns() {
         setup.cfg.api_key(&name("Groq")).is_none(),
         "nothing is sent"
     );
-    assert!(setup.cfg.resolved_keys.contains_key(&name("Groq")));
+    assert!(setup
+        .cfg
+        .held_keys
+        .resolved_keys
+        .contains_key(&name("Groq")));
     setup.focus("provider:Groq");
     setup.press(KeyCode::Enter);
     let row = setup.row("api-key");
@@ -136,7 +140,7 @@ fn the_key_row_says_why_a_saved_key_is_not_used() {
     ] {
         let mut cfg = config(None);
         cfg.set_resolved_key(&name("Groq"), None);
-        cfg.refused_keys.insert(name("Groq"), refusal);
+        cfg.held_keys.refused_keys.insert(name("Groq"), refusal);
         let mut setup = Setup::new(cfg);
         setup.focus("provider:Groq");
         setup.press(KeyCode::Enter);
@@ -145,7 +149,8 @@ fn the_key_row_says_why_a_saved_key_is_not_used() {
     }
     // A key that is in use needs no such word.
     let mut cfg = config(None);
-    cfg.refused_keys
+    cfg.held_keys
+        .refused_keys
         .insert(name("Groq"), KeyRefusal::OtherAddress);
     let mut setup = Setup::new(cfg);
     setup.focus("provider:Groq");

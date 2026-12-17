@@ -127,6 +127,7 @@ impl Config {
             return Some(key);
         }
         if let Some(key) = self
+            .held_keys
             .resolved_keys
             .get(provider)
             .filter(|key| !key.expose_secret().is_empty())

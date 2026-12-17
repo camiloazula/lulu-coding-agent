@@ -258,7 +258,7 @@ wide-struct	clients/app/src/views/trace/geometry.rs:TraceMetrics	30
 wide-struct	clients/app/src/views/transcript.rs:RowPaint	22
 wide-struct	clients/cli/src/panels/sheet.rs:Row	24
 wide-struct	sdk/agent/src/run/tests.rs:ScriptedModel	26
-wide-struct	sdk/config/src/schema.rs:Config	27
+wide-struct	sdk/config/src/schema.rs:Config	24
 word-collision	agent	3
 word-collision	approval	1
 word-collision	backend	1

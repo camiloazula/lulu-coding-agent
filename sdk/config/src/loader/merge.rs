@@ -4,8 +4,8 @@ use super::project_overrides::{
 };
 use super::project_providers::keep_project_providers;
 use crate::schema::{
-    AgentSettings, AppSettings, CapabilityEntry, Config, LoggerSettings, ProjectKeyVariable,
-    ProviderConfig, TelemetrySettings,
+    AgentSettings, AppSettings, CapabilityEntry, Config, HeldKeys, LoggerSettings,
+    ProjectKeyVariable, ProviderConfig, TelemetrySettings,
 };
 use model::ProviderName;
 use std::collections::{BTreeMap, HashMap};
@@ -98,12 +98,15 @@ fn merge_with(mut base_cfg: Config, overlay_cfg: Config, honour_keyring_flags: b
         system_prompt,
         project_instructions,
         projects,
-        resolved_keys,
-        // What hydration refused in this process: never read from a file.
-        refused_keys: _,
-        // A probe of this process, never read from a file.
-        keyring_unavailable: _,
-        keyring_service: _,
+        held_keys:
+            HeldKeys {
+                resolved_keys,
+                // What hydration refused in this process: never read from a file.
+                refused_keys: _,
+                // A probe of this process, never read from a file.
+                keyring_unavailable: _,
+                keyring_service: _,
+            },
         // Where this process keeps keys: the boot's fact, never read from a file.
         keys_in_force: _,
         // What this process changed in the global document: never read from a file.
@@ -175,7 +178,7 @@ fn merge_with(mut base_cfg: Config, overlay_cfg: Config, honour_keyring_flags: b
     }
     // A key the overlay holds (a host's: no file fills it) wins; `hydrate_keys`
     // then leaves a held key alone.
-    base_cfg.resolved_keys.extend(resolved_keys);
+    base_cfg.held_keys.resolved_keys.extend(resolved_keys);
     // The user-global file is the only one whose `enabled` may switch a
     // capability on over what is already there.
     merge_capabilities(&mut base_cfg, capabilities, honour_keyring_flags);

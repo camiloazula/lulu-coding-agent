@@ -304,7 +304,7 @@ async fn a_new_provider_tests_its_typed_key_at_its_typed_address_and_saves_nothi
     // Nothing was saved: not the provider, not a key.
     assert!(harness.cfg.providers.is_empty());
     assert!(harness.global.providers.is_empty());
-    assert!(harness.cfg.resolved_keys.is_empty());
+    assert!(harness.cfg.held_keys.resolved_keys.is_empty());
 }
 
 #[tokio::test]

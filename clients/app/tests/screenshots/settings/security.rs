@@ -6,7 +6,7 @@ use super::*;
 /// the Keys rows read the same on every machine.
 fn security_config() -> Config {
     let mut cfg = whole_config();
-    cfg.keyring_service = Some("lulu-board".to_string());
+    cfg.held_keys.keyring_service = Some("lulu-board".to_string());
     cfg
 }
 

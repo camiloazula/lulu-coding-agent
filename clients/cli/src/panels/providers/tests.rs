@@ -364,7 +364,8 @@ impl Setup {
         let outcome =
             agent::credentials::hydrate_keys(&mut cfg, self.writer.credentials().as_ref());
         (
-            cfg.resolved_keys
+            cfg.held_keys
+                .resolved_keys
                 .get(&name(who))
                 .map(|key| agent::credentials::ExposeSecret::expose_secret(key).to_string()),
             outcome.refused,

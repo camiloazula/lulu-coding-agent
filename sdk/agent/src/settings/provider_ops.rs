@@ -315,12 +315,16 @@ pub fn rename_provider(
     if section.has_keyring_secret {
         // The session's copy of the key, as an entry bound to the address the
         // section has: what stands in for one the keyring has none of.
-        let held = global_cfg.resolved_keys.get(old_provider).and_then(|held| {
-            let held = SecretString::from(held.expose_secret().to_string());
-            bound_key(global_cfg, old_provider, held)
-                .ok()
-                .and_then(|bound| bound.encode().ok())
-        });
+        let held = global_cfg
+            .held_keys
+            .resolved_keys
+            .get(old_provider)
+            .and_then(|held| {
+                let held = SecretString::from(held.expose_secret().to_string());
+                bound_key(global_cfg, old_provider, held)
+                    .ok()
+                    .and_then(|bound| bound.encode().ok())
+            });
         return Effect::WriteKey(Box::new(KeyJob::rename(
             old_provider.clone(),
             new_provider,

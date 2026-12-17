@@ -9,6 +9,7 @@ mod agent;
 mod app;
 mod changed;
 mod guides;
+mod held_keys;
 mod key_for_route;
 mod key_store;
 mod logger;
@@ -27,6 +28,7 @@ pub use agent::AgentSettings;
 pub use app::{AppSettings, AppearanceSettings, ColourSettings, ThemePreset};
 pub use changed::{Address, SessionChanges, Settlement};
 pub use guides::{switched_off, GuideScope};
+pub use held_keys::HeldKeys;
 pub use key_store::{KeyStore, KeysInForce};
 pub use logger::LoggerSettings;
 pub use model_access::{api_key_env_var, is_key_variable_name, is_variable_name, SECRET_ENV_VARS};
@@ -106,36 +108,13 @@ pub struct Config {
     /// a stable key order.
     #[serde(default)]
     pub providers: BTreeMap<ProviderName, ProviderConfig>,
-    /// The provider keys this process holds: hydrated from the OS keyring at
-    /// boot ([`crate::credentials::hydrate_keys`]), handed over by an embedding
-    /// host. NEVER serialized (`serde(skip)` is the guarantee no write path can
-    /// emit a key), never printed by `Debug` (names only). Read through
-    /// [`Config::api_key`]; change through [`Config::set_resolved_key`] or
-    /// [`crate::credentials::set_provider_key`]. Public only because a struct
-    /// with a private field cannot be built with `..Default::default()` by
-    /// another crate, which every client and test does.
+    /// The provider keys this process holds, the ones it refused, and the OS
+    /// keyring as this process found it: never saved, never printed by
+    /// `Debug` (the keys' providers only). Public only because a struct with
+    /// a private field cannot be built with `..Default::default()` by another
+    /// crate, which every client and test does.
     #[serde(skip)]
-    pub resolved_keys: BTreeMap<ProviderName, SecretString>,
-    /// The providers whose saved key was found in the keyring and NOT used: it
-    /// was entered for another address, or is not in the format lulu writes
-    /// (see [`crate::credentials::KeyRefusal`]). Set by hydration, cleared when a
-    /// key is held for the provider again. Never saved. Public for the same reason
-    /// as `resolved_keys`.
-    #[serde(skip)]
-    pub refused_keys: BTreeMap<ProviderName, crate::credentials::KeyRefusal>,
-    /// Whether the OS keyring could not be asked when keys were fetched (none
-    /// on this machine, not running, locked without a prompt), as far as this
-    /// process has found out; sticky across a reload. Not saved: it describes
-    /// this process. Frontends say so beside a missing key. Public only because
-    /// a struct with a private field cannot be built with `..Default::default()`
-    /// by another crate; read it through [`Config::keyring_unavailable`].
-    #[serde(skip)]
-    pub keyring_unavailable: bool,
-    /// The OS keyring service this process keeps provider keys in, when it
-    /// uses one (`/status` shows it: every home has its own, and the
-    /// entries of a deleted sandbox can be found by it). Not saved.
-    #[serde(skip)]
-    pub keyring_service: Option<String>,
+    pub held_keys: HeldKeys,
     /// Where this process keeps provider keys, as boot stamped it: not always
     /// the saved `key_store` (`LULU_KEYRING` wins for a run, and a change of the
     /// setting applies at the next start). `None` for a config no boot has seen.
@@ -302,11 +281,11 @@ impl Config {
     pub fn set_resolved_key(&mut self, provider: &ProviderName, key: Option<SecretString>) {
         match key {
             Some(key) => {
-                self.refused_keys.remove(provider);
-                self.resolved_keys.insert(provider.clone(), key);
+                self.held_keys.refused_keys.remove(provider);
+                self.held_keys.resolved_keys.insert(provider.clone(), key);
             }
             None => {
-                self.resolved_keys.remove(provider);
+                self.held_keys.resolved_keys.remove(provider);
             }
         }
     }
@@ -316,12 +295,12 @@ impl Config {
     /// probe finds no keyring.
     #[must_use]
     pub fn keyring_unavailable(&self) -> bool {
-        self.keyring_unavailable
+        self.held_keys.keyring_unavailable
     }
 
     /// Record the keyring probe ([`crate::credentials::hydrate_keys`] does).
     pub fn set_keyring_unavailable(&mut self, unavailable: bool) {
-        self.keyring_unavailable = unavailable;
+        self.held_keys.keyring_unavailable = unavailable;
     }
 
     /// Keep the keys `old_cfg` holds that this config holds none for: a config just
@@ -346,15 +325,17 @@ impl Config {
     /// deleted and added again, at whatever address, is not the one the key was
     /// entered for).
     pub fn carry_keys_where(&mut self, old_cfg: &Config, keep: impl Fn(&ProviderName) -> bool) {
-        self.keyring_unavailable |= old_cfg.keyring_unavailable;
+        self.held_keys.keyring_unavailable |= old_cfg.held_keys.keyring_unavailable;
         // Where this process keeps keys is the boot's fact, not the file's.
         if old_cfg.keys_in_force.is_some() {
             self.keys_in_force = old_cfg.keys_in_force;
         }
-        if self.keyring_service.is_none() {
-            self.keyring_service.clone_from(&old_cfg.keyring_service);
+        if self.held_keys.keyring_service.is_none() {
+            self.held_keys
+                .keyring_service
+                .clone_from(&old_cfg.held_keys.keyring_service);
         }
-        for (name, key) in &old_cfg.resolved_keys {
+        for (name, key) in &old_cfg.held_keys.resolved_keys {
             let same_address = matches!(
                 (
                     crate::credentials::key_address(old_cfg, name),
@@ -362,8 +343,8 @@ impl Config {
                 ),
                 (Some(was), Some(is)) if crate::credentials::same_key_address(&was, &is)
             );
-            if keep(name) && same_address && !self.resolved_keys.contains_key(name) {
-                self.resolved_keys.insert(
+            if keep(name) && same_address && !self.held_keys.resolved_keys.contains_key(name) {
+                self.held_keys.resolved_keys.insert(
                     name.clone(),
                     SecretString::from(secrecy::ExposeSecret::expose_secret(key).to_string()),
                 );
@@ -373,7 +354,7 @@ impl Config {
 
     /// The names of the providers this process holds a key for.
     pub fn resolved_key_names(&self) -> impl Iterator<Item = &ProviderName> {
-        self.resolved_keys.keys()
+        self.held_keys.resolved_keys.keys()
     }
 
     /// Record a key change in this config: hold `key` (or forget it) and keep
@@ -510,11 +491,15 @@ impl Config {
         // The section moves with its mark: this process's to claim, or the file's
         // mark for another section of that name would ride along to this address.
         self.add_provider(new_provider.clone(), section);
-        if let Some(key) = self.resolved_keys.remove(old_provider) {
-            self.resolved_keys.insert(new_provider.clone(), key);
+        if let Some(key) = self.held_keys.resolved_keys.remove(old_provider) {
+            self.held_keys
+                .resolved_keys
+                .insert(new_provider.clone(), key);
         }
-        if let Some(refusal) = self.refused_keys.remove(old_provider) {
-            self.refused_keys.insert(new_provider.clone(), refusal);
+        if let Some(refusal) = self.held_keys.refused_keys.remove(old_provider) {
+            self.held_keys
+                .refused_keys
+                .insert(new_provider.clone(), refusal);
         }
         if let Some(model) = self
             .model
