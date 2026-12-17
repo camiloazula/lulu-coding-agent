@@ -108,14 +108,9 @@ fn a_providers_form_draws_four_boxes_whatever_its_protocol(cx: &mut TestAppConte
     );
     assert_eq!(sheet.boxes(cx), provider_form("anthropic", "", "default"));
     // A new provider's form: the boxes of the one before are shown the
-    // config's value again, which a new provider has none of. Its key's box
-    // says `saving…` while no key is written: a form with no name yet is
-    // taken for the one whose key is busy when none is (today's behaviour;
-    // 11b).
+    // config's value again, which a new provider has none of.
     sheet.click(cx, "providers-add");
-    let mut new = provider_form("", "", "not set");
-    new[1].placeholder = "saving…".to_string();
-    assert_eq!(sheet.boxes(cx), new);
+    assert_eq!(sheet.boxes(cx), provider_form("", "", "not set"));
 }
 
 #[gpui::test]
