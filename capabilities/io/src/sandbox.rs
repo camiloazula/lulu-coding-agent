@@ -50,7 +50,7 @@ pub use capabilities_core::sandbox::{
     PLATFORM_HAS_SANDBOX, PROCESSES, SANDBOX, SECRETS, WRITABLE,
 };
 pub use launch_error::LaunchError;
-pub(crate) use plan::{Plan, PlanInput, PLAN_VERSION};
+pub(crate) use plan::{Plan, PlanInput};
 
 use granted_paths::canonical;
 
