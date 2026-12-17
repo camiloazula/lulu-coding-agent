@@ -18,7 +18,8 @@ use std::sync::Arc;
 
 use agent::capability_rows::SettingFieldKind;
 use agent::commands::security::{
-    self, Page, Place, SecurityRowKind as RowKind, KEYS_ROW, MODE_GROUP, MODE_ROW, SANDBOX_GROUP,
+    self, Page, Place, SecurityRow as Row, SecurityRowKind as RowKind, KEYS_ROW, MODE_GROUP,
+    MODE_ROW, SANDBOX_GROUP,
 };
 use agent::config::KeyStore;
 use agent::present::{saved_as_default, SessionSetting};
@@ -261,7 +262,6 @@ impl SecurityShown {
         Self { page, boxes }
     }
 
-    #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
     pub(super) fn draw(
         &self,
         settings: &SettingsSheet,
@@ -288,110 +288,8 @@ impl SecurityShown {
             let mut listed = Vec::new();
             for row in &group.rows {
                 match &row.kind {
-                    // A setting that has no effect while the sandbox is off:
-                    // dimmed, and nothing to press or type in. It keeps its
-                    // saved value, and the page says when it applies.
-                    RowKind::Setting(SettingFieldKind::Boolean { on }) if row.dormant => {
-                        listed.push(
-                            dimmed(div())
-                                .child(kit::row(
-                                    ElementId::from(row.id.clone()),
-                                    &row.label,
-                                    kit::switch_disabled(
-                                        (ElementId::from("setting-switch"), row.id.clone()),
-                                        *on,
-                                        &row.label,
-                                        tokens,
-                                    ),
-                                    Some(&row.description),
-                                    tokens,
-                                ))
-                                .into_any_element(),
-                        );
-                    }
-                    RowKind::Setting(SettingFieldKind::Boolean { on }) => {
-                        let id = row.id.clone();
-                        listed.push(kit::row(
-                            ElementId::from(row.id.clone()),
-                            &row.label,
-                            kit::switch(
-                                (ElementId::from("setting-switch"), row.id.clone()),
-                                *on,
-                                &row.label,
-                                tokens,
-                                SettingsSheet::on_switch(cx, move |settings, _, cx| {
-                                    settings.flip_setting(&id, cx);
-                                }),
-                            ),
-                            Some(&row.description),
-                            tokens,
-                        ));
-                    }
-                    RowKind::Setting(SettingFieldKind::Text { .. }) => {
-                        let input_id = format!("i.{}", row.id);
-                        let state = &self.boxes[&input_id];
-                        let hint = Some((row.description.clone(), Tone::Hint));
-                        if row.dormant {
-                            listed.push(
-                                dimmed(div())
-                                    .child(kit::field(
-                                        ElementId::from(row.id.clone()),
-                                        &row.label,
-                                        kit::input_box_disabled(
-                                            state,
-                                            input_id,
-                                            row.label.clone(),
-                                            tokens,
-                                        ),
-                                        hint,
-                                        tokens,
-                                    ))
-                                    .into_any_element(),
-                            );
-                            continue;
-                        }
-                        listed.push(kit::field(
-                            ElementId::from(row.id.clone()),
-                            &row.label,
-                            kit::input_box_keyed(state, input_id, row.label.clone(), tokens),
-                            hint,
-                            tokens,
-                        ));
-                    }
-                    // No sandbox setting is a secret.
-                    RowKind::Setting(SettingFieldKind::Secret { .. }) => {}
-                    RowKind::Choice { chosen } if row.id.starts_with(KEYS_ROW) => {
-                        let Some(store) = row.id.strip_prefix(KEYS_ROW).and_then(KeyStore::parse)
-                        else {
-                            continue;
-                        };
-                        body.push(kit::choice(
-                            ("security-keys", store as usize),
-                            &row.label,
-                            &row.description,
-                            *chosen,
-                            tokens,
-                            cx.listener(move |settings, _, _, cx| {
-                                settings.choose_key_store(store, cx);
-                            }),
-                        ));
-                    }
-                    RowKind::Choice { chosen } => {
-                        let Some(choice) = row.id.strip_prefix(MODE_ROW).and_then(Mode::parse)
-                        else {
-                            continue;
-                        };
-                        body.push(kit::choice(
-                            ("security-mode", choice as usize),
-                            &row.label,
-                            &row.description,
-                            *chosen,
-                            tokens,
-                            cx.listener(move |settings, _, _, cx| {
-                                settings.choose_mode(choice, cx);
-                            }),
-                        ));
-                    }
+                    RowKind::Setting(kind) => listed.extend(self.setting(row, kind, tokens, cx)),
+                    RowKind::Choice { chosen } => body.extend(choice(row, *chosen, tokens, cx)),
                     RowKind::Fact(value) => {
                         listed.push(fact(
                             (ElementId::from("security-fact"), row.id.clone()),
@@ -418,6 +316,117 @@ impl SecurityShown {
         }
         kit::page(&settings.scroll, "security", "Security", body, tokens)
     }
+
+    /// A setting's row: a switch, or a text setting's box; dimmed, with
+    /// nothing to press or type in, while the sandbox is off.
+    fn setting(
+        &self,
+        row: &Row,
+        kind: &SettingFieldKind,
+        tokens: &Tokens,
+        cx: &mut Context<SettingsSheet>,
+    ) -> Option<AnyElement> {
+        match kind {
+            // A setting that has no effect while the sandbox is off:
+            // dimmed, and nothing to press or type in. It keeps its
+            // saved value, and the page says when it applies.
+            SettingFieldKind::Boolean { on } if row.dormant => Some(
+                dimmed(div())
+                    .child(kit::row(
+                        ElementId::from(row.id.clone()),
+                        &row.label,
+                        kit::switch_disabled(
+                            (ElementId::from("setting-switch"), row.id.clone()),
+                            *on,
+                            &row.label,
+                            tokens,
+                        ),
+                        Some(&row.description),
+                        tokens,
+                    ))
+                    .into_any_element(),
+            ),
+            SettingFieldKind::Boolean { on } => {
+                let id = row.id.clone();
+                Some(kit::row(
+                    ElementId::from(row.id.clone()),
+                    &row.label,
+                    kit::switch(
+                        (ElementId::from("setting-switch"), row.id.clone()),
+                        *on,
+                        &row.label,
+                        tokens,
+                        SettingsSheet::on_switch(cx, move |settings, _, cx| {
+                            settings.flip_setting(&id, cx);
+                        }),
+                    ),
+                    Some(&row.description),
+                    tokens,
+                ))
+            }
+            SettingFieldKind::Text { .. } => {
+                let input_id = format!("i.{}", row.id);
+                let state = &self.boxes[&input_id];
+                let hint = Some((row.description.clone(), Tone::Hint));
+                if row.dormant {
+                    return Some(
+                        dimmed(div())
+                            .child(kit::field(
+                                ElementId::from(row.id.clone()),
+                                &row.label,
+                                kit::input_box_disabled(state, input_id, row.label.clone(), tokens),
+                                hint,
+                                tokens,
+                            ))
+                            .into_any_element(),
+                    );
+                }
+                Some(kit::field(
+                    ElementId::from(row.id.clone()),
+                    &row.label,
+                    kit::input_box_keyed(state, input_id, row.label.clone(), tokens),
+                    hint,
+                    tokens,
+                ))
+            }
+            // No sandbox setting is a secret.
+            SettingFieldKind::Secret { .. } => None,
+        }
+    }
+}
+
+/// A choice of the page: where provider keys are kept, or the mode; a row
+/// whose id names neither is not drawn.
+fn choice(
+    row: &Row,
+    chosen: bool,
+    tokens: &Tokens,
+    cx: &mut Context<SettingsSheet>,
+) -> Option<AnyElement> {
+    if row.id.starts_with(KEYS_ROW) {
+        let store = row.id.strip_prefix(KEYS_ROW).and_then(KeyStore::parse)?;
+        return Some(kit::choice(
+            ("security-keys", store as usize),
+            &row.label,
+            &row.description,
+            chosen,
+            tokens,
+            cx.listener(move |settings, _, _, cx| {
+                settings.choose_key_store(store, cx);
+            }),
+        ));
+    }
+    let choice = row.id.strip_prefix(MODE_ROW).and_then(Mode::parse)?;
+    Some(kit::choice(
+        ("security-mode", choice as usize),
+        &row.label,
+        &row.description,
+        chosen,
+        tokens,
+        cx.listener(move |settings, _, _, cx| {
+            settings.choose_mode(choice, cx);
+        }),
+    ))
 }
 
 #[cfg(test)]
