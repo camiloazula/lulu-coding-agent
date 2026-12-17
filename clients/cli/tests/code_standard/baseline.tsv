@@ -2,7 +2,7 @@ bool-literals	capabilities/grounding/src/shell_search/tests.rs	9
 bool-literals	capabilities/mcp/src/tests/discovery.rs	2
 bool-literals	capabilities/mcp/src/tests/unreachable.rs	2
 bool-literals	capabilities/plugins/src/sheet/tests.rs	7
-bool-literals	clients/acp/src/commands/builtins.rs	2
+bool-literals	clients/acp/src/commands/session_commands.rs	2
 bool-literals	clients/app/src/icons/tests.rs	4
 bool-literals	clients/app/src/views/outbox.rs	5
 bool-literals	clients/app/src/views/pane/changes.rs	1
@@ -227,7 +227,6 @@ long-file	capabilities/permission/src/policy/scripts/justfile.rs	1
 long-file	capabilities/plugins/src/hooks.rs	1
 long-file	capabilities/plugins/src/install.rs	1
 long-file	capabilities/plugins/src/sheet.rs	1
-long-file	clients/acp/src/commands/builtins.rs	1
 long-file	clients/acp/src/settings.rs	1
 long-file	clients/app/src/icons.rs	1
 long-file	clients/app/src/keymap.rs	1
