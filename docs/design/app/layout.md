@@ -65,9 +65,9 @@ ways the terminal lacked, and the app uses all three:
 
 The keymap is one table (`keymap::BINDINGS`: context, key, what it does,
 the chords GPUI listens for, the command it duplicates). `keymap::bind`
-hands GPUI its chords, the menu bar and Help's Keys section read it, a
-and a command's key in the palette and in
-Help is `keymap::command_key`; a test walks the table and finds every
+hands GPUI its chords, the menu bar and Help's Keys section read it,
+and a command's key in the palette and in Help is
+`keymap::command_key`; a test walks the table and finds every
 binding in the menu bar or in Help. A view that handles a key itself reads
 it through the keymap too (`keymap/typed.rs`): a reader for its place says
 what a keystroke asks of it, and the view keeps its own checks of what is
