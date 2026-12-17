@@ -32,7 +32,8 @@ expect-too_many_arguments	clients/app/src/views/popover.rs	2
 expect-too_many_arguments	clients/app/src/views/rail.rs	2
 expect-too_many_arguments	clients/app/src/views/settings/index.rs	1
 expect-too_many_arguments	clients/app/src/views/settings/kit.rs	1
-expect-too_many_arguments	clients/app/src/views/settings/plugins.rs	2
+expect-too_many_arguments	clients/app/src/views/settings/plugins.rs	1
+expect-too_many_arguments	clients/app/src/views/settings/plugins/marks.rs	1
 expect-too_many_arguments	clients/app/src/views/shell/project.rs	1
 expect-too_many_arguments	clients/app/src/views/shell/rows.rs	1
 expect-too_many_arguments	clients/app/src/views/shell/starting.rs	1
