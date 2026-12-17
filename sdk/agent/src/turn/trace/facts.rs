@@ -17,7 +17,7 @@ use super::caption::{
     FactTone, Share, CAPTION_FACTS,
 };
 use super::{NodeId, NodeKind, NodeStatus, StepRef, TraceNode, TraceTurn, Track, TurnStatus};
-use crate::turn::{detail, Block, Transcript};
+use crate::turn::detail;
 use crate::{present, RequestEnding};
 
 impl NodeStatus {
@@ -634,102 +634,4 @@ pub(super) fn is_after(end_row: Option<usize>, node: &TraceNode) -> bool {
 
 fn status(status: NodeStatus) -> Fact {
     Fact::new("Status", status.fact()).toned(status.tone())
-}
-
-impl Transcript {
-    /// The text request `n` of turn `turn` (from 0) wrote, whole: the text
-    /// blocks its parts became, a reply continued past the length limit
-    /// whole in each request it ran in. `None` when it wrote none, or the
-    /// blocks no longer count what the record does (some were dropped past
-    /// the cap or taken back); then the first of it the record kept stands
-    /// in, cut.
-    #[must_use]
-    pub fn request_text(&self, turn: usize, n: u32) -> Option<String> {
-        let log = &self.marks.get(turn)?.log;
-        let request = log.requests.iter().rev().find(|request| request.n == n)?;
-        self.request_blocks(turn, n, super::record::PartKind::Text)
-            .or_else(|| {
-                let head = request.head.trim_end();
-                (!head.trim().is_empty()).then(|| head.to_string())
-            })
-    }
-
-    /// What request `n` of turn `turn` (from 0) thought, whole: the thought
-    /// blocks its parts became, a thought carried on past the length limit
-    /// whole in each request it ran in. `None` when it thought nothing with
-    /// words, or the blocks no longer count what the record does; then the
-    /// first line of each of its thoughts the record kept stands in.
-    #[must_use]
-    pub fn request_thought(&self, turn: usize, n: u32) -> Option<String> {
-        let log = &self.marks.get(turn)?.log;
-        self.request_blocks(turn, n, super::record::PartKind::Thinking)
-            .or_else(|| {
-                let heads: Vec<&str> = log
-                    .parts
-                    .iter()
-                    .filter(|part| {
-                        part.kind == super::record::PartKind::Thinking
-                            && part.request == Some(n)
-                            && part.shown
-                    })
-                    .map(|part| part.head.trim_end())
-                    .collect();
-                (!heads.is_empty()).then(|| heads.join("\n\n"))
-            })
-    }
-
-    /// The blocks of `kind` (text or thought) request `n` of turn `turn`
-    /// streamed, whole and joined, matched to the record's parts of that
-    /// kind; `None` when it streamed none with words, or the blocks no
-    /// longer count what the record does.
-    fn request_blocks(&self, turn: usize, n: u32, kind: super::record::PartKind) -> Option<String> {
-        let view = self.turn_view(turn)?;
-        let log = &self.marks.get(turn)?.log;
-        // The parts of `kind`, grouped by the block each group is.
-        let mut groups: Vec<Vec<&super::record::PartLog>> = Vec::new();
-        for part in &log.parts {
-            if part.kind != kind {
-                continue;
-            }
-            match groups.last_mut() {
-                Some(group) if part.continues => group.push(part),
-                _ => groups.push(vec![part]),
-            }
-        }
-        groups.retain(|group| group.iter().any(|part| part.shown));
-        let thinking = kind == super::record::PartKind::Thinking;
-        let blocks: Vec<&str> = view
-            .blocks
-            .iter()
-            .filter_map(|block| match block {
-                Block::Text { text } if !thinking => Some(text.as_str()),
-                Block::Thinking { text, .. } if thinking => Some(text.as_str()),
-                _ => None,
-            })
-            .filter(|text| !text.trim().is_empty())
-            .collect();
-        if groups.len() != blocks.len() {
-            return None;
-        }
-        let texts: Vec<&str> = groups
-            .iter()
-            .zip(&blocks)
-            .filter(|(group, _)| group.iter().any(|part| part.request == Some(n)))
-            .map(|(_, text)| text.trim_end())
-            .collect();
-        (!texts.is_empty()).then(|| texts.join("\n\n"))
-    }
-
-    /// The message that began turn `turn` (from 0), whole.
-    #[must_use]
-    pub fn message_of(&self, turn: usize) -> Option<String> {
-        self.marks.get(turn)?.message.clone()
-    }
-
-    /// The answer of turn `turn` (from 0), whole: what a saved turn keeps.
-    #[must_use]
-    pub fn answer_of(&self, turn: usize) -> Option<String> {
-        let answer = self.turn_view(turn)?.answer();
-        (!answer.trim().is_empty()).then_some(answer)
-    }
 }
