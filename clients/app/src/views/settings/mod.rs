@@ -44,6 +44,7 @@ use self::appearance::AppearanceShown;
 pub(in crate::views) use self::appearance::{put_in_force, stepped};
 pub(super) use self::backend::register;
 pub use self::backend::{Hub, Integrations, SettingsBackend};
+use self::capabilities::{CapabilitiesShown, WebSearchShown};
 use self::context::ContextShown;
 use self::fields::{Fields, TextBox};
 pub use self::index::{Needs, PageRow, SettingsTarget};
@@ -410,11 +411,13 @@ impl Render for SettingsSheet {
             NavSection::Permissions => self.permissions_page(&tokens, cx),
             NavSection::Security => SecurityShown::of(self, window, cx).draw(self, &tokens, cx),
             NavSection::Profiles => self.profiles_page(&tokens, cx),
-            NavSection::Capabilities => self.capabilities_page(&tokens, window, cx),
+            NavSection::Capabilities => {
+                CapabilitiesShown::of(self, window, cx).draw(self, &tokens, cx)
+            }
             NavSection::Skills => SkillsShown::of(self, window, cx).draw(self, &tokens, cx),
             NavSection::Plugins => self.plugins_page(&tokens, window, cx),
             NavSection::Mcp => self.mcp_page(&tokens, window, cx),
-            NavSection::WebSearch => self.web_search_page(&tokens, window, cx),
+            NavSection::WebSearch => WebSearchShown::of(self, window, cx).draw(self, &tokens, cx),
             NavSection::Editor => EditorShown::of(self, window, cx).draw(self, &tokens, cx),
             NavSection::Appearance => {
                 AppearanceShown::of(self, &tokens, window, cx).draw(self, &tokens, window, cx)
