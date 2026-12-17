@@ -356,8 +356,11 @@ The seam to understand first is **agent -> capabilities**.
     function that draws takes the view by `&` and reads it through the parts;
     the `mutable-draw` ratchet holds the exceptions that remain.
   - `theme.rs` and `theme/` are the one place a colour is named and `icons.rs`
-    the one place an icon is; `keymap.rs` is the one table of keys, read by the menu bar
-    (`menus.rs`), the palette and Help.
+    the one place an icon is; `keymap.rs` and `keymap/` are the one table of
+    keys, read by the menu bar (`menus.rs`), the palette and Help, and the one
+    place a key is read by its name: a view asks the keymap's reader for its
+    place (`keymap/typed.rs`) what a keystroke asks of it, and keeps its own
+    checks of what is held and what has the keyboard.
   - `views/` draws: the transcript (over `agent::turn`), the composer and tray
     and their popovers, the question, shell and aside cards, the context
     meter's card, the review pane (Steps and Changes), the Settings sheet, the
