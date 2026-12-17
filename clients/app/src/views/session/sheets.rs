@@ -13,11 +13,11 @@ use agent::{AgentOp, StatusReport};
 use gpui_kit::{ClipboardItem, Context, Window};
 use tokio::sync::mpsc::error::TrySendError;
 
-use super::composer::TrayFact;
-use super::settings;
-use super::SessionView;
 use crate::popover_rows::PopoverSheet;
 use crate::tray_popovers;
+use crate::views::composer::TrayFact;
+use crate::views::settings;
+use crate::views::SessionView;
 
 /// What the agent did with a `/clear`.
 enum Asked {
@@ -41,7 +41,7 @@ impl SessionView {
     /// agent's report fills it. The report is the SDK's, the one the
     /// terminal's sheet shows: `changed files` among the capabilities'
     /// rows, and the `Limits` group.
-    pub(super) fn open_status(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::views) fn open_status(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.open_popover(TrayFact::Status, window, cx);
         let Some(link) = self.link.clone() else {
             return;
@@ -94,7 +94,7 @@ impl SessionView {
     /// (`settings::open_skills`): `text` is its search, so `/skills reload`
     /// lands on Reload, and a form (`new`, `remove`, `trust`, `untrust`, `on`,
     /// `off`) is carried out there.
-    pub(super) fn open_skills(&mut self, arg: &str, cx: &mut Context<Self>) {
+    pub(in crate::views) fn open_skills(&mut self, arg: &str, cx: &mut Context<Self>) {
         settings::open_skills(arg, cx);
     }
 
@@ -102,7 +102,7 @@ impl SessionView {
 
     /// `/clear`: a new conversation. Between turns it just does it; while a
     /// turn runs it asks first, since the new conversation stops the turn.
-    pub(super) fn clear_command(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::views) fn clear_command(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.conversation.running() {
             self.open_popover(TrayFact::Clear, window, cx);
         } else {
@@ -121,7 +121,7 @@ impl SessionView {
     ///
     /// When the agent has stopped there is nothing to wait for: the view is
     /// cleared all the same, and the tray says so.
-    pub(super) fn clear_now(&mut self, cx: &mut Context<Self>) {
+    pub(in crate::views) fn clear_now(&mut self, cx: &mut Context<Self>) {
         if self.composer.outbox.is_clearing() {
             return;
         }
@@ -170,7 +170,7 @@ impl SessionView {
     /// is dropped, up to the `SessionCleared` that answers the clear, which
     /// ends the wait (the view was cleared when it was asked) and lets the
     /// queue go.
-    pub(super) fn without_cleared_turn(
+    pub(in crate::views) fn without_cleared_turn(
         &mut self,
         events: Vec<agent::AgentEvent>,
     ) -> Vec<agent::AgentEvent> {
@@ -191,7 +191,7 @@ impl SessionView {
 
     /// The conversation is gone: the next message is a new session's, and
     /// nothing said about the old one stays above it.
-    pub(super) fn conversation_cleared(&mut self, cx: &mut Context<Self>) {
+    pub(in crate::views) fn conversation_cleared(&mut self, cx: &mut Context<Self>) {
         self.current = None;
         self.notices.clear();
         self.close_meter_card(cx);
@@ -203,7 +203,7 @@ impl SessionView {
     /// (`/copy` the last, what the model wrote since its last tool call;
     /// `/copy 2` the one before), with what a terminal would not draw taken
     /// out.
-    pub(super) fn copy_command(&mut self, arg: &str, cx: &mut Context<Self>) {
+    pub(in crate::views) fn copy_command(&mut self, arg: &str, cx: &mut Context<Self>) {
         match agent::commands::plan::copy(arg, self.conversation.transcript()) {
             agent::commands::plan::CopyAsk::Text { text, copied } => {
                 cx.write_to_clipboard(ClipboardItem::new_string(text));

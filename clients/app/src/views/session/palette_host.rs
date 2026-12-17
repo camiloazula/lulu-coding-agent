@@ -7,7 +7,7 @@
 use agent::capabilities_core::SessionMeta;
 use gpui_kit::{Entity, Subscription, Task};
 
-use super::palette::Palette;
+use crate::views::palette::Palette;
 
 /// The palette over a session, and what it lists.
 #[derive(Default)]
@@ -42,13 +42,13 @@ impl PaletteHost {
     }
 
     /// The palette `open` is up, and the session hears it through `events`.
-    pub(super) fn opened(&mut self, open: Entity<Palette>, events: Subscription) {
+    pub(in crate::views) fn opened(&mut self, open: Entity<Palette>, events: Subscription) {
         self.events = Some(events);
         self.open = Some(open);
     }
 
     /// The palette goes, and what it heard and searched with it.
-    pub(super) fn close(&mut self) {
+    pub(in crate::views) fn close(&mut self) {
         self.open = None;
         self.events = None;
         self.search = None;
@@ -61,7 +61,7 @@ impl PaletteHost {
     }
 
     /// Take `sessions` as the saved sessions of every workspace.
-    pub(super) fn set_sessions(&mut self, sessions: Vec<SessionMeta>) {
+    pub(in crate::views) fn set_sessions(&mut self, sessions: Vec<SessionMeta>) {
         self.all_sessions = sessions;
     }
 
@@ -72,7 +72,7 @@ impl PaletteHost {
     }
 
     /// Take `pinned` as whether this session is pinned; whether it changed.
-    pub(super) fn set_pinned(&mut self, pinned: Option<bool>) -> bool {
+    pub(in crate::views) fn set_pinned(&mut self, pinned: Option<bool>) -> bool {
         if self.pinned == pinned {
             return false;
         }
@@ -82,7 +82,7 @@ impl PaletteHost {
 
     /// `search` is the search of transcripts that waits now; the one before
     /// it, if any, is dropped.
-    pub(super) fn search(&mut self, search: Option<Task<()>>) {
+    pub(in crate::views) fn search(&mut self, search: Option<Task<()>>) {
         self.search = search;
     }
 }

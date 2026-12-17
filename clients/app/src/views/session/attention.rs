@@ -22,7 +22,7 @@ pub struct Attention {
 
 impl Attention {
     /// A session just opened: looked at, nothing unseen, never active.
-    pub(super) const fn new() -> Self {
+    pub(in crate::views) const fn new() -> Self {
         Self {
             looking: true,
             unseen: 0,
@@ -45,7 +45,7 @@ impl Attention {
 
     /// The person looks at the session, or stops: what ended while they did
     /// not is `done` until they do. Whether it changed.
-    pub(super) const fn set_looking(&mut self, looking: bool) -> bool {
+    pub(in crate::views) const fn set_looking(&mut self, looking: bool) -> bool {
         if self.looking == looking {
             return false;
         }
@@ -57,7 +57,7 @@ impl Attention {
     }
 
     /// A turn ended: what ended while nobody looked counts until they do.
-    pub(super) const fn ended_unseen(&mut self) {
+    pub(in crate::views) const fn ended_unseen(&mut self) {
         if !self.looking {
             self.unseen = self.unseen.saturating_add(1);
         }
@@ -72,7 +72,7 @@ impl Attention {
 
     /// Something happened that moves the session in the sidebar, at `clock`'s
     /// now.
-    pub(super) fn stir(&mut self, clock: Clock) {
+    pub(in crate::views) fn stir(&mut self, clock: Clock) {
         self.active = Some(clock.stamp());
     }
 }

@@ -22,7 +22,7 @@ pub(in crate::views) struct Outbox {
     reserving: Option<Reserved>,
     /// A `/clear` the agent has not finished: the view is already empty, and
     /// the old turn's events are dropped and no message is sent until the
-    /// agent's `SessionCleared` (`views/sheets.rs`).
+    /// agent's `SessionCleared` (`views/session/sheets.rs`).
     clearing: bool,
 }
 

@@ -6,7 +6,7 @@
 //! Nothing else in the session animates on a frame callback, which would draw
 //! it at the display's rate: the one thing that asks for frames continuously
 //! is the running line over the content, a view of its own outside the
-//! session ([`super::run_line::RunLine`]).
+//! session ([`crate::views::run_line::RunLine`]).
 
 use crate::clock::Clock;
 
@@ -42,7 +42,7 @@ pub struct Ticker {
 
 impl Ticker {
     /// A tick on the wall's clock, at its start.
-    pub(super) fn new() -> Self {
+    pub(in crate::views) fn new() -> Self {
         Self {
             signaller: agent::turn::Signaller::new(),
             ..Self::default()
@@ -91,7 +91,7 @@ impl Ticker {
 
     /// Hold the sidebar's light at `tick` on a held clock, so a screenshot
     /// shows it on some letters of the title; for a scripted window.
-    pub(super) const fn hold_light(&mut self, tick: u32) {
+    pub(in crate::views) const fn hold_light(&mut self, tick: u32) {
         self.held_light = Some(tick);
     }
 
@@ -99,7 +99,7 @@ impl Ticker {
     /// that begins starts the sidebar's light over. Whether the tick is to
     /// start now: a turn runs on a clock that moves and none ticks yet; it is
     /// marked ticking.
-    pub(super) fn began(&mut self, running: bool) -> bool {
+    pub(in crate::views) fn began(&mut self, running: bool) -> bool {
         if running && !self.was_running {
             self.light_from = self.tick;
         }
@@ -113,7 +113,7 @@ impl Ticker {
 
     /// The tick task wakes, with a turn running or not: the count moves, or
     /// the ticking stops. Whether it goes on.
-    pub(super) const fn step(&mut self, running: bool) -> bool {
+    pub(in crate::views) const fn step(&mut self, running: bool) -> bool {
         if running {
             self.tick = self.tick.wrapping_add(1);
         } else {
@@ -124,7 +124,11 @@ impl Ticker {
 
     /// Let the running line's rule see the session's `activity` at `now`: a
     /// failure's first sight starts its 5 s, anything else clears it.
-    pub(super) fn see(&mut self, activity: agent::turn::Activity, now: std::time::Instant) {
+    pub(in crate::views) fn see(
+        &mut self,
+        activity: agent::turn::Activity,
+        now: std::time::Instant,
+    ) {
         self.signaller.see(activity, now);
     }
 

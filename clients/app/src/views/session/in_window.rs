@@ -6,8 +6,8 @@ use std::rc::Rc;
 
 use gpui_kit::{Entity, WeakEntity};
 
-use super::{live_mark, sidebar, Shell};
 use crate::sessions::SessionRow;
+use crate::views::{live_mark, sidebar, Shell};
 
 /// What the sidebar lists of a session: how many times it was saved, and the
 /// rows a scripted window gives it.
@@ -15,7 +15,7 @@ use crate::sessions::SessionRow;
 /// The scripted rows are a test's: they live here because, like the save
 /// count, they are what the sidebar over the session reads to list it.
 #[derive(Default)]
-pub(super) struct Listed {
+pub(in crate::views) struct Listed {
     /// How many times the session was saved: the sidebar lists it again each
     /// time (a title, a time).
     saves: u32,
@@ -26,22 +26,22 @@ pub(super) struct Listed {
 
 impl Listed {
     /// How many times the session was saved.
-    pub(super) const fn saves(&self) -> u32 {
+    pub(in crate::views) const fn saves(&self) -> u32 {
         self.saves
     }
 
     /// The session was saved again, or named.
-    pub(super) const fn saved_again(&mut self) {
+    pub(in crate::views) const fn saved_again(&mut self) {
         self.saves = self.saves.wrapping_add(1);
     }
 
     /// The saved sessions a scripted window's sidebar lists.
-    pub(super) fn scripted_rows(&self) -> &[SessionRow] {
+    pub(in crate::views) fn scripted_rows(&self) -> &[SessionRow] {
         &self.scripted_rows
     }
 
     /// A scripted window's sidebar lists `rows`.
-    pub(super) fn set_scripted_rows(&mut self, rows: Vec<SessionRow>) {
+    pub(in crate::views) fn set_scripted_rows(&mut self, rows: Vec<SessionRow>) {
         self.scripted_rows = rows;
     }
 }
@@ -49,7 +49,7 @@ impl Listed {
 /// The window a session is one of, and what the session is there: the width
 /// left of it, how many times it was drawn, and where the running line's
 /// mark is.
-pub(super) struct InWindow {
+pub(in crate::views) struct InWindow {
     /// The window this session is one of: the sidebar, the other sessions,
     /// the notifications. Absent in a window of one scripted session.
     shell: Option<WeakEntity<Shell>>,
@@ -69,7 +69,7 @@ pub(super) struct InWindow {
 
 impl InWindow {
     /// In no window yet, beside a sidebar of the usual width.
-    pub(super) fn new() -> Self {
+    pub(in crate::views) fn new() -> Self {
         Self {
             shell: None,
             sidebar: sidebar::WIDTH,
@@ -79,28 +79,28 @@ impl InWindow {
     }
 
     /// The window this session is one of.
-    pub(super) fn shell(&self) -> Option<Entity<Shell>> {
+    pub(in crate::views) fn shell(&self) -> Option<Entity<Shell>> {
         self.shell.as_ref().and_then(WeakEntity::upgrade)
     }
 
     /// The window this session is one of, as it is held.
-    pub(super) fn weak_shell(&self) -> Option<WeakEntity<Shell>> {
+    pub(in crate::views) fn weak_shell(&self) -> Option<WeakEntity<Shell>> {
         self.shell.clone()
     }
 
     /// The session is one of the window `shell`.
-    pub(super) fn set_shell(&mut self, shell: WeakEntity<Shell>) {
+    pub(in crate::views) fn set_shell(&mut self, shell: WeakEntity<Shell>) {
         self.shell = Some(shell);
     }
 
     /// The width of what sits left of the centre column.
-    pub(super) const fn sidebar_width(&self) -> f32 {
+    pub(in crate::views) const fn sidebar_width(&self) -> f32 {
         self.sidebar
     }
 
     /// Take `width` as what sits left of the centre column; whether it
     /// changed.
-    pub(super) fn set_sidebar_width(&mut self, width: f32) -> bool {
+    pub(in crate::views) fn set_sidebar_width(&mut self, width: f32) -> bool {
         if (self.sidebar - width).abs() > f32::EPSILON {
             self.sidebar = width;
             return true;
@@ -109,23 +109,23 @@ impl InWindow {
     }
 
     /// How many times the session has been drawn.
-    pub(super) const fn renders(&self) -> u64 {
+    pub(in crate::views) const fn renders(&self) -> u64 {
         self.renders
     }
 
     /// The session is drawn once more.
-    pub(super) const fn mark_drawn(&mut self) {
+    pub(in crate::views) const fn mark_drawn(&mut self) {
         self.renders += 1;
     }
 
     /// Where the running line's mark is in the window.
-    pub(super) fn live_slot(&self) -> Rc<live_mark::MarkBox> {
+    pub(in crate::views) fn live_slot(&self) -> Rc<live_mark::MarkBox> {
         self.live_slot.clone()
     }
 
     /// The session is drawn again: the running line says where its mark is
     /// once it is laid out.
-    pub(super) fn clear_slot(&self) {
+    pub(in crate::views) fn clear_slot(&self) {
         self.live_slot.clear();
     }
 }
