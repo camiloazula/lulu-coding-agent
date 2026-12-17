@@ -3,22 +3,27 @@
 //! description and group is the capability's own
 //! (`agent::capability_rows`).
 
+use std::collections::HashMap;
+use std::path::PathBuf;
+
 use agent::capabilities_core::CapabilityGroup;
 use agent::capability_rows::{
     self, build_rows, capability_page_fields, choose_web_search, slot_on, toggle_capability,
     toggle_slot, web_search_members, web_search_note, CapabilityNode, CapabilityRow, GroupState,
-    SettingChange, SettingFieldKind,
+    Member, SettingChange, SettingFieldKind,
 };
+use agent::server_keys::KeyRow;
+use gpui_kit::component::input::InputState;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
-    div, px, AnyElement, Context, ElementId, InteractiveElement as _, IntoElement as _,
+    div, px, AnyElement, Context, ElementId, Entity, InteractiveElement as _, IntoElement as _,
     ParentElement as _, Styled as _, Window,
 };
 
 use super::index::setting_element;
 use super::keys::KeyBoxes;
 use super::kit::{self, ButtonPurpose, Tone};
-use super::{SettingsSheet, Show, TextBox};
+use super::{Integrations, SettingsSheet, Show, TextBox};
 use crate::nav_sections::NavSection;
 use crate::theme::Tokens;
 
@@ -66,125 +71,6 @@ impl SettingsSheet {
         }
     }
 
-    /// The fields of a capability's settings, as rows under it.
-    fn setting_rows(
-        &mut self,
-        capability: &CapabilityNode,
-        tokens: &Tokens,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Vec<AnyElement> {
-        let mut rows = Vec::new();
-        let (fields, pointer) = capability_page_fields(capability);
-        for field in fields {
-            let input_id = format!("i.{}", field.id);
-            let label = field.label.clone();
-            let element = setting_element(&field);
-            match field.kind {
-                SettingFieldKind::Boolean { on } => {
-                    let row_id = field.id.clone();
-                    rows.push(kit::row(
-                        element,
-                        &label,
-                        kit::switch(
-                            (ElementId::from("setting-switch"), field.id.clone()),
-                            on,
-                            &label,
-                            tokens,
-                            SettingsSheet::on_switch(cx, move |settings, _, cx| {
-                                settings.flip_setting(&row_id, cx);
-                            }),
-                        ),
-                        None,
-                        tokens,
-                    ));
-                }
-                SettingFieldKind::Secret { set } => {
-                    let placeholder = agent::present::Unset::Secret.render();
-                    let placeholder = if set {
-                        placeholder
-                    } else {
-                        agent::present::Unset::NotSet.render()
-                    };
-                    let state = self.field(
-                        TextBox {
-                            id: &input_id,
-                            value: "",
-                            placeholder: &placeholder,
-                            masked: true,
-                        },
-                        window,
-                        cx,
-                    );
-                    let reach = self.reach_of(&input_id);
-                    rows.push(kit::field(
-                        element,
-                        &label,
-                        kit::secret_box(&state, input_id.clone(), label.clone(), reach, tokens, cx),
-                        None,
-                        tokens,
-                    ));
-                }
-                SettingFieldKind::Text { stored, default } => {
-                    let placeholder = agent::present::Unset::Default(Some(&default)).render();
-                    let state = self.field(
-                        TextBox {
-                            id: &input_id,
-                            value: &stored.unwrap_or_default(),
-                            placeholder: &placeholder,
-                            masked: false,
-                        },
-                        window,
-                        cx,
-                    );
-                    rows.push(kit::field(
-                        element,
-                        &label,
-                        kit::input_box_keyed(&state, input_id.clone(), label.clone(), tokens),
-                        None,
-                        tokens,
-                    ));
-                }
-            }
-        }
-        // The settings that are not here are on Security: say so, and go there.
-        if let Some(words) = pointer {
-            rows.push(
-                h_flex()
-                    .id((
-                        ElementId::from("capability-security"),
-                        capability.id.clone(),
-                    ))
-                    .items_center()
-                    .justify_between()
-                    .gap(px(16.))
-                    .child(kit::note(
-                        (
-                            ElementId::from("capability-security-note"),
-                            capability.id.clone(),
-                        ),
-                        words,
-                        Tone::Muted,
-                        tokens,
-                    ))
-                    .child(kit::button(
-                        (
-                            ElementId::from("capability-security-open"),
-                            capability.id.clone(),
-                        ),
-                        "Open Security",
-                        ButtonPurpose::Plain,
-                        tokens,
-                        cx.listener(|settings, _, window, cx| {
-                            settings.show(&Show::section(NavSection::Security), window, cx);
-                        }),
-                    ))
-                    .into_any_element(),
-            );
-        }
-        rows
-    }
-
     pub(super) fn flip_setting(&mut self, row_id: &str, cx: &mut Context<Self>) {
         if self.refuse_while_busy(cx) {
             return;
@@ -215,16 +101,104 @@ impl SettingsSheet {
         }
     }
 
-    #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-    pub(super) fn capabilities_page(
-        &mut self,
-        tokens: &Tokens,
+    /// Show the settings of capability `id` under its row.
+    pub(super) fn expand_capability(&mut self, id: String) {
+        self.capabilities.expanded = Some(id);
+    }
+}
+
+/// What one frame of the Capabilities page shows: the capabilities' rows,
+/// and the boxes of the open capability's text settings, keyed as the field
+/// book keys them.
+pub(super) struct CapabilitiesShown {
+    /// The rows, when an agent is running.
+    nodes: Option<Vec<CapabilityRow>>,
+    boxes: HashMap<String, Entity<InputState>>,
+}
+
+impl CapabilitiesShown {
+    /// What the page shows now: the rows read from the config, and the box
+    /// of each text setting of the capability whose settings are open, in
+    /// their order.
+    pub(super) fn of(
+        settings: &mut SettingsSheet,
         window: &mut Window,
-        cx: &mut Context<Self>,
+        cx: &mut Context<SettingsSheet>,
+    ) -> Self {
+        let mut boxes = HashMap::new();
+        let Some(integ) = settings.backend.integrations.clone() else {
+            return Self { nodes: None, boxes };
+        };
+        let config = settings.backend.saver.config();
+        let nodes = build_rows(&config, &integ.registry);
+        for node in &nodes {
+            let CapabilityRow::Capability {
+                level: 0,
+                capability,
+            } = node
+            else {
+                continue;
+            };
+            let open = settings.capabilities.expanded.as_deref() == Some(capability.id.as_str());
+            if capability.settings.is_empty() || !open {
+                continue;
+            }
+            let (fields, _) = capability_page_fields(capability);
+            for field in fields {
+                let input_id = format!("i.{}", field.id);
+                let state = match field.kind {
+                    SettingFieldKind::Boolean { .. } => continue,
+                    SettingFieldKind::Secret { set } => {
+                        let placeholder = agent::present::Unset::Secret.render();
+                        let placeholder = if set {
+                            placeholder
+                        } else {
+                            agent::present::Unset::NotSet.render()
+                        };
+                        settings.field(
+                            TextBox {
+                                id: &input_id,
+                                value: "",
+                                placeholder: &placeholder,
+                                masked: true,
+                            },
+                            window,
+                            cx,
+                        )
+                    }
+                    SettingFieldKind::Text { stored, default } => {
+                        let placeholder = agent::present::Unset::Default(Some(&default)).render();
+                        settings.field(
+                            TextBox {
+                                id: &input_id,
+                                value: &stored.unwrap_or_default(),
+                                placeholder: &placeholder,
+                                masked: false,
+                            },
+                            window,
+                            cx,
+                        )
+                    }
+                };
+                boxes.insert(input_id, state);
+            }
+        }
+        Self {
+            nodes: Some(nodes),
+            boxes,
+        }
+    }
+
+    #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
+    pub(super) fn draw(
+        &self,
+        settings: &SettingsSheet,
+        tokens: &Tokens,
+        cx: &mut Context<SettingsSheet>,
     ) -> AnyElement {
-        let Some(integ) = self.backend.integrations.clone() else {
+        let Some(nodes) = &self.nodes else {
             return kit::page(
-                &self.scroll,
+                &settings.scroll,
                 "capabilities",
                 "Capabilities",
                 vec![kit::note(
@@ -236,8 +210,6 @@ impl SettingsSheet {
                 tokens,
             );
         };
-        let config = self.backend.saver.config();
-        let nodes = build_rows(&config, &integ.registry);
         let mut body = vec![kit::note(
             "capabilities-note",
             "Changes apply from the next turn.",
@@ -331,7 +303,7 @@ impl SettingsSheet {
                 // sandbox switches): only its own switch is locked.
                 if !capability.settings.is_empty() {
                     let open =
-                        self.capabilities.expanded.as_deref() == Some(capability.id.as_str());
+                        settings.capabilities.expanded.as_deref() == Some(capability.id.as_str());
                     let id = capability.id.clone();
                     entry.push(
                         div()
@@ -350,7 +322,7 @@ impl SettingsSheet {
                             .into_any_element(),
                     );
                     if open {
-                        let rows = self.setting_rows(capability, tokens, window, cx);
+                        let rows = self.setting_rows(settings, capability, tokens, cx);
                         entry.push(kit::rows(rows, tokens));
                     }
                 }
@@ -362,20 +334,179 @@ impl SettingsSheet {
         if !listed.is_empty() {
             body.push(kit::rows(listed, tokens));
         }
-        kit::page(&self.scroll, "capabilities", "Capabilities", body, tokens)
+        kit::page(
+            &settings.scroll,
+            "capabilities",
+            "Capabilities",
+            body,
+            tokens,
+        )
     }
 
-    // -- Web search -----------------------------------------------------
-
-    pub(super) fn web_search_page(
-        &mut self,
+    /// The fields of a capability's settings, as rows under it.
+    fn setting_rows(
+        &self,
+        settings: &SettingsSheet,
+        capability: &CapabilityNode,
         tokens: &Tokens,
+        cx: &mut Context<SettingsSheet>,
+    ) -> Vec<AnyElement> {
+        let mut rows = Vec::new();
+        let (fields, pointer) = capability_page_fields(capability);
+        for field in fields {
+            let input_id = format!("i.{}", field.id);
+            let label = field.label.clone();
+            let element = setting_element(&field);
+            match field.kind {
+                SettingFieldKind::Boolean { on } => {
+                    let row_id = field.id.clone();
+                    rows.push(kit::row(
+                        element,
+                        &label,
+                        kit::switch(
+                            (ElementId::from("setting-switch"), field.id.clone()),
+                            on,
+                            &label,
+                            tokens,
+                            SettingsSheet::on_switch(cx, move |settings, _, cx| {
+                                settings.flip_setting(&row_id, cx);
+                            }),
+                        ),
+                        None,
+                        tokens,
+                    ));
+                }
+                SettingFieldKind::Secret { .. } => {
+                    let state = &self.boxes[&input_id];
+                    let reach = settings.reach_of(&input_id);
+                    rows.push(kit::field(
+                        element,
+                        &label,
+                        kit::secret_box(state, input_id.clone(), label.clone(), reach, tokens, cx),
+                        None,
+                        tokens,
+                    ));
+                }
+                SettingFieldKind::Text { .. } => {
+                    let state = &self.boxes[&input_id];
+                    rows.push(kit::field(
+                        element,
+                        &label,
+                        kit::input_box_keyed(state, input_id.clone(), label.clone(), tokens),
+                        None,
+                        tokens,
+                    ));
+                }
+            }
+        }
+        // The settings that are not here are on Security: say so, and go there.
+        if let Some(words) = pointer {
+            rows.push(
+                h_flex()
+                    .id((
+                        ElementId::from("capability-security"),
+                        capability.id.clone(),
+                    ))
+                    .items_center()
+                    .justify_between()
+                    .gap(px(16.))
+                    .child(kit::note(
+                        (
+                            ElementId::from("capability-security-note"),
+                            capability.id.clone(),
+                        ),
+                        words,
+                        Tone::Muted,
+                        tokens,
+                    ))
+                    .child(kit::button(
+                        (
+                            ElementId::from("capability-security-open"),
+                            capability.id.clone(),
+                        ),
+                        "Open Security",
+                        ButtonPurpose::Plain,
+                        tokens,
+                        cx.listener(|settings, _, window, cx| {
+                            settings.show(&Show::section(NavSection::Security), window, cx);
+                        }),
+                    ))
+                    .into_any_element(),
+            );
+        }
+        rows
+    }
+}
+
+/// What one frame of the Web search page shows: the plugins that claim web
+/// search, what the page says of them, and the boxes of the keys a plugin's
+/// server is owed.
+pub(super) struct WebSearchShown {
+    /// The agent's registry and servers, when one is running.
+    integ: Option<Integrations>,
+    /// The session's folders, whose plugins are choices too.
+    folders: Vec<PathBuf>,
+    members: Vec<Member>,
+    /// Whether web search is on, as the page says it.
+    note: Option<String>,
+    /// Why no plugin searches, if none does.
+    notice: Option<String>,
+    /// Each member's keys and their boxes, in the members' order.
+    keys: Vec<Option<(Vec<KeyRow>, KeyBoxes)>>,
+}
+
+impl WebSearchShown {
+    /// What the page shows now: the members read from the config, and the
+    /// boxes of each member's keys, in the members' order.
+    pub(super) fn of(
+        settings: &mut SettingsSheet,
         window: &mut Window,
-        cx: &mut Context<Self>,
+        cx: &mut Context<SettingsSheet>,
+    ) -> Self {
+        let Some(integ) = settings.backend.integrations.clone() else {
+            return Self {
+                integ: None,
+                folders: Vec::new(),
+                members: Vec::new(),
+                note: None,
+                notice: None,
+                keys: Vec::new(),
+            };
+        };
+        let config = settings.backend.saver.config();
+        // A project's plugins that claim `web_search` are choices too.
+        let folders = settings.skills_at(cx).folders;
+        let (members, on) = web_search_members(&config, &integ.registry, &folders);
+        let note = web_search_note(on);
+        let notice = capability_rows::web_search_notice(&config, &members);
+        let keys = members
+            .iter()
+            .map(|member| {
+                let keys = member.keys.as_ref()?;
+                let rows = settings.keys_of(std::slice::from_ref(keys));
+                let boxes = KeyBoxes::labelled(settings, &rows, window, cx);
+                Some((rows, boxes))
+            })
+            .collect();
+        Self {
+            integ: Some(integ),
+            folders,
+            members,
+            note,
+            notice,
+            keys,
+        }
+    }
+
+    pub(super) fn draw(
+        &self,
+        settings: &SettingsSheet,
+        tokens: &Tokens,
+        cx: &mut Context<SettingsSheet>,
     ) -> AnyElement {
-        let Some(integ) = self.backend.integrations.clone() else {
+        let Some(integ) = &self.integ else {
             return kit::page(
-                &self.scroll,
+                &settings.scroll,
                 "web-search",
                 "Web search",
                 vec![kit::note(
@@ -387,21 +518,17 @@ impl SettingsSheet {
                 tokens,
             );
         };
-        let config = self.backend.saver.config();
-        // A project's plugins that claim `web_search` are choices too.
-        let folders = self.skills_at(cx).folders;
-        let (members, on) = web_search_members(&config, &integ.registry, &folders);
         let mut body = Vec::new();
-        if let Some(words) = web_search_note(on) {
+        if let Some(words) = self.note.clone() {
             body.push(kit::note("web-search-note", words, Tone::Muted, tokens));
         }
-        if let Some(words) = capability_rows::web_search_notice(&config, &members) {
+        if let Some(words) = self.notice.clone() {
             body.push(kit::note("web-search-no-plugin", words, Tone::Hint, tokens));
         }
-        for (at, member) in members.iter().enumerate() {
+        for (at, member) in self.members.iter().enumerate() {
             let id = member.id.clone();
             let integ = integ.clone();
-            let folders = folders.clone();
+            let folders = self.folders.clone();
             body.push(kit::choice(
                 ("web-search-provider", at),
                 &member.name,
@@ -421,11 +548,9 @@ impl SettingsSheet {
                     }
                 }),
             ));
-            if let Some(keys) = &member.keys {
+            if let Some((rows, boxes)) = &self.keys[at] {
                 // A plugin's server is owed a key: its box sits under the plugin.
-                let rows = self.keys_of(std::slice::from_ref(keys));
-                let fields =
-                    KeyBoxes::labelled(self, &rows, window, cx).draw(self, &rows, tokens, cx);
+                let fields = boxes.draw(settings, rows, tokens, cx);
                 body.push(
                     div()
                         .pl(px(32.))
@@ -434,11 +559,6 @@ impl SettingsSheet {
                 );
             }
         }
-        kit::page(&self.scroll, "web-search", "Web search", body, tokens)
-    }
-
-    /// Show the settings of capability `id` under its row.
-    pub(super) fn expand_capability(&mut self, id: String) {
-        self.capabilities.expanded = Some(id);
+        kit::page(&settings.scroll, "web-search", "Web search", body, tokens)
     }
 }

@@ -167,7 +167,6 @@ mutable-draw	clients/app/src/views/pane/page.rs	1
 mutable-draw	clients/app/src/views/pane/picture.rs	1
 mutable-draw	clients/app/src/views/pane/steps.rs	1
 mutable-draw	clients/app/src/views/rail.rs	1
-mutable-draw	clients/app/src/views/settings/capabilities.rs	3
 mutable-draw	clients/app/src/views/settings/mcp_servers.rs	3
 mutable-draw	clients/app/src/views/settings/plugins.rs	7
 mutable-draw	clients/app/src/views/trace/plane.rs	1
