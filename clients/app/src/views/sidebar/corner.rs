@@ -28,7 +28,13 @@ pub(in crate::views) fn corner_button(
     tokens: &Tokens,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
-    corner_control(id, icon, label, tip, Corner::Button, tokens, on_click)
+    let button = CornerButton {
+        id,
+        icon,
+        label,
+        tip,
+    };
+    corner_control(button, Corner::Button, tokens, on_click)
 }
 
 /// One of a set of corner buttons, of which one is on (the strip's view
@@ -42,15 +48,22 @@ pub(in crate::views) fn corner_choice(
     tokens: &Tokens,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
-    corner_control(
+    let button = CornerButton {
         id,
         icon,
         label,
-        label.to_string(),
-        Corner::Choice(on),
-        tokens,
-        on_click,
-    )
+        tip: label.to_string(),
+    };
+    corner_control(button, Corner::Choice(on), tokens, on_click)
+}
+
+/// What a corner button shows: its id, its icon, the label a screen reader
+/// says and its tooltip.
+pub(super) struct CornerButton {
+    pub(super) id: &'static str,
+    pub(super) icon: Icon,
+    pub(super) label: &'static str,
+    pub(super) tip: String,
 }
 
 /// What a corner button is: a press, one of a set of which one is on, or dead.
@@ -64,16 +77,18 @@ pub(super) enum Corner {
 /// A corner button that may have nowhere to go: then it is `line`, with no
 /// pointer cursor, no hover and no click, and keeps its tooltip and its label.
 /// Its press still never starts a drag of the window.
-#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
 pub(super) fn corner_control(
-    id: &'static str,
-    icon: Icon,
-    label: &'static str,
-    tip: String,
+    button: CornerButton,
     kind: Corner,
     tokens: &Tokens,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
+    let CornerButton {
+        id,
+        icon,
+        label,
+        tip,
+    } = button;
     let (raised, text) = (tokens.raised, tokens.text);
     let enabled = kind != Corner::Dead;
     div()
