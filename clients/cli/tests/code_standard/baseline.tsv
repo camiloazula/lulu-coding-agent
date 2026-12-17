@@ -193,7 +193,6 @@ foreign-impl	sdk/sessions::SessionStore	1
 inner-allow	clients/app/src/main.rs	1
 inner-allow	clients/app/tests/screenshots.rs	1
 inner-allow	clients/cli/tests/common/mod.rs	1
-long-file	capabilities/plugins/src/hooks.rs	1
 long-file	capabilities/plugins/src/install.rs	1
 long-file	capabilities/plugins/src/sheet.rs	1
 long-file	clients/app/src/icons.rs	1
