@@ -287,6 +287,32 @@ impl SettingsSheet {
         cx.notify();
     }
 
+    /// The transport `next` was chosen in server `id`'s form.
+    fn set_server_transport(&mut self, id: &str, next: &'static str, cx: &mut Context<Self>) {
+        if self.refuse_while_busy(cx) {
+            return;
+        }
+        let saver = self.backend.saver.clone();
+        let changed = saver.with_docs(|cfg, global, writer| {
+            mcp_config::set_transport(id, next, cfg, global, writer)
+        });
+        if changed {
+            self.resync_fields("i.mcp");
+            self.mcp_changed(mcp_config::transport_notice(next), cx);
+        }
+    }
+
+    /// The trust switch was flipped in server `id`'s form.
+    fn flip_server_trust(&mut self, id: &str, cx: &mut Context<Self>) {
+        if self.refuse_while_busy(cx) {
+            return;
+        }
+        let saver = self.backend.saver.clone();
+        let words = saver
+            .with_docs(|cfg, global, writer| mcp_config::toggle_trusted(id, cfg, global, writer));
+        self.mcp_changed(words, cx);
+    }
+
     fn delete_mcp(&mut self, cx: &mut Context<Self>) {
         self.mcp_servers.asking_delete = false;
         let Some(id) = self.mcp_servers.server.take() else {
