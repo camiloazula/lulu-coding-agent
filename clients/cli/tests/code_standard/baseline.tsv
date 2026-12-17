@@ -34,7 +34,6 @@ expect-too_many_arguments	clients/app/src/views/settings/context.rs	1
 expect-too_many_arguments	clients/app/src/views/settings/index.rs	1
 expect-too_many_arguments	clients/app/src/views/settings/integrations.rs	2
 expect-too_many_arguments	clients/app/src/views/settings/kit.rs	1
-expect-too_many_arguments	clients/app/src/views/settings/mod.rs	1
 expect-too_many_arguments	clients/app/src/views/settings/model_pages.rs	1
 expect-too_many_arguments	clients/app/src/views/settings/plugins.rs	2
 expect-too_many_arguments	clients/app/src/views/shell/project.rs	1

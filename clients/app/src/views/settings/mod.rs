@@ -214,6 +214,61 @@ struct SettingInput {
     _subscription: Subscription,
 }
 
+/// The sheet's text boxes, kept by key (`p.key`, `a.editor`) from one draw
+/// to the next, and what the frames say of them.
+#[derive(Default)]
+struct Fields {
+    inputs: HashMap<String, SettingInput>,
+    /// The fields the last draw put on the page: one that has the keyboard
+    /// and is not among them is gone, and the keyboard goes back to the sheet.
+    drawn: HashSet<String>,
+    /// Fields to show the config's value in at the next draw, whatever they
+    /// hold (a refusal puts the saved value back; a key typed is cleared).
+    force: HashSet<String>,
+}
+
+impl Fields {
+    /// A frame begins: no field is drawn yet.
+    fn begin_frame(&mut self) {
+        self.drawn.clear();
+    }
+
+    /// The box kept under `id`, marked drawn by this frame, and whether the
+    /// config's value was to be forced on it (which is taken): `None` when no
+    /// box is kept under `id` yet.
+    fn bring(&mut self, id: &str) -> Option<(&mut SettingInput, bool)> {
+        let forced = self.force.remove(id);
+        self.drawn.insert(id.to_string());
+        self.inputs.get_mut(id).map(|field| (field, forced))
+    }
+
+    /// What the box `id` holds, trimmed: nothing when there is no box.
+    fn typed(&self, id: &str, cx: &App) -> String {
+        self.inputs
+            .get(id)
+            .map(|field| field.state.read(cx).value().trim().to_string())
+            .unwrap_or_default()
+    }
+
+    /// Empty the box `id`, if there is one, at the next draw.
+    fn clear(&mut self, id: &str) {
+        if let Some(field) = self.inputs.get_mut(id) {
+            field.shown = String::new();
+            self.force.insert(id.to_string());
+        }
+    }
+}
+
+/// A text box a page draws: its key in the field book, the config's value
+/// it shows, the words it shows when empty, and whether it is a secret's,
+/// masked.
+pub(super) struct TextBox<'a> {
+    pub(super) id: &'a str,
+    pub(super) value: &'a str,
+    pub(super) placeholder: &'a str,
+    pub(super) masked: bool,
+}
+
 /// The section the sheet showed last: the one it opens on when it is asked
 /// for with none (`/settings`, `⌘,`). Kept for the run, not between launches.
 #[derive(Clone, Copy)]
@@ -345,13 +400,7 @@ pub fn current(cx: &App) -> Option<Entity<SettingsSheet>> {
 pub struct SettingsSheet {
     section: NavSection,
     backend: SettingsBackend,
-    fields: HashMap<String, SettingInput>,
-    /// The fields the last draw put on the page: one that has the keyboard
-    /// and is not among them is gone, and the keyboard goes back to the sheet.
-    drawn: HashSet<String>,
-    /// Fields to show the config's value in at the next draw, whatever they
-    /// hold (a refusal puts the saved value back; a key typed is cleared).
-    force: HashSet<String>,
+    fields: Fields,
     /// The search field at the head of the section list.
     search: settings_search::SettingsSearch,
     /// The page's scroll: a search moves it to bring a setting into view.
@@ -393,9 +442,7 @@ impl SettingsSheet {
         let mut this = Self {
             section: remembered(cx).section,
             backend,
-            fields: HashMap::new(),
-            drawn: HashSet::new(),
-            force: HashSet::new(),
+            fields: Fields::default(),
             search: settings_search::SettingsSearch::new(window, cx),
             scroll: ScrollHandle::new(),
             aim: None,
@@ -542,19 +589,19 @@ impl SettingsSheet {
     /// The input box `id`, made the first time it is asked for, showing
     /// `value`. A box whose text is the config's last value follows the
     /// config; one being edited is left alone.
-    #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
     fn field(
         &mut self,
-        id: &str,
-        value: &str,
-        placeholder: &str,
-        masked: bool,
+        text_box: TextBox<'_>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Entity<InputState> {
-        let forced = self.force.remove(id);
-        self.drawn.insert(id.to_string());
-        if let Some(field) = self.fields.get_mut(id) {
+        let TextBox {
+            id,
+            value,
+            placeholder,
+            masked,
+        } = text_box;
+        if let Some((field, forced)) = self.fields.bring(id) {
             let typed = field.state.read(cx).value().to_string();
             if forced || (field.shown != value && typed == field.shown) {
                 field.state.update(cx, |state, cx| {
@@ -609,7 +656,7 @@ impl SettingsSheet {
                 }
             },
         );
-        self.fields.insert(
+        self.fields.inputs.insert(
             id.to_string(),
             SettingInput {
                 state: state.clone(),
@@ -626,9 +673,9 @@ impl SettingsSheet {
     /// Show the config's value in every field at the next draw (another
     /// provider was chosen, a form was reset).
     fn resync_fields(&mut self, prefix: &str) {
-        for id in self.fields.keys() {
+        for id in self.fields.inputs.keys() {
             if id.starts_with(prefix) {
-                self.force.insert(id.clone());
+                self.fields.force.insert(id.clone());
             }
         }
     }
@@ -636,7 +683,7 @@ impl SettingsSheet {
     /// A field was left (`enter` or focus away) holding `text`: save it if
     /// it is not what it showed.
     fn leave_field(&mut self, id: &str, text: String, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(field) = self.fields.get_mut(id) else {
+        let Some(field) = self.fields.inputs.get_mut(id) else {
             return;
         };
         // What a secret's eye showed is part of the edit: leaving the box,
@@ -661,7 +708,7 @@ impl SettingsSheet {
         }
         field.shown.clone_from(&text);
         // Whatever the save does, the field shows the config's value next.
-        self.force.insert(id.to_string());
+        self.fields.force.insert(id.to_string());
         if self.refuse_while_busy(cx) {
             return;
         }
@@ -913,7 +960,7 @@ impl SettingsSheet {
 impl Render for SettingsSheet {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let tokens = *tokens(cx);
-        self.drawn.clear();
+        self.fields.begin_frame();
         // What Settings › Skills lists and the search finds, read again only
         // when it went stale or the session in front changed.
         let _ = self.skills_found(cx);
@@ -1018,6 +1065,7 @@ impl SettingsSheet {
     /// ([`kit::secret_box`]), made by [`Self::field`] first.
     fn reach_of(&self, id: &str) -> Reach {
         self.fields
+            .inputs
             .get(id)
             .map(|field| field.reach.clone())
             .unwrap_or_default()
@@ -1027,7 +1075,7 @@ impl SettingsSheet {
     /// a test that types into it.
     #[must_use]
     pub fn input_of(&self, id: &str) -> Option<Entity<InputState>> {
-        self.fields.get(id).map(|field| field.state.clone())
+        self.fields.inputs.get(id).map(|field| field.state.clone())
     }
 }
 
@@ -1099,8 +1147,8 @@ impl SettingsSheet {
         let Some(spot) = self.arrival.take() else {
             return;
         };
-        let drawn = spot.field.filter(|key| self.drawn.contains(key));
-        if let Some(field) = drawn.and_then(|key| self.fields.get(&key)) {
+        let drawn = spot.field.filter(|key| self.fields.drawn.contains(key));
+        if let Some(field) = drawn.and_then(|key| self.fields.inputs.get(&key)) {
             field.state.update(cx, |state, cx| state.focus(window, cx));
         }
         let Some(aim) = self.aim.clone() else {
@@ -1121,8 +1169,8 @@ impl SettingsSheet {
     /// A field that has the keyboard and was not drawn this time (its page
     /// is gone) gives it back to the sheet, so `esc` is the sheet's.
     fn release_gone_fields(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let gone = self.fields.iter().any(|(id, field)| {
-            !self.drawn.contains(id)
+        let gone = self.fields.inputs.iter().any(|(id, field)| {
+            !self.fields.drawn.contains(id)
                 && gpui_kit::Focusable::focus_handle(&field.state, cx).is_focused(window)
         });
         if gone {
@@ -1134,6 +1182,7 @@ impl SettingsSheet {
     #[must_use]
     pub fn editing(&self, window: &Window, cx: &App) -> bool {
         self.fields
+            .inputs
             .values()
             .any(|field| gpui_kit::Focusable::focus_handle(&field.state, cx).is_focused(window))
     }
@@ -1166,7 +1215,7 @@ impl SettingsSheet {
     ) {
         let mut dirty: Vec<(String, String)> = Vec::new();
         let mut left_alone = false;
-        for (id, field) in &self.fields {
+        for (id, field) in &self.fields.inputs {
             let text = field.state.read(cx).value().to_string();
             let focused = gpui_kit::Focusable::focus_handle(&field.state, cx).is_focused(window);
             // A secret's eye is in its box: a press on it is not a leaving.
@@ -1200,7 +1249,10 @@ impl SettingsSheet {
     /// for a test.
     #[must_use]
     pub fn placeholder_of(&self, id: &str) -> Option<String> {
-        self.fields.get(id).map(|field| field.placeholder.clone())
+        self.fields
+            .inputs
+            .get(id)
+            .map(|field| field.placeholder.clone())
     }
 }
 
@@ -1222,8 +1274,9 @@ impl SettingsSheet {
     fn boxes_drawn(&self, cx: &App) -> Vec<BoxDrawn> {
         let mut boxes: Vec<BoxDrawn> = self
             .fields
+            .inputs
             .iter()
-            .filter(|(id, _)| self.drawn.contains(*id))
+            .filter(|(id, _)| self.fields.drawn.contains(*id))
             .map(|(id, field)| BoxDrawn {
                 id: id.clone(),
                 value: field.state.read(cx).value().to_string(),
@@ -1237,7 +1290,7 @@ impl SettingsSheet {
 
     /// The keys of every box the field book holds, drawn or not, in order.
     fn boxes_held(&self) -> Vec<String> {
-        let mut held: Vec<String> = self.fields.keys().cloned().collect();
+        let mut held: Vec<String> = self.fields.inputs.keys().cloned().collect();
         held.sort();
         held
     }
