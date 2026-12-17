@@ -743,7 +743,7 @@ What the words mean:
 - Not modelled (`ShellLine::unmodelled`): a command substitution or backticks,
   `$'…'` quoting, `$(( ))` and `(( ))`, a `<>` redirect, a redirect whose
   target is not a word (`> >(cmd)`), a function definition.
-- The tokenizer (`shell_line.rs`) reads the line as a shell does: quotes and
+- The tokenizer (`shell_line/tokenizer.rs`) reads the line as a shell does: quotes and
   escapes taken off, operators told from words, a heredoc's body skipped (and
   a `<<` inside `$(( ))` no heredoc), a comment ignored, a `>` inside `[[ … ]]`
   a comparison (the `[[` opens a test where a command may start: at the start
