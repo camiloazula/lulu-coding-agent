@@ -215,7 +215,6 @@ fn approval_ops(approval_id: u64, answer: agent::ApprovalAnswer) -> Vec<AgentOp>
 /// Every outcome is a notice or an error (§9.9), as the typed command's: a
 /// panel selection and the typed `/name value` form are the same command
 /// and read the same in the transcript.
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(super) async fn dispatch_panel_action(
     app: &mut App,
     senders: &LoopSenders,
@@ -272,61 +271,24 @@ pub(super) async fn dispatch_panel_action(
             // agent bundle — otherwise the running agent keeps
             // the stale provider client (and 401s on the next
             // turn when the user only just set the key).
-            let cfg = (*app.settings.config).clone();
-            let _ =
-                pending_reply::start_config_reload(app, senders, cfg, None, None, Vec::new()).await;
+            reload_config(app, senders, None, Vec::new()).await;
         }
         PanelAction::ReloadConfigWithMessage(message) => {
-            let cfg = (*app.settings.config).clone();
-            let _ = pending_reply::start_config_reload(
-                app,
-                senders,
-                cfg,
-                Some(message),
-                None,
-                Vec::new(),
-            )
-            .await;
+            reload_config(app, senders, Some(message), Vec::new()).await;
         }
         PanelAction::ProviderRenamed { from, to, message } => {
-            let cfg = (*app.settings.config).clone();
-            let _ = pending_reply::start_config_reload(
-                app,
-                senders,
-                cfg,
-                Some(message),
-                None,
-                vec![(from, to)],
-            )
-            .await;
+            reload_config(app, senders, Some(message), vec![(from, to)]).await;
         }
         PanelAction::WriteKey(job) => {
             pending_reply::start_key_write(app, &senders.pending_tx, *job);
         }
         PanelAction::ServerKey(done) => pending_reply::start_server_key(&senders.pending_tx, done),
         PanelAction::SkillsRefresh => {
-            let cfg = (*app.settings.config).clone();
-            let _ = pending_reply::start_config_reload(
-                app,
-                senders,
-                cfg,
-                Some(capability_skills::sheet::REFRESHED.to_string()),
-                None,
-                Vec::new(),
-            )
-            .await;
+            let refreshed = capability_skills::sheet::REFRESHED.to_string();
+            reload_config(app, senders, Some(refreshed), Vec::new()).await;
         }
         PanelAction::SkillsRefreshWith(message) | PanelAction::PluginsRefresh(message) => {
-            let cfg = (*app.settings.config).clone();
-            let _ = pending_reply::start_config_reload(
-                app,
-                senders,
-                cfg,
-                Some(message),
-                None,
-                Vec::new(),
-            )
-            .await;
+            reload_config(app, senders, Some(message), Vec::new()).await;
         }
         PanelAction::McpReload => {
             start_mcp_reload_or_warn(app, &senders.pending_tx);
@@ -335,28 +297,44 @@ pub(super) async fn dispatch_panel_action(
             sys_msg(app, message);
             start_mcp_reload_or_warn(app, &senders.pending_tx);
         }
-        PanelAction::McpDisconnect => {
-            if app.turn.is_streaming {
-                sys_msg(
-                    app,
-                    agent::present::finish_turn_first("disconnecting MCP servers"),
-                );
-                return;
-            }
-            let notice_tx = senders.notice_tx.clone();
-            let mcp = app.settings.capabilities.mcp.clone();
-            tokio::spawn(async move {
-                let notice = match mcp.disconnect_all().await {
-                    Ok(()) => OperationNotice::Done(agent::mcp_config::DISCONNECTED.to_string()),
-                    Err(error) => OperationNotice::Failed(agent::mcp_config::disconnect_failed(
-                        &error.to_string(),
-                    )),
-                };
-                let _ = notice_tx.send(notice);
-            });
-            sys_msg(app, "MCP disconnect requested.");
-        }
+        PanelAction::McpDisconnect => disconnect_mcp(app, senders),
     }
+}
+
+/// Ship the config as it is now to the agent, which rebuilds its bundle
+/// from it, renaming `renames` on the way; `message` is said once it has.
+async fn reload_config(
+    app: &mut App,
+    senders: &LoopSenders,
+    message: Option<String>,
+    renames: Vec<(agent::ProviderName, agent::ProviderName)>,
+) {
+    let cfg = (*app.settings.config).clone();
+    let _ = pending_reply::start_config_reload(app, senders, cfg, message, None, renames).await;
+}
+
+/// Disconnect every MCP server off the loop, unless a turn runs: the end is
+/// a notice the loop wakes to.
+fn disconnect_mcp(app: &mut App, senders: &LoopSenders) {
+    if app.turn.is_streaming {
+        sys_msg(
+            app,
+            agent::present::finish_turn_first("disconnecting MCP servers"),
+        );
+        return;
+    }
+    let notice_tx = senders.notice_tx.clone();
+    let mcp = app.settings.capabilities.mcp.clone();
+    tokio::spawn(async move {
+        let notice = match mcp.disconnect_all().await {
+            Ok(()) => OperationNotice::Done(agent::mcp_config::DISCONNECTED.to_string()),
+            Err(error) => {
+                OperationNotice::Failed(agent::mcp_config::disconnect_failed(&error.to_string()))
+            }
+        };
+        let _ = notice_tx.send(notice);
+    });
+    sys_msg(app, "MCP disconnect requested.");
 }
 
 fn start_mcp_reload_or_warn(app: &mut App, pending_tx: &PendingReplySender) {
