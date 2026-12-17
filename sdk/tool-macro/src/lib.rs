@@ -58,6 +58,7 @@ mod derive;
 
 use proc_macro::TokenStream;
 use quote::{format_ident, quote, ToTokens};
+use syn::parse::Parser;
 use syn::punctuated::Punctuated;
 use syn::MetaNameValue;
 use syn::{
@@ -97,10 +98,26 @@ pub fn derive_tool_result(input: TokenStream) -> TokenStream {
 /// `deferred` flags, `guards(...)` for the arguments a guard reads, and
 /// `display_only(...)` for the result `data` fields only a frontend shows.
 #[proc_macro_attribute]
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub fn tool(attr: TokenStream, item: TokenStream) -> TokenStream {
-    let method = parse_macro_input!(item as ImplItemFn);
-    let args = parse_macro_input!(attr with Punctuated::<Meta, Token![,]>::parse_terminated);
+    expand_tool(attr.into(), item.into()).into()
+}
+
+/// What `#[tool]` expands to, on `proc_macro2` tokens so a test can call it:
+/// the method kept as written and its builder, or the compile error that
+/// refuses it.
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
+fn expand_tool(
+    attr: proc_macro2::TokenStream,
+    item: proc_macro2::TokenStream,
+) -> proc_macro2::TokenStream {
+    let method: ImplItemFn = match syn::parse2(item) {
+        Ok(method) => method,
+        Err(error) => return error.to_compile_error(),
+    };
+    let args = match Punctuated::<Meta, Token![,]>::parse_terminated.parse2(attr) {
+        Ok(args) => args,
+        Err(error) => return error.to_compile_error(),
+    };
 
     let mut name: Option<String> = None;
     let mut description: Option<String> = None;
@@ -281,7 +298,7 @@ pub fn tool(attr: TokenStream, item: TokenStream) -> TokenStream {
     // payload inside the `Ok` type derives `ToolResult`.
     let metadata_check = match metadata_check(&sig.output, arg_ty) {
         Ok(check) => check,
-        Err(error) => return error.to_compile_error().into(),
+        Err(error) => return error.to_compile_error(),
     };
 
     // Description now comes from the attribute, so every non-`#[tool]`
@@ -344,7 +361,6 @@ pub fn tool(attr: TokenStream, item: TokenStream) -> TokenStream {
             )#read_only_call #external_call
         }
     }
-    .into()
 }
 
 /// Whether `verb` is one word in sentence case (`Read`, `Map`). Mirrors
@@ -409,10 +425,8 @@ fn lit_str(expr: &Expr) -> Option<String> {
     }
 }
 
-fn compile_err(tokens: impl ToTokens, message: &str) -> TokenStream {
-    syn::Error::new_spanned(tokens, message)
-        .to_compile_error()
-        .into()
+fn compile_err(tokens: impl ToTokens, message: &str) -> proc_macro2::TokenStream {
+    syn::Error::new_spanned(tokens, message).to_compile_error()
 }
 
 #[cfg(test)]
