@@ -154,7 +154,10 @@ fn a_dropped_mark_does_not_come_back_with_the_next_save() {
         !mine.providers[&named("Y")].has_keyring_secret,
         "the document takes the mark the writer dropped"
     );
-    assert_eq!(mine.changed_this_session, SessionChanges::default());
+    assert_eq!(
+        mine.save_base.changed_this_session,
+        SessionChanges::default()
+    );
 
     mine.profile = Some("b".to_string());
     persist(&home, &mut mine);
@@ -175,11 +178,17 @@ fn a_claim_covers_only_the_changes_since_the_last_settled_save() {
     mine.apply_key_change(&named("Y"), Some(key()));
     let written = save_config_to_path_settling(&home.file(), &mine, Removal::NONE).unwrap();
     assert!(
-        mine.changed_this_session.entered.contains(&named("Y")),
+        mine.save_base
+            .changed_this_session
+            .entered
+            .contains(&named("Y")),
         "the save does not touch the caller's document"
     );
     mine.settle(&written);
-    assert_eq!(mine.changed_this_session, SessionChanges::default());
+    assert_eq!(
+        mine.save_base.changed_this_session,
+        SessionChanges::default()
+    );
 }
 
 /// T2: the person moves `Y` (and its key) from `:2` to `:3` in one process; a

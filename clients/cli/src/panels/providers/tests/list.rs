@@ -187,7 +187,7 @@ fn deleting_a_provider_removes_its_entry_and_its_keyring_key() {
     };
     assert_eq!(text, "Deleted provider Groq.");
     assert_eq!(
-        setup.global.changed_this_session,
+        setup.global.save_base.changed_this_session,
         agent::config::schema::SessionChanges::default(),
         "a save ends the claims it acted on"
     );

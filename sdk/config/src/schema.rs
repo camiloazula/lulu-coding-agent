@@ -26,7 +26,7 @@ mod withheld_key;
 pub use access::{DEFAULT_EFFORT, DEFAULT_THINKING};
 pub use agent::AgentSettings;
 pub use app::{AppSettings, AppearanceSettings, ColourSettings, ThemePreset};
-pub use changed::{Address, SessionChanges, Settlement};
+pub use changed::{Address, SaveBase, SessionChanges, Settlement};
 pub use guides::{switched_off, GuideScope};
 pub use held_keys::HeldKeys;
 pub use key_store::{KeyStore, KeysInForce};
@@ -122,29 +122,12 @@ pub struct Config {
     /// [`Config::keys_in_force`].
     #[serde(skip)]
     pub keys_in_force: Option<KeysInForce>,
-    /// What this process changed since this document was last read from the file
-    /// or saved to it, that a save must not lose to another process's write of it: see
-    /// [`SessionChanges`]. Not saved.
-    /// Public for the same reason as `resolved_keys`.
+    /// What a save of this document merges against: what this process
+    /// changed since the document was last read or saved, and the providers
+    /// the file had then. Never saved. Public for the same reason as
+    /// `held_keys`.
     #[serde(skip)]
-    pub changed_this_session: SessionChanges,
-    /// The names of the providers the file had when this document was last
-    /// read from it or saved to it, `None` for a document that was not (built in
-    /// code): the base a save merges three ways against. A provider this
-    /// document holds, the file lacks now, and this process did not change was
-    /// deleted by another process, and the save keeps it out
-    /// ([`crate::save_config_to_path`]); one that is not here was added by this
-    /// process, and stays. Not saved. Public for the same reason as
-    /// `resolved_keys`.
-    #[serde(skip)]
-    pub providers_in_file: Option<BTreeSet<ProviderName>>,
-    /// The providers the last save kept out of the file because another process
-    /// had deleted them, which this document still holds (until it is reloaded):
-    /// one of them that the file has again (created anew elsewhere) is the
-    /// file's, whole, at the next save, never this document's old section. Not
-    /// saved. Public for the same reason as `resolved_keys`.
-    #[serde(skip)]
-    pub providers_deleted_elsewhere: BTreeSet<ProviderName>,
+    pub save_base: SaveBase,
     /// A PROJECT config file sets `model` (even to the user's own value again).
     /// Lets a panel see that renaming the model's provider in the user's file
     /// alone would leave the project's `model` naming one that no longer exists.
@@ -366,7 +349,10 @@ impl Config {
         let section = self.providers.entry(provider.clone()).or_default();
         section.has_keyring_secret = present;
         self.record_claim(provider);
-        self.changed_this_session.entered.insert(provider.clone());
+        self.save_base
+            .changed_this_session
+            .entered
+            .insert(provider.clone());
     }
 
     /// The wire protocol of a configured provider: the entry's `protocol`, else
@@ -426,13 +412,14 @@ impl Config {
     pub fn add_provider(&mut self, provider: ProviderName, section: ProviderConfig) {
         self.providers.insert(provider.clone(), section);
         self.record_claim(&provider);
-        self.changed_this_session.entered.insert(provider);
+        self.save_base.changed_this_session.entered.insert(provider);
     }
 
     /// Claim `provider`'s mark, remembering the address it has now.
     fn record_claim(&mut self, provider: &ProviderName) {
         let address = Address::of(self, provider);
-        self.changed_this_session
+        self.save_base
+            .changed_this_session
             .key_marks
             .entry(provider.clone())
             .or_default()
@@ -463,7 +450,8 @@ impl Config {
     /// section: the caller drops the key, the effort and the model.
     pub fn remove_provider(&mut self, provider: &ProviderName) -> Option<ProviderConfig> {
         let section = self.providers.remove(provider)?;
-        self.changed_this_session
+        self.save_base
+            .changed_this_session
             .removed_providers
             .insert(provider.clone());
         Some(section)

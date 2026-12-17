@@ -36,6 +36,34 @@ impl Address {
     }
 }
 
+/// What a save of a [`Config`] merges against ([`Config::save_base`]):
+/// what this process changed since the document was last read from the file
+/// or saved to it, and the providers the file had then. Never saved: each
+/// describes this process.
+#[derive(Clone, Default)]
+pub struct SaveBase {
+    /// What this process changed since this document was last read from the file
+    /// or saved to it, that a save must not lose to another process's write of it: see
+    /// [`SessionChanges`]. Not saved. Public for the same reason as
+    /// [`Config::held_keys`].
+    pub changed_this_session: SessionChanges,
+    /// The names of the providers the file had when this document was last
+    /// read from it or saved to it, `None` for a document that was not (built in
+    /// code): the base a save merges three ways against. A provider this
+    /// document holds, the file lacks now, and this process did not change was
+    /// deleted by another process, and the save keeps it out
+    /// ([`crate::save_config_to_path`]); one that is not here was added by this
+    /// process, and stays. Not saved. Public for the same reason as
+    /// [`Config::held_keys`].
+    pub providers_in_file: Option<BTreeSet<ProviderName>>,
+    /// The providers the last save kept out of the file because another process
+    /// had deleted them, which this document still holds (until it is reloaded):
+    /// one of them that the file has again (created anew elsewhere) is the
+    /// file's, whole, at the next save, never this document's old section. Not
+    /// saved. Public for the same reason as [`Config::held_keys`].
+    pub providers_deleted_elsewhere: BTreeSet<ProviderName>,
+}
+
 /// What this process changed in the user-global document since that document
 /// was last read from the file or saved to it, as far as a save must not be
 /// taken back by what another lulu process wrote to the file in the meantime.
@@ -144,7 +172,7 @@ impl Config {
     /// written (the writer may have dropped one this document still holds, and
     /// the next save must not put it back), end the claims the save acted on, and
     /// remember the providers the file has now, and those it was kept free of
-    /// ([`Config::providers_in_file`]): what the next save compares a deletion
+    /// ([`Config::save_base`]): what the next save compares a deletion
     /// by another process against. A provider deleted elsewhere stays in this
     /// document until it is reloaded, and stays out of the file meanwhile.
     pub fn settle(&mut self, settlement: &Settlement) {
@@ -163,8 +191,8 @@ impl Config {
         // the document says so too, or its next save would claim nothing and
         // its page would show the older value.
         self.key_store.clone_from(&settlement.key_store);
-        self.changed_this_session = SessionChanges::default();
-        self.providers_in_file = Some(
+        self.save_base.changed_this_session = SessionChanges::default();
+        self.save_base.providers_in_file = Some(
             settlement
                 .marks
                 .keys()
@@ -174,7 +202,7 @@ impl Config {
         );
         // Kept while the document holds the name unclaimed (each save derives
         // it again): a claim here or a reload from the file ends it.
-        self.providers_deleted_elsewhere = settlement
+        self.save_base.providers_deleted_elsewhere = settlement
             .deleted_elsewhere
             .union(&settlement.recreated)
             .cloned()

@@ -144,10 +144,13 @@ fn with_every_unsaved_field(mut cfg: Config) -> Config {
     cfg.held_keys.keyring_unavailable = true;
     cfg.held_keys.keyring_service = Some("lulu-coding-agent-test".to_string());
     cfg.keys_in_force = Some(KeysInForce::Env { by_variable: true });
-    cfg.changed_this_session.entered.insert(named("Groq"));
-    cfg.changed_this_session.key_store = true;
-    cfg.providers_in_file = Some(BTreeSet::from([named("Groq")]));
-    cfg.providers_deleted_elsewhere = BTreeSet::from([named("Gone")]);
+    cfg.save_base
+        .changed_this_session
+        .entered
+        .insert(named("Groq"));
+    cfg.save_base.changed_this_session.key_store = true;
+    cfg.save_base.providers_in_file = Some(BTreeSet::from([named("Groq")]));
+    cfg.save_base.providers_deleted_elsewhere = BTreeSet::from([named("Gone")]);
     cfg.model_in_project_config = true;
     cfg.project_forbidden_tools = BTreeSet::from(["web_search".to_string()]);
     cfg.project_instructions = Some("Use tabs.".to_string());
@@ -168,11 +171,14 @@ fn unsaved(cfg: &Config) -> String {
         ),
         format!("keyring_service {:?}", cfg.held_keys.keyring_service),
         format!("keys_in_force {:?}", cfg.keys_in_force),
-        format!("changed_this_session {:?}", cfg.changed_this_session),
-        format!("providers_in_file {:?}", cfg.providers_in_file),
+        format!(
+            "changed_this_session {:?}",
+            cfg.save_base.changed_this_session
+        ),
+        format!("providers_in_file {:?}", cfg.save_base.providers_in_file),
         format!(
             "providers_deleted_elsewhere {:?}",
-            cfg.providers_deleted_elsewhere
+            cfg.save_base.providers_deleted_elsewhere
         ),
         format!("model_in_project_config {:?}", cfg.model_in_project_config),
         format!("project_forbidden_tools {:?}", cfg.project_forbidden_tools),
@@ -348,12 +354,15 @@ fn a_save_settles_what_it_acted_on() {
 
     // Every unsaved field set but the three a save reads: the base as loaded.
     let base = (
-        mine.providers_in_file.clone(),
-        mine.providers_deleted_elsewhere.clone(),
+        mine.save_base.providers_in_file.clone(),
+        mine.save_base.providers_deleted_elsewhere.clone(),
     );
     mine = with_every_unsaved_field(mine);
-    (mine.providers_in_file, mine.providers_deleted_elsewhere) = base;
-    mine.changed_this_session = SessionChanges::default();
+    (
+        mine.save_base.providers_in_file,
+        mine.save_base.providers_deleted_elsewhere,
+    ) = base;
+    mine.save_base.changed_this_session = SessionChanges::default();
     mine.apply_key_change(
         &named("Groq"),
         Some(SecretString::from("sk-new".to_string())),
@@ -383,7 +392,10 @@ fn a_save_settles_what_it_acted_on() {
     let settlement =
         crate::save_config_to_path_settling(&folder.file(), &mine, Removal::NONE).unwrap();
     mine.settle(&settlement);
-    assert_eq!(mine.changed_this_session, SessionChanges::default());
+    assert_eq!(
+        mine.save_base.changed_this_session,
+        SessionChanges::default()
+    );
     assert_eq!(
         unsaved(&mine),
         "resolved_keys [\"Groq\"]\n\

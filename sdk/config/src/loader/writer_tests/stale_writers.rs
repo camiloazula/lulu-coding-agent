@@ -165,6 +165,7 @@ fn a_provider_this_process_removed_or_renamed_stays_out_of_the_file() {
     // Removing a name that is not there records nothing.
     assert!(mine.remove_provider(&named("Nothing")).is_none());
     assert!(!mine
+        .save_base
         .changed_this_session
         .removed_providers
         .contains(&named("Nothing")));

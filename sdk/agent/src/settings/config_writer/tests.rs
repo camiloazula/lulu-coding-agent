@@ -252,7 +252,10 @@ fn a_settlement_is_single_use_and_can_be_discarded() {
     writer.settle_documents(&mut global, &mut runtime);
     for document in [&global, &runtime] {
         assert!(!document.providers[&y].has_keyring_secret, "as written");
-        assert_eq!(document.changed_this_session, SessionChanges::default());
+        assert_eq!(
+            document.save_base.changed_this_session,
+            SessionChanges::default()
+        );
     }
     // Used: a second settle (a flush that wrote nothing) leaves a document
     // read from the file since alone.
@@ -360,7 +363,10 @@ fn abandoning_claims_ends_them_in_both_documents() {
     let (mut global, mut runtime) = (Arc::new(doc.clone()), Arc::new(doc));
     writer.abandon_claims(&mut global, &mut runtime);
     for document in [&global, &runtime] {
-        assert_eq!(document.changed_this_session, SessionChanges::default());
+        assert_eq!(
+            document.save_base.changed_this_session,
+            SessionChanges::default()
+        );
     }
     drop(writer);
     std::fs::remove_file(path).ok();

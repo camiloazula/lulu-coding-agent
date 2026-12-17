@@ -5,7 +5,7 @@ use super::project_overrides::{
 use super::project_providers::keep_project_providers;
 use crate::schema::{
     AgentSettings, AppSettings, CapabilityEntry, Config, HeldKeys, LoggerSettings,
-    ProjectKeyVariable, ProviderConfig, TelemetrySettings,
+    ProjectKeyVariable, ProviderConfig, SaveBase, TelemetrySettings,
 };
 use model::ProviderName;
 use std::collections::{BTreeMap, HashMap};
@@ -109,13 +109,16 @@ fn merge_with(mut base_cfg: Config, overlay_cfg: Config, honour_keyring_flags: b
             },
         // Where this process keeps keys: the boot's fact, never read from a file.
         keys_in_force: _,
-        // What this process changed in the global document: never read from a file.
-        changed_this_session: _,
-        // The providers the overlay's FILE had: the global document's base for a
-        // save; a project's overlay is never saved.
-        providers_in_file,
-        // What a save of this process left out: never read from a file.
-        providers_deleted_elsewhere: _,
+        save_base:
+            SaveBase {
+                // What this process changed in the global document: never read from a file.
+                changed_this_session: _,
+                // The providers the overlay's FILE had: the global document's base for a
+                // save; a project's overlay is never saved.
+                providers_in_file,
+                // What a save of this process left out: never read from a file.
+                providers_deleted_elsewhere: _,
+            },
         // Set below, from the overlay's own `model`.
         model_in_project_config: _,
         // Only the project merge sets it (`keep_project_tools`).
@@ -174,7 +177,7 @@ fn merge_with(mut base_cfg: Config, overlay_cfg: Config, honour_keyring_flags: b
     base_cfg.tools.extend(tools);
     merge_providers(&mut base_cfg, providers, honour_keyring_flags);
     if honour_keyring_flags {
-        base_cfg.providers_in_file = providers_in_file;
+        base_cfg.save_base.providers_in_file = providers_in_file;
     }
     // A key the overlay holds (a host's: no file fills it) wins; `hydrate_keys`
     // then leaves a held key alone.

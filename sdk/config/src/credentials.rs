@@ -118,7 +118,7 @@ pub struct Hydration {
     pub not_asked: Vec<ProviderName>,
     /// Providers whose saved key was read and NOT used, with why: it was entered
     /// for another address, or is not in the format lulu writes. A client says
-    /// so once ([`Config::refused_keys`] holds the same, for its notice).
+    /// so once ([`Config::held_keys`] holds the same, for its notice).
     pub refused: Vec<(ProviderName, KeyRefusal)>,
 }
 
