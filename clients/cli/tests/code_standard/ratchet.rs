@@ -28,6 +28,7 @@ pub(crate) const LIMITS: &[&str] = &[
     "inline-tests",
     "param-name",
     "poison-recovery",
+    "root-type",
     "rule-number",
     "short-name",
     "sibling-names",
@@ -45,9 +46,6 @@ const SHAPE: &[&str] = &[
     "wide-module",
     "wide-struct",
 ];
-
-/// A crate's root file declares no type.
-const ROOT_TYPE: &[&str] = &["root-type"];
 
 /// The rules of shape the turn's module (its folder and `turn.rs`) has
 /// emptied: not `foreign-impl`, which the trace's model keeps.
@@ -87,25 +85,6 @@ pub(crate) const HELD: &[(&str, &[&str])] = &[
     ("sdk/telemetry", SHAPE),
     ("sdk/tool-types", SHAPE),
     ("sdk/workspace-files", SHAPE),
-    ("capabilities", ROOT_TYPE),
-    ("clients/app", ROOT_TYPE),
-    ("clients/cli", ROOT_TYPE),
-    ("sdk/agent", ROOT_TYPE),
-    ("sdk/capabilities-core", ROOT_TYPE),
-    ("sdk/config", ROOT_TYPE),
-    ("sdk/context-store", ROOT_TYPE),
-    ("sdk/integrations", ROOT_TYPE),
-    ("sdk/keyed-http", ROOT_TYPE),
-    ("sdk/lulu-sdk", ROOT_TYPE),
-    ("sdk/model", ROOT_TYPE),
-    ("sdk/providers", ROOT_TYPE),
-    ("sdk/session-state", ROOT_TYPE),
-    ("sdk/sessions", ROOT_TYPE),
-    ("sdk/shell-jobs", ROOT_TYPE),
-    ("sdk/shell-syntax", ROOT_TYPE),
-    ("sdk/tool-macro", ROOT_TYPE),
-    ("sdk/tool-types", ROOT_TYPE),
-    ("sdk/workspace-files", ROOT_TYPE),
     ("sdk/agent/src/turn", TURN_SHAPE),
     ("sdk/agent/src/turn.rs", TURN_SHAPE),
     ("sdk/agent::Transcript", &["foreign-impl"]),
@@ -116,7 +95,6 @@ pub(crate) const HELD: &[(&str, &[&str])] = &[
             "expect-too_many_lines",
             "foreign-impl",
             "long-file",
-            "root-type",
             "wide-module",
             "wide-struct",
         ],
