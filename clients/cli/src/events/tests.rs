@@ -750,3 +750,5 @@ fn a_turn_sets_the_progress_bar_once_and_its_end_takes_it_down() {
     assert_eq!(count(&terminal, WORKING), 2);
     assert_eq!(count(&terminal, OFF), 1, "taken down once");
 }
+
+mod loop_frames;
