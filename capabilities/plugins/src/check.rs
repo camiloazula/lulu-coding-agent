@@ -18,6 +18,8 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
+pub mod probe;
+
 /// The most a record may hold, in bytes; a larger file reads as no record.
 const MAX_RECORD_BYTES: u64 = 64 * 1024;
 
