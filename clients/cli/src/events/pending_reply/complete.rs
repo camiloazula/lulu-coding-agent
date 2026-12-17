@@ -24,7 +24,6 @@ pub(crate) async fn settle_pending_reply(
     super::start::start_queued_reload(app, senders).await;
 }
 
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 async fn complete(app: &mut App, event: PendingReplyEvent, senders: &LoopSenders) {
     let generation = event.generation();
     let Some(kind) = event.kind() else {
@@ -80,69 +79,13 @@ async fn complete(app: &mut App, event: PendingReplyEvent, senders: &LoopSenders
     }
 
     match payload {
-        PendingReplyPayload::ModelChange { result } => {
-            report_command_result(app, resolution, "Model change", result, |app, resolved| {
-                // The agent echoes back what it actually adopted; a rebuild
-                // that resolved no model leaves the selection alone.
-                if let Some(resolved) = &resolved {
-                    app.settings.model = Some(resolved.clone());
-                    app.persist_model(resolved);
-                }
-                // It rebuilt from the config it was sent: the providers that
-                // config lost lose the session's levels, as on the agent.
-                if let Some(sent) = app.pending_reply.sent_providers.take() {
-                    app.agent_adopted(sent, &[]);
-                }
-                format!("Model: {}", app.model_label())
-            });
-        }
+        PendingReplyPayload::ModelChange { result } => finish_model_change(app, resolution, result),
         PendingReplyPayload::ConfigReload {
             success_message,
             commit,
             renames,
             result,
-        } => {
-            report_command_result(app, resolution, "Config reload", result, |app, resolved| {
-                let mut success_message = success_message;
-                let owed = app.pending_reply.owed_message.take();
-                if let Some(commit) = commit {
-                    if commit.is_stale(&app.settings.config_writer) {
-                        // This process saved its config after the files were
-                        // read: its live documents are newer than these, and
-                        // the save is in the file already (merged over the edit
-                        // the reload read). Replacing them would take the saved
-                        // settings out of memory, and out of the next save. They
-                        // stay, and the watcher reads the file once more (the
-                        // agent has the config this reload read until then). It
-                        // waits for the watcher, which does not run while a turn
-                        // streams (a reload mid-turn is not this handler's to
-                        // start).
-                        app.settings.config_reload_wanted = true;
-                        // Its own words ("Config reloaded from disk.") are not
-                        // true; the notice a skipped reload owed still is.
-                        success_message = owed;
-                    } else {
-                        commit_reload(app, *commit);
-                    }
-                }
-                // The agent moved the sessions' efforts with the names, and
-                // forgot those of the providers its config lost, when it
-                // rebuilt; the TUI's copy follows (a failed reload never gets
-                // here).
-                if let Some(sent) = app.pending_reply.sent_providers.take() {
-                    app.agent_adopted(sent, &renames);
-                }
-                if resolved.is_some() && resolved != app.settings.model {
-                    app.settings.model = resolved;
-                } else if resolved.is_none() && app.settings.config.model.is_none() {
-                    // The config has no model and neither has the agent (the
-                    // user deleted the model's provider): the status row
-                    // must stop naming it.
-                    app.settings.model = None;
-                }
-                success_message.unwrap_or_default()
-            });
-        }
+        } => finish_config_reload(app, resolution, success_message, commit, renames, result),
         PendingReplyPayload::McpApplied {
             server_count,
             result,
@@ -163,73 +106,13 @@ async fn complete(app: &mut App, event: PendingReplyEvent, senders: &LoopSenders
             saved,
             result,
         } => {
-            let had_profile = app.settings.session_profile.is_some();
-            // What the agent confirmed for the session while it loaded.
-            let changed = app
-                .pending_reply
-                .loading
-                .take()
-                .map(|loading| loading.settings)
-                .unwrap_or_default();
-            let loaded = matches!(result, Ok(Ok(_)));
-            let left = app.session_id.clone();
-            let mut restored = None;
-            report_command_result(app, resolution, "Session load", result, |app, said| {
-                restored = said;
-                app.session_id = Some(session_id.clone());
-                // The loaded session is a new conversation: the one left
-                // answers neither `/copy` nor the detail view, and its aside
-                // and `!cmd` runs go with it.
-                app.forget_conversation();
-                // A loaded session starts at the configured default, then
-                // takes what was changed for it while it loaded.
-                app.reset_session_settings();
-                for (name, value) in &changed {
-                    app.session_setting_changed(&session_id, name, value);
-                }
-                app.seed_input_history(prompts);
-                agent::present::session_loaded(&session_id)
-            });
-            // Opening an archived session took it out of the archive (the
-            // agent's load does it); say so.
-            if let Some(said) = restored {
-                sys_msg(app, said);
-            }
-            // Its last turns, under the notices, as they ended (§9.4).
-            if loaded {
-                crate::scrollback::resume::print_saved(app, &saved);
-            }
-            if !loaded && !changed.is_empty() {
-                // Its notice said "for this session"; the session never came.
-                error_msg(
-                    app,
-                    "The settings changed while the session loaded did not apply.",
-                );
-            }
-            if !loaded {
-                return_queued_messages(app);
-            }
-            // The agent resets the session it loads, not the one being left:
-            // that one's state would stay for the
-            // agent's whole life, so its boundary is asked for here. The load
-            // took the agent idle, and ops run in order.
-            if let Some(left) = left.filter(|left| loaded && *left != session_id) {
-                let (reply, _) = tokio::sync::oneshot::channel();
-                let _ = senders
-                    .op_tx
-                    .send(AgentOp::ResetSession {
-                        session_id: left,
-                        reply,
-                    })
-                    .await;
-            }
-            let reset = app.settings.session_profile.is_none();
-            crate::slash::profile_command::after_boundary(
-                app,
-                &senders.op_tx,
-                had_profile && reset,
-            )
-            .await;
+            let loaded = SessionLoadReply {
+                session_id,
+                prompts,
+                saved,
+                result,
+            };
+            finish_session_load(app, senders, resolution, loaded).await;
         }
         PendingReplyPayload::Compact { result } => {
             report_command_result(
@@ -435,6 +318,169 @@ async fn apply_mcp_discovery(
             },
         ));
     });
+}
+
+/// A model change's reply: the model the agent adopted, saved, and the
+/// session levels of the providers its config lost forgotten.
+fn finish_model_change(
+    app: &mut App,
+    resolution: PendingReplyResolution,
+    result: ReplyResult<Result<Option<agent::ModelRef>, agent::op_loop::RebuildError>>,
+) {
+    report_command_result(app, resolution, "Model change", result, |app, resolved| {
+        // The agent echoes back what it actually adopted; a rebuild
+        // that resolved no model leaves the selection alone.
+        if let Some(resolved) = &resolved {
+            app.settings.model = Some(resolved.clone());
+            app.persist_model(resolved);
+        }
+        // It rebuilt from the config it was sent: the providers that
+        // config lost lose the session's levels, as on the agent.
+        if let Some(sent) = app.pending_reply.sent_providers.take() {
+            app.agent_adopted(sent, &[]);
+        }
+        format!("Model: {}", app.model_label())
+    });
+}
+
+/// A config reload's reply: the reload committed, or skipped for a newer
+/// save; the session levels and the model following what the agent
+/// adopted.
+fn finish_config_reload(
+    app: &mut App,
+    resolution: PendingReplyResolution,
+    success_message: Option<String>,
+    commit: Option<Box<ConfigCommit>>,
+    renames: Vec<(agent::ProviderName, agent::ProviderName)>,
+    result: ReplyResult<Result<Option<agent::ModelRef>, agent::op_loop::RebuildError>>,
+) {
+    report_command_result(app, resolution, "Config reload", result, |app, resolved| {
+        let mut success_message = success_message;
+        let owed = app.pending_reply.owed_message.take();
+        if let Some(commit) = commit {
+            if commit.is_stale(&app.settings.config_writer) {
+                // This process saved its config after the files were
+                // read: its live documents are newer than these, and
+                // the save is in the file already (merged over the edit
+                // the reload read). Replacing them would take the saved
+                // settings out of memory, and out of the next save. They
+                // stay, and the watcher reads the file once more (the
+                // agent has the config this reload read until then). It
+                // waits for the watcher, which does not run while a turn
+                // streams (a reload mid-turn is not this handler's to
+                // start).
+                app.settings.config_reload_wanted = true;
+                // Its own words ("Config reloaded from disk.") are not
+                // true; the notice a skipped reload owed still is.
+                success_message = owed;
+            } else {
+                commit_reload(app, *commit);
+            }
+        }
+        // The agent moved the sessions' efforts with the names, and
+        // forgot those of the providers its config lost, when it
+        // rebuilt; the TUI's copy follows (a failed reload never gets
+        // here).
+        if let Some(sent) = app.pending_reply.sent_providers.take() {
+            app.agent_adopted(sent, &renames);
+        }
+        if resolved.is_some() && resolved != app.settings.model {
+            app.settings.model = resolved;
+        } else if resolved.is_none() && app.settings.config.model.is_none() {
+            // The config has no model and neither has the agent (the
+            // user deleted the model's provider): the status row
+            // must stop naming it.
+            app.settings.model = None;
+        }
+        success_message.unwrap_or_default()
+    });
+}
+
+/// What a session load's reply carries, as the payload holds it.
+struct SessionLoadReply {
+    session_id: String,
+    prompts: Vec<String>,
+    saved: crate::scrollback::resume::Saved,
+    result: ReplyResult<Result<Option<String>, agent::sessions::SessionOpError>>,
+}
+
+/// A session load's reply: the session switched to (its settings, history
+/// and last turns), or the queued messages given back; the session left is
+/// reset, and the profile follows the boundary.
+async fn finish_session_load(
+    app: &mut App,
+    senders: &LoopSenders,
+    resolution: PendingReplyResolution,
+    loaded: SessionLoadReply,
+) {
+    let SessionLoadReply {
+        session_id,
+        prompts,
+        saved,
+        result,
+    } = loaded;
+    let had_profile = app.settings.session_profile.is_some();
+    // What the agent confirmed for the session while it loaded.
+    let changed = app
+        .pending_reply
+        .loading
+        .take()
+        .map(|loading| loading.settings)
+        .unwrap_or_default();
+    let loaded = matches!(result, Ok(Ok(_)));
+    let left = app.session_id.clone();
+    let mut restored = None;
+    report_command_result(app, resolution, "Session load", result, |app, said| {
+        restored = said;
+        app.session_id = Some(session_id.clone());
+        // The loaded session is a new conversation: the one left
+        // answers neither `/copy` nor the detail view, and its aside
+        // and `!cmd` runs go with it.
+        app.forget_conversation();
+        // A loaded session starts at the configured default, then
+        // takes what was changed for it while it loaded.
+        app.reset_session_settings();
+        for (name, value) in &changed {
+            app.session_setting_changed(&session_id, name, value);
+        }
+        app.seed_input_history(prompts);
+        agent::present::session_loaded(&session_id)
+    });
+    // Opening an archived session took it out of the archive (the
+    // agent's load does it); say so.
+    if let Some(said) = restored {
+        sys_msg(app, said);
+    }
+    // Its last turns, under the notices, as they ended (§9.4).
+    if loaded {
+        crate::scrollback::resume::print_saved(app, &saved);
+    }
+    if !loaded && !changed.is_empty() {
+        // Its notice said "for this session"; the session never came.
+        error_msg(
+            app,
+            "The settings changed while the session loaded did not apply.",
+        );
+    }
+    if !loaded {
+        return_queued_messages(app);
+    }
+    // The agent resets the session it loads, not the one being left:
+    // that one's state would stay for the
+    // agent's whole life, so its boundary is asked for here. The load
+    // took the agent idle, and ops run in order.
+    if let Some(left) = left.filter(|left| loaded && *left != session_id) {
+        let (reply, _) = tokio::sync::oneshot::channel();
+        let _ = senders
+            .op_tx
+            .send(AgentOp::ResetSession {
+                session_id: left,
+                reply,
+            })
+            .await;
+    }
+    let reset = app.settings.session_profile.is_none();
+    crate::slash::profile_command::after_boundary(app, &senders.op_tx, had_profile && reset).await;
 }
 
 /// Report a settled agent operation: a notice, or an error when it failed.
