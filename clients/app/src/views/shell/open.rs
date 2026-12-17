@@ -8,9 +8,9 @@ use std::path::{Path, PathBuf};
 use gpui_kit::{App, Context, Entity, Subscription, Window};
 
 use super::super::{settings, CentreColumn, SessionView, Tab};
-use super::carrying::Carries;
+use super::carrying::{Carries, Carry};
 use super::lists::SessionLists;
-use super::starting::{Carry, Starts};
+use super::starting::Starts;
 use super::Shell;
 use crate::directory::{LiveSession, SessionActivity};
 use crate::sessions::Tree;
