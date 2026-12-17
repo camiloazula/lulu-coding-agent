@@ -78,6 +78,8 @@ pub struct SettingsSheet {
     app_prefs: app_prefs::AppPrefsPageState,
     /// The Appearance page's selects and fonts, once it has been drawn.
     appearance: appearance::AppearancePageState,
+    /// The colour picker, while it is open.
+    picker: Option<picker::OpenPicker>,
     models: model_pages::ModelPagesState,
     /// The Context page's report from the agent.
     context: context::ContextPageState,
@@ -112,6 +114,7 @@ impl SettingsSheet {
             providers: providers::ProvidersPageState::default(),
             app_prefs: app_prefs::AppPrefsPageState::default(),
             appearance: appearance::AppearancePageState::default(),
+            picker: None,
             models: model_pages::ModelPagesState::default(),
             context: context::ContextPageState::default(),
             integrations: integrations::IntegrationsPageState::default(),

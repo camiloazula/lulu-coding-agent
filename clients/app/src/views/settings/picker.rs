@@ -144,12 +144,7 @@ impl SettingsSheet {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self
-            .appearance
-            .picker
-            .as_ref()
-            .is_some_and(|open| open.which == which)
-        {
+        if self.picker.as_ref().is_some_and(|open| open.which == which) {
             self.close_picker(window, cx);
             return;
         }
@@ -163,7 +158,7 @@ impl SettingsSheet {
         self.close_picker(window, cx);
         let open = OpenPicker::new(which, dark, hex, self.scroll.offset(), cx);
         window.focus(&open.square, cx);
-        self.appearance.picker = Some(open);
+        self.picker = Some(open);
         cx.notify();
     }
 
@@ -171,7 +166,7 @@ impl SettingsSheet {
     /// saved is saved, and the keyboard goes back to the sheet when it was on
     /// the picker. `true` when there was one.
     pub(super) fn close_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let Some(open) = self.appearance.picker.take() else {
+        let Some(open) = self.picker.take() else {
             return false;
         };
         if open.has_keyboard(window, cx) {
@@ -190,7 +185,7 @@ impl SettingsSheet {
     /// but the picker (typed, reset, imported).
     pub(super) fn keep_picker(&mut self, dark: bool, window: &mut Window, cx: &mut Context<Self>) {
         let offset = self.scroll.offset();
-        let Some(open) = self.appearance.picker.as_mut() else {
+        let Some(open) = self.picker.as_mut() else {
             return;
         };
         if open.dark != dark || open.offset != offset {
@@ -215,7 +210,7 @@ impl SettingsSheet {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(open) = self.appearance.picker.as_mut() else {
+        let Some(open) = self.picker.as_mut() else {
             return;
         };
         open.drag = Some(surface);
@@ -236,7 +231,7 @@ impl SettingsSheet {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.appearance.picker.as_ref().map(|open| open.drag) != Some(Some(surface)) {
+        if self.picker.as_ref().map(|open| open.drag) != Some(Some(surface)) {
             return;
         }
         if held == Some(MouseButton::Left) {
@@ -255,7 +250,7 @@ impl SettingsSheet {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.appearance.picker.as_ref().map(|open| open.drag) != Some(Some(surface)) {
+        if self.picker.as_ref().map(|open| open.drag) != Some(Some(surface)) {
             return;
         }
         self.pick_at(surface, at, window, cx);
@@ -266,7 +261,7 @@ impl SettingsSheet {
     /// that was asked for beyond what its mode serves is the nearest that it
     /// does), and it is saved.
     fn end_drag(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(open) = self.appearance.picker.as_mut() {
+        if let Some(open) = self.picker.as_mut() {
             open.drag = None;
             open.hsv = open.shown();
             open.told = false;
@@ -282,7 +277,7 @@ impl SettingsSheet {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(open) = self.appearance.picker.as_mut() else {
+        let Some(open) = self.picker.as_mut() else {
             return;
         };
         open.hsv = match surface {
@@ -298,7 +293,7 @@ impl SettingsSheet {
     /// the status line says why, in the words typing it would get.
     fn preview_pick(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         cx.notify();
-        let Some(open) = self.appearance.picker.as_mut() else {
+        let Some(open) = self.picker.as_mut() else {
             return;
         };
         let shown = open.shown();
@@ -308,7 +303,7 @@ impl SettingsSheet {
             let refusal = Refusal::Background { dark: open.dark };
             self.say(Tone::Err, refusal.to_string(), cx);
         }
-        let Some(open) = self.appearance.picker.as_mut() else {
+        let Some(open) = self.picker.as_mut() else {
             return;
         };
         if hex == open.applied {
@@ -363,7 +358,7 @@ impl SettingsSheet {
             _ => return,
         };
         cx.stop_propagation();
-        let Some(open) = self.appearance.picker.as_mut() else {
+        let Some(open) = self.picker.as_mut() else {
             return;
         };
         // From where the handle is: a key does not pile up beyond what a
@@ -375,7 +370,7 @@ impl SettingsSheet {
     /// A key went up on a surface: what its key presses put in force is saved,
     /// unless the pointer is still dragging, which saves when it is let go.
     pub(super) fn picker_key_up(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(open) = self.appearance.picker.as_mut() {
+        if let Some(open) = self.picker.as_mut() {
             if open.drag.is_none() {
                 open.told = false;
                 self.commit_pick(window, cx);
@@ -386,7 +381,7 @@ impl SettingsSheet {
     /// Save the colour the picker put in force, if it has not been saved: what
     /// the end of a drag and the close of the picker do.
     pub(super) fn commit_pick(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(open) = self.appearance.picker.as_mut() else {
+        let Some(open) = self.picker.as_mut() else {
             return;
         };
         if !std::mem::take(&mut open.dirty) {
@@ -400,7 +395,7 @@ impl SettingsSheet {
     /// its handles show.
     #[must_use]
     pub fn picker_shown(&self) -> Option<(&'static str, Hex)> {
-        let open = self.appearance.picker.as_ref()?;
+        let open = self.picker.as_ref()?;
         Some((open.which.label(), open.shown().hex()))
     }
 
@@ -412,11 +407,7 @@ impl SettingsSheet {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let open = self
-            .appearance
-            .picker
-            .as_ref()
-            .filter(|open| open.which == which)?;
+        let open = self.picker.as_ref().filter(|open| open.which == which)?;
         // The pill was drawn before its dot could be pressed.
         let pill = self.appearance.pill_of(which)?;
         Some(panel(open, pill, tokens, window, cx))
