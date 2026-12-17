@@ -3,11 +3,15 @@
 //! methods that hold, carry and find a provider's key.
 
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 
-use model::ProviderName;
+use model::{BackendProtocol, ProviderName};
 use secrecy::{ExposeSecret, SecretString};
 
-use super::{api_key_env_var, is_key_variable_name, Config, SECRET_ENV_VARS};
+use super::{
+    api_key_env_var, is_key_variable_name, Config, ProjectKeyVariable, WithheldKey, SECRET_ENV_VARS,
+};
+use crate::loader::key_route::same_address;
 
 /// The keys of [`Config::held_keys`](super::Config::held_keys): what this
 /// process holds and refused, and whether and where it reaches the OS keyring.
@@ -351,6 +355,202 @@ impl Config {
         api_key_env_var(provider)
             .filter(|_| self.protocol_of(provider) == provider.legacy_protocol())
     }
+
+    // The key a provider holds, for an address someone typed. A provider's key
+    // was given for the address its config names. A caller that wants to use it
+    // somewhere else (the provider form's `Test connection` asks a typed address,
+    // before anything is saved) gets it only when that address is the saved one:
+    // a stored key never goes to a server it was not stored for.
+    /// The key `provider` holds ([`Config::api_key`]), when a request on
+    /// `protocol` to `base_url` (`None`: the protocol's own cloud) is the route
+    /// its config saved: the same protocol and the same address (spelled as the
+    /// project-config check compares them). For any other route, `None`.
+    #[must_use]
+    pub fn key_for_route(
+        &self,
+        provider: &ProviderName,
+        protocol: BackendProtocol,
+        base_url: Option<&str>,
+    ) -> Option<SecretString> {
+        if self.protocol_of(provider) != Some(protocol) {
+            return None;
+        }
+        if !same_address(self.provider_base_url(provider).as_deref(), base_url) {
+            return None;
+        }
+        self.api_key(provider)
+    }
+
+    /// Point `provider` at `base_url` for this run only (`lulu engine check
+    /// --base-url`), the key rule of a project config applied to a flag: the key
+    /// the provider holds goes only to the address `global_cfg` (the user's own
+    /// config) saved it for. Another address gets none, the key is withheld
+    /// like a project's change of address withholds it, and `true` comes back
+    /// when that took a key away (the caller says so). The saved address itself
+    /// keeps the key, and so gives back one a project's own change of the
+    /// address had withheld: the flag restores what the key was given for (a
+    /// project's change of the protocol, a variable or `allow_insecure_http`
+    /// still withholds it).
+    pub fn override_base_url(
+        &mut self,
+        provider: &ProviderName,
+        global_cfg: &Config,
+        base_url: &str,
+    ) -> bool {
+        self.override_base_url_in(provider, global_cfg, base_url, &|var| {
+            std::env::var(var).ok()
+        })
+    }
+
+    /// [`Config::override_base_url`] reading variables through `env`.
+    pub(crate) fn override_base_url_in(
+        &mut self,
+        provider: &ProviderName,
+        global_cfg: &Config,
+        base_url: &str,
+        env: &dyn Fn(&str) -> Option<String>,
+    ) -> bool {
+        let at_saved = same_address(
+            global_cfg.provider_base_url(provider).as_deref(),
+            Some(base_url),
+        );
+        let had_key =
+            self.key_source_in(provider, env).is_some() && global_cfg.has_key_source(provider);
+        let section = self.providers.entry(provider.clone()).or_default();
+        section.base_url = Some(base_url.to_string());
+        if at_saved {
+            if let Some(withheld) = section.key_withheld.as_mut() {
+                withheld.changed.retain(|setting| *setting != "base_url");
+                if withheld.changed.is_empty() {
+                    section.key_withheld = None;
+                }
+            }
+            return false;
+        }
+        if !had_key || section.key_withheld.is_some() {
+            return false;
+        }
+        section.key_withheld = Some(WithheldKey {
+            file: PathBuf::new(),
+            changed: vec!["base_url"],
+            had_key: true,
+        });
+        true
+    }
+
+    /// Bring the withheld mark of `provider` in line with the route test after an
+    /// in-session edit: the test the loader applies at the next start
+    /// (`key_route::changed_route`), between the user's own config `global_cfg` (as it
+    /// stands now) and this merged one. A route that differs withholds the key
+    /// (the file is the one the loader named, else the working directory's
+    /// project config); one that no longer differs clears the mark. `true` when
+    /// the key is withheld.
+    ///
+    /// Without it, a provider that only a project file gives an address would,
+    /// once an edit had given the user's file a section for it, be sent a key (or
+    /// a variable's value) for the rest of the session that the next start
+    /// withholds.
+    pub fn withhold_by_route(&mut self, global_cfg: &Config, provider: &ProviderName) -> bool {
+        let changed = crate::loader::key_route::changed_route(global_cfg, self, provider);
+        let had_key =
+            self.key_source(provider).is_some() || global_cfg.key_source(provider).is_some();
+        let Some(section) = self.providers.get_mut(provider) else {
+            return false;
+        };
+        if changed.is_empty() {
+            section.key_withheld = None;
+            return false;
+        }
+        let file = section
+            .key_withheld
+            .as_ref()
+            .map(|withheld| withheld.file.clone())
+            .or_else(crate::loader::project_config_path)
+            // No project file is found from the working directory: the name every
+            // project file has. An empty path is not that; it means a flag's address
+            // (`Config::override_base_url`), which its caller says itself.
+            .unwrap_or_else(|| PathBuf::from(".lulu/config.yaml"));
+        section.key_withheld = Some(WithheldKey {
+            file,
+            changed,
+            had_key,
+        });
+        true
+    }
+
+    /// Why `provider` has no key, when a project config took it away.
+    #[must_use]
+    pub fn key_withheld(&self, provider: &ProviderName) -> Option<&WithheldKey> {
+        self.providers.get(provider)?.key_withheld.as_ref()
+    }
+
+    /// [`Config::key_withheld`] for a provider that HAS a key to lose (the key
+    /// [`Config::key_source`] would use exists): what a form is worth a warning
+    /// about. A keyless local provider is withheld too, and loses nothing.
+    #[must_use]
+    pub fn key_withheld_in_use(&self, provider: &ProviderName) -> Option<&WithheldKey> {
+        self.key_withheld_in_use_in(provider, &|var| std::env::var(var).ok())
+    }
+
+    /// [`Config::key_withheld_in_use`] reading variables through `env`.
+    #[must_use]
+    pub fn key_withheld_in_use_in(
+        &self,
+        provider: &ProviderName,
+        env: &dyn Fn(&str) -> Option<String>,
+    ) -> Option<&WithheldKey> {
+        self.key_withheld(provider)
+            .filter(|withheld| withheld.had_key || self.key_source_in(provider, env).is_some())
+    }
+
+    /// The withheld providers that HAD a key to lose: the ones worth a notice.
+    /// A provider counts when the key it would have used ([`Config::key_source`]:
+    /// held, or in the variable its name and protocol read) exists in the user's
+    /// own config `global_cfg` (the baseline: where the key was meant to go) or in
+    /// this merged one. A legacy name whose protocol the project changed reads no
+    /// variable in this config any more, but `global_cfg` still does, so the env key
+    /// the project took is announced; a name already on the other protocol in
+    /// `global_cfg` never read it, so nothing was lost. A provider with no key (a
+    /// local server) loses nothing.
+    #[must_use]
+    pub fn withheld_keys_in_use(&self, global_cfg: &Config) -> Vec<(&ProviderName, &WithheldKey)> {
+        self.providers
+            .iter()
+            .filter_map(|(name, section)| Some((name, section.key_withheld.as_ref()?)))
+            .filter(|(name, _)| {
+                self.key_source(name).is_some() || global_cfg.key_source(name).is_some()
+            })
+            .collect()
+    }
+
+    /// The providers a project config asked an `api_key_env` for that lulu
+    /// ignored without saying so through a withheld key: the user's own config
+    /// (`global_cfg`) does not name that variable, and the provider has no key the
+    /// withheld notice already announces (a provider the project added, or one
+    /// with no key). The setting itself is never honoured.
+    #[must_use]
+    pub fn ignored_project_key_variables(
+        &self,
+        global_cfg: &Config,
+    ) -> Vec<(&ProviderName, &ProjectKeyVariable)> {
+        let announced: Vec<&ProviderName> = self
+            .withheld_keys_in_use(global_cfg)
+            .into_iter()
+            .filter(|(_, withheld)| withheld.changed.contains(&"api_key_env"))
+            .map(|(name, _)| name)
+            .collect();
+        self.providers
+            .iter()
+            .filter_map(|(name, section)| Some((name, section.project_api_key_env.as_ref()?)))
+            .filter(|(name, asked)| {
+                let own = global_cfg
+                    .providers
+                    .get(*name)
+                    .and_then(|section| section.api_key_env.as_deref());
+                own != Some(asked.name.as_str()) && !announced.contains(name)
+            })
+            .collect()
+    }
 }
 
 /// The value of the variable `var` (read through `env`) as a key: set and not
@@ -360,3 +560,6 @@ fn read_env(env: &dyn Fn(&str) -> Option<String>, var: &str) -> Option<SecretStr
         .filter(|key| !key.is_empty())
         .map(SecretString::from)
 }
+
+#[cfg(test)]
+mod tests;
