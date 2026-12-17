@@ -265,7 +265,7 @@ fn groups(
     for (at, listing) in &sidebar.groups {
         let at = *at;
         let group = &shell.lists().groups()[at];
-        out.push(header(at, group, out.is_empty(), shell, window, tokens, cx).into_any_element());
+        out.push(header(at, out.is_empty(), shell, window, tokens, cx).into_any_element());
         // A collapsed workspace is its header alone: no rows, no fold row.
         let rows = if group.collapsed {
             &[][..]

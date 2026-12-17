@@ -1,17 +1,18 @@
 //! The sidebar's headings (`app.md` §7): Pinned's section and its heading, a
-//! workspace's header (its fold, name, branch, count and buttons), and the
-//! fold and count pill they share.
+//! workspace's header (its folder, name, branch and buttons), the row under a
+//! workspace's sessions that shows the rest or fewer (`fold`), and Needs
+//! you's count pill.
 
 use gpui_kit::component::h_flex;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, px, AnyElement, AppContext as _, ClickEvent, Context, InteractiveElement as _,
+    div, px, AnyElement, App, AppContext as _, ClickEvent, Context, InteractiveElement as _,
     IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, ParentElement as _, SharedString,
     StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window,
 };
 
 use super::{more_button, session, Drag, Ghost, RowPlace};
-use crate::directory::{DirectoryEntry, WorkspaceListing};
+use crate::directory::{DirectoryEntry, WorkspaceGroup, WorkspaceListing};
 use crate::icons::{Chrome, Glyph};
 use crate::keymap::{row_key, RowKey};
 use crate::theme::{mono, space, TextRole, Tokens, Type as _};
@@ -219,32 +220,20 @@ pub(super) fn fold(
 /// folder, Close workspace), in the same place, so nothing is drawn over
 /// anything. Dragged, it moves the workspace. `first` is the topmost thing in
 /// the column.
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
 pub(super) fn header(
     at: usize,
-    group: &crate::directory::WorkspaceGroup,
     first: bool,
     shell: &Shell,
     window: &Window,
     tokens: &Tokens,
     cx: &mut Context<Shell>,
 ) -> impl IntoElement {
-    let path = group.path.clone();
-    let name = group.name.clone();
-    let label: SharedString = format!("New session in {name}").into();
-    let more_label: SharedString = format!("More for {name}").into();
-    let (raised, muted, text) = (tokens.raised, tokens.muted, tokens.text);
-    let ghost: SharedString = name.clone().into();
+    let group = &shell.lists().groups()[at];
+    let raised = tokens.raised;
+    let ghost: SharedString = group.name.clone().into();
     let key = crate::views::shell::group_key(at);
     let handle = shell.rows().row_handle(&key).cloned();
     let menu_here = shell.menus().is_for_workspace(&group.key);
-    let collapsed = group.collapsed;
-    // The workspace the session in front belongs to: its folder in `accent`,
-    // its name in `text` (§7).
-    let front = shell
-        .front_group()
-        .is_some_and(|in_front| in_front.key == group.key);
     let shown = handle
         .as_ref()
         .is_some_and(|handle| handle.is_focused(window))
@@ -279,30 +268,7 @@ pub(super) fn header(
             header
                 .track_focus(&handle)
                 .tab_stop(true)
-                .on_key_down(cx.listener({
-                    let key = key.clone();
-                    move |shell, event: &KeyDownEvent, window, cx| {
-                        let stroke = &event.keystroke;
-                        match row_key(stroke) {
-                            Some(RowKey::Up) => shell.move_row_focus(&key, -1, window, cx),
-                            Some(RowKey::Down) => shell.move_row_focus(&key, 1, window, cx),
-                            Some(RowKey::Tab { back }) => {
-                                let by = if back { -1 } else { 1 };
-                                shell.move_row_focus(&key, by, window, cx);
-                            }
-                            Some(RowKey::Escape) => shell.escape_rows(cx),
-                            Some(RowKey::Fold) => shell.set_collapsed(at, true, cx),
-                            Some(RowKey::Unfold) => shell.set_collapsed(at, false, cx),
-                            // The context-menu key, `⇧F10` and `⌘.`.
-                            Some(RowKey::Menu) => {
-                                shell.open_group_menu(at, None, window, cx);
-                            }
-                            _ => return,
-                        }
-                        window.prevent_default();
-                        cx.stop_propagation();
-                    }
-                }))
+                .on_key_down(cx.listener(header_keys(at, key.clone())))
         })
         .gap(px(8.))
         .items_center()
@@ -326,74 +292,8 @@ pub(super) fn header(
             .absolute()
             .size_full(),
         )
-        // The folder: the open one, the closed one while the
-        // workspace is collapsed.
-        .child(
-            div()
-                .id(("group-folder", at))
-                .test_support()
-                .flex_none()
-                .aria_label("Folder")
-                .aria_value(if collapsed { "collapsed" } else { "open" })
-                .child(
-                    if collapsed {
-                        Chrome::Folder
-                    } else {
-                        Chrome::FolderOpen
-                    }
-                    .painted(if front { tokens.accent } else { tokens.muted }),
-                ),
-        )
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .truncate()
-                .slot(TextRole::Meta, tokens)
-                .strong()
-                .text_color(if front { tokens.text } else { tokens.muted })
-                .child(name),
-        )
-        .children(group.branch.clone().filter(|_| !shown).map(|branch| {
-            div()
-                .id(("branch", at))
-                .test_support()
-                .flex_none()
-                .max_w(px(90.))
-                .truncate()
-                .code(TextRole::Meta, tokens, mono(cx))
-                .text_color(tokens.hint)
-                .child(branch)
-        }))
-        // In the branch's place: the workspace's menu.
-        .children(shown.then(|| {
-            more_button("group-more", at, menu_here, more_label, tokens).on_click(cx.listener(
-                move |shell, _: &ClickEvent, window, cx| {
-                    cx.stop_propagation();
-                    shell.open_group_menu(at, None, window, cx);
-                },
-            ))
-        }))
-        .child(
-            div()
-                .id(("new-session", at))
-                .test_support()
-                .flex()
-                .flex_none()
-                .items_center()
-                .justify_center()
-                .size(px(24.))
-                .rounded(px(4.))
-                .cursor_pointer()
-                .text_color(muted)
-                .hover(move |button| button.bg(raised).text_color(text))
-                .aria_label(label)
-                .child(Chrome::Add.icon())
-                .on_click(cx.listener(move |shell, _, window, cx| {
-                    cx.stop_propagation();
-                    shell.new_session(path.clone(), window, cx);
-                })),
-        )
+        .children(header_label(at, group, shown, shell, tokens, cx))
+        .children(header_buttons(at, group, shown, menu_here, tokens, cx))
         // The header's own click, which `⏎` and space make too when the
         // keyboard is on it; the buttons above stop theirs.
         .on_click(cx.listener(move |shell, event: &ClickEvent, _, cx| {
@@ -403,4 +303,137 @@ pub(super) fn header(
                 shell.toggle_collapse(at, cx);
             }
         }))
+}
+
+/// What a key does with the keyboard on the header of the workspace at `at`,
+/// drawn under `key`: `↑` `↓` and `⇥` move along the rows, `←` and `→` fold
+/// and unfold it, `esc` leaves the rows, and the context-menu key opens its
+/// menu.
+fn header_keys(
+    at: usize,
+    key: String,
+) -> impl Fn(&mut Shell, &KeyDownEvent, &mut Window, &mut Context<Shell>) + 'static {
+    move |shell, event, window, cx| {
+        let stroke = &event.keystroke;
+        match row_key(stroke) {
+            Some(RowKey::Up) => shell.move_row_focus(&key, -1, window, cx),
+            Some(RowKey::Down) => shell.move_row_focus(&key, 1, window, cx),
+            Some(RowKey::Tab { back }) => {
+                let by = if back { -1 } else { 1 };
+                shell.move_row_focus(&key, by, window, cx);
+            }
+            Some(RowKey::Escape) => shell.escape_rows(cx),
+            Some(RowKey::Fold) => shell.set_collapsed(at, true, cx),
+            Some(RowKey::Unfold) => shell.set_collapsed(at, false, cx),
+            // The context-menu key, `⇧F10` and `⌘.`.
+            Some(RowKey::Menu) => {
+                shell.open_group_menu(at, None, window, cx);
+            }
+            _ => return,
+        }
+        window.prevent_default();
+        cx.stop_propagation();
+    }
+}
+
+/// The header's folder (the open one, the closed one while the workspace is
+/// collapsed), its name and, unless the menu's `…` is `shown` in its place,
+/// its branch.
+fn header_label(
+    at: usize,
+    group: &WorkspaceGroup,
+    shown: bool,
+    shell: &Shell,
+    tokens: &Tokens,
+    cx: &App,
+) -> Vec<AnyElement> {
+    let collapsed = group.collapsed;
+    // The workspace the session in front belongs to: its folder in `accent`,
+    // its name in `text` (§7).
+    let front = shell
+        .front_group()
+        .is_some_and(|in_front| in_front.key == group.key);
+    let folder = div()
+        .id(("group-folder", at))
+        .test_support()
+        .flex_none()
+        .aria_label("Folder")
+        .aria_value(if collapsed { "collapsed" } else { "open" })
+        .child(
+            if collapsed {
+                Chrome::Folder
+            } else {
+                Chrome::FolderOpen
+            }
+            .painted(if front { tokens.accent } else { tokens.muted }),
+        );
+    let name = div()
+        .flex_1()
+        .min_w_0()
+        .truncate()
+        .slot(TextRole::Meta, tokens)
+        .strong()
+        .text_color(if front { tokens.text } else { tokens.muted })
+        .child(group.name.clone());
+    let branch = group.branch.clone().filter(|_| !shown).map(|branch| {
+        div()
+            .id(("branch", at))
+            .test_support()
+            .flex_none()
+            .max_w(px(90.))
+            .truncate()
+            .code(TextRole::Meta, tokens, mono(cx))
+            .text_color(tokens.hint)
+            .child(branch)
+            .into_any_element()
+    });
+    let mut label = vec![folder.into_any_element(), name.into_any_element()];
+    label.extend(branch);
+    label
+}
+
+/// The header's buttons: in the branch's place while it is `shown`, the
+/// workspace's menu (`…`, its sheet open when `menu_here`), then New session.
+fn header_buttons(
+    at: usize,
+    group: &WorkspaceGroup,
+    shown: bool,
+    menu_here: bool,
+    tokens: &Tokens,
+    cx: &mut Context<Shell>,
+) -> Vec<AnyElement> {
+    let path = group.path.clone();
+    let name = &group.name;
+    let label: SharedString = format!("New session in {name}").into();
+    let more_label: SharedString = format!("More for {name}").into();
+    let (raised, muted, text) = (tokens.raised, tokens.muted, tokens.text);
+    let more = shown.then(|| {
+        more_button("group-more", at, menu_here, more_label, tokens)
+            .on_click(cx.listener(move |shell, _: &ClickEvent, window, cx| {
+                cx.stop_propagation();
+                shell.open_group_menu(at, None, window, cx);
+            }))
+            .into_any_element()
+    });
+    let new_session = div()
+        .id(("new-session", at))
+        .test_support()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(24.))
+        .rounded(px(4.))
+        .cursor_pointer()
+        .text_color(muted)
+        .hover(move |button| button.bg(raised).text_color(text))
+        .aria_label(label)
+        .child(Chrome::Add.icon())
+        .on_click(cx.listener(move |shell, _, window, cx| {
+            cx.stop_propagation();
+            shell.new_session(path.clone(), window, cx);
+        }));
+    let mut buttons: Vec<AnyElement> = more.into_iter().collect();
+    buttons.push(new_session.into_any_element());
+    buttons
 }
