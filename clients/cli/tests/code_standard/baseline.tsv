@@ -129,7 +129,7 @@ expect-too_many_lines	sdk/providers/src/anthropic/anthropic_stream.rs	1
 expect-too_many_lines	sdk/providers/src/auth_wire_tests.rs	1
 expect-too_many_lines	sdk/providers/src/engine/cloud_thinking_tests.rs	1
 expect-too_many_lines	sdk/providers/src/openai/openai_stream.rs	1
-expect-too_many_lines	sdk/shell-syntax/src/shell_line.rs	1
+expect-too_many_lines	sdk/shell-syntax/src/shell_line/tokenizer.rs	1
 expect-too_many_lines	sdk/tool-macro/src/lib.rs	1
 foreign-impl	clients/app::AppearanceLook	1
 foreign-impl	clients/app::SessionView	13
@@ -181,7 +181,6 @@ long-file	clients/cli/src/panels/render_tests/screens_tests.rs	1
 long-file	clients/cli/src/panels/sheet.rs	1
 long-file	clients/cli/src/panels/sheet/sheet_rows.rs	1
 long-file	sdk/credential-store/src/lib.rs	1
-long-file	sdk/shell-syntax/src/shell_line.rs	1
 mutable-draw	clients/app/src/views/composer.rs	1
 mutable-draw	clients/app/src/views/empty.rs	1
 mutable-draw	clients/app/src/views/pane/changes.rs	1
