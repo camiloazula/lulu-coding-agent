@@ -74,6 +74,7 @@ mod names;
 mod package_rows;
 mod planted;
 mod planted_names;
+mod planted_ratchet;
 mod ratchet;
 #[path = "../../src/source_scan.rs"]
 #[expect(
