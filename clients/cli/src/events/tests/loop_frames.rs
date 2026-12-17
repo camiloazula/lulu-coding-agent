@@ -20,13 +20,13 @@ use crate::runtime::terminal::{tests::CaptureBackend, InlineTerminal};
 
 /// An 80×30 terminal with the inline viewport on its last row, as the loop
 /// starts it.
-fn terminal() -> InlineTerminal<CaptureBackend> {
+pub(super) fn terminal() -> InlineTerminal<CaptureBackend> {
     let mut terminal = InlineTerminal::with_options(CaptureBackend::new(80, 30)).unwrap();
     terminal.set_viewport_area(Rect::new(0, 29, 80, 1));
     terminal
 }
 
-fn app() -> App {
+pub(super) fn app() -> App {
     App::new(
         Some("openai:test".parse().unwrap()),
         Arc::new(crate::app::test_config()),
@@ -37,7 +37,7 @@ fn app() -> App {
 }
 
 /// The rows of the frame last painted, trailing spaces dropped.
-fn frame(terminal: &InlineTerminal<CaptureBackend>) -> Vec<String> {
+pub(super) fn frame(terminal: &InlineTerminal<CaptureBackend>) -> Vec<String> {
     let buffer = terminal.last_frame();
     let area = buffer.area;
     (area.top()..area.bottom())
@@ -53,7 +53,7 @@ fn frame(terminal: &InlineTerminal<CaptureBackend>) -> Vec<String> {
 
 /// The idle prompt, as the first frame draws it: the input box, its rule and
 /// the status row.
-const IDLE: [&str; 5] = [
+pub(super) const IDLE: [&str; 5] = [
     "╭──────────────────────────────────────────────────────────────────────────────╮",
     "│ ❯  Ask Lulu anything                                                         │",
     "├──────────────────────────────────────────────────────────────────────────────┤",

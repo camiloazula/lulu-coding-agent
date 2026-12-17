@@ -773,3 +773,4 @@ fn a_turn_sets_the_progress_bar_once_and_its_end_takes_it_down() {
 }
 
 mod loop_frames;
+mod loop_steps;
