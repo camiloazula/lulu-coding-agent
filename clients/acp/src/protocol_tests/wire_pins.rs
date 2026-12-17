@@ -222,11 +222,11 @@ async fn an_agent_gone_before_and_in_a_turn_ends_it_with_its_text() {
 /// The agent goes away as its question comes (the editor answers late, and
 /// whether its request was sent before the relay saw the agent gone is a
 /// race), or as the editor's answer is sent to it (it stopped reading its
-/// ops). Today's behaviour: both answer the prompt with a
-/// JSON-RPC error, not with the text and `end_turn` of the two above; phase
-/// 10b.
+/// ops). Both end as the two above do: the call settles as stopped, so the
+/// editor shows none running, then the text that says the agent is gone,
+/// and `end_turn`.
 #[tokio::test]
-async fn an_agent_gone_around_a_permission_answers_with_an_error() {
+async fn an_agent_gone_around_a_permission_ends_it_with_its_text() {
     for (decision, then, stated) in [
         ("allow_late", Turn::dies(), GONE_WHILE_ASKED),
         (
@@ -341,13 +341,16 @@ const GONE_BEFORE_AND_IN: &str = r#"{"sessionUpdate":"agent_message_chunk","cont
 {"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"✗ The agent stopped unexpectedly\nRestart the agent from your editor."},"messageId":"lulu-message-2"}
 "#;
 
-const GONE_WHILE_ASKED: &str = r#"error -32603 "Internal error" "agent channel closed"
+const GONE_WHILE_ASKED: &str = r#"EndTurn
 {"sessionUpdate":"tool_call","toolCallId":"call_1","title":"Run echo hi","kind":"execute","status":"in_progress","rawInput":{"command":"echo hi"}}
 {"sessionUpdate":"tool_call_update","toolCallId":"call_1","status":"failed","title":"Run echo hi · _ms","content":[{"type":"content","content":{"type":"text","text":"Stopped before it finished"}}]}
+{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"✗ The agent stopped unexpectedly\nRestart the agent from your editor."},"messageId":"lulu-message-1"}
 "#;
 
-const GONE_AS_ANSWERED: &str = r#"error -32603 "Internal error" "agent channel closed"
+const GONE_AS_ANSWERED: &str = r#"EndTurn
 {"sessionUpdate":"tool_call","toolCallId":"call_1","title":"Run echo hi","kind":"execute","status":"in_progress","rawInput":{"command":"echo hi"}}
+{"sessionUpdate":"tool_call_update","toolCallId":"call_1","status":"failed","title":"Run echo hi · _ms","content":[{"type":"content","content":{"type":"text","text":"Stopped before it finished"}}]}
+{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"✗ The agent stopped unexpectedly\nRestart the agent from your editor."},"messageId":"lulu-message-1"}
 "#;
 
 const ALLOWED_ONCE: &str = r#"EndTurn

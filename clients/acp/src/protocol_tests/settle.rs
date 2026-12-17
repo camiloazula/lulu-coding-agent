@@ -50,6 +50,30 @@ async fn an_idle_turn_ending_a_permission_wait_settles_the_asked_call() {
     assert!(stopped, "the stop says why: {:?}", client.updates);
 }
 
+/// The same when the agent goes away while it asks about a call that only
+/// its request announced: that call settles as stopped too.
+#[tokio::test]
+async fn an_agent_gone_while_asking_settles_the_announced_call() {
+    let harness = prompted(
+        "go away while asking",
+        Turn::sends(Call::bash("sleep 60", "call_ask").request(77)).then(Turn::dies()),
+        "allow_late",
+    )
+    .await;
+    let client = harness.client.lock().unwrap();
+    assert_eq!(
+        call_statuses(&client.updates, "call_ask"),
+        [json!("pending"), json!("failed")]
+    );
+    let stopped = client.updates.iter().any(|update| {
+        matches!(update, SessionUpdate::ToolCallUpdate(update)
+            if update.tool_call_id.0.as_ref() == "call_ask"
+                && serde_json::to_string(&update.fields)
+                    .is_ok_and(|fields| fields.contains(agent::present::STEP_STOPPED)))
+    });
+    assert!(stopped, "the stop says why: {:?}", client.updates);
+}
+
 /// A turn that stops with a call still running settles it in the editor,
 /// in the TUI's words, so no call stays in progress after the turn.
 #[tokio::test]
