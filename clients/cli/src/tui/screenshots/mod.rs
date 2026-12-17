@@ -134,7 +134,7 @@ impl Screen {
         let mut viewport = Buffer::empty(Rect::new(0, 0, COLS, chrome));
         let cursor = {
             let mut frame = Frame::for_test(&mut viewport);
-            tui::render(app, &mut frame);
+            tui::tests::draw(app, &mut frame);
             frame.cursor_position()
         };
         let (buffer, cursor) = crate::panels::render_tests::compose(

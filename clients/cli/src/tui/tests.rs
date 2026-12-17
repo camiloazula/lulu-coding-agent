@@ -2,6 +2,21 @@ use super::*;
 use crate::turn::{BlockKind, ToolStatus, TurnBlock};
 use serde_json::Value;
 
+/// `app` drawn as the run loop draws it: the open sheet refreshed first, so
+/// the draw itself only reads.
+pub(crate) fn draw(app: &mut App, frame: &mut crate::runtime::terminal::Frame) {
+    app.refresh_panel();
+    render(app, frame);
+}
+
+/// The detail view drawn as the run loop draws it: fitted to the frame's
+/// screen first, so the draw itself only reads.
+pub(crate) fn draw_detail(app: &mut App, frame: &mut crate::runtime::terminal::Frame) {
+    let area = frame.area();
+    app.fit_detail(area.width, area.height);
+    detail_rows::render(app, frame);
+}
+
 fn test_app() -> App {
     App::new(
         Some(agent::ModelRef::new(

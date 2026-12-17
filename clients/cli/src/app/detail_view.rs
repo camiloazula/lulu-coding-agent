@@ -256,6 +256,12 @@ impl App {
         Some((content, count))
     }
 
+    /// The content the view shows as [`Self::fit_detail`] last worked it
+    /// out, for a draw to read: `None` when the view is closed.
+    pub(crate) fn fitted_detail(&self) -> Option<&Content> {
+        self.detail.as_ref()?.content.0.as_ref()
+    }
+
     /// Size the view for a `width` × `height` screen, keeping its scroll in
     /// the content.
     pub(crate) fn fit_detail(&mut self, width: u16, height: u16) {

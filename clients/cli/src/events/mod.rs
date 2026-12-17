@@ -234,6 +234,7 @@ where
     // mark, and the live area is not there to repaint.
     if repaint_prompt_mark && app.detail.is_none() && !terminal.in_alternate_screen() {
         terminal.clear()?;
+        app.refresh_panel();
         terminal.draw(|frame| tui::render(app, frame))?;
     }
 
@@ -417,6 +418,10 @@ where
     );
     if app.detail.is_some() {
         terminal.show_alternate_screen()?;
+        // Fitted to the screen the frame will cover, before it is drawn: a
+        // draw only reads.
+        let area = terminal.viewport_area();
+        app.fit_detail(area.width, area.height);
         terminal.draw(|frame| tui::detail_rows::render(app, frame))?;
         return Ok(());
     }
@@ -428,6 +433,9 @@ where
     let printed = pending_lines(app, width);
     resize_viewport(terminal, app)?;
     print_lines(terminal, printed, width)?;
+    // The open sheet's rows follow what changed since the last frame: the
+    // config, a model list or a server that came in.
+    app.refresh_panel();
     terminal.draw(|frame| tui::render(app, frame))?;
     Ok(())
 }

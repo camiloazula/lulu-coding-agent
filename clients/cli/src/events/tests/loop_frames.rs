@@ -179,3 +179,47 @@ async fn each_wake_draws_a_frame_once() {
     assert_eq!(draw(&mut terminal, &mut app), first);
     assert_eq!(terminal.backend().written().len(), written);
 }
+
+/// The detail view after the screen was resized between two frames: fitted
+/// to the screen the frame covers, it draws what drawing it straight onto a
+/// buffer of that size draws.
+#[test]
+fn the_detail_view_fits_the_screen_it_is_drawn_on_after_a_resize() {
+    use crate::app::detail_view::tests::run;
+
+    let (mut terminal, mut app) = (terminal(), app());
+    for (name, lines) in [("first", 3), ("second", 40)] {
+        app.conversation
+            .transcript
+            .pending_blocks
+            .push(run(name, lines));
+    }
+    draw(&mut terminal, &mut app);
+    press_key(
+        &mut app,
+        KeyEvent::new(KeyCode::Char('o'), crossterm::event::KeyModifiers::CONTROL),
+    );
+    draw(&mut terminal, &mut app);
+    assert!(terminal.in_alternate_screen());
+
+    terminal.backend_mut().resize(100, 12);
+    let drawn = draw(&mut terminal, &mut app);
+    let screen = app.detail.as_ref().map(|view| view.screen);
+    assert_eq!(screen, Some((100, 12)));
+
+    let mut buffer = ratatui::buffer::Buffer::empty(Rect::new(0, 0, 100, 12));
+    crate::tui::tests::draw_detail(
+        &mut app,
+        &mut crate::runtime::terminal::Frame::for_test(&mut buffer),
+    );
+    let straight: Vec<String> = (0..12)
+        .map(|y| {
+            (0..100)
+                .map(|x| buffer[(x, y)].symbol())
+                .collect::<String>()
+                .trim_end()
+                .to_string()
+        })
+        .collect();
+    assert_eq!(drawn, straight);
+}
