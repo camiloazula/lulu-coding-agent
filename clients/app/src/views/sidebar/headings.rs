@@ -31,7 +31,7 @@ pub(super) fn pinned_section(
     cx: &mut Context<Shell>,
 ) -> Vec<AnyElement> {
     let collapsed = shell.lists().pinned_collapsed();
-    let heading = pinned_heading(rows.len(), collapsed, first, shell, window, tokens, cx);
+    let heading = pinned_heading(rows.len(), first, shell, window, tokens, cx);
     let mut out = vec![heading.into_any_element()];
     if collapsed {
         return out;
@@ -53,16 +53,15 @@ pub(super) fn pinned_section(
 /// at its right. A click on it, or `⏎`, space, `←` and `→` with the keyboard
 /// on it, collapses the section to it or opens it, as a workspace's header
 /// does; it has no menu. `first` is the topmost thing in the column.
-#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
 fn pinned_heading(
     count: usize,
-    collapsed: bool,
     first: bool,
     shell: &Shell,
     window: &Window,
     tokens: &Tokens,
     cx: &mut Context<Shell>,
 ) -> impl IntoElement {
+    let collapsed = shell.lists().pinned_collapsed();
     let handle = shell.rows().row_handle(PINNED_HEADER).cloned();
     let raised = tokens.raised;
     let focused = handle
