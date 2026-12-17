@@ -15,8 +15,11 @@ use serde_json::{json, Value};
 
 use super::tier1_tests::fixture;
 use super::tier2_tests::{serve, Requests};
+use crate::anthropic::AnthropicModel;
 use crate::engine::{ensure_detected, read_engine_limits, remember_engine};
 use crate::{AnthropicProvider, OpenAIProvider};
+
+mod anthropic;
 
 const HAIKU: &str = "claude-haiku-4-5-20251001";
 const OPUS: &str = "claude-opus-5-5";
@@ -80,169 +83,6 @@ fn without_thinking(body: &Value) -> Value {
         object.remove("reasoning");
     }
     plain
-}
-
-/// Anthropic: its model list says Haiku 4.5 takes the `enabled` thinking
-/// type and Opus 5.5 does not (it thinks always, and answers 400 to a
-/// `disabled` or `enabled` field). Once the list is read, Haiku is told to
-/// stop thinking and how much it may use; Opus gets today's request.
-#[tokio::test]
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-async fn anthropic_writes_the_field_only_for_a_model_that_lists_the_capability() {
-    let key = SecretString::from("k");
-    let (base, requests) = serve(
-        vec![
-            ("/v1/models", fixture("anthropic/models.json")),
-            ("/v1/messages", ANTHROPIC_SSE.to_string()),
-        ],
-        "",
-    )
-    .await;
-    ensure_detected(
-        BackendProtocol::Anthropic,
-        &base,
-        &key,
-        EngineChoice::Auto,
-        true,
-    )
-    .await;
-    let model =
-        |id: &str| AnthropicProvider::with_base_url_and_official_cloud(&base, "k", true).model(id);
-
-    // The list has not been read: both models are unknown, today's request.
-    for id in [HAIKU, OPUS] {
-        assert!(
-            !model(id).engine_profile().thinking.has_off_switch(),
-            "{id}"
-        );
-        for reasoning in [Reasoning::Off, Reasoning::capped(4_096)] {
-            let body = sent(&model(id), &requests, "/v1/messages", Some(reasoning)).await;
-            assert!(
-                body.get("thinking").is_none(),
-                "{id} before the read: {body}"
-            );
-        }
-    }
-
-    for id in [HAIKU, OPUS] {
-        read_engine_limits(BackendProtocol::Anthropic, &base, &key, id)
-            .await
-            .expect("listed on the first page");
-    }
-
-    let haiku = model(HAIKU);
-    let profile = haiku.engine_profile();
-    assert!(profile.thinking.has_off_switch());
-    assert_eq!(profile.thinking.token_limit.value(), Some(true));
-    assert_eq!(
-        profile.thinking.off.source(),
-        model::FactSource::Documented,
-        "the API's published answer, not a live run"
-    );
-    let off = sent(&haiku, &requests, "/v1/messages", Some(Reasoning::Off)).await;
-    assert_eq!(off["thinking"], json!({"type": "disabled"}));
-    assert!(off.get("output_config").is_none(), "no effort with it");
-    let capped = sent(
-        &haiku,
-        &requests,
-        "/v1/messages",
-        Some(Reasoning::capped(4_096)),
-    )
-    .await;
-    assert_eq!(
-        capped["thinking"],
-        json!({"type": "enabled", "budget_tokens": 4_096})
-    );
-    // Never under the API's minimum or at `max_tokens`: today's request.
-    for tokens in [10, 9_000] {
-        let body = sent(
-            &haiku,
-            &requests,
-            "/v1/messages",
-            Some(Reasoning::capped(tokens)),
-        )
-        .await;
-        assert!(body.get("thinking").is_none(), "{tokens}: {body}");
-    }
-    // An effort level is today's `output_config.effort`, and no thinking.
-    let effort = sent(
-        &haiku,
-        &requests,
-        "/v1/messages",
-        Some(Reasoning::Effort("low".into())),
-    )
-    .await;
-    assert!(effort.get("thinking").is_none());
-
-    // A model that lists an effort control keeps it as its knob: it can be
-    // told to stop thinking, but takes no cap, so a `Capped` request is
-    // today's and its effort level is sent as before.
-    let sonnet = model("claude-sonnet-4-6");
-    read_engine_limits(BackendProtocol::Anthropic, &base, &key, "claude-sonnet-4-6")
-        .await
-        .expect("listed");
-    let profile = sonnet.engine_profile();
-    assert!(profile.thinking.has_off_switch());
-    assert_eq!(profile.thinking.token_limit.value(), Some(false));
-    let off = sent(&sonnet, &requests, "/v1/messages", Some(Reasoning::Off)).await;
-    assert_eq!(off["thinking"], json!({"type": "disabled"}));
-    let baseline = sent(&sonnet, &requests, "/v1/messages", None).await;
-    let capped = sent(
-        &sonnet,
-        &requests,
-        "/v1/messages",
-        Some(Reasoning::capped(4_096)),
-    )
-    .await;
-    assert_eq!(capped, baseline);
-    let effort = sent(
-        &sonnet,
-        &requests,
-        "/v1/messages",
-        Some(Reasoning::Effort("high".into())),
-    )
-    .await;
-    assert_eq!(effort["output_config"], json!({"effort": "high"}));
-    assert!(effort.get("thinking").is_none());
-
-    let opus = model(OPUS);
-    let profile = opus.engine_profile();
-    assert!(!profile.thinking.has_off_switch());
-    assert_eq!(profile.thinking.token_limit.value(), Some(false));
-    let baseline = sent(&opus, &requests, "/v1/messages", None).await;
-    for reasoning in [Reasoning::Off, Reasoning::capped(4_096)] {
-        let body = sent(&opus, &requests, "/v1/messages", Some(reasoning.clone())).await;
-        assert_eq!(body, baseline, "{reasoning:?}: today's request");
-    }
-    // A model the list does not name, and one on another endpoint, stay as
-    // they were.
-    let unlisted = model("claude-unlisted");
-    assert!(!unlisted.engine_profile().thinking.has_off_switch());
-    let body = sent(&unlisted, &requests, "/v1/messages", Some(Reasoning::Off)).await;
-    assert!(body.get("thinking").is_none());
-
-    // The effort levels the list published, per model: all five for
-    // the models that list them, none for Haiku (which lists effort as
-    // unsupported, so it is sent no level), and nothing known for a model
-    // the list does not name.
-    let levels =
-        |id: &str| crate::engine::listed_effort_levels(BackendProtocol::Anthropic, &base, id);
-    let all = vec!["low", "medium", "high", "xhigh", "max"];
-    assert_eq!(levels("claude-sonnet-4-6"), Some(all.clone()));
-    assert_eq!(levels(OPUS), Some(all));
-    assert_eq!(levels(HAIKU), Some(Vec::new()));
-    assert_eq!(levels("claude-unlisted"), None);
-    let haiku_effort = sent(
-        &haiku,
-        &requests,
-        "/v1/messages",
-        Some(Reasoning::Effort("low".into())),
-    )
-    .await;
-    assert!(
-        haiku_effort.get("output_config").is_none(),
-        "a model that takes no effort is sent none: {haiku_effort}"
-    );
 }
 
 /// A rejection of the field naming it is retried once without it, so
