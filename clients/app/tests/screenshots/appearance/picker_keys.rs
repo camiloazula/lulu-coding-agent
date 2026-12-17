@@ -1,5 +1,7 @@
 //! The picker by keys and where it stops: the arrows, a background, its panel, its box.
 
+use lulu_app::theme::colour_model::Hsv;
+
 use super::*;
 
 /// A key sent to the window by hand: down (held or not) or up, then a frame.
@@ -130,110 +132,181 @@ pub(crate) fn the_arrows_move_the_picker_and_save_on_key_up(mut cx: HeadlessAppC
 /// would get. The place the pointer asked for is kept while it is down, so a
 /// hue that serves it again gives it back; when it is let go the colour is the
 /// one shown, and saved. Light mode moves up and then left instead of down.
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(crate) fn a_background_stops_where_its_mode_stops(mut cx: HeadlessAppContext) {
-    use lulu_app::theme::colour_model::Hsv;
-
     let dir = tempfile::tempdir().unwrap();
     let (handle, settings, saver) = open(&mut cx, dir.path());
-    let refused = |dark: bool| (Tone::Err, Refusal::Background { dark }.to_string());
-    let background_in_force =
-        |cx: &mut HeadlessAppContext, dark: bool| look(cx).adjustment(dark).background;
-    let ring_is_at = |cx: &mut HeadlessAppContext, square, at: Hsv| {
-        let (ring, _) = centre_of(cx, handle, "colour-picker-ring");
-        let want = on(square, at.saturation, 1. - at.value);
-        assert!(
-            (ring.x - want.x).as_f32().abs() < 1. && (ring.y - want.y).as_f32().abs() < 1.,
-            "the ring is at {ring:?}, not {want:?}"
-        );
-    };
-
     click(&mut cx, handle, "appearance-background-dot");
     let (_, square) = centre_of(&mut cx, handle, "colour-picker-square");
     let (_, strip) = centre_of(&mut cx, handle, "colour-picker-hue");
+    let picker = BackgroundPicker {
+        handle,
+        settings: &settings,
+        saver: &saver,
+        square,
+        strip,
+    };
+    let shown = pressed_where_dark_mode_refuses(&mut cx, &picker);
+    let greener = a_hue_too_light_in_reclamps_it(&mut cx, &picker, shown);
+    let back = another_hue_starts_from_the_handle(&mut cx, &picker, shown, greener);
+    let nudged = the_keys_start_from_the_handle(&mut cx, &picker, back);
+    light_mode_refuses_black(&mut cx, &picker, nudged);
+}
+
+/// The Background picker open in a window: the window, its sheet and its
+/// saver, and where the picker's square and hue strip were laid out.
+struct BackgroundPicker<'a> {
+    handle: WindowHandle<Root>,
+    settings: &'a Entity<SettingsSheet>,
+    saver: &'a Saver,
+    square: gpui_kit::Bounds<gpui_kit::Pixels>,
+    strip: gpui_kit::Bounds<gpui_kit::Pixels>,
+}
+
+/// What the status line says when the background asked for is one the mode
+/// (`dark` or not) cannot have.
+fn refused(dark: bool) -> (Tone, String) {
+    (Tone::Err, Refusal::Background { dark }.to_string())
+}
+
+/// The background the look in force has for the mode (`dark` or not).
+fn background_in_force(cx: &mut HeadlessAppContext, dark: bool) -> Option<Hex> {
+    look(cx).adjustment(dark).background
+}
+
+/// The picker's ring is where `at` is on its `square`.
+fn ring_is_at(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    square: gpui_kit::Bounds<gpui_kit::Pixels>,
+    at: Hsv,
+) {
+    let (ring, _) = centre_of(cx, handle, "colour-picker-ring");
+    let want = on(square, at.saturation, 1. - at.value);
+    assert!(
+        (ring.x - want.x).as_f32().abs() < 1. && (ring.y - want.y).as_f32().abs() < 1.,
+        "the ring is at {ring:?}, not {want:?}"
+    );
+}
+
+/// Pressed where white would be the ground: dark mode cannot have it, so
+/// the nearest colour it serves is shown and put in force, and the status
+/// line says why; where it is served again the handle is at the pointer;
+/// let go in the refused part, the colour shown is saved and held. Gives
+/// that colour.
+fn pressed_where_dark_mode_refuses(
+    cx: &mut HeadlessAppContext,
+    picker: &BackgroundPicker<'_>,
+) -> Hex {
     let own = presets::palette(ThemePreset::Lulu, true).bg;
     let start = Hsv::of(own);
-    let said_before = status(&mut cx, &settings);
-    let before = saved(&saver);
+    let said_before = status(cx, picker.settings);
+    let before = saved(picker.saver);
 
-    // Pressed where white would be the ground: dark mode cannot have it.
     let asked = start.at_square(0.5, 0.);
     assert!(!derive::serves(asked.hex(), true), "the test's premise");
     let served = asked.served(true);
-    pointer(&mut cx, handle, on(square, 0.5, 0.), FREE);
-    pointer(&mut cx, handle, on(square, 0.5, 0.), Pointer::Down);
-    let shown = picked_as_near(&mut cx, &settings, "Background", served.hex());
+    pointer(cx, picker.handle, on(picker.square, 0.5, 0.), FREE);
+    pointer(cx, picker.handle, on(picker.square, 0.5, 0.), Pointer::Down);
+    let shown = picked_as_near(cx, picker.settings, "Background", served.hex());
     assert!(derive::serves(shown, true));
     assert_ne!(shown, asked.hex(), "not what was asked");
-    assert_eq!(background_in_force(&mut cx, true), Some(shown), "in force");
-    assert_eq!(status(&mut cx, &settings), Some(refused(true)));
-    assert_ne!(status(&mut cx, &settings), said_before);
-    assert_eq!(saved(&saver), before, "not saved yet");
-    ring_is_at(&mut cx, square, served);
+    assert_eq!(background_in_force(cx, true), Some(shown), "in force");
+    assert_eq!(status(cx, picker.settings), Some(refused(true)));
+    assert_ne!(status(cx, picker.settings), said_before);
+    assert_eq!(saved(picker.saver), before, "not saved yet");
+    ring_is_at(cx, picker.handle, picker.square, served);
 
     // Where it is served again, the handle is at the pointer.
-    pointer(&mut cx, handle, on(square, 0.5, 0.9), HELD);
+    pointer(cx, picker.handle, on(picker.square, 0.5, 0.9), HELD);
     let low = start.at_square(0.5, 0.9);
     assert!(derive::serves(low.hex(), true), "the test's premise");
-    picked_as_near(&mut cx, &settings, "Background", low.hex());
-    ring_is_at(&mut cx, square, low);
+    picked_as_near(cx, picker.settings, "Background", low.hex());
+    ring_is_at(cx, picker.handle, picker.square, low);
 
     // Let go in the refused part: saved as the colour shown, and the picker
     // holds that colour.
-    pointer(&mut cx, handle, on(square, 0.5, 0.), Pointer::Up);
-    said(&mut cx, &settings, "Background saved for dark mode.");
+    pointer(cx, picker.handle, on(picker.square, 0.5, 0.), Pointer::Up);
+    said(cx, picker.settings, "Background saved for dark mode.");
     assert_eq!(
-        saved(&saver).and_then(|saved| saved.dark.background),
+        saved(picker.saver).and_then(|saved| saved.dark.background),
         Some(shown.to_string())
     );
-    assert_eq!(picked(&mut cx, &settings), Some(("Background", shown)));
+    assert_eq!(picked(cx, picker.settings), Some(("Background", shown)));
     assert_eq!(
-        saved(&saver).and_then(|saved| saved.dark.accent),
+        saved(picker.saver).and_then(|saved| saved.dark.accent),
         None,
         "only the background was saved"
     );
+    shown
+}
 
-    // A hue the colour is too light in re-clamps it, and the hue it was served
-    // in gives it back while the pointer is down.
+/// A hue the colour is too light in re-clamps it, and the hue it was served
+/// in gives it back while the pointer is down.
+fn a_hue_too_light_in_reclamps_it(
+    cx: &mut HeadlessAppContext,
+    picker: &BackgroundPicker<'_>,
+    shown: Hex,
+) -> Hex {
     let held = Hsv::of(shown);
     let green = Hsv {
         hue: 1. / 3.,
         ..held
     };
     assert!(!derive::serves(green.hex(), true), "the test's premise");
-    let green_at = (strip.size.width * green.hue).as_f32() / strip.size.width.as_f32();
-    pointer(&mut cx, handle, on(strip, green_at, 0.5), FREE);
-    pointer(&mut cx, handle, on(strip, green_at, 0.5), Pointer::Down);
-    let greener = picked_as_near(&mut cx, &settings, "Background", green.served(true).hex());
+    let green_at =
+        (picker.strip.size.width * green.hue).as_f32() / picker.strip.size.width.as_f32();
+    pointer(cx, picker.handle, on(picker.strip, green_at, 0.5), FREE);
+    pointer(
+        cx,
+        picker.handle,
+        on(picker.strip, green_at, 0.5),
+        Pointer::Down,
+    );
+    let greener = picked_as_near(cx, picker.settings, "Background", green.served(true).hex());
     assert!(derive::serves(greener, true));
     assert!(
         Hsv::of(greener).value < held.value,
         "darker: {greener} for {shown}"
     );
-    assert_eq!(status(&mut cx, &settings), Some(refused(true)));
-    assert_eq!(background_in_force(&mut cx, true), Some(greener));
-    pointer(&mut cx, handle, on(strip, held.hue, 0.5), HELD);
-    picked_as_near(&mut cx, &settings, "Background", shown);
-    assert_eq!(
-        background_in_force(&mut cx, true),
-        Some(shown),
-        "given back"
+    assert_eq!(status(cx, picker.settings), Some(refused(true)));
+    assert_eq!(background_in_force(cx, true), Some(greener));
+    pointer(cx, picker.handle, on(picker.strip, held.hue, 0.5), HELD);
+    picked_as_near(cx, picker.settings, "Background", shown);
+    assert_eq!(background_in_force(cx, true), Some(shown), "given back");
+    pointer(cx, picker.handle, on(picker.strip, green_at, 0.5), HELD);
+    pointer(
+        cx,
+        picker.handle,
+        on(picker.strip, green_at, 0.5),
+        Pointer::Up,
     );
-    pointer(&mut cx, handle, on(strip, green_at, 0.5), HELD);
-    pointer(&mut cx, handle, on(strip, green_at, 0.5), Pointer::Up);
-    wait_until(&mut cx, "the darker one is saved", |_| {
-        saved(&saver).and_then(|saved| saved.dark.background) == Some(greener.to_string())
+    wait_until(cx, "the darker one is saved", |_| {
+        saved(picker.saver).and_then(|saved| saved.dark.background) == Some(greener.to_string())
     });
-    assert_eq!(picked(&mut cx, &settings), Some(("Background", greener)));
+    assert_eq!(picked(cx, picker.settings), Some(("Background", greener)));
+    greener
+}
 
-    // The colour let go is where the handle is: another hue starts from there,
-    // not from where the pointer had been.
+/// The colour let go is where the handle is: another hue starts from there,
+/// not from where the pointer had been.
+fn another_hue_starts_from_the_handle(
+    cx: &mut HeadlessAppContext,
+    picker: &BackgroundPicker<'_>,
+    shown: Hex,
+    greener: Hex,
+) -> Hex {
+    let held = Hsv::of(shown);
     let from = Hsv::of(greener);
-    pointer(&mut cx, handle, on(strip, held.hue, 0.5), FREE);
-    pointer(&mut cx, handle, on(strip, held.hue, 0.5), Pointer::Down);
+    pointer(cx, picker.handle, on(picker.strip, held.hue, 0.5), FREE);
+    pointer(
+        cx,
+        picker.handle,
+        on(picker.strip, held.hue, 0.5),
+        Pointer::Down,
+    );
     let back = picked_as_near(
-        &mut cx,
-        &settings,
+        cx,
+        picker.settings,
         "Background",
         Hsv {
             hue: held.hue,
@@ -241,27 +314,39 @@ pub(crate) fn a_background_stops_where_its_mode_stops(mut cx: HeadlessAppContext
         }
         .hex(),
     );
-    pointer(&mut cx, handle, on(strip, held.hue, 0.5), Pointer::Up);
-    wait_until(&mut cx, "the first hue is saved again", |_| {
-        saved(&saver).and_then(|saved| saved.dark.background) == Some(back.to_string())
+    pointer(
+        cx,
+        picker.handle,
+        on(picker.strip, held.hue, 0.5),
+        Pointer::Up,
+    );
+    wait_until(cx, "the first hue is saved again", |_| {
+        saved(picker.saver).and_then(|saved| saved.dark.background) == Some(back.to_string())
     });
+    back
+}
 
-    // The keys start from the handle too: three presses up against the edge
-    // move nothing, and one down moves it at once.
-    pointer(&mut cx, handle, on(square, 0.5, 0.), FREE);
-    pointer(&mut cx, handle, on(square, 0.5, 0.), Pointer::Down);
-    pointer(&mut cx, handle, on(square, 0.5, 0.), Pointer::Up);
+/// The keys start from the handle too: three presses up against the edge
+/// move nothing, and one down moves it at once.
+fn the_keys_start_from_the_handle(
+    cx: &mut HeadlessAppContext,
+    picker: &BackgroundPicker<'_>,
+    back: Hex,
+) -> Hex {
+    pointer(cx, picker.handle, on(picker.square, 0.5, 0.), FREE);
+    pointer(cx, picker.handle, on(picker.square, 0.5, 0.), Pointer::Down);
+    pointer(cx, picker.handle, on(picker.square, 0.5, 0.), Pointer::Up);
     let edge = Hsv::of(back).at_square(0.5, 0.).served(true);
-    let at_edge = picked_as_near(&mut cx, &settings, "Background", edge.hex());
+    let at_edge = picked_as_near(cx, picker.settings, "Background", edge.hex());
     for _ in 0..3 {
-        press(&mut cx, handle, "up");
+        press(cx, picker.handle, "up");
     }
-    assert_eq!(picked(&mut cx, &settings), Some(("Background", at_edge)));
-    assert_eq!(status(&mut cx, &settings), Some(refused(true)));
-    press(&mut cx, handle, "down");
+    assert_eq!(picked(cx, picker.settings), Some(("Background", at_edge)));
+    assert_eq!(status(cx, picker.settings), Some(refused(true)));
+    press(cx, picker.handle, "down");
     let nudged = picked_as_near(
-        &mut cx,
-        &settings,
+        cx,
+        picker.settings,
         "Background",
         Hsv {
             value: edge.value - 0.01,
@@ -270,38 +355,45 @@ pub(crate) fn a_background_stops_where_its_mode_stops(mut cx: HeadlessAppContext
         .hex(),
     );
     assert_ne!(nudged, at_edge);
-    wait_until(&mut cx, "the nudged one is saved", |_| {
-        saved(&saver).and_then(|saved| saved.dark.background) == Some(nudged.to_string())
+    wait_until(cx, "the nudged one is saved", |_| {
+        saved(picker.saver).and_then(|saved| saved.dark.background) == Some(nudged.to_string())
     });
+    nudged
+}
 
-    // Light mode: black is refused, and the nearest ground is lighter.
+/// Light mode: black is refused, and the nearest ground is lighter.
+fn light_mode_refuses_black(
+    cx: &mut HeadlessAppContext,
+    picker: &BackgroundPicker<'_>,
+    nudged: Hex,
+) {
     cx.update(|cx| theme::set_dark(false, None, cx));
-    frame(&mut cx, handle);
-    frame(&mut cx, handle);
+    frame(cx, picker.handle);
+    frame(cx, picker.handle);
     assert_eq!(
-        picked(&mut cx, &settings),
+        picked(cx, picker.settings),
         None,
         "the mode change closed it"
     );
-    click(&mut cx, handle, "appearance-background-dot");
-    let (_, square) = centre_of(&mut cx, handle, "colour-picker-square");
+    click(cx, picker.handle, "appearance-background-dot");
+    let (_, square) = centre_of(cx, picker.handle, "colour-picker-square");
     let own = presets::palette(ThemePreset::Lulu, false).bg;
     let asked = Hsv::of(own).at_square(0.3, 1.);
     assert!(!derive::serves(asked.hex(), false), "the test's premise");
     let served = asked.served(false);
-    pointer(&mut cx, handle, on(square, 0.3, 1.), FREE);
-    pointer(&mut cx, handle, on(square, 0.3, 1.), Pointer::Down);
-    let shown = picked_as_near(&mut cx, &settings, "Background", served.hex());
+    pointer(cx, picker.handle, on(square, 0.3, 1.), FREE);
+    pointer(cx, picker.handle, on(square, 0.3, 1.), Pointer::Down);
+    let shown = picked_as_near(cx, picker.settings, "Background", served.hex());
     assert!(derive::serves(shown, false));
-    assert_eq!(background_in_force(&mut cx, false), Some(shown));
-    assert_eq!(status(&mut cx, &settings), Some(refused(false)));
-    ring_is_at(&mut cx, square, served);
-    pointer(&mut cx, handle, on(square, 0.3, 1.), Pointer::Up);
-    wait_until(&mut cx, "the light one is saved", |_| {
-        saved(&saver).and_then(|saved| saved.light.background) == Some(shown.to_string())
+    assert_eq!(background_in_force(cx, false), Some(shown));
+    assert_eq!(status(cx, picker.settings), Some(refused(false)));
+    ring_is_at(cx, picker.handle, square, served);
+    pointer(cx, picker.handle, on(square, 0.3, 1.), Pointer::Up);
+    wait_until(cx, "the light one is saved", |_| {
+        saved(picker.saver).and_then(|saved| saved.light.background) == Some(shown.to_string())
     });
     assert_eq!(
-        saved(&saver).and_then(|saved| saved.dark.background),
+        saved(picker.saver).and_then(|saved| saved.dark.background),
         Some(nudged.to_string()),
         "dark keeps its own"
     );
