@@ -41,7 +41,7 @@ use agent::{BackendProtocol, Config, ProviderName};
 use capability_permission::Mode;
 use gpui_kit::ElementId;
 
-use super::{app_prefs, appearance, context, integrations, kit, plugins, skills, Show};
+use super::{app_prefs, appearance, context, kit, mcp_servers, plugins, skills, Show};
 use crate::facts::Facts;
 use crate::nav_sections::NavSection;
 use crate::palette_entries::SettingValues;
@@ -538,18 +538,18 @@ fn mcp_form_rows() -> Vec<Setting> {
                     |name: String| Setting::new(NavSection::Mcp, name, field.detail.clone());
                 Some(match &field.kind {
                     ServerFormKind::Text { field: typed, .. } => named(field.label.clone())
-                        .row(integrations::mcp_key(*typed))
-                        .typed(format!("i.{}", integrations::mcp_key(*typed))),
+                        .row(mcp_servers::mcp_key(*typed))
+                        .typed(format!("i.{}", mcp_servers::mcp_key(*typed))),
                     ServerFormKind::Seconds { field: typed, .. } => {
                         named(format!("{} ({SECONDS_UNIT})", field.label))
-                            .row(integrations::mcp_key(*typed))
-                            .typed(format!("i.{}", integrations::mcp_key(*typed)))
+                            .row(mcp_servers::mcp_key(*typed))
+                            .typed(format!("i.{}", mcp_servers::mcp_key(*typed)))
                     }
                     ServerFormKind::Transport { .. } => {
                         named(field.label.clone()).row(("mcp-transport", at))
                     }
                     ServerFormKind::Trusted { .. } => {
-                        named(field.label.clone()).row(integrations::MCP_TRUSTED)
+                        named(field.label.clone()).row(mcp_servers::MCP_TRUSTED)
                     }
                     ServerFormKind::Delete { .. } => return None,
                 })
