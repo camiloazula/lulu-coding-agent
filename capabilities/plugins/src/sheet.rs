@@ -499,27 +499,23 @@ pub fn entries(cfg: &Config, workspace_dirs: &[PathBuf]) -> Vec<Entry> {
     for server in session_mcp_servers(cfg, workspace_dirs) {
         *servers.entry(server.plugin).or_default() += 1;
     }
+    let session = SessionSwitches {
+        off,
+        pins,
+        skill_roots,
+        servers,
+    };
     let claims = crate::tool_claims::claims_of(
         &found,
-        &off,
-        &pins,
+        &session.off,
+        &session.pins,
         &capabilities_core::CanonicalTool::switched_off_in(cfg),
     );
     found
         .iter()
         .map(|entry| {
-            let state = state_of(entry, &off, &pins);
-            let loaded_servers =
-                servers.get(&entry.name).copied().unwrap_or(0) > 0 && state == PluginState::On;
-            let mut row = row(
-                entry,
-                state,
-                &roots,
-                &off,
-                &pins,
-                skill_roots.contains(&entry.dir),
-                loaded_servers,
-            );
+            let state = state_of(entry, &session.off, &session.pins);
+            let mut row = row(entry, state, &roots, &session);
             row.capability_on = capability_on;
             // A claim another plugin owns: the name it would serve, and who
             // serves it instead.
@@ -577,16 +573,27 @@ pub fn find<'a>(entries: &'a [Entry], name: &str) -> Option<&'a Entry> {
         .or_else(|| entries.iter().find(|entry| entry.name == name))
 }
 
-#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
-fn row(
-    found: &Found,
-    state: PluginState,
-    roots: &Roots,
-    off: &HashSet<String>,
-    pins: &HashMap<String, String>,
-    skills_loaded: bool,
-    servers_loaded: bool,
-) -> Entry {
+/// What the session switched, read once for every row: the plugins switched
+/// off, the pins, and what of each plugin it loads.
+struct SessionSwitches {
+    off: HashSet<String>,
+    pins: HashMap<String, String>,
+    /// The folders of the plugins whose skills the session loads.
+    skill_roots: HashSet<PathBuf>,
+    /// How many servers the session loads of each plugin, by its name.
+    servers: HashMap<String, usize>,
+}
+
+fn row(found: &Found, state: PluginState, roots: &Roots, session: &SessionSwitches) -> Entry {
+    let SessionSwitches {
+        off,
+        pins,
+        skill_roots,
+        servers,
+    } = session;
+    let skills_loaded = skill_roots.contains(&found.dir);
+    let servers_loaded =
+        servers.get(&found.name).copied().unwrap_or(0) > 0 && state == PluginState::On;
     let root_label = ops::folder_label(&found.dir, found.scope);
     let mut entry = Entry {
         name: found.name.clone(),
