@@ -26,6 +26,7 @@ pub(crate) const LIMITS: &[&str] = &[
     "glossary-type",
     "inline-tests",
     "param-name",
+    "poison-recovery",
     "rule-number",
     "short-name",
     "sibling-names",

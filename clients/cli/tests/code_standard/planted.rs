@@ -479,6 +479,13 @@ fn finds_poison_recovery_and_char_boundary_checks() {
         found("poison-recovery", &[("p/src/a.rs", source)]),
         one("p/src/a.rs", 5)
     );
+    let helper = "sdk/poisoned-lock/src/recover.rs";
+    assert!(found("poison-recovery", &[(helper, source)]).is_empty());
+    let beside = "sdk/poisoned-lock/src/other.rs";
+    assert_eq!(
+        found("poison-recovery", &[(beside, source)]),
+        one(beside, 5)
+    );
     assert_eq!(
         found("char-boundary", &[("p/src/a.rs", source)]),
         one("p/src/a.rs", 1)
