@@ -9,7 +9,6 @@ mod capability_entry;
 mod changed;
 mod guides;
 mod held_keys;
-mod key_for_route;
 mod key_store;
 mod key_variable;
 mod logger;
