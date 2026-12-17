@@ -13,7 +13,37 @@
 use super::draft::run_start;
 use super::{Block, Transcript};
 
+/// A block that was taken by its consumer (printed, sent), with an id no
+/// other taken block shares, so a frontend can keep what it made of it (a
+/// rendering cache) without comparing blocks.
+#[derive(Debug, Clone)]
+pub struct TakenBlock {
+    pub id: u64,
+    pub block: Block,
+}
+
 impl Transcript {
+    /// The settled blocks not yet taken, oldest first.
+    pub fn take_pending(&mut self) -> Vec<Block> {
+        std::mem::take(&mut self.pending_blocks)
+    }
+
+    /// Record `block` as taken (drawn, sent) and give it its id.
+    pub fn mark_taken(&mut self, block: Block) {
+        let id = self.next_id;
+        self.next_id += 1;
+        self.transcript_cells.push(TakenBlock { id, block });
+        self.trim_taken();
+    }
+
+    pub(super) fn trim_taken(&mut self) {
+        if self.transcript_cells.len() > self.taken_cap {
+            let excess = self.transcript_cells.len() - self.taken_cap;
+            self.transcript_cells.drain(0..excess);
+            self.dropped += excess;
+        }
+    }
+
     /// Whether answer text that is more than whitespace is held: settled and
     /// waiting, or still streaming. A rejection may take it back.
     #[must_use]

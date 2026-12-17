@@ -227,12 +227,3 @@ impl Block {
         }
     }
 }
-
-/// A block that was taken by its consumer (printed, sent), with an id no
-/// other taken block shares, so a frontend can keep what it made of it (a
-/// rendering cache) without comparing blocks.
-#[derive(Debug, Clone)]
-pub struct TakenBlock {
-    pub id: u64,
-    pub block: Block,
-}
