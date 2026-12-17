@@ -71,12 +71,27 @@ fn test_memory() -> Arc<dyn agent::capabilities_core::SessionMemory> {
     ))
 }
 
-/// One of each `AgentEvent` variant, with the name of each. The match names
-/// every variant, so a new one fails to compile here, in `is_turn_event` and
-/// in the turn loop until it has a place.
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
+/// One of each `AgentEvent` variant, family by family, with the name of
+/// each ([`event_name`]). That match names every variant, so a new one fails
+/// to compile there, in `is_turn_event` and in the turn loop until it has a
+/// place.
 fn one_of_each_event() -> Vec<(&'static str, AgentEvent)> {
-    let events = vec![
+    [
+        reply_events(),
+        request_events(),
+        context_events(),
+        session_events(),
+    ]
+    .into_iter()
+    .flatten()
+    .map(|event| (event_name(&event), event))
+    .collect()
+}
+
+/// The reply and its calls: text, thoughts, a call from its start to its
+/// end, a rejected draft, and a turn that ended short.
+fn reply_events() -> Vec<AgentEvent> {
+    vec![
         AgentEvent::TextDelta { data: "a".into() },
         AgentEvent::ThinkingDelta { data: "b".into() },
         AgentEvent::ToolStart {
@@ -121,6 +136,13 @@ fn one_of_each_event() -> Vec<(&'static str, AgentEvent)> {
                 recovery_spent: false,
             },
         },
+    ]
+}
+
+/// A request and the turn: a request's start and end, the tokens, the
+/// turn's end and its failure.
+fn request_events() -> Vec<AgentEvent> {
+    vec![
         AgentEvent::RequestStart {
             n: 1,
             model: "m".into(),
@@ -149,6 +171,12 @@ fn one_of_each_event() -> Vec<(&'static str, AgentEvent)> {
             message: "boom".into(),
             source: AgentErrorSource::Run,
         },
+    ]
+}
+
+/// The context: a compaction, and what was cut to fit or for repeating.
+fn context_events() -> Vec<AgentEvent> {
+    vec![
         AgentEvent::Compacted {
             before: 4,
             after: 2,
@@ -179,6 +207,14 @@ fn one_of_each_event() -> Vec<(&'static str, AgentEvent)> {
             window_tokens: 2,
             split: agent::ContextSplit::default(),
         },
+    ]
+}
+
+/// Around the turn: the commands, the session and its settings, a nudge and
+/// a shed, the model, the tools and the working set changing, and a
+/// question.
+fn session_events() -> Vec<AgentEvent> {
+    vec![
         AgentEvent::SlashCommandsUpdated {
             commands: Vec::new(),
         },
@@ -228,49 +264,47 @@ fn one_of_each_event() -> Vec<(&'static str, AgentEvent)> {
             session_rule: None,
             findings: Vec::new(),
         },
-    ];
-    events
-        .into_iter()
-        .map(|event| {
-            let name = match &event {
-                AgentEvent::TextDelta { .. } => "TextDelta",
-                AgentEvent::ThinkingDelta { .. } => "ThinkingDelta",
-                AgentEvent::ToolStart { .. } => "ToolStart",
-                AgentEvent::ToolArgsRewritten { .. } => "ToolArgsRewritten",
-                AgentEvent::ToolCalling { .. } => "ToolCalling",
-                AgentEvent::HookRunning { .. } => "HookRunning",
-                AgentEvent::StreamQuiet { .. } => "StreamQuiet",
-                AgentEvent::ToolProgress { .. } => "ToolProgress",
-                AgentEvent::ToolEnd { .. } => "ToolEnd",
-                AgentEvent::DraftRejected { .. } => "DraftRejected",
-                AgentEvent::TurnIncomplete { .. } => "TurnIncomplete",
-                AgentEvent::RequestStart { .. } => "RequestStart",
-                AgentEvent::RequestEnd { .. } => "RequestEnd",
-                AgentEvent::UsageUpdate { .. } => "UsageUpdate",
-                AgentEvent::Done { .. } => "Done",
-                AgentEvent::TurnIdle => "TurnIdle",
-                AgentEvent::Error { .. } => "Error",
-                AgentEvent::Compacted { .. } => "Compacted",
-                AgentEvent::Compacting => "Compacting",
-                AgentEvent::PromptCut { .. } => "PromptCut",
-                AgentEvent::ThinkingCut { .. } => "ThinkingCut",
-                AgentEvent::ThinkingRepeat { .. } => "ThinkingRepeat",
-                AgentEvent::RepeatCut { .. } => "RepeatCut",
-                AgentEvent::ContextUsage { .. } => "ContextUsage",
-                AgentEvent::SlashCommandsUpdated { .. } => "SlashCommandsUpdated",
-                AgentEvent::SessionSaved { .. } => "SessionSaved",
-                AgentEvent::SessionSettingChanged { .. } => "SessionSettingChanged",
-                AgentEvent::SessionSettingKept { .. } => "SessionSettingKept",
-                AgentEvent::SessionReset { .. } => "SessionReset",
-                AgentEvent::SessionCleared => "SessionCleared",
-                AgentEvent::WorkingSetChanged { .. } => "WorkingSetChanged",
-                AgentEvent::ApprovalRequest { .. } => "ApprovalRequest",
-                AgentEvent::Nudged { .. } => "Nudged",
-                AgentEvent::Shed { .. } => "Shed",
-                AgentEvent::ModelChanged { .. } => "ModelChanged",
-                AgentEvent::ToolsChanged { .. } => "ToolsChanged",
-            };
-            (name, event)
-        })
-        .collect()
+    ]
+}
+
+/// The name of `event`'s variant.
+fn event_name(event: &AgentEvent) -> &'static str {
+    match event {
+        AgentEvent::TextDelta { .. } => "TextDelta",
+        AgentEvent::ThinkingDelta { .. } => "ThinkingDelta",
+        AgentEvent::ToolStart { .. } => "ToolStart",
+        AgentEvent::ToolArgsRewritten { .. } => "ToolArgsRewritten",
+        AgentEvent::ToolCalling { .. } => "ToolCalling",
+        AgentEvent::HookRunning { .. } => "HookRunning",
+        AgentEvent::StreamQuiet { .. } => "StreamQuiet",
+        AgentEvent::ToolProgress { .. } => "ToolProgress",
+        AgentEvent::ToolEnd { .. } => "ToolEnd",
+        AgentEvent::DraftRejected { .. } => "DraftRejected",
+        AgentEvent::TurnIncomplete { .. } => "TurnIncomplete",
+        AgentEvent::RequestStart { .. } => "RequestStart",
+        AgentEvent::RequestEnd { .. } => "RequestEnd",
+        AgentEvent::UsageUpdate { .. } => "UsageUpdate",
+        AgentEvent::Done { .. } => "Done",
+        AgentEvent::TurnIdle => "TurnIdle",
+        AgentEvent::Error { .. } => "Error",
+        AgentEvent::Compacted { .. } => "Compacted",
+        AgentEvent::Compacting => "Compacting",
+        AgentEvent::PromptCut { .. } => "PromptCut",
+        AgentEvent::ThinkingCut { .. } => "ThinkingCut",
+        AgentEvent::ThinkingRepeat { .. } => "ThinkingRepeat",
+        AgentEvent::RepeatCut { .. } => "RepeatCut",
+        AgentEvent::ContextUsage { .. } => "ContextUsage",
+        AgentEvent::SlashCommandsUpdated { .. } => "SlashCommandsUpdated",
+        AgentEvent::SessionSaved { .. } => "SessionSaved",
+        AgentEvent::SessionSettingChanged { .. } => "SessionSettingChanged",
+        AgentEvent::SessionSettingKept { .. } => "SessionSettingKept",
+        AgentEvent::SessionReset { .. } => "SessionReset",
+        AgentEvent::SessionCleared => "SessionCleared",
+        AgentEvent::WorkingSetChanged { .. } => "WorkingSetChanged",
+        AgentEvent::ApprovalRequest { .. } => "ApprovalRequest",
+        AgentEvent::Nudged { .. } => "Nudged",
+        AgentEvent::Shed { .. } => "Shed",
+        AgentEvent::ModelChanged { .. } => "ModelChanged",
+        AgentEvent::ToolsChanged { .. } => "ToolsChanged",
+    }
 }
