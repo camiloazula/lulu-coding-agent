@@ -1,11 +1,15 @@
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
+use keyring_core::api::CredentialStore as PlatformStore;
 use keyring_core::api::{Credential, CredentialApi, CredentialStoreApi};
+use poisoned_lock::RecoverPoisonedLock;
+use secrecy::{ExposeSecret, SecretString};
 
 use super::*;
+use crate::keyring_store::classify;
 
 mod bound_keys;
 mod os_keyring;
