@@ -63,7 +63,6 @@ expect-too_many_lines	clients/app/src/views/transcript/step.rs	1
 expect-too_many_lines	clients/app/src/views/tray.rs	1
 expect-too_many_lines	clients/app/tests/fleet_plugins.rs	1
 expect-too_many_lines	clients/app/tests/screenshots/add_menu.rs	1
-expect-too_many_lines	clients/app/tests/screenshots/appearance/picker_keys.rs	1
 expect-too_many_lines	clients/app/tests/screenshots/boards/panes.rs	2
 expect-too_many_lines	clients/app/tests/screenshots/cards/answers.rs	1
 expect-too_many_lines	clients/app/tests/screenshots/cards/approval_and_states.rs	1
