@@ -160,3 +160,71 @@ pub(crate) fn question_key(keystroke: &Keystroke) -> QuestionKey<'_> {
         key => QuestionKey::Named(key),
     }
 }
+
+/// What a key asks of the trace's plane, once neither `⌃`, `⌥` nor `⌘` is
+/// held and its search field is not focused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TraceKey {
+    /// `=` or `+`: the plane zooms nearer.
+    Nearer,
+    /// `-`: the plane zooms farther.
+    Farther,
+    /// `0`: the plane fits.
+    Fit,
+    Up,
+    Down,
+    Left,
+    Right,
+    Enter,
+    /// `/`: the search field.
+    Find,
+    Escape,
+}
+
+/// What `keystroke` asks of the trace's plane, if anything.
+pub(crate) fn trace_key(keystroke: &Keystroke) -> Option<TraceKey> {
+    match keystroke.key.as_str() {
+        "=" | "+" => Some(TraceKey::Nearer),
+        "-" => Some(TraceKey::Farther),
+        "0" => Some(TraceKey::Fit),
+        "up" => Some(TraceKey::Up),
+        "down" => Some(TraceKey::Down),
+        "left" => Some(TraceKey::Left),
+        "right" => Some(TraceKey::Right),
+        "enter" => Some(TraceKey::Enter),
+        "/" => Some(TraceKey::Find),
+        "escape" => Some(TraceKey::Escape),
+        _ => None,
+    }
+}
+
+/// What a key asks of the pane, once neither `⌃`, `⌥` nor `⌘` is held: each
+/// tab keeps the ones it answers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PaneKey {
+    Escape,
+    Left,
+    Right,
+    Up,
+    Down,
+    Enter,
+    /// `/`: the tab's search or filter.
+    Find,
+    /// `y`: the step's or the file's text is copied.
+    Copy,
+}
+
+/// What `keystroke` asks of the pane, if anything.
+pub(crate) fn pane_key(keystroke: &Keystroke) -> Option<PaneKey> {
+    match keystroke.key.as_str() {
+        "escape" => Some(PaneKey::Escape),
+        "left" => Some(PaneKey::Left),
+        "right" => Some(PaneKey::Right),
+        "up" => Some(PaneKey::Up),
+        "down" => Some(PaneKey::Down),
+        "enter" => Some(PaneKey::Enter),
+        "/" => Some(PaneKey::Find),
+        "y" => Some(PaneKey::Copy),
+        _ => None,
+    }
+}

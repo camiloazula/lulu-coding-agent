@@ -73,6 +73,7 @@ use self::zoom::Toward;
 use super::pane::{Choosing, Showing, StepKey};
 use super::SessionView;
 use crate::conversation::Conversation;
+use crate::keymap::{self, TraceKey};
 use crate::theme::{tokens, TextSize};
 
 /// What the centre column shows: the conversation, or its trace.
@@ -1178,31 +1179,35 @@ impl SessionView {
         {
             return;
         }
-        match keystroke.key.as_str() {
-            "=" | "+" => self.zoom_trace(Toward::Nearer, None, cx),
-            "-" => self.zoom_trace(Toward::Farther, None, cx),
-            "0" => self.fit_trace(None, cx),
-            "up" => self.trace_move(Dir::Up, cx),
-            "down" => self.trace_move(Dir::Down, cx),
-            "left" => self.trace_move(Dir::Left, cx),
-            "right" => self.trace_move(Dir::Right, cx),
-            "enter" if self.trace.zoom == Zoom::Far && self.trace.marked_turn().is_some() => {
+        let Some(key) = keymap::trace_key(keystroke) else {
+            return;
+        };
+        match key {
+            TraceKey::Nearer => self.zoom_trace(Toward::Nearer, None, cx),
+            TraceKey::Farther => self.zoom_trace(Toward::Farther, None, cx),
+            TraceKey::Fit => self.fit_trace(None, cx),
+            TraceKey::Up => self.trace_move(Dir::Up, cx),
+            TraceKey::Down => self.trace_move(Dir::Down, cx),
+            TraceKey::Left => self.trace_move(Dir::Left, cx),
+            TraceKey::Right => self.trace_move(Dir::Right, cx),
+            TraceKey::Enter
+                if self.trace.zoom == Zoom::Far && self.trace.marked_turn().is_some() =>
+            {
                 let turn = self.trace.marked_turn();
                 self.fit_trace(turn, cx);
             }
-            "enter" => {
+            TraceKey::Enter => {
                 // Nothing chosen: nothing to open, and the key is still the
                 // plane's.
                 let replaces = self.pane_replaces_plane();
                 self.open_chosen_stop(replaces, window, cx);
             }
-            "/" => self.focus_trace_find(window, cx),
-            "escape" => {
+            TraceKey::Find => self.focus_trace_find(window, cx),
+            TraceKey::Escape => {
                 if !self.trace_escape(window, cx) {
                     return;
                 }
             }
-            _ => return,
         }
         cx.stop_propagation();
     }
