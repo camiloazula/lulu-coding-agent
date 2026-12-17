@@ -24,7 +24,7 @@ fn detail(app: &mut App, width: u16, height: u16) -> (Buffer, Option<Position>) 
     let mut buffer = Buffer::empty(Rect::new(0, 0, width, height));
     let cursor = {
         let mut frame = Frame::for_test(&mut buffer);
-        crate::tui::detail_rows::render(app, &mut frame);
+        crate::tui::tests::draw_detail(app, &mut frame);
         frame.cursor_position()
     };
     (buffer, cursor)

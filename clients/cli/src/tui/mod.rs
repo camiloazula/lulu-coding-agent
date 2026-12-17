@@ -70,10 +70,7 @@ fn with_borders(area: Rect) -> Rect {
 }
 
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-pub(crate) fn render(app: &mut App, frame: &mut crate::runtime::terminal::Frame) {
-    // The open sheet's rows follow what changed since the last frame: the
-    // config, a model list or a server that came in.
-    app.refresh_panel();
+pub(crate) fn render(app: &App, frame: &mut crate::runtime::terminal::Frame) {
     let area = frame.area();
     let width = area.width as usize;
 
@@ -498,4 +495,4 @@ fn render_queue_stack(app: &App, frame: &mut crate::runtime::terminal::Frame, ar
 #[cfg(test)]
 mod screenshots;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

@@ -877,7 +877,7 @@ impl Screen {
                 let mut buffer = Buffer::empty(Rect::new(0, 0, size.width, size.height));
                 let cursor = {
                     let mut frame = Frame::for_test(&mut buffer);
-                    crate::tui::detail_rows::render(&mut app, &mut frame);
+                    crate::tui::tests::draw_detail(&mut app, &mut frame);
                     frame.cursor_position()
                 };
                 (buffer, cursor)
@@ -971,7 +971,7 @@ fn terminal(app: &mut App, history: Vec<Line<'static>>, size: Size) -> (Buffer, 
     let mut live = Buffer::empty(Rect::new(0, 0, size.width, rows));
     let cursor = {
         let mut frame = Frame::for_test(&mut live);
-        crate::tui::render(app, &mut frame);
+        crate::tui::tests::draw(app, &mut frame);
         frame.cursor_position()
     };
     compose(&printed, &live, cursor, size)

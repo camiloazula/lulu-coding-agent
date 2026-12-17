@@ -198,10 +198,14 @@ fn a_model_list_that_comes_in_later_is_drawn_sized_and_chosen() {
             .filter(|row| row.contains("loading models…"))
             .count()
     };
-    let screen = draw_sized(WIDTH, 40, |frame, _| crate::tui::render(&mut app, frame));
+    let screen = draw_sized(WIDTH, 40, |frame, _| {
+        crate::tui::tests::draw(&mut app, frame);
+    });
     assert_eq!(loading(&screen), 2, "both providers: {screen:#?}");
     models_arrive(&app);
-    let screen = draw_sized(WIDTH, 40, |frame, _| crate::tui::render(&mut app, frame));
+    let screen = draw_sized(WIDTH, 40, |frame, _| {
+        crate::tui::tests::draw(&mut app, frame);
+    });
     for text in ["qwen2.5-coder:14b", "Model settings"] {
         assert!(
             screen.iter().any(|row| row.contains(text)),
@@ -248,7 +252,9 @@ fn the_model_sheet_follows_the_model_in_use_between_frames() {
     if let Some(sheet) = app.panel.sheet_mut() {
         sheet.set_focus("settings");
     }
-    let screen = draw_sized(WIDTH, 40, |frame, _| crate::tui::render(&mut app, frame));
+    let screen = draw_sized(WIDTH, 40, |frame, _| {
+        crate::tui::tests::draw(&mut app, frame);
+    });
     let link = screen
         .iter()
         .find(|row| row.contains("Model settings"))
@@ -267,7 +273,9 @@ fn the_model_sheet_follows_the_model_in_use_between_frames() {
         matches!(&action, crate::events::key_events::KeyAction::None),
         "{action:?}"
     );
-    let screen = draw_sized(WIDTH, 40, |frame, _| crate::tui::render(&mut app, frame));
+    let screen = draw_sized(WIDTH, 40, |frame, _| {
+        crate::tui::tests::draw(&mut app, frame);
+    });
     assert!(
         screen
             .iter()
@@ -275,7 +283,9 @@ fn the_model_sheet_follows_the_model_in_use_between_frames() {
         "{screen:#?}"
     );
     crate::events::key_events::press_key(&mut app, KeyEvent::from(KeyCode::Esc));
-    let screen = draw_sized(WIDTH, 40, |frame, _| crate::tui::render(&mut app, frame));
+    let screen = draw_sized(WIDTH, 40, |frame, _| {
+        crate::tui::tests::draw(&mut app, frame);
+    });
     let in_use = screen
         .iter()
         .find(|row| row.contains("in use"))
@@ -315,7 +325,7 @@ fn draw_terminal(app: &mut crate::app::App) -> (Vec<String>, Option<Position>) {
     let mut buffer = Buffer::empty(area);
     let cursor = {
         let mut frame = Frame::for_test(&mut buffer);
-        crate::tui::render(app, &mut frame);
+        crate::tui::tests::draw(app, &mut frame);
         frame.cursor_position()
     };
     let rows = (0..area.height).map(|y| row_at(&buffer, y)).collect();

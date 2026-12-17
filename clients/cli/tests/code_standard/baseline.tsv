@@ -278,8 +278,6 @@ mutable-draw	clients/app/src/views/settings/skills.rs	1
 mutable-draw	clients/app/src/views/trace/plane.rs	1
 mutable-draw	clients/app/src/views/trace/timeline.rs	1
 mutable-draw	clients/app/src/views/transcript.rs	1
-mutable-draw	clients/cli/src/tui/detail_rows.rs	1
-mutable-draw	clients/cli/src/tui/mod.rs	1
 opaque-error	capabilities/plugins/src/install/error.rs	1
 opaque-error	capabilities/plugins/src/mcp.rs	1
 opaque-error	capabilities/skills/src/error.rs	1
