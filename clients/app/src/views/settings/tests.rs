@@ -8,11 +8,13 @@ mod frames;
 mod picker_keys;
 
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use agent::capabilities_core::{Capability, CapabilitySetting};
 use agent::config_writer::ConfigWriter;
 use agent::credentials::MemoryStore;
+use agent::model_ops::{ModelList, ModelListState};
+use agent::present::ActionWords;
 use agent::ProviderName;
 use gpui::TestAppContext;
 use gpui_kit::{AppContext as _, Entity};
@@ -156,6 +158,30 @@ impl Sheet {
         self.update(cx, |settings, window, cx| {
             let section = Some(settings.section);
             settings.show(&Show { section, place }, window, cx);
+        });
+    }
+
+    /// Give the sheet its providers' models, so that Defaults asks no
+    /// provider: "Local Ollama" has two, and "anthropic" answers an error.
+    fn script_lists(&self, cx: &mut TestAppContext) {
+        self.update(cx, |settings, _, cx| {
+            let lists = ["Local Ollama", "anthropic"]
+                .into_iter()
+                .map(|provider| ModelList {
+                    provider: ProviderName::new(provider).unwrap(),
+                    state: Arc::new(Mutex::new(if provider == "anthropic" {
+                        ModelListState::Error("no key".into())
+                    } else {
+                        ModelListState::Loaded(vec![
+                            "qwen3-coder".to_string(),
+                            "llama3.2".to_string(),
+                        ])
+                    })),
+                    fetch: None,
+                    words: ActionWords::App,
+                })
+                .collect();
+            settings.set_model_lists(lists, cx);
         });
     }
 
