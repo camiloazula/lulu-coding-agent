@@ -110,11 +110,33 @@ async fn thinking_in_the_text_is_split_from_it() {
     assert_eq!(
         decoded(body, true).await,
         "Ok(ThinkingDelta(\"pl\"))\n\
-        Ok(TextDelta(\"Hel\"))\n\
         Ok(ThinkingDelta(\"an\"))\n\
+        Ok(TextDelta(\"Hel\"))\n\
         Ok(TextDelta(\"lo\"))\n\
         Ok(UsageUpdate { input: 10, output: 20 })\n\
         Ok(Done { usage: Usage { input_tokens: 10, output_tokens: 20, cache_read_tokens: 4, \
+        cache_creation_tokens: 0 }, stop: Some(EndTurn) })"
+    );
+}
+
+/// One chunk that ends a thought, says a word and begins another thought
+/// decodes in that order.
+#[tokio::test]
+async fn one_chunk_of_thinking_text_and_thinking_decodes_in_that_order() {
+    let body = [
+        delta(&json!({"content": "<think>"})),
+        delta(&json!({"content": "a</think>b<think>c"})),
+        delta(&json!({"content": "</think>d"})),
+        finish("stop"),
+    ]
+    .concat();
+    assert_eq!(
+        decoded(body, true).await,
+        "Ok(ThinkingDelta(\"a\"))\n\
+        Ok(TextDelta(\"b\"))\n\
+        Ok(ThinkingDelta(\"c\"))\n\
+        Ok(TextDelta(\"d\"))\n\
+        Ok(Done { usage: Usage { input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, \
         cache_creation_tokens: 0 }, stop: Some(EndTurn) })"
     );
 }
