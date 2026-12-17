@@ -446,6 +446,8 @@ pub(super) fn changes_of(
 
 /// An event only a turn sends: one that arrives with no turn open has no
 /// place, and is counted ([`Unplaced::OutsideTurn`]).
+///
+/// [`Unplaced::OutsideTurn`]: super::Unplaced::OutsideTurn
 pub(super) const fn turns_own(event: &AgentEvent) -> bool {
     matches!(
         event,
