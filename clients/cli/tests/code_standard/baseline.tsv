@@ -182,7 +182,6 @@ mutable-draw	clients/app/src/views/settings/integrations.rs	6
 mutable-draw	clients/app/src/views/settings/model_pages.rs	4
 mutable-draw	clients/app/src/views/settings/plugins.rs	7
 mutable-draw	clients/app/src/views/settings/providers.rs	2
-mutable-draw	clients/app/src/views/settings/security.rs	1
 mutable-draw	clients/app/src/views/settings/skills.rs	1
 mutable-draw	clients/app/src/views/trace/plane.rs	1
 mutable-draw	clients/app/src/views/trace/timeline.rs	1
