@@ -56,6 +56,17 @@ const TURN_SHAPE: &[&str] = &[
     "wide-struct",
 ];
 
+/// The rules of shape the agent's folders outside the turn that hold no row
+/// of them (`conversation`, `input`, `op_loop`, `panics`, `present`,
+/// `sessions`) are held to, as the TUI's loop is: `foreign-impl` is keyed by
+/// type.
+const AGENT_FOLDER_SHAPE: &[&str] = &[
+    "expect-too_many_arguments",
+    "expect-too_many_lines",
+    "long-file",
+    "wide-struct",
+];
+
 /// The rules of shape the TUI's loop (the cli's `events`, `app`, `modes` and
 /// `runtime` folders) has emptied: `foreign-impl` is keyed by type, and held
 /// for `App`.
@@ -76,15 +87,32 @@ pub(crate) const HELD: &[(&str, &[&str])] = &[
     ("examples/http-host", SHAPE),
     ("examples/plugins/redact-paths/dev.lulu/hook", SHAPE),
     ("examples/sdk-agent", SHAPE),
+    ("sdk/capabilities-core", SHAPE),
+    ("sdk/config", SHAPE),
+    ("sdk/context-store", SHAPE),
+    ("sdk/credential-store", SHAPE),
     ("sdk/integrations", SHAPE),
     ("sdk/keyed-http", SHAPE),
+    ("sdk/lulu-sdk", SHAPE),
     ("sdk/model", SHAPE),
+    ("sdk/poisoned-lock", SHAPE),
+    ("sdk/providers", SHAPE),
     ("sdk/redaction", SHAPE),
     ("sdk/secure-storage", SHAPE),
     ("sdk/session-state", SHAPE),
+    ("sdk/sessions", SHAPE),
+    ("sdk/shell-jobs", SHAPE),
+    ("sdk/shell-syntax", SHAPE),
     ("sdk/telemetry", SHAPE),
+    ("sdk/tool-macro", SHAPE),
     ("sdk/tool-types", SHAPE),
     ("sdk/workspace-files", SHAPE),
+    ("sdk/agent/src/conversation", AGENT_FOLDER_SHAPE),
+    ("sdk/agent/src/input", AGENT_FOLDER_SHAPE),
+    ("sdk/agent/src/op_loop", AGENT_FOLDER_SHAPE),
+    ("sdk/agent/src/panics", AGENT_FOLDER_SHAPE),
+    ("sdk/agent/src/present", AGENT_FOLDER_SHAPE),
+    ("sdk/agent/src/sessions", AGENT_FOLDER_SHAPE),
     ("sdk/agent/src/turn", TURN_SHAPE),
     ("sdk/agent/src/turn.rs", TURN_SHAPE),
     ("sdk/agent::Transcript", &["foreign-impl"]),
