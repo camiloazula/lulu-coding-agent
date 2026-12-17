@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 use std::fmt::Write as _;
+use std::sync::{Arc, Mutex as StdMutex};
 
 use agent::commands::Builtin;
 
@@ -7,6 +8,30 @@ use super::super::{
     AcpState, AgentOp, AvailableCommand, AvailableCommandInput, AvailableCommandsUpdate, Client,
     ConnectionTo, Result, SessionId, SessionUpdate, SlashCommandSpec, UnstructuredCommandInput,
 };
+
+/// The slash commands last advertised to the client. A prompt whose leading
+/// `/verb` is in this set is executed as a command rather than sent to the
+/// model. Descriptions are retained so ACP `/help` can include local verbs.
+/// The event router holds the same list, to merge the agent's live changes.
+#[derive(Default)]
+pub(crate) struct CommandList {
+    pub(crate) known: Arc<StdMutex<Vec<SlashCommandSpec>>>,
+}
+
+impl CommandList {
+    /// If `text` is a `/verb …` invoking one of the advertised commands, return
+    /// `(verb, arg)`; otherwise `None` (treat it as a normal prompt).
+    pub(crate) fn parse(&self, text: &str) -> Option<(String, String)> {
+        let (verb, arg) = command_parts(text)?;
+        let canonical = self.known.lock().ok().and_then(|commands| {
+            commands
+                .iter()
+                .find(|command| command.matches(&verb))
+                .map(|command| command.name.clone())
+        });
+        canonical.map(|verb| (verb, arg.trim().to_string()))
+    }
+}
 
 impl AcpState {
     /// Ask the agent for its headless command set as `conversation` sees it
@@ -22,7 +47,7 @@ impl AcpState {
             })
             .await
             .map_or_else(|_| merge_command_lists(Vec::new()), merge_command_lists);
-        if let Ok(mut known) = self.commands.lock() {
+        if let Ok(mut known) = self.commands.known.lock() {
             known.clone_from(&commands);
         }
         available_commands(&commands)
@@ -39,19 +64,6 @@ impl AcpState {
             session_id,
             SessionUpdate::AvailableCommandsUpdate(AvailableCommandsUpdate::new(commands)),
         )
-    }
-
-    /// If `text` is a `/verb …` invoking one of the advertised commands, return
-    /// `(verb, arg)`; otherwise `None` (treat it as a normal prompt).
-    pub(crate) fn parse_command(&self, text: &str) -> Option<(String, String)> {
-        let (verb, arg) = command_parts(text)?;
-        let canonical = self.commands.lock().ok().and_then(|commands| {
-            commands
-                .iter()
-                .find(|command| command.matches(&verb))
-                .map(|command| command.name.clone())
-        });
-        canonical.map(|verb| (verb, arg.trim().to_string()))
     }
 }
 

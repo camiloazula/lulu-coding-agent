@@ -8,10 +8,11 @@ use std::sync::Mutex as StdMutex;
 
 use tokio::sync::{mpsc, oneshot, Mutex};
 
+use super::commands::CommandList;
 use super::threads::Threads;
 use super::{
     message, route_agent_events, turn, AgentEvent, AgentOp, AskError, Config, ModelRef,
-    ProviderName, SessionSettings, SlashCommandSpec,
+    ProviderName, SessionSettings,
 };
 
 /// Shared, `Arc`-cloned into every message handler. Owns the agent channels;
@@ -40,10 +41,8 @@ pub(crate) struct AcpState {
     /// initialization. When present, `!cmd` is executed in the client's
     /// environment and embedded as a terminal tool call.
     pub(crate) client_terminal: AtomicBool,
-    /// Slash commands last advertised to the client. A prompt whose leading
-    /// `/verb` is in this set is executed as a command rather than sent to the
-    /// model. Descriptions are retained so ACP `/help` can include local verbs.
-    pub(crate) commands: Arc<StdMutex<Vec<SlashCommandSpec>>>,
+    /// The slash commands last advertised to the client ([`CommandList`]).
+    pub(crate) commands: CommandList,
     /// The active selection — mutated when the client picks a different model
     /// via `session/set_config_option`. Drives the model + reasoning-effort
     /// config-option dropdowns. Typed: the ACP wire carries a string, but it is
@@ -117,7 +116,7 @@ impl AcpState {
         memory: Arc<dyn agent::capabilities_core::SessionMemory>,
         registry: Arc<agent::Registry>,
     ) -> Arc<Self> {
-        let commands = Arc::new(StdMutex::new(Vec::new()));
+        let commands = CommandList::default();
         let threads = Threads::new();
         let session_settings = SessionSettings::default();
         let (turn_tx, turn_rx) = mpsc::channel(1_024);
@@ -125,7 +124,7 @@ impl AcpState {
             tokio::spawn(route_agent_events(
                 event_rx,
                 turn_tx,
-                Arc::clone(&commands),
+                Arc::clone(&commands.known),
                 Arc::clone(&threads.active_session),
                 session_settings.clone(),
                 weak.clone(),

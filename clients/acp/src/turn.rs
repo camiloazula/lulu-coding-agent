@@ -392,7 +392,7 @@ impl AcpState {
         // A bare `/verb …` invoking an advertised command runs headlessly via
         // the agent's slash seam rather than being sent to the model.
         if images.is_empty() {
-            if let Some((verb, arg)) = self.parse_command(&text) {
+            if let Some((verb, arg)) = self.commands.parse(&text) {
                 return self.run_command(&running, &session_id, cx, verb, arg).await;
             }
             if let Some((verb, _)) = command_parts(&text) {
@@ -400,7 +400,7 @@ impl AcpState {
                     .refresh_commands(&self.conversation_for(&session_id))
                     .await;
                 self.advertise_commands(cx, &session_id, commands)?;
-                if let Some((verb, arg)) = self.parse_command(&text) {
+                if let Some((verb, arg)) = self.commands.parse(&text) {
                     return self.run_command(&running, &session_id, cx, verb, arg).await;
                 }
                 tracing::debug!(

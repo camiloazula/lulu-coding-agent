@@ -97,7 +97,7 @@ async fn event_router_drains_state_updates_and_refreshes_commands() {
     assert_eq!(state.session_mode("thread-b"), Mode::Auto);
     assert_eq!(state.session_mode("thread-c"), Mode::Manual);
     assert_eq!(
-        state.parse_command("/fresh-skill details"),
+        state.commands.parse("/fresh-skill details"),
         Some(("fresh-skill".to_string(), "details".to_string()))
     );
 }

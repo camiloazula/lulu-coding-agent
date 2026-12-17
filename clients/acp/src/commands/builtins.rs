@@ -333,6 +333,7 @@ impl AcpState {
     fn command_help(&self) -> String {
         let commands = self
             .commands
+            .known
             .lock()
             .map_or_else(|_| merge_command_lists(Vec::new()), |cmds| cmds.clone());
         format_command_help(&commands)
