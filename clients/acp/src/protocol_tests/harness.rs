@@ -189,14 +189,8 @@ fn serve(
     let seen = FakeAgent::spawn(script, op_rx, event_tx);
     let cfg = Arc::new(cfg);
     let state = AcpState::new(
-        op_tx,
-        event_rx,
-        model.map(|model| model.parse().unwrap()),
-        cfg.clone(),
-        // A saved default lands in the scenario's own folder.
-        GlobalConfig::new(cfg, dir.0.join("config.yaml")),
-        store.clone(),
-        registry,
+        StateSeed { op_tx, event_rx, model: model.map(|model| model.parse().unwrap()), cfg: cfg.clone(), global_config: // A saved default lands in the scenario's own folder.
+        GlobalConfig::new(cfg, dir.0.join("config.yaml")), memory: store.clone(), registry },
     );
     let (agent_side, client_side) = Channel::duplex();
     let server = tokio::spawn(serve_on(agent_side, state.clone()));

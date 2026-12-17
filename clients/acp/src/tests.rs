@@ -44,15 +44,15 @@ fn state_running(
 ) -> (Arc<AcpState>, prompts::Running, mpsc::Receiver<AgentOp>) {
     let (op_tx, op_rx) = mpsc::channel(4);
     let (_event_tx, event_rx) = mpsc::channel(1);
-    let state = AcpState::new(
+    let state = AcpState::new(StateSeed {
         op_tx,
         event_rx,
-        None,
-        Arc::new(Config::default()),
-        GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
-        test_memory(),
-        Arc::new(agent::Registry::new()),
-    );
+        model: None,
+        cfg: Arc::new(Config::default()),
+        global_config: GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
+        memory: test_memory(),
+        registry: Arc::new(agent::Registry::new()),
+    });
     let running = state.queue.mark_running(session_id);
     (state, running, op_rx)
 }

@@ -53,7 +53,6 @@ expect-too_many_arguments	capabilities/plugins/src/capability.rs	1
 expect-too_many_arguments	capabilities/plugins/src/install.rs	1
 expect-too_many_arguments	capabilities/plugins/src/runner.rs	1
 expect-too_many_arguments	capabilities/plugins/src/sheet.rs	1
-expect-too_many_arguments	clients/acp/src/state.rs	1
 expect-too_many_arguments	clients/app/src/neuron_field.rs	2
 expect-too_many_arguments	clients/app/src/views/composer_list.rs	1
 expect-too_many_arguments	clients/app/src/views/pane/page.rs	1

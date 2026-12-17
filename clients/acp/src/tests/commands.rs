@@ -16,15 +16,15 @@ async fn provider_lists_the_configured_providers_read_only() {
     let state = |cfg: Config| {
         let (op_tx, _op_rx) = mpsc::channel(1);
         let (_event_tx, event_rx) = mpsc::channel(1);
-        AcpState::new(
+        AcpState::new(StateSeed {
             op_tx,
             event_rx,
-            None,
-            Arc::new(cfg.clone()),
-            GlobalConfig::new(Arc::new(cfg), scratch_config()),
-            test_memory(),
-            Arc::new(agent::Registry::new()),
-        )
+            model: None,
+            cfg: Arc::new(cfg.clone()),
+            global_config: GlobalConfig::new(Arc::new(cfg), scratch_config()),
+            memory: test_memory(),
+            registry: Arc::new(agent::Registry::new()),
+        })
     };
     let none = format_providers(&state(Config::default()).current_config());
     assert!(none.contains("No providers yet"), "{none}");
@@ -92,15 +92,15 @@ async fn websearch_says_when_no_plugin_is_installed() {
     let (op_tx, _op_rx) = mpsc::channel(1);
     let (_event_tx, event_rx) = mpsc::channel(1);
     let cfg = Config::default();
-    let state = AcpState::new(
+    let state = AcpState::new(StateSeed {
         op_tx,
         event_rx,
-        None,
-        Arc::new(cfg.clone()),
-        GlobalConfig::new(Arc::new(cfg), scratch_config()),
-        test_memory(),
-        Arc::new(agent::Registry::new()),
-    );
+        model: None,
+        cfg: Arc::new(cfg.clone()),
+        global_config: GlobalConfig::new(Arc::new(cfg), scratch_config()),
+        memory: test_memory(),
+        registry: Arc::new(agent::Registry::new()),
+    });
     let shown = format_web_search(&state.current_config(), &state.registry, &[]);
     assert!(shown.contains("| web search | off |"), "{shown}");
     assert!(shown.contains("| plugin | none |"), "{shown}");
@@ -231,15 +231,15 @@ fn available_commands_expose_hints_and_aliases() {
 async fn aliases_route_to_canonical_commands_and_unknown_slashes_remain_prompts() {
     let (op_tx, _op_rx) = mpsc::channel(1);
     let (_event_tx, event_rx) = mpsc::channel(1);
-    let state = AcpState::new(
+    let state = AcpState::new(StateSeed {
         op_tx,
         event_rx,
-        None,
-        Arc::new(Config::default()),
-        GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
-        test_memory(),
-        Arc::new(agent::Registry::new()),
-    );
+        model: None,
+        cfg: Arc::new(Config::default()),
+        global_config: GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
+        memory: test_memory(),
+        registry: Arc::new(agent::Registry::new()),
+    });
     *state.commands.known.lock().unwrap() = merge_command_lists(Vec::new());
 
     assert_eq!(
@@ -263,15 +263,15 @@ async fn aliases_route_to_canonical_commands_and_unknown_slashes_remain_prompts(
 async fn invalid_config_selections_return_protocol_errors_without_agent_ops() {
     let (op_tx, mut op_rx) = mpsc::channel(4);
     let (_event_tx, event_rx) = mpsc::channel(1);
-    let state = AcpState::new(
+    let state = AcpState::new(StateSeed {
         op_tx,
         event_rx,
-        Some("anthropic:test".parse().unwrap()),
-        Arc::new(Config::default()),
-        GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
-        test_memory(),
-        Arc::new(agent::Registry::new()),
-    );
+        model: Some("anthropic:test".parse().unwrap()),
+        cfg: Arc::new(Config::default()),
+        global_config: GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
+        memory: test_memory(),
+        registry: Arc::new(agent::Registry::new()),
+    });
 
     assert!(state
         .set_config_option("", "model", "openai:".to_string())
@@ -295,15 +295,15 @@ async fn invalid_config_selections_return_protocol_errors_without_agent_ops() {
 async fn unset_model_hides_and_rejects_reasoning_effort() {
     let (op_tx, mut op_rx) = mpsc::channel(1);
     let (_event_tx, event_rx) = mpsc::channel(1);
-    let state = AcpState::new(
+    let state = AcpState::new(StateSeed {
         op_tx,
         event_rx,
-        None,
-        Arc::new(Config::default()),
-        GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
-        test_memory(),
-        Arc::new(agent::Registry::new()),
-    );
+        model: None,
+        cfg: Arc::new(Config::default()),
+        global_config: GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
+        memory: test_memory(),
+        registry: Arc::new(agent::Registry::new()),
+    });
 
     assert!(state
         .config_options("")
@@ -333,15 +333,15 @@ async fn unset_model_selector_advertises_its_placeholder_as_a_choice() {
 
     let (op_tx, _op_rx) = mpsc::channel(1);
     let (_event_tx, event_rx) = mpsc::channel(1);
-    let state = AcpState::new(
+    let state = AcpState::new(StateSeed {
         op_tx,
         event_rx,
-        None,
-        Arc::new(cfg),
-        GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
-        test_memory(),
-        Arc::new(agent::Registry::new()),
-    );
+        model: None,
+        cfg: Arc::new(cfg),
+        global_config: GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
+        memory: test_memory(),
+        registry: Arc::new(agent::Registry::new()),
+    });
 
     let option = state
         .config_options("")
@@ -381,15 +381,15 @@ async fn unset_model_with_one_configured_model_still_advertises_selector() {
 
     let (op_tx, _op_rx) = mpsc::channel(1);
     let (_event_tx, event_rx) = mpsc::channel(1);
-    let state = AcpState::new(
+    let state = AcpState::new(StateSeed {
         op_tx,
         event_rx,
-        None,
-        Arc::new(cfg),
-        GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
-        test_memory(),
-        Arc::new(agent::Registry::new()),
-    );
+        model: None,
+        cfg: Arc::new(cfg),
+        global_config: GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
+        memory: test_memory(),
+        registry: Arc::new(agent::Registry::new()),
+    });
 
     let option = state
         .config_options("")
@@ -440,15 +440,15 @@ async fn a_model_a_project_lists_without_settings_is_in_the_picker() {
 
     let (op_tx, _op_rx) = mpsc::channel(1);
     let (_event_tx, event_rx) = mpsc::channel(1);
-    let state = AcpState::new(
+    let state = AcpState::new(StateSeed {
         op_tx,
         event_rx,
-        None,
-        Arc::new(cfg),
-        GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
-        test_memory(),
-        Arc::new(agent::Registry::new()),
-    );
+        model: None,
+        cfg: Arc::new(cfg),
+        global_config: GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
+        memory: test_memory(),
+        registry: Arc::new(agent::Registry::new()),
+    });
     let listed: Vec<String> = state
         .configured_models(&state.current_config(), None)
         .iter()
@@ -466,15 +466,15 @@ async fn local_command_failures_are_marked_without_marking_information() {
     let (op_tx, op_rx) = mpsc::channel(1);
     drop(op_rx);
     let (_event_tx, event_rx) = mpsc::channel(1);
-    let state = AcpState::new(
+    let state = AcpState::new(StateSeed {
         op_tx,
         event_rx,
-        None,
-        Arc::new(declared_config()),
-        GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
-        test_memory(),
-        Arc::new(agent::Registry::new()),
-    );
+        model: None,
+        cfg: Arc::new(declared_config()),
+        global_config: GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
+        memory: test_memory(),
+        registry: Arc::new(agent::Registry::new()),
+    });
 
     let (profile_info, _) = profile_command(&state, "", "").await.into_parts();
     let (profile_error, _) = profile_command(&state, "", "not-a-profile")

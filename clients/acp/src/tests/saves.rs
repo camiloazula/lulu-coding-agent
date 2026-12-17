@@ -14,15 +14,15 @@ async fn a_mode_change_is_saved_as_the_default_for_new_threads() {
     let (_event_tx, event_rx) = mpsc::channel(1);
     let mut configured = Config::default();
     configured.set_permission_mode("auto");
-    let state = AcpState::new(
+    let state = AcpState::new(StateSeed {
         op_tx,
         event_rx,
-        None,
-        Arc::new(configured.clone()),
-        GlobalConfig::new(Arc::new(configured), scratch_config()),
-        test_memory(),
-        Arc::new(agent::Registry::new()),
-    );
+        model: None,
+        cfg: Arc::new(configured.clone()),
+        global_config: GlobalConfig::new(Arc::new(configured), scratch_config()),
+        memory: test_memory(),
+        registry: Arc::new(agent::Registry::new()),
+    });
     let agent = tokio::spawn(async move {
         let Some(AgentOp::SetSessionSetting {
             session_id,
@@ -90,15 +90,15 @@ async fn a_mode_change_is_saved_as_the_default_for_new_threads() {
 async fn an_effort_change_waits_for_a_model_switch_in_flight() {
     let (op_tx, mut op_rx) = mpsc::channel(4);
     let (_event_tx, event_rx) = mpsc::channel(1);
-    let state = AcpState::new(
+    let state = AcpState::new(StateSeed {
         op_tx,
         event_rx,
-        Some("openai:test".parse().unwrap()),
-        Arc::new(declared_config()),
-        GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
-        test_memory(),
-        Arc::new(agent::Registry::new()),
-    );
+        model: Some("openai:test".parse().unwrap()),
+        cfg: Arc::new(declared_config()),
+        global_config: GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
+        memory: test_memory(),
+        registry: Arc::new(agent::Registry::new()),
+    });
     // Stand in for `switch_model`: hold `settings`, let the effort change
     // start, then adopt the new model and release.
     let switch_to_anthropic = |state: &Arc<AcpState>| {

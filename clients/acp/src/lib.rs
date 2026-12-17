@@ -40,7 +40,7 @@ use presentation::{
 };
 use server::text_chunk;
 use settings::GlobalConfig;
-use state::AcpState;
+use state::{AcpState, StateSeed};
 use terminal::bang_shell_command;
 use threads::ActiveSession;
 use turn::route_agent_events;

@@ -29,15 +29,15 @@ impl Drop for PendingPermission {
 async fn event_router_drains_state_updates_and_refreshes_commands() {
     let (op_tx, _op_rx) = mpsc::channel(1);
     let (event_tx, event_rx) = mpsc::channel(8);
-    let state = AcpState::new(
+    let state = AcpState::new(StateSeed {
         op_tx,
         event_rx,
-        None,
-        Arc::new(Config::default()),
-        GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
-        test_memory(),
-        Arc::new(agent::Registry::new()),
-    );
+        model: None,
+        cfg: Arc::new(Config::default()),
+        global_config: GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
+        memory: test_memory(),
+        registry: Arc::new(agent::Registry::new()),
+    });
 
     // More state events than the source channel can hold proves the pump
     // runs independently of a model chat consumer.
@@ -177,15 +177,15 @@ async fn events_during_a_permission_request_are_held_for_after_it() {
 async fn permission_failure_cancels_the_agent_and_drains_its_terminal_event() {
     let (op_tx, mut op_rx) = mpsc::channel(1);
     let (event_tx, event_rx) = mpsc::channel(1);
-    let state = AcpState::new(
+    let state = AcpState::new(StateSeed {
         op_tx,
         event_rx,
-        None,
-        Arc::new(Config::default()),
-        GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
-        test_memory(),
-        Arc::new(agent::Registry::new()),
-    );
+        model: None,
+        cfg: Arc::new(Config::default()),
+        global_config: GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
+        memory: test_memory(),
+        registry: Arc::new(agent::Registry::new()),
+    });
     let drain_state = Arc::clone(&state);
     let drain = tokio::spawn(async move {
         let mut rx = drain_state.queue.turn.lock().await;
@@ -256,15 +256,15 @@ async fn live_notification_failure_cancels_and_drains_through_turn_idle() {
 
     let (op_tx, mut op_rx) = mpsc::channel(1);
     let (event_tx, event_rx) = mpsc::channel(4);
-    let state = AcpState::new(
+    let state = AcpState::new(StateSeed {
         op_tx,
         event_rx,
-        None,
-        Arc::new(Config::default()),
-        GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
-        test_memory(),
-        Arc::new(agent::Registry::new()),
-    );
+        model: None,
+        cfg: Arc::new(Config::default()),
+        global_config: GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
+        memory: test_memory(),
+        registry: Arc::new(agent::Registry::new()),
+    });
     let failed_state = Arc::clone(&state);
     let failed = tokio::spawn(async move {
         let session_id = SessionId::from("lulu-test");

@@ -66,17 +66,30 @@ pub(crate) struct AcpState {
     pub(crate) session_settings: SessionSettings,
 }
 
+/// What a new [`AcpState`] is made from: a started agent's channels and
+/// model, the config in force and the user-global one, the session memory
+/// and the registry the agent was built from.
+pub(crate) struct StateSeed {
+    pub(crate) op_tx: mpsc::Sender<AgentOp>,
+    pub(crate) event_rx: mpsc::Receiver<AgentEvent>,
+    pub(crate) model: Option<ModelRef>,
+    pub(crate) cfg: Arc<Config>,
+    pub(crate) global_config: GlobalConfig,
+    pub(crate) memory: Arc<dyn agent::capabilities_core::SessionMemory>,
+    pub(crate) registry: Arc<agent::Registry>,
+}
+
 impl AcpState {
-    #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
-    pub(crate) fn new(
-        op_tx: mpsc::Sender<AgentOp>,
-        event_rx: mpsc::Receiver<AgentEvent>,
-        model: Option<ModelRef>,
-        cfg: Arc<Config>,
-        global_config: GlobalConfig,
-        memory: Arc<dyn agent::capabilities_core::SessionMemory>,
-        registry: Arc<agent::Registry>,
-    ) -> Arc<Self> {
+    pub(crate) fn new(seed: StateSeed) -> Arc<Self> {
+        let StateSeed {
+            op_tx,
+            event_rx,
+            model,
+            cfg,
+            global_config,
+            memory,
+            registry,
+        } = seed;
         let commands = CommandList::default();
         let threads = Threads::new();
         let session_settings = SessionSettings::default();
