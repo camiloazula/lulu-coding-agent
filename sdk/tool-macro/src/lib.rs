@@ -483,3 +483,6 @@ mod tests {
         assert!(ok_type(&unit).is_none());
     }
 }
+
+#[cfg(test)]
+mod expand_tests;
