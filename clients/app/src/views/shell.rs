@@ -24,15 +24,12 @@ mod front_views;
 mod git;
 mod keeping;
 mod lists;
-mod menu_layer;
 mod open;
-mod pinning;
 mod project;
 mod recent;
 mod row_menu;
 mod rows;
 mod search;
-mod selecting;
 mod sheet;
 mod starting;
 mod top_row;
@@ -45,19 +42,19 @@ pub use front_views::FrontViews;
 pub use git::GitReads;
 use keeping::Keeper;
 pub use lists::SessionLists;
-pub(super) use menu_layer::layer as menu_layer;
 pub use open::OpenSessions;
 use open::{Glance, Resume, StartingAgent};
 pub use project::ProjectDialog;
 pub use recent::FrontHistory;
+pub(super) use row_menu::layer::layer as menu_layer;
 pub use row_menu::RowMenus;
+pub use rows::selecting::Selection;
 pub use rows::Rows;
 pub(super) use rows::{
     archived_key, group_key, mirror_key, Mirror, Renaming, BACK, NEW_BUTTON, PINNED_HEADER,
     STRIP_PROJECT, STRIP_TITLE, VIEW_MENU,
 };
 pub(super) use search::Hit;
-pub use selecting::Selection;
 pub(super) use sheet::{
     help_up, in_main_window, open_help, open_settings, search_field, settings_up, Close,
     SECTIONS_WIDTH,

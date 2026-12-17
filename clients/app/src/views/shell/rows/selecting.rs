@@ -50,9 +50,9 @@ pub(in crate::views) struct Picked {
 
 /// A row a selection may be made over: its key, and the id of its session
 /// when it is saved.
-pub(super) struct Pickable {
-    pub(super) key: String,
-    pub(super) id: Option<String>,
+pub(in crate::views::shell) struct Pickable {
+    pub(in crate::views::shell) key: String,
+    pub(in crate::views::shell) id: Option<String>,
 }
 
 impl Selection {
@@ -76,7 +76,7 @@ impl Selection {
 
     /// Take out of the selection what is not in `drawn`, the rows the sidebar
     /// draws.
-    pub(super) fn prune(&mut self, drawn: Vec<Pickable>) {
+    pub(in crate::views::shell) fn prune(&mut self, drawn: Vec<Pickable>) {
         let drawn: HashSet<String> = drawn.into_iter().filter_map(|row| row.id).collect();
         self.ids.retain(|id| drawn.contains(id));
         self.ranged.retain(|id| drawn.contains(id));
@@ -84,7 +84,7 @@ impl Selection {
 
     /// Clear the selection and the row it grows from; whether there was a
     /// selection to clear.
-    pub(super) fn clear(&mut self) -> bool {
+    pub(in crate::views::shell) fn clear(&mut self) -> bool {
         let had = !self.ids.is_empty();
         self.ids.clear();
         self.ranged.clear();
@@ -94,7 +94,7 @@ impl Selection {
 
     /// A plain click on the row `key`: the selection goes, and the row is
     /// where a `⇧`-click selects from. Whether there was a selection.
-    pub(super) fn click(&mut self, key: &str) -> bool {
+    pub(in crate::views::shell) fn click(&mut self, key: &str) -> bool {
         let had = self.clear();
         self.anchor = Some(key.to_string());
         had
@@ -104,7 +104,12 @@ impl Selection {
     /// or leaves it; the row is where a `⇧`-click selects from, and the range
     /// before it is the selection's own from now on. Whether it changed:
     /// nothing does when `order` has no row of `id`.
-    pub(super) fn toggle(&mut self, key: &str, id: &str, order: &[Pickable]) -> bool {
+    pub(in crate::views::shell) fn toggle(
+        &mut self,
+        key: &str,
+        id: &str,
+        order: &[Pickable],
+    ) -> bool {
         if order.iter().all(|row| row.id.as_deref() != Some(id)) {
             return false;
         }
@@ -137,7 +142,7 @@ impl Selection {
     /// one, as drawn in `order`, is selected, and replaces the range before
     /// it. With no row clicked yet it selects the row alone. Whether it
     /// changed: nothing does when `order` has no row `key`.
-    pub(super) fn select_to(&mut self, key: &str, order: &[Pickable]) -> bool {
+    pub(in crate::views::shell) fn select_to(&mut self, key: &str, order: &[Pickable]) -> bool {
         let Some(to) = order.iter().position(|row| row.key == key) else {
             return false;
         };
@@ -154,7 +159,7 @@ impl Selection {
     }
 
     /// `⌘A` on a row: every row of `order`.
-    pub(super) fn select_all(&mut self, order: &[Pickable]) {
+    pub(in crate::views::shell) fn select_all(&mut self, order: &[Pickable]) {
         for id in order.iter().filter_map(|row| row.id.as_ref()) {
             if !self.holds(Some(id)) {
                 self.ids.push(id.clone());
@@ -173,7 +178,12 @@ impl Selection {
     /// keyboard is on is where it grows from. On a row not saved yet, with
     /// nothing to extend, the keyboard moves on without selecting it. The
     /// place in `order` the keyboard moves to, if there is one.
-    pub(super) fn extend(&mut self, at: usize, by: isize, order: &[Pickable]) -> Option<usize> {
+    pub(in crate::views::shell) fn extend(
+        &mut self,
+        at: usize,
+        by: isize,
+        order: &[Pickable],
+    ) -> Option<usize> {
         let saved = |row: &Pickable| row.id.is_some();
         let target = if by < 0 {
             (0..at).rev().find(|to| saved(&order[*to]))

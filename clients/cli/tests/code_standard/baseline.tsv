@@ -168,7 +168,6 @@ prose-match	sdk/agent/src/run/guards/gathering.rs	1
 prose-match	sdk/context-store/src/history.rs	1
 stringified-error	examples/http-host/src/lib.rs	2
 vague-name	sdk/agent/src/run/api.rs	2
-wide-module	clients/app/src/views/shell.rs	22
 wide-module	clients/cli/src/main.rs	27
 wide-module	clients/cli/src/panels/mod.rs	21
 wide-struct	clients/app/src/theme.rs:Tokens	29

@@ -13,9 +13,11 @@
 //! `agent::sessions::restore` (`archiving.rs`), and the same menu code serves
 //! the Archived view's row (Restore) and the view menu at the search. Pin and
 //! Unpin are the memory capability's pin through `agent::sessions::pin`
-//! (`pinning.rs`). On a
-//! row that is one of several selected (`selecting.rs`) the menu is the
+//! (`lists/pinning.rs`). On a
+//! row that is one of several selected (`rows/selecting.rs`) the menu is the
 //! selection's: the same sheet, whose items name how many sessions they act on.
+
+pub(super) mod selecting;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -33,12 +35,12 @@ use gpui_kit::{
 use super::archiving::{delete_body, deleted_words};
 use super::closing::{in_use_stay, sessions, Ask, Closing};
 use super::row_menu::{Chip, Item, MenuTarget, RowMenu, SWITCH_AFTER_FIRST};
-use super::selecting::{Pickable, Picked, Selection};
 use super::trees::{self, Departure, Removal};
 use super::{Shell, Sidebar};
 use crate::directory::{self, ArchivedRow, DirectoryEntry, SidebarList};
 use crate::keymap::{self, MenuKey};
 use crate::sessions;
+use selecting::{Pickable, Picked, Selection};
 
 /// How far the `…` button's right edge is inside its row's.
 const BUTTON_EDGE: f32 = 4.;
@@ -86,7 +88,7 @@ pub(in crate::views) struct RowFocus {
 /// along, where each was laid out, and the one under the pointer.
 #[derive(Default)]
 pub struct Rows {
-    /// The sessions selected in the sidebar (see [`super::selecting`]).
+    /// The sessions selected in the sidebar (see [`selecting`]).
     selection: Selection,
     /// The title being edited in its row.
     renaming: Option<Renaming>,
@@ -1422,7 +1424,7 @@ impl Shell {
 
 #[cfg(test)]
 mod tests {
-    use super::super::selecting::Pickable;
+    use super::selecting::Pickable;
     use super::Rows;
 
     #[test]

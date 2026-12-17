@@ -15,7 +15,7 @@
 //! question for you: closing stops the turn it belonged to. Deleting a
 //! saved session asks on the same card, in the TUI's words (Delete / Keep),
 //! and only its button deletes: no key closes it, and so with deleting
-//! several selected sessions (`selecting.rs`). Archive all done asks there too
+//! several selected sessions (`rows/selecting.rs`). Archive all done asks there too
 //! (Archive / Keep), by its button alone.
 
 use std::fmt::Write as _;

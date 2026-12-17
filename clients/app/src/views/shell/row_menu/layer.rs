@@ -2,7 +2,7 @@
 //! open, drawn at the point it was asked at and kept inside the window, one
 //! line for each of its items.
 //!
-//! [`RowMenus`]: super::row_menu::RowMenus
+//! [`RowMenus`]: super::RowMenus
 
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -12,11 +12,11 @@ use gpui_kit::{
     Styled as _, TestSupportExt as _, Window,
 };
 
-use super::row_menu::{items, menu_height, menu_width, Item, MenuTarget, PADDING};
-use super::rows::EDGE;
-use super::Shell;
+use super::{items, menu_height, menu_width, Item, MenuTarget, PADDING};
 use crate::icons::Chrome;
 use crate::theme::{space, tokens, TextRole, TextSize, Tokens, Type as _};
+use crate::views::shell::rows::EDGE;
+use crate::views::shell::Shell;
 
 /// Where the menu of `target` is drawn when it was asked to hang at `at` (its
 /// top-right corner when `right`): as near as it fits in a window of `bounds`
