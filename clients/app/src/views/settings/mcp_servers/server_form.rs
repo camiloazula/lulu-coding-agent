@@ -10,7 +10,7 @@ use agent::server_keys::KeyRow;
 use gpui_kit::component::input::InputState;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
-    div, px, AnyElement, Context, Entity, InteractiveElement as _, IntoElement as _,
+    div, px, AnyElement, Context, Div, Entity, InteractiveElement as _, IntoElement as _,
     ParentElement as _, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window,
 };
 
@@ -114,7 +114,6 @@ impl ServerFormShown {
         }
     }
 
-    #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
     pub(super) fn draw(
         &self,
         settings: &SettingsSheet,
@@ -126,6 +125,38 @@ impl ServerFormShown {
         };
         let asking = settings.mcp_servers.asking_delete;
         let status = settings.mcp_status(&self.state, crate::theme::mono(cx), tokens, cx);
+        let (fields, delete_words) = self.fields(settings, form, tokens, cx);
+        let key_fields = self.key_boxes.draw(settings, &self.keys, tokens, cx);
+        let bar = delete_bar(asking, &delete_words, tokens, cx);
+        v_flex()
+            .id("mcp-form")
+            .test_support()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .px(px(28.))
+            .py(px(22.))
+            .gap(px(14.))
+            .overflow_y_scroll()
+            .track_scroll(&settings.scroll)
+            .child(kit::title(mcp_config::form_title(&form.id), tokens))
+            .child(status)
+            .child(v_flex().gap(px(12.)).children(fields))
+            .children((!key_fields.is_empty()).then(|| v_flex().gap(px(12.)).children(key_fields)))
+            .child(bar)
+            .into_any_element()
+    }
+
+    /// The form's fields, in its order (a text or a seconds field in its
+    /// box, the transports to choose from, the trust switch), and the words
+    /// the Delete ask says.
+    fn fields(
+        &self,
+        settings: &SettingsSheet,
+        form: &ServerForm,
+        tokens: &Tokens,
+        cx: &mut Context<SettingsSheet>,
+    ) -> (Vec<AnyElement>, String) {
         let mut fields: Vec<AnyElement> = Vec::new();
         let mut delete_words = String::new();
         for (at, field) in form.fields.iter().enumerate() {
@@ -161,17 +192,7 @@ impl ServerFormShown {
                         *chosen,
                         tokens,
                         cx.listener(move |settings, _, _, cx| {
-                            if settings.refuse_while_busy(cx) {
-                                return;
-                            }
-                            let saver = settings.backend.saver.clone();
-                            let changed = saver.with_docs(|cfg, global, writer| {
-                                mcp_config::set_transport(&id, next, cfg, global, writer)
-                            });
-                            if changed {
-                                settings.resync_fields("i.mcp");
-                                settings.mcp_changed(mcp_config::transport_notice(next), cx);
-                            }
+                            settings.set_server_transport(&id, next, cx);
                         }),
                     ));
                 }
@@ -187,14 +208,7 @@ impl ServerFormShown {
                                 &field.label,
                                 tokens,
                                 SettingsSheet::on_switch(cx, move |settings, _, cx| {
-                                    if settings.refuse_while_busy(cx) {
-                                        return;
-                                    }
-                                    let saver = settings.backend.saver.clone();
-                                    let words = saver.with_docs(|cfg, global, writer| {
-                                        mcp_config::toggle_trusted(&id, cfg, global, writer)
-                                    });
-                                    settings.mcp_changed(words, cx);
+                                    settings.flip_server_trust(&id, cx);
                                 }),
                             ),
                             Some(&field.detail),
@@ -221,63 +235,7 @@ impl ServerFormShown {
                 ServerFormKind::Delete { asking: words } => delete_words.clone_from(words),
             }
         }
-        let key_fields = self.key_boxes.draw(settings, &self.keys, tokens, cx);
-        let bar = if asking {
-            h_flex()
-                .gap(px(10.))
-                .items_center()
-                .child(
-                    div()
-                        .text_color(tokens.err)
-                        .child(format!("{delete_words}?")),
-                )
-                .child(div().flex_1())
-                .child(kit::button(
-                    "mcp-delete-confirm",
-                    "Delete",
-                    ButtonPurpose::Danger,
-                    tokens,
-                    cx.listener(|settings, _, _, cx| settings.delete_mcp(cx)),
-                ))
-                .child(kit::button(
-                    "mcp-delete-keep",
-                    "Keep",
-                    ButtonPurpose::Plain,
-                    tokens,
-                    cx.listener(|settings, _, _, cx| {
-                        settings.mcp_servers.asking_delete = false;
-                        cx.notify();
-                    }),
-                ))
-        } else {
-            h_flex().child(div().flex_1()).child(kit::button(
-                "mcp-delete",
-                "Delete server…",
-                ButtonPurpose::Danger,
-                tokens,
-                cx.listener(|settings, _, _, cx| {
-                    settings.mcp_servers.asking_delete = true;
-                    cx.notify();
-                }),
-            ))
-        };
-        v_flex()
-            .id("mcp-form")
-            .test_support()
-            .flex_1()
-            .min_w_0()
-            .h_full()
-            .px(px(28.))
-            .py(px(22.))
-            .gap(px(14.))
-            .overflow_y_scroll()
-            .track_scroll(&settings.scroll)
-            .child(kit::title(mcp_config::form_title(&form.id), tokens))
-            .child(status)
-            .child(v_flex().gap(px(12.)).children(fields))
-            .children((!key_fields.is_empty()).then(|| v_flex().gap(px(12.)).children(key_fields)))
-            .child(bar)
-            .into_any_element()
+        (fields, delete_words)
     }
 
     /// The form of the server called `name` (a name people read, not its id)
@@ -314,5 +272,54 @@ impl ServerFormShown {
                 tokens,
             ))
             .into_any_element()
+    }
+}
+
+/// The bar under a server's form: Delete server…, or, while Delete waits to
+/// be confirmed, what it deletes with Delete and Keep.
+fn delete_bar(
+    asking: bool,
+    delete_words: &str,
+    tokens: &Tokens,
+    cx: &mut Context<SettingsSheet>,
+) -> Div {
+    if asking {
+        h_flex()
+            .gap(px(10.))
+            .items_center()
+            .child(
+                div()
+                    .text_color(tokens.err)
+                    .child(format!("{delete_words}?")),
+            )
+            .child(div().flex_1())
+            .child(kit::button(
+                "mcp-delete-confirm",
+                "Delete",
+                ButtonPurpose::Danger,
+                tokens,
+                cx.listener(|settings, _, _, cx| settings.delete_mcp(cx)),
+            ))
+            .child(kit::button(
+                "mcp-delete-keep",
+                "Keep",
+                ButtonPurpose::Plain,
+                tokens,
+                cx.listener(|settings, _, _, cx| {
+                    settings.mcp_servers.asking_delete = false;
+                    cx.notify();
+                }),
+            ))
+    } else {
+        h_flex().child(div().flex_1()).child(kit::button(
+            "mcp-delete",
+            "Delete server…",
+            ButtonPurpose::Danger,
+            tokens,
+            cx.listener(|settings, _, _, cx| {
+                settings.mcp_servers.asking_delete = true;
+                cx.notify();
+            }),
+        ))
     }
 }
