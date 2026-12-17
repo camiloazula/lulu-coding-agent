@@ -1,6 +1,9 @@
 //! Tests of the policy's tables by mode, its findings on the wire, and lulu's own folders.
 
+use super::file_access::is_env_file;
 use super::*;
+use milo_guards::Paths;
+use std::path::Path;
 
 fn finding(rule: Rule, reason: &str, target: Option<&str>) -> Finding<Rule> {
     Finding {
