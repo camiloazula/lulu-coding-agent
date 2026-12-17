@@ -208,6 +208,12 @@ impl Announcements {
 }
 
 impl Shell {
+    /// What was announced of the sessions not in front.
+    #[must_use]
+    pub fn announcements(&self) -> &Announcements {
+        &self.announcements
+    }
+
     /// A session changed: see what of it the window shows, and whether the
     /// person is owed word of it.
     pub(super) fn changed(&mut self, key: u64, cx: &mut Context<Self>) {

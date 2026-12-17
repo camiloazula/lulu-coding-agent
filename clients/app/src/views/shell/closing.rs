@@ -149,6 +149,12 @@ impl PendingClose {
 }
 
 impl Shell {
+    /// The close that waits for your word, if one does.
+    #[must_use]
+    pub fn closing(&self) -> &PendingClose {
+        &self.closing
+    }
+
     /// The ask about a session becomes the ask about its workspace.
     pub(super) fn widen_close_to_workspace(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(Closing::Session(key)) = self.closing.take().map(|ask| ask.what) else {

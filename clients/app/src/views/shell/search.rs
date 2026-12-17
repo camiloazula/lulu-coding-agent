@@ -222,6 +222,11 @@ impl Search {
 }
 
 impl Shell {
+    /// The sidebar's search.
+    pub(in crate::views) fn search(&self) -> &Search {
+        &self.search
+    }
+
     /// `⇧⌘F`: the sidebar's search takes the keyboard.
     pub fn focus_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.dock.show();

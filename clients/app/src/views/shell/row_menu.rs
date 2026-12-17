@@ -14,6 +14,7 @@ use gpui_kit::{Pixels, Point, Subscription};
 use super::closing::sessions;
 use super::rows::selecting::Picked;
 use super::rows::Mirror;
+use super::Shell;
 use crate::directory::SidebarList;
 use crate::icons::Chrome;
 use crate::keymap::MenuKey;
@@ -458,6 +459,14 @@ impl RowMenus {
     /// The target of the open menu.
     pub(super) fn target(&self) -> Option<&MenuTarget> {
         self.menu.as_ref().map(|menu| &menu.target)
+    }
+}
+
+impl Shell {
+    /// The menu of a row, while it is open.
+    #[must_use]
+    pub fn menus(&self) -> &RowMenus {
+        &self.menus
     }
 }
 
