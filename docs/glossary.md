@@ -185,7 +185,7 @@ Also used for: what lulu records about an engine, `EngineProfile`
 
 **project**: a name and the folders a session may work in:
 `agent::commands::project::Project` (`sdk/agent/src/commands/project.rs`), recorded as
-`ProjectConfig` (`sdk/config/src/schema.rs`).
+`ProjectConfig` (`sdk/config/src/schema/project_config.rs`).
 Also used for: a repository's `.lulu/` folder, as in `ProjectFile`
 (`sdk/config/src/loader/project_file.rs`) and `Scope::Project`.
 
