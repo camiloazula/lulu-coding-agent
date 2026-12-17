@@ -223,10 +223,10 @@ How they are built:
   | Add menu, and its Skills and Plugins submenus | no |
 
   A sheet's `filterable` is set by the builder that makes it
-  (`tray_popovers.rs`, as `Filtering::Words` or `Filtering::Off`, an argument of
-  `PopoverSheet::new` so a new builder cannot compile without choosing; Model is
-  open), never derived from how many rows it has, and the filter row
-  is drawn only for an open one. A popover's rows, filter and focus are an
+  (`session_data/tray_popovers.rs`, as `Filtering::Words` or `Filtering::Off`,
+  an argument of `PopoverSheet::new` so a new builder cannot compile without
+  choosing; Model is open), never derived from how many rows it has, and the
+  filter row is drawn only for an open one. A popover's rows, filter and focus are an
   `agent::input::sheet::List`, the TUI's sheet's: the filter is matched trimmed,
   and a row named by a click holds the focus even when locked.
   On a sheet without a filter, letters never filter: a letter moves the focus
