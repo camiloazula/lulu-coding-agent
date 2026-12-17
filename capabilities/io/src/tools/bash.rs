@@ -529,10 +529,7 @@ fn fitted(text: &str, max: usize) -> String {
     if text.len() <= max {
         return text.to_string();
     }
-    let mut cut = max.saturating_sub('…'.len_utf8());
-    while !text.is_char_boundary(cut) {
-        cut -= 1;
-    }
+    let cut = text.floor_char_boundary(max.saturating_sub('…'.len_utf8()));
     format!("{}…", &text[..cut])
 }
 

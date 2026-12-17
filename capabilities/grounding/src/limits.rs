@@ -20,10 +20,7 @@ pub(super) fn truncate(text: &str, max: usize) -> String {
     if text.len() <= max {
         return text.to_string();
     }
-    let mut cut = max;
-    while cut > 0 && !text.is_char_boundary(cut) {
-        cut -= 1;
-    }
+    let cut = text.floor_char_boundary(max);
     format!("{}…", &text[..cut])
 }
 
@@ -34,10 +31,7 @@ pub(super) fn shown_name(name: &str) -> String {
     if name.len() <= REFUSAL_NAME_BYTES {
         return name.to_string();
     }
-    let mut start = name.len() - (REFUSAL_NAME_BYTES - '…'.len_utf8());
-    while !name.is_char_boundary(start) {
-        start += 1;
-    }
+    let start = name.ceil_char_boundary(name.len() - (REFUSAL_NAME_BYTES - '…'.len_utf8()));
     format!("…{}", &name[start..])
 }
 

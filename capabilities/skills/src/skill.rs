@@ -96,10 +96,8 @@ fn truncate_body(body: &str) -> String {
     if body.len() <= MAX_SKILL_BODY_BYTES {
         return body.to_string();
     }
-    let mut cut = MAX_SKILL_BODY_BYTES.saturating_sub(TRUNCATED_BODY_MARKER.len());
-    while cut > 0 && !body.is_char_boundary(cut) {
-        cut -= 1;
-    }
+    let cut =
+        body.floor_char_boundary(MAX_SKILL_BODY_BYTES.saturating_sub(TRUNCATED_BODY_MARKER.len()));
     format!("{}{}", &body[..cut], TRUNCATED_BODY_MARKER)
 }
 
