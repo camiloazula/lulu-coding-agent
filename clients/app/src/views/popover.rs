@@ -17,7 +17,7 @@ use gpui_kit::{
 use super::add_menu::{self, Submenu};
 use super::composer::{FactBounds, OpenPopover, TrayFact};
 use super::SessionView;
-use crate::keymap::{Context as KeyContext, BINDINGS, POPOVER_LETTERS};
+use crate::keymap::{popover_key, Context as KeyContext, PopoverKey, BINDINGS, POPOVER_LETTERS};
 use crate::popover_rows::{Answer, PopoverRow, PopoverRowKind, PopoverSheet};
 use crate::theme::{mono, space, tokens, TextRole, Tokens, Type as _};
 use crate::tray_popovers;
@@ -380,30 +380,26 @@ fn foot(sheet: &PopoverSheet, tokens: &Tokens) -> impl IntoElement {
 /// What a key in a popover asks for, read from the keystroke: the sheet moves
 /// or filters itself and the window is handed an answer to carry out.
 pub(super) fn answer_of(sheet: &mut PopoverSheet, event: &KeyDownEvent) -> Answer {
-    let key = event.keystroke.key.as_str();
-    let modifiers = &event.keystroke.modifiers;
-    match key {
-        "escape" => Answer::Close,
-        "up" => {
+    match popover_key(&event.keystroke) {
+        Some(PopoverKey::Escape) => Answer::Close,
+        Some(PopoverKey::Up) => {
             sheet.move_focus(-1);
             Answer::None
         }
-        "down" => {
+        Some(PopoverKey::Down) => {
             sheet.move_focus(1);
             Answer::None
         }
-        "enter" => sheet.enter(),
-        "backspace" => {
+        Some(PopoverKey::Enter) => sheet.enter(),
+        Some(PopoverKey::Backspace) => {
             sheet.backspace();
             Answer::None
         }
-        _ if modifiers.platform || modifiers.control => Answer::None,
-        _ => {
-            if let Some(chars) = event.keystroke.key_char.as_deref() {
-                chars.chars().for_each(|ch| sheet.type_char(ch));
-            }
+        Some(PopoverKey::Typed(chars)) => {
+            chars.chars().for_each(|ch| sheet.type_char(ch));
             Answer::None
         }
+        None => Answer::None,
     }
 }
 
