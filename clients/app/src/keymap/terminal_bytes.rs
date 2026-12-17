@@ -19,7 +19,7 @@ const ESC: u8 = 0x1b;
 /// sequence for. `mode` is what the program running in the terminal asked for
 /// (application cursor keys).
 #[must_use]
-pub(super) fn encode(keystroke: &Keystroke, mode: TermMode) -> Option<Vec<u8>> {
+pub(crate) fn encode(keystroke: &Keystroke, mode: TermMode) -> Option<Vec<u8>> {
     encode_for(keystroke, mode, cfg!(target_os = "macos"))
 }
 
@@ -202,7 +202,7 @@ fn control(key: &str) -> Option<u8> {
 /// taken out so that it cannot end the paste itself; any other gets the text
 /// with its line ends as the Return key writes them.
 #[must_use]
-pub(super) fn paste(text: &str, mode: TermMode) -> Vec<u8> {
+pub(crate) fn paste(text: &str, mode: TermMode) -> Vec<u8> {
     if mode.contains(TermMode::BRACKETED_PASTE) {
         let mut bytes = b"\x1b[200~".to_vec();
         bytes.extend(text.replace('\x1b', "").into_bytes());
@@ -211,6 +211,32 @@ pub(super) fn paste(text: &str, mode: TermMode) -> Vec<u8> {
     } else {
         text.replace("\r\n", "\r").replace('\n', "\r").into_bytes()
     }
+}
+
+/// Whether `keystroke` is a paste: `⌘V` on a Mac, `Ctrl+Shift+V` and
+/// `Shift+Insert` elsewhere (`Ctrl+V` is the shell's).
+pub(crate) fn is_paste(keystroke: &Keystroke) -> bool {
+    let modifiers = keystroke.modifiers;
+    match keystroke.key.as_str() {
+        "v" if cfg!(target_os = "macos") => {
+            modifiers.platform && !modifiers.control && !modifiers.alt && !modifiers.shift
+        }
+        "v" => modifiers.control && modifiers.shift && !modifiers.alt,
+        "insert" => {
+            !cfg!(target_os = "macos") && modifiers.shift && !modifiers.control && !modifiers.alt
+        }
+        _ => false,
+    }
+}
+
+/// `Ctrl+Shift+C`, off a Mac, the key that copies in a terminal.
+pub(crate) fn is_copy(keystroke: &Keystroke) -> bool {
+    let modifiers = keystroke.modifiers;
+    !cfg!(target_os = "macos")
+        && modifiers.control
+        && modifiers.shift
+        && !modifiers.alt
+        && keystroke.key == "c"
 }
 
 #[cfg(test)]
