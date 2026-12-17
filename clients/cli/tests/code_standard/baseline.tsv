@@ -35,10 +35,6 @@ char-boundary	sdk/agent/src/run/stream/stream_break.rs	1
 char-boundary	sdk/agent/src/turn/draft.rs	1
 char-boundary	sdk/agent/src/turn/trace/record.rs	1
 char-boundary	sdk/agent/src/turn/trace/record_body.rs	2
-char-boundary	sdk/capabilities-core/src/held.rs	1
-char-boundary	sdk/model/src/history.rs	1
-char-boundary	sdk/providers/src/openai/thinking_split.rs	1
-char-boundary	sdk/tool-types/src/tool_response.rs	2
 expect-too_many_arguments	clients/app/src/neuron_field.rs	2
 expect-too_many_arguments	clients/app/src/views/composer_list.rs	1
 expect-too_many_arguments	clients/app/src/views/pane/page.rs	1

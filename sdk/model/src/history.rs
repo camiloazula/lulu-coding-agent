@@ -38,10 +38,7 @@ fn truncate(text: &str, n: usize) -> String {
     // Find the largest byte boundary <= room so we never slice through the
     // middle of a multi-byte UTF-8 character (em dashes, emoji, accented
     // letters, …).
-    let mut cut = room;
-    while cut > 0 && !text.is_char_boundary(cut) {
-        cut -= 1;
-    }
+    let cut = text.floor_char_boundary(room);
     format!("{}{}", &text[..cut], cut_note(cut, text.len()))
 }
 

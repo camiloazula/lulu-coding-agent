@@ -137,10 +137,7 @@ impl Kept {
     /// `files` (cut to [`GuideFiles::LONGEST`]) as a kept text; the empty text
     /// when it is empty, or when `most` other texts are kept already.
     fn keep(&self, files: &str, most: usize) -> &'static str {
-        let mut end = files.len().min(GuideFiles::LONGEST);
-        while !files.is_char_boundary(end) {
-            end -= 1;
-        }
+        let end = files.floor_char_boundary(files.len().min(GuideFiles::LONGEST));
         let files = &files[..end];
         if files.is_empty() {
             return "";
