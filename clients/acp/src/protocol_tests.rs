@@ -47,6 +47,7 @@ mod load;
 mod options;
 mod permission;
 mod plugin_keys;
+mod request_pins;
 mod retry;
 mod script;
 mod sessions;
