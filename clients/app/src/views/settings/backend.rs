@@ -165,6 +165,40 @@ fn land_key(
 }
 
 impl SettingsSheet {
+    /// Another session came to the front under the sheet: the sheet is for
+    /// that one now, and what it read of the one before is read again (the
+    /// same one again changes nothing). What was half done for the one before
+    /// goes: a limit being typed, a removal being asked. A save in flight
+    /// finishes for the session it started for.
+    pub(in crate::views) fn follow(
+        &mut self,
+        link: Option<&Link>,
+        workspace: WeakEntity<SessionView>,
+        cx: &mut Context<Self>,
+    ) {
+        let same = self.backend.workspace.as_ref().map(|weak| weak.entity_id());
+        if same == Some(workspace.entity_id()) {
+            return;
+        }
+        self.backend.op_tx = link.map(|link| link.op_tx.clone());
+        self.backend.workspace = Some(workspace);
+        self.context.expire();
+        self.security.forget();
+        self.skills.forget();
+        self.plugins.forget();
+        // A limit half typed was for the model of the session before: the
+        // box shows the config's value again, so leaving it saves nothing
+        // for the new front's model.
+        self.resync_fields("m.");
+        // A removal asked of the session before's lists is not this one's.
+        self.skills.withdraw();
+        self.plugins.withdraw();
+        // A compaction the Context page started is kept waiting on: it runs
+        // in the agent of the session it started for, and only its end lets
+        // the button go (a second press is not started over it).
+        cx.notify();
+    }
+
     /// A config change was handed to the writer: tell the tray, write the file
     /// off this thread, and rebuild the agent from it, saying `message` when it
     /// has. The work holds no sheet: it ends whether or not this one is up.
