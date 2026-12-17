@@ -17,6 +17,7 @@ pub(crate) const BLESS: &str = "UPDATE_CODE_STANDARD";
 /// keeps no row of theirs, and neither a bless nor a hand can add one back.
 pub(crate) const LIMITS: &[&str] = &[
     "audit-tag",
+    "char-boundary",
     "duplicate-file-name",
     "duplicate-type-name",
     "expect-fn_params_excessive_bools",
@@ -74,7 +75,6 @@ const LOOP_SHAPE: &[&str] = &[
 /// anywhere it moves to [`LIMITS`] and its entries go.
 pub(crate) const HELD: &[(&str, &[&str])] = &[
     ("capabilities", SHAPE),
-    ("capabilities", &["char-boundary"]),
     ("examples/http-host", SHAPE),
     ("examples/plugins/redact-paths/dev.lulu/hook", SHAPE),
     ("examples/sdk-agent", SHAPE),
