@@ -453,3 +453,18 @@ fn a_loop_of_prose_and_a_code_block_is_cut_at_three_copies() {
     assert!(loops_at(&block.repeat(3), 7).is_some());
     assert_eq!(loops_at(&block.repeat(2), 7), None);
 }
+
+/// A line that never ends, of sentences with characters of every width,
+/// longer than the window searched: each place the search starts, its
+/// needle, a run's start and its unit fall on a character, and what is kept
+/// is the same in pieces of every size.
+#[test]
+fn an_unbroken_loop_of_wide_characters_is_cut_on_a_character() {
+    let sentence =
+        "Le délai de reprise € est lu 😀 dans les réglages de la session à chaque tour. ";
+    let intro = "é€😀".repeat(1000);
+    let reply = format!("{intro}{}", sentence.repeat(20));
+    let kept = kept_of(&reply);
+    assert!(kept.ends_with(sentence), "{kept}");
+    assert_eq!(kept.len(), 9086);
+}

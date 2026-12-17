@@ -84,3 +84,38 @@ fn text_within_its_cap_is_unchanged() {
     assert_eq!(truncate("short", 100), "short");
     assert_eq!(truncate("anything", 0), "");
 }
+
+/// The byte lengths `cut` leaves of `count` `a`s, a character and eight
+/// `b`s, for a two-, a three- and a four-byte character and each `count`
+/// from `from` to `to`: somewhere in the range the character goes across the
+/// cut, and somewhere it ends at it.
+fn kept(cut: impl Fn(&str) -> usize, from: usize, to: usize) -> String {
+    ["é", "€", "😀"]
+        .iter()
+        .map(|character| {
+            let lengths: Vec<String> = (from..=to)
+                .map(|count| {
+                    let text = format!("{}{character}bbbbbbbb", "a".repeat(count));
+                    cut(&text).to_string()
+                })
+                .collect();
+            format!("{character} {}", lengths.join(" "))
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// A cut text keeps whole characters before its note: the bytes kept, with
+/// forty more `b`s, so the text is over the cap and the note leaves eleven
+/// bytes of room.
+#[test]
+fn a_cut_text_keeps_whole_characters_before_its_note() {
+    let kept_bytes = |text: &str| {
+        let cut = truncate(&format!("{text}{}", "b".repeat(40)), 40);
+        cut.split('…').next().map_or(0, str::len)
+    };
+    assert_eq!(
+        kept(kept_bytes, 7, 11),
+        "é 11 11 11 10 11, € 11 11 9 10 11, 😀 11 8 9 10 11"
+    );
+}

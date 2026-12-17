@@ -323,3 +323,14 @@ fn a_rewrite_is_given_the_region_it_changed() {
         [(Source::Capability("replacer".into()), "mine".into())]
     );
 }
+
+/// The region a change makes begins and ends where a character does, when
+/// the texts share a character's first bytes (`é`, `è`; `😀`, `😁`) or its
+/// last ones (`é` and `ة` end in the same byte; so do `😀` and `\u{18600}`).
+#[test]
+fn a_changed_region_begins_and_ends_on_a_character() {
+    assert_eq!(changed("ab é cd", "ab è cd"), Some("è"));
+    assert_eq!(changed("ab 😀 cd", "ab 😁 cd"), Some("😁"));
+    assert_eq!(changed("ab é cd", "ab ة cd"), Some("ة"));
+    assert_eq!(changed("ab 😀 cd", "ab \u{18600} cd"), Some("\u{18600}"));
+}

@@ -104,3 +104,67 @@ fn a_secret_is_scrubbed_before_either_end_is_cut() {
         "{tail:?}"
     );
 }
+
+/// The byte lengths `cut` leaves of `count` `a`s, a character and eight
+/// `b`s, for a two-, a three- and a four-byte character and each `count`
+/// from `from` to `to`: somewhere in the range the character goes across the
+/// cut, and somewhere it ends at it.
+fn kept(cut: impl Fn(&str) -> usize, from: usize, to: usize) -> String {
+    ["é", "€", "😀"]
+        .iter()
+        .map(|character| {
+            let lengths: Vec<String> = (from..=to)
+                .map(|count| {
+                    let text = format!("{}{character}bbbbbbbb", "a".repeat(count));
+                    cut(&text).to_string()
+                })
+                .collect();
+            format!("{character} {}", lengths.join(" "))
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// The byte lengths `cut` leaves of eight `a`s, a character and `count`
+/// `b`s, for a two-, a three- and a four-byte character and each `count`
+/// from `from` to `to`: a cut counted from the end goes across the character
+/// somewhere in the range, and somewhere ends at it.
+fn kept_tail(cut: impl Fn(&str) -> usize, from: usize, to: usize) -> String {
+    ["é", "€", "😀"]
+        .iter()
+        .map(|character| {
+            let lengths: Vec<String> = (from..=to)
+                .map(|count| {
+                    let text = format!("aaaaaaaa{character}{}", "b".repeat(count));
+                    cut(&text).to_string()
+                })
+                .collect();
+            format!("{character} {}", lengths.join(" "))
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// A head grown past the record's 512 bytes, and the first and the last
+/// lines of a line longer than [`HEAD_BYTES`], are cut where a character
+/// ends.
+#[test]
+fn a_head_and_the_two_ends_are_cut_where_a_character_ends() {
+    let grown = |text: &str| {
+        let mut head = String::new();
+        super::super::record::grow_head(&mut head, text);
+        head.len()
+    };
+    assert_eq!(
+        kept(grown, 508, 512),
+        "é 512 512 512 511 512, € 512 512 510 511 512, 😀 512 509 510 511 512"
+    );
+    assert_eq!(
+        kept(|text| first_lines(text).0.len(), HEAD_BYTES - 4, HEAD_BYTES),
+        "é 2048 2048 2048 2047 2048, € 2048 2048 2046 2047 2048, 😀 2048 2045 2046 2047 2048"
+    );
+    assert_eq!(
+        kept_tail(|text| last_lines(text).len(), HEAD_BYTES - 4, HEAD_BYTES),
+        "é 2048 2048 2048 2047 2048, € 2048 2048 2046 2047 2048, 😀 2048 2045 2046 2047 2048"
+    );
+}

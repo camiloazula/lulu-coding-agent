@@ -91,3 +91,11 @@ fn holds_ambiguous_think_prefix() {
     assert_eq!(t2, " done");
     assert_eq!(th2, "deep");
 }
+
+/// A tag's start is looked for at each character, never inside one.
+#[test]
+fn a_partial_tag_starts_on_a_character() {
+    let starts =
+        ["é<", "€<thi", "😀", "a😀<", "<é", "é<think"].map(|buf| partial_tag_start(buf, "<think>"));
+    assert_eq!(starts, [2, 3, 4, 5, 3, 2]);
+}

@@ -156,6 +156,13 @@ mod tests {
         assert!(held.calls[0].args.len() <= ARGS_BYTES);
         assert!(held.calls[0].args.chars().all(|ch| ch == 'é'));
         assert_eq!(held.calls[0].bytes, ARGS_BYTES * 2);
+        let name = |character: &str| format!("{}{character}b", "a".repeat(NAME_BYTES - 1));
+        let kept = ["é", "€", "😀"]
+            .map(|character| StreamBreak::held(None, "m", &[call("a", &name(character), "")]));
+        assert_eq!(
+            kept.map(|held| held.calls[0].name.len()),
+            [NAME_BYTES - 1; 3]
+        );
     }
 
     /// What the model sends and what the server says are data: bounded, and
