@@ -18,31 +18,23 @@
 //! several selected sessions (`rows/selecting.rs`). Archive all done asks there too
 //! (Archive / Keep), by its button alone.
 
+pub(super) mod card;
+mod losses;
+
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use gpui_kit::component::{h_flex, v_flex};
-use gpui_kit::{
-    div, point, px, AnyElement, BoxShadow, Context, InteractiveElement as _, IntoElement,
-    MouseDownEvent, ParentElement as _, SharedString, Styled as _, Subscription,
-    TestSupportExt as _, Window,
-};
+use gpui_kit::{Context, Subscription, Window};
 
 use super::archiving::words::closed_words;
 use super::starting::StartWith;
 use super::trees::{self, PendingLeave, StartFolder};
 use super::{Shell, StartingAgent};
 use crate::directory::SessionActivity;
-use crate::icons::Glyph;
 use crate::keymap::KeyName;
-use crate::theme::{tokens, TextRole, Tokens, Type as _};
-use crate::views::composer::popover::{overlay, PanelAnchor};
-use crate::views::transcript::pill;
-use crate::views::SessionView;
-
-/// The card's width.
-const WIDTH: f32 = 440.;
+pub(super) use losses::{in_use_stay, sessions};
+use losses::{reason, Losses};
 
 /// What is to be closed.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -82,103 +74,6 @@ pub(super) struct Ask {
     pub yes: &'static str,
     /// What the button that keeps says.
     pub no: &'static str,
-}
-
-/// Why a session in `state` cannot just be closed, if it cannot.
-fn reason(state: SessionActivity) -> Option<&'static str> {
-    match state {
-        SessionActivity::Waiting => {
-            Some("A question is waiting on you; closing stops the turn without answering it.")
-        }
-        SessionActivity::Running => Some("A turn is running; closing stops it."),
-        SessionActivity::Idle | SessionActivity::Stopped | SessionActivity::Done => None,
-    }
-}
-
-/// What closing throws away besides the turn, as words ("2 queued messages,
-/// the draft and the queued Commit 2 files"), empty when there is nothing: the
-/// messages queued behind the turn, what is written in the composer, and a
-/// revert or a commit held for the turn's end, and a shell running in the
-/// Terminal tab (hung up with the session, and whatever it runs with it). None
-/// of the rest is run or sent: the session is gone, and nothing was touched on
-/// disk.
-struct Losses {
-    queued: usize,
-    drafts: usize,
-    /// The sessions with a shell running in their Terminal tab.
-    terminals: usize,
-    /// The held revert or commit of the one session, in words, or how many
-    /// there are across a workspace's sessions.
-    held: Vec<String>,
-}
-
-impl Losses {
-    fn of(session_view: &SessionView, cx: &gpui_kit::App) -> Self {
-        Self {
-            queued: session_view.queued_messages().len(),
-            drafts: usize::from(!session_view.draft(cx).trim().is_empty()),
-            terminals: usize::from(session_view.terminal_running(cx)),
-            held: session_view.queued_run().into_iter().collect(),
-        }
-    }
-
-    fn add(&mut self, other: Self) {
-        self.queued += other.queued;
-        self.drafts += other.drafts;
-        self.terminals += other.terminals;
-        self.held.extend(other.held);
-    }
-
-    /// The sentence that follows the reason (with its leading space).
-    fn words(&self, one_session: bool) -> String {
-        let mut parts = Vec::new();
-        match self.queued {
-            0 => {}
-            1 => parts.push("1 queued message".to_string()),
-            n => parts.push(format!("{n} queued messages")),
-        }
-        match (self.drafts, one_session) {
-            (0, _) => {}
-            (_, true) => parts.push("the draft".to_string()),
-            (1, false) => parts.push("1 draft".to_string()),
-            (n, false) => parts.push(format!("{n} drafts")),
-        }
-        match (self.held.as_slice(), one_session) {
-            ([], _) => {}
-            ([held], true) => parts.push(format!("the queued {held}")),
-            (held, _) if held.len() == 1 => parts.push("1 queued revert or commit".to_string()),
-            (held, _) => parts.push(format!("{} queued reverts or commits", held.len())),
-        }
-        match (self.terminals, one_session) {
-            (0, _) => {}
-            (_, true) => parts.push("the running terminal".to_string()),
-            (1, false) => parts.push("1 running terminal".to_string()),
-            (n, false) => parts.push(format!("{n} running terminals")),
-        }
-        let Some(last) = parts.pop() else {
-            return String::new();
-        };
-        if parts.is_empty() {
-            format!(" It also drops {last}.")
-        } else {
-            format!(" It also drops {} and {last}.", parts.join(", "))
-        }
-    }
-}
-
-/// `n` sessions, in words.
-pub(super) fn sessions(n: usize) -> String {
-    if n == 1 {
-        "1 session".to_string()
-    } else {
-        format!("{n} sessions")
-    }
-}
-
-/// How many sessions in use stay, in a sentence: `1 session in use stays.`
-pub(super) fn in_use_stay(n: usize) -> String {
-    let verb = if n == 1 { "stays" } else { "stay" };
-    format!("{} in use {verb}.", sessions(n))
 }
 
 /// A close that waits for your word, and the listener for its keys, up while
@@ -651,146 +546,5 @@ impl Shell {
             self.drop_session(key, window, cx);
         }
         self.say(&closed_words(closed, staying), cx);
-    }
-}
-
-/// The card, centred in the window on the scrim every overlay has; a press
-/// on the scrim keeps, as `esc` does.
-pub(super) fn render(
-    shell: &Shell,
-    window: &Window,
-    cx: &mut Context<Shell>,
-) -> Option<AnyElement> {
-    let ask = shell.closing.ask().cloned()?;
-    let tokens = *tokens(cx);
-    let entity = cx.entity();
-    let (yes, no) = (entity.clone(), entity);
-    Some(overlay(
-        "close-ask",
-        PanelAnchor::Centre,
-        card(&ask, &tokens, yes, no),
-        &tokens,
-        window,
-        cx.listener(|shell, _: &MouseDownEvent, window, cx| shell.answer_close(false, window, cx)),
-    ))
-}
-
-fn card(
-    ask: &Ask,
-    tokens: &Tokens,
-    yes: gpui_kit::Entity<Shell>,
-    no: gpui_kit::Entity<Shell>,
-) -> impl IntoElement {
-    let paint = Glyph::Waiting.paint(tokens);
-    v_flex()
-        .id("close-ask")
-        .test_support()
-        .occlude()
-        .w(px(WIDTH))
-        .gap(px(8.))
-        .px(px(14.))
-        .py(px(12.))
-        .rounded(px(10.))
-        .border_1()
-        .border_color(tokens.warn)
-        .bg(tokens.surface)
-        .shadow(vec![BoxShadow {
-            color: tokens.shadow,
-            offset: point(px(0.), px(16.)),
-            blur_radius: px(40.),
-            spread_radius: px(0.),
-            inset: false,
-        }])
-        .child(
-            h_flex()
-                .gap(px(8.))
-                .items_center()
-                .slot(TextRole::Ui, tokens)
-                .strong()
-                .text_color(paint)
-                .child(Glyph::Waiting.icon(tokens))
-                .child(
-                    div()
-                        .min_w_0()
-                        .truncate()
-                        .child(SharedString::from(ask.title.clone())),
-                ),
-        )
-        .child(
-            div()
-                .slot(TextRole::Ui, tokens)
-                .text_color(tokens.muted)
-                .child(SharedString::from(ask.body.clone())),
-        )
-        .child(
-            h_flex()
-                .gap(px(8.))
-                .items_center()
-                .child(pill("close-ask-yes", ask.yes, true, tokens, {
-                    move |_, window, app| {
-                        yes.update(app, |shell, cx| shell.answer_close(true, window, cx));
-                    }
-                }))
-                .child(pill("close-ask-no", ask.no, false, tokens, {
-                    move |_, window, app| {
-                        no.update(app, |shell, cx| shell.answer_close(false, window, cx));
-                    }
-                })),
-        )
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn losses(queued: usize, drafts: usize, held: &[&str]) -> Losses {
-        Losses {
-            queued,
-            drafts,
-            terminals: 0,
-            held: held.iter().map(ToString::to_string).collect(),
-        }
-    }
-
-    #[test]
-    fn what_closing_drops_is_said_in_words() {
-        assert_eq!(losses(0, 0, &[]).words(true), "");
-        assert_eq!(
-            losses(1, 0, &[]).words(true),
-            " It also drops 1 queued message."
-        );
-        assert_eq!(
-            losses(2, 1, &[]).words(true),
-            " It also drops 2 queued messages and the draft."
-        );
-        assert_eq!(
-            losses(0, 0, &["Revert src/a.rs"]).words(true),
-            " It also drops the queued Revert src/a.rs."
-        );
-        assert_eq!(
-            losses(1, 1, &["Commit 2 files"]).words(true),
-            " It also drops 1 queued message, the draft and the queued Commit 2 files."
-        );
-        // Across a workspace's sessions only the counts are said.
-        assert_eq!(
-            losses(3, 2, &["Commit 1 file", "Revert a"]).words(false),
-            " It also drops 3 queued messages, 2 drafts and 2 queued reverts or commits."
-        );
-        assert_eq!(
-            losses(0, 1, &["Commit 1 file"]).words(false),
-            " It also drops 1 draft and 1 queued revert or commit."
-        );
-        let with_terminals = |terminals| Losses {
-            terminals,
-            ..losses(1, 0, &[])
-        };
-        assert_eq!(
-            with_terminals(1).words(true),
-            " It also drops 1 queued message and the running terminal."
-        );
-        assert_eq!(
-            with_terminals(2).words(false),
-            " It also drops 1 queued message and 2 running terminals."
-        );
     }
 }
