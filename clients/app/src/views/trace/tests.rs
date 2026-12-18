@@ -139,7 +139,7 @@ fn the_plane_moves_by_itself_only_for_a_node_out_of_view() {
     // It grows out of view: the plane comes up just so far.
     show(&mut state, plane_to(900.));
     let followed = state.settle(size);
-    assert_eq!(900. + followed.y, size.height - metrics.frame_pad);
+    assert_eq!(900. + followed.y, size.height - metrics.frame.pad);
     // The reader moves it; the turn grows again: it stays where it was put.
     state.pan_by(0., 100.);
     let moved = state.pan().unwrap();
@@ -149,7 +149,7 @@ fn the_plane_moves_by_itself_only_for_a_node_out_of_view() {
     state.follow_again();
     show(&mut state, plane_to(1_500.));
     let again = state.settle(size);
-    assert_eq!(1_500. + again.y, size.height - metrics.frame_pad);
+    assert_eq!(1_500. + again.y, size.height - metrics.frame.pad);
 }
 
 /// At a new size a plane that only opened opens again; one with a node

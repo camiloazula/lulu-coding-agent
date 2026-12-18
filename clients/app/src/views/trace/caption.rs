@@ -53,7 +53,7 @@ pub(in crate::views) fn card_look<E: Styled>(card: E, tokens: &Tokens) -> E {
 /// measured: its head, its title wrapped and its facts.
 fn estimate(caption: &Caption, metrics: &TraceMetrics, tokens: &Tokens) -> f32 {
     let size = tokens.size;
-    let across = (metrics.caption_w - 2. * space::MEDIUM).max(1.);
+    let across = (metrics.chrome.caption_w - 2. * space::MEDIUM).max(1.);
     let letters = (across / (0.55 * TextRole::Ui.size_at(size))).max(1.);
     let title = caption.title.chars().count().max(1) as f32;
     let lines = (title / letters).ceil().min(TITLE_LINES as f32);
@@ -124,7 +124,7 @@ pub(super) fn caption(
     };
     // Clear of the controls at the top.
     let safe = geometry::Safe::of(metrics, false);
-    let at = geometry::caption_at(on_screen, metrics.caption_w, height, view, safe);
+    let at = geometry::caption_at(on_screen, metrics.chrome.caption_w, height, view, safe);
     let measure = session_view.trace.hover.measure();
     let card = card_look(v_flex(), tokens)
         .id("trace-caption")
@@ -138,7 +138,7 @@ pub(super) fn caption(
                 .join(agent::present::FACT_SEPARATOR),
         ))
         .relative()
-        .w(px(metrics.caption_w))
+        .w(px(metrics.chrome.caption_w))
         .child(kind_word(kind, &said.word, tokens))
         .child(
             div()
@@ -212,9 +212,9 @@ pub(super) fn find_field(
             // As wide as a caption, less when the plane is too narrow for it
             // and the controls in one row (it gives up width first), never
             // under its least.
-            .right(px(space::MEDIUM + metrics.controls_w + space::SMALL))
-            .max_w(px(metrics.caption_w))
-            .min_w(px(metrics.find_least_w))
+            .right(px(space::MEDIUM + metrics.chrome.controls_w + space::SMALL))
+            .max_w(px(metrics.chrome.caption_w))
+            .min_w(px(metrics.chrome.find_least_w))
             // The cards under it neither hover nor take a press.
             .block_mouse_except_scroll()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())

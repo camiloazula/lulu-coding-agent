@@ -14,6 +14,7 @@
 //! and the caption's place.
 
 mod places;
+mod sizes;
 mod stops;
 mod viewport;
 
@@ -21,6 +22,7 @@ pub use self::places::{
     along, assemble, controls, dashes, lay_out, lay_out_turn, midpoint, ChipPlace, EdgePlace,
     FramePlace, NodePlace, NodeSpot, Plane, TurnLayout, VisibleNodes,
 };
+pub use self::sizes::{ChromeSizes, FarSizes, FrameSizes};
 pub use self::stops::{caption_at, nearest_card, step_to, Dir, CAPTION_GAP};
 pub use self::viewport::{
     anchor_at, anchored, centring, clamp, fit_room, fit_step, fits, fits_tall, follow, follow_now,
@@ -99,20 +101,8 @@ pub struct TraceMetrics {
     pub tile: f32,
     /// Between a card's two rows.
     pub line_gap: f32,
-    /// The room between two rows, which an edge curves through.
-    pub row_gap: f32,
-    /// Between two cards side by side, and before a row's asides.
-    pub col_gap: f32,
-    /// A frame's room around its cards, at its sides and its foot.
-    pub frame_pad: f32,
-    /// A frame's room over its first row, where its title is.
-    pub frame_top: f32,
-    /// Between two frames.
-    pub frame_gap: f32,
-    /// The quiet row that says what a saved turn keeps: as wide as four
-    /// cards at Near, at every step.
-    pub notice_w: f32,
-    pub notice_h: f32,
+    /// A frame's room and the rows in it.
+    pub frame: FrameSizes,
     /// A small node: a wait on an edge, a hook or a cut aside its row.
     pub chip_h: f32,
     /// The room a wait's chip may take across: its words at Near, the glyph
@@ -123,30 +113,10 @@ pub struct TraceMetrics {
     pub port: f32,
     /// The distance between two dots of the ground.
     pub dot_pitch: f32,
-    /// A turn's block at Far: every one is the same size, its lanes against
-    /// its own clock.
-    pub far_w: f32,
-    pub far_h: f32,
-    /// A lane at Far: its row, its label's room, its track's thickness.
-    pub lane_h: f32,
-    pub lane_gap: f32,
-    pub lane_label_w: f32,
-    pub track_h: f32,
-    /// The room the turn rail keeps at the plane's right edge, across
-    /// (`views::rail`), when it is drawn.
-    pub rail_w: f32,
-    /// A control over the plane (the zoom's, Fit, Follow), high.
-    pub control_h: f32,
-    /// The caption a node shows beside it, across: nineteen of the chrome's
-    /// letters, its title wrapped in it.
-    pub caption_w: f32,
-    /// The row of controls at the plane's top right, `Fit turn` and the zoom
-    /// control side by side, across (thirteen of the chrome's letters):
-    /// what the `Search nodes` field leaves free.
-    pub controls_w: f32,
-    /// The least the `Search nodes` field is narrowed to when the plane is
-    /// too narrow for it and the controls in one row.
-    pub find_least_w: f32,
+    /// A turn's block at Far and its lanes.
+    pub far: FarSizes,
+    /// The chrome over the plane and beside it.
+    pub chrome: ChromeSizes,
 }
 
 impl TraceMetrics {
@@ -191,30 +161,41 @@ impl TraceMetrics {
             pad_y,
             tile,
             line_gap,
-            row_gap: 2. * space::XL,
-            col_gap: space::LARGE,
-            frame_pad: space::XL,
-            // The title inside the frame at its top left, then room.
-            frame_top,
-            frame_gap: space::XL + space::SMALL,
-            notice_w: 4. * node_w,
-            notice_h: line + space::SMALL,
+            frame: FrameSizes {
+                row_gap: 2. * space::XL,
+                col_gap: space::LARGE,
+                pad: space::XL,
+                // The title inside the frame at its top left, then room.
+                top: frame_top,
+                gap: space::XL + space::SMALL,
+                notice_w: 4. * node_w,
+                notice_h: line + space::SMALL,
+            },
             chip_h: tile,
             wait_w: node_w,
             aside_w: Self::letters(9., size),
             port: 6.,
             dot_pitch: space::XL,
-            far_w: Self::letters(26., size),
-            far_h: space::SMALL + meta + space::SMALL + 4. * lane_h + 3. * lane_gap + space::MEDIUM,
-            lane_h,
-            lane_gap,
-            lane_label_w: (4. * TextRole::Ui.size_at(size)).round(),
-            track_h: space::SMALL,
-            rail_w: crate::views::rail::RailMetrics::at(size).room(),
-            control_h: space::control(size),
-            caption_w: Self::caption_w_at(size),
-            controls_w: Self::letters(13., size),
-            find_least_w: Self::letters(9., size),
+            far: FarSizes {
+                width: Self::letters(26., size),
+                height: space::SMALL
+                    + meta
+                    + space::SMALL
+                    + 4. * lane_h
+                    + 3. * lane_gap
+                    + space::MEDIUM,
+                lane_h,
+                lane_gap,
+                lane_label_w: (4. * TextRole::Ui.size_at(size)).round(),
+                track_h: space::SMALL,
+            },
+            chrome: ChromeSizes {
+                rail_w: crate::views::rail::RailMetrics::at(size).room(),
+                control_h: space::control(size),
+                caption_w: Self::caption_w_at(size),
+                controls_w: Self::letters(13., size),
+                find_least_w: Self::letters(9., size),
+            },
         }
     }
 
@@ -232,10 +213,13 @@ impl TraceMetrics {
             pad_y: space::XS,
             tile,
             line_gap: 0.,
-            row_gap: space::XL,
-            col_gap: space::MEDIUM,
-            frame_pad: space::LARGE,
-            frame_top: space::SMALL + TextRole::Meta.line_at(size) + space::SMALL,
+            frame: FrameSizes {
+                row_gap: space::XL,
+                col_gap: space::MEDIUM,
+                pad: space::LARGE,
+                top: space::SMALL + TextRole::Meta.line_at(size) + space::SMALL,
+                ..near.frame
+            },
             chip_h: tile,
             wait_w: tile,
             aside_w: tile,
@@ -245,10 +229,14 @@ impl TraceMetrics {
 
     /// A turn is a block; the node sizes are Mid's, unused.
     fn far(size: TextSize) -> Self {
+        let mid = Self::mid(size);
         Self {
             zoom: Zoom::Far,
-            frame_gap: space::LARGE,
-            ..Self::mid(size)
+            frame: FrameSizes {
+                gap: space::LARGE,
+                ..mid.frame
+            },
+            ..mid
         }
     }
 
@@ -256,7 +244,7 @@ impl TraceMetrics {
     /// its sides and the lane's label.
     #[must_use]
     pub fn track_w(&self) -> f32 {
-        (self.far_w - 2. * space::MEDIUM - self.lane_label_w - space::SMALL).max(0.)
+        (self.far.width - 2. * space::MEDIUM - self.far.lane_label_w - space::SMALL).max(0.)
     }
 }
 
