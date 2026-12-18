@@ -165,7 +165,6 @@ impl SessionView {
 
 /// The row, with its controls; none when the window has told the session
 /// nothing of where it is (a window of one scripted session).
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(in crate::views) fn render(
     session_view: &SessionView,
     tokens: &Tokens,
@@ -174,11 +173,58 @@ pub(in crate::views) fn render(
     let setup = session_view.welcome().setup();
     let folder = setup.folder()?;
     let tokens = *tokens;
+    let workspace = folder_menu(session_view, folder, &tokens, cx);
+    let branch = setup.branch.clone().map(|branch| {
+        h_flex()
+            .id("setup-branch")
+            .test_support()
+            .gap(px(4.))
+            .items_center()
+            .min_w_0()
+            .code(TextRole::Ui, &tokens, mono(cx))
+            .text_color(tokens.muted)
+            .aria_label(SharedString::from(branch.clone()))
+            .child(Chrome::Branch.painted(tokens.muted))
+            .child(div().truncate().child(SharedString::from(branch)))
+    });
+    let worktree = worktree_switch(setup, &tokens, cx);
+    Some(
+        h_flex()
+            .id("setup")
+            .test_support()
+            .w_full()
+            .px(px(COLUMN_MARGIN))
+            .child(
+                h_flex()
+                    .w_full()
+                    .h(px(HEIGHT))
+                    .items_center()
+                    .gap(px(14.))
+                    .slot(TextRole::Ui, &tokens)
+                    .text_color(tokens.muted)
+                    .child(workspace)
+                    .children(branch)
+                    .child(div().flex_1())
+                    .child(worktree),
+            )
+            .into_any_element(),
+    )
+}
+
+/// The folder the session will work in, a button that opens the menu of
+/// the window's folders; held, in `hint`, while a move is on its way.
+fn folder_menu(
+    session_view: &SessionView,
+    folder: &Folder,
+    tokens: &Tokens,
+    cx: &mut Context<SessionView>,
+) -> impl IntoElement {
+    let tokens = *tokens;
     let open = session_view.composer.open_kind() == Some(TrayFact::Workspace);
-    let busy = setup.pending;
+    let busy = session_view.welcome().setup().pending;
     let raised = tokens.raised;
     let bounds = session_view.composer.fact_bounds.clone();
-    let workspace = h_flex()
+    h_flex()
         .id("setup-workspace")
         .test_support()
         .relative()
@@ -233,25 +279,24 @@ pub(in crate::views) fn render(
                 .text_color(tokens.hint)
                 .child(SharedString::from(extra))
         }))
-        .child(Glyph::Unfolded.icon(&tokens));
-    let branch = setup.branch.clone().map(|branch| {
-        h_flex()
-            .id("setup-branch")
-            .test_support()
-            .gap(px(4.))
-            .items_center()
-            .min_w_0()
-            .code(TextRole::Ui, &tokens, mono(cx))
-            .text_color(tokens.muted)
-            .aria_label(SharedString::from(branch.clone()))
-            .child(Chrome::Branch.painted(tokens.muted))
-            .child(div().truncate().child(SharedString::from(branch)))
-    });
+        .child(Glyph::Unfolded.icon(&tokens))
+}
+
+/// Whether the session works in a worktree of its own: a box ticked while it
+/// does, held while the folder is no repository or a move is on its way.
+fn worktree_switch(
+    setup: &Setup,
+    tokens: &Tokens,
+    cx: &mut Context<SessionView>,
+) -> impl IntoElement {
+    let tokens = *tokens;
+    let busy = setup.pending;
+    let raised = tokens.raised;
     let can = setup.repo || setup.tree;
     // A move on its way holds the box as a folder that is no repository does.
     let enabled = can && !busy;
     let checked = setup.tree;
-    let worktree = h_flex()
+    h_flex()
         .id("setup-worktree")
         .test_support()
         .flex_none()
@@ -302,28 +347,7 @@ pub(in crate::views) fn render(
                         .child(Chrome::Checked.painted(tokens.bg))
                 }),
         )
-        .child("Worktree");
-    Some(
-        h_flex()
-            .id("setup")
-            .test_support()
-            .w_full()
-            .px(px(COLUMN_MARGIN))
-            .child(
-                h_flex()
-                    .w_full()
-                    .h(px(HEIGHT))
-                    .items_center()
-                    .gap(px(14.))
-                    .slot(TextRole::Ui, &tokens)
-                    .text_color(tokens.muted)
-                    .child(workspace)
-                    .children(branch)
-                    .child(div().flex_1())
-                    .child(worktree),
-            )
-            .into_any_element(),
-    )
+        .child("Worktree")
 }
 
 #[cfg(test)]
