@@ -65,7 +65,7 @@ word-collision	gate	2
 word-collision	guard	2
 word-collision	hook	1
 word-collision	memory	2
-word-collision	mode	3
+word-collision	mode	2
 word-collision	model	1
 word-collision	notice	1
 word-collision	op	2

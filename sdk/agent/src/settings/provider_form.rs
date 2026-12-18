@@ -203,7 +203,7 @@ pub enum FormEnd {
 /// [`provider_ops::Effect::Nothing`]. A refusal is [`provider_ops::Effect::Say`].
 #[derive(Debug)]
 pub struct Form {
-    pub mode: FormSubject,
+    pub subject: FormSubject,
     /// A key is being written to the OS keyring off the event loop: the key
     /// field says `saving…` and the form changes nothing until it answers.
     pub saving: bool,
@@ -216,7 +216,7 @@ impl Form {
     #[must_use]
     pub fn new_provider() -> Self {
         Self {
-            mode: FormSubject::New(NewProvider::default()),
+            subject: FormSubject::New(NewProvider::default()),
             saving: false,
             test: Test::default(),
         }
@@ -226,7 +226,7 @@ impl Form {
     #[must_use]
     pub fn edit(provider: ProviderName) -> Self {
         Self {
-            mode: FormSubject::Edit(provider),
+            subject: FormSubject::Edit(provider),
             saving: false,
             test: Test::default(),
         }
@@ -235,7 +235,7 @@ impl Form {
     /// The provider being edited (`None` for a new one).
     #[must_use]
     pub fn provider(&self) -> Option<&ProviderName> {
-        match &self.mode {
+        match &self.subject {
             FormSubject::Edit(provider) => Some(provider),
             FormSubject::New(_) => None,
         }
@@ -244,7 +244,7 @@ impl Form {
     /// The name the form goes by: the provider's, or the draft's so far.
     #[must_use]
     pub fn named(&self) -> Option<ProviderName> {
-        match &self.mode {
+        match &self.subject {
             FormSubject::Edit(provider) => Some(provider.clone()),
             FormSubject::New(draft) => draft.name.clone(),
         }
@@ -253,7 +253,7 @@ impl Form {
     /// The title: the provider's name, or `New provider`.
     #[must_use]
     pub fn title(&self) -> String {
-        match &self.mode {
+        match &self.subject {
             FormSubject::New(_) => "New provider".to_string(),
             FormSubject::Edit(provider) => provider.to_string(),
         }
@@ -270,7 +270,7 @@ impl Form {
     /// What the form shows, variables read through `env`.
     #[must_use]
     pub fn view_in(&self, cfg: &Config, env: EnvReader) -> FormView {
-        match &self.mode {
+        match &self.subject {
             FormSubject::New(draft) => FormView::of_draft(draft),
             FormSubject::Edit(provider) => FormView::of_provider(provider, cfg, env),
         }
@@ -306,7 +306,8 @@ impl Form {
         if !mine {
             return FormEnd::Stay;
         }
-        if let (FormSubject::Edit(provider), Some(renamed)) = (&mut self.mode, &settled.renamed_to)
+        if let (FormSubject::Edit(provider), Some(renamed)) =
+            (&mut self.subject, &settled.renamed_to)
         {
             provider.clone_from(renamed);
         }
@@ -335,7 +336,7 @@ impl Form {
         writer: &ConfigWriter,
     ) -> Effect {
         self.test.forget();
-        match &mut self.mode {
+        match &mut self.subject {
             FormSubject::New(draft) => {
                 draft.set_protocol(protocol);
                 Effect::Nothing
@@ -358,7 +359,7 @@ impl Form {
         writer: &ConfigWriter,
     ) -> Effect {
         self.test.forget();
-        match &mut self.mode {
+        match &mut self.subject {
             FormSubject::New(draft) => {
                 draft.set_engine(choice);
                 Effect::Nothing
@@ -378,7 +379,7 @@ impl Form {
         writer: &ConfigWriter,
     ) -> Effect {
         self.test.forget();
-        match &mut self.mode {
+        match &mut self.subject {
             FormSubject::New(draft) => {
                 draft.toggle_strict_tools();
                 Effect::Nothing
@@ -404,7 +405,7 @@ impl Form {
             NameCheck::Same => return Effect::Nothing,
             NameCheck::Refused(words) => return Effect::Say(words),
         };
-        match &mut self.mode {
+        match &mut self.subject {
             FormSubject::New(draft) => {
                 draft.name = Some(name);
                 Effect::Nothing
@@ -414,7 +415,7 @@ impl Form {
                 let effect = provider_ops::rename_provider(&old, name, cfg, global_cfg, writer);
                 // A rename done at once names the form's provider anew.
                 if let Effect::Renamed { to, .. } = &effect {
-                    self.mode = FormSubject::Edit(to.clone());
+                    self.subject = FormSubject::Edit(to.clone());
                 }
                 self.started(effect)
             }
@@ -436,7 +437,7 @@ impl Form {
             return Effect::Say(error.to_string());
         }
         let value = (!value.is_empty()).then(|| value.to_string());
-        match &mut self.mode {
+        match &mut self.subject {
             FormSubject::New(draft) => {
                 draft.base_url = value;
                 Effect::Nothing
@@ -462,7 +463,7 @@ impl Form {
             return Effect::Say(words);
         }
         let key = SecretString::from(value.to_string());
-        match &mut self.mode {
+        match &mut self.subject {
             FormSubject::New(draft) => {
                 draft.key = Some(key);
                 Effect::Nothing
@@ -489,7 +490,7 @@ impl Form {
             Ok(value) => value,
             Err(error) => return Effect::Say(error.to_string()),
         };
-        match &mut self.mode {
+        match &mut self.subject {
             FormSubject::New(draft) => {
                 draft.key_env = value;
                 Effect::Nothing
@@ -510,7 +511,7 @@ impl Form {
         global_cfg: &mut Arc<Config>,
         writer: &ConfigWriter,
     ) -> (Effect, FormEnd) {
-        let FormSubject::New(draft) = &self.mode else {
+        let FormSubject::New(draft) = &self.subject else {
             return (Effect::Nothing, FormEnd::Stay);
         };
         let Created { effect, created } =
@@ -530,7 +531,7 @@ impl Form {
         writer: &ConfigWriter,
         words: ActionWords,
     ) -> (Effect, FormEnd) {
-        let FormSubject::Edit(provider) = &self.mode else {
+        let FormSubject::Edit(provider) = &self.subject else {
             return (Effect::Nothing, FormEnd::Stay);
         };
         let provider = provider.clone();
@@ -553,7 +554,7 @@ impl Form {
         if self.test.running() {
             return Effect::Nothing;
         }
-        let request = match &self.mode {
+        let request = match &self.subject {
             FormSubject::New(draft) => TestRequest::for_draft(draft, cfg),
             FormSubject::Edit(provider) => TestRequest::for_provider(provider, cfg),
         };
