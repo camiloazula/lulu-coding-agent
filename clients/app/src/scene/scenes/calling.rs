@@ -105,55 +105,137 @@ fn tool_shapes(tool: Prop) -> &'static [Shape] {
     }
 }
 
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
+/// Where the calling scene's keyframed numbers are at `position`: what its
+/// layers are built from.
+#[derive(Debug, Clone, Copy)]
+struct CallingPose {
+    /// The lean over the box: 1 while digging, more as the hand reaches
+    /// in, 0 upright.
+    lean: f32,
+    /// How far the tool is up, 0 to 1.
+    up: f32,
+    /// The digging before the tool comes up, a bump to 0.44.
+    dig: f32,
+    /// Where the right hand reaches.
+    hx: f32,
+    hy: f32,
+    /// The bump as the tool comes out of the box.
+    out_of_box: f32,
+    /// The tool's scale and its turn in the hand.
+    tool_scale: f32,
+    tr: f32,
+    /// The star's scale.
+    cheer: f32,
+}
+
+impl CallingPose {
+    fn at(position: f32) -> Self {
+        let lean = kf(
+            position,
+            &[
+                key(0., 1.),
+                key(0.40, 1.),
+                key(0.47, 1.35),
+                key_out(0.58, 0.),
+                key(0.90, 0.),
+                key(1., 1.),
+            ],
+        );
+        let up = c01(kf(
+            position,
+            &[
+                key(0., 0.),
+                key(0.47, 0.),
+                key(0.60, 1.),
+                key(0.90, 1.),
+                key(1., 0.),
+            ],
+        ));
+        let dig = if position < 0.44 {
+            bump(position, 0., 0.44)
+        } else {
+            0.
+        };
+        let hx = kf(
+            position,
+            &[
+                key(0., 300.),
+                key(0.47, 300.),
+                key_overshoot(0.60, 478.),
+                key(0.90, 478.),
+                key(1., 300.),
+            ],
+        ) + 24. * wave(position, 4., 0.) * dig;
+        let hy = kf(
+            position,
+            &[
+                key(0., 374.),
+                key(0.47, 374.),
+                key_overshoot(0.60, 116.),
+                key(0.90, 116.),
+                key(1., 374.),
+            ],
+        );
+        let out_of_box = bump(position, 0.5, 0.66);
+        let tool_scale = kf(
+            position,
+            &[
+                key(0., 0.5),
+                key(0.47, 0.5),
+                key_overshoot(0.58, 1.),
+                key(0.90, 1.),
+                key(1., 0.5),
+            ],
+        );
+        let tr = kf(
+            position,
+            &[
+                key(0., -25.),
+                key(0.47, -25.),
+                key_overshoot(0.62, 14.),
+                key(0.90, 10.),
+                key(1., -25.),
+            ],
+        ) + 3. * wave(position, 3., 0.) * up;
+        let cheer = kf(
+            position,
+            &[
+                key(0., 0.),
+                key(0.60, 0.),
+                key_overshoot(0.68, 1.),
+                key(0.82, 1.),
+                key(0.88, 0.),
+                key(1., 0.),
+            ],
+        );
+        Self {
+            lean,
+            up,
+            dig,
+            hx,
+            hy,
+            out_of_box,
+            tool_scale,
+            tr,
+            cheer,
+        }
+    }
+}
+
+/// The calling scene's layers at `position`, with `tool` in the hand,
+/// built from its pose.
 pub(super) fn calling(position: f32, tool: Prop) -> Vec<RigLayer> {
-    let lean = kf(
-        position,
-        &[
-            key(0., 1.),
-            key(0.40, 1.),
-            key(0.47, 1.35),
-            key_out(0.58, 0.),
-            key(0.90, 0.),
-            key(1., 1.),
-        ],
-    );
-    let up = c01(kf(
-        position,
-        &[
-            key(0., 0.),
-            key(0.47, 0.),
-            key(0.60, 1.),
-            key(0.90, 1.),
-            key(1., 0.),
-        ],
-    ));
-    let dig = if position < 0.44 {
-        bump(position, 0., 0.44)
-    } else {
-        0.
-    };
-    let hx = kf(
-        position,
-        &[
-            key(0., 300.),
-            key(0.47, 300.),
-            key_overshoot(0.60, 478.),
-            key(0.90, 478.),
-            key(1., 300.),
-        ],
-    ) + 24. * wave(position, 4., 0.) * dig;
-    let hy = kf(
-        position,
-        &[
-            key(0., 374.),
-            key(0.47, 374.),
-            key_overshoot(0.60, 116.),
-            key(0.90, 116.),
-            key(1., 374.),
-        ],
-    );
-    let out_of_box = bump(position, 0.5, 0.66);
+    let CallingPose {
+        lean,
+        up,
+        dig,
+        hx,
+        hy,
+        out_of_box,
+        tool_scale,
+        tr,
+        cheer,
+    } = CallingPose::at(position);
     let (rigged, mut out) = start(
         &Body {
             whole: whole(
@@ -197,26 +279,6 @@ pub(super) fn calling(position: f32, tool: Prop) -> Vec<RigLayer> {
     out.extend(fly("bit:1", &BIT_SQUARE, 0.08, 0.34, 200., -140.));
     out.extend(fly("bit:2", &BIT_STICK, 0.20, 0.44, 340., 160.));
     // The tool for the verb follows the right hand from inside the box.
-    let tool_scale = kf(
-        position,
-        &[
-            key(0., 0.5),
-            key(0.47, 0.5),
-            key_overshoot(0.58, 1.),
-            key(0.90, 1.),
-            key(1., 0.5),
-        ],
-    );
-    let tr = kf(
-        position,
-        &[
-            key(0., -25.),
-            key(0.47, -25.),
-            key_overshoot(0.62, 14.),
-            key(0.90, 10.),
-            key(1., -25.),
-        ],
-    ) + 3. * wave(position, 3., 0.) * up;
     let grip = rigged.hand(Limb::Right);
     out.extend(prop(
         tool.name(),
@@ -258,17 +320,6 @@ pub(super) fn calling(position: f32, tool: Prop) -> Vec<RigLayer> {
         rattle,
         None,
     ));
-    let cheer = kf(
-        position,
-        &[
-            key(0., 0.),
-            key(0.60, 0.),
-            key_overshoot(0.68, 1.),
-            key(0.82, 1.),
-            key(0.88, 0.),
-            key(1., 0.),
-        ],
-    );
     out.extend(prop(
         "star",
         STAR_SHAPE,
