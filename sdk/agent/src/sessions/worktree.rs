@@ -349,11 +349,22 @@ pub async fn leaving(
     })
 }
 
-/// Remove the worktree `name`, with its uncommitted files when `force`; its
-/// branch stays. `asked` says whether the person was asked, which decides
-/// whether the [`LeaveOutcome`] has words.
+/// How a worktree is removed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Discard {
+    /// It is clean: removed without force, and nothing was asked.
+    Clean,
+    /// It has files not committed and the person said to remove it: forced,
+    /// and the [`LeaveOutcome`] has words.
+    Asked,
+}
+
+/// Remove the worktree `name` as `how` says, with its uncommitted files when
+/// the person was asked; its branch stays.
 #[must_use]
-pub fn discard(workspace: &Path, name: &str, force: bool, asked: bool) -> LeaveOutcome {
+pub fn discard(workspace: &Path, name: &str, how: Discard) -> LeaveOutcome {
+    let force = how == Discard::Asked;
+    let asked = how == Discard::Asked;
     let branch = current_branch(workspace, name);
     match remove(workspace, name, force) {
         Ok(()) => LeaveOutcome::Removed { branch, asked },
@@ -368,14 +379,14 @@ pub fn discard(workspace: &Path, name: &str, force: bool, asked: bool) -> LeaveO
 /// branch is kept in every case.
 pub fn leave(workspace: &Path, name: &str, in_use: bool, answer: LeaveAnswer<'_>) -> LeaveOutcome {
     match plan(workspace, name, in_use) {
-        Plan::Remove => discard(workspace, name, false, false),
+        Plan::Remove => discard(workspace, name, Discard::Clean),
         Plan::Ask(lines) => {
             let remove = match answer {
                 LeaveAnswer::Ask(ask) => ask(&lines),
                 LeaveAnswer::Keep => false,
             };
             if remove {
-                discard(workspace, name, true, true)
+                discard(workspace, name, Discard::Asked)
             } else {
                 LeaveOutcome::Kept(lines.len())
             }
