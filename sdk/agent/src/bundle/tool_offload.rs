@@ -120,17 +120,23 @@ pub(crate) async fn offload_if_large_to(
     .await
 }
 
+/// The session and the run a test's spill is written for.
 #[cfg(test)]
-#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
+struct SpillRun<'a> {
+    session_id: &'a str,
+    run_id: &'a str,
+}
+
+#[cfg(test)]
 async fn offload_if_large_to_for_run(
     workspace: &Path,
     call_id: &str,
     tool: &str,
     result: String,
     threshold: usize,
-    session_id: &str,
-    run_id: &str,
+    run: SpillRun<'_>,
 ) -> String {
+    let SpillRun { session_id, run_id } = run;
     let workspace_dirs = vec![workspace.to_path_buf()];
     let args = serde_json::Value::Null;
     let before = capture_tool_basis_in(&workspace_dirs, tool, &args).await;

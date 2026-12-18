@@ -144,8 +144,10 @@ async fn sessions_have_independent_manifests_and_spill_files() {
         "bash",
         first.clone(),
         OFFLOAD_THRESHOLD,
-        "session-a",
-        "run-a",
+        SpillRun {
+            session_id: "session-a",
+            run_id: "run-a",
+        },
     )
     .await;
     offload_if_large_to_for_run(
@@ -154,8 +156,10 @@ async fn sessions_have_independent_manifests_and_spill_files() {
         "bash",
         second.clone(),
         OFFLOAD_THRESHOLD,
-        "session-b",
-        "run-b",
+        SpillRun {
+            session_id: "session-b",
+            run_id: "run-b",
+        },
     )
     .await;
 
