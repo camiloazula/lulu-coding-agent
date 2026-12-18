@@ -236,7 +236,8 @@ by default.
   set for its end, none on a held clock (`views/run_line.rs`).
 - **The turn rail.** At the conversation's right edge, in the transcript's
   height, a session of two turns or more has a quiet column of dots,
-  one a turn in order from the top (`views/rail.rs`). It is the
+  one a turn in order from the top (`views/rail.rs`, its layout in
+  `rail/layout.rs` and its draw in `rail/rail_shown.rs`). It is the
   conversation's: the Trace view has its timeline in its place (§16), which
   shows the session by time. The rail never moves anything. It is the dots
   alone, round and on one vertical line in the middle of the rail's hit
