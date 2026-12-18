@@ -12,6 +12,7 @@ use gpui_kit::{
 use super::file::FileShown;
 use super::page::PageShown;
 use super::steps::StepsShown;
+use super::tabs::Around;
 use super::{changes, picture, tabs, terminal, StepKey, Tab, WIDTH};
 use crate::pictures::{CachedPicture, Picture};
 use crate::theme::{tokens, TextRole, Tokens, Type as _};
@@ -26,7 +27,7 @@ pub(in crate::views) struct PaneShown {
     body: TabShown,
     /// Whether the step shown has a stop before and after it, for the
     /// toolbar's previous and next.
-    around: Option<(bool, bool)>,
+    around: Option<Around>,
 }
 
 /// What the tab in front wrote, for its draw.
@@ -90,7 +91,10 @@ impl PaneShown {
             .filter(|_| session_view.pane.tab == Tab::Steps && session_view.pane.picture.is_none())
             .map(|shown| {
                 let (before, after) = session_view.neighbours(&shown);
-                (before.is_some(), after.is_some())
+                Around {
+                    before: before.is_some(),
+                    after: after.is_some(),
+                }
             });
         Self {
             tokens,

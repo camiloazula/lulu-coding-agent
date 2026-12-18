@@ -17,15 +17,21 @@ use crate::icons::Chrome;
 use crate::theme::{space, text_width_in, TextRole, Tokens, Type as _};
 use crate::views::SessionView;
 
+/// Whether the walk has a stop before and after the step shown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Around {
+    pub(super) before: bool,
+    pub(super) after: bool,
+}
+
 /// The controls over the step, between the tabs and the step's row: the
 /// search field (always there, like the sessions' one), copy, then the
-/// previous and the next stop of the walk (`around`: whether there is a stop
-/// before and after the step shown, read before the toolbar draws); `Back to
-/// steps` over an image. On the Changes tab: Revert all… and Commit N
+/// previous and the next stop of the walk (`around`, read before the toolbar
+/// draws); `Back to steps` over an image. On the Changes tab: Revert all… and Commit N
 /// files…, what is done to every file. An empty tab has nothing to act on.
 pub(super) fn toolbar(
     session_view: &SessionView,
-    around: Option<(bool, bool)>,
+    around: Option<Around>,
     tokens: &Tokens,
     cx: &mut Context<SessionView>,
 ) -> Option<AnyElement> {
@@ -55,7 +61,7 @@ pub(super) fn toolbar(
     // Whether there is a stop before and after in the walk, and a text to
     // search and copy: a page of the Trace view may hold none.
     let shown = session_view.pane.shown.clone()?;
-    let (before, after) = around?;
+    let Around { before, after } = around?;
     let text = !shown.is_page() || !session_view.pane.shown_lines().is_empty();
     // The field the sessions' search is (`sidebar::head::search_field`): a search
     // icon and the words in a bordered box; its place among the matches at
