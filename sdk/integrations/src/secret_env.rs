@@ -299,16 +299,27 @@ fn mapped_problem(name: &str) -> Option<String> {
     crate::secret_from_store::reserved_problem(name)
 }
 
+/// How a secret read from the environment stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EnvStanding {
+    /// Its variable is set.
+    Set,
+    /// Its variable is not set, and the server runs without it.
+    MissingOptional,
+    /// Its variable is not set, and the server needs it.
+    Missing,
+}
+
 /// What a key row says of a secret read from the environment, where the label
 /// is named beside it: `From $BRAVE_API_KEY · set`, or what to do about it.
 #[must_use]
-pub fn from_env_words(variable: &str, set: bool, optional: bool) -> String {
-    if set {
-        format!("From ${variable} · set")
-    } else if optional {
-        format!("From ${variable} · not set (optional)")
-    } else {
-        format!("From ${variable} · not set — export it before starting lulu")
+pub fn from_env_words(variable: &str, standing: EnvStanding) -> String {
+    match standing {
+        EnvStanding::Set => format!("From ${variable} · set"),
+        EnvStanding::MissingOptional => format!("From ${variable} · not set (optional)"),
+        EnvStanding::Missing => {
+            format!("From ${variable} · not set — export it before starting lulu")
+        }
     }
 }
 
