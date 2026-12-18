@@ -1,9 +1,9 @@
-//! One open session's view, `SessionView`, and what it is made of: what it
-//! asks of your attention, its commands, its run's folders, its place in
-//! the window, the palette it hosts and its tick; `session_frame` draws it.
+//! One open session's view, `SessionView`, its entries (the actions and
+//! the keys it takes before the composer does) and what it is made of: what
+//! it asks of your attention, its run's folders, its place in the window,
+//! the palette it hosts and its tick; `session_frame` draws it.
 
 pub(super) mod attention;
-pub(super) mod commands;
 pub(super) mod folders;
 pub(super) mod in_window;
 pub(super) mod palette_host;
@@ -14,9 +14,10 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use agent::capabilities_core::SessionMemory;
+use agent::commands::Builtin;
 use agent::{AgentEvent, AgentOp};
 use futures::StreamExt as _;
-use gpui_kit::{Context, Subscription, Window};
+use gpui_kit::{App, ClipboardItem, Context, Focusable as _, KeyDownEvent, Subscription, Window};
 
 use self::attention::Attention;
 use self::folders::Folders;
@@ -28,10 +29,13 @@ use crate::clock::Clock;
 use crate::conversation::{Conversation, Effect};
 use crate::directory::SessionActivity;
 use crate::facts::Facts;
+use crate::help_sections::HelpSection;
+use crate::keymap::{typed_text, Act, Do};
+use crate::nav_sections::{opens_settings, NavSection};
 use crate::sessions::SessionRow;
 use crate::settings::Saver;
 use crate::views::{
-    composer, lightbox, rail, settings, Pane, Shell, TraceState, TranscriptState, Welcome,
+    composer, help, lightbox, rail, settings, Pane, Shell, TraceState, TranscriptState, Welcome,
 };
 
 /// How often the window ticks while a turn runs.
@@ -532,6 +536,54 @@ impl SessionView {
         }
         cx.notify();
     }
+
+    pub(in crate::views) fn on_do(
+        &mut self,
+        action: &Do,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.run(action.0, window, cx);
+    }
+
+    /// `?` at the start of an empty composer opens Help; anywhere else it is
+    /// typed. (`/` there is typed and shows the `/` list, `slash_menu`.)
+    pub(in crate::views) fn on_key(
+        &mut self,
+        event: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let keystroke = &event.keystroke;
+        let modifiers = keystroke.modifiers;
+        if self.palette.is_open() || modifiers.control || modifiers.alt || modifiers.platform {
+            return;
+        }
+        if typed_text(keystroke) != Some("?") {
+            return;
+        }
+        let editor = self.composer.editor.read(cx);
+        if !editor.focus_handle(cx).is_focused(window) || !self.composer.text(cx).is_empty() {
+            return;
+        }
+        help::open(HelpSection::Keys, cx);
+        cx.stop_propagation();
+    }
+
+    /// `/copy` and `/copy N`: an answer on the clipboard, as the SDK picks it
+    /// (`/copy` the last, what the model wrote since its last tool call;
+    /// `/copy 2` the one before), with what a terminal would not draw taken
+    /// out.
+    pub(in crate::views) fn copy_command(&mut self, arg: &str, cx: &mut Context<Self>) {
+        match agent::commands::plan::copy(arg, self.conversation.transcript()) {
+            agent::commands::plan::CopyAsk::Text { text, copied } => {
+                cx.write_to_clipboard(ClipboardItem::new_string(text));
+                self.say(copied, cx);
+            }
+            agent::commands::plan::CopyAsk::Notice(words)
+            | agent::commands::plan::CopyAsk::Usage(words) => self.say(words, cx),
+        }
+    }
 }
 
 /// Reserve the id the first turn of a new session is saved under, in `cwd`.
@@ -548,4 +600,32 @@ pub(in crate::views) async fn reserve_session_id(
         .await
         .map_err(|_| AskError::ReplyDropped)?
         .map_err(AskError::Op)
+}
+
+/// What an app action does when the keyboard is not in the conversation (the
+/// Settings or Help sheet has it, or nothing does): quit, open Help or
+/// Settings over the main window, close the window in front. The conversation
+/// handles the rest itself, and under a sheet nothing of it is heard.
+pub fn on_app_action(cx: &mut App) {
+    cx.on_action(|action: &Do, cx| match action.0 {
+        Act::Command(Builtin::Exit) => cx.quit(),
+        Act::Command(Builtin::Keys) => help::open(HelpSection::Keys, cx),
+        Act::About => help::open(HelpSection::About, cx),
+        Act::Command(builtin) if opens_settings(builtin) => {
+            let section = NavSection::opened_by(builtin);
+            settings::open(
+                settings::Show {
+                    section,
+                    place: settings::SettingsTarget::Top,
+                },
+                cx,
+            );
+        }
+        Act::CloseTop => {
+            if let Some(window) = cx.active_window() {
+                let _ = window.update(cx, |_, window, _| window.remove_window());
+            }
+        }
+        _ => {}
+    });
 }
