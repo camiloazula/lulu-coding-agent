@@ -1,19 +1,18 @@
-//! The effort levels a model takes, as its endpoint's model list publishes them.
+//! The levels a frontend offers for a model are the ones its endpoint's
+//! model list published for it, per model: a model that lists some takes
+//! those, one that lists effort unsupported takes none (so effort is
+//! unavailable, not "no model"), and one the list does not name keeps the
+//! protocol's levels. Read through a loopback list, the way the agent reads
+//! a cloud's.
 
 use super::*;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-/// The levels a frontend offers for a model are the ones its
-/// endpoint's model list published for it, per model: a model that lists
-/// some takes those, one that lists effort unsupported takes none (so
-/// effort is unavailable, not "no model"), and one the list does not name
-/// keeps the protocol's levels. Read through a loopback list, the way the
-/// agent reads a cloud's.
-#[tokio::test]
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-async fn the_levels_for_a_model_follow_its_published_list() {
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+/// The model list the endpoint publishes: `partial` takes three of the five
+/// levels, `plain` lists effort unsupported.
+fn published() -> String {
     let level = |supported: bool| serde_json::json!({ "supported": supported });
-    let list = serde_json::json!({
+    serde_json::json!({
         "data": [
             {
                 "id": "partial",
@@ -45,7 +44,12 @@ async fn the_levels_for_a_model_follow_its_published_list() {
         ],
         "has_more": false
     })
-    .to_string();
+    .to_string()
+}
+
+/// A provider, `cloud`, on the Anthropic protocol, whose endpoint is a
+/// loopback that answers every request with `list`, its engine detected.
+async fn served(list: String) -> (Config, ProviderName) {
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
         .await
         .unwrap();
@@ -80,12 +84,34 @@ async fn the_levels_for_a_model_follow_its_published_list() {
         false,
     )
     .await;
+    (cfg, name)
+}
+
+/// The provider's list read for each model it names, as the agent reads a
+/// cloud's.
+async fn read_list(cfg: &Config, provider: &ProviderName) {
+    let endpoint = cfg.providers[provider]
+        .base_url
+        .clone()
+        .expect("served gives the provider its endpoint");
+    for id in ["partial", "plain"] {
+        providers::engine::read_engine_limits(BackendProtocol::Anthropic, &endpoint, None, id)
+            .await
+            .expect("listed");
+    }
+}
+
+/// Before the list is read, lulu cannot tell for any model; once it is
+/// read, a model takes the levels it lists, none where it lists effort
+/// unsupported, and one the list does not name is unknown. Both halves are
+/// one endpoint's: the levels read are kept per endpoint for the process.
+#[tokio::test]
+async fn a_model_takes_the_levels_its_read_list_publishes() {
+    let (cfg, name) = served(published()).await;
     let reference = |id: &str| model::ModelRef {
         provider: name.clone(),
         id: id.to_string(),
     };
-
-    // Before the list is read, lulu cannot tell for any model.
     for id in ["partial", "plain", "unlisted"] {
         assert!(effort_levels_for(&cfg, &reference(id)).is_empty(), "{id}");
         assert_eq!(
@@ -94,11 +120,7 @@ async fn the_levels_for_a_model_follow_its_published_list() {
             "{id}"
         );
     }
-    for id in ["partial", "plain"] {
-        providers::engine::read_engine_limits(BackendProtocol::Anthropic, &endpoint, None, id)
-            .await
-            .expect("listed");
-    }
+    read_list(&cfg, &name).await;
     assert_eq!(
         effort_levels_for(&cfg, &reference("partial")),
         ["low", "medium", "xhigh"]
@@ -115,6 +137,18 @@ async fn the_levels_for_a_model_follow_its_published_list() {
         Some(EffortUnavailable::Unknown),
         "a model the list does not name is unknown"
     );
+}
+
+/// The person's declaration fills in only what no list answers, and the
+/// level shown is the one the request sends.
+#[tokio::test]
+async fn a_declaration_fills_in_only_what_no_list_answers() {
+    let (mut cfg, name) = served(published()).await;
+    read_list(&cfg, &name).await;
+    let reference = |id: &str| model::ModelRef {
+        provider: name.clone(),
+        id: id.to_string(),
+    };
     // The person's declaration fills in only what no list answers: the
     // unlisted model takes it, the published list still wins, and a model
     // whose list says it takes none stays so.
