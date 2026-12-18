@@ -80,7 +80,6 @@ long-file	clients/app/src/scene/scenes.rs	1
 long-file	clients/app/src/theme.rs	1
 long-file	clients/app/src/views/neurons.rs	1
 long-file	clients/app/src/views/trace/geometry.rs	1
-long-file	clients/app/src/views/trace/mod.rs	1
 long-file	clients/app/src/views/trace/timeline.rs	1
 long-file	clients/cli/src/panels/render_tests/screens_tests.rs	1
 long-file	clients/cli/src/panels/sheet.rs	1
