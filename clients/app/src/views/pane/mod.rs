@@ -37,6 +37,7 @@ mod drawn_step;
 mod edge;
 mod file;
 mod find;
+mod following;
 mod page;
 mod pane_shown;
 mod picture;
