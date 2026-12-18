@@ -390,9 +390,7 @@ impl KeyJob {
                 }
             }
             then => write::finish(
-                provider,
-                &op,
-                then,
+                KeyJob { provider, op, then },
                 result.map(|_| ()),
                 cfg,
                 global_cfg,

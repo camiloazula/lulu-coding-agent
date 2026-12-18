@@ -9,36 +9,39 @@
 //! conversation names it, and session memory is the only store.
 
 use std::collections::{HashMap, VecDeque};
+use std::ops::ControlFlow;
 use std::sync::{atomic::AtomicU64, Arc, Mutex};
 
 use capabilities_core::plugin_wire::SessionSource;
-use model::ModelRef;
+use capabilities_core::{HistoryMaintenanceOutcome, HistoryMaintenanceTrigger};
 use tokio::sync::{mpsc, watch};
-use tracing::{debug, warn};
+use tracing::debug;
 
 use crate::sessions::SessionOpError;
-use crate::{AgentBundle, BundleOptions, ShutdownBoundary};
-use approval::ApprovalSenders;
+use crate::{AgentBundle, CompactError, ShutdownBoundary};
+use approval::Approvals;
+use rebuild::Rebuild;
 use recorder::{EventOut, EventSink};
+use serving::Deferred;
 
 mod approval;
 mod build_thread;
 mod change_watch;
 mod chat_turn;
-mod compaction;
 mod events;
 mod interruption;
 mod kept;
 mod limits_reading;
 mod ops;
+mod rebuild;
 mod rebuild_error;
 mod recorder;
-mod revert;
 mod serving;
-mod shell_op;
 mod slash;
 mod task;
 mod turn_task;
+#[cfg(test)]
+pub(crate) use rebuild::build_main_agent_options;
 #[cfg(test)]
 pub(crate) use turn_task::forward_agent_events;
 
@@ -47,8 +50,10 @@ pub use ops::{AgentOp, ApprovalAnswer};
 pub use rebuild_error::RebuildError;
 pub use task::AgentTask;
 
-use build_thread::{spawn_agent_build, AgentBuildReceiver, AgentBuildThreadResult};
-use limits_reading::{model_identity, LimitsReading, FIRST_READING_WAIT, UNSETTLED_REREADS};
+use change_watch::ChangeWatchers;
+use chat_turn::ActiveTurn;
+use interruption::{CompactionEnd, Interrupted, Shutdown};
+use limits_reading::{Readings, FIRST_READING_WAIT};
 use task::shutdown_requested;
 
 /// The agent holds no session: no id, no per-session state, no conversation
@@ -58,65 +63,20 @@ use task::shutdown_requested;
 /// transcript saved under the op's id and saves the settled pair back to it).
 pub struct Agent {
     bundle: Arc<AgentBundle>,
-    /// Pending interactive-approval slots. The agent's approval gateway
-    /// inserts a `oneshot::Sender<ApprovalAnswer>` under a fresh id, then awaits
-    /// the receiver. When the CLI responds with an `ApprovalResponse`
-    /// op, the agent looks up the sender here and fires it.
-    approval_pending: ApprovalSenders,
-    /// Agent-lifetime approval id source shared by every per-turn approval
-    /// provider, so stale prompt responses cannot collide with a later turn.
-    approval_next_id: Arc<AtomicU64>,
-    /// The op that is aborting the active turn is the stop that follows a
-    /// person's deny ([`AgentOp::CancelDenied`]), not a stop of the person's
-    /// own, so the turn's background job is kept for the next message. Set
-    /// as that op is handled and taken by the abort it causes; a plain
-    /// `Cancel` never sets it.
-    denied_stop: bool,
-    /// Ops that arrived mid-turn (or mid-compaction) and can't run while
-    /// the agent is busy, but must NOT be dropped — e.g. a `/clear`
-    /// (`NewSession`) typed during a streaming turn. The outer loop
-    /// drains this before reading the channel, so a deferred op is
-    /// applied through its normal handler at the next safe boundary.
-    deferred: VecDeque<AgentOp>,
-    /// Generation and tracked task for optional model metadata discovery.
-    /// Discovery never blocks construction; completion comes back through the
-    /// normal op queue so only the live bundle may refresh context accounting.
-    metadata_generation: u64,
-    metadata_task: Option<tokio::task::JoinHandle<()>>,
-    /// A load's reading was scheduled and no turn has started since: the next
-    /// turn waits for it, a little (`await_first_reading`). Set only by
-    /// [`Agent::schedule_model_metadata_preload`], never by the re-read after
-    /// a turn.
-    first_reading_pending: bool,
-    /// How long that wait may last ([`FIRST_READING_WAIT`]; tests shorten it).
-    first_reading_wait: std::time::Duration,
-    /// Re-reads in a row made only because the window is still unknown or
-    /// a training maximum: after
-    /// [`UNSETTLED_REREADS`] of them the window is left alone until the
-    /// model or its settings change.
-    unsettled_rereads: u32,
+    /// The approval slots, and where their ids come from.
+    approvals: Approvals,
+    /// The ops held until the agent is idle.
+    deferred: Deferred,
+    /// The limits' readings: the one in flight, the first turn's wait for
+    /// the load's, and the re-reads of an unsettled window.
+    readings: Readings,
     internal_op_tx: Option<mpsc::WeakSender<AgentOp>>,
-    /// A bundle build remains agent-owned while its blocking task runs. Tokio
-    /// cannot abort a `spawn_blocking` closure once it starts; retaining the
-    /// handle here lets out-of-band shutdown join and explicitly retire a
-    /// candidate whose adoption future was cancelled.
-    pending_build: Option<AgentBuildReceiver>,
-    /// Completed, configured candidate held across every awaited retirement
-    /// step until it is either adopted or explicitly shut down.
-    pending_candidate: Option<AgentBundle>,
-    /// Completion and cancellation cleanup for the active turn task. These
-    /// live on Agent rather than the op loop's stack so out-of-band supervisor
-    /// cancellation can still join the entire turn boundary.
-    active_turn_completion: Option<tokio::sync::oneshot::Receiver<()>>,
-    active_turn_cleanup: Option<capabilities_core::AsyncCleanupTracker>,
-    /// What the last rebuild changed (its model, its tools) and kept in the
-    /// sessions that had not chosen a setting whose default it changed
-    /// ([`kept`]), for the op that asked for the rebuild to tell the
-    /// frontend.
-    after_rebuild: Vec<AgentEvent>,
-    /// The tasks forwarding a session's record changes to the frontend
-    /// (`AgentOp::WatchChanges`), by session id.
-    change_watchers: HashMap<String, tokio::task::JoinHandle<()>>,
+    /// A bundle being built, its candidate, and what the last build changed.
+    rebuild: Rebuild,
+    /// The turn in flight.
+    turn: ActiveTurn,
+    /// The watches of the sessions' records.
+    change_watchers: ChangeWatchers,
 }
 
 impl Agent {
@@ -130,306 +90,42 @@ impl Agent {
     pub fn new(bundle: AgentBundle) -> Self {
         Self {
             bundle: Arc::new(bundle),
-            approval_pending: Arc::new(Mutex::new(HashMap::new())),
-            approval_next_id: Arc::new(AtomicU64::new(1)),
-            denied_stop: false,
-            deferred: VecDeque::new(),
-            metadata_generation: 0,
-            metadata_task: None,
-            first_reading_pending: false,
-            first_reading_wait: FIRST_READING_WAIT,
-            unsettled_rereads: 0,
+            approvals: Approvals {
+                pending: Arc::new(Mutex::new(HashMap::new())),
+                next_id: Arc::new(AtomicU64::new(1)),
+            },
+            deferred: Deferred {
+                ops: VecDeque::new(),
+            },
+            readings: Readings {
+                generation: 0,
+                task: None,
+                first_pending: false,
+                first_wait: FIRST_READING_WAIT,
+                unsettled: 0,
+            },
             internal_op_tx: None,
-            pending_build: None,
-            pending_candidate: None,
-            active_turn_completion: None,
-            active_turn_cleanup: None,
-            after_rebuild: Vec::new(),
-            change_watchers: HashMap::new(),
+            rebuild: Rebuild {
+                build: None,
+                candidate: None,
+                changed: Vec::new(),
+            },
+            turn: ActiveTurn {
+                completion: None,
+                cleanup: None,
+                denied_stop: false,
+            },
+            change_watchers: ChangeWatchers {
+                tasks: HashMap::new(),
+            },
         }
     }
 
     /// Shorten how long the first turn waits for the load's reading.
     #[cfg(test)]
     pub(crate) fn with_first_reading_wait(mut self, wait: std::time::Duration) -> Self {
-        self.first_reading_wait = wait;
+        self.readings.first_wait = wait;
         self
-    }
-
-    /// `session_id` is the conversation whose gauge a successful probe
-    /// republishes.
-    async fn schedule_model_metadata_preload(&mut self, session_id: &str) {
-        if let Some(task) = self.metadata_task.take() {
-            task.abort();
-            let _ = task.await;
-        }
-        self.metadata_generation = self.metadata_generation.wrapping_add(1).max(1);
-        self.first_reading_pending = false;
-        let Some(reading) = self.limits_reading(session_id) else {
-            return;
-        };
-        self.first_reading_pending = true;
-        self.metadata_task = Some(tokio::spawn(async move {
-            if crate::preload_model_metadata(Some(&reading.model), &reading.cfg)
-                .await
-                .is_some()
-            {
-                reading.report().await;
-            }
-            // The window first (it sizes the next turn); then the engine,
-            // in the same tracked task, so a model switch cancels both.
-            reading.read_engine().await;
-        }));
-    }
-
-    /// After a turn in `session_id`, read the engine's limits again when they
-    /// are still unsettled ([`AgentBundle::limits_worth_reading_again`]), in
-    /// the background as at load: an engine that loads a model on its first
-    /// request knows its window only then. Skipped while a reading still
-    /// runs, the load's or the turn before's: that turn spends none of the
-    /// reads below. A window learned this way refreshes the gauge.
-    /// Only a turn the server `answered` counts toward the reads an unknown
-    /// window gets: one that failed before it (a server not up yet) proves
-    /// nothing about the window.
-    pub(super) fn reread_limits_after_turn(&mut self, session_id: &str, answered: bool) {
-        if self
-            .metadata_task
-            .as_ref()
-            .is_some_and(|task| !task.is_finished())
-        {
-            return;
-        }
-        let counted = match self.bundle.limits_worth_reading_again(session_id) {
-            None => return,
-            // A window that stays unknown would cost a request every turn.
-            Some(crate::RereadWhy::Unsettled) => {
-                if self.unsettled_rereads >= UNSETTLED_REREADS {
-                    return;
-                }
-                answered
-            }
-            Some(crate::RereadWhy::BeyondWindow) => false,
-        };
-        let Some(reading) = self.limits_reading(session_id) else {
-            return;
-        };
-        if counted {
-            self.unsettled_rereads += 1;
-        }
-        self.metadata_task = Some(tokio::spawn(reading.read_engine()));
-    }
-
-    /// What a background reading of the limits needs, under the current
-    /// generation (a model switch bumps it and aborts the task). `None`
-    /// without a model selection or once the agent's op queue is gone.
-    fn limits_reading(&self, session_id: &str) -> Option<LimitsReading> {
-        // The bundle's own selection wins; fall back to config when the agent
-        // started without one.
-        let model = self
-            .bundle
-            .model
-            .clone()
-            .or_else(|| self.bundle.config.model.clone())?;
-        Some(LimitsReading {
-            model,
-            cfg: (*self.bundle.config).clone(),
-            op_tx: self.internal_op_tx.clone()?,
-            generation: self.metadata_generation,
-            session_id: session_id.to_string(),
-        })
-    }
-
-    async fn stop_model_metadata_preload(&mut self) {
-        self.metadata_generation = self.metadata_generation.wrapping_add(1).max(1);
-        if let Some(task) = self.metadata_task.take() {
-            task.abort();
-            let _ = task.await;
-        }
-    }
-
-    /// Build a fresh bundle on its own thread and adopt it. Expected model/config
-    /// failures are returned by `build_bundle` and retain their details; a
-    /// programming panic remains a distinct blocking-task failure. Adoption —
-    /// replacing `self.bundle` — happens in exactly one place. Approval needs no
-    /// re-wiring on rebuild: the interactive channel is injected per turn (see
-    /// [`approval::approval_channel`]). Per-session capability state carries over
-    /// through [`BundleOptions::existing_capabilities`]. `session_id` is
-    /// the conversation whose gauge the metadata probe refreshes. Returns the
-    /// resolved model name.
-    async fn rebuild_and_adopt(
-        &mut self,
-        options: BundleOptions,
-        err_label: &str,
-        session_id: &str,
-    ) -> Result<Option<ModelRef>, RebuildError> {
-        let label = err_label.to_string();
-        debug_assert!(self.pending_build.is_none());
-        // The defaults before: a session that never chose keeps them.
-        let before = self.bundle.live_settings();
-        self.pending_build =
-            Some(
-                spawn_agent_build(options).map_err(|error| RebuildError::StartThread {
-                    label: label.clone(),
-                    error,
-                })?,
-            );
-        let result = match self.pending_build.as_mut() {
-            Some(build) => build.await,
-            None => return Err(RebuildError::BuildTracking { label }),
-        };
-        // The completed JoinHandle yielded its output above and no longer owns
-        // it. Clear the slot before adopting or reporting that result.
-        self.pending_build = None;
-        match result {
-            Ok(AgentBuildThreadResult::Finished(Ok(new_bundle))) => {
-                self.pending_candidate = Some(new_bundle);
-                let candidate = self.pending_candidate.as_ref().ok_or_else(|| {
-                    RebuildError::CandidateTracking {
-                        label: label.clone(),
-                    }
-                })?;
-                let resolved = candidate.model.clone();
-                self.bundle
-                    .shutdown_retired(candidate, ShutdownBoundary::BundleRebuild)
-                    .await;
-                // The compactor is taken from the bundle's capabilities on
-                // demand and the model is passed per call, so a model swap
-                // needs no compactor rebuild here.
-                let candidate =
-                    self.pending_candidate
-                        .take()
-                        .ok_or_else(|| RebuildError::CandidateGone {
-                            label: label.clone(),
-                        })?;
-                // Another model, or the same one with other settings: what the
-                // server can hold may have changed, so a limit learned from its
-                // refusal goes, the replaced model's and the new one's. A
-                // rebuild for anything else (a mode, an effort, a profile)
-                // keeps it.
-                let replaced = Arc::clone(self.bundle.runner.model());
-                // What the trace says of the rebuild: the model and the
-                // tools before, against the new bundle's.
-                let (model_was, tools_were) =
-                    (self.bundle.model.clone(), self.bundle.runner.tool_defs());
-                self.bundle = Arc::new(candidate);
-                if model_was != self.bundle.model {
-                    self.after_rebuild.push(AgentEvent::ModelChanged {
-                        was: model_was,
-                        is: self.bundle.model.clone(),
-                    });
-                }
-                if let Some(tools) =
-                    kept::tools_changed(&tools_were, &self.bundle.runner.tool_defs())
-                {
-                    self.after_rebuild.push(tools);
-                }
-                let changed = kept::changed_defaults(&before, &self.bundle.live_settings());
-                self.after_rebuild
-                    .extend(kept::keep_in(&self.bundle.session_states(), &changed));
-                let adopted = self.bundle.runner.model();
-                if model_identity(replaced.as_ref()) != model_identity(adopted.as_ref()) {
-                    replaced.memory_limit(None);
-                    adopted.memory_limit(None);
-                    // Its window may be read again, too.
-                    self.unsettled_rereads = 0;
-                }
-                self.schedule_model_metadata_preload(session_id).await;
-                Ok(resolved)
-            }
-            Ok(AgentBuildThreadResult::Finished(Err(error))) => {
-                Err(RebuildError::Build { label, error })
-            }
-            Ok(AgentBuildThreadResult::Panicked(message)) => {
-                Err(RebuildError::Panicked { message })
-            }
-            Err(error) => Err(RebuildError::Stopped { error }),
-        }
-    }
-
-    async fn retire_cancelled_build(&mut self) {
-        if let Some(build) = self.pending_build.take() {
-            match build.await {
-                Ok(AgentBuildThreadResult::Finished(Ok(candidate))) => {
-                    self.pending_candidate = Some(candidate);
-                }
-                Ok(AgentBuildThreadResult::Finished(Err(error))) => {
-                    debug!(%error, "cancelled bundle build settled with an expected error");
-                }
-                Ok(AgentBuildThreadResult::Panicked(error)) => {
-                    warn!(%error, "cancelled bundle build task failed while settling shutdown");
-                }
-                Err(error) => {
-                    warn!(%error, "cancelled bundle build channel closed unexpectedly");
-                }
-            }
-        }
-        if let Some(candidate) = self.pending_candidate.take() {
-            // The cancelled adoption future never installed this bundle, but
-            // synchronous configuration may have opened shared or
-            // candidate-owned async resources. Retire every candidate before
-            // shutting down the live bundle; hooks are idempotent for shared
-            // Arcs present in both.
-            candidate.shutdown(ShutdownBoundary::CancelledBuild).await;
-        }
-    }
-
-    async fn settle_cancelled_turn(&mut self) {
-        if let Some(completion) = self.active_turn_completion.as_mut() {
-            let _ = completion.await;
-        }
-        self.active_turn_completion = None;
-        if let Some(cleanup) = self.active_turn_cleanup.clone() {
-            cleanup.wait().await;
-        }
-        self.active_turn_cleanup = None;
-    }
-
-    /// Rebuild the agent bundle from a freshly-edited `cfg`, preserving the
-    /// current model selection (falling back to `cfg.model` when the agent
-    /// started without one). Shared by `ReloadConfig` (reply-bearing) and
-    /// `RefreshConfig` (fire-and-forget). `renames` are the providers the new
-    /// config renames, `(old, new)`: after a successful rebuild each session's
-    /// effort and thinking switch move with the name, as the saved defaults do
-    /// (`Config::move_effort`, `Config::move_thinking`). A provider the old config
-    /// had, the new one has not and no rename moved was deleted (or renamed by
-    /// hand): its levels are forgotten, so a provider added later under that name
-    /// starts at the saved default. A rebuild that fails moves and forgets nothing.
-    async fn reload_from_config(
-        &mut self,
-        cfg: config::Config,
-        renames: &[(model::ProviderName, model::ProviderName)],
-        session_id: &str,
-    ) -> Result<Option<ModelRef>, RebuildError> {
-        // The selection survives a reload, unless its provider was configured
-        // and no longer is (the user deleted it): then it goes, and the rebuild
-        // lands on the same "no model configured" a fresh install starts in,
-        // not on a handle that fails every turn naming a provider that is gone.
-        // A rename whose new name is not configured in `cfg` moved nothing.
-        let renames = &crate::bundle::effort::renames_in(&cfg, renames);
-        let removed = |model: &ModelRef| {
-            self.bundle.config.providers.contains_key(&model.provider)
-                && !cfg.providers.contains_key(&model.provider)
-        };
-        // A selection that is not the config's (`-m provider:model`, or one made
-        // in the session) follows its provider through a rename: the config's own
-        // model moved with the name already (`Config::rename_provider`).
-        let model = self
-            .bundle
-            .model
-            .clone()
-            .map(|model| follow_renames(model, renames))
-            .filter(|model| !removed(model))
-            .or_else(|| cfg.model.clone());
-        let gone = crate::bundle::effort::removed_providers(&self.bundle.config, &cfg, renames);
-        let options = build_main_agent_options(model, cfg, Some(&self.bundle));
-        let result = self
-            .rebuild_and_adopt(options, "failed to apply config change", session_id)
-            .await;
-        if result.is_ok() {
-            crate::bundle::effort::forget_session_reasoning(&self.bundle.session_states(), &gone);
-            crate::bundle::effort::move_session_reasoning(&self.bundle.session_states(), renames);
-        }
-        result
     }
 
     /// Start the agent loop on a background task. The returned task resolves
@@ -505,7 +201,7 @@ impl Agent {
         // `/clear` typed during a turn is applied (in order) once the
         // agent is idle rather than dropped. A channel close
         // (`None`) ends the loop only when nothing is deferred.
-        match self.deferred.pop_front() {
+        match self.deferred.next() {
             Some(op) => Some(op),
             None => op_rx.recv().await,
         }
@@ -587,165 +283,116 @@ impl Agent {
         let _ = reply.send(());
     }
 
-    /// `AgentOp::SetModel`: rebuild the bundle on `model`.
-    async fn set_model(
+    /// Run one history-maintenance pass for `trigger`.
+    ///
+    /// The agent only triggers and relays here. The bundle prepares the pass
+    /// ([`crate::AgentBundle::history_maintenance`]: the sole maintainer and a
+    /// context naming `session_id` and the store that holds it), and the
+    /// agent drives it multiplexed against `op_rx` so `Cancel` / `Shutdown` /
+    /// `ContextReport` stay live during a multi-second summary. The maintainer
+    /// reads the transcript from the store, decides, and saves any rewrite
+    /// back; the agent never holds a copy. On
+    /// [`HistoryMaintenanceOutcome::Replaced`] the agent emits
+    /// [`AgentEvent::Compacted`] and refreshes the gauge.
+    ///
+    /// [`Interrupted::Cancelled`] means the agent stopped waiting. The
+    /// store replaces a transcript atomically, so it holds either the old
+    /// conversation or the whole rewrite, and the next turn or gauge refresh
+    /// reads whichever landed. Shared by the manual `/compact` op
+    /// ([`HistoryMaintenanceTrigger::Manual`]) and the after-turn auto trigger
+    /// ([`HistoryMaintenanceTrigger::AutoAfterTurn`]).
+    async fn run_history_maintenance(
         &mut self,
-        model: ModelRef,
-        cfg: Option<config::Config>,
         session_id: &str,
-        reply: tokio::sync::oneshot::Sender<Result<Option<ModelRef>, RebuildError>>,
-        event_tx: &EventSink,
-    ) {
-        // `ModelRef` is only the SHAPE of a selection: any valid name
-        // parses. A name that no configured provider answers to is
-        // refused here, naming the ones that are, before anything is
-        // rebuilt or saved.
-        // Build a fresh bundle with the new model selection.
-        // Prefer the caller's `cfg` so any api_key / base_url
-        // edits the CLI just persisted land in the rebuilt
-        // provider client — without it the bundle would inherit
-        // the agent's stale `bundle.config` and a model swap
-        // after an api_key change would still 401. The old
-        // bundle drops when self.bundle is replaced; nothing in
-        // flight references it because SetModel is only
-        // delivered between turns.
-        let mut cfg = cfg.unwrap_or_else(|| (*self.bundle.config).clone());
-        if let Err(error) = providers::resolver::protocol_for(&model.provider, &cfg) {
-            let _ = reply.send(Err(RebuildError::Resolve(error)));
-            return;
-        }
-        cfg.model = Some(model.clone());
-        // The caller's config is the newest one: a provider it no
-        // longer has is gone here as in a reload.
-        let gone = crate::bundle::effort::removed_providers(&self.bundle.config, &cfg, &[]);
-        let options = build_main_agent_options(Some(model), cfg, Some(&self.bundle));
-        let result = self
-            .rebuild_and_adopt(options, "failed to build agent for that model", session_id)
-            .await;
-        self.emit_after_rebuild(event_tx).await;
-        if result.is_ok() {
-            crate::bundle::effort::forget_session_reasoning(&self.bundle.session_states(), &gone);
-            // The model's discovered/configured window may differ
-            // from the previous one. Publish the complete new
-            // request breakdown now so the status meter cannot keep
-            // showing the old model's usage until the next turn.
-            self.emit_context_usage(session_id, event_tx).await;
-            self.emit_slash_commands(session_id, event_tx).await;
-        }
-        let _ = reply.send(result);
+        trigger: HistoryMaintenanceTrigger,
+        op_rx: &mut mpsc::Receiver<AgentOp>,
+        event_tx: &impl EventOut,
+    ) -> Result<CompactionEnd, Interrupted> {
+        // No compaction capability or no session memory: a structural fact
+        // (there is no maintainer to ask or no store to compact), not a policy
+        // decision. The threshold decision belongs to the maintainer, which
+        // returns `Unchanged` when a pass isn't warranted.
+        let pass = match self.bundle.history_maintenance(session_id, trigger).await {
+            Ok(pass) => pass,
+            Err(HistoryMaintenanceOutcome::Failed(reason)) => {
+                return Ok(CompactionEnd::Failed { reason })
+            }
+            Err(_) => return Ok(CompactionEnd::Unavailable),
+        };
+        // The future borrows the owned `pass`, not `self`, so `self` is free
+        // for the busy-op arm.
+        let maintain_fut = std::pin::pin!(pass.run());
+
+        let outcome = self.multiplex_busy(op_rx, maintain_fut, event_tx).await?;
+
+        Ok(match outcome {
+            HistoryMaintenanceOutcome::Unchanged => CompactionEnd::Unchanged,
+            HistoryMaintenanceOutcome::Unavailable => CompactionEnd::Unavailable,
+            HistoryMaintenanceOutcome::Failed(reason) => CompactionEnd::Failed { reason },
+            HistoryMaintenanceOutcome::Replaced {
+                before,
+                after,
+                summary,
+            } => {
+                let _ = event_tx
+                    .send(AgentEvent::Compacted {
+                        before,
+                        after,
+                        in_turn: false,
+                        summary,
+                    })
+                    .await;
+                self.emit_context_usage(session_id, event_tx).await;
+                CompactionEnd::Applied { before, after }
+            }
+        })
     }
 
-    /// `AgentOp::ReloadConfig`: rebuild the bundle on `cfg`, answering `reply`.
-    async fn reload_config(
+    /// `AgentOp::Compact`: a manual `/compact` of `session_id`, answering
+    /// `reply` with the transcript's size before and after.
+    async fn compact_op(
         &mut self,
-        cfg: config::Config,
-        renames: &[(model::ProviderName, model::ProviderName)],
-        session_id: &str,
-        reply: tokio::sync::oneshot::Sender<Result<Option<ModelRef>, RebuildError>>,
-        event_tx: &EventSink,
-    ) {
-        // Pick up a freshly-edited config (api_key, base_url,
-        // capability slots, per-model context_window, …) without a
-        // restart.
-        let result = self.reload_from_config(cfg, renames, session_id).await;
-        self.emit_after_rebuild(event_tx).await;
-        // Re-emit usage so the gauge re-renders against the new
-        // window immediately (e.g. after a /model settings
-        // context_window edit), not at the next turn.
-        self.emit_context_usage(session_id, event_tx).await;
-        if result.is_ok() {
-            self.emit_slash_commands(session_id, event_tx).await;
-        }
-        let _ = reply.send(result);
-    }
-
-    /// `AgentOp::RefreshConfig`: rebuild the bundle on `cfg`, answering no one.
-    async fn refresh_config(
-        &mut self,
-        cfg: config::Config,
-        session_id: &str,
-        event_tx: &EventSink,
-    ) {
-        // Fire-and-forget sibling of ReloadConfig (capability
-        // toggles). Only reached at an idle boundary — when busy
-        // it's deferred (see `serve_busy_op`), so the rebuilt
-        // tool set always lands before the next turn, never during
-        // the current one.
-        let result = self.reload_from_config(cfg, &[], session_id).await;
-        self.emit_after_rebuild(event_tx).await;
-        self.emit_context_usage(session_id, event_tx).await;
-        if result.is_ok() {
-            self.emit_slash_commands(session_id, event_tx).await;
-        }
-    }
-
-    /// `AgentOp::ModelMetadataReady`: the gauge again, if the reading is still
-    /// the current one.
-    async fn model_metadata_ready(
-        &mut self,
-        generation: u64,
-        session_id: &str,
-        event_tx: &EventSink,
-    ) {
-        if generation == self.metadata_generation {
-            self.emit_context_usage(session_id, event_tx).await;
-        }
-    }
-}
-
-/// `BundleOptions` for rebuilding the agent's *main* bundle across
-/// `SetModel` / `ReloadConfig` / `RefreshConfig`. The agent is
-/// always the same single brain — composed prompt, full tool set, lifecycle-hook
-/// capabilities (approval is injected per turn onto the `CapabilityContext`, not
-/// baked into the bundle) — so only the model and config vary.
-///
-/// `existing` carries the bundle being replaced (if any) so `build_bundle` can
-/// skip re-instantiating every capability factory when nothing
-/// discovery-relevant changed — see
-/// [`capabilities_core::discover_external_cached`] — and so every session's
-/// capability state survives the rebuild. Its storage and own tools carry
-/// over, and so does its own model while no `model` is selected.
-pub(crate) fn build_main_agent_options(
-    model: Option<ModelRef>,
-    cfg: config::Config,
-    existing: Option<&AgentBundle>,
-) -> BundleOptions {
-    BundleOptions {
-        model_impl: if model.is_none() {
-            existing.and_then(AgentBundle::custom_model)
-        } else {
-            None
-        },
-        model,
-        config: Some(cfg),
-        storage: existing.and_then(|bundle| bundle.storage().cloned()),
-        tools: existing.map(AgentBundle::own_tools).unwrap_or_default(),
-        registry: existing.map(|bundle| Arc::clone(&bundle.registry)),
-        credentials: existing.and_then(AgentBundle::credentials),
-        secret_store: existing.and_then(AgentBundle::secret_store),
-        existing_capabilities: existing.map(|bundle| {
-            (
-                Arc::clone(&bundle.config),
-                bundle.capability_set(),
-                bundle.session_states(),
+        op: AgentOp,
+        op_rx: &mut mpsc::Receiver<AgentOp>,
+        event_tx: &impl EventOut,
+    ) -> ControlFlow<Shutdown> {
+        // The op loop sends only a `Compact` here.
+        let AgentOp::Compact { session_id, reply } = op else {
+            debug_assert!(false, "compact_op takes only a `Compact` op");
+            return ControlFlow::Continue(());
+        };
+        match self
+            .run_history_maintenance(
+                &session_id,
+                HistoryMaintenanceTrigger::Manual,
+                op_rx,
+                event_tx,
             )
-        }),
-    }
-}
-
-/// `model`, naming the provider's new name when `renames` (`(old, new)`) renames
-/// it: a selection that is not the config's own moves with its provider, as the
-/// config's model does (`Config::rename_provider`).
-fn follow_renames(
-    model: ModelRef,
-    renames: &[(model::ProviderName, model::ProviderName)],
-) -> ModelRef {
-    match renames.iter().find(|(old, _)| *old == model.provider) {
-        Some((_, new)) => ModelRef {
-            provider: new.clone(),
-            id: model.id,
-        },
-        None => model,
+            .await
+        {
+            Ok(CompactionEnd::Applied { before, after }) => {
+                let _ = reply.send(Ok((before, after)));
+            }
+            Ok(CompactionEnd::Unchanged) => {
+                // Nothing to compact — the conversation is already
+                // compact. Report the unchanged size rather than an
+                // error (the maintainer declined; that's not a
+                // failure).
+                let n = self.bundle.saved_message_count(&session_id).await;
+                let _ = reply.send(Ok((n, n)));
+            }
+            Err(Interrupted::Cancelled) => {
+                let _ = reply.send(Err(CompactError::Cancelled));
+            }
+            Ok(CompactionEnd::Unavailable) => {
+                let _ = reply.send(Err(CompactError::Unavailable));
+            }
+            Ok(CompactionEnd::Failed { reason }) => {
+                let _ = reply.send(Err(CompactError::Failed { reason }));
+            }
+            Err(Interrupted::Shutdown) => return ControlFlow::Break(Shutdown),
+        }
+        ControlFlow::Continue(())
     }
 }
 

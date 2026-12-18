@@ -6,6 +6,7 @@ pub(super) mod job_news;
 mod print_only;
 mod progress_scrub;
 pub(super) mod seen_calls;
+mod settle;
 mod shell_read;
 pub(super) mod tool_batch;
 pub(super) mod tool_calls;

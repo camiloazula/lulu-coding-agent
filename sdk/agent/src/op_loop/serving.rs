@@ -2,20 +2,65 @@
 
 use super::recorder::{EventOut, EventSink};
 
+use std::collections::{HashSet, VecDeque};
 use std::ops::ControlFlow;
 
-use capabilities_core::RecoverPoisonedLock;
+use capabilities_core::plugin_wire::SessionSource;
 use capabilities_core::{ChangedFile, FileSides, WorkingSetError};
+use capabilities_core::{HistoryMaintenanceTrigger, SlashOutcome};
 use tokio::sync::{mpsc, oneshot};
 
-use crate::{ContextBreakdown, SlashCommandSpec, StatusReport};
+use crate::{ContextBreakdown, SlashCommandSpec, SlashError, StatusReport};
 
+use super::slash::{push_command, BUILTINS};
 use super::{events::AgentEvent, ops::AgentOp};
 
 use super::{
-    interruption::{Interrupted, Shutdown},
+    interruption::{CompactionEnd, Interrupted, Shutdown},
     Agent,
 };
+
+/// The ops held until the agent is idle.
+pub(super) struct Deferred {
+    /// Ops that arrived mid-turn (or mid-compaction) and can't run while
+    /// the agent is busy, but must NOT be dropped — e.g. a `/clear`
+    /// (`NewSession`) typed during a streaming turn. The outer loop
+    /// drains this before reading the channel, so a deferred op is
+    /// applied through its normal handler at the next safe boundary.
+    pub(super) ops: VecDeque<AgentOp>,
+}
+
+impl Deferred {
+    /// The op held longest, taken off the queue.
+    pub(super) fn next(&mut self) -> Option<AgentOp> {
+        self.ops.pop_front()
+    }
+
+    /// Hold `op` for the next idle boundary, behind the ops held before it.
+    pub(super) fn hold(&mut self, op: AgentOp) {
+        self.ops.push_back(op);
+    }
+
+    /// A session reset is a destructive boundary, not ordinary
+    /// FIFO work. Cancel the active turn/maintenance, discard
+    /// conversation-scoped work already deferred behind it, and
+    /// make reset the very next idle op. Process settings rebuilds
+    /// remain authoritative across a reset.
+    pub(super) fn reset_first(&mut self) {
+        self.ops.retain(|pending| {
+            !matches!(
+                pending,
+                AgentOp::Chat { .. }
+                    | AgentOp::Retry { .. }
+                    | AgentOp::LoadSession { .. }
+                    | AgentOp::Compact { .. }
+                    | AgentOp::Slash { .. }
+                    | AgentOp::NewSession
+            )
+        });
+        self.ops.push_front(AgentOp::NewSession);
+    }
+}
 
 impl Agent {
     /// Route an `ApprovalResponse` to whichever in-flight approval is
@@ -23,14 +68,7 @@ impl Agent {
     /// ignored. Answered at once while work is in flight: the work may be
     /// blocked awaiting exactly this answer.
     pub(super) fn route_approval(&self, approval_id: u64, answer: super::ApprovalAnswer) {
-        if let Some(sender) = self
-            .approval_pending
-            .lock()
-            .recover_poisoned()
-            .remove(&approval_id)
-        {
-            let _ = sender.send(answer);
-        }
+        self.approvals.route(approval_id, answer);
     }
 
     /// Apply an `AgentOp::SetSessionSetting`, idle or mid-turn alike: write
@@ -71,7 +109,7 @@ impl Agent {
     /// sees the closed oneshot as a denial, and any late `ApprovalResponse` for
     /// the old id has no route.
     pub(super) fn drain_pending_approvals(&self) {
-        self.approval_pending.lock().recover_poisoned().clear();
+        self.approvals.drain();
     }
 
     /// Emit a fresh `ContextUsage` event. Sized against the same
@@ -269,28 +307,12 @@ impl Agent {
                 // The stop that follows a person's deny: the turn ends, its
                 // jobs stay. Said here and taken by the very abort this op
                 // returns, so no later stop can read it.
-                self.denied_stop = true;
+                self.turn.denied_stop = true;
                 return ControlFlow::Break(Interrupted::Cancelled);
             }
             AgentOp::Shutdown => return ControlFlow::Break(Interrupted::Shutdown),
             AgentOp::NewSession => {
-                // A session reset is a destructive boundary, not ordinary
-                // FIFO work. Cancel the active turn/maintenance, discard
-                // conversation-scoped work already deferred behind it, and
-                // make reset the very next idle op. Process settings rebuilds
-                // remain authoritative across a reset.
-                self.deferred.retain(|pending| {
-                    !matches!(
-                        pending,
-                        AgentOp::Chat { .. }
-                            | AgentOp::Retry { .. }
-                            | AgentOp::LoadSession { .. }
-                            | AgentOp::Compact { .. }
-                            | AgentOp::Slash { .. }
-                            | AgentOp::NewSession
-                    )
-                });
-                self.deferred.push_front(AgentOp::NewSession);
+                self.deferred.reset_first();
                 return ControlFlow::Break(Interrupted::Cancelled);
             }
             // Answered at once, as when idle: each method says why that is
@@ -359,7 +381,7 @@ impl Agent {
             | AgentOp::RefreshConfig { .. }
             | AgentOp::ModelMetadataReady { .. }
             | AgentOp::Chat { .. }
-            | AgentOp::Retry { .. }) => self.deferred.push_back(op),
+            | AgentOp::Retry { .. }) => self.deferred.hold(op),
         }
         ControlFlow::Continue(())
     }
@@ -399,5 +421,130 @@ impl Agent {
                 out = &mut future => return Ok(out),
             }
         }
+    }
+
+    /// The slash commands a headless frontend can run in `session_id`: the
+    /// agent built-ins plus every loaded capability's contributed commands
+    /// (see [`crate::AgentBundle::slash_commands`]).
+    pub(super) fn slash_command_list(&self, session_id: &str) -> Vec<SlashCommandSpec> {
+        let mut out = Vec::new();
+        let mut claimed = HashSet::new();
+        for command in BUILTINS {
+            push_command(&mut out, &mut claimed, SlashCommandSpec::from(command));
+        }
+
+        // The bundle lists capability verbs in routing precedence (static
+        // before dynamic, then registration order), so the first claim here
+        // is also the capability `run_slash` routes to.
+        for command in self.bundle.slash_commands(session_id) {
+            push_command(&mut out, &mut claimed, command);
+        }
+        out.sort_by(|left, right| left.name.cmp(&right.name));
+        out
+    }
+
+    /// Execute a slash command headlessly in `session_id`, returning display
+    /// text (`Ok`) or why it did not run (`Err`). Built-in verbs run against
+    /// that session; anything else goes to its one owning capability through
+    /// the bundle, with the session's context.
+    pub(super) async fn run_slash(
+        &mut self,
+        session_id: &str,
+        verb: &str,
+        arg: &str,
+        op_rx: &mut mpsc::Receiver<AgentOp>,
+        event_tx: &impl EventOut,
+    ) -> Result<SlashOutcome, SlashError> {
+        let verb = verb.trim().trim_start_matches('/').to_lowercase();
+        let canonical = BUILTINS
+            .iter()
+            .find(|command| command.matches(&verb))
+            .map_or(verb.as_str(), |command| command.name);
+        let message = match canonical {
+            "compact" => match self
+                .run_history_maintenance(
+                    session_id,
+                    HistoryMaintenanceTrigger::Manual,
+                    op_rx,
+                    event_tx,
+                )
+                .await
+            {
+                Ok(CompactionEnd::Applied { before, after }) => {
+                    crate::present::compacted(before, after)
+                }
+                Ok(CompactionEnd::Unchanged) => "Already compact — nothing to do.".to_string(),
+                Ok(CompactionEnd::Unavailable) => return Err(SlashError::CompactionUnavailable),
+                Ok(CompactionEnd::Failed { reason }) => {
+                    return Err(SlashError::CompactionFailed { reason })
+                }
+                Err(Interrupted::Cancelled | Interrupted::Shutdown) => {
+                    return Err(SlashError::CompactionInterrupted);
+                }
+            },
+            "context" => self
+                .bundle
+                .context_breakdown(session_id)
+                .await
+                .to_markdown(),
+            "clear" => {
+                // A headless frontend keeps naming the same id after a clear
+                // (an editor thread's id is fixed), so clearing must empty
+                // what is saved under it: the transcript and the session's
+                // workspace state (spills, task journal), or the next turn
+                // would reload and recall the pre-clear conversation. Then
+                // that session's boundary; other sessions keep their state.
+                self.bundle
+                    .clear_session(session_id)
+                    .await
+                    .map_err(SlashError::Clear)?;
+                self.bundle
+                    .reset_session_of(session_id, SessionSource::New)
+                    .await;
+                let _ = event_tx
+                    .send(AgentEvent::SessionReset {
+                        session_id: session_id.to_string(),
+                    })
+                    .await;
+                let _ = event_tx.send(AgentEvent::SessionCleared).await;
+                "Conversation history cleared.".to_string()
+            }
+            "help" => self
+                .slash_command_list(session_id)
+                .into_iter()
+                .map(|command| format!("/{} — {}", command.name, command.description))
+                .collect::<Vec<_>>()
+                .join("\n"),
+            "status" => self.bundle.status_report(session_id).await.to_markdown(),
+            _ => {
+                let ctx = self.bundle.detached_context(session_id, "");
+                return self.bundle.run_slash(&verb, arg, &ctx).await;
+            }
+        };
+        Ok(SlashOutcome::SysMsg(message))
+    }
+
+    /// `AgentOp::Slash`: `run_slash`, answering the op's `reply`.
+    pub(super) async fn slash_op(
+        &mut self,
+        op: AgentOp,
+        op_rx: &mut mpsc::Receiver<AgentOp>,
+        event_tx: &impl EventOut,
+    ) {
+        // The op loop sends only a `Slash` here.
+        let AgentOp::Slash {
+            session_id,
+            verb,
+            arg,
+            reply,
+        } = op
+        else {
+            debug_assert!(false, "slash_op takes only a `Slash` op");
+            return;
+        };
+        let result = self
+            .run_slash(&session_id, &verb, &arg, op_rx, event_tx)
+            .await;
+        let _ = reply.send(result);
     }
 }

@@ -236,15 +236,13 @@ pub async fn status_report(
         if grounding_on { "on" } else { "off" },
     )];
 
-    let warnings = warnings(
-        cfg,
+    let selected = Selected {
         provider,
         protocol,
         is_local,
         has_key,
-        temp,
-        grounding_on,
-    );
+    };
+    let warnings = warnings(cfg, &selected, temp, grounding_on);
 
     StatusReport {
         workspace: workspace_rows,
@@ -413,16 +411,23 @@ fn provider_label(
     }
 }
 
-#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
-fn warnings(
-    cfg: &Config,
-    provider: Option<&ProviderName>,
+/// The provider the report is about, as it read it: its name (`None` with
+/// no model chosen), the protocol it speaks, whether it is local and whether
+/// it has a key.
+struct Selected<'a> {
+    provider: Option<&'a ProviderName>,
     protocol: Option<BackendProtocol>,
     is_local: bool,
     has_key: bool,
-    temp: f64,
-    grounding_on: bool,
-) -> Vec<String> {
+}
+
+fn warnings(cfg: &Config, selected: &Selected<'_>, temp: f64, grounding_on: bool) -> Vec<String> {
+    let Selected {
+        provider,
+        protocol,
+        is_local,
+        has_key,
+    } = *selected;
     let mut warns = Vec::new();
     if provider.is_none() {
         warns.push(

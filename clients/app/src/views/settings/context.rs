@@ -28,7 +28,7 @@ mod context_shown;
 
 use std::collections::HashSet;
 
-use agent::model_ops::settings::{self as model_settings, SamplingField, SavedSampling};
+use agent::model_ops::settings::{self as model_settings, Entered, SamplingField, SavedSampling};
 use agent::{AgentOp, Config, ContextBreakdown, ModelRef};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
@@ -281,7 +281,17 @@ impl SettingsSheet {
         // The verdict on a project's override is the session's folder's own.
         let project = self.project_settings(&model);
         let saved = saver.with_docs(|cfg, global, writer| {
-            model_settings::save(&model, label, text, &project, cfg, global, writer)
+            model_settings::save(
+                &Entered {
+                    model: &model,
+                    label,
+                    text,
+                    project: &project,
+                },
+                cfg,
+                global,
+                writer,
+            )
         });
         let model_name = model.to_string();
         match saved {

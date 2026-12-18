@@ -1,3 +1,4 @@
+use model::Part;
 use serde_json::json;
 
 use super::*;

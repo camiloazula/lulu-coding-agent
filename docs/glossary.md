@@ -139,8 +139,7 @@ in-process secret store, `MemoryStore`
 **mode**: the permission mode, `manual`, `auto` or `bypass`:
 `capability_permission::Mode` (`capabilities/permission/src/modes.rs`).
 Also used for: how lulu runs, TUI, one-shot or ACP (`docs/configuration.md`
-"Command line"); whether a provider form adds or edits, `FormSubject`
-(`sdk/agent/src/settings/provider_form.rs`); how a hook's command runs, `HookMode`
+"Command line"); how a hook's command runs, `HookMode`
 (`capabilities/plugins/src/hooks.rs`).
 
 **model**: the language model a session talks to: `model::Model`
@@ -198,7 +197,7 @@ Also used for: the crate `sdk/providers`, the protocol backends;
 `ApprovalProvider` (`sdk/model/src/approval.rs`).
 
 **run**: one pass of the run loop, to an output, a deferral or an incomplete
-end: `Runner` and `RunEnd` (`sdk/agent/src/run.rs`).
+end: `Runner` (`sdk/agent/src/run/api.rs`) and `RunEnd` (`sdk/agent/src/run.rs`).
 Also used for: a finished `!cmd`, `commands::shell::ShellRun`
 (`sdk/agent/src/commands/shell.rs`); a run of settled reads, `steps::fold_runs`.
 
@@ -261,7 +260,7 @@ Also used for: the stored conversation, "the transcript store"
 
 **turn**: one user message and all that follows to its final answer:
 `TurnRequest` and `TurnEnd`, saved as `TurnRecord`
-(`sdk/agent/src/conversation.rs`).
+(`sdk/agent/src/conversation/turn_record.rs`).
 Also used for: one `POST /turn` to a stateless host
 (`TurnRequest`, `examples/http-host/src/wire.rs`).
 
@@ -272,8 +271,7 @@ session's, `SessionView` (`clients/app/src/views/session/mod.rs`).
 **window**: the model's context window: `WindowPlan::window`
 (`sdk/context-store/src/budget.rs`).
 Also used for: the app's OS window (`docs/design/app/foundations.md` "2. What
-the terminal decided, and the window undoes"); a frontend's screen ("The asides
-of a window", `Asides`, `sdk/agent/src/commands/aside/card.rs`).
+the terminal decided, and the window undoes").
 
 **workspace**: the folder a session works in, `SessionScope::workspace_dirs`
 (`sdk/capabilities-core/src/context.rs`), which the capability that anchors

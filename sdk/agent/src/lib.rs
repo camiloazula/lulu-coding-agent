@@ -173,9 +173,9 @@ pub use model::{
 };
 pub use present::stream_filter::StreamFilter;
 pub use run::{
-    first_line, BrokenCall, CapabilitySet, Deps, IncompleteReason, RequestEnding, RunEnd, RunError,
-    RunEvent, RunRequest, RunResult, Runner, RunnerBuildError, ShutdownBoundary, StreamBreak,
-    ThinkingRecovery, TurnIncomplete, TypedOutput,
+    first_line, BrokenCall, CapabilitySet, ContextFull, Deps, IncompleteReason, RequestEnding,
+    RunEnd, RunError, RunEvent, RunRequest, RunResult, Runner, RunnerBuildError, ShutdownBoundary,
+    StreamBreak, ThinkingRecovery, TurnIncomplete, TypedOutput,
 };
 
 // The names `RunError` and `RunResult` had before, kept for one release.

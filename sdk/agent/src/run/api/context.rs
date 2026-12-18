@@ -1,83 +1,11 @@
 use std::sync::Arc;
 
-use capabilities_core::{CapabilityContext, RequestEdit};
-use model::{Message, StopReason, ToolDef, ToolLabel, Usage};
+use capabilities_core::CapabilityContext;
+use model::{StopReason, ToolDef, Usage};
 
 use crate::run::hooks::FinishVeto;
 use crate::run::open::open_run::OpenRun;
-use crate::run::request::{fold_system_suffix, request_messages};
-use crate::run::tools::tool_dispatch::tool_label;
-use crate::run::{Deps, Runner, RunnerCore, TypedOutput};
-
-impl<D: Deps, O: TypedOutput> Runner<D, O> {
-    /// The tool schemas shipped with every request (the registered tools),
-    /// excluding the synthetic `_return_output` tool that only exists for
-    /// structured-output runs. Used by the `/context` report to account for the
-    /// per-request tool-schema overhead.
-    pub fn tool_defs(&self) -> Vec<ToolDef> {
-        all_tool_defs(&self.core, None)
-    }
-
-    /// Dry-run request assembly for `history`, returning the `(messages, tools)`
-    /// a model request WOULD carry: the base system prompt, the history, the
-    /// static tool defs, then every capability's `before_request` applied to a
-    /// throwaway working copy (the same hook the real request path fires), with
-    /// the system suffix folded in. This is the ONE authoritative assembly path
-    /// the `/context` gauge should measure against — callers must not
-    /// re-derive it (that copy silently drifts as assembly changes).
-    ///
-    /// Deliberately omits what shapes only the wire form, not the accounted
-    /// context: the per-turn work ledger, proactive tool-result shedding,
-    /// request validate/repair, and outgoing redaction. Those are turn-time
-    /// concerns; the gauge reports the pre-shed carried size, which is also the
-    /// input the compaction auto-threshold wants. `ctx` supplies the hook run
-    /// state (session id, window, dry-run flag); build it detached for a
-    /// preview.
-    pub async fn preview_request(
-        &self,
-        ctx: &CapabilityContext,
-        history: &[Message],
-    ) -> (Vec<Message>, Vec<ToolDef>) {
-        let (messages, tools, _) = self.preview_request_parts(ctx, history).await;
-        (messages, tools)
-    }
-
-    /// [`Self::preview_request`], and the part of its system prompt the
-    /// capabilities added to the base prompt (the workspace context and the
-    /// skills), so a report can say how much of the system prompt is theirs.
-    pub async fn preview_request_parts(
-        &self,
-        ctx: &CapabilityContext,
-        history: &[Message],
-    ) -> (Vec<Message>, Vec<ToolDef>, String) {
-        let mut messages = request_messages(&self.core.system_prompt, history, &[]);
-        let mut tools = self.tool_defs();
-        let mut system_suffix = String::new();
-        {
-            let mut edit = RequestEdit {
-                messages: &mut messages,
-                system_suffix: &mut system_suffix,
-                tool_defs: &mut tools,
-            };
-            // Nothing of who added what is kept for a preview.
-            let mut added = crate::run::request::sent_parts::Added::default();
-            self.core
-                .capabilities
-                .before_request(ctx, &mut edit, &mut added)
-                .await;
-        }
-        if !system_suffix.is_empty() {
-            fold_system_suffix(&mut messages, &system_suffix);
-        }
-        (messages, tools, system_suffix)
-    }
-
-    /// What a person sees of a call of `name`: [`tool_label`], for the
-    /// callers outside the run loop.
-    pub(crate) fn tool_label(&self, name: &str, args: &serde_json::Value) -> ToolLabel {
-        tool_label(&self.core, name, args)
-    }
-}
+use crate::run::{Deps, RunnerCore};
 
 /// The registered tools' definitions, and `finish` (a structured run's
 /// finish tool) after them.

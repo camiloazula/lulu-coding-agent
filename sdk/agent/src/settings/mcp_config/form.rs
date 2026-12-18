@@ -2,7 +2,7 @@
 
 use capabilities_core::McpServerStatus;
 use config::Config;
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use super::{
     array_to_text, map_to_text, server_bool_from_object, server_ids, server_object,
@@ -197,36 +197,9 @@ pub fn server_secrets(cfg: &Config) -> Vec<capabilities_core::ServerSecrets> {
 
 /// Server `id`'s form, `None` when the config holds no such server.
 #[must_use]
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub fn server_form(cfg: &Config, id: &str) -> Option<ServerForm> {
     let server = server_object(cfg, id)?;
     let http = server_str_value(server, "transport", STDIO) == HTTP;
-    let map_detail =
-        format!("NAME=value, comma-separated; a secret shows as {REDACTED_VALUE}, kept as saved.");
-    let text = |field: ServerField, label: &str, value: String, detail: &str| ServerFormField {
-        kind: ServerFormKind::Text {
-            field,
-            secret: field == ServerField::BearerToken,
-        },
-        label: label.to_string(),
-        value,
-        detail: detail.to_string(),
-    };
-    let seconds = |field: ServerField, label: &str, key: &str, default: u64, detail: String| {
-        ServerFormField {
-            kind: ServerFormKind::Seconds {
-                field,
-                default,
-                default_words: format!("{default} {SECONDS_UNIT}"),
-            },
-            label: label.to_string(),
-            value: server
-                .get(key)
-                .map(|_| server_u64_from_object(server, key, default).to_string())
-                .unwrap_or_default(),
-            detail,
-        }
-    };
     let transport = |name: &'static str, label: &str, detail: &str| ServerFormField {
         kind: ServerFormKind::Transport {
             transport: name,
@@ -236,86 +209,121 @@ pub fn server_form(cfg: &Config, id: &str) -> Option<ServerForm> {
         value: String::new(),
         detail: detail.to_string(),
     };
-    let (primary, token, secondary, map, map_from) = if http {
-        let token = server_str_value(server, "bearer_token", "");
-        (
-            text(
-                ServerField::Primary,
-                "URL",
-                server_str_value(server, "url", "").to_string(),
-                "",
-            ),
-            Some(text(
-                ServerField::BearerToken,
-                "Bearer token",
-                if token.is_empty() {
-                    String::new()
-                } else {
-                    REDACTED_VALUE.to_string()
-                },
-                &format!(
-                    "The token itself, without Bearer. Shows as {REDACTED_VALUE}, kept as saved; empty removes it."
-                ),
-            )),
-            text(
-                ServerField::Secondary,
-                "Bearer token from env",
-                server_str_value(server, "bearer_token_env", "").to_string(),
-                "Name of an environment variable that holds the token. Set it before starting lulu from a terminal.",
-            ),
-            text(
-                ServerField::Map,
-                "Headers",
-                map_to_text(server.get("headers")),
-                &map_detail,
-            ),
-            text(
-                ServerField::MapFrom,
-                "Headers from",
-                map_to_text(server.get("headers_from")),
-                "NAME=VARIABLE, comma-separated: headers read from the environment.",
-            ),
-        )
-    } else {
-        (
-            text(
-                ServerField::Primary,
-                "Command",
-                server_str_value(server, "command", "").to_string(),
-                "",
-            ),
-            None,
-            text(
-                ServerField::Secondary,
-                "Args",
-                array_to_text(server.get("args")),
-                "Arguments, separated by spaces.",
-            ),
-            text(
-                ServerField::Map,
-                "Env",
-                map_to_text(server.get("env")),
-                &map_detail,
-            ),
-            text(
-                ServerField::MapFrom,
-                "Env from",
-                map_to_text(server.get("env_from")),
-                "NAME=VARIABLE, comma-separated: variables passed on from yours.",
-            ),
-        )
-    };
     let mut fields = vec![
-        text(ServerField::Name, "Name", id.to_string(), ""),
+        text_field(ServerField::Name, "Name", id.to_string(), ""),
         transport(STDIO, "stdio", "A local program"),
         transport(HTTP, "HTTP", "A URL"),
-        primary,
     ];
-    fields.extend(token);
-    fields.extend([
-        secondary,
-        map,
-        map_from,
+    fields.extend(if http {
+        http_fields(server)
+    } else {
+        stdio_fields(server)
+    });
+    fields.extend(after_transport(server, id));
+    Some(ServerForm {
+        id: id.to_string(),
+        transport: if http { HTTP } else { STDIO },
+        fields,
+    })
+}
+
+/// A field of text in a server's form: the bearer token's is a secret.
+fn text_field(field: ServerField, label: &str, value: String, detail: &str) -> ServerFormField {
+    ServerFormField {
+        kind: ServerFormKind::Text {
+            field,
+            secret: field == ServerField::BearerToken,
+        },
+        label: label.to_string(),
+        value,
+        detail: detail.to_string(),
+    }
+}
+
+/// What a `NAME=value` map field says of itself.
+fn map_detail() -> String {
+    format!("NAME=value, comma-separated; a secret shows as {REDACTED_VALUE}, kept as saved.")
+}
+
+/// An HTTP server's fields: the URL, the bearer token, the token's
+/// variable, the headers and the headers' variables.
+fn http_fields(server: &Map<String, Value>) -> Vec<ServerFormField> {
+    let token = server_str_value(server, "bearer_token", "");
+    vec![
+        text_field(
+            ServerField::Primary,
+            "URL",
+            server_str_value(server, "url", "").to_string(),
+            "",
+        ),
+        text_field(
+            ServerField::BearerToken,
+            "Bearer token",
+            if token.is_empty() {
+                String::new()
+            } else {
+                REDACTED_VALUE.to_string()
+            },
+            &format!(
+                "The token itself, without Bearer. Shows as {REDACTED_VALUE}, kept as saved; empty removes it."
+            ),
+        ),
+        text_field(
+            ServerField::Secondary,
+            "Bearer token from env",
+            server_str_value(server, "bearer_token_env", "").to_string(),
+            "Name of an environment variable that holds the token. Set it before starting lulu from a terminal.",
+        ),
+        text_field(
+            ServerField::Map,
+            "Headers",
+            map_to_text(server.get("headers")),
+            &map_detail(),
+        ),
+        text_field(
+            ServerField::MapFrom,
+            "Headers from",
+            map_to_text(server.get("headers_from")),
+            "NAME=VARIABLE, comma-separated: headers read from the environment.",
+        ),
+    ]
+}
+
+/// A stdio server's fields: the command, the arguments, the environment and
+/// its variables.
+fn stdio_fields(server: &Map<String, Value>) -> Vec<ServerFormField> {
+    vec![
+        text_field(
+            ServerField::Primary,
+            "Command",
+            server_str_value(server, "command", "").to_string(),
+            "",
+        ),
+        text_field(
+            ServerField::Secondary,
+            "Args",
+            array_to_text(server.get("args")),
+            "Arguments, separated by spaces.",
+        ),
+        text_field(
+            ServerField::Map,
+            "Env",
+            map_to_text(server.get("env")),
+            &map_detail(),
+        ),
+        text_field(
+            ServerField::MapFrom,
+            "Env from",
+            map_to_text(server.get("env_from")),
+            "NAME=VARIABLE, comma-separated: variables passed on from yours.",
+        ),
+    ]
+}
+
+/// The fields after a server's transport's own, whatever its transport:
+/// trusted, the two timeouts, and delete.
+fn after_transport(server: &Map<String, Value>, id: &str) -> [ServerFormField; 4] {
+    [
         ServerFormField {
             kind: ServerFormKind::Trusted {
                 on: server_bool_from_object(server, "trusted", false),
@@ -325,6 +333,7 @@ pub fn server_form(cfg: &Config, id: &str) -> Option<ServerForm> {
             detail: "A trusted server's tools run without asking.".to_string(),
         },
         seconds(
+            server,
             ServerField::StartupTimeout,
             "Startup timeout",
             "startup_timeout_secs",
@@ -334,6 +343,7 @@ pub fn server_form(cfg: &Config, id: &str) -> Option<ServerForm> {
             ),
         ),
         seconds(
+            server,
             ServerField::ToolTimeout,
             "Tool timeout",
             "tool_timeout_secs",
@@ -350,10 +360,33 @@ pub fn server_form(cfg: &Config, id: &str) -> Option<ServerForm> {
             value: String::new(),
             detail: String::new(),
         },
-    ]);
-    Some(ServerForm {
-        id: id.to_string(),
-        transport: if http { HTTP } else { STDIO },
-        fields,
-    })
+    ]
 }
+
+/// A field of seconds, read from `server`'s `key`: empty when the server
+/// does not set it, and `default` is used.
+fn seconds(
+    server: &Map<String, Value>,
+    field: ServerField,
+    label: &str,
+    key: &str,
+    default: u64,
+    detail: String,
+) -> ServerFormField {
+    ServerFormField {
+        kind: ServerFormKind::Seconds {
+            field,
+            default,
+            default_words: format!("{default} {SECONDS_UNIT}"),
+        },
+        label: label.to_string(),
+        value: server
+            .get(key)
+            .map(|_| server_u64_from_object(server, key, default).to_string())
+            .unwrap_or_default(),
+        detail,
+    }
+}
+
+#[cfg(test)]
+mod tests;

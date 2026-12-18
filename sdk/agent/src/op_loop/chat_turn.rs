@@ -4,6 +4,7 @@
 use super::recorder::EventOut;
 use std::ops::ControlFlow;
 
+use crate::conversation::Journal;
 use crate::{SettledTurn, TurnError, TurnRecord, TurnRequest};
 use capabilities_core::HistoryMaintenanceTrigger;
 use model::Part;
@@ -22,17 +23,20 @@ use super::{
     Agent,
 };
 
-/// Whether a turn waits for the load's reading of an engine known this way:
-/// not for an official cloud, whose engine is known without one and whose
-/// reading is a model list a turn does not need; yes for one found by
-/// detection (or not yet found) and for one named in config, which still has
-/// its window and effort levels read in that task.
-fn waits_for(found: crate::bundle::model_facts::EngineFound) -> bool {
-    use crate::bundle::model_facts::EngineFound;
-    match found {
-        EngineFound::NotDetected | EngineFound::Detected(_) | EngineFound::Configured(_) => true,
-        EngineFound::OfficialCloud(_) => false,
-    }
+/// The turn in flight: what joins it when it is cut short, and whether the
+/// stop that cuts it follows a person's deny.
+pub(super) struct ActiveTurn {
+    /// Completion and cancellation cleanup for the active turn task. These
+    /// live on Agent rather than the op loop's stack so out-of-band supervisor
+    /// cancellation can still join the entire turn boundary.
+    pub(super) completion: Option<tokio::sync::oneshot::Receiver<()>>,
+    pub(super) cleanup: Option<capabilities_core::AsyncCleanupTracker>,
+    /// The op that is aborting the active turn is the stop that follows a
+    /// person's deny ([`AgentOp::CancelDenied`]), not a stop of the person's
+    /// own, so the turn's background job is kept for the next message. Set
+    /// as that op is handled and taken by the abort it causes; a plain
+    /// `Cancel` never sets it.
+    pub(super) denied_stop: bool,
 }
 
 /// Tokio detaches a spawned task when its `JoinHandle` is dropped. Agent
@@ -179,12 +183,12 @@ impl Agent {
         turn_span: &tracing::Span,
     ) -> Result<TurnTaskEnd, Interrupted> {
         let tx_clone = event_tx.clone();
-        self.denied_stop = false;
+        self.turn.denied_stop = false;
         let (session_id, run_id) = (turn.request.session_id.clone(), turn.request.run_id.clone());
         let cleanup_tracker = turn.request.cleanup_tracker.clone();
         let (completion_tx, completion_rx) = tokio::sync::oneshot::channel();
-        self.active_turn_completion = Some(completion_rx);
-        self.active_turn_cleanup = Some(cleanup_tracker.clone());
+        self.turn.completion = Some(completion_rx);
+        self.turn.cleanup = Some(cleanup_tracker.clone());
         let mut chat_handle = AbortOnDropTask::new(tokio::spawn(
             async move {
                 // Sender drop records completion even if this task is aborted
@@ -213,7 +217,7 @@ impl Agent {
                 // (`AgentOp::CancelDenied`) is the deny ending the turn, not
                 // a stop: the turn's job is kept, as a failed turn's is. Said
                 // before the abort, so the run's own teardown sees it.
-                if std::mem::take(&mut self.denied_stop) {
+                if std::mem::take(&mut self.turn.denied_stop) {
                     self.bundle.note_run_denied(&session_id, &run_id);
                 }
                 chat_handle.abort();
@@ -446,71 +450,6 @@ impl Agent {
             .await
     }
 
-    /// Rebuild the bundle when a capability found tools after it was built
-    /// (an MCP server's, discovered in the background), so this turn's request
-    /// carries them. It runs between turns, before the turn starts, never
-    /// during one. The rebuild takes the config and model the bundle already
-    /// has; if it fails, the turn goes on with the tools it has.
-    async fn refresh_stale_tools(&mut self, session_id: &str, event_tx: &impl EventOut) {
-        if !self.bundle.tools_are_stale() {
-            return;
-        }
-        let cfg = (*self.bundle.config).clone();
-        match self.reload_from_config(cfg, &[], session_id).await {
-            Ok(_) => {
-                self.emit_after_rebuild(event_tx).await;
-                self.emit_context_usage(session_id, event_tx).await;
-                self.emit_slash_commands(session_id, event_tx).await;
-            }
-            Err(error) => {
-                tracing::warn!(%error, "could not pick up tools found after the bundle was built");
-            }
-        }
-    }
-
-    /// The first turn after a load waits, up to `first_reading_wait`, for the
-    /// load's reading of the engine (`schedule_model_metadata_preload`): an
-    /// engine left to detection is found, and its window and effort levels
-    /// read, by that background task, and a request built before it ends
-    /// carries no thinking fields, no cap and no off switch. Later turns, a
-    /// reading that ended, and an official cloud (known without a reading)
-    /// never wait ([`waits_for`]); a reading still running when the bound
-    /// passes goes on in the background, and the turn goes out as it is.
-    async fn await_first_reading(&mut self) {
-        if !std::mem::take(&mut self.first_reading_pending) {
-            return;
-        }
-        let wait = self.first_reading_wait;
-        let Some(task) = self.metadata_task.as_mut() else {
-            return;
-        };
-        if task.is_finished() {
-            return;
-        }
-        let Some(model) = self
-            .bundle
-            .model
-            .as_ref()
-            .or(self.bundle.config.model.as_ref())
-        else {
-            return;
-        };
-        if !waits_for(crate::bundle::model_facts::ModelFacts::engine_of(
-            model,
-            &self.bundle.config,
-        )) {
-            return;
-        }
-        // Borrowed, not taken: a handle dropped here would detach the task,
-        // and dropping the agent aborts it through `stop_model_metadata_preload`.
-        if tokio::time::timeout(wait, task).await.is_ok() {
-            // Finished: a handle must not be polled again (a later stop
-            // awaits it). What it learned reaches the agent as
-            // `ModelMetadataReady`, queued by the task itself.
-            self.metadata_task = None;
-        }
-    }
-
     /// The shared body of a chat turn and a retry: `input` is what the run
     /// sends.
     async fn run_turn_of(
@@ -654,9 +593,7 @@ impl Agent {
         if let Some(command) = &stopped_job {
             // The run's own teardown journals the job it ended; this
             // one is the stop's own, so it is journaled here.
-            self.bundle
-                .journal_stopped_job(session_id, &turn.run_id, command)
-                .await;
+            Journal::note_stopped_job(&self.bundle, session_id, &turn.run_id, command).await;
         }
         let ending = UnfinishedTurn::Cancelled {
             stopped_job: stopped_job.as_deref(),
@@ -708,23 +645,15 @@ impl Agent {
         let _ = event_tx.send(AgentEvent::TurnIdle).await;
         ControlFlow::Continue(())
     }
-}
 
-#[cfg(test)]
-mod tests {
-    use super::waits_for;
-    use crate::bundle::model_facts::EngineFound;
-    use model::Engine;
-
-    /// A turn waits for the load's reading wherever the engine is found by
-    /// reading or named in config, and never for an official cloud.
-    #[test]
-    fn only_an_official_cloud_goes_without_waiting() {
-        assert!(waits_for(EngineFound::NotDetected));
-        assert!(waits_for(EngineFound::Detected(Engine::Vllm)));
-        assert!(waits_for(EngineFound::Detected(Engine::Generic)));
-        assert!(waits_for(EngineFound::Configured(Engine::Ollama)));
-        assert!(!waits_for(EngineFound::OfficialCloud(Engine::Anthropic)));
-        assert!(!waits_for(EngineFound::OfficialCloud(Engine::OpenAi)));
+    pub(super) async fn settle_cancelled_turn(&mut self) {
+        if let Some(completion) = self.turn.completion.as_mut() {
+            let _ = completion.await;
+        }
+        self.turn.completion = None;
+        if let Some(cleanup) = self.turn.cleanup.clone() {
+            cleanup.wait().await;
+        }
+        self.turn.cleanup = None;
     }
 }

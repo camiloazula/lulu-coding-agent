@@ -130,13 +130,11 @@ pub(super) async fn start_turn<D: Deps>(
         if let Err(BeforeTurnAbort { capability, reason }) =
             runner.capabilities.before_turn(&ctx).await
         {
-            let error = RunError::Capability(format!(
-                "capability '{capability}' could not start the turn: {reason}"
-            ));
             let journal = JournalLine {
                 kind: history::HistoryKind::TurnErrored,
                 summary: format!("capability '{capability}' could not start: {reason}"),
             };
+            let error = RunError::BeforeTurn { capability, reason };
             return TurnStart::Aborted {
                 history,
                 after_turn_guard,

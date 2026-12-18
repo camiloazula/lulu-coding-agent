@@ -71,7 +71,7 @@ async fn the_record_is_answered_at_once_while_a_turn_runs() {
         )
         .await;
     assert!(matches!(disposition, ControlFlow::Continue(())));
-    assert!(agent.deferred.is_empty());
+    assert!(agent.deferred.ops.is_empty());
     let changes = changes.await.unwrap();
     assert_eq!(changes.len(), 1);
     assert_eq!(
@@ -123,7 +123,7 @@ async fn a_revert_waits_for_the_running_turn() {
 
     assert!(matches!(disposition, ControlFlow::Continue(())));
     assert!(matches!(
-        agent.deferred.front(),
+        agent.deferred.ops.front(),
         Some(AgentOp::RevertChange { .. })
     ));
     assert!(answer.try_recv().is_err(), "not answered while busy");
@@ -255,8 +255,8 @@ impl capabilities_core::HistoryMaintainer for Folds {
     async fn maintain(
         &self,
         _ctx: &capabilities_core::HistoryMaintenanceContext,
-    ) -> capabilities_core::HistoryMaintenanceOutcome {
-        capabilities_core::HistoryMaintenanceOutcome::Replaced {
+    ) -> HistoryMaintenanceOutcome {
+        HistoryMaintenanceOutcome::Replaced {
             before: 4,
             after: 2,
             summary: None,
@@ -521,4 +521,40 @@ async fn a_watch_forwards_each_change_to_the_record_as_an_event() {
     );
     // The second watch replaced the first: one event for one write.
     assert!(events.try_recv().is_err());
+}
+
+/// Two watches of one session and one write: the second watch ended the
+/// first, so the write is told once, and nothing follows however long the
+/// frontend waits (the earlier watch's task was aborted, not left to send).
+#[tokio::test]
+async fn a_second_watch_of_a_session_ends_the_first() {
+    let workspace = Workspace::new();
+    std::fs::write(workspace.dir.path().join("a.txt"), "base\n").unwrap();
+    let mut agent = workspace.agent();
+    let ctx = agent.bundle.session_context("s");
+    let (event_tx, mut events) = mpsc::channel(8);
+    for _ in 0..2 {
+        let _ = agent
+            .serve_busy_op(
+                AgentOp::WatchChanges {
+                    session_id: "s".into(),
+                },
+                &event_tx,
+            )
+            .await;
+    }
+    workspace
+        .tool(
+            &ctx,
+            "write",
+            json!({"path": "a.txt", "content": "edited\n"}),
+        )
+        .await;
+
+    assert!(matches!(
+        events.recv().await,
+        Some(AgentEvent::WorkingSetChanged { .. })
+    ));
+    let next = tokio::time::timeout(std::time::Duration::from_millis(300), events.recv()).await;
+    assert!(next.is_err(), "one event for one write: {next:?}");
 }

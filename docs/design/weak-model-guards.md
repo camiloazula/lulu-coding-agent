@@ -983,7 +983,7 @@ time. Each poll also fills the context with output the model reads once. What
 the model should do is call `wait`, which blocks until the job ends and returns
 its output. The run loop does four things for that (`run/guards/polling.rs`,
 `run/tools/job_news.rs`, `run/guards/call_guards.rs`, `run/tools/tool_calls.rs`,
-`run/tools/tool_batch.rs`, `run/reply/text_finish.rs`):
+`run/tools/settle.rs`, `run/tools/tool_batch.rs`, `run/reply/text_finish.rs`):
 
 - **The poll guard.** While a job runs, a `bash` call that reads a path with
   `tail`, `head`, `cat`, `less`, `more`, `wc`, `stat`, `ls` or `grep PATTERN
@@ -1142,7 +1142,7 @@ the user correcting it and answered the correction: in session 1ead766d, turn
 reply, `You're right — I cited the wrong line. …`, became the answer, while
 the findings were lost (in turn 2 the first reply after the bounce opened the
 same way). So the run, not each check, frames every veto's feedback, in one
-place (`FinishVeto::send_back`, `run/reply/bounce.rs`), on the text and the
+place (`BounceForm::send_back`, `run/reply/bounce.rs`), on the text and the
 structured paths alike, and under the one label every note of lulu's wears
 ([below](#lulus-notes-wear-one-label)):
 

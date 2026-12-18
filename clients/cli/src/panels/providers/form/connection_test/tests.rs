@@ -593,7 +593,7 @@ async fn a_draft_never_borrows_the_opt_in_of_a_provider_with_its_name() {
         },
     );
     let mut harness = Harness::over(cfg, ProviderForm::new_provider);
-    if let FormSubject::New(draft) = &mut harness.form.model.mode {
+    if let FormSubject::New(draft) = &mut harness.form.model.subject {
         draft.name = Some(name);
         draft.base_url = Some("http://models.invalid/v1".to_string());
         draft.key = Some(TYPED.to_string().into());

@@ -4,9 +4,23 @@ use capabilities_core::{Capability, CapabilityContext, LiveSetting};
 use model::{Model, Tool};
 
 use crate::run::{
-    CapabilityAdapter, CapabilitySet, Deps, Runner, RunnerBuildError, RunnerBuilder, RunnerCore,
-    TypedOutput, DEFAULT_MAX_ITERATIONS,
+    CapabilityAdapter, CapabilitySet, Deps, Runner, RunnerBuildError, RunnerCore, TypedOutput,
+    DEFAULT_MAX_ITERATIONS,
 };
+
+pub struct RunnerBuilder<D, O> {
+    model: Option<Arc<dyn Model>>,
+    system_prompt: String,
+    tools: Vec<Tool<D>>,
+    capabilities: Vec<Arc<dyn Capability>>,
+    capability_adapter: Option<CapabilityAdapter<D>>,
+    effort: Option<LiveSetting>,
+    thinking: Option<LiveSetting>,
+    max_iterations: u32,
+    max_repair_attempts: u32,
+    finish_tool_name: &'static str,
+    _phantom: PhantomData<(D, O)>,
+}
 
 impl<D: Deps, O: TypedOutput> RunnerBuilder<D, O> {
     pub fn new() -> Self {

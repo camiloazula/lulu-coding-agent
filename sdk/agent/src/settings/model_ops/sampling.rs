@@ -216,23 +216,35 @@ pub fn project_settings(folder: &std::path::Path, model: &ModelRef) -> ModelSett
         .unwrap_or_default()
 }
 
-/// Enter in the field named `label` (a [`SamplingField::label`]): save `text` as
-/// `model`'s setting in the user's own file. The field alone is changed, on
-/// the model's settings as that file holds them, so what a project's config
-/// sets is not copied into it. `project` is what the project config of the
-/// session's folder sets for the model ([`project_settings`]): when it sets
-/// this field to something other than what is now saved, it still wins in the
-/// session's config, and on the next start ([`SavedSampling::Overridden`]).
-#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
+/// What was entered in a field of a model's settings: `text`, in the field
+/// named `label` (a [`SamplingField::label`]) of `model`'s settings, with
+/// `project` what the project config of the session's folder sets for the
+/// model ([`project_settings`]).
+pub struct Entered<'a> {
+    pub model: &'a ModelRef,
+    pub label: &'a str,
+    pub text: &'a str,
+    pub project: &'a ModelSettings,
+}
+
+/// Enter in a field ([`Entered`]): save its text as the model's setting in
+/// the user's own file. The field alone is changed, on the model's settings
+/// as that file holds them, so what a project's config sets is not copied
+/// into it. When the project sets this field to something other than what is
+/// now saved, it still wins in the session's config, and on the next start
+/// ([`SavedSampling::Overridden`]).
 pub fn save(
-    model: &ModelRef,
-    label: &str,
-    text: &str,
-    project: &ModelSettings,
+    entered: &Entered<'_>,
     cfg: &mut Arc<Config>,
     global_cfg: &mut Arc<Config>,
     writer: &ConfigWriter,
 ) -> SavedSampling {
+    let Entered {
+        model,
+        label,
+        text,
+        project,
+    } = *entered;
     let Some(field) = SamplingField::of(label) else {
         return SavedSampling::Nothing;
     };

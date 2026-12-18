@@ -1,3 +1,7 @@
+use std::path::PathBuf;
+
+use capabilities_core::{CanonicalTool, Provided, ToolClaims};
+
 use super::*;
 
 struct Backend(&'static str, &'static [CapabilitySetting]);

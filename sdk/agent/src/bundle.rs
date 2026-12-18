@@ -5,9 +5,9 @@
 use crate::{
     bundle::session_states::SessionStates,
     commands::status_report::StatusReport,
+    conversation::Keeping,
     run::{CapabilitySet, Runner},
 };
-use capabilities_core::plugin_wire::SessionSource;
 use capabilities_core::{
     CapabilityContext, CodeIntelligence, HistoryMaintainer, LiveSetting, Registry, SessionMemory,
     SessionState, SlashCommandSpec, SlashOutcome, StatusRow, WorkingSet, WorkingSetError,
@@ -68,8 +68,7 @@ pub struct AgentBundle {
     stores: Arc<Stores>,
     workspace_dirs: Arc<[std::path::PathBuf]>,
     code_intelligence: Option<Arc<dyn CodeIntelligence>>,
-    history_maintainer: Option<Arc<dyn HistoryMaintainer>>,
-    session_memory: Option<Arc<dyn SessionMemory>>,
+    keeping: Keeping,
     /// Capability state per session id. Inherited from the bundle a rebuild
     /// replaces, cleared at every session boundary.
     session_states: SessionStates,
@@ -265,72 +264,6 @@ impl AgentBundle {
         self.runner.capability_set().len()
     }
 
-    /// Session boundary: every session's capability state is dropped, then
-    /// every capability's `reset_session` runs, concurrent and bounded (see
-    /// [`CapabilitySet::reset_session`]).
-    pub async fn reset_session(&self) {
-        self.session_states.end_jobs();
-        self.session_states.clear();
-        self.runner
-            .capability_set()
-            .reset_session(SessionSource::New)
-            .await;
-    }
-
-    /// Session boundary for `session_id` alone: its capability state is
-    /// dropped, so its live settings are back at their defaults, while every
-    /// other session keeps its own; then every capability's `reset_session`
-    /// runs, as in [`Self::reset_session`], told `source`: `Resume` when the
-    /// boundary loads a saved session, `New` for every other.
-    pub async fn reset_session_of(&self, session_id: &str, source: SessionSource) {
-        self.session_states.end_jobs_of(session_id);
-        self.session_states.remove(session_id);
-        self.runner.capability_set().reset_session(source).await;
-    }
-
-    /// End the background job the run `run_id` started in `session_id`, or a
-    /// run of the unfinished turn it resumes started, with its whole process
-    /// group, and wait a moment for the group to be gone: a run the user
-    /// stopped takes its job with it. Safe to call again.
-    /// Returns the commands it ended.
-    pub async fn end_run_jobs(&self, session_id: &str, run_id: &str) -> Vec<String> {
-        let ended = self.session_states.end_jobs_of_run(session_id, run_id);
-        for job in &ended {
-            job.gone().await;
-        }
-        ended.into_iter().map(|job| job.command).collect()
-    }
-
-    /// Say that a person's deny, not a stop, ended the run `run_id`'s turn:
-    /// [`Self::end_run_jobs`] of it ends nothing, and the turn's job stays
-    /// for the next message ([`capabilities_core::jobs::JobBoard::note_denied`]).
-    pub(crate) fn note_run_denied(&self, session_id: &str, run_id: &str) {
-        capabilities_core::jobs::JobBoard::of(&self.session_states.get(session_id))
-            .note_denied(run_id);
-    }
-
-    /// Say that the run `run_id` resumes the unfinished turn whose earlier
-    /// runs are `earlier`: its stop ends their jobs too
-    /// ([`capabilities_core::jobs::JobBoard::join_turn`]).
-    pub(crate) fn join_turn_jobs(&self, session_id: &str, run_id: &str, earlier: &[String]) {
-        capabilities_core::jobs::JobBoard::of(&self.session_states.get(session_id))
-            .join_turn(run_id, earlier);
-    }
-
-    /// Say that `session_id` runs one prompt and the process ends with it:
-    /// see [`crate::AgentOp::OneShot`].
-    pub fn mark_one_shot(&self, session_id: &str) {
-        capabilities_core::jobs::JobBoard::of(&self.session_states.get(session_id)).set_one_shot();
-    }
-
-    /// The per-session state registry, handed to a rebuild
-    /// ([`BundleOptions::existing_capabilities`]) so a model or config
-    /// switch keeps every session's state.
-    #[must_use]
-    pub fn session_states(&self) -> SessionStates {
-        self.session_states.clone()
-    }
-
     /// Every live setting: the SDK's own first (the reasoning `effort` and the
     /// `thinking` switch, when the model has a provider, see
     /// [`crate::bundle::effort`]; then the convention
@@ -445,10 +378,10 @@ impl AgentBundle {
         ctx.model.limits = model.limits();
         ctx.model.engine_profile = model.engine_profile();
         ctx.session.workspace_dirs = self.workspace_dirs.clone();
-        ctx.session.memory.clone_from(&self.session_memory);
+        ctx.session.memory.clone_from(&self.keeping.memory);
         ctx.session
             .history_maintainer
-            .clone_from(&self.history_maintainer);
+            .clone_from(&self.keeping.maintainer);
         ctx.session.transcript_label = Arc::from(self.model_label());
         ctx
     }
@@ -653,14 +586,14 @@ impl AgentBundle {
 
     /// History maintainer resolved and validated during bundle construction.
     pub fn history_maintainer(&self) -> Option<Arc<dyn HistoryMaintainer>> {
-        self.history_maintainer.clone()
+        self.keeping.maintainer.clone()
     }
 
     /// Session memory resolved and validated during bundle construction: the
     /// one place session identity, transcripts, and the session layout live.
     /// `None` only when no memory capability is loaded (some tests).
     pub fn session_memory(&self) -> Option<Arc<dyn SessionMemory>> {
-        self.session_memory.clone()
+        self.keeping.memory.clone()
     }
 
     /// Construct a bundle around an already-built runner. Primarily useful to
@@ -695,8 +628,10 @@ impl AgentBundle {
             stores: Arc::default(),
             workspace_dirs: Arc::from(workspace_dirs),
             code_intelligence: offered.get::<dyn CodeIntelligence>(),
-            history_maintainer: offered.get::<dyn HistoryMaintainer>(),
-            session_memory: offered.get::<dyn SessionMemory>(),
+            keeping: Keeping {
+                maintainer: offered.get::<dyn HistoryMaintainer>(),
+                memory: offered.get::<dyn SessionMemory>(),
+            },
             session_states: SessionStates::default(),
             tools_generation: runner_generation,
         })
