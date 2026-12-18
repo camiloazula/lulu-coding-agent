@@ -347,7 +347,7 @@ The seam to understand first is **agent -> capabilities**.
     git's reads, the announcements, the close that waits, the project dialog,
     the rows with their selection and menus, the search, the dock, the top rows,
     what is kept between launches and the views that follow the session in
-    front. `SessionView` (`views/mod.rs`) holds the session's conversation,
+    front. `SessionView` (`views/session/mod.rs`) holds the session's conversation,
     transcript, trace, pane and composer, its tick, attention, palette and
     welcome; the trace (`TraceState`), the pane (`Pane`) and the composer have
     parts of their own. What changes one part is its method, and the handler
