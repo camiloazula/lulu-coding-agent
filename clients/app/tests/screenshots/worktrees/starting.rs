@@ -14,7 +14,6 @@ fn rows(cx: &mut HeadlessAppContext, rig: &Rig, count: usize) -> Vec<(String, St
 /// a running one does not) and its whole branch after the state or the time in
 /// its tooltip, not as a workspace of its own; the strip shows its branch while
 /// the workspace's header keeps the folder's.
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(crate) fn a_worktree_session_is_listed_under_its_workspace(mut cx: HeadlessAppContext) {
     let lulu = crate::boards::repo();
     let _ = folder("coco-mcp-inspector");
@@ -52,6 +51,15 @@ pub(crate) fn a_worktree_session_is_listed_under_its_workspace(mut cx: HeadlessA
     });
     render(&mut cx, handle);
 
+    listed_under_its_workspace(&mut cx, &rig, &tree);
+    the_strip_names_the_branch(&mut cx, &rig);
+    a_turn_and_the_headers_menu(&mut cx, &rig);
+}
+
+/// Two workspaces, not three: the worktree's session is the first one's,
+/// with the git icon of its folder and its whole branch in the tooltip.
+fn listed_under_its_workspace(cx: &mut HeadlessAppContext, rig: &Rig, tree: &Path) {
+    let handle = rig.handle;
     // Two workspaces, not three: the worktree's session is the first one's.
     let names: Vec<String> = cx.update(|cx| {
         rig.shell
@@ -64,7 +72,7 @@ pub(crate) fn a_worktree_session_is_listed_under_its_workspace(mut cx: HeadlessA
     });
     assert_eq!(names, ["lulu-coding-agent", "coco-mcp-inspector"]);
     assert_eq!(cx.update(|cx| rig.shell.read(cx).sessions().count()), 2);
-    let listed = rows(&mut cx, &rig, 3);
+    let listed = rows(cx, rig, 3);
     assert_eq!(
         listed[1],
         (
@@ -77,24 +85,29 @@ pub(crate) fn a_worktree_session_is_listed_under_its_workspace(mut cx: HeadlessA
     assert_eq!(listed[2].1, "yesterday");
     // Its slot has the git icon of the worktree's folder, which the others
     // (in the workspace's folder, not read) have not.
-    assert!(has(&mut cx, handle, ("session-git", 1_usize)));
-    assert!(!has(&mut cx, handle, ("session-git", 0_usize)));
+    assert!(has(cx, handle, ("session-git", 1_usize)));
+    assert!(!has(cx, handle, ("session-git", 0_usize)));
     // The whole branch is in the tooltip, however long.
     cx.update(|cx| {
         rig.shell.update(cx, |shell, cx| {
-            shell.set_tree_branch(&tree, Some("lulu/a-long-branch-from-a-title".into()), cx);
+            shell.set_tree_branch(tree, Some("lulu/a-long-branch-from-a-title".into()), cx);
         });
     });
-    render(&mut cx, handle);
+    render(cx, handle);
     assert_eq!(
-        rows(&mut cx, &rig, 2)[1].1,
+        rows(cx, rig, 2)[1].1,
         "2h ago · lulu/a-long-branch-from-a-title"
     );
+}
 
+/// The strip names the folder's branch, or the worktree's own, and the
+/// workspace, not the worktree's folder.
+fn the_strip_names_the_branch(cx: &mut HeadlessAppContext, rig: &Rig) {
+    let handle = rig.handle;
     // The strip: the folder's branch for the session in the folder, the
     // worktree's own for the session in it; the header keeps the folder's.
     assert_eq!(
-        label_of(&mut cx, handle, "strip-branch").as_deref(),
+        label_of(cx, handle, "strip-branch").as_deref(),
         Some("main")
     );
     cx.update_window(handle.into(), |_, window, cx| {
@@ -102,9 +115,9 @@ pub(crate) fn a_worktree_session_is_listed_under_its_workspace(mut cx: HeadlessA
             .update(cx, |shell, cx| shell.switch_to(1, window, cx));
     })
     .unwrap();
-    render(&mut cx, handle);
+    render(cx, handle);
     assert_eq!(
-        label_of(&mut cx, handle, "strip-branch").as_deref(),
+        label_of(cx, handle, "strip-branch").as_deref(),
         Some("lulu/a-long-branch-from-a-title")
     );
     assert_eq!(
@@ -115,26 +128,31 @@ pub(crate) fn a_worktree_session_is_listed_under_its_workspace(mut cx: HeadlessA
     );
     // The strip names the workspace, not the worktree's folder.
     assert_eq!(
-        label_of(&mut cx, handle, "strip-project").as_deref(),
+        label_of(cx, handle, "strip-project").as_deref(),
         Some("lulu-coding-agent")
     );
+}
 
+/// A turn that runs puts no ring in the slot; the header's menu offers a
+/// session in a worktree, without its key.
+fn a_turn_and_the_headers_menu(cx: &mut HeadlessAppContext, rig: &Rig) {
+    let handle = rig.handle;
     // A turn that runs puts no ring in the slot: the git icon stays, and the
     // tooltip says the state before the branch.
-    rig.begin(&mut cx, 1, "wrap the chips");
+    rig.begin(cx, 1, "wrap the chips");
     assert_eq!(
-        rig.row(&mut cx, 0).1,
+        rig.row(cx, 0).1,
         "running · lulu/a-long-branch-from-a-title"
     );
-    assert!(has(&mut cx, handle, ("session-git", 0_usize)));
-    assert!(!has(&mut cx, handle, ("session-state", 0_usize)));
+    assert!(has(cx, handle, ("session-git", 0_usize)));
+    assert!(!has(cx, handle, ("session-state", 0_usize)));
     // The menu of the workspace's header offers a session in a worktree.
     cx.update_window(handle.into(), |_, window, cx| {
         window.right_click(("group", 0_usize), cx);
         window.render_frame(cx);
     })
     .unwrap();
-    render(&mut cx, handle);
+    render(cx, handle);
     assert_eq!(
         cx.update(|cx| rig.shell.read(cx).menus().words()),
         [
@@ -148,7 +166,7 @@ pub(crate) fn a_worktree_session_is_listed_under_its_workspace(mut cx: HeadlessA
     );
     // The key is not in this menu (it would not fit in the sidebar); the File
     // menu, Help and the palette show it.
-    assert!(has(&mut cx, handle, ("menu-item", 1_usize)));
+    assert!(has(cx, handle, ("menu-item", 1_usize)));
     assert_eq!(
         lulu_app::keymap::for_act(lulu_app::keymap::Act::NewWorktreeSession)
             .map(lulu_app::keymap::Binding::label)
