@@ -255,10 +255,10 @@ fn the_safe_part_is_under_the_controls_and_clear_of_the_rail() {
     let with = Safe::of(&metrics, true);
     assert_eq!(
         without.top,
-        space::MEDIUM + metrics.control_h + space::SMALL
+        space::MEDIUM + metrics.chrome.control_h + space::SMALL
     );
     assert_eq!(without.right, 0.);
-    assert_eq!(with.right, metrics.rail_w);
+    assert_eq!(with.right, metrics.chrome.rail_w);
     let view = Viewport {
         width: 800.,
         height: 600.,
