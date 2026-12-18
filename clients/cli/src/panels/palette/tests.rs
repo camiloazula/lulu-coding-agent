@@ -88,7 +88,7 @@ fn commands_come_first_then_skills_and_what_starts_with_the_query_leads() {
         .iter()
         .all(|row| row.group.as_deref() == Some("Commands")));
     // The typed part is bold: the label's characters after the slash.
-    assert_eq!(rows[0].hits, [1, 2]);
+    assert_eq!(rows[0].marks.hits, [1, 2]);
 
     let rows = matching(&command_entries(&commands(), true), "");
     assert_eq!(
@@ -119,7 +119,7 @@ fn a_name_that_starts_with_the_query_leads_its_group() {
         ["/effort", "/profile", "/clear", "/ensure", "/setup"]
     );
     assert_eq!(rows[3].group.as_deref(), Some("Skills"));
-    assert_eq!(rows[0].hits, [1]);
+    assert_eq!(rows[0].marks.hits, [1]);
     assert_eq!(labels(&matching(&entries, "/e"))[0], "/effort");
     assert_eq!(
         labels(&matching(&entries, "eff")),
@@ -131,7 +131,7 @@ fn a_name_that_starts_with_the_query_leads_its_group() {
 fn a_fuzzy_match_finds_letters_apart_after_the_closer_matches() {
     let rows = matching(&command_entries(&commands(), true), "mdl");
     assert_eq!(labels(&rows), ["/model"]);
-    assert_eq!(rows[0].hits, [1, 3, 5]);
+    assert_eq!(rows[0].marks.hits, [1, 3, 5]);
     let rows = matching(&command_entries(&commands(), true), "od");
     assert_eq!(labels(&rows), ["/mode", "/model"], "inside, in order");
 }
@@ -151,6 +151,7 @@ fn an_alias_match_is_visible_and_highlighted() {
     let rows = matching(&command_entries(&commands(), true), "qui");
     assert_eq!(labels(&rows), ["/exit · /quit"]);
     let bold: String = rows[0]
+        .marks
         .hits
         .iter()
         .map(|at| rows[0].label.chars().nth(*at).unwrap())
@@ -294,9 +295,9 @@ fn a_long_name_is_cut_to_the_label_column() {
     let rows = matching(&command_entries(&listed, true), "name");
     assert_eq!(rows[0].label.chars().count(), MAX_LABEL);
     assert!(rows[0].label.ends_with('…'));
-    assert!(rows[0].hits.is_empty(), "`name` is past the cut");
+    assert!(rows[0].marks.hits.is_empty(), "`name` is past the cut");
     let rows = matching(&command_entries(&listed, true), "a-pro");
-    assert_eq!(rows[0].hits, [1, 2, 3, 4, 5]);
+    assert_eq!(rows[0].marks.hits, [1, 2, 3, 4, 5]);
     let rows = matching(&command_entries(&listed, true), "alias");
     assert_eq!(rows[0].label.chars().count(), MAX_LABEL);
     assert!(rows[0].label.ends_with("… · /alias"), "{}", rows[0].label);
