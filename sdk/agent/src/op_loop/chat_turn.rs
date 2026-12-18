@@ -484,7 +484,7 @@ impl Agent {
         }
     }
 
-    /// The first turn after a load waits, up to `first_reading_wait`, for the
+    /// The first turn after a load waits, up to `readings.first_wait`, for the
     /// load's reading of the engine (`schedule_model_metadata_preload`): an
     /// engine left to detection is found, and its window and effort levels
     /// read, by that background task, and a request built before it ends
@@ -493,11 +493,11 @@ impl Agent {
     /// never wait ([`waits_for`]); a reading still running when the bound
     /// passes goes on in the background, and the turn goes out as it is.
     async fn await_first_reading(&mut self) {
-        if !std::mem::take(&mut self.first_reading_pending) {
+        if !std::mem::take(&mut self.readings.first_pending) {
             return;
         }
-        let wait = self.first_reading_wait;
-        let Some(task) = self.metadata_task.as_mut() else {
+        let wait = self.readings.first_wait;
+        let Some(task) = self.readings.task.as_mut() else {
             return;
         };
         if task.is_finished() {
@@ -523,7 +523,7 @@ impl Agent {
             // Finished: a handle must not be polled again (a later stop
             // awaits it). What it learned reaches the agent as
             // `ModelMetadataReady`, queued by the task itself.
-            self.metadata_task = None;
+            self.readings.task = None;
         }
     }
 

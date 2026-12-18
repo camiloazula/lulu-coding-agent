@@ -49,7 +49,9 @@ pub use task::AgentTask;
 use build_thread::{spawn_agent_build, AgentBuildReceiver, AgentBuildThreadResult};
 use change_watch::ChangeWatchers;
 use chat_turn::ActiveTurn;
-use limits_reading::{model_identity, LimitsReading, FIRST_READING_WAIT, UNSETTLED_REREADS};
+use limits_reading::{
+    model_identity, LimitsReading, Readings, FIRST_READING_WAIT, UNSETTLED_REREADS,
+};
 use task::shutdown_requested;
 
 /// The agent holds no session: no id, no per-session state, no conversation
@@ -63,23 +65,9 @@ pub struct Agent {
     approvals: Approvals,
     /// The ops held until the agent is idle.
     deferred: Deferred,
-    /// Generation and tracked task for optional model metadata discovery.
-    /// Discovery never blocks construction; completion comes back through the
-    /// normal op queue so only the live bundle may refresh context accounting.
-    metadata_generation: u64,
-    metadata_task: Option<tokio::task::JoinHandle<()>>,
-    /// A load's reading was scheduled and no turn has started since: the next
-    /// turn waits for it, a little (`await_first_reading`). Set only by
-    /// [`Agent::schedule_model_metadata_preload`], never by the re-read after
-    /// a turn.
-    first_reading_pending: bool,
-    /// How long that wait may last ([`FIRST_READING_WAIT`]; tests shorten it).
-    first_reading_wait: std::time::Duration,
-    /// Re-reads in a row made only because the window is still unknown or
-    /// a training maximum: after
-    /// [`UNSETTLED_REREADS`] of them the window is left alone until the
-    /// model or its settings change.
-    unsettled_rereads: u32,
+    /// The limits' readings: the one in flight, the first turn's wait for
+    /// the load's, and the re-reads of an unsettled window.
+    readings: Readings,
     internal_op_tx: Option<mpsc::WeakSender<AgentOp>>,
     /// A bundle build remains agent-owned while its blocking task runs. Tokio
     /// cannot abort a `spawn_blocking` closure once it starts; retaining the
@@ -118,11 +106,13 @@ impl Agent {
             deferred: Deferred {
                 ops: VecDeque::new(),
             },
-            metadata_generation: 0,
-            metadata_task: None,
-            first_reading_pending: false,
-            first_reading_wait: FIRST_READING_WAIT,
-            unsettled_rereads: 0,
+            readings: Readings {
+                generation: 0,
+                task: None,
+                first_pending: false,
+                first_wait: FIRST_READING_WAIT,
+                unsettled: 0,
+            },
             internal_op_tx: None,
             pending_build: None,
             pending_candidate: None,
@@ -141,24 +131,24 @@ impl Agent {
     /// Shorten how long the first turn waits for the load's reading.
     #[cfg(test)]
     pub(crate) fn with_first_reading_wait(mut self, wait: std::time::Duration) -> Self {
-        self.first_reading_wait = wait;
+        self.readings.first_wait = wait;
         self
     }
 
     /// `session_id` is the conversation whose gauge a successful probe
     /// republishes.
     async fn schedule_model_metadata_preload(&mut self, session_id: &str) {
-        if let Some(task) = self.metadata_task.take() {
+        if let Some(task) = self.readings.task.take() {
             task.abort();
             let _ = task.await;
         }
-        self.metadata_generation = self.metadata_generation.wrapping_add(1).max(1);
-        self.first_reading_pending = false;
+        self.readings.generation = self.readings.generation.wrapping_add(1).max(1);
+        self.readings.first_pending = false;
         let Some(reading) = self.limits_reading(session_id) else {
             return;
         };
-        self.first_reading_pending = true;
-        self.metadata_task = Some(tokio::spawn(async move {
+        self.readings.first_pending = true;
+        self.readings.task = Some(tokio::spawn(async move {
             if crate::preload_model_metadata(Some(&reading.model), &reading.cfg)
                 .await
                 .is_some()
@@ -182,7 +172,8 @@ impl Agent {
     /// nothing about the window.
     pub(super) fn reread_limits_after_turn(&mut self, session_id: &str, answered: bool) {
         if self
-            .metadata_task
+            .readings
+            .task
             .as_ref()
             .is_some_and(|task| !task.is_finished())
         {
@@ -192,7 +183,7 @@ impl Agent {
             None => return,
             // A window that stays unknown would cost a request every turn.
             Some(crate::RereadWhy::Unsettled) => {
-                if self.unsettled_rereads >= UNSETTLED_REREADS {
+                if self.readings.unsettled >= UNSETTLED_REREADS {
                     return;
                 }
                 answered
@@ -203,9 +194,9 @@ impl Agent {
             return;
         };
         if counted {
-            self.unsettled_rereads += 1;
+            self.readings.unsettled += 1;
         }
-        self.metadata_task = Some(tokio::spawn(reading.read_engine()));
+        self.readings.task = Some(tokio::spawn(reading.read_engine()));
     }
 
     /// What a background reading of the limits needs, under the current
@@ -223,14 +214,14 @@ impl Agent {
             model,
             cfg: (*self.bundle.config).clone(),
             op_tx: self.internal_op_tx.clone()?,
-            generation: self.metadata_generation,
+            generation: self.readings.generation,
             session_id: session_id.to_string(),
         })
     }
 
     async fn stop_model_metadata_preload(&mut self) {
-        self.metadata_generation = self.metadata_generation.wrapping_add(1).max(1);
-        if let Some(task) = self.metadata_task.take() {
+        self.readings.generation = self.readings.generation.wrapping_add(1).max(1);
+        if let Some(task) = self.readings.task.take() {
             task.abort();
             let _ = task.await;
         }
@@ -320,7 +311,7 @@ impl Agent {
                     replaced.memory_limit(None);
                     adopted.memory_limit(None);
                     // Its window may be read again, too.
-                    self.unsettled_rereads = 0;
+                    self.readings.unsettled = 0;
                 }
                 self.schedule_model_metadata_preload(session_id).await;
                 Ok(resolved)
@@ -676,7 +667,7 @@ impl Agent {
         session_id: &str,
         event_tx: &EventSink,
     ) {
-        if generation == self.metadata_generation {
+        if generation == self.readings.generation {
             self.emit_context_usage(session_id, event_tx).await;
         }
     }
