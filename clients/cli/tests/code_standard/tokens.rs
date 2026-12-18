@@ -5,8 +5,8 @@
 
 use proc_macro2::{Delimiter, TokenStream, TokenTree};
 
-/// The code standard's limits a `#[expect(clippy::…)]` can silence: each has
-/// a ratchet row per file, so a new exception fails the test.
+/// The code standard's limits a `#[expect(clippy::…)]` can silence: each is
+/// counted per file as a limit of its own, so a new exception fails the test.
 pub(crate) const STANDARD_LINTS: &[&str] = &[
     "too_many_lines",
     "too_many_arguments",
