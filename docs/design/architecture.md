@@ -68,7 +68,11 @@ The seam to understand first is **agent -> capabilities**.
     op apart); an op that arrives while a turn, a compaction, a revert or a
     shell run waits is answered by `serve_busy_op`, and `Cancel`,
     `CancelDenied`, `NewSession` and `Shutdown` stop that work as an
-    `Interrupted`. Both tables are in `op_loop/serving.rs`. It holds no
+    `Interrupted`. Both tables are in `op_loop/serving.rs`. What the agent
+    holds between ops is in parts, each beside its flows: the approvals
+    (`op_loop/approval.rs`), the held ops (`serving.rs`), the turn in
+    flight (`chat_turn.rs`), the limits' readings (`limits_reading.rs`), a
+    rebuild (`rebuild.rs`), the watches (`change_watch.rs`). It holds no
     session and no conversation: every op that touches a conversation names
     it by session id, and the bundle derives that session's capability
     context from the id (`AgentBundle::session_context`) and loads and saves
@@ -76,10 +80,12 @@ The seam to understand first is **agent -> capabilities**.
   - `conversation.rs` - the bundle's conversation layer: it loads a session's
     transcript, runs a turn over it (`AgentBundle::run_turn`), records the
     durable pair (`record_turn`, `save_turn`), measures the context gauge, and
-    prepares compaction passes.
+    prepares compaction passes. A turn's types, from its `TurnRequest` to
+    its `TurnRecord`, are in `conversation/turn_record.rs`.
   - `bundle.rs` - the `AgentBundle`: the runner and the capabilities, as
     `bundle/build.rs` assembles them (`build_bundle`).
-  - `run.rs` - the run loop: `Runner`/`RunnerBuilder`, and
+  - `run.rs` - the run loop: `Runner` (in `run/api.rs`, beside its entry
+    points) and `RunnerBuilder` (in `run/api/runner_builder.rs`), and
     `driver::drive`, which takes one run from its start to its end,
     streaming `RunEvent`s. `open` starts the run (an `OpenRun`, which holds
     the run's state and its event sink); each iteration is
