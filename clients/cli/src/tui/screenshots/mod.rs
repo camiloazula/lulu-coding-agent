@@ -336,10 +336,18 @@ fn ok_result(summary: &str, data: serde_json::Value) -> String {
 
 /// The tour: one session from an empty prompt to the `/model` panel. Returns
 /// the frames in order; the callers pick the stills out of the same run.
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 async fn record_tour() -> Vec<Shot> {
     let mut session = Session::new(session_config());
+    the_prompt(&mut session).await;
+    the_read(&mut session).await;
+    the_edit(&mut session).await;
+    the_answer(&mut session).await;
+    the_sheets(&mut session).await;
+    session.shots
+}
 
+/// An empty prompt, the prompt typed, and sent: the model starts reasoning.
+async fn the_prompt(session: &mut Session) {
     // 1. A fresh start: the welcome block, empty composer, status bar.
     session.shoot(0);
 
@@ -365,7 +373,10 @@ async fn record_tour() -> Vec<Shot> {
         })
         .await;
     session.shoot(1);
+}
 
+/// The reasoning settles, a `read` runs and lands, and the answer starts.
+async fn the_read(session: &mut Session) {
     // 5. The reasoning settles into its one-row summary; a `read` is running.
     session
         .agent(AgentEvent::ToolStart {
@@ -402,7 +413,10 @@ async fn record_tour() -> Vec<Shot> {
         })
         .await;
     session.shoot(3);
+}
 
+/// The edit asks for approval, is allowed and unfolds as a diff.
+async fn the_edit(session: &mut Session) {
     // 7. The edit needs approval: the tool row is up, the prompt waits.
     session.agent(AgentEvent::ToolStart {
         label: crate::registration::label_of("edit", &json!({ "path": WORKSPACE_FILE })),
@@ -451,7 +465,10 @@ async fn record_tour() -> Vec<Shot> {
         })
         .await;
     session.shoot(5);
+}
 
+/// The closing answer and the turn's stats.
+async fn the_answer(session: &mut Session) {
     // 9. The closing answer and the turn's stats; the composer is free again.
     session.agent(AgentEvent::TextDelta {
         data:
@@ -474,7 +491,10 @@ async fn record_tour() -> Vec<Shot> {
         })
         .await;
     session.shoot(0);
+}
 
+/// The palette, the Model tab, the Providers tab and a provider's form.
+async fn the_sheets(session: &mut Session) {
     // 10. `/mo` — the palette narrows to the matching command.
     session.type_text("/mo");
     session.shoot(0);
@@ -532,8 +552,6 @@ async fn record_tour() -> Vec<Shot> {
         session.key(KeyCode::Down);
     }
     session.shoot(0);
-
-    session.shots
 }
 
 fn docs_dir() -> PathBuf {

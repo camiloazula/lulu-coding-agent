@@ -21,5 +21,7 @@ fn question_pair(app: &App, question: &str) -> Option<(String, String)> {
     agent::aside::question_pair(question, |shown| app.expand_pastes(shown))
 }
 
+pub(crate) mod side_agent;
+
 #[cfg(test)]
 mod tests;

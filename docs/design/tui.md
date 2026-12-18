@@ -860,8 +860,10 @@ Confirmations (`⊘ Delete session 3fa2c1?` with its title in muted) carry
 
 ### 9.12 Sheet
 
-The one component for every setting, picker and list (`panels/sheet.rs`,
-drawn by `panels/sheet/sheet_rows.rs`). A panel builds the rows and answers
+The one component for every setting, picker and list (`panels/sheet.rs`;
+under `panels/sheet/`, its row in `row.rs`, its heading in `heading.rs`, its
+keys in `activity.rs`, and its drawing in `sheet_rows.rs`, with the list's
+page and a row's cells beside it). A panel builds the rows and answers
 `SheetEvent`s; the sheet owns focus, filter, the field editor, scrolling
 and questions. Its rows, filter and focus are an `agent::input::sheet::List`,
 where the filter's matching and the focus's rules are written. An open
@@ -1506,7 +1508,7 @@ printed into scrollback, so it leaves nothing behind when it closes.
   its borders, its keys row and its question.
 - **A side agent, not the session's**: the answer comes from a second,
   tool-less agent built for the one question (`agent::aside` in
-  `sdk/agent`, on the SDK's stateless path; `cli/src/aside.rs` hands it
+  `sdk/agent`, on the SDK's stateless path; `cli/src/slash/aside_command/side_agent.rs` hands it
   the sanitizer): the same provider and model as the session's, its
   own one-paragraph prompt in place of the agent's tool instructions, and
   the sanitizer on the answer. It runs the request cycle like a turn (the

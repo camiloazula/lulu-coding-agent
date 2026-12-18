@@ -1,26 +1,6 @@
 use super::*;
 
 #[test]
-fn scroll_offset_keeps_selection_in_view() {
-    // Everything fits → no scroll.
-    assert_eq!(scroll_offset(5, 8, 4), 0);
-    // Degenerate page → no scroll, no panic.
-    assert_eq!(scroll_offset(10, 0, 3), 0);
-
-    // 16 items, 8-row window.
-    assert_eq!(scroll_offset(16, 8, 0), 0, "top stays at offset 0");
-    assert_eq!(scroll_offset(16, 8, 3), 0, "still within the top half");
-    assert_eq!(scroll_offset(16, 8, 8), 4, "centered (selected - page/2)");
-
-    // The bug the palette had: the last item must stay on-screen. The
-    // offset clamps to total - page, keeping the selected row inside the
-    // visible window [offset, offset + page).
-    let off = scroll_offset(16, 8, 15);
-    assert_eq!(off, 8);
-    assert!(15 >= off && 15 < off + 8);
-}
-
-#[test]
 fn narrow_hint_rows_keep_navigation_and_close_visible() {
     // The model tab has the longest list hint row: five keys.
     let mut cfg = agent::Config::default();
@@ -62,9 +42,7 @@ fn no_panel_keeps_its_own_edit_buffer_or_scroller() {
     assert!(!panels.join("chrome").exists());
     let sheet = |path: &std::path::Path| {
         path == panels.join("sheet.rs")
-            || path == panels.join("sheet/sheet_rows.rs")
-            || path == panels.join("layout.rs")
-            || path == panels.join("edit.rs")
+            || path.starts_with(panels.join("sheet"))
             || is_test_file(path.strip_prefix(&panels).unwrap())
     };
     let mut files = Vec::new();

@@ -146,24 +146,30 @@ fn a_line_this_cannot_read_gives_nothing() {
 #[test]
 fn literals_are_words_not_regexes() {
     assert_eq!(
-        literals("unwrap(", false, false),
+        literals("unwrap(", PatternSyntax::Basic),
         Some(vec!["unwrap(".into()])
     );
     assert_eq!(
-        literals("unwrap\\(", false, true),
+        literals("unwrap\\(", PatternSyntax::Extended),
         Some(vec!["unwrap(".into()])
     );
     assert_eq!(
-        literals("#\\[allow(", false, false),
+        literals("#\\[allow(", PatternSyntax::Basic),
         Some(vec!["#[allow(".into()])
     );
     assert_eq!(
-        literals("a|b", false, true),
+        literals("a|b", PatternSyntax::Extended),
         Some(vec!["a".into(), "b".into()])
     );
-    assert_eq!(literals("a|b", false, false), Some(vec!["a|b".into()]));
-    assert_eq!(literals("a.b", true, false), Some(vec!["a.b".into()]));
-    assert_eq!(literals("a.b", false, false), None);
-    assert_eq!(literals("\\bfoo", false, true), None);
-    assert_eq!(literals("a|", false, true), None);
+    assert_eq!(
+        literals("a|b", PatternSyntax::Basic),
+        Some(vec!["a|b".into()])
+    );
+    assert_eq!(
+        literals("a.b", PatternSyntax::Fixed),
+        Some(vec!["a.b".into()])
+    );
+    assert_eq!(literals("a.b", PatternSyntax::Basic), None);
+    assert_eq!(literals("\\bfoo", PatternSyntax::Extended), None);
+    assert_eq!(literals("a|", PatternSyntax::Extended), None);
 }

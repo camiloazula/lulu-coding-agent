@@ -2,12 +2,27 @@
 
 use super::*;
 
-fn listed(off: bool, capability: bool) -> EngineProfile {
+/// Whether a model's list says it can be switched off.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Off {
+    Takes,
+    Refuses,
+}
+
+/// Whether a model's list says it takes a budget of tokens.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Budget {
+    Takes,
+    Refuses,
+}
+
+fn listed(off: Off, budget: Budget) -> EngineProfile {
     use model::Fact::Documented;
+    let off = off == Off::Takes;
     let mut profile = EngineProfile::UNKNOWN;
     profile.thinking = model::ThinkingControl {
         off: Documented(off),
-        token_limit: Documented(capability),
+        token_limit: Documented(budget == Budget::Takes),
         effort: Documented(true),
         toggle: Documented(off),
     };
@@ -21,7 +36,7 @@ fn listed(off: bool, capability: bool) -> EngineProfile {
 /// as it is.
 #[test]
 fn anthropic_writes_what_the_model_list_says_the_model_takes() {
-    let takes = listed(true, true);
+    let takes = listed(Off::Takes, Budget::Takes);
     let write = |profile: &EngineProfile, protocol, reasoning: &Reasoning| {
         let mut body = json!({"model": "m", "max_tokens": 8_192});
         let written = write_for(Engine::Anthropic, profile, protocol, reasoning, &mut body);
@@ -51,12 +66,12 @@ fn anthropic_writes_what_the_model_list_says_the_model_takes() {
         ),
         (&takes, BackendProtocol::OpenAi, Reasoning::Off),
         (
-            &listed(false, false),
+            &listed(Off::Refuses, Budget::Refuses),
             BackendProtocol::Anthropic,
             Reasoning::Off,
         ),
         (
-            &listed(false, false),
+            &listed(Off::Refuses, Budget::Refuses),
             BackendProtocol::Anthropic,
             Reasoning::capped(2_048),
         ),
@@ -138,7 +153,7 @@ fn anthropic_writes_what_the_model_list_says_the_model_takes() {
 /// person's own `reasoning` or `reasoning_effort` is left as it is.
 #[test]
 fn openrouter_writes_what_the_catalog_says_the_model_takes() {
-    let takes = listed(true, false);
+    let takes = listed(Off::Takes, Budget::Refuses);
     let write = |profile: &EngineProfile, reasoning: &Reasoning, mut body: Value| {
         let written = write_for(
             Engine::OpenRouter,
@@ -155,7 +170,11 @@ fn openrouter_writes_what_the_catalog_says_the_model_takes() {
     for (profile, reasoning, body) in [
         (&takes, Reasoning::capped(512), chat()),
         (&takes, Reasoning::Effort("high".into()), chat()),
-        (&listed(false, false), Reasoning::Off, chat()),
+        (
+            &listed(Off::Refuses, Budget::Refuses),
+            Reasoning::Off,
+            chat(),
+        ),
         (
             &takes,
             Reasoning::Off,

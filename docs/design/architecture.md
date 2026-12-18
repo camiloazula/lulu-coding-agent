@@ -555,7 +555,7 @@ tool is `invoke.rs`'s, a test, reload or disconnect of the servers is
 `dynamic_tools.rs`. What mcp's capability has published is a part of it,
 `Published`, whose lookups (a server, its tools, its config) are in
 `published.rs`. An inherent impl lives in the file that declares the type or
-one of its parts (the `foreign-impl` ratchet), so the rest moves as functions
+one of its parts (the `foreign-impl` limit), so the rest moves as functions
 over the capability or as a part.
 
 `clients/cli/tests/architecture.rs` checks four rules for every package
@@ -598,7 +598,9 @@ the rules are in [GUIDELINES.md](../../GUIDELINES.md#errors).
 - **Words a `present::` function writes stay there**: the variant holds the
   typed cause and its attribute calls the function. A variant that only
   carries words is counted (`opaque-error`); each that stays says whose words
-  they are (a tool's for the model, a plugin's refusal, `RunError`'s).
+  they are (a tool's for the model, the run loop's for a tool nobody has, a
+  plugin form's refusal, a person's denial, the compactor's sentence), and is
+  kept by name in `ratchet::KEPT`.
 - **Names**: `<Subject>Error` for a failure, `<Subject>Refusal` where lulu said
   no, `ToolFault` for a tool call lulu could not run. A crate's first type
   opens `src/error.rs`; a crate that keeps errors beside their subjects goes on.

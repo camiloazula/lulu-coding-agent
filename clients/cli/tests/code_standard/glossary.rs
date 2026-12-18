@@ -4,9 +4,10 @@
 //! when an entry cannot be read, a cited path is gone, an item cited as
 //! "`Name` (`path`)" (or "(`Name`, `path`)", "(`path`, `Name`)") is not
 //! declared in that file (a file declares the module it is), an entry's meaning cites no path, or the
-//! headwords are out of alphabetical order. Two ratchets count what is
-//! left: `word-collision`, a headword's collisions, and `glossary-type`, a
-//! production type named a headword outside the files its meaning cites.
+//! headwords are out of alphabetical order. Two rules count what is left:
+//! `word-collision`, a headword's collisions, a ratchet that only shrinks,
+//! and `glossary-type`, a production type named a headword outside the
+//! files its meaning cites, a limit held at zero.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;

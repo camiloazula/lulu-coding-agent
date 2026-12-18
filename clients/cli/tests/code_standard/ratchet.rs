@@ -13,191 +13,148 @@ pub(crate) type Files = BTreeMap<(String, String), Vec<String>>;
 /// The environment variable that, set to `1`, rewrites the baseline.
 pub(crate) const BLESS: &str = "UPDATE_CODE_STANDARD";
 
-/// The rules held at zero: no code is left that breaks them, so the baseline
-/// keeps no row of theirs, and neither a bless nor a hand can add one back.
+/// The rules held at zero, every rule but `word-collision` (the glossary's
+/// record, which only shrinks): the baseline keeps no row of theirs but the
+/// ones [`KEPT`] names, and neither a bless nor a hand can add one back.
 pub(crate) const LIMITS: &[&str] = &[
     "audit-tag",
+    "bool-literals",
     "char-boundary",
     "duplicate-file-name",
     "duplicate-type-name",
     "expect-fn_params_excessive_bools",
     "expect-many_single_char_names",
     "expect-min_ident_chars",
+    "expect-too_many_arguments",
+    "expect-too_many_lines",
     "expect-wildcard_imports",
+    "foreign-impl",
     "glossary-type",
     "inline-tests",
+    "inner-allow",
+    "long-file",
     "mutable-draw",
+    "opaque-error",
     "param-name",
     "poison-recovery",
+    "prose-match",
     "raw-key",
     "root-type",
     "rule-number",
     "short-name",
     "sibling-names",
     "string-error",
+    "stringified-error",
     "ticket-number",
-];
-
-/// The rules of shape: how long a file or a function is, how many
-/// parameters, fields or child modules, and where an `impl` lives.
-const SHAPE: &[&str] = &[
-    "expect-too_many_arguments",
-    "expect-too_many_lines",
-    "foreign-impl",
-    "long-file",
+    "vague-name",
     "wide-module",
     "wide-struct",
 ];
 
-/// The rules of shape the agent's package has emptied, and its bare `true`
-/// and `false`: the whole package, its folders, files and types.
-const AGENT_SHAPE: &[&str] = &[
-    "expect-too_many_arguments",
-    "expect-too_many_lines",
-    "foreign-impl",
-    "long-file",
-    "wide-module",
-    "wide-struct",
-    "bool-literals",
-];
+/// The one rule that is a ratchet and not a limit: the glossary's record of
+/// words used twice, which only shrinks.
+pub(crate) const RATCHET: &str = "word-collision";
 
-/// The rules of shape the TUI's loop (the cli's `events`, `app`, `modes` and
-/// `runtime` folders) has emptied: `foreign-impl` is keyed by type, and held
-/// for `App`.
-const LOOP_SHAPE: &[&str] = &[
-    "expect-too_many_arguments",
-    "expect-too_many_lines",
-    "long-file",
-    "wide-struct",
-];
-
-/// The rules of shape the desktop app has emptied, and its bare `true` and
-/// `false`: the whole package, its folders, files and types. Its one row of
-/// them left, `Tokens`'s width, is kept ([`KEPT`]).
-const APP_SHAPE: &[&str] = &[
-    "expect-too_many_arguments",
-    "expect-too_many_lines",
-    "foreign-impl",
-    "long-file",
-    "wide-module",
-    "wide-struct",
-    "bool-literals",
-];
-
-/// The places that have emptied a rule, each `(key prefix, rules)`: a row of
-/// one of those rules whose key is the prefix, or continues it at a `/` or a
-/// `:`, fails, observed or in the baseline, and a bless does not write it. A
-/// prefix is a package, a folder or one key. When a rule has no row left
-/// anywhere it moves to [`LIMITS`] and its entries go.
-pub(crate) const HELD: &[(&str, &[&str])] = &[
-    ("capabilities", SHAPE),
-    ("examples/http-host", SHAPE),
-    ("examples/plugins/redact-paths/dev.lulu/hook", SHAPE),
-    ("examples/sdk-agent", SHAPE),
-    ("sdk/capabilities-core", SHAPE),
-    ("sdk/config", SHAPE),
-    ("sdk/context-store", SHAPE),
-    ("sdk/credential-store", SHAPE),
-    ("sdk/integrations", SHAPE),
-    ("sdk/keyed-http", SHAPE),
-    ("sdk/lulu-sdk", SHAPE),
-    ("sdk/model", SHAPE),
-    ("sdk/poisoned-lock", SHAPE),
-    ("sdk/providers", SHAPE),
-    ("sdk/redaction", SHAPE),
-    ("sdk/secure-storage", SHAPE),
-    ("sdk/session-state", SHAPE),
-    ("sdk/sessions", SHAPE),
-    ("sdk/shell-jobs", SHAPE),
-    ("sdk/shell-syntax", SHAPE),
-    ("sdk/telemetry", SHAPE),
-    ("sdk/tool-macro", SHAPE),
-    ("sdk/tool-types", SHAPE),
-    ("sdk/workspace-files", SHAPE),
-    ("sdk/agent", AGENT_SHAPE),
-    (
-        "clients/acp",
-        &[
-            "expect-too_many_arguments",
-            "expect-too_many_lines",
-            "foreign-impl",
-            "long-file",
-            "wide-module",
-            "wide-struct",
-            "bool-literals",
-        ],
-    ),
-    ("clients/cli/src/app", LOOP_SHAPE),
-    ("clients/cli/src/events", LOOP_SHAPE),
-    ("clients/cli/src/modes", LOOP_SHAPE),
-    ("clients/cli/src/runtime", LOOP_SHAPE),
-    ("clients/cli::App", &["foreign-impl"]),
-    ("clients/app", APP_SHAPE),
-];
-
-/// Rows a held place keeps, each `(rule, key, ceiling)`: wide on purpose,
-/// by a decision the design page states, so the place still holds the rule
-/// at zero for every other key, and for this one past its ceiling. A kept
-/// row stays in the baseline and cannot grow past its count: the held place
-/// refuses a count over the ceiling, observed or in the baseline, before a
-/// bless can write it; the only way one is added or raised is a review of
-/// this list.
+/// Rows of a limit kept on purpose, each `(rule, key, count)`, by a decision
+/// the comment beside it names: every other key of the rule is held at zero,
+/// and this one at its count. A kept row stays in the baseline at exactly its
+/// count (`every_kept_row_is_in_the_baseline`): one that shrinks lowers its
+/// entry, and one that grows fails before a bless can write it; the only way
+/// one is added or raised is a review of this list.
 pub(crate) const KEPT: &[(&str, &str, usize)] = &[
     // `foundations.md` §4: each field is the design's token by its name.
     ("wide-struct", "clients/app/src/theme.rs:Tokens", 29),
+    // GUIDELINES, "A lint exception": `linker_messages` fires on some builds
+    // and not under clippy, so an `expect` would fail where it is quiet.
+    ("inner-allow", "clients/app/src/main.rs", 1),
+    ("inner-allow", "clients/app/tests/screenshots.rs", 1),
+    // The same rule: `dead_code` in a module several test crates share, used
+    // by some of them and not others.
+    ("inner-allow", "clients/cli/tests/common/mod.rs", 1),
+    // `ToolFault::Words`, a tool's words for the model, and
+    // `ToolFault::Unknown`, the run loop's sentence that lists what the
+    // request advertised (architecture.md, "Errors").
+    ("opaque-error", "sdk/model/src/error.rs", 2),
+    // `Denied`: the person's or the policy's words.
+    ("opaque-error", "capabilities/skills/src/error.rs", 1),
+    // `Refused`: a `/plugins` form's refusal, whole.
+    (
+        "opaque-error",
+        "capabilities/plugins/src/install/error.rs",
+        1,
+    ),
+    // `ServerName`: the sentence that says why a server's name is refused,
+    // until that reason is a type of its own.
+    ("opaque-error", "capabilities/plugins/src/mcp.rs", 1),
+    // The compaction capability's sentence, across the `HistoryMaintainer`
+    // seam, whose crate cannot name the compactor's errors.
+    ("opaque-error", "sdk/agent/src/bundle/errors.rs", 2),
+    // `Restore`: the store's words on a session that could not be restored,
+    // until the store's error is held instead.
+    (
+        "opaque-error",
+        "sdk/agent/src/sessions/session_errors.rs",
+        1,
+    ),
+    // Grounding reads `read`'s not-found result as the model does: the
+    // envelope's words are the one contract between two capabilities.
+    (
+        "prose-match",
+        "capabilities/grounding/src/rules/missing_file.rs",
+        5,
+    ),
+    // The OS's words inside `nono`'s error, which has no type for them.
+    ("prose-match", "capabilities/io/src/sandbox/platform.rs", 1),
+    // The listing's word, read in the one place that reads it: a stored
+    // result keeps its summary and not its data.
+    ("prose-match", "sdk/tool-types/src/read_summary.rs", 1),
+    // The entry points deprecated since 0.1.0, which go with the release
+    // after it.
+    ("vague-name", "sdk/agent/src/run/api.rs", 2),
 ];
 
 /// Whether [`KEPT`] keeps the row `(rule, key)` at `count`: it names the
-/// row, and `count` is within its ceiling.
+/// row, and `count` is at most the count it keeps.
 fn is_kept(rule: &str, key: &str, count: usize) -> bool {
     KEPT.iter().any(|&(kept_rule, kept_key, ceiling)| {
         kept_rule == rule && kept_key == key && count <= ceiling
     })
 }
 
-/// Whether `key` is `prefix`, or continues it at a `/` or a `:`.
-pub(crate) fn is_under(key: &str, prefix: &str) -> bool {
-    key.strip_prefix(prefix)
-        .is_some_and(|rest| rest.is_empty() || rest.starts_with(['/', ':']))
-}
-
-/// What to tell a contributor when `rows` (observed, or a baseline) holds a
-/// row that [`HELD`] holds and [`KEPT`] does not keep at its count, or
-/// `None` when it holds none.
-pub(crate) fn over_held(rows: &Rows) -> Option<String> {
-    let mut over: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+/// What to tell a contributor when `rows` holds a row of a rule that is
+/// neither in [`LIMITS`] nor [`RATCHET`], or `None` when it holds none: a
+/// rule the scan counts is named there, so a new or misspelt one cannot pass
+/// as a ratchet a bless would write.
+pub(crate) fn unnamed_rules(rows: &Rows) -> Option<String> {
+    let mut unnamed: BTreeMap<&str, Vec<String>> = BTreeMap::new();
     for ((rule, key), count) in rows {
-        if is_kept(rule, key, *count) {
-            continue;
-        }
-        let held = HELD
-            .iter()
-            .any(|(prefix, rules)| rules.contains(&rule.as_str()) && is_under(key, prefix));
-        if held {
-            over.entry(rule)
+        if rule != RATCHET && !LIMITS.contains(&rule.as_str()) {
+            unnamed
+                .entry(rule)
                 .or_default()
                 .push(format!("{key}\t{count}"));
         }
     }
-    if over.is_empty() {
+    if unnamed.is_empty() {
         return None;
     }
     let mut message = String::new();
     section(
         &mut message,
-        "This place has emptied this rule: fix the code. The baseline cannot take a \
-         row of it back (`ratchet::HELD`).",
-        &over,
+        "This rule is neither in `ratchet::LIMITS` nor `ratchet::RATCHET`: name it in \
+         `LIMITS`.",
+        &unnamed,
     );
     Some(message)
 }
 
 /// What to tell a contributor when `rows` (observed, or a baseline) holds a
-/// row of a rule in [`LIMITS`], or `None` when it holds none.
+/// row of a rule in [`LIMITS`] that [`KEPT`] does not keep at its count, or
+/// `None` when it holds none.
 pub(crate) fn over_limits(rows: &Rows) -> Option<String> {
     let mut over: BTreeMap<&str, Vec<String>> = BTreeMap::new();
     for ((rule, key), count) in rows {
-        if LIMITS.contains(&rule.as_str()) {
+        if LIMITS.contains(&rule.as_str()) && !is_kept(rule, key, *count) {
             over.entry(rule)
                 .or_default()
                 .push(format!("{key}\t{count}"));
@@ -209,8 +166,8 @@ pub(crate) fn over_limits(rows: &Rows) -> Option<String> {
     let mut message = String::new();
     section(
         &mut message,
-        "This rule has no rows: fix the code. The baseline cannot take a row of it \
-         (`ratchet::LIMITS`).",
+        "This rule is a limit: fix the code. The baseline takes no row of it but \
+         those `ratchet::KEPT` names.",
         &over,
     );
     Some(message)

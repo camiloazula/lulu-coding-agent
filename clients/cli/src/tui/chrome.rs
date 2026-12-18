@@ -242,7 +242,7 @@ pub(crate) fn compute_chrome(
     let fp_h: u16 = file_picker_height(app);
     // Reserve one row above the active region as a section separator when
     // the first live block's kind (a held step, else the in-flight block)
-    // differs from the last thing pushed to scrollback — same role as `section_separator` in
+    // differs from the last thing pushed to scrollback — same role as `Combined::separate` in
     // `scrollback::pending_lines`, just applied at the chrome edge. Without
     // it, the active region butts directly against the last scrollback row
     // with no margin (e.g. thinking text → tool call).

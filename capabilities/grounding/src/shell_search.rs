@@ -54,6 +54,17 @@ pub(super) struct Search {
     pub(super) paths: Vec<String>,
 }
 
+/// How a search reads its pattern.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum PatternSyntax {
+    /// A fixed string (`-F`, `fgrep`).
+    Fixed,
+    /// A basic regular expression, `grep`'s own.
+    Basic,
+    /// An extended regular expression (`-E`, `egrep`, `rg`).
+    Extended,
+}
+
 /// The counts a search line made, one per pattern it can be told apart by:
 /// the pattern (lowercase), and what the output says of its hits. Empty for a
 /// line this does not read (see the module).
@@ -121,7 +132,7 @@ fn read_counts(command: &str, output: &str, clamped: bool) -> Option<Vec<(String
     let output = stdout_lines(output, &banners);
     let hit_cap = |shown: usize| limit.is_some_and(|most| shown >= most);
     let floor = clamped || cut_unknown || search.capped;
-    let literals = literals(pattern, search.fixed, search.ere)?;
+    let literals = literals(pattern, search.syntax())?;
 
     if counts_lines {
         // `grep … | wc -l`: the one number printed is the count of lines.
@@ -422,6 +433,17 @@ pub(super) fn parse_search(program: &str, args: &[&str]) -> Option<Search> {
 }
 
 impl Search {
+    /// How the pattern is read: a fixed string wins over an extended one.
+    pub(super) fn syntax(&self) -> PatternSyntax {
+        if self.fixed {
+            PatternSyntax::Fixed
+        } else if self.ere {
+            PatternSyntax::Extended
+        } else {
+            PatternSyntax::Basic
+        }
+    }
+
     /// The one file a search with line numbers and no file names reads: its
     /// output lines are `12:text`.
     pub(super) fn numbered_file(&self) -> Option<&str> {
@@ -434,10 +456,11 @@ impl Search {
 /// a regular expression (a `.`, a class, a repeat, an anchor, a group): a
 /// count of lines cannot be told apart by what they hold then. A fixed string
 /// is itself.
-pub(super) fn literals(pattern: &str, fixed: bool, ere: bool) -> Option<Vec<String>> {
-    if fixed {
+pub(super) fn literals(pattern: &str, syntax: PatternSyntax) -> Option<Vec<String>> {
+    if syntax == PatternSyntax::Fixed {
         return Some(vec![pattern.to_string()]);
     }
+    let ere = syntax == PatternSyntax::Extended;
     let mut words = Vec::new();
     let mut word = String::new();
     let mut chars = pattern.chars();

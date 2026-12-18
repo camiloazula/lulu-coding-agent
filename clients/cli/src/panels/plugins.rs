@@ -319,15 +319,8 @@ impl SheetOwner for PluginsSheet {
                 ) else {
                     return PanelAction::None;
                 };
-                match super::server_keys::run_action(
-                    &declared,
-                    keys,
-                    &self.secret_env,
-                    &id,
-                    cfg,
-                    global_cfg,
-                    writer,
-                ) {
+                let keys = super::server_keys::rows(&declared, keys, &self.secret_env);
+                match super::server_keys::run_action(&keys, &id, cfg, global_cfg, writer) {
                     Some(said) => {
                         self.rebuild(cfg);
                         PanelAction::PluginsRefresh(said)

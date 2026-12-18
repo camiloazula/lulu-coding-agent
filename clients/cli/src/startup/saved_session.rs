@@ -1,7 +1,7 @@
 //! The saved session `--session` resumes: its lock, its transcript and the folder it runs in.
 
-use crate::args::Cli;
 use crate::shutdown::{hard_exit, run_headless_until_termination};
+use crate::startup::args::Cli;
 use crate::{runtime, sanitize};
 use anyhow::{anyhow, Result};
 

@@ -24,7 +24,7 @@ use lulu_sdk::capabilities::plugins::{
     probe, PluginsConfigExt as _, Roots, Scope, Source, DEFAULT_REGISTRY,
 };
 
-use crate::keys_forget::{ask, say, shown, ConfirmAnswer};
+use super::keys_forget::{ask, say, shown, ConfirmAnswer};
 
 #[derive(Subcommand, Debug)]
 pub(crate) enum PluginCommand {
@@ -121,6 +121,14 @@ struct Env {
     keys: Option<std::sync::Arc<dyn agent::credentials::CredentialStore>>,
 }
 
+/// Where a command that asks reads its answer, and where it writes its
+/// results (`out`) and refusals (`err`).
+struct Streams<'a> {
+    input: &'a mut dyn BufRead,
+    out: &'a mut dyn Write,
+    err: &'a mut dyn Write,
+}
+
 /// Run `command` against the real process: environment, stdin, stdout.
 pub(crate) async fn run(command: &PluginCommand) -> ExitCode {
     let cwd = match std::env::current_dir() {
@@ -132,7 +140,7 @@ pub(crate) async fn run(command: &PluginCommand) -> ExitCode {
     };
     let config = agent::config::load_config();
     let roots = Roots::lulu(std::slice::from_ref(&cwd));
-    let key_source = crate::key_source::from_env();
+    let key_source = crate::startup::key_source::from_env();
     for warning in key_source.warnings() {
         eprintln!("lulu: {}", shown(warning));
     }
@@ -168,25 +176,24 @@ async fn run_command(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> u8 {
+    let streams = &mut Streams { input, out, err };
     match command {
         PluginCommand::Add {
             source,
             project,
             force,
-        } => add(source, *project, *force, env, out, err).await,
-        PluginCommand::Check { name, yes } => check(name, *yes, env, input, out, err).await,
+        } => add(source, *project, *force, env, streams.out, streams.err).await,
+        PluginCommand::Check { name, yes } => check(name, *yes, env, streams).await,
         PluginCommand::List => {
             let store = env.keys.as_deref();
             for line in install::list_lines(&env.config, &env.workspace, store) {
-                say(out, &shown(&line));
+                say(streams.out, &shown(&line));
             }
             0
         }
-        PluginCommand::Search { words } => search(words, env, out, err),
-        PluginCommand::New { name, project } => new(name, *project, env, out, err),
-        PluginCommand::Remove { name, yes, data } => {
-            remove(name, *yes, *data, env, input, out, err)
-        }
+        PluginCommand::Search { words } => search(words, env, streams.out, streams.err),
+        PluginCommand::New { name, project } => new(name, *project, env, streams.out, streams.err),
+        PluginCommand::Remove { name, yes, data } => remove(name, *yes, *data, env, streams),
     }
 }
 
@@ -240,14 +247,8 @@ async fn add(
     }
 }
 
-async fn check(
-    name: &str,
-    yes: bool,
-    env: &Env,
-    input: &mut dyn BufRead,
-    out: &mut dyn Write,
-    err: &mut dyn Write,
-) -> u8 {
+async fn check(name: &str, yes: bool, env: &Env, streams: &mut Streams<'_>) -> u8 {
+    let Streams { input, out, err } = streams;
     let Some(found) = install::find_plugin(&env.config, &env.roots, name) else {
         return refuse(
             err,
@@ -348,16 +349,8 @@ fn new(name: &str, project: bool, env: &Env, out: &mut dyn Write, err: &mut dyn 
     }
 }
 
-#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
-fn remove(
-    name: &str,
-    yes: bool,
-    data: bool,
-    env: &Env,
-    input: &mut dyn BufRead,
-    out: &mut dyn Write,
-    err: &mut dyn Write,
-) -> u8 {
+fn remove(name: &str, yes: bool, data: bool, env: &Env, streams: &mut Streams<'_>) -> u8 {
+    let Streams { input, out, err } = streams;
     let place = Place {
         config: &env.config,
         profile: agent::config::Profile::Off,

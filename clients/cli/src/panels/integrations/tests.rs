@@ -321,8 +321,8 @@ async fn ctrl_e_on_a_keyed_search_plugin_opens_its_key_row() {
             .cloned()
             .unwrap_or_else(|| panic!("no {id}"))
     };
-    assert!(row(&page, "plugin:keyed-search").edits_details);
-    assert!(!row(&page, "plugin:plain-search").edits_details);
+    assert!(row(&page, "plugin:keyed-search").keys.edits_details);
+    assert!(!row(&page, "plugin:plain-search").keys.edits_details);
 
     // No keys declared: `ctrl+e` opens nothing.
     page.sheet_mut().set_focus("plugin:plain-search");
@@ -361,5 +361,5 @@ async fn ctrl_e_on_a_keyed_search_plugin_opens_its_key_row() {
     // `esc` goes straight back to the page, whose row is still there.
     press(&mut page, &mut cfg, KeyCode::Esc);
     assert!(page.open.is_none());
-    assert!(row(&page, "plugin:keyed-search").edits_details);
+    assert!(row(&page, "plugin:keyed-search").keys.edits_details);
 }

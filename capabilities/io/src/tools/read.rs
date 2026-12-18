@@ -16,7 +16,7 @@ use crate::state::{
     err_summary, Inner, ReadOutput, SandboxError, MAX_FILE_BYTES, MAX_UNRANGED_READ_BYTES,
 };
 use crate::tools::near_file::{self, Near};
-use capabilities_core::{ToolCode, MAX_SUMMARY_BYTES};
+use capabilities_core::{ToolCode, LISTING_WORD, MAX_SUMMARY_BYTES};
 
 /// Entries a directory listing shows; a bigger directory is `truncated`.
 const DIR_LISTING_CAP: usize = 200;
@@ -136,7 +136,9 @@ async fn read_at(
             };
             if total > DIR_LISTING_CAP {
                 ToolResponse::truncated(
-                    format!("DIR {path} ({total} entries; first {DIR_LISTING_CAP} shown)"),
+                    format!(
+                        "{LISTING_WORD} {path} ({total} entries; first {DIR_LISTING_CAP} shown)"
+                    ),
                     data,
                     format!(
                         "Not listed: {} more entries, and a second call lists the same \
@@ -146,7 +148,7 @@ async fn read_at(
                     ),
                 )
             } else {
-                ToolResponse::ok(format!("DIR {path} ({total} entries)"), data)
+                ToolResponse::ok(format!("{LISTING_WORD} {path} ({total} entries)"), data)
             }
         }
         ReadOutput::File(bytes) => {

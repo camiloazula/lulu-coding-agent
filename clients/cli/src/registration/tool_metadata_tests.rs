@@ -36,6 +36,8 @@ use serde_json::Value;
 
 use super::capability_registry;
 
+mod rule_cases;
+
 /// Rule 1: the most bytes a tool's description has. The longest today is
 /// `ast_search`'s, which carries its three examples.
 const MAX_DESCRIPTION_BYTES: usize = 350;
@@ -300,14 +302,31 @@ fn shape_problem(tool: &str, argument: &str, schema: &Value) -> Option<String> {
     }
 }
 
+/// What a backticked word may name in a text that is not an argument's own:
+/// a tool, a field of the result, a JSON literal.
+struct Known<'a> {
+    tool_names: BTreeSet<&'a str>,
+    envelope: BTreeSet<String>,
+}
+
+impl Known<'_> {
+    /// Whether `word` names a tool, a field of the result or a JSON literal.
+    fn anywhere(&self, word: &str) -> bool {
+        self.tool_names.contains(word)
+            || self.envelope.contains(word)
+            || JSON_LITERALS.contains(&word)
+    }
+}
+
 /// Every rule over `seen`, one line a problem naming the tool, the rule and the
 /// text. `allowed` is rule 4's allow-list; an entry that no text uses is a
 /// problem too.
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 fn problems(seen: &[Seen], allowed: &[Allowed]) -> Vec<String> {
     let mut found = Vec::new();
-    let tool_names: BTreeSet<&str> = seen.iter().map(|seen| seen.def.name.as_str()).collect();
-    let envelope = envelope_fields();
+    let known = Known {
+        tool_names: seen.iter().map(|seen| seen.def.name.as_str()).collect(),
+        envelope: envelope_fields(),
+    };
     let mut used: BTreeSet<(&str, &str)> = BTreeSet::new();
     for Seen { state, def } in seen {
         let name = def.name.as_str();
@@ -327,118 +346,10 @@ fn problems(seen: &[Seen], allowed: &[Allowed]) -> Vec<String> {
             );
         }
 
-        // What a backticked word may name in a text that is not an argument's
-        // own: a tool, a field of the result, a JSON literal.
-        let knows_anywhere = |word: &str| {
-            tool_names.contains(word) || envelope.contains(word) || JSON_LITERALS.contains(&word)
-        };
-
-        // Rule 2: what the discovery note shows of the tool. A tool with a
-        // group is shown as the group's label, and the label is held to the
-        // rules a text is; any other tool deferred in any state, as the first
-        // sentence of its description.
-        let deferred = seen
-            .iter()
-            .any(|other| other.def.name == def.name && other.def.deferred);
-        match def.group {
-            Some(label) => {
-                let characters = label.chars().count();
-                if characters > NOTE_LINE_CHARS {
-                    problem(
-                        "rule 2, group label",
-                        format!(
-                            "the discovery note shows the group label, {characters} characters, \
-                             over {NOTE_LINE_CHARS}: {label}"
-                        ),
-                    );
-                }
-                for (rule, detail) in text_problems(
-                    "the group label",
-                    label,
-                    &knows_anywhere,
-                    name,
-                    allowed,
-                    &mut used,
-                ) {
-                    problem(rule, detail);
-                }
-            }
-            None if deferred => {
-                let shown = capability_tool_search::short_desc(&def.description);
-                if shown.ends_with('…') {
-                    problem(
-                        "rule 2, first sentence",
-                        format!(
-                            "the discovery note shows it cut, as `{shown}`: {}",
-                            def.description
-                        ),
-                    );
-                }
-            }
-            None => {}
-        }
-
-        // Rules 3 and 4, over the description and each argument's. An
-        // argument's description may also name the arguments of the tool and
-        // the values of their `enum`s (an array's `items` too).
-        let own_arguments = arguments(def);
-        let known_here: BTreeSet<&str> = own_arguments
-            .iter()
-            .flat_map(|(argument, schema)| {
-                let mut words = enum_values(schema);
-                if let Some(items) = schema.get("items") {
-                    words.extend(enum_values(items));
-                }
-                words.push(argument);
-                words
-            })
-            .collect();
-        let knows_here = |word: &str| known_here.contains(word) || knows_anywhere(word);
-        for (place, text) in texts(def) {
-            for (rule, detail) in text_problems(&place, text, &knows_here, name, allowed, &mut used)
-            {
-                problem(rule, detail);
-            }
-        }
-
-        // Rule 5.
-        if own_arguments.len() > MAX_ARGUMENTS {
-            problem(
-                "rule 5, argument shape",
-                format!("{} arguments, over {MAX_ARGUMENTS}", own_arguments.len()),
-            );
-        }
-        for keyword in ["$ref", "oneOf", "anyOf", "allOf", "$defs", "definitions"] {
-            if def.parameters.get(keyword).is_some() {
-                problem(
-                    "rule 5, argument shape",
-                    format!("the schema has `{keyword}` at its root: {}", def.parameters),
-                );
-            }
-        }
-        for (argument, schema) in &own_arguments {
-            if let Some(why) = shape_problem(name, argument, schema) {
-                problem(
-                    "rule 5, argument shape",
-                    format!("argument `{argument}`: {why}: {schema}"),
-                );
-            }
-            // Rule 6.
-            match schema.get("description").and_then(Value::as_str) {
-                None | Some("") => problem(
-                    "rule 6, argument description",
-                    format!("argument `{argument}` has no description: {schema}"),
-                ),
-                Some(text) if text.len() > MAX_ARGUMENT_DESCRIPTION_BYTES => problem(
-                    "rule 6, argument description",
-                    format!(
-                        "argument `{argument}` has {} bytes, over \
-                         {MAX_ARGUMENT_DESCRIPTION_BYTES}: {text}",
-                        text.len()
-                    ),
-                ),
-                Some(_) => {}
-            }
+        let note = note_problems(def, seen, &known, allowed, &mut used);
+        let text = text_rule_problems(def, &known, allowed, &mut used);
+        for (rule, detail) in note.into_iter().chain(text).chain(argument_problems(def)) {
+            problem(rule, detail);
         }
     }
     for entry in allowed {
@@ -447,6 +358,145 @@ fn problems(seen: &[Seen], allowed: &[Allowed]) -> Vec<String> {
                 "the allow-list excuses `{}` in `{}` ({}), and no text of that tool needs it",
                 entry.word, entry.tool, entry.reason
             ));
+        }
+    }
+    found
+}
+
+/// Rule 2: what the discovery note shows of the tool. A tool with a group is
+/// shown as the group's label, and the label is held to the rules a text is;
+/// any other tool deferred in any state (in `seen`), as the first sentence of
+/// its description. `(rule, detail)` for each problem.
+fn note_problems(
+    def: &ToolDef,
+    seen: &[Seen],
+    known: &Known<'_>,
+    allowed: &[Allowed],
+    used: &mut BTreeSet<(&'static str, &'static str)>,
+) -> Vec<(&'static str, String)> {
+    let name = def.name.as_str();
+    let mut found = Vec::new();
+    let mut problem = |rule: &'static str, detail: String| found.push((rule, detail));
+    let deferred = seen
+        .iter()
+        .any(|other| other.def.name == def.name && other.def.deferred);
+    match def.group {
+        Some(label) => {
+            let characters = label.chars().count();
+            if characters > NOTE_LINE_CHARS {
+                problem(
+                    "rule 2, group label",
+                    format!(
+                        "the discovery note shows the group label, {characters} characters, \
+                         over {NOTE_LINE_CHARS}: {label}"
+                    ),
+                );
+            }
+            for (rule, detail) in text_problems(
+                "the group label",
+                label,
+                &|word| known.anywhere(word),
+                name,
+                allowed,
+                used,
+            ) {
+                problem(rule, detail);
+            }
+        }
+        None if deferred => {
+            let shown = capability_tool_search::short_desc(&def.description);
+            if shown.ends_with('…') {
+                problem(
+                    "rule 2, first sentence",
+                    format!(
+                        "the discovery note shows it cut, as `{shown}`: {}",
+                        def.description
+                    ),
+                );
+            }
+        }
+        None => {}
+    }
+    found
+}
+
+/// Rules 3 and 4, over the description and each argument's. An argument's
+/// description may also name the arguments of the tool and the values of
+/// their `enum`s (an array's `items` too). `(rule, detail)` for each problem.
+fn text_rule_problems(
+    def: &ToolDef,
+    known: &Known<'_>,
+    allowed: &[Allowed],
+    used: &mut BTreeSet<(&'static str, &'static str)>,
+) -> Vec<(&'static str, String)> {
+    let name = def.name.as_str();
+    let mut found = Vec::new();
+    let mut problem = |rule: &'static str, detail: String| found.push((rule, detail));
+    let own_arguments = arguments(def);
+    let known_here: BTreeSet<&str> = own_arguments
+        .iter()
+        .flat_map(|(argument, schema)| {
+            let mut words = enum_values(schema);
+            if let Some(items) = schema.get("items") {
+                words.extend(enum_values(items));
+            }
+            words.push(argument);
+            words
+        })
+        .collect();
+    let knows_here = |word: &str| known_here.contains(word) || known.anywhere(word);
+    for (place, text) in texts(def) {
+        for (rule, detail) in text_problems(&place, text, &knows_here, name, allowed, used) {
+            problem(rule, detail);
+        }
+    }
+    found
+}
+
+/// Rules 5 and 6: the arguments' number and shape, and each one's
+/// description. `(rule, detail)` for each problem.
+fn argument_problems(def: &ToolDef) -> Vec<(&'static str, String)> {
+    let name = def.name.as_str();
+    let mut found = Vec::new();
+    let mut problem = |rule: &'static str, detail: String| found.push((rule, detail));
+    let own_arguments = arguments(def);
+    // Rule 5.
+    if own_arguments.len() > MAX_ARGUMENTS {
+        problem(
+            "rule 5, argument shape",
+            format!("{} arguments, over {MAX_ARGUMENTS}", own_arguments.len()),
+        );
+    }
+    for keyword in ["$ref", "oneOf", "anyOf", "allOf", "$defs", "definitions"] {
+        if def.parameters.get(keyword).is_some() {
+            problem(
+                "rule 5, argument shape",
+                format!("the schema has `{keyword}` at its root: {}", def.parameters),
+            );
+        }
+    }
+    for (argument, schema) in &own_arguments {
+        if let Some(why) = shape_problem(name, argument, schema) {
+            problem(
+                "rule 5, argument shape",
+                format!("argument `{argument}`: {why}: {schema}"),
+            );
+        }
+        // Rule 6.
+        match schema.get("description").and_then(Value::as_str) {
+            None | Some("") => problem(
+                "rule 6, argument description",
+                format!("argument `{argument}` has no description: {schema}"),
+            ),
+            Some(text) if text.len() > MAX_ARGUMENT_DESCRIPTION_BYTES => problem(
+                "rule 6, argument description",
+                format!(
+                    "argument `{argument}` has {} bytes, over \
+                     {MAX_ARGUMENT_DESCRIPTION_BYTES}: {text}",
+                    text.len()
+                ),
+            ),
+            Some(_) => {}
         }
     }
     found
@@ -525,274 +575,4 @@ fn the_guard_reads_the_deferred_tools_and_both_mcp_states() {
 fn the_envelope_fields_are_the_envelopes() {
     let fields: Vec<String> = envelope_fields().into_iter().collect();
     assert_eq!(fields, ["code", "data", "error", "next", "summary"]);
-}
-
-/// A tool with nothing wrong, for the tests of each rule to spoil.
-fn sound(name: &str) -> Seen {
-    Seen {
-        state: "as registered",
-        def: ToolDef::new(
-            name,
-            "Do a thing with `target`. Then more.",
-            serde_json::json!({
-                "type": "object",
-                "required": ["target"],
-                "properties": {
-                    "target": {"type": "string", "description": "What to do it with."},
-                    "mode": {"type": "string", "enum": ["fast", "slow"], "description": "How."},
-                },
-            }),
-        ),
-    }
-}
-
-fn with_description(mut seen: Seen, description: &str) -> Seen {
-    seen.def.description = description.to_string();
-    seen
-}
-
-fn with_property(mut seen: Seen, name: &str, schema: Value) -> Seen {
-    seen.def.parameters["properties"][name] = schema;
-    seen
-}
-
-fn problems_of(seen: Seen) -> String {
-    problems(&[seen], &[]).join("\n")
-}
-
-/// Each rule fails on a tool that breaks it, with a message that names the
-/// tool, the rule and the text.
-#[test]
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-fn each_rule_fails_with_a_message_that_names_the_tool_and_the_text() {
-    assert_eq!(problems_of(sound("probe")), "");
-
-    // 1: a description over the ceiling.
-    let long = format!("Do a thing. {}", "x".repeat(MAX_DESCRIPTION_BYTES));
-    let message = problems_of(with_description(sound("probe"), &long));
-    assert!(message.contains("tool `probe`"), "{message}");
-    assert!(message.contains("rule 1, description size"), "{message}");
-    assert!(message.contains(&long), "{message}");
-
-    // 2: a deferred tool whose first sentence the note cuts.
-    let run_on = format!(
-        "Do a thing {} and stop. Then more.",
-        ["with care"; 12].join(" ")
-    );
-    let mut deferred = with_description(sound("probe"), &run_on);
-    deferred.def.deferred = true;
-    let message = problems_of(deferred);
-    assert!(message.contains("rule 2, first sentence"), "{message}");
-    assert!(message.contains("with care"), "{message}");
-    // The same text on a tool that is never deferred is not the note's.
-    assert_eq!(problems_of(with_description(sound("probe"), &run_on)), "");
-
-    // 2, for a tool with a group: the note shows the label and not the first
-    // sentence, so the label is held to the length and the text rules, and the
-    // first sentence is not read.
-    let mut grouped = sound("probe");
-    grouped.def.deferred = true;
-    grouped.def.group = Some("Probe things");
-    assert_eq!(problems_of(grouped), "");
-    let label_of = |label: &'static str| {
-        let mut grouped = with_description(sound("probe"), &run_on);
-        grouped.def.deferred = true;
-        grouped.def.group = Some(label);
-        problems_of(grouped)
-    };
-    assert_eq!(label_of("Probe things"), "", "the first sentence is unread");
-    let long_label: &'static str = "Probe the things that are probed, and the things beside them that are probed too, and every thing else";
-    let message = label_of(long_label);
-    assert!(message.contains("tool `probe`"), "{message}");
-    assert!(message.contains("rule 2, group label"), "{message}");
-    assert!(message.contains(long_label), "{message}");
-    let message = label_of("Probe  things");
-    assert!(
-        message.contains("the group label has a line break"),
-        "{message}"
-    );
-    let message = label_of("Probe with `nothing`");
-    assert!(
-        message.contains("the group label names `nothing`"),
-        "{message}"
-    );
-    assert_eq!(label_of("Probe with `probe`"), "", "a tool is a name");
-    let message = label_of("Probe `things");
-    assert!(message.contains("odd number of backticks"), "{message}");
-
-    // 3: whitespace, in a description and in an argument's.
-    for text in [
-        "Do a\nthing.",
-        "Do a\tthing.",
-        "Do a  thing.",
-        " Do a thing.",
-        "Do a thing. ",
-    ] {
-        let message = problems_of(with_description(sound("probe"), text));
-        assert!(
-            message.contains("rule 3, stray whitespace"),
-            "{text:?}: {message}"
-        );
-        assert!(message.contains(&format!("{text:?}")), "{message}");
-    }
-    let message = problems_of(with_property(
-        sound("probe"),
-        "mode",
-        serde_json::json!({"type": "string", "description": "How.\nOr not."}),
-    ));
-    assert!(message.contains("rule 3, stray whitespace"), "{message}");
-    assert!(message.contains("argument `mode`"), "{message}");
-
-    // 4: a backticked word that is not an argument.
-    let message = problems_of(with_description(sound("probe"), "Do a thing with `targt`."));
-    assert!(
-        message.contains("rule 4, named arguments exist"),
-        "{message}"
-    );
-    assert!(message.contains("`targt`"), "{message}");
-    // A value of the tool's own `enum` is known; the same word on a tool with
-    // no such value is not.
-    assert_eq!(
-        problems_of(with_description(sound("probe"), "Do it `fast`.")),
-        ""
-    );
-    let message = problems_of(with_description(sound("probe"), "Do it `quick`."));
-    assert!(message.contains("`quick`"), "{message}");
-    // An unbalanced backtick turns the rest of the text inside out, so it is
-    // a problem of its own.
-    let message = problems_of(with_description(sound("probe"), "Do it with `target."));
-    assert!(message.contains("odd number of backticks"), "{message}");
-    // An argument written in plain text is not found when it is renamed.
-    let message = problems_of(with_description(
-        sound("probe"),
-        "Do it with the old_name argument.",
-    ));
-    assert!(
-        message.contains("rule 4, snake_case outside backticks"),
-        "{message}"
-    );
-    assert!(message.contains("`old_name`"), "{message}");
-    assert!(
-        !problems_of(with_description(sound("probe"), "Do it with `old_name`."))
-            .contains("outside"),
-    );
-    // The JSON literals are always known, and so are the values of an
-    // array's `items` enum.
-    assert_eq!(
-        problems_of(with_description(
-            sound("probe"),
-            "Say `true`, `false` or `null`."
-        )),
-        "",
-    );
-    let colours = with_property(
-        sound("probe"),
-        "colours",
-        serde_json::json!({"type": "array", "items": {"type": "string", "enum": ["red", "blue"]}, "description": "Which `red` ones."}),
-    );
-    assert_eq!(problems_of(colours), "");
-    // Code that is not a bare identifier is not a name.
-    assert_eq!(
-        problems_of(with_description(
-            sound("probe"),
-            "Match `$NAME` and `fn x()`."
-        )),
-        ""
-    );
-    // An allow-list entry is used, and fails when no text needs it.
-    let spoiled = with_description(sound("probe"), "Do it `quick`.");
-    let allowed = [Allowed {
-        tool: "probe",
-        word: "quick",
-        reason: "a test",
-    }];
-    assert_eq!(problems(&[spoiled], &allowed), Vec::<String>::new());
-    let unused = problems(&[sound("probe")], &allowed).join("\n");
-    assert!(unused.contains("allow-list excuses `quick`"), "{unused}");
-
-    // 5: too many arguments, and a shape the model cannot fill.
-    let mut crowded = sound("probe");
-    for index in 0..MAX_ARGUMENTS {
-        crowded = with_property(
-            crowded,
-            &format!("extra_{index}"),
-            serde_json::json!({"type": "string", "description": "More."}),
-        );
-    }
-    let message = problems_of(crowded);
-    assert!(message.contains("rule 5, argument shape"), "{message}");
-    assert!(message.contains("arguments, over 5"), "{message}");
-    for (schema, why) in [
-        (
-            serde_json::json!({"$ref": "#/$defs/X", "description": "d"}),
-            "$ref",
-        ),
-        (
-            serde_json::json!({"anyOf": [{"type": "string"}], "description": "d"}),
-            "anyOf",
-        ),
-        (
-            serde_json::json!({"type": "object", "description": "d"}),
-            "is an object",
-        ),
-        (
-            serde_json::json!({"type": "object", "properties": {"a": {"type": "string"}}, "description": "d"}),
-            "properties",
-        ),
-        (
-            serde_json::json!({"type": "array", "items": {"type": "object"}, "description": "d"}),
-            "not of strings",
-        ),
-        (
-            serde_json::json!({"type": "integer", "enum": [1, 2], "description": "d"}),
-            "has an `enum`",
-        ),
-        (serde_json::json!({"description": "d"}), "no `type`"),
-    ] {
-        let message = problems_of(with_property(sound("probe"), "odd", schema));
-        assert!(message.contains("tool `probe`"), "{message}");
-        assert!(
-            message.contains("rule 5, argument shape"),
-            "{why}: {message}"
-        );
-        assert!(message.contains(why), "{why}: {message}");
-    }
-    // A free-form object is for the two allow-listed arguments only.
-    let free =
-        serde_json::json!({"type": "object", "additionalProperties": true, "description": "d"});
-    assert_eq!(
-        problems_of(with_property(
-            sound("mcp_call_tool"),
-            "arguments",
-            free.clone()
-        )),
-        ""
-    );
-    assert!(problems_of(with_property(sound("probe"), "arguments", free)).contains("is an object"));
-
-    // 6: an argument with no description, and one over the ceiling.
-    let message = problems_of(with_property(
-        sound("probe"),
-        "bare",
-        serde_json::json!({"type": "string"}),
-    ));
-    assert!(
-        message.contains("rule 6, argument description"),
-        "{message}"
-    );
-    assert!(
-        message.contains("argument `bare` has no description"),
-        "{message}"
-    );
-    let wordy = "x".repeat(MAX_ARGUMENT_DESCRIPTION_BYTES + 1);
-    let message = problems_of(with_property(
-        sound("probe"),
-        "wordy",
-        serde_json::json!({"type": "string", "description": wordy}),
-    ));
-    assert!(
-        message.contains("rule 6, argument description"),
-        "{message}"
-    );
-    assert!(message.contains(&wordy), "{message}");
 }

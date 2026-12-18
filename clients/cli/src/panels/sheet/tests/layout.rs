@@ -1,6 +1,7 @@
 //! Sheet tests of its height, the keys it shows, and read-only, loading and secret rows.
 
 use super::*;
+use crate::panels::sheet::list_page::scroll_offset;
 
 /// On a screen, a sheet takes at most 60% of its rows (§9.12); on a short
 /// one, where 60% cannot hold its parts and five rows of its list, it asks
@@ -87,9 +88,13 @@ fn every_key_a_sheet_shows_acts_and_no_other_key_does() {
     let events = universe();
     for (name, sheet) in &setups {
         let rebuild = || {
-            let mut copy = Sheet::new(&sheet.title, sheet.scope.clone(), sheet.rows().to_vec());
-            copy.tabs.clone_from(&sheet.tabs);
-            copy.tab = sheet.tab;
+            let mut copy = Sheet::new(
+                &sheet.heading.title,
+                sheet.heading.scope.clone(),
+                sheet.rows().to_vec(),
+            );
+            copy.heading.tabs.clone_from(&sheet.heading.tabs);
+            copy.heading.tab = sheet.heading.tab;
             copy.list = sheet.list.clone();
             copy.read_only = sheet.read_only;
             copy.deletes = sheet.deletes;
@@ -303,4 +308,24 @@ fn an_untitled_sheet_its_owner_filters_shows_what_it_is_given() {
             .filter_text(),
         ""
     );
+}
+
+#[test]
+fn scroll_offset_keeps_selection_in_view() {
+    // Everything fits → no scroll.
+    assert_eq!(scroll_offset(5, 8, 4), 0);
+    // Degenerate page → no scroll, no panic.
+    assert_eq!(scroll_offset(10, 0, 3), 0);
+
+    // 16 items, 8-row window.
+    assert_eq!(scroll_offset(16, 8, 0), 0, "top stays at offset 0");
+    assert_eq!(scroll_offset(16, 8, 3), 0, "still within the top half");
+    assert_eq!(scroll_offset(16, 8, 8), 4, "centered (selected - page/2)");
+
+    // The bug the palette had: the last item must stay on-screen. The
+    // offset clamps to total - page, keeping the selected row inside the
+    // visible window [offset, offset + page).
+    let off = scroll_offset(16, 8, 15);
+    assert_eq!(off, 8);
+    assert!(15 >= off && 15 < off + 8);
 }

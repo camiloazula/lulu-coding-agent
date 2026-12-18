@@ -185,7 +185,7 @@ fn enter_turns_a_conventions_folder_on_and_off() {
     // Lulu's own folder is a quiet fact: no switch, and `enter` leaves it.
     panel.sheet.set_focus("folder:.lulu/skills");
     let row = panel.sheet.focused().unwrap();
-    assert!(matches!(row.kind, RowKind::Value { .. }) && row.quiet && row.undeletable);
+    assert!(matches!(row.kind, RowKind::Value { .. }) && row.quiet && row.keys.undeletable);
 }
 
 /// `ctrl+d` on a folder the user added asks, then stops reading it in the
@@ -234,7 +234,7 @@ fn ctrl_d_stops_reading_a_folder_the_user_added_after_its_question() {
     ));
     assert_eq!(panel.sheet.asked(), Some("folder:tools"));
     assert_eq!(
-        panel.sheet.focused().map(|row| row.question.as_str()),
+        panel.sheet.focused().map(|row| row.question.words.as_str()),
         Some("Stop reading skills from tools? The folder stays on disk.")
     );
     assert!(!cfg.skills_folders().is_empty(), "asked first");

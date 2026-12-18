@@ -1,15 +1,21 @@
-//! The start-up: `start`, from the saved session to the started agent, and its helpers.
+//! The start-up: `start`, from the saved session to the started agent, and its helpers;
+//! and what is decided before an agent starts: the command line (`args`), the home
+//! (`home`), where the keys are kept (`key_source`) and the worktree (`worktree`).
 
-use crate::args::Cli;
 use crate::runtime;
 use anyhow::Result;
+use args::Cli;
 
+pub(crate) mod args;
 mod build;
 pub(crate) mod early;
+pub(crate) mod home;
+pub(crate) mod key_source;
 pub(crate) mod place;
 mod provider_keys;
 mod saved_session;
 mod services;
+pub(crate) mod worktree;
 
 /// What start-up hands the modes: the started agent and what each mode reads.
 pub(crate) struct Started {

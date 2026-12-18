@@ -25,7 +25,7 @@ use agent::credentials::{
     parse_mcp_server_account, CredentialStore, ExposeSecret as _, SecretString,
 };
 
-use crate::keys_forget::{say, shown};
+use super::keys_forget::{say, shown};
 
 /// Why no secret was kept: the account is not a server secret's, or the
 /// value could not be read.
@@ -56,7 +56,7 @@ pub(crate) fn run(account: &str) -> ExitCode {
         eprintln!("lulu: {}", shown(&error.to_string()));
         return ExitCode::from(2);
     }
-    let source = crate::key_source::from_env();
+    let source = crate::startup::key_source::from_env();
     for warning in source.warnings() {
         eprintln!("lulu: {}", shown(warning));
     }

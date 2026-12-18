@@ -51,7 +51,7 @@ pub use launch_error::LaunchError;
 pub(crate) use plan::{Plan, PlanInput};
 pub use refusal::refusal_now;
 pub(crate) use refusal::{
-    allowed_words, blocked, failure_mark, launcher_failure, refused_by_sandbox,
+    allowed, blocked, failure_mark, launcher_failure, refused_by_sandbox, Allowed,
 };
 
 use granted_paths::canonical;

@@ -100,200 +100,281 @@ fn painted(buffer: &Buffer) -> Vec<Color> {
 /// One screen drawn into a frame.
 type Screen<'a> = Box<dyn Fn(&mut Frame, Rect) + 'a>;
 
-/// The panels, the status bar and the live area, drawn with `theme`.
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-fn draw_screens(theme: Theme) -> Vec<Buffer> {
-    let cfg = Config::default();
-    let mut app = crate::app::App::new(
-        Some("openai:gpt".parse().unwrap()),
-        std::sync::Arc::new(crate::app::manual_test_config()),
-        std::sync::Arc::new(crate::app::manual_test_config()),
-        None,
-        Vec::new(),
-    );
-    app.turn.context_window_tokens = 100;
-    app.turn.context_used_tokens = 100;
-    // The live area with a command and a path typed into the input box.
-    let typing = std::cell::RefCell::new(live_app());
-    set_input(&mut typing.borrow_mut(), "/model x @src/main.rs");
-    let area = Rect::new(0, 0, 120, 30);
-    let registry = std::sync::Arc::new(crate::registration::capability_registry(
-        capability_memory::register(),
-        capability_mcp::register(),
-    ));
-    let session = agent::capabilities_core::SessionMeta {
-        id: "3fa2c1".to_string(),
-        timestamp: "2026-09-28T14:03:11Z".to_string(),
-        model: "openai:gpt".to_string(),
-        cwd: "/work".to_string(),
-        turns: 3,
-        title: Some("Turns end early".to_string()),
-        archived: false,
-        pinned: None,
-    };
-    let report = agent::StatusReport {
-        workspace: vec![agent::StatusRow::new("git", "main")],
-        model: Vec::new(),
-        limits: Vec::new(),
-        openai: Vec::new(),
-        capabilities: Vec::new(),
-        checks: Vec::new(),
-        warnings: vec!["No API key.".to_string()],
-    };
-    let breakdown = agent::ContextBreakdown {
-        window_tokens: 100_000,
-        used_tokens: 50_000,
-        segments: Vec::new(),
-        plan: agent::capabilities_core::budget::WindowPlan::new(100_000),
-        detail: agent::ContextDetail::default(),
-    };
-    // The question card: an edit's approval with its diff, and a
-    // confirmation.
-    let workspace = tempfile::TempDir::new().unwrap();
-    std::fs::write(workspace.path().join("a.rs"), "fn a() {\n    1\n}\n").unwrap();
-    let approving = std::cell::RefCell::new(live_app());
-    approving.borrow_mut().turn.approval_prompt = Some(crate::app::ApprovalPrompt::new(
-        1,
-        "edit".to_string(),
-        serde_json::json!({ "path": "a.rs", "old_str": "    1\n", "new_str": "    2\n" }),
-        Some("edit".to_string()),
-        workspace.path(),
-    ));
-    let confirming = std::cell::RefCell::new(live_app());
-    confirming.borrow_mut().confirmation = Some(crate::app::Confirmation {
-        question: "Delete session 3fa2c1".to_string(),
-        detail: "Turns end early".to_string(),
-        action: crate::app::question::Confirmed::DeleteSession("3fa2c1".to_string()),
-    });
-    // The `/` palette over `/mo`, the `ctrl+k` palette, and the file picker.
-    let slash = std::cell::RefCell::new(live_app());
-    set_input(&mut slash.borrow_mut(), "/mo");
-    let mut everything = live_app();
-    everything.open_palette(std::slice::from_ref(&session));
-    let picking = std::cell::RefCell::new(live_app());
-    {
-        let mut picking = picking.borrow_mut();
-        set_input(&mut picking, "@src/");
-        picking.composer.picker = agent::file_picker::Picker::listing(
-            "src/",
-            [("src/tui", true), ("src/main.rs", false)]
-                .into_iter()
-                .map(|(path, is_dir)| agent::file_picker::FileEntry {
-                    rel_path: path.to_string(),
-                    name: path.trim_start_matches("src/").to_string(),
-                    is_dir,
-                    len: 0,
-                })
-                .collect(),
+/// What the themed screens are drawn from.
+struct ScreenSet {
+    cfg: Config,
+    app: crate::app::App,
+    typing: std::cell::RefCell<crate::app::App>,
+    registry: std::sync::Arc<agent::capabilities_core::Registry>,
+    session: agent::capabilities_core::SessionMeta,
+    report: agent::StatusReport,
+    breakdown: agent::ContextBreakdown,
+    /// The folder the approval's edit is in, kept while the screens draw.
+    _workspace: tempfile::TempDir,
+    approving: std::cell::RefCell<crate::app::App>,
+    confirming: std::cell::RefCell<crate::app::App>,
+    slash: std::cell::RefCell<crate::app::App>,
+    everything: crate::app::App,
+    picking: std::cell::RefCell<crate::app::App>,
+    detail: std::cell::RefCell<crate::app::App>,
+    searching: std::cell::RefCell<crate::app::App>,
+}
+
+impl ScreenSet {
+    fn new() -> Self {
+        let cfg = Config::default();
+        let mut app = crate::app::App::new(
+            Some("openai:gpt".parse().unwrap()),
+            std::sync::Arc::new(crate::app::manual_test_config()),
+            std::sync::Arc::new(crate::app::manual_test_config()),
+            None,
+            Vec::new(),
         );
-    }
-    // The detail view on the mockup's edit, and searching it.
-    let detail = std::cell::RefCell::new(detail_tests::detail_app());
-    let searching = std::cell::RefCell::new(detail_tests::detail_app());
-    {
-        let mut searching = searching.borrow_mut();
-        searching.open_detail_search();
-        for ch in "timeout".chars() {
-            searching.type_detail_search(FieldEdit::Insert(ch));
+        app.turn.context_window_tokens = 100;
+        app.turn.context_used_tokens = 100;
+        // The live area with a command and a path typed into the input box.
+        let typing = std::cell::RefCell::new(live_app());
+        set_input(&mut typing.borrow_mut(), "/model x @src/main.rs");
+        let registry = std::sync::Arc::new(crate::registration::capability_registry(
+            capability_memory::register(),
+            capability_mcp::register(),
+        ));
+        let session = agent::capabilities_core::SessionMeta {
+            id: "3fa2c1".to_string(),
+            timestamp: "2026-09-28T14:03:11Z".to_string(),
+            model: "openai:gpt".to_string(),
+            cwd: "/work".to_string(),
+            turns: 3,
+            title: Some("Turns end early".to_string()),
+            archived: false,
+            pinned: None,
+        };
+        let report = agent::StatusReport {
+            workspace: vec![agent::StatusRow::new("git", "main")],
+            model: Vec::new(),
+            limits: Vec::new(),
+            openai: Vec::new(),
+            capabilities: Vec::new(),
+            checks: Vec::new(),
+            warnings: vec!["No API key.".to_string()],
+        };
+        let breakdown = agent::ContextBreakdown {
+            window_tokens: 100_000,
+            used_tokens: 50_000,
+            segments: Vec::new(),
+            plan: agent::capabilities_core::budget::WindowPlan::new(100_000),
+            detail: agent::ContextDetail::default(),
+        };
+        // The question card: an edit's approval with its diff, and a
+        // confirmation.
+        let workspace = tempfile::TempDir::new().unwrap();
+        std::fs::write(workspace.path().join("a.rs"), "fn a() {\n    1\n}\n").unwrap();
+        let approving = std::cell::RefCell::new(live_app());
+        approving.borrow_mut().turn.approval_prompt = Some(crate::app::ApprovalPrompt::new(
+            1,
+            "edit".to_string(),
+            serde_json::json!({ "path": "a.rs", "old_str": "    1\n", "new_str": "    2\n" }),
+            Some("edit".to_string()),
+            workspace.path(),
+        ));
+        let confirming = std::cell::RefCell::new(live_app());
+        confirming.borrow_mut().confirmation = Some(crate::app::Confirmation {
+            question: "Delete session 3fa2c1".to_string(),
+            detail: "Turns end early".to_string(),
+            action: crate::app::question::Confirmed::DeleteSession("3fa2c1".to_string()),
+        });
+        // The `/` palette over `/mo`, the `ctrl+k` palette, and the file picker.
+        let slash = std::cell::RefCell::new(live_app());
+        set_input(&mut slash.borrow_mut(), "/mo");
+        let mut everything = live_app();
+        everything.open_palette(std::slice::from_ref(&session));
+        let picking = std::cell::RefCell::new(live_app());
+        {
+            let mut picking = picking.borrow_mut();
+            set_input(&mut picking, "@src/");
+            picking.composer.picker = agent::file_picker::Picker::listing(
+                "src/",
+                [("src/tui", true), ("src/main.rs", false)]
+                    .into_iter()
+                    .map(|(path, is_dir)| agent::file_picker::FileEntry {
+                        rel_path: path.to_string(),
+                        name: path.trim_start_matches("src/").to_string(),
+                        is_dir,
+                        len: 0,
+                    })
+                    .collect(),
+            );
+        }
+        // The detail view on the mockup's edit, and searching it.
+        let detail = std::cell::RefCell::new(detail_tests::detail_app());
+        let searching = std::cell::RefCell::new(detail_tests::detail_app());
+        {
+            let mut searching = searching.borrow_mut();
+            searching.open_detail_search();
+            for ch in "timeout".chars() {
+                searching.type_detail_search(FieldEdit::Insert(ch));
+            }
+        }
+        Self {
+            cfg,
+            app,
+            typing,
+            registry,
+            session,
+            report,
+            breakdown,
+            _workspace: workspace,
+            approving,
+            confirming,
+            slash,
+            everything,
+            picking,
+            detail,
+            searching,
         }
     }
-    let screens: [Screen<'_>; 23] = [
-        Box::new(|frame, _| crate::tui::tests::draw_detail(&mut detail.borrow_mut(), frame)),
-        Box::new(|frame, _| crate::tui::tests::draw_detail(&mut searching.borrow_mut(), frame)),
-        Box::new(|frame, _| crate::tui::tests::draw(&mut slash.borrow_mut(), frame)),
-        Box::new(|frame, area| everything.panel.render(frame, area, true)),
-        Box::new(|frame, _| crate::tui::tests::draw(&mut picking.borrow_mut(), frame)),
-        Box::new(|frame, area| {
-            let lines = crate::runtime::welcome::Welcome::sample().lines(usize::from(area.width));
-            frame.render_widget(ratatui::widgets::Paragraph::new(lines), area);
-        }),
-        Box::new(|frame, area| telemetry_sheet(&cfg).sheet().render(frame, area, true)),
-        Box::new(|frame, area| LogsSheet::new(&cfg).sheet().render(frame, area, true)),
-        Box::new(|frame, area| {
-            CapabilitiesSheet::new(&cfg, std::sync::Arc::default())
+
+    /// The detail view and its search, the two palettes, the file picker and the welcome.
+    fn overlays(&self) -> Vec<Screen<'_>> {
+        vec![
+            Box::new(|frame, _| {
+                crate::tui::tests::draw_detail(&mut self.detail.borrow_mut(), frame);
+            }),
+            Box::new(|frame, _| {
+                crate::tui::tests::draw_detail(&mut self.searching.borrow_mut(), frame);
+            }),
+            Box::new(|frame, _| crate::tui::tests::draw(&mut self.slash.borrow_mut(), frame)),
+            Box::new(|frame, area| self.everything.panel.render(frame, area, true)),
+            Box::new(|frame, _| crate::tui::tests::draw(&mut self.picking.borrow_mut(), frame)),
+            Box::new(|frame, area| {
+                let lines =
+                    crate::runtime::welcome::Welcome::sample().lines(usize::from(area.width));
+                frame.render_widget(ratatui::widgets::Paragraph::new(lines), area);
+            }),
+        ]
+    }
+
+    /// The list sheets, and a sub-screen editing a value.
+    fn list_sheets(&self) -> Vec<Screen<'_>> {
+        vec![
+            Box::new(|frame, area| telemetry_sheet(&self.cfg).sheet().render(frame, area, true)),
+            Box::new(|frame, area| LogsSheet::new(&self.cfg).sheet().render(frame, area, true)),
+            Box::new(|frame, area| {
+                CapabilitiesSheet::new(&self.cfg, std::sync::Arc::default())
+                    .sheet()
+                    .render(frame, area, true);
+            }),
+            // The list sheets, and a sub-screen editing a value.
+            Box::new(|frame, area| {
+                let mut sheet = CapabilitiesSheet::opened(
+                    &self.cfg,
+                    std::sync::Arc::clone(&self.registry),
+                    "io-local",
+                );
+                sheet.sheet_mut().set_focus("set:io-local/sandbox");
+                sheet
+                    .sheet_mut()
+                    .apply_key(crossterm::event::KeyEvent::from(
+                        crossterm::event::KeyCode::Enter,
+                    ));
+                sheet.sheet().render(frame, area, true);
+            }),
+            Box::new(|frame, area| {
+                let mut sheet = super::SessionsSheet::new(vec![self.session.clone()]);
+                sheet.sheet_mut().apply_key(crossterm::event::KeyEvent::new(
+                    crossterm::event::KeyCode::Char('d'),
+                    crossterm::event::KeyModifiers::CONTROL,
+                ));
+                sheet.sheet().render(frame, area, true);
+            }),
+            Box::new(|frame, area| {
+                super::StatusSheet::new(self.report.clone())
+                    .sheet()
+                    .render(frame, area, true);
+            }),
+            Box::new(|frame, area| {
+                super::ContextSheet::new("openai:gpt".to_string(), &self.breakdown)
+                    .sheet()
+                    .render(frame, area, true);
+            }),
+            Box::new(|frame, area| {
+                super::KeysSheet::new(&[]).sheet().render(frame, area, true);
+            }),
+            Box::new(|frame, area| {
+                let workspace = std::env::temp_dir();
+                super::SkillsSheet::new(
+                    &self.cfg,
+                    agent::config::DEFAULT_PROFILE,
+                    std::sync::Arc::from(vec![workspace]),
+                )
                 .sheet()
                 .render(frame, area, true);
-        }),
-        // The list sheets, and a sub-screen editing a value.
-        Box::new(|frame, area| {
-            let mut sheet =
-                CapabilitiesSheet::opened(&cfg, std::sync::Arc::clone(&registry), "io-local");
-            sheet.sheet_mut().set_focus("set:io-local/sandbox");
-            sheet
-                .sheet_mut()
-                .apply_key(crossterm::event::KeyEvent::from(
+            }),
+            Box::new(|frame, area| {
+                McpSheet::new(capability_mcp::McpCapability::shared(), &self.cfg)
+                    .sheet()
+                    .render(frame, area, true);
+            }),
+        ]
+    }
+
+    /// The form sheets.
+    fn form_sheets(&self) -> Vec<Screen<'_>> {
+        vec![
+            // The form sheets: an MCP server's form editing a field, the model
+            // list (a failed provider's list in `err`) and its provider details.
+            Box::new(|frame, area| {
+                let mut mcp = form_sheet_tests::mcp_with_server();
+                mcp.sheet_mut().set_focus("startup");
+                mcp.sheet_mut().apply_key(crossterm::event::KeyEvent::from(
                     crossterm::event::KeyCode::Enter,
                 ));
-            sheet.sheet().render(frame, area, true);
-        }),
-        Box::new(|frame, area| {
-            let mut sheet = super::SessionsSheet::new(vec![session.clone()]);
-            sheet.sheet_mut().apply_key(crossterm::event::KeyEvent::new(
-                crossterm::event::KeyCode::Char('d'),
-                crossterm::event::KeyModifiers::CONTROL,
-            ));
-            sheet.sheet().render(frame, area, true);
-        }),
-        Box::new(|frame, area| {
-            super::StatusSheet::new(report.clone())
-                .sheet()
-                .render(frame, area, true);
-        }),
-        Box::new(|frame, area| {
-            super::ContextSheet::new("openai:gpt".to_string(), &breakdown)
-                .sheet()
-                .render(frame, area, true);
-        }),
-        Box::new(|frame, area| {
-            super::KeysSheet::new(&[]).sheet().render(frame, area, true);
-        }),
-        Box::new(|frame, area| {
-            let workspace = std::env::temp_dir();
-            super::SkillsSheet::new(
-                &cfg,
-                agent::config::DEFAULT_PROFILE,
-                std::sync::Arc::from(vec![workspace]),
-            )
-            .sheet()
-            .render(frame, area, true);
-        }),
-        Box::new(|frame, area| {
-            McpSheet::new(capability_mcp::McpCapability::shared(), &cfg)
-                .sheet()
-                .render(frame, area, true);
-        }),
-        // The form sheets: an MCP server's form editing a field, the model
-        // list (a failed provider's list in `err`) and its provider details.
-        Box::new(|frame, area| {
-            let mut mcp = form_sheet_tests::mcp_with_server();
-            mcp.sheet_mut().set_focus("startup");
-            mcp.sheet_mut().apply_key(crossterm::event::KeyEvent::from(
-                crossterm::event::KeyCode::Enter,
-            ));
-            mcp.sheet().render(frame, area, true);
-        }),
-        Box::new(|frame, area| {
-            form_sheet_tests::model_sheet()
-                .sheet()
-                .render(frame, area, true);
-        }),
-        Box::new(|frame, area| {
-            let mut model = form_sheet_tests::model_sheet();
-            model.fail(
-                &agent::ProviderName::openai(),
-                "No API key: ctrl+e to add one.",
-                &form_sheet_tests::model_cfg(),
-            );
-            model.sheet().render(frame, area, true);
-        }),
-        Box::new(|frame, area| {
-            let row = Rect::new(area.x, area.y, area.width, 1);
-            crate::tui::status_row::render_status_bar(&app, frame, row);
-        }),
-        Box::new(|frame, _| crate::tui::tests::draw(&mut typing.borrow_mut(), frame)),
-        Box::new(|frame, _| crate::tui::tests::draw(&mut approving.borrow_mut(), frame)),
-        Box::new(|frame, _| crate::tui::tests::draw(&mut confirming.borrow_mut(), frame)),
-    ];
+                mcp.sheet().render(frame, area, true);
+            }),
+            Box::new(|frame, area| {
+                form_sheet_tests::model_sheet()
+                    .sheet()
+                    .render(frame, area, true);
+            }),
+            Box::new(|frame, area| {
+                let mut model = form_sheet_tests::model_sheet();
+                model.fail(
+                    &agent::ProviderName::openai(),
+                    "No API key: ctrl+e to add one.",
+                    &form_sheet_tests::model_cfg(),
+                );
+                model.sheet().render(frame, area, true);
+            }),
+        ]
+    }
+
+    /// The status bar, and the live area typing, approving and confirming.
+    fn live(&self) -> Vec<Screen<'_>> {
+        vec![
+            Box::new(|frame, area| {
+                let row = Rect::new(area.x, area.y, area.width, 1);
+                crate::tui::status_row::render_status_bar(&self.app, frame, row);
+            }),
+            Box::new(|frame, _| crate::tui::tests::draw(&mut self.typing.borrow_mut(), frame)),
+            Box::new(|frame, _| crate::tui::tests::draw(&mut self.approving.borrow_mut(), frame)),
+            Box::new(|frame, _| crate::tui::tests::draw(&mut self.confirming.borrow_mut(), frame)),
+        ]
+    }
+}
+
+/// The panels, the status bar and the live area, drawn with `theme`.
+fn draw_screens(theme: Theme) -> Vec<Buffer> {
+    let set = ScreenSet::new();
+    let area = Rect::new(0, 0, 120, 30);
+    let screens: Vec<Screen<'_>> = [
+        set.overlays(),
+        set.list_sheets(),
+        set.form_sheets(),
+        set.live(),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
     with_theme(theme, || {
         screens
             .iter()

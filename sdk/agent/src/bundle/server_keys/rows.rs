@@ -1,8 +1,8 @@
 //! A key's row: what the book knows of it, what the row says, and the rows of the servers.
 
 use capabilities_core::{
-    from_env_words, not_allowed_words, use_words, EnvSource, SecretEnv, SecretFromStore,
-    ServerSecrets,
+    from_env_words, not_allowed_words, use_words, EnvSource, EnvStanding, SecretEnv,
+    SecretFromStore, ServerSecrets,
 };
 
 use super::{KeyBook, KEY_ROW};
@@ -266,9 +266,7 @@ impl KeyRow {
     pub fn state_words(&self) -> String {
         if self.read_only() {
             return match &self.source {
-                EnvSource::Variable(variable) => {
-                    from_env_words(variable, self.state == KeyState::Set, self.secret.optional)
-                }
+                EnvSource::Variable(variable) => from_env_words(variable, self.env_standing()),
                 EnvSource::NotAllowed(variable) => not_allowed_words(variable),
                 EnvSource::Unusable(why) => why.clone(),
             };
@@ -281,6 +279,18 @@ impl KeyRow {
             KeyState::Saving => "Saving…".to_string(),
             KeyState::Forgetting => "Forgetting…".to_string(),
             KeyState::Unreadable => "Keyring not readable".to_string(),
+        }
+    }
+
+    /// How the key stands where it is read from the environment: set wins,
+    /// then whether the server runs without it.
+    fn env_standing(&self) -> EnvStanding {
+        if self.state == KeyState::Set {
+            EnvStanding::Set
+        } else if self.secret.optional {
+            EnvStanding::MissingOptional
+        } else {
+            EnvStanding::Missing
         }
     }
 

@@ -62,6 +62,14 @@ struct Job {
     cursor: Cursor,
 }
 
+/// How a job that is filed ended.
+enum JobEnding {
+    /// On its own, or stopped by a call: `code` as the shell gave it.
+    Own { code: Option<i32>, stopped: bool },
+    /// With the run that owned it: never news, never a `wait`'s result.
+    WithItsRun,
+}
+
 #[derive(Default)]
 struct State {
     last_id: u32,
@@ -116,14 +124,18 @@ impl JobBoard {
                 Phase::Done { code, killed } => (code, killed),
                 _ => (None, false),
             };
-            Self::file(state, job, code, stopped, false);
+            Self::file(state, job, JobEnding::Own { code, stopped });
         }
     }
 
-    /// Move `job`, which ended, to the ended ones. A `silent` end (the job
-    /// ended with the run that owned it) is never news and never a `wait`
-    /// result: nobody is left to be told.
-    fn file(state: &mut State, job: Job, code: Option<i32>, stopped: bool, silent: bool) {
+    /// Move `job`, which ended, to the ended ones. A job that ended with the
+    /// run that owned it is filed stopped, with no code, and silent: never
+    /// news and never a `wait` result, for nobody is left to be told.
+    fn file(state: &mut State, job: Job, ending: JobEnding) {
+        let (code, stopped, silent) = match ending {
+            JobEnding::Own { code, stopped } => (code, stopped, false),
+            JobEnding::WithItsRun => (None, true, true),
+        };
         state.ended += 1;
         state.finished.push_back(Finished {
             id: job.info.id,
@@ -478,7 +490,7 @@ impl JobBoard {
                     elapsed: job.started.elapsed(),
                     run: job.run.clone(),
                 });
-                Self::file(&mut state, job, None, true, true);
+                Self::file(&mut state, job, JobEnding::WithItsRun);
             }
         }
         // What ended on its own is not news to the run that is gone, but the

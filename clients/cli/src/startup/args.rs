@@ -1,6 +1,6 @@
 //! The command line: the flags, the subcommands and the checks across them.
 
-use crate::{keys_forget, plugin_command};
+use crate::subcommands::{keys_forget, plugin_command};
 use clap::{error::ErrorKind, CommandFactory, Parser, Subcommand};
 
 #[derive(Parser, Debug)]

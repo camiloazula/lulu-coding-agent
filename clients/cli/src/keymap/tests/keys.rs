@@ -5,29 +5,47 @@ use super::*;
 #[test]
 fn esc_is_bound_only_where_the_ladder_gives_it_a_step() {
     let esc = press(Key::ESC);
-    let input = |running, commands_open| {
-        Keymap::input(InputState {
-            running,
-            empty: false,
-            commands_open,
-            history: false,
-            aside: false,
-            answered: false,
-            shell: false,
-            command: false,
-            redo: None,
-            step: false,
-        })
-        .resolve(esc)
+    let input = |state: InputState| Keymap::input(state).resolve(esc);
+    let idle = InputState {
+        running: false,
+        empty: false,
+        commands_open: false,
+        history: false,
+        aside: false,
+        answered: false,
+        shell: false,
+        command: false,
+        redo: None,
+        step: false,
     };
     assert_eq!(
-        input(false, false),
+        input(idle),
         Some(Action::ClearInput),
         "an idle input: clear, on the second press"
     );
-    assert_eq!(input(true, false), Some(Action::Stop));
-    assert_eq!(input(false, true), Some(Action::Close));
-    assert_eq!(input(true, true), Some(Action::Close), "close before stop");
+    assert_eq!(
+        input(InputState {
+            running: true,
+            ..idle
+        }),
+        Some(Action::Stop)
+    );
+    assert_eq!(
+        input(InputState {
+            commands_open: true,
+            ..idle
+        }),
+        Some(Action::Close)
+    );
+    assert_eq!(
+        input(InputState {
+            running: true,
+            commands_open: true,
+            ..idle
+        }),
+        Some(Action::Close),
+        "close before stop"
+    );
     // A `!cmd` going is stopped by `esc` on an input no turn runs under.
     let command = Keymap::input(InputState {
         command: true,

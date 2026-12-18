@@ -245,11 +245,14 @@ async fn checks_and_records_an_omlx_server() {
 fn only_a_local_server_with_its_own_window_gets_an_overflow() {
     let engine = Some(Limit::new(8_192, LimitSource::Engine));
     let advertised = Some(Limit::new(8_192, LimitSource::Advertised));
-    assert_eq!(overflow_target(true, false, engine), Ok(8_192));
-    assert!(overflow_target(true, false, None).is_err());
-    assert!(overflow_target(false, false, engine).is_err());
-    assert!(overflow_target(true, true, engine).is_err(), "a gateway");
-    assert!(overflow_target(true, false, advertised).is_err());
+    assert_eq!(overflow_target(ServerStanding::Local, engine), Ok(8_192));
+    assert!(overflow_target(ServerStanding::Local, None).is_err());
+    assert!(overflow_target(ServerStanding::Remote, engine).is_err());
+    assert!(
+        overflow_target(ServerStanding::Gateway, engine).is_err(),
+        "a gateway"
+    );
+    assert!(overflow_target(ServerStanding::Local, advertised).is_err());
 }
 
 /// Under the Anthropic protocol, an engine whose own shape is `OpenAI`'s
