@@ -6,6 +6,7 @@ use agent::turn::trace::{
     TraceTurn, TurnStatus,
 };
 
+mod digests;
 mod walking;
 mod zoom;
 
