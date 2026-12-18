@@ -7,7 +7,7 @@ bool-literals	clients/app/src/icons/tests.rs	4
 bool-literals	clients/app/src/views/composer/outbox.rs	5
 bool-literals	clients/app/src/views/pane/changes.rs	1
 bool-literals	clients/app/src/views/pane/terminal/mod.rs	1
-bool-literals	clients/app/src/views/rail.rs	1
+bool-literals	clients/app/src/views/rail/rail_shown.rs	1
 bool-literals	clients/app/src/views/rail/tests.rs	5
 bool-literals	clients/app/src/views/run_line.rs	5
 bool-literals	clients/cli/src/keymap/tests/keys.rs	4
@@ -27,7 +27,7 @@ expect-too_many_arguments	clients/app/src/neuron_field.rs	2
 expect-too_many_arguments	clients/app/src/views/pane/page.rs	1
 expect-too_many_arguments	clients/app/src/views/pane/steps.rs	2
 expect-too_many_arguments	clients/app/src/views/pane/widgets.rs	1
-expect-too_many_arguments	clients/app/src/views/rail.rs	2
+expect-too_many_arguments	clients/app/src/views/rail/rail_shown.rs	2
 expect-too_many_arguments	clients/app/src/views/trace/ground.rs	1
 expect-too_many_arguments	clients/app/src/views/transcript/cards/question.rs	1
 expect-too_many_arguments	clients/app/src/views/transcript/step.rs	1
@@ -119,7 +119,6 @@ long-file	clients/app/src/views/pane/mod.rs	1
 long-file	clients/app/src/views/pane/page.rs	1
 long-file	clients/app/src/views/pane/steps.rs	1
 long-file	clients/app/src/views/pane/terminal/mod.rs	1
-long-file	clients/app/src/views/rail.rs	1
 long-file	clients/app/src/views/trace/geometry.rs	1
 long-file	clients/app/src/views/trace/mod.rs	1
 long-file	clients/app/src/views/trace/timeline.rs	1
@@ -133,7 +132,7 @@ mutable-draw	clients/app/src/views/pane/mod.rs	1
 mutable-draw	clients/app/src/views/pane/page.rs	1
 mutable-draw	clients/app/src/views/pane/picture.rs	1
 mutable-draw	clients/app/src/views/pane/steps.rs	1
-mutable-draw	clients/app/src/views/rail.rs	1
+mutable-draw	clients/app/src/views/rail/rail_shown.rs	1
 mutable-draw	clients/app/src/views/trace/plane.rs	1
 mutable-draw	clients/app/src/views/trace/timeline.rs	1
 mutable-draw	clients/app/src/views/transcript.rs	1
