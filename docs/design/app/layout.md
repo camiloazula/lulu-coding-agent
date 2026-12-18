@@ -513,9 +513,11 @@ by default.
     Close only (nothing on disk to archive or pin). `↑` `↓` `⏎` and `esc` work in it; a press
     elsewhere closes it.
   - **From the keyboard.** `⇥` or `↓` from the search field goes to the first
-    row; each row is a tab stop; `↑` `↓` and `⇥` `⇧⇥` move along the rows (past the
-    last, to the composer; before the first, to the search field); `⏎` or space
-    opens the row's session, `F2` renames, `⌘⌫` asks to delete, `⌘.` (also the
+    row; each row is a stop of the keyboard; `↑` `↓` and `⇥` `⇧⇥` move along the
+    rows (past the last, to the composer; before the first, to the search
+    field), and in a rename `⇥` and `⇧⇥`, and in the search field `⇧⇥`, keep
+    the keyboard where it is; `⏎` or space opens the row's session, `F2`
+    renames, `⌘⌫` asks to delete, `⌘.` (also the
     context-menu key and `⇧F10`) opens its menu (on a project's header `⏎`,
     space, `←` and `→` collapse and open it, above), `⇧↓` `⇧↑` and `⌘A` select
     (below), `esc` goes back to the composer; with the menu up, `esc` closes it

@@ -408,6 +408,9 @@ fn session_keys(
         match row_key(stroke) {
             Some(RowKey::Up) => shell.move_row_focus(&key, -1, window, cx),
             Some(RowKey::Down) => shell.move_row_focus(&key, 1, window, cx),
+            Some(RowKey::Tab { back }) => {
+                shell.move_row_focus(&key, if back { -1 } else { 1 }, window, cx);
+            }
             // `esc` clears a selection first.
             Some(RowKey::Escape) => shell.escape_rows(cx),
             // `⏎` and space open it: the click GPUI makes of them.
