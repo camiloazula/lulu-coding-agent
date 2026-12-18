@@ -27,7 +27,6 @@ expect-too_many_arguments	clients/app/src/neuron_field.rs	2
 expect-too_many_arguments	clients/app/src/views/pane/page.rs	1
 expect-too_many_arguments	clients/app/src/views/pane/steps.rs	2
 expect-too_many_arguments	clients/app/src/views/pane/widgets.rs	1
-expect-too_many_arguments	clients/app/src/views/rail/rail_shown.rs	2
 expect-too_many_arguments	clients/app/src/views/trace/ground.rs	1
 expect-too_many_arguments	clients/app/src/views/transcript/cards/question.rs	1
 expect-too_many_arguments	clients/app/src/views/transcript/step.rs	1
@@ -132,7 +131,6 @@ mutable-draw	clients/app/src/views/pane/mod.rs	1
 mutable-draw	clients/app/src/views/pane/page.rs	1
 mutable-draw	clients/app/src/views/pane/picture.rs	1
 mutable-draw	clients/app/src/views/pane/steps.rs	1
-mutable-draw	clients/app/src/views/rail/rail_shown.rs	1
 mutable-draw	clients/app/src/views/trace/plane.rs	1
 mutable-draw	clients/app/src/views/trace/timeline.rs	1
 mutable-draw	clients/app/src/views/transcript.rs	1

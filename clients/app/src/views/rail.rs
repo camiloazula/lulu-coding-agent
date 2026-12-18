@@ -44,8 +44,8 @@ pub use layout::{
     caption_across, caption_at, caption_h, caption_hold, ink, CaptionEdge, Ink, Layout,
     RailMetrics, ReadingSpot, Recheck, Seen,
 };
-pub(super) use rail_shown::render;
 pub use rail_shown::said_of;
+pub(super) use rail_shown::RailShown;
 
 /// The fewest turns the rail is drawn for: one turn has nowhere to go.
 pub const LEAST: usize = 2;
