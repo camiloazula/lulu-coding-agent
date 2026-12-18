@@ -116,6 +116,15 @@ impl SessionView {
         ))
     }
 
+    /// The row the open `/` list was last scrolled to, for a pin.
+    #[cfg(test)]
+    pub(in crate::views) fn slash_scrolled_to(&self) -> Option<usize> {
+        self.composer
+            .slash
+            .as_ref()
+            .and_then(|menu| menu.scroll.scrolled_to())
+    }
+
     /// The word the caret is in, if it is a command word.
     fn verb_at_caret(&self, cx: &gpui_kit::App) -> Option<String> {
         let editor = self.composer.editor.read(cx);
