@@ -47,17 +47,16 @@ mod node;
 mod placing;
 mod plane;
 mod plane_cache;
+mod plane_find;
 pub mod timeline;
 pub mod zoom;
 
 use std::rc::Rc;
 
-use agent::turn::detail::Search;
 use agent::turn::trace::{NodeId, TraceTurn, WalkStop};
-use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{
-    px, AppContext as _, Context, Entity, FocusHandle, KeyDownEvent, MouseButton, PinchEvent,
-    ScrollWheelEvent, Subscription, TouchPhase, Window,
+    px, Context, FocusHandle, KeyDownEvent, MouseButton, PinchEvent, ScrollWheelEvent, TouchPhase,
+    Window,
 };
 
 pub(in crate::views) use self::caption::card_look;
@@ -69,6 +68,7 @@ pub(super) use self::node::tile;
 use self::placing::{Placed, Placing};
 pub(super) use self::plane::render;
 use self::plane_cache::PlaneCache;
+use self::plane_find::PlaneFind;
 use self::zoom::Toward;
 use super::pane::{Choosing, Showing, StepKey};
 use super::SessionView;
@@ -121,17 +121,6 @@ pub enum CaptionTarget {
 
 /// How long the pointer rests on a node before its caption shows.
 pub const CAPTION_DELAY: std::time::Duration = std::time::Duration::from_millis(350);
-
-/// The plane's `Search nodes` field: what was typed and the hit the plane
-/// is on.
-struct PlaneFind {
-    input: Entity<InputState>,
-    search: Search,
-    /// The hits of the query, by the query they are of: found again only
-    /// when the words change or the trace is read again.
-    hits: Option<(String, Rc<Vec<NodeId>>)>,
-    _events: Subscription,
-}
 
 /// The trace as last read, laid out.
 struct LaidOutTrace {
@@ -1235,173 +1224,6 @@ impl SessionView {
             }
         }
         cx.stop_propagation();
-    }
-
-    /// The `Search nodes` field, made the first time the plane draws it.
-    fn ensure_trace_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.trace.find.is_some() {
-            return;
-        }
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Search nodes"));
-        let events = cx.subscribe_in(
-            &input,
-            window,
-            |session_view, input, event: &InputEvent, _, cx| match event {
-                InputEvent::Change => {
-                    let query = input.read(cx).value().to_string();
-                    session_view.search_trace(query, cx);
-                }
-                InputEvent::PressEnter { .. } => session_view.next_hit(cx),
-                _ => {}
-            },
-        );
-        self.trace.find = Some(PlaneFind {
-            input,
-            search: Search::default(),
-            hits: None,
-            _events: events,
-        });
-    }
-
-    /// `/` on the plane: the keyboard in its search field.
-    fn focus_trace_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.ensure_trace_find(window, cx);
-        if let Some(find) = &self.trace.find {
-            find.input.update(cx, |state, cx| state.focus(window, cx));
-        }
-        cx.notify();
-    }
-
-    /// Whether the plane's search field has the keyboard.
-    fn trace_find_focused(&self, window: &Window, cx: &gpui_kit::App) -> bool {
-        use gpui_kit::Focusable as _;
-        self.trace
-            .find
-            .as_ref()
-            .is_some_and(|find| find.input.read(cx).focus_handle(cx).is_focused(window))
-    }
-
-    /// `esc` in the search field: it is cleared and the plane has the
-    /// keyboard again.
-    fn close_trace_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(find) = self.trace.find.as_mut() {
-            find.search = Search::default();
-            find.input
-                .update(cx, |state, cx| state.set_value("", window, cx));
-        }
-        self.trace_takes_keys(window, cx);
-        cx.notify();
-    }
-
-    /// The nodes the search finds, in every turn, in reading order.
-    fn trace_hits(&mut self) -> Rc<Vec<NodeId>> {
-        let Some(find) = self.trace.find.as_ref() else {
-            return Rc::default();
-        };
-        let query = find.search.query.to_string();
-        if let Some((of, hits)) = &find.hits {
-            if *of == query {
-                return hits.clone();
-            }
-        }
-        let hits: Rc<Vec<NodeId>> = Rc::new(
-            self.trace
-                .placing
-                .drawn()
-                .map(|drawn| {
-                    drawn
-                        .turns
-                        .iter()
-                        .flat_map(|turn| turn.find(&query))
-                        .collect()
-                })
-                .unwrap_or_default(),
-        );
-        if let Some(find) = self.trace.find.as_mut() {
-            find.hits = Some((query, hits.clone()));
-        }
-        hits
-    }
-
-    /// The words typed changed: the plane goes to the first hit.
-    fn search_trace(&mut self, query: String, cx: &mut Context<Self>) {
-        if let Some(find) = self.trace.find.as_mut() {
-            find.search.query = agent::field::TextField::new(query);
-            find.search.current = 0;
-        }
-        self.go_to_trace_hit(cx);
-    }
-
-    /// `enter` in the search field: the next hit, the last round to the
-    /// first; for a scripted window too.
-    pub fn next_trace_hit(&mut self, cx: &mut Context<Self>) {
-        self.next_hit(cx);
-    }
-
-    fn next_hit(&mut self, cx: &mut Context<Self>) {
-        let found = self.trace_hits().len();
-        if let Some(find) = self.trace.find.as_mut() {
-            find.search.advance(found);
-        }
-        self.go_to_trace_hit(cx);
-    }
-
-    /// The hit the search is on is chosen, its caption shows (at Far its
-    /// turn's, whose block comes into view) and it comes into view; with the
-    /// pane open beside the plane, the pane shows it.
-    fn go_to_trace_hit(&mut self, cx: &mut Context<Self>) {
-        let hits = self.trace_hits();
-        let current = self
-            .trace
-            .find
-            .as_ref()
-            .map_or(0, |find| find.search.current);
-        if let Some(stop) = hits
-            .get(current)
-            .copied()
-            .and_then(|id| self.trace.stop_of(id))
-        {
-            let choosing = Choosing {
-                pane: self.beside_or_keep(),
-                caption: true,
-                rail: true,
-            };
-            self.choose_stop(&stop, choosing, None, cx);
-        }
-        cx.notify();
-    }
-
-    /// Where the search is among its hits: nothing while empty, `no
-    /// matches`, `2 of 5`.
-    fn trace_find_place(&mut self) -> Option<String> {
-        let holds = self
-            .trace
-            .find
-            .as_ref()?
-            .search
-            .query
-            .chars()
-            .next()
-            .is_some();
-        if !holds {
-            return None;
-        }
-        let found = self.trace_hits().len();
-        self.trace
-            .find
-            .as_ref()
-            .map(|find| find.search.place(found))
-    }
-
-    /// Type `query` into the plane's search field, for a scripted window.
-    pub fn search_trace_for(&mut self, query: &str, window: &mut Window, cx: &mut Context<Self>) {
-        self.ensure_trace_find(window, cx);
-        if let Some(find) = &self.trace.find {
-            find.input.update(cx, |state, cx| {
-                state.set_value(query.to_string(), window, cx);
-            });
-        }
-        self.search_trace(query.to_string(), cx);
     }
 
     /// The wheel on the plane: with `⌘` held, a step of zoom for a throw that
