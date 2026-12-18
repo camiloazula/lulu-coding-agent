@@ -45,6 +45,14 @@ pub(in crate::views) fn register(link: &Link, workspace: WeakEntity<SessionView>
     });
 }
 
+/// No session is left: Settings has no agent to reach and no session to
+/// follow until another comes to the front.
+pub(in crate::views) fn unregister(cx: &mut App) {
+    if cx.has_global::<Hub>() {
+        cx.global_mut::<Hub>().workspace = None;
+    }
+}
+
 /// Everything the sheet saves and reloads through.
 #[derive(Clone)]
 pub struct SettingsBackend {
@@ -65,7 +73,8 @@ impl SettingsBackend {
         Self {
             saver: hub.link.saver.clone(),
             bridge: hub.link.bridge.clone(),
-            op_tx: Some(hub.link.op_tx.clone()),
+            // With no session left, no agent is behind the link.
+            op_tx: hub.workspace.as_ref().map(|_| hub.link.op_tx.clone()),
             integrations,
             workspace: hub.workspace.clone(),
             home: crate::settings::home_label(),

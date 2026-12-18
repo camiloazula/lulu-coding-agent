@@ -246,3 +246,56 @@ fn a_compaction_still_says_its_outcome_where_it_ran(cx: &mut TestAppContext) {
         Some((Tone::Err, agent::present::COMPACT_UNAVAILABLE.to_string()))
     );
 }
+
+/// Every project closed, Settings opened as `⌘,` opens it, and a change
+/// saved: no session is left, so no agent is asked to reload, and the page
+/// says the change's words, not that an agent could not use it.
+#[gpui::test]
+fn a_save_with_no_project_open_asks_no_agent(cx: &mut TestAppContext) {
+    let home = tempfile::tempdir().unwrap();
+    let opened = window_of(cx, &[&[("s1", "first")]], &[(0, Some("s1"))]);
+    // The rig's session has no agent: it is given a link to one that has
+    // stopped, as a closed session's has.
+    let backend = backend_of(&rich_config(), home.path());
+    let (op_tx, _) = tokio::sync::mpsc::channel(1);
+    let storage = agent::StorageDirs::at(home.path());
+    let link = Link {
+        bridge: backend.bridge,
+        op_tx,
+        memory: capability_memory::MemoryCapability::in_storage(&storage).session_memory(),
+        saver: backend.saver,
+    };
+    cx.update(|cx| {
+        opened.sessions[0].update(cx, |session, _| session.link = Some(link));
+    });
+    cx.update_window(opened.window.into(), |_, window, cx| {
+        opened.shell.update(cx, |shell, cx| {
+            shell.switch_to(0, window, cx);
+            shell.close_workspace(0, window, cx);
+        });
+    })
+    .unwrap();
+    settle(cx);
+    assert_eq!(cx.update(|cx| opened.shell.read(cx).sessions().count()), 0);
+    cx.update(|cx| open(Show::default(), cx));
+    settle(cx);
+    let sheet = cx
+        .update(|cx| current(cx))
+        .expect("Settings opens with no project");
+    sheet.update(cx, |settings, cx| {
+        settings.effect(
+            agent::provider_ops::Effect::ReloadWith("Saved.".to_string()),
+            cx,
+        );
+    });
+    let mut said = None;
+    for _ in 0..200 {
+        settle(cx);
+        said = cx.update(|cx| sheet.read(cx).status().cloned());
+        if said.is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert_eq!(said, Some((Tone::Muted, "Saved.".to_string())));
+}

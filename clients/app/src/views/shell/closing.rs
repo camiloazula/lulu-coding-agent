@@ -419,10 +419,12 @@ impl Shell {
         }
         if self.sessions.open.is_empty() {
             self.sessions.set_front(0);
-            // No session in front: the running line follows none.
+            // No session in front: the running line follows none, and
+            // Settings reaches no agent.
             self.views
                 .run_line()
                 .update(cx, |line, cx| line.follow(None, cx));
+            crate::views::settings::unregister(cx);
             return stops;
         }
         // The one in front stays in front, wherever it is now.
