@@ -1,6 +1,7 @@
 //! Sheet tests of the list: focus, the filter, groups, each row kind's key and the field editor.
 
 use super::*;
+use crate::panels::sheet::activity::CLOSE;
 
 #[test]
 fn a_sheet_opens_on_its_chosen_option_or_its_first_row() {
