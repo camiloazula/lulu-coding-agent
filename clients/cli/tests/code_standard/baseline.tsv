@@ -1,4 +1,3 @@
-bool-literals	sdk/providers/src/engine/check/tests.rs	5
 bool-literals	sdk/providers/src/engine/listed_thinking/tests.rs	6
 bool-literals	sdk/providers/src/engine/thinking/tests/model_lists.rs	5
 bool-literals	sdk/shell-jobs/src/jobs.rs	1

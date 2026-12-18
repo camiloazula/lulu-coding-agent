@@ -193,7 +193,14 @@ pub async fn check_engine(
 
     let window = limits.and_then(|limits| limits.window);
     let forwards = gateway::lists_advertised_windows(engine);
-    let overflow = match overflow_target(local, forwards, window) {
+    let standing = if !local {
+        ServerStanding::Remote
+    } else if forwards {
+        ServerStanding::Gateway
+    } else {
+        ServerStanding::Local
+    };
+    let overflow = match overflow_target(standing, window) {
         Ok(window) => overflow(&server, protocol, model, window).await,
         Err(reason) => OverflowCheck::Skipped(reason),
     };
@@ -250,20 +257,26 @@ fn small_request(model: &str) -> Value {
     json!({ "model": model, "messages": [{ "role": "user", "content": "Say hi." }] })
 }
 
+/// Where the checked server is, for the oversized request.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ServerStanding {
+    /// Not on this machine.
+    Remote,
+    /// On this machine, and a gateway: it would pass the prompt on, perhaps
+    /// to a paid upstream.
+    Gateway,
+    /// On this machine, and answering itself.
+    Local,
+}
+
 /// The window the oversized request goes over, or why none is sent: only a
-/// local server that is not a gateway (`forwards`: it would pass the prompt
-/// on, perhaps to a paid upstream) gets one, and only over a window the
+/// local server that is not a gateway gets one, and only over a window the
 /// server enforces itself.
-fn overflow_target(
-    local: bool,
-    forwards: bool,
-    window: Option<Limit>,
-) -> Result<usize, NoOverflow> {
-    if !local {
-        return Err(NoOverflow::NotLocal);
-    }
-    if forwards {
-        return Err(NoOverflow::Gateway);
+fn overflow_target(standing: ServerStanding, window: Option<Limit>) -> Result<usize, NoOverflow> {
+    match standing {
+        ServerStanding::Remote => return Err(NoOverflow::NotLocal),
+        ServerStanding::Gateway => return Err(NoOverflow::Gateway),
+        ServerStanding::Local => {}
     }
     let window = window.ok_or(NoOverflow::NoWindow)?;
     if window.source != LimitSource::Engine {
