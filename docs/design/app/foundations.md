@@ -116,7 +116,7 @@ is:
 
 The running line's critter is not this drawing but the same shapes drawn
 solid and moving, a scene for each phase of a turn (§5): it is drawn by
-`views/run_line/live_mark.rs` from the motion in `src/scene.rs`, in the four colours of
+`views/run_line/live_mark.rs` from the motion in `src/scene/`, in the four colours of
 `theme::brand_colours::Cast` (the brand's orange; the line's ground, in which the eyes
 and what a prop has cut out of it are drawn; `text`; `muted`).
 
@@ -372,7 +372,7 @@ window, that each icon is 14 px wide and high.
   middle, not on the box (`transcript::live::mark_box`; a test reads the
   mark's size and middle on the Working board). The phase's word comes after
   it, 10 px on, as before.
-- **The scenes** (`src/scene.rs`, one for each `Phase`; each is flat
+- **The scenes** (`src/scene/scenes.rs` and `src/scene/scenes/`, one for each `Phase`; each is flat
   one-colour layers that only move, turn, scale and fade, so nothing morphs):
 
   | Phase | Scene | Loop |
