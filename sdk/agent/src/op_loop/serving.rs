@@ -2,6 +2,7 @@
 
 use super::recorder::{EventOut, EventSink};
 
+use std::collections::VecDeque;
 use std::ops::ControlFlow;
 
 use capabilities_core::{ChangedFile, FileSides, WorkingSetError};
@@ -15,6 +16,48 @@ use super::{
     interruption::{Interrupted, Shutdown},
     Agent,
 };
+
+/// The ops held until the agent is idle.
+pub(super) struct Deferred {
+    /// Ops that arrived mid-turn (or mid-compaction) and can't run while
+    /// the agent is busy, but must NOT be dropped — e.g. a `/clear`
+    /// (`NewSession`) typed during a streaming turn. The outer loop
+    /// drains this before reading the channel, so a deferred op is
+    /// applied through its normal handler at the next safe boundary.
+    pub(super) ops: VecDeque<AgentOp>,
+}
+
+impl Deferred {
+    /// The op held longest, taken off the queue.
+    pub(super) fn next(&mut self) -> Option<AgentOp> {
+        self.ops.pop_front()
+    }
+
+    /// Hold `op` for the next idle boundary, behind the ops held before it.
+    pub(super) fn hold(&mut self, op: AgentOp) {
+        self.ops.push_back(op);
+    }
+
+    /// A session reset is a destructive boundary, not ordinary
+    /// FIFO work. Cancel the active turn/maintenance, discard
+    /// conversation-scoped work already deferred behind it, and
+    /// make reset the very next idle op. Process settings rebuilds
+    /// remain authoritative across a reset.
+    pub(super) fn reset_first(&mut self) {
+        self.ops.retain(|pending| {
+            !matches!(
+                pending,
+                AgentOp::Chat { .. }
+                    | AgentOp::Retry { .. }
+                    | AgentOp::LoadSession { .. }
+                    | AgentOp::Compact { .. }
+                    | AgentOp::Slash { .. }
+                    | AgentOp::NewSession
+            )
+        });
+        self.ops.push_front(AgentOp::NewSession);
+    }
+}
 
 impl Agent {
     /// Route an `ApprovalResponse` to whichever in-flight approval is
@@ -266,23 +309,7 @@ impl Agent {
             }
             AgentOp::Shutdown => return ControlFlow::Break(Interrupted::Shutdown),
             AgentOp::NewSession => {
-                // A session reset is a destructive boundary, not ordinary
-                // FIFO work. Cancel the active turn/maintenance, discard
-                // conversation-scoped work already deferred behind it, and
-                // make reset the very next idle op. Process settings rebuilds
-                // remain authoritative across a reset.
-                self.deferred.retain(|pending| {
-                    !matches!(
-                        pending,
-                        AgentOp::Chat { .. }
-                            | AgentOp::Retry { .. }
-                            | AgentOp::LoadSession { .. }
-                            | AgentOp::Compact { .. }
-                            | AgentOp::Slash { .. }
-                            | AgentOp::NewSession
-                    )
-                });
-                self.deferred.push_front(AgentOp::NewSession);
+                self.deferred.reset_first();
                 return ControlFlow::Break(Interrupted::Cancelled);
             }
             // Answered at once, as when idle: each method says why that is
@@ -351,7 +378,7 @@ impl Agent {
             | AgentOp::RefreshConfig { .. }
             | AgentOp::ModelMetadataReady { .. }
             | AgentOp::Chat { .. }
-            | AgentOp::Retry { .. }) => self.deferred.push_back(op),
+            | AgentOp::Retry { .. }) => self.deferred.hold(op),
         }
         ControlFlow::Continue(())
     }

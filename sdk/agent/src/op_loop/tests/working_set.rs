@@ -71,7 +71,7 @@ async fn the_record_is_answered_at_once_while_a_turn_runs() {
         )
         .await;
     assert!(matches!(disposition, ControlFlow::Continue(())));
-    assert!(agent.deferred.is_empty());
+    assert!(agent.deferred.ops.is_empty());
     let changes = changes.await.unwrap();
     assert_eq!(changes.len(), 1);
     assert_eq!(
@@ -123,7 +123,7 @@ async fn a_revert_waits_for_the_running_turn() {
 
     assert!(matches!(disposition, ControlFlow::Continue(())));
     assert!(matches!(
-        agent.deferred.front(),
+        agent.deferred.ops.front(),
         Some(AgentOp::RevertChange { .. })
     ));
     assert!(answer.try_recv().is_err(), "not answered while busy");
