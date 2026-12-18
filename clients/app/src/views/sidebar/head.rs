@@ -141,6 +141,9 @@ fn new_button(
                     match row_key(stroke) {
                         Some(RowKey::Up) => shell.move_row_focus(NEW_BUTTON, -1, window, cx),
                         Some(RowKey::Down) => shell.move_row_focus(NEW_BUTTON, 1, window, cx),
+                        Some(RowKey::Tab { back }) => {
+                            shell.move_row_focus(NEW_BUTTON, if back { -1 } else { 1 }, window, cx);
+                        }
                         Some(RowKey::Escape) => shell.escape_rows(cx),
                         _ => return,
                     }
@@ -200,6 +203,9 @@ fn view_button(
                     match row_key(stroke) {
                         Some(RowKey::Up) => shell.move_row_focus(VIEW_MENU, -1, window, cx),
                         Some(RowKey::Down) => shell.move_row_focus(VIEW_MENU, 1, window, cx),
+                        Some(RowKey::Tab { back }) => {
+                            shell.move_row_focus(VIEW_MENU, if back { -1 } else { 1 }, window, cx);
+                        }
                         Some(RowKey::Escape) => shell.escape_rows(cx),
                         Some(RowKey::Menu) => {
                             shell.open_view_menu(None, window, cx);

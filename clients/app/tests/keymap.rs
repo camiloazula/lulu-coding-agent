@@ -47,9 +47,8 @@ const MEANT: [(&str, &str, &str); 14] = [
         "input::OutdentInline",
     ),
     ("shift-tab", "a text box in Help", "input::OutdentInline"),
-    // In the sidebar it goes back along the rows: their key handler, or the
-    // root's tab stops.
-    ("shift-tab", "the sidebar", "root::TabPrev"),
+    // In the sidebar it goes back along the rows: their key handler.
+    ("shift-tab", "the sidebar", NOTHING),
     // The editor's replace, handed on by a box that is not searchable: the
     // window's Search sessions runs after it.
     ("cmd-shift-f", "composer", "input::Replace"),

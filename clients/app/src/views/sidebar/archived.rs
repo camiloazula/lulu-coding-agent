@@ -96,6 +96,9 @@ fn back_row(
                     match row_key(stroke) {
                         Some(RowKey::Up) => shell.move_row_focus(BACK, -1, window, cx),
                         Some(RowKey::Down) => shell.move_row_focus(BACK, 1, window, cx),
+                        Some(RowKey::Tab { back }) => {
+                            shell.move_row_focus(BACK, if back { -1 } else { 1 }, window, cx);
+                        }
                         Some(RowKey::Escape) => {
                             if !shell.clear_selection(cx) {
                                 shell.leave_archived(cx);
@@ -186,6 +189,9 @@ fn archived_row(
                         match row_key(stroke) {
                             Some(RowKey::Up) => shell.move_row_focus(&key, -1, window, cx),
                             Some(RowKey::Down) => shell.move_row_focus(&key, 1, window, cx),
+                            Some(RowKey::Tab { back }) => {
+                                shell.move_row_focus(&key, if back { -1 } else { 1 }, window, cx);
+                            }
                             // `esc` clears a selection first.
                             Some(RowKey::Escape) => {
                                 if !shell.clear_selection(cx) {
