@@ -51,7 +51,9 @@ impl Render for SessionView {
                 .child(if replaces {
                     pane::PaneShown::of(self, window, cx).draw(self, window, cx, false)
                 } else if self.trace.view() == CentreColumn::Trace {
-                    trace::render(self, window, cx).into_any_element()
+                    trace::TraceShown::of(self, window, cx)
+                        .draw(self, cx)
+                        .into_any_element()
                 } else {
                     transcript::render(self, window, cx).into_any_element()
                 })
