@@ -2,12 +2,12 @@
 //! model list's search field, a row with its icon, words and tail, and the
 //! Add menu's submenu beside its row.
 
-use gpui_kit::component::{h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::component::{h_flex, v_flex, Icon};
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     anchored, deferred, div, point, px, AnyElement, Context, InteractiveElement as _, IntoElement,
-    KeyDownEvent, MouseDownEvent, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window,
+    KeyDownEvent, MouseDownEvent, ParentElement, SharedString, StatefulInteractiveElement as _,
+    Styled as _, TestSupportExt as _, Window,
 };
 
 use super::super::add_menu::{self, Submenu};
@@ -15,7 +15,7 @@ use super::super::{FactBounds, OpenPopover, TrayFact};
 use super::hang::{hang, panel, Side};
 use super::{MARGIN, MENU_GAP, MENU_INSET, MENU_LIST_HEIGHT};
 use crate::popover_rows::{PopoverRow, PopoverRowKind, PopoverSheet};
-use crate::theme::{mono, space, TextRole, Tokens, Type as _};
+use crate::theme::{mono, space, Colour, TextRole, Tokens, Type as _};
 use crate::tray_popovers;
 use crate::views::SessionView;
 
@@ -357,7 +357,7 @@ fn search_field(sheet: &PopoverSheet, tokens: &Tokens) -> impl IntoElement {
 
 /// The icon of an Add menu row: the paperclip, the folder, and the
 /// Commands, Skills and Plugins sections' own, in the row's colour.
-fn add_icon(id: &str, paint: crate::theme::Colour) -> Option<gpui_kit::component::Icon> {
+fn add_icon(id: &str, paint: Colour) -> Option<Icon> {
     use crate::icons::{Chrome, PageIcon};
     use crate::nav_sections::NavSection;
     match id {
@@ -400,7 +400,6 @@ fn switch_look(on: bool, tokens: &Tokens) -> impl IntoElement {
 /// on the right, their key or the submenu's chevron, and its one highlight
 /// is its focus, which the pointer moves (`add_pointer`); the submenu's rows
 /// a switch, its link the gear.
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 fn menu_item(
     shown: &MenuShown<'_>,
     row: &PopoverRow,
@@ -408,79 +407,138 @@ fn menu_item(
     tokens: &Tokens,
     cx: &mut Context<SessionView>,
 ) -> AnyElement {
-    let MenuShown {
-        list,
-        sub_open,
-        bounds,
-    } = *shown;
     let tokens = *tokens;
-    let id = row.id.clone();
-    let which = match list {
-        List::Menu(which) => Some(which),
-        List::Sub(_) => None,
-    };
-    let add = which == Some(TrayFact::Add);
-    let workspace = which == Some(TrayFact::Workspace);
-    // The Add menu and its submenu show one highlight, the focus, which the
-    // pointer moves; the other menus also light the row under the pointer.
-    let follows_pointer = add || matches!(list, List::Sub(_));
-    let actionable = row.actionable();
-    let toggle = matches!(row.kind, PopoverRowKind::Toggle { .. });
-    let chosen = matches!(
-        row.kind,
-        PopoverRowKind::Choice { chosen: true } | PopoverRowKind::Toggle { on: true }
-    );
-    let locked = matches!(row.kind, PopoverRowKind::Locked);
-    let link = matches!(row.kind, PopoverRowKind::Link);
-    let paint = if row.failing {
-        tokens.err
-    } else if locked || link {
-        tokens.hint
-    } else {
-        tokens.text
-    };
-    // The model list's reason row shows its reason; the provider menu's link
-    // shows its name.
-    let reason = link && which == Some(TrayFact::Model);
-    let words = if reason {
-        row.describe.clone()
-    } else {
-        row.label.clone()
-    };
-    let icon = match which {
+    let look = ItemLook::of(shown.list, shown.sub_open, row, focused, &tokens);
+    let icon = item_icon(row, &look, &tokens);
+    let ground = item_ground(shown.list, row, &look, &tokens, cx);
+    let placed = item_place(ground, look.key, shown.bounds)
+        .children(icon)
+        .child(item_words(row, &look, &tokens));
+    item_tail(placed, row, &look, &tokens, cx).into_any_element()
+}
+
+/// What a menu's row shows, read from the row and the list it is in.
+struct ItemLook {
+    /// The fact whose menu the row is in; none in the Add menu's submenu.
+    which: Option<TrayFact>,
+    focused: bool,
+    add: bool,
+    workspace: bool,
+    /// The Add menu and its submenu show one highlight, the focus, which the
+    /// pointer moves; the other menus also light the row under the pointer.
+    follows_pointer: bool,
+    actionable: bool,
+    toggle: bool,
+    chosen: bool,
+    locked: bool,
+    link: bool,
+    /// The model list's reason row shows its reason; the provider menu's link
+    /// shows its name.
+    reason: bool,
+    paint: Colour,
+    /// A row of the Add menu that opens a submenu.
+    opens: Option<Submenu>,
+    /// That submenu is up.
+    expanded: bool,
+    /// Where an Add menu row is drawn: the pointer finds its row by it, and
+    /// a submenu opens beside its row.
+    key: Option<&'static str>,
+}
+
+impl ItemLook {
+    /// What `row` shows in `list`, with `sub_open` the submenu that is up.
+    fn of(
+        list: List,
+        sub_open: Option<Submenu>,
+        row: &PopoverRow,
+        focused: bool,
+        tokens: &Tokens,
+    ) -> Self {
+        let which = match list {
+            List::Menu(which) => Some(which),
+            List::Sub(_) => None,
+        };
+        let add = which == Some(TrayFact::Add);
+        let locked = matches!(row.kind, PopoverRowKind::Locked);
+        let link = matches!(row.kind, PopoverRowKind::Link);
+        let opens = add.then(|| Submenu::of_row(&row.id)).flatten();
+        Self {
+            which,
+            focused,
+            add,
+            workspace: which == Some(TrayFact::Workspace),
+            follows_pointer: add || matches!(list, List::Sub(_)),
+            actionable: row.actionable(),
+            toggle: matches!(row.kind, PopoverRowKind::Toggle { .. }),
+            chosen: matches!(
+                row.kind,
+                PopoverRowKind::Choice { chosen: true } | PopoverRowKind::Toggle { on: true }
+            ),
+            locked,
+            link,
+            reason: link && which == Some(TrayFact::Model),
+            paint: if row.failing {
+                tokens.err
+            } else if locked || link {
+                tokens.hint
+            } else {
+                tokens.text
+            },
+            opens,
+            expanded: opens.is_some() && opens == sub_open,
+            key: add
+                .then(|| add_menu::ROWS.into_iter().find(|key| *key == row.id))
+                .flatten(),
+        }
+    }
+}
+
+/// The icon a row starts with, where it has one: a mode's, the gear of a
+/// link, the alert of the model list's reason, an Add row's.
+fn item_icon(row: &PopoverRow, look: &ItemLook, tokens: &Tokens) -> Option<Icon> {
+    match look.which {
         Some(TrayFact::Mode) => capability_permission::Mode::parse(&row.id)
-            .map(|mode| crate::icons::Glyph::Mode(mode).icon(&tokens)),
-        Some(TrayFact::Provider) if link => {
+            .map(|mode| crate::icons::Glyph::Mode(mode).icon(tokens)),
+        Some(TrayFact::Provider) if look.link => {
             Some(crate::icons::Chrome::Settings.painted(tokens.hint))
         }
-        Some(TrayFact::Model) if reason && row.failing => {
-            Some(crate::icons::Glyph::Faulty.icon(&tokens))
+        Some(TrayFact::Model) if look.reason && row.failing => {
+            Some(crate::icons::Glyph::Faulty.icon(tokens))
         }
-        Some(TrayFact::Add) => add_icon(&row.id, paint),
-        None if link => Some(crate::icons::Chrome::Settings.painted(tokens.hint)),
+        Some(TrayFact::Add) => add_icon(&row.id, look.paint),
+        None if look.link => Some(crate::icons::Chrome::Settings.painted(tokens.hint)),
         _ => None,
-    };
-    let tip: SharedString =
-        if row.id == tray_popovers::NO_PLUGINS || row.id == tray_popovers::NO_SKILLS {
-            SharedString::default()
-        } else if locked && row.describe.is_empty() {
-            "locked".into()
-        } else if reason {
-            row.value.clone().into()
-        } else if which == Some(TrayFact::Provider) && !row.failing {
-            SharedString::default()
-        } else {
-            row.describe.clone().into()
-        };
+    }
+}
+
+/// What a row's tooltip says: what it means, or why it is locked; none
+/// for the empty Add submenus' rows and a provider that works.
+fn item_tip(row: &PopoverRow, look: &ItemLook) -> SharedString {
+    if row.id == tray_popovers::NO_PLUGINS || row.id == tray_popovers::NO_SKILLS {
+        SharedString::default()
+    } else if look.locked && row.describe.is_empty() {
+        "locked".into()
+    } else if look.reason {
+        row.value.clone().into()
+    } else if look.which == Some(TrayFact::Provider) && !row.failing {
+        SharedString::default()
+    } else {
+        row.describe.clone().into()
+    }
+}
+
+/// The row's ground: its box, the one highlight (the focus, or the
+/// submenu it holds up), its tooltip, and what a press and the pointer do.
+fn item_ground(
+    list: List,
+    row: &PopoverRow,
+    look: &ItemLook,
+    tokens: &Tokens,
+    cx: &mut Context<SessionView>,
+) -> impl ParentElement + FluentBuilder + IntoElement {
+    let id = row.id.clone();
+    let tip = item_tip(row, look);
     let raised = tokens.raised;
-    // A row of the Add menu that opens a submenu, and whether that one is up.
-    let opens = add.then(|| Submenu::of_row(&row.id)).flatten();
-    let expanded = opens.is_some() && opens == sub_open;
-    // Where an Add menu row is drawn: the pointer finds its row by it, and
-    // a submenu opens beside its row.
-    let key = add
-        .then(|| add_menu::ROWS.into_iter().find(|key| *key == row.id))
-        .flatten();
     let hover_id = id.clone();
     h_flex()
         .id(SharedString::from(format!("{}-{}", list.prefix(), row.id)))
@@ -488,24 +546,26 @@ fn menu_item(
         .relative()
         .flex_none()
         .aria_label(SharedString::from(row.label.clone()))
-        .aria_expanded(chosen || expanded)
+        .aria_expanded(look.chosen || look.expanded)
         .min_h(px(space::row(tokens.size)))
-        .when(reason, |element| element.py(px(6.)))
+        .when(look.reason, |element| element.py(px(6.)))
         .px(px(10.))
         .gap(px(8.))
         .items_center()
         .rounded(px(5.))
-        .text_color(paint)
-        .when(focused || expanded, |element| element.bg(tokens.raised))
+        .text_color(look.paint)
+        .when(look.focused || look.expanded, |element| {
+            element.bg(tokens.raised)
+        })
         .when(!tip.is_empty(), |element| {
             element.tooltip(move |window, cx| {
                 gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
             })
         })
-        .when(actionable, |element| {
+        .when(look.actionable, |element| {
             element
                 .cursor_pointer()
-                .when(!follows_pointer, |element| {
+                .when(!look.follows_pointer, |element| {
                     element.hover(move |style| style.bg(raised))
                 })
                 .on_click(cx.listener(move |session_view, _, window, cx| match list {
@@ -514,77 +574,109 @@ fn menu_item(
                 }))
         })
         // The pointer on a submenu row moves its focus.
-        .when(matches!(list, List::Sub(_)) && actionable, |element| {
+        .when(matches!(list, List::Sub(_)) && look.actionable, |element| {
             element.on_hover(cx.listener(move |session_view, hovered: &bool, _, cx| {
                 if *hovered {
                     session_view.submenu_pointer(&hover_id, cx);
                 }
             }))
         })
-        .when_some(key, |element, key| {
-            let bounds = bounds.clone();
-            element.child(
-                gpui_kit::canvas(
-                    move |drawn, _, _| {
-                        bounds.borrow_mut().insert(key, drawn);
-                    },
-                    |_, (), _, _| {},
-                )
-                .absolute()
-                .inset_0(),
+}
+
+/// Where an Add menu row is drawn, kept under `key` as it is laid out.
+fn item_place<E: ParentElement + FluentBuilder>(
+    element: E,
+    key: Option<&'static str>,
+    bounds: &FactBounds,
+) -> E {
+    element.when_some(key, |element, key| {
+        let bounds = bounds.clone();
+        element.child(
+            gpui_kit::canvas(
+                move |drawn, _, _| {
+                    bounds.borrow_mut().insert(key, drawn);
+                },
+                |_, (), _, _| {},
             )
-        })
-        .children(icon)
-        .child(
-            h_flex()
-                .flex_1()
-                .min_w_0()
-                .gap(px(6.))
-                .items_center()
-                // A reason is read whole, so it wraps; a name is one line.
-                .child(
-                    div()
-                        .min_w_0()
-                        .when(!reason, gpui_kit::Styled::truncate)
-                        .child(words),
-                )
-                .when(
-                    which == Some(TrayFact::Provider) && row.failing,
-                    |element| {
-                        element.child(
-                            div()
-                                .id(SharedString::from(format!("popover-alert-{}", row.id)))
-                                .test_support()
-                                .flex()
-                                .child(crate::icons::Glyph::Faulty.icon(&tokens).text_color(paint)),
-                        )
-                    },
-                ),
+            .absolute()
+            .inset_0(),
         )
+    })
+}
+
+/// The row's words: its name, or the model list's reason, read whole; and
+/// the alert after a provider that does not work.
+fn item_words(row: &PopoverRow, look: &ItemLook, tokens: &Tokens) -> impl IntoElement {
+    let words = if look.reason {
+        row.describe.clone()
+    } else {
+        row.label.clone()
+    };
+    h_flex()
+        .flex_1()
+        .min_w_0()
+        .gap(px(6.))
+        .items_center()
+        // A reason is read whole, so it wraps; a name is one line.
+        .child(
+            div()
+                .min_w_0()
+                .when(!look.reason, gpui_kit::Styled::truncate)
+                .child(words),
+        )
+        .when(
+            look.which == Some(TrayFact::Provider) && row.failing,
+            |element| {
+                element.child(
+                    div()
+                        .id(SharedString::from(format!("popover-alert-{}", row.id)))
+                        .test_support()
+                        .flex()
+                        .child(
+                            crate::icons::Glyph::Faulty
+                                .icon(tokens)
+                                .text_color(look.paint),
+                        ),
+                )
+            },
+        )
+}
+
+/// What ends the row: the workspace menu's branch and the tick's place, the
+/// tick, a toggle's switch, an Add row's key, and the chevron of a row that
+/// opens a submenu.
+fn item_tail<E: ParentElement + FluentBuilder>(
+    element: E,
+    row: &PopoverRow,
+    look: &ItemLook,
+    tokens: &Tokens,
+    cx: &mut Context<SessionView>,
+) -> E {
+    element
         // The workspace menu: the branch in mono, then the tick's place, kept
         // by the rows that have none so the branches line up.
-        .when(workspace && !row.value.is_empty(), |element| {
+        .when(look.workspace && !row.value.is_empty(), |element| {
             let branch = row.id != tray_popovers::OPEN_FOLDER;
             element.child(
                 div()
                     .flex_none()
                     .when(branch, |element| {
-                        element.code(TextRole::Meta, &tokens, mono(cx))
+                        element.code(TextRole::Meta, tokens, mono(cx))
                     })
                     .text_color(tokens.hint)
                     .child(row.value.clone()),
             )
         })
-        .when(workspace && !chosen, |element| {
+        .when(look.workspace && !look.chosen, |element| {
             element.child(div().flex_none().w(px(14.)).h(px(14.)))
         })
-        .when(chosen && !toggle, |element| {
+        .when(look.chosen && !look.toggle, |element| {
             element.child(crate::icons::Chrome::Checked.painted(tokens.accent))
         })
-        .when(toggle, |element| {
-            element.child(switch_look(chosen, &tokens))
+        .when(look.toggle, |element| {
+            element.child(switch_look(look.chosen, tokens))
         })
-        .when(add && !row.value.is_empty(), |element| {
+        .when(look.add && !row.value.is_empty(), |element| {
             element.child(
                 div()
                     .flex_none()
@@ -592,8 +684,7 @@ fn menu_item(
                     .child(row.value.clone()),
             )
         })
-        .when(opens.is_some(), |element| {
-            element.child(crate::icons::Glyph::Folded.icon(&tokens))
+        .when(look.opens.is_some(), |element| {
+            element.child(crate::icons::Glyph::Folded.icon(tokens))
         })
-        .into_any_element()
 }
