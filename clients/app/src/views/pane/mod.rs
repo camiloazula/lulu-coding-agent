@@ -181,7 +181,7 @@ impl Pane {
     /// Follow the session's record again (`follow_changes`), as a session
     /// boundary ended the watch.
     pub(in crate::views) fn unfollow(&mut self) {
-        self.changes.unfollow();
+        self.changes.following.unfollow();
     }
 
     /// The step the transcript marks as open in the pane.
