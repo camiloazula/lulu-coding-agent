@@ -349,7 +349,6 @@ pub(super) fn the_queue_and_a_question(mut cx: HeadlessAppContext) {
 
 /// The composer with two images, a long paste and typed text, bypass in the
 /// tray (the States board's composer).
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(crate) fn attachments(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     let config = board_config();
     let model = config.model.clone();
@@ -411,11 +410,24 @@ pub(crate) fn attachments(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         &crate::golden::named("app-composer-attachments", dark),
     );
 
+    the_lightbox_opens_whole(&mut cx, handle, out, dark);
+    the_other_ways_out(&mut cx, handle, &session_view);
+    a_remove_takes_the_attachment(&mut cx, handle);
+}
+
+/// A press on the card opens the image whole in the lightbox, at its own
+/// size, and its board; `esc` closes it and the card is still there.
+fn the_lightbox_opens_whole(
+    cx: &mut HeadlessAppContext,
+    handle: gpui_kit::AnyWindowHandle,
+    out: &Path,
+    dark: bool,
+) {
     // A press on the card opens the image whole in the lightbox, drawn at its
     // own size: 160 × 112 is smaller than the room, so the panel is the
     // title row's least width (`MIN_WIDTH`, 320 px) with the image centred in
     // it. esc closes it, and the card is still there.
-    open_first_image(&mut cx, handle);
+    open_first_image(cx, handle);
     cx.update_window(handle, |_, window, _| {
         assert!(
             window.try_find("lightbox-overlay").is_some(),
@@ -441,35 +453,43 @@ pub(crate) fn attachments(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     })
     .unwrap();
     save(
-        &mut cx,
+        cx,
         handle,
         out,
         &crate::golden::named("app-composer-image", dark),
     );
-    press_key(&mut cx, handle, "escape");
-    assert!(!drawn(&mut cx, handle, "lightbox-overlay"), "esc closes it");
-    assert!(drawn(&mut cx, handle, "attached-1"));
+    press_key(cx, handle, "escape");
+    assert!(!drawn(cx, handle, "lightbox-overlay"), "esc closes it");
+    assert!(drawn(cx, handle, "attached-1"));
+}
 
+/// The other ways out of the lightbox, each from a fresh open of the first
+/// image: the scrim, `⌘W`, `esc`, `⌘K` and `⇧⌘O`.
+fn the_other_ways_out(
+    cx: &mut HeadlessAppContext,
+    handle: gpui_kit::AnyWindowHandle,
+    session_view: &Entity<SessionView>,
+) {
     // The other ways out, each from a fresh open of the first image.
     cx.update(lulu_app::keymap::bind);
     // A press on the scrim where the panel is not.
-    open_first_image(&mut cx, handle);
+    open_first_image(cx, handle);
     cx.update_window(handle, |_, window, cx| {
         window.click_at("lightbox-scrim", gpui_kit::point(px(10.), px(10.)), cx);
     })
     .unwrap();
     assert!(
-        !drawn(&mut cx, handle, "lightbox-overlay"),
+        !drawn(cx, handle, "lightbox-overlay"),
         "a press on the scrim closes it"
     );
     // `⌘W`.
-    open_first_image(&mut cx, handle);
-    press_key(&mut cx, handle, "cmd-w");
-    assert!(!drawn(&mut cx, handle, "lightbox-overlay"), "⌘W closes it");
+    open_first_image(cx, handle);
+    press_key(cx, handle, "cmd-w");
+    assert!(!drawn(cx, handle, "lightbox-overlay"), "⌘W closes it");
     // esc gives the keyboard back to the composer's text: a key typed now
     // is in the text.
-    open_first_image(&mut cx, handle);
-    press_key(&mut cx, handle, "escape");
+    open_first_image(cx, handle);
+    press_key(cx, handle, "escape");
     cx.update_window(handle, |_, window, cx| {
         window.input("!", cx);
         window.render_frame(cx);
@@ -482,35 +502,35 @@ pub(crate) fn attachments(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     );
     // `⌘K` over it: the palette takes its place, and esc closes the palette
     // and not the lightbox, which is already gone.
-    open_first_image(&mut cx, handle);
-    press_key(&mut cx, handle, "cmd-k");
+    open_first_image(cx, handle);
+    press_key(cx, handle, "cmd-k");
+    assert!(drawn(cx, handle, "palette-overlay"), "⌘K opens the palette");
     assert!(
-        drawn(&mut cx, handle, "palette-overlay"),
-        "⌘K opens the palette"
-    );
-    assert!(
-        !drawn(&mut cx, handle, "lightbox-overlay"),
+        !drawn(cx, handle, "lightbox-overlay"),
         "and the lightbox gives way"
     );
-    press_key(&mut cx, handle, "escape");
-    assert!(!drawn(&mut cx, handle, "palette-overlay"), "esc closes it");
+    press_key(cx, handle, "escape");
+    assert!(!drawn(cx, handle, "palette-overlay"), "esc closes it");
     // `⇧⌘O` over it: the pane opens in its place, and a second press closes it.
-    open_first_image(&mut cx, handle);
-    press_key(&mut cx, handle, "cmd-shift-o");
+    open_first_image(cx, handle);
+    press_key(cx, handle, "cmd-shift-o");
     assert!(
-        !drawn(&mut cx, handle, "lightbox-overlay"),
+        !drawn(cx, handle, "lightbox-overlay"),
         "⇧⌘O closes the lightbox"
     );
     assert!(
         cx.update(|cx| session_view.read(cx).pane_open()),
         "and opens the pane"
     );
-    press_key(&mut cx, handle, "cmd-shift-o");
+    press_key(cx, handle, "cmd-shift-o");
     assert!(
         !cx.update(|cx| session_view.read(cx).pane_open()),
         "and a second press closes the pane"
     );
+}
 
+/// A remove takes the attachment and its chip out, and opens no lightbox.
+fn a_remove_takes_the_attachment(cx: &mut HeadlessAppContext, handle: gpui_kit::AnyWindowHandle) {
     // A remove takes the attachment and its chip out, and does not open the
     // lightbox of the card it is in.
     cx.update_window(handle, |_, window, cx| {
