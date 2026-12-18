@@ -12,7 +12,9 @@ use agent::capabilities_core::SessionMemory;
 use agent::turn::Block;
 use gpui_kit::component::Root;
 use gpui_kit::test::TestWindowExt as _;
-use gpui_kit::{px, size, AnyWindowHandle, AppContext as _, Entity, HeadlessAppContext};
+use gpui_kit::{
+    px, size, AnyWindowHandle, AppContext as _, Entity, HeadlessAppContext, WindowHandle,
+};
 use lulu_app::bridge::Bridge;
 use lulu_app::fleet::Fleet;
 use lulu_app::settings::Saver;
@@ -212,7 +214,6 @@ pub(crate) struct LiveWindow<'a> {
     pub requests: Arc<Mutex<Vec<String>>>,
 }
 
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(crate) fn turn(mut cx: HeadlessAppContext) {
     let server = tokio::runtime::Runtime::new().unwrap();
     let (base_url, requests) = fake_openai_recording(&server);
@@ -226,16 +227,7 @@ pub(crate) fn turn(mut cx: HeadlessAppContext) {
     std::env::set_current_dir(&workspace).unwrap();
 
     let bridge = Bridge::new().unwrap();
-    // Keys in memory only: on macOS the Keychain is not scoped by the home.
-    let keys = agent::boot_keys::KeySource::choose(
-        Some("memory"),
-        agent::config::KeyStore::Keyring,
-        "lulu-coding-agent:/app-live-flow".to_string(),
-    );
-    let booted = bridge
-        .block_on_for(DEADLINE, lulu_app::boot::boot_with(keys))
-        .expect("the agent starts in time, without a panic")
-        .unwrap();
+    let booted = boot_the_agent(&bridge);
     let lulu_app::boot::Booted {
         op_tx,
         events,
@@ -250,19 +242,7 @@ pub(crate) fn turn(mut cx: HeadlessAppContext) {
         notices,
         telemetry,
     } = booted;
-    // What Help describes comes from the started agent's own tools.
-    assert!(
-        catalog
-            .tools
-            .iter()
-            .any(|tool| tool.name == "read" && !tool.description.is_empty()),
-        "the agent's tools are described: {:?}",
-        catalog
-            .tools
-            .iter()
-            .map(|tool| &tool.name)
-            .collect::<Vec<_>>()
-    );
+    the_tools_are_described(&catalog);
     let snapshots = op_tx.clone();
     let ops = op_tx.clone();
     let events = bridge.forward(events, |event| event);
@@ -282,20 +262,125 @@ pub(crate) fn turn(mut cx: HeadlessAppContext) {
         memory,
         saver,
     };
+    let first = FirstSession {
+        events,
+        facts,
+        folder,
+        notices,
+    };
+    let (handle, session_view, shell) = open_the_window(&mut cx, link, env, first);
+    send_the_first_message(&mut cx, handle, &session_view);
+    wait_for_the_turn(&mut cx, &session_view, &shell);
+    the_turn_and_its_saved_session(&mut cx, handle, &session_view, &shell);
+    the_profile_is_the_sessions(&mut cx, &session_view, &bridge, snapshots);
+
+    let mut live = LiveWindow {
+        cx: &mut cx,
+        handle: handle.into(),
+        shell,
+        session_view,
+        workspace,
+        memory: memory_handle,
+        bridge: bridge.clone(),
+        fleet: fleet.clone(),
+        saver: kept_saver,
+        state_path,
+        requests,
+    };
+    then_choose_a_model_and_send_a_png(&mut live);
+    super::meter::compact_now(live.cx, live.handle, &live.session_view, &live.bridge, &ops);
+
+    super::review::then_review_the_changes(&mut live);
+    super::review::then_queue_a_commit_during_a_turn(&mut live);
+    super::review::then_queue_a_revert_during_a_turn(&mut live);
+    super::review::then_see_a_command_print_before_it_ends(&mut live);
+
+    super::files::then_pick_a_file_and_send(&mut live);
+
+    // The review flows chose `bypass`, which is saved as the default a new
+    // agent starts at. The default goes back to `manual` (as if set in
+    // Settings), so the second workspace's agent asks before its write, while
+    // this session keeps the `bypass` it chose.
+    live.saver.change(|cfg| {
+        capability_permission::PermissionConfigExt::set_permission_mode(cfg, "manual");
+    });
+
+    super::sessions::then_two_workspaces(&mut live);
+    super::commands::then_run_them_live(&mut live);
+
+    super::closing::then_close_and_own_config(&mut live);
+
+    bridge
+        .block_on_for(DEADLINE, async move { fleet.shutdown().await })
+        .expect("the agents stop");
+    drop(telemetry);
+}
+
+/// Boots the agent on the bridge's runtime, its keys in memory only.
+fn boot_the_agent(bridge: &Bridge) -> lulu_app::boot::Booted {
+    // Keys in memory only: on macOS the Keychain is not scoped by the home.
+    let keys = agent::boot_keys::KeySource::choose(
+        Some("memory"),
+        agent::config::KeyStore::Keyring,
+        "lulu-coding-agent:/app-live-flow".to_string(),
+    );
+    bridge
+        .block_on_for(DEADLINE, lulu_app::boot::boot_with(keys))
+        .expect("the agent starts in time, without a panic")
+        .unwrap()
+}
+
+/// What Help describes comes from the started agent's own tools.
+fn the_tools_are_described(catalog: &lulu_app::catalog::Catalog) {
+    assert!(
+        catalog
+            .tools
+            .iter()
+            .any(|tool| tool.name == "read" && !tool.description.is_empty()),
+        "the agent's tools are described: {:?}",
+        catalog
+            .tools
+            .iter()
+            .map(|tool| &tool.name)
+            .collect::<Vec<_>>()
+    );
+}
+
+/// What the first session's view is made from.
+struct FirstSession {
+    events: lulu_app::bridge::Receiver<agent::AgentEvent>,
+    facts: lulu_app::facts::Facts,
+    folder: PathBuf,
+    notices: Vec<String>,
+}
+
+/// Opens the window on the first session, its clocks held still.
+fn open_the_window(
+    cx: &mut HeadlessAppContext,
+    link: Link,
+    env: Env,
+    first: FirstSession,
+) -> (WindowHandle<Root>, Entity<SessionView>, Entity<Shell>) {
     let mut entity = None;
     let mut shell_out = None;
     let handle = cx
         .open_window(
             size(px(lulu_app::WINDOW_SIZE.0), px(lulu_app::WINDOW_SIZE.1)),
             |window, cx| {
-                let folder_path = folder.clone();
+                let folder_path = first.folder.clone();
                 let session_view = cx.new(|cx| {
-                    let mut session_view =
-                        SessionView::new(Some(link), Some(events), facts, folder, window, cx);
+                    let mut session_view = SessionView::new(
+                        Some(link),
+                        Some(first.events),
+                        first.facts,
+                        first.folder,
+                        window,
+                        cx,
+                    );
                     // The footer's time and the sidebar's `when` read the
                     // same on every run.
                     session_view.hold_clock_still();
-                    session_view.notices = notices;
+                    session_view.notices = first.notices;
                     session_view
                 });
                 entity = Some(session_view.clone());
@@ -310,8 +395,15 @@ pub(crate) fn turn(mut cx: HeadlessAppContext) {
             },
         )
         .unwrap();
-    let session_view = entity.unwrap();
-    let shell = shell_out.unwrap();
+    (handle, entity.unwrap(), shell_out.unwrap())
+}
+
+/// Chooses a profile and sends the first message in the same breath.
+fn send_the_first_message(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    session_view: &Entity<SessionView>,
+) {
     cx.update_window(handle.into(), |_, window, cx| {
         window.render_frame(cx);
         // A setting chosen in the same breath as the message must land on the
@@ -325,7 +417,14 @@ pub(crate) fn turn(mut cx: HeadlessAppContext) {
         window.render_frame(cx);
     })
     .unwrap();
+}
 
+/// Waits for the turn to end and its session to be saved.
+fn wait_for_the_turn(
+    cx: &mut HeadlessAppContext,
+    session_view: &Entity<SessionView>,
+    shell: &Entity<Shell>,
+) {
     let started = Instant::now();
     loop {
         std::thread::sleep(Duration::from_millis(20));
@@ -341,6 +440,15 @@ pub(crate) fn turn(mut cx: HeadlessAppContext) {
         }
         assert!(started.elapsed() < DEADLINE, "the turn did not end in time");
     }
+}
+
+/// The turn as it was streamed, its saved session, and its render.
+fn the_turn_and_its_saved_session(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    session_view: &Entity<SessionView>,
+    shell: &Entity<Shell>,
+) {
     cx.update_window(handle.into(), |_, window, cx| window.render_frame(cx))
         .unwrap();
     cx.update(|cx| {
@@ -398,9 +506,17 @@ pub(crate) fn turn(mut cx: HeadlessAppContext) {
         .capture_screenshot(handle.into())
         .expect("Metal rendering");
     super::golden::record(&image, &super::golden::out_dir(), "app-live-turn");
+}
 
+/// The profile chosen with the first message is its session's.
+fn the_profile_is_the_sessions(
+    cx: &mut HeadlessAppContext,
+    session_view: &Entity<SessionView>,
+    bridge: &Bridge,
+    snapshots: tokio::sync::mpsc::Sender<agent::AgentOp>,
+) {
     let session = session_view
-        .read_with(&cx, |session_view, _| session_view.current.clone())
+        .read_with(&*cx, |session_view, _| session_view.current.clone())
         .expect("a session");
     let report = bridge
         .block_on_for(DEADLINE, async move {
@@ -423,47 +539,6 @@ pub(crate) fn turn(mut cx: HeadlessAppContext) {
         "the profile chosen with the first message is the message's session's: {:?}",
         report.capabilities
     );
-
-    let mut live = LiveWindow {
-        cx: &mut cx,
-        handle: handle.into(),
-        shell,
-        session_view,
-        workspace,
-        memory: memory_handle,
-        bridge: bridge.clone(),
-        fleet: fleet.clone(),
-        saver: kept_saver,
-        state_path,
-        requests,
-    };
-    then_choose_a_model_and_send_a_png(&mut live);
-    super::meter::compact_now(live.cx, live.handle, &live.session_view, &live.bridge, &ops);
-
-    super::review::then_review_the_changes(&mut live);
-    super::review::then_queue_a_commit_during_a_turn(&mut live);
-    super::review::then_queue_a_revert_during_a_turn(&mut live);
-    super::review::then_see_a_command_print_before_it_ends(&mut live);
-
-    super::files::then_pick_a_file_and_send(&mut live);
-
-    // The review flows chose `bypass`, which is saved as the default a new
-    // agent starts at. The default goes back to `manual` (as if set in
-    // Settings), so the second workspace's agent asks before its write, while
-    // this session keeps the `bypass` it chose.
-    live.saver.change(|cfg| {
-        capability_permission::PermissionConfigExt::set_permission_mode(cfg, "manual");
-    });
-
-    super::sessions::then_two_workspaces(&mut live);
-    super::commands::then_run_them_live(&mut live);
-
-    super::closing::then_close_and_own_config(&mut live);
-
-    bridge
-        .block_on_for(DEADLINE, async move { fleet.shutdown().await })
-        .expect("the agents stop");
-    drop(telemetry);
 }
 
 /// Choosing a model in the popover changes the tray and the next request; a
