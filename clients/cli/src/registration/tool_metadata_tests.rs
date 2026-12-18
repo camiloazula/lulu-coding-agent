@@ -302,14 +302,31 @@ fn shape_problem(tool: &str, argument: &str, schema: &Value) -> Option<String> {
     }
 }
 
+/// What a backticked word may name in a text that is not an argument's own:
+/// a tool, a field of the result, a JSON literal.
+struct Known<'a> {
+    tool_names: BTreeSet<&'a str>,
+    envelope: BTreeSet<String>,
+}
+
+impl Known<'_> {
+    /// Whether `word` names a tool, a field of the result or a JSON literal.
+    fn anywhere(&self, word: &str) -> bool {
+        self.tool_names.contains(word)
+            || self.envelope.contains(word)
+            || JSON_LITERALS.contains(&word)
+    }
+}
+
 /// Every rule over `seen`, one line a problem naming the tool, the rule and the
 /// text. `allowed` is rule 4's allow-list; an entry that no text uses is a
 /// problem too.
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 fn problems(seen: &[Seen], allowed: &[Allowed]) -> Vec<String> {
     let mut found = Vec::new();
-    let tool_names: BTreeSet<&str> = seen.iter().map(|seen| seen.def.name.as_str()).collect();
-    let envelope = envelope_fields();
+    let known = Known {
+        tool_names: seen.iter().map(|seen| seen.def.name.as_str()).collect(),
+        envelope: envelope_fields(),
+    };
     let mut used: BTreeSet<(&str, &str)> = BTreeSet::new();
     for Seen { state, def } in seen {
         let name = def.name.as_str();
@@ -329,118 +346,10 @@ fn problems(seen: &[Seen], allowed: &[Allowed]) -> Vec<String> {
             );
         }
 
-        // What a backticked word may name in a text that is not an argument's
-        // own: a tool, a field of the result, a JSON literal.
-        let knows_anywhere = |word: &str| {
-            tool_names.contains(word) || envelope.contains(word) || JSON_LITERALS.contains(&word)
-        };
-
-        // Rule 2: what the discovery note shows of the tool. A tool with a
-        // group is shown as the group's label, and the label is held to the
-        // rules a text is; any other tool deferred in any state, as the first
-        // sentence of its description.
-        let deferred = seen
-            .iter()
-            .any(|other| other.def.name == def.name && other.def.deferred);
-        match def.group {
-            Some(label) => {
-                let characters = label.chars().count();
-                if characters > NOTE_LINE_CHARS {
-                    problem(
-                        "rule 2, group label",
-                        format!(
-                            "the discovery note shows the group label, {characters} characters, \
-                             over {NOTE_LINE_CHARS}: {label}"
-                        ),
-                    );
-                }
-                for (rule, detail) in text_problems(
-                    "the group label",
-                    label,
-                    &knows_anywhere,
-                    name,
-                    allowed,
-                    &mut used,
-                ) {
-                    problem(rule, detail);
-                }
-            }
-            None if deferred => {
-                let shown = capability_tool_search::short_desc(&def.description);
-                if shown.ends_with('…') {
-                    problem(
-                        "rule 2, first sentence",
-                        format!(
-                            "the discovery note shows it cut, as `{shown}`: {}",
-                            def.description
-                        ),
-                    );
-                }
-            }
-            None => {}
-        }
-
-        // Rules 3 and 4, over the description and each argument's. An
-        // argument's description may also name the arguments of the tool and
-        // the values of their `enum`s (an array's `items` too).
-        let own_arguments = arguments(def);
-        let known_here: BTreeSet<&str> = own_arguments
-            .iter()
-            .flat_map(|(argument, schema)| {
-                let mut words = enum_values(schema);
-                if let Some(items) = schema.get("items") {
-                    words.extend(enum_values(items));
-                }
-                words.push(argument);
-                words
-            })
-            .collect();
-        let knows_here = |word: &str| known_here.contains(word) || knows_anywhere(word);
-        for (place, text) in texts(def) {
-            for (rule, detail) in text_problems(&place, text, &knows_here, name, allowed, &mut used)
-            {
-                problem(rule, detail);
-            }
-        }
-
-        // Rule 5.
-        if own_arguments.len() > MAX_ARGUMENTS {
-            problem(
-                "rule 5, argument shape",
-                format!("{} arguments, over {MAX_ARGUMENTS}", own_arguments.len()),
-            );
-        }
-        for keyword in ["$ref", "oneOf", "anyOf", "allOf", "$defs", "definitions"] {
-            if def.parameters.get(keyword).is_some() {
-                problem(
-                    "rule 5, argument shape",
-                    format!("the schema has `{keyword}` at its root: {}", def.parameters),
-                );
-            }
-        }
-        for (argument, schema) in &own_arguments {
-            if let Some(why) = shape_problem(name, argument, schema) {
-                problem(
-                    "rule 5, argument shape",
-                    format!("argument `{argument}`: {why}: {schema}"),
-                );
-            }
-            // Rule 6.
-            match schema.get("description").and_then(Value::as_str) {
-                None | Some("") => problem(
-                    "rule 6, argument description",
-                    format!("argument `{argument}` has no description: {schema}"),
-                ),
-                Some(text) if text.len() > MAX_ARGUMENT_DESCRIPTION_BYTES => problem(
-                    "rule 6, argument description",
-                    format!(
-                        "argument `{argument}` has {} bytes, over \
-                         {MAX_ARGUMENT_DESCRIPTION_BYTES}: {text}",
-                        text.len()
-                    ),
-                ),
-                Some(_) => {}
-            }
+        let note = note_problems(def, seen, &known, allowed, &mut used);
+        let text = text_rule_problems(def, &known, allowed, &mut used);
+        for (rule, detail) in note.into_iter().chain(text).chain(argument_problems(def)) {
+            problem(rule, detail);
         }
     }
     for entry in allowed {
@@ -449,6 +358,145 @@ fn problems(seen: &[Seen], allowed: &[Allowed]) -> Vec<String> {
                 "the allow-list excuses `{}` in `{}` ({}), and no text of that tool needs it",
                 entry.word, entry.tool, entry.reason
             ));
+        }
+    }
+    found
+}
+
+/// Rule 2: what the discovery note shows of the tool. A tool with a group is
+/// shown as the group's label, and the label is held to the rules a text is;
+/// any other tool deferred in any state (in `seen`), as the first sentence of
+/// its description. `(rule, detail)` for each problem.
+fn note_problems(
+    def: &ToolDef,
+    seen: &[Seen],
+    known: &Known<'_>,
+    allowed: &[Allowed],
+    used: &mut BTreeSet<(&'static str, &'static str)>,
+) -> Vec<(&'static str, String)> {
+    let name = def.name.as_str();
+    let mut found = Vec::new();
+    let mut problem = |rule: &'static str, detail: String| found.push((rule, detail));
+    let deferred = seen
+        .iter()
+        .any(|other| other.def.name == def.name && other.def.deferred);
+    match def.group {
+        Some(label) => {
+            let characters = label.chars().count();
+            if characters > NOTE_LINE_CHARS {
+                problem(
+                    "rule 2, group label",
+                    format!(
+                        "the discovery note shows the group label, {characters} characters, \
+                         over {NOTE_LINE_CHARS}: {label}"
+                    ),
+                );
+            }
+            for (rule, detail) in text_problems(
+                "the group label",
+                label,
+                &|word| known.anywhere(word),
+                name,
+                allowed,
+                used,
+            ) {
+                problem(rule, detail);
+            }
+        }
+        None if deferred => {
+            let shown = capability_tool_search::short_desc(&def.description);
+            if shown.ends_with('…') {
+                problem(
+                    "rule 2, first sentence",
+                    format!(
+                        "the discovery note shows it cut, as `{shown}`: {}",
+                        def.description
+                    ),
+                );
+            }
+        }
+        None => {}
+    }
+    found
+}
+
+/// Rules 3 and 4, over the description and each argument's. An argument's
+/// description may also name the arguments of the tool and the values of
+/// their `enum`s (an array's `items` too). `(rule, detail)` for each problem.
+fn text_rule_problems(
+    def: &ToolDef,
+    known: &Known<'_>,
+    allowed: &[Allowed],
+    used: &mut BTreeSet<(&'static str, &'static str)>,
+) -> Vec<(&'static str, String)> {
+    let name = def.name.as_str();
+    let mut found = Vec::new();
+    let mut problem = |rule: &'static str, detail: String| found.push((rule, detail));
+    let own_arguments = arguments(def);
+    let known_here: BTreeSet<&str> = own_arguments
+        .iter()
+        .flat_map(|(argument, schema)| {
+            let mut words = enum_values(schema);
+            if let Some(items) = schema.get("items") {
+                words.extend(enum_values(items));
+            }
+            words.push(argument);
+            words
+        })
+        .collect();
+    let knows_here = |word: &str| known_here.contains(word) || known.anywhere(word);
+    for (place, text) in texts(def) {
+        for (rule, detail) in text_problems(&place, text, &knows_here, name, allowed, used) {
+            problem(rule, detail);
+        }
+    }
+    found
+}
+
+/// Rules 5 and 6: the arguments' number and shape, and each one's
+/// description. `(rule, detail)` for each problem.
+fn argument_problems(def: &ToolDef) -> Vec<(&'static str, String)> {
+    let name = def.name.as_str();
+    let mut found = Vec::new();
+    let mut problem = |rule: &'static str, detail: String| found.push((rule, detail));
+    let own_arguments = arguments(def);
+    // Rule 5.
+    if own_arguments.len() > MAX_ARGUMENTS {
+        problem(
+            "rule 5, argument shape",
+            format!("{} arguments, over {MAX_ARGUMENTS}", own_arguments.len()),
+        );
+    }
+    for keyword in ["$ref", "oneOf", "anyOf", "allOf", "$defs", "definitions"] {
+        if def.parameters.get(keyword).is_some() {
+            problem(
+                "rule 5, argument shape",
+                format!("the schema has `{keyword}` at its root: {}", def.parameters),
+            );
+        }
+    }
+    for (argument, schema) in &own_arguments {
+        if let Some(why) = shape_problem(name, argument, schema) {
+            problem(
+                "rule 5, argument shape",
+                format!("argument `{argument}`: {why}: {schema}"),
+            );
+        }
+        // Rule 6.
+        match schema.get("description").and_then(Value::as_str) {
+            None | Some("") => problem(
+                "rule 6, argument description",
+                format!("argument `{argument}` has no description: {schema}"),
+            ),
+            Some(text) if text.len() > MAX_ARGUMENT_DESCRIPTION_BYTES => problem(
+                "rule 6, argument description",
+                format!(
+                    "argument `{argument}` has {} bytes, over \
+                     {MAX_ARGUMENT_DESCRIPTION_BYTES}: {text}",
+                    text.len()
+                ),
+            ),
+            Some(_) => {}
         }
     }
     found
