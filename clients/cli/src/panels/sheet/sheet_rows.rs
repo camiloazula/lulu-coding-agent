@@ -15,10 +15,10 @@ use ratatui::{
 };
 
 use super::list_page::ListPage;
-use super::row_cells::{label_spans, spread, spread_fit, value_spans, Columns, LABEL_GAP};
+use super::row_cells::{label_spans, spread_fit, value_spans, Columns, LABEL_GAP};
 use super::{Item, Row, RowKind, Sheet, SheetActivity};
 use crate::glyph::Glyph;
-use crate::keymap::{hint_line, hint_spans, Action, Binding, Keymap};
+use crate::keymap::{hint_line, Action, Binding, Keymap};
 use crate::runtime::terminal::Frame;
 use crate::theme::theme;
 use crate::ui_text::display_width;
@@ -28,8 +28,6 @@ use crate::ui_text::display_width;
 const SIDE: u16 = 2;
 /// A row's lead: ` › ` on the focused row, blank on the others.
 const LEAD: usize = 3;
-/// Between tabs.
-const TAB_GAP: &str = "   ";
 /// What the filter row starts with: the label and one space, as the
 /// input starts with `❯ `. The caret's cell follows it.
 const FILTER: &str = "filter ";
@@ -128,7 +126,7 @@ impl Sheet {
         let title_key = keymap
             .binding(Action::Close)
             .or_else(|| keymap.binding(Action::Back));
-        let title = self.title_line(title_key, content.width as usize);
+        let title = self.heading.title_line(title_key, content.width as usize);
         let hints: Vec<Binding> = keymap.bindings().to_vec();
         let mut y = content.y;
         for (part, height) in parts {
@@ -138,7 +136,7 @@ impl Sheet {
             match part {
                 Part::Title => self.draw_line(frame, rect, title.clone()),
                 Part::Gap(_) => {}
-                Part::Tabs => self.draw_line(frame, rect, self.tabs_line(width)),
+                Part::Tabs => self.draw_line(frame, rect, self.heading.tabs_line(width)),
                 Part::Filter => self.draw_filter(frame, rect),
                 Part::Rule => self.draw_line(
                     frame,
@@ -241,131 +239,6 @@ impl Sheet {
     fn draw_line(&self, frame: &mut Frame, rect: Rect, line: Line<'static>) {
         let line = crate::ui_text::fit_line_to_width(line, rect.width as usize);
         frame.render_widget(Paragraph::new(line), rect);
-    }
-
-    /// `Title   scope` on the left, `key action` on the right; short of
-    /// room the key goes, then the scope.
-    fn title_line(&self, key: Option<Binding>, width: usize) -> Line<'static> {
-        let theme = theme();
-        let bold = Style::default().fg(theme.text).add_modifier(Modifier::BOLD);
-        // A sub-screen's trail: the first sheet's title in bold, the rest
-        // and the arrows in `hint`, then this sheet's title in bold.
-        let mut title = Vec::new();
-        for (at, above) in self.heading.trail.iter().enumerate() {
-            title.push(if at == 0 {
-                Span::styled(above.clone(), bold)
-            } else {
-                Span::styled(above.clone(), Style::default().fg(theme.hint))
-            });
-            // §9.13 and the form mockup separate a trail with the focus
-            // mark's symbol: `Settings  ›  Integrations`.
-            title.push(Span::styled(
-                format!("  {}  ", Glyph::Focus.as_str()),
-                Style::default().fg(theme.hint),
-            ));
-        }
-        title.push(Span::styled(self.heading.title.clone(), bold));
-        let words = self.heading.scope.words(&self.heading.home);
-        let scope: Vec<Span<'static>> = if words.is_empty() {
-            Vec::new()
-        } else {
-            vec![Span::styled(
-                format!("   {words}"),
-                Style::default().fg(theme.hint),
-            )]
-        };
-        let right: Vec<Span<'static>> = key.map(|key| hint_spans(key).to_vec()).unwrap_or_default();
-        let own = vec![Span::styled(self.heading.title.clone(), bold)];
-        let with_scope = [title.clone(), scope].concat();
-        for (left, right) in [
-            (with_scope.clone(), right),
-            (with_scope, Vec::new()),
-            (title, Vec::new()),
-        ] {
-            if let Some(line) = spread(left, right, width) {
-                return line;
-            }
-        }
-        // Short of room the trail goes too.
-        Line::from(own)
-    }
-
-    /// The tab names apart; the active one in accent, bold and underlined
-    /// (the one underline §4 allows). Too narrow for every tab (§7), the row
-    /// shows the tabs around the active one, and `…` where others are left
-    /// out.
-    fn tabs_line(&self, width: usize) -> Line<'static> {
-        let theme = theme();
-        let (first, last) = self.shown_tabs(width);
-        let mut spans = Vec::new();
-        if first > 0 {
-            spans.push(Span::styled(
-                format!("…{TAB_GAP}"),
-                Style::default().fg(theme.hint),
-            ));
-        }
-        for (at, tab) in self
-            .heading
-            .tabs
-            .iter()
-            .enumerate()
-            .take(last + 1)
-            .skip(first)
-        {
-            if at > first {
-                spans.push(Span::raw(TAB_GAP));
-            }
-            let style = if at == self.heading.tab {
-                Style::default()
-                    .fg(theme.accent)
-                    .add_modifier(Modifier::BOLD | Modifier::UNDERLINED)
-            } else {
-                Style::default().fg(theme.muted)
-            };
-            spans.push(Span::styled(tab.clone(), style));
-        }
-        if last + 1 < self.heading.tabs.len() {
-            spans.push(Span::styled(
-                format!("{TAB_GAP}…"),
-                Style::default().fg(theme.hint),
-            ));
-        }
-        Line::from(spans)
-    }
-
-    /// The first and last tab the tab row shows in `width` cells: every tab
-    /// when they fit, else the active one and as many of its neighbours as
-    /// fit beside the `…` marks, one to the right, then one to the left.
-    fn shown_tabs(&self, width: usize) -> (usize, usize) {
-        let count = self.heading.tabs.len();
-        let active = self.heading.tab.min(count.saturating_sub(1));
-        let gap = display_width(TAB_GAP);
-        let cells = |first: usize, last: usize| {
-            let names: usize = self.heading.tabs[first..=last]
-                .iter()
-                .map(|tab| display_width(tab))
-                .sum();
-            let marks = usize::from(first > 0) + usize::from(last + 1 < count);
-            names + (last - first) * gap + marks * (1 + gap)
-        };
-        if count == 0 || cells(0, count - 1) <= width {
-            return (0, count.saturating_sub(1));
-        }
-        let (mut first, mut last) = (active, active);
-        loop {
-            let mut grew = false;
-            if last + 1 < count && cells(first, last + 1) <= width {
-                last += 1;
-                grew = true;
-            }
-            if first > 0 && cells(first - 1, last) <= width {
-                first -= 1;
-                grew = true;
-            }
-            if !grew {
-                return (first, last);
-            }
-        }
     }
 
     /// `filter ` then the typed text, or the caret's cell and the
