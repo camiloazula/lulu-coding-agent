@@ -82,25 +82,46 @@ impl Part {
     /// The same while a destructive action asks: its question is on the
     /// detail line, so the detail line goes last.
     const SHED_ASKING: [Part; 4] = [Part::Tabs, Part::Title, Part::Filter, Part::Detail];
+
+    /// Every part `sheet` has, top to bottom, one row each (the list's
+    /// is its place): §9.12's rhythm, with a blank row between each block
+    /// and the next, the rule right under the filter.
+    pub(super) fn of(sheet: &Sheet) -> Vec<Part> {
+        let mut parts = if sheet.heading.untitled {
+            Vec::new()
+        } else {
+            vec![Part::Title]
+        };
+        let mut block = |above: Above, block: &[Part]| {
+            if !parts.is_empty() {
+                parts.push(Part::Gap(above));
+            }
+            parts.extend_from_slice(block);
+        };
+        if !sheet.heading.tabs.is_empty() {
+            block(Above::Tabs, &[Part::Tabs]);
+        }
+        if sheet.has_filter() {
+            block(Above::Filter, &[Part::Filter, Part::Rule]);
+        }
+        block(Above::List, &[Part::List]);
+        if sheet.has_detail() {
+            block(Above::Detail, &[Part::Detail]);
+        }
+        block(Above::Hints, &[Part::Hints]);
+        parts
+    }
 }
 
-impl Sheet {
-    /// Draw into `area`; the border is `hint` while the sheet
-    /// `has_keyboard`, else `line`.
-    pub(crate) fn render(&self, frame: &mut Frame, area: Rect, has_keyboard: bool) {
-        self.render_with(frame, area, &self.keymap(), has_keyboard);
-    }
+/// One draw of a sheet: the sheet, and whether it has the keyboard.
+pub(super) struct Drawing<'a> {
+    pub(super) sheet: &'a Sheet,
+    pub(super) has_keyboard: bool,
+}
 
-    /// Draw with the hint row of `keymap`: the keys of the context that has
-    /// the keyboard, for a sheet that shows a list the input still types
-    /// into (the `/` palette, the file picker).
-    pub(crate) fn render_with(
-        &self,
-        frame: &mut Frame,
-        area: Rect,
-        keymap: &Keymap,
-        has_keyboard: bool,
-    ) {
+impl Drawing<'_> {
+    /// Draw into `area`, with the hint row of `keymap`.
+    pub(super) fn draw(&self, frame: &mut Frame, area: Rect, keymap: &Keymap) {
         let theme = theme();
         // No fill, like the input box: a box-drawing line sits mid-cell, so a
         // background either shows as a square past the rounded corners (on
@@ -109,7 +130,7 @@ impl Sheet {
         frame.render_widget(
             Block::bordered()
                 .border_type(BorderType::Rounded)
-                .border_style(Style::default().fg(theme.border(has_keyboard))),
+                .border_style(Style::default().fg(theme.border(self.has_keyboard))),
             area,
         );
         let content = Rect::new(
@@ -126,7 +147,10 @@ impl Sheet {
         let title_key = keymap
             .binding(Action::Close)
             .or_else(|| keymap.binding(Action::Back));
-        let title = self.heading.title_line(title_key, content.width as usize);
+        let title = self
+            .sheet
+            .heading
+            .title_line(title_key, content.width as usize);
         let hints: Vec<Binding> = keymap.bindings().to_vec();
         let mut y = content.y;
         for (part, height) in parts {
@@ -134,11 +158,11 @@ impl Sheet {
             y += height;
             let width = rect.width as usize;
             match part {
-                Part::Title => self.draw_line(frame, rect, title.clone()),
+                Part::Title => draw_line(frame, rect, title.clone()),
                 Part::Gap(_) => {}
-                Part::Tabs => self.draw_line(frame, rect, self.heading.tabs_line(width)),
-                Part::Filter => self.draw_filter(frame, rect),
-                Part::Rule => self.draw_line(
+                Part::Tabs => draw_line(frame, rect, self.sheet.heading.tabs_line(width)),
+                Part::Filter => self.filter(frame, rect),
+                Part::Rule => draw_line(
                     frame,
                     rect,
                     Line::from(Span::styled(
@@ -146,40 +170,11 @@ impl Sheet {
                         Style::default().fg(theme.line),
                     )),
                 ),
-                Part::List => self.draw_list(frame, rect, list_gaps, has_keyboard),
-                Part::Detail => self.draw_line(frame, rect, self.detail_line()),
-                Part::Hints => self.draw_line(frame, rect, hint_line(&hints, width)),
+                Part::List => self.list(frame, rect, list_gaps),
+                Part::Detail => draw_line(frame, rect, self.detail_line()),
+                Part::Hints => draw_line(frame, rect, hint_line(&hints, width)),
             }
         }
-    }
-
-    /// Every part the sheet has, top to bottom, one row each (the list's
-    /// is its place): §9.12's rhythm, with a blank row between each block
-    /// and the next, the rule right under the filter.
-    pub(super) fn parts(&self) -> Vec<Part> {
-        let mut parts = if self.heading.untitled {
-            Vec::new()
-        } else {
-            vec![Part::Title]
-        };
-        let mut block = |above: Above, block: &[Part]| {
-            if !parts.is_empty() {
-                parts.push(Part::Gap(above));
-            }
-            parts.extend_from_slice(block);
-        };
-        if !self.heading.tabs.is_empty() {
-            block(Above::Tabs, &[Part::Tabs]);
-        }
-        if self.has_filter() {
-            block(Above::Filter, &[Part::Filter, Part::Rule]);
-        }
-        block(Above::List, &[Part::List]);
-        if self.has_detail() {
-            block(Above::Detail, &[Part::Detail]);
-        }
-        block(Above::Hints, &[Part::Hints]);
-        parts
     }
 
     /// Each part's rows within `rows`, and whether the list keeps the blank
@@ -190,12 +185,12 @@ impl Sheet {
     /// rows, the parts in [`Part::SHED`] (or [`Part::SHED_ASKING`]) go, then
     /// the list.
     fn layout(&self, rows: u16) -> (Vec<(Part, u16)>, bool) {
-        let mut parts = self.parts();
-        let shown = self.shown();
+        let mut parts = Part::of(self.sheet);
+        let shown = self.sheet.shown();
         // Five of the list's headings and rows, and room for every blank row
         // between its groups while it keeps them.
         let wanted = |gaps: bool| {
-            let items = Self::items(shown.iter().copied(), gaps);
+            let items = Sheet::items(shown.iter().copied(), gaps);
             let blanks = items.iter().filter(|item| **item == Item::Gap).count();
             u16::try_from(items.len().clamp(1, super::SHORT_LIST_ROWS + blanks)).unwrap_or(u16::MAX)
         };
@@ -207,7 +202,7 @@ impl Sheet {
             }
             parts.retain(|part| *part != spacing);
         }
-        let shed_order = if matches!(self.step, SheetActivity::Confirming { .. }) {
+        let shed_order = if matches!(self.sheet.step, SheetActivity::Confirming { .. }) {
             Part::SHED_ASKING
         } else {
             Part::SHED
@@ -236,19 +231,14 @@ impl Sheet {
         (parts, list_gaps)
     }
 
-    fn draw_line(&self, frame: &mut Frame, rect: Rect, line: Line<'static>) {
-        let line = crate::ui_text::fit_line_to_width(line, rect.width as usize);
-        frame.render_widget(Paragraph::new(line), rect);
-    }
-
     /// `filter ` then the typed text, or the caret's cell and the
     /// placeholder (`filter  type to narrow the list`, as the mockups).
     /// The terminal's cursor sits in the filter while the list has the
     /// keyboard, as it sits in the input box.
-    fn draw_filter(&self, frame: &mut Frame, rect: Rect) {
+    fn filter(&self, frame: &mut Frame, rect: Rect) {
         let theme = theme();
         let hint = Style::default().fg(theme.hint);
-        let text = self.list.filter();
+        let text = self.sheet.list.filter();
         let mut spans = vec![Span::styled(FILTER, hint)];
         // The caret's column comes from the text before the line is fitted:
         // too narrow for `filter `, the fitted line keeps only `…`.
@@ -263,7 +253,7 @@ impl Sheet {
             spans.push(Span::styled(shown, Style::default().fg(theme.text)));
         }
         let line = crate::ui_text::fit_line_to_width(Line::from(spans), rect.width as usize);
-        if self.step == SheetActivity::List {
+        if self.sheet.step == SheetActivity::List {
             let x = rect.x as usize + caret;
             frame.set_cursor_position((
                 u16::try_from(x).unwrap_or(u16::MAX).min(rect.right() - 1),
@@ -277,13 +267,13 @@ impl Sheet {
     /// between groups while it has `gaps`), scrolled so the focused row is
     /// on screen. A scrolled list says so (design spec §9.12): `… N above`
     /// on its first row and `… N more` on its last, in `hint`.
-    fn draw_list(&self, frame: &mut Frame, rect: Rect, gaps: bool, has_keyboard: bool) {
+    fn list(&self, frame: &mut Frame, rect: Rect, gaps: bool) {
         let theme = theme();
-        let shown = self.shown();
-        let items = Self::items(shown.iter().copied(), gaps);
+        let shown = self.sheet.shown();
+        let items = Sheet::items(shown.iter().copied(), gaps);
         if items.is_empty() {
-            let (words, colour) = if self.list.filter().is_empty() {
-                let (words, failed) = &self.empty;
+            let (words, colour) = if self.sheet.list.filter().is_empty() {
+                let (words, failed) = &self.sheet.empty;
                 (words.as_str(), if *failed { theme.err } else { theme.hint })
             } else {
                 ("nothing matches the filter", theme.hint)
@@ -292,10 +282,10 @@ impl Sheet {
                 Span::raw(" ".repeat(LEAD)),
                 Span::styled(words.to_string(), Style::default().fg(colour)),
             ]);
-            self.draw_line(frame, Rect::new(rect.x, rect.y, rect.width, 1), line);
+            draw_line(frame, Rect::new(rect.x, rect.y, rect.width, 1), line);
             return;
         }
-        let focused = self.focused().map(|row| row.id.clone());
+        let focused = self.sheet.focused().map(|row| row.id.clone());
         let at = items
             .iter()
             .position(|item| matches!(item, Item::Row(row) if Some(&row.id) == focused.as_ref()))
@@ -306,14 +296,14 @@ impl Sheet {
                 Span::raw(" ".repeat(LEAD)),
                 Span::styled(words, Style::default().fg(theme.hint)),
             ]);
-            self.draw_line(frame, Rect::new(rect.x, y, rect.width, 1), line);
+            draw_line(frame, Rect::new(rect.x, y, rect.width, 1), line);
         };
         let mut y = rect.y;
         if page.above > 0 {
             cue(frame, y, crate::format::above(page.above));
             y += 1;
         }
-        let columns = Columns::of(self.list.rows());
+        let columns = Columns::of(self.sheet.list.rows());
         for item in &items[page.first..page.first + page.count] {
             let row_rect = Rect::new(rect.x, y, rect.width, 1);
             y += 1;
@@ -324,11 +314,11 @@ impl Sheet {
                         (*name).to_string(),
                         Style::default().fg(theme.hint).add_modifier(Modifier::BOLD),
                     ));
-                    self.draw_line(frame, row_rect, line);
+                    draw_line(frame, row_rect, line);
                 }
                 Item::Row(row) => {
                     let is_focused = Some(&row.id) == focused.as_ref();
-                    self.draw_row(frame, row_rect, row, (is_focused, has_keyboard), columns);
+                    self.row(frame, row_rect, row, is_focused, columns);
                 }
                 Item::Gap => {}
             }
@@ -341,14 +331,7 @@ impl Sheet {
     /// One row: the lead, the choice mark, the label, the description, and
     /// the value on the right; the focused row on `raised`. While its value
     /// is edited, the field follows the label and holds the cursor.
-    fn draw_row(
-        &self,
-        frame: &mut Frame,
-        rect: Rect,
-        row: &Row,
-        (focused, has_keyboard): (bool, bool),
-        columns: Columns,
-    ) {
+    fn row(&self, frame: &mut Frame, rect: Rect, row: &Row, focused: bool, columns: Columns) {
         let theme = theme();
         let width = rect.width as usize;
         let mut left = vec![if focused {
@@ -377,7 +360,7 @@ impl Sheet {
         let label_width = columns.label.max(display_width(&row.label)) + LABEL_GAP;
         left.extend(label_spans(row, label_width, label_style));
 
-        let editing = match &self.step {
+        let editing = match &self.sheet.step {
             // A secret's field shows a mask, one cell per character, unless
             // `ctrl+r` shows what was typed in this edit and the sheet still
             // has the keyboard (a question over it hides the text again).
@@ -386,7 +369,7 @@ impl Sheet {
                 row: id,
                 field,
                 revealed,
-            } if *id == row.id && row.secret && !(*revealed && has_keyboard) => {
+            } if *id == row.id && row.secret && !(*revealed && self.has_keyboard) => {
                 Some((MASK.repeat(field.chars().count()), field.caret()))
             }
             SheetActivity::Editing { row: id, field, .. } if *id == row.id => {
@@ -468,8 +451,9 @@ impl Sheet {
     /// destructive action asks, its question.
     fn detail_line(&self) -> Line<'static> {
         let theme = theme();
-        if let SheetActivity::Confirming { row, .. } = &self.step {
+        if let SheetActivity::Confirming { row, .. } = &self.sheet.step {
             let Some(row) = self
+                .sheet
                 .list
                 .rows()
                 .iter()
@@ -510,12 +494,14 @@ impl Sheet {
             return Line::from(spans);
         }
         let detail = self
+            .sheet
             .focused()
             .map(|row| row.detail.as_str())
             .filter(|detail| !detail.is_empty())
-            .unwrap_or(&self.note);
+            .unwrap_or(&self.sheet.note);
         // An action that failed says why in `err` (`Test connection`).
         let colour = if self
+            .sheet
             .focused()
             .is_some_and(|row| row.failed && matches!(row.kind, RowKind::Action { .. }))
         {
@@ -528,4 +514,9 @@ impl Sheet {
             Style::default().fg(colour),
         ))
     }
+}
+
+fn draw_line(frame: &mut Frame, rect: Rect, line: Line<'static>) {
+    let line = crate::ui_text::fit_line_to_width(line, rect.width as usize);
+    frame.render_widget(Paragraph::new(line), rect);
 }

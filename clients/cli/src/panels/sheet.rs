@@ -16,8 +16,11 @@ use std::sync::Arc;
 use agent::Config;
 use crossterm::event::KeyEvent;
 
-use crate::keymap::Binding;
+use ratatui::layout::Rect;
+
+use crate::keymap::{Binding, Keymap};
 use crate::panels::PanelAction;
+use crate::runtime::terminal::Frame;
 use agent::config_writer::ConfigWriter;
 use agent::field::TextField;
 use agent::sheet::{Filtering, List};
@@ -470,15 +473,38 @@ impl Sheet {
 
     /// The sheet's rows with its list at most `list_rows` long, in §9.12's
     /// rhythm: its borders and every part of it
-    /// ([`parts`](Self::parts), blank rows and the rule included), the list
+    /// ([`parts`](sheet_rows::Part::of), blank rows and the rule included), the list
     /// (its blank rows between groups counted, at least one row) in its
     /// place.
     fn height_with_list(&self, list_rows: usize) -> u16 {
         let list = Self::items(self.list.rows(), true)
             .len()
             .clamp(1, list_rows);
-        let others = self.parts().len() - 1;
+        let others = sheet_rows::Part::of(self).len() - 1;
         u16::try_from(2 + others + list).unwrap_or(u16::MAX)
+    }
+
+    /// Draw into `area`; the border is `hint` while the sheet
+    /// `has_keyboard`, else `line`.
+    pub(crate) fn render(&self, frame: &mut Frame, area: Rect, has_keyboard: bool) {
+        self.render_with(frame, area, &self.keymap(), has_keyboard);
+    }
+
+    /// Draw with the hint row of `keymap`: the keys of the context that has
+    /// the keyboard, for a sheet that shows a list the input still types
+    /// into (the `/` palette, the file picker).
+    pub(crate) fn render_with(
+        &self,
+        frame: &mut Frame,
+        area: Rect,
+        keymap: &Keymap,
+        has_keyboard: bool,
+    ) {
+        sheet_rows::Drawing {
+            sheet: self,
+            has_keyboard,
+        }
+        .draw(frame, area, keymap);
     }
 }
 
