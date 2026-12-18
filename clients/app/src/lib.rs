@@ -21,6 +21,9 @@ pub mod keymap;
 pub mod menus;
 pub mod neuron_field;
 pub mod notify;
+// The digest the scenes' and the neuron field's tests pin a drawing with.
+#[cfg(test)]
+mod pinned;
 pub mod platform;
 pub mod scene;
 pub mod session_data;

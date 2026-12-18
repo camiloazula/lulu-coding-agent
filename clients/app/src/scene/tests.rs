@@ -499,3 +499,32 @@ fn a_layers_polygons_are_worked_out_once_and_are_its_shapes() {
         );
     }
 }
+
+/// Every scene, the Calling scene with each of its props, at nine places
+/// in its loop, the quarters and four between them (where the Calling
+/// scene's dig is under way and the Running scene's hammer is on its hit,
+/// which no quarter reaches): every layer's name, shapes, paint, move and
+/// opacity, as their `Debug` writes them, each number on the grid of
+/// [`crate::pinned`]. A pose's turns and waves pass through `sin`, `cos` and
+/// `atan2`, whose last bits differ by platform, at a quarter too, so no
+/// sample is pinned to the bit. A cut of a scene into its pose and its
+/// layers moves statements, never a sum: the digest holds. `0` prints the
+/// one the code makes.
+const POSES_DIGEST: u64 = 0x6417_a3d6_b255_6fe7;
+
+#[test]
+fn every_scene_is_posed_as_it_was() {
+    let props = [Prop::Search, Prop::Edit, Prop::Read, Prop::Run, Prop::Fetch];
+    let scenes = SCENES
+        .into_iter()
+        .chain(props.into_iter().map(Scene::Calling));
+    let written: Vec<String> = scenes
+        .flat_map(|scene| {
+            [0., 0.13, 0.25, 0.37, 0.5, 0.61, 0.75, 0.89, 1.]
+                .map(|at: f32| format!("{scene:?} {at:?} {:?}\n", scenes::draw(scene, at)))
+        })
+        .collect();
+    let made = crate::pinned::digest(&written.concat());
+    assert_ne!(POSES_DIGEST, 0, "the digest is {made:#x}");
+    assert_eq!(made, POSES_DIGEST, "a layer moved");
+}
