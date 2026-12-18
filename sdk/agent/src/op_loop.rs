@@ -19,6 +19,7 @@ use tracing::{debug, warn};
 use crate::sessions::SessionOpError;
 use crate::{AgentBundle, BundleOptions, ShutdownBoundary};
 use approval::Approvals;
+use rebuild::Rebuild;
 use recorder::{EventOut, EventSink};
 use serving::Deferred;
 
@@ -32,6 +33,7 @@ mod interruption;
 mod kept;
 mod limits_reading;
 mod ops;
+mod rebuild;
 mod rebuild_error;
 mod recorder;
 mod serving;
@@ -46,7 +48,7 @@ pub use ops::{AgentOp, ApprovalAnswer};
 pub use rebuild_error::RebuildError;
 pub use task::AgentTask;
 
-use build_thread::{spawn_agent_build, AgentBuildReceiver, AgentBuildThreadResult};
+use build_thread::{spawn_agent_build, AgentBuildThreadResult};
 use change_watch::ChangeWatchers;
 use chat_turn::ActiveTurn;
 use limits_reading::{model_identity, Readings, FIRST_READING_WAIT};
@@ -67,21 +69,10 @@ pub struct Agent {
     /// the load's, and the re-reads of an unsettled window.
     readings: Readings,
     internal_op_tx: Option<mpsc::WeakSender<AgentOp>>,
-    /// A bundle build remains agent-owned while its blocking task runs. Tokio
-    /// cannot abort a `spawn_blocking` closure once it starts; retaining the
-    /// handle here lets out-of-band shutdown join and explicitly retire a
-    /// candidate whose adoption future was cancelled.
-    pending_build: Option<AgentBuildReceiver>,
-    /// Completed, configured candidate held across every awaited retirement
-    /// step until it is either adopted or explicitly shut down.
-    pending_candidate: Option<AgentBundle>,
+    /// A bundle being built, its candidate, and what the last build changed.
+    rebuild: Rebuild,
     /// The turn in flight.
     turn: ActiveTurn,
-    /// What the last rebuild changed (its model, its tools) and kept in the
-    /// sessions that had not chosen a setting whose default it changed
-    /// ([`kept`]), for the op that asked for the rebuild to tell the
-    /// frontend.
-    after_rebuild: Vec<AgentEvent>,
     /// The watches of the sessions' records.
     change_watchers: ChangeWatchers,
 }
@@ -112,14 +103,16 @@ impl Agent {
                 unsettled: 0,
             },
             internal_op_tx: None,
-            pending_build: None,
-            pending_candidate: None,
+            rebuild: Rebuild {
+                build: None,
+                candidate: None,
+                changed: Vec::new(),
+            },
             turn: ActiveTurn {
                 completion: None,
                 cleanup: None,
                 denied_stop: false,
             },
-            after_rebuild: Vec::new(),
             change_watchers: ChangeWatchers {
                 tasks: HashMap::new(),
             },
@@ -149,27 +142,27 @@ impl Agent {
         session_id: &str,
     ) -> Result<Option<ModelRef>, RebuildError> {
         let label = err_label.to_string();
-        debug_assert!(self.pending_build.is_none());
+        debug_assert!(self.rebuild.build.is_none());
         // The defaults before: a session that never chose keeps them.
         let before = self.bundle.live_settings();
-        self.pending_build =
+        self.rebuild.build =
             Some(
                 spawn_agent_build(options).map_err(|error| RebuildError::StartThread {
                     label: label.clone(),
                     error,
                 })?,
             );
-        let result = match self.pending_build.as_mut() {
+        let result = match self.rebuild.build.as_mut() {
             Some(build) => build.await,
             None => return Err(RebuildError::BuildTracking { label }),
         };
         // The completed JoinHandle yielded its output above and no longer owns
         // it. Clear the slot before adopting or reporting that result.
-        self.pending_build = None;
+        self.rebuild.build = None;
         match result {
             Ok(AgentBuildThreadResult::Finished(Ok(new_bundle))) => {
-                self.pending_candidate = Some(new_bundle);
-                let candidate = self.pending_candidate.as_ref().ok_or_else(|| {
+                self.rebuild.candidate = Some(new_bundle);
+                let candidate = self.rebuild.candidate.as_ref().ok_or_else(|| {
                     RebuildError::CandidateTracking {
                         label: label.clone(),
                     }
@@ -182,7 +175,8 @@ impl Agent {
                 // demand and the model is passed per call, so a model swap
                 // needs no compactor rebuild here.
                 let candidate =
-                    self.pending_candidate
+                    self.rebuild
+                        .candidate
                         .take()
                         .ok_or_else(|| RebuildError::CandidateGone {
                             label: label.clone(),
@@ -199,7 +193,7 @@ impl Agent {
                     (self.bundle.model.clone(), self.bundle.runner.tool_defs());
                 self.bundle = Arc::new(candidate);
                 if model_was != self.bundle.model {
-                    self.after_rebuild.push(AgentEvent::ModelChanged {
+                    self.rebuild.changed.push(AgentEvent::ModelChanged {
                         was: model_was,
                         is: self.bundle.model.clone(),
                     });
@@ -207,10 +201,11 @@ impl Agent {
                 if let Some(tools) =
                     kept::tools_changed(&tools_were, &self.bundle.runner.tool_defs())
                 {
-                    self.after_rebuild.push(tools);
+                    self.rebuild.changed.push(tools);
                 }
                 let changed = kept::changed_defaults(&before, &self.bundle.live_settings());
-                self.after_rebuild
+                self.rebuild
+                    .changed
                     .extend(kept::keep_in(&self.bundle.session_states(), &changed));
                 let adopted = self.bundle.runner.model();
                 if model_identity(replaced.as_ref()) != model_identity(adopted.as_ref()) {
@@ -233,10 +228,10 @@ impl Agent {
     }
 
     async fn retire_cancelled_build(&mut self) {
-        if let Some(build) = self.pending_build.take() {
+        if let Some(build) = self.rebuild.build.take() {
             match build.await {
                 Ok(AgentBuildThreadResult::Finished(Ok(candidate))) => {
-                    self.pending_candidate = Some(candidate);
+                    self.rebuild.candidate = Some(candidate);
                 }
                 Ok(AgentBuildThreadResult::Finished(Err(error))) => {
                     debug!(%error, "cancelled bundle build settled with an expected error");
@@ -249,7 +244,7 @@ impl Agent {
                 }
             }
         }
-        if let Some(candidate) = self.pending_candidate.take() {
+        if let Some(candidate) = self.rebuild.candidate.take() {
             // The cancelled adoption future never installed this bundle, but
             // synchronous configuration may have opened shared or
             // candidate-owned async resources. Retire every candidate before

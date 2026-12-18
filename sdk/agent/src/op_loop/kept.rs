@@ -21,7 +21,7 @@ impl Agent {
     /// and kept, after the op that asked for it: a model switch or a new
     /// config.
     pub(super) async fn emit_after_rebuild(&mut self, event_tx: &impl EventOut) {
-        for event in std::mem::take(&mut self.after_rebuild) {
+        for event in std::mem::take(&mut self.rebuild.changed) {
             let _ = event_tx.send(event).await;
         }
     }
