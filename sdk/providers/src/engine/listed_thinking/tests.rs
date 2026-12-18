@@ -121,26 +121,46 @@ fn openrouter_lists_reasoning_per_model() {
     assert_eq!(openrouter_thinking(entry(&list, "openai/gpt-4")), None);
 }
 
+/// What a model's list says it takes: an off switch, named levels, both or
+/// neither.
+enum Lists {
+    Toggle,
+    Levels,
+    Neither,
+    LevelsAndOff,
+}
+
 /// Ollama's `/api/show` `thinking.values`, per shape: booleans alone are
 /// a toggle (or nothing to control), named levels with no `false` cannot
 /// be disabled, and an answer with no `thinking` object is unknown.
 #[test]
 fn ollama_lists_thinking_per_model() {
-    let control = |off, effort| ThinkingControl {
-        off: Documented(off),
-        token_limit: Unknown,
-        effort: Documented(effort),
-        toggle: Documented(off),
+    let control = |lists: Lists| {
+        let (off, effort) = match lists {
+            Lists::Toggle => (true, false),
+            Lists::Levels => (false, true),
+            Lists::Neither => (false, false),
+            Lists::LevelsAndOff => (true, true),
+        };
+        ThinkingControl {
+            off: Documented(off),
+            token_limit: Unknown,
+            effort: Documented(effort),
+            toggle: Documented(off),
+        }
     };
     let read = |name: &str| ollama_thinking(&json(&format!("ollama/{name}.json")), Some(NEW));
     assert_eq!(
         read("api-show-thinking-boolean"),
-        Some(control(true, false))
+        Some(control(Lists::Toggle))
     );
-    assert_eq!(read("api-show-thinking-levels"), Some(control(false, true)));
+    assert_eq!(
+        read("api-show-thinking-levels"),
+        Some(control(Lists::Levels))
+    );
     assert_eq!(
         read("api-show-thinking-unsupported"),
-        Some(control(false, false))
+        Some(control(Lists::Neither))
     );
     assert_eq!(read("api-show"), None, "no metadata is unknown");
     // No object but the `thinking` capability: the on/off switch the
@@ -158,10 +178,10 @@ fn ollama_lists_thinking_per_model() {
         |values: Value| ollama_thinking(&json!({"thinking": {"values": values}}), Some(NEW));
     assert_eq!(
         values(json!([false, "low", "high"])),
-        Some(control(true, true))
+        Some(control(Lists::LevelsAndOff))
     );
-    assert_eq!(values(json!([true])), Some(control(false, false)));
-    assert_eq!(values(json!(["low"])), Some(control(false, true)));
+    assert_eq!(values(json!([true])), Some(control(Lists::Neither)));
+    assert_eq!(values(json!(["low"])), Some(control(Lists::Levels)));
     for unreadable in [json!([]), json!("low"), json!([1, null, ""]), Value::Null] {
         assert_eq!(values(unreadable.clone()), None, "{unreadable}");
     }
