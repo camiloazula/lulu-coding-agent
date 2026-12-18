@@ -38,6 +38,6 @@ pub use plugin_mcp_servers::{
 pub use plugin_skill_roots::{PluginSkillRoot, PluginSkillRoots};
 pub use secret_env::{
     allow_words, export_words, from_env_words, is_plugin_server, not_allowed_words, use_words,
-    EnvSource, SecretEnv, ServerEnv, CONFIG_SECRET_ENV,
+    EnvSource, EnvStanding, SecretEnv, ServerEnv, CONFIG_SECRET_ENV,
 };
 pub use secret_from_store::{SecretDeclaration, SecretFromStore, ServerSecrets, MAX_SECRET_LABEL};

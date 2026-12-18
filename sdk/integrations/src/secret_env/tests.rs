@@ -193,15 +193,15 @@ fn what_can_be_read_is_scrubbed_from_commands() {
 #[test]
 fn the_words_say_where_the_key_comes_from_and_what_to_do() {
     assert_eq!(
-        from_env_words("BRAVE_API_KEY", true, false),
+        from_env_words("BRAVE_API_KEY", EnvStanding::Set),
         "From $BRAVE_API_KEY · set"
     );
     assert_eq!(
-        from_env_words("BRAVE_API_KEY", false, false),
+        from_env_words("BRAVE_API_KEY", EnvStanding::Missing),
         "From $BRAVE_API_KEY · not set — export it before starting lulu"
     );
     assert_eq!(
-        from_env_words("BRAVE_API_KEY", false, true),
+        from_env_words("BRAVE_API_KEY", EnvStanding::MissingOptional),
         "From $BRAVE_API_KEY · not set (optional)"
     );
     assert_eq!(
