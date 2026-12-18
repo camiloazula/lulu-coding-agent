@@ -261,7 +261,7 @@ Also used for: the stored conversation, "the transcript store"
 
 **turn**: one user message and all that follows to its final answer:
 `TurnRequest` and `TurnEnd`, saved as `TurnRecord`
-(`sdk/agent/src/conversation.rs`).
+(`sdk/agent/src/conversation/turn_record.rs`).
 Also used for: one `POST /turn` to a stateless host
 (`TurnRequest`, `examples/http-host/src/wire.rs`).
 
