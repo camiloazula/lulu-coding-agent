@@ -4,10 +4,13 @@
 //! methods that take a `&mut`, its type aliases, its inline modules, and which
 //! of its modules are test code.
 
+use std::collections::BTreeSet;
+
 use syn::punctuated::Punctuated;
 use syn::{
     Attribute, Block, Expr, Fields, FnArg, GenericArgument, ImplItem, Item, ItemImpl, Lit, Meta,
-    PathArguments, ReturnType, Signature, Stmt, Token, TraitItem, Type, TypeParamBound,
+    PathArguments, ReturnType, Signature, Stmt, Token, TraitItem, Type, TypeParamBound, TypePath,
+    UseTree,
 };
 
 use super::errors;
@@ -30,8 +33,12 @@ pub(crate) struct ItemFacts {
     /// The types production code writes an inherent `impl` for.
     pub(crate) inherent_impls: Vec<String>,
     /// `(struct, the types of its named fields)` for each production struct,
-    /// each type by its last name ([`held_type`]).
+    /// each type by its last name ([`held_type`]), but a type from outside
+    /// the crate.
     pub(crate) held: Vec<(String, Vec<String>)>,
+    /// The names the file's `use`s bring in from outside the crate
+    /// ([`foreign_names`]).
+    pub(crate) foreign: BTreeSet<String>,
     /// The places production code writes an error as text
     /// ([`errors::text_errors`]).
     pub(crate) string_errors: usize,
@@ -94,6 +101,7 @@ pub(crate) struct TestModule {
 pub(crate) fn facts(file: &syn::File, test_file: bool) -> ItemFacts {
     let mut facts = ItemFacts {
         test_only: is_cfg_test(&file.attrs),
+        foreign: foreign_names(&file.items),
         ..ItemFacts::default()
     };
     let in_test = test_file || facts.test_only;
@@ -124,7 +132,10 @@ fn walk(items: &[Item], within: &[String], in_test: bool, facts: &mut ItemFacts)
                             .push((item.ident.to_string(), fields.named.len()));
                     }
                     if !test {
-                        let held = fields.named.iter().filter_map(|field| held_type(&field.ty));
+                        let held = fields
+                            .named
+                            .iter()
+                            .filter_map(|field| held_type(&field.ty, &facts.foreign));
                         facts.held.push((item.ident.to_string(), held.collect()));
                         facts.parts.push(item.ident.to_string());
                     }
@@ -458,20 +469,108 @@ fn mutable_types(signature: &Signature, self_name: Option<&str>) -> Vec<String> 
 /// The type a field holds, by its last name, read through `Option`, `Vec`
 /// and `Box` only: `Dock` of `Option<Box<dock::Dock>>`, but `Rc` of
 /// `Rc<Dock>` and `Entity` of `Entity<Dock>`, for a handle holds no part.
-fn held_type(written: &Type) -> Option<String> {
+/// A type from outside the crate ([`rooted_outside`]) is none: `Range` of
+/// `std::ops::Range<usize>`, or `Point` after `use gpui::Point`, is not the
+/// package's own `Range` or `Point`.
+fn held_type(written: &Type, foreign: &BTreeSet<String>) -> Option<String> {
     let Type::Path(path) = written else {
         return None;
     };
     let last = path.path.segments.last()?;
     if !matches!(last.ident.to_string().as_str(), "Option" | "Vec" | "Box") {
-        return Some(last.ident.to_string());
+        return (!rooted_outside(path, foreign)).then(|| last.ident.to_string());
     }
     match &last.arguments {
         PathArguments::AngleBracketed(arguments) => match arguments.args.first() {
-            Some(GenericArgument::Type(inner)) => held_type(inner),
+            Some(GenericArgument::Type(inner)) => held_type(inner, foreign),
             _ => None,
         },
         _ => None,
+    }
+}
+
+/// A type path rooted outside the crate: written from `::`, `std`, `core` or
+/// `alloc`, or from a name in `foreign` (`Point` after `use gpui::Point`,
+/// `ops::Range` after `use std::ops`). Any other root is the crate's.
+fn rooted_outside(path: &TypePath, foreign: &BTreeSet<String>) -> bool {
+    if path.path.leading_colon.is_some() {
+        return true;
+    }
+    path.path.segments.first().is_some_and(|root| {
+        let root = root.ident.to_string();
+        matches!(root.as_str(), "std" | "core" | "alloc") || foreign.contains(&root)
+    })
+}
+
+/// The names the `use`s of `items`, inline modules' too, bind from outside
+/// the crate: each name a `use` binds whose path is not rooted at `crate`,
+/// `self`, `super` or a module the file declares. `Point` of
+/// `use gpui::Point`, `P` of `use gpui::Point as P`, `ops` of
+/// `use std::ops`; a glob binds no name it shows.
+fn foreign_names(items: &[Item]) -> BTreeSet<String> {
+    let mut modules = BTreeSet::new();
+    let mut bound = Vec::new();
+    uses(items, &mut modules, &mut bound);
+    bound
+        .into_iter()
+        .filter(|(root, _)| {
+            !matches!(root.as_str(), "crate" | "self" | "super") && !modules.contains(root)
+        })
+        .map(|(_, name)| name)
+        .collect()
+}
+
+/// The modules `items` declare, and `(root, name)` for each name their
+/// `use`s bind, `::` as the root of a path from `::`.
+fn uses(items: &[Item], modules: &mut BTreeSet<String>, bound: &mut Vec<(String, String)>) {
+    for item in items {
+        match item {
+            Item::Mod(item) => {
+                modules.insert(item.ident.to_string());
+                if let Some((_, content)) = &item.content {
+                    uses(content, modules, bound);
+                }
+            }
+            Item::Use(item) => {
+                let root = item.leading_colon.map(|_| "::".to_string());
+                use_names(&item.tree, root, None, bound);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// `(root, name)` for each name `tree` binds, `root` the first name of its
+/// path and `parent` the name before `tree` (what `self` in a group binds).
+fn use_names(
+    tree: &UseTree,
+    root: Option<String>,
+    parent: Option<String>,
+    bound: &mut Vec<(String, String)>,
+) {
+    match tree {
+        UseTree::Path(path) => {
+            let name = path.ident.to_string();
+            let root = root.unwrap_or_else(|| name.clone());
+            use_names(&path.tree, Some(root), Some(name), bound);
+        }
+        UseTree::Name(named) => {
+            let name = named.ident.to_string();
+            let name = if name == "self" { parent } else { Some(name) };
+            if let Some(name) = name {
+                bound.push((root.unwrap_or_else(|| name.clone()), name));
+            }
+        }
+        UseTree::Rename(renamed) => {
+            let root = root.unwrap_or_else(|| renamed.ident.to_string());
+            bound.push((root, renamed.rename.to_string()));
+        }
+        UseTree::Glob(_) => {}
+        UseTree::Group(group) => {
+            for tree in &group.items {
+                use_names(tree, root.clone(), parent.clone(), bound);
+            }
+        }
     }
 }
 

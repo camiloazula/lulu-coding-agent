@@ -142,7 +142,7 @@ fn a_file_that_alone_declares_a_part_may_tie_it_to_the_whole() {
         // A handle exempts nothing.
         ("p/src/git.rs", "pub struct Git; impl Shell { fn d() {} }"),
         ("p/src/view.rs", "pub struct View; impl Shell { fn e() {} }"),
-        // Nor does a field of a field.
+        // A part of a part is a part.
         ("p/src/lists.rs", "pub struct Lists { group: Group }"),
         (
             "p/src/group.rs",
@@ -178,7 +178,7 @@ fn a_file_that_alone_declares_a_part_may_tie_it_to_the_whole() {
         ),
     ];
     let foreign = [
-        "fake", "git", "group", "id", "keys", "mark", "pair", "span", "state", "view",
+        "fake", "git", "id", "keys", "mark", "pair", "span", "state", "view",
     ]
     .map(|name| format!("p/src/{name}.rs"));
     assert_eq!(
@@ -188,6 +188,103 @@ fn a_file_that_alone_declares_a_part_may_tie_it_to_the_whole() {
     assert_eq!(
         found_files("foreign-impl", &files),
         vec![("p::Shell".to_string(), foreign.to_vec())]
+    );
+}
+
+#[test]
+fn a_part_of_a_part_to_any_depth_may_tie_it_to_the_whole() {
+    let files = [
+        (
+            "p/src/shell.rs",
+            "pub struct Shell { lists: Lists, state: State }",
+        ),
+        (
+            "p/src/lists.rs",
+            "pub struct Lists { group: Option<Group>, kept: HashMap<u8, Kept> }",
+        ),
+        // Two levels down, and three.
+        (
+            "p/src/group.rs",
+            "pub struct Group { fold: Vec<Fold> } impl Shell { fn a() {} }",
+        ),
+        (
+            "p/src/fold.rs",
+            "pub enum Fold { Open } impl Shell { fn b() {} }",
+        ),
+        // A struct held only in a map is no part, at any depth.
+        (
+            "p/src/kept.rs",
+            "pub struct Kept { on: bool } impl Shell { fn c() {} }",
+        ),
+        // Nor does a part declared twice lead to the parts it holds.
+        ("p/src/state.rs", "pub struct State { inner: Inner }"),
+        ("p/src/other.rs", "pub enum State { On }"),
+        (
+            "p/src/inner.rs",
+            "pub struct Inner { on: bool } impl Shell { fn d() {} }",
+        ),
+    ];
+    assert_eq!(
+        found_files("foreign-impl", &files),
+        vec![(
+            "p::Shell".to_string(),
+            vec!["p/src/inner.rs".to_string(), "p/src/kept.rs".to_string()]
+        )]
+    );
+}
+
+#[test]
+fn a_type_from_outside_the_crate_is_no_part() {
+    // `Range`, `Point` and `Bound` are other crates' types that share a name
+    // with one of the package's: the package's own is no part of `Shell`.
+    // A name a `use` brings in from the crate, or from a module the file
+    // declares, is still the crate's.
+    let files = [
+        (
+            "p/src/shell.rs",
+            "use gpui::Point; use std::ops; use crate::grid::Cell; mod spot; use spot::Spot; \
+             pub struct Shell { span: std::ops::Range<usize>, at: Point, \
+             edge: Option<ops::Bound<u8>>, cell: Cell, spot: Spot, ring: Ring }",
+        ),
+        (
+            "p/src/range.rs",
+            "pub struct Range { start: u8 } impl Shell { fn a() {} }",
+        ),
+        (
+            "p/src/point.rs",
+            "pub struct Point { x: u8 } impl Shell { fn b() {} }",
+        ),
+        (
+            "p/src/bound.rs",
+            "pub enum Bound { Open } impl Shell { fn c() {} }",
+        ),
+        (
+            "p/src/cell.rs",
+            "pub struct Cell { on: bool } impl Shell { fn d() {} }",
+        ),
+        (
+            "p/src/spot.rs",
+            "pub struct Spot { on: bool } impl Shell { fn e() {} }",
+        ),
+        // A cycle of parts ends: `Ring` holds `Loop`, which holds `Ring`.
+        ("p/src/ring.rs", "pub struct Ring { back: Vec<Loop> }"),
+        (
+            "p/src/loop.rs",
+            "pub struct Loop { ring: Box<Ring> } impl Shell { fn f() {} }",
+        ),
+        (
+            "p/src/stray.rs",
+            "pub struct Stray { on: bool } impl Shell { fn g() {} }",
+        ),
+    ];
+    assert_eq!(
+        found_files("foreign-impl", &files),
+        vec![(
+            "p::Shell".to_string(),
+            ["bound", "point", "range", "stray"]
+                .map(|name| format!("p/src/{name}.rs"))
+                .to_vec()
+        )]
     );
 }
 

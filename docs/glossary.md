@@ -63,7 +63,8 @@ its module doc).
 
 **conversation**: a session's messages, kept in memory's store between turns;
 `sdk/agent/src/conversation.rs` loads and saves it, and the app holds the
-current session's as `Conversation` (`clients/app/src/conversation.rs`).
+current session's as `Conversation`
+(`clients/app/src/session_data/conversation.rs`).
 Also used for: a session id, `ActiveSession::conversation`
 (`clients/acp/src/threads.rs`).
 
@@ -222,8 +223,8 @@ memory's file backend.
 (`ActivePanel`, `clients/cli/src/panels/active.rs`), each drawn as a `Sheet`
 (`clients/cli/src/panels/sheet.rs`).
 Also used for: the app's popover, `PopoverSheet`
-(`clients/app/src/popover_rows.rs`); the app's Settings or Help page, `ShownSheet`
-(`clients/app/src/views/shell/sheet.rs`).
+(`clients/app/src/session_data/popover_rows.rs`); the app's Settings or Help
+page, `ShownSheet` (`clients/app/src/views/shell/sheet.rs`).
 
 **skill**: a guide in `skills/<name>/SKILL.md` the model loads with
 `use_skill`: `Skill`
@@ -279,4 +280,5 @@ of a window", `Asides`, `sdk/agent/src/commands/aside/card.rs`).
 them offers as the `WorkspaceDirs` resource
 (`sdk/capabilities-core/src/resources.rs`).
 Also used for: the Cargo workspace (`docs/design/architecture.md` "The
-layers"); a sidebar group, `WorkspaceGroup` (`clients/app/src/directory.rs`).
+layers"); a sidebar group, `WorkspaceGroup`
+(`clients/app/src/window_data/directory.rs`).

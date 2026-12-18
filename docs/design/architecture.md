@@ -334,8 +334,9 @@ The seam to understand first is **agent -> capabilities**.
     the SDK as the TUI does.
   - `fleet.rs` is one `Agent` per open session, so two sessions in two
     workspaces run at once; `views/shell.rs` is the window's root (the sidebar
-    and the session in front, each a `SessionView` entity), with `directory.rs`,
-    `notify.rs`, `starters.rs` and `window_state.rs` (`app-state.json`) behind it.
+    and the session in front, each a `SessionView` entity), with
+    `window_data/directory.rs`, `notify.rs`, `session_data/starters.rs` and
+    `window_data/window_state.rs` (`app-state.json`) behind it.
   - The two views hold their state in parts: a part is a plain struct, declared
     in the file that holds its behaviour, whose fields only that file writes,
     with two exceptions. `OpenSessions.open` and `SessionLists.groups` stay
@@ -351,10 +352,16 @@ The seam to understand first is **agent -> capabilities**.
     welcome; the trace (`TraceState`), the pane (`Pane`) and the composer have
     parts of their own. What changes one part is its method, and the handler
     that calls it, keeps and redraws is a method of the view in the part's file,
-    which ties the part to the view; what changes two is a flow, a method of the
-    view in a file of flows (`closing.rs`, `archiving.rs`, `starting.rs`). A
-    function that draws takes the view by `&` and reads it through the parts;
-    the `mutable-draw` ratchet holds the exceptions that remain.
+    which ties the part to the view, and a part of a part may do the same
+    (sending and the queue beside the composer's `Outbox`, in
+    `views/composer/outbox.rs`; the palette's flows beside `PaletteHost`, in
+    `views/session/palette_host.rs`); what changes two is a flow, a method of
+    the view in a file of flows (`closing.rs`, `archiving.rs`, `starting.rs`). A function
+    that draws takes the view by `&` and reads it through the parts; a frame
+    that must write first (the composer, the rail, the welcome) makes a
+    `Shown` that does the writes, then draws from it (`ComposerShown`,
+    `RailShown`, `WelcomeShown`); the `mutable-draw` ratchet holds the
+    exceptions that remain.
   - `theme.rs` and `theme/` are the one place a colour is named and `icons.rs`
     the one place an icon is; `keymap.rs` and `keymap/` are the one table of
     keys, read by the menu bar (`menus.rs`), the palette and Help, and the one
@@ -364,7 +371,12 @@ The seam to understand first is **agent -> capabilities**.
   - `views/` draws: the transcript (over `agent::turn`), the composer and tray
     and their popovers, the question, shell and aside cards, the context
     meter's card, the review pane (Steps and Changes), the Settings sheet, the
-    palette and Help.
+    palette and Help. A view too long for one file has a folder of its parts
+    beside it: `composer/` (the draw in `composer_shown.rs`, the queue in
+    `outbox.rs`, the open popover in `open_popover.rs`, the popover's menu
+    and where it hangs in `popover/`), `rail/` (`layout.rs` and its draw,
+    `rail_shown.rs`), `empty/` (the setup row), `session/` (the commands and
+    the palette's flows) and `shell/`.
   - Tests: unit tests, and the screenshot tests of `tests/screenshots/` whose
     references are `docs/design/app-screens/` ([app.md](app.md) §11).
   Its own `just` recipes (`run-app`, `bundle`) run and package it.

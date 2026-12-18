@@ -19,6 +19,13 @@ use lulu_sdk::capabilities::plugins::PluginsConfigExt as _;
 
 use super::composer::{board_config, park_pointer, png, save, window};
 
+#[path = "add_menu/support.rs"]
+mod support;
+use support::{
+    bounds, click, drawn, frame, hover, lit, move_to, open, plugin_id, plugin_row, press,
+    skill_row, submenu,
+};
+
 /// The plugins the board's Lulu home holds: two global ones.
 const PLUGINS: [(&str, &str); 2] = [
     (
@@ -85,132 +92,6 @@ fn teardown() {
     }
 }
 
-fn frame(cx: &mut HeadlessAppContext, handle: AnyWindowHandle) {
-    cx.update_window(handle, |_, window, cx| window.render_frame(cx))
-        .unwrap();
-}
-
-fn click(cx: &mut HeadlessAppContext, handle: AnyWindowHandle, id: &str) {
-    let id = SharedString::from(id.to_string());
-    cx.update_window(handle, |_, window, cx| {
-        window.click(id, cx);
-        window.render_frame(cx);
-    })
-    .unwrap();
-}
-
-fn press(cx: &mut HeadlessAppContext, handle: AnyWindowHandle, key: &str) {
-    cx.update_window(handle, |_, window, cx| {
-        window.press(key, cx);
-        window.render_frame(cx);
-    })
-    .unwrap();
-}
-
-fn hover(cx: &mut HeadlessAppContext, handle: AnyWindowHandle, id: &str) {
-    let id = SharedString::from(id.to_string());
-    cx.update_window(handle, |_, window, cx| {
-        window.hover(id, cx);
-        window.render_frame(cx);
-    })
-    .unwrap();
-}
-
-/// Move the pointer to `to`, as a person's hand does: an event per step.
-fn move_to(cx: &mut HeadlessAppContext, handle: AnyWindowHandle, to: Point<Pixels>) {
-    cx.update_window(handle, |_, window, cx| {
-        window.dispatch_event(
-            gpui_kit::MouseMoveEvent {
-                position: to,
-                pressed_button: None,
-                modifiers: gpui_kit::Modifiers::default(),
-            }
-            .to_platform_input(),
-            cx,
-        );
-        window.render_frame(cx);
-    })
-    .unwrap();
-}
-
-/// Where `id` is drawn.
-fn bounds(
-    cx: &mut HeadlessAppContext,
-    handle: AnyWindowHandle,
-    id: &str,
-) -> gpui_kit::Bounds<Pixels> {
-    let id = SharedString::from(id.to_string());
-    cx.update_window(handle, |_, window, cx| {
-        window.render_frame(cx);
-        window.find(id).bounds()
-    })
-    .unwrap()
-}
-
-fn drawn(cx: &mut HeadlessAppContext, handle: AnyWindowHandle, id: &str) -> bool {
-    let id = SharedString::from(id.to_string());
-    cx.update_window(handle, |_, window, cx| {
-        window.render_frame(cx);
-        window.try_find(id).is_some()
-    })
-    .unwrap()
-}
-
-/// The submenu that is up, and whether it has the keyboard.
-fn submenu(
-    cx: &mut HeadlessAppContext,
-    handle: AnyWindowHandle,
-    session_view: &Entity<SessionView>,
-) -> Option<(Submenu, bool)> {
-    cx.update_window(handle, |_, window, cx| {
-        session_view.read(cx).add_submenu(window)
-    })
-    .unwrap()
-}
-
-/// The rows of the menu and of its submenu that show the focus.
-fn lit(
-    cx: &mut HeadlessAppContext,
-    session_view: &Entity<SessionView>,
-) -> (Option<String>, Option<String>) {
-    cx.update(|cx| session_view.read(cx).add_menu_focus())
-}
-
-fn open(cx: &mut HeadlessAppContext, session_view: &Entity<SessionView>) -> bool {
-    cx.update(|cx| session_view.read(cx).add_menu_open())
-}
-
-/// A plugin row's id: its folder, as the plugins capability finds it.
-fn plugin_id(name: &str) -> String {
-    let entries = lulu_sdk::capabilities::plugins::sheet::entries(
-        &board_config(),
-        &[std::path::PathBuf::from(WORKSPACE)],
-    );
-    let entry = entries
-        .iter()
-        .find(|entry| entry.name == name)
-        .expect("the plugin is found");
-    format!("plugin:{}", entry.dir.display())
-}
-
-/// A plugin's row element in the submenu.
-fn plugin_row(name: &str) -> String {
-    format!("plugins-row-{}", plugin_id(name))
-}
-
-/// A skill's row element in the submenu: its id is its root and its name.
-fn skill_row(name: &str) -> String {
-    let config = board_config();
-    let folders = [std::path::PathBuf::from(WORKSPACE)];
-    let roots = lulu_sdk::capabilities::plugins::session_skill_roots(&config, &folders);
-    let entries = capability_skills::sheet::entries(&config, config.profile(), &folders, &roots);
-    let entry = entries
-        .iter()
-        .find(|entry| entry.skill.name == name)
-        .expect("the skill is found");
-    format!("skills-row-skill:{}", entry.id())
-}
-
 /// The Add menu board: the `+` pressed, the menu over the composer with its
 /// five rows and `⌘U`, Plugins opened beside it with its two switches,
 /// `turn-log` switched off, and `Manage plugins…` under a rule.
@@ -268,95 +149,146 @@ pub(crate) fn board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
 /// Each row's action, `⌘U`, the submenu by the keys and by the pointer, a
 /// plugin switched off and on in the window's config, and the ways the menu
 /// closes, the keyboard back in the text each time.
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 fn rows_keys_and_closing(mut cx: HeadlessAppContext) {
     let (handle, session_view, choosers) = setup(&mut cx, true);
     let folder = tempfile::tempdir().unwrap();
-    let notes = folder.path().join("notes.md");
-    std::fs::write(&notes, "# notes\n").unwrap();
-    let shot = folder.path().join("shot.png");
-    std::fs::write(&shot, png(4, 4, |_, _| [200, 80, 40])).unwrap();
-    let docs = folder.path().join("docs");
-    std::fs::create_dir(&docs).unwrap();
-    let answer = |cx: &mut HeadlessAppContext, paths: Vec<std::path::PathBuf>| {
-        cx.update_window(handle, |_, window, cx| {
-            session_view.update(cx, |session_view, cx| {
-                session_view.chosen_attachments(paths, window, cx);
-            });
-            window.render_frame(cx);
-        })
-        .unwrap();
-    };
-    let asked = || choosers.0.borrow_mut().drain(..).collect::<Vec<_>>();
-    let draft = |cx: &mut HeadlessAppContext| cx.update(|cx| session_view.read(cx).draft(cx));
-    let typing = |cx: &mut HeadlessAppContext| {
-        cx.update_window(handle, |_, window, cx| {
-            session_view.read(cx).composer_editor_focused(window, cx)
-        })
-        .unwrap()
-    };
 
+    the_rows_and_the_choosers(&mut cx, handle, &session_view, &choosers, folder.path());
+    slash_commands(&mut cx, handle, &session_view);
+    the_submenu_by_keys_and_pointer(&mut cx, handle, &session_view);
+    a_switch_and_a_press_outside(&mut cx, handle, &session_view);
+    teardown();
+}
+
+/// The chooser answers `paths`.
+fn answer(
+    cx: &mut HeadlessAppContext,
+    handle: AnyWindowHandle,
+    session_view: &Entity<SessionView>,
+    paths: Vec<std::path::PathBuf>,
+) {
+    cx.update_window(handle, |_, window, cx| {
+        session_view.update(cx, |session_view, cx| {
+            session_view.chosen_attachments(paths, window, cx);
+        });
+        window.render_frame(cx);
+    })
+    .unwrap();
+}
+
+/// The choosers asked for since the last time, taken.
+fn asked(choosers: &Choosers) -> Vec<Choose> {
+    choosers.0.borrow_mut().drain(..).collect::<Vec<_>>()
+}
+
+/// The composer's text.
+fn draft(cx: &mut HeadlessAppContext, session_view: &Entity<SessionView>) -> String {
+    cx.update(|cx| session_view.read(cx).draft(cx))
+}
+
+/// Whether the composer's text has the keyboard.
+fn typing(
+    cx: &mut HeadlessAppContext,
+    handle: AnyWindowHandle,
+    session_view: &Entity<SessionView>,
+) -> bool {
+    cx.update_window(handle, |_, window, cx| {
+        session_view.read(cx).composer_editor_focused(window, cx)
+    })
+    .unwrap()
+}
+
+/// The menu opens and closes; Add files or photos, `⌘U` and Add folder ask
+/// the choosers, and what they answer is attached. The files are written
+/// in `folder` first.
+fn the_rows_and_the_choosers(
+    cx: &mut HeadlessAppContext,
+    handle: AnyWindowHandle,
+    session_view: &Entity<SessionView>,
+    choosers: &Choosers,
+    folder: &Path,
+) {
+    let notes = folder.join("notes.md");
+    std::fs::write(&notes, "# notes\n").unwrap();
+    let shot = folder.join("shot.png");
+    std::fs::write(&shot, png(4, 4, |_, _| [200, 80, 40])).unwrap();
+    let docs = folder.join("docs");
+    std::fs::create_dir(&docs).unwrap();
     // Open, then esc; a second press on the `+` closes it too. The keyboard
     // goes back to the text each time.
-    click(&mut cx, handle, "composer-add");
-    assert!(open(&mut cx, &session_view));
-    assert!(!typing(&mut cx), "the menu has the keyboard");
-    press(&mut cx, handle, "escape");
-    assert!(!open(&mut cx, &session_view), "esc closes it");
-    assert!(typing(&mut cx), "and the text has the keyboard");
-    click(&mut cx, handle, "composer-add");
-    click(&mut cx, handle, "composer-add");
-    assert!(!open(&mut cx, &session_view), "a second press closes it");
-    assert!(typing(&mut cx));
-    click(&mut cx, handle, "composer-add");
-    assert!(open(&mut cx, &session_view), "and a third opens it again");
-    press(&mut cx, handle, "escape");
+    click(cx, handle, "composer-add");
+    assert!(open(cx, session_view));
+    assert!(
+        !typing(cx, handle, session_view),
+        "the menu has the keyboard"
+    );
+    press(cx, handle, "escape");
+    assert!(!open(cx, session_view), "esc closes it");
+    assert!(
+        typing(cx, handle, session_view),
+        "and the text has the keyboard"
+    );
+    click(cx, handle, "composer-add");
+    click(cx, handle, "composer-add");
+    assert!(!open(cx, session_view), "a second press closes it");
+    assert!(typing(cx, handle, session_view));
+    click(cx, handle, "composer-add");
+    assert!(open(cx, session_view), "and a third opens it again");
+    press(cx, handle, "escape");
 
     // Add files or photos: the chooser for files; what it answers is
     // attached as a drop is, an image as its chip.
-    click(&mut cx, handle, "composer-add");
-    click(&mut cx, handle, "popover-row-add-files");
-    assert!(!open(&mut cx, &session_view), "choosing closes it");
-    assert_eq!(asked(), [Choose::Files]);
+    click(cx, handle, "composer-add");
+    click(cx, handle, "popover-row-add-files");
+    assert!(!open(cx, session_view), "choosing closes it");
+    assert_eq!(asked(choosers), [Choose::Files]);
     assert_eq!(
         cx.update(|cx| session_view.read(cx).choosing()),
         Some(Choose::Files)
     );
-    answer(&mut cx, vec![notes.clone(), shot]);
-    let text = draft(&mut cx);
+    answer(cx, handle, session_view, vec![notes.clone(), shot]);
+    let text = draft(cx, session_view);
     assert!(text.contains(&format!("@{}", notes.display())), "{text}");
     assert!(text.contains("[Image #1]"), "{text}");
     assert_eq!(cx.update(|cx| session_view.read(cx).choosing()), None);
-    assert!(drawn(&mut cx, handle, "attached-1"), "the image's card");
-    assert!(typing(&mut cx));
+    assert!(drawn(cx, handle, "attached-1"), "the image's card");
+    assert!(typing(cx, handle, session_view));
 
     // `⌘U` asks the same, with the menu open too; a cancelled chooser adds
     // nothing.
-    press(&mut cx, handle, "cmd-u");
-    assert_eq!(asked(), [Choose::Files]);
-    answer(&mut cx, Vec::new());
-    assert_eq!(draft(&mut cx), text);
-    click(&mut cx, handle, "composer-add");
-    press(&mut cx, handle, "cmd-u");
-    assert_eq!(asked(), [Choose::Files], "⌘U over the menu");
-    assert!(!open(&mut cx, &session_view), "closes it");
-    answer(&mut cx, Vec::new());
-    assert!(typing(&mut cx));
+    press(cx, handle, "cmd-u");
+    assert_eq!(asked(choosers), [Choose::Files]);
+    answer(cx, handle, session_view, Vec::new());
+    assert_eq!(draft(cx, session_view), text);
+    click(cx, handle, "composer-add");
+    press(cx, handle, "cmd-u");
+    assert_eq!(asked(choosers), [Choose::Files], "⌘U over the menu");
+    assert!(!open(cx, session_view), "closes it");
+    answer(cx, handle, session_view, Vec::new());
+    assert!(typing(cx, handle, session_view));
 
     // Add folder: the chooser for folders, each a mention ending in `/`.
-    click(&mut cx, handle, "composer-add");
-    click(&mut cx, handle, "popover-row-add-folder");
-    assert_eq!(asked(), [Choose::Folders]);
-    answer(&mut cx, vec![docs.clone()]);
-    let text = draft(&mut cx);
+    click(cx, handle, "composer-add");
+    click(cx, handle, "popover-row-add-folder");
+    assert_eq!(asked(choosers), [Choose::Folders]);
+    answer(cx, handle, session_view, vec![docs.clone()]);
+    let text = draft(cx, session_view);
     assert!(text.contains(&format!("@{}/", docs.display())), "{text}");
+}
 
+/// Slash commands: the menu gone, a slash before what is written and the `/`
+/// list up, narrowed by what is typed.
+fn slash_commands(
+    cx: &mut HeadlessAppContext,
+    handle: AnyWindowHandle,
+    session_view: &Entity<SessionView>,
+) {
     // Slash commands: the menu gone, no palette, a slash before what is
     // written and the `/` list up over the composer, the one `/` typed shows.
-    let written = draft(&mut cx);
-    click(&mut cx, handle, "composer-add");
-    click(&mut cx, handle, "popover-row-add-commands");
-    assert!(!open(&mut cx, &session_view));
+    let written = draft(cx, session_view);
+    click(cx, handle, "composer-add");
+    click(cx, handle, "popover-row-add-commands");
+    assert!(!open(cx, session_view));
     cx.update(|cx| {
         assert!(session_view.read(cx).palette().is_none(), "no palette");
         assert!(session_view.read(cx).slash_open(), "the / list");
@@ -369,8 +301,8 @@ fn rows_keys_and_closing(mut cx: HeadlessAppContext) {
     // word, before what was written, and runs nothing.
     cx.update_window(handle, |_, window, cx| window.input("as", cx))
         .unwrap();
-    frame(&mut cx, handle);
-    press(&mut cx, handle, "enter");
+    frame(cx, handle);
+    press(cx, handle, "enter");
     cx.update(|cx| {
         assert!(!session_view.read(cx).slash_open());
         assert_eq!(
@@ -384,90 +316,101 @@ fn rows_keys_and_closing(mut cx: HeadlessAppContext) {
         });
     })
     .unwrap();
+}
 
+/// The keys and the pointer open the Plugins submenu and give it back.
+fn the_submenu_by_keys_and_pointer(
+    cx: &mut HeadlessAppContext,
+    handle: AnyWindowHandle,
+    session_view: &Entity<SessionView>,
+) {
     // The keys: `↓` to Plugins, `→` opens the submenu with the keyboard and
     // its first row lit, `←` gives it back, `enter` opens it again, `esc`
     // closes it alone and a second `esc` the menu.
-    click(&mut cx, handle, "composer-add");
+    click(cx, handle, "composer-add");
     for _ in 0..5 {
-        press(&mut cx, handle, "down");
+        press(cx, handle, "down");
     }
+    assert_eq!(lit(cx, session_view).0.as_deref(), Some("add-plugins"));
+    assert_eq!(submenu(cx, handle, session_view), None);
+    press(cx, handle, "right");
     assert_eq!(
-        lit(&mut cx, &session_view).0.as_deref(),
-        Some("add-plugins")
-    );
-    assert_eq!(submenu(&mut cx, handle, &session_view), None);
-    press(&mut cx, handle, "right");
-    assert_eq!(
-        submenu(&mut cx, handle, &session_view),
+        submenu(cx, handle, session_view),
         Some((Submenu::Plugins, true)),
         "→ opens it"
     );
     assert_eq!(
-        lit(&mut cx, &session_view).1,
+        lit(cx, session_view).1,
         Some(plugin_id("session-notes")),
         "its first row is lit"
     );
-    press(&mut cx, handle, "left");
-    assert_eq!(submenu(&mut cx, handle, &session_view), None, "← closes it");
-    assert!(open(&mut cx, &session_view), "the menu stays");
-    press(&mut cx, handle, "enter");
+    press(cx, handle, "left");
+    assert_eq!(submenu(cx, handle, session_view), None, "← closes it");
+    assert!(open(cx, session_view), "the menu stays");
+    press(cx, handle, "enter");
     assert_eq!(
-        submenu(&mut cx, handle, &session_view),
+        submenu(cx, handle, session_view),
         Some((Submenu::Plugins, true)),
         "enter opens it"
     );
-    press(&mut cx, handle, "escape");
+    press(cx, handle, "escape");
     assert_eq!(
-        submenu(&mut cx, handle, &session_view),
+        submenu(cx, handle, session_view),
         None,
         "esc closes it first"
     );
-    assert!(open(&mut cx, &session_view));
-    press(&mut cx, handle, "escape");
-    assert!(!open(&mut cx, &session_view), "then the menu");
-    assert!(typing(&mut cx));
+    assert!(open(cx, session_view));
+    press(cx, handle, "escape");
+    assert!(!open(cx, session_view), "then the menu");
+    assert!(typing(cx, handle, session_view));
 
     // The pointer: on Plugins the submenu opens, the menu keeping the keys;
     // on another row it goes.
-    click(&mut cx, handle, "composer-add");
-    hover(&mut cx, handle, "popover-row-add-plugins");
+    click(cx, handle, "composer-add");
+    hover(cx, handle, "popover-row-add-plugins");
     assert_eq!(
-        submenu(&mut cx, handle, &session_view),
+        submenu(cx, handle, session_view),
         Some((Submenu::Plugins, false)),
         "the pointer opens it"
     );
-    hover(&mut cx, handle, "popover-row-add-files");
+    hover(cx, handle, "popover-row-add-files");
     assert_eq!(
-        submenu(&mut cx, handle, &session_view),
+        submenu(cx, handle, session_view),
         None,
         "another row closes it"
     );
+}
 
+/// A switch flips its plugin and the submenu stays; a press outside closes
+/// both.
+fn a_switch_and_a_press_outside(
+    cx: &mut HeadlessAppContext,
+    handle: AnyWindowHandle,
+    session_view: &Entity<SessionView>,
+) {
     // A switch flips its plugin in the config and the submenu stays; again,
     // and it is back on.
-    hover(&mut cx, handle, "popover-row-add-plugins");
+    hover(cx, handle, "popover-row-add-plugins");
     let off = |cx: &mut HeadlessAppContext| {
         cx.update(|cx| session_view.read(cx).facts.config().plugins_off().len())
     };
-    assert_eq!(off(&mut cx), 0);
-    click(&mut cx, handle, &plugin_row("session-notes"));
-    assert_eq!(off(&mut cx), 1, "switched off");
+    assert_eq!(off(cx), 0);
+    click(cx, handle, &plugin_row("session-notes"));
+    assert_eq!(off(cx), 1, "switched off");
     assert!(
-        submenu(&mut cx, handle, &session_view).is_some(),
+        submenu(cx, handle, session_view).is_some(),
         "the submenu stays"
     );
-    click(&mut cx, handle, &plugin_row("session-notes"));
-    assert_eq!(off(&mut cx), 0, "and on");
+    click(cx, handle, &plugin_row("session-notes"));
+    assert_eq!(off(cx), 0, "and on");
 
     // A press outside closes both.
     // (On the rule between the provider and the model: the middle of the tray
     // is a fact now that the composer is 760 px wide.)
-    click(&mut cx, handle, "fact-divider");
-    assert!(!open(&mut cx, &session_view), "a press outside closes it");
-    assert_eq!(submenu(&mut cx, handle, &session_view), None);
-    assert!(typing(&mut cx));
-    teardown();
+    click(cx, handle, "fact-divider");
+    assert!(!open(cx, session_view), "a press outside closes it");
+    assert_eq!(submenu(cx, handle, session_view), None);
+    assert!(typing(cx, handle, session_view));
 }
 
 /// Skills: a submenu like Plugins', a switch for each skill the session

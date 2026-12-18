@@ -17,7 +17,7 @@ use lulu_app::window_state::WindowState;
 
 use super::boards::{capture, has, value_of};
 use super::cards::{click, press, render, wait_for};
-use super::sessions::{folder, rig, saved, session};
+use super::sessions::{folder, rig, saved, session, Rig};
 use super::sidebar::{
     bounds_of, design_rig, design_rows, label_of, memory, notices_of, real_rig_at, right_click,
     wait_for_state, Memory,
@@ -214,7 +214,6 @@ fn selected(
 /// session that comes to the front; the keyboard goes over what is drawn; By
 /// time leaves the pins out of its day groups; and an unpinned session goes
 /// back to its workspace.
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(crate) fn a_pinned_session_moves_to_pinned_and_collapses(mut cx: HeadlessAppContext) {
     let (lulu, coco) = (super::boards::repo(), folder("coco-mcp-inspector"));
     let rig = rig(&mut cx, 1440., 0, true, None, |window, cx| {
@@ -247,102 +246,121 @@ pub(crate) fn a_pinned_session_moves_to_pinned_and_collapses(mut cx: HeadlessApp
     });
     render(&mut cx, handle);
     assert_eq!(pinned_titles(&mut cx, handle), ["Older work"]);
+
+    pinning_moves_a_session(&mut cx, &rig);
+    the_keys_go_over_pinned(&mut cx, &rig);
+    a_click_and_the_front_open_it(&mut cx, &rig);
+    by_time_and_unpinning(&mut cx, &rig);
+}
+
+/// Pinned later goes after the first pin and leaves its workspace; a turn in
+/// a pinned session moves nothing; in front, its row has the bar.
+fn pinning_moves_a_session(cx: &mut HeadlessAppContext, rig: &Rig) {
+    let handle = rig.handle;
     // Pinned later goes after it, whatever its activity, and leaves its
     // workspace, which keeps its header.
     cx.update(|cx| {
         rig.shell
             .update(cx, |shell, cx| shell.pin_session("c-1", true, cx));
     });
-    render(&mut cx, handle);
+    render(cx, handle);
     assert_eq!(
-        pinned_titles(&mut cx, handle),
+        pinned_titles(cx, handle),
         ["Older work", "Refactor the bridge"]
     );
     assert_eq!(
-        row_titles(&mut cx, handle),
+        row_titles(cx, handle),
         ["Plan the fold", "Read the notes"],
         "the pins left their workspaces"
     );
-    assert!(has(&mut cx, handle, ("group", 1_usize)), "the header stays");
+    assert!(has(cx, handle, ("group", 1_usize)), "the header stays");
     // A turn in a pinned session moves nothing: it keeps its place.
-    rig.begin(&mut cx, 1, "more work");
+    rig.begin(cx, 1, "more work");
     assert_eq!(
-        pinned_titles(&mut cx, handle),
+        pinned_titles(cx, handle),
         ["Older work", "Refactor the bridge"]
     );
-    assert_eq!(pinned_row(&mut cx, handle, 0).1, "running");
-    assert_eq!(
-        row_titles(&mut cx, handle),
-        ["Plan the fold", "Read the notes"]
-    );
+    assert_eq!(pinned_row(cx, handle, 0).1, "running");
+    assert_eq!(row_titles(cx, handle), ["Plan the fold", "Read the notes"]);
     // In front, its row in Pinned has the bar.
     cx.update_window(handle.into(), |_, window, cx| {
         rig.shell
             .update(cx, |shell, cx| shell.switch_to(1, window, cx));
     })
     .unwrap();
-    render(&mut cx, handle);
-    assert!(selected(&mut cx, handle, ("pinned-session", 0_usize)));
-    assert!(!selected(&mut cx, handle, ("session", 0_usize)));
+    render(cx, handle);
+    assert!(selected(cx, handle, ("pinned-session", 0_usize)));
+    assert!(!selected(cx, handle, ("session", 0_usize)));
+}
 
+/// `⌘1…9` and the keyboard go over what is drawn, Pinned first; its heading
+/// collapses the section from the keyboard.
+fn the_keys_go_over_pinned(cx: &mut HeadlessAppContext, rig: &Rig) {
+    let handle = rig.handle;
     // `⌘1…9` counts the rows as drawn: Pinned's first, then the workspaces'.
-    press(&mut cx, handle, "cmd-3");
-    assert_eq!(rig.front(&mut cx), 0, "Plan the fold");
-    press(&mut cx, handle, "cmd-1");
-    assert_eq!(rig.front(&mut cx), 1, "Older work");
+    press(cx, handle, "cmd-3");
+    assert_eq!(rig.front(cx), 0, "Plan the fold");
+    press(cx, handle, "cmd-1");
+    assert_eq!(rig.front(cx), 1, "Older work");
 
     // The keyboard goes over what is drawn: the view button, Pinned's
     // heading, its rows, then the workspace's header and rows.
-    press(&mut cx, handle, "cmd-shift-f");
-    press(&mut cx, handle, "tab");
-    press(&mut cx, handle, "down");
-    press(&mut cx, handle, "down");
-    press(&mut cx, handle, "cmd-.");
+    press(cx, handle, "cmd-shift-f");
+    press(cx, handle, "tab");
+    press(cx, handle, "down");
+    press(cx, handle, "down");
+    press(cx, handle, "cmd-.");
     assert_eq!(
         cx.update(|cx| rig.shell.read(cx).menus().words())[..2],
         ["Rename".to_string(), "Unpin".to_string()],
         "Pinned's first row, the session's own: Rename, then Unpin"
     );
-    press(&mut cx, handle, "escape");
-    press(&mut cx, handle, "down");
-    press(&mut cx, handle, "down");
-    press(&mut cx, handle, "down");
-    press(&mut cx, handle, "cmd-.");
+    press(cx, handle, "escape");
+    press(cx, handle, "down");
+    press(cx, handle, "down");
+    press(cx, handle, "down");
+    press(cx, handle, "cmd-.");
     assert_eq!(
         cx.update(|cx| rig.shell.read(cx).menus().words())[..2],
         ["Rename".to_string(), "Pin".to_string()],
         "the workspace's first row, Plan the fold"
     );
-    press(&mut cx, handle, "escape");
+    press(cx, handle, "escape");
 
     // The heading collapses the section from the keyboard: back up to it,
     // `←` collapses and its count says how many it holds; `→` opens it.
     for _ in 0..4 {
-        press(&mut cx, handle, "up");
+        press(cx, handle, "up");
     }
-    press(&mut cx, handle, "left");
+    press(cx, handle, "left");
     assert!(cx.update(|cx| rig.shell.read(cx).lists().pinned_collapsed()));
-    assert_eq!(value_of(&mut cx, handle, "pinned"), "collapsed");
-    assert_eq!(label_of(&mut cx, handle, "pinned-count"), "2 pinned");
-    assert!(!has(&mut cx, handle, ("pinned-session", 0_usize)));
-    assert_eq!(row_titles(&mut cx, handle).len(), 2);
+    assert_eq!(value_of(cx, handle, "pinned"), "collapsed");
+    assert_eq!(label_of(cx, handle, "pinned-count"), "2 pinned");
+    assert!(!has(cx, handle, ("pinned-session", 0_usize)));
+    assert_eq!(row_titles(cx, handle).len(), 2);
     // Collapsed, the keyboard goes from the heading to the workspace's header.
-    press(&mut cx, handle, "down");
-    press(&mut cx, handle, "down");
-    press(&mut cx, handle, "cmd-.");
+    press(cx, handle, "down");
+    press(cx, handle, "down");
+    press(cx, handle, "cmd-.");
     assert_eq!(
         cx.update(|cx| rig.shell.read(cx).menus().words())[..2],
         ["Rename".to_string(), "Pin".to_string()],
         "past the collapsed section, the workspace's first row"
     );
-    press(&mut cx, handle, "escape");
-    press(&mut cx, handle, "up");
-    press(&mut cx, handle, "up");
-    press(&mut cx, handle, "right");
+    press(cx, handle, "escape");
+    press(cx, handle, "up");
+    press(cx, handle, "up");
+    press(cx, handle, "right");
     assert!(!cx.update(|cx| rig.shell.read(cx).lists().pinned_collapsed()));
+}
+
+/// A click collapses and opens Pinned; a pinned session that comes to the
+/// front opens it.
+fn a_click_and_the_front_open_it(cx: &mut HeadlessAppContext, rig: &Rig) {
+    let handle = rig.handle;
     // A click collapses and opens it too; a pinned session that comes to the
     // front opens it, so its row is in sight.
-    click(&mut cx, handle, "pinned");
+    click(cx, handle, "pinned");
     assert!(cx.update(|cx| rig.shell.read(cx).lists().pinned_collapsed()));
     for at in [0, 1] {
         cx.update_window(handle.into(), |_, window, cx| {
@@ -351,10 +369,15 @@ pub(crate) fn a_pinned_session_moves_to_pinned_and_collapses(mut cx: HeadlessApp
         })
         .unwrap();
     }
-    render(&mut cx, handle);
+    render(cx, handle);
     assert!(!cx.update(|cx| rig.shell.read(cx).lists().pinned_collapsed()));
-    assert_eq!(pinned_titles(&mut cx, handle).len(), 2);
+    assert_eq!(pinned_titles(cx, handle).len(), 2);
+}
 
+/// By time has Pinned on top too; with the pins taken off, the sessions go
+/// back to their workspaces and the section goes.
+fn by_time_and_unpinning(cx: &mut HeadlessAppContext, rig: &Rig) {
+    let handle = rig.handle;
     // By time: Pinned on top there too, and the pins are in no day group.
     cx.update_window(handle.into(), |_, window, cx| {
         rig.shell.update(cx, |shell, cx| {
@@ -362,15 +385,12 @@ pub(crate) fn a_pinned_session_moves_to_pinned_and_collapses(mut cx: HeadlessApp
         });
     })
     .unwrap();
-    render(&mut cx, handle);
+    render(cx, handle);
     assert_eq!(
-        pinned_titles(&mut cx, handle),
+        pinned_titles(cx, handle),
         ["Older work", "Refactor the bridge"]
     );
-    assert_eq!(
-        row_titles(&mut cx, handle),
-        ["Plan the fold", "Read the notes"]
-    );
+    assert_eq!(row_titles(cx, handle), ["Plan the fold", "Read the notes"]);
     cx.update_window(handle.into(), |_, window, cx| {
         rig.shell.update(cx, |shell, cx| {
             shell.show_view(lulu_app::directory::SidebarList::Workspaces, window, cx);
@@ -386,11 +406,11 @@ pub(crate) fn a_pinned_session_moves_to_pinned_and_collapses(mut cx: HeadlessApp
             shell.pin_session("c-1", false, cx);
         });
     });
-    render(&mut cx, handle);
-    assert!(!has(&mut cx, handle, "pinned"));
-    assert!(!has(&mut cx, handle, ("pinned-session", 0_usize)));
+    render(cx, handle);
+    assert!(!has(cx, handle, "pinned"));
+    assert!(!has(cx, handle, ("pinned-session", 0_usize)));
     assert_eq!(
-        row_titles(&mut cx, handle),
+        row_titles(cx, handle),
         [
             "Older work",
             "Plan the fold",
@@ -402,7 +422,7 @@ pub(crate) fn a_pinned_session_moves_to_pinned_and_collapses(mut cx: HeadlessApp
 
 /// `⌘K`, the name of the row `label` typed, and `enter` once the palette has read the sessions
 /// and lists the row first: the session in front's own item.
-fn run_from_the_palette(cx: &mut HeadlessAppContext, rig: &super::sessions::Rig, label: &str) {
+fn run_from_the_palette(cx: &mut HeadlessAppContext, rig: &Rig, label: &str) {
     let handle = rig.handle;
     press(cx, handle, "cmd-k");
     // The palette takes the keyboard on the frame it opens.

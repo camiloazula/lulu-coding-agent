@@ -2,14 +2,16 @@
 //! is listed under and what the window last saw of it, which is in front,
 //! the agents on their way, and what closes left to settle.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use gpui_kit::{App, Context, Entity, Subscription, Window};
 
 use super::super::{settings, CentreColumn, SessionView, Tab};
+use super::carrying::{Carries, Carry};
 use super::lists::SessionLists;
-use super::starting::Carry;
+use super::starting::Starts;
+use super::trees::Abandoned;
 use super::Shell;
 use crate::directory::{LiveSession, SessionActivity};
 use crate::sessions::Tree;
@@ -108,15 +110,15 @@ pub struct OpenSessions {
     front: usize,
     next_key: u64,
     /// Agents on their way (see [`StartingAgent`]).
-    starting: HashSet<StartingAgent>,
+    starts: Starts,
     /// What a session on its way takes from the empty session it replaces
     /// (see [`super::welcome`]).
-    carries: HashMap<StartingAgent, Carry>,
+    carries: Carries,
     /// How many times each workspace (by its folder, resolved) was closed.
     closed: HashMap<PathBuf, u64>,
     /// Worktrees (workspace, name) whose sessions closed with nothing saved,
     /// until their agents are stopped and `trees::abandon_all` settles them.
-    abandoning: Vec<(PathBuf, String)>,
+    abandoning: Vec<Abandoned>,
 }
 
 impl Default for OpenSessions {
@@ -125,8 +127,8 @@ impl Default for OpenSessions {
             open: Vec::new(),
             front: 0,
             next_key: 1,
-            starting: HashSet::new(),
-            carries: HashMap::new(),
+            starts: Starts::default(),
+            carries: Carries::default(),
             closed: HashMap::new(),
             abandoning: Vec::new(),
         }
@@ -254,33 +256,33 @@ impl OpenSessions {
 
     /// Whether an agent for `marker` is on its way.
     pub(super) fn is_starting(&self, marker: &StartingAgent) -> bool {
-        self.starting.contains(marker)
+        self.starts.is_starting(marker)
     }
 
     /// An agent for `marker` is on its way; whether it was not already.
     pub(super) fn begin_start(&mut self, marker: StartingAgent) -> bool {
-        self.starting.insert(marker)
+        self.starts.begin_start(marker)
     }
 
     /// The agent for `marker` is there, or will not be.
     pub(super) fn end_start(&mut self, marker: &StartingAgent) {
-        self.starting.remove(marker);
+        self.starts.end_start(marker);
     }
 
     /// The session on its way for `marker` takes `carry` from the empty
     /// session it replaces, unless it has one already.
     pub(super) fn carry(&mut self, marker: StartingAgent, carry: Carry) {
-        self.carries.entry(marker).or_insert(carry);
+        self.carries.carry(marker, carry);
     }
 
     /// What the session on its way for `marker` takes, once.
     pub(super) fn take_carry(&mut self, marker: &StartingAgent) -> Option<Carry> {
-        self.carries.remove(marker)
+        self.carries.take_carry(marker)
     }
 
     /// What the sessions on their way take.
     pub(super) fn carries(&self) -> impl Iterator<Item = &Carry> {
-        self.carries.values()
+        self.carries.carries()
     }
 
     // -- what closes leave ------------------------------------------------
@@ -298,16 +300,23 @@ impl OpenSessions {
     /// The worktree `found` (workspace, name) is left by a session that closed
     /// with nothing saved.
     pub(super) fn abandon(&mut self, found: (PathBuf, String)) {
-        self.abandoning.push(found);
+        let (workspace, name) = found;
+        self.abandoning.push(Abandoned { workspace, name });
     }
 
     /// The worktrees left by closed sessions, to settle now.
-    pub(super) fn take_abandoning(&mut self) -> Vec<(PathBuf, String)> {
+    pub(super) fn take_abandoning(&mut self) -> Vec<Abandoned> {
         std::mem::take(&mut self.abandoning)
     }
 }
 
 impl Shell {
+    /// The sessions open in the window.
+    #[must_use]
+    pub const fn sessions(&self) -> &OpenSessions {
+        &self.sessions
+    }
+
     /// Take `session_view` as an open session, listed under `path`, and bring it to the
     /// front.
     pub fn adopt(

@@ -1,6 +1,14 @@
 //! A row's menu: the keyboard, what each kind of row offers, its height, a selection's.
 
+use std::path::PathBuf;
+
+use gpui_kit::Point;
+
 use super::*;
+use crate::directory::SidebarList;
+use crate::theme::TextSize;
+use crate::views::shell::rows::selecting::Picked;
+use crate::views::shell::rows::Mirror;
 
 fn target(id: Option<&str>, key: Option<u64>) -> MenuTarget {
     MenuTarget {

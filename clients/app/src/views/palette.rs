@@ -22,8 +22,8 @@ use gpui_kit::{
     Subscription, TestSupportExt as _, Window,
 };
 
+use super::composer::popover::{overlay, shell, PanelAnchor};
 use super::keycap::keycap;
-use super::popover::{overlay, shell, PanelAnchor};
 use crate::icons::Chrome;
 use crate::keymap::{Context as KeyContext, KeyName, BINDINGS};
 use crate::palette_entries::{matching, PaletteEntry, PaletteRow, PaletteScope};

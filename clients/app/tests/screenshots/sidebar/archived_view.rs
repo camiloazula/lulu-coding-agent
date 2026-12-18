@@ -29,7 +29,6 @@ fn archive_through_the_sdk(
 /// their time and workspace, Restore from the menu and the button, Delete…
 /// asking as it does in the column, `esc` from a row and the way back going
 /// back, and a floating sidebar opening on the view.
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(crate) fn restoring_from_the_archived_view(mut cx: HeadlessAppContext) {
     let memory = memory();
     let rig = real_rig_at(&mut cx, &memory, 1440.);
@@ -47,18 +46,29 @@ pub(crate) fn restoring_from_the_archived_view(mut cx: HeadlessAppContext) {
         .iter()
         .any(|title| title == "Count unread turns" || title == "Plan the sidebar rail"));
 
-    click(&mut cx, handle, "view-menu");
-    click(&mut cx, handle, ("menu-item", 2_usize));
-    assert!(has(&mut cx, handle, "archived-back"));
+    the_view_lists_what_is_put_away(&mut cx, &rig);
+    restoring_from_a_menu(&mut cx, &rig, &memory);
+    deleting_and_the_keyboard(&mut cx, &rig, &memory);
+    reaching_the_view(&mut cx, &rig, &memory);
+    opening_restores(&mut cx, &rig, &memory);
+}
+
+/// The view menu opens Archived, which reads its sessions as it opens: each
+/// row with its title and its workspace.
+fn the_view_lists_what_is_put_away(cx: &mut HeadlessAppContext, rig: &Rig) {
+    let handle = rig.handle;
+    click(cx, handle, "view-menu");
+    click(cx, handle, ("menu-item", 2_usize));
+    assert!(has(cx, handle, "archived-back"));
     // The archived sessions are read when the view opens, not before.
-    wait_for(&mut cx, handle, "the archived lists", |cx| {
+    wait_for(cx, handle, "the archived lists", |cx| {
         cx.update(|cx| rig.shell.read(cx).lists().groups()[0].archived.len() == 2)
     });
     let rows: Vec<(String, String)> = (0..2_usize)
         .map(|at| {
             (
-                label_of(&mut cx, handle, ("archived-session", at)),
-                value_of(&mut cx, handle, ("archived-session", at)),
+                label_of(cx, handle, ("archived-session", at)),
+                value_of(cx, handle, ("archived-session", at)),
             )
         })
         .collect();
@@ -66,112 +76,127 @@ pub(crate) fn restoring_from_the_archived_view(mut cx: HeadlessAppContext) {
     assert_eq!(titles_here, ["Count unread turns", "Plan the sidebar rail"]);
     for at in 0..2_usize {
         assert_eq!(
-            label_of(&mut cx, handle, ("archived-workspace", at)),
+            label_of(cx, handle, ("archived-workspace", at)),
             "lulu-sidebar-wt",
             "each row names its workspace"
         );
     }
+}
 
+/// Restore from the row's menu and from its `…`: the session is back in its
+/// workspace's list and gone from Archived.
+fn restoring_from_a_menu(cx: &mut HeadlessAppContext, rig: &Rig, memory: &Memory) {
+    let handle = rig.handle;
     // Restore from the menu: back in its workspace's list, with the SDK's
     // words, and gone from Archived.
-    right_click(&mut cx, handle, ("archived-session", 1_usize));
-    click(&mut cx, handle, ("menu-item", 0_usize));
-    wait_for(&mut cx, handle, "the mark to go", |_| {
-        stored_archived(&memory, "w-1") == Some(false)
+    right_click(cx, handle, ("archived-session", 1_usize));
+    click(cx, handle, ("menu-item", 0_usize));
+    wait_for(cx, handle, "the mark to go", |_| {
+        stored_archived(memory, "w-1") == Some(false)
     });
-    wait_for(&mut cx, handle, "the lists", |cx| {
+    wait_for(cx, handle, "the lists", |cx| {
         cx.update(|cx| {
             let group = &rig.shell.read(cx).lists().groups()[0];
             group.saved.len() == 2 && group.archived.len() == 1
         })
     });
     assert_eq!(
-        notices_of(&mut cx, &rig, 0).last().map(String::as_str),
+        notices_of(cx, rig, 0).last().map(String::as_str),
         Some("Restored Plan the sidebar rail")
     );
-    assert!(!has(&mut cx, handle, ("archived-session", 1_usize)));
+    assert!(!has(cx, handle, ("archived-session", 1_usize)));
 
     // The `…` alone replaces the meta under the pointer (no Restore button;
     // Restore is the menu's first item): another workspace's archived
     // session, put away through the SDK.
-    archive_through_the_sdk(&mut cx, &rig, &memory, "p-1");
-    wait_for(&mut cx, handle, "the second archived row", |cx| {
+    archive_through_the_sdk(cx, rig, memory, "p-1");
+    wait_for(cx, handle, "the second archived row", |cx| {
         cx.update(|cx| rig.shell.read(cx).lists().groups()[1].archived.len() == 1)
     });
     assert_eq!(
-        label_of(&mut cx, handle, ("archived-session", 1_usize)),
+        label_of(cx, handle, ("archived-session", 1_usize)),
         "Refactor the bridge"
     );
     assert_eq!(
-        label_of(&mut cx, handle, ("archived-workspace", 1_usize)),
+        label_of(cx, handle, ("archived-workspace", 1_usize)),
         "coco-sidebar-repo"
     );
     cx.update_window(handle.into(), |_, window, cx| {
         window.hover(("archived-session", 1_usize), cx);
     })
     .unwrap();
-    render(&mut cx, handle);
-    assert!(has(&mut cx, handle, ("archived-more", 1_usize)));
-    assert!(!has(&mut cx, handle, ("archived-restore", 1_usize)));
-    click(&mut cx, handle, ("archived-more", 1_usize));
+    render(cx, handle);
+    assert!(has(cx, handle, ("archived-more", 1_usize)));
+    assert!(!has(cx, handle, ("archived-restore", 1_usize)));
+    click(cx, handle, ("archived-more", 1_usize));
     assert_eq!(
         cx.update(|cx| rig.shell.read(cx).menus().words())[0],
         "Restore"
     );
-    click(&mut cx, handle, ("menu-item", 0_usize));
-    wait_for(&mut cx, handle, "the mark to go", |_| {
-        stored_archived(&memory, "p-1") == Some(false)
+    click(cx, handle, ("menu-item", 0_usize));
+    wait_for(cx, handle, "the mark to go", |_| {
+        stored_archived(memory, "p-1") == Some(false)
     });
-    wait_for(&mut cx, handle, "the row to go", |cx| {
+    wait_for(cx, handle, "the row to go", |cx| {
         cx.update(|cx| rig.shell.read(cx).lists().groups()[1].archived.is_empty())
     });
-    assert!(!has(&mut cx, handle, ("archived-session", 1_usize)));
+    assert!(!has(cx, handle, ("archived-session", 1_usize)));
+}
 
+/// Delete… asks as it does in the column; the view button and the rows are
+/// stops of the keyboard, and `esc` on a row goes back to the sessions.
+fn deleting_and_the_keyboard(cx: &mut HeadlessAppContext, rig: &Rig, memory: &Memory) {
+    let handle = rig.handle;
     // Delete… asks as it does in the column, and `esc` keeps.
-    right_click(&mut cx, handle, ("archived-session", 0_usize));
-    click(&mut cx, handle, ("menu-item", 3_usize));
+    right_click(cx, handle, ("archived-session", 0_usize));
+    click(cx, handle, ("menu-item", 3_usize));
     assert_eq!(
-        asked(&mut cx, &rig).map(|(title, _)| title),
+        asked(cx, rig).map(|(title, _)| title),
         Some("Delete session w-2?".to_string())
     );
-    press(&mut cx, handle, "escape");
-    assert_eq!(stored_archived(&memory, "w-2"), Some(true));
+    press(cx, handle, "escape");
+    assert_eq!(stored_archived(memory, "w-2"), Some(true));
 
     // The view button is a stop of the keyboard: `⇥` from the search field
     // lands on it and `⏎` opens its menu.
-    press(&mut cx, handle, "cmd-shift-f");
-    press(&mut cx, handle, "tab");
-    press(&mut cx, handle, "enter");
+    press(cx, handle, "cmd-shift-f");
+    press(cx, handle, "tab");
+    press(cx, handle, "enter");
     assert_eq!(
         cx.update(|cx| rig.shell.read(cx).menus().words()),
         ["By project", "By time", "Archived"]
     );
-    press(&mut cx, handle, "escape");
+    press(cx, handle, "escape");
     assert!(!cx.update(|cx| rig.shell.read(cx).menus().is_open()));
 
     // The keyboard: `⇥` from the search field lands on the view button, `↓` on
     // the way back, `↓` again on the first row, and `esc` there goes back to
     // the sessions.
-    press(&mut cx, handle, "cmd-shift-f");
-    press(&mut cx, handle, "tab");
-    press(&mut cx, handle, "down");
-    press(&mut cx, handle, "down");
-    press(&mut cx, handle, "escape");
+    press(cx, handle, "cmd-shift-f");
+    press(cx, handle, "tab");
+    press(cx, handle, "down");
+    press(cx, handle, "down");
+    press(cx, handle, "escape");
     assert_eq!(
         cx.update(|cx| rig.shell.read(cx).lists().view()),
         lulu_app::directory::SidebarList::Workspaces
     );
-    assert!(has(&mut cx, handle, ("session", 0_usize)));
-    assert!(!has(&mut cx, handle, "archived-back"));
-    assert!(titles(&mut cx, &rig, 4)
+    assert!(has(cx, handle, ("session", 0_usize)));
+    assert!(!has(cx, handle, "archived-back"));
+    assert!(titles(cx, rig, 4)
         .iter()
         .any(|title| title == "Plan the sidebar rail"));
+}
 
+/// The way back is a row; the view menu, the palette's Settings group and a
+/// floating sidebar reach the view.
+fn reaching_the_view(cx: &mut HeadlessAppContext, rig: &Rig, memory: &Memory) {
+    let handle = rig.handle;
     // The way back is a row as well; the view menu and the palette's Settings
     // group reach the view too.
-    click(&mut cx, handle, "view-menu");
-    click(&mut cx, handle, ("menu-item", 2_usize));
-    click(&mut cx, handle, "archived-back");
+    click(cx, handle, "view-menu");
+    click(cx, handle, ("menu-item", 2_usize));
+    click(cx, handle, "archived-back");
     assert_eq!(
         cx.update(|cx| rig.shell.read(cx).lists().view()),
         lulu_app::directory::SidebarList::Workspaces
@@ -186,11 +211,11 @@ pub(crate) fn restoring_from_the_archived_view(mut cx: HeadlessAppContext) {
         });
     })
     .unwrap();
-    render(&mut cx, handle);
-    assert!(has(&mut cx, handle, "archived-back"));
+    render(cx, handle);
+    assert!(has(cx, handle, "archived-back"));
 
     // A view chosen where the sidebar floats opens it, on that view.
-    let narrow = open_real_rig(&mut cx, &memory, 900.);
+    let narrow = open_real_rig(cx, memory, 900.);
     cx.update_window(narrow.handle.into(), |_, window, cx| {
         narrow.shell.update(cx, |shell, cx| {
             shell.run(
@@ -201,27 +226,31 @@ pub(crate) fn restoring_from_the_archived_view(mut cx: HeadlessAppContext) {
         });
     })
     .unwrap();
-    wait_for(&mut cx, narrow.handle, "the archived list", |cx| {
+    wait_for(cx, narrow.handle, "the archived list", |cx| {
         cx.update(|cx| narrow.shell.read(cx).lists().groups()[0].archived.len() == 1)
     });
     assert!(cx.update(|cx| narrow.shell.read(cx).dock().float_open()));
-    assert!(has(&mut cx, narrow.handle, "archived-back"));
+    assert!(has(cx, narrow.handle, "archived-back"));
+}
 
-    wait_for(&mut cx, handle, "the archived list", |cx| {
+/// A click on a row opens the session, which restores it.
+fn opening_restores(cx: &mut HeadlessAppContext, rig: &Rig, memory: &Memory) {
+    let handle = rig.handle;
+    wait_for(cx, handle, "the archived list", |cx| {
         cx.update(|cx| rig.shell.read(cx).lists().groups()[0].archived.len() == 1)
     });
     // A click on a row opens the session, which restores it (the agent's
     // `LoadSession` says so) and returns the column to the workspaces.
-    click(&mut cx, handle, ("archived-session", 0_usize));
+    click(cx, handle, ("archived-session", 0_usize));
     assert_eq!(
         cx.update(|cx| rig.shell.read(cx).lists().view()),
         lulu_app::directory::SidebarList::Workspaces,
         "the column lists the workspaces again"
     );
-    wait_for(&mut cx, handle, "the mark to go", |_| {
-        stored_archived(&memory, "w-2") == Some(false)
+    wait_for(cx, handle, "the mark to go", |_| {
+        stored_archived(memory, "w-2") == Some(false)
     });
-    wait_for(&mut cx, handle, "the session to open, restored", |cx| {
+    wait_for(cx, handle, "the session to open, restored", |cx| {
         cx.update(|cx| {
             rig.shell.read(cx).sessions().front().is_some_and(|front| {
                 let front = front.read(cx);
@@ -232,7 +261,7 @@ pub(crate) fn restoring_from_the_archived_view(mut cx: HeadlessAppContext) {
             })
         })
     });
-    wait_for(&mut cx, handle, "its row in the list", |cx| {
+    wait_for(cx, handle, "its row in the list", |cx| {
         cx.update(|cx| {
             rig.shell.read(cx).lists().groups()[0]
                 .saved

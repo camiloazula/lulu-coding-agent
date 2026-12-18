@@ -9,7 +9,6 @@ use super::*;
 /// the middle of the column with its tray, the setup row over it and two
 /// chips under it; the keys that reach the chips; and the composer at the
 /// bottom, the setup row gone, once the first message goes.
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(crate) fn empty_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     if !dark {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
@@ -109,6 +108,17 @@ pub(crate) fn empty_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         "from the io record of the last session: nothing else is offered"
     );
 
+    the_welcome(&mut cx, &rig);
+    the_sidebar_drawn(&mut cx, &rig, out, dark);
+    if !dark {
+        return;
+    }
+    the_keys_and_a_chip(&mut cx, &rig);
+}
+
+/// The welcome: no transcript, the setup row over the composer and its tray,
+/// and the chips under it.
+fn the_welcome(cx: &mut HeadlessAppContext, rig: &Rig) {
     // The welcome: no transcript, the setup row over the composer and its
     // tray, and the chips under it, without Pick up or any group label.
     for part in [
@@ -120,17 +130,21 @@ pub(crate) fn empty_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         "tray",
         "starters",
     ] {
-        assert!(has(&mut cx, rig.handle, part), "{part} is drawn");
+        assert!(has(cx, rig.handle, part), "{part} is drawn");
     }
     assert!(
-        !has(&mut cx, rig.handle, "transcript"),
+        !has(cx, rig.handle, "transcript"),
         "no transcript yet: the welcome is the empty session's"
     );
-    assert!(!has(&mut cx, rig.handle, "pick-up"), "no Pick up");
-    assert!(has(&mut cx, rig.handle, ("starter", 0_usize)), "the chip");
-    assert!(!has(&mut cx, rig.handle, ("starter", 1_usize)), "one chip");
-    assert_welcome_is_centred(&mut cx, rig.handle);
+    assert!(!has(cx, rig.handle, "pick-up"), "no Pick up");
+    assert!(has(cx, rig.handle, ("starter", 0_usize)), "the chip");
+    assert!(!has(cx, rig.handle, ("starter", 1_usize)), "one chip");
+    assert_welcome_is_centred(cx, rig.handle);
+}
 
+/// The sidebar: two workspaces with their branches, each session with its
+/// agent's state, and Needs you. The board.
+fn the_sidebar_drawn(cx: &mut HeadlessAppContext, rig: &Rig, out: &Path, dark: bool) {
     // The sidebar: two workspaces with their branches, each session with the
     // state its agent is in.
     for part in [
@@ -139,9 +153,9 @@ pub(crate) fn empty_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         ("new-session", 0),
         ("new-session", 1),
     ] {
-        assert!(has(&mut cx, rig.handle, part), "{part:?}");
+        assert!(has(cx, rig.handle, part), "{part:?}");
     }
-    let rows: Vec<(String, String)> = (0..6).map(|at| rig.row(&mut cx, at)).collect();
+    let rows: Vec<(String, String)> = (0..6).map(|at| rig.row(cx, at)).collect();
     let words = |at: usize| (rows[at].0.as_str(), rows[at].1.as_str());
     // One list by last activity: the session that runs is on top of its
     // workspace, the empty one (in front, made at the start) after it.
@@ -153,20 +167,20 @@ pub(crate) fn empty_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     );
     // What waits on you is Needs you's first row, and its workspace's own.
     assert_eq!(
-        rig.needs_row(&mut cx, 0),
+        rig.needs_row(cx, 0),
         (
             "Refactor the bridge".to_string(),
             "waiting on you".to_string()
         )
     );
-    assert_eq!(rig.needs_workspace(&mut cx, 0), "coco-mcp-inspector");
-    assert!(!has(&mut cx, rig.handle, ("needs-session", 1_usize)));
+    assert_eq!(rig.needs_workspace(cx, 0), "coco-mcp-inspector");
+    assert!(!has(cx, rig.handle, ("needs-session", 1_usize)));
     assert_eq!(rows[2].0, "Chips take syn_* colours");
     assert_eq!(rows[3].0, "Long paste as a chip");
     assert_eq!(words(4), ("Refactor the bridge", "waiting on you"));
     assert_eq!(rows[5].0, "Headless screenshot flows");
     capture(
-        &mut cx,
+        cx,
         rig.handle,
         out,
         if dark {
@@ -175,10 +189,11 @@ pub(crate) fn empty_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
             "app-empty-light"
         },
     );
-    if !dark {
-        return;
-    }
+}
 
+/// `tab` reaches the chip and `esc` goes back; a chip sends its message and
+/// ends the welcome.
+fn the_keys_and_a_chip(cx: &mut HeadlessAppContext, rig: &Rig) {
     // The keys: `tab` from the composer to the chip, `esc` (or `tab`) back to
     // the composer.
     let lit = |cx: &mut HeadlessAppContext| -> Option<usize> {
@@ -187,34 +202,30 @@ pub(crate) fn empty_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         })
         .unwrap()
     };
-    assert_eq!(lit(&mut cx), None, "the composer holds the keyboard");
-    press(&mut cx, rig.handle, "tab");
-    assert_eq!(lit(&mut cx), Some(0), "tab goes to the chip");
-    press(&mut cx, rig.handle, "escape");
-    assert_eq!(lit(&mut cx), None, "esc returns to the composer");
-    press(&mut cx, rig.handle, "tab");
-    press(&mut cx, rig.handle, "tab");
-    assert_eq!(
-        lit(&mut cx),
-        None,
-        "tab from a chip is back to the composer"
-    );
+    assert_eq!(lit(cx), None, "the composer holds the keyboard");
+    press(cx, rig.handle, "tab");
+    assert_eq!(lit(cx), Some(0), "tab goes to the chip");
+    press(cx, rig.handle, "escape");
+    assert_eq!(lit(cx), None, "esc returns to the composer");
+    press(cx, rig.handle, "tab");
+    press(cx, rig.handle, "tab");
+    assert_eq!(lit(cx), None, "tab from a chip is back to the composer");
 
     // A chip sends its message. The first one ends the welcome: the setup row
     // goes, the transcript takes the column and the composer is at its
     // bottom, as wide as the capped column the welcome block already was.
-    let before = placed(&mut cx, rig.handle);
-    press(&mut cx, rig.handle, "tab");
-    press(&mut cx, rig.handle, "enter");
+    let before = placed(cx, rig.handle);
+    press(cx, rig.handle, "tab");
+    press(cx, rig.handle, "enter");
     assert!(
-        !has(&mut cx, rig.handle, "empty-session"),
+        !has(cx, rig.handle, "empty-session"),
         "the first message replaces the welcome with the transcript"
     );
-    assert!(!has(&mut cx, rig.handle, "setup"), "the setup row is gone");
-    assert!(!has(&mut cx, rig.handle, "starters"), "so are the chips");
-    assert!(has(&mut cx, rig.handle, "transcript"));
-    assert!(has(&mut cx, rig.handle, "composer"));
-    let after = placed(&mut cx, rig.handle);
+    assert!(!has(cx, rig.handle, "setup"), "the setup row is gone");
+    assert!(!has(cx, rig.handle, "starters"), "so are the chips");
+    assert!(has(cx, rig.handle, "transcript"));
+    assert!(has(cx, rig.handle, "composer"));
+    let after = placed(cx, rig.handle);
     assert!(
         after[0][1] > before[0][1] + 100.,
         "the composer went down to the bottom: {before:?} then {after:?}"

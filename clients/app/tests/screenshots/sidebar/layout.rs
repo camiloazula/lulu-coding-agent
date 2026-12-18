@@ -1,4 +1,4 @@
-//! Where the sidebar sits and what its rows show: the float, the light, the slot, the edge.
+//! Where the sidebar sits and what its rows show: the float, the light, the slot.
 
 use super::*;
 
@@ -123,7 +123,6 @@ fn ticking(
 /// the sweep, none while the light rests, none while the sidebar is hidden,
 /// none while nothing runs. The session in front is drawn from its cache
 /// whatever the sidebar does (counted by its own renders).
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(crate) fn the_light_sweeps_a_running_title(mut cx: HeadlessAppContext) {
     let (lulu, coco) = (crate::boards::repo(), folder("coco-mcp-inspector"));
     let rig = rig(&mut cx, 1440., 0, true, None, |window, cx| {
@@ -135,60 +134,100 @@ pub(crate) fn the_light_sweeps_a_running_title(mut cx: HeadlessAppContext) {
     let drawn = Rc::new(Cell::new(0_usize));
     let seen = Rc::clone(&drawn);
     let _watch = cx.update(|cx| cx.observe(&rig.shell, move |_, _| seen.set(seen.get() + 1)));
-    let ticks =
-        |cx: &mut HeadlessAppContext| cx.update(|cx| rig.sessions[1].read(cx).ticker().tick());
-    let glow = |cx: &mut HeadlessAppContext| cx.update(|cx| rig.shell.read(cx).glow(1));
-    // What the front session was drawn: a draw as the window makes one after
-    // a notification, not the refreshing one a test's `render` makes.
-    let front = |cx: &mut HeadlessAppContext| cx.update(|cx| rig.sessions[0].read(cx).renders());
-    let draw = |cx: &mut HeadlessAppContext| {
-        cx.update_window(rig.handle.into(), |_, window, cx| {
+    let sweep = Sweep { rig: &rig, drawn };
+
+    nothing_runs(&mut cx, &sweep);
+    a_background_turn_lights_its_title(&mut cx, &sweep);
+    the_light_rests_and_comes_round(&mut cx, &sweep);
+    a_notification_and_the_turns_end(&mut cx, &sweep);
+}
+
+/// What the light's flow reads: the rig, and how many times the shell was
+/// drawn.
+struct Sweep<'a> {
+    rig: &'a Rig,
+    drawn: Rc<Cell<usize>>,
+}
+
+impl Sweep<'_> {
+    /// The running session's window tick.
+    fn ticks(&self, cx: &mut HeadlessAppContext) -> u32 {
+        cx.update(|cx| self.rig.sessions[1].read(cx).ticker().tick())
+    }
+
+    /// Where the light is on the running title.
+    fn glow(&self, cx: &mut HeadlessAppContext) -> Option<usize> {
+        cx.update(|cx| self.rig.shell.read(cx).glow(1))
+    }
+
+    /// What the front session was drawn: a draw as the window makes one after
+    /// a notification, not the refreshing one a test's `render` makes.
+    fn front(&self, cx: &mut HeadlessAppContext) -> u64 {
+        cx.update(|cx| self.rig.sessions[0].read(cx).renders())
+    }
+
+    /// Draw the window as it draws itself.
+    fn draw(&self, cx: &mut HeadlessAppContext) {
+        cx.update_window(self.rig.handle.into(), |_, window, cx| {
             window.draw(cx).clear(cx);
         })
         .unwrap();
-    };
-    let step = Duration::from_millis(80);
-    let advance = |cx: &mut HeadlessAppContext| {
-        cx.advance_clock(step);
-        cx.settle();
-        draw(cx);
-    };
+    }
 
+    /// One tick of the window's clock, settled and drawn.
+    fn advance(&self, cx: &mut HeadlessAppContext) {
+        cx.advance_clock(Duration::from_millis(80));
+        cx.settle();
+        self.draw(cx);
+    }
+}
+
+/// Nothing runs: nothing is drawn for a second, and there is no light.
+fn nothing_runs(cx: &mut HeadlessAppContext, sweep: &Sweep) {
     // Nothing runs: nothing is drawn for a second, and there is no light.
-    drawn.set(0);
+    sweep.drawn.set(0);
     cx.advance_clock(Duration::from_secs(1));
     cx.settle();
-    draw(&mut cx);
+    sweep.draw(cx);
     assert_eq!(
-        (ticks(&mut cx), drawn.get(), glow(&mut cx)),
+        (sweep.ticks(cx), sweep.drawn.get(), sweep.glow(cx)),
         (0, 0, None),
         "an idle window is still"
     );
+}
 
+/// The second session runs in the background: each tick moves the light one
+/// letter and is one draw of the shell, none with the sidebar hidden.
+fn a_background_turn_lights_its_title(cx: &mut HeadlessAppContext, sweep: &Sweep) {
+    let rig = sweep.rig;
     // The second session runs in the background: the light enters at the first
     // letter of "Refactor the bridge" (the one draw for that), then each tick
     // moves it one letter and is one draw of the shell; the session in front
     // is not drawn for any of them.
-    rig.begin(&mut cx, 1, "refactor the bridge");
-    draw(&mut cx);
+    rig.begin(cx, 1, "refactor the bridge");
+    sweep.draw(cx);
     assert_eq!(
-        glow(&mut cx),
+        sweep.glow(cx),
         Some(0),
         "the light enters at the first letter"
     );
-    drawn.set(0);
-    let before = front(&mut cx);
+    sweep.drawn.set(0);
+    let before = sweep.front(cx);
     for expected in 1..=3_u32 {
-        advance(&mut cx);
-        assert_eq!(ticks(&mut cx), expected, "one step at each tick");
-        assert_eq!(glow(&mut cx), Some(expected as usize), "the light moves on");
+        sweep.advance(cx);
+        assert_eq!(sweep.ticks(cx), expected, "one step at each tick");
         assert_eq!(
-            drawn.get(),
+            sweep.glow(cx),
+            Some(expected as usize),
+            "the light moves on"
+        );
+        assert_eq!(
+            sweep.drawn.get(),
             expected as usize,
             "the shell is drawn once for each step of the light"
         );
         assert_eq!(
-            front(&mut cx),
+            sweep.front(cx),
             before,
             "the session in front is drawn from its cache"
         );
@@ -196,32 +235,40 @@ pub(crate) fn the_light_sweeps_a_running_title(mut cx: HeadlessAppContext) {
 
     // With the sidebar hidden the light moves on and nothing is drawn for it;
     // shown again, it is where it has got to.
-    press(&mut cx, rig.handle, "cmd-b");
-    drawn.set(0);
+    press(cx, rig.handle, "cmd-b");
+    sweep.drawn.set(0);
     for _ in 0..5 {
-        advance(&mut cx);
+        sweep.advance(cx);
     }
-    assert_eq!(ticks(&mut cx), 8);
-    assert_eq!(glow(&mut cx), Some(8), "the light moves on, unseen");
-    assert_eq!(drawn.get(), 0, "no draw for a sidebar that is not there");
-    press(&mut cx, rig.handle, "cmd-b");
-    drawn.set(0);
+    assert_eq!(sweep.ticks(cx), 8);
+    assert_eq!(sweep.glow(cx), Some(8), "the light moves on, unseen");
+    assert_eq!(
+        sweep.drawn.get(),
+        0,
+        "no draw for a sidebar that is not there"
+    );
+    press(cx, rig.handle, "cmd-b");
+    sweep.drawn.set(0);
+}
 
+/// The rest of the sweep, a draw for each step; a resting light draws
+/// nothing, then comes round again.
+fn the_light_rests_and_comes_round(cx: &mut HeadlessAppContext, sweep: &Sweep) {
     // The rest of the sweep: a draw for each step, until the light has left
     // the last letter; then it rests, and a resting light draws nothing for as
     // long as it rests, then comes round again with one draw.
     let mut resting = 0;
     let mut longest = 0;
     let mut sweeps = 0;
-    let front_before = front(&mut cx);
+    let front_before = sweep.front(cx);
     for _ in 0..130 {
-        let (then, tick) = (glow(&mut cx), ticks(&mut cx));
-        drawn.set(0);
-        advance(&mut cx);
-        let now = glow(&mut cx);
-        assert_eq!(ticks(&mut cx), tick + 1);
+        let (then, tick) = (sweep.glow(cx), sweep.ticks(cx));
+        sweep.drawn.set(0);
+        sweep.advance(cx);
+        let now = sweep.glow(cx);
+        assert_eq!(sweep.ticks(cx), tick + 1);
         assert_eq!(
-            drawn.get(),
+            sweep.drawn.get(),
             usize::from(now != then),
             "tick {}: the light went from {then:?} to {now:?}",
             tick + 1
@@ -239,25 +286,30 @@ pub(crate) fn the_light_sweeps_a_running_title(mut cx: HeadlessAppContext) {
         "the light rests for 41 ticks (about three seconds)"
     );
     assert_eq!(sweeps, 2, "it came round again after each rest");
-    assert_eq!(ticks(&mut cx), 138, "the tick counts on");
+    assert_eq!(sweep.ticks(cx), 138, "the tick counts on");
     // Over those 130 ticks (10.4 s) the session in front was drawn for its
     // caret's blink (twice a second at most), never for a tick or a step of
     // the light.
-    let drawn_in_front = front(&mut cx) - front_before;
+    let drawn_in_front = sweep.front(cx) - front_before;
     assert!(
         drawn_in_front <= 2 * 10_400 / 500,
         "the session in front was drawn {drawn_in_front} times in 130 ticks"
     );
+}
 
+/// The session in front is drawn when it is itself notified; the turn ends
+/// and the light goes out, and the next starts it over.
+fn a_notification_and_the_turns_end(cx: &mut HeadlessAppContext, sweep: &Sweep) {
+    let rig = sweep.rig;
     // The session in front is drawn again when it is itself notified.
-    let before = front(&mut cx);
+    let before = sweep.front(cx);
     cx.update(|cx| rig.sessions[0].update(cx, |_, cx| cx.notify()));
-    draw(&mut cx);
-    assert_eq!(front(&mut cx), before + 1, "its own notification draws it");
+    sweep.draw(cx);
+    assert_eq!(sweep.front(cx), before + 1, "its own notification draws it");
 
     // The turn ends: the light goes out, and with it everything.
     rig.play(
-        &mut cx,
+        cx,
         1,
         vec![
             crate::boards::text("Done."),
@@ -268,26 +320,30 @@ pub(crate) fn the_light_sweeps_a_running_title(mut cx: HeadlessAppContext) {
             AgentEvent::TurnIdle,
         ],
     );
-    draw(&mut cx);
-    assert_eq!(glow(&mut cx), None, "no turn, no light");
-    drawn.set(0);
-    let stopped = ticks(&mut cx);
+    sweep.draw(cx);
+    assert_eq!(sweep.glow(cx), None, "no turn, no light");
+    sweep.drawn.set(0);
+    let stopped = sweep.ticks(cx);
     cx.advance_clock(Duration::from_secs(2));
     cx.settle();
-    draw(&mut cx);
-    assert_eq!((ticks(&mut cx), drawn.get()), (stopped, 0), "still again");
+    sweep.draw(cx);
+    assert_eq!(
+        (sweep.ticks(cx), sweep.drawn.get()),
+        (stopped, 0),
+        "still again"
+    );
 
     // The next turn starts the light over at the first letter, wherever the
     // window's tick has got to.
-    rig.begin(&mut cx, 1, "refactor it again");
-    draw(&mut cx);
+    rig.begin(cx, 1, "refactor it again");
+    sweep.draw(cx);
     assert_eq!(
-        glow(&mut cx),
+        sweep.glow(cx),
         Some(0),
         "each turn's light starts at the first letter"
     );
-    advance(&mut cx);
-    assert_eq!(glow(&mut cx), Some(1));
+    sweep.advance(cx);
+    assert_eq!(sweep.glow(cx), Some(1));
 }
 
 /// A worktree that comes into a workspace's list (a saved list that lands after
@@ -568,232 +624,4 @@ pub(crate) fn the_centre_column_has_the_sidebars_width(mut cx: HeadlessAppContex
     assert_eq!(width(&mut cx, &narrow), 0, "floating: the whole window");
     press(&mut cx, narrow.handle, "cmd-b");
     assert_eq!(width(&mut cx, &narrow), 0, "open, it is over the session");
-}
-
-/// The pointer presses the element `id` at its middle, moves to `to_x` with
-/// the button held, and lets go there; `clicks` is the press's count (2 for a
-/// double click, which moves nowhere).
-pub(crate) fn drag_edge(
-    cx: &mut HeadlessAppContext,
-    handle: WindowHandle<Root>,
-    id: &'static str,
-    to_x: f32,
-    clicks: usize,
-) {
-    use gpui_kit::{
-        point, InputEvent as _, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent,
-        MouseUpEvent,
-    };
-    cx.update_window(handle.into(), |_, window, cx| {
-        window.render_frame(cx);
-        let from = window.find(id).bounds().center();
-        let to = point(px(to_x), from.y);
-        window.dispatch_event(
-            MouseMoveEvent {
-                position: from,
-                pressed_button: None,
-                modifiers: Modifiers::none(),
-            }
-            .to_platform_input(),
-            cx,
-        );
-        window.render_frame(cx);
-        for count in 1..=clicks {
-            window.dispatch_event(
-                MouseDownEvent {
-                    button: MouseButton::Left,
-                    position: from,
-                    modifiers: Modifiers::none(),
-                    click_count: count,
-                    first_mouse: false,
-                }
-                .to_platform_input(),
-                cx,
-            );
-            let at = if clicks == 1 { to } else { from };
-            if clicks == 1 {
-                window.dispatch_event(
-                    MouseMoveEvent {
-                        position: to,
-                        pressed_button: Some(MouseButton::Left),
-                        modifiers: Modifiers::none(),
-                    }
-                    .to_platform_input(),
-                    cx,
-                );
-                window.render_frame(cx);
-            }
-            window.dispatch_event(
-                MouseUpEvent {
-                    button: MouseButton::Left,
-                    position: at,
-                    modifiers: Modifiers::none(),
-                    click_count: count,
-                }
-                .to_platform_input(),
-                cx,
-            );
-            window.render_frame(cx);
-        }
-    })
-    .unwrap();
-    render(cx, handle);
-}
-
-/// The sidebar's right edge is dragged (§7): the sidebar follows the pointer
-/// between 200 and 420 px, the session in front is told the width, an open
-/// pane keeps its own width and the transcript its least beside it, and a
-/// double click puts it back to 260 px, or as near as that room allows. A
-/// pane opened beside a sidebar widened while it was closed gives way, and
-/// hiding the sidebar mid-drag ends the hold.
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-pub(crate) fn the_sidebar_edge_drags(mut cx: HeadlessAppContext) {
-    let lulu = crate::boards::repo();
-    let rig = rig(&mut cx, 1300., 0, true, None, |window, cx| {
-        vec![session(window, cx, &lulu, Some("s-1"), None)]
-    });
-    let handle = rig.handle;
-    let widths = |cx: &mut HeadlessAppContext| {
-        cx.update(|cx| {
-            (
-                rig.shell.read(cx).dock().width().round() as u32,
-                rig.sessions[0].read(cx).sidebar_width().round() as u32,
-            )
-        })
-    };
-    assert_eq!(widths(&mut cx), (260, 260));
-    drag_edge(&mut cx, handle, "sidebar-edge", 330., 1);
-    assert_eq!(
-        widths(&mut cx),
-        (330, 330),
-        "the sidebar follows the pointer"
-    );
-    drag_edge(&mut cx, handle, "sidebar-edge", 40., 1);
-    assert_eq!(widths(&mut cx), (200, 200), "never under 200 px");
-    drag_edge(&mut cx, handle, "sidebar-edge", 1000., 1);
-    assert_eq!(widths(&mut cx), (420, 420), "never over 420 px");
-    drag_edge(&mut cx, handle, "sidebar-edge", 0., 2);
-    assert_eq!(widths(&mut cx), (260, 260), "a double click puts it back");
-
-    // With the pane open at 600 px the transcript keeps its 360 px: the
-    // sidebar stops at 1300 − 600 − 360, and the pane does not move.
-    cx.update_window(handle.into(), |_, window, cx| {
-        rig.sessions[0].update(cx, |session_view, cx| {
-            session_view.set_pane_width(600., cx);
-            session_view.open_pane(lulu_app::views::Tab::Changes, window, cx);
-        });
-    })
-    .unwrap();
-    render(&mut cx, handle);
-    drag_edge(&mut cx, handle, "sidebar-edge", 420., 1);
-    assert_eq!(
-        widths(&mut cx),
-        (340, 340),
-        "the transcript keeps its least"
-    );
-    let pane = cx.update(|cx| rig.sessions[0].read(cx).pane_width().round() as u32);
-    assert_eq!(pane, 600, "the pane keeps its width");
-
-    // The pane's edge puts its width back the same way.
-    drag_edge(&mut cx, handle, "pane-edge", 0., 2);
-    let pane = cx.update(|cx| rig.sessions[0].read(cx).pane_width().round() as u32);
-    assert_eq!(pane, 480, "a double click on the pane's edge puts it back");
-
-    // A pane opened beside a sidebar widened while it was closed gives way:
-    // it keeps its 600 px for later, and is drawn 1300 − 420 − 360 wide.
-    cx.update_window(handle.into(), |_, window, cx| {
-        rig.sessions[0].update(cx, |session_view, cx| session_view.close_pane(window, cx));
-    })
-    .unwrap();
-    render(&mut cx, handle);
-    drag_edge(&mut cx, handle, "sidebar-edge", 420., 1);
-    assert_eq!(widths(&mut cx), (420, 420));
-    cx.update_window(handle.into(), |_, window, cx| {
-        rig.sessions[0].update(cx, |session_view, cx| {
-            session_view.set_pane_width(600., cx);
-            session_view.open_pane(lulu_app::views::Tab::Changes, window, cx);
-        });
-    })
-    .unwrap();
-    render(&mut cx, handle);
-    let drawn = bounds_of(&mut cx, handle, "pane")
-        .size
-        .width
-        .as_f32()
-        .round() as u32;
-    assert_eq!(drawn, 520, "the pane gives the transcript its least");
-    let pane = cx.update(|cx| rig.sessions[0].read(cx).pane_width().round() as u32);
-    assert_eq!(pane, 600, "and keeps the width it was dragged to");
-
-    // A double click goes back only as far as the room allows: with the
-    // pane at 760 px and the sidebar at 200, 1300 − 740 − 360 is 200.
-    drag_edge(&mut cx, handle, "sidebar-edge", 0., 1);
-    cx.update(|cx| {
-        rig.sessions[0].update(cx, |session_view, cx| session_view.set_pane_width(760., cx));
-    });
-    render(&mut cx, handle);
-    drag_edge(&mut cx, handle, "sidebar-edge", 0., 2);
-    assert_eq!(
-        widths(&mut cx),
-        (200, 200),
-        "the double click keeps the room"
-    );
-
-    // Hiding the sidebar mid-drag ends the hold: a move after it changes
-    // nothing, and the sidebar comes back at the width it had.
-    cx.update(|cx| {
-        rig.sessions[0].update(cx, |session_view, cx| session_view.set_pane_width(480., cx));
-    });
-    let toggle = |cx: &mut HeadlessAppContext| {
-        cx.update_window(handle.into(), |_, window, cx| {
-            window.dispatch_action(
-                Box::new(lulu_app::keymap::Do(lulu_app::keymap::Act::ToggleSidebar)),
-                cx,
-            );
-        })
-        .unwrap();
-        render(cx, handle);
-    };
-    let from = bounds_of(&mut cx, handle, "sidebar-edge").center();
-    cx.update_window(handle.into(), |_, window, cx| {
-        use gpui_kit::{InputEvent as _, Modifiers, MouseButton, MouseDownEvent};
-        window.dispatch_event(
-            MouseDownEvent {
-                button: MouseButton::Left,
-                position: from,
-                modifiers: Modifiers::none(),
-                click_count: 1,
-                first_mouse: false,
-            }
-            .to_platform_input(),
-            cx,
-        );
-    })
-    .unwrap();
-    toggle(&mut cx);
-    cx.update_window(handle.into(), |_, window, cx| {
-        use gpui_kit::{InputEvent as _, Modifiers, MouseButton, MouseMoveEvent};
-        window.dispatch_event(
-            MouseMoveEvent {
-                position: gpui_kit::point(px(380.), from.y),
-                pressed_button: Some(MouseButton::Left),
-                modifiers: Modifiers::none(),
-            }
-            .to_platform_input(),
-            cx,
-        );
-    })
-    .unwrap();
-    toggle(&mut cx);
-    assert_eq!(
-        widths(&mut cx),
-        (200, 200),
-        "a hidden sidebar does not drag"
-    );
-
-    // A floating sidebar does not drag: it has no edge.
-    let narrow = crate::sessions::rig(&mut cx, 900., 0, true, None, |window, cx| {
-        vec![session(window, cx, &lulu, Some("s-2"), None)]
-    });
-    assert!(!has(&mut cx, narrow.handle, "sidebar-edge"));
 }

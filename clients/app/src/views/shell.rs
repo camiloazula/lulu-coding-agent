@@ -18,21 +18,19 @@
 mod announce;
 mod archiving;
 mod arranging;
+mod carrying;
 mod closing;
 mod draw;
 mod front_views;
 mod git;
 mod keeping;
 mod lists;
-mod menu_layer;
 mod open;
-mod pinning;
 mod project;
 mod recent;
 mod row_menu;
 mod rows;
 mod search;
-mod selecting;
 mod sheet;
 mod starting;
 mod top_row;
@@ -45,19 +43,20 @@ pub use front_views::FrontViews;
 pub use git::GitReads;
 use keeping::Keeper;
 pub use lists::SessionLists;
-pub(super) use menu_layer::layer as menu_layer;
 pub use open::OpenSessions;
 use open::{Glance, Resume, StartingAgent};
 pub use project::ProjectDialog;
 pub use recent::FrontHistory;
+pub(super) use row_menu::layer::layer as menu_layer;
+pub(super) use row_menu::MenuRow;
 pub use row_menu::RowMenus;
+pub use rows::selecting::Selection;
 pub use rows::Rows;
 pub(super) use rows::{
     archived_key, group_key, mirror_key, Mirror, Renaming, BACK, NEW_BUTTON, PINNED_HEADER,
     STRIP_PROJECT, STRIP_TITLE, VIEW_MENU,
 };
 pub(super) use search::Hit;
-pub use selecting::Selection;
 pub(super) use sheet::{
     help_up, in_main_window, open_help, open_settings, search_field, settings_up, Close,
     SECTIONS_WIDTH,
@@ -334,81 +333,16 @@ impl Shell {
 
     // -- what the window holds, for a reader ----------------------------
 
-    /// The sessions open in the window.
-    #[must_use]
-    pub const fn sessions(&self) -> &OpenSessions {
-        &self.sessions
-    }
-
-    /// What the sidebar lists, and how.
-    #[must_use]
-    pub const fn lists(&self) -> &SessionLists {
-        &self.lists
-    }
-
-    /// What was announced of the sessions not in front.
-    #[must_use]
-    pub fn announcements(&self) -> &Announcements {
-        &self.announcements
-    }
-
     /// Whether the window is in front.
     #[must_use]
     pub fn window_in_front(&self) -> bool {
         self.announcements.is_active()
     }
 
-    /// The close that waits for your word, if one does.
-    #[must_use]
-    pub fn closing(&self) -> &PendingClose {
-        &self.closing
-    }
-
-    /// The project dialog, while it is up.
-    #[must_use]
-    pub fn project_dialog(&self) -> &ProjectDialog {
-        &self.project_dialog
-    }
-
-    /// The menu of a row, while it is open.
-    #[must_use]
-    pub fn menus(&self) -> &RowMenus {
-        &self.menus
-    }
-
-    /// The top rows' press, and what they asked of the window.
-    #[must_use]
-    pub const fn top(&self) -> &TopRow {
-        &self.top
-    }
-
-    /// Where the sidebar is and how wide.
-    #[must_use]
-    pub fn dock(&self) -> &Dock {
-        &self.dock
-    }
-
-    /// The views that follow the session in front.
-    #[must_use]
-    pub const fn views(&self) -> &FrontViews {
-        &self.views
-    }
-
     /// How many times the shell has been drawn.
     #[must_use]
     pub const fn renders(&self) -> u64 {
         self.renders
-    }
-
-    /// The sessions that were in front.
-    #[must_use]
-    pub fn history(&self) -> &FrontHistory {
-        &self.history
-    }
-
-    /// The sidebar's search.
-    pub(in crate::views) fn search(&self) -> &Search {
-        &self.search
     }
 
     // -- the session in front -------------------------------------------

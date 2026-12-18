@@ -13,44 +13,36 @@ pub mod assets;
 pub mod authorization;
 pub mod boot;
 pub mod bridge;
-pub mod catalog;
 pub mod clock;
-pub mod composer_draft;
-pub mod conversation;
-pub mod directory;
-pub mod facts;
 pub mod fleet;
 pub mod glint;
-pub mod help_sections;
-pub mod history;
 pub mod icons;
 pub mod keymap;
 pub mod menus;
-pub mod nav_sections;
 pub mod neuron_field;
 pub mod notify;
-pub mod palette_entries;
-pub mod pictures;
 pub mod platform;
-pub mod popover_rows;
-pub mod project_dialog;
-pub mod request_parts;
-pub mod review;
 pub mod scene;
-pub mod sessions;
+pub mod session_data;
 pub mod settings;
-pub mod slash;
-pub mod tray_popovers;
 // The one rule of what a test file is, read by the theme's and icons' scans.
 // Built for the library's tests alone and included by path: no dependency on
 // `clients/cli`, which the app never takes.
 #[cfg(test)]
 #[path = "../../cli/src/source_scan.rs"]
 mod source_scan;
-pub mod starters;
 pub mod theme;
 pub mod views;
-pub mod window_state;
+pub mod window_data;
+
+pub use session_data::{
+    composer_draft, conversation, facts, pictures, popover_rows, request_parts, review, slash,
+    starters, tray_popovers,
+};
+pub use window_data::{
+    catalog, directory, help_sections, history, nav_sections, palette_entries, project_dialog,
+    sessions, window_state,
+};
 
 use std::cell::RefCell;
 use std::rc::Rc;

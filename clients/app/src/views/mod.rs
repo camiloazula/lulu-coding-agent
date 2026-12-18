@@ -4,56 +4,41 @@
 //! controls, beside the session in front. No header, no status line, no hint
 //! row.
 
-mod add_menu;
-mod attention;
 mod brand;
 mod column;
-mod commands;
 mod composer;
-mod composer_list;
-pub use add_menu::Submenu;
-pub use attention::Attention;
-pub use commands::on_app_action;
+pub use composer::add_menu::Submenu;
 pub use composer::TrayFact;
 mod empty;
-mod files;
-mod folders;
 pub mod help;
-mod in_window;
 mod keycap;
 mod lightbox;
-pub mod live_mark;
-mod meter;
 pub mod neurons;
-mod outbox;
 pub mod palette;
-mod palette_host;
 pub mod pane;
-mod popover;
 pub mod rail;
 pub mod run_line;
+mod session;
 pub mod settings;
-mod setup;
-mod sheets;
 mod shell;
 mod sidebar;
-mod slash_menu;
 mod strip;
-mod ticker;
 mod toast;
 pub mod trace;
 mod transcript;
-mod tray;
 
+pub use empty::setup::{Folder, Setup};
 pub use empty::Welcome;
-pub use palette_host::PaletteHost;
 pub use pane::{Pane, ShownFile, StepKey, Tab, MOST_BYTES};
-pub use setup::{Folder, Setup};
+pub use run_line::live_mark;
+pub use session::attention::Attention;
+pub use session::commands::on_app_action;
+pub use session::palette_host::PaletteHost;
+pub use session::ticker::Ticker;
 pub use shell::{
     Announcements, Dock, Env, FrontHistory, FrontViews, GitReads, OpenSessions, PendingClose,
     ProjectDialog, RowMenus, Rows, Selection, SessionLists, Shell, TopRow,
 };
-pub use ticker::Ticker;
 pub use trace::{CentreColumn, TraceState};
 pub use transcript::{ScrollerState, TranscriptState};
 
@@ -71,8 +56,9 @@ use gpui_kit::{
     Styled as _, Subscription, TestSupportExt as _, Window,
 };
 
-use folders::Folders;
-use in_window::{InWindow, Listed};
+use composer::{files, meter, popover, slash_menu, ComposerShown};
+use session::folders::Folders;
+use session::in_window::{InWindow, Listed};
 
 use crate::bridge::{drain_ready, AskError, Bridge};
 use crate::clock::Clock;
@@ -721,7 +707,7 @@ impl Render for SessionView {
         }
         let centre = div().flex().flex_col().flex_1().min_w_0().h_full();
         let centre = if neurons::shows(self) {
-            centre.child(empty::welcome(self, window, cx))
+            centre.child(empty::WelcomeShown::of(self, window, cx).draw(self, window, cx))
         } else {
             centre
                 .child(if replaces {
@@ -732,7 +718,7 @@ impl Render for SessionView {
                     transcript::render(self, window, cx).into_any_element()
                 })
                 .when(!expanded, |centre| {
-                    centre.child(composer::render(self, window, cx))
+                    centre.child(ComposerShown::of(self, window, cx).draw(self, window, cx))
                 })
         };
         h_flex()

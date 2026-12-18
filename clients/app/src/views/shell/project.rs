@@ -16,34 +16,33 @@
 //! chosen. Choose… has the keyboard until then, so `⌘O`, `enter`, a folder
 //! picked and `enter` is the quick path.
 
+pub(super) mod dialog;
+
 use std::path::PathBuf;
 
-use gpui_kit::component::input::{Escape, Input, InputEvent, InputState};
-use gpui_kit::component::{h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::Focusable as _;
 use gpui_kit::{
-    div, px, AnyElement, AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _,
-    IntoElement, KeyDownEvent, MouseDownEvent, ParentElement as _, PathPromptOptions, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _, Window,
+    AppContext as _, Context, Entity, FocusHandle, PathPromptOptions, Subscription, Window,
 };
 
 use super::{global_of, Shell};
 use crate::directory;
-use crate::icons::Chrome;
-use crate::keymap::KeyName;
 use crate::project_dialog::Draft;
 use crate::settings::{ProjectSave, SaveError};
-use crate::theme::{mono, space, tokens, TextRole, Tokens, Type as _};
-use crate::views::popover::{overlay, shell as panel, PanelAnchor};
-use crate::views::sidebar::corner_button;
-use crate::views::transcript::{pill, pill_off};
-
-/// The dialog's width.
-const WIDTH: f32 = 480.;
 
 /// Said when Open is pressed with no folder chosen.
 const NO_FOLDER_TO_OPEN: &str = "Choose a folder to open.";
+
+/// A save the dialog asked for, kept until it answers: the dialog that asked
+/// (by its generation), the record it saves, whether the folders `changed`,
+/// and whether it `opens` (Open project).
+struct PendingSave {
+    generation: u64,
+    record: agent::config::ProjectConfig,
+    changed: bool,
+    opens: bool,
+}
 
 /// Which button asked for the folder chooser that is up.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -187,6 +186,12 @@ impl ProjectDialog {
 }
 
 impl Shell {
+    /// The project dialog, while it is up.
+    #[must_use]
+    pub fn project_dialog(&self) -> &ProjectDialog {
+        &self.project_dialog
+    }
+
     /// Create project: the dialog with nothing in it, Add folder… picks the
     /// primary first.
     pub fn create_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -425,20 +430,24 @@ impl Shell {
             cx.notify();
             return;
         }
-        let (record, generation) = (dialog.draft.record(), dialog.generation);
-        let changed = dialog.draft.folders_changed();
+        let pending = PendingSave {
+            generation: dialog.generation,
+            record: dialog.draft.record(),
+            changed: dialog.draft.folders_changed(),
+            opens,
+        };
         let Some(env) = env else {
             let mut config = agent::Config::default();
-            let saved = agent::project::set(&mut config, record.clone())
+            let saved = agent::project::set(&mut config, pending.record.clone())
                 .map(|()| config)
                 .map_err(ProjectSave::Refused);
-            self.project_saved(generation, &record, (changed, opens), saved, window, cx);
+            self.project_saved(&pending, saved, window, cx);
             return;
         };
         dialog.saving = true;
         let saver = env.saver.clone();
         let job = env.bridge.run({
-            let record = record.clone();
+            let record = pending.record.clone();
             async move { tokio::task::spawn_blocking(move || saver.save_project(&record)).await }
         });
         cx.spawn_in(window, async move |this, cx| {
@@ -448,32 +457,30 @@ impl Shell {
                 Err(failed) => Err(ProjectSave::NotWritten(SaveError::Bridge(failed))),
             };
             let _ = this.update_in(cx, |shell, window, cx| {
-                shell.project_saved(generation, &record, (changed, opens), saved, window, cx);
+                shell.project_saved(&pending, saved, window, cx);
             });
         })
         .detach();
         cx.notify();
     }
 
-    /// A save of `record` from the dialog of `generation` answered. Refused,
-    /// the dialog says why and stays (or, gone meanwhile, the session in
-    /// front says it). Saved, the dialog goes, the workspaces are named
-    /// again, the session in front is told the folders reach new sessions
-    /// when they `changed`, and a primary not in the sidebar is opened (the
-    /// dialog of Open project, `opens`, brings its primary to the front
-    /// whether it was in the sidebar or not).
-    #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
+    /// A save of `pending.record` from the dialog of `pending.generation`
+    /// answered. Refused, the dialog says why and stays (or, gone meanwhile,
+    /// the session in front says it). Saved, the dialog goes, the workspaces
+    /// are named again, the session in front is told the folders reach new
+    /// sessions when they `changed`, and a primary not in the sidebar is
+    /// opened (the dialog of Open project, `opens`, brings its primary to the
+    /// front whether it was in the sidebar or not).
     fn project_saved(
         &mut self,
-        generation: u64,
-        record: &agent::config::ProjectConfig,
-        (changed, opens): (bool, bool),
+        pending: &PendingSave,
         saved: Result<agent::Config, ProjectSave>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let record = &pending.record;
         if let Err(why) = saved {
-            if let Some(dialog) = self.project_dialog.of(generation) {
+            if let Some(dialog) = self.project_dialog.of(pending.generation) {
                 dialog.saving = false;
                 dialog.draft.refused(&why);
             } else {
@@ -487,7 +494,7 @@ impl Shell {
             cx.notify();
             return;
         }
-        if self.project_dialog.of(generation).is_some() {
+        if self.project_dialog.of(pending.generation).is_some() {
             self.project_dialog.close();
             self.keyboard.give_back();
         }
@@ -498,11 +505,11 @@ impl Shell {
             self.set_project_name(primary, record.name.trim());
             self.set_project_extra(primary, record.folders.len() - 1);
         }
-        if changed {
+        if pending.changed {
             self.say(&agent::present::project_saved(&record.name), cx);
         }
         if let Some(primary) = record.folders.first() {
-            if opens || directory::position(&self.lists.groups, primary).is_none() {
+            if pending.opens || directory::position(&self.lists.groups, primary).is_none() {
                 self.open_workspace(primary.clone(), window, cx);
             }
         }
@@ -536,329 +543,4 @@ impl Shell {
     pub fn set_project_extra(&mut self, path: &std::path::Path, extra: usize) {
         self.lists.group_at(path, self.env.as_ref()).extra = extra;
     }
-}
-
-/// The dialog, centred in the window on the scrim every overlay has; a press
-/// on the scrim cancels, as `esc` does.
-pub(super) fn render(
-    shell: &Shell,
-    window: &Window,
-    cx: &mut Context<Shell>,
-) -> Option<AnyElement> {
-    let dialog = shell.project_dialog.dialog()?;
-    let tokens = *tokens(cx);
-    let draft = &dialog.draft;
-    let form = if draft.opening {
-        open_form(shell, window, &tokens, cx).into_any_element()
-    } else {
-        create_form(shell, &tokens, cx).into_any_element()
-    };
-    let card = panel("project-dialog", WIDTH, &tokens)
-        .test_support()
-        .on_action(cx.listener(|shell, _: &Escape, window, cx| {
-            shell.close_project_dialog(window, cx);
-        }))
-        .child(
-            div()
-                .px(px(16.))
-                .py(px(12.))
-                .border_b_1()
-                .border_color(tokens.line)
-                .strong()
-                .child(draft.title()),
-        )
-        .child(form)
-        .child(
-            h_flex()
-                .gap(px(8.))
-                .px(px(16.))
-                .py(px(12.))
-                .border_t_1()
-                .border_color(tokens.line)
-                .child(div().flex_1())
-                .child(pill("project-cancel", "Cancel", false, &tokens, {
-                    let shell = cx.entity();
-                    move |_, window, app| {
-                        shell.update(app, |shell, cx| shell.close_project_dialog(window, cx));
-                    }
-                }))
-                .child(if draft.can_confirm() {
-                    pill("project-save", draft.confirm(), true, &tokens, {
-                        let shell = cx.entity();
-                        move |_, window, app| {
-                            shell.update(app, |shell, cx| shell.save_project(window, cx));
-                        }
-                    })
-                    .into_any_element()
-                } else {
-                    pill_off("project-save", draft.confirm(), true, &tokens).into_any_element()
-                }),
-        );
-    Some(overlay(
-        "project",
-        PanelAnchor::Centre,
-        card,
-        &tokens,
-        window,
-        cx.listener(|shell, _: &MouseDownEvent, window, cx| {
-            shell.close_project_dialog(window, cx);
-        }),
-    ))
-}
-
-/// The Name field and what a refusal said, under it.
-fn name_field(dialog: &Dialog, tokens: &Tokens) -> impl IntoElement {
-    v_flex()
-        .gap(px(8.))
-        .child(label("Name", tokens))
-        .child(
-            div()
-                .id("project-name")
-                .test_support()
-                .child(Input::new(&dialog.input).slot(TextRole::Ui, tokens)),
-        )
-        .children(dialog.draft.error.as_ref().map(|why| {
-            div()
-                .id("project-error")
-                .test_support()
-                .slot(TextRole::Ui, tokens)
-                .text_color(tokens.err)
-                .child(SharedString::from(why.clone()))
-        }))
-}
-
-/// A button that asks for the folder chooser as `pick`.
-fn chooser_button(
-    id: &'static str,
-    words: &'static str,
-    pick: Pick,
-    tokens: &Tokens,
-    cx: &mut Context<Shell>,
-) -> impl IntoElement {
-    let shell = cx.entity();
-    pill(id, words, false, tokens, move |_, window, app| {
-        shell.update(app, |shell, cx| {
-            shell.choose_project_folder(pick, window, cx);
-        });
-    })
-}
-
-/// Create project and Edit project: the name, then the folders, the first
-/// the primary.
-fn create_form(shell: &Shell, tokens: &Tokens, cx: &mut Context<Shell>) -> impl IntoElement {
-    let Some(dialog) = shell.project_dialog.dialog() else {
-        return div().into_any_element();
-    };
-    let home = shell.clock.home();
-    let folders: Vec<_> = dialog
-        .draft
-        .folders
-        .iter()
-        .enumerate()
-        .map(|(at, folder)| {
-            let shown = agent::present::folder(folder, home.as_deref());
-            folder_row(at, shown, tokens, cx)
-        })
-        .collect();
-    v_flex()
-        .gap(px(8.))
-        .p(px(16.))
-        .child(name_field(dialog, tokens))
-        .child(div().h(px(4.)))
-        .child(label("Folders", tokens))
-        .child(
-            v_flex()
-                .id("project-folders")
-                .test_support()
-                .max_h(px(220.))
-                .overflow_y_scroll()
-                .children(folders),
-        )
-        .child(h_flex().child(chooser_button(
-            "project-add",
-            "Add folder…",
-            Pick::Add,
-            tokens,
-            cx,
-        )))
-        .into_any_element()
-}
-
-/// Open project: the main folder with Choose… (nothing until it is chosen),
-/// the other folders with Add folder… (after it), then the name.
-fn open_form(
-    shell: &Shell,
-    window: &Window,
-    tokens: &Tokens,
-    cx: &mut Context<Shell>,
-) -> impl IntoElement {
-    let Some(dialog) = shell.project_dialog.dialog() else {
-        return div().into_any_element();
-    };
-    let home = shell.clock.home();
-    let draft = &dialog.draft;
-    let chosen = !draft.folders.is_empty();
-    let others: Vec<_> = draft
-        .folders
-        .iter()
-        .enumerate()
-        .skip(1)
-        .map(|(at, folder)| {
-            let shown = agent::present::folder(folder, home.as_deref());
-            folder_row(at, shown, tokens, cx)
-        })
-        .collect();
-    let add = if chosen {
-        chooser_button("project-add", "Add folder…", Pick::Add, tokens, cx).into_any_element()
-    } else {
-        pill_off("project-add", "Add folder…", false, tokens).into_any_element()
-    };
-    v_flex()
-        .gap(px(8.))
-        .p(px(16.))
-        .child(label("Main folder", tokens))
-        .child(main_row(dialog, home.as_deref(), window, tokens, cx))
-        .child(div().h(px(4.)))
-        .child(label("Other folders", tokens))
-        .child(
-            v_flex()
-                .id("project-folders")
-                .test_support()
-                .max_h(px(220.))
-                .overflow_y_scroll()
-                .children(others),
-        )
-        .child(h_flex().child(add))
-        .child(div().h(px(4.)))
-        .child(name_field(dialog, tokens))
-        .into_any_element()
-}
-
-/// The main folder of Open project in mono, or what is missing, with the
-/// button that chooses it. The button has the keyboard until a folder is
-/// chosen: `enter` or space asks for the chooser.
-fn main_row(
-    dialog: &Dialog,
-    home: Option<&std::path::Path>,
-    window: &Window,
-    tokens: &Tokens,
-    cx: &mut Context<Shell>,
-) -> impl IntoElement {
-    let chosen = dialog.draft.folders.first();
-    let focused = dialog.choose.is_focused(window);
-    let (words, shown) = chosen.map_or(("Choose…", None), |folder| {
-        ("Change…", Some(agent::present::folder(folder, home)))
-    });
-    let button = chooser_button("project-choose", words, Pick::Main, tokens, cx);
-    h_flex()
-        .id("project-main")
-        .test_support()
-        .h(px(space::control(tokens.size) + 6.))
-        .gap(px(8.))
-        .px(px(6.))
-        .items_center()
-        .child(Chrome::Folder.painted(tokens.muted))
-        .child(match shown {
-            Some(shown) => div()
-                .id("project-main-folder")
-                .test_support()
-                .flex_1()
-                .min_w_0()
-                .truncate()
-                .code(TextRole::Ui, tokens, mono(cx))
-                .child(shown)
-                .into_any_element(),
-            None => div()
-                .id("project-main-empty")
-                .test_support()
-                .flex_1()
-                .slot(TextRole::Ui, tokens)
-                .text_color(tokens.hint)
-                .child("No folder chosen")
-                .into_any_element(),
-        })
-        .child(
-            div()
-                .id("project-choose-focus")
-                .flex_none()
-                .rounded(px(7.))
-                .p(px(1.))
-                .when(focused, |ring| ring.bg(tokens.accent))
-                .track_focus(&dialog.choose)
-                .on_key_down(cx.listener(|shell, event: &KeyDownEvent, window, cx| {
-                    let stroke = &event.keystroke;
-                    if stroke.modifiers.modified() {
-                        return;
-                    }
-                    match KeyName::of(stroke) {
-                        Some(KeyName::Enter | KeyName::Space) => {
-                            shell.choose_project_folder(Pick::Main, window, cx);
-                        }
-                        // Nothing here is a text field to give `esc` to.
-                        Some(KeyName::Escape) => shell.close_project_dialog(window, cx),
-                        _ => return,
-                    }
-                    window.prevent_default();
-                    cx.stop_propagation();
-                }))
-                .child(button),
-        )
-}
-
-/// A field's label, in `hint`.
-fn label(words: &'static str, tokens: &Tokens) -> impl IntoElement {
-    div()
-        .slot(TextRole::Meta, tokens)
-        .text_color(tokens.hint)
-        .child(words)
-}
-
-/// One folder of the list: its path in mono, `primary` after the first and a
-/// remove button on each other.
-fn folder_row(
-    at: usize,
-    shown: String,
-    tokens: &Tokens,
-    cx: &mut Context<Shell>,
-) -> impl IntoElement {
-    let shell = cx.entity();
-    h_flex()
-        .id(("project-folder", at))
-        .test_support()
-        .aria_label(SharedString::from(shown.clone()))
-        .h(px(space::control(tokens.size) + 2.))
-        .gap(px(8.))
-        .px(px(6.))
-        .items_center()
-        .child(Chrome::Folder.painted(tokens.muted))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .truncate()
-                .code(TextRole::Ui, tokens, mono(cx))
-                .child(shown),
-        )
-        .child(if at == 0 {
-            div()
-                .id("project-primary")
-                .test_support()
-                .flex_none()
-                .slot(TextRole::Meta, tokens)
-                .text_color(tokens.hint)
-                .child("primary")
-                .into_any_element()
-        } else {
-            corner_button(
-                "project-remove",
-                Chrome::Remove.icon(),
-                "Remove folder",
-                "Remove folder".to_string(),
-                tokens,
-                move |_, _, app| {
-                    shell.update(app, |shell, cx| shell.remove_project_folder(at, cx));
-                },
-            )
-            .into_any_element()
-        })
 }

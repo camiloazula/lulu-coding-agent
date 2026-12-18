@@ -192,17 +192,18 @@ What the app adds is running several at once:
   and `directory::archivable` the sessions Archive all done takes.
   `views/shell/recent.rs` keeps the order the open sessions were last in front,
   `⌃⇥`'s cycle and Back and Forward's walk (`FrontHistory`), and draws the
-  chooser; `history.rs` is the pure history (entries, cursor, cap,
-  forgetting) the walk is.
+  chooser; `window_data/history.rs` is the pure history (entries, cursor,
+  cap, forgetting) the walk is.
   `views/shell/archiving.rs` is Archive, Restore, Archive all done and the view:
   the SDK's `archive` and `archive_current` say every outcome, the app closes
   the open session first (the agent is stopped before the mark is set, as
   Delete does) and reads the lists again.
 - **A session's row** (`views/shell/rows.rs`, `views/sidebar.rs`) is the
   same for an open session and a saved one. Its menu is the window's
-  `RowMenus` (`views/shell/row_menu.rs`: the row it is for, where it opens,
-  the item the keyboard is on) drawn over the window
-  (`views/shell/menu_layer.rs`); its keys are taken while
+  `RowMenus` (`views/shell/row_menu.rs`; the row it is for, where it opens,
+  the item the keyboard is on in `views/shell/row_menu/items.rs`) drawn over
+  the window
+  (`views/shell/row_menu/layer.rs`); its keys are taken while
   it is up. Rename is a field in the row
   (`InputState`), saved with `agent::sessions::title::set` over the memory capability
   (the row says it at once, the lists are read again after) and left with `esc`
@@ -291,9 +292,9 @@ What the app adds is running several at once:
   say. The composer is in the middle of the column with the setup row over it
   and the chip under it, and at the bottom in every other state, so the first
   send moves it down (`views/mod.rs` builds the centre column, `views/empty.rs`
-  the block; the Empty board compares the composer's place before and after
+  the block, `WelcomeShown`; the Empty board compares the composer's place before and after
   the send); the chip is a keyboard of its own. The setup row's choices
-  (`views/setup.rs`) are asked of the shell once the session's update is over
+  (`views/empty/setup.rs`) are asked of the shell once the session's update is over
   (it updates the sessions, this one among them): `Shell::move_empty` starts
   the session that replaces it (`begin_session` or `begin_tree_session`, what
   the new session takes along kept under the marker of the agent on its way: a
@@ -301,8 +302,9 @@ What the app adds is running several at once:
   leaves the empty session where it is), sets the text in it once it is in
   front and closes the one left behind if it is still empty and has saved
   nothing.
-- **Kept between launches** (`window_state.rs`): the window's size, the review
-  pane's width (its left edge is dragged, 320 to 760 px), whether it is open
+- **Kept between launches** (`window_data/window_state.rs`): the window's
+  size, the review pane's width (its left edge is dragged, 320 to 760 px),
+  whether it is open
   and its tab (the front session's; the first session of the next launch gets
   them back, a session opened later starts closed), whether the sidebar is
   shown and its width (`sidebar_width`, as its edge was left; the default is
@@ -436,8 +438,9 @@ What the app adds is running several at once:
   a click moves no row and a turn started puts a session on top,
   and, on real memory, a worktree's branch, a drag of a project that moves
   no session, and what `app-state.json` keeps of it (no `order`, no
-  `show_all`) and the next launch lists; `directory.rs`, `sessions.rs` and
-  `window_state.rs` test the pure parts (the activity order, the fold, the
+  `show_all`) and the next launch lists; `window_data/directory.rs`,
+  `window_data/sessions.rs` and `window_data/window_state.rs` test the pure
+  parts (the activity order, the fold, the
   mirror and its count, the By time groups with the project named in each row and
   a fold of their own, the keys a file from an earlier build still holds and a
   `group_by` this build does not know). The Sidebar board is the design board; the same file walks

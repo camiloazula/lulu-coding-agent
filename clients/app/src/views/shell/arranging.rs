@@ -206,6 +206,12 @@ impl Dock {
 }
 
 impl Shell {
+    /// Where the sidebar is and how wide.
+    #[must_use]
+    pub fn dock(&self) -> &Dock {
+        &self.dock
+    }
+
     /// Close the floating sidebar, if it is open.
     pub(in crate::views) fn close_float(&mut self, cx: &mut Context<Self>) {
         if self.dock.close_float() {

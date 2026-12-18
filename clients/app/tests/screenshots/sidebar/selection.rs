@@ -61,7 +61,6 @@ fn drawn_ids(cx: &mut HeadlessAppContext, rig: &Rig, count: usize) -> Vec<String
 /// `esc` clear, `⌘A` selects every row and `⇧↓` extends from the row the
 /// keyboard is on; a session not saved yet cannot be selected; and the menu on
 /// a selected row is the selection's, on a row that is not it is the row's own.
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(crate) fn selecting_rows_with_the_pointer_and_the_keyboard(mut cx: HeadlessAppContext) {
     let memory = memory();
     let (worktree, repository) = (memory.worktree.clone(), memory.repository.clone());
@@ -87,52 +86,62 @@ pub(crate) fn selecting_rows_with_the_pointer_and_the_keyboard(mut cx: HeadlessA
         .position(|title| id_called(title).is_none())
         .expect("the session that has said nothing has a row");
 
+    the_pointer_selects(&mut cx, &rig, rows, unsaved);
+    a_click_then_a_shift_click(&mut cx, &rig, rows);
+    the_keyboard_selects(&mut cx, &rig, rows);
+    the_selection_goes_with_the_view(&mut cx, &rig, rows);
+}
+
+/// `⌘`-click selects rows and takes them off, and the menu on a selected row
+/// is the selection's; a session not saved yet cannot be selected.
+fn the_pointer_selects(cx: &mut HeadlessAppContext, rig: &Rig, rows: usize, unsaved: usize) {
+    let handle = rig.handle;
     // `⌘`-click selects two rows, in the order they were clicked, and the
     // menu on either is the selection's: neither is open, so no Close.
     select_rows(
-        &mut cx,
-        &rig,
+        cx,
+        rig,
         rows,
         &["Plan the sidebar rail", "Count unread turns"],
     );
-    assert_eq!(selected_now(&mut cx, &rig), ["w-1", "w-2"]);
-    let rail = rows_called(&mut cx, &rig, rows, &["Plan the sidebar rail"])[0];
-    right_click(&mut cx, handle, ("session", rail));
+    assert_eq!(selected_now(cx, rig), ["w-1", "w-2"]);
+    let rail = rows_called(cx, rig, rows, &["Plan the sidebar rail"])[0];
+    right_click(cx, handle, ("session", rail));
     assert_eq!(
         cx.update(|cx| rig.shell.read(cx).menus().words()),
         ["Archive 2 sessions", "Delete 2 sessions…"]
     );
-    press(&mut cx, handle, "escape");
+    press(cx, handle, "escape");
     assert_eq!(
-        selected_now(&mut cx, &rig),
+        selected_now(cx, rig),
         ["w-1", "w-2"],
         "esc closed the menu only"
     );
 
     // A right click on a row that is not selected opens its own menu and
     // leaves the selection alone.
-    let bridge = rows_called(&mut cx, &rig, rows, &["Refactor the bridge"])[0];
-    right_click(&mut cx, handle, ("session", bridge));
+    let bridge = rows_called(cx, rig, rows, &["Refactor the bridge"])[0];
+    right_click(cx, handle, ("session", bridge));
     assert_eq!(
         cx.update(|cx| rig.shell.read(cx).menus().words())
             .first()
             .map(String::as_str),
         Some("Rename")
     );
-    assert_eq!(selected_now(&mut cx, &rig), ["w-1", "w-2"]);
-    press(&mut cx, handle, "escape");
+    assert_eq!(selected_now(cx, rig), ["w-1", "w-2"]);
+    press(cx, handle, "escape");
 
     // `⌘`-click on a selected row takes it off; one row alone has its own
     // menu; a session not saved yet cannot be selected.
-    select_rows(&mut cx, &rig, rows, &["Count unread turns"]);
-    assert_eq!(selected_now(&mut cx, &rig), ["w-1"]);
-    cmd_click(&mut cx, handle, ("session", unsaved));
+    select_rows(cx, rig, rows, &["Count unread turns"]);
+    assert_eq!(selected_now(cx, rig), ["w-1"]);
+    cmd_click(cx, handle, ("session", unsaved));
     assert_eq!(
-        selected_now(&mut cx, &rig),
+        selected_now(cx, rig),
         ["w-1"],
         "nothing was saved to select"
     );
-    right_click(&mut cx, handle, ("session", rail));
+    right_click(cx, handle, ("session", rail));
     assert_eq!(
         cx.update(|cx| rig.shell.read(cx).menus().words())
             .first()
@@ -140,17 +149,22 @@ pub(crate) fn selecting_rows_with_the_pointer_and_the_keyboard(mut cx: HeadlessA
         Some("Rename"),
         "one row is no selection"
     );
-    press(&mut cx, handle, "escape");
+    press(cx, handle, "escape");
+}
 
+/// A plain click opens the session and clears the selection; `⇧`-click
+/// selects from it down to the row clicked, as drawn.
+fn a_click_then_a_shift_click(cx: &mut HeadlessAppContext, rig: &Rig, rows: usize) {
+    let handle = rig.handle;
     // A plain click opens the session as it does and clears the selection;
     // it is where `⇧`-click selects from: every saved row down to the one
     // clicked, as drawn, the session not saved skipped.
-    let flows = rows_called(&mut cx, &rig, rows, &["Headless screenshot flows"])[0];
-    click(&mut cx, handle, ("session", flows));
-    assert_eq!(selected_now(&mut cx, &rig), Vec::<String>::new());
-    let gitdir = rows_called(&mut cx, &rig, rows, &["Read the gitdir pointer"])[0];
-    shift_click(&mut cx, handle, ("session", gitdir));
-    let drawn = titles(&mut cx, &rig, rows);
+    let flows = rows_called(cx, rig, rows, &["Headless screenshot flows"])[0];
+    click(cx, handle, ("session", flows));
+    assert_eq!(selected_now(cx, rig), Vec::<String>::new());
+    let gitdir = rows_called(cx, rig, rows, &["Read the gitdir pointer"])[0];
+    shift_click(cx, handle, ("session", gitdir));
+    let drawn = titles(cx, rig, rows);
     let (low, high) = (flows.min(gitdir), flows.max(gitdir));
     let range: Vec<String> = drawn[low..=high]
         .iter()
@@ -159,44 +173,49 @@ pub(crate) fn selecting_rows_with_the_pointer_and_the_keyboard(mut cx: HeadlessA
         .collect();
     assert!(range.len() >= 2, "{drawn:?}");
     assert_eq!(
-        selected_now(&mut cx, &rig),
+        selected_now(cx, rig),
         range,
         "the rows from one to the other, as drawn: {drawn:?}"
     );
-    click(&mut cx, handle, ("session", flows));
-    assert_eq!(selected_now(&mut cx, &rig), Vec::<String>::new());
+    click(cx, handle, ("session", flows));
+    assert_eq!(selected_now(cx, rig), Vec::<String>::new());
+}
 
+/// `⌘A` selects every saved row, `esc` clears them, and `⇧↓` takes the row
+/// the keyboard is on and the next.
+fn the_keyboard_selects(cx: &mut HeadlessAppContext, rig: &Rig, rows: usize) {
+    let handle = rig.handle;
     // The keyboard: `⌘A` on a row selects every saved row, `esc` clears them
     // and the next one goes back to the composer.
-    let first = titles(&mut cx, &rig, rows)
+    let first = titles(cx, rig, rows)
         .iter()
         .position(|title| id_called(title).is_some())
         .unwrap();
-    tab_to_row(&mut cx, handle, first);
-    press(&mut cx, handle, "cmd-a");
-    assert_eq!(selected_now(&mut cx, &rig), drawn_ids(&mut cx, &rig, rows));
-    assert_eq!(
-        selected_now(&mut cx, &rig).len(),
-        5,
-        "the unsaved one is not"
-    );
-    press(&mut cx, handle, "escape");
-    assert_eq!(selected_now(&mut cx, &rig), Vec::<String>::new());
+    tab_to_row(cx, handle, first);
+    press(cx, handle, "cmd-a");
+    assert_eq!(selected_now(cx, rig), drawn_ids(cx, rig, rows));
+    assert_eq!(selected_now(cx, rig).len(), 5, "the unsaved one is not");
+    press(cx, handle, "escape");
+    assert_eq!(selected_now(cx, rig), Vec::<String>::new());
 
     // `⇧↓` puts the row the keyboard is on in the selection first, then moves
     // and takes the next row too.
-    press(&mut cx, handle, "shift-down");
-    let order = drawn_ids(&mut cx, &rig, rows);
-    assert_eq!(selected_now(&mut cx, &rig), order[..2]);
-    press(&mut cx, handle, "shift-down");
-    assert_eq!(selected_now(&mut cx, &rig), order[..3]);
-    press(&mut cx, handle, "escape");
-    assert_eq!(selected_now(&mut cx, &rig), Vec::<String>::new());
+    press(cx, handle, "shift-down");
+    let order = drawn_ids(cx, rig, rows);
+    assert_eq!(selected_now(cx, rig), order[..2]);
+    press(cx, handle, "shift-down");
+    assert_eq!(selected_now(cx, rig), order[..3]);
+    press(cx, handle, "escape");
+    assert_eq!(selected_now(cx, rig), Vec::<String>::new());
+}
 
+/// The selection goes with the view and with a search.
+fn the_selection_goes_with_the_view(cx: &mut HeadlessAppContext, rig: &Rig, rows: usize) {
+    let handle = rig.handle;
     // The selection goes with the view and with a search.
     select_rows(
-        &mut cx,
-        &rig,
+        cx,
+        rig,
         rows,
         &["Plan the sidebar rail", "Count unread turns"],
     );
@@ -206,38 +225,30 @@ pub(crate) fn selecting_rows_with_the_pointer_and_the_keyboard(mut cx: HeadlessA
         });
     })
     .unwrap();
-    render(&mut cx, handle);
-    assert_eq!(
-        selected_now(&mut cx, &rig),
-        Vec::<String>::new(),
-        "another view"
-    );
+    render(cx, handle);
+    assert_eq!(selected_now(cx, rig), Vec::<String>::new(), "another view");
     cx.update_window(handle.into(), |_, window, cx| {
         rig.shell.update(cx, |shell, cx| {
             shell.show_view(lulu_app::directory::SidebarList::Workspaces, window, cx);
         });
     })
     .unwrap();
-    render(&mut cx, handle);
+    render(cx, handle);
     select_rows(
-        &mut cx,
-        &rig,
+        cx,
+        rig,
         rows,
         &["Plan the sidebar rail", "Count unread turns"],
     );
-    assert_eq!(selected_now(&mut cx, &rig).len(), 2);
+    assert_eq!(selected_now(cx, rig).len(), 2);
     cx.update_window(handle.into(), |_, window, cx| {
         rig.shell.update(cx, |shell, cx| {
             shell.set_query("rail".to_string(), window, cx);
         });
     })
     .unwrap();
-    render(&mut cx, handle);
-    assert_eq!(
-        selected_now(&mut cx, &rig),
-        Vec::<String>::new(),
-        "a search"
-    );
+    render(cx, handle);
+    assert_eq!(selected_now(cx, rig), Vec::<String>::new(), "a search");
 }
 
 /// Needs you's mirror and the row in its workspace are one session: selected

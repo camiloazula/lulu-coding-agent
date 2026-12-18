@@ -14,6 +14,8 @@
 //! that runs is a still line. A held clock never asks for a frame, so a test
 //! that settles the window returns.
 
+pub mod live_mark;
+
 use std::time::Instant;
 
 use agent::turn::Signal;
@@ -66,12 +68,26 @@ pub const fn look(signal: Signal, moving: bool) -> RunLineLook {
     }
 }
 
+/// What, beside the signal, says whether the line may move.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Motion {
+    /// The session is in front of the active window.
+    pub looking: bool,
+    /// The clock is held.
+    pub clock_still: bool,
+    /// The system asks for less motion.
+    pub reduce_motion: bool,
+}
+
 /// Whether the line moves, and so asks for frames: a turn runs in the session
 /// in front of the active window (`looking`), the clock moves, and the system
 /// asks for no less motion.
 #[must_use]
-pub const fn moves(signal: Signal, looking: bool, clock_still: bool, reduce_motion: bool) -> bool {
-    matches!(signal, Signal::Working) && looking && !clock_still && !reduce_motion
+pub const fn moves(signal: Signal, motion: Motion) -> bool {
+    matches!(signal, Signal::Working)
+        && motion.looking
+        && !motion.clock_still
+        && !motion.reduce_motion
 }
 
 /// The band `elapsed_ms` into the turn, over a column `column` wide: its left
@@ -205,9 +221,11 @@ impl Render for RunLine {
                 signal,
                 moves(
                     signal,
-                    session_view.attention().is_looking(),
-                    still,
-                    cx.reduce_motion(),
+                    Motion {
+                        looking: session_view.attention().is_looking(),
+                        clock_still: still,
+                        reduce_motion: cx.reduce_motion(),
+                    },
                 ),
                 session_view.conversation.turn_elapsed_ms().unwrap_or(0),
                 still,
@@ -321,15 +339,27 @@ mod tests {
     /// never on a held clock, never for a question or a failure.
     #[test]
     fn only_a_running_turn_in_front_of_the_active_window_moves() {
-        assert!(moves(Signal::Working, true, false, false));
+        let looking = Motion {
+            looking: true,
+            ..Motion::default()
+        };
+        let held = Motion {
+            clock_still: true,
+            ..looking
+        };
+        let less = Motion {
+            reduce_motion: true,
+            ..looking
+        };
+        assert!(moves(Signal::Working, looking));
         assert!(
-            !moves(Signal::Working, false, false, false),
+            !moves(Signal::Working, Motion::default()),
             "behind, or not in front"
         );
-        assert!(!moves(Signal::Working, true, true, false), "a held clock");
-        assert!(!moves(Signal::Working, true, false, true), "less motion");
+        assert!(!moves(Signal::Working, held), "a held clock");
+        assert!(!moves(Signal::Working, less), "less motion");
         for signal in [Signal::Off, Signal::Waiting, Signal::Failed] {
-            assert!(!moves(signal, true, false, false), "{signal:?}");
+            assert!(!moves(signal, looking), "{signal:?}");
         }
     }
 

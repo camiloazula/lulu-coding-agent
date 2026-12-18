@@ -19,7 +19,7 @@ use super::widgets::{button, ButtonLook};
 use crate::icons;
 use crate::keymap;
 use crate::theme::{mono, tokens, TextRole, Type as _};
-use crate::views::popover::{overlay, shell, PanelAnchor};
+use crate::views::composer::popover::{overlay, shell, PanelAnchor};
 use crate::views::SessionView;
 
 /// The dialog's width.

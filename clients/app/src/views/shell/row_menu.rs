@@ -1,334 +1,36 @@
 //! A row's menu (`app.md` §7, §13): what it offers for its row, a workspace's
 //! header, the view button, the strip's title and project chip, or a
 //! selection, in what words, and how big its sheet is; and the menu that is
-//! open, with the keyboard on one of its items. Opening one (where it hangs,
-//! the keys it listens for) and what an item does are the window's
-//! (`rows.rs`); its sheet is drawn by `rows::layer`.
+//! open, with the keyboard on one of its items; opening one (where it hangs,
+//! the keys it listens for) and what an item does. Its sheet is drawn by
+//! `row_menu::layer`.
+
+mod items;
+pub(super) mod layer;
 
 use std::path::{Path, PathBuf};
 
-use gpui_kit::{Pixels, Point, Subscription};
+use gpui_kit::{point, px, ClipboardItem, Context, Pixels, Point, Subscription, Window};
 
-use super::closing::sessions;
-use super::rows::Mirror;
-use super::selecting::Picked;
-use crate::directory::SidebarList;
-use crate::icons::Chrome;
+use super::rows::{
+    archived_key, group_key, mirror_key, Mirror, EDGE, STRIP_PROJECT, STRIP_TITLE, VIEW_MENU,
+};
+use super::Shell;
+use crate::directory::{self, ArchivedRow, DirectoryEntry, SidebarList};
+use crate::keymap;
 use crate::keymap::MenuKey;
-use crate::theme::{space, TextRole, TextSize};
+pub(super) use items::{items, menu_height, menu_width, RowMenu, PADDING};
+pub(in crate::views) use items::{Chip, Item, MenuTarget, SWITCH_AFTER_FIRST};
 
-/// What a menu's width holds besides its words, at any text size: the
-/// sheet's border (2) and padding (10), an item's padding (18), its icon (14)
-/// and the gap after it (9). The view menu's tick comes out of its words'
-/// room, which its short words leave.
-const FRAME: f32 = 53.;
-/// The room for a menu's words at the default text size: 180 px wide.
-const WORDS: f32 = 127.;
-/// A workspace header's menu holds `New session in a worktree` (about 162 px
-/// at the default size): 219 px wide.
-const HEADER_WORDS: f32 = 166.;
-/// The project chip's menu holds `Switch project` and, when it is disabled,
-/// why (`only before the first message`): 300 px wide.
-const CHIP_WORDS: f32 = 247.;
-/// The separator's height and the sheet's padding; an item is a control tall
-/// (`space::control`).
-const SEPARATOR: f32 = 11.;
-pub(super) const PADDING: f32 = 5.;
-/// What the menu offers.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(in crate::views) enum Item {
-    Rename,
-    /// Pin the session: the Pinned section lists it, in pin order.
-    Pin,
-    /// Take the session's pin off.
-    Unpin,
-    Reveal,
-    CopyId,
-    /// Put the session away: out of the lists, kept and searchable.
-    Archive,
-    /// An archived session's menu: back into its workspace's list.
-    Restore,
-    /// Stop an open session's agent; the session stays saved.
-    Close,
-    Delete,
-    /// A workspace header's menu: a session in the workspace.
-    NewSession,
-    /// A workspace header's menu: a session in a worktree of its own.
-    NewWorktree,
-    /// A workspace header's menu, and the strip's project chip's: the dialog
-    /// of its project, to edit it (or create it, for a folder no project has).
-    EditProject,
-    /// The strip's project chip's menu: another project for the session, which
-    /// has said nothing yet; the popover of the welcome's setup row.
-    SwitchProject,
-    /// A workspace header's menu: archive the workspace's idle sessions.
-    ArchiveAll,
-    /// A workspace header's menu: close the workspace and its sessions.
-    CloseWorkspace,
-    /// The view menu: the column lists the workspaces and their sessions.
-    ViewWorkspaces,
-    /// The view menu: the column lists every workspace's sessions by time.
-    ViewTime,
-    /// The view menu: the column lists the archived sessions alone.
-    ViewArchived,
-    /// The menu of a selection: put the selected sessions away.
-    ArchiveSelected,
-    /// The menu of a selection: stop the agents of those that are open.
-    CloseSelected,
-    /// The menu of a selection, in the Archived view: back into the lists.
-    RestoreSelected,
-    /// The menu of a selection: delete the selected sessions, after one ask.
-    DeleteSelected,
-}
+/// How far the `…` button's right edge is inside its row's.
+const BUTTON_EDGE: f32 = 4.;
 
-impl Item {
-    /// The words on the item. A selection's items name their verb alone here;
-    /// [`Self::label`] says how many sessions they act on.
-    pub(in crate::views) const fn words(self) -> &'static str {
-        match self {
-            Self::Rename => "Rename",
-            Self::Pin => "Pin",
-            Self::Unpin => "Unpin",
-            Self::Reveal => "Reveal folder",
-            Self::EditProject => "Edit project…",
-            Self::SwitchProject => "Switch project",
-            Self::CopyId => "Copy session id",
-            Self::Archive => "Archive",
-            Self::Restore => "Restore",
-            Self::Close => "Close",
-            Self::Delete => "Delete…",
-            Self::NewSession => "New session",
-            Self::NewWorktree => "New session in a worktree",
-            Self::ArchiveAll => "Archive all done",
-            Self::CloseWorkspace => "Close project",
-            Self::ViewWorkspaces => SidebarList::Workspaces.words(),
-            Self::ViewTime => SidebarList::Time.words(),
-            Self::ViewArchived => SidebarList::Archived.words(),
-            Self::ArchiveSelected => "Archive",
-            Self::CloseSelected => "Close",
-            Self::RestoreSelected => "Restore",
-            Self::DeleteSelected => "Delete…",
-        }
-    }
-
-    /// The words on the item in the menu of `target`: its own, or for a
-    /// selection's the verb and how many sessions it acts on (`Archive 3
-    /// sessions`, `Close 2 sessions`, `Delete 3 sessions…`).
-    pub(in crate::views) fn label(self, target: &MenuTarget) -> String {
-        let Some(picked) = &target.selection else {
-            return self.words().to_string();
-        };
-        match self {
-            Self::ArchiveSelected | Self::RestoreSelected => {
-                format!("{} {}", self.words(), sessions(picked.ids.len()))
-            }
-            // Only the open ones close.
-            Self::CloseSelected => format!("{} {}", self.words(), sessions(picked.open)),
-            Self::DeleteSelected => {
-                format!("Delete {}…", sessions(picked.ids.len()))
-            }
-            _ => self.words().to_string(),
-        }
-    }
-
-    /// The view this item of the view menu shows.
-    pub(super) const fn view(self) -> Option<SidebarList> {
-        match self {
-            Self::ViewWorkspaces => Some(SidebarList::Workspaces),
-            Self::ViewTime => Some(SidebarList::Time),
-            Self::ViewArchived => Some(SidebarList::Archived),
-            _ => None,
-        }
-    }
-
-    pub(super) const fn chrome(self) -> Chrome {
-        match self {
-            Self::Rename => Chrome::Edit,
-            Self::Pin => Chrome::Pin,
-            Self::Unpin => Chrome::Unpin,
-            Self::Reveal => Chrome::Folder,
-            Self::EditProject => Chrome::Edit,
-            Self::SwitchProject => Chrome::FolderOpen,
-            Self::CopyId => Chrome::Copy,
-            Self::Archive | Self::ArchiveAll | Self::ViewArchived | Self::ArchiveSelected => {
-                Chrome::Archive
-            }
-            Self::Restore | Self::RestoreSelected => Chrome::Restore,
-            Self::Close | Self::CloseWorkspace | Self::CloseSelected => Chrome::Remove,
-            Self::Delete | Self::DeleteSelected => Chrome::Delete,
-            Self::NewSession => Chrome::Add,
-            Self::NewWorktree => Chrome::Branch,
-            Self::ViewWorkspaces => Chrome::Folder,
-            Self::ViewTime => Chrome::Time,
-        }
-    }
-
-    /// Destructive, so `err`; it is the only one that is.
-    pub(super) const fn danger(self) -> bool {
-        matches!(self, Self::Delete | Self::DeleteSelected)
-    }
-
-    /// The items after the separator: what ends a session's place in the
-    /// window or on disk, what puts a workspace's sessions away, and the view
-    /// that is not a way of listing the workspaces.
-    pub(super) const fn ends(self) -> bool {
-        matches!(
-            self,
-            Self::Close
-                | Self::Delete
-                | Self::DeleteSelected
-                | Self::ArchiveAll
-                | Self::CloseWorkspace
-                | Self::ViewArchived
-        )
-    }
-}
-
-/// The row a menu is for.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(in crate::views) struct MenuTarget {
-    /// The folder of the workspace it is listed under, resolved
-    /// (`WorkspaceGroup::key`): what it finds the workspace by when an item is chosen,
-    /// as the workspaces above it may close meanwhile. None for the view
-    /// menu, which is under none.
-    pub(super) folder: Option<PathBuf>,
-    /// The target is the workspace's header, not a session's row.
-    pub(super) workspace: bool,
-    /// The menu is the strip's, on the title of the session in front: Rename
-    /// edits the title there, since the sidebar's row may be hidden.
-    pub(super) strip: bool,
-    /// The target is a row of the Archived view: Restore, not Archive.
-    pub(super) archived: bool,
-    /// The target is the view menu at the search field.
-    pub(super) view: bool,
-    /// The menu is the strip's project chip's: Switch project, Edit project…
-    /// and Reveal folder, of the session in front's project. It says why
-    /// Switch project is disabled, when it is.
-    pub(super) chip: Option<Chip>,
-    /// The row is a mirror of a session (in Needs you): its title is edited
-    /// in the session's own row, so the menu offers no Rename.
-    pub(super) mirror: Option<Mirror>,
-    /// The session is pinned: the menu offers Unpin, not Pin.
-    pub(super) pinned: bool,
-    /// The row is one of two or more selected: the menu is the selection's.
-    pub(super) selection: Option<Picked>,
-    /// The id it is saved under; none until its first message is saved.
-    pub(super) id: Option<String>,
-    /// Which open session it is (its key), when it is open.
-    pub(super) key: Option<u64>,
-    pub(in crate::views) title: String,
-}
-
-/// What the strip's project chip's menu knows besides its project.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(in crate::views) struct Chip {
-    /// Why Switch project is disabled; `None` while the session has said
-    /// nothing, when it works.
-    pub(in crate::views) why_not: Option<&'static str>,
-}
-
-/// Said by the chip's menu once the session's first message is sent: a
-/// session works in the folders it started with, and cannot change them.
-pub(in crate::views) const SWITCH_AFTER_FIRST: &str = "only before the first message";
-
-/// The menu while it is open.
-pub(super) struct RowMenu {
-    pub(super) target: MenuTarget,
-    /// The row key it hangs from (see [`row_key`]): which of a session's rows
-    /// the menu is for, when it is drawn more than once (Needs you, Pinned).
-    pub(super) key: String,
-    /// Where it was asked to hang, in the window: its top-left corner, or its
-    /// top-right one when `right` (a menu hung from a button by its right
-    /// edge keeps that edge on the button as its width follows the text size).
-    /// It is drawn where [`placed`] keeps it in the window at the size in force.
-    pub(super) at: Point<Pixels>,
-    /// `at` is the sheet's top-right corner.
-    pub(super) right: bool,
-    /// The item the keyboard is on.
-    pub(super) current: usize,
-}
-
-/// The items offered for `target`: an unsaved session can be revealed and
-/// closed and nothing more, since there is no session on disk to name,
-/// copy, archive or delete yet.
-pub(super) fn items(target: &MenuTarget) -> Vec<Item> {
-    if target.chip.is_some() {
-        return vec![Item::SwitchProject, Item::EditProject, Item::Reveal];
-    }
-    if target.view {
-        return vec![Item::ViewWorkspaces, Item::ViewTime, Item::ViewArchived];
-    }
-    if target.workspace {
-        return vec![
-            Item::NewSession,
-            Item::NewWorktree,
-            Item::Reveal,
-            Item::EditProject,
-            Item::ArchiveAll,
-            Item::CloseWorkspace,
-        ];
-    }
-    if let Some(picked) = &target.selection {
-        if target.archived {
-            return vec![Item::RestoreSelected, Item::DeleteSelected];
-        }
-        let mut out = vec![Item::ArchiveSelected];
-        if picked.open > 0 {
-            out.push(Item::CloseSelected);
-        }
-        out.push(Item::DeleteSelected);
-        return out;
-    }
-    if target.archived {
-        return vec![Item::Restore, Item::Reveal, Item::CopyId, Item::Delete];
-    }
-    let mut out = Vec::new();
-    if target.id.is_some() {
-        let pin = if target.pinned {
-            Item::Unpin
-        } else {
-            Item::Pin
-        };
-        out.extend(
-            [Item::Rename, pin, Item::Reveal, Item::CopyId, Item::Archive]
-                .into_iter()
-                .filter(|item| !(target.mirror.is_some() && *item == Item::Rename)),
-        );
-    } else {
-        out.push(Item::Reveal);
-    }
-    // The strip's title menu is about the session; the folder is the project
-    // chip's to reveal.
-    if target.strip {
-        out.retain(|item| *item != Item::Reveal);
-    }
-    if target.key.is_some() {
-        out.push(Item::Close);
-    }
-    if target.id.is_some() {
-        out.push(Item::Delete);
-    }
-    out
-}
-
-/// The menu's width at the text `size`: its frame, and its words' room grown
-/// as far as `Ui` text has, so the longest item stays inside the sheet.
-pub(super) fn menu_width(target: &MenuTarget, size: TextSize) -> f32 {
-    let words = if target.chip.is_some() {
-        CHIP_WORDS
-    } else if target.workspace {
-        HEADER_WORDS
-    } else {
-        WORDS
-    };
-    FRAME + words * TextRole::Ui.size_at(size) / TextRole::Ui.size_at(TextSize::DEFAULT)
-}
-
-/// The menu's height: its items, the separator, the padding both sides.
-pub(super) fn menu_height(target: &MenuTarget, size: TextSize) -> f32 {
-    let list = items(target);
-    let separator = list.iter().any(|item| item.ends()) && list.iter().any(|item| !item.ends());
-    PADDING * 2. + space::control(size) * list.len() as f32 + if separator { SEPARATOR } else { 0. }
+/// The session row a menu opens for: `entry`, listed under the workspace at
+/// `group`, drawn in the section `mirror` names (none: in its workspace).
+pub(in crate::views) struct MenuRow<'a> {
+    pub(in crate::views) group: usize,
+    pub(in crate::views) entry: &'a DirectoryEntry,
+    pub(in crate::views) mirror: Option<Mirror>,
 }
 
 /// The menu of a row while it is open, and the listener for its keys, up
@@ -456,6 +158,399 @@ impl RowMenus {
     /// The target of the open menu.
     pub(super) fn target(&self) -> Option<&MenuTarget> {
         self.menu.as_ref().map(|menu| &menu.target)
+    }
+}
+
+impl Shell {
+    /// The menu of a row, while it is open.
+    #[must_use]
+    pub fn menus(&self) -> &RowMenus {
+        &self.menus
+    }
+}
+
+impl Shell {
+    /// The row `entry`, listed under the workspace at `group`, as a menu's
+    /// target.
+    fn target_of(&self, group: usize, entry: &DirectoryEntry) -> MenuTarget {
+        MenuTarget {
+            folder: self.folder_at(group),
+            workspace: false,
+            strip: false,
+            archived: false,
+            view: false,
+            chip: None,
+            mirror: None,
+            pinned: entry.pinned.is_some(),
+            selection: None,
+            id: entry.id.clone(),
+            key: entry
+                .slot
+                .and_then(|at| self.sessions.open.get(at))
+                .map(|slot| slot.key),
+            title: entry.title.clone(),
+        }
+    }
+
+    /// The folder, resolved, of the workspace at `group`: what a menu's
+    /// target finds it by.
+    fn folder_at(&self, group: usize) -> Option<PathBuf> {
+        self.lists.groups.get(group).map(|found| found.key.clone())
+    }
+
+    /// Open the view menu (By workspace, By time, Archived), hung from its button at
+    /// the search field's right, or at the pointer.
+    pub fn open_view_menu(
+        &mut self,
+        pointer: Option<Point<Pixels>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let target = MenuTarget {
+            folder: None,
+            workspace: false,
+            strip: false,
+            archived: false,
+            view: true,
+            chip: None,
+            mirror: None,
+            pinned: false,
+            selection: None,
+            id: None,
+            key: None,
+            title: "View".to_string(),
+        };
+        self.show_menu(target, VIEW_MENU.to_string(), pointer, window, cx);
+    }
+
+    /// Open the menu of a row of the Archived view: at the pointer when
+    /// `pointer` is given, else hung from the row's `…`.
+    pub(in crate::views) fn open_archived_menu(
+        &mut self,
+        row: &ArchivedRow,
+        pointer: Option<Point<Pixels>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let mut target = MenuTarget {
+            folder: self.folder_at(row.group),
+            workspace: false,
+            strip: false,
+            archived: true,
+            view: false,
+            chip: None,
+            mirror: None,
+            pinned: false,
+            selection: None,
+            id: Some(row.id.clone()),
+            key: None,
+            title: row.title.clone(),
+        };
+        target.selection = self.picked_for(Some(&row.id), cx);
+        self.show_menu(target, archived_key(row), pointer, window, cx);
+    }
+
+    /// Open the menu of the session in front, hung from the strip's title.
+    pub(in crate::views) fn open_front_menu(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let front = self.sessions.front_index();
+        let found = self.find_entry(cx, |entry| entry.current);
+        let Some((group, entry)) = found.filter(|_| front < self.sessions.open.len()) else {
+            return;
+        };
+        let mut target = self.target_of(group, &entry);
+        target.strip = true;
+        self.show_menu(target, STRIP_TITLE.to_string(), None, window, cx);
+    }
+
+    /// Open the menu of the project chip in the strip, hung from it: Switch
+    /// project (disabled, with its reason, once the session in front has said
+    /// something), Edit project… and Reveal folder, all of the session in
+    /// front's project.
+    pub fn open_project_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(slot) = self.sessions.in_front() else {
+            return;
+        };
+        let (group, key) = (slot.group, slot.key);
+        let Some(found) = self.lists.groups.get(group) else {
+            return;
+        };
+        let why_not = (!self.still_empty(key, cx)).then_some(SWITCH_AFTER_FIRST);
+        let target = MenuTarget {
+            folder: Some(found.key.clone()),
+            workspace: false,
+            strip: false,
+            archived: false,
+            view: false,
+            chip: Some(Chip { why_not }),
+            mirror: None,
+            pinned: false,
+            selection: None,
+            id: None,
+            key: None,
+            title: found.name.clone(),
+        };
+        self.show_menu(target, STRIP_PROJECT.to_string(), None, window, cx);
+    }
+
+    /// Open the menu of the workspace at `group`: at the pointer when
+    /// `pointer` is given, else hung from its header's `…`.
+    pub fn open_group_menu(
+        &mut self,
+        group: usize,
+        pointer: Option<Point<Pixels>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(found) = self.lists.groups.get(group) else {
+            return;
+        };
+        let target = MenuTarget {
+            folder: Some(found.key.clone()),
+            workspace: true,
+            strip: false,
+            archived: false,
+            view: false,
+            chip: None,
+            mirror: None,
+            pinned: false,
+            selection: None,
+            id: None,
+            key: None,
+            title: found.name.clone(),
+        };
+        // `RowMenu::key` is `group_key`, not a row's: harmless, `is_for` skips workspaces.
+        self.show_menu(target, group_key(group), pointer, window, cx);
+    }
+
+    /// Open the menu of `row`: of its row in the section `mirror` names, else
+    /// of its row in its workspace. At the pointer when `pointer` is given (a
+    /// right click), else hung from the row's `…` button, its right edge on the
+    /// button's (it covers the row's meta, which the button replaced).
+    pub(in crate::views) fn open_menu(
+        &mut self,
+        row: MenuRow<'_>,
+        pointer: Option<Point<Pixels>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let MenuRow {
+            group,
+            entry,
+            mirror,
+        } = row;
+        let mut target = self.target_of(group, entry);
+        target.mirror = mirror;
+        target.selection = self.picked_for(entry.id.as_deref(), cx);
+        let key = mirror_key(mirror, entry);
+        self.show_menu(target, key, pointer, window, cx);
+    }
+
+    /// Show the menu of `target`, hung from the bounds recorded for `key`
+    /// unless a pointer says where.
+    fn show_menu(
+        &mut self,
+        target: MenuTarget,
+        key: String,
+        pointer: Option<Point<Pixels>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (at, right) = pointer.map_or_else(
+            || {
+                let laid = self.rows.bounds().borrow().get(&key).copied();
+                laid.map_or((point(px(EDGE), px(EDGE)), false), |row| {
+                    // The strip's title and project chip: the sheet
+                    // starts at their left.
+                    if key == STRIP_TITLE || key == STRIP_PROJECT {
+                        return (point(row.left(), row.bottom() + px(4.)), false);
+                    }
+                    // The view menu's button: the sheet ends where it does.
+                    if key == VIEW_MENU {
+                        return (point(row.right(), row.bottom() + px(4.)), true);
+                    }
+                    // The 22 px button ends 4 px inside the row's right
+                    // edge and is centred in it: the sheet starts under
+                    // the row, its right edge on the button's. A workspace
+                    // header's `…` has the new-session button (24 px and a
+                    // gap of 8) after it.
+                    let inset = if key.starts_with("group-") {
+                        BUTTON_EDGE + 32.
+                    } else {
+                        BUTTON_EDGE
+                    };
+                    (point(row.right() - px(inset), row.bottom()), true)
+                })
+            },
+            |at| (at, false),
+        );
+        let (this, own) = (cx.weak_entity(), window.window_handle());
+        let keys = cx.intercept_keystrokes(move |event, window, cx| {
+            let key = &event.keystroke;
+            if window.window_handle() != own || key.modifiers.modified() {
+                return;
+            }
+            let Some(step) = keymap::menu_key(key) else {
+                return;
+            };
+            let _ = this.update(cx, |shell, cx| shell.menu_key(step, window, cx));
+            cx.stop_propagation();
+        });
+        let menu = RowMenu {
+            target,
+            key,
+            at,
+            right,
+            current: 0,
+        };
+        self.menus.put_up(menu, keys);
+        cx.notify();
+    }
+
+    /// Open the menu of the saved or open session `id`, hung from its row's
+    /// `…` button: what the keyboard asks for, and a test.
+    pub fn open_menu_of(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let found = self.find_entry(cx, |entry| entry.id.as_deref() == Some(id));
+        if let Some((group, entry)) = found {
+            let row = MenuRow {
+                group,
+                entry: &entry,
+                mirror: None,
+            };
+            self.open_menu(row, None, window, cx);
+        }
+    }
+
+    /// Close the menu.
+    pub fn close_menu(&mut self, cx: &mut Context<Self>) {
+        if self.menus.close() {
+            cx.notify();
+        }
+    }
+
+    fn menu_key(&mut self, step: MenuKey, window: &mut Window, cx: &mut Context<Self>) {
+        match step {
+            MenuKey::Up | MenuKey::Down => {
+                if self.menus.step(step) {
+                    cx.notify();
+                }
+            }
+            MenuKey::Choose => {
+                if let Some(item) = self.menus.current() {
+                    self.choose(item, window, cx);
+                }
+            }
+            MenuKey::Leave => self.close_menu(cx),
+        }
+    }
+
+    /// Do what `item` of the open menu says.
+    pub(in crate::views) fn choose(
+        &mut self,
+        item: Item,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(target) = self.menus.target().cloned() else {
+            return;
+        };
+        // A disabled item says why and leaves the menu up.
+        if item == Item::SwitchProject
+            && target
+                .chip
+                .as_ref()
+                .is_some_and(|chip| chip.why_not.is_some())
+        {
+            return;
+        }
+        self.close_menu(cx);
+        // The workspace the menu was opened under, where it is now: a close
+        // while the menu was up may have moved it, or taken it.
+        let group = target
+            .folder
+            .as_deref()
+            .and_then(|key| directory::position_of(&self.lists.groups, key));
+        let path = group
+            .and_then(|at| self.lists.groups.get(at))
+            .map(|found| found.path.clone());
+        match (item, target.id.as_deref()) {
+            (Item::SwitchProject, _) => self.switch_front_project(window, cx),
+            (Item::Rename, Some(id)) if target.strip => {
+                self.rename_session_in_strip(id, window, cx);
+            }
+            (Item::Rename, Some(id)) => self.rename_session(id, window, cx),
+            (Item::Reveal, _) => {
+                if let Some(path) = path {
+                    cx.reveal_path(&path);
+                }
+            }
+            (Item::CopyId, Some(id)) => {
+                cx.write_to_clipboard(ClipboardItem::new_string(id.to_string()));
+                self.say("Copied the session id.", cx);
+            }
+            (Item::Close, _) => {
+                if let Some(at) = target.key.and_then(|key| self.sessions.of_key(key)) {
+                    self.close_session(at, window, cx);
+                }
+            }
+            (Item::Delete, Some(id)) => self.delete_session(id, window, cx),
+            (Item::Archive, Some(id)) => self.archive_session(id, window, cx),
+            (Item::Pin, Some(id)) => self.pin_session(id, true, cx),
+            (Item::Unpin, Some(id)) => self.pin_session(id, false, cx),
+            (Item::ArchiveSelected, _) => {
+                if let Some(picked) = target.selection {
+                    self.archive_many(picked.ids, window, cx);
+                }
+            }
+            (Item::CloseSelected, _) => {
+                if let Some(picked) = target.selection {
+                    self.close_many(&picked.ids, window, cx);
+                }
+            }
+            (Item::RestoreSelected, _) => {
+                if let Some(picked) = target.selection {
+                    self.restore_many(&picked.ids, cx);
+                }
+            }
+            (Item::DeleteSelected, _) => {
+                if let Some(picked) = target.selection {
+                    self.delete_many(picked.ids, window, cx);
+                }
+            }
+            (Item::Restore, Some(id)) => self.restore_session(id, cx),
+            (Item::ArchiveAll, _) => {
+                if let Some(at) = group {
+                    self.archive_all_done(at, window, cx);
+                }
+            }
+            (Item::ViewWorkspaces, _) => self.show_view(SidebarList::Workspaces, window, cx),
+            (Item::ViewTime, _) => self.show_view(SidebarList::Time, window, cx),
+            (Item::ViewArchived, _) => self.show_view(SidebarList::Archived, window, cx),
+            (Item::NewSession, _) => {
+                if let Some(path) = path {
+                    self.new_session(path, window, cx);
+                }
+            }
+            (Item::NewWorktree, _) => {
+                if let Some(path) = path {
+                    self.new_worktree_session(path, window, cx);
+                }
+            }
+            (Item::CloseWorkspace, _) => {
+                if let Some(at) = group {
+                    self.close_workspace(at, window, cx);
+                }
+            }
+            (Item::EditProject, _) => {
+                if let Some(at) = group {
+                    self.edit_project(at, window, cx);
+                }
+            }
+            _ => {}
+        }
     }
 }
 

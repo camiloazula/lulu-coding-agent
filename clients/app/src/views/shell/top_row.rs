@@ -120,6 +120,12 @@ impl TopRow {
 }
 
 impl Shell {
+    /// The top rows' press, and what they asked of the window.
+    #[must_use]
+    pub const fn top(&self) -> &TopRow {
+        &self.top
+    }
+
     /// Log a press or a release that lands on the window's top rows, with what
     /// decides whether it is heard: a drag the window holds, the keyboard as
     /// the last input (no hover then), a top row's press still held, and

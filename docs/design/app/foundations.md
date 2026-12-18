@@ -113,7 +113,7 @@ is:
 
 The running line's critter is not this drawing but the same shapes drawn
 solid and moving, a scene for each phase of a turn (§5): it is drawn by
-`views/live_mark.rs` from the motion in `src/scene.rs`, in the four colours of
+`views/run_line/live_mark.rs` from the motion in `src/scene.rs`, in the four colours of
 `theme::brand_colours::Cast` (the brand's orange; the line's ground, in which the eyes
 and what a prop has cut out of it are drawn; `text`; `muted`).
 
@@ -425,8 +425,8 @@ window, that each icon is 14 px wide and high.
   the view to paint again),
   so a frame of the critter draws it and the shell around it and never the
   session. It asks for the next frame by the running line's rule
-  (`run_line::moves`: a turn runs in the session in front of the active window,
-  on a moving clock, with no less motion asked for). A held clock, less motion
+  (`run_line::moves` over a `Motion`: a turn runs in the session in front of
+  the active window, on a moving clock, with no less motion asked for). A held clock, less motion
   asked for (`App::reduce_motion`, which the ring does not honour and the
   critter does) and a window behind another draw the scene's one **still
   frame** instead (the position `Scene::rest` names: Reading 0.12, Thinking

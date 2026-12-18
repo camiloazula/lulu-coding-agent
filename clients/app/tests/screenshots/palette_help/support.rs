@@ -137,3 +137,89 @@ pub(super) fn composer(
     })
     .unwrap();
 }
+
+/// The window the Palette board draws over: a finished turn and the tray.
+pub(crate) fn workspace(cx: &mut HeadlessAppContext) -> (WindowHandle<Root>, Entity<SessionView>) {
+    let model: agent::ModelRef = "openai:nemotron-3.5-lightning".parse().unwrap();
+    let facts = Facts::new(agent::Config::default(), Some(model));
+    let mut entity = None;
+    let handle = cx
+        .open_window(
+            size(px(lulu_app::WINDOW_SIZE.0), px(lulu_app::WINDOW_SIZE.1)),
+            |window, cx| {
+                let workspace = cx.new(|cx| {
+                    let mut session_view = SessionView::new(
+                        None,
+                        None,
+                        facts,
+                        "/Users/you/lulu-coding-agent".into(),
+                        window,
+                        cx,
+                    );
+                    session_view.hold_clock_still();
+                    session_view.set_sessions(
+                        vec![
+                            SessionRow {
+                                tree: None,
+                                id: "s-0".to_string(),
+                                title: "Shell card says esc skip".to_string(),
+                                when: "now".to_string(),
+                                age: lulu_app::sessions::Age::Today,
+                                at: chrono::DateTime::UNIX_EPOCH + chrono::Duration::days(1),
+                                pinned: None,
+                            },
+                            SessionRow {
+                                tree: None,
+                                id: "s-1".to_string(),
+                                title: "Chips take syn_* colours".to_string(),
+                                when: "yesterday".to_string(),
+                                age: lulu_app::sessions::Age::Yesterday,
+                                at: chrono::DateTime::UNIX_EPOCH,
+                                pinned: None,
+                            },
+                        ],
+                        Some("s-0".to_string()),
+                    );
+                    session_view
+                        .begin_turn("the shell card should say esc skip, not esc leave out", cx);
+                    session_view.apply_events(
+                        vec![
+                            AgentEvent::ToolStart {
+                                name: "edit".to_string(),
+                                label: ToolLabel {
+                                    verb: "Edit".to_string(),
+                                    target: agent::model::LabelTarget::Path(
+                                        "clients/cli/src/tui/shell.rs".to_string(),
+                                    ),
+                                },
+                                args: serde_json::json!({}),
+                                call_id: "c-1".to_string(),
+                            },
+                            AgentEvent::ToolEnd {
+                                call_id: "c-1".to_string(),
+                                result: "{\"ok\":true}".to_string(),
+                                held: None,
+                            },
+                            AgentEvent::TextDelta {
+                                data: "The card's keys row now reads `enter save · esc skip`."
+                                    .to_string(),
+                            },
+                            AgentEvent::Done {
+                                input_tokens: 6_100,
+                                output_tokens: 412,
+                            },
+                            AgentEvent::TurnIdle,
+                        ],
+                        cx,
+                    );
+                    session_view.set_all_sessions(sessions(), cx);
+                    session_view
+                });
+                entity = Some(workspace.clone());
+                let shell = lulu_app::views::Shell::over(workspace, window, cx);
+                cx.new(|cx| Root::new(shell, window, cx))
+            },
+        )
+        .unwrap();
+    (handle, entity.unwrap())
+}

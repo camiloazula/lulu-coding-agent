@@ -7,6 +7,8 @@
 //! lands only while it is current ([`directory::Fence`]), and leaves out the
 //! sessions on their way between the lists.
 
+pub(super) mod pinning;
+
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -15,7 +17,8 @@ use std::time::Duration;
 use agent::capabilities_core::SessionMeta;
 use gpui_kit::Context;
 
-use super::{global_of, pinning, Env, Shell};
+use super::archiving::Moving;
+use super::{global_of, Env, Shell};
 use crate::clock::{Clock, Zone};
 use crate::directory::{self, GroupBy, SidebarList, WorkspaceGroup};
 use crate::sessions::{self, SessionRow, Tree};
@@ -31,7 +34,7 @@ pub struct SessionLists {
     /// Sessions on their way between the lists (being archived or restored):
     /// a list read meanwhile leaves them out, so a row does not come back for
     /// the moment between the read and the change.
-    moving: HashSet<String>,
+    moving: Moving,
     /// Which reads of the lists are current (see [`directory::Fence`]).
     fence: directory::Fence,
     /// Which list the column shows (see [`directory::SidebarList`]).
@@ -50,7 +53,7 @@ impl SessionLists {
     pub(super) fn new(groups: Vec<WorkspaceGroup>, kept: &WindowState) -> Self {
         Self {
             groups,
-            moving: HashSet::new(),
+            moving: Moving::default(),
             fence: directory::Fence::default(),
             view: SidebarList::of(kept.group_by),
             group_by: kept.group_by,
@@ -300,15 +303,13 @@ impl SessionLists {
     /// Sessions are on their way between the lists, or being deleted: the
     /// lists read meanwhile leave them out.
     pub(super) fn begin_change(&mut self, ids: &[String]) {
-        self.moving.extend(ids.iter().cloned());
+        self.moving.begin(ids);
     }
 
     /// The change to `ids` is made: the reads issued before it are out of date
     /// and the ones to come see it.
     pub(super) fn end_change(&mut self, ids: &[String]) {
-        for id in ids {
-            self.moving.remove(id);
-        }
+        self.moving.end(ids);
         self.fence.settle();
     }
 
@@ -320,7 +321,7 @@ impl SessionLists {
 
     /// The sessions on their way between the lists.
     #[cfg(test)]
-    pub(super) const fn moving(&self) -> &HashSet<String> {
+    pub(super) const fn moving(&self) -> &Moving {
         &self.moving
     }
 
@@ -394,7 +395,7 @@ impl SessionLists {
             };
             let mut rows: Vec<SessionRow> = sessions::rows(listed, now, zone)
                 .into_iter()
-                .filter(|row| !self.moving.contains(&row.id))
+                .filter(|row| !self.moving.holds(&row.id))
                 .collect();
             // A worktree's branch is read apart (below): the one known
             // stays until the next reading.
@@ -512,6 +513,12 @@ impl SessionLists {
 }
 
 impl Shell {
+    /// What the sidebar lists, and how.
+    #[must_use]
+    pub const fn lists(&self) -> &SessionLists {
+        &self.lists
+    }
+
     /// Put the workspace at `from` where the one at `to` is, the ones
     /// between moving over by one. The open sessions' places follow it; an
     /// agent on its way is named by its folder, not its place.
@@ -678,52 +685,5 @@ impl Shell {
             slot.session_view
                 .update(cx, |session_view, cx| session_view.set_pinned(pinned, cx));
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::SessionLists;
-    use crate::directory::SidebarList;
-    use crate::sessions::Age;
-    use crate::window_state::WindowState;
-
-    #[test]
-    fn the_lists_fold_collapse_and_move_their_workspaces() {
-        let folders = [tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap()];
-        let mut lists = SessionLists::new(Vec::new(), &WindowState::default());
-        let first = lists.group_index(folders[0].path(), None);
-        let second = lists.group_index(folders[1].path(), None);
-        assert_eq!((first, second), (0, 1));
-        assert_eq!(lists.group_index(folders[0].path(), None), 0, "met again");
-
-        assert!(lists.toggle_fold(0) && lists.groups()[0].show_all);
-        assert!(!lists.toggle_fold(5), "no workspace there");
-        assert!(lists.set_collapsed(1, true) && lists.groups()[1].collapsed);
-        assert!(!lists.set_collapsed(1, true), "collapsed already");
-        lists.reveal_group(1);
-        assert!(!lists.groups()[1].collapsed);
-        assert!(lists.set_pinned_collapsed(true) && lists.pinned_collapsed());
-        assert!(!lists.set_pinned_collapsed(true));
-        lists.toggle_day(Age::Today);
-        assert!(lists.unfolded_days().contains(&Age::Today));
-        lists.toggle_day(Age::Today);
-        assert!(lists.unfolded_days().is_empty());
-
-        let place = lists.move_group(0, 1).expect("both are there");
-        assert_eq!((place(0), place(1)), (1, 0));
-        assert_eq!(lists.groups()[1].path, folders[0].path());
-        assert!(lists.move_group(1, 1).is_none() && lists.move_group(0, 2).is_none());
-
-        lists.set_view(SidebarList::Time);
-        assert!(lists.time_shown());
-        lists.set_view(SidebarList::Archived);
-        assert!(lists.archived_shown());
-        lists.back_from_archived();
-        assert_eq!(lists.view(), SidebarList::Time, "the grouping it came from");
-        assert_eq!(
-            lists.new_session_folder(None),
-            Some(lists.groups()[0].path.clone())
-        );
     }
 }
