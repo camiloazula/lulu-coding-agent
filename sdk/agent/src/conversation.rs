@@ -166,6 +166,14 @@ impl HistoryMaintenancePass {
     }
 }
 
+/// What keeps a conversation between turns: the memory its sessions and
+/// transcripts are saved in, and what compacts its history. Each is `None`
+/// when no loaded capability offers it.
+pub(crate) struct Keeping {
+    pub(crate) memory: Option<Arc<dyn SessionMemory>>,
+    pub(crate) maintainer: Option<Arc<dyn HistoryMaintainer>>,
+}
+
 impl AgentBundle {
     /// The primary workspace root: where `@file` mentions resolve and the cwd
     /// recorded with a saved transcript.

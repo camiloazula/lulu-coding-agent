@@ -18,6 +18,7 @@ use thiserror::Error;
 use super::{AgentBundle, Stores};
 use crate::bundle::session_states::SessionStates;
 use crate::bundle::system_prompt::compose_system_prompt;
+use crate::conversation::Keeping;
 use crate::run::{CapabilitySet, Runner};
 
 /// First `(tool_name, owner_a, owner_b)` where two entries share a tool name,
@@ -287,8 +288,10 @@ pub fn build_bundle(options: BundleOptions) -> Result<AgentBundle, BundleBuildEr
         }),
         workspace_dirs: Arc::from(singletons.workspace_dirs),
         code_intelligence: singletons.offered.get::<dyn CodeIntelligence>(),
-        history_maintainer: singletons.offered.get::<dyn HistoryMaintainer>(),
-        session_memory: singletons.offered.get::<dyn SessionMemory>(),
+        keeping: Keeping {
+            maintainer: singletons.offered.get::<dyn HistoryMaintainer>(),
+            memory: singletons.offered.get::<dyn SessionMemory>(),
+        },
         session_states: loaded.session_states,
         tools_generation: tools.generation,
     })
