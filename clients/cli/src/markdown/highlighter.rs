@@ -260,151 +260,85 @@ fn is_ident_continue(ch: char) -> bool {
     ch == '_' || ch == '-' || ch.is_ascii_alphanumeric()
 }
 
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
+/// Bash's keywords.
+const BASH: &[&str] = &[
+    "case", "do", "done", "elif", "else", "esac", "fi", "for", "function", "if", "in", "then",
+    "while",
+];
+
+/// Python's keywords.
+const PYTHON: &[&str] = &[
+    "and", "as", "async", "await", "class", "def", "elif", "else", "except", "False", "finally",
+    "for", "from", "if", "import", "in", "is", "None", "not", "or", "pass", "raise", "return",
+    "True", "try", "while", "with", "yield",
+];
+
+/// Rust's keywords.
+const RUST: &[&str] = &[
+    "as", "async", "await", "const", "crate", "dyn", "else", "enum", "false", "fn", "for", "if",
+    "impl", "in", "let", "match", "mod", "move", "mut", "pub", "ref", "return", "self", "Self",
+    "static", "struct", "super", "trait", "true", "type", "use", "where", "while",
+];
+
+/// SQL, compared in capitals's keywords.
+const SQL: &[&str] = &[
+    "AND", "AS", "BY", "DELETE", "FROM", "GROUP", "INSERT", "INTO", "JOIN", "LEFT", "LIMIT", "NOT",
+    "NULL", "ON", "OR", "ORDER", "RIGHT", "SELECT", "SET", "UPDATE", "VALUES", "WHERE",
+];
+
+/// TypeScript's keywords.
+const TYPESCRIPT: &[&str] = &[
+    "async",
+    "await",
+    "break",
+    "case",
+    "catch",
+    "class",
+    "const",
+    "continue",
+    "default",
+    "else",
+    "export",
+    "extends",
+    "false",
+    "finally",
+    "for",
+    "from",
+    "function",
+    "if",
+    "import",
+    "interface",
+    "let",
+    "new",
+    "null",
+    "return",
+    "throw",
+    "true",
+    "try",
+    "type",
+    "undefined",
+    "while",
+];
+
+/// The words JSON, TOML and YAML draw as keywords: their literals.
+const LITERALS: &[&str] = &["false", "null", "true"];
+
+/// The words `lang` draws as keywords.
+fn keywords(lang: Lang) -> &'static [&'static str] {
+    match lang {
+        Lang::Bash => BASH,
+        Lang::Json | Lang::Toml | Lang::Yaml => LITERALS,
+        Lang::Markdown => &[],
+        Lang::Python => PYTHON,
+        Lang::Rust => RUST,
+        Lang::Sql => SQL,
+        Lang::TypeScript => TYPESCRIPT,
+    }
+}
+
 fn is_keyword(word: &str, lang: Lang) -> bool {
     match lang {
-        Lang::Bash => matches!(
-            word,
-            "case"
-                | "do"
-                | "done"
-                | "elif"
-                | "else"
-                | "esac"
-                | "fi"
-                | "for"
-                | "function"
-                | "if"
-                | "in"
-                | "then"
-                | "while"
-        ),
-        Lang::Json => matches!(word, "false" | "null" | "true"),
-        Lang::Markdown => false,
-        Lang::Python => matches!(
-            word,
-            "and"
-                | "as"
-                | "async"
-                | "await"
-                | "class"
-                | "def"
-                | "elif"
-                | "else"
-                | "except"
-                | "False"
-                | "finally"
-                | "for"
-                | "from"
-                | "if"
-                | "import"
-                | "in"
-                | "is"
-                | "None"
-                | "not"
-                | "or"
-                | "pass"
-                | "raise"
-                | "return"
-                | "True"
-                | "try"
-                | "while"
-                | "with"
-                | "yield"
-        ),
-        Lang::Rust => matches!(
-            word,
-            "as" | "async"
-                | "await"
-                | "const"
-                | "crate"
-                | "dyn"
-                | "else"
-                | "enum"
-                | "false"
-                | "fn"
-                | "for"
-                | "if"
-                | "impl"
-                | "in"
-                | "let"
-                | "match"
-                | "mod"
-                | "move"
-                | "mut"
-                | "pub"
-                | "ref"
-                | "return"
-                | "self"
-                | "Self"
-                | "static"
-                | "struct"
-                | "super"
-                | "trait"
-                | "true"
-                | "type"
-                | "use"
-                | "where"
-                | "while"
-        ),
-        Lang::Sql => matches!(
-            word.to_ascii_uppercase().as_str(),
-            "AND"
-                | "AS"
-                | "BY"
-                | "DELETE"
-                | "FROM"
-                | "GROUP"
-                | "INSERT"
-                | "INTO"
-                | "JOIN"
-                | "LEFT"
-                | "LIMIT"
-                | "NOT"
-                | "NULL"
-                | "ON"
-                | "OR"
-                | "ORDER"
-                | "RIGHT"
-                | "SELECT"
-                | "SET"
-                | "UPDATE"
-                | "VALUES"
-                | "WHERE"
-        ),
-        Lang::Toml | Lang::Yaml => matches!(word, "false" | "null" | "true"),
-        Lang::TypeScript => matches!(
-            word,
-            "async"
-                | "await"
-                | "break"
-                | "case"
-                | "catch"
-                | "class"
-                | "const"
-                | "continue"
-                | "default"
-                | "else"
-                | "export"
-                | "extends"
-                | "false"
-                | "finally"
-                | "for"
-                | "from"
-                | "function"
-                | "if"
-                | "import"
-                | "interface"
-                | "let"
-                | "new"
-                | "null"
-                | "return"
-                | "throw"
-                | "true"
-                | "try"
-                | "type"
-                | "undefined"
-                | "while"
-        ),
+        Lang::Sql => keywords(lang).contains(&word.to_ascii_uppercase().as_str()),
+        _ => keywords(lang).contains(&word),
     }
 }
