@@ -94,52 +94,107 @@ fn a_pill_names_the_one_state_the_switch_cannot_say() {
     }
 }
 
+/// Which of a plugin's parts the agent loaded.
+struct Loaded {
+    skills: bool,
+    servers: bool,
+}
+
 #[test]
 fn parts_say_once_what_would_load_them_and_promise_nothing_they_cannot_keep() {
-    let parts = |state, capability_on, skills_loaded, servers_loaded| {
+    let parts = |state, capability_on, loaded: Loaded| {
         let mut entry = entry("a", state);
         entry.capability_on = capability_on;
         entry.skills = Parts {
             count: 2,
-            loaded: skills_loaded,
+            loaded: loaded.skills,
         };
         entry.servers = Parts {
             count: 1,
-            loaded: servers_loaded,
+            loaded: loaded.servers,
         };
         entry.parts_words()
     };
     assert_eq!(
-        parts(PluginState::On, true, true, true),
+        parts(
+            PluginState::On,
+            true,
+            Loaded {
+                skills: true,
+                servers: true
+            }
+        ),
         "2 skills · 1 server"
     );
     // The agent reads some: the part it does not read is marked alone.
     assert_eq!(
-        parts(PluginState::On, true, true, false),
+        parts(
+            PluginState::On,
+            true,
+            Loaded {
+                skills: true,
+                servers: false
+            }
+        ),
         "2 skills · 1 server (not loaded)"
     );
     assert_eq!(
-        parts(PluginState::On, true, false, true),
+        parts(
+            PluginState::On,
+            true,
+            Loaded {
+                skills: false,
+                servers: true
+            }
+        ),
         "2 skills (not loaded) · 1 server"
     );
     // It reads none: said once, with what would load them.
     assert_eq!(
-        parts(PluginState::Off, true, false, false),
+        parts(
+            PluginState::Off,
+            true,
+            Loaded {
+                skills: false,
+                servers: false
+            }
+        ),
         "2 skills · 1 server · loads when switched on"
     );
     assert_eq!(
-        parts(PluginState::Untrusted, true, false, false),
+        parts(
+            PluginState::Untrusted,
+            true,
+            Loaded {
+                skills: false,
+                servers: false
+            }
+        ),
         "2 skills · 1 server · loads once trusted"
     );
     assert_eq!(
-        parts(PluginState::On, true, false, false),
+        parts(
+            PluginState::On,
+            true,
+            Loaded {
+                skills: false,
+                servers: false
+            }
+        ),
         "2 skills · 1 server · not loaded"
     );
     // With the plugins capability off, neither the switch nor trust
     // would load them.
     for state in [PluginState::Off, PluginState::Untrusted, PluginState::On] {
         assert_eq!(
-            parts(state, false, false, false),
+            parts(
+                state,
+                false,
+                Loaded {
+                    skills: false,
+                    servers: false
+                }
+            ),
             "2 skills · 1 server · not loaded",
             "{state:?}"
         );
