@@ -412,7 +412,6 @@ fn facts_row(
     items.extend(provider_facts(facts, &row, cx));
     items.push(model_fact(facts, centre, &row, cx));
     let reasoning = facts.reasoning_brief();
-    hang_from(&bounds, reasoning.is_empty(), centre);
     if !reasoning.is_empty() {
         items.push(reasoning_fact(facts, reasoning, &row, cx));
     }
@@ -549,9 +548,15 @@ fn model_fact(
         .into_any_element()
 }
 
-/// A fact the tray does not draw now has no place for a menu to hang from.
-fn hang_from(bounds: &FactBounds, no_reasoning: bool, centre: f32) {
-    if no_reasoning {
+/// Before the tray is drawn in a column `centre` wide: a fact it will not
+/// draw has no place for a menu to hang from. Only the facts' row draws
+/// the facts, so nothing is taken out while words stand in its place.
+pub(super) fn forget_undrawn_facts(session_view: &SessionView, centre: f32, cx: &gpui_kit::App) {
+    if session_view.composer.transient(session_view, cx).is_some() {
+        return;
+    }
+    let bounds = &session_view.composer.fact_bounds;
+    if session_view.facts.reasoning_brief().is_empty() {
         bounds.borrow_mut().remove("fact-reasoning");
     }
     if centre < COMPACT {
