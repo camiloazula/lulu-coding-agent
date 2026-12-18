@@ -1,5 +1,7 @@
 //! The timeline's tests: each turn's share of the time, the track, spans and the window.
 use super::*;
+use crate::views::trace::geometry::{self, Pan, TraceMetrics, Zoom};
+use agent::turn::trace::BarTone;
 
 /// Each turn is its share of the time lulu worked, a short one no
 /// narrower than the least and a saved one narrow, the gap between
