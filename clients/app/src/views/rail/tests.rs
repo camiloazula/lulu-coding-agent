@@ -300,28 +300,70 @@ fn the_middle_turn_is_current_and_the_met_ones_on_screen() {
 fn a_dot_is_inked_by_its_standing_then_by_where_it_is() {
     let tokens = Tokens::dark();
     assert_eq!(
-        ink(TurnStanding::Quiet, true, true).colour(&tokens),
+        ink(
+            TurnStanding::Quiet,
+            Sight {
+                current: true,
+                on_screen: true
+            }
+        )
+        .colour(&tokens),
         tokens.text
     );
     assert_eq!(
-        ink(TurnStanding::Quiet, false, true).colour(&tokens),
+        ink(
+            TurnStanding::Quiet,
+            Sight {
+                current: false,
+                on_screen: true
+            }
+        )
+        .colour(&tokens),
         tokens.muted
     );
     assert_eq!(
-        ink(TurnStanding::Quiet, false, false).colour(&tokens),
+        ink(
+            TurnStanding::Quiet,
+            Sight {
+                current: false,
+                on_screen: false
+            }
+        )
+        .colour(&tokens),
         tokens.hint
     );
     for current in [true, false] {
         assert_eq!(
-            ink(TurnStanding::Running, current, true).colour(&tokens),
+            ink(
+                TurnStanding::Running,
+                Sight {
+                    current,
+                    on_screen: true
+                }
+            )
+            .colour(&tokens),
             tokens.accent
         );
         assert_eq!(
-            ink(TurnStanding::Waiting, current, false).colour(&tokens),
+            ink(
+                TurnStanding::Waiting,
+                Sight {
+                    current,
+                    on_screen: false
+                }
+            )
+            .colour(&tokens),
             tokens.warn
         );
         assert_eq!(
-            ink(TurnStanding::Failed, current, true).colour(&tokens),
+            ink(
+                TurnStanding::Failed,
+                Sight {
+                    current,
+                    on_screen: true
+                }
+            )
+            .colour(&tokens),
             tokens.err
         );
     }
@@ -459,11 +501,25 @@ fn a_caption_says_a_failed_or_waiting_turn() {
     assert_eq!(said_of(TurnStanding::Quiet), None);
     let tokens = Tokens::dark();
     assert_eq!(
-        ink(TurnStanding::Failed, false, false).colour(&tokens),
+        ink(
+            TurnStanding::Failed,
+            Sight {
+                current: false,
+                on_screen: false
+            }
+        )
+        .colour(&tokens),
         tokens.err
     );
     assert_eq!(
-        ink(TurnStanding::Waiting, false, false).colour(&tokens),
+        ink(
+            TurnStanding::Waiting,
+            Sight {
+                current: false,
+                on_screen: false
+            }
+        )
+        .colour(&tokens),
         tokens.warn
     );
 }
@@ -493,7 +549,7 @@ fn only_a_grey_dot_takes_text_under_the_pointer() {
         (TurnStanding::Waiting, true, true, false),
         (TurnStanding::Failed, false, false, false),
     ] {
-        assert_eq!(ink(standing, current, on_screen).is_grey(), grey);
+        assert_eq!(ink(standing, Sight { current, on_screen }).is_grey(), grey);
     }
 }
 

@@ -339,15 +339,25 @@ pub enum Ink {
     Failed,
 }
 
-/// How a turn standing as `standing` is inked, `current` or `on_screen`.
+/// Where a turn is to the reader: the current turn, and whether it is on
+/// screen. The default is neither, a turn off screen.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Sight {
+    /// The turn the reader is at.
+    pub current: bool,
+    /// A turn the transcript shows now.
+    pub on_screen: bool,
+}
+
+/// How a turn standing as `standing` is inked, where `sight` says it is.
 #[must_use]
-pub const fn ink(standing: TurnStanding, current: bool, on_screen: bool) -> Ink {
+pub const fn ink(standing: TurnStanding, sight: Sight) -> Ink {
     match standing {
         TurnStanding::Running => Ink::Running,
         TurnStanding::Waiting => Ink::Waiting,
         TurnStanding::Failed => Ink::Failed,
-        TurnStanding::Quiet if current => Ink::Current,
-        TurnStanding::Quiet if on_screen => Ink::Seen,
+        TurnStanding::Quiet if sight.current => Ink::Current,
+        TurnStanding::Quiet if sight.on_screen => Ink::Seen,
         TurnStanding::Quiet => Ink::Rest,
     }
 }
