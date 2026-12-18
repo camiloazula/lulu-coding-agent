@@ -1,9 +1,10 @@
 //! The trace plane's geometry tests: the spine, fans, folds, waits, frames and edges.
+use super::viewport::KEEP;
 use super::*;
 
 use agent::turn::trace::{
-    ContextAside, EdgeKind, NodeCell, NodeId, NodeKind, NodeStatus, TraceEdge, TraceNode,
-    TraceTurn, TurnStatus,
+    ContextAside, EdgeKind, Lane, NodeCell, NodeId, NodeKind, NodeStatus, Trace, TraceEdge,
+    TraceNode, TraceTurn, TurnStatus,
 };
 
 mod digests;
