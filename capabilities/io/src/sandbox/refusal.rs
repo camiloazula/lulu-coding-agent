@@ -36,10 +36,20 @@ pub(crate) fn refused_by_sandbox(output: &str, network: bool) -> bool {
     })
 }
 
-/// What the sandbox lets a command do, for the model to read beside a
-/// refusal: one sentence, the same every time.
+/// What the sandbox let a command do: the sentence a refusal shows the
+/// model, and whether the network was on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Allowed {
+    /// What the sandbox lets a command do, for the model to read beside a
+    /// refusal: one sentence, the same every time.
+    pub(crate) words: String,
+    /// Whether the command could use the network.
+    pub(crate) network: bool,
+}
+
+/// What the sandbox `settings` make lets a command do.
 #[must_use]
-pub(crate) fn allowed_words(settings: &Settings) -> String {
+pub(crate) fn allowed(settings: &Settings) -> Allowed {
     let network = if settings.network {
         "may use the network"
     } else {
@@ -50,11 +60,15 @@ pub(crate) fn allowed_words(settings: &Settings) -> String {
     } else {
         "read everything"
     };
-    format!(
+    let words = format!(
         "this command ran in the OS sandbox: it may write the workspace, the temp folders and the \
          build caches, {credentials}, and {network}; it may not write anywhere else. Do not retry \
          it as it is: ask the user to approve a write elsewhere, naming the path."
-    )
+    );
+    Allowed {
+        words,
+        network: settings.network,
+    }
 }
 
 /// The start of the line a failed launcher writes on stderr for `nonce`.

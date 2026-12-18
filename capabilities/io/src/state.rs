@@ -18,6 +18,7 @@ use capabilities_core::{CapabilityContext, ShellFlavor, ShellLine};
 pub(crate) use capabilities_core::jobs::{CWD_MARKER, PIPE_MARKER};
 pub(crate) const STATE_OWNER: &str = crate::ID;
 
+use crate::sandbox::Allowed;
 #[cfg(test)]
 pub(crate) use bash_run::normalize_path;
 pub(crate) use bash_run::{
@@ -430,7 +431,7 @@ impl Inner {
             run: ShellProcess::spawn(child, group, sink),
             nonce,
             grant_notes,
-            sandbox: sandboxed.then(|| crate::sandbox::allowed_words(&settings)),
+            sandbox: sandboxed.then(|| crate::sandbox::allowed(&settings)),
             bash_cwd,
         })
     }
@@ -467,7 +468,7 @@ impl Inner {
                 match board.register(&run, command, origin, &ctx.run.id) {
                     Ok(job) => {
                         run.detach();
-                        self.keep_sandbox_words(ctx, job.id, spawned.sandbox.as_deref());
+                        self.keep_sandbox_words(ctx, job.id, spawned.sandbox.as_ref());
                         let seen = board.take_unseen_output();
                         let partial = spawned.partial(&seen);
                         return Ok(BashEnd::Running { job, partial });
@@ -496,7 +497,7 @@ impl Inner {
                 match board.register(&run, command, JobOrigin::Adopted, &ctx.run.id) {
                     Ok(job) => {
                         run.detach();
-                        self.keep_sandbox_words(ctx, job.id, spawned.sandbox.as_deref());
+                        self.keep_sandbox_words(ctx, job.id, spawned.sandbox.as_ref());
                         let seen = board.take_unseen_output();
                         let out =
                             self.finish_output(&spawned, &seen, shell_code(run.phase()), true)?;
@@ -603,11 +604,11 @@ impl Inner {
 
     /// Remember what the sandbox of job `id` allows, for the result of the
     /// `wait` that sees it end.
-    fn keep_sandbox_words(&self, ctx: &CapabilityContext, id: u32, words: Option<&str>) {
+    fn keep_sandbox_words(&self, ctx: &CapabilityContext, id: u32, allowed: Option<&Allowed>) {
         ctx.session
             .state
             .get_or_insert_with(STATE_OWNER, JOB_SANDBOX_SLOT, JobSandbox::default)
-            .set(id, words.map(str::to_string));
+            .set(id, allowed.cloned());
     }
 
     /// A foreground run that is killed at `timeout`: the synchronous form,
