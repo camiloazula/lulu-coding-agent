@@ -1,6 +1,6 @@
 //! The colour presets: each is its table, one rule for the tints, accents, names, swatches.
 
-use super::super::hex;
+use super::super::library_theme::hex;
 use super::*;
 
 /// A preset's palette in the order of [`ModeColours`]'s fields, as `#rrggbb`.
