@@ -357,3 +357,6 @@ pub fn server_form(cfg: &Config, id: &str) -> Option<ServerForm> {
         fields,
     })
 }
+
+#[cfg(test)]
+mod tests;

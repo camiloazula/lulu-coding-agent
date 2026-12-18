@@ -625,3 +625,4 @@ fn the_sources_row_counts_its_folders() {
         "2 folders: ~/dev/lulu, /srv/guards"
     );
 }
+mod warnings;
