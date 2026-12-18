@@ -4,6 +4,9 @@
 
 use super::*;
 
+use crate::conversation::Conversation;
+use crate::theme::TextSize;
+
 mod opens;
 
 /// The view starts on the chat; the switch puts the trace on and back,
