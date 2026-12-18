@@ -217,7 +217,6 @@ pub(super) fn reveal(pane: &mut Pane, tokens: &Tokens) {
 /// The content of what the tab shows (`pane.drawn`): a diff through the
 /// transcript's diff block, else its lines in their tones, the search's
 /// matches marked in either, in a scrolled box.
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(super) fn content(pane: &Pane, tokens: &Tokens, cx: &mut Context<SessionView>) -> AnyElement {
     let Some(drawn) = pane.drawn.as_ref() else {
         return div().into_any_element();
@@ -289,11 +288,7 @@ pub(super) fn content(pane: &Pane, tokens: &Tokens, cx: &mut Context<SessionView
                 // A row of a folded tool: kept as an empty row, so a row's
                 // place among the rows is still its number.
                 (Some((at, fold)), _) if fold.body.contains(&row_index) && !open.contains(&at) => {
-                    div()
-                        .id(("pane-row", row_index))
-                        .h(px(0.))
-                        .overflow_hidden()
-                        .into_any_element()
+                    folded_row(row_index)
                 }
                 (Some((at, fold)), _) if fold.head == row_index => fold_head(
                     row_index,
@@ -314,23 +309,7 @@ pub(super) fn content(pane: &Pane, tokens: &Tokens, cx: &mut Context<SessionView
                     let all_open = group.folds.clone().all(|at| open.contains(&at));
                     group_head(row_index, row, names, all_open, tokens, cx)
                 }
-                _ => {
-                    let colour = match row.tone {
-                        PieceTone::Text | PieceTone::Strong => tokens.text,
-                        PieceTone::Muted => tokens.muted,
-                        PieceTone::Hint => tokens.hint,
-                        PieceTone::Err => tokens.err,
-                    };
-                    div()
-                        .id(("pane-row", row_index))
-                        .test_support()
-                        .aria_label(row.text.clone())
-                        .min_h(px(row_height(tokens.size)))
-                        .text_color(colour)
-                        .when(row.tone == PieceTone::Strong, Type::strong)
-                        .child(StyledText::new(row.text.clone()).with_highlights(marks))
-                        .into_any_element()
-                }
+                _ => plain_row(row_index, row, marks, tokens),
             });
         }
         v_flex()
@@ -341,6 +320,54 @@ pub(super) fn content(pane: &Pane, tokens: &Tokens, cx: &mut Context<SessionView
     };
 
     let holds = !lines.is_empty();
+    content_box(pane, holds, content, mono, tokens, cx)
+}
+
+/// A row of a folded tool: kept as an empty row, so a row's place among
+/// the rows is still its number.
+fn folded_row(row_index: usize) -> AnyElement {
+    div()
+        .id(("pane-row", row_index))
+        .h(px(0.))
+        .overflow_hidden()
+        .into_any_element()
+}
+
+/// A row of lines in its tone, the search's matches in it marked.
+fn plain_row(
+    row_index: usize,
+    row: &detail::DetailRow,
+    marks: Vec<(Range<usize>, HighlightStyle)>,
+    tokens: &Tokens,
+) -> AnyElement {
+    let colour = match row.tone {
+        PieceTone::Text | PieceTone::Strong => tokens.text,
+        PieceTone::Muted => tokens.muted,
+        PieceTone::Hint => tokens.hint,
+        PieceTone::Err => tokens.err,
+    };
+    div()
+        .id(("pane-row", row_index))
+        .test_support()
+        .aria_label(row.text.clone())
+        .min_h(px(row_height(tokens.size)))
+        .text_color(colour)
+        .when(row.tone == PieceTone::Strong, Type::strong)
+        .child(StyledText::new(row.text.clone()).with_highlights(marks))
+        .into_any_element()
+}
+
+/// The box the content scrolls in: it holds still, the content scrolls
+/// inside it under a scrollbar that shows it does, and its copy button
+/// (while it `holds` lines) stays in the corner.
+fn content_box(
+    pane: &Pane,
+    holds: bool,
+    content: AnyElement,
+    mono: SharedString,
+    tokens: &Tokens,
+    cx: &mut Context<SessionView>,
+) -> AnyElement {
     let (raised, muted, text) = (tokens.raised, tokens.muted, tokens.text);
     div()
         .flex_1()
