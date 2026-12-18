@@ -92,36 +92,42 @@ impl AgentBundle {
     }
 
     /// Open the session saved under `session_id`: check that its conversation
-    /// exists and reads, restore it from the archive, then take its writer
-    /// lock, which lets go of the one the agent held. A session another lulu
+    /// exists and reads, take its writer lock, which lets go of the one the
+    /// agent held, then take it out of the archive. A session another lulu
     /// process holds is not opened (`present::session_open_elsewhere`).
     /// Opening a session takes it out of the archive: the words of the
     /// restore (`Restored <title>`) when it was archived, else `None`. This is
     /// the one place every frontend opens a session through, so none can open
     /// an archived session and leave it archived while it takes turns. A
-    /// restore that fails fails the open. An open that fails leaves the lock
-    /// the agent held as it was.
+    /// restore that fails fails the open. An open refused because the session
+    /// does not read or is open elsewhere leaves the lock the agent held, and
+    /// the archive, as they were; a restore that fails lets go of the lock
+    /// taken for it.
     pub async fn open_session(&self, session_id: &str) -> Result<Option<String>, SessionOpError> {
         let memory = self.memory()?;
-        // Read and restore first: an open that fails lets go of nothing.
+        // Read first: a session that does not read takes no lock.
         memory
             .load_transcript(session_id)
             .await
             .map_err(SessionOpError::Open)?;
-        let restored = match crate::sessions::restore_if_archived(memory.as_ref(), session_id).await
-        {
-            Some(crate::sessions::SessionChange::Failed(words)) => {
-                return Err(SessionOpError::Restore(words))
-            }
-            Some(restored) => Some(restored.words().to_string()),
-            None => None,
-        };
-        // Taking the lock lets go of the session the agent held before.
-        memory
+        // The lock before the archive: a session another lulu holds is refused
+        // with its archive mark as it was. Taking the lock lets go of the session
+        // the agent held before; a take refused lets go of nothing.
+        let taken = memory
             .hold_session(session_id)
             .await
             .map_err(SessionOpError::Open)?;
-        Ok(restored)
+        match crate::sessions::restore_if_archived(memory.as_ref(), session_id).await {
+            Some(crate::sessions::SessionChange::Failed(words)) => {
+                // Not opened: the lock taken for it is let go.
+                if taken {
+                    memory.let_go_session(session_id);
+                }
+                Err(SessionOpError::Restore(words))
+            }
+            Some(restored) => Ok(Some(restored.words().to_string())),
+            None => Ok(None),
+        }
     }
 
     /// The agent moved to no session (`keep` `None`, a `NewSession`) or to

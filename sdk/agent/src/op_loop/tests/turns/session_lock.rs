@@ -74,6 +74,52 @@ async fn a_session_open_elsewhere_is_neither_opened_nor_run_and_moving_on_lets_g
     agent_task.await.unwrap();
 }
 
+/// A session archived while another lulu holds it (an editor's thread just
+/// archived) is refused there and stays in the archive; once free, the open
+/// restores it and says so.
+#[tokio::test]
+async fn an_archived_session_open_elsewhere_is_refused_and_stays_archived() {
+    let workspace = WorkspaceGuard::new("archived-elsewhere");
+    let (agent, store) = workspace.agent_with_memory("ok", 128_000);
+    let other = workspace.memory().session_memory();
+    let id = "20260101-archived-elsewhere";
+    other
+        .save_transcript(
+            id,
+            &[Message::user("fix the bridge")],
+            "text-test-model",
+            ".",
+        )
+        .await
+        .unwrap();
+    // Saving took its lock: the other process holds it.
+    assert_eq!(other.hold_session(id).await, Ok(false));
+    store.set_archived(id, true).await.unwrap();
+    let (op_tx, _event_rx, agent_task) = agent.start();
+
+    assert_eq!(
+        load(&op_tx, id).await,
+        Err(crate::present::session_open_elsewhere().to_string())
+    );
+    assert!(
+        store.session_meta(id).await.unwrap().archived,
+        "a refused open takes nothing out of the archive"
+    );
+    // Free again, the open restores it and says so.
+    other.let_go_sessions(None);
+    assert_eq!(
+        load(&op_tx, id).await,
+        Ok(Some("Restored fix the bridge".to_string()))
+    );
+    assert!(!store.session_meta(id).await.unwrap().archived);
+    assert!(
+        busy(&other.hold_session(id).await),
+        "and the agent holds it"
+    );
+    agent_task.request_shutdown();
+    agent_task.await.unwrap();
+}
+
 /// ACP's one agent serves several threads: the lock moves with the thread a
 /// turn runs in, a second memory can open the thread it moved off, and an
 /// archived thread is let go once the next id is taken. A `ResetSession`

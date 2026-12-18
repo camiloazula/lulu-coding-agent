@@ -305,6 +305,57 @@ async fn new_session_is_a_reset_barrier_ahead_of_conversation_work() {
     ));
 }
 
+/// A reset drops the conversation work held behind it, and answers the
+/// held compaction and command that they did not run, in words, not with a
+/// closed channel.
+#[tokio::test]
+async fn a_reset_answers_the_held_compact_and_command_it_drops() {
+    let mut agent = test_agent();
+    let (compact_tx, mut compact_rx) = tokio::sync::oneshot::channel();
+    let (slash_tx, mut slash_rx) = tokio::sync::oneshot::channel();
+    for op in [
+        AgentOp::Compact {
+            session_id: String::new(),
+            reply: compact_tx,
+        },
+        AgentOp::Slash {
+            session_id: String::new(),
+            verb: "skills".to_string(),
+            arg: "reload".to_string(),
+            reply: slash_tx,
+        },
+    ] {
+        assert!(matches!(
+            agent.serve_busy_op(op, &discard_events()).await,
+            ControlFlow::Continue(())
+        ));
+    }
+
+    let _ = agent
+        .serve_busy_op(AgentOp::NewSession, &discard_events())
+        .await;
+
+    assert_eq!(
+        compact_rx
+            .try_recv()
+            .map(|answer| answer.map_err(|error| error.to_string())),
+        Ok(Err("compaction cancelled".to_string()))
+    );
+    assert_eq!(
+        slash_rx
+            .try_recv()
+            .map(|answer| answer.map(|_| ()).map_err(|error| error.to_string())),
+        Ok(Err(
+            "/skills did not run: a new conversation started.".to_string()
+        ))
+    );
+    assert!(matches!(
+        agent.deferred.ops.front(),
+        Some(AgentOp::NewSession)
+    ));
+    assert_eq!(agent.deferred.ops.len(), 1);
+}
+
 // Reply-bearing settings rebuilds are deferred while busy so a selection made
 // during an active turn is not rejected or lost.
 #[tokio::test]

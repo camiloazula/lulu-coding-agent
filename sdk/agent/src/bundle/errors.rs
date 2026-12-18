@@ -63,6 +63,10 @@ pub enum SlashError {
     /// `/compact` was cancelled, or the agent shut down under it.
     #[error("Compaction was interrupted.")]
     CompactionInterrupted,
+    /// The command waited behind work in flight when a new session began; it
+    /// did not run.
+    #[error("/{command} did not run: a new conversation started.")]
+    Dropped { command: String },
     /// `/clear` could not clear the saved conversation.
     #[error(transparent)]
     Clear(SessionOpError),

@@ -245,6 +245,23 @@ fn map_detail() -> String {
     format!("NAME=value, comma-separated; a secret shows as {REDACTED_VALUE}, kept as saved.")
 }
 
+/// A `NAME=VARIABLE` map as text, sorted. A variable's name is no secret: it
+/// is drawn whole, whatever its entry is called.
+fn variables_to_text(value: Option<&Value>) -> String {
+    let mut entries: Vec<String> = value
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+        .filter_map(|(name, variable)| {
+            variable
+                .as_str()
+                .map(|variable| format!("{name}={variable}"))
+        })
+        .collect();
+    entries.sort();
+    entries.join(", ")
+}
+
 /// An HTTP server's fields: the URL, the bearer token, the token's
 /// variable, the headers and the headers' variables.
 fn http_fields(server: &Map<String, Value>) -> Vec<ServerFormField> {
@@ -283,7 +300,7 @@ fn http_fields(server: &Map<String, Value>) -> Vec<ServerFormField> {
         text_field(
             ServerField::MapFrom,
             "Headers from",
-            map_to_text(server.get("headers_from")),
+            variables_to_text(server.get("headers_from")),
             "NAME=VARIABLE, comma-separated: headers read from the environment.",
         ),
     ]
@@ -314,7 +331,7 @@ fn stdio_fields(server: &Map<String, Value>) -> Vec<ServerFormField> {
         text_field(
             ServerField::MapFrom,
             "Env from",
-            map_to_text(server.get("env_from")),
+            variables_to_text(server.get("env_from")),
             "NAME=VARIABLE, comma-separated: variables passed on from yours.",
         ),
     ]

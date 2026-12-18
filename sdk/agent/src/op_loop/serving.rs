@@ -10,7 +10,7 @@ use capabilities_core::{ChangedFile, FileSides, WorkingSetError};
 use capabilities_core::{HistoryMaintenanceTrigger, SlashOutcome};
 use tokio::sync::{mpsc, oneshot};
 
-use crate::{ContextBreakdown, SlashCommandSpec, SlashError, StatusReport};
+use crate::{CompactError, ContextBreakdown, SlashCommandSpec, SlashError, StatusReport};
 
 use super::slash::{push_command, BUILTINS};
 use super::{events::AgentEvent, ops::AgentOp};
@@ -43,22 +43,46 @@ impl Deferred {
 
     /// A session reset is a destructive boundary, not ordinary
     /// FIFO work. Cancel the active turn/maintenance, discard
-    /// conversation-scoped work already deferred behind it, and
+    /// conversation-scoped work already deferred behind it (a held
+    /// `Compact` or `Slash` is answered that it did not run), and
     /// make reset the very next idle op. Process settings rebuilds
     /// remain authoritative across a reset.
     pub(super) fn reset_first(&mut self) {
-        self.ops.retain(|pending| {
-            !matches!(
-                pending,
-                AgentOp::Chat { .. }
-                    | AgentOp::Retry { .. }
-                    | AgentOp::LoadSession { .. }
-                    | AgentOp::Compact { .. }
-                    | AgentOp::Slash { .. }
-                    | AgentOp::NewSession
-            )
-        });
+        let (dropped, kept): (VecDeque<AgentOp>, VecDeque<AgentOp>) = std::mem::take(&mut self.ops)
+            .into_iter()
+            .partition(ends_at_a_reset);
+        self.ops = kept;
+        dropped.into_iter().for_each(answer_dropped);
         self.ops.push_front(AgentOp::NewSession);
+    }
+}
+
+/// Whether a held op is work of the conversation a reset ends.
+fn ends_at_a_reset(op: &AgentOp) -> bool {
+    matches!(
+        op,
+        AgentOp::Chat { .. }
+            | AgentOp::Retry { .. }
+            | AgentOp::LoadSession { .. }
+            | AgentOp::Compact { .. }
+            | AgentOp::Slash { .. }
+            | AgentOp::NewSession
+    )
+}
+
+/// Tell the caller of a held op a reset dropped that it did not run, in the
+/// words a running one stopped by the same reset says. A turn has no reply,
+/// and a load's caller has left the session it asked for.
+fn answer_dropped(op: AgentOp) {
+    match op {
+        AgentOp::Compact { reply, .. } => {
+            let _ = reply.send(Err(CompactError::Cancelled));
+        }
+        AgentOp::Slash { verb, reply, .. } => {
+            let command = verb.trim().trim_start_matches('/').to_string();
+            let _ = reply.send(Err(SlashError::Dropped { command }));
+        }
+        _ => {}
     }
 }
 
