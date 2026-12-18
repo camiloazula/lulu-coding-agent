@@ -15,7 +15,8 @@ use gpui_kit::{
     StyledImage as _, TestSupportExt as _, Window,
 };
 
-use super::{add_menu, tray, FactBounds};
+use super::add_menu::{self, BUTTON};
+use super::{tray, FactBounds, TrayFact};
 use crate::composer_draft::{self, Attached, HeldPaste};
 use crate::icons::{self, Chrome};
 use crate::keymap::COMPOSER;
@@ -42,6 +43,8 @@ const CHROME: f32 = 2. * COLUMN_MARGIN + 106.;
 const EDITOR_PAD: (f32, f32) = (10., 8.);
 /// The most rows the text grows to (§9.1).
 const MAX_ROWS: usize = 8;
+/// The `+`'s side, the send button's.
+const SIZE: f32 = 30.;
 
 /// The rows the text takes, estimated from its width: each line wraps every
 /// `columns` characters (Geist Mono's advance is 0.6 em).
@@ -188,7 +191,7 @@ impl ComposerShown {
                             .gap(px(10.))
                             .px(px(10.))
                             .py(px(10.))
-                            .child(add_menu::button(session_view, &tokens, cx))
+                            .child(button(session_view, &tokens, cx))
                             .child(self.text_field(session_view, cx))
                             .child(send_button(
                                 &tokens,
@@ -472,6 +475,60 @@ fn attachments(
         .px(px(10.))
         .pt(px(10.))
         .children(cards)
+}
+
+/// The composer's `+`: a square icon button at the left of the text, its
+/// tooltip `Add files and more` while its menu is closed, `raised` under the
+/// pointer and while its menu is open. A press opens the Add menu over the
+/// composer; a press that closed it does not open it again.
+fn button(
+    session_view: &SessionView,
+    tokens: &Tokens,
+    cx: &mut Context<SessionView>,
+) -> impl IntoElement {
+    let open = session_view.add_menu_open();
+    let raised = tokens.raised;
+    let text = tokens.text;
+    let bounds: FactBounds = session_view.composer.fact_bounds.clone();
+    div()
+        .id(BUTTON)
+        .test_support()
+        .relative()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(SIZE))
+        .rounded(px(8.))
+        .cursor_pointer()
+        .text_color(if open { tokens.text } else { tokens.muted })
+        .when(open, |button| button.bg(raised))
+        .hover(move |button| button.bg(raised).text_color(text))
+        .aria_label("Add")
+        .aria_expanded(open)
+        // Its tooltip would cover the menu it opened.
+        .when(!open, |button| {
+            button.tooltip(|window, cx| {
+                gpui_kit::component::tooltip::Tooltip::new("Add files and more").build(window, cx)
+            })
+        })
+        .on_click(cx.listener(|session_view, _, window, cx| {
+            if session_view.composer.shut_by_press.take() == Some(TrayFact::Add) {
+                return;
+            }
+            session_view.open_popover(TrayFact::Add, window, cx);
+        }))
+        .child(
+            gpui_kit::canvas(
+                move |drawn, _, _| {
+                    bounds.borrow_mut().insert(BUTTON, drawn);
+                },
+                |_, (), _, _| {},
+            )
+            .absolute()
+            .inset_0(),
+        )
+        .child(Chrome::Add.button_icon())
 }
 
 /// The round `accent` send button with an up arrow; a square Stop while a

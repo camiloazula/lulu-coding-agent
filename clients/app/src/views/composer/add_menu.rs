@@ -16,22 +16,18 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::Focusable as _;
 use gpui_kit::{
-    div, px, Bounds, Context, FocusHandle, InteractiveElement as _, IntoElement, KeyDownEvent,
-    ParentElement as _, PathPromptOptions, Pixels, Point, ScrollHandle,
-    StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window,
+    px, Bounds, Context, FocusHandle, KeyDownEvent, PathPromptOptions, Pixels, Point, ScrollHandle,
+    Window,
 };
 use lulu_sdk::capabilities::plugins::{self as plugins, session_skill_roots};
 
 use super::popover;
-use super::{FactBounds, TrayFact};
-use crate::icons::Chrome;
+use super::TrayFact;
 use crate::keymap::KeyName;
 use crate::platform::{Choose, Choosers};
 use crate::popover_rows::{Answer, PopoverRowKind, PopoverSheet};
-use crate::theme::Tokens;
 use crate::tray_popovers;
 use crate::views::{settings, SessionView};
 
@@ -42,8 +38,6 @@ pub(in crate::views) const BUTTON: &str = "composer-add";
 pub(in crate::views) const COMPOSER_BOX: &str = "composer-box";
 /// Where the submenu is drawn: a press there is not a press outside the menu.
 pub(in crate::views) const SUBMENU: &str = "add-submenu";
-/// The `+`'s side, the send button's.
-const SIZE: f32 = 30.;
 /// How far past the submenu's edges the way to it reaches, so a pointer
 /// grazing its corner still counts as heading for it.
 const AIM_SLACK: f32 = 6.;
@@ -648,60 +642,6 @@ fn heading_for(position: Point<Pixels>, apex: Point<Pixels>, to: Bounds<Pixels>)
     let negative = one < 0. || two < 0. || three < 0.;
     let positive = one > 0. || two > 0. || three > 0.;
     !(negative && positive)
-}
-
-/// The composer's `+`: a square icon button at the left of the text, its
-/// tooltip `Add files and more` while its menu is closed, `raised` under the
-/// pointer and while its menu is open. A press opens the Add menu over the
-/// composer; a press that closed it does not open it again.
-pub(in crate::views) fn button(
-    session_view: &SessionView,
-    tokens: &Tokens,
-    cx: &mut Context<SessionView>,
-) -> impl IntoElement {
-    let open = session_view.add_menu_open();
-    let raised = tokens.raised;
-    let text = tokens.text;
-    let bounds: FactBounds = session_view.composer.fact_bounds.clone();
-    div()
-        .id(BUTTON)
-        .test_support()
-        .relative()
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .size(px(SIZE))
-        .rounded(px(8.))
-        .cursor_pointer()
-        .text_color(if open { tokens.text } else { tokens.muted })
-        .when(open, |button| button.bg(raised))
-        .hover(move |button| button.bg(raised).text_color(text))
-        .aria_label("Add")
-        .aria_expanded(open)
-        // Its tooltip would cover the menu it opened.
-        .when(!open, |button| {
-            button.tooltip(|window, cx| {
-                gpui_kit::component::tooltip::Tooltip::new("Add files and more").build(window, cx)
-            })
-        })
-        .on_click(cx.listener(|session_view, _, window, cx| {
-            if session_view.composer.shut_by_press.take() == Some(TrayFact::Add) {
-                return;
-            }
-            session_view.open_popover(TrayFact::Add, window, cx);
-        }))
-        .child(
-            gpui_kit::canvas(
-                move |drawn, _, _| {
-                    bounds.borrow_mut().insert(BUTTON, drawn);
-                },
-                |_, (), _, _| {},
-            )
-            .absolute()
-            .inset_0(),
-        )
-        .child(Chrome::Add.button_icon())
 }
 
 #[cfg(test)]
