@@ -3,6 +3,8 @@
 use super::*;
 use agent::turn::trace::TurnStatus;
 
+use crate::views::pane::StepKey;
+
 /// What each kind of node opens, as the pane knows it: a call its step,
 /// a thought its block, the end the turn's page, and your message, a
 /// request, a fold, a wait, a hook, a cut and a saved answer a page of
