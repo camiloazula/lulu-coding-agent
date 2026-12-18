@@ -1,4 +1,4 @@
-//! A turn's four lanes of time (`TraceTurn::lanes`): recorded events in on a
+//! A turn's four lanes of time (`Lanes::of`): recorded events in on a
 //! held clock, bars out, each in its lane and its tone.
 
 use super::support::{
@@ -41,7 +41,7 @@ fn a_request_thinks_then_writes() {
     done_turn(&mut held, 1_000);
 
     let trace = held.trace(5_000);
-    let lanes = trace.turns[0].lanes();
+    let lanes = Lanes::of(&trace.turns[0]);
     assert_eq!(lanes.span_ms, 1_000, "the turn's own clock");
     assert_eq!(of(&lanes, Track::You), [(0, 0, BarTone::Mark)]);
     assert_eq!(
@@ -85,7 +85,7 @@ fn a_request_with_no_text_splits_where_its_thought_ended() {
             .any(|node| matches!(node.kind, NodeKind::Text { .. }) && node.request == Some(1)),
         "whitespace is no text"
     );
-    let lanes = turn.lanes();
+    let lanes = Lanes::of(turn);
     assert_eq!(
         of(&lanes, Track::Model),
         [
@@ -113,7 +113,7 @@ fn a_request_with_several_texts_splits_at_the_first() {
     done_turn(&mut held, 1_000);
 
     let trace = held.trace(1_000);
-    let lanes = trace.turns[0].lanes();
+    let lanes = Lanes::of(&trace.turns[0]);
     assert_eq!(
         of(&lanes, Track::Model),
         [(10, 190, BarTone::Thinking), (200, 700, BarTone::Writing)]
@@ -135,7 +135,7 @@ fn a_continued_reply_writes_from_the_start_of_the_next_request() {
     done_turn(&mut held, 1_000);
 
     let trace = held.trace(1_000);
-    let lanes = trace.turns[0].lanes();
+    let lanes = Lanes::of(&trace.turns[0]);
     assert_eq!(
         of(&lanes, Track::Model),
         [
@@ -154,7 +154,7 @@ fn a_live_turn_at_its_start_has_its_bars_at_the_start() {
     held.begin(0, "go");
     held.on(0, &request_start(1));
     let trace = held.trace(0);
-    let lanes = trace.turns[0].lanes();
+    let lanes = Lanes::of(&trace.turns[0]);
     assert_eq!(lanes.span_ms, 0);
     assert!(!lanes.saved);
     assert_eq!(
@@ -179,14 +179,14 @@ fn calls_and_waits_are_bars_in_the_tone_of_how_they_ended() {
     held.on(1_000, &start_bash("c1"));
     held.on(1_010, &ask_bash("c1"));
     // Waiting: the call has no bar yet, the wait has.
-    let lanes = held.trace(2_000).turns[0].lanes();
+    let lanes = Lanes::of(&held.trace(2_000).turns[0]);
     assert!(of(&lanes, Track::Tools).is_empty(), "{lanes:?}");
     assert_eq!(of(&lanes, Track::Waiting), [(1_010, 990, BarTone::Wait)]);
 
     let at = held.at(4_010);
     held.transcript
         .answered_at("c1", crate::ApprovalAnswer::AllowOnce, at);
-    let lanes = held.trace(4_200).turns[0].lanes();
+    let lanes = Lanes::of(&held.trace(4_200).turns[0]);
     assert_eq!(of(&lanes, Track::Tools), [(4_010, 190, BarTone::Running)]);
     assert_eq!(of(&lanes, Track::Waiting), [(1_010, 3_000, BarTone::Wait)]);
     assert_eq!(lanes.span_ms, 4_200, "a running turn's clock is now");
@@ -201,7 +201,7 @@ fn calls_and_waits_are_bars_in_the_tone_of_how_they_ended() {
     );
     held.on(4_600, &start_read("c2", "src/lib.rs"));
     held.on(4_900, &stopped());
-    let lanes = held.trace(5_000).turns[0].lanes();
+    let lanes = Lanes::of(&held.trace(5_000).turns[0]);
     assert_eq!(
         of(&lanes, Track::Tools),
         [
@@ -219,7 +219,7 @@ fn a_saved_turn_is_a_mark_and_one_bar() {
     held.transcript
         .replay_saved("what is this?".to_string(), "A reducer.".to_string());
     let trace = held.trace(0);
-    let lanes = trace.turns[0].lanes();
+    let lanes = Lanes::of(&trace.turns[0]);
     assert_eq!(lanes.span_ms, 0);
     assert!(lanes.saved);
     let tracks: Vec<(Track, BarTone)> =
@@ -265,7 +265,7 @@ fn a_bar_lies_at_its_share_of_the_clock() {
     };
     assert_eq!(lanes.share(&bar(500, 500)), (0.25, 0.5));
     assert_eq!(lanes.share(&bar(1_500, 5_000)), (0.75, 1.));
-    assert_eq!(turn.lanes().bars, [], "no nodes, no bars");
+    assert_eq!(Lanes::of(&turn).bars, [], "no nodes, no bars");
     assert_eq!(
         Track::ALL.map(Track::words),
         ["You", "Model", "Tools", "Waiting"]

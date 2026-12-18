@@ -6,6 +6,7 @@
 //! place there, its window and what a press and a drag on it do.
 use std::path::Path;
 
+use agent::turn::trace::Lanes;
 use agent::AgentEvent;
 use gpui_kit::component::Root;
 use gpui_kit::test::TestWindowExt as _;

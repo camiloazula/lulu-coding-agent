@@ -16,7 +16,7 @@ use super::caption::{
     asked_facts, broke_facts, cache_read, request_tokens, tokens, unplaced, waiting, Caption, Fact,
     FactTone, Share, CAPTION_FACTS,
 };
-use super::{NodeId, NodeKind, NodeStatus, TraceNode, TraceTurn, Track, TurnStatus};
+use super::{Lanes, NodeId, NodeKind, NodeStatus, TraceNode, TraceTurn, Track, TurnStatus};
 use crate::{present, RequestEnding};
 
 /// How the stream of a request ended, from its status and its own end.
@@ -441,7 +441,7 @@ impl TraceTurn {
     /// times are not kept, or a turn that took no time.
     #[must_use]
     pub fn shares(&self) -> Vec<Share> {
-        let lanes = self.lanes();
+        let lanes = Lanes::of(self);
         if lanes.span_ms == 0 || self.saved {
             return Vec::new();
         }

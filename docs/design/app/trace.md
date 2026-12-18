@@ -81,7 +81,7 @@ places and draws them (`views/trace/`).
   narrower than 28 px, so it stays a place to press, and one saved without a
   clock is a 12 px dashed block in `hint`; a session too long for those sizes
   gets less of each and still fits. A lane's ground in a block is `raised`,
-  and its bars are the Far step's (`TraceTurn::lanes`, `views/trace/lanes.rs`):
+  and its bars are the Far step's (`Lanes::of`, `views/trace/lanes.rs`):
   a request in two tones split where it began to write, a call in
   `tag_path`, `accent` while it runs, `err` once it failed or was denied, a
   wait in `warn`, a nudge or the machinery a 2 px mark. Bars that would land
@@ -441,7 +441,7 @@ places and draws them (`views/trace/`).
   the chrome's letters wide), with the turn's title at its top left and four
   lanes under it, `You`, `Model`, `Tools` and `Waiting`, each a label in
   `hint` and a track on `raised`. Every node is a bar in its lane against the
-  turn's own clock (`TraceTurn::lanes`, the SDK's): your message a mark at the
+  turn's own clock (`Lanes::of`, the SDK's): your message a mark at the
   start in `muted`; a request two tones of `ahead`, the lighter
   (`trace_thinking`, `ahead` at 45 %) until it began to write (its first text,
   or when it wrote none the end of its last thought) and the full colour
