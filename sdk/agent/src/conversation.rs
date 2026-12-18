@@ -37,7 +37,9 @@ use durable_pair::{durable_pair, filter_text, last_assistant_text};
 use markers::{
     cancelled_turn_marker, errored_turn_marker, incomplete_turn_with_report, stopped_job_sentence,
 };
+use recovery::TurnPlan;
 
+pub(crate) use recovery::Journal;
 pub use turn_record::{
     HistoryMaintenancePass, SettledTurn, TurnEnd, TurnError, TurnRecord, TurnRequest,
 };
@@ -206,9 +208,7 @@ impl AgentBundle {
             .load_history(&session_id)
             .await
             .map_err(TurnError::Load)?;
-        let plan = self
-            .turn_plan(&session_id, &history, retry, (&text, &images))
-            .await;
+        let plan = TurnPlan::of(self, &session_id, &history, retry, (&text, &images)).await;
         let recovered = plan.recovery.is_some();
         // The run and the turn it resumes are one user turn: a stop of the
         // run ends the jobs of every run of it, not only its own.
@@ -400,7 +400,7 @@ impl AgentBundle {
         marker: impl FnOnce(&RunDigest, Option<&str>) -> String,
     ) -> Result<TurnRecord, MemoryError> {
         let mut history = self.load_history(session_id).await?;
-        let journal = self.journal(session_id).await;
+        let journal = Journal::read(self, session_id).await;
         let runs = [run_id.to_string()];
         let marker = marker(
             &history::run_digest(&journal, &runs),
@@ -466,7 +466,7 @@ impl AgentBundle {
         };
         let workspace_dirs = self.workspace_dirs();
         // An unreadable journal is no evidence: the answer is historical.
-        let evidence = history::deliverable_evidence(&self.journal(session_id).await);
+        let evidence = history::deliverable_evidence(&Journal::read(self, session_id).await);
         let artifact_run_id = crate::bundle::tool_offload::new_run_id();
         crate::bundle::tool_offload::spill_deliverable_in(
             crate::bundle::tool_offload::DeliverableOffloadRequest {
