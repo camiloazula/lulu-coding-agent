@@ -238,13 +238,31 @@ fn every_section_of_both_sheets_has_an_icon() {
 #[test]
 fn the_send_button_is_an_arrow_a_square_or_grey() {
     assert_eq!(
-        send_look(false, false),
+        send_look(SendButton {
+            running: false,
+            waiting: false,
+        }),
         (Chrome::Send, Role::Accent, "Send")
     );
-    assert_eq!(send_look(true, false), (Chrome::Stop, Role::Accent, "Stop"));
-    assert_eq!(send_look(true, true), (Chrome::Stop, Role::Hint, "Stop"));
     assert_eq!(
-        send_look(false, true),
+        send_look(SendButton {
+            running: true,
+            waiting: false,
+        }),
+        (Chrome::Stop, Role::Accent, "Stop")
+    );
+    assert_eq!(
+        send_look(SendButton {
+            running: true,
+            waiting: true,
+        }),
+        (Chrome::Stop, Role::Hint, "Stop")
+    );
+    assert_eq!(
+        send_look(SendButton {
+            running: false,
+            waiting: true,
+        }),
         (Chrome::Send, Role::Hint, "Send"),
         "a question with no turn (the pane's own run) is grey too"
     );
