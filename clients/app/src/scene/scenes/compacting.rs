@@ -14,68 +14,117 @@ static TAPE: [Shape; 2] = [
 static PUFF_LEFT: [Shape; 3] = [disc(0., 0., 18.), disc(-22., 6., 13.), disc(-8., -14., 12.)];
 static PUFF_RIGHT: [Shape; 3] = [disc(0., 0., 18.), disc(22., 6., 13.), disc(8., -14., 12.)];
 
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
+/// Where the compacting scene's keyframed numbers are at `position`: what
+/// its layers are built from.
+#[derive(Debug, Clone, Copy)]
+struct CompactingPose {
+    /// How far above its place the carton is as it falls.
+    drop: f32,
+    /// The bump as the carton lands.
+    land: f32,
+    /// The carton's scale as it is pressed.
+    bsx: f32,
+    bsy: f32,
+    /// How far the carton has slid away at the end, 0 to 1.
+    slide: f32,
+    /// How far the critter is down on the carton, 0 to 1.
+    down: f32,
+    /// The wind-up before the press.
+    wind: f32,
+    /// Where the left hand reaches; the right is its mirror.
+    ax: f32,
+    ay: f32,
+}
+
+impl CompactingPose {
+    fn at(position: f32) -> Self {
+        let drop = kf(position, &[key(0., -520.), key_in(0.14, 0.), key(1., 0.)]);
+        let land = if position < 0.3 {
+            bump(position, 0.14, 0.26)
+        } else {
+            0.
+        };
+        let press = kf(
+            position,
+            &[
+                key(0., 0.),
+                key(0.42, 0.),
+                key_in(0.52, 1.),
+                key_out(0.56, 0.94),
+                key(0.60, 1.),
+                key(1., 1.),
+            ],
+        );
+        let bsy = (1. - 0.70 * press) * (1. - 0.12 * land);
+        let bsx = 1. + 0.12 * press + 0.06 * land;
+        let slide = seg(position, 0.82, 0.98);
+        let top = 412. - 122. * bsy + drop;
+        let down = kf(
+            position,
+            &[
+                key(0., 0.),
+                key(0.42, 0.),
+                key_in(0.52, 1.),
+                key(0.70, 1.),
+                key(0.80, 0.),
+                key(1., 0.),
+            ],
+        );
+        let wind = bump(position, 0.32, 0.44);
+        let hy = top - 6.;
+        let ax = kf(
+            position,
+            &[
+                key(0., 60.),
+                key(0.04, 70.),
+                key(0.18, 70.),
+                key(0.26, 60.),
+                key(0.34, 190.),
+                key(0.72, 190.),
+                key(0.80, 60.),
+                key(1., 60.),
+            ],
+        );
+        let ay = kf(
+            position,
+            &[
+                key(0., 250.),
+                key(0.04, 130.),
+                key(0.18, 130.),
+                key(0.26, 250.),
+                key(0.34, hy),
+                key(0.72, hy),
+                key(0.80, 250.),
+                key(1., 250.),
+            ],
+        );
+        Self {
+            drop,
+            land,
+            bsx,
+            bsy,
+            slide,
+            down,
+            wind,
+            ax,
+            ay,
+        }
+    }
+}
+
+/// The compacting scene's layers at `position`, built from its pose.
 pub(super) fn compacting(position: f32) -> Vec<RigLayer> {
-    let drop = kf(position, &[key(0., -520.), key_in(0.14, 0.), key(1., 0.)]);
-    let land = if position < 0.3 {
-        bump(position, 0.14, 0.26)
-    } else {
-        0.
-    };
-    let press = kf(
-        position,
-        &[
-            key(0., 0.),
-            key(0.42, 0.),
-            key_in(0.52, 1.),
-            key_out(0.56, 0.94),
-            key(0.60, 1.),
-            key(1., 1.),
-        ],
-    );
-    let bsy = (1. - 0.70 * press) * (1. - 0.12 * land);
-    let bsx = 1. + 0.12 * press + 0.06 * land;
-    let slide = seg(position, 0.82, 0.98);
-    let top = 412. - 122. * bsy + drop;
-    let down = kf(
-        position,
-        &[
-            key(0., 0.),
-            key(0.42, 0.),
-            key_in(0.52, 1.),
-            key(0.70, 1.),
-            key(0.80, 0.),
-            key(1., 0.),
-        ],
-    );
-    let wind = bump(position, 0.32, 0.44);
-    let hy = top - 6.;
-    let ax = kf(
-        position,
-        &[
-            key(0., 60.),
-            key(0.04, 70.),
-            key(0.18, 70.),
-            key(0.26, 60.),
-            key(0.34, 190.),
-            key(0.72, 190.),
-            key(0.80, 60.),
-            key(1., 60.),
-        ],
-    );
-    let ay = kf(
-        position,
-        &[
-            key(0., 250.),
-            key(0.04, 130.),
-            key(0.18, 130.),
-            key(0.26, 250.),
-            key(0.34, hy),
-            key(0.72, hy),
-            key(0.80, 250.),
-            key(1., 250.),
-        ],
-    );
+    let CompactingPose {
+        drop,
+        land,
+        bsx,
+        bsy,
+        slide,
+        down,
+        wind,
+        ax,
+        ay,
+    } = CompactingPose::at(position);
     let (rigged, mut out) = start(
         &Body {
             whole: whole(0., 24. * down - 10. * wind + 5. * land, 0.),
