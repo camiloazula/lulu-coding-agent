@@ -24,7 +24,7 @@ use lulu_sdk::capabilities::plugins::{
     probe, PluginsConfigExt as _, Roots, Scope, Source, DEFAULT_REGISTRY,
 };
 
-use crate::keys_forget::{ask, say, shown, ConfirmAnswer};
+use super::keys_forget::{ask, say, shown, ConfirmAnswer};
 
 #[derive(Subcommand, Debug)]
 pub(crate) enum PluginCommand {

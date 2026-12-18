@@ -11,7 +11,7 @@ prose-match	capabilities/grounding/src/rules/missing_file.rs	5
 prose-match	capabilities/io/src/sandbox/platform.rs	1
 prose-match	sdk/tool-types/src/read_summary.rs	1
 vague-name	sdk/agent/src/run/api.rs	2
-wide-module	clients/cli/src/main.rs	27
+wide-module	clients/cli/src/main.rs	24
 wide-struct	clients/app/src/theme.rs:Tokens	29
 word-collision	agent	3
 word-collision	approval	1
