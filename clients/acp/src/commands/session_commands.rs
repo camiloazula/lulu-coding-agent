@@ -315,7 +315,9 @@ async fn leave_worktree(
     ran_in: &std::path::Path,
 ) -> Option<String> {
     let state = answering.state;
-    use agent::worktree::{discard, leaving, LeaveOutcome, Leaving, Plan, WorktreeRefusal};
+    use agent::worktree::{
+        discard, leaving, Discard, LeaveOutcome, Leaving, Plan, WorktreeRefusal,
+    };
     let Leaving {
         workspace,
         name,
@@ -323,7 +325,7 @@ async fn leave_worktree(
     } = leaving(state.memory.as_ref(), ran_in, &state.working_folders()).await?;
     let outcome = match plan {
         Plan::Remove | Plan::Gone => {
-            tokio::task::spawn_blocking(move || discard(&workspace, &name, false, false)).await
+            tokio::task::spawn_blocking(move || discard(&workspace, &name, Discard::Clean)).await
         }
         Plan::Ask(changes) => {
             let asked = ask_to_delete(
@@ -341,7 +343,7 @@ async fn leave_worktree(
                     return None;
                 }
             }
-            tokio::task::spawn_blocking(move || discard(&workspace, &name, true, true)).await
+            tokio::task::spawn_blocking(move || discard(&workspace, &name, Discard::Asked)).await
         }
         Plan::InUse => Ok(LeaveOutcome::InUse),
         Plan::Failed(refusal) => Ok(LeaveOutcome::Failed(refusal)),

@@ -256,7 +256,7 @@ pub(crate) async fn delete_session(app: &mut App, op_tx: &mpsc::Sender<AgentOp>,
 /// another saved session works in, stays and says so; one with files not
 /// committed asks, in the card's words (`enter` deletes it, `esc` keeps it).
 async fn leave_worktree(app: &mut App, session_id: &str, folder: &std::path::Path) {
-    use agent::worktree::{discard, leaving, LeaveOutcome, Leaving, Plan};
+    use agent::worktree::{discard, leaving, Discard, LeaveOutcome, Leaving, Plan};
     let memory = std::sync::Arc::clone(&app.settings.capabilities.memory);
     // This terminal works in it when its own folder is in it.
     let here: Vec<std::path::PathBuf> = std::env::current_dir().ok().into_iter().collect();
@@ -271,7 +271,8 @@ async fn leave_worktree(app: &mut App, session_id: &str, folder: &std::path::Pat
     match plan {
         Plan::Remove | Plan::Gone => {
             let done =
-                tokio::task::spawn_blocking(move || discard(&workspace, &name, false, false)).await;
+                tokio::task::spawn_blocking(move || discard(&workspace, &name, Discard::Clean))
+                    .await;
             if let Ok(done) = done {
                 say_worktree(app, &done);
             }
@@ -292,7 +293,7 @@ async fn leave_worktree(app: &mut App, session_id: &str, folder: &std::path::Pat
 /// branch stays.
 pub(crate) async fn remove_worktree(app: &mut App, workspace: std::path::PathBuf, name: String) {
     let done = tokio::task::spawn_blocking(move || {
-        agent::worktree::discard(&workspace, &name, true, true)
+        agent::worktree::discard(&workspace, &name, agent::worktree::Discard::Asked)
     })
     .await;
     if let Ok(done) = done {

@@ -17,6 +17,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use agent::worktree::Discard;
 use gpui_kit::{Context, Window};
 
 use super::closing::{Ask, Closing};
@@ -114,10 +115,8 @@ pub(super) enum Departure {
 pub(super) struct Removal {
     pub workspace: PathBuf,
     pub name: String,
-    /// Remove it with its uncommitted files: the person said so.
-    pub force: bool,
-    /// The person was asked, so the removal is said; a silent one is not.
-    pub asked: bool,
+    /// Clean and silent, or asked about, forced and said.
+    pub how: Discard,
 }
 
 /// A worktree left by a session that closed with nothing saved, until its
@@ -144,13 +143,10 @@ pub(super) async fn discard(removal: Removal) -> Option<String> {
     let Removal {
         workspace,
         name,
-        force,
-        asked,
+        how,
     } = removal;
-    let done = tokio::task::spawn_blocking(move || {
-        agent::worktree::discard(&workspace, &name, force, asked)
-    })
-    .await;
+    let done =
+        tokio::task::spawn_blocking(move || agent::worktree::discard(&workspace, &name, how)).await;
     match done {
         Ok(outcome) => outcome.words(),
         Err(failed) => Some(agent::present::worktree_failed(&failed.to_string())),
@@ -363,8 +359,7 @@ impl Shell {
         let silent = |pending: PendingLeave| Removal {
             workspace: pending.workspace,
             name: pending.name,
-            force: false,
-            asked: false,
+            how: Discard::Clean,
         };
         match planned {
             // Clean, or gone (removing it prunes git's record): without a word.
@@ -415,8 +410,7 @@ impl Shell {
         let removal = remove.then_some(Removal {
             workspace: pending.workspace,
             name: pending.name,
-            force: true,
-            asked: true,
+            how: Discard::Asked,
         });
         self.leave_by(pending.how, &pending.id, removal, window, cx);
     }
