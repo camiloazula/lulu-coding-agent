@@ -70,7 +70,6 @@ inner-allow	clients/cli/tests/common/mod.rs	1
 long-file	clients/app/src/icons.rs	1
 long-file	clients/app/src/neuron_field.rs	1
 long-file	clients/app/src/scene/scenes.rs	1
-long-file	clients/app/src/theme.rs	1
 long-file	clients/app/src/views/neurons.rs	1
 long-file	clients/cli/src/panels/render_tests/screens_tests.rs	1
 long-file	clients/cli/src/panels/sheet.rs	1
