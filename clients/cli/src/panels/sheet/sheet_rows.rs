@@ -766,9 +766,9 @@ impl Columns {
     }
 }
 
-/// A row's label padded to `width`: its [lead](super::LabelMarks::lead) in
-/// `muted`, the characters a query [matched](super::LabelMarks::hits) bold,
-/// the rest in `style`.
+/// A row's label padded to `width`: its [lead](super::row::LabelMarks::lead)
+/// in `muted`, the characters a query
+/// [matched](super::row::LabelMarks::hits) bold, the rest in `style`.
 fn label_spans(row: &Row, width: usize, style: Style) -> Vec<Span<'static>> {
     let padded = crate::panels::pad(&row.label, width);
     if row.marks.hits.is_empty() && row.marks.lead == 0 {
