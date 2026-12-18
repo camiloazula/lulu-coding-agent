@@ -10,6 +10,7 @@ use crate::Runner;
 
 mod markup;
 mod recording;
+mod restore;
 mod stored_answer;
 
 /// Answers every request with one fixed text. With `count_factor`, it also

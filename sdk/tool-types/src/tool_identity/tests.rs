@@ -357,6 +357,35 @@ fn a_server_name_is_letters_digits_hyphen_and_underscore_with_no_double_undersco
     assert!(server_name_problem("_a").unwrap().contains("start and end"));
 }
 
+/// A refused name says why in one of four sentences, whole: the words a
+/// plugin's row and a configured server's row show.
+#[test]
+fn a_refused_server_name_says_why_in_these_words() {
+    let too_long = "a".repeat(MAX_SERVER_NAME + 1);
+    for (name, why) in [
+        ("", "the name is empty or longer than 64 characters"),
+        (
+            too_long.as_str(),
+            "the name is empty or longer than 64 characters",
+        ),
+        (
+            "a.b",
+            "the name has a character other than letters, digits, `-` and `_`",
+        ),
+        ("_a", "the name must start and end with a letter or digit"),
+        (
+            "a__b",
+            "the name holds `__`, which separates the parts of a tool's name",
+        ),
+    ] {
+        assert_eq!(
+            server_name_problem(name).as_ref().map(ToString::to_string),
+            Some(why.to_string()),
+            "{name:?}"
+        );
+    }
+}
+
 #[test]
 fn a_plugins_main_server_goes_by_the_plugin_unless_a_user_server_has_its_name() {
     let none: [&str; 0] = [];
