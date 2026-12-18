@@ -50,7 +50,7 @@ mod widgets;
 
 pub use file::{read, split_line, Read, ShownFile, MOST_BYTES, MOST_LINES};
 pub(super) use page::{fact_rows, kind_word};
-pub(super) use pane_shown::render;
+pub(super) use pane_shown::PaneShown;
 pub use step_key::StepKey;
 pub(in crate::views) use walk::{Choosing, Showing};
 pub(super) use widgets::{search_box, Named};
