@@ -42,44 +42,61 @@ use crate::turn::{
     BlockExt, BlockKind, TurnBlock,
 };
 
-/// Inserts a blank line when the incoming block's kind differs from
-/// the last kind pushed to scrollback, and before every problem state and
-/// diff (each is a block of its own, §7). Shared by `pending_lines` and
-/// `reflow_now` so spacing is identical for live and rebuilt output.
-fn section_separator(
-    combined: &mut Vec<Line<'static>>,
-    last_blank: &mut bool,
-    last_kind: &mut Option<BlockKind>,
-    new_kind: BlockKind,
-) {
-    let own_block = matches!(new_kind, BlockKind::Problem | BlockKind::Diff);
-    if last_kind.is_some_and(|kind| kind != new_kind || own_block) {
-        push_with_dedup(combined, last_blank, Line::raw(" "));
+/// The rows being put in the scrollback, and what the last one pushed was:
+/// whether it was blank, and its block's kind.
+struct Combined {
+    lines: Vec<Line<'static>>,
+    last_blank: bool,
+    last_kind: Option<BlockKind>,
+}
+
+impl Combined {
+    /// No rows yet, after what `app` last pushed to scrollback.
+    fn new(app: &App) -> Self {
+        Self {
+            lines: Vec::new(),
+            last_blank: app.conversation.last_pushed_was_blank,
+            last_kind: app.conversation.last_pushed_kind,
+        }
     }
-    *last_kind = Some(new_kind);
+
+    /// Inserts a blank line when the incoming block's kind differs from
+    /// the last kind pushed to scrollback, and before every problem state and
+    /// diff (each is a block of its own, §7). Shared by `pending_lines` and
+    /// `reflow_now` so spacing is identical for live and rebuilt output.
+    fn separate(&mut self, new_kind: BlockKind) {
+        let own_block = matches!(new_kind, BlockKind::Problem | BlockKind::Diff);
+        if self
+            .last_kind
+            .is_some_and(|kind| kind != new_kind || own_block)
+        {
+            self.push(Line::raw(" "));
+        }
+        self.last_kind = Some(new_kind);
+    }
+
+    fn append_block<I>(&mut self, kind: BlockKind, lines: I, trailing_blank: bool)
+    where
+        I: IntoIterator<Item = Line<'static>>,
+    {
+        self.separate(kind);
+        for line in lines {
+            self.push(line);
+        }
+        if trailing_blank {
+            self.push(Line::raw(" "));
+        }
+    }
+
+    /// Push `line`, a blank collapsed against a blank before it
+    /// ([`push_with_dedup`]).
+    fn push(&mut self, line: Line<'static>) {
+        push_with_dedup(&mut self.lines, &mut self.last_blank, line);
+    }
 }
 
 fn block_needs_trailing_blank(block: &TurnBlock) -> bool {
     matches!(block, TurnBlock::UserBar { .. })
-}
-
-fn append_rendered_block<I>(
-    combined: &mut Vec<Line<'static>>,
-    last_blank: &mut bool,
-    last_kind: &mut Option<BlockKind>,
-    kind: BlockKind,
-    lines: I,
-    trailing_blank: bool,
-) where
-    I: IntoIterator<Item = Line<'static>>,
-{
-    section_separator(combined, last_blank, last_kind, kind);
-    for line in lines {
-        push_with_dedup(combined, last_blank, line);
-    }
-    if trailing_blank {
-        push_with_dedup(combined, last_blank, Line::raw(" "));
-    }
 }
 
 /// Print a flush's rows (from [`pending_lines`] at `width`) into scrollback
@@ -109,9 +126,7 @@ pub(crate) fn pending_lines(app: &mut App, width: usize) -> Vec<Line<'static>> {
     // then streamed lines, dedup consecutive blanks, and emit in one
     // insert_before call per flush. Single batch is both cheaper than N
     // per-block calls and easier to reason about for the dedup.
-    let mut combined: Vec<Line<'static>> = Vec::new();
-    let mut last_blank = app.conversation.last_pushed_was_blank;
-    let mut last_kind = app.conversation.last_pushed_kind;
+    let mut combined = Combined::new(app);
 
     // Cells taken but not printed yet (a loaded session's turns, and the
     // notices before them) print first, as a reflow would print them.
@@ -129,8 +144,6 @@ pub(crate) fn pending_lines(app: &mut App, width: usize) -> Vec<Line<'static>> {
                 cell,
                 width,
                 &mut combined,
-                &mut last_blank,
-                &mut last_kind,
             );
         }
     }
@@ -144,14 +157,7 @@ pub(crate) fn pending_lines(app: &mut App, width: usize) -> Vec<Line<'static>> {
             if lines.is_empty() {
                 continue;
             }
-            append_rendered_block(
-                &mut combined,
-                &mut last_blank,
-                &mut last_kind,
-                block.kind(),
-                lines,
-                block_needs_trailing_blank(block),
-            );
+            combined.append_block(block.kind(), lines, block_needs_trailing_blank(block));
             // Record the source block so resize-driven reflow can re-render
             // at a different width later. Empty blocks (the `lines.is_empty()`
             // branch above already `continue`d) don't land here, so the
@@ -169,35 +175,30 @@ pub(crate) fn pending_lines(app: &mut App, width: usize) -> Vec<Line<'static>> {
         trim_trailing_blanks(&mut streamed);
         if !streamed.is_empty() {
             if let Some(active) = &app.conversation.transcript.active_block {
-                section_separator(
-                    &mut combined,
-                    &mut last_blank,
-                    &mut last_kind,
-                    active.kind(),
-                );
+                combined.separate(active.kind());
             }
             for line in streamed {
-                push_with_dedup(&mut combined, &mut last_blank, line);
+                combined.push(line);
             }
             // Streaming-text chunks always cut at a source-side block
             // boundary (blank line outside any open fence). The next
-            // chunk of the same Text block won't get a `section_separator`
+            // chunk of the same Text block won't get a separator from `separate`
             // (same `BlockKind`) and its rendered output won't carry a
             // leading blank, so without this the source's paragraph
             // break collapses. Push one trailing blank — `push_with_dedup`
             // collapses it against whatever comes next.
             if is_text {
-                push_with_dedup(&mut combined, &mut last_blank, Line::raw(" "));
+                combined.push(Line::raw(" "));
             }
         }
     }
 
-    if !combined.is_empty() {
-        app.conversation.last_pushed_was_blank = last_blank;
+    if !combined.lines.is_empty() {
+        app.conversation.last_pushed_was_blank = combined.last_blank;
     }
-    app.conversation.last_pushed_kind = last_kind;
+    app.conversation.last_pushed_kind = combined.last_kind;
 
-    combined
+    combined.lines
 }
 
 /// Max input lines wrapped + rendered into a single Buffer / `insert_before`
@@ -298,7 +299,7 @@ pub(crate) fn wrap_rows(lines: Vec<Line<'static>>, width: u16) -> Vec<Line<'stat
 ///      starts from a fresh page — first block won't get a leading
 ///      blank, kind transitions still get one separator.
 ///   4. Iterate the retained source blocks, run them through the same
-///      `block_to_lines` + `section_separator` + `Paragraph::wrap`
+///      `block_to_lines` + `Combined::separate` + `Paragraph::wrap`
 ///      pipeline that `pending_lines` uses.
 ///   5. Hand the wrapped rows to `insert_before` as a single batch.
 ///
@@ -328,9 +329,7 @@ where
         return Ok(width as u16);
     }
 
-    let mut combined: Vec<Line<'static>> = Vec::new();
-    let mut last_blank = app.conversation.last_pushed_was_blank;
-    let mut last_kind = app.conversation.last_pushed_kind;
+    let mut combined = Combined::new(app);
 
     let conversation = &mut app.conversation;
     conversation
@@ -345,12 +344,15 @@ where
             cell,
             width,
             &mut combined,
-            &mut last_blank,
-            &mut last_kind,
         );
     }
 
-    emit_wrapped(terminal, combined, width)?;
+    let Combined {
+        lines,
+        last_blank,
+        last_kind,
+    } = combined;
+    emit_wrapped(terminal, lines, width)?;
     app.conversation.last_pushed_was_blank = last_blank;
     app.conversation.last_pushed_kind = last_kind;
 
@@ -360,20 +362,17 @@ where
 /// Append taken `cell`'s rows at `width` as the scrollback shows it: the rows
 /// a loaded session prints before it ([`resume::Folds`]), then its own,
 /// unless it is one that session does not print.
-#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
 fn append_cell(
     cache: &mut crate::turn::RenderCache,
     folds: &resume::Folds,
     cell: &agent::turn::TakenBlock,
     width: usize,
-    combined: &mut Vec<Line<'static>>,
-    last_blank: &mut bool,
-    last_kind: &mut Option<BlockKind>,
+    into: &mut Combined,
 ) {
     for row in folds.before(cell.id) {
         let mut lines = row.lines(width);
         trim_trailing_blanks(&mut lines);
-        append_rendered_block(combined, last_blank, last_kind, row.kind(), lines, false);
+        into.append_block(row.kind(), lines, false);
     }
     if folds.hides(cell.id) {
         return;
@@ -393,27 +392,20 @@ fn append_cell(
     if lines.is_empty() {
         return;
     }
-    append_rendered_block(
-        combined,
-        last_blank,
-        last_kind,
-        kind,
-        lines.iter().cloned(),
-        trailing_blank,
-    );
+    into.append_block(kind, lines.iter().cloned(), trailing_blank);
     // Mirror the live `pending_lines` path: consecutive same-kind Text peels
-    // need a blank between them since `section_separator` only fires on kind
+    // need a blank between them since `Combined::separate` only fires on kind
     // changes. Without this the post-resize rebuild flushes all paragraphs
     // against each other.
     if is_text {
-        push_with_dedup(combined, last_blank, Line::raw(" "));
+        into.push(Line::raw(" "));
     }
 }
 
 /// Drop trailing blank lines from a block's rendered output. Internal
 /// blanks (paragraph separators within a markdown block, etc.) survive
 /// — only the tail is trimmed. This keeps each block "tight" so the
-/// `section_separator` is the single source of inter-section spacing
+/// `Combined::separate` is the single source of inter-section spacing
 /// regardless of what trailing whitespace any one renderer leaves behind.
 fn trim_trailing_blanks(lines: &mut Vec<Line<'static>>) {
     while lines.last().is_some_and(line_is_default_blank) {
