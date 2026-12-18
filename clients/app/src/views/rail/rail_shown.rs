@@ -16,7 +16,7 @@ use gpui_kit::{
 
 use super::{
     caption_at, caption_h, caption_hold, ink, CaptionEdge, DrawnRail, Layout, RailMetrics,
-    ReadingSpot, Recheck, Seen, CAPTION_LINES, LEAST,
+    ReadingSpot, Recheck, Seen, Sight, CAPTION_LINES, LEAST,
 };
 use crate::theme::{space, tokens, Colour, TextRole, Tokens, Type as _};
 use crate::views::trace::geometry::{Rect, Viewport};
@@ -173,7 +173,11 @@ impl RailShown {
             let summary = summaries.get(turn)?;
             let y = layout.y_of(turn)?;
             let current = turn == seen.current;
-            let ink = ink(summary.standing, current, seen.on_screen.contains(&turn));
+            let sight = Sight {
+                current,
+                on_screen: seen.on_screen.contains(&turn),
+            };
+            let ink = ink(summary.standing, sight);
             let colour = match layout.fade(turn) {
                 Some(step) => tokens.rail_fade(ink.colour(tokens), step),
                 None => ink.colour(tokens),
@@ -292,7 +296,10 @@ impl RailShown {
                 .child(SharedString::from(format!("Turn {}", summary.n)))
         };
         let right: Option<(&str, Colour)> = match said {
-            Some(words) => Some((words, ink(summary.standing, false, false).colour(tokens))),
+            Some(words) => Some((
+                words,
+                ink(summary.standing, Sight::default()).colour(tokens),
+            )),
             None => facts_of(&summary.title).map(|facts| (facts, tokens.muted)),
         };
         let foot = h_flex()

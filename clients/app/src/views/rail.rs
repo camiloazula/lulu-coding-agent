@@ -42,7 +42,7 @@ use crate::conversation::Conversation;
 use crate::theme::space;
 pub use layout::{
     caption_across, caption_at, caption_h, caption_hold, ink, CaptionEdge, Ink, Layout,
-    RailMetrics, ReadingSpot, Recheck, Seen,
+    RailMetrics, ReadingSpot, Recheck, Seen, Sight,
 };
 pub use rail_shown::said_of;
 pub(super) use rail_shown::RailShown;
