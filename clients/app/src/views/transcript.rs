@@ -54,7 +54,7 @@ use self::prose::Linked;
 use self::scroller::Scroller;
 pub use self::scroller::ScrollerState;
 use super::pane::StepKey;
-use super::{rail, SessionView};
+use super::{rail, rail::RailShown, SessionView};
 use crate::conversation::Conversation;
 use crate::icons::Glyph;
 use crate::pictures::{Picture, Pictures};
@@ -631,8 +631,8 @@ pub(super) fn render(
     .ends(24., 16.);
     // The turn rail at the list's right edge, where the plane has it.
     let (seen, spot) = session_view.transcript.rail_seen(cx);
-    let recheck = session_view.transcript.rail_recheck();
-    let rail = rail::render(session_view, seen, spot, Some(recheck), cx);
+    let recheck = Some(session_view.transcript.rail_recheck());
+    let rail = RailShown::of(session_view, seen, spot, recheck, cx).map(|shown| shown.draw(cx));
     let live = live::area(session_view, &tokens, &mono, cx);
     v_flex()
         .id("transcript")
