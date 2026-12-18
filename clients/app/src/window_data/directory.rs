@@ -16,14 +16,19 @@
 //! workspace's rows together under the day groups of [`Age`], the choice
 //! between it and the workspaces being [`GroupBy`].
 
-use std::collections::{HashMap, HashSet};
+mod days;
+mod fence;
+
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use agent::worktree::{WorktreeStanding, WorktreeStatus};
 use chrono::{DateTime, Utc};
 
-use crate::clock::Zone;
 use crate::sessions::{Age, SessionRow, Tree};
+
+pub use self::days::{by_time, Day};
+pub use self::fence::Fence;
 
 /// What a session is doing, from its agent's state (`app.md` §5, §13).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -483,103 +488,6 @@ pub fn pinned<'a>(
     rows
 }
 
-/// One day group of the By time view: the rows of every workspace whose last
-/// activity falls in `age`, newest first, each with the workspace it is
-/// listed under. The fold is per group, as a workspace's is in the other view.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Day {
-    pub age: Age,
-    /// `(its workspace, the row)`, newest activity first.
-    pub rows: Vec<(usize, DirectoryEntry)>,
-    /// The fold is open: every row is shown, not the newest [`SHOWN`].
-    pub all: bool,
-}
-
-impl Day {
-    /// The rows drawn, in order.
-    #[must_use]
-    pub fn shown(&self) -> &[(usize, DirectoryEntry)] {
-        if self.all {
-            &self.rows
-        } else {
-            &self.rows[..self.rows.len().min(SHOWN)]
-        }
-    }
-
-    /// How many rows are behind the fold: what `▸ N more` counts.
-    #[must_use]
-    pub fn hidden(&self) -> usize {
-        self.rows.len() - self.shown().len()
-    }
-
-    /// Whether the group has more than it starts with.
-    #[must_use]
-    pub fn can_fold(&self) -> bool {
-        self.rows.len() > SHOWN
-    }
-
-    /// Whether the session `id` is in the group but not drawn.
-    #[must_use]
-    pub fn hides(&self, id: &str) -> bool {
-        self.rows[self.shown().len()..]
-            .iter()
-            .any(|(_, entry)| entry.id.as_deref() == Some(id))
-    }
-}
-
-/// The By time view (`app.md` §7): the rows of every workspace in one list,
-/// newest activity first, under the day groups of [`Age`] (a group with nothing
-/// in it is left out), each row naming its workspace (`workspace`: there is no
-/// header over it). A row is in the day its last activity falls in as of `now`
-/// by calendar day in `zone` ([`Age::of`]), so the groups are right whenever
-/// they are drawn: a session that waited since 23:50 is yesterday's at 00:10,
-/// and one whose time is ahead of `now` (an open session not saved yet) is
-/// today's. `groups` gives each workspace's place, name and every row;
-/// `unfolded` the day groups whose fold is open. A tie keeps the order of the
-/// workspaces, then of their rows. A pinned session is left out: the Pinned
-/// section above the day groups draws it.
-#[must_use]
-pub fn by_time<'a, S: std::hash::BuildHasher>(
-    groups: impl IntoIterator<Item = (usize, &'a str, &'a [DirectoryEntry])>,
-    unfolded: &HashSet<Age, S>,
-    now: DateTime<Utc>,
-    zone: Zone,
-) -> Vec<Day> {
-    let mut rows: Vec<(Age, usize, DirectoryEntry)> = groups
-        .into_iter()
-        .flat_map(|(at, name, entries)| {
-            // A pinned session is drawn in the Pinned section, not here.
-            entries
-                .iter()
-                .filter(|entry| entry.pinned.is_none())
-                .map(move |entry| {
-                    // Ahead of now counts as now (and spares the zone a moment it
-                    // cannot name).
-                    let then = entry.at.min(now);
-                    let mut row = entry.clone();
-                    row.workspace = Some(name.to_string());
-                    (Age::of(then, now, zone), at, row)
-                })
-        })
-        .collect();
-    rows.sort_by_key(|(_, _, entry)| std::cmp::Reverse(entry.at));
-    Age::ALL
-        .into_iter()
-        .filter_map(|age| {
-            let of_age: Vec<(usize, DirectoryEntry)> = rows
-                .iter()
-                .filter(|(found, _, _)| *found == age)
-                .map(|(_, at, entry)| (*at, entry.clone()))
-                .collect();
-            (!of_age.is_empty()).then(|| Day {
-                age,
-                rows: of_age,
-                all: unfolded.contains(&age),
-            })
-        })
-        .collect()
-}
-
 /// How the sidebar groups the sessions of its column (`app.md` §7): by
 /// workspace, the default, or by time. One axis at a time, never both. The
 /// choice is kept between launches (`WindowState::group_by`).
@@ -638,64 +546,6 @@ impl SidebarList {
             Self::Time => Some(GroupBy::Time),
             Self::Archived => None,
         }
-    }
-}
-
-/// Orders the reads of the lists against the changes made to what they list:
-/// reads are not ordered on the bridge, so one issued before a session was
-/// archived, restored or deleted may land after the change and bring its row
-/// back for a frame. Each read takes a stamp when it is issued
-/// ([`Self::issue`]); when a change is made ([`Self::settle`]) every read
-/// issued so far is out of date, and its result is dropped
-/// ([`Self::admits`]); the read issued after the change is the one that counts.
-/// Two reads of one list with no change between them land in any order too,
-/// and the older one would bring back what the newer one replaced (a name
-/// taken back): of the reads of a list, one older than the newest landed is
-/// dropped as well ([`Self::lands`]).
-#[derive(Debug, Default)]
-pub struct Fence {
-    issued: u64,
-    settled: u64,
-    /// The newest stamp landed of each list: a workspace's folder, archived or
-    /// not.
-    landed: HashMap<(PathBuf, bool), u64>,
-}
-
-impl Fence {
-    /// A read is issued: its stamp.
-    pub fn issue(&mut self) -> u64 {
-        self.issued += 1;
-        self.issued
-    }
-
-    /// A change has been made: the reads issued so far are out of date.
-    pub fn settle(&mut self) {
-        self.settled = self.issued;
-    }
-
-    /// Whether the result of the read stamped `stamp` is current.
-    #[must_use]
-    pub const fn admits(&self, stamp: u64) -> bool {
-        stamp > self.settled
-    }
-
-    /// Whether the result of the read stamped `stamp` of the list of `folder`
-    /// (its archived sessions when `archived`) is current: admitted, and no
-    /// newer read of that list landed before it. A current one is taken as
-    /// the newest landed.
-    pub fn lands(&mut self, stamp: u64, folder: &Path, archived: bool) -> bool {
-        if !self.admits(stamp) {
-            return false;
-        }
-        let newest = self
-            .landed
-            .entry((folder.to_path_buf(), archived))
-            .or_default();
-        if stamp < *newest {
-            return false;
-        }
-        *newest = stamp;
-        true
     }
 }
 
