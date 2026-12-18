@@ -5,6 +5,8 @@
 )]
 use std::path::Path;
 
+use agent::config::{AppearanceSettings, ColourSettings};
+
 use super::*;
 use crate::source_scan::{is_test_file, production_lines, rust_files};
 
