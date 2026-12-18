@@ -300,11 +300,27 @@ pub(crate) struct Inputs<'a> {
 /// untrusted string through [`shown`]; no secret is ever read. Returns the exit
 /// status: `0` done or nothing to do, `1` something could not be removed or the
 /// answer was not yes.
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(crate) fn forget(inputs: &Inputs<'_>, input: &mut dyn BufRead, out: &mut dyn Write) -> u8 {
     say(out, &format!("Keyring service: {}", shown(inputs.service)));
-    let listing = match inputs.store.accounts() {
+    let listing = match listing(inputs, out) {
         Ok(listing) => listing,
+        Err(status) => return status,
+    };
+    let to_forget = match planned(inputs, listing.as_deref(), out) {
+        Ok(to_forget) => to_forget,
+        Err(status) => return status,
+    };
+    if !agreed(inputs, input, out) {
+        return 1;
+    }
+    remove(inputs, &to_forget, out)
+}
+
+/// The keyring's entries under the service, `None` when it cannot list
+/// them. `Err` is the exit status when there is no keyring at all.
+fn listing(inputs: &Inputs<'_>, out: &mut dyn Write) -> Result<Option<Vec<String>>, u8> {
+    match inputs.store.accounts() {
+        Ok(listing) => Ok(listing),
         Err(CredentialError::Unavailable(reason)) => {
             say(
                 out,
@@ -313,7 +329,7 @@ pub(crate) fn forget(inputs: &Inputs<'_>, input: &mut dyn BufRead, out: &mut dyn
                     shown(&reason)
                 ),
             );
-            return 1;
+            Err(1)
         }
         Err(error) => {
             say(
@@ -324,18 +340,23 @@ pub(crate) fn forget(inputs: &Inputs<'_>, input: &mut dyn BufRead, out: &mut dyn
                     shown(error.reason())
                 ),
             );
-            None
+            Ok(None)
         }
-    };
+    }
+}
 
-    let (candidates, left_alone) = candidates(inputs, listing.as_deref());
+/// The entries to remove, each with whether the listing knows it exists,
+/// after saying which are not there and listing the rest. `Err` is the exit
+/// status when there is nothing to remove.
+fn planned(
+    inputs: &Inputs<'_>,
+    listing: Option<&[String]>,
+    out: &mut dyn Write,
+) -> Result<Vec<(ForgetEntry, Option<bool>)>, u8> {
+    let (candidates, left_alone) = candidates(inputs, listing);
     // With a listing the keyring says which entries exist; without one every
     // candidate is asked to go, and the report says it cannot tell.
-    let exists = |entry: &ForgetEntry| {
-        listing
-            .as_ref()
-            .map(|accounts| accounts.contains(&entry.account()))
-    };
+    let exists = |entry: &ForgetEntry| listing.map(|accounts| accounts.contains(&entry.account()));
     let mut to_forget = Vec::new();
     for entry in &candidates {
         match exists(entry) {
@@ -364,10 +385,10 @@ pub(crate) fn forget(inputs: &Inputs<'_>, input: &mut dyn BufRead, out: &mut dyn
                 "This keyring cannot list its entries and no provider is marked in the config: \
                  name the providers to forget (lulu keys forget <PROVIDER>...).",
             );
-            return 1;
+            return Err(1);
         }
         say(out, "Nothing to forget.");
-        return 0;
+        return Err(0);
     }
 
     say(out, "These entries will be removed:");
@@ -378,33 +399,46 @@ pub(crate) fn forget(inputs: &Inputs<'_>, input: &mut dyn BufRead, out: &mut dyn
         };
         say(out, &format!("  {}{how}", shown(&entry.account())));
     }
+    Ok(to_forget)
+}
+
+/// Whether the entries may go: `--yes`, or a yes typed at the terminal.
+fn agreed(inputs: &Inputs<'_>, input: &mut dyn BufRead, out: &mut dyn Write) -> bool {
     if !inputs.yes && !inputs.interactive {
         say(
             out,
             "Nothing was removed: stdin is not a terminal, so there is nobody to ask. \
              Pass --yes to remove entries without asking.",
         );
-        return 1;
+        return false;
     }
     if !inputs.yes {
         match confirmed(input, out) {
             ConfirmAnswer::Yes => {}
             ConfirmAnswer::No => {
                 say(out, "Nothing was removed.");
-                return 1;
+                return false;
             }
             ConfirmAnswer::Silent => {
                 say(
                     out,
                     "No answer: nothing was removed. Pass --yes to remove entries without asking.",
                 );
-                return 1;
+                return false;
             }
         }
     }
+    true
+}
 
+/// Remove each entry and report; the exit status.
+fn remove(
+    inputs: &Inputs<'_>,
+    to_forget: &[(ForgetEntry, Option<bool>)],
+    out: &mut dyn Write,
+) -> u8 {
     let (mut failed, mut removed, mut asked) = (0usize, 0usize, 0usize);
-    for (entry, known) in &to_forget {
+    for (entry, known) in to_forget {
         let account = entry.account();
         match inputs.store.delete(&account) {
             Ok(()) => {
