@@ -27,7 +27,6 @@ inner-allow	clients/app/src/main.rs	1
 inner-allow	clients/app/tests/screenshots.rs	1
 inner-allow	clients/cli/tests/common/mod.rs	1
 long-file	clients/cli/src/panels/render_tests/screens_tests.rs	1
-long-file	clients/cli/src/panels/sheet.rs	1
 opaque-error	capabilities/plugins/src/install/error.rs	1
 opaque-error	capabilities/plugins/src/mcp.rs	1
 opaque-error	capabilities/skills/src/error.rs	1

@@ -6,6 +6,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use super::*;
 use crate::format::Unset;
 use crate::keymap::test_keys::{press as key_event, universe};
+use crate::keymap::Action;
 
 fn press(sheet: &mut Sheet, code: KeyCode) -> SheetEvent {
     sheet.apply_key(KeyEvent::from(code))
