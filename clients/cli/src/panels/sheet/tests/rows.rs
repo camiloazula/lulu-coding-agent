@@ -30,7 +30,7 @@ fn plain_rows(count: usize) -> Vec<Row> {
 /// focused row stays on it; a list that fits has no cues.
 #[test]
 fn a_scrolled_page_gives_a_row_to_each_cue_it_needs() {
-    use super::sheet_rows::ListPage;
+    use super::list_page::ListPage;
     let rows = plain_rows(31);
     let items = Sheet::items(&rows, true);
     let page = |at: usize| ListPage::of(&items, 12, at);
@@ -97,7 +97,7 @@ fn a_scrolled_page_gives_a_row_to_each_cue_it_needs() {
 /// starts on a blank row.
 #[test]
 fn the_cues_count_rows_not_headings_or_blank_rows() {
-    use super::sheet_rows::ListPage;
+    use super::list_page::ListPage;
     let rows: Vec<Row> = (1..=24)
         .map(|at| {
             Row::choice(&at.to_string(), &format!("Option {at}"), at == 1)
@@ -121,7 +121,7 @@ fn the_cues_count_rows_not_headings_or_blank_rows() {
 /// and a five-row page three between its two cues.
 #[test]
 fn a_short_page_drops_its_cues_before_its_rows() {
-    use super::sheet_rows::ListPage;
+    use super::list_page::ListPage;
     let rows = plain_rows(31);
     let items = Sheet::items(&rows, true);
     let page = |rows: usize, at: usize| ListPage::of(&items, rows, at);
@@ -160,7 +160,7 @@ fn a_short_page_drops_its_cues_before_its_rows() {
 /// the top instead: no `… 0 above`, the heading stays.
 #[test]
 fn a_page_scrolled_past_only_a_heading_starts_at_the_top() {
-    use super::sheet_rows::ListPage;
+    use super::list_page::ListPage;
     let rows: Vec<Row> = plain_rows(30)
         .into_iter()
         .map(|row| row.in_group("Group"))
@@ -175,7 +175,7 @@ fn a_page_scrolled_past_only_a_heading_starts_at_the_top() {
 /// and no cue: below three rows the cues go first (§7, §9.12).
 #[test]
 fn a_one_row_page_shows_the_focused_row_alone() {
-    use super::sheet_rows::ListPage;
+    use super::list_page::ListPage;
     let rows = plain_rows(31);
     let items = Sheet::items(&rows, true);
     assert_eq!(

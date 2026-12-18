@@ -28,7 +28,6 @@ inner-allow	clients/app/tests/screenshots.rs	1
 inner-allow	clients/cli/tests/common/mod.rs	1
 long-file	clients/cli/src/panels/render_tests/screens_tests.rs	1
 long-file	clients/cli/src/panels/sheet.rs	1
-long-file	clients/cli/src/panels/sheet/sheet_rows.rs	1
 opaque-error	capabilities/plugins/src/install/error.rs	1
 opaque-error	capabilities/plugins/src/mcp.rs	1
 opaque-error	capabilities/skills/src/error.rs	1
@@ -44,7 +43,6 @@ prose-match	sdk/context-store/src/history.rs	1
 stringified-error	examples/http-host/src/lib.rs	2
 vague-name	sdk/agent/src/run/api.rs	2
 wide-module	clients/cli/src/main.rs	27
-wide-module	clients/cli/src/panels/mod.rs	21
 wide-struct	clients/app/src/theme.rs:Tokens	29
 word-collision	agent	3
 word-collision	approval	1
