@@ -24,10 +24,21 @@ use tokio::net::TcpListener;
 use tokio::sync::{mpsc, Semaphore};
 
 use crate::http::Status;
-use crate::wire::{Frame, Input, TurnRequest};
+use crate::wire::{Frame, Input, InputError, TurnRequest};
 
 /// The one route the host serves.
 pub const TURN_PATH: &str = "/turn";
+
+/// Why a turn's body was refused.
+#[derive(Debug, thiserror::Error)]
+enum RefusedTurn {
+    /// The body is not a turn's JSON.
+    #[error(transparent)]
+    Json(#[from] serde_json::Error),
+    /// The turn has both a message and decisions, or neither.
+    #[error(transparent)]
+    Input(#[from] InputError),
+}
 
 /// The host's configuration: the `manual` permission mode. The host keeps no
 /// session, so every writable call (bar a shell line that only reads inside
@@ -146,11 +157,13 @@ where
         .await;
     }
     let parsed = serde_json::from_slice::<TurnRequest>(&request.body)
-        .map_err(|error| error.to_string())
-        .and_then(|turn| turn.into_parts().map_err(|error| error.to_string()));
+        .map_err(RefusedTurn::from)
+        .and_then(|turn| turn.into_parts().map_err(RefusedTurn::from));
     let (history, input) = match parsed {
         Ok(parts) => parts,
-        Err(detail) => return http::write_status(stream, Status::BadRequest, &detail).await,
+        Err(refused) => {
+            return http::write_status(stream, Status::BadRequest, &refused.to_string()).await;
+        }
     };
 
     http::write_stream_head(stream).await?;
