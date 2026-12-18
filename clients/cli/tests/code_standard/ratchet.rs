@@ -90,13 +90,29 @@ const SETTINGS_SHAPE: &[&str] = &[
     "mutable-draw",
 ];
 
-/// The rules of length the Settings sheet's screenshot flows (the
-/// `settings`, `sheets` and `appearance` suites, each a file and a folder)
-/// have emptied.
+/// The rules of length the screenshot flows have emptied: the Settings
+/// sheet's (the `settings`, `sheets` and `appearance` suites, each a file
+/// and a folder), and the window's (the sidebar, worktree, run line,
+/// composer and sessions suites, and the pinned, closing, Add menu and
+/// palette flows).
 const SETTINGS_FLOWS_SHAPE: &[&str] = &[
     "expect-too_many_arguments",
     "expect-too_many_lines",
     "long-file",
+];
+
+/// The rules of shape the desktop app's window (the shell, the sidebar, the
+/// composer, the rail, the welcome, the run line and the strip) has
+/// emptied, and its draws that take the view mutably and its bare `true`
+/// and `false`: `foreign-impl` is keyed by type, and held for `Shell`.
+const WINDOW_SHAPE: &[&str] = &[
+    "expect-too_many_arguments",
+    "expect-too_many_lines",
+    "long-file",
+    "wide-module",
+    "wide-struct",
+    "mutable-draw",
+    "bool-literals",
 ];
 
 /// The places that have emptied a rule, each `(key prefix, rules)`: a row of
@@ -177,6 +193,65 @@ pub(crate) const HELD: &[(&str, &[&str])] = &[
     ),
     (
         "clients/app/tests/screenshots/appearance.rs",
+        SETTINGS_FLOWS_SHAPE,
+    ),
+    ("clients/app/src/views/shell", WINDOW_SHAPE),
+    ("clients/app/src/views/shell.rs", WINDOW_SHAPE),
+    ("clients/app/src/views/sidebar", WINDOW_SHAPE),
+    ("clients/app/src/views/sidebar.rs", WINDOW_SHAPE),
+    ("clients/app/src/views/composer", WINDOW_SHAPE),
+    ("clients/app/src/views/composer.rs", WINDOW_SHAPE),
+    ("clients/app/src/views/rail", WINDOW_SHAPE),
+    ("clients/app/src/views/rail.rs", WINDOW_SHAPE),
+    ("clients/app/src/views/empty", WINDOW_SHAPE),
+    ("clients/app/src/views/empty.rs", WINDOW_SHAPE),
+    ("clients/app/src/views/run_line", WINDOW_SHAPE),
+    ("clients/app/src/views/run_line.rs", WINDOW_SHAPE),
+    ("clients/app/src/views/strip.rs", WINDOW_SHAPE),
+    ("clients/app::Shell", &["foreign-impl"]),
+    ("clients/app/src", &["wide-module"]),
+    (
+        "clients/app/tests/screenshots/sidebar",
+        SETTINGS_FLOWS_SHAPE,
+    ),
+    (
+        "clients/app/tests/screenshots/worktrees",
+        SETTINGS_FLOWS_SHAPE,
+    ),
+    (
+        "clients/app/tests/screenshots/run_line",
+        SETTINGS_FLOWS_SHAPE,
+    ),
+    (
+        "clients/app/tests/screenshots/composer",
+        SETTINGS_FLOWS_SHAPE,
+    ),
+    (
+        "clients/app/tests/screenshots/sessions",
+        SETTINGS_FLOWS_SHAPE,
+    ),
+    (
+        "clients/app/tests/screenshots/pinned.rs",
+        SETTINGS_FLOWS_SHAPE,
+    ),
+    (
+        "clients/app/tests/screenshots/closing.rs",
+        SETTINGS_FLOWS_SHAPE,
+    ),
+    (
+        "clients/app/tests/screenshots/add_menu",
+        SETTINGS_FLOWS_SHAPE,
+    ),
+    (
+        "clients/app/tests/screenshots/add_menu.rs",
+        SETTINGS_FLOWS_SHAPE,
+    ),
+    (
+        "clients/app/tests/screenshots/palette_help",
+        SETTINGS_FLOWS_SHAPE,
+    ),
+    (
+        "clients/app/tests/screenshots/palette_help.rs",
         SETTINGS_FLOWS_SHAPE,
     ),
     ("clients/cli", &["mutable-draw"]),
