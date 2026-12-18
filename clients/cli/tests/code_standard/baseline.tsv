@@ -30,7 +30,6 @@ expect-too_many_arguments	sdk/agent/src/commands/status_report.rs	1
 expect-too_many_arguments	sdk/agent/src/settings/model_ops/sampling.rs	1
 expect-too_many_arguments	sdk/agent/src/settings/provider_ops/key_job/write.rs	1
 expect-too_many_lines	clients/app/src/scene/scenes.rs	3
-expect-too_many_lines	clients/app/src/theme/share/tests.rs	1
 expect-too_many_lines	clients/app/tests/fleet_plugins.rs	1
 expect-too_many_lines	clients/app/tests/screenshots/boards/panes.rs	2
 expect-too_many_lines	clients/app/tests/screenshots/cards/answers.rs	1
