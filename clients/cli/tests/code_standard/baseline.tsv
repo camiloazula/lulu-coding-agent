@@ -86,7 +86,6 @@ long-file	clients/app/src/scene/scenes.rs	1
 long-file	clients/app/src/theme.rs	1
 long-file	clients/app/src/views/neurons.rs	1
 long-file	clients/app/src/views/pane/file.rs	1
-long-file	clients/app/src/views/pane/steps.rs	1
 long-file	clients/app/src/views/pane/terminal/mod.rs	1
 long-file	clients/app/src/views/trace/geometry.rs	1
 long-file	clients/app/src/views/trace/mod.rs	1
