@@ -356,8 +356,8 @@ capabilities:
         .unwrap(),
     );
 
-    let stale_job = manager.begin_configure(&state, first, true, true).unwrap();
-    let current_job = manager.begin_configure(&state, second, true, true).unwrap();
+    let stale_job = manager.begin_configure(&state, Some(first), true).unwrap();
+    let current_job = manager.begin_configure(&state, Some(second), true).unwrap();
     assert!(!publish_refresh_result(
         &state,
         &stale_job,

@@ -1,5 +1,3 @@
-bool-literals	capabilities/mcp/src/tests/discovery.rs	2
-bool-literals	capabilities/mcp/src/tests/unreachable.rs	2
 bool-literals	capabilities/plugins/src/sheet/tests.rs	7
 bool-literals	sdk/integrations/src/canonical_tool/tests.rs	5
 bool-literals	sdk/integrations/src/secret_env/tests.rs	3
