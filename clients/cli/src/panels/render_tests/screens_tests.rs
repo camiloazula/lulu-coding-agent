@@ -41,6 +41,7 @@ use scenes::{
 mod checks;
 mod marks;
 mod scenes;
+mod sheet_scenes;
 
 /// The mockups' terminal: 1040 × 700 px of 14 px monospace.
 const FULL: Size = Size::new(120, 32);
@@ -282,322 +283,45 @@ impl Screen {
     }
 
     /// The screen as the terminal shows it, and where it leaves the cursor.
-    #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
     fn draw(self) -> (Buffer, Option<Position>) {
         let size = self.size();
         match self {
-            Screen::Welcome => {
-                let mut app = new_session(0);
-                let welcome = crate::runtime::welcome::Welcome::sample();
-                terminal(&mut app, welcome.lines(usize::from(size.width)), size)
-            }
-            Screen::WelcomeProject => {
-                let mut app = new_session(0);
-                let welcome = crate::runtime::welcome::Welcome {
-                    project: Some("lulu".to_string()),
-                    ..crate::runtime::welcome::Welcome::sample()
-                };
-                terminal(&mut app, welcome.lines(usize::from(size.width)), size)
-            }
+            Screen::Welcome => sheet_scenes::welcome(size),
+            Screen::WelcomeProject => sheet_scenes::welcome_project(size),
             Screen::Working => terminal(&mut working(FULL), Vec::new(), size),
             Screen::Done => terminal(&mut done(), Vec::new(), size),
-            Screen::Diffs => {
-                let mut app = on_model(28);
-                app.conversation.transcript.pending_blocks = diffs_blocks();
-                terminal(&mut app, Vec::new(), size)
-            }
+            Screen::Diffs => sheet_scenes::diffs(size),
             Screen::Approval => terminal(&mut approval(), Vec::new(), size),
             Screen::Aside => terminal(&mut aside(), Vec::new(), size),
             Screen::Shell => terminal(&mut shell(), Vec::new(), size),
             Screen::Typed => terminal(&mut typed(), Vec::new(), size),
-            Screen::Palette => {
-                let mut app = after_a_turn(model_cfg());
-                set_input(&mut app, "/mo");
-                terminal(&mut app, Vec::new(), size)
-            }
-            Screen::Model => {
-                let mut app = after_a_turn(model_cfg());
-                app.panel = crate::panels::ActivePanel::settings(model_sheet());
-                // The mockup's focus: the model after the one in use.
-                press(&mut app, KeyCode::Down);
-                terminal(&mut app, Vec::new(), size)
-            }
-            Screen::ModelNoKey => {
-                // A project config moved both providers' addresses: the keys held
-                // for them are not used. `anthropic` is the protocol's own cloud, so
-                // its list is not asked for and says why; `openai` is a local
-                // address and is asked like any keyless server.
-                let mut cfg = model_cfg();
-                for (provider, changed) in [
-                    (agent::ProviderName::anthropic(), "protocol"),
-                    (agent::ProviderName::openai(), "base_url"),
-                ] {
-                    cfg.set_resolved_key(
-                        &provider,
-                        Some(agent::credentials::SecretString::from(
-                            "sk-fake-for-a-golden",
-                        )),
-                    );
-                    cfg.providers.entry(provider).or_default().key_withheld =
-                        Some(agent::config::schema::WithheldKey {
-                            file: PathBuf::from("/work/repo/.lulu/config.yaml"),
-                            changed: vec![changed],
-                            had_key: true,
-                        });
-                }
-                let mut app = after_a_turn(cfg.clone());
-                app.panel = crate::panels::ActivePanel::settings(
-                    crate::panels::model::ModelSheet::with_unasked_lists(
-                        &cfg,
-                        &[(
-                            agent::ProviderName::openai(),
-                            vec![
-                                "nemotron-3.5-lightning".to_string(),
-                                "qwen2.5-coder:14b".to_string(),
-                                "gemma3:12b".to_string(),
-                            ],
-                        )],
-                    ),
-                );
-                press(&mut app, KeyCode::Down);
-                terminal(&mut app, Vec::new(), size)
-            }
-            Screen::Providers => {
-                let cfg = providers_cfg();
-                let mut app = after_a_turn(cfg.clone());
-                let mut page = crate::panels::ProvidersSheet::new(&cfg);
-                SheetOwner::sheet_mut(&mut page).set_focus("provider:Work OpenAI");
-                app.panel = crate::panels::ActivePanel::settings(page);
-                terminal(&mut app, Vec::new(), size)
-            }
-            Screen::Plugins => {
-                // Three project plugins: trusted and on, asking, and trusted
-                // and off. Their folders read from the workspace, so the
-                // screen does not hold a temporary path.
-                let workspace = tempfile::tempdir().unwrap();
-                let cfg =
-                    crate::panels::plugins::testing::fixtures::three_plugins(workspace.path());
-                let mut app = after_a_turn(cfg.clone());
-                let dirs: std::sync::Arc<[PathBuf]> =
-                    std::sync::Arc::from(vec![workspace.path().to_path_buf()]);
-                let mut page =
-                    crate::panels::PluginsSheet::new(&cfg, agent::config::Profile::Off, dirs);
-                SheetOwner::sheet_mut(&mut page).set_focus("project:shell-guard");
-                app.panel = crate::panels::ActivePanel::Plugins(page);
-                terminal(&mut app, Vec::new(), size)
-            }
-            Screen::Skills => {
-                let mut app = after_a_turn(crate::app::manual_test_config());
-                let mut page = crate::panels::skills::testing::listing();
-                SheetOwner::sheet_mut(&mut page).set_focus("folder:~/shared-skills");
-                app.panel = crate::panels::ActivePanel::Skills(page);
-                terminal(&mut app, Vec::new(), size)
-            }
-            Screen::ProviderNew => {
-                let mut app = after_a_turn(crate::app::manual_test_config());
-                app.panel = crate::panels::ActivePanel::settings(
-                    crate::panels::ProvidersSheet::new(&Config::default()),
-                );
-                // `Add provider`, then the fields of the mockup, the key last.
-                press(&mut app, KeyCode::Enter);
-                for (row, text) in [
-                    ("name", "Groq"),
-                    ("base-url", "https://api.groq.com/openai/v1"),
-                ] {
-                    focus(&mut app, row);
-                    press(&mut app, KeyCode::Enter);
-                    type_text(&mut app, text);
-                    press(&mut app, KeyCode::Enter);
-                }
-                focus(&mut app, "api-key");
-                press(&mut app, KeyCode::Enter);
-                type_text(&mut app, "sk-groq-0123456789abcdefghij");
-                terminal(&mut app, Vec::new(), size)
-            }
-            Screen::ProviderEdit => {
-                let cfg = providers_cfg();
-                let mut app = after_a_turn(cfg.clone());
-                let mut page = crate::panels::ProvidersSheet::new(&cfg);
-                SheetOwner::sheet_mut(&mut page).set_focus("provider:Work OpenAI");
-                app.panel = crate::panels::ActivePanel::settings(page);
-                press(&mut app, KeyCode::Enter);
-                terminal(&mut app, Vec::new(), size)
-            }
-            Screen::ProviderSaving => {
-                let cfg = providers_cfg();
-                let mut app = after_a_turn(cfg.clone());
-                let mut page = crate::panels::ProvidersSheet::new(&cfg);
-                SheetOwner::sheet_mut(&mut page).set_focus("provider:Local Ollama");
-                app.panel = crate::panels::ActivePanel::settings(page);
-                press(&mut app, KeyCode::Enter);
-                // Type a key and save it: the keyring has not answered yet.
-                focus(&mut app, "api-key");
-                press(&mut app, KeyCode::Enter);
-                type_text(&mut app, "sk-local-0123456789abcdefghij");
-                press(&mut app, KeyCode::Enter);
-                focus(&mut app, "api-key");
-                terminal(&mut app, Vec::new(), size)
-            }
+            Screen::Palette => sheet_scenes::palette(size),
+            Screen::Model => sheet_scenes::model(size),
+            Screen::ModelNoKey => sheet_scenes::model_no_key(size),
+            Screen::Providers => sheet_scenes::providers(size),
+            Screen::Plugins => sheet_scenes::plugins(size),
+            Screen::Skills => sheet_scenes::skills(size),
+            Screen::ProviderNew => sheet_scenes::provider_new(size),
+            Screen::ProviderEdit => sheet_scenes::provider_edit(size),
+            Screen::ProviderSaving => sheet_scenes::provider_saving(size),
             Screen::ProviderTesting | Screen::ProviderReachable | Screen::ProviderUnreachable => {
-                let cfg = providers_cfg();
-                let answer = match self {
-                    Screen::ProviderTesting => None,
-                    Screen::ProviderReachable => Some(("reachable · 12 models", true)),
-                    _ => Some(("401: the key was refused", false)),
-                };
-                let form = crate::panels::providers::ProviderForm::edit(
-                    agent::ProviderName::new("Work OpenAI").expect("a provider name"),
-                    &cfg,
-                )
-                .with_test_standing_at(answer);
-                let mut page = crate::panels::ProvidersSheet::new(&cfg).with_form(form);
-                let mut app = after_a_turn(cfg);
-                // Open the form as the person left it: on the row they pressed.
-                SheetOwner::sheet_mut(&mut page).set_focus("test-connection");
-                app.panel = crate::panels::ActivePanel::settings(page);
-                terminal(&mut app, Vec::new(), size)
+                sheet_scenes::provider_test(self, size)
             }
-            Screen::ProviderEngine => {
-                let cfg = providers_cfg();
-                let mut app = after_a_turn(cfg.clone());
-                let mut page = crate::panels::ProvidersSheet::new(&cfg);
-                SheetOwner::sheet_mut(&mut page).set_focus("provider:Groq");
-                app.panel = crate::panels::ActivePanel::settings(page);
-                press(&mut app, KeyCode::Enter);
-                focus(&mut app, "engine");
-                press(&mut app, KeyCode::Enter);
-                focus(&mut app, "engine:ollama");
-                terminal(&mut app, Vec::new(), size)
-            }
-            Screen::Settings => {
-                let mut app = after_a_turn(crate::app::manual_test_config());
-                let registry = std::sync::Arc::new(crate::registration::capability_registry(
-                    capability_memory::register(),
-                    capability_mcp::register(),
-                ));
-                let mut page = CapabilitiesSheet::new(&Config::default(), registry);
-                page.sheet_mut().set_focus("cap:web-fetch-direct");
-                app.panel = crate::panels::ActivePanel::settings(page);
-                terminal(&mut app, Vec::new(), size)
-            }
-            Screen::Security | Screen::SecurityKeys => {
-                // The sandbox is off in the fixture, so its words do not name
-                // the kernel's mechanism (Seatbelt, Landlock): the screen is
-                // the same on every machine.
-                let mut cfg = crate::app::manual_test_config();
-                cfg.set_capability_config_value(
-                    agent::capabilities_core::sandbox::CAPABILITY,
-                    agent::capabilities_core::sandbox::SANDBOX,
-                    serde_json::Value::Bool(false),
-                );
-                let mut app = after_a_turn(cfg.clone());
-                let registry = std::sync::Arc::new(crate::registration::capability_registry(
-                    capability_memory::register(),
-                    capability_mcp::register(),
-                ));
-                if self == Screen::SecurityKeys {
-                    // Saved for the next start; this run keeps the keyring.
-                    cfg.set_keys_in_force(agent::config::KeysInForce::Keyring);
-                    cfg.set_key_store(agent::config::KeyStore::Env);
-                }
-                let mut page = crate::panels::security::SecuritySheet::new(
-                    &cfg,
-                    registry,
-                    std::sync::Arc::from([]),
-                    capability_permission::Mode::Manual,
-                );
-                if self == Screen::SecurityKeys {
-                    page.sheet_mut().set_focus("keys:env");
-                }
-                app.panel = crate::panels::ActivePanel::settings(page);
-                terminal(&mut app, Vec::new(), size)
-            }
-            Screen::Effort => {
-                // A llama.cpp provider, which has a thinking switch recorded and reads an effort level:
-                // `off` chosen, the effort level `low` kept below it.
-                let mut cfg = Config::default();
-                cfg.providers.insert(
-                    agent::ProviderName::openai(),
-                    agent::ProviderConfig {
-                        engine: Some(agent::model::EngineChoice::Named(
-                            agent::model::Engine::LlamaCpp,
-                        )),
-                        effort_levels: Some(crate::app::test_effort_levels()),
-                        ..Default::default()
-                    },
-                );
-                let mut app = after_a_turn(cfg);
-                app.settings
-                    .session_thinking
-                    .insert(agent::ProviderName::openai(), "off".to_string());
-                crate::slash::info::open(&mut app, crate::panels::SettingsTab::Effort, None);
-                terminal(&mut app, Vec::new(), size)
-            }
-            Screen::EffortUnknown => {
-                // The same provider with no levels declared: lulu cannot back an
-                // effort, so the tab keeps the thinking switch and a locked row
-                // takes the levels' place.
-                let mut cfg = Config::default();
-                cfg.providers.insert(
-                    agent::ProviderName::openai(),
-                    agent::ProviderConfig {
-                        engine: Some(agent::model::EngineChoice::Named(
-                            agent::model::Engine::LlamaCpp,
-                        )),
-                        ..Default::default()
-                    },
-                );
-                let mut app = after_a_turn(cfg);
-                crate::slash::info::open(&mut app, crate::panels::SettingsTab::Effort, None);
-                terminal(&mut app, Vec::new(), size)
-            }
+            Screen::ProviderEngine => sheet_scenes::provider_engine(size),
+            Screen::Settings => sheet_scenes::settings(size),
+            Screen::Security | Screen::SecurityKeys => sheet_scenes::security(self, size),
+            Screen::Effort => sheet_scenes::effort(size),
+            Screen::EffortUnknown => sheet_scenes::effort_unknown(size),
             Screen::Form => terminal(&mut form(), Vec::new(), size),
-            Screen::Files => {
-                let mut app = palette_tests::picker_app();
-                app.conversation.transcript.pending_blocks = the_last_answer();
-                app.turn.context_used_tokens = 47_000;
-                terminal(&mut app, Vec::new(), size)
-            }
-            Screen::Detail => {
-                let mut app = detail_tests::detail_app();
-                let mut buffer = Buffer::empty(Rect::new(0, 0, size.width, size.height));
-                let cursor = {
-                    let mut frame = Frame::for_test(&mut buffer);
-                    crate::tui::tests::draw_detail(&mut app, &mut frame);
-                    frame.cursor_position()
-                };
-                (buffer, cursor)
-            }
+            Screen::Files => sheet_scenes::files(size),
+            Screen::Detail => sheet_scenes::detail(size),
             Screen::States => terminal(&mut states(), Vec::new(), size),
             Screen::Narrow => terminal(&mut working(NARROW), Vec::new(), size),
-            Screen::ProviderEngineUnset => {
-                let mut cfg = providers_cfg();
-                let section = cfg
-                    .providers
-                    .get_mut(&agent::ProviderName::new("Local Ollama").expect("a provider name"))
-                    .expect("the provider is there");
-                section.base_url = None;
-                section.engine = Some(agent::model::EngineChoice::Named(
-                    agent::model::Engine::Ollama,
-                ));
-                let mut app = after_a_turn(cfg.clone());
-                let mut page = crate::panels::ProvidersSheet::new(&cfg);
-                SheetOwner::sheet_mut(&mut page).set_focus("provider:Local Ollama");
-                app.panel = crate::panels::ActivePanel::settings(page);
-                press(&mut app, KeyCode::Enter);
-                focus(&mut app, "engine");
-                terminal(&mut app, Vec::new(), size)
-            }
+            Screen::ProviderEngineUnset => sheet_scenes::provider_engine_unset(size),
             Screen::LimitsDetected
             | Screen::LimitsBelowTraining
             | Screen::LimitsConfigured
-            | Screen::LimitsUnknown => {
-                let cfg = model_cfg();
-                let mut app = after_a_turn(cfg.clone());
-                let sheet = crate::panels::ModelSheet::showing_limits(&cfg, &limits_facts(self));
-                app.panel = crate::panels::ActivePanel::settings(sheet);
-                terminal(&mut app, Vec::new(), size)
-            }
+            | Screen::LimitsUnknown => sheet_scenes::limits(self, size),
         }
     }
 }
