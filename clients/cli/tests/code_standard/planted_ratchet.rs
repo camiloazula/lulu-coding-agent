@@ -69,3 +69,77 @@ fn a_place_that_emptied_a_rule_takes_no_row_of_it() {
         "clients/acp"
     ));
 }
+
+#[test]
+fn the_window_and_its_flows_take_no_row_of_what_they_emptied() {
+    let caught = |rule: &str, key: &str| {
+        let rows: Rows = BTreeMap::from([((rule.to_string(), key.to_string()), 1)]);
+        ratchet::over_held(&rows).is_some()
+    };
+    let window = [
+        "shell",
+        "shell.rs",
+        "sidebar",
+        "sidebar.rs",
+        "composer",
+        "composer.rs",
+        "rail",
+        "rail.rs",
+        "empty",
+        "empty.rs",
+        "run_line",
+        "run_line.rs",
+        "strip.rs",
+    ];
+    let shape = [
+        "expect-too_many_arguments",
+        "expect-too_many_lines",
+        "long-file",
+        "wide-module",
+        "wide-struct",
+        "mutable-draw",
+        "bool-literals",
+    ];
+    for place in window {
+        for rule in shape {
+            let key = format!("clients/app/src/views/{place}");
+            assert!(caught(rule, &key), "{rule} {key}");
+        }
+    }
+    let flows = [
+        "sidebar",
+        "worktrees",
+        "run_line",
+        "composer",
+        "sessions",
+        "pinned.rs",
+        "closing.rs",
+        "add_menu",
+        "add_menu.rs",
+        "palette_help",
+        "palette_help.rs",
+    ];
+    for place in flows {
+        for rule in [
+            "expect-too_many_arguments",
+            "expect-too_many_lines",
+            "long-file",
+        ] {
+            let key = format!("clients/app/tests/screenshots/{place}");
+            assert!(caught(rule, &key), "{rule} {key}");
+        }
+    }
+    assert!(caught("foreign-impl", "clients/app::Shell"));
+    assert!(caught("wide-module", "clients/app/src/views/pane/mod.rs"));
+    // Beside them a row stays a row: the session view's draws, its parts,
+    // and a suite the window's flows do not hold.
+    assert!(!caught(
+        "mutable-draw",
+        "clients/app/src/views/session/mod.rs"
+    ));
+    assert!(!caught("foreign-impl", "clients/app::SessionView"));
+    assert!(!caught(
+        "long-file",
+        "clients/app/tests/screenshots/trace/reading.rs"
+    ));
+}
