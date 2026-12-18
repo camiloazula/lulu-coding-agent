@@ -39,6 +39,8 @@ mod by_time;
 mod collapse;
 #[path = "sidebar/design_and_parts.rs"]
 mod design_and_parts;
+#[path = "sidebar/edge.rs"]
+mod edge;
 #[path = "sidebar/layout.rs"]
 mod layout;
 #[path = "sidebar/navigation.rs"]
@@ -57,6 +59,7 @@ pub(crate) use arranging::*;
 pub(crate) use by_time::*;
 pub(crate) use collapse::*;
 pub(crate) use design_and_parts::*;
+pub(crate) use edge::*;
 pub(crate) use layout::*;
 pub(crate) use navigation::*;
 pub(crate) use panel::*;
