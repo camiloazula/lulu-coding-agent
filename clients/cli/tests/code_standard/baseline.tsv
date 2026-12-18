@@ -86,7 +86,6 @@ long-file	clients/app/src/neuron_field.rs	1
 long-file	clients/app/src/scene/scenes.rs	1
 long-file	clients/app/src/theme.rs	1
 long-file	clients/app/src/views/neurons.rs	1
-long-file	clients/app/src/views/pane/actions.rs	1
 long-file	clients/app/src/views/pane/file.rs	1
 long-file	clients/app/src/views/pane/page.rs	1
 long-file	clients/app/src/views/pane/steps.rs	1
