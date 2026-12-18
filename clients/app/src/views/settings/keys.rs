@@ -23,186 +23,112 @@
 //! window's: the book answers through the bridge, and the page says `saving`
 //! until it has.
 
-use agent::capabilities_core::{SecretEnv, ServerSecrets};
-use agent::server_keys::{find_row, key_rows, KeyBook, KeyRow, KeyState, KEY_ROW};
+use std::collections::HashMap;
+
+use agent::server_keys::{KeyRow, KeyState, KEY_ROW};
+use gpui_kit::component::input::InputState;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
-    div, px, AnyElement, Context, ElementId, InteractiveElement as _, IntoElement as _,
+    div, px, AnyElement, Context, ElementId, Entity, InteractiveElement as _, IntoElement as _,
     ParentElement as _, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window,
 };
 
 use super::kit::{self, ButtonPurpose, Tone};
-use super::SettingsSheet;
+use super::{SettingsSheet, TextBox};
 use crate::theme::{TextRole, Type as _};
 
-impl SettingsSheet {
-    /// The book of the keys servers are owed.
-    pub(super) fn key_book(&self) -> KeyBook {
-        self.backend.saver.server_keys()
+/// The masked boxes of a list of keys, brought for one frame and keyed as
+/// the field book keys them (`i.` and the row's id), with whether each key's
+/// label is drawn over its box. A key read from the environment has no box.
+pub(super) struct KeyBoxes {
+    labelled: bool,
+    boxes: HashMap<String, Entity<InputState>>,
+}
+
+impl KeyBoxes {
+    /// The boxes of `rows`, for fields that each draw their key's label over
+    /// the box: the empty box says what to do with it.
+    pub(super) fn labelled(
+        settings: &mut SettingsSheet,
+        rows: &[KeyRow],
+        window: &mut Window,
+        cx: &mut Context<SettingsSheet>,
+    ) -> Self {
+        Self::of(settings, rows, true, window, cx)
     }
 
-    /// Have the book wake the window when an answer lands (a read of a key
-    /// finished), through the bridge's channel, so the page draws it.
-    pub(super) fn watch_keys(&self, cx: &mut Context<Self>) {
-        let (tx, mut rx) = crate::bridge::channel::<()>();
-        self.key_book().on_change(move || {
-            let _ = tx.send(());
-        });
-        cx.spawn(async move |this, cx| {
-            use futures::StreamExt as _;
-            while rx.next().await.is_some() {
-                if this.update(cx, |_, cx| cx.notify()).is_err() {
-                    break;
-                }
-            }
-        })
-        .detach();
+    /// The boxes of `rows`, for a place that labels them itself (a plugin's
+    /// opened row): the empty box names its key instead.
+    pub(super) fn unlabelled(
+        settings: &mut SettingsSheet,
+        rows: &[KeyRow],
+        window: &mut Window,
+        cx: &mut Context<SettingsSheet>,
+    ) -> Self {
+        Self::of(settings, rows, false, window, cx)
     }
 
-    /// The keys every server declares: those of the servers the user
-    /// configured, then the plugins' (once each).
-    pub(super) fn declared_keys(&mut self, cx: &gpui_kit::App) -> Vec<ServerSecrets> {
-        let mut declared = agent::mcp_config::server_secrets(&self.backend.saver.global());
-        for entry in &self.plugins_found(cx).entries {
-            for secrets in &entry.secrets {
-                if !declared.iter().any(|held| held.server == secrets.server) {
-                    declared.push(secrets.clone());
-                }
-            }
+    fn of(
+        settings: &mut SettingsSheet,
+        rows: &[KeyRow],
+        labelled: bool,
+        window: &mut Window,
+        cx: &mut Context<SettingsSheet>,
+    ) -> Self {
+        let mut boxes = HashMap::new();
+        for row in rows.iter().filter(|row| !row.read_only()) {
+            // The empty box says what to do with it under a label that names
+            // the key, and names the key where no label does. It never says
+            // the key's state: the line under it does, once.
+            let asks = match (labelled, row.is_set()) {
+                (true, true) => PASTE_NEW,
+                (true, false) => PASTE,
+                (false, _) => row.label(),
+            };
+            let id = format!("i.{}", row.id());
+            let state = settings.field(
+                TextBox {
+                    id: &id,
+                    value: "",
+                    placeholder: asks,
+                    masked: true,
+                },
+                window,
+                cx,
+            );
+            boxes.insert(id, state);
         }
-        declared
+        Self { labelled, boxes }
     }
 
-    /// The key rows of the servers `declared` lists, as the book knows them.
-    pub(super) fn keys_of(&self, declared: &[ServerSecrets]) -> Vec<KeyRow> {
-        key_rows(
-            declared,
-            &self.key_book(),
-            &SecretEnv::of_config(&self.backend.saver.global()),
-        )
-    }
-
-    /// A key written or forgotten: the keyring is answered off the window's
-    /// thread, and the page says what happened.
-    fn edit_key(&mut self, row_id: &str, typed: String, cx: &mut Context<Self>) {
-        let declared = self.declared_keys(cx);
-        let rows = self.keys_of(&declared);
-        let Some(row) = find_row(&rows, row_id).cloned() else {
-            return;
-        };
-        let book = self.key_book();
-        let work = self
-            .backend
-            .bridge
-            .run(async move { book.edit(&row, &typed).await });
-        cx.spawn(async move |this, cx| {
-            let outcome = work.await;
-            let _ = this.update(cx, |settings, cx| match outcome {
-                Ok(said) if said.failed => settings.say(Tone::Err, said.text, cx),
-                Ok(said) => settings.say(Tone::Muted, said.text, cx),
-                Err(failed) => settings.say(Tone::Err, failed.to_string(), cx),
-            });
-        })
-        .detach();
-        cx.notify();
-    }
-
-    /// A key's box was left holding `typed`: write it (an empty box is no
-    /// edit: the box is empty until a key is typed in it).
-    pub(super) fn save_server_key(&mut self, row_id: &str, typed: &str, cx: &mut Context<Self>) {
-        if typed.trim().is_empty() {
-            return;
-        }
-        self.edit_key(row_id, typed.to_string(), cx);
-    }
-
-    /// **Use $VAR** (`allow`) or **Stop using $VAR** on a plugin's key where
-    /// the keyring is off: the person's one act that lets lulu read the key
-    /// from its environment, written to their own config; the servers start
-    /// again with it.
-    fn use_server_key(&mut self, row_id: &str, allow: bool, cx: &mut Context<Self>) {
-        if self.refuse_while_busy(cx) {
-            return;
-        }
-        let declared = self.declared_keys(cx);
-        let rows = self.keys_of(&declared);
-        let Some(row) = find_row(&rows, row_id).cloned() else {
-            return;
-        };
-        if allow && row.awaiting().is_none() || !allow && !row.can_stop_using() {
-            return;
-        }
-        let said = if allow {
-            row.allowed_words()
-        } else {
-            row.stopped_words()
-        };
-        self.backend.saver.change(|cfg| {
-            if allow {
-                row.allow(cfg);
-            } else {
-                row.stop_using(cfg);
-            }
-        });
-        self.saved(Some(said), Vec::new(), cx);
-    }
-
-    /// **Forget** on a key that is kept.
-    fn forget_server_key(&mut self, row_id: &str, cx: &mut Context<Self>) {
-        self.edit_key(row_id, String::new(), cx);
-    }
-
-    /// The fields of `rows`, one after the other: each key's label over its
-    /// masked box, the key's state and the address to get it at under the
-    /// box, and, for a key that is kept, **Forget** beside it.
-    pub(super) fn key_fields(
-        &mut self,
+    /// The fields of `rows`, one after the other: each key's masked box (its
+    /// label over it when labelled), the key's state and the address to get
+    /// it at under the box, and, for a key that is kept, **Forget** beside it.
+    pub(super) fn draw(
+        &self,
+        settings: &SettingsSheet,
         rows: &[KeyRow],
         tokens: &crate::theme::Tokens,
-        window: &mut Window,
-        cx: &mut Context<Self>,
+        cx: &mut Context<SettingsSheet>,
     ) -> Vec<AnyElement> {
         rows.iter()
-            .map(|row| self.key_field(row, true, tokens, window, cx))
-            .collect()
-    }
-
-    /// [`Self::key_fields`] with no label over each box, for a place that
-    /// labels them itself (a plugin's opened row): the empty box names its
-    /// key instead.
-    pub(super) fn key_boxes(
-        &mut self,
-        rows: &[KeyRow],
-        tokens: &crate::theme::Tokens,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Vec<AnyElement> {
-        rows.iter()
-            .map(|row| self.key_field(row, false, tokens, window, cx))
+            .map(|row| self.key_field(settings, row, tokens, cx))
             .collect()
     }
 
     fn key_field(
-        &mut self,
+        &self,
+        settings: &SettingsSheet,
         row: &KeyRow,
-        labelled: bool,
         tokens: &crate::theme::Tokens,
-        window: &mut Window,
-        cx: &mut Context<Self>,
+        cx: &mut Context<SettingsSheet>,
     ) -> AnyElement {
         let id = row.id();
+        let labelled = self.labelled;
         if row.read_only() {
-            return self.key_line(row, labelled, tokens, cx);
+            return Self::key_line(row, labelled, tokens, cx);
         }
-        // The empty box says what to do with it under a label that names the
-        // key, and names the key where no label does. It never says the key's
-        // state: the line under it does, once.
-        let asks = match (labelled, row.is_set()) {
-            (true, true) => PASTE_NEW,
-            (true, false) => PASTE,
-            (false, _) => row.label(),
-        };
-        let state = self.field(&format!("i.{id}"), "", asks, true, window, cx);
+        let state = &self.boxes[&format!("i.{id}")];
         let forget = row.is_set().then(|| {
             let forget = id.clone();
             kit::button(
@@ -217,10 +143,10 @@ impl SettingsSheet {
             .items_center()
             .gap(px(10.))
             .child(div().flex_1().min_w_0().child(kit::secret_box(
-                &state,
+                state,
                 row.label().to_string(),
                 row.label().to_string(),
-                self.reach_of(&format!("i.{id}")),
+                settings.reach_of(&format!("i.{id}")),
                 tokens,
                 cx,
             )))
@@ -256,19 +182,16 @@ impl SettingsSheet {
             )
             .into_any_element()
     }
-}
 
-impl SettingsSheet {
     /// A key read from the environment, as one read-only line: where it comes
     /// from and whether it is set, in `err` while the server cannot be called
     /// for want of it, and the address to get it at under the line. Nothing to
     /// type, show or forget.
     fn key_line(
-        &self,
         row: &KeyRow,
         labelled: bool,
         tokens: &crate::theme::Tokens,
-        cx: &mut Context<Self>,
+        cx: &mut Context<SettingsSheet>,
     ) -> AnyElement {
         let id = row.id();
         let words = row.state_words();

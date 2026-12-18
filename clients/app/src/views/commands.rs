@@ -15,7 +15,7 @@ use super::palette::{Palette, PaletteEvent};
 use super::{help, settings, SessionView, TrayFact};
 use crate::catalog::Catalog;
 use crate::help_sections::HelpSection;
-use crate::keymap::{Act, Do};
+use crate::keymap::{typed_text, Act, Do};
 use crate::nav_sections::{opens_settings, NavSection};
 use crate::palette_entries::{self as listing, PaletteTarget, SettingValues};
 
@@ -115,12 +115,14 @@ impl SessionView {
             .try_global::<settings::Integrations>()
             .map(|i| i.registry.clone());
         let settings = settings::index::settings(
-            config,
-            &global,
-            registry.as_deref(),
-            &settings::skills::FoundSkills::read(config, self.skills_at()),
-            &settings::plugins::FoundPlugins::read(config, self.skills_at()),
-            &crate::settings::home_label(),
+            settings::index::IndexSources {
+                cfg: config,
+                global_cfg: &global,
+                registry: registry.as_deref(),
+                skills: &settings::skills::FoundSkills::read(config, self.skills_at()),
+                plugins: &settings::plugins::FoundPlugins::read(config, self.skills_at()),
+                home: &crate::settings::home_label(),
+            },
             self.settings_front(),
         );
         let now = self.ticker.clock().now_utc();
@@ -717,7 +719,7 @@ impl SessionView {
         if self.palette.is_open() || modifiers.control || modifiers.alt || modifiers.platform {
             return;
         }
-        if keystroke.key_char.as_deref() != Some("?") {
+        if typed_text(keystroke) != Some("?") {
             return;
         }
         let editor = self.composer.editor.read(cx);

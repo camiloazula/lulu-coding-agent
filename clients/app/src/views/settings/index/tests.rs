@@ -1,5 +1,12 @@
 //! The settings index's tests: each section's rows, and rows listed only where drawn.
 
+use std::collections::HashMap;
+
+use agent::choices::{EFFORT_GROUP, THINKING_GROUP};
+use agent::config::schema::CapabilityEntry;
+use agent::mcp_config::{CONFIG_SERVERS, HTTP, MCP_CAPABILITY, STDIO};
+
+use super::statics::mcp_form_rows;
 use super::*;
 
 #[test]
@@ -72,12 +79,14 @@ fn with_servers(servers: &[(&str, &str)]) -> Config {
 fn a_servers_field_is_listed_only_for_a_transport_the_config_holds() {
     let stdio = with_servers(&[("local", STDIO)]);
     let all = settings(
-        &stdio,
-        &stdio,
-        None,
-        &skills::FoundSkills::default(),
-        &plugins::FoundPlugins::default(),
-        "~/.lulu",
+        IndexSources {
+            cfg: &stdio,
+            global_cfg: &stdio,
+            registry: None,
+            skills: &skills::FoundSkills::default(),
+            plugins: &plugins::FoundPlugins::default(),
+            home: "~/.lulu",
+        },
         FrontSession::default(),
     );
     assert!(
@@ -99,12 +108,14 @@ fn a_servers_field_is_listed_only_for_a_transport_the_config_holds() {
 
     let both = with_servers(&[("local", STDIO), ("web", HTTP)]);
     let all = settings(
-        &both,
-        &both,
-        None,
-        &skills::FoundSkills::default(),
-        &plugins::FoundPlugins::default(),
-        "~/.lulu",
+        IndexSources {
+            cfg: &both,
+            global_cfg: &both,
+            registry: None,
+            skills: &skills::FoundSkills::default(),
+            plugins: &plugins::FoundPlugins::default(),
+            home: "~/.lulu",
+        },
         FrontSession::default(),
     );
     let headers = rows_named(&all, "Headers");
@@ -118,12 +129,14 @@ fn a_servers_field_is_listed_only_for_a_transport_the_config_holds() {
 
     let none = Config::default();
     let all = settings(
-        &none,
-        &none,
-        None,
-        &skills::FoundSkills::default(),
-        &plugins::FoundPlugins::default(),
-        "~/.lulu",
+        IndexSources {
+            cfg: &none,
+            global_cfg: &none,
+            registry: None,
+            skills: &skills::FoundSkills::default(),
+            plugins: &plugins::FoundPlugins::default(),
+            home: "~/.lulu",
+        },
         FrontSession::default(),
     );
     assert!(
@@ -139,12 +152,14 @@ fn a_providers_rows_are_listed_only_where_a_form_draws_them() {
     let none = Config::default();
     assert!(rows_named(
         &settings(
-            &none,
-            &none,
-            None,
-            &skills::FoundSkills::default(),
-            &plugins::FoundPlugins::default(),
-            "~/.lulu",
+            IndexSources {
+                cfg: &none,
+                global_cfg: &none,
+                registry: None,
+                skills: &skills::FoundSkills::default(),
+                plugins: &plugins::FoundPlugins::default(),
+                home: "~/.lulu",
+            },
             FrontSession::default(),
         ),
         "API key"
@@ -156,12 +171,14 @@ fn a_providers_rows_are_listed_only_where_a_form_draws_them() {
         provider(BackendProtocol::Anthropic),
     );
     let all = settings(
-        &config,
-        &config,
-        None,
-        &skills::FoundSkills::default(),
-        &plugins::FoundPlugins::default(),
-        "~/.lulu",
+        IndexSources {
+            cfg: &config,
+            global_cfg: &config,
+            registry: None,
+            skills: &skills::FoundSkills::default(),
+            plugins: &plugins::FoundPlugins::default(),
+            home: "~/.lulu",
+        },
         FrontSession::default(),
     );
     assert_eq!(rows_named(&all, "API key").len(), 1);
@@ -174,12 +191,14 @@ fn a_providers_rows_are_listed_only_where_a_form_draws_them() {
         provider(BackendProtocol::OpenAi),
     );
     let all = settings(
-        &config,
-        &config,
-        None,
-        &skills::FoundSkills::default(),
-        &plugins::FoundPlugins::default(),
-        "~/.lulu",
+        IndexSources {
+            cfg: &config,
+            global_cfg: &config,
+            registry: None,
+            skills: &skills::FoundSkills::default(),
+            plugins: &plugins::FoundPlugins::default(),
+            home: "~/.lulu",
+        },
         FrontSession::default(),
     );
     let strict = rows_named(&all, "Strict tool calls");
@@ -196,12 +215,14 @@ fn a_new_providers_draft_leaves_out_what_would_replace_it_or_it_does_not_draw() 
     );
     let held = |openai: bool| {
         let mut all = settings(
-            &config,
-            &config,
-            None,
-            &skills::FoundSkills::default(),
-            &plugins::FoundPlugins::default(),
-            "~/.lulu",
+            IndexSources {
+                cfg: &config,
+                global_cfg: &config,
+                registry: None,
+                skills: &skills::FoundSkills::default(),
+                plugins: &plugins::FoundPlugins::default(),
+                home: "~/.lulu",
+            },
             FrontSession::default(),
         );
         over_draft(&mut all, openai);
@@ -224,12 +245,14 @@ fn a_new_providers_draft_leaves_out_what_would_replace_it_or_it_does_not_draw() 
 fn the_effort_groups_are_listed_only_for_a_model_that_has_them() {
     let none = Config::default();
     let all = settings(
-        &none,
-        &none,
-        None,
-        &skills::FoundSkills::default(),
-        &plugins::FoundPlugins::default(),
-        "~/.lulu",
+        IndexSources {
+            cfg: &none,
+            global_cfg: &none,
+            registry: None,
+            skills: &skills::FoundSkills::default(),
+            plugins: &plugins::FoundPlugins::default(),
+            home: "~/.lulu",
+        },
         FrontSession::default(),
     );
     assert!(rows_named(&all, THINKING_GROUP).is_empty());
@@ -244,12 +267,14 @@ fn the_effort_groups_are_listed_only_for_a_model_that_has_them() {
 fn the_context_pages_rows_are_listed_only_where_they_are_drawn() {
     let found = |cfg: &Config, front: FrontSession| {
         settings(
-            cfg,
-            cfg,
-            None,
-            &skills::FoundSkills::default(),
-            &plugins::FoundPlugins::default(),
-            "~/.lulu",
+            IndexSources {
+                cfg,
+                global_cfg: cfg,
+                registry: None,
+                skills: &skills::FoundSkills::default(),
+                plugins: &plugins::FoundPlugins::default(),
+                home: "~/.lulu",
+            },
             front,
         )
     };
@@ -350,12 +375,14 @@ fn the_skills_pages_add_folder_row_and_folder_rows_are_listed() {
         ..skills::FoundSkills::default()
     };
     let all = settings(
-        &none,
-        &none,
-        None,
-        &found,
-        &plugins::FoundPlugins::default(),
-        "~/.lulu",
+        IndexSources {
+            cfg: &none,
+            global_cfg: &none,
+            registry: None,
+            skills: &found,
+            plugins: &plugins::FoundPlugins::default(),
+            home: "~/.lulu",
+        },
         FrontSession::default(),
     );
     let add = rows_named(&all, skills::ADD_FOLDER_LABEL);

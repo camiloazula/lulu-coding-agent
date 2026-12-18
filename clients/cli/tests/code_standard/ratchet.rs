@@ -28,6 +28,7 @@ pub(crate) const LIMITS: &[&str] = &[
     "inline-tests",
     "param-name",
     "poison-recovery",
+    "raw-key",
     "root-type",
     "rule-number",
     "short-name",
@@ -75,6 +76,27 @@ const LOOP_SHAPE: &[&str] = &[
     "expect-too_many_lines",
     "long-file",
     "wide-struct",
+];
+
+/// The rules of shape the desktop app's Settings sheet and keymap (the
+/// `views/settings` folder, and the `keymap` file and folder) have emptied:
+/// `foreign-impl` is keyed by type, and held for `SettingsSheet`.
+const SETTINGS_SHAPE: &[&str] = &[
+    "expect-too_many_arguments",
+    "expect-too_many_lines",
+    "long-file",
+    "wide-module",
+    "wide-struct",
+    "mutable-draw",
+];
+
+/// The rules of length the Settings sheet's screenshot flows (the
+/// `settings`, `sheets` and `appearance` suites, each a file and a folder)
+/// have emptied.
+const SETTINGS_FLOWS_SHAPE: &[&str] = &[
+    "expect-too_many_arguments",
+    "expect-too_many_lines",
+    "long-file",
 ];
 
 /// The places that have emptied a rule, each `(key prefix, rules)`: a row of
@@ -132,6 +154,31 @@ pub(crate) const HELD: &[(&str, &[&str])] = &[
     ("clients/cli/src/modes", LOOP_SHAPE),
     ("clients/cli/src/runtime", LOOP_SHAPE),
     ("clients/cli::App", &["foreign-impl"]),
+    ("clients/app/src/views/settings", SETTINGS_SHAPE),
+    ("clients/app/src/keymap", SETTINGS_SHAPE),
+    ("clients/app/src/keymap.rs", SETTINGS_SHAPE),
+    ("clients/app::SettingsSheet", &["foreign-impl"]),
+    (
+        "clients/app/tests/screenshots/settings",
+        SETTINGS_FLOWS_SHAPE,
+    ),
+    (
+        "clients/app/tests/screenshots/settings.rs",
+        SETTINGS_FLOWS_SHAPE,
+    ),
+    ("clients/app/tests/screenshots/sheets", SETTINGS_FLOWS_SHAPE),
+    (
+        "clients/app/tests/screenshots/sheets.rs",
+        SETTINGS_FLOWS_SHAPE,
+    ),
+    (
+        "clients/app/tests/screenshots/appearance",
+        SETTINGS_FLOWS_SHAPE,
+    ),
+    (
+        "clients/app/tests/screenshots/appearance.rs",
+        SETTINGS_FLOWS_SHAPE,
+    ),
     ("clients/cli", &["mutable-draw"]),
 ];
 

@@ -6,190 +6,31 @@
 //! to (`index`): the one a search aimed at ([`SearchAim`]) is marked and reports
 //! where it was laid out, so the page can bring it into view.
 
-use std::cell::{Cell, RefCell};
+mod aim;
+mod controls;
+mod text_boxes;
+
+use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui_kit::component::input::{Input, InputState};
-use gpui_kit::component::switch::Switch;
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::Disableable as _;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, px, AnyElement, App, Bounds, ClickEvent, Div, ElementId, Entity, Focusable, Hsla as Paint,
+    div, px, AnyElement, App, Bounds, ClickEvent, ElementId, Entity, Focusable, Hsla as Paint,
     InteractiveElement as _, IntoElement, ParentElement as _, Pixels, ScrollHandle, SharedString,
-    Stateful, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window,
+    StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window,
 };
 
-use crate::icons::Chrome;
+pub(super) use self::aim::reach;
+pub use self::aim::{aiming, heading_id, recording, DrawnPart, PagePart, Reach, SearchAim};
+pub use self::controls::{
+    button, choice, icon_button, locked_word, menu_is_open, picture, problem_details, problem_pill,
+    switch, switch_disabled, ButtonPurpose, PICTURE_SIZE,
+};
+pub use self::text_boxes::{input_box, input_box_disabled, input_box_keyed, secret_box};
 use crate::theme::{space, Colour, TextRole, Tokens, Type as _};
-
-/// What a page draws that the search can take you to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PagePart {
-    Heading,
-    Field,
-    Row,
-    Choice,
-}
-
-/// One heading, field, row or choice a page drew, with the id it gave it and
-/// the words it shows for it (a choice's label, a heading's text).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DrawnPart {
-    pub part: PagePart,
-    pub id: ElementId,
-    pub label: String,
-}
-
-/// What the page being drawn is told, for the length of the draw.
-#[derive(Default)]
-struct Drawing {
-    /// The element a search sent the person to.
-    aim: Option<SearchAim>,
-    /// Where a test collects what the page drew.
-    drawn: Option<Vec<DrawnPart>>,
-}
-
-thread_local! {
-    static DRAWING: RefCell<Drawing> = RefCell::new(Drawing::default());
-}
-
-/// The element a search sent the person to: marked while the page draws it,
-/// and the place it was laid out, which [`Self::reveal`] scrolls into view.
-#[derive(Clone)]
-pub struct SearchAim {
-    id: ElementId,
-    bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
-}
-
-/// How far a page's scroll keeps an element from its edge when it brings it
-/// into view.
-const REVEAL_MARGIN: f32 = 16.;
-/// How far a marked element reaches left of its words, so the mark does not
-/// move them: its 2 px bar and the padding after it.
-const MARK_BLEED: f32 = 8.;
-/// The width of the mark's bar.
-const MARK_BAR: f32 = 2.;
-
-impl SearchAim {
-    #[must_use]
-    pub fn new(id: ElementId) -> Self {
-        Self {
-            id,
-            bounds: Rc::default(),
-        }
-    }
-
-    /// Where the element was laid out in the last frame that drew it; `None`
-    /// when that frame did not draw it.
-    #[must_use]
-    pub fn bounds(&self) -> Option<Bounds<Pixels>> {
-        self.bounds.get()
-    }
-
-    /// Forget where the element was: the page about to be drawn says it again
-    /// if it draws the element.
-    pub fn forget(&self) {
-        self.bounds.set(None);
-    }
-
-    /// Both are the one aim (a clone of it), not two aims at the same id.
-    #[must_use]
-    pub fn same(&self, other: &Self) -> bool {
-        Rc::ptr_eq(&self.bounds, &other.bounds)
-    }
-
-    /// A child that fills the element and tells where it was laid out.
-    fn sense(&self) -> impl IntoElement {
-        let bounds = self.bounds.clone();
-        gpui_kit::canvas(move |at, _, _| bounds.set(Some(at)), |_, (), _, _| {})
-            .absolute()
-            .size_full()
-    }
-
-    /// Scroll `page` the least it takes to show the element, with a margin
-    /// round it; one taller than the page shows its top. Nothing moves when
-    /// it is not laid out.
-    pub fn reveal(&self, page: &ScrollHandle) {
-        let Some(target) = self.bounds.get() else {
-            return;
-        };
-        let (view, margin) = (page.bounds(), px(REVEAL_MARGIN));
-        let mut offset = page.offset();
-        if target.size.height > view.size.height - margin * 2. || target.top() < view.top() + margin
-        {
-            offset.y += view.top() + margin - target.top();
-        } else if target.bottom() > view.bottom() - margin {
-            offset.y -= target.bottom() - (view.bottom() - margin);
-        }
-        offset.y = offset.y.min(px(0.)).max(-page.max_offset().y);
-        page.set_offset(offset);
-    }
-}
-
-/// Draw with `aim` the element a search sent the person to: the heading, field,
-/// row or choice with its id is marked and reports where it sits.
-pub fn aiming<R>(aim: Option<&SearchAim>, draw: impl FnOnce() -> R) -> R {
-    let before = DRAWING.with(|drawing| drawing.borrow_mut().aim.take());
-    DRAWING.with(|drawing| drawing.borrow_mut().aim = aim.cloned());
-    let drawn = draw();
-    DRAWING.with(|drawing| drawing.borrow_mut().aim = before);
-    drawn
-}
-
-/// Run `draw` and say which headings, fields, rows and choices it drew: for
-/// the test that keeps the search's index in step with the pages.
-pub fn recording<R>(draw: impl FnOnce() -> R) -> (R, Vec<DrawnPart>) {
-    let before = DRAWING.with(|drawing| drawing.borrow_mut().drawn.replace(Vec::new()));
-    let result = draw();
-    let drawn = DRAWING.with(|drawing| std::mem::replace(&mut drawing.borrow_mut().drawn, before));
-    (result, drawn.unwrap_or_default())
-}
-
-/// A part of a page, on its way into the tree: told to the test that records,
-/// and, when a search aimed at it, given the sensor and (for a heading, a
-/// field or a row) the mark, a bar of `accent` at its left. A choice is not marked: it is chosen or hovered
-/// already.
-pub(super) fn reach(
-    element: Stateful<Div>,
-    id: &ElementId,
-    part: PagePart,
-    label: &str,
-    tokens: &Tokens,
-) -> Stateful<Div> {
-    let aim = DRAWING.with(|drawing| {
-        let mut drawing = drawing.borrow_mut();
-        if let Some(list) = drawing.drawn.as_mut() {
-            list.push(DrawnPart {
-                part,
-                id: id.clone(),
-                label: label.to_string(),
-            });
-        }
-        drawing.aim.clone().filter(|aim| aim.id == *id)
-    });
-    let Some(aim) = aim else {
-        return element;
-    };
-    let element = element.relative().child(aim.sense());
-    if part == PagePart::Choice {
-        return element;
-    }
-    // A bar of `accent` at the left and no fill, as the sidebar's current row
-    // has: a fill would swallow a switch's off track, which is a dark grey.
-    element
-        .border_l_2()
-        .border_color(tokens.accent)
-        .ml(px(-MARK_BLEED))
-        .pl(px(MARK_BLEED - MARK_BAR))
-}
-
-/// The id of the heading `text`, as the index names it.
-#[must_use]
-pub fn heading_id(text: &str) -> ElementId {
-    (ElementId::from("heading"), text.to_string()).into()
-}
 
 /// How a line of words is meant: the token it takes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -346,342 +187,12 @@ pub fn rows(items: Vec<AnyElement>, tokens: &Tokens) -> AnyElement {
         .into_any_element()
 }
 
-/// What a button is for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ButtonPurpose {
-    Plain,
-    Primary,
-    Danger,
-}
-
-/// A 30 px button, 6 px radius: `surface` on a `line` border; the primary one
-/// is `accent`; the one that deletes has its word in `err`.
-pub fn button(
-    id: impl Into<ElementId>,
-    label: &str,
-    kind: ButtonPurpose,
-    tokens: &Tokens,
-    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-) -> AnyElement {
-    let (fill, border, word) = match kind {
-        ButtonPurpose::Plain => (tokens.surface, tokens.line, tokens.text),
-        ButtonPurpose::Primary => (tokens.accent, tokens.accent, tokens.bg),
-        ButtonPurpose::Danger => (tokens.surface, tokens.line, tokens.err),
-    };
-    let raised = tokens.raised;
-    h_flex()
-        .id(id)
-        .test_support()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .gap(px(6.))
-        .h(px(space::control(tokens.size)))
-        .px(px(12.))
-        .rounded(px(6.))
-        .border_1()
-        .border_color(border)
-        .bg(fill)
-        .text_color(word)
-        .strong()
-        .cursor_pointer()
-        .hover(move |button| {
-            if kind == ButtonPurpose::Primary {
-                button
-            } else {
-                button.bg(raised)
-            }
-        })
-        .aria_label(label.to_string())
-        .child(label.to_string())
-        .on_click(on_click)
-        .into_any_element()
-}
-
-/// Whether the menu of a searchable `select` is open. While it is, the select's
-/// focus is its search field's, and while it is shut its own (`trigger`, read
-/// when the select was made). That field takes `esc` before the sheet's ladder
-/// does and would close the sheet under the open menu, so the sheet asks.
-pub fn menu_is_open<D>(
-    select: &Entity<gpui_kit::component::select::SelectState<D>>,
-    trigger: &gpui_kit::FocusHandle,
-    window: &Window,
-    cx: &App,
-) -> bool
-where
-    D: gpui_kit::component::searchable_list::SearchableListDelegate + 'static,
-    <D::Item as gpui_kit::component::searchable_list::SearchableListItem>::Value: PartialEq + Clone,
-{
-    let current = select.read(cx).focus_handle(cx);
-    current != *trigger && current.is_focused(window)
-}
-
-/// What is wrong, as a pill: a dot, `word` and, when there is more to say,
-/// `▸` (`▾` while open). `colour` is the dot, the border and the word; it is
-/// the one an MCP server's `Error` and a provider's failed model list and
-/// failed test are drawn with. `open` is `None` for a pill with nothing behind
-/// it: no chevron, not pressable, its label the word. Otherwise pressing it
-/// calls `on_click` (the page opens or closes [`problem_details`]) and its
-/// label says what a press does. A long word is cut short in the pill and
-/// whole in its tooltip.
-pub fn problem_pill(
-    id: impl Into<ElementId>,
-    word: impl Into<SharedString>,
-    open: Option<bool>,
-    colour: Paint,
-    tokens: &Tokens,
-    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-) -> AnyElement {
-    let word: SharedString = word.into();
-    let tip = word.clone();
-    let raised = tokens.raised;
-    let pill = h_flex()
-        .id(id)
-        .test_support()
-        .max_w_full()
-        .min_w_0()
-        .items_center()
-        .gap(px(6.))
-        .px(px(10.))
-        .h(px(TextRole::Ui.line_at(tokens.size) + 6.))
-        .rounded_full()
-        .border_1()
-        .border_color(colour)
-        .text_color(colour)
-        .strong()
-        .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-        .child(div().flex_none().size(px(8.)).rounded_full().bg(colour))
-        .child(div().min_w_0().truncate().child(word.clone()));
-    match open {
-        Some(open) => pill
-            .cursor_pointer()
-            .hover(move |pill| pill.bg(raised))
-            .aria_label(if open {
-                agent::present::HIDE_ERROR_LABEL
-            } else {
-                agent::present::SHOW_ERROR_LABEL
-            })
-            .child(div().flex_none().text_color(tokens.hint).child(if open {
-                "▾"
-            } else {
-                "▸"
-            }))
-            .on_click(on_click)
-            .into_any_element(),
-        None => pill.aria_label(word).into_any_element(),
-    }
-}
-
-/// The raw words behind a [`problem_pill`], as the server or the transport
-/// said them: in code, in `err`, on a sunk block under the pill. Its label is
-/// the words themselves.
-pub fn problem_details(
-    id: impl Into<ElementId>,
-    words: &str,
-    mono: SharedString,
-    tokens: &Tokens,
-) -> AnyElement {
-    div()
-        .id(id)
-        .test_support()
-        .aria_label(words.to_string())
-        .p(px(10.))
-        .rounded(px(6.))
-        .border_1()
-        .border_color(tokens.line)
-        .bg(tokens.sunk)
-        .code(TextRole::Meta, tokens, mono)
-        .text_color(tokens.err)
-        .child(words.to_string())
-        .into_any_element()
-}
-
-/// A 30 px square [`button`] that shows `icon` in `muted`; `label` is its
-/// tooltip and its accessibility label, so it carries no word of its own.
-pub fn icon_button(
-    id: impl Into<ElementId>,
-    icon: Chrome,
-    label: impl Into<SharedString>,
-    tokens: &Tokens,
-    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-) -> AnyElement {
-    let label = label.into();
-    let tip = label.clone();
-    let raised = tokens.raised;
-    h_flex()
-        .id(id)
-        .test_support()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .size(px(30.))
-        .rounded(px(6.))
-        .border_1()
-        .border_color(tokens.line)
-        .bg(tokens.surface)
-        .cursor_pointer()
-        .hover(move |button| button.bg(raised))
-        .aria_label(label)
-        .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-        .child(icon.painted(tokens.muted))
-        .on_click(on_click)
-        .into_any_element()
-}
-
-/// A switch: its colour is the state (`ok` when on, the track when off) and
-/// its accessibility label names the row, so it carries no word of its own.
-/// The control of a [`row`].
-pub fn switch(
-    id: impl Into<ElementId>,
-    on: bool,
-    label: &str,
-    tokens: &Tokens,
-    on_change: impl Fn(&bool, &mut Window, &mut App) + 'static,
-) -> AnyElement {
-    Switch::new(id)
-        .checked(on)
-        .color(tokens.ok)
-        .accessibility_label(label.to_string())
-        .on_change(on_change)
-        .into_any_element()
-}
-
-/// A [`switch`] that cannot be turned: a setting that is saved and has no
-/// effect now (`agent::commands::security::SecurityRow::dormant`). Its state is what
-/// is saved, and a press does nothing.
-pub fn switch_disabled(
-    id: impl Into<ElementId>,
-    on: bool,
-    label: &str,
-    tokens: &Tokens,
-) -> AnyElement {
-    Switch::new(id)
-        .checked(on)
-        .color(tokens.ok)
-        .accessibility_label(label.to_string())
-        .disabled(true)
-        .into_any_element()
-}
-
-/// What a [`row`] holds where its switch would be when it cannot be turned
-/// off: `locked` in italic `hint`.
-pub fn locked_word(tokens: &Tokens) -> AnyElement {
-    div()
-        .italic()
-        .slot(TextRole::Meta, tokens)
-        .text_color(tokens.hint)
-        .child("locked")
-        .into_any_element()
-}
-
-/// A row of a choose-one list: `●` chosen, `○` the others, the label, what it
-/// is in `muted`; the focused one is `raised`.
-pub fn choice(
-    id: impl Into<ElementId>,
-    label: &str,
-    description: &str,
-    chosen: bool,
-    tokens: &Tokens,
-    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-) -> AnyElement {
-    let raised = tokens.raised;
-    let id = id.into();
-    reach(
-        h_flex().id(id.clone()),
-        &id,
-        PagePart::Choice,
-        label,
-        tokens,
-    )
-    .test_support()
-    .items_baseline()
-    .gap(px(10.))
-    .px(px(10.))
-    .py(px(6.))
-    .rounded(px(4.))
-    .cursor_pointer()
-    .hover(move |row| row.bg(raised))
-    .aria_label(label.to_string())
-    .aria_value(if chosen { "chosen" } else { "not chosen" })
-    .child(
-        div()
-            .w(px(12.))
-            .flex_none()
-            .text_color(if chosen { tokens.accent } else { tokens.hint })
-            .child(if chosen { "●" } else { "○" }),
-    )
-    .child(
-        div()
-            .min_w(px(150.))
-            .flex_none()
-            .strong()
-            .child(label.to_string()),
-    )
-    .child(
-        div()
-            .flex_1()
-            .min_w_0()
-            .text_color(tokens.muted)
-            .child(description.to_string()),
-    )
-    .on_click(on_click)
-    .into_any_element()
-}
-
-/// The width of a [`picture`]'s art, and its height.
-pub const PICTURE_SIZE: (f32, f32) = (88., 56.);
 /// The width of a [`hex_field`]'s pill.
 const HEX_WIDTH: f32 = 124.;
 /// The width of a [`hex_field`]'s dot, which is round.
 const DOT: f32 = 14.;
 /// The side of the button the dot sits in, so it is not a small mark to hit.
 const DOT_BUTTON: f32 = 22.;
-
-/// A picture button: `art` in a 6 px radius box on a `line` border, inside a
-/// 2 px ring that is `text` when `chosen` and clear when not (the accent never
-/// borders a box, §4). No word under it: `label` is its tooltip and its
-/// accessibility label, and it says whether it is chosen. A choice of the
-/// row it sits in, which is what the search finds, so it does not
-/// [`reach`].
-pub fn picture(
-    id: impl Into<ElementId>,
-    label: &str,
-    chosen: bool,
-    art: impl IntoElement,
-    tokens: &Tokens,
-    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-) -> AnyElement {
-    let label = SharedString::from(label.to_string());
-    let tip = label.clone();
-    let hint = tokens.hint;
-    div()
-        .id(id)
-        .test_support()
-        .flex_none()
-        .p(px(2.))
-        .rounded(px(9.))
-        .border_2()
-        .border_color(if chosen { tokens.text } else { tokens.clear() })
-        .cursor_pointer()
-        .when(!chosen, move |picture| {
-            picture.hover(move |hovered| hovered.border_color(hint))
-        })
-        .aria_label(label)
-        .aria_value(if chosen { "chosen" } else { "not chosen" })
-        .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-        .child(
-            div()
-                .w(px(PICTURE_SIZE.0))
-                .h(px(PICTURE_SIZE.1))
-                .rounded(px(6.))
-                .border_1()
-                .border_color(tokens.line)
-                .overflow_hidden()
-                .child(art),
-        )
-        .on_click(on_click)
-        .into_any_element()
-}
 
 /// What a click on a [`Dot`] does.
 pub type Clicked = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
@@ -701,23 +212,28 @@ pub struct Dot {
     pub on_click: Clicked,
 }
 
+/// A colour field's parts: the text box `state`, the name `id` it goes by
+/// (the box is `{id}-box`), the [`Dot`] beside it, and the `popover` its
+/// owner places against the pill's bounds, which [`Dot::pill`] holds.
+pub struct HexField<'a> {
+    pub state: &'a Entity<InputState>,
+    pub id: SharedString,
+    pub dot: Dot,
+    pub popover: Option<AnyElement>,
+}
+
 /// A colour typed as `#rrggbb`, as one round-ended pill on `surface` and a
 /// `line` border (`hint` while the box has the keyboard): a button holding a
-/// 14 px round dot of `dot` (the colour in force, which may not be what was
-/// typed), then the text box `state` with no border of its own. `id` names
-/// the box (`{id}-box`). `popover` is placed by its owner against the pill's
-/// bounds, which [`Dot::pill`] holds.
-#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
-pub fn hex_field(
-    state: &Entity<InputState>,
-    id: impl Into<SharedString>,
-    dot: Dot,
-    popover: Option<AnyElement>,
-    tokens: &Tokens,
-    window: &Window,
-    cx: &App,
-) -> AnyElement {
-    let id: SharedString = id.into();
+/// 14 px round dot of the field's [`Dot`] (the colour in force, which may not
+/// be what was typed), then the field's text box with no border of its own,
+/// and its popover, if any.
+pub fn hex_field(hex: HexField<'_>, tokens: &Tokens, window: &Window, cx: &App) -> AnyElement {
+    let HexField {
+        state,
+        id,
+        dot,
+        popover,
+    } = hex;
     let focused = Focusable::focus_handle(state, cx).is_focused(window);
     let height = space::control(tokens.size);
     let raised = tokens.raised;
@@ -840,121 +356,6 @@ pub fn locked(
         )
         .child(locked_word(tokens))
         .into_any_element()
-}
-
-/// A text box for a field: a control tall, the input's own border. `id` names
-/// the field to a person using it and to a test; the box is `{id}-box`. Two
-/// fields of a page that can share a name are drawn by [`input_box_keyed`].
-pub fn input_box(
-    state: &Entity<InputState>,
-    id: impl Into<SharedString>,
-    tokens: &Tokens,
-) -> impl IntoElement {
-    let id: SharedString = id.into();
-    input_box_keyed(state, id.clone(), id, tokens)
-}
-
-/// [`input_box`] for a field whose name is not its own: `key`, which is
-/// unique on the page (the field's id, not its words), is what the box is
-/// `{key}-box` by, and `name` is what the field is called.
-pub fn input_box_keyed(
-    state: &Entity<InputState>,
-    key: impl Into<SharedString>,
-    name: impl Into<SharedString>,
-    tokens: &Tokens,
-) -> impl IntoElement {
-    let key: SharedString = key.into();
-    div()
-        .id(SharedString::from(format!("{key}-box")))
-        .test_support()
-        .h(px(space::control(tokens.size)))
-        .child(Input::new(state).accessibility_id(name.into()))
-}
-
-/// [`input_box_keyed`] for a field that cannot be edited: a setting that is
-/// saved and has no effect now. It takes no focus and no text.
-pub fn input_box_disabled(
-    state: &Entity<InputState>,
-    key: impl Into<SharedString>,
-    name: impl Into<SharedString>,
-    tokens: &Tokens,
-) -> impl IntoElement {
-    let key: SharedString = key.into();
-    div()
-        .id(SharedString::from(format!("{key}-box")))
-        .test_support()
-        .h(px(space::control(tokens.size)))
-        .child(
-            Input::new(state)
-                .accessibility_id(name.into())
-                .disabled(true),
-        )
-}
-
-/// Where a box was last drawn, set by its own draw: what a press is measured
-/// against.
-pub type Reach = Rc<Cell<Option<Bounds<Pixels>>>>;
-
-/// [`input_box_keyed`] for a secret: masked as typed, with an eye at its end
-/// (`{key}-reveal`) that shows what was typed in clear and masks it again.
-/// The box never holds a stored secret, so the eye shows only what was typed.
-/// `reach` takes the box's bounds, the eye included, at each draw: a press
-/// there is not a leaving of the field.
-pub fn secret_box(
-    state: &Entity<InputState>,
-    key: impl Into<SharedString>,
-    name: impl Into<SharedString>,
-    reach: Reach,
-    tokens: &Tokens,
-    cx: &App,
-) -> impl IntoElement {
-    let key: SharedString = key.into();
-    let masked = state.read(cx).presentation().is_masked();
-    let (icon, words) = if masked {
-        (Chrome::Reveal, "Show what was typed")
-    } else {
-        (Chrome::Conceal, "Hide what was typed")
-    };
-    let raised = tokens.raised;
-    let flip = state.clone();
-    let eye = div()
-        .id(SharedString::from(format!("{key}-reveal")))
-        .test_support()
-        .flex_none()
-        .flex()
-        .items_center()
-        .justify_center()
-        .size(px(22.))
-        .rounded(px(4.))
-        .cursor_pointer()
-        .hover(move |eye| eye.bg(raised))
-        .aria_label(words)
-        .aria_value(if masked { "masked" } else { "shown" })
-        .tooltip(move |window, cx| Tooltip::new(words).build(window, cx))
-        .child(icon.painted(tokens.muted))
-        // The keyboard stays in the box: the press does not take the focus.
-        .on_mouse_down(gpui_kit::MouseButton::Left, |_, window, _| {
-            window.prevent_default();
-        })
-        .on_click(move |_, window, cx| {
-            flip.update(cx, |state, cx| {
-                let masked = state.presentation().is_masked();
-                state.set_masked(!masked, window, cx);
-            });
-        });
-    div()
-        .id(SharedString::from(format!("{key}-box")))
-        .test_support()
-        .relative()
-        .h(px(space::control(tokens.size)))
-        .child(Input::new(state).accessibility_id(name.into()).suffix(eye))
-        .child(
-            gpui_kit::canvas(move |at, _, _| reach.set(Some(at)), |_, (), _, _| {})
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full(),
-        )
 }
 
 /// A section's page: its title, then what it holds, scrolling with `scroll`,

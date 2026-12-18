@@ -27,6 +27,8 @@ mod opening;
 mod plugin_boards;
 #[path = "sheets/plugins.rs"]
 mod plugins;
+#[path = "sheets/skill_folders.rs"]
+mod skill_folders;
 #[path = "sheets/skills.rs"]
 mod skills;
 use opening::{

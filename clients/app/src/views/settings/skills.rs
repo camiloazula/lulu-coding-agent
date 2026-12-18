@@ -24,6 +24,8 @@
 //! the session in front changes, or the page is opened again: discovery reads
 //! every `SKILL.md`, too much for each draw.
 
+mod skills_shown;
+
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -32,13 +34,14 @@ use capability_skills::ops::{self, Place, Removal, SkillFormNext};
 use capability_skills::sheet::{self, Change, Entry, FolderRow, FOLDERS_GROUP};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
-    div, px, AnyElement, Context, IntoElement as _, ParentElement as _, PathPromptOptions,
+    px, AnyElement, Context, Div, IntoElement as _, ParentElement as _, PathPromptOptions,
     Styled as _, Window,
 };
 use lulu_sdk::capabilities::plugins::session_skill_roots;
 
+pub(super) use self::skills_shown::SkillsShown;
 use super::kit::{self, ButtonPurpose, Tone};
-use super::SettingsSheet;
+use super::{SettingsSheet, TextBox};
 use crate::platform::{run, Platform};
 use crate::theme::Tokens;
 
@@ -62,6 +65,14 @@ pub const NAME: &str = "Name";
 pub const NAME_NOTE: &str = "Lowercase letters, digits and hyphens: the folder is named after it";
 pub const NAME_ID: &str = "skill-new-name";
 pub const NAME_KEY: &str = "s.new-name";
+
+/// The Name field's box: empty, with a name for an example.
+const NAME_BOX: TextBox<'static> = TextBox {
+    id: NAME_KEY,
+    value: "",
+    placeholder: "review-pr",
+    masked: false,
+};
 /// Where a new skill goes: the choices' element and their words.
 pub const WHERE_ID: &str = "skill-where";
 pub const WHERE: [(&str, &str); 2] = [
@@ -263,25 +274,17 @@ impl SettingsSheet {
     /// A skill was written from the Name field: empty it. A name typed for
     /// another skill (`/skills new` from the composer) is kept.
     fn clear_name_of(&mut self, skill_md: &std::path::Path, cx: &mut Context<Self>) {
-        let Some(field) = self.fields.get_mut(NAME_KEY) else {
-            return;
-        };
-        let typed = field.state.read(cx).value().trim().to_string();
+        let typed = self.fields.typed(NAME_KEY, cx);
         let written = skill_md.parent().and_then(std::path::Path::file_name);
         if !typed.is_empty() && written.is_some_and(|name| name == typed.as_str()) {
-            field.shown = String::new();
-            self.force.insert(NAME_KEY.to_string());
+            self.fields.clear(NAME_KEY);
         }
     }
 
     /// Create the skill the Name field names, where the choice says: the
     /// Create button, and `enter` in the field.
     pub(super) fn create_named(&mut self, cx: &mut Context<Self>) {
-        let name = self
-            .fields
-            .get(NAME_KEY)
-            .map(|field| field.state.read(cx).value().trim().to_string())
-            .unwrap_or_default();
+        let name = self.fields.typed(NAME_KEY, cx);
         let project = self.skills.project;
         self.skills_command(ops::Command::New { name, project }, cx);
     }
@@ -353,131 +356,6 @@ impl SettingsSheet {
         }
     }
 
-    pub(super) fn skills_page(
-        &mut self,
-        tokens: &Tokens,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let found = self.skills_found(cx);
-        let mut body = vec![kit::note(
-            "skills-note",
-            "Changes apply from the next turn.",
-            Tone::Muted,
-            tokens,
-        )];
-        for (group, (heading, root, empty)) in [
-            (
-                PROJECT,
-                capability_skills::SkillRoot::Project,
-                "No project skills in this project.",
-            ),
-            (
-                GLOBAL,
-                capability_skills::SkillRoot::Global,
-                "No global skills.",
-            ),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            body.push(kit::heading(heading, tokens).into_any_element());
-            let listed: Vec<AnyElement> = found
-                .skills
-                .iter()
-                .enumerate()
-                .filter(|(_, entry)| entry.skill.root == root)
-                .map(|(at, entry)| self.skill_entry(at, entry, tokens, cx))
-                .collect();
-            body.push(if listed.is_empty() {
-                kit::note(("skills-none", group), empty, Tone::Hint, tokens)
-            } else {
-                kit::rows(listed, tokens)
-            });
-        }
-
-        body.push(kit::heading(FOLDERS, tokens).into_any_element());
-        let mut folders: Vec<AnyElement> = found
-            .folders
-            .iter()
-            .enumerate()
-            .map(|(row, folder)| self.folder_entry(row, folder, tokens, cx))
-            .collect();
-        folders.push(kit::row(
-            ADD_FOLDER_ID,
-            ADD_FOLDER_LABEL,
-            kit::button(
-                ADD_FOLDER_BUTTON_ID,
-                ADD_FOLDER_BUTTON,
-                ButtonPurpose::Plain,
-                tokens,
-                cx.listener(|settings, _, window, cx| settings.choose_skills_folder(window, cx)),
-            ),
-            Some(ADD_FOLDER_DESCRIPTION),
-            tokens,
-        ));
-        folders.push(kit::row(
-            RELOAD_ID,
-            sheet::RELOAD_LABEL,
-            kit::button(
-                "skills-reload",
-                sheet::RELOAD_LABEL,
-                ButtonPurpose::Plain,
-                tokens,
-                cx.listener(|settings, _, _, cx| {
-                    if !settings.refuse_while_busy(cx) {
-                        settings.skills_change(&[], sheet::REFRESHED.to_string(), cx);
-                    }
-                }),
-            ),
-            Some(sheet::RELOAD_DESCRIPTION),
-            tokens,
-        ));
-        body.push(kit::rows(folders, tokens));
-
-        body.push(kit::heading(ADD, tokens).into_any_element());
-        let name = self.field(NAME_KEY, "", "review-pr", false, window, cx);
-        body.push(kit::field(
-            NAME_ID,
-            NAME,
-            kit::input_box(&name, NAME_ID, tokens),
-            Some((NAME_NOTE.to_string(), Tone::Hint)),
-            tokens,
-        ));
-        for (at, (label, description)) in WHERE.iter().enumerate() {
-            let project = at == 1;
-            body.push(kit::choice(
-                (WHERE_ID, at),
-                label,
-                description,
-                self.skills.project == project,
-                tokens,
-                cx.listener(move |settings, _, _, cx| {
-                    settings.skills.project = project;
-                    cx.notify();
-                }),
-            ));
-        }
-        body.push(
-            div()
-                .child(kit::button(
-                    "skill-create",
-                    "Create skill",
-                    ButtonPurpose::Primary,
-                    tokens,
-                    cx.listener(|settings, _, _, cx| settings.create_named(cx)),
-                ))
-                .into_any_element(),
-        );
-        body.push(kit::note(
-            "skills-trust-note",
-            sheet::NOTE,
-            Tone::Hint,
-            tokens,
-        ));
-        kit::page(&self.scroll, "skills", "Skills", body, tokens)
-    }
-
     /// A folder's row. One with a switch (a convention's, or one the user
     /// added) has it, its words under its name, and a **Remove** beside it
     /// when the user added it: nothing is asked, no file is touched and the
@@ -545,7 +423,6 @@ impl SettingsSheet {
 
     /// A skill's row, its note with what can be done to it, and the removal's
     /// question under it while one is asked.
-    #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
     fn skill_entry(
         &self,
         at: usize,
@@ -553,107 +430,32 @@ impl SettingsSheet {
         tokens: &Tokens,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let name = entry.skill.name.clone();
-        let switch = {
-            let name = name.clone();
-            kit::switch(
-                ("skill-switch", at),
-                entry.on,
-                &entry.skill.name,
-                tokens,
-                SettingsSheet::on_switch(cx, move |settings, on, cx| {
-                    settings.skills_command(
-                        ops::Command::Switch {
-                            name: name.clone(),
-                            on,
-                        },
-                        cx,
-                    );
-                }),
-            )
-        };
-        let row = kit::row(
-            (SKILL_ID, at),
-            &entry.skill.name,
-            switch,
-            Some(&entry.skill.description),
-            tokens,
-        );
-        let mut actions = h_flex()
-            .gap(px(8.))
-            .flex_wrap()
-            .items_center()
-            .child(kit::note(
-                ("skill-detail", at),
-                entry.detail(),
-                Tone::Hint,
-                tokens,
-            ));
-        if entry.can_trust() {
-            let trust = !entry.pinned();
-            let label = if trust { "Trust" } else { "Untrust" };
-            actions = actions.child(kit::button(
-                ("skill-trust", at),
-                label,
-                ButtonPurpose::Plain,
-                tokens,
-                cx.listener(move |settings, _, _, cx| {
-                    settings.skills_command(
-                        ops::Command::Trust {
-                            name: name.clone(),
-                            trust,
-                        },
-                        cx,
-                    );
-                }),
-            ));
-        }
-        let skill_md = entry.skill_md();
-        actions = actions.child(kit::button(
-            ("skill-open", at),
-            "Open in editor",
-            ButtonPurpose::Plain,
-            tokens,
-            cx.listener(move |settings, _, _, cx| settings.open_in_editor(&skill_md, cx)),
-        ));
-        let folder = entry.skill.dir.clone();
-        actions = actions.child(kit::button(
-            ("skill-reveal", at),
-            "Reveal",
-            ButtonPurpose::Plain,
-            tokens,
-            cx.listener(move |settings, _, _, cx| {
-                let shown = run(
-                    "the skill's folder",
-                    &[Platform::current().show_folder(&folder)],
-                );
-                if !shown {
-                    settings.say(
-                        Tone::Err,
-                        format!("Could not show {}.", folder.display()),
-                        cx,
-                    );
-                }
-            }),
-        ));
-        if let Ok(removal) = Removal::of(entry) {
-            actions = actions.child(kit::button(
-                ("skill-remove", at),
-                "Remove…",
-                ButtonPurpose::Danger,
-                tokens,
-                cx.listener(move |settings, _, _, cx| {
-                    settings.skills.removing = Some(removal.clone());
-                    cx.notify();
-                }),
-            ));
-        }
+        let row = skill_row(at, entry, tokens, cx);
+        let actions = skill_actions(at, entry, tokens, cx);
+        let asking = self.removal_asked(at, entry, tokens, cx);
+        v_flex()
+            .gap(px(6.))
+            .child(row)
+            .child(actions)
+            .children(asking)
+            .into_any_element()
+    }
+
+    /// The question under a skill whose **Remove…** was pressed, with its
+    /// two answers.
+    fn removal_asked(
+        &self,
+        at: usize,
+        entry: &Entry,
+        tokens: &Tokens,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
         let asked = self
             .skills
             .removing
             .as_ref()
             .filter(|removal| removal.dir == entry.skill.dir);
-        let asking = asked.map(|removal| {
+        asked.map(|removal| {
             let keep = removal.dir.clone();
             h_flex()
                 .gap(px(8.))
@@ -688,12 +490,118 @@ impl SettingsSheet {
                         }
                     }),
                 ))
-        });
-        v_flex()
-            .gap(px(6.))
-            .child(row)
-            .child(actions)
-            .children(asking)
-            .into_any_element()
+        })
     }
+}
+
+/// A skill's title line: its name and description, and its switch.
+fn skill_row(
+    at: usize,
+    entry: &Entry,
+    tokens: &Tokens,
+    cx: &mut Context<SettingsSheet>,
+) -> AnyElement {
+    let name = entry.skill.name.clone();
+    let switch = kit::switch(
+        ("skill-switch", at),
+        entry.on,
+        &entry.skill.name,
+        tokens,
+        SettingsSheet::on_switch(cx, move |settings, on, cx| {
+            settings.skills_command(
+                ops::Command::Switch {
+                    name: name.clone(),
+                    on,
+                },
+                cx,
+            );
+        }),
+    );
+    kit::row(
+        (SKILL_ID, at),
+        &entry.skill.name,
+        switch,
+        Some(&entry.skill.description),
+        tokens,
+    )
+}
+
+/// The line under a skill's title: its facts, and what can be done to it.
+fn skill_actions(
+    at: usize,
+    entry: &Entry,
+    tokens: &Tokens,
+    cx: &mut Context<SettingsSheet>,
+) -> Div {
+    let name = entry.skill.name.clone();
+    let mut actions = h_flex()
+        .gap(px(8.))
+        .flex_wrap()
+        .items_center()
+        .child(kit::note(
+            ("skill-detail", at),
+            entry.detail(),
+            Tone::Hint,
+            tokens,
+        ));
+    if entry.can_trust() {
+        let trust = !entry.pinned();
+        let label = if trust { "Trust" } else { "Untrust" };
+        actions = actions.child(kit::button(
+            ("skill-trust", at),
+            label,
+            ButtonPurpose::Plain,
+            tokens,
+            cx.listener(move |settings, _, _, cx| {
+                settings.skills_command(
+                    ops::Command::Trust {
+                        name: name.clone(),
+                        trust,
+                    },
+                    cx,
+                );
+            }),
+        ));
+    }
+    let skill_md = entry.skill_md();
+    actions = actions.child(kit::button(
+        ("skill-open", at),
+        "Open in editor",
+        ButtonPurpose::Plain,
+        tokens,
+        cx.listener(move |settings, _, _, cx| settings.open_in_editor(&skill_md, cx)),
+    ));
+    let folder = entry.skill.dir.clone();
+    actions = actions.child(kit::button(
+        ("skill-reveal", at),
+        "Reveal",
+        ButtonPurpose::Plain,
+        tokens,
+        cx.listener(move |settings, _, _, cx| {
+            let shown = run(
+                "the skill's folder",
+                &[Platform::current().show_folder(&folder)],
+            );
+            if !shown {
+                settings.say(
+                    Tone::Err,
+                    format!("Could not show {}.", folder.display()),
+                    cx,
+                );
+            }
+        }),
+    ));
+    if let Ok(removal) = Removal::of(entry) {
+        actions = actions.child(kit::button(
+            ("skill-remove", at),
+            "Remove…",
+            ButtonPurpose::Danger,
+            tokens,
+            cx.listener(move |settings, _, _, cx| {
+                settings.skills.removing = Some(removal.clone());
+                cx.notify();
+            }),
+        ));
+    }
+    actions
 }

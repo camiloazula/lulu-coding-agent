@@ -61,7 +61,7 @@ use crate::directory::{
 use crate::glint;
 use crate::history::Way;
 use crate::icons::{self, Chrome, Glyph};
-use crate::keymap::{self, Act, Do};
+use crate::keymap::{self, row_key, selection_key, Act, Do, KeyName, RowKey, SelectionKey};
 use crate::sessions::Age;
 use crate::theme::{mono, space, tokens, TextRole, Tokens, Type as _};
 
@@ -162,7 +162,7 @@ pub(super) fn floating(
                 // Its own presses stay with it.
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_key_down(cx.listener(move |shell, event: &KeyDownEvent, _, cx| {
-                    if event.keystroke.key == "escape" && !searching {
+                    if KeyName::Escape.is(&event.keystroke) && !searching {
                         shell.close_float(cx);
                         cx.stop_propagation();
                     }
@@ -343,11 +343,10 @@ fn new_button(
                 .tab_stop(true)
                 .on_key_down(cx.listener(|shell, event: &KeyDownEvent, window, cx| {
                     let stroke = &event.keystroke;
-                    let plain = !stroke.modifiers.modified();
-                    match (stroke.key.as_str(), plain) {
-                        ("up", true) => shell.move_row_focus(NEW_BUTTON, -1, window, cx),
-                        ("down", true) => shell.move_row_focus(NEW_BUTTON, 1, window, cx),
-                        ("escape", true) => shell.escape_rows(cx),
+                    match row_key(stroke) {
+                        Some(RowKey::Up) => shell.move_row_focus(NEW_BUTTON, -1, window, cx),
+                        Some(RowKey::Down) => shell.move_row_focus(NEW_BUTTON, 1, window, cx),
+                        Some(RowKey::Escape) => shell.escape_rows(cx),
                         _ => return,
                     }
                     window.prevent_default();
@@ -403,12 +402,11 @@ fn view_button(
                 .tab_stop(true)
                 .on_key_down(cx.listener(|shell, event: &KeyDownEvent, window, cx| {
                     let stroke = &event.keystroke;
-                    let plain = !stroke.modifiers.modified();
-                    match (stroke.key.as_str(), stroke.modifiers.platform, plain) {
-                        ("up", _, true) => shell.move_row_focus(VIEW_MENU, -1, window, cx),
-                        ("down", _, true) => shell.move_row_focus(VIEW_MENU, 1, window, cx),
-                        ("escape", _, true) => shell.escape_rows(cx),
-                        ("menu" | "f10", _, _) | (".", true, _) => {
+                    match row_key(stroke) {
+                        Some(RowKey::Up) => shell.move_row_focus(VIEW_MENU, -1, window, cx),
+                        Some(RowKey::Down) => shell.move_row_focus(VIEW_MENU, 1, window, cx),
+                        Some(RowKey::Escape) => shell.escape_rows(cx),
+                        Some(RowKey::Menu) => {
                             shell.open_view_menu(None, window, cx);
                         }
                         _ => return,
@@ -593,17 +591,16 @@ fn pinned_heading(
                 .tab_stop(true)
                 .on_key_down(cx.listener(move |shell, event: &KeyDownEvent, window, cx| {
                     let stroke = &event.keystroke;
-                    let plain = !stroke.modifiers.modified();
-                    match (stroke.key.as_str(), plain) {
-                        ("up", true) => shell.move_row_focus(PINNED_HEADER, -1, window, cx),
-                        ("down", true) => shell.move_row_focus(PINNED_HEADER, 1, window, cx),
-                        ("tab", _) => {
-                            let by = if stroke.modifiers.shift { -1 } else { 1 };
+                    match row_key(stroke) {
+                        Some(RowKey::Up) => shell.move_row_focus(PINNED_HEADER, -1, window, cx),
+                        Some(RowKey::Down) => shell.move_row_focus(PINNED_HEADER, 1, window, cx),
+                        Some(RowKey::Tab { back }) => {
+                            let by = if back { -1 } else { 1 };
                             shell.move_row_focus(PINNED_HEADER, by, window, cx);
                         }
-                        ("escape", true) => shell.escape_rows(cx),
-                        ("left", true) => shell.set_pinned_collapsed(true, cx),
-                        ("right", true) => shell.set_pinned_collapsed(false, cx),
+                        Some(RowKey::Escape) => shell.escape_rows(cx),
+                        Some(RowKey::Fold) => shell.set_pinned_collapsed(true, cx),
+                        Some(RowKey::Unfold) => shell.set_pinned_collapsed(false, cx),
                         _ => return,
                     }
                     window.prevent_default();
@@ -803,19 +800,18 @@ fn header(
                     let key = key.clone();
                     move |shell, event: &KeyDownEvent, window, cx| {
                         let stroke = &event.keystroke;
-                        let plain = !stroke.modifiers.modified();
-                        match (stroke.key.as_str(), stroke.modifiers.platform, plain) {
-                            ("up", _, true) => shell.move_row_focus(&key, -1, window, cx),
-                            ("down", _, true) => shell.move_row_focus(&key, 1, window, cx),
-                            ("tab", _, _) => {
-                                let by = if stroke.modifiers.shift { -1 } else { 1 };
+                        match row_key(stroke) {
+                            Some(RowKey::Up) => shell.move_row_focus(&key, -1, window, cx),
+                            Some(RowKey::Down) => shell.move_row_focus(&key, 1, window, cx),
+                            Some(RowKey::Tab { back }) => {
+                                let by = if back { -1 } else { 1 };
                                 shell.move_row_focus(&key, by, window, cx);
                             }
-                            ("escape", _, true) => shell.escape_rows(cx),
-                            ("left", _, true) => shell.set_collapsed(at, true, cx),
-                            ("right", _, true) => shell.set_collapsed(at, false, cx),
+                            Some(RowKey::Escape) => shell.escape_rows(cx),
+                            Some(RowKey::Fold) => shell.set_collapsed(at, true, cx),
+                            Some(RowKey::Unfold) => shell.set_collapsed(at, false, cx),
                             // The context-menu key, `⇧F10` and `⌘.`.
-                            ("menu" | "f10", _, _) | (".", true, _) => {
+                            Some(RowKey::Menu) => {
                                 shell.open_group_menu(at, None, window, cx);
                             }
                             _ => return,
@@ -1100,11 +1096,10 @@ fn back_row(
                 .tab_stop(true)
                 .on_key_down(cx.listener(|shell, event: &KeyDownEvent, window, cx| {
                     let stroke = &event.keystroke;
-                    let plain = !stroke.modifiers.modified();
-                    match (stroke.key.as_str(), plain) {
-                        ("up", true) => shell.move_row_focus(BACK, -1, window, cx),
-                        ("down", true) => shell.move_row_focus(BACK, 1, window, cx),
-                        ("escape", true) => {
+                    match row_key(stroke) {
+                        Some(RowKey::Up) => shell.move_row_focus(BACK, -1, window, cx),
+                        Some(RowKey::Down) => shell.move_row_focus(BACK, 1, window, cx),
+                        Some(RowKey::Escape) => {
                             if !shell.clear_selection(cx) {
                                 shell.leave_archived(cx);
                             }
@@ -1186,26 +1181,25 @@ fn archived_row(
                     let key = key.clone();
                     move |shell, event: &KeyDownEvent, window, cx| {
                         let stroke = &event.keystroke;
-                        let plain = !stroke.modifiers.modified();
                         if select_key(shell, stroke, &key, window, cx) {
                             window.prevent_default();
                             cx.stop_propagation();
                             return;
                         }
-                        match (stroke.key.as_str(), stroke.modifiers.platform, plain) {
-                            ("up", _, true) => shell.move_row_focus(&key, -1, window, cx),
-                            ("down", _, true) => shell.move_row_focus(&key, 1, window, cx),
+                        match row_key(stroke) {
+                            Some(RowKey::Up) => shell.move_row_focus(&key, -1, window, cx),
+                            Some(RowKey::Down) => shell.move_row_focus(&key, 1, window, cx),
                             // `esc` clears a selection first.
-                            ("escape", _, true) => {
+                            Some(RowKey::Escape) => {
                                 if !shell.clear_selection(cx) {
                                     shell.leave_archived(cx);
                                 }
                             }
-                            ("backspace" | "delete", true, _) => {
+                            Some(RowKey::Delete) => {
                                 shell.delete_row(&keyed.id, window, cx);
                             }
                             // The context-menu key, `⇧F10` and `⌘.`.
-                            ("menu" | "f10", _, _) | (".", true, _) => {
+                            Some(RowKey::Menu) => {
                                 shell.open_archived_menu(&keyed, None, window, cx);
                             }
                             _ => return,
@@ -1497,17 +1491,16 @@ fn select_key(
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) -> bool {
-    let keys = stroke.modifiers;
-    match stroke.key.as_str() {
-        which @ ("up" | "down") if keys.shift && !keys.platform && !keys.control && !keys.alt => {
-            shell.extend_selection(key, if which == "up" { -1 } else { 1 }, window, cx);
+    match selection_key(stroke) {
+        Some(SelectionKey::Extend { back }) => {
+            shell.extend_selection(key, if back { -1 } else { 1 }, window, cx);
             true
         }
-        "a" if keys.platform && !keys.shift && !keys.control && !keys.alt => {
+        Some(SelectionKey::All) => {
             shell.select_all(cx);
             true
         }
-        _ => false,
+        None => false,
     }
 }
 
@@ -1628,30 +1621,29 @@ fn session(
                         }
                         let stroke = &event.keystroke;
                         let id = entry.id.as_deref();
-                        let plain = !stroke.modifiers.modified();
                         if select_key(shell, stroke, &key, window, cx) {
                             window.prevent_default();
                             cx.stop_propagation();
                             return;
                         }
-                        match (stroke.key.as_str(), stroke.modifiers.platform, plain) {
-                            ("up", _, true) => shell.move_row_focus(&key, -1, window, cx),
-                            ("down", _, true) => shell.move_row_focus(&key, 1, window, cx),
+                        match row_key(stroke) {
+                            Some(RowKey::Up) => shell.move_row_focus(&key, -1, window, cx),
+                            Some(RowKey::Down) => shell.move_row_focus(&key, 1, window, cx),
                             // `esc` clears a selection first.
-                            ("escape", _, true) => shell.escape_rows(cx),
+                            Some(RowKey::Escape) => shell.escape_rows(cx),
                             // `⏎` and space open it: the click GPUI makes of them.
-                            ("f2", _, true) if mirror.is_none() => {
+                            Some(RowKey::Rename) if mirror.is_none() => {
                                 if let Some(id) = id {
                                     shell.rename_session(id, window, cx);
                                 }
                             }
-                            ("backspace" | "delete", true, _) => {
+                            Some(RowKey::Delete) => {
                                 if let Some(id) = id {
                                     shell.delete_row(id, window, cx);
                                 }
                             }
                             // The context-menu key, `⇧F10` and `⌘.`.
-                            ("menu" | "f10", _, _) | (".", true, _) => {
+                            Some(RowKey::Menu) => {
                                 shell.open_menu(group, &entry, mirror, None, window, cx);
                             }
                             _ => return,

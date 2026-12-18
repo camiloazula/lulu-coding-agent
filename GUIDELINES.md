@@ -289,9 +289,10 @@ Eight rules, one line each; the limits a machine holds are spelled out under
   guards against, and the history is `git log`'s *(limit: `audit-tag`,
   `rule-number`, `ticket-number`)*. A doc's section number (`§9.12`) points
   into the repository and stays.
-- **The app matches keys only in its keymap** (`clients/app/src/keymap.rs`):
-  no `.key.as_str()`, `.key == "…"` or `.key_char` elsewhere *(ratchet:
-  `raw-key`, production code)*.
+- **The app matches keys only in its keymap** (`clients/app/src/keymap.rs`
+  and `clients/app/src/keymap/`): no `.key.as_str()`, `.key == "…"` or
+  `.key_char` outside the app's keymap *(limit: `raw-key`, production
+  code)*.
 - **A function that draws takes no view by `&mut`**: in the app, a function
   or method returning an element takes `&` a type with `impl Render` (`&self`
   for its own methods), so a draw reads what an update wrote; only the

@@ -20,6 +20,7 @@ use gpui_kit::{
 
 use super::super::diff::{self, EditFacts};
 use crate::icons::Glyph;
+use crate::keymap::{question_key, KeyName, QuestionKey};
 use crate::theme::{highlight_theme, TextRole, Tokens, Type as _};
 use crate::views::SessionView;
 
@@ -338,7 +339,7 @@ impl SessionView {
         // `esc` walks the ladder, which closes what is open over the question
         // first; no other key is the question's while something is open: a
         // letter typed into a filter must never answer it.
-        if keystroke.key == "escape" {
+        if KeyName::Escape.is(keystroke) {
             if self.escape(window, cx) {
                 cx.stop_propagation();
             }
@@ -353,14 +354,14 @@ impl SessionView {
         let Some(prompt) = self.conversation.question.as_mut() else {
             return;
         };
-        let chosen = match keystroke.key.as_str() {
-            "up" | "down" => {
-                prompt.move_focus(keystroke.key == "down");
+        let chosen = match question_key(keystroke) {
+            QuestionKey::Move { down } => {
+                prompt.move_focus(down);
                 cx.notify();
                 None
             }
-            "enter" => Some(prompt.focused()),
-            key => choice_for(prompt, key),
+            QuestionKey::Enter => Some(prompt.focused()),
+            QuestionKey::Named(key) => choice_for(prompt, key),
         };
         cx.stop_propagation();
         if let Some(choice) = chosen {

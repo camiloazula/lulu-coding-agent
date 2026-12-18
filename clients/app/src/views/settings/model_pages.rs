@@ -4,10 +4,13 @@
 //! these choose the saved default, with the choices and the words the TUI's
 //! sheets use (`agent::choices`, `agent::commands::plan`, `agent::present`).
 
+mod defaults_shown;
+mod effort_shown;
+
 use std::time::Duration;
 
 use agent::capabilities_core::RecoverPoisonedLock;
-use agent::choices::{self, EFFORT_GROUP, THINKING_GROUP, THINKING_ID};
+use agent::choices::{self, THINKING_ID};
 use agent::config::Profile;
 use agent::model_ops::{problem_in, ModelList, ModelListState};
 use agent::present::{saved_as_default, ActionWords, SessionSetting};
@@ -16,18 +19,20 @@ use agent::{ModelRef, ProviderName};
 use capability_permission::{Mode, PermissionConfigExt as _};
 use gpui_kit::component::h_flex;
 use gpui_kit::component::searchable_list::{SearchableListItem, SearchableVec};
-use gpui_kit::component::select::{Select, SelectEvent, SelectState};
+use gpui_kit::component::select::{SelectEvent, SelectState};
 use gpui_kit::component::IndexPath;
 use gpui_kit::{
     div, px, AnyElement, App, AppContext as _, Context, Entity, FocusHandle, Focusable as _,
     IntoElement, ParentElement as _, SharedString, Styled as _, Subscription, Window,
 };
 
-use super::kit::{self, ButtonPurpose, Tone};
+pub(super) use self::defaults_shown::DefaultsShown;
+pub(super) use self::effort_shown::EffortShown;
+use super::kit::{self, Tone};
 use super::SettingsSheet;
 use crate::facts::Facts;
 use crate::icons::Glyph;
-use crate::theme::{mono, Colour, Tokens};
+use crate::theme::{Colour, Tokens};
 
 /// How often the window looks at model lists still loading.
 const POLL: Duration = Duration::from_millis(200);
@@ -131,6 +136,14 @@ struct ModelSelect {
     trigger: FocusHandle,
     state: Entity<SelectState<Models>>,
     _changed: Subscription,
+}
+
+/// What the Provider select offers: the providers, which of them fail,
+/// and the one it shows (the provider browsed).
+struct ProviderChoices<'a> {
+    names: &'a [ProviderName],
+    failing: Vec<bool>,
+    wanted: Option<&'a ProviderName>,
 }
 
 /// Where the browsed provider's list stands, for the page.
@@ -262,184 +275,22 @@ impl SettingsSheet {
         }
     }
 
-    #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-    pub(super) fn defaults_page(
-        &mut self,
-        tokens: &Tokens,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let config = self.backend.saver.config();
-        let names = config.provider_names();
-        let browsing = self
-            .models
-            .browsing
-            .clone()
-            .filter(|provider| names.contains(provider))
-            .or_else(|| {
-                config
-                    .model
-                    .as_ref()
-                    .map(|model| model.provider.clone())
-                    .filter(|provider| names.contains(provider))
-            })
-            .or_else(|| names.first().cloned());
-        self.models.browsing.clone_from(&browsing);
-
-        let (listing, problem) = self.listing_of(browsing.as_ref(), &config);
-        // The default's own id, when the provider browsed is its provider: it
-        // is always an item, so the select shows it whatever the server says.
-        let default_id = config
-            .model
-            .as_ref()
-            .filter(|model| Some(&model.provider) == browsing.as_ref())
-            .map(|model| model.id.clone());
-        let mut ids = match &listing {
-            ModelListing::Models(models) => models.clone(),
-            ModelListing::Loading | ModelListing::Empty | ModelListing::Failed => Vec::new(),
-        };
-        if let Some(id) = &default_id {
-            if !ids.contains(id) {
-                ids.insert(0, id.clone());
-            }
-        }
-        let listed = matches!(listing, ModelListing::Models(_));
-        let needs_fix =
-            browsing.is_some() && matches!(listing, ModelListing::Empty | ModelListing::Failed);
-        let placeholder = match listing {
-            ModelListing::Loading => "loading models…",
-            ModelListing::Models(_) => "Choose a model",
-            ModelListing::Empty | ModelListing::Failed => "no models",
-        };
-
-        let failing: Vec<bool> = names
-            .iter()
-            .map(|provider| {
-                problem_in(&self.models.lists, provider, &config, ActionWords::App).is_some()
-            })
-            .collect();
-        let provider_state =
-            self.provider_select(&names, failing, browsing.as_ref(), tokens, window, cx);
-        let model_state =
-            self.model_select(browsing.as_ref(), ids, default_id.as_deref(), window, cx);
-
-        let hint = tokens.hint;
-        let provider_row = kit::row(
-            "defaults-provider",
-            "Provider",
-            Select::new(&provider_state)
-                .id("defaults-provider-select")
-                .accessibility_label("Provider")
-                .placeholder(agent::present::Unset::NotSet.render())
-                .disabled(names.is_empty())
-                .w(px(SELECT_WIDTH)),
-            None,
-            tokens,
-        );
-        let model_control = Select::new(&model_state)
-            .id("defaults-model-select")
-            .accessibility_label("Model")
-            .search_placeholder("Search models")
-            .placeholder(placeholder)
-            .disabled(!listed)
-            .empty(move |_, _| {
-                div()
-                    .py(px(12.))
-                    .px(px(10.))
-                    .text_color(hint)
-                    .child("no models")
-            })
-            .w(px(SELECT_WIDTH));
-        let model_row = kit::row("defaults-model", "Model", model_control, None, tokens);
-
-        let mut body = vec![
-            kit::note(
-                "defaults-note",
-                "The model a new session starts with. The tray's model popover changes the model of the session in front of you.",
-                Tone::Muted,
-                tokens,
-            ),
-            kit::rows(vec![provider_row, model_row], tokens),
-        ];
-        if names.is_empty() {
-            body.push(kit::note(
-                "defaults-empty",
-                "no providers yet: add one in Providers",
-                Tone::Hint,
-                tokens,
-            ));
-        }
-        if !needs_fix {
-            return kit::page(&self.scroll, "defaults", "Defaults", body, tokens);
-        }
-        let open = problem
-            .as_ref()
-            .and_then(|problem| problem.detail.as_ref())
-            .map(|_| self.models.details_open);
-        let mut line = h_flex().gap(px(10.)).items_center();
-        if let Some(problem) = &problem {
-            line = line.child(kit::problem_pill(
-                "defaults-problem",
-                problem.summary.clone(),
-                open,
-                tokens.err,
-                tokens,
-                cx.listener(|settings, _, _, cx| {
-                    settings.models.details_open = !settings.models.details_open;
-                    cx.notify();
-                }),
-            ));
-        }
-        let target = browsing.clone();
-        body.push(
-            line.children(problem.is_some().then(|| div().flex_1()))
-                .child(kit::button(
-                    "default-fix",
-                    "Fix in Providers",
-                    ButtonPurpose::Plain,
-                    tokens,
-                    cx.listener(move |settings, _, window, cx| {
-                        settings.open_section(
-                            crate::nav_sections::NavSection::Providers,
-                            window,
-                            cx,
-                        );
-                        if let Some(target) = target.clone() {
-                            settings.select_provider(target, cx);
-                        }
-                    }),
-                ))
-                .into_any_element(),
-        );
-        if let Some(words) = problem
-            .as_ref()
-            .and_then(|problem| problem.detail.as_ref())
-            .filter(|_| self.models.details_open)
-        {
-            body.push(kit::problem_details(
-                "defaults-problem-details",
-                words,
-                mono(cx),
-                tokens,
-            ));
-        }
-        kit::page(&self.scroll, "defaults", "Defaults", body, tokens)
-    }
-
     /// The Provider select for `names`, made the first time and kept after:
     /// its items are made again when the providers, which of them fail, or the
     /// colour they fail in changed, and it shows `wanted_provider` (the provider browsed)
     /// whatever it showed.
-    #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
     fn provider_select(
         &mut self,
-        names: &[ProviderName],
-        failing: Vec<bool>,
-        wanted_provider: Option<&ProviderName>,
+        choices: ProviderChoices<'_>,
         tokens: &Tokens,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Entity<SelectState<Vec<ProviderItem>>> {
+        let ProviderChoices {
+            names,
+            failing,
+            wanted: wanted_provider,
+        } = choices;
         let items = |names: &[ProviderName], failing: &[bool]| -> Vec<ProviderItem> {
             names
                 .iter()
@@ -584,93 +435,6 @@ impl SettingsSheet {
     /// left and its control on the right, as a capability's row: Thinking a
     /// switch, Effort a select of the levels. Either says `locked`, with the
     /// reason as its description, where the engine or model offers none.
-    pub(super) fn effort_page(
-        &mut self,
-        tokens: &Tokens,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let config = self.backend.saver.config();
-        let facts = Facts::new(config.clone(), config.model.clone());
-        let Some(provider) = config.model.as_ref().map(|model| model.provider.clone()) else {
-            self.models.effort = None;
-            let body = vec![kit::note(
-                "effort-empty",
-                agent::present::NO_MODEL_YET,
-                Tone::Hint,
-                tokens,
-            )];
-            return kit::page(&self.scroll, "effort", "Effort and thinking", body, tokens);
-        };
-        let reasoning = choices::reasoning(
-            &facts.effort_levels(),
-            &facts.effort(),
-            facts.effort_unavailable(),
-            facts.thinking().as_deref(),
-        );
-        let (thinking, effort): (Vec<_>, Vec<_>) = reasoning
-            .into_iter()
-            .partition(|choice| choice.group == THINKING_GROUP);
-        let mut rows = Vec::new();
-        if let Some(first) = thinking.first() {
-            let (control, words) = if let Some(why) = first.locked {
-                (kit::locked_word(tokens), why)
-            } else {
-                let on = thinking
-                    .iter()
-                    .any(|choice| choice.chosen && choice.thinking_state() == Some("on"));
-                let provider = provider.clone();
-                let switch = kit::switch(
-                    "effort-thinking-switch",
-                    on,
-                    THINKING_GROUP,
-                    tokens,
-                    SettingsSheet::on_switch(cx, move |settings, on, cx| {
-                        let state = if on { "on" } else { "off" };
-                        settings.save_reasoning(&provider, &format!("{THINKING_ID}{state}"), cx);
-                    }),
-                );
-                (switch, choices::THINKING_DESCRIPTION)
-            };
-            rows.push(kit::row(
-                "effort-thinking",
-                THINKING_GROUP,
-                control,
-                Some(words),
-                tokens,
-            ));
-        }
-        if let Some(first) = effort.first() {
-            let (control, words) = if let Some(why) = first.locked {
-                self.models.effort = None;
-                (kit::locked_word(tokens), why)
-            } else {
-                let levels: Vec<&'static str> = facts.effort_levels();
-                let chosen = effort
-                    .iter()
-                    .find(|choice| choice.chosen)
-                    .map(|choice| choice.id.clone());
-                let state = self.effort_select(&provider, levels, chosen.as_deref(), window, cx);
-                let select = Select::new(&state)
-                    .id("effort-effort-select")
-                    .accessibility_label(EFFORT_GROUP)
-                    .placeholder(agent::present::Unset::NotSet.render())
-                    .w(px(160.))
-                    .into_any_element();
-                (select, choices::EFFORT_DESCRIPTION)
-            };
-            rows.push(kit::row(
-                "effort-effort",
-                EFFORT_GROUP,
-                control,
-                Some(words),
-                tokens,
-            ));
-        }
-        let body = vec![kit::rows(rows, tokens)];
-        kit::page(&self.scroll, "effort", "Effort and thinking", body, tokens)
-    }
-
     /// The Effort select for `provider`'s `levels`, made again when either
     /// changes, showing `chosen` (the config's level) whatever it showed.
     fn effort_select(
@@ -744,11 +508,7 @@ impl SettingsSheet {
         }
     }
 
-    pub(super) fn permissions_page(
-        &mut self,
-        tokens: &Tokens,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    pub(super) fn permissions_page(&self, tokens: &Tokens, cx: &mut Context<Self>) -> AnyElement {
         let current = Facts::new(self.backend.saver.config(), None).mode();
         let mut body = vec![kit::note(
             "permissions-note",
@@ -776,7 +536,7 @@ impl SettingsSheet {
         kit::page(&self.scroll, "permissions", "Permissions", body, tokens)
     }
 
-    pub(super) fn profiles_page(&mut self, tokens: &Tokens, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn profiles_page(&self, tokens: &Tokens, cx: &mut Context<Self>) -> AnyElement {
         let current = self.backend.saver.config().profile();
         let mut body = vec![kit::note(
             "profiles-note",
@@ -802,5 +562,72 @@ impl SettingsSheet {
             ));
         }
         kit::page(&self.scroll, "profiles", "Profiles", body, tokens)
+    }
+}
+
+#[cfg(test)]
+impl SettingsSheet {
+    /// The Defaults page's lists, for a test: the Provider select, its
+    /// provider chosen and the names it was made for, and the Model select,
+    /// its id chosen and the provider it was made for.
+    pub(super) fn defaults_lists(&self, cx: &App) -> Vec<super::tests::ListShown> {
+        use super::tests::ListShown;
+        let mut lists = Vec::new();
+        if let Some(select) = &self.models.provider {
+            let selected = select
+                .state
+                .read(cx)
+                .selected_value()
+                .map(|value| format!("{value:?}"));
+            let made_for = Some(format!("{:?}", select.made_for.0));
+            lists.push(ListShown::new(
+                "provider",
+                select.state.entity_id(),
+                selected,
+                made_for,
+            ));
+        }
+        if let Some(select) = &self.models.model {
+            let selected = select
+                .state
+                .read(cx)
+                .selected_value()
+                .map(|value| format!("{value:?}"));
+            let made_for = Some(format!("{:?}", select.provider));
+            lists.push(ListShown::new(
+                "model",
+                select.state.entity_id(),
+                selected,
+                made_for,
+            ));
+        }
+        lists
+    }
+
+    /// The Effort page's select, for a test: its level chosen and the
+    /// provider it was made for.
+    pub(super) fn effort_list(&self, cx: &App) -> Option<super::tests::ListShown> {
+        let select = self.models.effort.as_ref()?;
+        let selected = select
+            .state
+            .read(cx)
+            .selected_value()
+            .map(|value| format!("{value:?}"));
+        let made_for = Some(select.provider.to_string());
+        let entity = select.state.entity_id();
+        Some(super::tests::ListShown::new(
+            "effort", entity, selected, made_for,
+        ))
+    }
+
+    /// The provider the Defaults page browses, for a test.
+    pub(super) fn browsing(&self) -> Option<&ProviderName> {
+        self.models.browsing.as_ref()
+    }
+
+    /// Browse `provider` on the Defaults page, as choosing it in the
+    /// Provider select does, for a test.
+    pub(super) fn browse(&mut self, provider: Option<ProviderName>) {
+        self.models.browsing = provider;
     }
 }

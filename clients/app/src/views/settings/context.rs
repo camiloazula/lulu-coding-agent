@@ -24,17 +24,19 @@
 //! The words are `agent::present`'s. The plan's thresholds are the plan's:
 //! nothing here edits them.
 
-use agent::capability_rows::{build_rows, CapabilityRow};
+mod context_shown;
+
 use agent::model_ops::settings::{self as model_settings, SamplingField, SavedSampling};
 use agent::{AgentOp, Config, ContextBreakdown, ModelRef};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
     div, px, AnyElement, App, Context, ElementId, Hsla, InteractiveElement as _, IntoElement as _,
-    ParentElement as _, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window,
+    ParentElement as _, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _,
 };
 
+pub(super) use self::context_shown::ContextShown;
 use super::index::FrontSession as Known;
-use super::kit::{self, ButtonPurpose, Tone};
+use super::kit::Tone;
 use super::SettingsSheet;
 use crate::request_parts::Card;
 use crate::theme::{TextRole, Tokens, Type as _};
@@ -329,234 +331,6 @@ impl SettingsSheet {
             self.context.compacting = false;
             self.say(Tone::Err, agent::present::COMPACT_UNAVAILABLE, cx);
         }
-    }
-
-    pub(super) fn context_page(
-        &mut self,
-        tokens: &Tokens,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let config = self.session_config();
-        let front = self.front(cx);
-        let mut body = Vec::new();
-        if let Some(front) = &front {
-            let report = self.context_report(front, cx);
-            body.extend(self.this_session(front, report.as_ref(), &config, tokens, cx));
-        }
-        let session_model = front.as_ref().and_then(|front| front.model.clone());
-        let from_session = session_model.is_some();
-        let model = session_model.or_else(|| config.model.clone());
-        body.extend(self.limits(model.as_ref(), from_session, &config, tokens, window, cx));
-        body.extend(self.compaction_row(&config, tokens, cx));
-        kit::page(&self.scroll, "context", "Context", body, tokens)
-    }
-
-    /// The first block: the headline, the bar, the parts, the plan and what
-    /// compacting does.
-    fn this_session(
-        &mut self,
-        front: &FrontContext,
-        report: Option<&ContextBreakdown>,
-        cfg: &Config,
-        tokens: &Tokens,
-        cx: &mut Context<Self>,
-    ) -> Vec<AnyElement> {
-        let mut out = vec![
-            group(agent::present::CONTEXT_THIS_SESSION, tokens),
-            headline(&front.card, tokens),
-        ];
-        if let Some(model) = &front.model {
-            let facts = agent::model_facts::ModelFacts::for_model(model, cfg);
-            out.push(line(
-                "context-window-known",
-                agent::present::window_line(facts.limits.window),
-                Tone::Muted,
-                tokens,
-            ));
-        }
-        out.push(crate::views::meter::bar(&front.card, tokens, "context-bar").into_any_element());
-        let parts = front.card.parts.iter().enumerate().map(|(at, part)| {
-            let note = report.and_then(|report| match at {
-                0 => (report.detail.workspace_tokens > 0)
-                    .then(|| agent::present::workspace_share(report.detail.workspace_tokens)),
-                2 => Some(agent::present::turns_carried(report.detail.turns)),
-                _ => None,
-            });
-            fact(
-                ("context-part", at),
-                Some(tokens.of(part.role)),
-                part.label,
-                part.tokens.clone(),
-                note,
-                tokens,
-            )
-        });
-        out.push(kit::rows(parts.collect(), tokens));
-        if let Some(report) = report {
-            let plan = agent::present::plan_rows(&report.plan)
-                .into_iter()
-                .enumerate()
-                .map(|(at, row)| {
-                    fact(
-                        ("context-plan", at),
-                        None,
-                        &row.field,
-                        row.value,
-                        None,
-                        tokens,
-                    )
-                });
-            out.push(kit::rows(plan.collect(), tokens));
-            out.push(line(
-                "context-trigger",
-                agent::present::compaction_trigger(&report.plan),
-                Tone::Muted,
-                tokens,
-            ));
-        }
-        // The row is drawn as soon as a session is in front; it says it is
-        // reading until the agent's report is here.
-        let (words, control) = match report.map(|report| &report.detail.compaction) {
-            _ if self.context.compacting => (
-                agent::present::COMPACT_ROW_DESCRIPTION.to_string(),
-                kit::note(
-                    "context-compacting",
-                    agent::present::COMPACTING_NOW,
-                    Tone::Hint,
-                    tokens,
-                ),
-            ),
-            None => (
-                agent::present::READING_REPORT.to_string(),
-                div().into_any_element(),
-            ),
-            Some(Some(estimate)) => (
-                agent::present::compaction_preview(estimate),
-                kit::button(
-                    "context-compact-button",
-                    agent::present::COMPACT_NOW,
-                    ButtonPurpose::Plain,
-                    tokens,
-                    cx.listener(|settings, _, _, cx| settings.compact(cx)),
-                ),
-            ),
-            Some(None) => (
-                agent::present::NOTHING_TO_COMPACT.to_string(),
-                div().into_any_element(),
-            ),
-        };
-        out.push(kit::rows(
-            vec![kit::row(
-                COMPACT_ID,
-                COMPACT_LABEL,
-                control,
-                Some(&words),
-                tokens,
-            )],
-            tokens,
-        ));
-        out
-    }
-
-    /// The second block: the three limits of `model` as boxes.
-    #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
-    fn limits(
-        &mut self,
-        model: Option<&ModelRef>,
-        from_session: bool,
-        cfg: &Config,
-        tokens: &Tokens,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Vec<AnyElement> {
-        let mut out = vec![group(agent::present::CONTEXT_LIMITS, tokens)];
-        let Some(model) = model else {
-            out.push(line(
-                "context-no-model",
-                agent::present::NO_MODEL_YET,
-                Tone::Hint,
-                tokens,
-            ));
-            return out;
-        };
-        out.push(line(
-            "context-limits-note",
-            agent::present::limits_note(&model.to_string(), from_session),
-            Tone::Muted,
-            tokens,
-        ));
-        let stored = cfg.model_settings(model);
-        for limit in LIMITS {
-            // What blank gives this field, the others as configured.
-            let automatic = model_settings::automatic(model, cfg, limit.field);
-            let title = limit.field.label();
-            let value = limit.field.stored(&stored).unwrap_or_default();
-            let placeholder = agent::present::limit_placeholder(limit.field, &automatic);
-            let state = self.field(limit.key, &value, &placeholder, false, window, cx);
-            out.push(kit::field(
-                limit.id,
-                title,
-                kit::input_box_keyed(&state, limit.key, title, tokens),
-                Some((
-                    agent::present::limit_hint(limit.field, &automatic),
-                    Tone::Hint,
-                )),
-                tokens,
-            ));
-        }
-        out
-    }
-
-    /// The third block: the compaction capability's switch, the Capabilities
-    /// page's row and the same save. Nothing without the agent's registry.
-    fn compaction_row(
-        &mut self,
-        cfg: &Config,
-        tokens: &Tokens,
-        cx: &mut Context<Self>,
-    ) -> Vec<AnyElement> {
-        let Some(integ) = self.backend.integrations.clone() else {
-            return Vec::new();
-        };
-        let found = build_rows(cfg, &integ.registry)
-            .into_iter()
-            .find_map(|node| match node {
-                CapabilityRow::Capability {
-                    level: 0,
-                    capability,
-                } if capability.id == COMPACTION => Some(capability),
-                _ => None,
-            });
-        let Some(capability) = found else {
-            return Vec::new();
-        };
-        let control = if capability.locked {
-            kit::locked_word(tokens)
-        } else {
-            kit::switch(
-                "context-compaction-switch",
-                capability.enabled,
-                &capability.name,
-                tokens,
-                SettingsSheet::on_switch(cx, |settings, _, cx| {
-                    settings.toggle_cap(COMPACTION, cx);
-                }),
-            )
-        };
-        vec![
-            group(agent::present::CONTEXT_COMPACTION, tokens),
-            kit::rows(
-                vec![kit::row(
-                    COMPACTION_ID,
-                    &capability.name,
-                    control,
-                    Some(&capability.description),
-                    tokens,
-                )],
-                tokens,
-            ),
-        ]
     }
 }
 

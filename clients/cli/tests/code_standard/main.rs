@@ -20,7 +20,7 @@
 //! | `opaque-error`: a variant of a production enum that derives `thiserror::Error` with one field of text (`String`, `&str`, `Box<str>`, `Cow<str>`) and the message that field alone (`{0}`, or `{name}`), and a struct that derives it and is only that | file | variants |
 //! | `prose-match`: in production code, a call of `contains`, `starts_with`, `ends_with`, `find`, `strip_prefix`, `strip_suffix` or `eq_ignore_ascii_case` with a string literal, or `==` or `!=` against one, on a value whose last name is `error`, `err`, `message`, `reason`, `refusal`, `failure`, `summary` or `words` (through `&`, `*` and parentheses); not `stderr`, `stdout`, `text` or `line`, nor a macro's body: a net with wide holes | file | places |
 //! | `stringified-error`: in production code, a `map_err` whose argument makes the error text: a closure that is only a `to_string()` call or a `format!` (alone or alone in a block), or a path to a `to_string` (`ToString::to_string`); not in a macro's body | file | calls |
-//! | `raw-key`: a key matched outside `clients/app/src/keymap.rs` | file | reads |
+//! | `raw-key`: a key matched outside the app's keymap (`clients/app/src/keymap.rs` and `clients/app/src/keymap/`) | file | reads |
 //! | `mutable-draw`: a function or method of `clients/app` that returns an element (`IntoElement`, `Element`, `AnyElement`, `AnyView`, `Div`, `Stateful`, also in an `Option` or a `Vec`) and takes `&mut` (`&mut self` too) a type the package writes `impl Render for`, or an alias of one; but the `render` of `impl Render` and `impl RenderOnce` | file | functions |
 //! | `mutable-draw`, in [`TERMINAL`]: a production function or method with a parameter whose type ends in `Frame` and another taken by `&mut`, or `&mut self` | file | functions |
 //! | `poison-recovery`: a poisoned lock taken back by hand, outside `sdk/poisoned-lock/src/recover.rs` | file | sites |
@@ -111,8 +111,17 @@ const MAX_LINES: usize = 800;
 /// not its subject.
 const SHARED_FILE_NAMES: &[&str] = &["mod.rs", "lib.rs", "main.rs", "tests.rs", "build.rs"];
 
-/// The one file that may match raw keys.
+/// The keymap's file: with the files under [`KEYMAP_DIR`], the one place that
+/// may match raw keys.
 const KEYMAP: &str = "clients/app/src/keymap.rs";
+
+/// The keymap's folder: its files may match raw keys too.
+const KEYMAP_DIR: &str = "clients/app/src/keymap/";
+
+/// Whether a path is the app's keymap: its file, or a file under its folder.
+fn in_keymap(path: &str) -> bool {
+    path == KEYMAP || path.starts_with(KEYMAP_DIR)
+}
 
 /// The one file that may take a poisoned lock back by hand: the helper's.
 const LOCK_HELPER: &str = "sdk/poisoned-lock/src/recover.rs";
@@ -378,7 +387,7 @@ fn file_report(file: &SourceFile) -> Result<FileReport, String> {
     // files only their code names as test code.
     let test_file = is_test_file(Path::new(&file.path));
     let facts = items::facts(&syntax, test_file);
-    let app_production = file.package == APP && !test_file && file.path != KEYMAP;
+    let app_production = file.package == APP && !test_file && !in_keymap(&file.path);
     let mut counts = tokens::count(&stream, app_production);
     if file.path == LOCK_HELPER {
         counts.poison_recoveries = 0;

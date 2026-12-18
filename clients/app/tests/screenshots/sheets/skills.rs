@@ -1,5 +1,7 @@
-//! The Skills page: managing skills and their folders, its boards and a crowded page.
+//! The Skills page: managing skills, its boards, a crowded page of folders,
+//! and the steps the folders' flow shares with them.
 
+use super::skill_folders::skill_folders_are_managed_in_settings;
 use super::*;
 
 /// `/skills` opens Settings on Skills, where the session's skills are
@@ -8,89 +10,90 @@ use super::*;
 /// another agent's skill has no Remove, `enter` in Add a skill's Name field
 /// writes a project skill trusted to its content, and `/skills reload`
 /// searches the sheet for Reload.
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(super) fn skills_are_managed_in_settings(mut cx: HeadlessAppContext) {
     let rig = rig(&mut cx);
     let folder = cx.update(|cx| rig.session_view.read(cx).folder().to_path_buf());
     let profile = rig.saver.config().profile();
-    let write = |root: &Path, name: &str| {
-        let dir = root.join(name);
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(
-            dir.join("SKILL.md"),
-            format!("---\nname: {name}\ndescription: The {name} skill\n---\nBody\n"),
-        )
-        .unwrap();
-        dir
-    };
-    let mine = write(&folder.join(".lulu/skills"), "mine");
+    let mine = skill_in(&folder.join(".lulu/skills"), "mine");
     let convention = profile.skill_roots().first().map(|root| folder.join(root));
     if let Some(root) = &convention {
-        write(root, "theirs");
+        skill_in(root, "theirs");
     }
-    let typed = |cx: &mut HeadlessAppContext, line: &str| {
-        cx.update_window(rig.handle.into(), |_, window, cx| {
-            rig.session_view.update(cx, |session_view, cx| {
-                session_view.set_composer_text(line, window, cx);
-            });
-        })
-        .unwrap();
-        rig.press(cx, "enter");
-        rig.frame(cx);
-        rig.frame(cx);
-    };
-    let found = |cx: &mut HeadlessAppContext, id: (&'static str, usize)| {
-        cx.update_window(rig.handle.into(), |_, window, _| {
-            window.try_find(id).is_some()
-        })
-        .unwrap()
-    };
+    a_typed_skills_opens_the_page(&mut cx, &rig, convention.is_some());
+    the_switch_turns_one_off(&mut cx, &rig, &mine);
+    remove_asks_on_the_row(&mut cx, &rig, &mine);
+    a_named_skill_is_written_in_the_project(&mut cx, &rig, &folder);
+    reload_lands_on_its_row(&mut cx, &rig);
+}
 
-    typed(&mut cx, "/skills");
-    assert!(rig.settings_up(&mut cx), "/skills opens Settings");
+/// A skill `name` written into the folder `root`, the folder it is in.
+fn skill_in(root: &Path, name: &str) -> std::path::PathBuf {
+    let dir = root.join(name);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("SKILL.md"),
+        format!("---\nname: {name}\ndescription: The {name} skill\n---\nBody\n"),
+    )
+    .unwrap();
+    dir
+}
+
+/// `/skills` opens Settings on Skills; project skills come first: lulu's
+/// own, which can be removed, then a convention's (where `convention`), which
+/// cannot.
+fn a_typed_skills_opens_the_page(cx: &mut HeadlessAppContext, rig: &Rig, convention: bool) {
+    type_line(cx, rig, "/skills");
+    assert!(rig.settings_up(cx), "/skills opens Settings");
     assert_eq!(
         cx.update(|cx| settings::current(cx).unwrap().read(cx).section()),
         NavSection::Skills
     );
     // Project skills come first: lulu's own, then the convention's.
-    assert!(found(&mut cx, ("skill", 0)), "mine is listed");
+    assert!(skill_shows(cx, rig, ("skill", 0)), "mine is listed");
     assert!(
-        found(&mut cx, ("skill-remove", 0)),
+        skill_shows(cx, rig, ("skill-remove", 0)),
         "lulu's own can be removed"
     );
-    if convention.is_some() {
-        assert!(found(&mut cx, ("skill", 1)), "theirs is listed");
+    if convention {
+        assert!(skill_shows(cx, rig, ("skill", 1)), "theirs is listed");
         assert!(
-            !found(&mut cx, ("skill-remove", 1)),
+            !skill_shows(cx, rig, ("skill-remove", 1)),
             "another agent's has no Remove"
         );
     }
+}
 
-    // The switch turns it off in the config.
+/// The switch turns it off in the config.
+fn the_switch_turns_one_off(cx: &mut HeadlessAppContext, rig: &Rig, mine: &Path) {
     cx.update_window(rig.handle.into(), |_, window, cx| {
         window.click(("skill-switch", 0usize), cx);
     })
     .unwrap();
-    rig.frame(&mut cx);
+    rig.frame(cx);
     {
         use capability_skills::SkillsConfigExt as _;
         let off = rig.saver.config().skills_off();
         assert!(off.contains(&mine.display().to_string()), "{off:?}");
     }
+}
 
-    // `/skills remove mine` asks on its row: Keep keeps it, Remove deletes
-    // its folder.
-    rig.press(&mut cx, "escape");
-    typed(&mut cx, "/skills remove mine");
-    assert!(found(&mut cx, ("skill-asking", 0)), "asked on the row");
+/// `/skills remove mine` asks on its row: Keep keeps it, Remove deletes
+/// its folder.
+fn remove_asks_on_the_row(cx: &mut HeadlessAppContext, rig: &Rig, mine: &Path) {
+    rig.press(cx, "escape");
+    type_line(cx, rig, "/skills remove mine");
+    assert!(
+        skill_shows(cx, rig, ("skill-asking", 0)),
+        "asked on the row"
+    );
     assert!(mine.exists(), "nothing happens until you answer");
     cx.update_window(rig.handle.into(), |_, window, cx| {
         window.click(("skill-remove-keep", 0usize), cx);
     })
     .unwrap();
-    rig.frame(&mut cx);
+    rig.frame(cx);
     assert!(
-        !found(&mut cx, ("skill-asking", 0)),
+        !skill_shows(cx, rig, ("skill-asking", 0)),
         "Keep ends the question"
     );
     assert!(mine.exists(), "and keeps the skill");
@@ -98,19 +101,24 @@ pub(super) fn skills_are_managed_in_settings(mut cx: HeadlessAppContext) {
         window.click(("skill-remove", 0usize), cx);
     })
     .unwrap();
-    rig.frame(&mut cx);
-    assert!(found(&mut cx, ("skill-asking", 0)), "Remove… asks again");
+    rig.frame(cx);
+    assert!(
+        skill_shows(cx, rig, ("skill-asking", 0)),
+        "Remove… asks again"
+    );
     cx.update_window(rig.handle.into(), |_, window, cx| {
         window.click(("skill-remove-yes", 0usize), cx);
     })
     .unwrap();
-    rig.frame(&mut cx);
+    rig.frame(cx);
     assert!(!mine.exists(), "its folder is gone");
+}
 
-    // A name typed in Add a skill, Project chosen, and `enter`: the skill is
-    // written in the workspace's `.lulu/skills`, trusted to what lulu wrote,
-    // listed, and the field is emptied. (An editor that does not exist, so
-    // the test opens no window.)
+/// A name typed in Add a skill, Project chosen, and `enter`: the skill is
+/// written in the workspace's `.lulu/skills`, trusted to what lulu wrote,
+/// listed, and the field is emptied. (An editor that does not exist, so
+/// the test opens no window.)
+fn a_named_skill_is_written_in_the_project(cx: &mut HeadlessAppContext, rig: &Rig, folder: &Path) {
     cx.update(|cx| {
         cx.set_global(lulu_app::settings::Editor(Some(
             "lulu-test-no-such-editor".to_string(),
@@ -125,12 +133,12 @@ pub(super) fn skills_are_managed_in_settings(mut cx: HeadlessAppContext) {
         );
     })
     .unwrap();
-    rig.frame(&mut cx);
+    rig.frame(cx);
     cx.update_window(rig.handle.into(), |_, window, cx| {
         window.click((settings::skills::WHERE_ID, 1usize), cx);
     })
     .unwrap();
-    rig.frame(&mut cx);
+    rig.frame(cx);
     let sheet = cx.update(|cx| settings::current(cx).unwrap());
     let name = cx
         .update(|cx| sheet.read(cx).input_of(settings::skills::NAME_KEY))
@@ -141,7 +149,7 @@ pub(super) fn skills_are_managed_in_settings(mut cx: HeadlessAppContext) {
         window.press("enter", cx);
     })
     .unwrap();
-    rig.frame(&mut cx);
+    rig.frame(cx);
     let fresh = folder.join(".lulu/skills/fresh/SKILL.md");
     assert!(fresh.exists(), "enter in the Name field creates the skill");
     {
@@ -149,23 +157,25 @@ pub(super) fn skills_are_managed_in_settings(mut cx: HeadlessAppContext) {
         let pins = rig.saver.config().skills_trusted_pins();
         assert!(pins.keys().any(|key| key.ends_with(":fresh")), "{pins:?}");
     }
-    assert!(found(&mut cx, ("skill", 0)), "it is listed");
+    assert!(skill_shows(cx, rig, ("skill", 0)), "it is listed");
     assert_eq!(
         cx.update(|cx| name.read(cx).value().to_string()),
         "",
         "the field is emptied"
     );
+}
 
-    // `/skills reload` lands on the Reload row through the sheet's search.
-    // (The first `esc` leaves the Name field, the next closes the sheet.)
+/// `/skills reload` lands on the Reload row through the sheet's search.
+/// (The first `esc` leaves the Name field, the next closes the sheet.)
+fn reload_lands_on_its_row(cx: &mut HeadlessAppContext, rig: &Rig) {
     for _ in 0..3 {
-        if !rig.up(&mut cx) {
+        if !rig.up(cx) {
             break;
         }
-        rig.press(&mut cx, "escape");
+        rig.press(cx, "escape");
     }
-    assert!(!rig.up(&mut cx), "the sheet is closed");
-    typed(&mut cx, "/skills reload");
+    assert!(!rig.up(cx), "the sheet is closed");
+    type_line(cx, rig, "/skills reload");
     let hits = cx.update(|cx| settings::current(cx).unwrap().read(cx).found());
     assert_eq!(
         hits.first().map(|hit| hit.row.as_str()),
@@ -175,8 +185,29 @@ pub(super) fn skills_are_managed_in_settings(mut cx: HeadlessAppContext) {
     );
 }
 
+/// Type `line` in the session's composer and send it, then draw two frames.
+pub(super) fn type_line(cx: &mut HeadlessAppContext, rig: &Rig, line: &str) {
+    cx.update_window(rig.handle.into(), |_, window, cx| {
+        rig.session_view.update(cx, |session_view, cx| {
+            session_view.set_composer_text(line, window, cx);
+        });
+    })
+    .unwrap();
+    rig.press(cx, "enter");
+    rig.frame(cx);
+    rig.frame(cx);
+}
+
+/// Whether the window draws `id`.
+fn skill_shows(cx: &mut HeadlessAppContext, rig: &Rig, id: (&'static str, usize)) -> bool {
+    cx.update_window(rig.handle.into(), |_, window, _| {
+        window.try_find(id).is_some()
+    })
+    .unwrap()
+}
+
 /// A skill `name` written into the folder `root`.
-fn folder_skill(root: &Path, name: &str) {
+pub(super) fn folder_skill(root: &Path, name: &str) {
     let dir = root.join(name);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(
@@ -200,7 +231,7 @@ fn skills_folders(
     clippy::panic,
     reason = "a board's setup step that fails should fail loudly"
 )]
-fn folder_row_of(cx: &mut HeadlessAppContext, rig: &Rig, label: &str) -> usize {
+pub(super) fn folder_row_of(cx: &mut HeadlessAppContext, rig: &Rig, label: &str) -> usize {
     skills_folders(cx, rig)
         .iter()
         .position(|folder| folder.label == label)
@@ -248,7 +279,7 @@ fn skills_board_folders(cx: &mut HeadlessAppContext, rig: &Rig) {
 
 /// Take the folders the Skills boards and flow add under `~` out again: the
 /// boards and flows after them read `~` too.
-fn teardown_skill_folders() {
+pub(super) fn teardown_skill_folders() {
     let home = crate::golden::user_home();
     std::fs::remove_dir_all(home.join("shared-skills")).ok();
     std::fs::remove_dir_all(home.join("Library")).ok();
@@ -354,7 +385,12 @@ fn show_folders(cx: &mut HeadlessAppContext, rig: &Rig) {
     clippy::panic,
     reason = "a board's setup step that fails should fail loudly"
 )]
-fn reveal(cx: &mut HeadlessAppContext, rig: &Rig, id: impl Into<gpui_kit::ElementId>, above: f32) {
+pub(super) fn reveal(
+    cx: &mut HeadlessAppContext,
+    rig: &Rig,
+    id: impl Into<gpui_kit::ElementId>,
+    above: f32,
+) {
     let id = id.into();
     let scroll = |cx: &mut HeadlessAppContext, by: f32| scroll_skills(cx, rig, by);
     let shown = |cx: &mut HeadlessAppContext| {
@@ -437,209 +473,6 @@ pub(crate) fn skills_crowded_board(mut cx: HeadlessAppContext, out: &Path, dark:
         out,
         &crate::golden::named("app-skills-crowded", dark),
     );
-    teardown_skill_folders();
-}
-
-/// Settings › Skills › Folders: lulu's own folder has its words and no
-/// control; a convention's has a switch, which turns it on and off in the
-/// config and brings its skills in and out; Add folder…, whose chooser's
-/// answer is handed to the page, adds a global folder, a project folder
-/// inside the workspace, switches a listed one on, and refuses one listed
-/// already, in the capability's words; a folder the user added has a Remove,
-/// which asks nothing and touches no file; and `/skills folder …` typed in
-/// the composer does the same on the page.
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-fn skill_folders_are_managed_in_settings(mut cx: HeadlessAppContext) {
-    use capability_skills::SkillsConfigExt as _;
-
-    let rig = rig(&mut cx);
-    let folder = cx.update(|cx| rig.session_view.read(cx).folder().to_path_buf());
-    let home = crate::golden::clean_user_home();
-    folder_skill(&folder.join(".claude/skills"), "theirs");
-    folder_skill(&folder.join(".agents/skills"), "ours");
-    folder_skill(&home.join("shared-skills"), "shared");
-    // Both bring the folder's row into view first: the window finds only what
-    // it shows.
-    let found = |cx: &mut HeadlessAppContext, id: (&'static str, usize)| {
-        reveal(cx, &rig, ("skill-folder", id.1), 8.);
-        cx.update_window(rig.handle.into(), |_, window, _| {
-            window.try_find(id).is_some()
-        })
-        .unwrap()
-    };
-    let click = |cx: &mut HeadlessAppContext, id: (&'static str, usize)| {
-        reveal(cx, &rig, ("skill-folder", id.1), 8.);
-        cx.update_window(rig.handle.into(), |_, window, cx| window.click(id, cx))
-            .unwrap();
-        rig.frame(cx);
-    };
-    let listed = |cx: &mut HeadlessAppContext, name: &str| {
-        let at = cx.update(|cx| rig.session_view.read(cx).skills_at());
-        settings::skills::FoundSkills::read(&rig.saver.config(), at)
-            .skills
-            .iter()
-            .any(|entry| entry.skill.name == name)
-    };
-    let kept = |rig: &Rig| -> Vec<(String, bool)> {
-        rig.saver
-            .config()
-            .skills_folders()
-            .into_iter()
-            .map(|folder| (folder.path, folder.on))
-            .collect()
-    };
-    let typed = |cx: &mut HeadlessAppContext, line: &str| {
-        cx.update_window(rig.handle.into(), |_, window, cx| {
-            rig.session_view.update(cx, |session_view, cx| {
-                session_view.set_composer_text(line, window, cx);
-            });
-        })
-        .unwrap();
-        rig.press(cx, "enter");
-        rig.frame(cx);
-        rig.frame(cx);
-    };
-    let status = |cx: &mut HeadlessAppContext| {
-        cx.update(|cx| {
-            settings::current(cx)
-                .and_then(|sheet| sheet.read(cx).status().map(|(_, words)| words.clone()))
-        })
-    };
-
-    cx.update(|cx| settings::open_skills("", cx));
-    rig.frame(&mut cx);
-    rig.frame(&mut cx);
-
-    // Lulu's own folder: its words and nothing to press. A convention's: a
-    // switch, and no Remove.
-    let own = folder_row_of(&mut cx, &rig, ".lulu/skills");
-    assert!(found(&mut cx, ("skill-folder", own)));
-    assert!(!found(&mut cx, ("skill-folder-switch", own)), "always read");
-    assert!(!found(&mut cx, ("skill-folder-remove", own)));
-    let claude = folder_row_of(&mut cx, &rig, ".claude/skills");
-    assert!(found(&mut cx, ("skill-folder-switch", claude)));
-    assert!(!found(&mut cx, ("skill-folder-remove", claude)));
-    assert!(!listed(&mut cx, "theirs"), "off: its skills are not read");
-    assert!(listed(&mut cx, "ours"));
-
-    // The switch turns it on and off.
-    click(&mut cx, ("skill-folder-switch", claude));
-    assert_eq!(kept(&rig), [(".claude/skills".to_string(), true)]);
-    assert!(listed(&mut cx, "theirs"), "on: its skills are listed");
-    click(&mut cx, ("skill-folder-switch", claude));
-    assert_eq!(kept(&rig), [(".claude/skills".to_string(), false)]);
-    assert!(!listed(&mut cx, "theirs"));
-
-    // Add folder…: the chooser's answer is handed to the page (no test opens
-    // the system's chooser). A dismissed chooser changes nothing; a folder
-    // outside the workspace is global, one inside it is a project folder by
-    // its path from the workspace, one listed and off is switched on, and one
-    // listed already, or lulu's own, is refused in words that name its row.
-    let sheet = cx.update(|cx| settings::current(cx).unwrap());
-    let pick = |cx: &mut HeadlessAppContext, path: Option<std::path::PathBuf>| {
-        cx.update(|cx| sheet.update(cx, |sheet, cx| sheet.chosen_skills_folder(path, cx)));
-        rig.frame(cx);
-        rig.frame(cx);
-    };
-    // The button puts the chooser up and the answer, here a dismissal, takes
-    // it down.
-    reveal(&mut cx, &rig, settings::skills::ADD_FOLDER_BUTTON_ID, 8.);
-    assert!(!cx.update(|cx| sheet.read(cx).choosing_skills_folder()));
-    cx.update_window(rig.handle.into(), |_, window, cx| {
-        window.click(settings::skills::ADD_FOLDER_BUTTON_ID, cx);
-    })
-    .unwrap();
-    rig.frame(&mut cx);
-    assert!(
-        cx.update(|cx| sheet.read(cx).choosing_skills_folder()),
-        "Add folder… puts the chooser up"
-    );
-    pick(&mut cx, None);
-    assert_eq!(kept(&rig), [(".claude/skills".to_string(), false)]);
-    assert!(!cx.update(|cx| sheet.read(cx).choosing_skills_folder()));
-
-    pick(&mut cx, Some(home.join("shared-skills")));
-    assert_eq!(
-        kept(&rig),
-        [
-            (".claude/skills".to_string(), false),
-            ("~/shared-skills".to_string(), true)
-        ]
-    );
-    assert!(listed(&mut cx, "shared"));
-    let shared = folder_row_of(&mut cx, &rig, "~/shared-skills");
-    assert!(found(&mut cx, ("skill-folder-switch", shared)));
-    assert!(found(&mut cx, ("skill-folder-remove", shared)));
-
-    pick(&mut cx, Some(folder.join(".github/skills")));
-    assert!(kept(&rig).contains(&(".github/skills".to_string(), true)));
-    assert_eq!(
-        kept(&rig).len(),
-        3,
-        "a folder inside the workspace is added by its path from it: {:?}",
-        kept(&rig)
-    );
-
-    pick(&mut cx, Some(folder.join(".claude/skills")));
-    assert!(kept(&rig).contains(&(".claude/skills".to_string(), true)));
-    assert!(listed(&mut cx, "theirs"), "a listed folder is switched on");
-
-    for (chosen, words) in [
-        (
-            folder.join(".github/skills"),
-            ".github/skills is listed already.",
-        ),
-        (
-            home.join("shared-skills"),
-            "~/shared-skills is listed already.",
-        ),
-        (
-            folder.join(".claude/skills"),
-            ".claude/skills is listed already.",
-        ),
-        (folder.join(".lulu/skills"), "lulu's own folder"),
-    ] {
-        let before = kept(&rig);
-        pick(&mut cx, Some(chosen.clone()));
-        assert!(
-            status(&mut cx).is_some_and(|said| said.contains(words)),
-            "{}: {:?}",
-            chosen.display(),
-            status(&mut cx)
-        );
-        assert_eq!(kept(&rig), before, "a refusal changes nothing");
-    }
-
-    // Remove: no question; the folder leaves the config and stays on disk.
-    let github = folder_row_of(&mut cx, &rig, ".github/skills");
-    click(&mut cx, ("skill-folder-remove", github));
-    assert!(kept(&rig).iter().all(|(path, _)| path != ".github/skills"));
-    let shared = folder_row_of(&mut cx, &rig, "~/shared-skills");
-    click(&mut cx, ("skill-folder-remove", shared));
-    assert!(kept(&rig).iter().all(|(path, _)| path != "~/shared-skills"));
-    assert!(
-        home.join("shared-skills/shared/SKILL.md").exists(),
-        "nothing on disk is touched"
-    );
-    assert!(!listed(&mut cx, "shared"));
-
-    // The composer's forms reach the page.
-    rig.press(&mut cx, "escape");
-    typed(&mut cx, "/skills folder add ~/shared-skills");
-    assert!(rig.settings_up(&mut cx), "the page opens on the folder");
-    assert!(kept(&rig).contains(&("~/shared-skills".to_string(), true)));
-    rig.press(&mut cx, "escape");
-    typed(&mut cx, "/skills folder off .agents/skills");
-    assert!(kept(&rig).contains(&(".agents/skills".to_string(), false)));
-    assert!(!listed(&mut cx, "ours"));
-    rig.press(&mut cx, "escape");
-    typed(&mut cx, "/skills folder remove .agents/skills");
-    assert!(
-        status(&mut cx).is_some_and(|words| words.contains("/skills folder off")),
-        "{:?}",
-        status(&mut cx)
-    );
-    assert!(kept(&rig).contains(&(".agents/skills".to_string(), false)));
     teardown_skill_folders();
 }
 
