@@ -19,6 +19,15 @@ use crate::composer_draft::Submission;
 use crate::pictures::Picture;
 use crate::views::{Link, SessionView};
 
+/// What holds the queue: a turn that runs, a question that waits, or
+/// nothing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::views) enum Hold {
+    Nothing,
+    Turn,
+    Question,
+}
+
 /// The queue behind the running turn, the reservation of the session's id,
 /// and the `/clear` that holds them.
 #[derive(Default)]
@@ -52,9 +61,9 @@ impl Outbox {
     }
 
     /// The next message to send, taken off the queue, when nothing holds it:
-    /// no turn `running`, no question `waiting`, no clear on its way.
-    pub(in crate::views) fn next(&mut self, running: bool, waiting: bool) -> Option<Submission> {
-        if running || waiting || self.clearing {
+    /// no turn running, no question waiting (`hold`), no clear on its way.
+    pub(in crate::views) fn next(&mut self, hold: Hold) -> Option<Submission> {
+        if hold != Hold::Nothing || self.clearing {
             return None;
         }
         self.queue.pop_front()
@@ -299,7 +308,14 @@ impl SessionView {
             self.conversation.running(),
             self.conversation.waiting.is_some(),
         );
-        if let Some(next) = self.composer.outbox.next(running, waiting) {
+        let hold = if running {
+            Hold::Turn
+        } else if waiting {
+            Hold::Question
+        } else {
+            Hold::Nothing
+        };
+        if let Some(next) = self.composer.outbox.next(hold) {
             self.dispatch(next, cx);
         }
     }
@@ -350,7 +366,7 @@ impl SessionView {
 
 #[cfg(test)]
 mod tests {
-    use super::{Outbox, QUEUE_CAP};
+    use super::{Hold, Outbox, QUEUE_CAP};
     use crate::composer_draft::Submission;
 
     fn sent(text: &str) -> Submission {
@@ -369,12 +385,12 @@ mod tests {
         assert!(outbox.push(sent("first")));
         assert!(outbox.push(sent("second")));
         assert!(outbox.push(sent("third")));
-        assert!(outbox.next(true, false).is_none(), "a turn runs");
-        assert!(outbox.next(false, true).is_none(), "a question waits");
+        assert!(outbox.next(Hold::Turn).is_none(), "a turn runs");
+        assert!(outbox.next(Hold::Question).is_none(), "a question waits");
         outbox.hold_for_clear();
-        assert!(outbox.is_clearing() && outbox.next(false, false).is_none());
+        assert!(outbox.is_clearing() && outbox.next(Hold::Nothing).is_none());
         outbox.cleared();
-        let next = outbox.next(false, false).map(|sent| sent.shown);
+        let next = outbox.next(Hold::Nothing).map(|sent| sent.shown);
         assert_eq!(next.as_deref(), Some("first"));
         assert_eq!(outbox.shown(), ["second", "third"]);
         assert_eq!(
@@ -395,7 +411,7 @@ mod tests {
         assert!(outbox.is_full());
         assert!(!outbox.push(sent("one more")), "the queue is full");
         assert_eq!(outbox.shown().len(), QUEUE_CAP);
-        assert!(outbox.next(false, false).is_some());
+        assert!(outbox.next(Hold::Nothing).is_some());
         assert!(!outbox.is_full());
         assert!(outbox.push(sent("one more")));
         assert_eq!(outbox.shown().last(), Some(&"one more"));

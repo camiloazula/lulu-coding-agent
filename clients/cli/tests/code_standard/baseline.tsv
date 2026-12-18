@@ -4,7 +4,6 @@ bool-literals	capabilities/mcp/src/tests/unreachable.rs	2
 bool-literals	capabilities/plugins/src/sheet/tests.rs	7
 bool-literals	clients/acp/src/commands/session_commands.rs	2
 bool-literals	clients/app/src/icons/tests.rs	4
-bool-literals	clients/app/src/views/composer/outbox.rs	5
 bool-literals	clients/app/src/views/pane/changes.rs	1
 bool-literals	clients/app/src/views/pane/terminal/mod.rs	1
 bool-literals	clients/cli/src/keymap/tests/keys.rs	4
