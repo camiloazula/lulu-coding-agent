@@ -262,7 +262,7 @@ places and draws them (`views/trace/`).
   to the card it now rides in (its call folded when a sixth came: the fold),
   and one taken back is no longer chosen; its caption goes with it.
 - **One walk, one selection.** The places a reader can land on are one
-  sequence, the walk (`TraceTurn::walk`, the SDK's): your message; a Prompt
+  sequence, the walk (`WalkStop::all`, the SDK's): your message; a Prompt
   node just before its request; each request, then its rejected drafts, each
   a card under it (its thoughts ride in it and are no stops); a reply's calls left to right, a wait just before the call it
   held; a fold, then each call it holds; a nudge where it is drawn; the

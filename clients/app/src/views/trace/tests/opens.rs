@@ -12,7 +12,9 @@ use crate::views::pane::StepKey;
 /// request's page is the screenshot suite's, with its facts).
 #[test]
 fn each_kind_opens_its_step_or_its_page() {
-    use agent::turn::trace::{Lane, NodeCell, NodeKind, NodeStatus, StepRef, ToolFacts, TraceNode};
+    use agent::turn::trace::{
+        Lane, NodeCell, NodeKind, NodeStatus, StepRef, ToolFacts, TraceNode, WalkStop,
+    };
     let node = |kind: NodeKind, step: Option<StepRef>| TraceNode {
         id: NodeId(7),
         kind,
@@ -40,7 +42,7 @@ fn each_kind_opens_its_step_or_its_page() {
         nodes: Vec::new(),
         edges: Vec::new(),
     };
-    let key = |node: TraceNode| turn.stop(&node).map(|stop| StepKey::of_stop(&stop));
+    let key = |node: TraceNode| WalkStop::of(&turn, &node).map(|stop| StepKey::of_stop(&stop));
     let call_ref = agent::turn::trace::CallRef::new(2, "c");
     let call = StepRef::Call(call_ref.clone());
     let tool = |family| {

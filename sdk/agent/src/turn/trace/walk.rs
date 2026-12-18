@@ -53,6 +53,38 @@ pub enum Opens {
     Turn,
 }
 
+impl Opens {
+    /// What the detail view opens for `node`, a node of a turn: a call or
+    /// a draft its step, the end the turn's page, a request's text and its
+    /// thoughts nothing (its request's page holds them), anything else a
+    /// page of its own.
+    #[must_use]
+    pub fn of(node: &TraceNode) -> Option<Self> {
+        match &node.kind {
+            NodeKind::End(_) => Some(Self::Turn),
+            // Your own run whose row is not in the conversation (it waits
+            // in its card, or was skipped) has a page of its own.
+            NodeKind::Tool(call) if call.yours => {
+                Some(node.step.clone().map_or(Self::Page, Self::Step))
+            }
+            NodeKind::Tool(_) | NodeKind::Draft { .. } => node.step.clone().map(Self::Step),
+            // Read on its request's Thinking tab.
+            NodeKind::Thinking => None,
+            NodeKind::Text { .. } => node.inside.is_none().then_some(Self::Page),
+            NodeKind::You
+            | NodeKind::Prompt(_)
+            | NodeKind::Request(_)
+            | NodeKind::Fold { .. }
+            | NodeKind::Waiting { .. }
+            | NodeKind::Hook
+            | NodeKind::Context(_)
+            | NodeKind::Nudge(_)
+            | NodeKind::Setting(_)
+            | NodeKind::Unplaced(_) => Some(Self::Page),
+        }
+    }
+}
+
 /// One place of the walk.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WalkStop {
@@ -73,79 +105,27 @@ impl WalkStop {
     pub fn rides(&self) -> bool {
         self.node != self.drawn_as
     }
-}
 
-/// Where a stop is in the walk, in words: `7 of 27 · turn 2` for the
-/// zero-based stop 6 of 27, in the zero-based turn 1.
-#[must_use]
-pub fn stop_place(at: usize, count: usize, turn: usize) -> String {
-    format!(
-        "{} of {count}{}{}",
-        at + 1,
-        present::FACT_SEPARATOR,
-        present::turn_place(turn)
-    )
-}
-
-/// Where a card stands across its row, from the left.
-const fn across(lane: Lane) -> usize {
-    match lane {
-        Lane::Fan { at, .. } | Lane::Beside { at } | Lane::Aside { at } => at,
-        Lane::Spine | Lane::OnEdge => 0,
-    }
-}
-
-impl TraceTurn {
-    /// What the detail view opens for `node`, one of this turn's: a call or
-    /// a draft its step, the end the turn's page, a request's text and its
-    /// thoughts nothing (its request's page holds them), anything else a
-    /// page of its own.
+    /// The stop `node` (one of `turn`'s) is, when it is one.
     #[must_use]
-    pub fn opens(&self, node: &TraceNode) -> Option<Opens> {
-        match &node.kind {
-            NodeKind::End(_) => Some(Opens::Turn),
-            // Your own run whose row is not in the conversation (it waits
-            // in its card, or was skipped) has a page of its own.
-            NodeKind::Tool(call) if call.yours => {
-                Some(node.step.clone().map_or(Opens::Page, Opens::Step))
-            }
-            NodeKind::Tool(_) | NodeKind::Draft { .. } => node.step.clone().map(Opens::Step),
-            // Read on its request's Thinking tab.
-            NodeKind::Thinking => None,
-            NodeKind::Text { .. } => node.inside.is_none().then_some(Opens::Page),
-            NodeKind::You
-            | NodeKind::Prompt(_)
-            | NodeKind::Request(_)
-            | NodeKind::Fold { .. }
-            | NodeKind::Waiting { .. }
-            | NodeKind::Hook
-            | NodeKind::Context(_)
-            | NodeKind::Nudge(_)
-            | NodeKind::Setting(_)
-            | NodeKind::Unplaced(_) => Some(Opens::Page),
-        }
-    }
-
-    /// The stop `node` (one of this turn's) is, when it is one.
-    #[must_use]
-    pub fn stop(&self, node: &TraceNode) -> Option<WalkStop> {
-        Some(WalkStop {
-            turn: self.n - 1,
+    pub fn of(turn: &TraceTurn, node: &TraceNode) -> Option<Self> {
+        Some(Self {
+            turn: turn.n - 1,
             node: node.id,
-            drawn_as: self.drawn_as(node),
-            opens: self.opens(node)?,
+            drawn_as: turn.drawn_as(node),
+            opens: Opens::of(node)?,
         })
     }
 
-    /// The turn's stops, in the order they are read (the module's head says
+    /// `turn`'s stops, in the order they are read (the module's head says
     /// it).
     #[must_use]
-    pub fn walk(&self) -> Vec<WalkStop> {
+    pub fn all(turn: &TraceTurn) -> Vec<Self> {
         let mut cards: Vec<&TraceNode> = Vec::new();
         let mut asides: Vec<&TraceNode> = Vec::new();
         let mut riders: HashMap<NodeId, Vec<&TraceNode>> = HashMap::new();
         let mut waits: HashMap<NodeId, Vec<&TraceNode>> = HashMap::new();
-        for node in &self.nodes {
+        for node in &turn.nodes {
             match (&node.kind, node.cell.lane, node.inside) {
                 (NodeKind::Waiting { held, .. }, _, _) => {
                     waits.entry(*held).or_default().push(node);
@@ -163,8 +143,8 @@ impl TraceTurn {
         }
 
         let mut walk = Walker {
-            turn: self,
-            stops: Vec::with_capacity(self.nodes.len()),
+            turn,
+            stops: Vec::with_capacity(turn.nodes.len()),
             blocks: HashSet::new(),
         };
         let mut asides = asides.into_iter().peekable();
@@ -203,6 +183,26 @@ impl TraceTurn {
     }
 }
 
+/// Where a stop is in the walk, in words: `7 of 27 · turn 2` for the
+/// zero-based stop 6 of 27, in the zero-based turn 1.
+#[must_use]
+pub fn stop_place(at: usize, count: usize, turn: usize) -> String {
+    format!(
+        "{} of {count}{}{}",
+        at + 1,
+        present::FACT_SEPARATOR,
+        present::turn_place(turn)
+    )
+}
+
+/// Where a card stands across its row, from the left.
+const fn across(lane: Lane) -> usize {
+    match lane {
+        Lane::Fan { at, .. } | Lane::Beside { at } | Lane::Aside { at } => at,
+        Lane::Spine | Lane::OnEdge => 0,
+    }
+}
+
 /// A turn's walk as it is made: the stops so far, and the blocks they open,
 /// so that a draft carried on into the next request is landed on once (a
 /// call is one node).
@@ -214,7 +214,7 @@ struct Walker<'a> {
 
 impl Walker<'_> {
     fn push(&mut self, node: &TraceNode) {
-        let Some(stop) = self.turn.stop(node) else {
+        let Some(stop) = WalkStop::of(self.turn, node) else {
             return;
         };
         if let Opens::Step(StepRef::Block { turn, at }) = stop.opens {

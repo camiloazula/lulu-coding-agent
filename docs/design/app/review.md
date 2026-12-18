@@ -25,7 +25,7 @@ you and your answer, its request and the size of its result, §16), the whole
 content, search, copy; a node of the Trace view that is no step (a request,
 your message, a fold, a wait, the turn) opens a page of its own in a step's
 place (§16). Previous and next (the toolbar's buttons and `←→`) go along one
-sequence, the trace's walk (`TraceTurn::walk`, the SDK's): every place a
+sequence, the trace's walk (`WalkStop::all`, the SDK's): every place a
 reader can land on, steps and pages alike, across the session's turns, in
 the order things happened and are drawn (§16). `←` after `→` comes back to
 where it was, and the buttons are inert only at the session's first and
