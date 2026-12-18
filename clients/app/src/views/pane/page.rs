@@ -29,8 +29,9 @@ use gpui_kit::{
     TestSupportExt as _, Window,
 };
 
+use super::drawn_step::DrawnStep;
 use super::sections::{self, PaneSection};
-use super::{DrawnStep, StepKey};
+use super::StepKey;
 use crate::conversation::Conversation;
 use crate::icons::TraceNodeKind;
 use crate::theme::{highlight_theme, space, text_width, Colour, TextRole, Tokens, Type as _};
