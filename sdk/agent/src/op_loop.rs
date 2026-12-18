@@ -49,9 +49,7 @@ pub use task::AgentTask;
 use build_thread::{spawn_agent_build, AgentBuildReceiver, AgentBuildThreadResult};
 use change_watch::ChangeWatchers;
 use chat_turn::ActiveTurn;
-use limits_reading::{
-    model_identity, LimitsReading, Readings, FIRST_READING_WAIT, UNSETTLED_REREADS,
-};
+use limits_reading::{model_identity, Readings, FIRST_READING_WAIT};
 use task::shutdown_requested;
 
 /// The agent holds no session: no id, no per-session state, no conversation
@@ -133,98 +131,6 @@ impl Agent {
     pub(crate) fn with_first_reading_wait(mut self, wait: std::time::Duration) -> Self {
         self.readings.first_wait = wait;
         self
-    }
-
-    /// `session_id` is the conversation whose gauge a successful probe
-    /// republishes.
-    async fn schedule_model_metadata_preload(&mut self, session_id: &str) {
-        if let Some(task) = self.readings.task.take() {
-            task.abort();
-            let _ = task.await;
-        }
-        self.readings.generation = self.readings.generation.wrapping_add(1).max(1);
-        self.readings.first_pending = false;
-        let Some(reading) = self.limits_reading(session_id) else {
-            return;
-        };
-        self.readings.first_pending = true;
-        self.readings.task = Some(tokio::spawn(async move {
-            if crate::preload_model_metadata(Some(&reading.model), &reading.cfg)
-                .await
-                .is_some()
-            {
-                reading.report().await;
-            }
-            // The window first (it sizes the next turn); then the engine,
-            // in the same tracked task, so a model switch cancels both.
-            reading.read_engine().await;
-        }));
-    }
-
-    /// After a turn in `session_id`, read the engine's limits again when they
-    /// are still unsettled ([`AgentBundle::limits_worth_reading_again`]), in
-    /// the background as at load: an engine that loads a model on its first
-    /// request knows its window only then. Skipped while a reading still
-    /// runs, the load's or the turn before's: that turn spends none of the
-    /// reads below. A window learned this way refreshes the gauge.
-    /// Only a turn the server `answered` counts toward the reads an unknown
-    /// window gets: one that failed before it (a server not up yet) proves
-    /// nothing about the window.
-    pub(super) fn reread_limits_after_turn(&mut self, session_id: &str, answered: bool) {
-        if self
-            .readings
-            .task
-            .as_ref()
-            .is_some_and(|task| !task.is_finished())
-        {
-            return;
-        }
-        let counted = match self.bundle.limits_worth_reading_again(session_id) {
-            None => return,
-            // A window that stays unknown would cost a request every turn.
-            Some(crate::RereadWhy::Unsettled) => {
-                if self.readings.unsettled >= UNSETTLED_REREADS {
-                    return;
-                }
-                answered
-            }
-            Some(crate::RereadWhy::BeyondWindow) => false,
-        };
-        let Some(reading) = self.limits_reading(session_id) else {
-            return;
-        };
-        if counted {
-            self.readings.unsettled += 1;
-        }
-        self.readings.task = Some(tokio::spawn(reading.read_engine()));
-    }
-
-    /// What a background reading of the limits needs, under the current
-    /// generation (a model switch bumps it and aborts the task). `None`
-    /// without a model selection or once the agent's op queue is gone.
-    fn limits_reading(&self, session_id: &str) -> Option<LimitsReading> {
-        // The bundle's own selection wins; fall back to config when the agent
-        // started without one.
-        let model = self
-            .bundle
-            .model
-            .clone()
-            .or_else(|| self.bundle.config.model.clone())?;
-        Some(LimitsReading {
-            model,
-            cfg: (*self.bundle.config).clone(),
-            op_tx: self.internal_op_tx.clone()?,
-            generation: self.readings.generation,
-            session_id: session_id.to_string(),
-        })
-    }
-
-    async fn stop_model_metadata_preload(&mut self) {
-        self.readings.generation = self.readings.generation.wrapping_add(1).max(1);
-        if let Some(task) = self.readings.task.take() {
-            task.abort();
-            let _ = task.await;
-        }
     }
 
     /// Build a fresh bundle on its own thread and adopt it. Expected model/config
@@ -351,17 +257,6 @@ impl Agent {
             // Arcs present in both.
             candidate.shutdown(ShutdownBoundary::CancelledBuild).await;
         }
-    }
-
-    async fn settle_cancelled_turn(&mut self) {
-        if let Some(completion) = self.turn.completion.as_mut() {
-            let _ = completion.await;
-        }
-        self.turn.completion = None;
-        if let Some(cleanup) = self.turn.cleanup.clone() {
-            cleanup.wait().await;
-        }
-        self.turn.cleanup = None;
     }
 
     /// Rebuild the agent bundle from a freshly-edited `cfg`, preserving the
@@ -656,19 +551,6 @@ impl Agent {
         self.emit_context_usage(session_id, event_tx).await;
         if result.is_ok() {
             self.emit_slash_commands(session_id, event_tx).await;
-        }
-    }
-
-    /// `AgentOp::ModelMetadataReady`: the gauge again, if the reading is still
-    /// the current one.
-    async fn model_metadata_ready(
-        &mut self,
-        generation: u64,
-        session_id: &str,
-        event_tx: &EventSink,
-    ) {
-        if generation == self.readings.generation {
-            self.emit_context_usage(session_id, event_tx).await;
         }
     }
 }

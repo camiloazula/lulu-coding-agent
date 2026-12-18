@@ -38,19 +38,6 @@ pub(super) struct ActiveTurn {
     pub(super) denied_stop: bool,
 }
 
-/// Whether a turn waits for the load's reading of an engine known this way:
-/// not for an official cloud, whose engine is known without one and whose
-/// reading is a model list a turn does not need; yes for one found by
-/// detection (or not yet found) and for one named in config, which still has
-/// its window and effort levels read in that task.
-fn waits_for(found: crate::bundle::model_facts::EngineFound) -> bool {
-    use crate::bundle::model_facts::EngineFound;
-    match found {
-        EngineFound::NotDetected | EngineFound::Detected(_) | EngineFound::Configured(_) => true,
-        EngineFound::OfficialCloud(_) => false,
-    }
-}
-
 /// Tokio detaches a spawned task when its `JoinHandle` is dropped. Agent
 /// supervisor cancellation instead needs the active model/tool future to be
 /// cancelled with the op loop, so this guard aborts the task on every drop
@@ -484,49 +471,6 @@ impl Agent {
         }
     }
 
-    /// The first turn after a load waits, up to `readings.first_wait`, for the
-    /// load's reading of the engine (`schedule_model_metadata_preload`): an
-    /// engine left to detection is found, and its window and effort levels
-    /// read, by that background task, and a request built before it ends
-    /// carries no thinking fields, no cap and no off switch. Later turns, a
-    /// reading that ended, and an official cloud (known without a reading)
-    /// never wait ([`waits_for`]); a reading still running when the bound
-    /// passes goes on in the background, and the turn goes out as it is.
-    async fn await_first_reading(&mut self) {
-        if !std::mem::take(&mut self.readings.first_pending) {
-            return;
-        }
-        let wait = self.readings.first_wait;
-        let Some(task) = self.readings.task.as_mut() else {
-            return;
-        };
-        if task.is_finished() {
-            return;
-        }
-        let Some(model) = self
-            .bundle
-            .model
-            .as_ref()
-            .or(self.bundle.config.model.as_ref())
-        else {
-            return;
-        };
-        if !waits_for(crate::bundle::model_facts::ModelFacts::engine_of(
-            model,
-            &self.bundle.config,
-        )) {
-            return;
-        }
-        // Borrowed, not taken: a handle dropped here would detach the task,
-        // and dropping the agent aborts it through `stop_model_metadata_preload`.
-        if tokio::time::timeout(wait, task).await.is_ok() {
-            // Finished: a handle must not be polled again (a later stop
-            // awaits it). What it learned reaches the agent as
-            // `ModelMetadataReady`, queued by the task itself.
-            self.readings.task = None;
-        }
-    }
-
     /// The shared body of a chat turn and a retry: `input` is what the run
     /// sends.
     async fn run_turn_of(
@@ -724,23 +668,15 @@ impl Agent {
         let _ = event_tx.send(AgentEvent::TurnIdle).await;
         ControlFlow::Continue(())
     }
-}
 
-#[cfg(test)]
-mod tests {
-    use super::waits_for;
-    use crate::bundle::model_facts::EngineFound;
-    use model::Engine;
-
-    /// A turn waits for the load's reading wherever the engine is found by
-    /// reading or named in config, and never for an official cloud.
-    #[test]
-    fn only_an_official_cloud_goes_without_waiting() {
-        assert!(waits_for(EngineFound::NotDetected));
-        assert!(waits_for(EngineFound::Detected(Engine::Vllm)));
-        assert!(waits_for(EngineFound::Detected(Engine::Generic)));
-        assert!(waits_for(EngineFound::Configured(Engine::Ollama)));
-        assert!(!waits_for(EngineFound::OfficialCloud(Engine::Anthropic)));
-        assert!(!waits_for(EngineFound::OfficialCloud(Engine::OpenAi)));
+    pub(super) async fn settle_cancelled_turn(&mut self) {
+        if let Some(completion) = self.turn.completion.as_mut() {
+            let _ = completion.await;
+        }
+        self.turn.completion = None;
+        if let Some(cleanup) = self.turn.cleanup.clone() {
+            cleanup.wait().await;
+        }
+        self.turn.cleanup = None;
     }
 }
