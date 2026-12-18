@@ -147,6 +147,12 @@ impl SkillsPageState {
         self.fresh = false;
     }
 
+    /// The removal being asked goes unanswered: another session came to the
+    /// front.
+    pub(super) fn withdraw(&mut self) {
+        self.removing = None;
+    }
+
     /// What the page lists, as last read: what the sheet's search finds.
     pub(super) fn found(&self) -> &FoundSkills {
         &self.found

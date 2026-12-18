@@ -58,7 +58,12 @@ impl ProviderFormShown {
         let view = form.view(cfg);
         // `saving…` while this provider's key is written, by this window or a
         // closed one: the saver holds the slot until the job ends.
-        let writing = form.saving || settings.backend.saver.key_busy() == form.named();
+        let writing = form.saving
+            || settings
+                .backend
+                .saver
+                .key_busy()
+                .is_some_and(|busy| form.named() == Some(busy));
         let key = provider_form::key_field(&view, cfg, writing);
         let variable = variable_field(&view);
         let (engine_detail, engine_fails) = engine_field(&view);

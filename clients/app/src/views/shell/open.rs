@@ -427,6 +427,13 @@ impl Shell {
             let weak = self.sessions.open[at].session_view.downgrade();
             settings::register(&link, weak, cx);
         }
+        // Settings up over the window is for the session in front.
+        if let Some(sheet) = self.settings_sheet().cloned() {
+            let front = &self.sessions.open[at].session_view;
+            let link = front.read(cx).link().cloned();
+            let weak = front.downgrade();
+            sheet.update(cx, |settings, cx| settings.follow(link.as_ref(), weak, cx));
+        }
         let _ = window;
         cx.notify();
     }

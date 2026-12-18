@@ -162,7 +162,8 @@ fn the_open_sessions_row_asks_too_and_its_header_folds(cx: &mut TestAppContext) 
     });
     answers(cx, "group-0", "left", |seen| seen.rows = 0);
     // `⇥` with ⌘, ⌃ or ⌥ held goes on to the first session (today's
-    // behaviour).
+    // behaviour; 12b decides: `docs/design/app/layout.md` says ⇥ moves along
+    // the rows).
     for keys in ["cmd-tab", "ctrl-tab", "alt-tab"] {
         answers(cx, "group-0", keys, |seen| seen.focused = Some("s1".into()));
     }

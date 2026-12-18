@@ -208,6 +208,12 @@ impl PluginsPageState {
         self.fresh = false;
     }
 
+    /// The removal being asked goes unanswered: another session came to the
+    /// front.
+    pub(super) fn withdraw(&mut self) {
+        self.removing = None;
+    }
+
     /// `esc` on the page: the Add plugin menu goes, else a removal being
     /// asked; `true` when one went.
     pub(super) fn dismiss(&mut self) -> bool {
