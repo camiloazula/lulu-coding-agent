@@ -38,7 +38,7 @@ use super::SessionView;
 use crate::bridge::AskError;
 use crate::composer_draft::{self, Carried, ComposerHeld};
 use crate::theme::{tokens, Tokens, STRONG};
-pub(super) use composer_shown::render;
+pub(super) use composer_shown::ComposerShown;
 use files::FileMenu;
 use meter::MeterCard;
 use open_popover::OpenPopover;
