@@ -146,7 +146,7 @@ pub(super) async fn finish_structured<D: Deps>(
                         &format!("output rejected: {}", veto.feedback),
                         finish_tool,
                     ));
-                    veto.send_back(&mut run.history, bounce::BounceForm::Call(finish_tool));
+                    bounce::BounceForm::Call(finish_tool).send_back(&veto, &mut run.history);
                     return LoopNext::Again;
                 }
             } else {

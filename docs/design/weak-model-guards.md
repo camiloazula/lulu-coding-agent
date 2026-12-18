@@ -1142,7 +1142,7 @@ the user correcting it and answered the correction: in session 1ead766d, turn
 reply, `You're right — I cited the wrong line. …`, became the answer, while
 the findings were lost (in turn 2 the first reply after the bounce opened the
 same way). So the run, not each check, frames every veto's feedback, in one
-place (`FinishVeto::send_back`, `run/reply/bounce.rs`), on the text and the
+place (`BounceForm::send_back`, `run/reply/bounce.rs`), on the text and the
 structured paths alike, and under the one label every note of lulu's wears
 ([below](#lulus-notes-wear-one-label)):
 

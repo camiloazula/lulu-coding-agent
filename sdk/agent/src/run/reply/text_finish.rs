@@ -347,7 +347,7 @@ async fn bounce_sent_back<D: Deps>(
             };
             record_finish_veto(run, &veto, None, "text").await;
             backfill_placeholder(&mut run.history);
-            veto.send_back(&mut run.history, bounce::BounceForm::Text);
+            bounce::BounceForm::Text.send_back(&veto, &mut run.history);
             return ControlFlow::Break(LoopNext::Again);
         }
     }
@@ -382,7 +382,7 @@ async fn ask_before_finish<D: Deps>(
             // normal terminal turn carries answer text, so this is a
             // no-op there.)
             backfill_placeholder(&mut run.history);
-            veto.send_back(&mut run.history, bounce::BounceForm::Text);
+            bounce::BounceForm::Text.send_back(&veto, &mut run.history);
             return ControlFlow::Break(LoopNext::Again);
         }
     } else {
