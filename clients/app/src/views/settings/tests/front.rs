@@ -73,6 +73,59 @@ fn the_sheet_follows_the_session_brought_to_the_front(cx: &mut TestAppContext) {
     );
 }
 
+/// `⌘,` opens Settings for the session in front: the Hub is the front
+/// session's, whichever session was made last or was in front before.
+#[gpui::test]
+fn settings_opens_for_the_session_in_front(cx: &mut TestAppContext) {
+    let home = tempfile::tempdir().unwrap();
+    let opened = window_of(
+        cx,
+        &[&[("s1", "first"), ("s2", "second")]],
+        &[(0, Some("s1")), (0, Some("s2"))],
+    );
+    // The rig's sessions have no agent: each is given a link to one that
+    // never hears, as a started session has one.
+    let backend = backend_of(&rich_config(), home.path());
+    let (op_tx, _ops) = tokio::sync::mpsc::channel(1);
+    let storage = agent::StorageDirs::at(home.path());
+    let link = Link {
+        bridge: backend.bridge,
+        op_tx,
+        memory: capability_memory::MemoryCapability::in_storage(&storage).session_memory(),
+        saver: backend.saver,
+    };
+    cx.update(|cx| {
+        for session in &opened.sessions {
+            session.update(cx, |session, _| session.link = Some(link.clone()));
+        }
+    });
+    for at in [1, 0] {
+        cx.update_window(opened.window.into(), |_, window, cx| {
+            opened
+                .shell
+                .update(cx, |shell, cx| shell.switch_to(at, window, cx));
+        })
+        .unwrap();
+        settle(cx);
+    }
+    cx.update(|cx| open(Show::default(), cx));
+    settle(cx);
+    let front = cx.update(|cx| {
+        current(cx).and_then(|sheet| {
+            sheet
+                .read(cx)
+                .backend
+                .workspace
+                .as_ref()
+                .and_then(gpui_kit::WeakEntity::upgrade)
+        })
+    });
+    assert_eq!(
+        front.map(|session| session.entity_id()),
+        Some(opened.sessions[0].entity_id())
+    );
+}
+
 /// A limit half typed on Context was for the model of the session that was
 /// in front: once another comes to the front, its box shows the config's
 /// value again, and leaving it saves nothing.
