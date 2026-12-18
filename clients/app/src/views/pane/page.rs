@@ -42,6 +42,7 @@ use crate::views::{SessionView, TraceState};
 const TRACED: usize = 2;
 
 /// A call a page lists: a row that opens its step.
+#[derive(Clone)]
 pub(super) struct CallRow {
     pub key: StepKey,
     pub kind: TraceNodeKind,
@@ -1043,134 +1044,168 @@ fn rows_of(text: &str) -> Vec<DetailRow> {
         .collect()
 }
 
-/// The Steps tab on a page: its head, its facts, and its text (searched and
-/// copied as a step's content), its calls or where its time went.
-pub(super) fn tab(
-    session_view: &mut SessionView,
-    key: &StepKey,
-    tokens: &Tokens,
-    window: &Window,
-    cx: &mut Context<SessionView>,
-) -> AnyElement {
-    let (pages, source) = session_view.page_reads();
-    let Some(page) = pages.page_view(key, &source) else {
-        // Nothing of the step shown before stays to be searched or copied.
-        session_view.pane.drawn = None;
-        return super::empty(present::NODE_GONE, tokens);
-    };
-    // The text, or the view shown, drawn again only when it changed: the
-    // search reads it, and `y` copies it.
-    let text = page.text.clone().unwrap_or_default();
-    let size = page
-        .read
-        .as_ref()
-        .map_or(text.len(), |read| read.rows.len());
-    let same = session_view.pane.drawn.as_ref().is_some_and(|drawn| {
-        drawn.key == *key
-            && drawn.block == size
-            && drawn.tab == page.tab
-            && drawn.dark == tokens.dark
-    });
-    if !same {
-        let (lines, diff) = match &page.read {
-            Some(read) => (
-                read.rows.clone(),
-                (!read.diff.is_empty()).then(|| Rc::new(diff_of(read, tokens, cx))),
-            ),
-            None if text.is_empty() => (Vec::new(), None),
-            None => (rows_of(&text), None),
+/// What a frame of a page of the Trace view on the Steps tab wrote, and what
+/// its draw reads: the page as read, `None` for a node that is gone, and its
+/// place in the walk.
+pub(super) struct PageShown {
+    page: Option<PageView>,
+    place: String,
+}
+
+impl PageShown {
+    /// The frame's writes, in the order the page has always made them: the
+    /// page reads, the text or view drawn again when it changed (and the
+    /// step drawn before forgotten for a node that is gone), the walk the
+    /// place is read in, and the line a search brings into view.
+    pub(super) fn of(
+        session_view: &mut SessionView,
+        key: &StepKey,
+        tokens: &Tokens,
+        cx: &mut Context<SessionView>,
+    ) -> Self {
+        let (pages, source) = session_view.page_reads();
+        let Some(page) = pages.page_view(key, &source) else {
+            // Nothing of the step shown before stays to be searched or copied.
+            session_view.pane.drawn = None;
+            return Self {
+                page: None,
+                place: String::new(),
+            };
         };
-        session_view.pane.drawn = Some(DrawnStep {
-            key: key.clone(),
-            block: size,
-            progress: None,
-            link: None,
-            dark: tokens.dark,
-            lines: Rc::new(lines),
-            diff,
-            tab: page.tab,
-            folds: page.read.clone().filter(|read| !read.folds.is_empty()),
+        // The text, or the view shown, drawn again only when it changed: the
+        // search reads it, and `y` copies it.
+        let text = page.text.clone().unwrap_or_default();
+        let size = page
+            .read
+            .as_ref()
+            .map_or(text.len(), |read| read.rows.len());
+        let same = session_view.pane.drawn.as_ref().is_some_and(|drawn| {
+            drawn.key == *key
+                && drawn.block == size
+                && drawn.tab == page.tab
+                && drawn.dark == tokens.dark
         });
+        if !same {
+            let (lines, diff) = match &page.read {
+                Some(read) => (
+                    read.rows.clone(),
+                    (!read.diff.is_empty()).then(|| Rc::new(diff_of(read, tokens, cx))),
+                ),
+                None if text.is_empty() => (Vec::new(), None),
+                None => (rows_of(&text), None),
+            };
+            session_view.pane.drawn = Some(DrawnStep {
+                key: key.clone(),
+                block: size,
+                progress: None,
+                link: None,
+                dark: tokens.dark,
+                lines: Rc::new(lines),
+                diff,
+                tab: page.tab,
+                folds: page.read.clone().filter(|read| !read.folds.is_empty()),
+            });
+        }
+        let place = session_view.place_of(key, Some(page.turn));
+        if page.text.is_some() || page.read.is_some() {
+            super::steps::reveal(&mut session_view.pane, tokens);
+        }
+        Self {
+            page: Some(page),
+            place,
+        }
     }
-    let place = session_view.place_of(key, Some(page.turn));
-    let head = head(&page, &place, tokens);
-    let width = session_view.pane_room(window);
-    let mut parts = fact_sections(
-        session_view,
-        &page.word,
-        &page.facts,
-        width,
-        tokens,
-        window,
-        cx,
-    );
-    if !page.shares.is_empty() {
-        let copy = page
-            .shares
-            .iter()
-            .map(|share| format!("{}: {}", share.name(), share.words()))
-            .collect::<Vec<_>>()
-            .join("\n");
-        let body = shares(&page.shares, tokens);
-        parts.push(sections::section(
+
+    /// The Steps tab on a page: its head, its facts, and its text (searched
+    /// and copied as a step's content), its calls or where its time went.
+    pub(super) fn draw(
+        &self,
+        session_view: &SessionView,
+        tokens: &Tokens,
+        window: &Window,
+        cx: &mut Context<SessionView>,
+    ) -> AnyElement {
+        let Some(page) = &self.page else {
+            return super::empty(present::NODE_GONE, tokens);
+        };
+        let head = head(page, &self.place, tokens);
+        let width = session_view.pane_room(window);
+        let mut parts = fact_sections(
             session_view,
-            sections::Head {
-                section: PaneSection::Shares,
-                title: present::TIME_WENT,
-                summary: None,
-                copy,
-            },
-            move || body,
+            &page.word,
+            &page.facts,
+            width,
             tokens,
+            window,
             cx,
-        ));
+        );
+        if !page.shares.is_empty() {
+            let copy = page
+                .shares
+                .iter()
+                .map(|share| format!("{}: {}", share.name(), share.words()))
+                .collect::<Vec<_>>()
+                .join("\n");
+            let body = shares(&page.shares, tokens);
+            parts.push(sections::section(
+                session_view,
+                sections::Head {
+                    section: PaneSection::Shares,
+                    title: present::TIME_WENT,
+                    summary: None,
+                    copy,
+                },
+                move || body,
+                tokens,
+                cx,
+            ));
+        }
+        if let Some(sent) = page.sent.as_ref() {
+            let copy = sent
+                .pieces
+                .iter()
+                .map(|piece| format!("{}: {}", piece.name, piece.words))
+                .chain(std::iter::once(sections::facts_text(&sent.facts)))
+                .collect::<Vec<_>>()
+                .join("\n");
+            let body = sent_part(sent, tokens, cx);
+            parts.push(sections::section(
+                session_view,
+                sections::Head {
+                    section: PaneSection::Sent,
+                    title: present::SENT_WITH,
+                    summary: None,
+                    copy,
+                },
+                move || body,
+                tokens,
+                cx,
+            ));
+        }
+        let upper = sections::upper(parts, upper_most(window), &session_view.pane.upper_scroll);
+        let views = page
+            .tab
+            .map(|shown| views_bar(page.tabs, shown, tokens, cx));
+        let held = if page.text.is_some() || page.read.is_some() {
+            Some(super::steps::content(&session_view.pane, tokens, cx))
+        } else if !page.calls.is_empty() {
+            Some(calls(page.calls_title, page.calls.clone(), tokens, cx))
+        } else {
+            None
+        };
+        let lower = super::steps::notice(&session_view.pane, tokens);
+        v_flex()
+            .id("pane-page")
+            .test_support()
+            .flex_1()
+            .min_h_0()
+            .child(head)
+            .children(upper)
+            .children(views)
+            .children(held)
+            .children(lower)
+            .into_any_element()
     }
-    if let Some(sent) = page.sent.as_ref() {
-        let copy = sent
-            .pieces
-            .iter()
-            .map(|piece| format!("{}: {}", piece.name, piece.words))
-            .chain(std::iter::once(sections::facts_text(&sent.facts)))
-            .collect::<Vec<_>>()
-            .join("\n");
-        let body = sent_part(sent, tokens, cx);
-        parts.push(sections::section(
-            session_view,
-            sections::Head {
-                section: PaneSection::Sent,
-                title: present::SENT_WITH,
-                summary: None,
-                copy,
-            },
-            move || body,
-            tokens,
-            cx,
-        ));
-    }
-    let upper = sections::upper(parts, upper_most(window), &session_view.pane.upper_scroll);
-    let views = page
-        .tab
-        .map(|shown| views_bar(page.tabs, shown, tokens, cx));
-    let held = if page.text.is_some() || page.read.is_some() {
-        super::steps::reveal(&mut session_view.pane, tokens);
-        Some(super::steps::content(&session_view.pane, tokens, cx))
-    } else if !page.calls.is_empty() {
-        Some(calls(page.calls_title, page.calls, tokens, cx))
-    } else {
-        None
-    };
-    let lower = super::steps::notice(&session_view.pane, tokens);
-    v_flex()
-        .id("pane-page")
-        .test_support()
-        .flex_1()
-        .min_h_0()
-        .child(head)
-        .children(upper)
-        .children(views)
-        .children(held)
-        .children(lower)
-        .into_any_element()
 }
 
 /// The most the sections over what a step or a page holds take: half the
