@@ -240,3 +240,102 @@ fn a_starter_chosen_leaves_the_welcome_at_the_next_frame(cx: &mut TestAppContext
     );
     assert_eq!(frame(&session, cx), once_more(&chosen));
 }
+
+/// Whether the reasoning's fact and the profile's have a place a menu may
+/// hang from, as the frames so far left the tray's facts.
+fn hung(session: &Session, cx: &mut TestAppContext) -> (bool, bool) {
+    session.read(cx, |session_view, _| {
+        let drawn = session_view.composer.fact_bounds.borrow();
+        (
+            drawn.contains_key("fact-reasoning"),
+            drawn.contains_key("fact-profile"),
+        )
+    })
+}
+
+/// A place for each of `ids` to hang from, as a frame that drew the fact
+/// leaves it.
+fn plant(session: &Session, cx: &mut TestAppContext, ids: &[&'static str]) {
+    session.update(cx, |session_view, _, _| {
+        let mut drawn = session_view.composer.fact_bounds.borrow_mut();
+        for id in ids {
+            drawn.insert(id, gpui::Bounds::default());
+        }
+    });
+}
+
+#[gpui::test]
+fn a_fact_the_tray_does_not_draw_has_no_place_to_hang_from(cx: &mut TestAppContext) {
+    let session = session_of(cx, Time::Held, false);
+    frame(&session, cx);
+    assert_eq!(
+        hung(&session, cx),
+        (false, true),
+        "no reasoning levels; the profile is drawn in a wide column"
+    );
+    // A model with reasoning levels drew its fact at an earlier frame.
+    plant(&session, cx, &["fact-reasoning"]);
+    frame(&session, cx);
+    assert_eq!(hung(&session, cx), (false, true), "taken out at the frame");
+    // A narrow column draws no profile, and takes its place out.
+    cx.simulate_window_resize(
+        session.window.into(),
+        gpui::size(gpui::px(700.), gpui::px(800.)),
+    );
+    settle(cx);
+    frame(&session, cx);
+    assert_eq!(hung(&session, cx), (false, false));
+    // Words in the facts' place: the facts' row is not drawn, and nothing
+    // is taken out (today's behaviour).
+    plant(&session, cx, &["fact-reasoning", "fact-profile"]);
+    session.update(cx, |session_view, _, _| {
+        session_view.composer.esc_armed = Some(std::time::Instant::now());
+    });
+    frame(&session, cx);
+    assert_eq!(hung(&session, cx), (true, true));
+    // The words gone, the next frame takes both out.
+    session.update(cx, |session_view, _, _| {
+        session_view.composer.esc_armed = None;
+    });
+    frame(&session, cx);
+    assert_eq!(hung(&session, cx), (false, false));
+}
+
+/// The `/` list's focused row, and the row it was last scrolled to.
+fn slash_scroll(session: &Session, cx: &mut TestAppContext) -> (Option<usize>, Option<usize>) {
+    session.read(cx, |session_view, _| {
+        (
+            session_view.slash_rows().map(|(_, focus)| focus),
+            session_view.slash_scrolled_to(),
+        )
+    })
+}
+
+#[gpui::test]
+fn the_list_over_the_composer_scrolls_to_its_focus_at_the_frame_once(cx: &mut TestAppContext) {
+    let session = session_of(cx, Time::Held, false);
+    frame(&session, cx);
+    cx.update_window(session.window.into(), |_, window, cx| {
+        window.input("/", cx);
+    })
+    .unwrap();
+    settle(cx);
+    assert_eq!(slash_scroll(&session, cx), (Some(0), Some(0)));
+    cx.update_window(session.window.into(), |_, window, cx| {
+        window.press("down", cx);
+    })
+    .unwrap();
+    settle(cx);
+    let moved = slash_scroll(&session, cx);
+    assert_eq!(
+        moved,
+        (Some(1), Some(1)),
+        "scrolled to the row at the frame"
+    );
+    frame(&session, cx);
+    assert_eq!(
+        slash_scroll(&session, cx),
+        moved,
+        "a second frame scrolls nothing"
+    );
+}
