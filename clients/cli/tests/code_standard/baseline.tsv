@@ -22,7 +22,6 @@ expect-too_many_arguments	clients/cli/src/plugin_command.rs	1
 expect-too_many_arguments	clients/cli/src/scrollback/mod.rs	1
 expect-too_many_arguments	clients/cli/src/tui/screenshots/raster.rs	2
 expect-too_many_arguments	sdk/agent/src/bundle/tool_offload.rs	1
-expect-too_many_arguments	sdk/agent/src/commands/status_report.rs	1
 expect-too_many_lines	clients/cli/src/keys_forget.rs	1
 expect-too_many_lines	clients/cli/src/markdown/highlighter.rs	1
 expect-too_many_lines	clients/cli/src/panels/render_tests.rs	1
