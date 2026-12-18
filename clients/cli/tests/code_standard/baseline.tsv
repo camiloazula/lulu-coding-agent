@@ -16,7 +16,6 @@ bool-literals	sdk/providers/src/engine/check/tests.rs	5
 bool-literals	sdk/providers/src/engine/listed_thinking/tests.rs	6
 bool-literals	sdk/providers/src/engine/thinking/tests/model_lists.rs	5
 bool-literals	sdk/shell-jobs/src/jobs.rs	1
-expect-too_many_arguments	clients/app/tests/screenshots/boards/working.rs	1
 expect-too_many_arguments	clients/cli/src/panels/mcp.rs	1
 expect-too_many_arguments	clients/cli/src/panels/model/sampling.rs	1
 expect-too_many_arguments	clients/cli/src/panels/server_keys.rs	1
@@ -28,7 +27,6 @@ expect-too_many_arguments	sdk/agent/src/commands/status_report.rs	1
 expect-too_many_arguments	sdk/agent/src/settings/model_ops/sampling.rs	1
 expect-too_many_arguments	sdk/agent/src/settings/provider_ops/key_job/write.rs	1
 expect-too_many_lines	clients/app/tests/fleet_plugins.rs	1
-expect-too_many_lines	clients/app/tests/screenshots/boards/panes.rs	2
 expect-too_many_lines	clients/cli/src/keys_forget.rs	1
 expect-too_many_lines	clients/cli/src/markdown/highlighter.rs	1
 expect-too_many_lines	clients/cli/src/panels/render_tests.rs	1

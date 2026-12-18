@@ -128,22 +128,33 @@ pub(crate) fn working(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         out,
         &crate::golden::named("app-working", dark),
     );
-    clicks(&mut cx, handle, &session_view, count, &works, out, dark);
+    let places = Places {
+        count,
+        works: &works,
+    };
+    clicks(&mut cx, handle, &session_view, &places, out, dark);
+}
+
+/// Where the Working board's rows are, as it was drawn.
+struct Places<'a> {
+    /// The transcript's rows.
+    count: usize,
+    /// The rows of its folded works.
+    works: &'a [usize],
 }
 
 /// What a click does on the Working board: a folded work opens into its rows
 /// and shuts again from its own row, the three reads open into three,
 /// an edit shows its diff, a queued message edits or goes.
-#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
 fn clicks(
     cx: &mut HeadlessAppContext,
     handle: WindowHandle<Root>,
     session_view: &Entity<SessionView>,
-    count: usize,
-    works: &[usize],
+    places: &Places<'_>,
     out: &Path,
     dark: bool,
 ) {
+    let Places { count, works } = *places;
     let click = |cx: &mut HeadlessAppContext, id: gpui_kit::ElementId| {
         cx.update_window(handle.into(), |_, window, cx| {
             window.click(id, cx);

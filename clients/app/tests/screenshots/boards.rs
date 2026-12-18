@@ -21,12 +21,15 @@ use lulu_app::sessions::SessionRow;
 use lulu_app::views::SessionView;
 use serde_json::json;
 
+#[path = "boards/changes_pane.rs"]
+mod changes_pane;
 #[path = "boards/done.rs"]
 mod done;
 #[path = "boards/panes.rs"]
 mod panes;
 #[path = "boards/working.rs"]
 mod working;
+pub(crate) use changes_pane::*;
 pub(crate) use done::*;
 pub(crate) use panes::*;
 pub(crate) use working::*;
