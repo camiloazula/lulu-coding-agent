@@ -2,13 +2,10 @@
 //! dispatches to the TUI, ACP, a subcommand or a one-shot run.
 
 mod app;
-mod args;
 mod aside;
 mod events;
 mod format;
 mod glyph;
-mod home;
-mod key_source;
 mod keymap;
 mod markdown;
 mod modes;
@@ -28,10 +25,9 @@ mod theme;
 mod tui;
 mod turn;
 mod ui_text;
-mod worktree;
 
 use anyhow::Result;
-use args::{Cli, Command};
+use startup::args::{Cli, Command};
 
 #[tokio::main]
 async fn main() -> Result<std::process::ExitCode> {
@@ -45,7 +41,7 @@ async fn main() -> Result<std::process::ExitCode> {
     }
     // The home is chosen before anything reads a location (the config file,
     // the sessions, the logs): the flag, else `LULU_HOME`, else `~/.lulu`.
-    if let Err(error) = home::apply(cli.home.as_deref()) {
+    if let Err(error) = startup::home::apply(cli.home.as_deref()) {
         eprintln!("lulu: {}", sanitize::sanitize_text(&error.to_string()));
         return Ok(std::process::ExitCode::from(2));
     }

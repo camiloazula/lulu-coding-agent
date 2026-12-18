@@ -1,7 +1,8 @@
 //! Where the session runs: the worktree `--worktree` makes and enters.
 
-use crate::args::Cli;
-use crate::{sanitize, worktree};
+use crate::sanitize;
+use crate::startup::args::Cli;
+use crate::startup::worktree;
 use anyhow::{anyhow, Result};
 
 /// Enter a worktree of its own when `--worktree` asks for one: the worktree

@@ -1,8 +1,9 @@
 //! The provider keys a session starts with, and the notices of what its config cannot set.
 
-use crate::args::{Cli, Command};
+use crate::runtime;
 use crate::shutdown::{hard_exit, run_headless_until_termination};
-use crate::{key_source, runtime};
+use crate::startup::args::{Cli, Command};
+use crate::startup::key_source;
 use anyhow::{anyhow, Result};
 
 /// What [`boot`] makes: the configs with their keys, the start's notices

@@ -2,12 +2,12 @@
 
 use super::provider_keys::ProviderKeys;
 use super::{spawn_startup_build, Started, StartupBuildResult};
-use crate::args::Cli;
 use crate::runtime;
 use crate::shutdown::{
     await_startup_build_cleanup, hard_exit, poll_pending_termination,
     run_headless_until_termination,
 };
+use crate::startup::args::Cli;
 use agent::{Agent, AgentOp};
 use anyhow::{anyhow, Result};
 
