@@ -79,7 +79,6 @@ long-file	clients/app/src/views/neurons.rs	1
 long-file	clients/cli/src/panels/render_tests/screens_tests.rs	1
 long-file	clients/cli/src/panels/sheet.rs	1
 long-file	clients/cli/src/panels/sheet/sheet_rows.rs	1
-mutable-draw	clients/app/src/views/transcript/transcript_shown.rs	1
 opaque-error	capabilities/plugins/src/install/error.rs	1
 opaque-error	capabilities/plugins/src/mcp.rs	1
 opaque-error	capabilities/skills/src/error.rs	1

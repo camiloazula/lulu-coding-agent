@@ -55,7 +55,9 @@ impl Render for SessionView {
                         .draw(self, cx)
                         .into_any_element()
                 } else {
-                    transcript::render(self, window, cx).into_any_element()
+                    transcript::TranscriptShown::of(self, window, cx)
+                        .draw(self, cx)
+                        .into_any_element()
                 })
                 .when(!expanded, |centre| {
                     centre.child(ComposerShown::of(self, window, cx).draw(self, window, cx))
