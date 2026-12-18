@@ -12,19 +12,17 @@ use super::{copy, ConfigEdit, Finished, KeyJob, KeyJobEnd, KeyringAction, Next, 
 use crate::settings::config_writer::apply_config_change;
 use crate::settings::config_writer::{ConfigWriter, FlushError};
 
-/// The loop's half of a job that writes or moves a key, once the keyring
+/// The loop's half of `job`, which writes or moves a key, once the keyring
 /// answered `result`.
-#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
 pub(super) fn finish(
-    provider: ProviderName,
-    op: &KeyringAction,
-    then: Then,
+    job: KeyJob,
     result: Result<(), CredentialError>,
     cfg: &mut Arc<Config>,
     global_cfg: &mut Arc<Config>,
     writer: &ConfigWriter,
 ) -> Finished {
-    let key = match op {
+    let KeyJob { provider, op, then } = job;
+    let key = match &op {
         KeyringAction::Write(Some(bound)) => Some(copy(bound.key())),
         _ => None,
     };
