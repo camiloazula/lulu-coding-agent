@@ -363,20 +363,68 @@ fn a_replayed_turn_is_marked_as_the_saved_words_only() {
 /// stays in view. Once another turn follows it, it folds like any other.
 #[test]
 fn a_done_turns_work_folds_from_three_rows_and_not_while_its_problem_is_last() {
-    use crate::turn::{folds_work, WORK_FOLDS_AT};
+    use crate::turn::{folds_work, Standing, WORK_FOLDS_AT};
     assert_eq!(WORK_FOLDS_AT, 3);
-    assert!(folds_work(true, false, true, 3));
-    assert!(folds_work(true, false, false, 12));
+    assert!(folds_work(
+        Standing {
+            done: true,
+            problem: false,
+            last: true,
+        },
+        3
+    ));
+    assert!(folds_work(
+        Standing {
+            done: true,
+            problem: false,
+            last: false,
+        },
+        12
+    ));
     assert!(
-        !folds_work(true, false, true, 2),
+        !folds_work(
+            Standing {
+                done: true,
+                problem: false,
+                last: true,
+            },
+            2
+        ),
         "two rows stay as they are"
     );
-    assert!(!folds_work(false, false, true, 5), "a running turn is open");
     assert!(
-        !folds_work(true, true, true, 5),
+        !folds_work(
+            Standing {
+                done: false,
+                problem: false,
+                last: true,
+            },
+            5
+        ),
+        "a running turn is open"
+    );
+    assert!(
+        !folds_work(
+            Standing {
+                done: true,
+                problem: true,
+                last: true,
+            },
+            5
+        ),
         "the last problem stays open"
     );
-    assert!(folds_work(true, true, false, 5), "an earlier problem folds");
+    assert!(
+        folds_work(
+            Standing {
+                done: true,
+                problem: true,
+                last: false,
+            },
+            5
+        ),
+        "an earlier problem folds"
+    );
 }
 
 /// The footer says what the turn's work came to, counted as its steps

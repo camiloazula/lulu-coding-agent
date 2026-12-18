@@ -13,7 +13,7 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use agent::turn::trace::CallRef;
-use agent::turn::{folds_work, Block};
+use agent::turn::{folds_work, Block, Standing};
 
 use super::frame::TranscriptFrame;
 
@@ -96,7 +96,15 @@ pub(super) fn foldable_work(frame: &TranscriptFrame, at: usize) -> Option<Range<
         .filter(|entry| !hidden(&entry.block))
         .count();
     let last = at + 1 >= frame.turns.len();
-    folds_work(turn.done, turn.problem, last, rows).then(|| turn.work.clone())
+    folds_work(
+        Standing {
+            done: turn.done,
+            problem: turn.problem,
+            last,
+        },
+        rows,
+    )
+    .then(|| turn.work.clone())
 }
 
 /// The blocks of turn `at` that are not drawn: its work, while it is folded

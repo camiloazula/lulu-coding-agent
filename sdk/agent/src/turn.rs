@@ -60,4 +60,6 @@ pub use release::TakenBlock;
 pub use step_calls::{status_of, Started, Unstarted};
 pub use steps::{Verb, FOLD_AT, LOCAL_RUN};
 pub use transcript::{Applied, Live, Transcript, UserMessage};
-pub use turn_view::{first_sentence, folds_work, work_end, work_start, TurnView, WORK_FOLDS_AT};
+pub use turn_view::{
+    first_sentence, folds_work, work_end, work_start, Standing, TurnView, WORK_FOLDS_AT,
+};
