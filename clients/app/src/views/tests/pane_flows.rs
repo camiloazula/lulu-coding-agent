@@ -1,8 +1,9 @@
 //! Pins of the review pane's flows: its edge dragged and the pane put in
 //! the session's place; the Steps search's occurrences, the last to the
-//! first; the Changes filter; a commit asked, refused and held; a revert
-//! asked, withdrawn and held. Each through the window as a person would:
-//! a press, a key, typed words.
+//! first; the Changes filter; a `/` that opens a field and is not typed
+//! into it; a commit asked, refused and held; a revert asked, withdrawn
+//! and held. Each through the window as a person would: a press, a key,
+//! typed words.
 
 use agent::capabilities_core::{ChangeKind, ChangedFile};
 use agent::AgentEvent;
@@ -256,6 +257,65 @@ fn the_filter_hides_rows_and_keeps_each_rows_place(cx: &mut TestAppContext) {
     session.update(cx, super::super::SessionView::close_pane_top);
     assert_eq!(rows(&session, cx).map(|row| row.is_some()), [true, true]);
     assert!(session.read(cx, |session_view, _| session_view.pane_open()));
+}
+
+/// Whether the keyboard is in the pane itself, where its listener hears
+/// the keys: without it a `/` pressed on the window never reaches the pane.
+fn pane_has_keyboard(session: &Session, cx: &mut TestAppContext) -> bool {
+    session
+        .window
+        .update(cx, |session_view, window, _| {
+            session_view.pane.focused(window)
+        })
+        .unwrap()
+}
+
+#[gpui::test]
+fn a_slash_pressed_in_the_pane_opens_the_filter_and_is_not_typed_into_it(cx: &mut TestAppContext) {
+    let session = session_of(cx, Time::Held, false);
+    // No `/` in either name: a filter of `/` would hide both rows.
+    changes_of(&session, cx, &["a.rs", "b.rs"]);
+    settle(cx);
+    assert!(pane_has_keyboard(&session, cx));
+    let rows = |session: &Session, cx: &mut TestAppContext| {
+        [0_usize, 1].map(|row_index| words_of(session, cx, ("change", row_index)))
+    };
+    press(&session, cx, &["/"]);
+    assert!(
+        session.read(cx, |session_view, _| session_view.pane.fields_made()[1]),
+        "the filter is made"
+    );
+    assert_eq!(
+        rows(&session, cx),
+        [Some("a.rs".to_string()), Some("b.rs".to_string())],
+        "the filter holds nothing"
+    );
+    type_in(&session, cx, "b.rs");
+    assert_eq!(
+        rows(&session, cx),
+        [None, Some("b.rs".to_string())],
+        "the keyboard is in the filter, which held nothing before"
+    );
+}
+
+#[gpui::test]
+fn a_slash_pressed_in_the_pane_opens_the_search_and_is_not_typed_into_it(cx: &mut TestAppContext) {
+    let session = session_of(cx, Time::Held, false);
+    printed_twice(&session, cx);
+    session.update(cx, |session_view, window, cx| {
+        session_view.open_pane(Tab::Steps, window, cx);
+    });
+    settle(cx);
+    assert!(pane_has_keyboard(&session, cx));
+    press(&session, cx, &["/"]);
+    assert_eq!(
+        session.read(cx, |session_view, cx| session_view.pane.search_words(cx)),
+        Some(String::new()),
+        "the search is made and holds no words"
+    );
+    // With a `/` in it the words would be `/ok`, which no line holds.
+    type_in(&session, cx, "ok");
+    assert_eq!(found(&session, cx), (None, Some(0)));
 }
 
 #[gpui::test]
