@@ -28,7 +28,7 @@ use gpui_kit::{
 };
 
 use super::drawn_step::refresh;
-use super::page::{call_row, CallRow};
+use super::page::{call_row, CallRow, StepFacts};
 use super::{row as row_height, Pane, StepKey};
 use crate::conversation::target_words;
 use crate::icons::TraceNodeKind;
@@ -42,130 +42,187 @@ const PREFIX: usize = 2;
 /// Chars a tab is drawn as in a diff.
 const TAB: usize = 4;
 
-/// The tab's body: the title rule, the facts of the step, the content, and
-/// the lower rule; a page of the Trace view in place of a step.
-pub(super) fn tab(
-    session_view: &mut SessionView,
-    running: &[(String, u64)],
+/// What a frame of the Steps tab wrote, and what its draw reads: the facts
+/// of the step shown, its place in the walk, which step of the list it is
+/// and the background job it is part of.
+pub(super) struct StepsShown {
+    running: Vec<(String, u64)>,
     tick: u32,
-    tokens: &Tokens,
-    window: &Window,
-    cx: &mut Context<SessionView>,
-) -> AnyElement {
-    if let Some(key) = session_view.pane.shown.clone().filter(StepKey::is_page) {
-        return super::page::tab(session_view, &key, tokens, window, cx);
-    }
-    // The facts of the step shown (the last when none is), from its turn's
-    // trace, whichever way it was opened.
-    let shown = {
-        let steps = session_view.transcript.steps_by_turn();
-        let wanted = session_view.pane.shown.as_ref();
-        steps
-            .iter()
-            .find(|(_, step, _)| Some(step) == wanted)
-            .or_else(|| steps.last())
-            .map(|(turn, key, _)| (*turn, key.clone()))
-    };
-    let facts = shown.clone().and_then(|(turn, key)| {
-        let (pages, source) = session_view.page_reads();
-        pages.step_facts(turn, &key, &source)
-    });
-    let place = shown.map_or_else(String::new, |(turn, key)| {
-        session_view.place_of(&key, Some(turn))
-    });
-    let width = session_view.pane_room(window);
-    let upper = facts.map(|facts| {
-        super::page::fact_sections(
-            session_view,
-            &facts.word,
-            &facts.facts,
-            width,
+    facts: Option<StepFacts>,
+    place: String,
+    /// The step drawn, by its place in the list of steps; `None` while there
+    /// is none.
+    at: Option<usize>,
+    link: Option<JobLink>,
+}
+
+impl StepsShown {
+    /// The frame's writes, in the order the tab has always made them: the
+    /// page reads the facts come from, the walk the place is read in, the
+    /// step drawn again (and followed to its end while it prints), and the
+    /// line a search brings into view.
+    pub(super) fn of(
+        session_view: &mut SessionView,
+        running: Vec<(String, u64)>,
+        tick: u32,
+        tokens: &Tokens,
+        cx: &mut Context<SessionView>,
+    ) -> Self {
+        // The facts of the step shown (the last when none is), from its turn's
+        // trace, whichever way it was opened.
+        let shown = {
+            let steps = session_view.transcript.steps_by_turn();
+            let wanted = session_view.pane.shown.as_ref();
+            steps
+                .iter()
+                .find(|(_, step, _)| Some(step) == wanted)
+                .or_else(|| steps.last())
+                .map(|(turn, key, _)| (*turn, key.clone()))
+        };
+        let facts = shown.clone().and_then(|(turn, key)| {
+            let (pages, source) = session_view.page_reads();
+            pages.step_facts(turn, &key, &source)
+        });
+        let place = shown.map_or_else(String::new, |(turn, key)| {
+            session_view.place_of(&key, Some(turn))
+        });
+        let SessionView {
+            transcript,
+            pane,
+            conversation,
+            ..
+        } = session_view;
+        let steps = transcript.steps();
+        let count = steps.len();
+        let at = pane
+            .shown
+            .as_ref()
+            .and_then(|key| steps.iter().position(|(step, _)| step == key))
+            .or(count.checked_sub(1));
+        let mut shown = Self {
+            running,
+            tick,
+            facts,
+            place,
+            at,
+            link: None,
+        };
+        let Some(at) = at else {
+            return shown;
+        };
+        let (key, block) = (&steps[at].0, steps[at].1);
+        // The background job a `wait`, a `stop` or the `bash` step that started
+        // it is about: a `wait` opens on its command, and each links to the
+        // other steps of the job.
+        let link = match key {
+            StepKey::Call(call) => transcript.jobs().of(call).cloned(),
+            _ => None,
+        };
+        // A running command that printed more while the reader was at the end of
+        // what it had printed: the tab goes on showing the end.
+        let following = block.is_running_step() && at_end(&pane.scroll, tokens.size);
+        // A turn read back from its record says what the record did not keep.
+        let not_kept = key
+            .step_ref()
+            .and_then(|step| conversation.transcript().not_kept(&step).cloned());
+        if refresh(
+            pane,
+            key,
+            block,
+            link.as_ref(),
+            not_kept.as_ref(),
             tokens,
-            window,
             cx,
-        )
-    });
-    let upper = upper.and_then(|parts| {
-        super::sections::upper(
-            parts,
-            super::page::upper_most(window),
-            &session_view.pane.upper_scroll,
-        )
-    });
-    let SessionView {
-        transcript,
-        pane,
-        conversation,
-        ..
-    } = session_view;
-    let steps = transcript.steps();
-    let count = steps.len();
-    let at = pane
-        .shown
-        .as_ref()
-        .and_then(|key| steps.iter().position(|(step, _)| step == key))
-        .or(count.checked_sub(1));
-    let Some(at) = at else {
-        return super::empty(
-            "No step yet. The steps of the conversation open here as they happen.",
-            tokens,
-        );
-    };
-    let (key, block) = (&steps[at].0, steps[at].1);
-    // The background job a `wait`, a `stop` or the `bash` step that started
-    // it is about: a `wait` opens on its command, and each links to the
-    // other steps of the job.
-    let link = match key {
-        StepKey::Call(call) => transcript.jobs().of(call).cloned(),
-        _ => None,
-    };
-    let linked = link
-        .as_ref()
-        .and_then(|link| job_links(link, &steps, tokens, cx));
-    // A running command that printed more while the reader was at the end of
-    // what it had printed: the tab goes on showing the end.
-    let following = block.is_running_step() && at_end(&pane.scroll, tokens.size);
-    // A turn read back from its record says what the record did not keep.
-    let not_kept = key
-        .step_ref()
-        .and_then(|step| conversation.transcript().not_kept(&step).cloned());
-    if refresh(
-        pane,
-        key,
-        block,
-        link.as_ref(),
-        not_kept.as_ref(),
-        tokens,
-        cx,
-    ) && following
-    {
-        pane.scroll.scroll_to_bottom();
+        ) && following
+        {
+            pane.scroll.scroll_to_bottom();
+        }
+        reveal(pane, tokens);
+        shown.link = link;
+        shown
     }
-    if pane.drawn.is_none() {
-        return div().into_any_element();
+
+    /// The tab's body: the title rule, the facts of the step, the content,
+    /// and the lower rule.
+    pub(super) fn draw(
+        &self,
+        session_view: &SessionView,
+        tokens: &Tokens,
+        window: &Window,
+        cx: &mut Context<SessionView>,
+    ) -> AnyElement {
+        let width = session_view.pane_room(window);
+        let upper = self.facts.as_ref().map(|facts| {
+            super::page::fact_sections(
+                session_view,
+                &facts.word,
+                &facts.facts,
+                width,
+                tokens,
+                window,
+                cx,
+            )
+        });
+        let upper = upper.and_then(|parts| {
+            super::sections::upper(
+                parts,
+                super::page::upper_most(window),
+                &session_view.pane.upper_scroll,
+            )
+        });
+        let pane = &session_view.pane;
+        let steps = session_view.transcript.steps();
+        let Some(at) = self.at else {
+            return super::empty(
+                "No step yet. The steps of the conversation open here as they happen.",
+                tokens,
+            );
+        };
+        let block = steps[at].1;
+        let linked = self
+            .link
+            .as_ref()
+            .and_then(|link| job_links(link, &steps, tokens, cx));
+        if pane.drawn.is_none() {
+            return div().into_any_element();
+        }
+        let body = content(pane, tokens, cx);
+        let lower = notice(pane, tokens);
+        v_flex()
+            .flex_1()
+            .min_h_0()
+            .child(head(block, &self.place, &self.running, self.tick, tokens))
+            .children(linked)
+            .children(upper)
+            .child(body)
+            .children(lower)
+            .into_any_element()
     }
-    let body = content(pane, tokens, cx);
-    let lower = notice(pane, tokens);
-    v_flex()
-        .flex_1()
-        .min_h_0()
-        .child(head(block, &place, running, tick, tokens))
-        .children(linked)
-        .children(upper)
-        .child(body)
-        .children(lower)
-        .into_any_element()
+}
+
+/// The line a search asked to bring into view, taken: the content is
+/// scrolled to it, by its offset in a diff and as an item in lines. Nothing
+/// while no step is drawn.
+pub(super) fn reveal(pane: &mut Pane, tokens: &Tokens) {
+    let Some(drawn) = pane.drawn.as_ref() else {
+        return;
+    };
+    let diff = drawn.diff.is_some();
+    if let Some(row) = pane.reveal.take() {
+        if diff {
+            pane.scroll
+                .set_offset(point(px(0.), px(-(row as f32) * row_height(tokens.size))));
+        } else {
+            pane.scroll.scroll_to_item(row);
+        }
+    }
 }
 
 /// The content of what the tab shows (`pane.drawn`): a diff through the
 /// transcript's diff block, else its lines in their tones, the search's
 /// matches marked in either, in a scrolled box.
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-pub(super) fn content(
-    pane: &mut Pane,
-    tokens: &Tokens,
-    cx: &mut Context<SessionView>,
-) -> AnyElement {
+pub(super) fn content(pane: &Pane, tokens: &Tokens, cx: &mut Context<SessionView>) -> AnyElement {
     let Some(drawn) = pane.drawn.as_ref() else {
         return div().into_any_element();
     };
@@ -182,14 +239,6 @@ pub(super) fn content(
         .find
         .as_ref()
         .map_or(0, |find| find.search.query.chars().count());
-    if let Some(row) = pane.reveal.take() {
-        if diff.is_some() {
-            pane.scroll
-                .set_offset(point(px(0.), px(-(row as f32) * row_height(tokens.size))));
-        } else {
-            pane.scroll.scroll_to_item(row);
-        }
-    }
     let mono = mono(cx);
     let content: AnyElement = if let Some(diff) = diff {
         // The matches of a search lie over the code, as in the other content.

@@ -9,7 +9,8 @@ use gpui_kit::{
     ParentElement as _, Styled as _, TestSupportExt as _, Window,
 };
 
-use super::{changes, file, picture, steps, tabs, terminal, Tab, WIDTH};
+use super::steps::StepsShown;
+use super::{changes, file, page, picture, tabs, terminal, StepKey, Tab, WIDTH};
 use crate::theme::{tokens, TextRole, Type as _};
 use crate::views::{transcript, SessionView};
 
@@ -36,7 +37,16 @@ pub(in crate::views) fn render(
         } else if session_view.pane.tab == Tab::Files {
             file::tab(session_view, window, &tokens, cx)
         } else if on_steps {
-            steps::tab(session_view, &running, tick, &tokens, window, cx)
+            if let Some(key) = session_view.pane.shown.clone().filter(StepKey::is_page) {
+                page::tab(session_view, &key, &tokens, window, cx)
+            } else {
+                StepsShown::of(session_view, running, tick, &tokens, cx).draw(
+                    session_view,
+                    &tokens,
+                    window,
+                    cx,
+                )
+            }
         } else {
             changes::tab(session_view, window, &tokens, cx)
         };
