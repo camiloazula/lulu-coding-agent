@@ -360,8 +360,8 @@ The seam to understand first is **agent -> capabilities**.
     that draws takes the view by `&` and reads it through the parts; a frame
     that must write first (the composer, the rail, the welcome) makes a
     `Shown` that does the writes, then draws from it (`ComposerShown`,
-    `RailShown`, `WelcomeShown`); the `mutable-draw` ratchet holds the
-    exceptions that remain.
+    `RailShown`, `WelcomeShown`, `TranscriptShown`); the `mutable-draw` rule
+    is a limit: no draw takes the view mutably.
   - `theme.rs` and `theme/` are the one place a colour is named and `icons.rs`
     the one place an icon is; `keymap.rs` and `keymap/` are the one table of
     keys, read by the menu bar (`menus.rs`), the palette and Help, and the one

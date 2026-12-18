@@ -60,7 +60,9 @@ something; the app changes each:
 The TUI's tokens (tui.md §4) with the surfaces the terminal could not paint
 given their values, on Coco's ground so the two apps sit together. Every
 colour is a token; nothing else names a colour (a test enforces it, as in
-the TUI).
+the TUI). `theme::Tokens` holds a field for each token of this table, by its
+name, so it is wider than the code standard's 20 fields on purpose: the
+ratchet keeps its row and lets it grow no further (`ratchet::KEPT`).
 
 | Token | Dark | Light | Role |
 |---|---|---|---|

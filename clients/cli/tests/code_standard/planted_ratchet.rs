@@ -1,4 +1,4 @@
-//! The ratchet's own planted cases: what grew and what shrank, a limit, and a held place.
+//! The ratchet's own planted cases: what grew and what shrank, a limit, a held place and a kept row.
 
 use std::collections::BTreeMap;
 
@@ -71,25 +71,17 @@ fn a_place_that_emptied_a_rule_takes_no_row_of_it() {
 }
 
 #[test]
-fn the_window_and_its_flows_take_no_row_of_what_they_emptied() {
+fn the_app_takes_no_row_of_what_it_emptied() {
     let caught = |rule: &str, key: &str| {
         let rows: Rows = BTreeMap::from([((rule.to_string(), key.to_string()), 1)]);
         ratchet::over_held(&rows).is_some()
     };
-    let window = [
-        "shell",
-        "shell.rs",
-        "sidebar",
-        "sidebar.rs",
-        "composer",
-        "composer.rs",
-        "rail",
-        "rail.rs",
-        "empty",
-        "empty.rs",
-        "run_line",
-        "run_line.rs",
-        "strip.rs",
+    let places = [
+        "clients/app/src/views/shell.rs",
+        "clients/app/src/views/session/mod.rs",
+        "clients/app/src/theme.rs",
+        "clients/app/tests/screenshots/trace/reading.rs",
+        "clients/app/tests/fleet_plugins.rs",
     ];
     let shape = [
         "expect-too_many_arguments",
@@ -97,49 +89,35 @@ fn the_window_and_its_flows_take_no_row_of_what_they_emptied() {
         "long-file",
         "wide-module",
         "wide-struct",
-        "mutable-draw",
         "bool-literals",
     ];
-    for place in window {
+    for place in places {
         for rule in shape {
-            let key = format!("clients/app/src/views/{place}");
-            assert!(caught(rule, &key), "{rule} {key}");
-        }
-    }
-    let flows = [
-        "sidebar",
-        "worktrees",
-        "run_line",
-        "composer",
-        "sessions",
-        "pinned.rs",
-        "closing.rs",
-        "add_menu",
-        "add_menu.rs",
-        "palette_help",
-        "palette_help.rs",
-    ];
-    for place in flows {
-        for rule in [
-            "expect-too_many_arguments",
-            "expect-too_many_lines",
-            "long-file",
-        ] {
-            let key = format!("clients/app/tests/screenshots/{place}");
-            assert!(caught(rule, &key), "{rule} {key}");
+            assert!(caught(rule, place), "{rule} {place}");
         }
     }
     assert!(caught("foreign-impl", "clients/app::Shell"));
-    assert!(caught("wide-module", "clients/app/src/views/pane/mod.rs"));
-    // Beside them a row stays a row: the session view's draws, its parts,
-    // and a suite the window's flows do not hold.
+    assert!(caught("foreign-impl", "clients/app::SessionView"));
+    // `mutable-draw` has no row anywhere: a limit, not a held rule.
+    assert!(ratchet::LIMITS.contains(&"mutable-draw"));
     assert!(!caught(
         "mutable-draw",
         "clients/app/src/views/session/mod.rs"
     ));
-    assert!(!caught("foreign-impl", "clients/app::SessionView"));
-    assert!(!caught(
-        "long-file",
-        "clients/app/tests/screenshots/trace/reading.rs"
-    ));
+    // Beside the app a row stays a row.
+    assert!(!caught("long-file", "clients/app-other/src/a.rs"));
+}
+
+#[test]
+fn a_kept_row_passes_and_a_second_in_its_file_fails() {
+    let row = |rule: &str, key: &str, count: usize| ((rule.to_string(), key.to_string()), count);
+    let (rule, key) = *ratchet::KEPT.first().expect("a kept row");
+    let kept: Rows = BTreeMap::from([row(rule, key, 29)]);
+    assert!(ratchet::over_held(&kept).is_none(), "kept at its count");
+    let (file, _) = key.split_once(':').expect("a type's key");
+    let second = format!("{file}:Other");
+    let over: Rows = BTreeMap::from([row(rule, key, 29), row(rule, &second, 21)]);
+    let message = ratchet::over_held(&over).expect("a second wide struct");
+    assert!(message.contains(&format!("{second}\t21")), "{message}");
+    assert!(!message.contains(&format!("{key}\t")), "{message}");
 }
