@@ -33,14 +33,15 @@ use capabilities_core::SessionRule;
 use model::{ApprovalDecision, ApprovalProvider, RiskFinding, ToolLabel};
 use serde_json::Value;
 use std::collections::HashMap;
-#[cfg(test)]
-use tokio::sync::mpsc;
-use tokio::sync::oneshot;
+use std::ops::ControlFlow;
+use tokio::sync::{mpsc, oneshot};
 
 use super::events::AgentEvent;
-use super::ops::ApprovalAnswer;
+use super::interruption::{Interrupted, Shutdown};
+use super::ops::{AgentOp, ApprovalAnswer};
 use super::turn_task::{QuestionQueue, WaitingQuestions};
 use crate::conversation::denial;
+use crate::{RevertError, ShellError};
 
 pub(super) type ApprovalSenders = Arc<Mutex<HashMap<u64, oneshot::Sender<ApprovalAnswer>>>>;
 
@@ -251,6 +252,118 @@ fn inline_approval(agent: &Agent, event_tx: &impl EventOut) -> InlineApprovalPro
         agent.approvals.next_id.clone(),
         Arc::new(move |name, args| runner.tool_label(name, args)),
     )
+}
+
+/// A frontend's own gated actions, the two users of
+/// [`frontend_approval_channel`]. `AgentOp::RevertChange`: a revert is a write
+/// of the session's, so it asks the permission gate and is ordered against
+/// turns like any other write. `AgentOp::RunShell`: a frontend's shell run is
+/// gated as a `bash` call and is ordered against turns like any other write.
+impl Agent {
+    /// Revert `path` in `session_id` through the bundle's gate, asking over
+    /// the session's approval route. Multiplexed against `op_rx`, so the
+    /// answer to the question (`ApprovalResponse`) reaches the route while
+    /// the revert waits, and a `Cancel` stops waiting for it.
+    pub(super) async fn run_revert(
+        &mut self,
+        session_id: &str,
+        path: &str,
+        call_id: &str,
+        op_rx: &mut mpsc::Receiver<AgentOp>,
+        event_tx: &impl EventOut,
+    ) -> Result<Result<(), RevertError>, Interrupted> {
+        let approval = frontend_approval_channel(self, event_tx);
+        // The future borrows the bundle handle, not `self`, so `self` is free
+        // for the busy-op arm.
+        let bundle = self.bundle.clone();
+        let revert = std::pin::pin!(async move {
+            bundle
+                .revert_change(session_id, path, call_id, approval)
+                .await
+        });
+        self.multiplex_busy(op_rx, revert, event_tx).await
+    }
+
+    /// `AgentOp::RevertChange`: `run_revert`, answering the op's `reply`.
+    pub(super) async fn revert_op(
+        &mut self,
+        op: AgentOp,
+        op_rx: &mut mpsc::Receiver<AgentOp>,
+        event_tx: &impl EventOut,
+    ) -> ControlFlow<Shutdown> {
+        // The op loop sends only a `RevertChange` here.
+        let AgentOp::RevertChange {
+            session_id,
+            path,
+            call_id,
+            reply,
+        } = op
+        else {
+            debug_assert!(false, "revert_op takes only a `RevertChange` op");
+            return ControlFlow::Continue(());
+        };
+        match self
+            .run_revert(&session_id, &path, &call_id, op_rx, event_tx)
+            .await
+        {
+            Ok(result) => {
+                let _ = reply.send(result);
+            }
+            Err(Interrupted::Cancelled) => {
+                let _ = reply.send(Err(RevertError::Denied("cancelled".into())));
+            }
+            Err(Interrupted::Shutdown) => return ControlFlow::Break(Shutdown),
+        }
+        ControlFlow::Continue(())
+    }
+
+    /// `AgentOp::RunShell`: run `command` in `session_id`'s shell through the
+    /// bundle's gate, asking over the session's approval route, and answer the
+    /// op's `reply`. Multiplexed against `op_rx`, so the answer to the question
+    /// (`ApprovalResponse`) reaches the route while the run waits, and a
+    /// `Cancel` stops waiting for it.
+    pub(super) async fn run_shell_op(
+        &mut self,
+        op: AgentOp,
+        op_rx: &mut mpsc::Receiver<AgentOp>,
+        event_tx: &impl EventOut,
+    ) -> ControlFlow<Shutdown> {
+        // The op loop sends only a `RunShell` here.
+        let AgentOp::RunShell {
+            session_id,
+            command,
+            timeout_secs,
+            call_id,
+            reply,
+        } = op
+        else {
+            debug_assert!(false, "run_shell_op takes only a `RunShell` op");
+            return ControlFlow::Continue(());
+        };
+        // The block drops the run's future before the op is answered.
+        let ran = {
+            let approval = frontend_approval_channel(self, event_tx);
+            // The future owns a clone of the bundle handle and does not
+            // borrow `self`, so `self` is free for the busy-op arm.
+            let bundle = self.bundle.clone();
+            let run = std::pin::pin!(async move {
+                bundle
+                    .run_shell(&session_id, &command, timeout_secs, &call_id, approval)
+                    .await
+            });
+            self.multiplex_busy(op_rx, run, event_tx).await
+        };
+        match ran {
+            Ok(result) => {
+                let _ = reply.send(result);
+            }
+            Err(Interrupted::Cancelled) => {
+                let _ = reply.send(Err(ShellError::Denied("cancelled".into())));
+            }
+            Err(Interrupted::Shutdown) => return ControlFlow::Break(Shutdown),
+        }
+        ControlFlow::Continue(())
+    }
 }
 
 #[cfg(test)]
