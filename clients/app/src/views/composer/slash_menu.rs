@@ -93,6 +93,19 @@ fn with_command(text: &str, command: &str) -> String {
 }
 
 impl SessionView {
+    /// Before the frame draws the `/` list: it is scrolled to its focused
+    /// row ([`composer_list::Scroll::follow`]).
+    pub(in crate::views) fn slash_scroll_to_focus(&mut self) {
+        if let Some(menu) = self
+            .composer
+            .slash
+            .as_ref()
+            .filter(|menu| !menu.rows.is_empty())
+        {
+            menu.scroll.follow(self, menu.focus);
+        }
+    }
+
     /// The list is up: the caret is in a command word that something matches.
     #[must_use]
     pub fn slash_open(&self) -> bool {
@@ -279,7 +292,6 @@ pub(in crate::views) fn render(
     let list = ListBox {
         id: "slash-menu",
         scroll: &menu.scroll,
-        focus: menu.focus,
     };
     composer_list::over_composer(session_view, list, rows, window, &tokens)
 }

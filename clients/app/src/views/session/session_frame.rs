@@ -63,6 +63,10 @@ impl Render for SessionView {
                     centre.child(ComposerShown::of(self, window, cx).draw(self, window, cx))
                 })
         };
+        // The list open over the composer is scrolled to its focused row
+        // before it is drawn, after the composer's frame followed the caret.
+        self.files_scroll_to_focus();
+        self.slash_scroll_to_focus();
         h_flex()
             .id("workspace")
             .test_support()
