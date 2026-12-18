@@ -6,11 +6,9 @@
 use agent::config::{AppearanceSettings, ColourSettings, ThemePreset};
 use gpui_kit::{Global, SharedString};
 
+use super::chosen::{SYSTEM_FONT, SYSTEM_FONT_SETTING, UI_FONT};
 use super::share::{Colours, SharedThemeLine, MAX_BYTES, PREFIX, STEM};
-use super::{
-    derive, presets, Adjust, Hex, ModeColours, Refusal, TextSize, Tokens, SYSTEM_FONT,
-    SYSTEM_FONT_SETTING, UI_FONT,
-};
+use super::{derive, presets, Adjust, Hex, ModeColours, Refusal, TextSize, Tokens};
 
 /// The window's face (`app.appearance.font`): Inter, the system's, or an
 /// installed family. Code stays in Geist Mono.
