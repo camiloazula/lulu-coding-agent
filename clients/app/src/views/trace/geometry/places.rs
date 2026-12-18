@@ -387,7 +387,6 @@ impl Plane {
 /// One turn (number `turn_at` of the trace) on its own: its frame, its top
 /// at `y = 0`, with its cards, edges and small nodes.
 #[must_use]
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub fn lay_out_turn(turn_at: usize, turn: &TraceTurn, metrics: &TraceMetrics) -> TurnLayout {
     let mut layout = TurnLayout {
         frame: Rect::default(),
@@ -396,14 +395,8 @@ pub fn lay_out_turn(turn_at: usize, turn: &TraceTurn, metrics: &TraceMetrics) ->
         waits: Vec::new(),
         asides: Vec::new(),
     };
-    // From far away a turn is its block of lanes, every one the same size.
     if !metrics.zoom.draws_nodes() {
-        layout.frame = Rect {
-            x: -metrics.far_w / 2.,
-            y: 0.,
-            width: metrics.far_w,
-            height: metrics.far_h,
-        };
+        layout.frame = far_frame(metrics);
         return layout;
     }
     let rows = turn
@@ -413,8 +406,42 @@ pub fn lay_out_turn(turn_at: usize, turn: &TraceTurn, metrics: &TraceMetrics) ->
         .map(|node| node.cell.row + 1)
         .max()
         .unwrap_or(1);
-    let row_y = |row: usize| metrics.frame_top + row as f32 * (metrics.node_h + metrics.row_gap);
-    // The cards, and how far right each row reaches.
+    let mut reach = place_cards(&mut layout, turn_at, turn, metrics, rows);
+    join_cards(&mut layout, turn_at, turn);
+    let sides = place_waits(&mut layout, turn_at, turn, metrics);
+    place_asides(&mut layout, turn_at, turn, metrics, &mut reach);
+    layout.frame = frame_around(&reach, sides, rows, metrics);
+    layout
+}
+
+/// From far away a turn is its block of lanes, every one the same size.
+fn far_frame(metrics: &TraceMetrics) -> Rect {
+    Rect {
+        x: -metrics.far_w / 2.,
+        y: 0.,
+        width: metrics.far_w,
+        height: metrics.far_h,
+    }
+}
+
+/// The top of card row `row`.
+fn row_y(row: usize, metrics: &TraceMetrics) -> f32 {
+    metrics.frame_top + row as f32 * (metrics.node_h + metrics.row_gap)
+}
+
+/// Where the card of `id` is among those placed, if it is one.
+fn placed(layout: &TurnLayout, id: NodeId) -> Option<usize> {
+    layout.nodes.iter().position(|node| node.id == id)
+}
+
+/// The cards, in `rows` rows, and how far right each row reaches.
+fn place_cards(
+    layout: &mut TurnLayout,
+    turn_at: usize,
+    turn: &TraceTurn,
+    metrics: &TraceMetrics,
+    rows: usize,
+) -> Vec<f32> {
     let mut reach = vec![metrics.node_w / 2.; rows];
     for (at, node) in turn.nodes.iter().enumerate() {
         if !is_card(node) {
@@ -423,7 +450,7 @@ pub fn lay_out_turn(turn_at: usize, turn: &TraceTurn, metrics: &TraceMetrics) ->
         let centre = centre_of(node.cell.lane, metrics);
         let rect = Rect {
             x: (centre - metrics.node_w / 2.).round(),
-            y: row_y(node.cell.row).round(),
+            y: row_y(node.cell.row, metrics).round(),
             width: metrics.node_w,
             height: metrics.node_h,
         };
@@ -437,12 +464,13 @@ pub fn lay_out_turn(turn_at: usize, turn: &TraceTurn, metrics: &TraceMetrics) ->
             has_out: false,
         });
     }
-    // The edges between cards, and the ports they use.
-    let placed = |layout: &TurnLayout, id: NodeId| -> Option<usize> {
-        layout.nodes.iter().position(|node| node.id == id)
-    };
+    reach
+}
+
+/// The edges between cards, and the ports they use.
+fn join_cards(layout: &mut TurnLayout, turn_at: usize, turn: &TraceTurn) {
     for edge in &turn.edges {
-        let (Some(from), Some(to)) = (placed(&layout, edge.from), placed(&layout, edge.to)) else {
+        let (Some(from), Some(to)) = (placed(layout, edge.from), placed(layout, edge.to)) else {
             continue;
         };
         layout.nodes[from].has_out = true;
@@ -457,8 +485,17 @@ pub fn lay_out_turn(turn_at: usize, turn: &TraceTurn, metrics: &TraceMetrics) ->
             live,
         });
     }
-    // The waits sit on the edge into the call they held, or into what holds
-    // the call when it is folded: one chip to an edge, however many.
+}
+
+/// The waits sit on the edge into the call they held, or into what holds
+/// the call when it is folded: one chip to an edge, however many. How far
+/// the chips reach either side of the spine.
+fn place_waits(
+    layout: &mut TurnLayout,
+    turn_at: usize,
+    turn: &TraceTurn,
+    metrics: &TraceMetrics,
+) -> f32 {
     let mut sides = 0_f32;
     for (at, node) in turn.nodes.iter().enumerate() {
         let NodeKind::Waiting { held, .. } = node.kind else {
@@ -469,8 +506,8 @@ pub fn lay_out_turn(turn_at: usize, turn: &TraceTurn, metrics: &TraceMetrics) ->
             .iter()
             .find(|other| other.id == held)
             .and_then(|call| {
-                placed(&layout, call.id)
-                    .or_else(|| call.inside.and_then(|fold| placed(&layout, fold)))
+                placed(layout, call.id)
+                    .or_else(|| call.inside.and_then(|fold| placed(layout, fold)))
             });
         let Some(target) = target else {
             continue;
@@ -497,14 +534,26 @@ pub fn lay_out_turn(turn_at: usize, turn: &TraceTurn, metrics: &TraceMetrics) ->
             rect,
         });
     }
-    // A hook or a cut stands aside its row, right of its cards.
+    sides
+}
+
+/// A hook or a cut stands aside its row, right of its cards; the row's
+/// `reach` grows to take it.
+fn place_asides(
+    layout: &mut TurnLayout,
+    turn_at: usize,
+    turn: &TraceTurn,
+    metrics: &TraceMetrics,
+    reach: &mut [f32],
+) {
+    let rows = reach.len();
     for (at, node) in turn.nodes.iter().enumerate() {
         let Lane::Aside { at: out } = node.cell.lane else {
             continue;
         };
         let row = node.cell.row.min(rows - 1);
         let x = reach[row] + metrics.col_gap + out as f32 * (metrics.aside_w + space::SMALL);
-        let y = (row_y(row) + (metrics.node_h - metrics.chip_h) / 2.).round();
+        let y = (row_y(row, metrics) + (metrics.node_h - metrics.chip_h) / 2.).round();
         let rect = Rect {
             x: x.round(),
             y,
@@ -523,7 +572,10 @@ pub fn lay_out_turn(turn_at: usize, turn: &TraceTurn, metrics: &TraceMetrics) ->
             rect,
         });
     }
-    // The frame holds every row and every chip, centred on the spine.
+}
+
+/// The frame holds every row and every chip, centred on the spine.
+fn frame_around(reach: &[f32], sides: f32, rows: usize, metrics: &TraceMetrics) -> Rect {
     let half = reach
         .iter()
         .copied()
@@ -533,13 +585,12 @@ pub fn lay_out_turn(turn_at: usize, turn: &TraceTurn, metrics: &TraceMetrics) ->
         + rows as f32 * metrics.node_h
         + (rows - 1) as f32 * metrics.row_gap
         + metrics.frame_pad;
-    layout.frame = Rect {
+    Rect {
         x: -half.round(),
         y: 0.,
         width: 2. * half.round(),
         height,
-    };
-    layout
+    }
 }
 
 /// Where the waits on the edge into `into` (drawn at `rect`) stand: the
