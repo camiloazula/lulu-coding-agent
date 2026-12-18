@@ -12,6 +12,7 @@ mod outbox;
 mod pane;
 mod pane_flows;
 mod pane_frames;
+mod slash;
 mod ticker;
 mod trace;
 mod trace_flows;
