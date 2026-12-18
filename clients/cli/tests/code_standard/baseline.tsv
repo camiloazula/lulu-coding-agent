@@ -10,7 +10,6 @@ bool-literals	sdk/providers/src/engine/check/tests.rs	5
 bool-literals	sdk/providers/src/engine/listed_thinking/tests.rs	6
 bool-literals	sdk/providers/src/engine/thinking/tests/model_lists.rs	5
 bool-literals	sdk/shell-jobs/src/jobs.rs	1
-expect-too_many_arguments	clients/cli/src/tui/screenshots/raster.rs	2
 expect-too_many_lines	clients/cli/src/panels/render_tests.rs	1
 expect-too_many_lines	clients/cli/src/panels/render_tests/screens_tests.rs	2
 expect-too_many_lines	clients/cli/src/registration/tool_metadata_tests.rs	2

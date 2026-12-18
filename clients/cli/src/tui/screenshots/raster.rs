@@ -146,10 +146,10 @@ impl Rasterizer {
                     continue;
                 }
                 let (fg, _) = cell_colors(cell.fg, cell.bg, cell.modifier);
-                let (px, py) = self.origin(x, y);
+                let origin = self.origin(x, y);
                 let bold = cell.modifier.contains(Modifier::BOLD);
                 for ch in symbol.chars() {
-                    self.draw_char(&mut img, ch, px, py, fg, bold);
+                    self.draw_char(&mut img, ch, origin, fg, bold);
                 }
             }
         }
@@ -174,8 +174,8 @@ impl Rasterizer {
         )
     }
 
-    #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
-    fn draw_char(&self, img: &mut RgbImage, ch: char, px: u32, py: u32, fg: Rgb<u8>, bold: bool) {
+    fn draw_char(&self, img: &mut RgbImage, ch: char, origin: (u32, u32), fg: Rgb<u8>, bold: bool) {
+        let (px, py) = origin;
         if let Some((dy, height)) = block_rows(ch, self.cell_h) {
             fill_rect(img, px, py + dy, self.cell_w, height, fg);
             return;
@@ -183,7 +183,7 @@ impl Rasterizer {
         let font = if bold { &self.bold } else { &self.regular };
         let id = font.glyph_id(ch);
         if id == GlyphId(0) {
-            self.draw_fallback(img, ch, px, py, fg);
+            self.draw_fallback(img, ch, origin, fg);
             return;
         }
         let glyph: Glyph =
@@ -200,7 +200,8 @@ impl Rasterizer {
     }
 
     /// Primitive drawings for the symbols `JetBrains Mono` does not carry.
-    fn draw_fallback(&self, img: &mut RgbImage, ch: char, px: u32, py: u32, fg: Rgb<u8>) {
+    fn draw_fallback(&self, img: &mut RgbImage, ch: char, origin: (u32, u32), fg: Rgb<u8>) {
+        let (px, py) = origin;
         let cell_width = self.cell_w as f32;
         let cell_height = self.cell_h as f32;
         let at = |fraction_x: f32, fraction_y: f32| {
@@ -242,7 +243,7 @@ impl Rasterizer {
                 for step in 0..12 {
                     let (x0, y0) = point(90.0 + 22.5 * step as f32);
                     let (x1, y1) = point(90.0 + 22.5 * (step + 1) as f32);
-                    line(img, x0, y0, x1, y1, 1.4, fg);
+                    line(img, (x0, y0), (x1, y1), 1.4, fg);
                 }
                 let (tip_x, tip_y) = point(90.0);
                 triangle(
@@ -260,9 +261,9 @@ impl Rasterizer {
                 let (x1, y1) = at(0.32, 0.56);
                 let (x2, y2) = at(0.66, 0.5);
                 let (x3, y3) = at(0.38, 0.88);
-                line(img, x0, y0, x1, y1, 1.8, fg);
-                line(img, x1, y1, x2, y2, 1.8, fg);
-                line(img, x2, y2, x3, y3, 1.8, fg);
+                line(img, (x0, y0), (x1, y1), 1.8, fg);
+                line(img, (x1, y1), (x2, y2), 1.8, fg);
+                line(img, (x2, y2), (x3, y3), 1.8, fg);
             }
             '◑' => {
                 // The ring with its right half filled, as the font draws
@@ -280,13 +281,13 @@ impl Rasterizer {
                 let (nr, _) = at(0.64, 0.45);
                 let (bl, foot) = at(0.22, 0.78);
                 let (br, _) = at(0.78, 0.78);
-                line(img, nl, neck, bl, foot, 1.2, fg);
-                line(img, nr, neck, br, foot, 1.2, fg);
-                line(img, nl, neck, nr, neck, 1.2, fg);
+                line(img, (nl, neck), (bl, foot), 1.2, fg);
+                line(img, (nr, neck), (br, foot), 1.2, fg);
+                line(img, (nl, neck), (nr, neck), 1.2, fg);
                 let (fl, base) = at(0.14, 0.86);
                 let (fr, _) = at(0.86, 0.86);
-                line(img, bl, foot, br, foot, 1.2, fg);
-                line(img, fl, base, fr, base, 1.4, fg);
+                line(img, (bl, foot), (br, foot), 1.2, fg);
+                line(img, (fl, base), (fr, base), 1.4, fg);
             }
             '✻' => {
                 // Six spokes through the cell's middle.
@@ -295,14 +296,14 @@ impl Rasterizer {
                 for spoke in 0..3 {
                     let rad = (spoke as f32 * 60.0).to_radians();
                     let (dx, dy) = (radius * rad.sin(), -radius * rad.cos());
-                    line(img, cx - dx, cy - dy, cx + dx, cy + dy, 1.5, fg);
+                    line(img, (cx - dx, cy - dy), (cx + dx, cy + dy), 1.5, fg);
                 }
             }
             '↳' => {
                 let (x, top) = at(0.3, 0.15);
                 let (right, mid) = at(0.9, 0.6);
-                line(img, x, top, x, mid, 1.4, fg);
-                line(img, x, mid, right - 2.0, mid, 1.4, fg);
+                line(img, (x, top), (x, mid), 1.4, fg);
+                line(img, (x, mid), (right - 2.0, mid), 1.4, fg);
                 let (ax, _) = at(0.6, 0.0);
                 let (_, ay) = at(0.0, 0.42);
                 let (_, by) = at(0.0, 0.78);
@@ -311,8 +312,8 @@ impl Rasterizer {
             '↵' => {
                 let (right, top) = at(0.85, 0.2);
                 let (left, mid) = at(0.15, 0.6);
-                line(img, right, top, right, mid, 1.4, fg);
-                line(img, right, mid, left + 2.0, mid, 1.4, fg);
+                line(img, (right, top), (right, mid), 1.4, fg);
+                line(img, (right, mid), (left + 2.0, mid), 1.4, fg);
                 let (ax, _) = at(0.45, 0.0);
                 let (_, ay) = at(0.0, 0.42);
                 let (_, by) = at(0.0, 0.78);
@@ -457,7 +458,7 @@ fn ring(img: &mut RgbImage, cx: f32, cy: f32, radius: f32, thickness: f32, color
     for step in 0..24 {
         let (x0, y0) = point(15.0 * step as f32);
         let (x1, y1) = point(15.0 * (step + 1) as f32);
-        line(img, x0, y0, x1, y1, thickness, color);
+        line(img, (x0, y0), (x1, y1), thickness, color);
     }
 }
 
@@ -479,9 +480,9 @@ fn fill_right_half(img: &mut RgbImage, cx: f32, cy: f32, radius: f32, color: Rgb
     }
 }
 
-/// An anti-aliased stroke of `thickness` pixels from (x0, y0) to (x1, y1).
-#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
-fn line(img: &mut RgbImage, x0: f32, y0: f32, x1: f32, y1: f32, thickness: f32, color: Rgb<u8>) {
+/// An anti-aliased stroke of `thickness` pixels from `from` to `to`.
+fn line(img: &mut RgbImage, from: (f32, f32), to: (f32, f32), thickness: f32, color: Rgb<u8>) {
+    let ((x0, y0), (x1, y1)) = (from, to);
     let (dx, dy) = (x1 - x0, y1 - y0);
     let len = (dx * dx + dy * dy).sqrt().max(0.001);
     let half = thickness / 2.0;
