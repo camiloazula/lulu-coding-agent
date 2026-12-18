@@ -29,6 +29,7 @@ use super::{FactBounds, TrayFact};
 use crate::bridge::ChangeError;
 use crate::icons::{self, Chrome, Glyph, PageIcon};
 use crate::nav_sections::NavSection;
+use crate::session_data::facts::Facts;
 use crate::theme::{tokens, TextRole, Tokens, Type as _};
 use crate::views::SessionView;
 
@@ -393,7 +394,6 @@ pub(in crate::views) fn render(
 /// its tooltip says why; otherwise its tooltip is its name, and the model's
 /// its whole id, which the fact may cut. Only the model and the provider
 /// give way in a row too narrow for every fact.
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 fn facts_row(
     session_view: &SessionView,
     tokens: &Tokens,
@@ -402,147 +402,22 @@ fn facts_row(
     cx: &mut Context<SessionView>,
 ) -> AnyElement {
     let facts = &session_view.facts;
-    let mode = facts.mode();
-    let mode_glyph = Glyph::Mode(mode);
-    let mode_colour = mode_glyph.paint(tokens);
-    let whole_model = facts.model();
-    let model = if centre < NARROW {
-        agent::present::short_model_name(&whole_model).to_string()
-    } else {
-        whole_model.clone()
-    };
-    let reasoning = facts.reasoning_brief();
     let bounds = session_view.composer.fact_bounds.clone();
-    let chevron = || Glyph::Unfolded.icon(tokens).into_any_element();
-
-    let mut items: Vec<AnyElement> =
-        vec![fact("fact-mode", TrayFact::Mode, open, &bounds, tokens, cx)
-            .text_color(mode_colour)
-            .gap(px(5.))
-            .tooltip(|window, cx| {
-                gpui_kit::component::tooltip::Tooltip::new("Cycle mode").build(window, cx)
-            })
-            .child(mode_glyph.icon(tokens))
-            .child(mode.title())
-            .into_any_element()];
-    match facts.provider().cloned() {
-        Some(provider) => {
-            let problem = facts
-                .provider_problem(&provider)
-                .map(|problem| problem.summary);
-            let failing = problem.is_some();
-            let name = provider.as_str().to_string();
-            // Why it does not work, else its name whole.
-            let tip = problem.unwrap_or_else(|| name.clone());
-            items.push(
-                fact(
-                    "fact-provider",
-                    TrayFact::Provider,
-                    open,
-                    &bounds,
-                    tokens,
-                    cx,
-                )
-                .flex_shrink(1.)
-                .min_w(px(least(if failing { 2 } else { 1 })))
-                .max_w(px(PROVIDER_WIDEST))
-                .gap(px(NAME_GAP))
-                .text_color(if failing { tokens.err } else { tokens.text })
-                .tooltip(move |window, cx| {
-                    gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
-                })
-                .child(div().min_w_0().truncate().child(name))
-                .when(failing, |element| {
-                    element.child(
-                        div()
-                            .id("fact-provider-alert")
-                            .test_support()
-                            .flex()
-                            .flex_none()
-                            .child(Glyph::Faulty.icon(tokens)),
-                    )
-                })
-                .child(chevron())
-                .into_any_element(),
-            );
-            items.push(
-                div()
-                    .id("fact-divider")
-                    .test_support()
-                    .flex_none()
-                    .w(px(1.))
-                    .h(px(16.))
-                    .mx(px(2.))
-                    .bg(tokens.hint)
-                    .into_any_element(),
-            );
-        }
-        None => {
-            bounds.borrow_mut().remove("fact-provider");
-        }
-    }
-    items.push(
-        fact("fact-model", TrayFact::Model, open, &bounds, tokens, cx)
-            .flex_shrink(MODEL_GIVES)
-            .min_w(px(least(1)))
-            .max_w(px(MODEL_WIDEST))
-            .gap(px(NAME_GAP))
-            .text_color(tokens.text)
-            .tooltip(move |window, cx| {
-                gpui_kit::component::tooltip::Tooltip::new(whole_model.clone()).build(window, cx)
-            })
-            .child(div().min_w_0().truncate().child(model))
-            .child(chevron())
-            .into_any_element(),
-    );
-    // A fact the tray does not draw now has no place for a menu to hang from.
-    if reasoning.is_empty() {
-        bounds.borrow_mut().remove("fact-reasoning");
-    }
-    if centre < COMPACT {
-        bounds.borrow_mut().remove("fact-profile");
-    }
+    let row = FactRow {
+        open,
+        bounds: &bounds,
+        tokens,
+    };
+    let mut items: Vec<AnyElement> = vec![mode_fact(facts, &row, cx)];
+    items.extend(provider_facts(facts, &row, cx));
+    items.push(model_fact(facts, centre, &row, cx));
+    let reasoning = facts.reasoning_brief();
+    hang_from(&bounds, reasoning.is_empty(), centre);
     if !reasoning.is_empty() {
-        let sentence = facts.reasoning();
-        items.push(
-            fact(
-                "fact-reasoning",
-                TrayFact::Effort,
-                open,
-                &bounds,
-                tokens,
-                cx,
-            )
-            .gap(px(5.))
-            .text_color(tokens.muted)
-            .tooltip(move |window, cx| {
-                gpui_kit::component::tooltip::Tooltip::new(sentence.clone()).build(window, cx)
-            })
-            .child(Chrome::Effort.painted(tokens.muted))
-            .child(reasoning)
-            .into_any_element(),
-        );
+        items.push(reasoning_fact(facts, reasoning, &row, cx));
     }
     if centre >= COMPACT {
-        // The Profiles section's icon, and what the profile reads as its tooltip.
-        let profile = facts.profile();
-        let profile_tip = format!(
-            "Profile{}{}",
-            agent::present::FACT_SEPARATOR,
-            agent::choices::profile_reads(profile)
-        );
-        items.push(
-            fact("fact-profile", TrayFact::Profile, open, &bounds, tokens, cx)
-                .gap(px(5.))
-                .text_color(tokens.muted)
-                .tooltip(move |window, cx| {
-                    gpui_kit::component::tooltip::Tooltip::new(profile_tip.clone())
-                        .build(window, cx)
-                })
-                .child(PageIcon::Settings(NavSection::Profiles).painted(tokens.muted))
-                .child(profile.title())
-                .into_any_element(),
-        );
+        items.push(profile_fact(facts, &row, cx));
     }
     // `min_w_0`, so the row is held to the tray's left side and the model and
     // the provider give way inside it, not the facts after them.
@@ -551,6 +426,177 @@ fn facts_row(
         .gap(px(4.))
         .items_center()
         .children(items)
+        .into_any_element()
+}
+
+/// What every fact of the row is drawn with: the popover open, where the
+/// facts are drawn, and the tokens.
+struct FactRow<'a> {
+    open: Option<TrayFact>,
+    bounds: &'a FactBounds,
+    tokens: &'a Tokens,
+}
+
+impl FactRow<'_> {
+    /// One fact of the row as a button (`fact`).
+    fn fact(
+        &self,
+        id: &'static str,
+        which: TrayFact,
+        cx: &mut Context<SessionView>,
+    ) -> impl StatefulInteractiveElement + ParentElement + Styled + IntoElement {
+        fact(id, which, self.open, self.bounds, self.tokens, cx)
+    }
+}
+
+/// The chevron of a fact that opens a menu.
+fn chevron(tokens: &Tokens) -> AnyElement {
+    Glyph::Unfolded.icon(tokens).into_any_element()
+}
+
+/// The mode, in its colour and behind its icon.
+fn mode_fact(facts: &Facts, row: &FactRow, cx: &mut Context<SessionView>) -> AnyElement {
+    let tokens = row.tokens;
+    let mode = facts.mode();
+    let mode_glyph = Glyph::Mode(mode);
+    let mode_colour = mode_glyph.paint(tokens);
+    row.fact("fact-mode", TrayFact::Mode, cx)
+        .text_color(mode_colour)
+        .gap(px(5.))
+        .tooltip(|window, cx| {
+            gpui_kit::component::tooltip::Tooltip::new("Cycle mode").build(window, cx)
+        })
+        .child(mode_glyph.icon(tokens))
+        .child(mode.title())
+        .into_any_element()
+}
+
+/// The provider and the rule after it; with no provider, none, and no place
+/// for its menu to hang from.
+fn provider_facts(facts: &Facts, row: &FactRow, cx: &mut Context<SessionView>) -> Vec<AnyElement> {
+    let tokens = row.tokens;
+    let Some(provider) = facts.provider().cloned() else {
+        row.bounds.borrow_mut().remove("fact-provider");
+        return Vec::new();
+    };
+    let problem = facts
+        .provider_problem(&provider)
+        .map(|problem| problem.summary);
+    let failing = problem.is_some();
+    let name = provider.as_str().to_string();
+    // Why it does not work, else its name whole.
+    let tip = problem.unwrap_or_else(|| name.clone());
+    let fact = row
+        .fact("fact-provider", TrayFact::Provider, cx)
+        .flex_shrink(1.)
+        .min_w(px(least(if failing { 2 } else { 1 })))
+        .max_w(px(PROVIDER_WIDEST))
+        .gap(px(NAME_GAP))
+        .text_color(if failing { tokens.err } else { tokens.text })
+        .tooltip(move |window, cx| {
+            gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
+        })
+        .child(div().min_w_0().truncate().child(name))
+        .when(failing, |element| {
+            element.child(
+                div()
+                    .id("fact-provider-alert")
+                    .test_support()
+                    .flex()
+                    .flex_none()
+                    .child(Glyph::Faulty.icon(tokens)),
+            )
+        })
+        .child(chevron(tokens))
+        .into_any_element();
+    let divider = div()
+        .id("fact-divider")
+        .test_support()
+        .flex_none()
+        .w(px(1.))
+        .h(px(16.))
+        .mx(px(2.))
+        .bg(tokens.hint)
+        .into_any_element();
+    vec![fact, divider]
+}
+
+/// The model, by its short name in a narrow column, and whole in its
+/// tooltip.
+fn model_fact(
+    facts: &Facts,
+    centre: f32,
+    row: &FactRow,
+    cx: &mut Context<SessionView>,
+) -> AnyElement {
+    let whole_model = facts.model();
+    let model = if centre < NARROW {
+        agent::present::short_model_name(&whole_model).to_string()
+    } else {
+        whole_model.clone()
+    };
+    row.fact("fact-model", TrayFact::Model, cx)
+        .flex_shrink(MODEL_GIVES)
+        .min_w(px(least(1)))
+        .max_w(px(MODEL_WIDEST))
+        .gap(px(NAME_GAP))
+        .text_color(row.tokens.text)
+        .tooltip(move |window, cx| {
+            gpui_kit::component::tooltip::Tooltip::new(whole_model.clone()).build(window, cx)
+        })
+        .child(div().min_w_0().truncate().child(model))
+        .child(chevron(row.tokens))
+        .into_any_element()
+}
+
+/// A fact the tray does not draw now has no place for a menu to hang from.
+fn hang_from(bounds: &FactBounds, no_reasoning: bool, centre: f32) {
+    if no_reasoning {
+        bounds.borrow_mut().remove("fact-reasoning");
+    }
+    if centre < COMPACT {
+        bounds.borrow_mut().remove("fact-profile");
+    }
+}
+
+/// The reasoning behind its brain icon, its sentence in its tooltip.
+fn reasoning_fact(
+    facts: &Facts,
+    reasoning: String,
+    row: &FactRow,
+    cx: &mut Context<SessionView>,
+) -> AnyElement {
+    let tokens = row.tokens;
+    let sentence = facts.reasoning();
+    row.fact("fact-reasoning", TrayFact::Effort, cx)
+        .gap(px(5.))
+        .text_color(tokens.muted)
+        .tooltip(move |window, cx| {
+            gpui_kit::component::tooltip::Tooltip::new(sentence.clone()).build(window, cx)
+        })
+        .child(Chrome::Effort.painted(tokens.muted))
+        .child(reasoning)
+        .into_any_element()
+}
+
+/// The profile, behind the Profiles section's icon, and what it reads as
+/// its tooltip.
+fn profile_fact(facts: &Facts, row: &FactRow, cx: &mut Context<SessionView>) -> AnyElement {
+    let tokens = row.tokens;
+    let profile = facts.profile();
+    let profile_tip = format!(
+        "Profile{}{}",
+        agent::present::FACT_SEPARATOR,
+        agent::choices::profile_reads(profile)
+    );
+    row.fact("fact-profile", TrayFact::Profile, cx)
+        .gap(px(5.))
+        .text_color(tokens.muted)
+        .tooltip(move |window, cx| {
+            gpui_kit::component::tooltip::Tooltip::new(profile_tip.clone()).build(window, cx)
+        })
+        .child(PageIcon::Settings(NavSection::Profiles).painted(tokens.muted))
+        .child(profile.title())
         .into_any_element()
 }
 
