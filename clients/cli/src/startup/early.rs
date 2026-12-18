@@ -1,7 +1,7 @@
 //! The start-up exits before an agent exists: `keys`, `plugin` and `engine check`.
 
 use crate::args::{Cli, Command, EngineCommand, KeysCommand};
-use crate::{engine_check, keys_forget, keys_set, plugin_command};
+use crate::subcommands::{engine_check, keys_forget, keys_set, plugin_command};
 use anyhow::{anyhow, Result};
 
 /// `lulu keys forget`, run before the home is chosen: its exit code, or `None`

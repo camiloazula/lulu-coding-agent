@@ -25,7 +25,7 @@ use agent::credentials::{
     parse_mcp_server_account, CredentialStore, ExposeSecret as _, SecretString,
 };
 
-use crate::keys_forget::{say, shown};
+use super::keys_forget::{say, shown};
 
 /// Why no secret was kept: the account is not a server secret's, or the
 /// value could not be read.

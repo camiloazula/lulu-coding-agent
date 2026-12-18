@@ -4,19 +4,15 @@
 mod app;
 mod args;
 mod aside;
-mod engine_check;
 mod events;
 mod format;
 mod glyph;
 mod home;
 mod key_source;
 mod keymap;
-mod keys_forget;
-mod keys_set;
 mod markdown;
 mod modes;
 mod panels;
-mod plugin_command;
 #[cfg(test)]
 mod registration;
 mod runtime;
@@ -27,6 +23,7 @@ mod slash;
 #[cfg(test)]
 mod source_scan;
 mod startup;
+mod subcommands;
 mod theme;
 mod tui;
 mod turn;
