@@ -1,4 +1,4 @@
-//! The pane beside the transcript: a job's wait, the Working and Done panes, a narrow pane.
+//! The pane beside the transcript: a job's wait, the Working pane, a narrow pane.
 
 use super::*;
 
@@ -173,7 +173,6 @@ pub(crate) fn job_wait_pane(mut cx: HeadlessAppContext, out: &Path, dark: bool) 
 /// so the pane sits beside the transcript, on the running `Run`: its command
 /// and the lines it has printed so far, which the result replaces once the
 /// command ends.
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(crate) fn working_pane(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     if !dark {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
@@ -201,26 +200,43 @@ pub(crate) fn working_pane(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     render_twice(&mut cx, handle);
     assert!(!has(&mut cx, handle, "pane"), "closed until asked");
 
+    a_click_opens_the_running_run(&mut cx, handle, &session_view, out, dark);
+    the_arrows_step(&mut cx, handle);
+    the_toolbar_steps(&mut cx, handle);
+    the_result_replaces_the_lines(&mut cx, handle, &session_view);
+    y_copies(&mut cx, handle);
+    esc_closes_the_pane(&mut cx, handle, &session_view);
+}
+
+/// A click on the running Run opens it in the pane, its printed lines
+/// under its command.
+fn a_click_opens_the_running_run(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    session_view: &Entity<SessionView>,
+    out: &Path,
+    dark: bool,
+) {
     // A click on the running Run opens it in the pane.
     let count = cx.update(|cx| session_view.read(cx).transcript.row_count());
-    let steps = rows_of(&mut cx, handle, "step", count);
-    click_on(&mut cx, handle, ("step", steps[2]));
+    let steps = rows_of(cx, handle, "step", count);
+    click_on(cx, handle, ("step", steps[2]));
     assert!(cx.update(|cx| session_view.read(cx).pane_open()));
-    assert!(has(&mut cx, handle, "pane"));
+    assert!(has(cx, handle, "pane"));
     assert!(
-        has(&mut cx, handle, "transcript"),
+        has(cx, handle, "transcript"),
         "beside the transcript at 1440 px"
     );
     assert_eq!(
-        value_of(&mut cx, handle, "pane-head"),
+        value_of(cx, handle, "pane-head"),
         "17 of 17 · turn 3",
         "the step row and its place among the steps"
     );
-    assert_eq!(value_of(&mut cx, handle, "tab-steps"), "17");
-    assert_eq!(value_of(&mut cx, handle, "tab-changes"), "0");
+    assert_eq!(value_of(cx, handle, "tab-steps"), "17");
+    assert_eq!(value_of(cx, handle, "tab-changes"), "0");
     // The command's line and what it has printed, under it: the lines are
     // there while it runs.
-    let printing = pane_lines(&mut cx, handle);
+    let printing = pane_lines(cx, handle);
     assert_eq!(
         printing.first().map(String::as_str),
         Some("$ cargo test -p lulu shell_card")
@@ -239,7 +255,7 @@ pub(crate) fn working_pane(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         !printing.iter().any(|line| line.contains("test result")),
         "not what it has not printed: {printing:?}"
     );
-    assert!(!has(&mut cx, handle, "pane-not-streamed"));
+    assert!(!has(cx, handle, "pane-not-streamed"));
     assert_eq!(
         cx.update_window(handle.into(), |_, window, _| window
             .try_find(("step", steps[2]))
@@ -248,53 +264,60 @@ pub(crate) fn working_pane(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         Some(true),
         "the row open in the pane is marked in the transcript"
     );
-    render_twice(&mut cx, handle);
+    render_twice(cx, handle);
     capture(
-        &mut cx,
+        cx,
         handle,
         out,
         &crate::golden::named("app-working-pane", dark),
     );
+}
 
+/// `←` and `→` step along the steps, nothing after the last.
+fn the_arrows_step(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>) {
     // ← steps back to the edit before it, whose content is its whole diff.
-    press(&mut cx, handle, "left");
-    assert_eq!(value_of(&mut cx, handle, "pane-head"), "16 of 17 · turn 3");
-    assert!(
-        has(&mut cx, handle, "pane-diff"),
-        "an edit shows its whole diff"
-    );
-    press(&mut cx, handle, "right");
-    assert_eq!(value_of(&mut cx, handle, "pane-head"), "17 of 17 · turn 3");
-    press(&mut cx, handle, "right");
+    press(cx, handle, "left");
+    assert_eq!(value_of(cx, handle, "pane-head"), "16 of 17 · turn 3");
+    assert!(has(cx, handle, "pane-diff"), "an edit shows its whole diff");
+    press(cx, handle, "right");
+    assert_eq!(value_of(cx, handle, "pane-head"), "17 of 17 · turn 3");
+    press(cx, handle, "right");
     assert_eq!(
-        value_of(&mut cx, handle, "pane-head"),
+        value_of(cx, handle, "pane-head"),
         "17 of 17 · turn 3",
         "no step after the last"
     );
+}
 
+/// The toolbar steps with buttons; the search field is always there.
+fn the_toolbar_steps(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>) {
     // The toolbar does the same with buttons you can see: no key is named.
-    assert!(has(&mut cx, handle, "pane-toolbar"), "the Steps toolbar");
-    assert!(!has(&mut cx, handle, "pane-keys"), "no row of keys");
-    click_on(&mut cx, handle, "pane-previous");
-    assert_eq!(value_of(&mut cx, handle, "pane-head"), "16 of 17 · turn 3");
-    click_on(&mut cx, handle, "pane-next");
-    assert_eq!(value_of(&mut cx, handle, "pane-head"), "17 of 17 · turn 3");
-    click_on(&mut cx, handle, "pane-next");
+    assert!(has(cx, handle, "pane-toolbar"), "the Steps toolbar");
+    assert!(!has(cx, handle, "pane-keys"), "no row of keys");
+    click_on(cx, handle, "pane-previous");
+    assert_eq!(value_of(cx, handle, "pane-head"), "16 of 17 · turn 3");
+    click_on(cx, handle, "pane-next");
+    assert_eq!(value_of(cx, handle, "pane-head"), "17 of 17 · turn 3");
+    click_on(cx, handle, "pane-next");
     assert_eq!(
-        value_of(&mut cx, handle, "pane-head"),
+        value_of(cx, handle, "pane-head"),
         "17 of 17 · turn 3",
         "Next step does nothing on the last"
     );
     assert!(
-        has(&mut cx, handle, "pane-find"),
+        has(cx, handle, "pane-find"),
         "the search field is always there, with no button to open it"
     );
-    assert!(!has(&mut cx, handle, "pane-search"));
-    assert!(
-        !has(&mut cx, handle, "pane-place"),
-        "no place while it is empty"
-    );
+    assert!(!has(cx, handle, "pane-search"));
+    assert!(!has(cx, handle, "pane-place"), "no place while it is empty");
+}
 
+/// The run ends: its result takes the lines' place, to read and to search.
+fn the_result_replaces_the_lines(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    session_view: &Entity<SessionView>,
+) {
     // The run ends: its result takes the place of the lines, to read and to
     // search.
     cx.update(|cx| {
@@ -302,8 +325,8 @@ pub(crate) fn working_pane(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
             session_view.apply_events(vec![run_end("c6")], cx);
         });
     });
-    render_twice(&mut cx, handle);
-    let lines = pane_lines(&mut cx, handle);
+    render_twice(cx, handle);
+    let lines = pane_lines(cx, handle);
     assert!(
         lines.iter().any(|line| line.contains("test result: ok")),
         "{lines:?}"
@@ -312,9 +335,9 @@ pub(crate) fn working_pane(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         !lines.iter().any(|line| line.contains("running 3 tests")),
         "the result replaced what it had printed: {lines:?}"
     );
-    press(&mut cx, handle, "/");
+    press(cx, handle, "/");
     assert!(
-        has(&mut cx, handle, "pane-find"),
+        has(cx, handle, "pane-find"),
         "/ puts the keyboard in the search"
     );
     cx.update_window(handle.into(), |_, window, cx| {
@@ -323,283 +346,49 @@ pub(crate) fn working_pane(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         window.render_frame(cx);
     })
     .unwrap();
-    assert!(
-        has(&mut cx, handle, "pane-place"),
-        "its place among the matches"
-    );
-    press(&mut cx, handle, "escape");
+    assert!(has(cx, handle, "pane-place"), "its place among the matches");
+    press(cx, handle, "escape");
     assert_eq!(
-        value_of(&mut cx, handle, "pane-find"),
+        value_of(cx, handle, "pane-find"),
         "",
         "esc clears the search first"
     );
-    assert!(!has(&mut cx, handle, "pane-place"));
+    assert!(!has(cx, handle, "pane-place"));
     assert!(
         cx.update(|cx| session_view.read(cx).pane_open()),
         "and not the pane"
     );
+}
 
+/// `y` and Copy this step copy the content as plain text.
+fn y_copies(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>) {
     // y copies the content as plain text.
-    press(&mut cx, handle, "y");
+    press(cx, handle, "y");
     let copied = cx.update(|cx| cx.read_from_clipboard().and_then(|item| item.text()));
     assert!(copied.is_some_and(|text| text.contains("test result: ok")));
-    assert!(has(&mut cx, handle, "pane-notice"), "and says so");
+    assert!(has(cx, handle, "pane-notice"), "and says so");
     cx.update(|cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(String::new())));
-    click_on(&mut cx, handle, "pane-copy");
+    click_on(cx, handle, "pane-copy");
     let copied = cx.update(|cx| cx.read_from_clipboard().and_then(|item| item.text()));
     assert!(
         copied.is_some_and(|text| text.contains("test result: ok")),
         "Copy this step copies it too"
     );
+}
 
+/// `esc` closes the pane.
+fn esc_closes_the_pane(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    session_view: &Entity<SessionView>,
+) {
     // Under 1280 px the pane takes the transcript's place.
-    press(&mut cx, handle, "escape");
+    press(cx, handle, "escape");
     assert!(
         !cx.update(|cx| session_view.read(cx).pane_open()),
         "esc closes it"
     );
-    assert!(!has(&mut cx, handle, "pane"));
-}
-
-/// The Done board's pane (§14): the footer's `2
-/// files changed` opens the Changes tab on the first file, its diff against
-/// the base under the rows, and Open in editor, Revert file and Commit 2
-/// files…. Revert asks first; Commit opens its dialog with the files checked.
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-pub(crate) fn done_pane(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
-    if !dark {
-        cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
-    }
-    let mut beats = third_turn_to_the_run();
-    beats.extend(answer_beats());
-    let (handle, session_view) = session_at(&mut cx, 1440., repo(), beats, &[]);
-    cx.update_window(handle.into(), |_, window, cx| {
-        session_view.update(cx, |session_view, cx| {
-            session_view.set_changes(
-                vec![
-                    changed("clients/cli/src/tui/shell.rs", 1, 1),
-                    changed("clients/cli/src/tui/tests.rs", 2, 2),
-                ],
-                cx,
-            );
-            session_view.set_sides(
-                &agent::capabilities_core::FileSides {
-                    path: "clients/cli/src/tui/shell.rs".to_string(),
-                    base: Some(KEYS_BEFORE.as_bytes().to_vec()),
-                    current: Some(KEYS_AFTER.as_bytes().to_vec()),
-                    outside: agent::capabilities_core::Outside::default(),
-                },
-                cx,
-            );
-        });
-        window.render_frame(cx);
-        window.render_frame(cx);
-    })
-    .unwrap();
-    assert!(!has(&mut cx, handle, "pane"));
-
-    click_on(&mut cx, handle, "files-changed");
-    assert!(
-        cx.update(|cx| session_view.read(cx).pane_open()),
-        "the footer's link opens the pane"
-    );
-    assert_eq!(
-        cx.update(|cx| session_view.read(cx).pane_tab()),
-        lulu_app::views::Tab::Changes
-    );
-    assert_eq!(value_of(&mut cx, handle, "tab-changes"), "2");
-    assert_eq!(value_of(&mut cx, handle, ("change", 0usize)), "M +1 −1");
-    assert_eq!(value_of(&mut cx, handle, ("change", 1usize)), "M +2 −2");
-    assert!(
-        has(&mut cx, handle, ("pane-diff", 0usize)),
-        "the first file opens with its diff"
-    );
-    assert!(
-        !has(&mut cx, handle, ("pane-diff", 1usize)),
-        "the others are shut"
-    );
-    // What is done to every file is on the toolbar; what is done to one, in
-    // its row's `…` menu, shut until asked.
-    assert!(has(&mut cx, handle, "pane-toolbar"), "the Changes toolbar");
-    for button in ["revert-all", "commit"] {
-        assert!(has(&mut cx, handle, button), "{button}");
-    }
-    assert!(has(&mut cx, handle, ("change-menu", 1usize)));
-    assert!(!has(&mut cx, handle, "revert-file"), "no menu yet");
-    render_twice(&mut cx, handle);
-    capture(
-        &mut cx,
-        handle,
-        out,
-        if dark {
-            "app-done-pane-dark"
-        } else {
-            "app-done-pane-light"
-        },
-    );
-
-    // A press on a row opens its diff too: two at once; again, it shuts.
-    click_on(&mut cx, handle, ("change", 1usize));
-    assert!(has(&mut cx, handle, ("change", 1usize)));
-    assert!(cx.update(|cx| session_view
-        .read(cx)
-        .file_expanded("clients/cli/src/tui/tests.rs")));
-    assert!(cx.update(|cx| session_view
-        .read(cx)
-        .file_expanded("clients/cli/src/tui/shell.rs")));
-    click_on(&mut cx, handle, ("change", 1usize));
-    assert!(!cx.update(|cx| session_view
-        .read(cx)
-        .file_expanded("clients/cli/src/tui/tests.rs")));
-
-    // ↓ chooses the next file for the keys and the menu.
-    press(&mut cx, handle, "down");
-    assert_eq!(
-        cx.update(|cx| session_view.read(cx).chosen_file().map(ToString::to_string)),
-        Some("clients/cli/src/tui/tests.rs".to_string())
-    );
-    press(&mut cx, handle, "up");
-
-    // The filter, drawn as the sessions' search, narrows the files: `/` puts
-    // the keyboard in it, `esc` clears it and gives every file back.
-    assert!(has(&mut cx, handle, "changes-filter"), "always there");
-    assert!(
-        !has(&mut cx, handle, "changes-place"),
-        "nothing counted yet"
-    );
-    press(&mut cx, handle, "/");
-    cx.update_window(handle.into(), |_, window, cx| {
-        window.input("TESTS", cx);
-        window.render_frame(cx);
-        window.render_frame(cx);
-    })
-    .unwrap();
-    assert_eq!(value_of(&mut cx, handle, "changes-place"), "1 of 2");
-    assert!(
-        !has(&mut cx, handle, ("change", 0usize)),
-        "shell.rs left out"
-    );
-    assert!(has(&mut cx, handle, ("change", 1usize)), "tests.rs kept");
-    cx.update_window(handle.into(), |_, window, cx| {
-        window.input("x", cx);
-        window.render_frame(cx);
-    })
-    .unwrap();
-    assert!(
-        has(&mut cx, handle, "changes-none"),
-        "it says when none match"
-    );
-    press(&mut cx, handle, "escape");
-    assert_eq!(value_of(&mut cx, handle, "changes-filter"), "");
-    assert!(
-        has(&mut cx, handle, ("change", 0usize)),
-        "every file is back"
-    );
-    assert!(
-        cx.update(|cx| session_view.read(cx).pane_open()),
-        "and the pane stays"
-    );
-
-    // The `…` menu holds Open in editor, Revert file… and Copy path.
-    click_on(&mut cx, handle, ("change-menu", 0usize));
-    for item in ["open-in-editor", "revert-file", "copy-path"] {
-        assert!(has(&mut cx, handle, item), "{item}");
-    }
-    // Revert asks before it does anything.
-    click_on(&mut cx, handle, "revert-file");
-    assert!(has(&mut cx, handle, "revert-confirm"), "it asks");
-    assert!(!has(&mut cx, handle, "revert-file"), "the menu shut");
-    assert!(
-        !has(&mut cx, handle, "revert-discards"),
-        "only the session's own changes are put back: nothing to warn of"
-    );
-    click_on(&mut cx, handle, "revert-cancel");
-    assert!(
-        !has(&mut cx, handle, "revert-ask"),
-        "cancelled: nothing happened"
-    );
-    // A change made in an editor between the session's read and its first
-    // write goes with the revert: the question says so before it asks.
-    cx.update_window(handle.into(), |_, window, cx| {
-        session_view.update(cx, |session_view, cx| {
-            session_view.set_sides(
-                &agent::capabilities_core::FileSides {
-                    path: "clients/cli/src/tui/shell.rs".to_string(),
-                    base: Some(KEYS_BEFORE.as_bytes().to_vec()),
-                    current: Some(KEYS_AFTER.as_bytes().to_vec()),
-                    outside: agent::capabilities_core::Outside {
-                        before_first_write: true,
-                        since_last_write: false,
-                    },
-                },
-                cx,
-            );
-        });
-        window.render_frame(cx);
-    })
-    .unwrap();
-    click_on(&mut cx, handle, ("change-menu", 0usize));
-    click_on(&mut cx, handle, "revert-file");
-    assert!(has(&mut cx, handle, "revert-discards"), "it says what goes");
-    assert!(has(&mut cx, handle, "revert-confirm"));
-    click_on(&mut cx, handle, "revert-cancel");
-    // Revert all asks too, and names what each file would also lose.
-    click_on(&mut cx, handle, "revert-all");
-    assert!(has(&mut cx, handle, "revert-confirm"), "it asks");
-    assert!(has(&mut cx, handle, "revert-discards"), "it says what goes");
-    click_on(&mut cx, handle, "revert-cancel");
-
-    // Commit opens its dialog, every file checked.
-    click_on(&mut cx, handle, "commit");
-    assert!(has(&mut cx, handle, "commit-dialog"));
-    assert_eq!(
-        cx.update_window(handle.into(), |_, window, _| window
-            .try_find(("commit-file", 1usize))
-            .and_then(|found| found.expanded()))
-            .unwrap(),
-        Some(true)
-    );
-    click_on(&mut cx, handle, ("commit-file", 1usize));
-    assert_eq!(
-        cx.update_window(handle.into(), |_, window, _| window
-            .try_find(("commit-file", 1usize))
-            .and_then(|found| found.expanded()))
-            .unwrap(),
-        Some(false),
-        "a file can be left out"
-    );
-    // Without a message nothing is committed, and it says why.
-    click_on(&mut cx, handle, "commit-go");
-    assert!(has(&mut cx, handle, "commit-error"));
-    capture(
-        &mut cx,
-        handle,
-        out,
-        if dark {
-            "app-commit-dialog-dark"
-        } else {
-            "app-commit-dialog-light"
-        },
-    );
-    press(&mut cx, handle, "escape");
-    assert!(
-        !has(&mut cx, handle, "commit-dialog"),
-        "esc cancels the dialog"
-    );
-    assert!(
-        cx.update(|cx| session_view.read(cx).pane_open()),
-        "and leaves the pane"
-    );
-
-    // ⇧⌘O closes the pane, and opens it again where it was.
-    cx.update(lulu_app::keymap::bind);
-    press(&mut cx, handle, "cmd-shift-o");
-    assert!(!cx.update(|cx| session_view.read(cx).pane_open()));
-    press(&mut cx, handle, "cmd-shift-o");
-    assert_eq!(
-        cx.update(|cx| session_view.read(cx).pane_tab()),
-        lulu_app::views::Tab::Changes
-    );
+    assert!(!has(cx, handle, "pane"));
 }
 
 /// Expanded, the pane replaces the transcript.

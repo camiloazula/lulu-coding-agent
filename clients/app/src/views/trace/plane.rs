@@ -1,4 +1,4 @@
-//! The Trace view drawn: [`render`] puts the timeline, the plane and the
+//! The Trace view drawn: [`TraceShown`] puts the timeline, the plane and the
 //! live area in the centre column, and the plane is drawn from what one
 //! draw of it is given ([`PlaneDraw`]): the frames and the nodes over the
 //! ground ([`cards`]), in a box that hears the pointer and the keys
@@ -31,77 +31,119 @@ struct PlaneDraw<'a> {
     place: Option<String>,
 }
 
-/// The Trace view in the centre column: the plane, and under it the live
-/// area the transcript has, so a question is answered from here too.
-pub(in crate::views) fn render(
-    session_view: &mut SessionView,
-    window: &mut Window,
-    cx: &mut Context<SessionView>,
-) -> impl IntoElement {
-    // The pane, beside, reads the steps from the transcript's frame.
-    crate::views::transcript::keep_current(session_view, cx);
-    let theme = *tokens(cx);
-    let running = session_view.conversation.running();
-    session_view
-        .trace
-        .sync(&session_view.conversation, running, theme.size);
-    let view = session_view
-        .trace
-        .placing
-        .seen()
-        .unwrap_or_else(|| session_view.plane_guess(window));
-    let pan = session_view.trace.settle(view);
-    let keys = session_view
-        .trace
-        .keys
-        .get_or_insert_with(|| cx.focus_handle())
-        .clone();
-    session_view.ensure_trace_find(window, cx);
-    let place = session_view.trace_find_place();
-    let live = crate::views::transcript::live_area(session_view, cx);
-    let plane = match session_view.trace.placing.drawn() {
-        Some(drawn) => {
-            let draw = PlaneDraw {
-                drawn,
-                pan,
-                view,
-                running,
-                keys,
-                place,
-            };
-            plane(session_view, draw, cx).into_any_element()
+/// The Trace view in the centre column at a frame: the plane, and under it
+/// the live area the transcript has, so a question is answered from here
+/// too. [`Self::of`] does the frame's writes; [`Self::draw`] only reads.
+pub(in crate::views) struct TraceShown {
+    view: geometry::Viewport,
+    pan: Pan,
+    running: bool,
+    keys: FocusHandle,
+    place: Option<String>,
+    strip: Option<timeline::TimelineShown>,
+}
+
+impl TraceShown {
+    /// The frame's writes, in their order: the transcript's frame kept
+    /// current (the pane, beside, reads the steps from it), the trace read
+    /// again, the pan settled for the view, the keys' handle, the search
+    /// field and the place among its hits, then the strip's own writes.
+    pub(in crate::views) fn of(
+        session_view: &mut SessionView,
+        window: &mut Window,
+        cx: &mut Context<SessionView>,
+    ) -> Self {
+        // The pane, beside, reads the steps from the transcript's frame.
+        crate::views::transcript::keep_current(session_view, cx);
+        let theme = *tokens(cx);
+        let running = session_view.conversation.running();
+        session_view
+            .trace
+            .sync(&session_view.conversation, running, theme.size);
+        let view = session_view
+            .trace
+            .placing
+            .seen()
+            .unwrap_or_else(|| session_view.plane_guess(window));
+        let pan = session_view.trace.settle(view);
+        let keys = session_view
+            .trace
+            .keys
+            .get_or_insert_with(|| cx.focus_handle())
+            .clone();
+        session_view.ensure_trace_find(window, cx);
+        let place = session_view.trace_find_place();
+        let strip = timeline::TimelineShown::of(session_view, cx);
+        Self {
+            view,
+            pan,
+            running,
+            keys,
+            place,
+            strip,
         }
-        None => div().flex_1().into_any_element(),
-    };
-    // The timeline over the plane, in the place the conversation's turn
-    // rail has.
-    let strip = timeline::render(session_view, cx);
-    v_flex()
-        .id("trace")
-        .test_support()
-        .flex_1()
-        .min_h_0()
-        // A drag on the timeline (its window, or a span being marked) goes
-        // on over the plane.
-        .on_mouse_move(cx.listener(
-            |session_view, event: &gpui_kit::MouseMoveEvent, window, cx| {
-                if !session_view.trace.strip.is_held() {
-                    return;
-                }
-                if event.pressed_button == Some(MouseButton::Left) {
-                    session_view.drag_strip(event.position.x.as_f32(), cx);
-                } else {
-                    session_view.release_strip(window, cx);
-                }
-            },
-        ))
-        .on_mouse_up(
-            MouseButton::Left,
-            cx.listener(|session_view, _, window, cx| session_view.release_strip(window, cx)),
-        )
-        .children(strip)
-        .child(plane)
-        .children(live)
+    }
+
+    /// The view drawn from what [`Self::of`] read: the timeline over the
+    /// plane, the plane, the live area under it.
+    pub(in crate::views) fn draw(
+        self,
+        session_view: &SessionView,
+        cx: &mut Context<SessionView>,
+    ) -> impl IntoElement {
+        let Self {
+            view,
+            pan,
+            running,
+            keys,
+            place,
+            strip,
+        } = self;
+        let live = crate::views::transcript::live_area(session_view, cx);
+        let plane = match session_view.trace.placing.drawn() {
+            Some(drawn) => {
+                let draw = PlaneDraw {
+                    drawn,
+                    pan,
+                    view,
+                    running,
+                    keys,
+                    place,
+                };
+                plane(session_view, draw, cx).into_any_element()
+            }
+            None => div().flex_1().into_any_element(),
+        };
+        // The timeline over the plane, in the place the conversation's turn
+        // rail has.
+        let strip = strip.map(|shown| shown.draw(session_view, cx));
+        v_flex()
+            .id("trace")
+            .test_support()
+            .flex_1()
+            .min_h_0()
+            // A drag on the timeline (its window, or a span being marked) goes
+            // on over the plane.
+            .on_mouse_move(cx.listener(
+                |session_view, event: &gpui_kit::MouseMoveEvent, window, cx| {
+                    if !session_view.trace.strip.is_held() {
+                        return;
+                    }
+                    if event.pressed_button == Some(MouseButton::Left) {
+                        session_view.drag_strip(event.position.x.as_f32(), cx);
+                    } else {
+                        session_view.release_strip(window, cx);
+                    }
+                },
+            ))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|session_view, _, window, cx| session_view.release_strip(window, cx)),
+            )
+            .children(strip)
+            .child(plane)
+            .children(live)
+    }
 }
 
 /// The plane: the ground and the edges painted, the frames and the nodes
@@ -158,13 +200,15 @@ fn plane(
         ))
         .child(anchor)
         .child(ground::ports(
-            drawn.plane.clone(),
-            shown,
-            drawn.turns.clone(),
+            ground::PortsOf {
+                plane: drawn.plane.clone(),
+                shown,
+                turns: drawn.turns.clone(),
+                chosen: session_view.trace.chosen(),
+            },
             &theme,
             metrics,
             pan,
-            session_view.trace.chosen(),
         ))
         .child(zoom::control(
             session_view.trace.zoom,

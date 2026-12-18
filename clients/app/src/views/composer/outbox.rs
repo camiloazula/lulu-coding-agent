@@ -4,6 +4,10 @@
 //! being reserved for the first message, which every send before the first
 //! reply shares. [`Outbox`] decides what may leave and when; the session's
 //! flows beside it send, queue and take back.
+//!
+//! `/clear` is here too, as the terminal does it through the SDK: the agent
+//! is asked to reset, and the conversation is cleared by the reducer, on the
+//! agent's `SessionCleared`.
 
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -12,12 +16,13 @@ use agent::typed::QUEUE_CAP;
 use agent::AgentOp;
 use futures::FutureExt as _;
 use gpui_kit::{Context, Window};
+use tokio::sync::mpsc::error::TrySendError;
 
 use super::Reserved;
 use crate::bridge::AskError;
 use crate::composer_draft::Submission;
 use crate::pictures::Picture;
-use crate::views::{Link, SessionView};
+use crate::views::{Link, SessionView, TrayFact};
 
 /// What holds the queue: a turn that runs, a question that waits, or
 /// nothing.
@@ -38,7 +43,7 @@ pub(in crate::views) struct Outbox {
     reserving: Option<Reserved>,
     /// A `/clear` the agent has not finished: the view is already empty, and
     /// the old turn's events are dropped and no message is sent until the
-    /// agent's `SessionCleared` (`views/session/commands.rs`).
+    /// agent's `SessionCleared` (`clear_now`, below).
     clearing: bool,
 }
 
@@ -109,6 +114,14 @@ impl Outbox {
     pub(in crate::views) fn reserve(&mut self, reserving: Option<Reserved>) {
         self.reserving = reserving;
     }
+}
+
+/// What the agent did with a `/clear`.
+enum Asked {
+    /// It took the reset and will answer with `SessionCleared`.
+    Taken,
+    /// It is not there to take it.
+    Gone,
 }
 
 impl SessionView {
@@ -361,6 +374,103 @@ impl SessionView {
     pub(in crate::views) fn remove_queued(&mut self, at: usize, cx: &mut Context<Self>) {
         self.composer.outbox.take(at);
         cx.notify();
+    }
+
+    /// `/clear`: a new conversation. Between turns it just does it; while a
+    /// turn runs it asks first, since the new conversation stops the turn.
+    pub(in crate::views) fn clear_command(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.conversation.running() {
+            self.open_popover(TrayFact::Clear, window, cx);
+        } else {
+            self.clear_now(cx);
+        }
+    }
+
+    /// Start the new conversation, as the terminal does: the agent is asked
+    /// to reset (`AgentOp::NewSession`, which stops a running turn and
+    /// answers with `SessionCleared`), and the view is cleared at once, the
+    /// queue and the session id with it. Until the agent answers, the old
+    /// turn's events are dropped and nothing is sent: a message queued
+    /// behind the turn must never run under the id it had. The saved session
+    /// stays as it was; the next message reserves a new one, and with it a
+    /// new record of the files its tools change.
+    ///
+    /// When the agent has stopped there is nothing to wait for: the view is
+    /// cleared all the same, and the tray says so.
+    pub(in crate::views) fn clear_now(&mut self, cx: &mut Context<Self>) {
+        if self.composer.outbox.is_clearing() {
+            return;
+        }
+        // A revert or a commit held for the turn is dropped with it: it must
+        // not start in the gap between the turn's end and the session's reset.
+        self.drop_queued_run();
+        let asked = match self.link.clone() {
+            None => Asked::Gone,
+            Some(link) => match link.op_tx.try_send(AgentOp::NewSession) {
+                Ok(()) => Asked::Taken,
+                Err(TrySendError::Closed(_)) => Asked::Gone,
+                Err(TrySendError::Full(op)) => {
+                    // Wait for room; if the agent stops meanwhile, say so.
+                    let op_tx = link.op_tx.clone();
+                    let sent = link.bridge.run(async move { op_tx.send(op).await.is_ok() });
+                    cx.spawn(async move |this, cx| {
+                        if !matches!(sent.await, Ok(true)) {
+                            let _ = this.update(cx, |session_view, cx| {
+                                session_view.composer.outbox.cleared();
+                                session_view.say(agent::present::CLEARED_AGENT_GONE, cx);
+                                session_view.send_next_queued(cx);
+                            });
+                        }
+                    })
+                    .detach();
+                    Asked::Taken
+                }
+            },
+        };
+        // A turn that runs ends where the view is cleared.
+        let mut events = vec![agent::AgentEvent::SessionCleared];
+        if self.conversation.running() {
+            events.insert(0, agent::AgentEvent::TurnIdle);
+        }
+        self.apply_events(events, cx);
+        match asked {
+            Asked::Taken => {
+                self.composer.outbox.hold_for_clear();
+                self.say(agent::present::CONVERSATION_CLEARED, cx);
+            }
+            Asked::Gone => self.say(agent::present::CLEARED_AGENT_GONE, cx),
+        }
+    }
+
+    /// While a `/clear` waits for the agent: what the old turn still sends
+    /// is dropped, up to the `SessionCleared` that answers the clear, which
+    /// ends the wait (the view was cleared when it was asked) and lets the
+    /// queue go.
+    pub(in crate::views) fn without_cleared_turn(
+        &mut self,
+        events: Vec<agent::AgentEvent>,
+    ) -> Vec<agent::AgentEvent> {
+        if !self.composer.outbox.is_clearing() {
+            return events;
+        }
+        match events
+            .iter()
+            .position(|event| matches!(event, agent::AgentEvent::SessionCleared))
+        {
+            Some(at) => {
+                self.composer.outbox.cleared();
+                events.into_iter().skip(at + 1).collect()
+            }
+            None => Vec::new(),
+        }
+    }
+
+    /// The conversation is gone: the next message is a new session's, and
+    /// nothing said about the old one stays above it.
+    pub(in crate::views) fn conversation_cleared(&mut self, cx: &mut Context<Self>) {
+        self.current = None;
+        self.notices.clear();
+        self.close_meter_card(cx);
     }
 }
 

@@ -17,8 +17,6 @@ pub(super) mod problem;
 mod question;
 mod run;
 
-use std::rc::Rc;
-
 use agent::aside::{Asides, Card};
 use agent::ladder;
 use agent::present::{self, Way};
@@ -26,9 +24,9 @@ use agent::question::{ApprovalChoice, Prompt};
 use agent::shell::{Ended, Runs};
 use agent::turn::{Block, Redo};
 use agent::{AgentEvent, AgentOp, Part};
-use gpui_kit::{AnyElement, App, Context, FocusHandle, SharedString, Window};
+use gpui_kit::{AnyElement, App, Context, SharedString, Window};
 
-use super::diff::EditFacts;
+use self::question::QuestionCard;
 use crate::bridge::AskError;
 use crate::theme::Tokens;
 use crate::views::{SessionView, TrayFact};
@@ -38,19 +36,9 @@ use crate::views::{SessionView, TrayFact};
 pub(super) struct Cards {
     runs: Runs,
     asides: Asides,
-    /// What has the keyboard while a question waits and nothing else is open
-    /// over it: the question's card, so that `y a n`, the arrows and `esc`
-    /// reach it (the composer is disabled).
-    focus: FocusHandle,
-    /// `why am I asked?` is open.
-    why: bool,
-    /// The question the card has met (by approval id), so what is made for a
-    /// new one is made once.
-    met: Option<u64>,
-    /// The diff the open question previews.
-    preview: Option<Rc<EditFacts>>,
-    /// The question's diff shows past its fold.
-    whole: bool,
+    /// The question's card: its keyboard, and what it shows of the question
+    /// it has met.
+    question: QuestionCard,
     /// The window of the model's context, as the agent last said it: the
     /// budget a run's output is cut to when it goes with a message.
     window_tokens: usize,
@@ -70,11 +58,7 @@ impl Cards {
         Self {
             runs: Runs::default(),
             asides: Asides::default(),
-            focus: cx.focus_handle(),
-            why: false,
-            met: None,
-            preview: None,
-            whole: false,
+            question: QuestionCard::new(cx),
             window_tokens: 0,
         }
     }
@@ -84,10 +68,7 @@ impl Cards {
     pub(super) fn reset(&mut self) {
         self.runs.clear();
         self.asides.dismiss();
-        self.why = false;
-        self.met = None;
-        self.preview = None;
-        self.whole = false;
+        self.question.reset();
     }
 }
 
@@ -104,10 +85,7 @@ pub(super) fn live(
     if let Some(prompt) = &session_view.conversation.question {
         out.push(question::card(
             prompt,
-            &cards.focus,
-            cards.why,
-            cards.preview.clone(),
-            cards.whole,
+            &cards.question,
             session_view.facts.mode(),
             tokens,
             mono,
@@ -157,7 +135,7 @@ pub(super) fn sync(
     if arrived.is_some()
         && session_view.pane_open()
         && !session_view.pane_run_waits()
-        && session_view.transcript.cards.met != arrived
+        && session_view.transcript.cards.question.met != arrived
     {
         if session_view.sheet_open(cx) {
             session_view.close_pane_keeping_focus(cx);
@@ -170,20 +148,20 @@ pub(super) fn sync(
     let asked = session_view.conversation.question.as_ref();
     let cards = &mut session_view.transcript.cards;
     if let Some(prompt) = asked {
-        if cards.met != Some(prompt.approval_id) {
-            cards.met = Some(prompt.approval_id);
-            cards.preview = question::preview_of(prompt);
-            cards.why = false;
-            cards.whole = false;
+        if cards.question.met != Some(prompt.approval_id) {
+            cards.question.met = Some(prompt.approval_id);
+            cards.question.preview = question::preview_of(prompt);
+            cards.question.why = false;
+            cards.question.whole = false;
         }
-        if !surface && !cards.focus.is_focused(window) {
-            let focus = cards.focus.clone();
+        if !surface && !cards.question.focus.is_focused(window) {
+            let focus = cards.question.focus.clone();
             window.defer(cx, move |window, cx| window.focus(&focus, cx));
         }
     } else {
-        cards.met = None;
-        cards.preview = None;
-        if cards.focus.is_focused(window) {
+        cards.question.met = None;
+        cards.question.preview = None;
+        if cards.question.focus.is_focused(window) {
             window.defer(cx, move |window, cx| {
                 editor.update(cx, |state, cx| state.focus(window, cx));
             });

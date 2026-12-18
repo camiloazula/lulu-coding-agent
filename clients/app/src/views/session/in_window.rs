@@ -4,10 +4,11 @@
 
 use std::rc::Rc;
 
-use gpui_kit::{Entity, WeakEntity};
+use gpui_kit::{Context, Entity, WeakEntity, Window};
 
+use crate::keymap::Act;
 use crate::sessions::SessionRow;
-use crate::views::{live_mark, sidebar, Shell};
+use crate::views::{live_mark, sidebar, SessionView, Shell};
 
 /// What the sidebar lists of a session: how many times it was saved, and the
 /// rows a scripted window gives it.
@@ -127,5 +128,84 @@ impl InWindow {
     /// once it is laid out.
     pub(in crate::views) fn clear_slot(&self) {
         self.live_slot.clear();
+    }
+}
+
+impl SessionView {
+    /// Where the running line's mark is in the window (its scene's box), set
+    /// as the line is laid out and empty while the line is not drawn. The
+    /// view that paints the mark holds it too and reads it as it paints.
+    #[must_use]
+    pub fn live_slot(&self) -> Rc<live_mark::MarkBox> {
+        self.in_window.live_slot()
+    }
+
+    /// The rows [`Self::set_sessions`] was given.
+    pub(crate) fn scripted_rows(&self) -> &[SessionRow] {
+        self.listed.scripted_rows()
+    }
+
+    /// How many times the session was saved: the sidebar lists it again each
+    /// time.
+    pub(crate) const fn saves(&self) -> u32 {
+        self.listed.saves()
+    }
+
+    /// The window this session is one of.
+    #[must_use]
+    pub fn shell(&self) -> Option<Entity<Shell>> {
+        self.in_window.shell()
+    }
+
+    /// The width of what sits left of the centre column.
+    #[must_use]
+    pub fn sidebar_width(&self) -> f32 {
+        self.in_window.sidebar_width()
+    }
+
+    /// How many times the session has been drawn.
+    #[must_use]
+    pub fn renders(&self) -> u64 {
+        self.in_window.renders()
+    }
+
+    /// Whether the window is asking whether to close a session or a workspace.
+    pub(super) fn shell_asks(&self, cx: &Context<Self>) -> bool {
+        self.shell()
+            .is_some_and(|shell| shell.read(cx).closing().is_up())
+    }
+
+    /// Ask the window this session is one of to do `act`, once this update is
+    /// over (it updates the sessions, this one among them).
+    pub(in crate::views) fn ask_shell(
+        &mut self,
+        act: Act,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(shell) = self.shell() else {
+            self.unavailable(&act.name(), cx);
+            return;
+        };
+        window.defer(cx, move |window, cx| {
+            shell.update(cx, |shell, cx| shell.run(act, window, cx));
+        });
+    }
+
+    /// Open the saved session `id` in the window, in front.
+    pub(in crate::views) fn open_in_shell(
+        &mut self,
+        id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(shell) = self.shell() else {
+            self.unavailable("Sessions", cx);
+            return;
+        };
+        let id = id.to_string();
+        window.defer(cx, move |window, cx| {
+            shell.update(cx, |shell, cx| shell.open_session(&id, None, window, cx));
+        });
     }
 }

@@ -322,3 +322,39 @@ fn left_alone_cells_fire_on_their_own() {
     }
     assert!(net.neurons.iter().any(|n| n.lit > 0.));
 }
+
+/// A field grown for one size and stepped ten times: every cell, fibre,
+/// signal and flash and the clock, as their `Debug` writes them, each
+/// number on the grid of [`crate::pinned`] (a fibre grows and a field
+/// steps through `sin`, `cos`, `exp` and `hypot`, whose last bits differ
+/// by platform). A cut of the growth into parts moves statements, never a
+/// sum: the digest holds. `0` prints the one the code makes.
+const FIELD_DIGEST: u64 = 0x4453_7dc9_a3a4_6719;
+
+#[test]
+fn a_field_grown_and_stepped_is_as_it_was() {
+    let mut grown = field();
+    let mut written = vec![format!("{:?}\n{:?}\n", grown.neurons, grown.fibres)];
+    for _ in 0..10 {
+        grown.step(0.1);
+        written.push(format!(
+            "{:?} {:?} {:?} {:?} {:?}\n",
+            grown.clock,
+            grown.pulses,
+            grown.sparks,
+            grown
+                .neurons
+                .iter()
+                .map(|neuron| (neuron.lit, neuron.rest))
+                .collect::<Vec<_>>(),
+            grown
+                .fibres
+                .iter()
+                .map(|fibre| fibre.heat)
+                .collect::<Vec<_>>(),
+        ));
+    }
+    let made = crate::pinned::digest(&written.concat());
+    assert_ne!(FIELD_DIGEST, 0, "the digest is {made:#x}");
+    assert_eq!(made, FIELD_DIGEST, "a cell or a fibre moved");
+}

@@ -319,10 +319,10 @@ fn a_popover_takes_its_keys_whatever_is_held_and_text_unless_cmd_or_ctrl() {
 }
 
 #[test]
-fn a_question_takes_the_arrows_enter_and_any_other_key_by_its_name() {
+fn a_question_takes_the_arrows_enter_a_letter_and_no_other_key() {
     for held in HELD {
         let read = |key: &str| format!("{:?}", question_key(&stroke(&format!("{held}{key}"))));
-        let named = |key: &str| format!("{:?}", QuestionKey::Named(key));
+
         assert_eq!(
             read("up"),
             format!("{:?}", QuestionKey::Move { down: false })
@@ -332,8 +332,19 @@ fn a_question_takes_the_arrows_enter_and_any_other_key_by_its_name() {
             format!("{:?}", QuestionKey::Move { down: true })
         );
         assert_eq!(read("enter"), format!("{:?}", QuestionKey::Enter));
-        for key in ["y", "a", "n", "1", "escape", "f2"] {
-            assert_eq!(read(key), named(key), "{held}{key}");
+        for key in ['y', 'a', 'n'] {
+            assert_eq!(
+                read(&key.to_string()),
+                format!("{:?}", QuestionKey::Letter(key)),
+                "{held}{key}"
+            );
+        }
+        for key in ["1", "escape", "f2"] {
+            assert_eq!(
+                read(key),
+                format!("{:?}", QuestionKey::Other),
+                "{held}{key}"
+            );
         }
     }
 }

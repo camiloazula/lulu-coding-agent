@@ -3,7 +3,7 @@
 use serde_json::{json, Value};
 
 use super::*;
-use crate::theme::TextSize;
+use crate::theme::{AppearanceLook, Font, Hex, Refusal, TextSize};
 
 fn installed(name: &str) -> bool {
     name == "Avenir Next"
@@ -98,11 +98,28 @@ fn whitespace_round_a_line_is_fine() {
     }
 }
 
-/// A line is taken whole or not at all: each of these changes nothing.
+/// A line is taken whole or not at all: each of `cases` is refused as it
+/// says, and changes nothing.
+fn refused(cases: Vec<(&str, String, Refusal)>) {
+    for (what, text, refusal) in cases {
+        assert_eq!(
+            AppearanceLook::from_share(&text, &AppearanceLook::default(), installed),
+            Err(refusal),
+            "{what}"
+        );
+    }
+}
+
+/// A good line with one part of its JSON changed by `edit`.
+fn broken(edit: &dyn Fn(&mut Value)) -> String {
+    let mut json = good();
+    edit(&mut json);
+    line(&json)
+}
+
 #[test]
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-fn a_bad_line_changes_nothing() {
-    let mut cases: Vec<(&str, String, Refusal)> = vec![
+fn a_line_without_its_prefix_or_version_changes_nothing() {
+    refused(vec![
         ("empty", String::new(), Refusal::NotATheme),
         ("blank", " \n ".into(), Refusal::NotATheme),
         ("no prefix", good().to_string(), Refusal::NotATheme),
@@ -152,6 +169,12 @@ fn a_bad_line_changes_nothing() {
             format!("lulu-theme-v99999999999:{}", good()),
             Refusal::NewerTheme(u32::MAX),
         ),
+    ]);
+}
+
+#[test]
+fn a_line_that_is_not_the_json_of_a_theme_changes_nothing() {
+    refused(vec![
         (
             "not JSON",
             format!("{PREFIX}preset=lulu"),
@@ -166,19 +189,6 @@ fn a_bad_line_changes_nothing() {
             Refusal::NotATheme,
         ),
         ("a string", format!("{PREFIX}\"x\""), Refusal::NotATheme),
-        (
-            "too long",
-            format!("{PREFIX}{}", " ".repeat(MAX_BYTES) + "{}"),
-            Refusal::TooLong,
-        ),
-    ];
-    let broken = |edit: &dyn Fn(&mut Value)| {
-        let mut json = good();
-        edit(&mut json);
-        line(&json)
-    };
-    let colour = |text: &str| Refusal::NotAColour(text.to_string());
-    cases.extend([
         (
             "a key at the top",
             broken(&|j| j["extra"] = json!(1)),
@@ -225,6 +235,13 @@ fn a_bad_line_changes_nothing() {
             broken(&|j| j["dark"]["accent"] = json!(255)),
             Refusal::NotATheme,
         ),
+    ]);
+}
+
+#[test]
+fn a_colour_that_is_not_six_hex_digits_changes_nothing() {
+    let colour = |text: &str| Refusal::NotAColour(text.to_string());
+    refused(vec![
         (
             "five digits",
             broken(&|j| j["dark"]["accent"] = json!("#12345")),
@@ -250,6 +267,12 @@ fn a_bad_line_changes_nothing() {
             broken(&|j| j["dark"]["accent"] = json!("3d59a1")),
             colour("3d59a1"),
         ),
+    ]);
+}
+
+#[test]
+fn a_background_its_mode_refuses_changes_nothing() {
+    refused(vec![
         (
             "a background too light for dark",
             broken(&|j| j["dark"]["background"] = json!("#ffffff")),
@@ -266,13 +289,15 @@ fn a_bad_line_changes_nothing() {
             Refusal::Background { dark: true },
         ),
     ]);
-    for (what, text, refusal) in cases {
-        assert_eq!(
-            AppearanceLook::from_share(&text, &AppearanceLook::default(), installed),
-            Err(refusal),
-            "{what}"
-        );
-    }
+}
+
+#[test]
+fn a_line_too_long_changes_nothing() {
+    refused(vec![(
+        "too long",
+        format!("{PREFIX}{}", " ".repeat(MAX_BYTES) + "{}"),
+        Refusal::TooLong,
+    )]);
     // 2,049 bytes of otherwise good line, and exactly 2,048 of it.
     let full = line(&good());
     let pad = |to: usize| {

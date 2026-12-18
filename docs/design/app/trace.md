@@ -81,7 +81,7 @@ places and draws them (`views/trace/`).
   narrower than 28 px, so it stays a place to press, and one saved without a
   clock is a 12 px dashed block in `hint`; a session too long for those sizes
   gets less of each and still fits. A lane's ground in a block is `raised`,
-  and its bars are the Far step's (`TraceTurn::lanes`, `views/trace/lanes.rs`):
+  and its bars are the Far step's (`Lanes::of`, `views/trace/lanes.rs`):
   a request in two tones split where it began to write, a call in
   `tag_path`, `accent` while it runs, `err` once it failed or was denied, a
   wait in `warn`, a nudge or the machinery a 2 px mark. Bars that would land
@@ -262,7 +262,7 @@ places and draws them (`views/trace/`).
   to the card it now rides in (its call folded when a sixth came: the fold),
   and one taken back is no longer chosen; its caption goes with it.
 - **One walk, one selection.** The places a reader can land on are one
-  sequence, the walk (`TraceTurn::walk`, the SDK's): your message; a Prompt
+  sequence, the walk (`WalkStop::all`, the SDK's): your message; a Prompt
   node just before its request; each request, then its rejected drafts, each
   a card under it (its thoughts ride in it and are no stops); a reply's calls left to right, a wait just before the call it
   held; a fold, then each call it holds; a nudge where it is drawn; the
@@ -292,7 +292,7 @@ places and draws them (`views/trace/`).
   its turn's stops: previous and next go to the stops around them.
 - **Reading a node.** The Steps tab is the inspector: there is no other. Over
   a step, whether it was opened from the plane or from the conversation, its
-  Details say what the trace knows of it (`TraceTurn::facts`, the SDK's):
+  Details say what the trace knows of it (`FactReader::node`, the SDK's):
   its status, when it started by the clock
   (`15:44:49`; on a held clock the held moment), how long it took, how long
   it waited on you and your answer (`3.1s, allowed`, or `allowed for this
@@ -303,7 +303,7 @@ places and draws them (`views/trace/`).
   (a model's name) on a row of its own. A node that is no step opens a page
   in the tab's place of a step (`StepKey::Node`, `StepKey::Turn`), with its
   word, its title and `turn N` on the rule: a request's page has its facts
-  (`TraceTurn::request_facts`: its model, how its stream ended, when it
+  (`FactReader::request`: its model, how its stream ended, when it
   started, how long it took, its tokens in and out or `not reported`, the share
   its cache read or `not reported`, its first token, its thought, the reason it
   stopped, and, when its stream broke during a call, the server's error code and
@@ -347,7 +347,7 @@ places and draws them (`views/trace/`).
   never shown as another version; the turn's page (the end, or
   a block at Far) the turn's facts and `Where the time went`, a bar for the
   model, the tools (calls side by side counted once) and waiting on you, each
-  its share and its time (`TraceTurn::shares`). A page is a stop of the walk
+  its share and its time (`Share::all`). A page is a stop of the walk
   as a step is, and its rule says where it is (`3 of 10 · turn 1`). A page
   with a text is searched and copied as a step is; one with
   none leaves the search field off and copy inert, and `/` and `y` do
@@ -388,7 +388,7 @@ places and draws them (`views/trace/`).
   type's tile and word, the title wrapped to two lines at most and cut with
   `…` past them, and up to four facts, each value on one line cut with `…`
   (a list counted, `Added: 32 tools`, never listed)
-  (`TraceTurn::caption`): a request's time, tokens in and out, cache read and
+  (`Caption::of`): a request's time, tokens in and out, cache read and
   thought (while it runs, its time so far and its thought: the rest comes
   with its end); a call's status, time, result and the time it waited on
   you; your message's time of day (`not kept` for a turn saved without a
@@ -441,7 +441,7 @@ places and draws them (`views/trace/`).
   the chrome's letters wide), with the turn's title at its top left and four
   lanes under it, `You`, `Model`, `Tools` and `Waiting`, each a label in
   `hint` and a track on `raised`. Every node is a bar in its lane against the
-  turn's own clock (`TraceTurn::lanes`, the SDK's): your message a mark at the
+  turn's own clock (`Lanes::of`, the SDK's): your message a mark at the
   start in `muted`; a request two tones of `ahead`, the lighter
   (`trace_thinking`, `ahead` at 45 %) until it began to write (its first text,
   or when it wrote none the end of its last thought) and the full colour

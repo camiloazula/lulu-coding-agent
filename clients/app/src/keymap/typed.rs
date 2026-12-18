@@ -142,22 +142,31 @@ pub(crate) fn popover_key(keystroke: &Keystroke) -> Option<PopoverKey<'_>> {
 /// and neither `⌘`, `⌃` nor `⌥` is held (`esc` is asked for by name
 /// before: it walks the ladder).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum QuestionKey<'a> {
+pub(crate) enum QuestionKey {
     /// `↑`, or `↓` (`down`): the focus moves among the choices.
     Move { down: bool },
     /// `⏎`: the choice in focus.
     Enter,
-    /// Any other key, by its name: the choice whose letter it is, if any.
-    Named(&'a str),
+    /// A key whose name is one lower-case letter: the choice whose letter it
+    /// is, if any.
+    Letter(char),
+    /// Any other key: no choice.
+    Other,
 }
 
 /// What `keystroke` asks of a question's card.
-pub(crate) fn question_key(keystroke: &Keystroke) -> QuestionKey<'_> {
+pub(crate) fn question_key(keystroke: &Keystroke) -> QuestionKey {
     match keystroke.key.as_str() {
         "up" => QuestionKey::Move { down: false },
         "down" => QuestionKey::Move { down: true },
         "enter" => QuestionKey::Enter,
-        key => QuestionKey::Named(key),
+        key => {
+            let mut chars = key.chars();
+            match (chars.next(), chars.next()) {
+                (Some(letter), None) if letter.is_ascii_lowercase() => QuestionKey::Letter(letter),
+                _ => QuestionKey::Other,
+            }
+        }
     }
 }
 

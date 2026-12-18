@@ -15,8 +15,9 @@ use agent::turn::{steps, Block, ToolStatus, Verb};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, px, AnyElement, InteractiveElement as _, IntoElement as _, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _,
+    div, px, AnyElement, App, ClickEvent, Div, InteractiveElement as _, IntoElement as _,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
+    TestSupportExt as _, Window,
 };
 
 use super::button::{icon_button, open_in_editor};
@@ -24,7 +25,7 @@ use super::diff::{self, EditFacts};
 use super::RowPaint;
 use crate::conversation::target_words;
 use crate::icons::{self, Chrome, Glyph};
-use crate::theme::{TextRole, Type as _};
+use crate::theme::{TextRole, Tokens, Type as _};
 use crate::views::pane::StepKey;
 
 /// The icon of a step in `status`, painted in its token (§5).
@@ -167,7 +168,7 @@ fn target(paint: &RowPaint, row_index: usize, block: &Block) -> AnyElement {
             .child(
                 div()
                     .truncate()
-                    .code(TextRole::Ui, &paint.tokens, paint.mono.clone())
+                    .code(TextRole::Ui, &paint.tokens, paint.faces.mono.clone())
                     .child(job.to_string()),
             )
             .into_any_element();
@@ -179,7 +180,7 @@ fn target(paint: &RowPaint, row_index: usize, block: &Block) -> AnyElement {
                 .id(("link", row_index))
                 .test_support()
                 .cursor_pointer()
-                .code(TextRole::Ui, &paint.tokens, paint.mono.clone())
+                .code(TextRole::Ui, &paint.tokens, paint.faces.mono.clone())
                 .truncate()
                 .underline()
                 .text_decoration_color(tokens.hint)
@@ -197,7 +198,7 @@ fn target(paint: &RowPaint, row_index: usize, block: &Block) -> AnyElement {
             .truncate()
             .when(
                 command || matches!(target, LabelTarget::Path(_)),
-                |target| target.code(TextRole::Ui, &paint.tokens, paint.mono.clone()),
+                |target| target.code(TextRole::Ui, &paint.tokens, paint.faces.mono.clone()),
             )
             .child(words)
             .into_any_element(),
@@ -230,20 +231,29 @@ fn background_tag(paint: &RowPaint, row_index: usize) -> AnyElement {
         .into_any_element()
 }
 
+/// What a step's row offers under the pointer: the copy control's key, the
+/// row's hover group, the target the controls act on, whether it is a path,
+/// and whether that path opens (not one of a failed call).
+struct HoverOn<'a> {
+    key: SharedString,
+    group: &'a SharedString,
+    target: &'a str,
+    path: bool,
+    opens: bool,
+}
+
 /// What a row shows under the pointer, after its target: open in editor for
 /// a path that `opens` (not one of a failed call), and a copy of the target
 /// (the path, or a command, §15). Keys for them arrive with the keymap;
 /// until then they are the pointer's.
-#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
-fn hover_actions(
-    paint: &RowPaint,
-    row_index: usize,
-    key: SharedString,
-    group: &SharedString,
-    target: &str,
-    path: bool,
-    opens: bool,
-) -> AnyElement {
+fn hover_actions(paint: &RowPaint, row_index: usize, on: HoverOn<'_>) -> AnyElement {
+    let HoverOn {
+        key,
+        group,
+        target,
+        path,
+        opens,
+    } = on;
     let tokens = paint.tokens;
     let (workspace, open_path) = (paint.workspace.clone(), target.to_string());
     h_flex()
@@ -323,7 +333,6 @@ fn output_rows(paint: &RowPaint, row_index: usize, block: &Block) -> Option<AnyE
 
 /// A single step's row, the call `call`, with its diff and its output under
 /// it. `nested`: it sits inside an unfolded run of reads, one level in.
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(super) fn step_row(
     paint: &RowPaint,
     row_index: usize,
@@ -403,66 +412,34 @@ pub(super) fn step_row(
                 .text_color(tokens.text)
                 .child(verb),
         )
-        .child(
-            h_flex()
-                .flex_1()
-                .min_w_0()
-                .text_color(tokens.muted)
-                .child(target(paint, row_index, block))
-                .when(started, |row| row.child(background_tag(paint, row_index)))
-                .when(!words.trim().is_empty(), |row| {
-                    row.child(hover_actions(
-                        paint,
-                        row_index,
-                        copy_key,
-                        &group,
-                        &words,
-                        path,
-                        path_opens(*status),
-                    ))
-                }),
-        )
-        .child(
-            div()
-                .flex_none()
-                .slot(TextRole::Meta, &paint.tokens)
-                .child(if waits {
-                    div()
-                        .text_color(tokens.warn)
-                        .child(present::WAITING_ON_YOU)
-                        .into_any_element()
-                } else {
-                    meta(paint, block, edit.as_deref())
-                }),
-        )
+        .child(target_cell(
+            paint,
+            row_index,
+            block,
+            started,
+            HoverOn {
+                key: copy_key,
+                group: &group,
+                target: &words,
+                path,
+                opens: path_opens(*status),
+            },
+        ))
+        .child(meta_cell(paint, block, edit.as_deref(), waits))
         .when_some(toggle, |row, toggle| {
-            row.child(
-                div()
-                    .id(("diff-toggle", row_index))
-                    .test_support()
-                    .aria_label("Show the diff")
-                    .aria_expanded(diff_open)
-                    .flex_none()
-                    .rounded(px(4.))
-                    .hover(move |chevron| chevron.bg(tokens.raised))
-                    .on_click(move |event, window, cx| {
-                        cx.stop_propagation();
-                        toggle(event, window, cx);
-                    })
-                    .child(Glyph::fold(diff_open).icon(&tokens)),
-            )
+            row.child(diff_chevron(row_index, diff_open, &tokens, toggle))
         });
     let mut column = v_flex().gap(px(4.)).child(row);
     if diff_open {
         if let Some(edit) = &edit {
             let whole = paint.opened.whole_diffs.contains(call);
-            let shown = edit.block(whole, &paint.highlight, &tokens);
+            let shown = edit.block(whole, &paint.faces.highlight, &tokens);
             let id = call.clone();
             column = column.child(diff::render(
                 ("diff", row_index),
                 &shown,
                 &tokens,
-                &paint.mono,
+                &paint.faces.mono,
                 paint.act(move |state| state.open_whole_diff(&id)),
             ));
         }
@@ -472,6 +449,67 @@ pub(super) fn step_row(
     }
     column
         .when(nested, |column| column.pl(px(0.)))
+        .into_any_element()
+}
+
+/// A step's target, muted: the path or command, the tag of a job the call
+/// started, and what the row offers under the pointer.
+fn target_cell(
+    paint: &RowPaint,
+    row_index: usize,
+    block: &Block,
+    started: bool,
+    on: HoverOn<'_>,
+) -> Div {
+    h_flex()
+        .flex_1()
+        .min_w_0()
+        .text_color(paint.tokens.muted)
+        .child(target(paint, row_index, block))
+        .when(started, |row| row.child(background_tag(paint, row_index)))
+        .when(!on.target.trim().is_empty(), |row| {
+            row.child(hover_actions(paint, row_index, on))
+        })
+}
+
+/// The meta at a step's row's end: that the call waits on you, where a
+/// question waits on it, its own meta otherwise.
+fn meta_cell(paint: &RowPaint, block: &Block, edit: Option<&EditFacts>, waits: bool) -> Div {
+    div()
+        .flex_none()
+        .slot(TextRole::Meta, &paint.tokens)
+        .child(if waits {
+            div()
+                .text_color(paint.tokens.warn)
+                .child(present::WAITING_ON_YOU)
+                .into_any_element()
+        } else {
+            meta(paint, block, edit)
+        })
+}
+
+/// The chevron at the end of the row of a step that made an edit: it alone
+/// shows or hides the diff under the row.
+fn diff_chevron(
+    row_index: usize,
+    diff_open: bool,
+    tokens: &Tokens,
+    toggle: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> AnyElement {
+    let tokens = *tokens;
+    div()
+        .id(("diff-toggle", row_index))
+        .test_support()
+        .aria_label("Show the diff")
+        .aria_expanded(diff_open)
+        .flex_none()
+        .rounded(px(4.))
+        .hover(move |chevron| chevron.bg(tokens.raised))
+        .on_click(move |event, window, cx| {
+            cx.stop_propagation();
+            toggle(event, window, cx);
+        })
+        .child(Glyph::fold(diff_open).icon(&tokens))
         .into_any_element()
 }
 

@@ -10,8 +10,13 @@ mod frames;
 mod key_reads;
 mod outbox;
 mod pane;
+mod pane_flows;
+mod pane_frames;
+mod slash;
 mod ticker;
 mod trace;
+mod trace_flows;
+mod trace_frames;
 
 use std::sync::Arc;
 use std::time::Duration;

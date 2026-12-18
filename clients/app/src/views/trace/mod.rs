@@ -47,34 +47,29 @@ mod node;
 mod placing;
 mod plane;
 mod plane_cache;
+mod plane_find;
 pub mod timeline;
 pub mod zoom;
 
 use std::rc::Rc;
 
-use agent::turn::detail::Search;
 use agent::turn::trace::{NodeId, TraceTurn, WalkStop};
-use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::{
-    px, AppContext as _, Context, Entity, FocusHandle, KeyDownEvent, MouseButton, PinchEvent,
-    ScrollWheelEvent, Subscription, TouchPhase, Window,
-};
+use gpui_kit::{Context, FocusHandle, Window};
 
 pub(in crate::views) use self::caption::card_look;
 use self::choice::Choice;
-use self::geometry::{Anchor, Dir, Pan, Plane, TraceMetrics, VisibleNodes, Zoom};
+use self::geometry::{Pan, Plane, TraceMetrics, VisibleNodes, Zoom};
 use self::gestures::Gestures;
 use self::hover::Hover;
 pub(super) use self::node::tile;
-use self::placing::{Placed, Placing};
-pub(super) use self::plane::render;
+use self::placing::{PendingPan, Placed, Placing};
+pub(super) use self::plane::TraceShown;
 use self::plane_cache::PlaneCache;
+use self::plane_find::PlaneFind;
 use self::zoom::Toward;
-use super::pane::{Choosing, Showing, StepKey};
+use super::pane::{Choosing, Showing};
 use super::SessionView;
-use crate::conversation::Conversation;
-use crate::keymap::{self, TraceKey};
-use crate::theme::{tokens, TextSize};
+use crate::theme::tokens;
 
 /// What the centre column shows: the conversation, or its trace.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -99,19 +94,6 @@ impl CentreColumn {
 /// pixels shows nothing that was not built.
 const BUILT_PAST: f32 = 64.;
 
-/// Where the plane goes at the next frame, once it is laid out at the step
-/// just taken.
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum PendingPan {
-    /// The same place of the same turn where it was in the view.
-    Keep(Anchor),
-    /// Turn `0` fitted: in the middle of the view.
-    Fit(usize),
-    /// A span of the plane at the step it was laid out at, from its top to
-    /// its foot: in the middle of the view when it fits, else its top in view.
-    Span(f32, f32),
-}
-
 /// What a caption is about: a node, or a turn by its block at Far.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CaptionTarget {
@@ -121,17 +103,6 @@ pub enum CaptionTarget {
 
 /// How long the pointer rests on a node before its caption shows.
 pub const CAPTION_DELAY: std::time::Duration = std::time::Duration::from_millis(350);
-
-/// The plane's `Search nodes` field: what was typed and the hit the plane
-/// is on.
-struct PlaneFind {
-    input: Entity<InputState>,
-    search: Search,
-    /// The hits of the query, by the query they are of: found again only
-    /// when the words change or the trace is read again.
-    hits: Option<(String, Rc<Vec<NodeId>>)>,
-    _events: Subscription,
-}
 
 /// The trace as last read, laid out.
 struct LaidOutTrace {
@@ -180,6 +151,31 @@ pub struct TraceState {
 impl Default for TraceState {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+impl TraceState {
+    /// Whether the plane's keyboard and its search field were made: what a
+    /// frame of the plane writes, for a pin.
+    pub(in crate::views) fn handles_made(&self) -> [bool; 2] {
+        [self.keys.is_some(), self.find.is_some()]
+    }
+
+    /// The strip's lanes as last read, each by its address.
+    pub(in crate::views) fn strip_lanes(&self) -> Vec<usize> {
+        self.strip.lanes_read()
+    }
+
+    /// Mark the span of the strip from `from` to `to`, with `chosen` the
+    /// node chosen as it was marked, as a drag on the strip does.
+    pub(in crate::views) fn mark_span(
+        &mut self,
+        from: timeline::Point,
+        to: timeline::Point,
+        chosen: Option<NodeId>,
+    ) {
+        self.strip.mark(from, to, chosen);
     }
 }
 
@@ -304,12 +300,12 @@ impl TraceState {
     }
 
     /// The stop of node `id` as last read: what a choice of it opens in the
-    /// pane (`TraceTurn::opens`) and the card drawn for it.
+    /// pane (`Opens::of`) and the card drawn for it.
     #[must_use]
     pub fn stop_of(&self, id: NodeId) -> Option<WalkStop> {
         let turn = self.turn_of(id)?;
         let read = self.placing.drawn()?.turns.get(turn)?;
-        read.stop(read.node(id)?)
+        WalkStop::of(read, read.node(id)?)
     }
 
     /// The plane as last laid out, for a test to find a node on it.
@@ -403,114 +399,6 @@ impl TraceState {
         self.choice.choose_turn(turn);
     }
 
-    /// One step of zoom `toward`, keeping the place `at_y` down the view
-    /// (its middle when `None`): the turn there stays there, at the same
-    /// share of its height. Nothing at an end of the steps. Whether it
-    /// stepped.
-    pub fn step_zoom(&mut self, toward: Toward, at_y: Option<f32>) -> bool {
-        let Some(next) = toward.from(self.zoom) else {
-            return false;
-        };
-        let anchor = match (self.placing.drawn(), self.pan, self.placing.seen()) {
-            (Some(drawn), Some(pan), Some(view)) => {
-                geometry::anchor_at(&drawn.plane, pan, at_y.unwrap_or(view.height / 2.))
-            }
-            _ => None,
-        };
-        self.zoom = next;
-        self.pending = anchor.map(PendingPan::Keep);
-        self.gestures.let_go();
-        self.hover.hide();
-        true
-    }
-
-    /// Fit turn `turn` (from 0), else the turn marked, else the one in the
-    /// middle of the view: at Near when it fits there, else at Mid, in the
-    /// middle of the view. The text is `size`.
-    pub fn fit(&mut self, turn: Option<usize>, size: TextSize) {
-        let (Some(drawn), Some(view)) = (self.placing.drawn(), self.placing.seen()) else {
-            return;
-        };
-        let middle = self
-            .pan
-            .and_then(|pan| drawn.plane.frame_at(view.height / 2. - pan.y));
-        let Some(turn) = turn.or_else(|| self.marked_turn()).or(middle) else {
-            return;
-        };
-        let Some(read) = drawn.turns.get(turn) else {
-            return;
-        };
-        let near = TraceMetrics::at(Zoom::Near, size);
-        let frame = geometry::lay_out_turn(turn, read, &near).frame;
-        self.zoom = geometry::fit_step(frame, geometry::fit_room(view, &near));
-        self.pending = Some(PendingPan::Fit(turn));
-        self.following = false;
-        self.placing.set_placed(Placed::Moved);
-        self.gestures.let_go();
-        self.hover.hide();
-    }
-
-    /// The plane as it would be laid out at `metrics`: the turns read, from
-    /// the layouts kept at that size (the turns that ended), the others laid
-    /// out now.
-    fn plane_at(&mut self, metrics: TraceMetrics) -> Rc<Plane> {
-        let Some(drawn) = self.placing.drawn() else {
-            return Rc::default();
-        };
-        if drawn.metrics == metrics {
-            return drawn.plane.clone();
-        }
-        let turns = drawn.turns.clone();
-        let ended = self.cache.kept().len();
-        let cache = self.cache.layouts_at(metrics);
-        let mut plane = Plane::default();
-        for (at, turn) in turns.iter().enumerate() {
-            let layout = match cache.get(at) {
-                Some(layout) if at < ended => layout.clone(),
-                _ => {
-                    let layout = Rc::new(geometry::lay_out_turn(at, turn, &metrics));
-                    if at < ended && cache.len() == at {
-                        cache.push(layout.clone());
-                    }
-                    layout
-                }
-            };
-            plane.push_turn(&layout, turn.saved, &metrics);
-        }
-        Rc::new(plane)
-    }
-
-    /// Bring a span of the session into view: at the nearest step of zoom
-    /// it fits at (Near, Mid, then Far, which takes it whatever its size),
-    /// in the middle of the view, or its top under the controls where it is
-    /// taller. The text is `size`; `span` reads where it is down a plane,
-    /// from its top to its foot.
-    fn show_span(&mut self, size: TextSize, span: impl Fn(&Plane) -> (f32, f32)) {
-        let Some(view) = self.placing.seen() else {
-            return;
-        };
-        let mut chosen = None;
-        for zoom in Zoom::ALL {
-            let metrics = TraceMetrics::at(zoom, size);
-            let plane = self.plane_at(metrics);
-            let (top, foot) = span(&plane);
-            let room = geometry::fit_room(view, &metrics).height;
-            chosen = Some((zoom, top, foot));
-            if foot - top <= room {
-                break;
-            }
-        }
-        let Some((zoom, top, foot)) = chosen else {
-            return;
-        };
-        self.zoom = zoom;
-        self.pending = Some(PendingPan::Span(top, foot));
-        self.following = false;
-        self.placing.set_placed(Placed::Moved);
-        self.gestures.let_go();
-        self.hover.hide();
-    }
-
     /// Move the plane by `dx` across and `dy` down, as far as it may go:
     /// the reader moved it, so it no longer follows.
     pub fn pan_by(&mut self, dx: f32, dy: f32) {
@@ -576,174 +464,6 @@ impl TraceState {
         }
         self.choice.clear();
         true
-    }
-
-    /// Read the trace again when it changed, or while a turn runs (its
-    /// times move), and lay it out at the zoom step for text of `size`. A
-    /// turn that ended is read once and kept, and laid out once at each step
-    /// and kept; only the others are read and laid out again.
-    fn sync(&mut self, conversation: &Conversation, running: bool, size: TextSize) {
-        let metrics = TraceMetrics::at(self.zoom, size);
-        let current = self
-            .placing
-            .drawn()
-            .is_some_and(|drawn| drawn.metrics == metrics);
-        if current && !self.cache.is_stale() && !running {
-            return;
-        }
-        let (turns, plane) = self.cache.lay_out(conversation, metrics);
-        // A node chosen that is no longer drawn is no longer chosen: the
-        // stop goes with it when it is taken back, and is chosen by the card
-        // it now rides in when that is drawn (a call folded when a sixth
-        // came). At Far no node is drawn, and the choice stays with its turn
-        // marked.
-        if self.zoom.draws_nodes() {
-            self.choice.keep_drawn(&plane, &turns);
-        }
-        // So is a caption on it: the node, or its turn's block, is gone.
-        let gone = match self.hover.caption() {
-            Some(CaptionTarget::Node(id)) => {
-                !self.zoom.draws_nodes() || self.choice.anchor(&plane, id).is_none()
-            }
-            Some(CaptionTarget::Turn(turn)) => {
-                self.zoom.draws_nodes() || turn >= plane.frames.len()
-            }
-            None => false,
-        };
-        if gone {
-            self.hover.hide();
-        }
-        self.placing.set_drawn(LaidOutTrace {
-            turns,
-            plane,
-            metrics,
-        });
-        // The search finds its hits again in what was read.
-        if let Some(find) = self.find.as_mut() {
-            find.hits = None;
-        }
-        self.cache.caught_up();
-    }
-
-    /// Where the plane is drawn this frame, in a view of `view`. It opens on
-    /// the last turn; at a new size it is placed again as it was placed,
-    /// keeping a chosen node where it was on screen; after a step of zoom it
-    /// keeps the reader's place (or shows the whole session, when it all
-    /// fits), or shows the turn fitted; it shows a turn
-    /// asked for; and while it follows it moves only when a node came out of
-    /// view, just far enough to show it. It always stays in view.
-    fn settle(&mut self, view: geometry::Viewport) -> Pan {
-        let Some(drawn) = self.placing.drawn() else {
-            return Pan::default();
-        };
-        let (plane, metrics) = (drawn.plane.clone(), drawn.metrics);
-        // Content is placed clear of the controls at the top.
-        let safe = geometry::Safe::of(&metrics, false);
-        let before = self.placing.place_in(view);
-        let resized = before.is_some_and(|before| before != view);
-        let foot = plane.foot();
-        let mut pan = match self.pan {
-            None => {
-                self.placing.set_placed(Placed::Opened);
-                self.placing.see_foot(foot);
-                geometry::opening(&plane, &metrics, view)
-            }
-            Some(pan) if resized => {
-                let chosen = self.choice.chosen().and_then(|id| plane.rect_of(id));
-                match (before, chosen) {
-                    // The column narrowed or widened (the pane opened or
-                    // closed): the spine moved, the node chosen does not,
-                    // unless where it was is not whole in the safe part of
-                    // the column now (past its edge, under the rail); then
-                    // it comes just inside.
-                    (Some(before), Some(rect)) => geometry::keep_rect_in_view(
-                        Pan {
-                            x: pan.x + (before.width - view.width) / 2.,
-                            y: pan.y,
-                        },
-                        rect,
-                        view,
-                        safe,
-                    ),
-                    _ if self.placing.placed() == Placed::Opened => {
-                        geometry::opening(&plane, &metrics, view)
-                    }
-                    _ => pan,
-                }
-            }
-            Some(pan) => pan,
-        };
-        // A step of zoom moved every foot: no node came by it.
-        if let Some(pending) = self.pending.take() {
-            let placed = match pending {
-                // The whole session in view: all of it, from its top.
-                PendingPan::Keep(_) if geometry::fits(&plane, &metrics, view) => {
-                    Some(geometry::opening(&plane, &metrics, view))
-                }
-                PendingPan::Keep(anchor) => {
-                    let chosen = self.choice.chosen().and_then(|id| plane.rect_of(id));
-                    geometry::anchored(&plane, anchor).map(|kept| match chosen {
-                        Some(rect) => geometry::keep_rect_in_view(kept, rect, view, safe),
-                        None => kept,
-                    })
-                }
-                PendingPan::Fit(turn) => geometry::centring(&plane, &metrics, turn, view),
-                PendingPan::Span(top, foot) => Some(geometry::spanning(&metrics, top, foot, view)),
-            };
-            if let Some(placed) = placed {
-                pan = placed;
-                if self.placing.placed() == Placed::Opened {
-                    self.placing.set_placed(Placed::Moved);
-                }
-                // Kept where the newest is out of view: the reader is
-                // looking elsewhere, and a node that comes must not take
-                // them away (the `Follow` chip brings them back).
-                if !geometry::newest_in_view(geometry::clamp(pan, plane.bounds, view), &plane, view)
-                {
-                    self.following = false;
-                    self.placing.set_placed(Placed::Moved);
-                }
-            }
-            self.placing.see_foot(foot);
-        }
-        if let Some(turn) = self.reveal.take() {
-            if let Some(shown) = geometry::revealing(&plane, &metrics, turn) {
-                pan = shown;
-                self.following = false;
-                self.placing.set_placed(Placed::Moved);
-            }
-        }
-        // A key or a search hit chose a node (or a turn at Far): it comes
-        // just inside the view.
-        if self.choice.take_show() {
-            let rect = self.choice.rect_on(&plane);
-            if let Some(rect) = rect {
-                let kept = geometry::keep_rect_in_view(pan, rect, view, safe);
-                if kept != pan {
-                    pan = kept;
-                    self.following = false;
-                    self.placing.set_placed(Placed::Moved);
-                }
-            }
-        }
-        if std::mem::take(&mut self.follow_now) {
-            pan = geometry::follow_now(pan, &plane, &metrics, view);
-            self.following = true;
-            self.placing.set_placed(Placed::Followed);
-        }
-        let came = self.placing.came(foot);
-        let replace = resized && self.placing.placed() == Placed::Followed;
-        if self.following && !self.gestures.is_held() && (came || replace) {
-            let moved = geometry::follow(pan, &plane, &metrics, view);
-            if moved != pan {
-                pan = moved;
-                self.placing.set_placed(Placed::Followed);
-            }
-        }
-        self.placing.see_foot(foot);
-        let pan = geometry::clamp(pan, plane.bounds, view);
-        self.pan = Some(pan);
-        pan
     }
 
     /// Whether the `Follow` chip shows: a turn runs, the plane does not
@@ -827,85 +547,9 @@ impl SessionView {
         self.trace.reveal(at);
     }
 
-    /// A press on a node at `at` (window pixels): held, so that a move pans
-    /// the plane and a release where it began chooses the node.
-    pub(super) fn press_on_node(&mut self, at: (f32, f32)) {
-        self.trace.press(at, true);
-    }
-
-    /// The pointer moved with a press on the plane held: past the slop the
-    /// plane goes with it.
-    pub(super) fn trace_mouse_move(
-        &mut self,
-        event: &gpui_kit::MouseMoveEvent,
-        cx: &mut Context<Self>,
-    ) {
-        if !self.trace.gestures.is_held() {
-            return;
-        }
-        if event.pressed_button != Some(MouseButton::Left) {
-            self.trace.gestures.let_go();
-            return;
-        }
-        if self
-            .trace
-            .drag((event.position.x.as_f32(), event.position.y.as_f32()))
-        {
-            cx.notify();
-        }
-    }
-
-    /// The press held is let go: a click on the ground clears the choice.
-    pub(super) fn trace_mouse_up(&mut self, cx: &mut Context<Self>) {
-        if self.trace.release() {
-            cx.notify();
-        }
-    }
-
     /// Whether the pane takes the centre column's place: it is expanded.
     fn pane_replaces_plane(&self) -> bool {
         self.pane_expanded()
-    }
-
-    /// A node was clicked (`clicks` times in a row): it is chosen, and the
-    /// pane opens on what it opens (its step, or its page), the keyboard
-    /// left on the plane. Where the pane would take the centre column's
-    /// place (the pane expanded), a click only chooses (and
-    /// the caption shows), and a double click opens the pane, which then has
-    /// the keyboard; beside it, the first click opens and the second of a
-    /// double click does nothing (the plane narrowed under it). A press that
-    /// panned the plane is no click.
-    pub fn press_node(
-        &mut self,
-        id: NodeId,
-        clicks: usize,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.trace.is_panning() {
-            return;
-        }
-        let replaces = self.pane_replaces_plane();
-        if !replaces && clicks >= 2 {
-            return;
-        }
-        let Some(stop) = self.trace.stop_of(id) else {
-            return;
-        };
-        // Whole in view, clear of the controls and the turn rail (and
-        // again when the pane opening beside it narrows the plane).
-        let only = replaces && clicks < 2;
-        let pane = match (only, replaces) {
-            (true, _) => Showing::Keep,
-            (false, true) => Showing::Open,
-            (false, false) => Showing::Show,
-        };
-        let choosing = Choosing {
-            pane,
-            caption: only,
-            rail: false,
-        };
-        self.choose_stop(&stop, choosing, Some(window), cx);
     }
 
     /// `enter`: open the stop chosen in the pane; beside the plane the
@@ -932,45 +576,6 @@ impl SessionView {
         self.choose_stop(&stop, choosing, Some(window), cx);
     }
 
-    /// A turn's block at Far was clicked (`clicks` times in a row): the
-    /// first click chooses the turn and, beside the plane, opens the turn's
-    /// facts in the pane (the turn's end is the stop chosen, when it has
-    /// ended); a double click fits it. A press that panned the plane is no
-    /// click.
-    pub fn press_frame(&mut self, turn: usize, clicks: usize, cx: &mut Context<Self>) {
-        if self.trace.is_panning() {
-            return;
-        }
-        if clicks >= 2 {
-            self.fit_trace(Some(turn), cx);
-            return;
-        }
-        let replaces = self.pane_replaces_plane();
-        if let Some(end) = self.stop_of(&StepKey::Turn(turn)) {
-            let choosing = Choosing {
-                pane: if replaces {
-                    Showing::Keep
-                } else {
-                    Showing::Show
-                },
-                caption: replaces,
-                rail: false,
-            };
-            self.choose_stop(&end, choosing, None, cx);
-            return;
-        }
-        // A turn that runs has no end yet: the turn alone is chosen.
-        self.trace.choose_turn(Some(turn));
-        self.trace.hover.hide();
-        if replaces {
-            self.trace.hover.put(CaptionTarget::Turn(turn), false);
-            self.hold_turn_page(turn);
-        } else {
-            self.show_turn_page(turn, cx);
-        }
-        cx.notify();
-    }
-
     /// Whether the plane may take the keyboard: it is drawn, and no
     /// question waits (its card keeps the keys).
     pub(super) fn trace_has_keys_to_take(&self) -> bool {
@@ -989,113 +594,10 @@ impl SessionView {
         }
     }
 
-    /// The pointer came onto `target` (`on`), or left it: resting there for
-    /// [`CAPTION_DELAY`] shows its caption, and leaving puts it away. A press
-    /// held (a pan) shows none.
-    pub(super) fn trace_hover(&mut self, target: CaptionTarget, on: bool, cx: &mut Context<Self>) {
-        if on {
-            if !self.trace.hover.point_at(target) {
-                return;
-            }
-            if self.trace.gestures.is_held() || self.trace.hover.caption() == Some(target) {
-                return;
-            }
-            self.trace.hover.wait(cx.spawn(async move |this, cx| {
-                cx.background_executor().timer(CAPTION_DELAY).await;
-                let _ = this.update(cx, |session_view, cx| {
-                    if session_view.trace.hover.is_on(target)
-                        && !session_view.trace.gestures.is_held()
-                    {
-                        session_view.trace.hover.put(target, true);
-                        cx.notify();
-                    }
-                });
-            }));
-        } else if self.trace.hover.leave(target) {
-            cx.notify();
-        }
-    }
-
     /// Show the caption of `target` now, as the keyboard arriving on it
     /// does; for a scripted window too.
     pub fn show_trace_caption(&mut self, target: CaptionTarget, cx: &mut Context<Self>) {
         self.trace.hover.put(target, false);
-        cx.notify();
-    }
-
-    /// An arrow key on the plane: the choice moves `dir` (at Far, `↑↓`
-    /// between turns), its caption shows, and it comes into view; with the
-    /// pane open beside the plane, the pane shows the new stop at once
-    /// (where it would take the plane's place, `enter` opens it). With
-    /// nothing chosen, the card nearest the view's middle is chosen (at
-    /// Far, the turn there).
-    fn trace_move(&mut self, dir: Dir, cx: &mut Context<Self>) {
-        let (Some(drawn), Some(view)) = (self.trace.placing.drawn(), self.trace.placing.seen())
-        else {
-            return;
-        };
-        let pan = self.trace.pan.unwrap_or_default();
-        let shown = geometry::visible(pan, view);
-        let middle = geometry::Pt {
-            x: shown.centre_x(),
-            y: shown.y + shown.height / 2.,
-        };
-        if self.trace.zoom == Zoom::Far {
-            if matches!(dir, Dir::Left | Dir::Right) {
-                return;
-            }
-            let last = drawn.turns.len().checked_sub(1);
-            let to = match self.trace.marked_turn() {
-                Some(at) if dir == Dir::Down => last.map(|last| (at + 1).min(last)),
-                Some(at) => Some(at.saturating_sub(1)),
-                None => drawn.plane.frame_at(middle.y).or(last),
-            };
-            if let Some(turn) = to {
-                self.choose_turn_by_key(turn, cx);
-            }
-            return;
-        }
-        let from = self
-            .trace
-            .chosen()
-            .filter(|id| drawn.plane.rect_of(*id).is_some());
-        let to = match from {
-            Some(from) => geometry::step_to(&drawn.plane, &drawn.turns, from, dir),
-            None => geometry::nearest_card(&drawn.plane, middle),
-        };
-        if let Some(stop) = to.and_then(|id| self.trace.stop_of(id)) {
-            let choosing = Choosing {
-                pane: self.beside_or_keep(),
-                caption: true,
-                rail: true,
-            };
-            self.choose_stop(&stop, choosing, None, cx);
-        }
-    }
-
-    /// `↑↓` at Far onto turn `turn`: as a press on its block, the turn's end
-    /// is the stop chosen (shown in the pane beside the plane on its Steps
-    /// tab) when it has ended; a turn that runs is chosen alone, its page
-    /// shown the same way. Its caption shows.
-    fn choose_turn_by_key(&mut self, turn: usize, cx: &mut Context<Self>) {
-        let pane = self.beside_or_keep();
-        if let Some(end) = self.stop_of(&StepKey::Turn(turn)) {
-            let choosing = Choosing {
-                pane,
-                caption: true,
-                rail: true,
-            };
-            self.choose_stop(&end, choosing, None, cx);
-            return;
-        }
-        self.trace.choose_turn(Some(turn));
-        self.trace.hover.put(CaptionTarget::Turn(turn), false);
-        self.trace.choice.show();
-        if pane == Showing::Show {
-            self.show_turn_page(turn, cx);
-        } else {
-            self.hold_turn_page(turn);
-        }
         cx.notify();
     }
 
@@ -1109,311 +611,6 @@ impl SessionView {
             Showing::Show
         } else {
             Showing::Keep
-        }
-    }
-
-    /// `esc` on the plane (`agent::ladder::canvas`): the pane closes (the
-    /// keyboard stays on the plane), else the choice is cleared, else the
-    /// conversation's ladder answers (a question with its safe choice, a
-    /// turn that runs stops), else the chat comes back. Whether it did
-    /// anything.
-    fn trace_escape(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        use agent::ladder::{canvas, Canvas, CanvasRung};
-        let rung = canvas(Canvas {
-            marked: self.trace.strip.range().is_some(),
-            detail: self.pane_open() && !self.pane_run_waits(),
-            chosen: self.trace.choice.any(),
-            conversation: self.ladder_escape(false, cx),
-        });
-        match rung {
-            // The span marked on the timeline; the plane stays where it is.
-            CanvasRung::Unmark => self.trace.strip.unmark(),
-            // One level of the pane, as the composer's `esc` closes it (a
-            // dialog, a question or a menu in it, its search, then the pane),
-            // and the plane keeps the keyboard.
-            CanvasRung::Detail => {
-                self.close_pane_top(window, cx);
-                self.trace_takes_keys(window, cx);
-            }
-            // The choice alone: the pane, closed by the rung before, keeps
-            // the stop it shows.
-            CanvasRung::Unchoose => {
-                self.trace.choose(None);
-                self.trace.choose_turn(None);
-                self.trace.hover.hide();
-            }
-            // A confirmation waiting is answered by its own card: the key
-            // is spent on the plane and leaves nothing, as in the composer.
-            CanvasRung::Conversation(agent::ladder::Rung::Keep) => {}
-            CanvasRung::Conversation(_) => {
-                self.escape(window, cx);
-            }
-            CanvasRung::Leave => {
-                self.set_view(CentreColumn::Chat, cx);
-                self.composer_takes_keyboard(window, cx);
-            }
-        }
-        cx.notify();
-        true
-    }
-
-    /// A key on the plane while it has the keyboard: `=` (or `+`) a step
-    /// nearer, `-` a step farther, `0` Fit; the arrows move the choice;
-    /// `enter` opens the node chosen in the pane (at Far it fits the turn
-    /// chosen); `/` is the `Search nodes` field; `esc` walks the plane's
-    /// ladder. A key with `⌘`, `⌃` or `⌥` is the window's (`⌘=` is the
-    /// text's size), never the plane's; while the search field has the
-    /// keyboard, every key is its.
-    pub(super) fn trace_key(
-        &mut self,
-        event: &KeyDownEvent,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let keystroke = &event.keystroke;
-        let modifiers = keystroke.modifiers;
-        if modifiers.control
-            || modifiers.alt
-            || modifiers.platform
-            || self.trace_find_focused(window, cx)
-        {
-            return;
-        }
-        let Some(key) = keymap::trace_key(keystroke) else {
-            return;
-        };
-        match key {
-            TraceKey::Nearer => self.zoom_trace(Toward::Nearer, None, cx),
-            TraceKey::Farther => self.zoom_trace(Toward::Farther, None, cx),
-            TraceKey::Fit => self.fit_trace(None, cx),
-            TraceKey::Up => self.trace_move(Dir::Up, cx),
-            TraceKey::Down => self.trace_move(Dir::Down, cx),
-            TraceKey::Left => self.trace_move(Dir::Left, cx),
-            TraceKey::Right => self.trace_move(Dir::Right, cx),
-            TraceKey::Enter
-                if self.trace.zoom == Zoom::Far && self.trace.marked_turn().is_some() =>
-            {
-                let turn = self.trace.marked_turn();
-                self.fit_trace(turn, cx);
-            }
-            TraceKey::Enter => {
-                // Nothing chosen: nothing to open, and the key is still the
-                // plane's.
-                let replaces = self.pane_replaces_plane();
-                self.open_chosen_stop(replaces, window, cx);
-            }
-            TraceKey::Find => self.focus_trace_find(window, cx),
-            TraceKey::Escape => {
-                if !self.trace_escape(window, cx) {
-                    return;
-                }
-            }
-        }
-        cx.stop_propagation();
-    }
-
-    /// The `Search nodes` field, made the first time the plane draws it.
-    fn ensure_trace_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.trace.find.is_some() {
-            return;
-        }
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Search nodes"));
-        let events = cx.subscribe_in(
-            &input,
-            window,
-            |session_view, input, event: &InputEvent, _, cx| match event {
-                InputEvent::Change => {
-                    let query = input.read(cx).value().to_string();
-                    session_view.search_trace(query, cx);
-                }
-                InputEvent::PressEnter { .. } => session_view.next_hit(cx),
-                _ => {}
-            },
-        );
-        self.trace.find = Some(PlaneFind {
-            input,
-            search: Search::default(),
-            hits: None,
-            _events: events,
-        });
-    }
-
-    /// `/` on the plane: the keyboard in its search field.
-    fn focus_trace_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.ensure_trace_find(window, cx);
-        if let Some(find) = &self.trace.find {
-            find.input.update(cx, |state, cx| state.focus(window, cx));
-        }
-        cx.notify();
-    }
-
-    /// Whether the plane's search field has the keyboard.
-    fn trace_find_focused(&self, window: &Window, cx: &gpui_kit::App) -> bool {
-        use gpui_kit::Focusable as _;
-        self.trace
-            .find
-            .as_ref()
-            .is_some_and(|find| find.input.read(cx).focus_handle(cx).is_focused(window))
-    }
-
-    /// `esc` in the search field: it is cleared and the plane has the
-    /// keyboard again.
-    fn close_trace_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(find) = self.trace.find.as_mut() {
-            find.search = Search::default();
-            find.input
-                .update(cx, |state, cx| state.set_value("", window, cx));
-        }
-        self.trace_takes_keys(window, cx);
-        cx.notify();
-    }
-
-    /// The nodes the search finds, in every turn, in reading order.
-    fn trace_hits(&mut self) -> Rc<Vec<NodeId>> {
-        let Some(find) = self.trace.find.as_ref() else {
-            return Rc::default();
-        };
-        let query = find.search.query.to_string();
-        if let Some((of, hits)) = &find.hits {
-            if *of == query {
-                return hits.clone();
-            }
-        }
-        let hits: Rc<Vec<NodeId>> = Rc::new(
-            self.trace
-                .placing
-                .drawn()
-                .map(|drawn| {
-                    drawn
-                        .turns
-                        .iter()
-                        .flat_map(|turn| turn.find(&query))
-                        .collect()
-                })
-                .unwrap_or_default(),
-        );
-        if let Some(find) = self.trace.find.as_mut() {
-            find.hits = Some((query, hits.clone()));
-        }
-        hits
-    }
-
-    /// The words typed changed: the plane goes to the first hit.
-    fn search_trace(&mut self, query: String, cx: &mut Context<Self>) {
-        if let Some(find) = self.trace.find.as_mut() {
-            find.search.query = agent::field::TextField::new(query);
-            find.search.current = 0;
-        }
-        self.go_to_trace_hit(cx);
-    }
-
-    /// `enter` in the search field: the next hit, the last round to the
-    /// first; for a scripted window too.
-    pub fn next_trace_hit(&mut self, cx: &mut Context<Self>) {
-        self.next_hit(cx);
-    }
-
-    fn next_hit(&mut self, cx: &mut Context<Self>) {
-        let found = self.trace_hits().len();
-        if let Some(find) = self.trace.find.as_mut() {
-            find.search.advance(found);
-        }
-        self.go_to_trace_hit(cx);
-    }
-
-    /// The hit the search is on is chosen, its caption shows (at Far its
-    /// turn's, whose block comes into view) and it comes into view; with the
-    /// pane open beside the plane, the pane shows it.
-    fn go_to_trace_hit(&mut self, cx: &mut Context<Self>) {
-        let hits = self.trace_hits();
-        let current = self
-            .trace
-            .find
-            .as_ref()
-            .map_or(0, |find| find.search.current);
-        if let Some(stop) = hits
-            .get(current)
-            .copied()
-            .and_then(|id| self.trace.stop_of(id))
-        {
-            let choosing = Choosing {
-                pane: self.beside_or_keep(),
-                caption: true,
-                rail: true,
-            };
-            self.choose_stop(&stop, choosing, None, cx);
-        }
-        cx.notify();
-    }
-
-    /// Where the search is among its hits: nothing while empty, `no
-    /// matches`, `2 of 5`.
-    fn trace_find_place(&mut self) -> Option<String> {
-        let holds = self
-            .trace
-            .find
-            .as_ref()?
-            .search
-            .query
-            .chars()
-            .next()
-            .is_some();
-        if !holds {
-            return None;
-        }
-        let found = self.trace_hits().len();
-        self.trace
-            .find
-            .as_ref()
-            .map(|find| find.search.place(found))
-    }
-
-    /// Type `query` into the plane's search field, for a scripted window.
-    pub fn search_trace_for(&mut self, query: &str, window: &mut Window, cx: &mut Context<Self>) {
-        self.ensure_trace_find(window, cx);
-        if let Some(find) = &self.trace.find {
-            find.input.update(cx, |state, cx| {
-                state.set_value(query.to_string(), window, cx);
-            });
-        }
-        self.search_trace(query.to_string(), cx);
-    }
-
-    /// The wheel on the plane: with `⌘` held, a step of zoom for a throw that
-    /// goes far enough, about the pointer's turn; without, a pan.
-    fn trace_wheel(&mut self, event: &ScrollWheelEvent, cx: &mut Context<Self>) {
-        let delta = event.delta.pixel_delta(px(16.));
-        let (dx, dy) = (delta.x.as_f32(), delta.y.as_f32());
-        // A trackpad ends its gesture with an event that moves nothing: it
-        // is no pan, and the plane keeps following.
-        if event.touch_phase == TouchPhase::Started {
-            self.trace.gestures.reset_wheel();
-        }
-        if dx == 0. && dy == 0. {
-            return;
-        }
-        if event.modifiers.platform {
-            let now = std::time::Instant::now();
-            if let Some(toward) = self.trace.gestures.wheel(dy, zoom::WHEEL_STEP, now) {
-                let at_y = event.position.y.as_f32() - self.trace.placing.origin().1;
-                self.zoom_trace(toward, Some(at_y), cx);
-            }
-            return;
-        }
-        self.trace.gestures.reset_wheel();
-        self.trace.pan_by(dx, dy);
-        cx.notify();
-    }
-
-    /// A pinch on the plane: a step of zoom for each threshold crossed,
-    /// about the pointer's turn.
-    fn trace_pinch(&mut self, event: &PinchEvent, cx: &mut Context<Self>) {
-        if event.phase == TouchPhase::Started {
-            self.trace.gestures.reset_pinch();
-        }
-        if let Some(toward) = self.trace.gestures.pinch(event.delta, zoom::PINCH_STEP) {
-            let at_y = event.position.y.as_f32() - self.trace.placing.origin().1;
-            self.zoom_trace(toward, Some(at_y), cx);
         }
     }
 

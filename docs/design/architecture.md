@@ -347,7 +347,7 @@ The seam to understand first is **agent -> capabilities**.
     git's reads, the announcements, the close that waits, the project dialog,
     the rows with their selection and menus, the search, the dock, the top rows,
     what is kept between launches and the views that follow the session in
-    front. `SessionView` (`views/mod.rs`) holds the session's conversation,
+    front. `SessionView` (`views/session/mod.rs`) holds the session's conversation,
     transcript, trace, pane and composer, its tick, attention, palette and
     welcome; the trace (`TraceState`), the pane (`Pane`) and the composer have
     parts of their own. What changes one part is its method, and the handler
@@ -358,10 +358,10 @@ The seam to understand first is **agent -> capabilities**.
     `views/session/palette_host.rs`); what changes two is a flow, a method of
     the view in a file of flows (`closing.rs`, `archiving.rs`, `starting.rs`). A function
     that draws takes the view by `&` and reads it through the parts; a frame
-    that must write first (the composer, the rail, the welcome) makes a
-    `Shown` that does the writes, then draws from it (`ComposerShown`,
-    `RailShown`, `WelcomeShown`); the `mutable-draw` ratchet holds the
-    exceptions that remain.
+    that must write first (the composer, the rail, the welcome, the
+    transcript) makes a `Shown` that does the writes, then draws from it
+    (`ComposerShown`, `RailShown`, `WelcomeShown`, `TranscriptShown`); the
+    `mutable-draw` rule is a limit: no draw takes the view mutably.
   - `theme.rs` and `theme/` are the one place a colour is named and `icons.rs`
     the one place an icon is; `keymap.rs` and `keymap/` are the one table of
     keys, read by the menu bar (`menus.rs`), the palette and Help, and the one

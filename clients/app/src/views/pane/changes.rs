@@ -17,8 +17,9 @@ use gpui_kit::{
 };
 
 use super::actions::Queued;
-use super::widgets::{button, tool, ButtonLook};
-use super::{Asking, Compared};
+use super::revert::Asking;
+use super::widgets::{button, tool, ButtonLook, ToolState};
+use super::Compared;
 use crate::icons::{Chrome, Glyph};
 use crate::review::ChangeRow;
 use crate::theme::{highlight_theme, mono, space, TextRole, Tokens, Type as _};
@@ -32,8 +33,7 @@ const MENU_WIDTH: f32 = 180.;
 
 /// The tab's body: the question of a revert, then the files.
 pub(super) fn tab(
-    session_view: &mut SessionView,
-    _window: &mut Window,
+    session_view: &SessionView,
     tokens: &Tokens,
     cx: &mut Context<SessionView>,
 ) -> AnyElement {
@@ -202,8 +202,10 @@ pub(super) fn toolbar_buttons(
             "revert-all",
             Chrome::Revert,
             revert_label,
-            !busy,
-            revert_held,
+            ToolState {
+                enabled: !busy,
+                on: revert_held,
+            },
             tokens,
             cx.listener(|session_view, _, _, cx| session_view.ask_revert_all(cx)),
         ),
@@ -211,8 +213,10 @@ pub(super) fn toolbar_buttons(
             "commit",
             Chrome::Commit,
             commit_label,
-            !busy,
-            commit_held,
+            ToolState {
+                enabled: !busy,
+                on: commit_held,
+            },
             tokens,
             cx.listener(|session_view, _, window, cx| session_view.open_commit(window, cx)),
         ),
@@ -439,6 +443,15 @@ fn question(
     )
 }
 
+/// How a row of the `…` menu is offered: plainly, as a change that
+/// discards work (in `err`), or not at all (in `hint`, taking no click).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Offer {
+    Plain,
+    Danger,
+    Off,
+}
+
 /// The `…` menu of a file, over the window: Open in editor (not for a file
 /// the session deleted), Revert file… (or `Revert queued`) and Copy path.
 fn menu(
@@ -471,15 +484,13 @@ fn menu(
     let item = |id: &'static str,
                 chrome: Chrome,
                 label: &'static str,
-                enabled: bool,
-                danger: bool,
+                offer: Offer,
                 on: fn(&mut SessionView, &mut Window, &mut Context<SessionView>)| {
-        let paint = if !enabled {
-            tokens.hint
-        } else if danger {
-            tokens.err
-        } else {
-            tokens.text
+        let enabled = offer != Offer::Off;
+        let paint = match offer {
+            Offer::Off => tokens.hint,
+            Offer::Danger => tokens.err,
+            Offer::Plain => tokens.text,
         };
         h_flex()
             .id(id)
@@ -525,24 +536,25 @@ fn menu(
             "open-in-editor",
             Chrome::OpenInEditor,
             "Open in editor",
-            kind != ChangeKind::Deleted,
-            false,
+            if kind == ChangeKind::Deleted {
+                Offer::Off
+            } else {
+                Offer::Plain
+            },
             |session_view, _, cx| session_view.open_chosen(cx),
         ))
         .child(item(
             "revert-file",
             Chrome::Revert,
             revert_label,
-            !busy,
-            true,
+            if busy { Offer::Off } else { Offer::Danger },
             |session_view, _, cx| session_view.ask_revert(cx),
         ))
         .child(item(
             "copy-path",
             Chrome::Copy,
             "Copy path",
-            true,
-            false,
+            Offer::Plain,
             |session_view, _, cx| session_view.copy_chosen_path(cx),
         ))
         .on_mouse_down_out(cx.listener(|session_view, _, _, cx| session_view.close_file_menu(cx)));

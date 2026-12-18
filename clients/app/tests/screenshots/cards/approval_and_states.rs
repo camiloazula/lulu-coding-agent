@@ -195,7 +195,6 @@ pub(crate) fn approval_risky_card(mut cx: HeadlessAppContext, out: &Path, dark: 
 /// The States board: notices, a turn that ended stopped early, one stopped by
 /// you, a server out of memory with its buttons, the shell and aside cards
 /// with theirs, two attachments in the composer, bypass in the tray.
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(crate) fn states_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     if !dark {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
@@ -203,6 +202,31 @@ pub(crate) fn states_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     let mut entity = None;
     let handle = open(&mut cx, 1100., repo(), &mut entity);
     let session_view = entity.unwrap();
+    two_turns_that_stopped(&mut cx, handle, &session_view);
+    the_shell_and_aside_cards(&mut cx, handle, &session_view);
+    let _pictures = the_composer_filled(&mut cx, handle, &session_view);
+    let count = painted_in_roles(&mut cx, handle, &session_view);
+
+    // The last press left the pointer over the list, so its scrollbar shows
+    // whole (the boards' scrollbars have no motion, `context()`).
+    render(&mut cx, handle);
+    capture(
+        &mut cx,
+        handle,
+        out,
+        &crate::golden::named("app-states", dark),
+    );
+    the_problems_buttons(&mut cx, handle, &session_view);
+    the_cards_and_the_composer(&mut cx, handle, &session_view);
+    the_stopped_turns_notice(&mut cx, handle, &session_view, count);
+}
+
+/// Notices and bypass, a turn stopped early, then one stopped by you.
+fn two_turns_that_stopped(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    session_view: &Entity<SessionView>,
+) {
     cx.update(|cx| {
         session_view.update(cx, |session_view, cx| {
             session_view.notices = vec![
@@ -216,9 +240,9 @@ pub(crate) fn states_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         });
     });
     play(
-        &mut cx,
+        cx,
         handle,
-        &session_view,
+        session_view,
         vec![
             Beat::Events(vec![read("s1", "clients/cli/src/tui/shell.rs")]),
             wait(4),
@@ -250,9 +274,9 @@ pub(crate) fn states_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         });
     });
     play(
-        &mut cx,
+        cx,
         handle,
-        &session_view,
+        session_view,
         vec![
             wait(12_000),
             Beat::Events(vec![
@@ -264,6 +288,15 @@ pub(crate) fn states_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
             ]),
         ],
     );
+}
+
+/// A turn out of memory, with a failed run waiting in the shell card and an
+/// aside answered.
+fn the_shell_and_aside_cards(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    session_view: &Entity<SessionView>,
+) {
     cx.update(|cx| {
         session_view.update(cx, |session_view, cx| {
             session_view.begin_turn("run the whole suite", cx);
@@ -290,15 +323,15 @@ pub(crate) fn states_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         });
     });
     play(
-        &mut cx,
+        cx,
         handle,
-        &session_view,
+        session_view,
         vec![Beat::Events(vec![AgentEvent::Error {
             message: "[prefill] 9,412 tokens exceed the 8,192-token guard".to_string(),
             source: AgentErrorSource::OutOfMemory,
         }])],
     );
-    render(&mut cx, handle);
+    render(cx, handle);
     let id = cx.update(|cx| {
         session_view
             .read(cx)
@@ -315,6 +348,15 @@ pub(crate) fn states_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
             );
         });
     });
+}
+
+/// The composer: typed words, two images, a long paste; gives the folder
+/// the picture is in, which must outlive the board.
+fn the_composer_filled(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    session_view: &Entity<SessionView>,
+) -> tempfile::TempDir {
     // The composer: typed words, two images, a long paste.
     let dir = tempfile::tempdir().unwrap();
     let shot = dir.path().join("failing-test.png");
@@ -339,15 +381,23 @@ pub(crate) fn states_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         window.render_frame(cx);
     })
     .unwrap();
-    render(&mut cx, handle);
+    render(cx, handle);
+    dir
+}
 
+/// The icons and words painted in their roles; gives the transcript's rows.
+fn painted_in_roles(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    session_view: &Entity<SessionView>,
+) -> usize {
     // The icons and words are painted in their roles in either theme: the
     // bypass mode in the tray, a problem's title, a failed run's icon and a
     // stopped turn's notice (§5).
     let count = cx.update(|cx| session_view.read(cx).transcript.row_count());
-    let problems = rows_of(&mut cx, handle, "problem", count);
+    let problems = rows_of(cx, handle, "problem", count);
     crate::theme::drawn_in_roles(
-        &mut cx,
+        cx,
         handle,
         &[
             ("fact-mode".into(), Ink::Whole, Role::ModeBypass),
@@ -359,19 +409,17 @@ pub(crate) fn states_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
             (("shell-run", 0usize).into(), Ink::Left(24.), Role::Err),
         ],
     );
+    count
+}
 
-    // The last press left the pointer over the list, so its scrollbar shows
-    // whole (the boards' scrollbars have no motion, `context()`).
-    render(&mut cx, handle);
-    capture(
-        &mut cx,
-        handle,
-        out,
-        &crate::golden::named("app-states", dark),
-    );
-
+/// The problems say what happened, and only the latest has buttons.
+fn the_problems_buttons(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    session_view: &Entity<SessionView>,
+) {
     // The problems say what happened, and only the latest has buttons.
-    let base = way_base_of(&mut cx, handle).expect("the buttons");
+    let base = way_base_of(cx, handle).expect("the buttons");
     for (at, label) in [
         "Try again",
         "Compact the conversation",
@@ -381,53 +429,66 @@ pub(crate) fn states_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     .enumerate()
     {
         assert_eq!(
-            label_of(&mut cx, handle, ("way", base + at)).as_deref(),
+            label_of(cx, handle, ("way", base + at)).as_deref(),
             Some(*label)
         );
     }
     assert!(
-        !has(&mut cx, handle, ("way", base + 3)),
+        !has(cx, handle, ("way", base + 3)),
         "three buttons for the memory problem"
     );
     // The earlier turns keep their message and answer, so the earlier
     // stop's problem is above the window: look over the whole list.
     let row_count = cx.update(|cx| session_view.read(cx).transcript.row_count());
-    let with_buttons =
-        crate::boards::found_anywhere(&mut cx, handle, &session_view, row_count, |cx| {
-            (0..row_count)
-                .filter(|index| has(cx, handle, ("way", index * 8)))
-                .collect()
-        });
+    let with_buttons = crate::boards::found_anywhere(cx, handle, session_view, row_count, |cx| {
+        (0..row_count)
+            .filter(|index| has(cx, handle, ("way", index * 8)))
+            .collect()
+    });
     assert_eq!(
         with_buttons.len(),
         1,
         "the earlier stop was answered by what came after it: {with_buttons:?}"
     );
+}
+
+/// The shell card, the aside card and the composer with its attachments.
+fn the_cards_and_the_composer(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    session_view: &Entity<SessionView>,
+) {
     // The shell card: the run's row, its tail, Save (primary) and Skip.
-    assert_eq!(
-        value_of(&mut cx, handle, ("shell-run", 0_usize)),
-        "31 lines"
-    );
-    assert!(has(&mut cx, handle, "shell-output"));
-    assert!(has(&mut cx, handle, "save-shell"));
-    assert!(has(&mut cx, handle, "skip-shell"));
+    assert_eq!(value_of(cx, handle, ("shell-run", 0_usize)), "31 lines");
+    assert!(has(cx, handle, "shell-output"));
+    assert!(has(cx, handle, "save-shell"));
+    assert!(has(cx, handle, "skip-shell"));
     // The aside card: the question, the answer, Keep and Dismiss.
-    assert!(has(&mut cx, handle, "aside-question"));
-    assert!(has(&mut cx, handle, "aside-answer"));
-    assert!(has(&mut cx, handle, "keep-aside"));
-    assert!(has(&mut cx, handle, "dismiss-aside"));
+    assert!(has(cx, handle, "aside-question"));
+    assert!(has(cx, handle, "aside-answer"));
+    assert!(has(cx, handle, "keep-aside"));
+    assert!(has(cx, handle, "dismiss-aside"));
     // The composer, with its attachments and bypass in the tray.
-    assert!(has(&mut cx, handle, "attached-1"));
+    assert!(has(cx, handle, "attached-1"));
     cx.update(|cx| {
         assert_eq!(
             session_view.read(cx).facts.mode(),
             capability_permission::Mode::Bypass
         );
     });
+}
+
+/// The stopped turn's notice, scrolled to, in its role.
+fn the_stopped_turns_notice(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    session_view: &Entity<SessionView>,
+    count: usize,
+) {
     // The stopped turn's notice: the turns above the last keep their
     // messages and answers, so it is above the window now. Scroll to it (the
     // last notice; the start's three come first).
-    let notices = crate::boards::rows_anywhere(&mut cx, handle, &session_view, "notice", count);
+    let notices = crate::boards::rows_anywhere(cx, handle, session_view, "notice", count);
     assert_eq!(
         notices.len(),
         4,
@@ -436,9 +497,9 @@ pub(crate) fn states_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     let stopped = *notices.last().unwrap();
     let list = cx.update(|cx| session_view.read(cx).transcript.list().clone());
     cx.update(|cx| list.update(cx, |list, cx| list.scroll_to_item(stopped, cx)));
-    render(&mut cx, handle);
+    render(cx, handle);
     crate::theme::drawn_in_roles(
-        &mut cx,
+        cx,
         handle,
         &[(("notice", stopped).into(), Ink::Whole, Role::Hint)],
     );

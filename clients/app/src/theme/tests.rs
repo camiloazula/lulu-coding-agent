@@ -5,6 +5,10 @@
 )]
 use std::path::Path;
 
+use agent::config::{AppearanceSettings, ColourSettings};
+
+use super::chosen::{config_of, BUNDLED_FONTS, MONO_FONT, UI_FONT};
+use super::library_theme::{hex, theme_config};
 use super::*;
 use crate::source_scan::{is_test_file, production_lines, rust_files};
 

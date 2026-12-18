@@ -122,6 +122,10 @@ impl ComposerShown {
             .collect();
         let pastes = session_view.composer.held.pastes_in(&text);
         let bounds = session_view.composer.fact_bounds.clone();
+        // The tray's centre column: the window less the sidebar and a pane
+        // beside it.
+        let centre = session_view.column_width(window.viewport_size().width.as_f32());
+        tray::forget_undrawn_facts(session_view, centre, cx);
         Self {
             tokens,
             focused,
@@ -539,7 +543,7 @@ fn send_button(
     waiting: bool,
     cx: &mut Context<SessionView>,
 ) -> impl IntoElement {
-    let (chrome, role, label) = icons::send_look(running, waiting);
+    let (chrome, role, label) = icons::send_look(icons::SendButton { running, waiting });
     let fill = tokens.of(role);
     div()
         .id("send")

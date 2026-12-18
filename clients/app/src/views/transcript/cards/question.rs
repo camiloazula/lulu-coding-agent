@@ -24,17 +24,55 @@ use crate::keymap::{question_key, KeyName, QuestionKey};
 use crate::theme::{highlight_theme, TextRole, Tokens, Type as _};
 use crate::views::SessionView;
 
+/// The question card's own state: the focus that gives it the keyboard,
+/// and what it shows of the question it has met.
+pub(super) struct QuestionCard {
+    /// What has the keyboard while a question waits and nothing else is open
+    /// over it: the question's card, so that `y a n`, the arrows and `esc`
+    /// reach it (the composer is disabled).
+    pub(super) focus: FocusHandle,
+    /// `why am I asked?` is open.
+    pub(super) why: bool,
+    /// The question the card has met (by approval id), so what is made for a
+    /// new one is made once.
+    pub(super) met: Option<u64>,
+    /// The diff the open question previews.
+    pub(super) preview: Option<Rc<EditFacts>>,
+    /// The question's diff shows past its fold.
+    pub(super) whole: bool,
+}
+
+impl QuestionCard {
+    pub(super) fn new(cx: &mut Context<SessionView>) -> Self {
+        Self {
+            focus: cx.focus_handle(),
+            why: false,
+            met: None,
+            preview: None,
+            whole: false,
+        }
+    }
+
+    /// A new conversation: nothing of the question it met stays.
+    pub(super) fn reset(&mut self) {
+        self.why = false;
+        self.met = None;
+        self.preview = None;
+        self.whole = false;
+    }
+}
+
 /// The letter a choice is answered with.
-pub(super) const fn letter(choice: ApprovalChoice) -> &'static str {
+pub(super) const fn letter(choice: ApprovalChoice) -> char {
     match choice {
-        ApprovalChoice::AllowOnce => "y",
-        ApprovalChoice::AllowForSession => "a",
-        ApprovalChoice::Deny => "n",
+        ApprovalChoice::AllowOnce => 'y',
+        ApprovalChoice::AllowForSession => 'a',
+        ApprovalChoice::Deny => 'n',
     }
 }
 
 /// The choice a letter answers with, if it is one the question offers.
-pub(super) fn choice_for(prompt: &Prompt, key: &str) -> Option<ApprovalChoice> {
+pub(super) fn choice_for(prompt: &Prompt, key: char) -> Option<ApprovalChoice> {
     prompt
         .choices()
         .into_iter()
@@ -77,18 +115,18 @@ fn why_words(reason: &str) -> String {
     )
 }
 
-#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
 pub(super) fn card(
     prompt: &Prompt,
-    focus: &FocusHandle,
-    why: bool,
-    preview: Option<Rc<EditFacts>>,
-    whole: bool,
+    question: &QuestionCard,
     mode: Mode,
     tokens: &Tokens,
     mono: &SharedString,
     cx: &mut Context<SessionView>,
 ) -> AnyElement {
+    let focus = &question.focus;
+    let why = question.why;
+    let preview = question.preview.clone();
+    let whole = question.whole;
     let tokens = *tokens;
     let title = prompt.title();
     let reason = prompt.reason(permission_mode(mode));
@@ -181,8 +219,8 @@ fn head(
                             .aria_label("Why am I asked?")
                             .hover(move |link| link.text_color(tokens.text))
                             .on_click(cx.listener(|session_view, _, _, cx| {
-                                session_view.transcript.cards.why =
-                                    !session_view.transcript.cards.why;
+                                session_view.transcript.cards.question.why =
+                                    !session_view.transcript.cards.question.why;
                                 cx.notify();
                             }))
                             .child("why am I asked?"),
@@ -212,7 +250,7 @@ fn body(
                     &tokens,
                     mono,
                     cx.listener(|session_view, _, _, cx| {
-                        session_view.transcript.cards.whole = true;
+                        session_view.transcript.cards.question.whole = true;
                         cx.notify();
                     }),
                 )
@@ -321,7 +359,7 @@ fn choices(
                             div()
                                 .text_color(tokens.hint)
                                 .regular()
-                                .child(letter(choice)),
+                                .child(letter(choice).to_string()),
                         )
                 }),
         )
@@ -361,7 +399,8 @@ impl SessionView {
                 None
             }
             QuestionKey::Enter => Some(prompt.focused()),
-            QuestionKey::Named(key) => choice_for(prompt, key),
+            QuestionKey::Letter(key) => choice_for(prompt, key),
+            QuestionKey::Other => None,
         };
         cx.stop_propagation();
         if let Some(choice) = chosen {
@@ -387,19 +426,19 @@ mod tests {
     #[test]
     fn each_choice_is_answered_with_its_letter() {
         let prompt = ask(Some("ls"));
-        assert_eq!(choice_for(&prompt, "y"), Some(ApprovalChoice::AllowOnce));
+        assert_eq!(choice_for(&prompt, 'y'), Some(ApprovalChoice::AllowOnce));
         assert_eq!(
-            choice_for(&prompt, "a"),
+            choice_for(&prompt, 'a'),
             Some(ApprovalChoice::AllowForSession)
         );
-        assert_eq!(choice_for(&prompt, "n"), Some(ApprovalChoice::Deny));
-        assert_eq!(choice_for(&prompt, "x"), None);
+        assert_eq!(choice_for(&prompt, 'n'), Some(ApprovalChoice::Deny));
+        assert_eq!(choice_for(&prompt, 'x'), None);
     }
 
     #[test]
     fn a_choice_the_question_does_not_offer_is_not_answered() {
         let prompt = ask(None);
-        assert_eq!(choice_for(&prompt, "a"), None, "no rule to keep");
+        assert_eq!(choice_for(&prompt, 'a'), None, "no rule to keep");
     }
 
     #[test]

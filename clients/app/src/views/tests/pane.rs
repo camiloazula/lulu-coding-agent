@@ -11,7 +11,7 @@ use crate::views::pane::{WIDTH, WIDTH_RANGE};
 use crate::views::Tab;
 
 /// Press `key` in the pane, as its keys reach it.
-fn press(session: &Session, cx: &mut TestAppContext, key: &str) {
+pub(super) fn press(session: &Session, cx: &mut TestAppContext, key: &str) {
     let event = KeyDownEvent {
         keystroke: Keystroke::parse(key).unwrap(),
         is_held: false,

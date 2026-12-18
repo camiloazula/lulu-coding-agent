@@ -77,8 +77,7 @@ pub(crate) fn span_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     assert_eq!((range.from.turn, range.to.turn), (0, 2), "{range:?}");
     let (id, began) = cx.update(|cx| {
         let turn = session_view.read(cx).trace_state().turns()[1].clone();
-        let bar = turn
-            .lanes()
+        let bar = Lanes::of(&turn)
             .bars
             .into_iter()
             .find(|bar| bar.track == agent::turn::trace::Track::Model)

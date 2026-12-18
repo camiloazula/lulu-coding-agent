@@ -89,3 +89,35 @@ fn a_letter_filters_unless_cmd_or_ctrl_is_held() {
         );
     }
 }
+
+/// What `stroke` asks of a question's card, as words.
+fn asked_of_question(stroke: &str) -> String {
+    format!(
+        "{:?}",
+        crate::keymap::question_key(&Keystroke::parse(stroke).unwrap())
+    )
+}
+
+/// The question card's reader: the arrows move, `⏎` answers with the
+/// choice in focus, a letter is handed on as itself and any other key as
+/// no choice, whatever is held (the card turns a held `⌘`, `⌃` or `⌥` away
+/// before it reads).
+#[test]
+fn the_question_card_reads_the_arrows_enter_and_any_key_by_its_name() {
+    for held in HELD {
+        let key = |key: &str| asked_of_question(&format!("{held}{key}"));
+        assert_eq!(key("up"), "Move { down: false }", "{held}up");
+        assert_eq!(key("down"), "Move { down: true }", "{held}down");
+        assert_eq!(key("enter"), "Enter", "{held}enter");
+        for letter in 'a'..='z' {
+            assert_eq!(
+                key(&letter.to_string()),
+                format!("Letter({letter:?})"),
+                "{held}{letter}"
+            );
+        }
+        for other in ["tab", "escape", "f2", "space", "1", ";"] {
+            assert_eq!(key(other), "Other", "{held}{other}");
+        }
+    }
+}

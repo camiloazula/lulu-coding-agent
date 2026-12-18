@@ -415,7 +415,6 @@ pub(crate) fn prompt_tools_board(mut cx: HeadlessAppContext, out: &Path, dark: b
 /// next; a request's "Sent with this request", whose rows open the Prompt
 /// node through the one selection, and its context view; the walk through
 /// a Prompt node; the caption says what changed, no payload.
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(crate) fn reading_what_was_sent(mut cx: HeadlessAppContext) {
     cx.update(lulu_app::keymap::bind);
     let (handle, session_view) = prompt_session(&mut cx);
@@ -423,35 +422,50 @@ pub(crate) fn reading_what_was_sent(mut cx: HeadlessAppContext) {
         prompt_of(&mut cx, &session_view, 0),
         prompt_of(&mut cx, &session_view, 1),
     );
-    let lines = |cx: &mut HeadlessAppContext| -> Vec<String> {
-        cx.update(|cx| {
-            session_view
-                .read(cx)
-                .pane_lines()
-                .iter()
-                .map(|row| row.text.clone())
-                .collect()
-        })
-    };
+    the_diff(&mut cx, handle, &session_view, updated);
+    the_tools_view(&mut cx, handle, &session_view, initial);
+    let second = a_requests_page(&mut cx, handle, &session_view, [initial, updated]);
+    the_walk_through_a_prompt(&mut cx, handle, &session_view, [updated, second]);
+    a_prompts_caption(&mut cx, handle, updated);
+}
 
+/// The pane's rows, as text.
+fn pane_lines(cx: &mut HeadlessAppContext, session_view: &Entity<SessionView>) -> Vec<String> {
+    cx.update(|cx| {
+        session_view
+            .read(cx)
+            .pane_lines()
+            .iter()
+            .map(|row| row.text.clone())
+            .collect()
+    })
+}
+
+/// The updated Prompt node's Diff, searched and copied.
+fn the_diff(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    session_view: &Entity<SessionView>,
+    updated: NodeId,
+) {
     // The Diff, searched and copied as it is shown.
-    click(&mut cx, handle, card(updated));
-    assert_eq!(one_selection(&mut cx, &session_view).node, updated);
-    let facts = value_of(&mut cx, handle, "pane-facts");
+    click(cx, handle, card(updated));
+    assert_eq!(one_selection(cx, session_view).node, updated);
+    let facts = value_of(cx, handle, "pane-facts");
     assert!(
         facts.contains("Since: turn 1 · request 1")
             && facts.contains("Tools: 4 offered · 1 removed")
             && facts.contains("Removed: web_search"),
         "{facts}"
     );
-    let diff = lines(&mut cx);
+    let diff = pane_lines(cx, session_view);
     assert!(
         diff.contains(&"− Model: deepseek-flash (cloud)".to_string()),
         "{diff:#?}"
     );
     assert!(diff.contains(&"+ Model: nemotron-3.5-lightning (local, 30B)".to_string()));
     assert!(diff.iter().any(|line| line.starts_with("− web_search")));
-    click(&mut cx, handle, "pane-find");
+    click(cx, handle, "pane-find");
     cx.update_window(handle.into(), |_, window, cx| {
         window.input("nemotron", cx);
         window.render_frame(cx);
@@ -459,40 +473,60 @@ pub(crate) fn reading_what_was_sent(mut cx: HeadlessAppContext) {
     })
     .unwrap();
     assert!(
-        has(&mut cx, handle, "pane-place"),
+        has(cx, handle, "pane-place"),
         "the search finds it in the Diff"
     );
-    press_key(&mut cx, handle, "escape");
-    press_key(&mut cx, handle, "y");
+    press_key(cx, handle, "escape");
+    press_key(cx, handle, "y");
     let copied = cx.update(|cx| cx.read_from_clipboard().and_then(|item| item.text()));
     assert_eq!(
         copied.as_deref(),
         Some(diff.join("\n").as_str()),
         "the view shown"
     );
+}
 
+/// The Tools view, then kept on the initial Prompt node's page.
+fn the_tools_view(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    session_view: &Entity<SessionView>,
+    initial: NodeId,
+) {
     // The Tools view: its rows are what search and copy read now.
-    click(&mut cx, handle, ("pane-view", 2usize));
-    let tools = lines(&mut cx);
+    click(cx, handle, ("pane-view", 2usize));
+    let tools = pane_lines(cx, session_view);
     assert_eq!(tools[0], "read");
     assert!(!tools.iter().any(|line| line == "web_search"), "{tools:#?}");
-    press_key(&mut cx, handle, "y");
+    press_key(cx, handle, "y");
     let copied = cx.update(|cx| cx.read_from_clipboard().and_then(|item| item.text()));
     assert_eq!(copied.as_deref(), Some(tools.join("\n").as_str()));
     // Kept on the next Prompt page; the first has no Diff, and the Tools
     // view stays.
     // (The first turn is above the plane's view: opened as a row of the
     // conversation opens it, through the one selection.)
-    open_node(&mut cx, handle, &session_view, 0, initial);
-    assert_eq!(one_selection(&mut cx, &session_view).node, initial);
-    assert_eq!(value_of(&mut cx, handle, "pane-views"), "Tools");
-    assert!(lines(&mut cx).iter().any(|line| line == "web_search"));
-    click(&mut cx, handle, ("pane-view", 0usize));
-    assert_eq!(value_of(&mut cx, handle, "pane-views"), "System prompt");
-    assert!(lines(&mut cx)
+    open_node(cx, handle, session_view, 0, initial);
+    assert_eq!(one_selection(cx, session_view).node, initial);
+    assert_eq!(value_of(cx, handle, "pane-views"), "Tools");
+    assert!(pane_lines(cx, session_view)
+        .iter()
+        .any(|line| line == "web_search"));
+    click(cx, handle, ("pane-view", 0usize));
+    assert_eq!(value_of(cx, handle, "pane-views"), "System prompt");
+    assert!(pane_lines(cx, session_view)
         .iter()
         .any(|line| line == "Model: deepseek-flash (cloud)"));
+}
 
+/// Each turn's request page, its rows opening the Prompt nodes; gives the
+/// second turn's request.
+fn a_requests_page(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    session_view: &Entity<SessionView>,
+    prompts: [NodeId; 2],
+) -> NodeId {
+    let [initial, updated] = prompts;
     // A request's page: what it was sent, a row opening its Prompt node.
     let second = cx.update(|cx| {
         let trace = session_view.read(cx).conversation.trace();
@@ -505,24 +539,24 @@ pub(crate) fn reading_what_was_sent(mut cx: HeadlessAppContext) {
     });
     // (Below the view now, the first turn's Prompt node shown: opened as a
     // row opens it.)
-    open_node(&mut cx, handle, &session_view, 1, second);
-    assert!(has(&mut cx, handle, "pane-sent"));
+    open_node(cx, handle, session_view, 1, second);
+    assert!(has(cx, handle, "pane-sent"));
     assert_eq!(
-        value_of(&mut cx, handle, ("pane-sent-piece", 0usize)),
+        value_of(cx, handle, ("pane-sent-piece", 0usize)),
         "changed here"
     );
-    assert_eq!(value_of(&mut cx, handle, "pane-views"), "Reply");
-    click(&mut cx, handle, ("pane-view", 1usize));
-    let tail = lines(&mut cx);
+    assert_eq!(value_of(cx, handle, "pane-views"), "Reply");
+    click(cx, handle, ("pane-view", 1usize));
+    let tail = pane_lines(cx, session_view);
     assert!(tail[0].starts_with("memory · "), "{tail:#?}");
-    click(&mut cx, handle, ("pane-sent-piece", 0usize));
+    click(cx, handle, ("pane-sent-piece", 0usize));
     assert_eq!(
-        one_selection(&mut cx, &session_view).node,
+        one_selection(cx, session_view).node,
         updated,
         "its Prompt node"
     );
     assert_eq!(
-        pane_step(&mut cx, &session_view),
+        pane_step(cx, session_view),
         Some(StepKey::Node {
             turn: 1,
             id: updated
@@ -539,10 +573,20 @@ pub(crate) fn reading_what_was_sent(mut cx: HeadlessAppContext) {
             .expect("the first turn's request")
             .id
     });
-    open_node(&mut cx, handle, &session_view, 0, first);
-    click(&mut cx, handle, ("pane-sent-piece", 1usize));
-    assert_eq!(one_selection(&mut cx, &session_view).node, initial);
+    open_node(cx, handle, session_view, 0, first);
+    click(cx, handle, ("pane-sent-piece", 1usize));
+    assert_eq!(one_selection(cx, session_view).node, initial);
+    second
+}
 
+/// The walk from the second turn's message, through its Prompt node.
+fn the_walk_through_a_prompt(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    session_view: &Entity<SessionView>,
+    stops: [NodeId; 2],
+) {
+    let [updated, second] = stops;
     // The walk: next from the second turn's message is its Prompt node.
     let you = cx.update(|cx| {
         let trace = session_view.read(cx).conversation.trace();
@@ -553,16 +597,19 @@ pub(crate) fn reading_what_was_sent(mut cx: HeadlessAppContext) {
             .expect("your message")
             .id
     });
-    click(&mut cx, handle, card(you));
-    click(&mut cx, handle, "pane-next");
-    assert_eq!(one_selection(&mut cx, &session_view).node, updated);
-    click(&mut cx, handle, "pane-next");
-    assert_eq!(one_selection(&mut cx, &session_view).node, second);
+    click(cx, handle, card(you));
+    click(cx, handle, "pane-next");
+    assert_eq!(one_selection(cx, session_view).node, updated);
+    click(cx, handle, "pane-next");
+    assert_eq!(one_selection(cx, session_view).node, second);
+}
 
+/// The caption on the updated Prompt node.
+fn a_prompts_caption(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>, updated: NodeId) {
     // The caption: what changed, in a line.
-    press_key(&mut cx, handle, "escape");
-    rest_on(&mut cx, handle, card(updated));
-    let caption = label_of(&mut cx, handle, "trace-caption");
+    press_key(cx, handle, "escape");
+    rest_on(cx, handle, card(updated));
+    let caption = label_of(cx, handle, "trace-caption");
     assert!(
         caption.starts_with("Prompt: System prompt and tools updated"),
         "{caption}"

@@ -59,7 +59,9 @@
 //! (`ratchet::LIMITS`): the test fails on any count of it, before a bless
 //! writes one, and on a row of it in the baseline. A place (a package, a
 //! folder or one key) that has emptied a rule of shape is held at zero for
-//! it the same way (`ratchet::HELD`) while the rule has rows elsewhere.
+//! it the same way (`ratchet::HELD`) while the rule has rows elsewhere, but
+//! for a row it keeps on purpose (`ratchet::KEPT`), which cannot grow past
+//! its count.
 
 #![expect(
     clippy::expect_used,

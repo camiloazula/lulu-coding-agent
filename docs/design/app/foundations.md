@@ -60,7 +60,10 @@ something; the app changes each:
 The TUI's tokens (tui.md §4) with the surfaces the terminal could not paint
 given their values, on Coco's ground so the two apps sit together. Every
 colour is a token; nothing else names a colour (a test enforces it, as in
-the TUI).
+the TUI). `theme::Tokens` holds a field for each token of this table, by its
+name, so it is wider than the code standard's 20 fields on purpose: the
+ratchet keeps its row at its count, 29, and it cannot grow past its count
+(`ratchet::KEPT`).
 
 | Token | Dark | Light | Role |
 |---|---|---|---|
@@ -113,7 +116,7 @@ is:
 
 The running line's critter is not this drawing but the same shapes drawn
 solid and moving, a scene for each phase of a turn (§5): it is drawn by
-`views/run_line/live_mark.rs` from the motion in `src/scene.rs`, in the four colours of
+`views/run_line/live_mark.rs` from the motion in `src/scene/`, in the four colours of
 `theme::brand_colours::Cast` (the brand's orange; the line's ground, in which the eyes
 and what a prop has cut out of it are drawn; `text`; `muted`).
 
@@ -369,7 +372,7 @@ window, that each icon is 14 px wide and high.
   middle, not on the box (`transcript::live::mark_box`; a test reads the
   mark's size and middle on the Working board). The phase's word comes after
   it, 10 px on, as before.
-- **The scenes** (`src/scene.rs`, one for each `Phase`; each is flat
+- **The scenes** (`src/scene/scenes.rs` and `src/scene/scenes/`, one for each `Phase`; each is flat
   one-colour layers that only move, turn, scale and fade, so nothing morphs):
 
   | Phase | Scene | Loop |

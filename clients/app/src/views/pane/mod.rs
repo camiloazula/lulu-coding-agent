@@ -33,19 +33,28 @@
 mod actions;
 mod changes;
 pub(super) mod commit;
+mod drawn_step;
+mod edge;
 mod file;
+mod find;
+mod following;
 mod page;
+mod pane_shown;
 mod picture;
+mod revert;
 mod sections;
 mod step_key;
 mod steps;
 mod tabs;
 mod terminal;
+#[cfg(test)]
+mod test_reads;
 mod walk;
 mod widgets;
 
 pub use file::{read, split_line, Read, ShownFile, MOST_BYTES, MOST_LINES};
 pub(super) use page::{fact_rows, kind_word};
+pub(super) use pane_shown::PaneShown;
 pub use step_key::StepKey;
 pub(in crate::views) use walk::{Choosing, Showing};
 pub(super) use widgets::{search_box, Named};
@@ -53,23 +62,20 @@ pub(super) use widgets::{search_box, Named};
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use agent::turn::detail::{self, DetailRow, Search};
-use agent::turn::Block;
-use gpui_kit::base::InteractiveElementExt as _;
-use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::component::v_flex;
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, px, AnyElement, AppContext as _, ClipboardItem, Context, Entity, FocusHandle,
-    InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, ParentElement as _,
-    ScrollHandle, SharedString, Styled as _, Subscription, TestSupportExt as _, Window,
+    div, px, AnyElement, AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _,
+    IntoElement, KeyDownEvent, ParentElement as _, ScrollHandle, SharedString, Styled as _,
+    TestSupportExt as _, Window,
 };
 
+use self::drawn_step::DrawnStep;
+use self::edge::PaneEdge;
+use self::find::{Filter, Find};
 use super::transcript::DiffBlock;
 use super::SessionView;
 use crate::keymap::{self, KeyName, PaneKey};
 use crate::pictures::Picture;
-use crate::theme::{tokens, TextRole, TextSize, Tokens, Type as _};
+use crate::theme::{tokens, TextRole, TextSize, Tokens};
 
 /// The pane's width beside the transcript (§7), until the person drags its
 /// edge; the width they leave it at is kept between launches.
@@ -97,42 +103,6 @@ pub enum Tab {
     Terminal,
 }
 
-/// The step shown, drawn: its lines, and its diff when it is one.
-struct DrawnStep {
-    key: StepKey,
-    /// Which block it was drawn from (a step that settles is another block).
-    block: usize,
-    /// How far a step had got when it was drawn (whether it ran, the bytes it
-    /// printed, whether it said its budget was spent), `None` for a block that
-    /// is not a call: more lines, or the end, draw it again whatever block it is.
-    progress: Option<(bool, usize, bool)>,
-    /// The background job the step was drawn as part of, when it is a
-    /// `wait` or a `stop` (it opens on the job's command).
-    link: Option<agent::turn::job::JobLink>,
-    dark: bool,
-    lines: Rc<Vec<DetailRow>>,
-    diff: Option<Rc<DiffBlock>>,
-    /// The view of its page it was drawn from, when the page has views.
-    tab: Option<agent::turn::trace::PageTab>,
-    /// How its rows fold, when they do (a Prompt node's Tools view).
-    folds: Option<Rc<agent::turn::trace::PageRead>>,
-}
-
-/// The field on the Changes tab's toolbar that narrows its list of files.
-struct Filter {
-    input: Entity<InputState>,
-    /// The words typed, as typed.
-    query: String,
-    _events: Subscription,
-}
-
-/// The search field on the Steps tab's toolbar.
-struct Find {
-    input: Entity<InputState>,
-    search: Search,
-    _events: Subscription,
-}
-
 /// A file of the Changes tab, compared with its base.
 pub(super) struct Compared {
     pub change: agent::present::FileChange,
@@ -140,71 +110,6 @@ pub(super) struct Compared {
     pub outside: agent::capabilities_core::Outside,
     /// The diff, drawn for the theme in force.
     drawn: RefCell<Option<(bool, Rc<DiffBlock>)>>,
-}
-
-/// The revert the Changes tab asks about before it does it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum Asking {
-    /// Put this file back.
-    File(String),
-    /// Put every file of the list back.
-    All,
-}
-
-/// The pane's edge: how wide it was dragged to, and whether the edge is
-/// held.
-pub(super) struct PaneEdge {
-    /// How wide it is beside the transcript.
-    width: f32,
-    /// The edge is being dragged.
-    resizing: bool,
-}
-
-impl Default for PaneEdge {
-    fn default() -> Self {
-        Self {
-            width: WIDTH,
-            resizing: false,
-        }
-    }
-}
-
-impl PaneEdge {
-    /// The width it was dragged to.
-    const fn width(&self) -> f32 {
-        self.width
-    }
-
-    /// How wide it is drawn with `room` beside it: the width it was dragged
-    /// to, at most `room`, never under its least.
-    fn shown_width(&self, room: f32) -> f32 {
-        self.width.min(room).max(WIDTH_RANGE.0)
-    }
-
-    /// Take `width`, within what it may be; whether it changed.
-    fn set_width(&mut self, width: f32) -> bool {
-        let width = width.clamp(WIDTH_RANGE.0, WIDTH_RANGE.1);
-        if (self.width - width).abs() > 0.5 {
-            self.width = width;
-            return true;
-        }
-        false
-    }
-
-    /// Whether the edge is held and dragged.
-    const fn is_resizing(&self) -> bool {
-        self.resizing
-    }
-
-    /// The edge is held.
-    const fn hold(&mut self) {
-        self.resizing = true;
-    }
-
-    /// The edge is let go; whether it was held.
-    const fn let_go(&mut self) -> bool {
-        std::mem::replace(&mut self.resizing, false)
-    }
 }
 
 /// The pane's state.
@@ -279,7 +184,7 @@ impl Pane {
     /// Follow the session's record again (`follow_changes`), as a session
     /// boundary ended the watch.
     pub(in crate::views) fn unfollow(&mut self) {
-        self.changes.unfollow();
+        self.changes.following.unfollow();
     }
 
     /// The step the transcript marks as open in the pane.
@@ -345,173 +250,6 @@ impl Pane {
         scroll.set_offset(at);
         cx.notify();
     }
-
-    /// `/`: the keyboard in the search field, which is always on the toolbar.
-    fn open_find(&mut self, window: &mut Window, cx: &mut Context<SessionView>) {
-        if self.tab != Tab::Steps {
-            return;
-        }
-        self.ensure_find(window, cx);
-        if let Some(find) = &self.find {
-            find.input.update(cx, |state, cx| state.focus(window, cx));
-        }
-        self.notice = None;
-        cx.notify();
-    }
-
-    /// The search field, made the first time the Steps tab draws it.
-    fn ensure_find(&mut self, window: &mut Window, cx: &mut Context<SessionView>) {
-        if self.find.is_some() {
-            return;
-        }
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Search in this step"));
-        let events = cx.subscribe_in(
-            &input,
-            window,
-            |session_view, input, event: &InputEvent, window, cx| match event {
-                InputEvent::Change => {
-                    let query = input.read(cx).value().to_string();
-                    session_view.pane.search_for(query, cx);
-                }
-                InputEvent::PressEnter { .. } => session_view.pane.next_match(cx),
-                _ => {
-                    let _ = window;
-                }
-            },
-        );
-        self.find = Some(Find {
-            input,
-            search: Search::default(),
-            _events: events,
-        });
-    }
-
-    /// `esc` in the search field: clear it and give the keys back to the
-    /// pane, as the sessions' search does. The field stays.
-    fn close_find(&mut self, window: &mut Window, cx: &mut Context<SessionView>) {
-        if let Some(find) = self.find.as_mut() {
-            find.search = Search::default();
-            find.input
-                .update(cx, |state, cx| state.set_value("", window, cx));
-        }
-        self.reveal = None;
-        window.focus(&self.focus, cx);
-        cx.notify();
-    }
-
-    /// Whether the search field holds words.
-    fn find_holds_words(&self) -> bool {
-        self.find
-            .as_ref()
-            .is_some_and(|find| find.search.query.chars().next().is_some())
-    }
-
-    /// Whether the keyboard is in the Steps search field or the Changes
-    /// filter: the pane's own keys are the field's then.
-    fn find_focused(&self, window: &Window, cx: &gpui_kit::App) -> bool {
-        use gpui_kit::Focusable as _;
-        let focused =
-            |input: &Entity<InputState>| input.read(cx).focus_handle(cx).is_focused(window);
-        self.find.as_ref().is_some_and(|find| focused(&find.input))
-            || self
-                .filter
-                .as_ref()
-                .is_some_and(|filter| focused(&filter.input))
-    }
-
-    /// The Changes tab's filter, made the first time the tab draws it.
-    fn ensure_filter(&mut self, window: &mut Window, cx: &mut Context<SessionView>) {
-        if self.filter.is_some() {
-            return;
-        }
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Filter files"));
-        let events = cx.subscribe_in(
-            &input,
-            window,
-            |session_view, input, event: &InputEvent, _, cx| {
-                if let InputEvent::Change = event {
-                    let query = input.read(cx).value().to_string();
-                    if let Some(filter) = session_view.pane.filter.as_mut() {
-                        filter.query = query;
-                    }
-                    cx.notify();
-                }
-            },
-        );
-        self.filter = Some(Filter {
-            input,
-            query: String::new(),
-            _events: events,
-        });
-    }
-
-    /// `/` on the Changes tab: the keyboard in the filter.
-    fn focus_filter(&mut self, window: &mut Window, cx: &mut Context<SessionView>) {
-        self.ensure_filter(window, cx);
-        if let Some(filter) = &self.filter {
-            filter.input.update(cx, |state, cx| state.focus(window, cx));
-        }
-        cx.notify();
-    }
-
-    /// `esc` in the filter: clear it and give the keys back to the pane.
-    fn clear_filter(&mut self, window: &mut Window, cx: &mut Context<SessionView>) {
-        if let Some(filter) = self.filter.as_mut() {
-            filter.query.clear();
-            filter
-                .input
-                .update(cx, |state, cx| state.set_value("", window, cx));
-        }
-        window.focus(&self.focus, cx);
-        cx.notify();
-    }
-
-    /// The words the Changes filter holds, if any.
-    fn filter_words(&self) -> Option<&str> {
-        self.filter
-            .as_ref()
-            .map(|filter| filter.query.trim())
-            .filter(|query| !query.is_empty())
-    }
-
-    /// The query changed: the first occurrence at or below the top.
-    fn search_for(&mut self, query: String, cx: &mut Context<SessionView>) {
-        let rows = self.shown_lines();
-        let Some(find) = self.find.as_mut() else {
-            return;
-        };
-        find.search.query = agent::field::TextField::new(query);
-        let found =
-            detail::occurrences(rows.iter().map(|row| row.text.as_str()), &find.search.query);
-        self.reveal = find.search.seek(&found, 0);
-        cx.notify();
-    }
-
-    /// `enter` in the search field: the next occurrence, the last to the first.
-    fn next_match(&mut self, cx: &mut Context<SessionView>) {
-        let rows = self.shown_lines();
-        let Some(find) = self.find.as_mut() else {
-            return;
-        };
-        let found =
-            detail::occurrences(rows.iter().map(|row| row.text.as_str()), &find.search.query);
-        find.search.advance(found.len());
-        self.reveal = found.get(find.search.current).map(|(row, _)| *row);
-        cx.notify();
-    }
-
-    /// The Steps tab is on a page of the Trace view that holds no text.
-    fn page_holds_no_text(&self) -> bool {
-        self.shown.as_ref().is_some_and(StepKey::is_page) && self.shown_lines().is_empty()
-    }
-
-    /// The lines of the step shown, for the search to look in.
-    fn shown_lines(&self) -> Rc<Vec<DetailRow>> {
-        self.drawn
-            .as_ref()
-            .map(|drawn| drawn.lines.clone())
-            .unwrap_or_default()
-    }
 }
 
 impl SessionView {
@@ -519,22 +257,6 @@ impl SessionView {
     /// cancel it (`AgentOp::Cancel` answers it `Denied`, nothing runs).
     pub(in crate::views) fn pane_run_waits(&self) -> bool {
         self.pane.changes.is_busy() && self.conversation.waiting.is_some()
-    }
-
-    /// The width the pane was dragged to: what the window keeps.
-    #[must_use]
-    pub fn pane_width(&self) -> f32 {
-        self.pane.edge.width()
-    }
-
-    /// How wide the pane is drawn beside the transcript in a window of
-    /// `viewport`: the width it was dragged to, less what the transcript
-    /// needs for its least beside a sidebar widened while this pane was
-    /// closed or in another session; never under the pane's own least.
-    #[must_use]
-    pub fn pane_shown_width(&self, viewport: f32) -> f32 {
-        let room = viewport - self.sidebar_width() - TRANSCRIPT_LEAST;
-        self.pane.edge.shown_width(room)
     }
 
     /// How wide the pane is drawn in `window`: beside the centre column, or
@@ -548,46 +270,6 @@ impl SessionView {
         }
     }
 
-    /// Set the pane's width, within what it may be.
-    pub fn set_pane_width(&mut self, width: f32, cx: &mut Context<Self>) {
-        if self.pane.edge.set_width(width) {
-            cx.notify();
-        }
-    }
-
-    /// The pointer moved while the pane's edge is held: the pane is as wide
-    /// as the window is from the pointer to its right edge, leaving the
-    /// transcript room.
-    pub(super) fn drag_pane_edge(
-        &mut self,
-        event: &gpui_kit::MouseMoveEvent,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if !self.pane.edge.is_resizing() {
-            return;
-        }
-        if event.pressed_button != Some(MouseButton::Left) {
-            self.pane.edge.let_go();
-            return;
-        }
-        let viewport = window.viewport_size().width.as_f32();
-        let room = viewport - self.sidebar_width() - TRANSCRIPT_LEAST;
-        self.set_pane_width((viewport - event.position.x.as_f32()).min(room), cx);
-    }
-
-    /// Whether the pane's edge is held and dragged.
-    pub(in crate::views) const fn pane_resizing(&self) -> bool {
-        self.pane.edge.is_resizing()
-    }
-
-    /// The pointer was let go: the edge is dropped.
-    pub(super) fn drop_pane_edge(&mut self, cx: &mut Context<Self>) {
-        if self.pane.edge.let_go() {
-            cx.notify();
-        }
-    }
-
     /// Whether the pane is open.
     #[must_use]
     pub fn pane_open(&self) -> bool {
@@ -598,6 +280,28 @@ impl SessionView {
     #[must_use]
     pub fn pane_expanded(&self) -> bool {
         self.pane.open && self.pane.wide
+    }
+
+    /// Whether the pane is drawn beside the centre column: open and not
+    /// expanded, at every window width (the narrowest window holds the
+    /// transcript's least and the pane's). Expanded (the strip's Expand Side
+    /// Panel), an open pane takes the column's place, its composer's too.
+    #[must_use]
+    pub fn pane_beside(&self) -> bool {
+        self.pane_open() && !self.pane_expanded()
+    }
+
+    /// How wide the centre column is in a window `viewport` wide: what is
+    /// right of the sidebar, less the pane when it is beside. Where the pane
+    /// replaces the column, it is the column. The running line spans it.
+    #[must_use]
+    pub fn column_width(&self, viewport: f32) -> f32 {
+        let content = (viewport - self.sidebar_width()).max(0.);
+        if self.pane_beside() {
+            (content - self.pane_shown_width(viewport)).max(0.)
+        } else {
+            content
+        }
     }
 
     /// Put the pane in the session's place (it opens if it is closed), or
@@ -856,52 +560,6 @@ impl SessionView {
         self.pane.has_layer()
     }
 
-    /// The step shown and its block, when the Steps tab is on a step.
-    fn shown_step(&self) -> Option<&Block> {
-        let key = self.pane.shown.as_ref().filter(|key| !key.is_page())?;
-        self.transcript
-            .steps()
-            .into_iter()
-            .find(|(step, _)| step == key)
-            .map(|(_, block)| block)
-    }
-
-    /// `y`: the shown step's content, as plain text, on the clipboard.
-    fn copy_step(&mut self, cx: &mut Context<Self>) {
-        let text = if self.pane.shown.as_ref().is_some_and(StepKey::is_page) {
-            // A page copies its text, when it holds one.
-            Some(self.pane.shown_lines())
-                .filter(|lines| !lines.is_empty())
-                .map(|lines| {
-                    lines
-                        .iter()
-                        .map(|row| row.text.as_str())
-                        .collect::<Vec<_>>()
-                        .join("\n")
-                })
-        } else {
-            let link = match self.pane.shown.as_ref() {
-                Some(StepKey::Call(call)) => self.transcript.jobs().of(call),
-                _ => None,
-            };
-            self.shown_step()
-                .map(|block| detail::content_in(block, link).plain())
-        };
-        let Some(text) = text else {
-            return;
-        };
-        cx.write_to_clipboard(ClipboardItem::new_string(text));
-        self.pane.notice = Some(("Copied the content".to_string(), false));
-        cx.notify();
-    }
-
-    /// The rows of the step or page shown, or of the view of its page shown:
-    /// what the search looks in and `y` copies.
-    #[must_use]
-    pub fn pane_lines(&self) -> Rc<Vec<DetailRow>> {
-        self.pane.shown_lines()
-    }
-
     /// The pane's keys, while it has the keyboard and nothing in it is being
     /// typed into.
     pub(super) fn pane_key(
@@ -1024,120 +682,6 @@ impl SessionView {
     }
 }
 
-/// The pane, drawn: `beside` the transcript at 480 px, or in its place.
-pub(super) fn render(
-    session_view: &mut SessionView,
-    window: &mut Window,
-    cx: &mut Context<SessionView>,
-    beside: bool,
-) -> impl IntoElement {
-    super::transcript::keep_current(session_view, cx);
-    let tokens = *tokens(cx);
-    let running = session_view.conversation.running_calls();
-    let tick = session_view.ticker().tick();
-    let on_steps = session_view.pane.tab == Tab::Steps;
-    let step_count = session_view.walk().len();
-    let change_count = session_view.pane.changes.rows().len();
-
-    let body: AnyElement =
-        if let Some(shown) = session_view.pane.picture.clone().filter(|_| on_steps) {
-            picture::tab(session_view, &shown, &tokens, cx)
-        } else if session_view.pane.tab == Tab::Terminal {
-            terminal::tab(session_view.pane.terminal.as_ref())
-        } else if session_view.pane.tab == Tab::Files {
-            file::tab(session_view, window, &tokens, cx)
-        } else if on_steps {
-            steps::tab(session_view, &running, tick, &tokens, window, cx)
-        } else {
-            changes::tab(session_view, window, &tokens, cx)
-        };
-    if on_steps && !session_view.pane.opened() {
-        session_view.pane.ensure_find(window, cx);
-    } else if session_view.pane.tab == Tab::Changes {
-        session_view.pane.ensure_filter(window, cx);
-    } else if !session_view.pane.files.is_empty() {
-        session_view.ensure_file_find(window, cx);
-    }
-    // The stops before and after the step shown, for the toolbar's previous
-    // and next: the walk is read here, before the toolbar draws.
-    let around = session_view
-        .pane
-        .shown
-        .clone()
-        .filter(|_| session_view.pane.tab == Tab::Steps && session_view.pane.picture.is_none())
-        .map(|shown| {
-            let (before, after) = session_view.neighbours(&shown);
-            (before.is_some(), after.is_some())
-        });
-    let toolbar = tabs::toolbar(session_view, around, &tokens, cx);
-
-    v_flex()
-        .id("pane")
-        .test_support()
-        .key_context("Pane")
-        .track_focus(&session_view.pane.focus)
-        .on_key_down(
-            cx.listener(|session_view, event: &KeyDownEvent, window, cx| {
-                session_view.pane_key(event, window, cx);
-            }),
-        )
-        // A press anywhere in it gives it the keyboard.
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(|session_view, _, window, cx| {
-                if session_view.pane.changes.commit().is_none() {
-                    window.focus(&session_view.pane.focus, cx);
-                }
-            }),
-        )
-        .relative()
-        .when(beside, |pane| {
-            pane.w(px(
-                session_view.pane_shown_width(window.viewport_size().width.as_f32())
-            ))
-            .flex_none()
-        })
-        .when(!beside, |pane| pane.flex_1().min_w_0())
-        .h_full()
-        .bg(tokens.sunk)
-        .when(beside, |pane| pane.border_l_1().border_color(tokens.line))
-        .slot(TextRole::Ui, &tokens)
-        .children(beside.then(|| {
-            // The edge: held and dragged, it sets the pane's width; a double
-            // click puts it back to its own, as the sidebar's edge does.
-            div()
-                .id("pane-edge")
-                .absolute()
-                .top_0()
-                .bottom_0()
-                .left(px(-3.))
-                .w(px(6.))
-                .cursor_col_resize()
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|session_view, _, _, cx| {
-                        session_view.pane.edge.hold();
-                        cx.stop_propagation();
-                    }),
-                )
-                .on_double_click(
-                    cx.listener(|session_view, _, _, cx| session_view.set_pane_width(WIDTH, cx)),
-                )
-                // After `on_double_click`, which is implemented for `Stateful` only.
-                .test_support()
-        }))
-        .child(tabs::tabs(
-            session_view.pane.tab,
-            [step_count, change_count, session_view.pane.files.len()],
-            session_view.pane_room(window) - if beside { 1. } else { 0. },
-            &tokens,
-            window,
-            cx,
-        ))
-        .children(toolbar)
-        .child(body)
-}
-
 /// A line of muted words in the pane's body: an empty tab says why.
 pub(super) fn empty(words: impl Into<SharedString>, tokens: &Tokens) -> AnyElement {
     div()
@@ -1148,23 +692,4 @@ pub(super) fn empty(words: impl Into<SharedString>, tokens: &Tokens) -> AnyEleme
         .text_color(tokens.muted)
         .child(words.into())
         .into_any_element()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The edge keeps a width within its range, says when it moved, and is
-    /// let go once.
-    #[test]
-    fn the_edge_keeps_its_width_in_range_and_is_let_go_once() {
-        let mut edge = PaneEdge::default();
-        assert!(!edge.set_width(WIDTH + 0.4), "under half a pixel");
-        assert!(edge.set_width(10_000.));
-        assert!((edge.width() - WIDTH_RANGE.1).abs() < f32::EPSILON);
-        assert!((edge.shown_width(400.) - 400.).abs() < f32::EPSILON);
-        assert!((edge.shown_width(0.) - WIDTH_RANGE.0).abs() < f32::EPSILON);
-        edge.hold();
-        assert!(edge.is_resizing() && edge.let_go() && !edge.let_go());
-    }
 }

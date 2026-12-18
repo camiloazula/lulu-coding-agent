@@ -89,19 +89,25 @@ pub(super) fn toolbar(controls: Vec<gpui_kit::AnyElement>, tokens: &Tokens) -> i
         .children(controls)
 }
 
+/// What a toolbar button is: `enabled` answers a click (a disabled one is
+/// `hint`), `on` draws it held (the search field is open).
+#[derive(Clone, Copy)]
+pub(super) struct ToolState {
+    pub enabled: bool,
+    pub on: bool,
+}
+
 /// A 28 px icon button of the toolbar, its words in its tooltip and its
-/// accessible label. `on` draws it held (the search field is open); a
-/// disabled one is `hint` and answers no click.
-#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
+/// accessible label, drawn as its `state` says.
 pub(super) fn tool(
     id: &'static str,
     chrome: Chrome,
     label: impl Into<SharedString>,
-    enabled: bool,
-    on: bool,
+    state: ToolState,
     tokens: &Tokens,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> gpui_kit::AnyElement {
+    let ToolState { enabled, on } = state;
     let (raised, muted, text, hint) = (tokens.raised, tokens.muted, tokens.text, tokens.hint);
     let label: SharedString = label.into();
     let tip = label.clone();
