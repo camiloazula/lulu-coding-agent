@@ -230,7 +230,19 @@ fn each_rule_refuses_the_entry_and_says_why() {
     }
 }
 
-fn claimant(plugin: &str, on: bool, trusted: bool, refused: Option<String>) -> Claimant {
+/// Whether a claimant's plugin is switched on, and trusted.
+enum Standing {
+    On,
+    Off,
+    Untrusted,
+}
+
+fn claimant(plugin: &str, standing: Standing, refused: Option<String>) -> Claimant {
+    let (on, trusted) = match standing {
+        Standing::On => (true, true),
+        Standing::Off => (false, true),
+        Standing::Untrusted => (true, false),
+    };
     Claimant {
         tool: CanonicalTool::WebSearch,
         plugin: plugin.to_owned(),
@@ -245,11 +257,11 @@ fn claimant(plugin: &str, on: bool, trusted: bool, refused: Option<String>) -> C
 #[test]
 fn the_first_on_valid_claimant_owns_and_the_next_is_shadowed() {
     let claims = decide_claims([
-        claimant("refused", true, true, Some("bad".to_owned())),
-        claimant("off", false, true, None),
-        claimant("first", true, true, None),
-        claimant("second", true, true, None),
-        claimant("project", true, false, None),
+        claimant("refused", Standing::On, Some("bad".to_owned())),
+        claimant("off", Standing::Off, None),
+        claimant("first", Standing::On, None),
+        claimant("second", Standing::On, None),
+        claimant("project", Standing::Untrusted, None),
     ]);
     let states: Vec<&ClaimState> = claims.iter().map(|claim| &claim.state).collect();
     assert_eq!(
