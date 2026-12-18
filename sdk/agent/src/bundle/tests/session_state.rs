@@ -1,6 +1,7 @@
 //! Tests of the SDK's effort and profile and of the state each session keeps.
 
 use super::*;
+use capabilities_core::plugin_wire::SessionSource;
 use capabilities_core::{Hooks, SlashCommands};
 
 /// The SDK declares `effort` itself, for the model's provider and at the
