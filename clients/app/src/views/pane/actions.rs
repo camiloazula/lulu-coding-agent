@@ -8,6 +8,10 @@
 //! conversation as they start and as they end, the way the TUI adds your own
 //! `!cmd`.
 
+mod held;
+
+pub(super) use self::held::{HeldAction, Queued, Reviewed};
+
 use std::collections::{HashMap, HashSet};
 
 use agent::capabilities_core::{ChangeEvent, ChangeKind, ChangedFile, FileSides};
@@ -16,133 +20,12 @@ use gpui_kit::component::input::TextareaState;
 use gpui_kit::{Context, Entity, Pixels, Point};
 
 use super::commit::Commit;
+use super::following::Following;
 use super::revert::Asking;
-use super::{Compared, Tab};
+use super::Compared;
 use crate::review::{self, ChangeRow};
 use crate::views::transcript::open_in_editor;
 use crate::views::SessionView;
-
-/// The record of a session's changes the Changes tab follows: which
-/// session's, and the cold reads of it in flight.
-#[derive(Default)]
-pub(super) struct Following {
-    /// The session whose record this pane follows: it asked to hear of each
-    /// change to it (`AgentOp::WatchChanges`) and read its list once.
-    followed: Option<String>,
-    /// Cold reads of the record in flight, and the changes heard while they
-    /// are: a read answers as of when it was taken, so they are told again
-    /// over it.
-    reads: u32,
-    heard: Vec<ChangeEvent>,
-}
-
-impl Following {
-    /// Forget the session followed and what was heard over the reads.
-    fn forget(&mut self) {
-        self.followed = None;
-        self.heard.clear();
-    }
-
-    /// Follow the record again, as a session boundary ended the watch.
-    pub(super) fn unfollow(&mut self) {
-        self.followed = None;
-    }
-
-    /// Follow the record of `session_id`; whether it was not followed yet.
-    fn follow(&mut self, session_id: String) -> bool {
-        if self.followed.as_ref() == Some(&session_id) {
-            return false;
-        }
-        self.followed = Some(session_id);
-        true
-    }
-
-    /// A cold read of the record was asked.
-    const fn read_asked(&mut self) {
-        self.reads += 1;
-    }
-
-    /// A cold read answered: the changes heard while it was taken, which it
-    /// may predate (kept while other reads are out).
-    fn read_answered(&mut self) -> Vec<ChangeEvent> {
-        self.reads = self.reads.saturating_sub(1);
-        if self.reads == 0 {
-            std::mem::take(&mut self.heard)
-        } else {
-            self.heard.clone()
-        }
-    }
-
-    /// One change the agent told: kept to tell again over the reads out.
-    fn hear(&mut self, change: &ChangeEvent) {
-        if self.reads > 0 {
-            self.heard.push(change.clone());
-        }
-    }
-}
-
-/// A revert or a commit asked during a model turn, held until it ends: the
-/// step the window adds when one starts would join the turn it is added in
-/// and be settled as failed by that turn's end.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct Queued {
-    what: HeldAction,
-    /// The messages queued before it was confirmed that still go first: it
-    /// runs ahead of the ones written after it, so a follow-up turn never runs
-    /// on a file the person asked to have put back.
-    ahead: usize,
-}
-
-impl Queued {
-    /// Whether it is a revert (else a commit).
-    pub(super) fn is_revert(&self) -> bool {
-        matches!(self.what, HeldAction::Revert { .. })
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum HeldAction {
-    /// Put each file back, one after the other, as the question the person
-    /// confirmed said (its `kind`): one file, or every file of the list.
-    Revert { files: Vec<(String, ChangeKind)> },
-    /// Commit the files with `message`; each is held as the person reviewed
-    /// it, and the commit does not run if one changed since.
-    Commit {
-        message: String,
-        files: Vec<Reviewed>,
-    },
-}
-
-/// A file of a held commit, as the Changes tab showed it when the commit was
-/// asked: the record's counts, which any later write of the session moves.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct Reviewed {
-    pub(super) path: String,
-    added: usize,
-    removed: usize,
-    writes: u32,
-}
-
-impl Reviewed {
-    pub(super) fn of(row: &ChangeRow) -> Self {
-        Self {
-            path: row.path.clone(),
-            added: row.added,
-            removed: row.removed,
-            writes: row.writes,
-        }
-    }
-
-    /// Whether the record still says what the person reviewed of this file.
-    pub(super) fn holds(&self, files: &[ChangedFile]) -> bool {
-        files.iter().any(|file| {
-            file.path == self.path
-                && file.added == self.added
-                && file.removed == self.removed
-                && file.writes == self.writes
-        })
-    }
-}
 
 /// The Changes tab's state: the io capability's record as rows, the file the
 /// keys act on and the diffs open, its menu, question and commit dialog, and
@@ -270,13 +153,13 @@ impl Changes {
     }
 
     /// The rows are `files`.
-    fn set_rows(&mut self, files: &[ChangedFile]) {
+    pub(super) fn set_rows(&mut self, files: &[ChangedFile]) {
         self.rows = files.iter().map(ChangeRow::of).collect();
     }
 
     /// Make, replace or drop the row `change` is about, in the record's order
     /// (by path, a folder's files together).
-    fn update_rows(&mut self, change: &ChangeEvent) {
+    pub(super) fn update_rows(&mut self, change: &ChangeEvent) {
         self.rows.retain(|row| row.path != change.path);
         if let Some(file) = &change.file {
             self.rows.push(ChangeRow::of(file));
@@ -290,7 +173,7 @@ impl Changes {
     /// list leaves the diffs, the open files and the menu, and the chosen
     /// file is the first, opened, when it left. The open files whose diff is
     /// stale.
-    fn rows_moved(&mut self, moved: Option<&str>) -> Vec<String> {
+    pub(super) fn rows_moved(&mut self, moved: Option<&str>) -> Vec<String> {
         let listed: HashSet<String> = self.rows.iter().map(|row| row.path.clone()).collect();
         self.diffs.retain(|path, _| listed.contains(path));
         self.expanded.retain(|path| listed.contains(path));
@@ -324,7 +207,7 @@ impl Changes {
     }
 
     /// The diff of `path` goes, to be read when the tab opens.
-    fn drop_diff(&mut self, path: &str) {
+    pub(super) fn drop_diff(&mut self, path: &str) {
         self.diffs.remove(path);
     }
 
@@ -451,191 +334,9 @@ impl Changes {
             *checked = !*checked;
         }
     }
-
-    /// A revert or a commit cannot be asked now: another is with the agent,
-    /// or waits for the turn to end.
-    const fn run_blocked(&self) -> bool {
-        self.busy || self.queued.is_some()
-    }
-
-    /// Why a revert or a commit cannot be asked, in words.
-    pub(super) const fn run_notice(&self) -> &'static str {
-        if self.queued.is_some() {
-            "A revert or a commit is already queued for the end of the turn"
-        } else {
-            "A revert or a commit is still running"
-        }
-    }
-
-    /// What the held revert or commit is, in words, if one is held.
-    fn queued_run(&self) -> Option<String> {
-        self.queued.as_ref().map(|queued| match &queued.what {
-            HeldAction::Revert { files } => match &files[..] {
-                [(path, _)] => format!("Revert {path}"),
-                _ => format!("Revert {} files", files.len()),
-            },
-            HeldAction::Commit { files, .. } => format!(
-                "Commit {} file{}",
-                files.len(),
-                if files.len() == 1 { "" } else { "s" }
-            ),
-        })
-    }
-
-    /// Hold `what` for the end of the turn, ahead of the messages after the
-    /// `ahead` queued now.
-    fn hold(&mut self, what: HeldAction, ahead: usize) {
-        self.queued = Some(Queued { what, ahead });
-    }
-
-    /// Forget the held revert or commit.
-    fn drop_queued(&mut self) {
-        self.queued = None;
-        self.quit_asked = false;
-    }
-
-    /// Quit is asked: whether it holds, the first time, for the revert or
-    /// the commit held.
-    const fn hold_quit(&mut self) -> bool {
-        if self.queued.is_some() && !self.quit_asked {
-            self.quit_asked = true;
-            return true;
-        }
-        false
-    }
-
-    /// One goes next with `waiting` messages queued: whether it is the held
-    /// revert or commit (else a message goes, one fewer ahead of it).
-    fn held_goes_next(&mut self, waiting: usize) -> bool {
-        if let Some(queued) = self.queued.as_mut() {
-            // A message taken back or removed leaves fewer ahead than counted.
-            queued.ahead = queued.ahead.min(waiting);
-            if queued.ahead == 0 {
-                return true;
-            }
-            queued.ahead -= 1;
-        }
-        false
-    }
-
-    /// The held revert or commit, taken to run.
-    fn take_held(&mut self) -> Option<HeldAction> {
-        self.queued.take().map(|queued| queued.what)
-    }
 }
 
 impl SessionView {
-    /// Follow the session's record, once for each session the window shows:
-    /// ask to hear of every change to it, then read it, so the list is whole
-    /// and nothing that happens after is missed (the agent takes the two in
-    /// order). From then on the list moves by what the agent tells
-    /// ([`Self::apply_change`]), never by asking again. Called wherever the
-    /// window learns which session it is (the first reply, a resumed
-    /// session), because a session boundary ends the watch.
-    pub(in crate::views) fn follow_changes(&mut self, cx: &mut Context<Self>) {
-        let (true, Some(session_id)) = (self.link.is_some(), self.current.clone()) else {
-            return;
-        };
-        if !self.pane.changes.following.follow(session_id) {
-            return;
-        }
-        self.ask_changes(true, cx);
-    }
-
-    /// Read the io capability's record of what this session's tools changed,
-    /// from the files as they are now: a cold read. The Changes tab does it
-    /// when it opens (a file may have changed under the editor since), and
-    /// `follow_changes` once to start.
-    pub(in crate::views) fn read_changes(&mut self, cx: &mut Context<Self>) {
-        self.ask_changes(false, cx);
-    }
-
-    /// [`Self::read_changes`], after asking to hear of the changes when
-    /// `watch`: one task sends the two, so the agent takes them in that order
-    /// and nothing is missed between. The changes heard until the answer
-    /// arrives are told again over it.
-    fn ask_changes(&mut self, watch: bool, cx: &mut Context<Self>) {
-        let (Some(link), Some(session_id)) = (&self.link, self.current.clone()) else {
-            return;
-        };
-        let op_tx = link.op_tx.clone();
-        self.pane.changes.following.read_asked();
-        let asked = link.bridge.run(async move {
-            if watch {
-                let watching = session_id.clone();
-                op_tx
-                    .send(AgentOp::WatchChanges {
-                        session_id: watching,
-                    })
-                    .await
-                    .ok()?;
-            }
-            let (reply, answer) = tokio::sync::oneshot::channel();
-            op_tx
-                .send(AgentOp::WorkingSet { session_id, reply })
-                .await
-                .ok()?;
-            answer.await.ok()
-        });
-        cx.spawn(async move |this, cx| {
-            let files = asked.await.ok().flatten();
-            let _ = this.update(cx, |session_view, cx| session_view.read_ended(files, cx));
-        })
-        .detach();
-    }
-
-    /// A cold read answered (`None`: it could not): show it, then the changes
-    /// heard while it was taken, which it may predate.
-    fn read_ended(&mut self, files: Option<Vec<ChangedFile>>, cx: &mut Context<Self>) {
-        let heard = self.pane.changes.following.read_answered();
-        let Some(files) = files else {
-            return;
-        };
-        self.set_changes(files, cx);
-        for change in &heard {
-            self.pane.changes.update_rows(change);
-        }
-        if !heard.is_empty() {
-            self.rows_moved(None, cx);
-        }
-    }
-
-    /// Show `files` as the session's changes: the tab's rows, and the count
-    /// the last turn's footer says. Also for a scripted window.
-    pub fn set_changes(&mut self, files: Vec<ChangedFile>, cx: &mut Context<Self>) {
-        self.pane.changes.set_rows(&files);
-        self.rows_moved(None, cx);
-    }
-
-    /// One change the agent told (`AgentEvent::WorkingSetChanged`): the row
-    /// of the file is made, replaced or dropped, and its diff is read again
-    /// if it is open and on show. Also for a scripted window.
-    pub fn apply_change(&mut self, change: &ChangeEvent, cx: &mut Context<Self>) {
-        self.pane.changes.following.hear(change);
-        self.pane.changes.update_rows(change);
-        self.rows_moved(Some(&change.path), cx);
-    }
-
-    /// The rows moved (`moved`: one file; `None`: any of them): the footer's
-    /// count, the chosen file (the first, opened, when it left the list), and
-    /// the diffs: an open one that moved is read again while the tab shows
-    /// it; one not on show is dropped, to be read when the tab opens.
-    fn rows_moved(&mut self, moved: Option<&str>, cx: &mut Context<Self>) {
-        self.files_changed = self.pane.changes.rows().len();
-        self.transcript.touch();
-        self.trace.touch();
-        let stale = self.pane.changes.rows_moved(moved);
-        let on_show = self.changes_on_show();
-        for path in stale {
-            if on_show && self.pane.changes.is_expanded(&path) {
-                self.read_sides(path, cx);
-            } else {
-                self.pane.changes.drop_diff(&path);
-            }
-        }
-        cx.notify();
-    }
-
     /// The last turn ran a `bash` call, which can change a file the record
     /// did not hear of.
     pub(in crate::views) fn last_turn_ran_bash(&self) -> bool {
@@ -644,11 +345,6 @@ impl SessionView {
                 |block| matches!(block, agent::turn::Block::ToolCall { name, .. } if name == "bash"),
             )
         })
-    }
-
-    /// The Changes tab is what the pane shows.
-    fn changes_on_show(&self) -> bool {
-        self.pane.open && self.pane.tab == Tab::Changes
     }
 
     /// The rows of the Changes tab.
@@ -759,157 +455,5 @@ impl SessionView {
             cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(path));
             self.notice("Copied the path".to_string(), cx);
         }
-    }
-
-    /// A revert or a commit cannot be asked now: another of the pane's is with
-    /// the agent, or waits for the turn to end. While a model turn runs, one
-    /// can be asked: it is held until the turn ends ([`Queued`]).
-    pub(in crate::views) fn pane_run_blocked(&self) -> bool {
-        self.pane.changes.run_blocked()
-    }
-
-    /// What the pane's held revert or commit is, in words, if one is held for
-    /// the turn: `Revert src/a.rs`, `Commit 2 files`.
-    #[must_use]
-    pub fn queued_run(&self) -> Option<String> {
-        self.pane.changes.queued_run()
-    }
-
-    /// A model turn is running, or a question of it waits: a revert or a
-    /// commit asked now is held.
-    pub(super) fn turn_in_the_way(&self) -> bool {
-        self.conversation.running() || self.conversation.waiting.is_some()
-    }
-
-    /// Hold `what` for the end of the turn: it goes ahead of the messages
-    /// queued after this moment.
-    pub(super) fn hold(&mut self, what: HeldAction, cx: &mut Context<Self>) {
-        let words = match &what {
-            HeldAction::Revert { .. } => "Revert queued: it runs when the turn ends",
-            HeldAction::Commit { .. } => "Commit queued: it runs when the turn ends",
-        };
-        self.pane.changes.hold(what, self.composer.queued().len());
-        self.notice(words.to_string(), cx);
-    }
-
-    /// Forget the held revert or commit: the conversation was cleared, or the
-    /// window is going. Nothing was touched on disk.
-    pub(in crate::views) fn drop_queued_run(&mut self) {
-        self.pane.changes.drop_queued();
-    }
-
-    /// Quit the app. A held revert or commit would be lost with it: the first
-    /// quit says so and holds, the second quits.
-    pub(in crate::views) fn quit(&mut self, cx: &mut Context<Self>) {
-        if self.pane.changes.hold_quit() {
-            self.notice(
-                "A revert or a commit is queued for the end of the turn and quitting drops it: quit again to quit"
-                    .to_string(),
-                cx,
-            );
-            return;
-        }
-        cx.quit();
-    }
-
-    /// The turn ended or the pane's own run did: what goes next. The held
-    /// revert or commit runs ahead of the messages written after it, the
-    /// messages queued before it go first, one turn each; nothing starts while
-    /// a turn runs or the pane's own run is with the agent (its step would
-    /// join the turn).
-    pub(in crate::views) fn send_next(&mut self, cx: &mut Context<Self>) {
-        if self.turn_in_the_way() || self.pane.changes.is_busy() {
-            return;
-        }
-        let waiting = self.composer.queued().len();
-        if self.pane.changes.held_goes_next(waiting) {
-            self.run_queued(cx);
-            return;
-        }
-        self.send_next_queued(cx);
-    }
-
-    /// Start the held revert or commit, as a step after the turn's own.
-    fn run_queued(&mut self, cx: &mut Context<Self>) {
-        match self.pane.changes.take_held() {
-            Some(HeldAction::Revert { files }) => self.start_revert(files, cx),
-            Some(HeldAction::Commit { message, files }) => self.verify_commit(message, files, cx),
-            None => {}
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn file(path: &str, added: usize, removed: usize, writes: u32) -> ChangedFile {
-        ChangedFile {
-            path: path.to_string(),
-            kind: ChangeKind::Modified,
-            added,
-            removed,
-            writes,
-        }
-    }
-
-    /// A held commit commits what was reviewed: the file must be as the
-    /// record showed it, in its counts and in how often the session wrote it
-    /// (a rewrite that keeps the counts still moves the second).
-    #[test]
-    fn a_reviewed_file_holds_only_while_the_record_still_says_the_same() {
-        let reviewed = Reviewed::of(&ChangeRow::of(&file("a.rs", 3, 1, 2)));
-        assert!(reviewed.holds(&[file("b.rs", 9, 9, 9), file("a.rs", 3, 1, 2)]));
-        assert!(
-            !reviewed.holds(&[file("a.rs", 4, 1, 2)]),
-            "more lines added"
-        );
-        assert!(!reviewed.holds(&[file("a.rs", 3, 1, 3)]), "written again");
-        assert!(
-            !reviewed.holds(&[file("b.rs", 3, 1, 2)]),
-            "no longer changed"
-        );
-        assert!(!reviewed.holds(&[]));
-    }
-
-    /// The first file is chosen and opened when nothing chosen is listed,
-    /// and the keys and a click move the choice and open or shut a diff.
-    #[test]
-    fn the_first_file_is_chosen_and_opened_and_the_choice_moves() {
-        let mut changes = Changes::default();
-        changes.set_rows(&[file("a.rs", 1, 0, 1), file("b.rs", 2, 0, 1)]);
-        assert_eq!(changes.rows_moved(None), vec!["a.rs".to_string()]);
-        assert_eq!(changes.chosen(), Some("a.rs"));
-        assert!(changes.is_expanded("a.rs"));
-        assert!(changes.move_chosen(true));
-        assert_eq!(changes.chosen(), Some("b.rs"));
-        assert!(changes.toggle("b.rs"), "opened, to be read");
-        assert!(!changes.toggle("b.rs"), "shut");
-        assert!(!changes.is_expanded("b.rs"));
-    }
-
-    /// A held revert waits for the messages queued before it, and the first
-    /// quit holds for it once.
-    #[test]
-    fn a_held_revert_goes_after_the_messages_ahead_of_it() {
-        let mut changes = Changes::default();
-        assert!(!changes.hold_quit(), "nothing held");
-        changes.hold(
-            HeldAction::Revert {
-                files: vec![("a.rs".to_string(), ChangeKind::Modified)],
-            },
-            2,
-        );
-        assert_eq!(changes.queued_run().as_deref(), Some("Revert a.rs"));
-        assert!(changes.run_blocked());
-        assert!(!changes.held_goes_next(2), "a message goes first");
-        assert!(
-            changes.held_goes_next(0),
-            "the one left ahead was taken back"
-        );
-        assert!(changes.hold_quit());
-        assert!(!changes.hold_quit(), "the second quit quits");
-        assert!(changes.take_held().is_some());
-        assert!(!changes.run_blocked());
     }
 }
