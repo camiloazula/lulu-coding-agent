@@ -32,8 +32,7 @@ const MENU_WIDTH: f32 = 180.;
 
 /// The tab's body: the question of a revert, then the files.
 pub(super) fn tab(
-    session_view: &mut SessionView,
-    _window: &mut Window,
+    session_view: &SessionView,
     tokens: &Tokens,
     cx: &mut Context<SessionView>,
 ) -> AnyElement {

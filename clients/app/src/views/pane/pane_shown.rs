@@ -9,9 +9,10 @@ use gpui_kit::{
     ParentElement as _, Styled as _, TestSupportExt as _, Window,
 };
 
+use super::file::FileShown;
 use super::page::PageShown;
 use super::steps::StepsShown;
-use super::{changes, file, picture, tabs, terminal, StepKey, Tab, WIDTH};
+use super::{changes, picture, tabs, terminal, StepKey, Tab, WIDTH};
 use crate::theme::{tokens, TextRole, Type as _};
 use crate::views::{transcript, SessionView};
 
@@ -33,11 +34,12 @@ pub(in crate::views) fn render(
     let body: AnyElement = if let Some(shown) =
         session_view.pane.picture.clone().filter(|_| on_steps)
     {
-        picture::tab(session_view, &shown, &tokens, cx)
+        let slot = picture::show(session_view, &shown, cx);
+        picture::tab(&shown, slot, &tokens)
     } else if session_view.pane.tab == Tab::Terminal {
         terminal::tab(session_view.pane.terminal.as_ref())
     } else if session_view.pane.tab == Tab::Files {
-        file::tab(session_view, window, &tokens, cx)
+        FileShown::of(session_view, window, &tokens, cx).draw(session_view, &tokens, cx)
     } else if on_steps {
         if let Some(key) = session_view.pane.shown.clone().filter(StepKey::is_page) {
             PageShown::of(session_view, &key, &tokens, cx).draw(session_view, &tokens, window, cx)
@@ -50,7 +52,7 @@ pub(in crate::views) fn render(
             )
         }
     } else {
-        changes::tab(session_view, window, &tokens, cx)
+        changes::tab(session_view, &tokens, cx)
     };
     if on_steps && !session_view.pane.opened() {
         session_view.pane.ensure_find(window, cx);

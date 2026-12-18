@@ -15,21 +15,26 @@ use crate::pictures::{CachedPicture, Picture, PictureSize};
 use crate::theme::{self, Tokens, Type as _};
 use crate::views::SessionView;
 
-/// The tab's body while an image is open.
-pub(super) fn tab(
-    session_view: &mut SessionView,
+/// The image, asked of the conversation's pictures at the size the pane
+/// shows it: decoded, decoding (asking starts it) or failed. The frame's
+/// write; the tab draws what it gave.
+pub(super) fn show(
+    session_view: &SessionView,
     picture: &Picture,
-    tokens: &Tokens,
     cx: &mut Context<SessionView>,
-) -> AnyElement {
-    let tokens = *tokens;
-    let slot = session_view
+) -> CachedPicture {
+    session_view
         .transcript
         .pictures()
         .clone()
         .update(cx, |pictures, cx| {
             pictures.show(picture, PictureSize::Full, cx)
-        });
+        })
+}
+
+/// The tab's body while an image is open.
+pub(super) fn tab(picture: &Picture, slot: CachedPicture, tokens: &Tokens) -> AnyElement {
+    let tokens = *tokens;
     let (state, shown): (String, AnyElement) = match slot {
         CachedPicture::Ready(decoded) => (
             format!("{}×{}", decoded.width, decoded.height),

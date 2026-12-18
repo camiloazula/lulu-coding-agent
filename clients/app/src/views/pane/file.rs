@@ -671,96 +671,26 @@ fn strip(session_view: &SessionView, tokens: &Tokens, cx: &mut Context<SessionVi
         .into_any_element()
 }
 
-/// The Files tab: the row of open files, then the file shown: its path as a
-/// breadcrumb with Open in editor, and the code under it.
-pub(super) fn tab(
-    session_view: &mut SessionView,
-    window: &mut Window,
-    tokens: &Tokens,
-    cx: &mut Context<SessionView>,
-) -> AnyElement {
-    let tokens = *tokens;
-    let mono = theme::mono(cx);
-    if session_view.pane.files.is_empty() {
-        return super::empty(
-            "No file open yet. A path in the conversation opens here.",
-            &tokens,
-        );
-    }
-    let strip = strip(session_view, &tokens, cx);
-    let Some(viewer) = session_view.pane.files.front_file_mut() else {
-        return strip;
-    };
-    let there = match &viewer.shown {
-        FileContent::Code { .. } => true,
-        FileContent::Problem { there, .. } => *there,
-    };
-    // `clients / app / src / bridge.rs`: the folders `muted`, the name `text`.
-    let parts: Vec<&str> = viewer
-        .path
-        .split('/')
-        .filter(|part| !part.is_empty())
-        .collect();
-    let mut crumbs = Vec::new();
-    for (at, part) in parts.iter().enumerate() {
-        let last = at + 1 == parts.len();
-        if at > 0 {
-            crumbs.push(
-                div()
-                    .flex_none()
-                    .text_color(tokens.hint)
-                    .child("/")
-                    .into_any_element(),
-            );
+/// What a frame of the Files tab wrote: one step of bringing the linked line
+/// of the file shown into view. Its draw only reads.
+pub(super) struct FileShown;
+
+impl FileShown {
+    /// The frame's write: the step of the reveal the file shown waits on, and
+    /// the next frame asked for while a step is still to come.
+    pub(super) fn of(
+        session_view: &mut SessionView,
+        window: &mut Window,
+        tokens: &Tokens,
+        cx: &mut Context<SessionView>,
+    ) -> Self {
+        if session_view.pane.files.is_empty() {
+            return Self;
         }
-        crumbs.push(
-            div()
-                .when(!last, |crumb| crumb.flex_shrink(1.).min_w_0().truncate())
-                .when(last, gpui_kit::Styled::flex_none)
-                .text_color(if last { tokens.text } else { tokens.muted })
-                .child(SharedString::from((*part).to_string()))
-                .into_any_element(),
-        );
-    }
-    let head = h_flex()
-        .id("pane-file-head")
-        .test_support()
-        .aria_label("File")
-        .aria_value(viewer.path.clone())
-        .flex_none()
-        .items_center()
-        .gap(px(6.))
-        .px(px(16.))
-        .py(px(6.))
-        .border_b_1()
-        .border_color(tokens.line)
-        .slot(TextRole::Ui, &tokens)
-        .child(h_flex().flex_1().min_w_0().gap(px(6.)).children(crumbs))
-        .when(there, |head| {
-            head.child(icon_button(
-                "pane-file-open",
-                Chrome::OpenInEditor.icon(),
-                "Open in editor",
-                &tokens,
-                cx.listener(|session_view, _, _, cx| {
-                    cx.stop_propagation();
-                    session_view.open_shown_file_in_editor(cx);
-                }),
-            ))
-        });
-    let body: AnyElement = match &mut viewer.shown {
-        FileContent::Problem { why, .. } => div()
-            .id("pane-file-state")
-            .test_support()
-            .aria_value(why.clone())
-            .px(px(16.))
-            .py(px(16.))
-            .text_color(tokens.muted)
-            .child(SharedString::from(format!(
-                "This file can't be shown: {why}"
-            )))
-            .into_any_element(),
-        FileContent::Code { editor, reveal } => {
+        let Some(viewer) = session_view.pane.files.front_file_mut() else {
+            return Self;
+        };
+        if let FileContent::Code { editor, reveal } = &mut viewer.shown {
             if let Some(step) = *reveal {
                 *reveal = reveal_step(editor, step, tokens.size, cx);
                 if reveal.is_some() {
@@ -769,34 +699,129 @@ pub(super) fn tab(
                     window.request_animation_frame();
                 }
             }
-            div()
-                .id("pane-file-code")
-                .test_support()
-                .flex_1()
-                .min_h_0()
-                .bg(tokens.surface)
-                // A press in the code is the editor's (a selection), so the
-                // pane does not take the keyboard back from it.
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .child(
-                    Editor::new(editor)
-                        .readonly(true)
-                        .appearance(false)
-                        .bordered(false)
-                        .aria_label("File")
-                        .h_full()
-                        .code(TextRole::Ui, &tokens, mono),
-                )
-                .into_any_element()
         }
-    };
-    v_flex()
-        .flex_1()
-        .min_h_0()
-        .child(strip)
-        .child(head)
-        .child(body)
-        .into_any_element()
+        Self
+    }
+
+    /// The Files tab: the row of open files, then the file shown: its path as a
+    /// breadcrumb with Open in editor, and the code under it.
+    pub(super) fn draw(
+        &self,
+        session_view: &SessionView,
+        tokens: &Tokens,
+        cx: &mut Context<SessionView>,
+    ) -> AnyElement {
+        let tokens = *tokens;
+        let mono = theme::mono(cx);
+        if session_view.pane.files.is_empty() {
+            return super::empty(
+                "No file open yet. A path in the conversation opens here.",
+                &tokens,
+            );
+        }
+        let strip = strip(session_view, &tokens, cx);
+        let Some(viewer) = session_view.pane.files.front_file() else {
+            return strip;
+        };
+        let there = match &viewer.shown {
+            FileContent::Code { .. } => true,
+            FileContent::Problem { there, .. } => *there,
+        };
+        // `clients / app / src / bridge.rs`: the folders `muted`, the name `text`.
+        let parts: Vec<&str> = viewer
+            .path
+            .split('/')
+            .filter(|part| !part.is_empty())
+            .collect();
+        let mut crumbs = Vec::new();
+        for (at, part) in parts.iter().enumerate() {
+            let last = at + 1 == parts.len();
+            if at > 0 {
+                crumbs.push(
+                    div()
+                        .flex_none()
+                        .text_color(tokens.hint)
+                        .child("/")
+                        .into_any_element(),
+                );
+            }
+            crumbs.push(
+                div()
+                    .when(!last, |crumb| crumb.flex_shrink(1.).min_w_0().truncate())
+                    .when(last, gpui_kit::Styled::flex_none)
+                    .text_color(if last { tokens.text } else { tokens.muted })
+                    .child(SharedString::from((*part).to_string()))
+                    .into_any_element(),
+            );
+        }
+        let head = h_flex()
+            .id("pane-file-head")
+            .test_support()
+            .aria_label("File")
+            .aria_value(viewer.path.clone())
+            .flex_none()
+            .items_center()
+            .gap(px(6.))
+            .px(px(16.))
+            .py(px(6.))
+            .border_b_1()
+            .border_color(tokens.line)
+            .slot(TextRole::Ui, &tokens)
+            .child(h_flex().flex_1().min_w_0().gap(px(6.)).children(crumbs))
+            .when(there, |head| {
+                head.child(icon_button(
+                    "pane-file-open",
+                    Chrome::OpenInEditor.icon(),
+                    "Open in editor",
+                    &tokens,
+                    cx.listener(|session_view, _, _, cx| {
+                        cx.stop_propagation();
+                        session_view.open_shown_file_in_editor(cx);
+                    }),
+                ))
+            });
+        let body: AnyElement = match &viewer.shown {
+            FileContent::Problem { why, .. } => div()
+                .id("pane-file-state")
+                .test_support()
+                .aria_value(why.clone())
+                .px(px(16.))
+                .py(px(16.))
+                .text_color(tokens.muted)
+                .child(SharedString::from(format!(
+                    "This file can't be shown: {why}"
+                )))
+                .into_any_element(),
+            FileContent::Code { editor, .. } => {
+                div()
+                    .id("pane-file-code")
+                    .test_support()
+                    .flex_1()
+                    .min_h_0()
+                    .bg(tokens.surface)
+                    // A press in the code is the editor's (a selection), so the
+                    // pane does not take the keyboard back from it.
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .child(
+                        Editor::new(editor)
+                            .readonly(true)
+                            .appearance(false)
+                            .bordered(false)
+                            .aria_label("File")
+                            .h_full()
+                            .code(TextRole::Ui, &tokens, mono),
+                    )
+                    .into_any_element()
+            }
+        };
+        v_flex()
+            .flex_1()
+            .min_h_0()
+            .child(strip)
+            .child(head)
+            .child(body)
+            .into_any_element()
+    }
 }
 
 /// One step of bringing the linked line into view; the step still to come.
