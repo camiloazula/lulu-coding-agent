@@ -860,8 +860,10 @@ Confirmations (`⊘ Delete session 3fa2c1?` with its title in muted) carry
 
 ### 9.12 Sheet
 
-The one component for every setting, picker and list (`panels/sheet.rs`,
-drawn by `panels/sheet/sheet_rows.rs`). A panel builds the rows and answers
+The one component for every setting, picker and list (`panels/sheet.rs`;
+under `panels/sheet/`, its row in `row.rs`, its heading in `heading.rs`, its
+keys in `activity.rs`, and its drawing in `sheet_rows.rs`, with the list's
+page and a row's cells beside it). A panel builds the rows and answers
 `SheetEvent`s; the sheet owns focus, filter, the field editor, scrolling
 and questions. Its rows, filter and focus are an `agent::input::sheet::List`,
 where the filter's matching and the focus's rules are written. An open
