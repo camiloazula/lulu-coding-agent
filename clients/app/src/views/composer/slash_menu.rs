@@ -13,8 +13,17 @@
 //! What it lists and how it ranks them is the palette's
 //! ([`crate::palette_entries::matching`] in [`PaletteScope::Commands`]); the word it
 //! matches is the SDK's ([`agent::commands::verb_at`]).
+//!
+//! A command line that is sent runs here too: `dispatch_slash` gives a
+//! builtin to the window and any other verb (a skill) to the agent, and the
+//! builtins that read the words after them read them here.
 
 use std::collections::HashMap;
+use std::sync::Arc;
+
+use agent::capabilities_core::SlashOutcome;
+use agent::commands::Builtin;
+use agent::AgentOp;
 
 use gpui_kit::{
     div, AnyElement, Context, IntoElement, ParentElement as _, SharedString,
@@ -22,10 +31,12 @@ use gpui_kit::{
 };
 
 use super::composer_list::{self, ListBox};
+use crate::keymap::Act;
+use crate::nav_sections::NavSection;
 use crate::palette_entries::{matching, PaletteEntry, PaletteGroup, PaletteRow, PaletteScope};
 use crate::theme::{tokens, TextRole, Tokens, Type as _};
 use crate::views::palette::marked;
-use crate::views::SessionView;
+use crate::views::{settings, SessionView};
 
 /// The list while the caret is in a command word.
 pub(in crate::views) struct SlashMenu {
@@ -308,6 +319,270 @@ fn row_of(
             .child(right)
     }))
     .into_any_element()
+}
+
+impl SessionView {
+    /// Run a command line through the one dispatcher: a builtin by the
+    /// window, any other verb (a skill) by the agent.
+    pub(in crate::views) fn dispatch_slash(
+        &mut self,
+        verb: &str,
+        arg: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match Builtin::for_verb(verb) {
+            // The terminal's name for the review pane: typed, it opens it on
+            // the last step; it is not listed (`⇧⌘O` is the window's way).
+            Some(Builtin::Expand) => self.expand(window, cx),
+            Some(builtin) if builtin.scope().in_app() => {
+                self.command(builtin, arg, window, cx);
+            }
+            Some(_) => self.notice(format!("/{verb} is the terminal's"), cx),
+            None => self.agent_slash(verb, arg, cx),
+        }
+    }
+
+    /// A builtin command with what was typed after it. The ones that take
+    /// words read them; the rest are carried out as the menu and the palette
+    /// carry them out (the tray's popovers take the choice themselves).
+    pub(in crate::views) fn command(
+        &mut self,
+        builtin: Builtin,
+        arg: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match builtin {
+            Builtin::Aside => self.aside_command(arg, cx),
+            Builtin::Skills => self.open_skills(arg, cx),
+            Builtin::Plugins => settings::open_plugins(arg, cx),
+            Builtin::Sandbox => self.sandbox_command(arg, cx),
+            Builtin::Security => self.security_command(arg, cx),
+            Builtin::Websearch if !arg.trim().is_empty() => self.websearch_command(arg, cx),
+            Builtin::Title => self.title_command(arg, cx),
+            Builtin::Copy => self.copy_command(arg, cx),
+            // The dialog does what the terminal's words do: say so, and open it.
+            Builtin::Project if !arg.trim().is_empty() => {
+                self.say(agent::present::PROJECT_IN_APP, cx);
+                self.run(Act::Command(builtin), window, cx);
+            }
+            _ => self.run(Act::Command(builtin), window, cx),
+        }
+    }
+
+    /// `/security` (`agent::commands::security`): Settings › Security, or
+    /// `keys keyring|env`, which saves where provider keys are kept (it applies
+    /// at the next start) without opening it.
+    pub(in crate::views) fn security_command(&mut self, arg: &str, cx: &mut Context<Self>) {
+        use agent::commands::security::{self, SecurityAsk};
+        match security::parse(arg) {
+            SecurityAsk::Open => self.open_security(cx),
+            SecurityAsk::SetKeyStore { store, said } => {
+                self.save_default(move |cfg| security::apply_key_store(cfg, store), cx);
+                self.notice(said, cx);
+            }
+            SecurityAsk::Error(words) => self.notice(words, cx),
+        }
+    }
+
+    /// Settings › Security, at the sandbox's switch: what `/security` and the
+    /// bare `/sandbox` open.
+    fn open_security(&mut self, cx: &mut Context<Self>) {
+        settings::open(
+            settings::Show {
+                section: NavSection::opened_by(Builtin::Security),
+                place: settings::SettingsTarget::Row(settings::PageRow {
+                    id: gpui::ElementId::from(agent::capability_rows::setting_id(
+                        agent::capabilities_core::sandbox::CAPABILITY,
+                        agent::capabilities_core::sandbox::SANDBOX,
+                    )),
+                    field: None,
+                    needs: settings::Needs::Nothing,
+                }),
+            },
+            cx,
+        );
+    }
+
+    /// `/sandbox` (`agent::commands::sandbox`): Settings › Security, on the
+    /// sandbox's switch, or a switch set at once and saved as the default
+    /// every session's next command runs under.
+    pub(in crate::views) fn sandbox_command(&mut self, arg: &str, cx: &mut Context<Self>) {
+        use agent::commands::sandbox::{self, SandboxAsk};
+        match sandbox::parse(arg, self.facts.config()) {
+            SandboxAsk::Open => self.open_security(cx),
+            SandboxAsk::Set { key, on, said } => {
+                self.save_default(move |cfg| sandbox::apply(cfg, key, on), cx);
+                self.notice(said, cx);
+            }
+            SandboxAsk::Say(words) | SandboxAsk::Error(words) => self.notice(words, cx),
+        }
+    }
+
+    /// `/websearch <name>` (`agent::capability_rows::web_search_ask`, the
+    /// terminal's and the editor's flow): choose the plugin or provider web
+    /// search uses, saved as the default every session's next turn uses. With
+    /// no name the command opens Settings › Integrations › Web search.
+    fn websearch_command(&mut self, arg: &str, cx: &mut Context<Self>) {
+        use agent::capability_rows::{apply_web_search_choice, web_search_ask, WebSearchAsk};
+        let open = |cx: &mut Context<Self>| {
+            settings::open(
+                settings::Show {
+                    section: NavSection::opened_by(Builtin::Websearch),
+                    place: settings::SettingsTarget::Top,
+                },
+                cx,
+            );
+        };
+        // Before the agent's registry is there, the page is all there is.
+        let Some(registry) = cx
+            .try_global::<settings::Integrations>()
+            .map(|integrations| Arc::clone(&integrations.registry))
+        else {
+            open(cx);
+            return;
+        };
+        let folders = self.skills_at().folders;
+        match web_search_ask(self.facts.config(), &registry, &folders, arg) {
+            WebSearchAsk::Open => open(cx),
+            WebSearchAsk::Choose { id, said } => {
+                self.save_default(
+                    move |cfg| {
+                        apply_web_search_choice(cfg, &registry, &folders, &id);
+                    },
+                    cx,
+                );
+                self.notice(said, cx);
+            }
+            WebSearchAsk::Say(words) | WebSearchAsk::Error(words) => self.notice(words, cx),
+        }
+    }
+
+    /// `/aside <question>`: a side question on a card, answered once and
+    /// never saved unless you keep it. What a pasted chip in it stands for is
+    /// what the side agent is asked; the card shows the words as typed.
+    pub(in crate::views) fn aside_command(&mut self, arg: &str, cx: &mut Context<Self>) {
+        match agent::aside::question_pair(arg, |shown| self.expand_pastes(shown)) {
+            Some((shown, asked)) => self.ask_aside(&shown, asked, cx),
+            None => self.notice(agent::present::ASIDE_NEEDS_QUESTION.to_string(), cx),
+        }
+    }
+
+    /// `/title <words>`: name the session, as the TUI's and an editor's do
+    /// (`agent::title`); the sidebar lists it under the name once it is
+    /// saved.
+    pub(in crate::views) fn title_command(&mut self, arg: &str, cx: &mut Context<Self>) {
+        let Some(link) = self.link.clone() else {
+            self.unavailable("/title", cx);
+            return;
+        };
+        let (id, words) = (self.current.clone(), arg.to_string());
+        let memory = Arc::clone(&link.memory);
+        let named = link
+            .bridge
+            .run(async move { agent::title::set(memory.as_ref(), id.as_deref(), &words).await });
+        cx.spawn(async move |this, cx| {
+            let Ok(said) = named.await else {
+                return;
+            };
+            let _ = this.update(cx, |session_view, cx| {
+                let named = said.is_ok();
+                session_view.notice(said.unwrap_or_else(|why| why.to_string()), cx);
+                if named {
+                    // The sidebar lists the session again, under its name.
+                    session_view.listed.saved_again();
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// `/archive`: put the session away and start a new one, as the terminal's
+    /// does (`agent::sessions::archive_current`: the words and the refusal
+    /// while its turn runs or waits are the SDK's; with nothing saved yet it
+    /// says to send a message first). The saved session is kept, marked, and
+    /// the view is cleared as `/clear` clears it.
+    pub(in crate::views) fn archive_command(&mut self, cx: &mut Context<Self>) {
+        let Some(link) = self.link.clone() else {
+            self.unavailable("/archive", cx);
+            return;
+        };
+        let (id, running) = (self.current.clone(), self.conversation.running());
+        let memory = Arc::clone(&link.memory);
+        let archived = link.bridge.run(async move {
+            agent::sessions::archive_current(memory.as_ref(), id.as_deref(), running).await
+        });
+        cx.spawn(async move |this, cx| {
+            let Ok(outcome) = archived.await else {
+                return;
+            };
+            let _ = this.update(cx, |session_view, cx| match outcome {
+                agent::sessions::SessionChange::Archived(said) => {
+                    session_view.clear_now(cx);
+                    session_view.say(said, cx);
+                }
+                other => session_view.notice(other.words().to_string(), cx),
+            });
+        })
+        .detach();
+    }
+
+    /// `/retry`: only between turns; the agent runs it after the turn that
+    /// is running otherwise, and a window has no queue for commands.
+    pub(in crate::views) fn retry_command(&mut self, cx: &mut Context<Self>) {
+        if self.conversation.running() {
+            self.notice("/retry waits for the turn to end".to_string(), cx);
+        } else {
+            self.retry(cx);
+        }
+    }
+
+    /// Run a command a capability adds (a skill) through the agent. Its
+    /// outcome is a message to show or a prompt that starts a turn.
+    fn agent_slash(&mut self, verb: &str, arg: &str, cx: &mut Context<Self>) {
+        let Some(link) = self.link.clone() else {
+            self.unavailable(&format!("/{verb}"), cx);
+            return;
+        };
+        let (session_id, verb, arg) = (
+            self.current.clone().unwrap_or_default(),
+            verb.to_string(),
+            arg.to_string(),
+        );
+        let op_tx = link.op_tx.clone();
+        let asked = verb.clone();
+        let outcome = link.bridge.run(async move {
+            let (reply, answer) = tokio::sync::oneshot::channel();
+            op_tx
+                .send(AgentOp::Slash {
+                    session_id,
+                    verb,
+                    arg,
+                    reply,
+                })
+                .await
+                .map_err(|_| crate::bridge::AskError::Stopped)?;
+            answer
+                .await
+                .map_err(|_| crate::bridge::AskError::ReplyDropped)?
+                .map_err(crate::bridge::AskError::Op)
+        });
+        cx.spawn(async move |this, cx| {
+            let outcome = outcome.await;
+            let _ = this.update(cx, |session_view, cx| match outcome {
+                Ok(Ok(SlashOutcome::Chat(prompt))) => session_view.start_turn(prompt, cx),
+                Ok(Ok(SlashOutcome::SysMsg(message))) => session_view.notice(message, cx),
+                Ok(Ok(SlashOutcome::Unhandled)) => {
+                    session_view.notice(format!("unknown command /{asked}"), cx);
+                }
+                Ok(Err(why)) => session_view.notice(why.to_string(), cx),
+                Err(failed) => session_view.notice(failed.to_string(), cx),
+            });
+        })
+        .detach();
+    }
 }
 
 #[cfg(test)]
