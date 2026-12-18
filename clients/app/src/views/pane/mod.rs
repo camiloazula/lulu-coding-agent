@@ -33,6 +33,7 @@
 mod actions;
 mod changes;
 pub(super) mod commit;
+mod drawn_step;
 mod edge;
 mod file;
 mod find;
@@ -55,17 +56,16 @@ pub(super) use widgets::{search_box, Named};
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use agent::turn::detail::{self, DetailRow};
-use agent::turn::Block;
 use gpui_kit::base::InteractiveElementExt as _;
 use gpui_kit::component::v_flex;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, px, AnyElement, AppContext as _, ClipboardItem, Context, Entity, FocusHandle,
-    InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, ParentElement as _,
-    ScrollHandle, SharedString, Styled as _, TestSupportExt as _, Window,
+    div, px, AnyElement, AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _,
+    IntoElement, KeyDownEvent, MouseButton, ParentElement as _, ScrollHandle, SharedString,
+    Styled as _, TestSupportExt as _, Window,
 };
 
+use self::drawn_step::DrawnStep;
 use self::edge::PaneEdge;
 use self::find::{Filter, Find};
 use super::transcript::DiffBlock;
@@ -98,27 +98,6 @@ pub enum Tab {
     Files,
     /// The person's own shell, in the session's folder.
     Terminal,
-}
-
-/// The step shown, drawn: its lines, and its diff when it is one.
-struct DrawnStep {
-    key: StepKey,
-    /// Which block it was drawn from (a step that settles is another block).
-    block: usize,
-    /// How far a step had got when it was drawn (whether it ran, the bytes it
-    /// printed, whether it said its budget was spent), `None` for a block that
-    /// is not a call: more lines, or the end, draw it again whatever block it is.
-    progress: Option<(bool, usize, bool)>,
-    /// The background job the step was drawn as part of, when it is a
-    /// `wait` or a `stop` (it opens on the job's command).
-    link: Option<agent::turn::job::JobLink>,
-    dark: bool,
-    lines: Rc<Vec<DetailRow>>,
-    diff: Option<Rc<DiffBlock>>,
-    /// The view of its page it was drawn from, when the page has views.
-    tab: Option<agent::turn::trace::PageTab>,
-    /// How its rows fold, when they do (a Prompt node's Tools view).
-    folds: Option<Rc<agent::turn::trace::PageRead>>,
 }
 
 /// A file of the Changes tab, compared with its base.
@@ -276,19 +255,6 @@ impl Pane {
         at.y = (at.y - px(rows * row(tokens(cx).size))).clamp(-last, px(0.));
         scroll.set_offset(at);
         cx.notify();
-    }
-
-    /// The Steps tab is on a page of the Trace view that holds no text.
-    fn page_holds_no_text(&self) -> bool {
-        self.shown.as_ref().is_some_and(StepKey::is_page) && self.shown_lines().is_empty()
-    }
-
-    /// The lines of the step shown, for the search to look in.
-    fn shown_lines(&self) -> Rc<Vec<DetailRow>> {
-        self.drawn
-            .as_ref()
-            .map(|drawn| drawn.lines.clone())
-            .unwrap_or_default()
     }
 }
 
@@ -645,52 +611,6 @@ impl SessionView {
     /// Whether `⌘W` and `esc` would close something of the pane's.
     pub(super) fn pane_has_layer(&self) -> bool {
         self.pane.has_layer()
-    }
-
-    /// The step shown and its block, when the Steps tab is on a step.
-    fn shown_step(&self) -> Option<&Block> {
-        let key = self.pane.shown.as_ref().filter(|key| !key.is_page())?;
-        self.transcript
-            .steps()
-            .into_iter()
-            .find(|(step, _)| step == key)
-            .map(|(_, block)| block)
-    }
-
-    /// `y`: the shown step's content, as plain text, on the clipboard.
-    fn copy_step(&mut self, cx: &mut Context<Self>) {
-        let text = if self.pane.shown.as_ref().is_some_and(StepKey::is_page) {
-            // A page copies its text, when it holds one.
-            Some(self.pane.shown_lines())
-                .filter(|lines| !lines.is_empty())
-                .map(|lines| {
-                    lines
-                        .iter()
-                        .map(|row| row.text.as_str())
-                        .collect::<Vec<_>>()
-                        .join("\n")
-                })
-        } else {
-            let link = match self.pane.shown.as_ref() {
-                Some(StepKey::Call(call)) => self.transcript.jobs().of(call),
-                _ => None,
-            };
-            self.shown_step()
-                .map(|block| detail::content_in(block, link).plain())
-        };
-        let Some(text) = text else {
-            return;
-        };
-        cx.write_to_clipboard(ClipboardItem::new_string(text));
-        self.pane.notice = Some(("Copied the content".to_string(), false));
-        cx.notify();
-    }
-
-    /// The rows of the step or page shown, or of the view of its page shown:
-    /// what the search looks in and `y` copies.
-    #[must_use]
-    pub fn pane_lines(&self) -> Rc<Vec<DetailRow>> {
-        self.pane.shown_lines()
     }
 
     /// The pane's keys, while it has the keyboard and nothing in it is being
