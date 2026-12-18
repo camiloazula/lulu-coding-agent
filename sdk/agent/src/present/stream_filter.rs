@@ -24,7 +24,7 @@ use std::mem;
 
 use capabilities_core::CodeFence;
 
-use markup_block::Release;
+use markup_block::{LetGo, Release};
 use scan::{Angle, FenceLine, Leak, Tag};
 mod scan;
 
@@ -129,13 +129,8 @@ pub struct StreamFilter {
     fence_line: String,
     /// The line outgrew [`MAX_FENCE_LINE_LEN`]: it is no closing line.
     fence_line_long: bool,
-    /// A block ran to [`MAX_HELD_LEN`] without closing: for the rest of the
-    /// stream a tag that opens one is hidden alone.
-    gave_up_blocks: bool,
-    /// Blocks known to have no closing tag in the text left, in the prose they
-    /// were in (the stream's end or a fence cut it short): a tag that opens
-    /// one is hidden alone, as the text left is read again.
-    unclosed: Vec<&'static Tag>,
+    /// The blocks it stopped holding: a tag that opens one is hidden alone.
+    let_go: LetGo,
     pub had_leaked: bool,
 }
 
@@ -148,8 +143,7 @@ impl StreamFilter {
             line_start: true,
             fence_line: String::new(),
             fence_line_long: false,
-            gave_up_blocks: false,
-            unclosed: Vec::new(),
+            let_go: LetGo::default(),
             had_leaked: false,
         }
     }
@@ -294,7 +288,7 @@ impl StreamFilter {
             Err(step) => return step,
             Ok(Some((len, fence))) => {
                 self.sink(cursor, len);
-                self.unclosed.clear();
+                self.let_go.forget_tags();
                 self.mode = FilterState::Fence(fence);
                 self.fence_line.clear();
                 self.fence_line_long = false;
@@ -327,15 +321,7 @@ impl StreamFilter {
                 }
                 Angle::Close(_, len) => self.hide(cursor, len),
                 Angle::Open(tag, len) if !tag.opens_block() => self.hide(cursor, len),
-                Angle::Open(tag, len)
-                    if self.gave_up_blocks
-                        || self
-                            .unclosed
-                            .iter()
-                            .any(|unclosed_tag| unclosed_tag.is(tag)) =>
-                {
-                    self.hide(cursor, len);
-                }
+                Angle::Open(tag, len) if self.let_go.covers(tag) => self.hide(cursor, len),
                 Angle::Open(tag, len) => {
                     self.held = Some(Held {
                         open_len: len,
