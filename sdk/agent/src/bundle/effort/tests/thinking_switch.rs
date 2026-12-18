@@ -142,31 +142,33 @@ fn thinking_on_is_capped_where_the_engine_takes_a_cap() {
         tokens: 512,
         with_level: false,
     };
-    let with_cap = |effort, off_switch, retry: bool| {
+    let with_cap = |effort, off_switch: bool, ceiling: Ceiling| {
         request_reasoning(
             effort,
             Some(&thinking),
             off_switch,
             Some(capability),
             &state,
-            if retry {
-                Ceiling::Off
-            } else {
-                Ceiling::Unlowered
-            },
+            ceiling,
         )
     };
     assert_eq!(
-        with_cap(Some(&effort), true, false),
+        with_cap(Some(&effort), true, Ceiling::Unlowered),
         Some(Reasoning::capped(512))
     );
-    assert_eq!(with_cap(Some(&effort), true, true), Some(Reasoning::Off));
-    assert_eq!(with_cap(None, true, false), None);
+    assert_eq!(
+        with_cap(Some(&effort), true, Ceiling::Off),
+        Some(Reasoning::Off)
+    );
+    assert_eq!(with_cap(None, true, Ceiling::Unlowered), None);
     thinking.set(&state, "off");
-    assert_eq!(with_cap(Some(&effort), true, false), Some(Reasoning::Off));
+    assert_eq!(
+        with_cap(Some(&effort), true, Ceiling::Unlowered),
+        Some(Reasoning::Off)
+    );
     // No off switch: the thinking setting is ignored, the cap still holds.
     assert_eq!(
-        with_cap(Some(&effort), false, false),
+        with_cap(Some(&effort), false, Ceiling::Unlowered),
         Some(Reasoning::capped(512))
     );
 }
