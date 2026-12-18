@@ -76,12 +76,12 @@ pub(in crate::run) enum BounceForm<'a> {
 /// The kind of the label on a sent-back answer's note.
 pub(in crate::run) const SENT_BACK_KIND: &str = "answer_sent_back";
 
-impl FinishVeto {
-    /// Send the model this veto's note ([`note`]) as lulu's own, under its
-    /// label. Every sent-back answer, whatever check sent it, goes to the
-    /// model through this.
-    pub(in crate::run) fn send_back(&self, history: &mut RunHistory, rewrite: BounceForm<'_>) {
-        history.push_notice(SENT_BACK_KIND, &note(&self.feedback, rewrite));
+impl BounceForm<'_> {
+    /// Send the model `veto`'s note ([`note`]) as lulu's own, under its label.
+    /// Every sent-back answer, whatever check sent it, goes to the model
+    /// through this.
+    pub(in crate::run) fn send_back(self, veto: &FinishVeto, history: &mut RunHistory) {
+        history.push_notice(SENT_BACK_KIND, &note(&veto.feedback, self));
     }
 }
 
