@@ -7,11 +7,9 @@ opaque-error	capabilities/skills/src/error.rs	1
 opaque-error	sdk/agent/src/bundle/errors.rs	2
 opaque-error	sdk/agent/src/sessions/session_errors.rs	1
 opaque-error	sdk/model/src/error.rs	2
-prose-match	capabilities/grounding/src/result_parse.rs	1
 prose-match	capabilities/grounding/src/rules/missing_file.rs	5
 prose-match	capabilities/io/src/sandbox/platform.rs	1
-prose-match	sdk/agent/src/run/guards/gathering.rs	1
-prose-match	sdk/context-store/src/history.rs	1
+prose-match	sdk/tool-types/src/read_summary.rs	1
 stringified-error	examples/http-host/src/lib.rs	2
 vague-name	sdk/agent/src/run/api.rs	2
 wide-module	clients/cli/src/main.rs	27
