@@ -43,8 +43,9 @@ fn an_empty_aside_asks_nothing() {
 }
 
 /// The card opens at once, waiting, with the question trimmed; the
-/// answer is the side agent's business (`crate::aside`), and lands
-/// through the pending-reply channel (`events::pending_reply`).
+/// answer is the side agent's business
+/// (`crate::slash::aside_command::side_agent`), and lands through the
+/// pending-reply channel (`events::pending_reply`).
 #[tokio::test]
 async fn an_aside_opens_the_card_at_once() {
     let mut app = test_app();
