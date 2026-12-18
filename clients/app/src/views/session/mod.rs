@@ -1,12 +1,13 @@
-//! What a session's view is made of, apart from what it draws: what it asks
-//! of your attention, its commands, its run's folders, its place in the
-//! window, the palette it hosts and its tick.
+//! One open session's view, `SessionView`, and what it is made of: what it
+//! asks of your attention, its commands, its run's folders, its place in
+//! the window, the palette it hosts and its tick; `session_frame` draws it.
 
 pub(super) mod attention;
 pub(super) mod commands;
 pub(super) mod folders;
 pub(super) mod in_window;
 pub(super) mod palette_host;
+mod session_frame;
 pub(super) mod ticker;
 
 use std::path::PathBuf;
