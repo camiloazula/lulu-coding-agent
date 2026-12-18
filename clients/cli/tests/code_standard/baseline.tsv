@@ -7,7 +7,6 @@ bool-literals	clients/app/src/icons/tests.rs	4
 bool-literals	clients/app/src/views/composer/outbox.rs	5
 bool-literals	clients/app/src/views/pane/changes.rs	1
 bool-literals	clients/app/src/views/pane/terminal/mod.rs	1
-bool-literals	clients/app/src/views/run_line.rs	5
 bool-literals	clients/cli/src/keymap/tests/keys.rs	4
 bool-literals	clients/cli/src/keys_forget/tests.rs	2
 bool-literals	clients/cli/src/slash/session_commands.rs	2
