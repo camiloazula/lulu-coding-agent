@@ -11,6 +11,8 @@ use capability_io::LocalIo;
 use capability_permission::{Mode, PermissionCapability};
 use model::ToolChoice;
 
+use crate::turn::trace::TurnFacts;
+
 /// A temporary workspace holding `files`, and a context rooted in it.
 fn workspace(files: &[(&str, &str)]) -> (tempfile::TempDir, CapabilityContext) {
     let dir = tempfile::tempdir().expect("temp workspace");
@@ -459,7 +461,11 @@ fn request_facts_of(
         .filter(|node| matches!(node.kind, crate::turn::trace::NodeKind::Request(_)))
         .nth(request)
         .expect("the request");
-    turn.request_facts(node, chrono::FixedOffset::east_opt(0).expect("UTC"))
+    TurnFacts {
+        turn,
+        offset: chrono::FixedOffset::east_opt(0).expect("UTC"),
+    }
+    .of_request(node)
 }
 
 fn fact_of(facts: &[crate::turn::trace::Fact], name: &str) -> String {

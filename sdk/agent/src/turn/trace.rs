@@ -40,7 +40,7 @@
 //! - a saved turn is your message and the answer, and says it is saved;
 //! - from far away a turn is four lanes of time ([`Lanes::of`]);
 //! - a node read closer is a caption and facts ([`Caption::of`],
-//!   [`TraceTurn::facts`]), and a search finds nodes ([`TraceTurn::find`]);
+//!   [`TurnFacts::of_node`]), and a search finds nodes ([`TraceTurn::find`]);
 //! - every place a reader can land on is one sequence, the walk
 //!   ([`Trace::walk`], [`WalkStop::all`]), which says of each stop the node
 //!   drawn for it and what the detail view opens;
@@ -97,6 +97,7 @@ pub use changes::{
     CallRef, Change, ContextAside, NudgeFacts, RewrittenCall, SettingName, ShedFacts, ToolChange,
     Unplaced,
 };
+pub use facts::TurnFacts;
 pub use lanes::{Bar, BarTone, Lanes, Track};
 pub use nodes::steps_of;
 pub use outcome::{NodeStatus, TurnStatus};

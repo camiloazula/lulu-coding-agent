@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use agent::present;
 use agent::turn::trace::{
-    Caption, Fact, NodeKind, PageRead, PageTab, SentWith, Share, TraceTurn, TurnStatus,
+    Caption, Fact, NodeKind, PageRead, PageTab, SentWith, Share, TraceTurn, TurnFacts, TurnStatus,
 };
 
 use crate::conversation::Conversation;
@@ -277,7 +277,11 @@ impl PageReads {
         let offset = source.conversation.clock().offset();
         Some(StepFacts {
             word: read.words(node).word,
-            facts: read.facts(node, offset),
+            facts: TurnFacts {
+                turn: &read,
+                offset,
+            }
+            .of_node(node),
         })
     }
 
@@ -298,8 +302,12 @@ impl PageReads {
                     word: caption.word,
                     title: caption.title,
                     turn: *turn,
-                    facts: read.turn_facts(offset),
-                    shares: read.shares(),
+                    facts: TurnFacts {
+                        turn: &read,
+                        offset,
+                    }
+                    .of_turn(),
+                    shares: Share::of(&read),
                     text: None,
                     calls: Vec::new(),
                     calls_title: present::CALLS_MADE,
@@ -392,7 +400,11 @@ impl PageReads {
                     word: words.word,
                     title: words.title,
                     turn: *turn,
-                    facts: read.facts(node, offset),
+                    facts: TurnFacts {
+                        turn: &read,
+                        offset,
+                    }
+                    .of_node(node),
                     shares: Vec::new(),
                     text: text.filter(|text| !text.trim().is_empty()),
                     calls,

@@ -292,7 +292,7 @@ places and draws them (`views/trace/`).
   its turn's stops: previous and next go to the stops around them.
 - **Reading a node.** The Steps tab is the inspector: there is no other. Over
   a step, whether it was opened from the plane or from the conversation, its
-  Details say what the trace knows of it (`TraceTurn::facts`, the SDK's):
+  Details say what the trace knows of it (`TurnFacts::of_node`, the SDK's):
   its status, when it started by the clock
   (`15:44:49`; on a held clock the held moment), how long it took, how long
   it waited on you and your answer (`3.1s, allowed`, or `allowed for this
@@ -303,7 +303,7 @@ places and draws them (`views/trace/`).
   (a model's name) on a row of its own. A node that is no step opens a page
   in the tab's place of a step (`StepKey::Node`, `StepKey::Turn`), with its
   word, its title and `turn N` on the rule: a request's page has its facts
-  (`TraceTurn::request_facts`: its model, how its stream ended, when it
+  (`TurnFacts::of_request`: its model, how its stream ended, when it
   started, how long it took, its tokens in and out or `not reported`, the share
   its cache read or `not reported`, its first token, its thought, the reason it
   stopped, and, when its stream broke during a call, the server's error code and
@@ -347,7 +347,7 @@ places and draws them (`views/trace/`).
   never shown as another version; the turn's page (the end, or
   a block at Far) the turn's facts and `Where the time went`, a bar for the
   model, the tools (calls side by side counted once) and waiting on you, each
-  its share and its time (`TraceTurn::shares`). A page is a stop of the walk
+  its share and its time (`Share::of`). A page is a stop of the walk
   as a step is, and its rule says where it is (`3 of 10 · turn 1`). A page
   with a text is searched and copied as a step is; one with
   none leaves the search field off and copy inert, and `/` and `y` do

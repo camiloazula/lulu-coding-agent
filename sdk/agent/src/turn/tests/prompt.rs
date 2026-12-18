@@ -9,7 +9,7 @@ use super::support::{done, request_end, Held};
 use crate::conversation::sent::{RequestSent, Source};
 use crate::present;
 use crate::turn::detail::PieceTone;
-use crate::turn::trace::{Caption, NodeKind, PageTab, PromptFacts, TraceTurn};
+use crate::turn::trace::{Caption, NodeKind, PageTab, PromptFacts, TraceTurn, TurnFacts};
 use crate::AgentEvent;
 
 const SYSTEM: &str = "You are lulu, a local coding agent.\nYou work in the user's folder.\nModel: deepseek-flash (cloud)\nPaths prefixed with @ are files.";
@@ -177,7 +177,11 @@ fn a_prompt_node_comes_only_where_something_changed() {
         ]
     );
     // Its page's facts.
-    let facts = turn.facts(node, chrono::FixedOffset::east_opt(0).expect("utc"));
+    let facts = TurnFacts {
+        turn,
+        offset: chrono::FixedOffset::east_opt(0).expect("utc"),
+    }
+    .of_node(node);
     let named = |name: &str| {
         facts
             .iter()

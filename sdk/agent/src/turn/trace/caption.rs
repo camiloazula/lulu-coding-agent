@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use chrono::FixedOffset;
 
-use super::{NodeId, NodeKind, NodeStatus, TraceNode, TraceTurn, Track, TurnStatus};
+use super::{Lanes, NodeId, NodeKind, NodeStatus, TraceNode, TraceTurn, Track, TurnStatus};
 use crate::present;
 
 /// The most facts a caption holds.
@@ -267,6 +267,46 @@ impl Share {
             present::FACT_SEPARATOR,
             present::duration(self.ms)
         )
+    }
+
+    /// Where `turn`'s time went: the model, the tools and waiting on you,
+    /// each the time its lane was busy (what ran side by side counts once)
+    /// and its share of the turn's time. Nothing for a saved turn, whose
+    /// times are not kept, or a turn that took no time.
+    #[must_use]
+    pub fn of(turn: &TraceTurn) -> Vec<Self> {
+        let lanes = Lanes::of(turn);
+        if lanes.span_ms == 0 || turn.saved {
+            return Vec::new();
+        }
+        [Track::Model, Track::Tools, Track::Waiting]
+            .into_iter()
+            .map(|track| {
+                let mut spans: Vec<(u64, u64)> = lanes
+                    .bars
+                    .iter()
+                    .filter(|bar| bar.track == track)
+                    .map(|bar| (bar.began_ms, bar.ended_ms()))
+                    .collect();
+                spans.sort_unstable();
+                // Calls side by side are one stretch of the lane's time.
+                let mut ms = 0;
+                let mut reach = 0;
+                for (from, to) in spans {
+                    let from = from.max(reach);
+                    if to > from {
+                        ms += to - from;
+                    }
+                    reach = reach.max(to);
+                }
+                let percent = (ms.saturating_mul(100) / lanes.span_ms).min(100);
+                Self {
+                    track,
+                    ms,
+                    percent: u8::try_from(percent).unwrap_or(100),
+                }
+            })
+            .collect()
     }
 }
 

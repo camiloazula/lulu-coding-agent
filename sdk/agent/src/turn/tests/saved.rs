@@ -9,7 +9,7 @@ use capabilities_core::{TraceFile, TraceLine};
 
 use super::support::{ask_bash, end_ok, request_end, start_bash, start_read, text_delta, Held};
 use crate::conversation::sent::{RequestSent, Source};
-use crate::turn::trace::{NotKept, RecordWriter, Recorded, StepRef};
+use crate::turn::trace::{NotKept, RecordWriter, Recorded, StepRef, TurnFacts};
 use crate::turn::{Block, Unstarted};
 use crate::{AgentErrorSource, AgentEvent, ModelRef, NudgeKind};
 

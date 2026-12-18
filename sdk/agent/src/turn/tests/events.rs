@@ -8,7 +8,7 @@ use super::support::{
 };
 use crate::turn::trace::{
     steps_of, CallRef, Change, ContextAside, Lane, NodeKind, Opens, SettingName, StepRef,
-    ToolChange, TraceNode, TraceTurn, Unplaced, WalkStop,
+    ToolChange, TraceNode, TraceTurn, TurnFacts, Unplaced, WalkStop,
 };
 use crate::turn::{Block, Progress, ToolStatus};
 use crate::{AgentEvent, ModelRef, NudgeKind};

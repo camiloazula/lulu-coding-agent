@@ -186,7 +186,7 @@ fn a_broken_stream_keeps_its_two_ends_its_call_its_error_and_no_count() {
         .find(|node| matches!(node.kind, crate::turn::trace::NodeKind::Request(_)))
         .expect("the request");
     let offset = chrono::FixedOffset::east_opt(0).unwrap();
-    let facts = turn.request_facts(node, offset);
+    let facts = TurnFacts { turn, offset }.of_request(node);
     let fact = |name: &str| facts.iter().find(|fact| fact.name == name).expect(name);
     assert_eq!(fact("Error code").value, "invalid_tool_call");
     assert!(fact("Error").value.contains("unrecoverable tool call"));
@@ -196,7 +196,7 @@ fn a_broken_stream_keeps_its_two_ends_its_call_its_error_and_no_count() {
     );
     assert_eq!(fact("Tokens").value, "not reported");
     assert_eq!(fact("Tokens").tone, crate::turn::trace::FactTone::Quiet);
-    let turn_facts = turn.turn_facts(offset);
+    let turn_facts = TurnFacts { turn, offset }.of_turn();
     assert!(
         turn_facts
             .iter()
@@ -278,7 +278,7 @@ fn a_record_written_before_the_broken_stream_fields_reads_back_as_its_turns() {
             .iter()
             .find(|node| matches!(node.kind, crate::turn::trace::NodeKind::Request(_)))
             .expect("a request");
-        let facts = turn.request_facts(node, offset);
+        let facts = TurnFacts { turn, offset }.of_request(node);
         (
             facts.iter().any(|fact| fact.name == "Tokens in"),
             facts
