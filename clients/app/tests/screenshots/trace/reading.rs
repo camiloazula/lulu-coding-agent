@@ -2,14 +2,14 @@
 
 use super::*;
 
-fn caption_on(
+pub(super) fn caption_on(
     cx: &mut HeadlessAppContext,
     session_view: &Entity<SessionView>,
 ) -> Option<CaptionTarget> {
     cx.update(|cx| session_view.read(cx).trace_state().caption())
 }
 
-fn end_node(node: &TraceNode) -> bool {
+pub(super) fn end_node(node: &TraceNode) -> bool {
     matches!(node.kind, NodeKind::End(_))
 }
 
@@ -20,97 +20,163 @@ fn end_node(node: &TraceNode) -> bool {
 /// node; `enter` opens it; `esc` closes the pane, clears the choice, then
 /// goes back to the chat; the search finds nodes and goes from hit to hit,
 /// its field taking every key; the caption shows after a rest and goes.
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(crate) fn reading_a_node(mut cx: HeadlessAppContext) {
     cx.update(lulu_app::keymap::bind);
     // As tall as the turn, so every card it presses is in view.
     let (handle, session_view) = fan_sized(&mut cx, 1440., 1080.);
-    let zoom = |cx: &mut HeadlessAppContext, session_view: &Entity<SessionView>| {
-        cx.update(|cx| session_view.read(cx).trace_state().zoom())
+    let run = a_call(&mut cx, handle, &session_view);
+    let first = a_request_that_wrote_nothing(&mut cx, handle, &session_view);
+    let second = a_request_that_answered(&mut cx, handle, &session_view);
+    let end = the_end(&mut cx, handle, &session_view);
+    let stops = Stops {
+        run,
+        first,
+        second,
+        end,
     };
+    let (you, node_a, node_b) = the_keys(&mut cx, handle, &session_view, &stops);
+    esc_back_to_the_chat(&mut cx, handle, &session_view, second);
+    the_search(&mut cx, handle, &session_view, [you, node_b, run]);
+    the_caption(&mut cx, handle, &session_view, node_a);
+}
 
+/// The nodes the keys walk past, found as each was opened.
+struct Stops {
+    run: NodeId,
+    first: NodeId,
+    second: NodeId,
+    end: NodeId,
+}
+
+fn zoom(cx: &mut HeadlessAppContext, session_view: &Entity<SessionView>) -> Zoom {
+    cx.update(|cx| session_view.read(cx).trace_state().zoom())
+}
+
+/// Opens the run, and gives it.
+fn a_call(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    session_view: &Entity<SessionView>,
+) -> NodeId {
     // A call: its step, with its facts over it; the plane keeps the keys.
-    let run = node_of(&mut cx, &session_view, call("c"));
-    click(&mut cx, handle, card(run));
-    assert_eq!(pane_step(&mut cx, &session_view), Some(call_key(0, "c")));
-    let facts = value_of(&mut cx, handle, "pane-facts");
+    let run = node_of(cx, session_view, call("c"));
+    click(cx, handle, card(run));
+    assert_eq!(pane_step(cx, session_view), Some(call_key(0, "c")));
+    let facts = value_of(cx, handle, "pane-facts");
     assert!(facts.contains("Waited on you: 3.1s, allowed"), "{facts}");
     assert!(facts.contains("Request: Request 1"), "{facts}");
     assert!(
         facts.contains("Started: 12:00:"),
         "the held clock's day: {facts}"
     );
-    press_key(&mut cx, handle, "left");
+    press_key(cx, handle, "left");
     assert_eq!(
-        chosen(&mut cx, &session_view),
-        Some(node_of(&mut cx, &session_view, call("b"))),
+        chosen(cx, session_view),
+        Some(node_of(cx, session_view, call("b"))),
         "the plane kept the keyboard"
     );
+    run
+}
 
+/// Opens the first request, and gives it.
+fn a_request_that_wrote_nothing(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    session_view: &Entity<SessionView>,
+) -> NodeId {
     // A request that wrote nothing: its page lists its calls, a row each,
     // and a row opens its call.
-    let first = node_of(&mut cx, &session_view, request_node(1));
-    click(&mut cx, handle, card(first));
+    let first = node_of(cx, session_view, request_node(1));
+    click(cx, handle, card(first));
     assert_eq!(
-        pane_step(&mut cx, &session_view),
+        pane_step(cx, session_view),
         Some(StepKey::Node { turn: 0, id: first })
     );
-    assert!(has(&mut cx, handle, "pane-page"));
-    let facts = value_of(&mut cx, handle, "pane-facts");
+    assert!(has(cx, handle, "pane-page"));
+    let facts = value_of(cx, handle, "pane-facts");
     assert!(facts.contains("Model: nemotron-3.5-lightning"), "{facts}");
     assert!(facts.contains("Cache read: 72%"), "{facts}");
     assert!(facts.contains("First token: 420ms"), "{facts}");
-    assert!(!has(&mut cx, handle, "pane-find"), "no text: no search");
+    assert!(!has(cx, handle, "pane-find"), "no text: no search");
     // Its thought is its Thinking tab, searched as a text is; back on Reply
     // for the requests after it.
-    click(&mut cx, handle, ("pane-view", 1usize));
-    assert_eq!(value_of(&mut cx, handle, "pane-views"), "Thinking");
-    assert!(has(&mut cx, handle, "pane-find"), "a thought: its search");
-    click(&mut cx, handle, ("pane-view", 0usize));
-    assert_eq!(value_of(&mut cx, handle, "pane-views"), "Reply");
+    click(cx, handle, ("pane-view", 1usize));
+    assert_eq!(value_of(cx, handle, "pane-views"), "Thinking");
+    assert!(has(cx, handle, "pane-find"), "a thought: its search");
+    click(cx, handle, ("pane-view", 0usize));
+    assert_eq!(value_of(cx, handle, "pane-views"), "Reply");
     // `→` goes to its first call: the thought is no stop of its own.
-    click(&mut cx, handle, "pane-next");
-    assert_eq!(pane_step(&mut cx, &session_view), Some(call_key(0, "a")));
-    click(&mut cx, handle, "pane-previous");
-    assert_eq!(one_selection(&mut cx, &session_view).node, first);
+    click(cx, handle, "pane-next");
+    assert_eq!(pane_step(cx, session_view), Some(call_key(0, "a")));
+    click(cx, handle, "pane-previous");
+    assert_eq!(one_selection(cx, session_view).node, first);
     assert_eq!(
-        label_of(&mut cx, handle, ("pane-call", 2usize)),
+        label_of(cx, handle, ("pane-call", 2usize)),
         "Run: rg -n 'leave out' docs"
     );
-    click(&mut cx, handle, ("pane-call", 2usize));
-    assert_eq!(pane_step(&mut cx, &session_view), Some(call_key(0, "c")));
+    click(cx, handle, ("pane-call", 2usize));
+    assert_eq!(pane_step(cx, session_view), Some(call_key(0, "c")));
+    first
+}
 
+/// Opens the second request, and gives it.
+fn a_request_that_answered(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    session_view: &Entity<SessionView>,
+) -> NodeId {
     // A request that answered: its reply, searched as a step is; `←` goes
     // to the step before it, the run.
-    let second = node_of(&mut cx, &session_view, request_node(2));
-    click(&mut cx, handle, card(second));
-    assert!(has(&mut cx, handle, "pane-find"), "a text: its search");
-    assert!(has(&mut cx, handle, ("pane-row", 0usize)));
-    click(&mut cx, handle, "pane-previous");
-    assert_eq!(pane_step(&mut cx, &session_view), Some(call_key(0, "c")));
+    let second = node_of(cx, session_view, request_node(2));
+    click(cx, handle, card(second));
+    assert!(has(cx, handle, "pane-find"), "a text: its search");
+    assert!(has(cx, handle, ("pane-row", 0usize)));
+    click(cx, handle, "pane-previous");
+    assert_eq!(pane_step(cx, session_view), Some(call_key(0, "c")));
+    second
+}
 
+/// Opens the turn's end, and gives it.
+fn the_end(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    session_view: &Entity<SessionView>,
+) -> NodeId {
     // The end: the turn's facts and where its time went.
-    let end = node_of(&mut cx, &session_view, end_node);
-    click(&mut cx, handle, card(end));
-    assert_eq!(pane_step(&mut cx, &session_view), Some(StepKey::Turn(0)));
-    let facts = value_of(&mut cx, handle, "pane-facts");
+    let end = node_of(cx, session_view, end_node);
+    click(cx, handle, card(end));
+    assert_eq!(pane_step(cx, session_view), Some(StepKey::Turn(0)));
+    let facts = value_of(cx, handle, "pane-facts");
     assert!(
         facts.contains("Requests: 2") && facts.contains("Calls: 3"),
         "{facts}"
     );
-    assert!(has(&mut cx, handle, "pane-shares"));
+    assert!(has(cx, handle, "pane-shares"));
+    end
+}
 
+/// Walks the turn by its keys; gives your message and the fan's first two calls.
+fn the_keys(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    session_view: &Entity<SessionView>,
+    stops: &Stops,
+) -> (NodeId, NodeId, NodeId) {
+    let Stops {
+        run,
+        first,
+        second,
+        end,
+    } = *stops;
     // The keys: from your message down the spine, into the fan's middle,
     // along it, on down; the caption is on the node the keys are on.
-    let you = node_of(&mut cx, &session_view, |node| {
-        matches!(node.kind, NodeKind::You)
-    });
-    click(&mut cx, handle, card(you));
+    let you = node_of(cx, session_view, |node| matches!(node.kind, NodeKind::You));
+    click(cx, handle, card(you));
     let (node_a, node_b) = (
-        node_of(&mut cx, &session_view, call("a")),
-        node_of(&mut cx, &session_view, call("b")),
+        node_of(cx, session_view, call("a")),
+        node_of(cx, session_view, call("b")),
     );
-    let sent = node_of(&mut cx, &session_view, prompt_node);
+    let sent = node_of(cx, session_view, prompt_node);
     for (key, to) in [
         ("down", sent),
         ("down", first),
@@ -122,41 +188,42 @@ pub(crate) fn reading_a_node(mut cx: HeadlessAppContext) {
         ("down", end),
         ("up", second),
     ] {
-        press_key(&mut cx, handle, key);
-        assert_eq!(chosen(&mut cx, &session_view), Some(to), "{key}");
+        press_key(cx, handle, key);
+        assert_eq!(chosen(cx, session_view), Some(to), "{key}");
         assert_eq!(
-            caption_on(&mut cx, &session_view),
+            caption_on(cx, session_view),
             Some(CaptionTarget::Node(to)),
             "{key}"
         );
     }
-    assert!(has(&mut cx, handle, "trace-caption"));
-    press_key(&mut cx, handle, "enter");
+    assert!(has(cx, handle, "trace-caption"));
+    press_key(cx, handle, "enter");
     assert_eq!(
-        pane_step(&mut cx, &session_view),
+        pane_step(cx, session_view),
         Some(StepKey::Node {
             turn: 0,
             id: second
         })
     );
-    assert_eq!(
-        caption_on(&mut cx, &session_view),
-        None,
-        "opening puts it away"
-    );
+    assert_eq!(caption_on(cx, session_view), None, "opening puts it away");
+    (you, node_a, node_b)
+}
 
+/// Steps back out with `esc`, then opens the trace again.
+fn esc_back_to_the_chat(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    session_view: &Entity<SessionView>,
+    second: NodeId,
+) {
     // esc: the pane, then the choice, then the chat.
-    press_key(&mut cx, handle, "escape");
+    press_key(cx, handle, "escape");
     cx.update(|cx| assert!(!session_view.read(cx).pane_open(), "the pane closed"));
-    assert_eq!(
-        chosen(&mut cx, &session_view),
-        Some(second),
-        "the choice stays"
-    );
-    press_key(&mut cx, handle, "escape");
-    assert_eq!(chosen(&mut cx, &session_view), None, "the choice cleared");
+    assert_eq!(chosen(cx, session_view), Some(second), "the choice stays");
+    press_key(cx, handle, "escape");
+    assert_eq!(chosen(cx, session_view), None, "the choice cleared");
     cx.update(|cx| assert_eq!(session_view.read(cx).view(), CentreColumn::Trace));
-    press_key(&mut cx, handle, "escape");
+    press_key(cx, handle, "escape");
     cx.update(|cx| {
         assert_eq!(
             session_view.read(cx).view(),
@@ -169,14 +236,23 @@ pub(crate) fn reading_a_node(mut cx: HeadlessAppContext) {
             session_view.set_view(CentreColumn::Trace, cx);
         });
     });
-    render(&mut cx, handle);
+    render(cx, handle);
+}
 
+/// Searches the plane; `hits` are your message, the search and the run.
+fn the_search(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    session_view: &Entity<SessionView>,
+    hits: [NodeId; 3],
+) {
+    let [you, node_b, run] = hits;
     // The search: hits by title and type, one after the other.
-    press_ground(&mut cx, handle);
-    press_key(&mut cx, handle, "/");
-    press_key(&mut cx, handle, "=");
+    press_ground(cx, handle);
+    press_key(cx, handle, "/");
+    press_key(cx, handle, "=");
     assert_eq!(
-        zoom(&mut cx, &session_view),
+        zoom(cx, session_view),
         Zoom::Near,
         "the field takes the key"
     );
@@ -186,7 +262,7 @@ pub(crate) fn reading_a_node(mut cx: HeadlessAppContext) {
         });
     })
     .unwrap();
-    render(&mut cx, handle);
+    render(cx, handle);
     // Your message says it, the search says it in its title, the run in
     // its command.
     for (place, hit) in [
@@ -195,38 +271,46 @@ pub(crate) fn reading_a_node(mut cx: HeadlessAppContext) {
         ("3 of 3", run),
         ("1 of 3", you),
     ] {
-        assert_eq!(value_of(&mut cx, handle, "trace-find-place"), place);
-        assert_eq!(chosen(&mut cx, &session_view), Some(hit), "{place}");
+        assert_eq!(value_of(cx, handle, "trace-find-place"), place);
+        assert_eq!(chosen(cx, session_view), Some(hit), "{place}");
         cx.update_window(handle.into(), |_, _, cx| {
             session_view.update(cx, SessionView::next_trace_hit);
         })
         .unwrap();
-        render(&mut cx, handle);
+        render(cx, handle);
     }
-    press_key(&mut cx, handle, "escape");
-    assert_eq!(value_of(&mut cx, handle, "trace-find"), "", "cleared");
-    press_key(&mut cx, handle, "-");
+    press_key(cx, handle, "escape");
+    assert_eq!(value_of(cx, handle, "trace-find"), "", "cleared");
+    press_key(cx, handle, "-");
     assert_eq!(
-        zoom(&mut cx, &session_view),
+        zoom(cx, session_view),
         Zoom::Mid,
         "the plane has the keys back"
     );
-    press_key(&mut cx, handle, "=");
+    press_key(cx, handle, "=");
+}
 
+/// Rests on a call for its caption, then pans it away.
+fn the_caption(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    session_view: &Entity<SessionView>,
+    node_a: NodeId,
+) {
     // The caption: after a rest on a card, and gone once the pointer
     // leaves or the plane pans.
-    press_ground(&mut cx, handle);
-    rest_on(&mut cx, handle, card(node_a));
+    press_ground(cx, handle);
+    rest_on(cx, handle, card(node_a));
     assert_eq!(
-        caption_on(&mut cx, &session_view),
+        caption_on(cx, session_view),
         Some(CaptionTarget::Node(node_a))
     );
     assert_eq!(
-        label_of(&mut cx, handle, "trace-caption"),
+        label_of(cx, handle, "trace-caption"),
         "Read: clients/cli/src/tui/shell.rs"
     );
-    let caption = bounds_of(&mut cx, handle, "trace-caption");
-    let read = bounds_of(&mut cx, handle, card(node_a));
+    let caption = bounds_of(cx, handle, "trace-caption");
+    let read = bounds_of(cx, handle, card(node_a));
     assert!(
         caption.left() >= read.right()
             || caption.right() <= read.left()
@@ -234,12 +318,8 @@ pub(crate) fn reading_a_node(mut cx: HeadlessAppContext) {
         "beside or under its card: {caption:?} {read:?}"
     );
     cx.update(|cx| session_view.update(cx, |session_view, cx| session_view.pan_trace(0., 10., cx)));
-    render(&mut cx, handle);
-    assert_eq!(
-        caption_on(&mut cx, &session_view),
-        None,
-        "a pan puts it away"
-    );
+    render(cx, handle);
+    assert_eq!(caption_on(cx, session_view), None, "a pan puts it away");
 }
 
 /// A call chosen at full width, the pane open beside the plane on its
@@ -481,227 +561,4 @@ pub(crate) fn asides_far_search_and_gone(mut cx: HeadlessAppContext) {
     assert!(!has(&mut cx, handle, "pane-find"), "nothing to search");
     press_key(&mut cx, handle, "y");
     assert!(!has(&mut cx, handle, "pane-notice"), "nothing copied");
-}
-
-/// The card of `id` is whole in the plane.
-fn in_view(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>, id: NodeId) -> bool {
-    let (card, plane) = (
-        bounds_of(cx, handle, card(id)),
-        bounds_of(cx, handle, "trace-plane"),
-    );
-    card.top() >= plane.top()
-        && card.bottom() <= plane.bottom()
-        && card.left() >= plane.left()
-        && card.right() <= plane.right()
-}
-
-/// One walk, one selection (`app.md` §14, §16): a press on a card, the
-/// pane's previous and next, the plane's arrows with the pane open beside
-/// and with it closed, `enter`, a search hit and a step opened from the
-/// conversation all leave the pane's stop and the plane's choice the same;
-/// previous then next comes back; a wait is a stop, a thought rides in its
-/// request and is none; the buttons
-/// are inert only at the ends; the walk crosses turns, a saved one's two
-/// nodes counted, the rail following; Chat and Trace keep the stop.
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-pub(crate) fn one_walk_one_selection(mut cx: HeadlessAppContext) {
-    cx.update(lulu_app::keymap::bind);
-    let (handle, session_view) = fan_sized(&mut cx, 1440., 1080.);
-    let (you, first, second, end) = (
-        node_of(&mut cx, &session_view, |node| {
-            matches!(node.kind, NodeKind::You)
-        }),
-        node_of(&mut cx, &session_view, request_node(1)),
-        node_of(&mut cx, &session_view, request_node(2)),
-        node_of(&mut cx, &session_view, end_node),
-    );
-    let sent = node_of(&mut cx, &session_view, prompt_node);
-    let (node_b, run) = (
-        node_of(&mut cx, &session_view, call("b")),
-        node_of(&mut cx, &session_view, call("c")),
-    );
-    let wait = node_of(&mut cx, &session_view, |node| {
-        matches!(node.kind, NodeKind::Waiting { .. })
-    });
-
-    // A press: the run, the seventh of nine (what the first request was
-    // sent is a stop before it; its thought rides in it, no stop).
-    click(&mut cx, handle, card(run));
-    assert_eq!(value_of(&mut cx, handle, "tab-steps"), "9", "the stops");
-    assert_eq!(one_selection(&mut cx, &session_view).node, run);
-    assert_eq!(place(&mut cx, handle), "7 of 9 · turn 1");
-    // Previous: the wait on it, a stop with a page of its own.
-    click(&mut cx, handle, "pane-previous");
-    let stop = one_selection(&mut cx, &session_view);
-    assert_eq!(stop.node, wait);
-    assert_eq!(
-        pane_step(&mut cx, &session_view),
-        Some(StepKey::Node { turn: 0, id: wait })
-    );
-    assert_eq!(place(&mut cx, handle), "6 of 9 · turn 1");
-    assert_eq!(
-        label_of(&mut cx, handle, ("pane-call", 0usize)),
-        "Run: rg -n 'leave out' docs",
-        "the call it held"
-    );
-    // Next comes back.
-    click(&mut cx, handle, "pane-next");
-    assert_eq!(one_selection(&mut cx, &session_view).node, run);
-    // Back to the request, past the calls: its card is chosen, with no
-    // caption, and nothing stands between it and its first call.
-    for _ in 0..4 {
-        click(&mut cx, handle, "pane-previous");
-        one_selection(&mut cx, &session_view);
-    }
-    let stop = one_selection(&mut cx, &session_view);
-    assert_eq!((stop.node, stop.drawn_as), (first, first));
-    assert_eq!(caption_on(&mut cx, &session_view), None);
-    assert_eq!(place(&mut cx, handle), "3 of 9 · turn 1");
-    // What it was sent, a page of its own before it.
-    click(&mut cx, handle, "pane-previous");
-    assert_eq!(one_selection(&mut cx, &session_view).node, sent);
-    assert_eq!(place(&mut cx, handle), "2 of 9 · turn 1");
-    // The first stop: previous is inert there.
-    click(&mut cx, handle, "pane-previous");
-    assert_eq!(one_selection(&mut cx, &session_view).node, you);
-    assert_eq!(place(&mut cx, handle), "1 of 9 · turn 1");
-    click(&mut cx, handle, "pane-previous");
-    assert_eq!(
-        one_selection(&mut cx, &session_view).node,
-        you,
-        "nothing before the first"
-    );
-    // And the last: next is inert there.
-    click(&mut cx, handle, card(end));
-    assert_eq!(place(&mut cx, handle), "9 of 9 · turn 1");
-    click(&mut cx, handle, "pane-next");
-    assert_eq!(
-        one_selection(&mut cx, &session_view).node,
-        end,
-        "nothing after the last"
-    );
-
-    // The plane's arrows with the pane open beside: the pane follows at
-    // once; `↑` from the run goes onto its wait.
-    click(&mut cx, handle, card(you));
-    for (key, to) in [
-        ("down", sent),
-        ("down", first),
-        ("down", node_b),
-        ("right", run),
-        ("up", wait),
-    ] {
-        press_key(&mut cx, handle, key);
-        assert_eq!(one_selection(&mut cx, &session_view).node, to, "{key}");
-        cx.update(|cx| assert!(session_view.read(cx).pane_open(), "{key}"));
-    }
-    press_key(&mut cx, handle, "down");
-    assert_eq!(
-        one_selection(&mut cx, &session_view).node,
-        run,
-        "back onto its card"
-    );
-    // The pane closed: the arrows only choose, and `enter` opens.
-    press_key(&mut cx, handle, "escape");
-    cx.update(|cx| assert!(!session_view.read(cx).pane_open()));
-    press_key(&mut cx, handle, "down");
-    assert_eq!(one_selection(&mut cx, &session_view).node, second);
-    cx.update(|cx| assert!(!session_view.read(cx).pane_open(), "the arrows only chose"));
-    press_key(&mut cx, handle, "enter");
-    cx.update(|cx| assert!(session_view.read(cx).pane_open()));
-    assert_eq!(
-        pane_step(&mut cx, &session_view),
-        Some(StepKey::Node {
-            turn: 0,
-            id: second
-        })
-    );
-    one_selection(&mut cx, &session_view);
-    // A search hit, the pane open: chosen and shown.
-    cx.update_window(handle.into(), |_, window, cx| {
-        session_view.update(cx, |session_view, cx| {
-            session_view.search_trace_for("leave out", window, cx);
-        });
-    })
-    .unwrap();
-    render(&mut cx, handle);
-    assert_eq!(
-        one_selection(&mut cx, &session_view).node,
-        you,
-        "the first hit"
-    );
-
-    // Turns: a saved one, then two this launch ran; the walk crosses them,
-    // and the timeline marks the turn walked to.
-    let mut cx2 = cx;
-    let (handle, session_view) = sessions_of(
-        &mut cx2,
-        vec![
-            ("explain the turn reducer", short_turn()),
-            ("run the shell card tests", calls_turn()),
-        ],
-    );
-    let walk = cx2.update(|cx| session_view.read(cx).conversation.trace().walk());
-    assert_eq!(walk.len(), 12, "{walk:#?}");
-    let answer = walk[1].clone();
-    cx2.update_window(handle.into(), |_, window, cx| {
-        session_view.update(cx, |session_view, cx| {
-            session_view.open_step(StepKey::of_stop(&answer), window, cx);
-        });
-    })
-    .unwrap();
-    render(&mut cx2, handle);
-    assert_eq!(
-        value_of(&mut cx2, handle, "tab-steps"),
-        "12",
-        "a saved turn's two nodes count"
-    );
-    assert_eq!(one_selection(&mut cx2, &session_view), answer);
-    assert_eq!(place(&mut cx2, handle), "2 of 12 · turn 1");
-    click(&mut cx2, handle, "pane-next");
-    let stop = one_selection(&mut cx2, &session_view);
-    assert_eq!(stop, walk[2], "on into the next turn");
-    assert_eq!(place(&mut cx2, handle), "3 of 12 · turn 2");
-    render(&mut cx2, handle);
-    assert_eq!(
-        selected(&mut cx2, handle, ("timeline-turn", 1usize)),
-        Some(true)
-    );
-    click(&mut cx2, handle, "pane-previous");
-    assert_eq!(one_selection(&mut cx2, &session_view), answer, "and back");
-
-    // A step opened from the conversation, then the Trace view: the stop
-    // chosen and in view; back on the chat, the step is kept.
-    cx2.update(|cx| {
-        session_view.update(cx, |session_view, cx| {
-            session_view.set_view(CentreColumn::Chat, cx);
-        });
-    });
-    render(&mut cx2, handle);
-    cx2.update_window(handle.into(), |_, window, cx| {
-        session_view.update(cx, |session_view, cx| {
-            session_view.open_step(call_key(2, "a"), window, cx);
-        });
-    })
-    .unwrap();
-    render(&mut cx2, handle);
-    let read = one_selection(&mut cx2, &session_view);
-    cx2.update(|cx| {
-        session_view.update(cx, |session_view, cx| {
-            session_view.set_view(CentreColumn::Trace, cx);
-        });
-    });
-    render(&mut cx2, handle);
-    assert_eq!(one_selection(&mut cx2, &session_view), read);
-    assert!(
-        in_view(&mut cx2, handle, read.drawn_as),
-        "brought into view"
-    );
-    cx2.update(|cx| {
-        session_view.update(cx, |session_view, cx| {
-            session_view.set_view(CentreColumn::Chat, cx);
-        });
-    });
-    render(&mut cx2, handle);
-    assert_eq!(pane_step(&mut cx2, &session_view), Some(call_key(2, "a")));
 }
