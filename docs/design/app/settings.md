@@ -123,7 +123,7 @@ from the palette's Skills group or as `/name`.
 
 `/status`, `/skills`, `/clear`, `/copy`, `/title` and `/archive` do what the terminal does with
 them, reached through the SDK and the one dispatcher
-(`SessionView::run_builtin`, `views/session/commands.rs`), from the composer and the
+(`SessionView::run_builtin`, `views/session/palette_host.rs`), from the composer and the
 palette:
 
 - **`/title <words>`** names the session the sidebar lists: the

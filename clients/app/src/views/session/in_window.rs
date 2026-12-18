@@ -4,8 +4,9 @@
 
 use std::rc::Rc;
 
-use gpui_kit::{Entity, WeakEntity};
+use gpui_kit::{Context, Entity, WeakEntity, Window};
 
+use crate::keymap::Act;
 use crate::sessions::SessionRow;
 use crate::views::{live_mark, sidebar, SessionView, Shell};
 
@@ -166,5 +167,45 @@ impl SessionView {
     #[must_use]
     pub fn renders(&self) -> u64 {
         self.in_window.renders()
+    }
+
+    /// Whether the window is asking whether to close a session or a workspace.
+    pub(super) fn shell_asks(&self, cx: &Context<Self>) -> bool {
+        self.shell()
+            .is_some_and(|shell| shell.read(cx).closing().is_up())
+    }
+
+    /// Ask the window this session is one of to do `act`, once this update is
+    /// over (it updates the sessions, this one among them).
+    pub(in crate::views) fn ask_shell(
+        &mut self,
+        act: Act,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(shell) = self.shell() else {
+            self.unavailable(&act.name(), cx);
+            return;
+        };
+        window.defer(cx, move |window, cx| {
+            shell.update(cx, |shell, cx| shell.run(act, window, cx));
+        });
+    }
+
+    /// Open the saved session `id` in the window, in front.
+    pub(in crate::views) fn open_in_shell(
+        &mut self,
+        id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(shell) = self.shell() else {
+            self.unavailable("Sessions", cx);
+            return;
+        };
+        let id = id.to_string();
+        window.defer(cx, move |window, cx| {
+            shell.update(cx, |shell, cx| shell.open_session(&id, None, window, cx));
+        });
     }
 }
