@@ -92,7 +92,6 @@ pub(crate) fn ask_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
 
 /// A session closes from `⌘W` and its row; a turn running or a question
 /// waiting asks first, `esc` and Keep open leave it, and the others go on.
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(crate) fn closing_a_session(mut cx: HeadlessAppContext) {
     let (lulu, coco) = (super::boards::repo(), folder("coco-mcp-inspector"));
     let rig = rig(&mut cx, 1440., 1, true, None, |window, cx| {
@@ -104,6 +103,14 @@ pub(crate) fn closing_a_session(mut cx: HeadlessAppContext) {
     });
     rig.begin(&mut cx, 1, "refactor the bridge");
     rig.play(&mut cx, 1, vec![super::boards::text("Working.")]);
+
+    the_picker_closes_first(&mut cx, &rig);
+    a_running_turn_asks(&mut cx, &rig);
+    closing_at_once_and_a_question(&mut cx, &rig);
+}
+
+/// `⌘W` with the `@` picker open closes the picker, not the session.
+fn the_picker_closes_first(cx: &mut HeadlessAppContext, rig: &Rig) {
     // `⌘W` with the `@` picker open closes the picker, not the session.
     cx.update(|cx| {
         rig.sessions[1].update(cx, |session_view, cx| {
@@ -125,20 +132,24 @@ pub(crate) fn closing_a_session(mut cx: HeadlessAppContext) {
         cx.update(|cx| rig.sessions[1].read(cx).files_open()),
         "the picker shows"
     );
-    press(&mut cx, rig.handle, "cmd-w");
+    press(cx, rig.handle, "cmd-w");
     assert!(
         !cx.update(|cx| rig.sessions[1].read(cx).files_open()),
         "⌘W closed it"
     );
-    assert_eq!(asked(&mut cx, &rig), None, "and nothing else");
-    assert_eq!(open_count(&mut cx, &rig), 3);
+    assert_eq!(asked(cx, rig), None, "and nothing else");
+    assert_eq!(open_count(cx, rig), 3);
     cx.update_window(rig.handle.into(), |_, window, cx| {
         rig.sessions[1].update(cx, |session_view, cx| {
             session_view.set_composer_text("", window, cx);
         });
     })
     .unwrap();
+}
 
+/// A message queued behind a running turn and a half-written one: closing
+/// asks, says what else goes, and keeps on every key but its own.
+fn a_running_turn_asks(cx: &mut HeadlessAppContext, rig: &Rig) {
     // A message queued behind the turn and a half-written one.
     cx.update(|cx| {
         rig.sessions[1].update(cx, |session_view, cx| {
@@ -152,25 +163,25 @@ pub(crate) fn closing_a_session(mut cx: HeadlessAppContext) {
 
     // A running turn asks, and says what else goes. `esc` keeps it, as does
     // `⏎` (the composer's own key: it never closes) and the button.
-    press(&mut cx, rig.handle, "cmd-w");
-    let (title, body) = asked(&mut cx, &rig).expect("a running turn asks first");
+    press(cx, rig.handle, "cmd-w");
+    let (title, body) = asked(cx, rig).expect("a running turn asks first");
     assert_eq!(title, "Close “Refactor the bridge”?");
     assert_eq!(
         body,
         "A turn is running; closing stops it. It also drops 1 queued message and the draft."
     );
-    assert_eq!(open_count(&mut cx, &rig), 3, "nothing closed yet");
-    press(&mut cx, rig.handle, "escape");
-    assert_eq!(asked(&mut cx, &rig), None, "esc keeps it");
-    assert_eq!(open_count(&mut cx, &rig), 3);
-    press(&mut cx, rig.handle, "cmd-w");
-    press(&mut cx, rig.handle, "enter");
-    assert_eq!(asked(&mut cx, &rig), None, "⏎ keeps it");
-    assert_eq!(open_count(&mut cx, &rig), 3);
+    assert_eq!(open_count(cx, rig), 3, "nothing closed yet");
+    press(cx, rig.handle, "escape");
+    assert_eq!(asked(cx, rig), None, "esc keeps it");
+    assert_eq!(open_count(cx, rig), 3);
+    press(cx, rig.handle, "cmd-w");
+    press(cx, rig.handle, "enter");
+    assert_eq!(asked(cx, rig), None, "⏎ keeps it");
+    assert_eq!(open_count(cx, rig), 3);
     // The card is centred in the window on a scrim over all of it, the
     // sidebar too; a press on the scrim keeps, and what is under it is not
     // pressed.
-    press(&mut cx, rig.handle, "cmd-w");
+    press(cx, rig.handle, "cmd-w");
     cx.update_window(rig.handle.into(), |_, window, _| {
         let card = window.find("close-ask").bounds().center();
         let size = window.viewport_size();
@@ -186,30 +197,30 @@ pub(crate) fn closing_a_session(mut cx: HeadlessAppContext) {
     })
     .unwrap();
     // The sidebar's toggle is under the scrim.
-    click(&mut cx, rig.handle, "sidebar-toggle");
-    assert_eq!(asked(&mut cx, &rig), None, "a press on the scrim keeps it");
-    assert_eq!(open_count(&mut cx, &rig), 3);
+    click(cx, rig.handle, "sidebar-toggle");
+    assert_eq!(asked(cx, rig), None, "a press on the scrim keeps it");
+    assert_eq!(open_count(cx, rig), 3);
     assert!(
-        has(&mut cx, rig.handle, "sidebar"),
+        has(cx, rig.handle, "sidebar"),
         "and the toggle under the scrim was not pressed"
     );
     // The workspace's key, with the session's ask up, asks about the
     // workspace instead.
-    press(&mut cx, rig.handle, "cmd-w");
-    press(&mut cx, rig.handle, "cmd-shift-w");
-    let (title, body) = asked(&mut cx, &rig).expect("the workspace's own ask");
+    press(cx, rig.handle, "cmd-w");
+    press(cx, rig.handle, "cmd-shift-w");
+    let (title, body) = asked(cx, rig).expect("the workspace's own ask");
     assert_eq!(title, "Close coco-mcp-inspector?");
     assert_eq!(
         body,
         "2 sessions open in it (1 running); closing stops their turns. It also drops 1 queued \
          message and 1 draft."
     );
-    click(&mut cx, rig.handle, "close-ask-no");
-    assert_eq!(open_count(&mut cx, &rig), 3);
-    press(&mut cx, rig.handle, "cmd-w");
-    click(&mut cx, rig.handle, "close-ask-no");
-    assert_eq!(asked(&mut cx, &rig), None, "Keep open keeps it");
-    assert_eq!(open_count(&mut cx, &rig), 3);
+    click(cx, rig.handle, "close-ask-no");
+    assert_eq!(open_count(cx, rig), 3);
+    press(cx, rig.handle, "cmd-w");
+    click(cx, rig.handle, "close-ask-no");
+    assert_eq!(asked(cx, rig), None, "Keep open keeps it");
+    assert_eq!(open_count(cx, rig), 3);
     assert!(
         cx.update(|cx| rig.sessions[1].read(cx).conversation.running()),
         "the turn goes on"
@@ -217,10 +228,10 @@ pub(crate) fn closing_a_session(mut cx: HeadlessAppContext) {
 
     // The key that asked, pressed again, closes; the neighbour in its
     // workspace comes to the front.
-    press(&mut cx, rig.handle, "cmd-w");
-    press(&mut cx, rig.handle, "cmd-w");
-    assert_eq!(asked(&mut cx, &rig), None);
-    assert_eq!(open_count(&mut cx, &rig), 2, "the session closed");
+    press(cx, rig.handle, "cmd-w");
+    press(cx, rig.handle, "cmd-w");
+    assert_eq!(asked(cx, rig), None);
+    assert_eq!(open_count(cx, rig), 2, "the session closed");
     cx.update(|cx| {
         let shell = rig.shell.read(cx);
         assert_eq!(
@@ -234,7 +245,11 @@ pub(crate) fn closing_a_session(mut cx: HeadlessAppContext) {
             "its workspace stays listed"
         );
     });
+}
 
+/// Nothing going on: closed at once, by its row or its menu. A question
+/// waiting asks too, and closing it takes the badge back.
+fn closing_at_once_and_a_question(cx: &mut HeadlessAppContext, rig: &Rig) {
     // Nothing going on: closed at once, by its row, without being in front.
     cx.update_window(rig.handle.into(), |_, window, cx| {
         rig.shell
@@ -254,10 +269,10 @@ pub(crate) fn closing_a_session(mut cx: HeadlessAppContext) {
         close.is_some() && words.last().map(String::as_str) == Some("Delete…"),
         "{words:?}"
     );
-    click(&mut cx, rig.handle, ("menu-item", close.unwrap()));
+    click(cx, rig.handle, ("menu-item", close.unwrap()));
     assert!(!cx.update(|cx| rig.shell.read(cx).menus().is_open()));
-    assert_eq!(asked(&mut cx, &rig), None, "an idle session does not ask");
-    assert_eq!(open_count(&mut cx, &rig), 1);
+    assert_eq!(asked(cx, rig), None, "an idle session does not ask");
+    assert_eq!(open_count(cx, rig), 1);
     cx.update(|cx| {
         let shell = rig.shell.read(cx);
         assert_eq!(
@@ -276,14 +291,14 @@ pub(crate) fn closing_a_session(mut cx: HeadlessAppContext) {
     });
     cx.settle();
     assert_eq!(rig.record.borrow().badge, 1, "it waits on you");
-    press(&mut cx, rig.handle, "cmd-w");
-    let (_, body) = asked(&mut cx, &rig).expect("a waiting question asks first");
+    press(cx, rig.handle, "cmd-w");
+    let (_, body) = asked(cx, rig).expect("a waiting question asks first");
     assert_eq!(
         body,
         "A question is waiting on you; closing stops the turn without answering it."
     );
-    click(&mut cx, rig.handle, "close-ask-yes");
-    assert_eq!(open_count(&mut cx, &rig), 0);
+    click(cx, rig.handle, "close-ask-yes");
+    assert_eq!(open_count(cx, rig), 0);
     assert_eq!(rig.record.borrow().badge, 0, "nothing waits any more");
     assert_eq!(
         cx.update(|cx| rig.shell.read(cx).lists().groups().len()),

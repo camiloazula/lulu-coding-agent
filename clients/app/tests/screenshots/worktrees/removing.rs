@@ -6,7 +6,6 @@ use super::*;
 /// without a word, the branch kept; one with files not committed asks once on
 /// the Close ask's card, Keep the files or Remove, and the session leaves
 /// either way; deleting asks the TUI's question first.
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(crate) fn leaving_a_worktree_asks_only_when_files_are_uncommitted(mut cx: HeadlessAppContext) {
     let fixture = fixture("lulu-worktree-leaving");
     let mut made = Vec::new();
@@ -37,49 +36,61 @@ pub(crate) fn leaving_a_worktree_asks_only_when_files_are_uncommitted(mut cx: He
             })
         },
     );
-    let folder_there = |name: &str| agent::worktree::folder_of(&fixture.repo, name).exists();
-    let branch_there = |name: &str| {
-        !git(
-            &fixture.repo,
-            &["branch", "--list", &format!("lulu/{name}")],
-        )
-        .is_empty()
-    };
-    let archive = |cx: &mut HeadlessAppContext, id: &'static str| {
-        cx.update_window(handle.into(), |_, window, app| {
-            rig.shell
-                .update(app, |shell, cx| shell.archive_session(id, window, cx));
-        })
-        .unwrap();
-        render(cx, handle);
-    };
 
+    a_clean_worktree_goes(&mut cx, &rig, &fixture);
+    uncommitted_files_ask(&mut cx, &rig, &fixture);
+    remove_takes_the_files(&mut cx, &rig, &fixture);
+    deleting_a_session_asks_too(&mut cx, &rig, &fixture);
+}
+
+/// Whether the worktree `name`'s folder is there.
+fn folder_there(fixture: &Fixture, name: &str) -> bool {
+    agent::worktree::folder_of(&fixture.repo, name).exists()
+}
+
+/// Whether the worktree `name`'s branch is there.
+fn branch_there(fixture: &Fixture, name: &str) -> bool {
+    !git(
+        &fixture.repo,
+        &["branch", "--list", &format!("lulu/{name}")],
+    )
+    .is_empty()
+}
+
+/// Clean: no ask, the worktree goes, the branch stays.
+fn a_clean_worktree_goes(cx: &mut HeadlessAppContext, rig: &Rig, fixture: &Fixture) {
+    let handle = rig.handle;
     // Clean: no ask, the worktree goes, the branch stays.
-    archive(&mut cx, "t-clean");
-    wait_for(&mut cx, handle, "the archive", |_| {
+    archive(cx, rig, "t-clean");
+    wait_for(cx, handle, "the archive", |_| {
         fixture.meta("t-clean").is_some_and(|meta| meta.archived)
     });
-    wait_for(&mut cx, handle, "the worktree removed", |_| {
-        !folder_there("clean000")
+    wait_for(cx, handle, "the worktree removed", |_| {
+        !folder_there(fixture, "clean000")
     });
-    assert_eq!(asked(&mut cx, &rig), None);
-    assert!(branch_there("clean000"), "the branch is kept");
+    assert_eq!(asked(cx, rig), None);
+    assert!(branch_there(fixture, "clean000"), "the branch is kept");
+}
 
+/// Not committed: asked once, the files named; Keep the files and a close
+/// key keep them.
+fn uncommitted_files_ask(cx: &mut HeadlessAppContext, rig: &Rig, fixture: &Fixture) {
+    let handle = rig.handle;
     // Not committed: asked once, and the files name themselves.
-    archive(&mut cx, "t-kept");
-    wait_for(&mut cx, handle, "the ask", |cx| asked(cx, &rig).is_some());
-    let (title, body) = asked(&mut cx, &rig).unwrap();
+    archive(cx, rig, "t-kept");
+    wait_for(cx, handle, "the ask", |cx| asked(cx, rig).is_some());
+    let (title, body) = asked(cx, rig).unwrap();
     assert_eq!(title, "Remove the worktree of “Kept work”?");
     assert_eq!(
         body,
         "Uncommitted: new.txt. Remove deletes them; the branch is kept."
     );
     assert_eq!(
-        label_of(&mut cx, handle, "close-ask-yes").as_deref(),
+        label_of(cx, handle, "close-ask-yes").as_deref(),
         Some("Remove")
     );
     assert_eq!(
-        label_of(&mut cx, handle, "close-ask-no").as_deref(),
+        label_of(cx, handle, "close-ask-no").as_deref(),
         Some("Keep the files")
     );
     assert!(
@@ -87,48 +98,62 @@ pub(crate) fn leaving_a_worktree_asks_only_when_files_are_uncommitted(mut cx: He
         "nothing happens until you answer"
     );
     // Keep the files: the session is archived, the folder stays.
-    click(&mut cx, handle, "close-ask-no");
-    wait_for(&mut cx, handle, "the archive", |_| {
+    click(cx, handle, "close-ask-no");
+    wait_for(cx, handle, "the archive", |_| {
         fixture.meta("t-kept").is_some_and(|meta| meta.archived)
     });
-    assert_eq!(asked(&mut cx, &rig), None);
-    assert!(folder_there("kept0000"), "Keep the files keeps them");
-    assert!(branch_there("kept0000"));
+    assert_eq!(asked(cx, rig), None);
+    assert!(
+        folder_there(fixture, "kept0000"),
+        "Keep the files keeps them"
+    );
+    assert!(branch_there(fixture, "kept0000"));
 
     // A close key keeps too (`⏎` and `esc` do the same): a key never removes
     // files.
-    archive(&mut cx, "t-dirty");
-    wait_for(&mut cx, handle, "the ask", |cx| asked(cx, &rig).is_some());
-    press(&mut cx, handle, "cmd-w");
-    wait_for(&mut cx, handle, "the archive", |_| {
+    archive(cx, rig, "t-dirty");
+    wait_for(cx, handle, "the ask", |cx| asked(cx, rig).is_some());
+    press(cx, handle, "cmd-w");
+    wait_for(cx, handle, "the archive", |_| {
         fixture.meta("t-dirty").is_some_and(|meta| meta.archived)
     });
-    assert!(folder_there("dirty000"), "⌘W keeps the files");
+    assert!(folder_there(fixture, "dirty000"), "⌘W keeps the files");
+}
 
+/// Remove: the files go with the worktree, the branch stays, and it is
+/// said.
+fn remove_takes_the_files(cx: &mut HeadlessAppContext, rig: &Rig, fixture: &Fixture) {
+    let handle = rig.handle;
     // Remove: the files go with the worktree; the branch stays; it is said.
     cx.update(|cx| rig.shell.update(cx, Shell::refresh_groups));
-    wait_for(&mut cx, handle, "the list", |cx| {
+    wait_for(cx, handle, "the list", |cx| {
         cx.update(|cx| rig.shell.read(cx).lists().groups()[0].saved.len() == 1)
     });
-    archive(&mut cx, "t-delete");
-    wait_for(&mut cx, handle, "the ask", |cx| asked(cx, &rig).is_some());
-    click(&mut cx, handle, "close-ask-yes");
-    wait_for(&mut cx, handle, "the worktree removed", |_| {
-        !folder_there("delete00")
+    archive(cx, rig, "t-delete");
+    wait_for(cx, handle, "the ask", |cx| asked(cx, rig).is_some());
+    click(cx, handle, "close-ask-yes");
+    wait_for(cx, handle, "the worktree removed", |_| {
+        !folder_there(fixture, "delete00")
     });
-    assert!(branch_there("delete00"));
-    wait_for(&mut cx, handle, "the words", |cx| {
-        notices(cx, &rig, 0).contains(&"Removed the worktree; lulu/delete00 is kept.".to_string())
+    assert!(branch_there(fixture, "delete00"));
+    wait_for(cx, handle, "the words", |cx| {
+        notices(cx, rig, 0).contains(&"Removed the worktree; lulu/delete00 is kept.".to_string())
     });
     assert!(fixture.meta("t-delete").is_some_and(|meta| meta.archived));
+}
 
+/// Deleting a session in a worktree: the TUI's question first, then the
+/// worktree's when it has files not committed; what the keys and the
+/// buttons left is still there.
+fn deleting_a_session_asks_too(cx: &mut HeadlessAppContext, rig: &Rig, fixture: &Fixture) {
+    let handle = rig.handle;
     // Deleting a session in a worktree: the TUI's question first, then the
     // worktree's when it has files not committed.
     let tree = agent::worktree::add(&fixture.repo, "erase000").unwrap();
     fixture.save("t-erase", "Erase work", &tree.folder);
     std::fs::write(tree.folder.join("new.txt"), "x").unwrap();
     cx.update(|cx| rig.shell.update(cx, Shell::refresh_groups));
-    wait_for(&mut cx, handle, "the list", |cx| {
+    wait_for(cx, handle, "the list", |cx| {
         cx.update(|cx| rig.shell.read(cx).lists().groups()[0].saved.len() == 1)
     });
     cx.update_window(handle.into(), |_, window, app| {
@@ -136,26 +161,26 @@ pub(crate) fn leaving_a_worktree_asks_only_when_files_are_uncommitted(mut cx: He
             .update(app, |shell, cx| shell.delete_session("t-erase", window, cx));
     })
     .unwrap();
-    render(&mut cx, handle);
+    render(cx, handle);
     assert_eq!(
-        asked(&mut cx, &rig).map(|(title, _)| title).as_deref(),
+        asked(cx, rig).map(|(title, _)| title).as_deref(),
         Some("Delete session t-erase?")
     );
-    click(&mut cx, handle, "close-ask-yes");
-    wait_for(&mut cx, handle, "the worktree's ask", |cx| {
-        asked(cx, &rig).is_some_and(|(title, _)| title.starts_with("Remove the worktree"))
+    click(cx, handle, "close-ask-yes");
+    wait_for(cx, handle, "the worktree's ask", |cx| {
+        asked(cx, rig).is_some_and(|(title, _)| title.starts_with("Remove the worktree"))
     });
-    click(&mut cx, handle, "close-ask-yes");
-    wait_for(&mut cx, handle, "the session deleted", |_| {
+    click(cx, handle, "close-ask-yes");
+    wait_for(cx, handle, "the session deleted", |_| {
         fixture.meta("t-erase").is_none()
     });
-    wait_for(&mut cx, handle, "the worktree removed", |_| {
-        !folder_there("erase000")
+    wait_for(cx, handle, "the worktree removed", |_| {
+        !folder_there(fixture, "erase000")
     });
-    assert!(branch_there("erase000"));
+    assert!(branch_there(fixture, "erase000"));
 
     // What the keys and the buttons left is still there.
-    assert!(folder_there("dirty000") && folder_there("kept0000"));
+    assert!(folder_there(fixture, "dirty000") && folder_there(fixture, "kept0000"));
 }
 
 /// Archive the saved session `id` from the sidebar's own call.
