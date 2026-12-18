@@ -22,6 +22,22 @@ use super::{
     Agent,
 };
 
+/// The turn in flight: what joins it when it is cut short, and whether the
+/// stop that cuts it follows a person's deny.
+pub(super) struct ActiveTurn {
+    /// Completion and cancellation cleanup for the active turn task. These
+    /// live on Agent rather than the op loop's stack so out-of-band supervisor
+    /// cancellation can still join the entire turn boundary.
+    pub(super) completion: Option<tokio::sync::oneshot::Receiver<()>>,
+    pub(super) cleanup: Option<capabilities_core::AsyncCleanupTracker>,
+    /// The op that is aborting the active turn is the stop that follows a
+    /// person's deny ([`AgentOp::CancelDenied`]), not a stop of the person's
+    /// own, so the turn's background job is kept for the next message. Set
+    /// as that op is handled and taken by the abort it causes; a plain
+    /// `Cancel` never sets it.
+    pub(super) denied_stop: bool,
+}
+
 /// Whether a turn waits for the load's reading of an engine known this way:
 /// not for an official cloud, whose engine is known without one and whose
 /// reading is a model list a turn does not need; yes for one found by
@@ -179,12 +195,12 @@ impl Agent {
         turn_span: &tracing::Span,
     ) -> Result<TurnTaskEnd, Interrupted> {
         let tx_clone = event_tx.clone();
-        self.denied_stop = false;
+        self.turn.denied_stop = false;
         let (session_id, run_id) = (turn.request.session_id.clone(), turn.request.run_id.clone());
         let cleanup_tracker = turn.request.cleanup_tracker.clone();
         let (completion_tx, completion_rx) = tokio::sync::oneshot::channel();
-        self.active_turn_completion = Some(completion_rx);
-        self.active_turn_cleanup = Some(cleanup_tracker.clone());
+        self.turn.completion = Some(completion_rx);
+        self.turn.cleanup = Some(cleanup_tracker.clone());
         let mut chat_handle = AbortOnDropTask::new(tokio::spawn(
             async move {
                 // Sender drop records completion even if this task is aborted
@@ -213,7 +229,7 @@ impl Agent {
                 // (`AgentOp::CancelDenied`) is the deny ending the turn, not
                 // a stop: the turn's job is kept, as a failed turn's is. Said
                 // before the abort, so the run's own teardown sees it.
-                if std::mem::take(&mut self.denied_stop) {
+                if std::mem::take(&mut self.turn.denied_stop) {
                     self.bundle.note_run_denied(&session_id, &run_id);
                 }
                 chat_handle.abort();
