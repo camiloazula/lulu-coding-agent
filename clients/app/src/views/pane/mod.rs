@@ -124,8 +124,8 @@ pub struct Pane {
     find: Option<Find>,
     /// The Changes tab's filter of its files.
     filter: Option<Filter>,
-    /// What the last key did, when it says so (a copy). `true` for a failure.
-    notice: Option<(String, bool)>,
+    /// What the last key did, when it says so (a copy).
+    notice: Option<String>,
     drawn: Option<DrawnStep>,
     /// The Changes tab: its rows, the file chosen, the diffs open, its menu,
     /// question and commit dialog, and the revert or commit with the agent

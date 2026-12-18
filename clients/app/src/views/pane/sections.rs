@@ -190,7 +190,7 @@ pub(super) fn section(
                 .on_click(cx.listener(move |session_view, _, _, cx| {
                     cx.stop_propagation();
                     cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()));
-                    session_view.pane.notice = Some((copied.to_string(), false));
+                    session_view.pane.notice = Some(copied.to_string());
                     cx.notify();
                 }))
                 .child(gpui_kit::component::Icon::new(Chrome::Copy.shape()).with_size(px(13.))),

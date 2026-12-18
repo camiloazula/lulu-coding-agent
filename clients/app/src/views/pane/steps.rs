@@ -574,12 +574,8 @@ fn group_head(
 /// Under the content, only a notice (`Copied the content`): the search field
 /// is the toolbar's, over it.
 pub(super) fn notice(pane: &Pane, tokens: &Tokens) -> Option<AnyElement> {
-    pane.notice.as_ref().map(|(words, failed)| {
-        let glyph = if *failed {
-            Glyph::Failed
-        } else {
-            Glyph::Notice
-        };
+    pane.notice.as_ref().map(|words| {
+        let glyph = Glyph::Notice;
         let colour = glyph.paint(tokens);
         h_flex()
             .id("pane-notice")
