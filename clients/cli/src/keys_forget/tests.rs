@@ -37,7 +37,15 @@ fn run_with(
     yes: bool,
     answer: &str,
 ) -> Run {
-    run_on(store, marked, named, yes, answer, true)
+    run_on(store, marked, named, yes, Stdin::Terminal(answer))
+}
+
+/// What stdin holds, and whether it is a terminal.
+enum Stdin<'a> {
+    /// A terminal, with this answer typed.
+    Terminal(&'a str),
+    /// Not a terminal (a pipe, a script), with this on it.
+    Piped(&'a str),
 }
 
 /// [`run_with`] where stdin is, or is not, a terminal.
@@ -46,9 +54,12 @@ fn run_on(
     marked: &[&str],
     named: &[&str],
     yes: bool,
-    answer: &str,
-    interactive: bool,
+    stdin: Stdin<'_>,
 ) -> Run {
+    let (answer, interactive) = match stdin {
+        Stdin::Terminal(answer) => (answer, true),
+        Stdin::Piped(answer) => (answer, false),
+    };
     let marked: Vec<ProviderName> = marked.iter().map(|text| name(text)).collect();
     let named: Vec<ProviderName> = named.iter().map(|text| name(text)).collect();
     let inputs = Inputs {
@@ -419,7 +430,7 @@ fn what_it_prints_carries_no_control_bytes() {
 fn without_a_terminal_only_yes_goes_ahead() {
     for answer in ["y\n", "yes\n", ""] {
         let store = store_with(&["anthropic"]);
-        let run = run_on(&store, &[], &[], false, answer, false);
+        let run = run_on(&store, &[], &[], false, Stdin::Piped(answer));
         assert_eq!(run.code, 1, "{answer:?}\n{}", run.output);
         assert_eq!(accounts(&store), ["provider:anthropic"], "{answer:?}");
         assert!(
@@ -433,7 +444,7 @@ fn without_a_terminal_only_yes_goes_ahead() {
         assert!(!run.output.contains("[y/N]"), "{}", run.output);
     }
     let store = store_with(&["anthropic"]);
-    let run = run_on(&store, &[], &[], true, "", false);
+    let run = run_on(&store, &[], &[], true, Stdin::Piped(""));
     assert_eq!(run.code, 0, "{}", run.output);
     assert!(accounts(&store).is_empty());
 }
