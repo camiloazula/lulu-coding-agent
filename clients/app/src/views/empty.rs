@@ -18,7 +18,8 @@ use gpui_kit::{
 pub(super) mod setup;
 
 use super::column::COLUMN_MARGIN;
-use super::{brand, composer, SessionView, Setup};
+use super::composer::ComposerShown;
+use super::{brand, SessionView, Setup};
 use crate::icons::{Chrome, Glyph};
 use crate::keymap::KeyName;
 use crate::neuron_field::At;
@@ -241,7 +242,7 @@ pub(super) fn welcome(
     // The chip the keyboard is on, while it holds the keyboard.
     let lit = session_view.welcome().room().focused(window).then_some(0);
     let setup = setup::render(session_view, &tokens, cx);
-    let composer = composer::render(session_view, window, cx);
+    let composer = ComposerShown::of(session_view, window, cx).draw(session_view, window, cx);
     v_flex()
         .id("empty-session")
         .test_support()

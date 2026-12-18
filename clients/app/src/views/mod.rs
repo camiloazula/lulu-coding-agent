@@ -56,7 +56,7 @@ use gpui_kit::{
     Styled as _, Subscription, TestSupportExt as _, Window,
 };
 
-use composer::{files, meter, popover, slash_menu};
+use composer::{files, meter, popover, slash_menu, ComposerShown};
 use session::folders::Folders;
 use session::in_window::{InWindow, Listed};
 
@@ -718,7 +718,7 @@ impl Render for SessionView {
                     transcript::render(self, window, cx).into_any_element()
                 })
                 .when(!expanded, |centre| {
-                    centre.child(composer::render(self, window, cx))
+                    centre.child(ComposerShown::of(self, window, cx).draw(self, window, cx))
                 })
         };
         h_flex()
