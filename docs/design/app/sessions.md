@@ -291,7 +291,7 @@ What the app adds is running several at once:
   changed nothing. One click sends the message, which the words of the chip and the model's prompt both
   say. The composer is in the middle of the column with the setup row over it
   and the chip under it, and at the bottom in every other state, so the first
-  send moves it down (`views/mod.rs` builds the centre column, `views/empty.rs`
+  send moves it down (`views/session/session_frame.rs` builds the centre column, `views/empty.rs`
   the block, `WelcomeShown`; the Empty board compares the composer's place before and after
   the send); the chip is a keyboard of its own. The setup row's choices
   (`views/empty/setup.rs`) are asked of the shell once the session's update is over
