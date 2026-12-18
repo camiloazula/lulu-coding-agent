@@ -3,7 +3,7 @@
 use serde_json::{json, Value};
 
 use super::*;
-use crate::theme::TextSize;
+use crate::theme::{AppearanceLook, Font, Hex, Refusal, TextSize};
 
 fn installed(name: &str) -> bool {
     name == "Avenir Next"
