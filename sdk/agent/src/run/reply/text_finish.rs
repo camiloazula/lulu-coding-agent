@@ -104,7 +104,9 @@ async fn require_finish_call<D: Deps>(run: &mut OpenRun<'_, D>) -> ControlFlow<L
             return ControlFlow::Break(LoopNext::Again);
         }
         return ControlFlow::Break(LoopNext::End(Ending::failed(
-            RunError::OutputParse(format!("model did not call {finish_tool}")),
+            RunError::NoFinishCall {
+                finish_tool: finish_tool.to_string(),
+            },
             FailedAt::TextReply,
         )));
     }
