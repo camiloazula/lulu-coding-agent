@@ -13,6 +13,41 @@ pub(super) enum Release {
     Cap,
 }
 
+/// The blocks the filter stopped holding. A tag that opens one of them
+/// again is hidden alone.
+#[derive(Default)]
+pub(super) struct LetGo {
+    /// A block ran to [`MAX_HELD_LEN`](super::MAX_HELD_LEN) without closing:
+    /// every block, for the rest of the stream.
+    every: bool,
+    /// Blocks known to have no closing tag in the text left, in the prose
+    /// they were in (the stream's end or a fence cut it short), as the text
+    /// left is read again.
+    tags: Vec<&'static Tag>,
+}
+
+impl LetGo {
+    /// Note a block let go for `why`, while the filter was in `mode`.
+    pub(super) fn note(&mut self, why: Release, mode: FilterState) {
+        match (why, mode) {
+            (Release::Cap, _) => self.every = true,
+            (Release::Unclosed, FilterState::Suppress(tag)) => self.tags.push(tag),
+            (Release::Unclosed, _) => {}
+        }
+    }
+
+    /// Whether a block that `tag` opens was let go.
+    pub(super) fn covers(&self, tag: &Tag) -> bool {
+        self.every || self.tags.iter().any(|unclosed_tag| unclosed_tag.is(tag))
+    }
+
+    /// A fence opened: forget the tags, which were known to have no closing
+    /// tag in the prose before it, not in the prose after it.
+    pub(super) fn forget_tags(&mut self) {
+        self.tags.clear();
+    }
+}
+
 impl StreamFilter {
     /// A block that does not close is a mention: its opening tag is hidden
     /// alone, and the text after it is read again as prose, so a block that
@@ -21,11 +56,7 @@ impl StreamFilter {
         let Some(mut held) = self.held.take() else {
             return;
         };
-        match (why, self.mode) {
-            (Release::Cap, _) => self.gave_up_blocks = true,
-            (Release::Unclosed, FilterState::Suppress(tag)) => self.unclosed.push(tag),
-            (Release::Unclosed, _) => {}
-        }
+        self.let_go.note(why, self.mode);
         self.mode = FilterState::Prose;
         self.had_leaked = true;
         let after = held.text.split_off(held.open_len);
