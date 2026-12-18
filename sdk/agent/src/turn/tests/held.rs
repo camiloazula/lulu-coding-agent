@@ -3,7 +3,7 @@
 //! are lulu's, never the guard's text for the model. The marker is typed, on
 //! the call's end; no text is ever read for it.
 use super::support::{request_end, request_start, start_read, turn, Held as Harness};
-use crate::turn::trace::{BarTone, Lanes, NodeKind, NodeStatus, ToolFacts};
+use crate::turn::trace::{BarTone, Caption, Lanes, NodeKind, NodeStatus, ToolFacts};
 use crate::turn::{detail, steps, Block, ToolStatus};
 use crate::{present, AgentEvent, Held};
 
@@ -133,7 +133,7 @@ fn the_trace_says_held_and_why() {
     assert_eq!(NodeStatus::Held.words(), present::STEP_HELD);
     assert_eq!(node("c2").status, NodeStatus::Failed);
 
-    let caption = turn.caption(held, chrono::FixedOffset::east_opt(0).unwrap());
+    let caption = Caption::of(turn, held, chrono::FixedOffset::east_opt(0).unwrap());
     let fact = |name: &str| {
         caption
             .facts
