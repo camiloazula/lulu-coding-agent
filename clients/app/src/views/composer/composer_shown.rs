@@ -10,7 +10,7 @@ use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::Focusable as _;
 use gpui_kit::{
-    div, img, px, Context, ExternalPaths, InteractiveElement as _, IntoElement, ObjectFit,
+    div, img, px, Context, Div, ExternalPaths, InteractiveElement as _, IntoElement, ObjectFit,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
     StyledImage as _, TestSupportExt as _, Window,
 };
@@ -133,7 +133,6 @@ impl ComposerShown {
     }
 
     /// The composer as the frame shows it; it only reads.
-    #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
     pub(in crate::views) fn draw(
         &self,
         session_view: &SessionView,
@@ -190,137 +189,7 @@ impl ComposerShown {
                             .px(px(10.))
                             .py(px(10.))
                             .child(add_menu::button(session_view, &tokens, cx))
-                            .child(
-                                div()
-                                    // The composer's key context (Help's Composer keys).
-                                    .key_context(COMPOSER)
-                                    .flex_1()
-                                    .min_w_0()
-                                    .slot(TextRole::Body, &tokens)
-                                    .mx(px(-EDITOR_PAD.0))
-                                    .my(px(-EDITOR_PAD.1))
-                                    // The keys the composer owns, ahead of the editor's.
-                                    // `enter` sends: stopped here, so the editor never takes it for a
-                                    // newline; `shift+enter` is the editor's own.
-                                    .capture_action(cx.listener(
-                                        |session_view, action: &Enter, window, cx| {
-                                            if session_view.slash_open()
-                                                && !action.shift
-                                                && !action.secondary
-                                            {
-                                                session_view.slash_pick(None, window, cx);
-                                                cx.stop_propagation();
-                                                return;
-                                            }
-                                            if session_view.files_open()
-                                                && !action.shift
-                                                && !action.secondary
-                                            {
-                                                session_view.files_pick(true, window, cx);
-                                                cx.stop_propagation();
-                                                return;
-                                            }
-                                            // `shift+enter` and `⌘⏎` are the editor's own.
-                                            if !action.shift && !action.secondary {
-                                                session_view.send(window, cx);
-                                                cx.stop_propagation();
-                                            }
-                                        },
-                                    ))
-                                    .capture_action(cx.listener(
-                                        |session_view, _: &Paste, window, cx| {
-                                            if session_view.paste(window, cx) {
-                                                cx.stop_propagation();
-                                            }
-                                        },
-                                    ))
-                                    .capture_action(cx.listener(
-                                        |session_view, _: &Escape, window, cx| {
-                                            if session_view.slash_open() {
-                                                session_view.close_slash(cx);
-                                                cx.stop_propagation();
-                                                return;
-                                            }
-                                            if session_view.files_open() {
-                                                session_view.close_files(cx);
-                                                cx.stop_propagation();
-                                                return;
-                                            }
-                                            if session_view.escape(window, cx) {
-                                                cx.stop_propagation();
-                                            }
-                                        },
-                                    ))
-                                    .capture_action(cx.listener(
-                                        |session_view, _: &MoveUp, window, cx| {
-                                            if session_view.slash_open() {
-                                                session_view.slash_move(true, cx);
-                                                cx.stop_propagation();
-                                                return;
-                                            }
-                                            if session_view.files_open() {
-                                                session_view.files_move(-1, cx);
-                                                cx.stop_propagation();
-                                                return;
-                                            }
-                                            if session_view.walk_history(true, window, cx) {
-                                                cx.stop_propagation();
-                                            }
-                                        },
-                                    ))
-                                    .capture_action(cx.listener(
-                                        |session_view, _: &MoveDown, window, cx| {
-                                            if session_view.slash_open() {
-                                                session_view.slash_move(false, cx);
-                                                cx.stop_propagation();
-                                                return;
-                                            }
-                                            if session_view.files_open() {
-                                                session_view.files_move(1, cx);
-                                                cx.stop_propagation();
-                                                return;
-                                            }
-                                            if session_view.walk_history(false, window, cx) {
-                                                cx.stop_propagation();
-                                            }
-                                        },
-                                    ))
-                                    .capture_action(cx.listener(
-                                        |session_view, _: &OutdentInline, _, cx| {
-                                            session_view.cycle_mode(cx);
-                                            cx.stop_propagation();
-                                        },
-                                    ))
-                                    .capture_action(cx.listener(
-                                        |session_view, _: &IndentInline, window, cx| {
-                                            if session_view.slash_open() {
-                                                session_view.slash_pick(None, window, cx);
-                                                cx.stop_propagation();
-                                                return;
-                                            }
-                                            if session_view.files_open() {
-                                                session_view.files_pick(false, window, cx);
-                                                cx.stop_propagation();
-                                                return;
-                                            }
-                                            // `tab` indents nothing in a message: in an
-                                            // empty session it goes to the chips.
-                                            session_view.enter_starters(window, cx);
-                                            cx.stop_propagation();
-                                        },
-                                    ))
-                                    .child(
-                                        Editor::new(&session_view.composer.editor)
-                                            // The editor sets the code face for source; what you type is
-                                            // prose, in the body slot (§9.1).
-                                            .sans(TextRole::Body, &tokens, sans(cx))
-                                            .appearance(false)
-                                            .bordered(false)
-                                            .disabled(self.waiting)
-                                            .h(px(self.height))
-                                            .aria_label("Message"),
-                                    ),
-                            )
+                            .child(self.text_field(session_view, cx))
                             .child(send_button(
                                 &tokens,
                                 self.running,
@@ -333,6 +202,132 @@ impl ComposerShown {
             ),
         )
     }
+
+    /// The text: the editor in the body slot, under the keys the composer
+    /// owns ahead of the editor's.
+    fn text_field(&self, session_view: &SessionView, cx: &mut Context<SessionView>) -> Div {
+        let tokens = self.tokens;
+        let text = div()
+            // The composer's key context (Help's Composer keys).
+            .key_context(COMPOSER)
+            .flex_1()
+            .min_w_0()
+            .slot(TextRole::Body, &tokens)
+            .mx(px(-EDITOR_PAD.0))
+            .my(px(-EDITOR_PAD.1));
+        // The keys the composer owns, ahead of the editor's.
+        moving_keys(typing_keys(text, cx), cx).child(
+            Editor::new(&session_view.composer.editor)
+                // The editor sets the code face for source; what you type is
+                // prose, in the body slot (§9.1).
+                .sans(TextRole::Body, &tokens, sans(cx))
+                .appearance(false)
+                .bordered(false)
+                .disabled(self.waiting)
+                .h(px(self.height))
+                .aria_label("Message"),
+        )
+    }
+}
+
+/// What `enter`, a paste and `esc` do in the text: the `/` and `@` lists
+/// take them first.
+fn typing_keys(text: Div, cx: &mut Context<SessionView>) -> Div {
+    text
+        // `enter` sends: stopped here, so the editor never takes it for a
+        // newline; `shift+enter` is the editor's own.
+        .capture_action(cx.listener(|session_view, action: &Enter, window, cx| {
+            if session_view.slash_open() && !action.shift && !action.secondary {
+                session_view.slash_pick(None, window, cx);
+                cx.stop_propagation();
+                return;
+            }
+            if session_view.files_open() && !action.shift && !action.secondary {
+                session_view.files_pick(true, window, cx);
+                cx.stop_propagation();
+                return;
+            }
+            // `shift+enter` and `⌘⏎` are the editor's own.
+            if !action.shift && !action.secondary {
+                session_view.send(window, cx);
+                cx.stop_propagation();
+            }
+        }))
+        .capture_action(cx.listener(|session_view, _: &Paste, window, cx| {
+            if session_view.paste(window, cx) {
+                cx.stop_propagation();
+            }
+        }))
+        .capture_action(cx.listener(|session_view, _: &Escape, window, cx| {
+            if session_view.slash_open() {
+                session_view.close_slash(cx);
+                cx.stop_propagation();
+                return;
+            }
+            if session_view.files_open() {
+                session_view.close_files(cx);
+                cx.stop_propagation();
+                return;
+            }
+            if session_view.escape(window, cx) {
+                cx.stop_propagation();
+            }
+        }))
+}
+
+/// What `↑`, `↓`, `⇧⇥` and `⇥` do in the text: the `/` and `@` lists take
+/// the arrows and `⇥` first, the history the arrows next.
+fn moving_keys(text: Div, cx: &mut Context<SessionView>) -> Div {
+    text.capture_action(cx.listener(|session_view, _: &MoveUp, window, cx| {
+        if session_view.slash_open() {
+            session_view.slash_move(true, cx);
+            cx.stop_propagation();
+            return;
+        }
+        if session_view.files_open() {
+            session_view.files_move(-1, cx);
+            cx.stop_propagation();
+            return;
+        }
+        if session_view.walk_history(true, window, cx) {
+            cx.stop_propagation();
+        }
+    }))
+    .capture_action(cx.listener(|session_view, _: &MoveDown, window, cx| {
+        if session_view.slash_open() {
+            session_view.slash_move(false, cx);
+            cx.stop_propagation();
+            return;
+        }
+        if session_view.files_open() {
+            session_view.files_move(1, cx);
+            cx.stop_propagation();
+            return;
+        }
+        if session_view.walk_history(false, window, cx) {
+            cx.stop_propagation();
+        }
+    }))
+    .capture_action(cx.listener(|session_view, _: &OutdentInline, _, cx| {
+        session_view.cycle_mode(cx);
+        cx.stop_propagation();
+    }))
+    .capture_action(cx.listener(|session_view, _: &IndentInline, window, cx| {
+        if session_view.slash_open() {
+            session_view.slash_pick(None, window, cx);
+            cx.stop_propagation();
+            return;
+        }
+        if session_view.files_open() {
+            session_view.files_pick(false, window, cx);
+            cx.stop_propagation();
+            return;
+        }
+        // `tab` indents nothing in a message: in an
+        // empty session it goes to the chips.
+        session_view.enter_starters(window, cx);
+        cx.stop_propagation();
+    }))
 }
 
 /// A question says why the text is disabled (the `Editor` element is given the
