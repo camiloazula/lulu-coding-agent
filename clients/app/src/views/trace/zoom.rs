@@ -2,7 +2,8 @@
 //! Fit at its top right, and the `Follow` chip at its foot;
 //! and how a pinch or `⌘` with the wheel becomes steps of zoom: a step each
 //! time a pinch has gone a threshold, nothing carried past it, and one step
-//! for each throw of the wheel.
+//! for each throw of the wheel; and the steps the trace state takes: one
+//! step of zoom about a place, and Fit.
 
 use std::time::{Duration, Instant};
 
@@ -14,8 +15,10 @@ use gpui_kit::{
     TestSupportExt as _, WeakEntity,
 };
 
-use super::geometry::{TraceMetrics, Zoom};
-use crate::theme::{space, TextRole, Tokens, Type as _};
+use super::geometry::{self, TraceMetrics, Zoom};
+use super::placing::{PendingPan, Placed};
+use super::TraceState;
+use crate::theme::{space, TextRole, TextSize, Tokens, Type as _};
 use crate::views::SessionView;
 
 /// Which way a step of zoom goes.
@@ -292,6 +295,55 @@ pub(super) fn follow_chip(
                 .child("Follow"),
         )
         .into_any_element()
+}
+
+impl TraceState {
+    /// One step of zoom `toward`, keeping the place `at_y` down the view
+    /// (its middle when `None`): the turn there stays there, at the same
+    /// share of its height. Nothing at an end of the steps. Whether it
+    /// stepped.
+    pub fn step_zoom(&mut self, toward: Toward, at_y: Option<f32>) -> bool {
+        let Some(next) = toward.from(self.zoom) else {
+            return false;
+        };
+        let anchor = match (self.placing.drawn(), self.pan, self.placing.seen()) {
+            (Some(drawn), Some(pan), Some(view)) => {
+                geometry::anchor_at(&drawn.plane, pan, at_y.unwrap_or(view.height / 2.))
+            }
+            _ => None,
+        };
+        self.zoom = next;
+        self.pending = anchor.map(PendingPan::Keep);
+        self.gestures.let_go();
+        self.hover.hide();
+        true
+    }
+
+    /// Fit turn `turn` (from 0), else the turn marked, else the one in the
+    /// middle of the view: at Near when it fits there, else at Mid, in the
+    /// middle of the view. The text is `size`.
+    pub fn fit(&mut self, turn: Option<usize>, size: TextSize) {
+        let (Some(drawn), Some(view)) = (self.placing.drawn(), self.placing.seen()) else {
+            return;
+        };
+        let middle = self
+            .pan
+            .and_then(|pan| drawn.plane.frame_at(view.height / 2. - pan.y));
+        let Some(turn) = turn.or_else(|| self.marked_turn()).or(middle) else {
+            return;
+        };
+        let Some(read) = drawn.turns.get(turn) else {
+            return;
+        };
+        let near = TraceMetrics::at(Zoom::Near, size);
+        let frame = geometry::lay_out_turn(turn, read, &near).frame;
+        self.zoom = geometry::fit_step(frame, geometry::fit_room(view, &near));
+        self.pending = Some(PendingPan::Fit(turn));
+        self.following = false;
+        self.placing.set_placed(Placed::Moved);
+        self.gestures.let_go();
+        self.hover.hide();
+    }
 }
 
 #[cfg(test)]
