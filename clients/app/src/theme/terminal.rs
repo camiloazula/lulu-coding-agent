@@ -199,10 +199,19 @@ impl TerminalMetrics {
     }
 }
 
+/// The weight and style a cell asks of the mono face; the default is
+/// regular.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Emphasis {
+    pub bold: bool,
+    pub italic: bool,
+}
+
 /// The mono face in force, in the weight and style a cell asks for: bold is
 /// the one strong weight the embedded faces have.
 #[must_use]
-pub fn face(bold: bool, italic: bool, cx: &App) -> Font {
+pub fn face(emphasis: Emphasis, cx: &App) -> Font {
+    let Emphasis { bold, italic } = emphasis;
     let family: SharedString = mono(cx);
     let mut face = font(family);
     if bold {

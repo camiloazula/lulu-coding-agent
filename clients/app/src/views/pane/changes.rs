@@ -443,6 +443,15 @@ fn question(
     )
 }
 
+/// How a row of the `…` menu is offered: plainly, as a change that
+/// discards work (in `err`), or not at all (in `hint`, taking no click).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Offer {
+    Plain,
+    Danger,
+    Off,
+}
+
 /// The `…` menu of a file, over the window: Open in editor (not for a file
 /// the session deleted), Revert file… (or `Revert queued`) and Copy path.
 fn menu(
@@ -475,15 +484,13 @@ fn menu(
     let item = |id: &'static str,
                 chrome: Chrome,
                 label: &'static str,
-                enabled: bool,
-                danger: bool,
+                offer: Offer,
                 on: fn(&mut SessionView, &mut Window, &mut Context<SessionView>)| {
-        let paint = if !enabled {
-            tokens.hint
-        } else if danger {
-            tokens.err
-        } else {
-            tokens.text
+        let enabled = offer != Offer::Off;
+        let paint = match offer {
+            Offer::Off => tokens.hint,
+            Offer::Danger => tokens.err,
+            Offer::Plain => tokens.text,
         };
         h_flex()
             .id(id)
@@ -529,24 +536,25 @@ fn menu(
             "open-in-editor",
             Chrome::OpenInEditor,
             "Open in editor",
-            kind != ChangeKind::Deleted,
-            false,
+            if kind == ChangeKind::Deleted {
+                Offer::Off
+            } else {
+                Offer::Plain
+            },
             |session_view, _, cx| session_view.open_chosen(cx),
         ))
         .child(item(
             "revert-file",
             Chrome::Revert,
             revert_label,
-            !busy,
-            true,
+            if busy { Offer::Off } else { Offer::Danger },
             |session_view, _, cx| session_view.ask_revert(cx),
         ))
         .child(item(
             "copy-path",
             Chrome::Copy,
             "Copy path",
-            true,
-            false,
+            Offer::Plain,
             |session_view, _, cx| session_view.copy_chosen_path(cx),
         ))
         .on_mouse_down_out(cx.listener(|session_view, _, _, cx| session_view.close_file_menu(cx)));

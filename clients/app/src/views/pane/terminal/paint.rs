@@ -14,7 +14,7 @@ use gpui_kit::{
 use super::grid::{self, TerminalFrame};
 use super::{Phase, Terminal, BEAM, INSET};
 use crate::keymap;
-use crate::theme::terminal::{face, Ansi, TerminalMetrics};
+use crate::theme::terminal::{face, Ansi, Emphasis, TerminalMetrics};
 use crate::theme::{space, tokens, TextRole, Type as _};
 use crate::views::pane::widgets;
 
@@ -128,7 +128,7 @@ fn grid(
             let tokens = *tokens(cx);
             let ansi = Ansi::of(&tokens);
             let metrics = TerminalMetrics::at(tokens.size);
-            let regular = face(false, false, cx);
+            let regular = face(Emphasis::default(), cx);
             let text = window.text_system();
             let advance = text
                 .advance(text.resolve_font(&regular), px(metrics.font), 'm')
@@ -185,7 +185,13 @@ fn shape(
             let style = span.style;
             TextRun {
                 len: span.len,
-                font: face(style.bold, style.italic, cx),
+                font: face(
+                    Emphasis {
+                        bold: style.bold,
+                        italic: style.italic,
+                    },
+                    cx,
+                ),
                 color: style.foreground,
                 background_color: None,
                 underline: style.underline.then(|| UnderlineStyle {
