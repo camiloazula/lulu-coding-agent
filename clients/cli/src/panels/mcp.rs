@@ -94,6 +94,14 @@ pub(crate) struct McpSheet {
     plugin_servers: Vec<ServerSecrets>,
 }
 
+/// What was typed in a field of a server's form: the server, the field's
+/// row and the text.
+struct TypedField<'a> {
+    server: &'a str,
+    row: &'a str,
+    text: &'a str,
+}
+
 impl McpSheet {
     /// `global_cfg` is where the servers live: MCP is configured globally.
     pub(crate) fn new(mcp: Arc<capability_mcp::McpCapability>, global_cfg: &Config) -> Self {
@@ -249,20 +257,17 @@ impl McpSheet {
     }
 
     /// Enter in the field editor: the field's new text, saved.
-    #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
     fn save(
         &mut self,
-        id: &str,
-        row: &str,
-        text: &str,
+        typed: &TypedField<'_>,
         cfg: &mut Arc<Config>,
         global_cfg: &mut Arc<Config>,
         writer: &ConfigWriter,
     ) -> PanelAction {
-        let Some(field) = field_of(row) else {
+        let Some(field) = field_of(typed.row) else {
             return PanelAction::None;
         };
-        match mcp_config::save_field(id, field, text, cfg, global_cfg, writer) {
+        match mcp_config::save_field(typed.server, field, typed.text, cfg, global_cfg, writer) {
             Err(refusal) => PanelAction::Message(refusal.to_string()),
             Ok(None) => PanelAction::None,
             Ok(Some(saved)) => {
@@ -546,7 +551,12 @@ impl SheetOwner for McpSheet {
                 self.edit_key(&row, &value, global_cfg)
             }
             (SheetEvent::Save { row, value }, Some(id)) => {
-                self.save(&id, &row, &value, cfg, global_cfg, writer)
+                let typed = TypedField {
+                    server: &id,
+                    row: &row,
+                    text: &value,
+                };
+                self.save(&typed, cfg, global_cfg, writer)
             }
             _ => PanelAction::None,
         };
