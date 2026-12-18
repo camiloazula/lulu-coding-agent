@@ -20,52 +20,6 @@ use super::{NodeId, NodeKind, NodeStatus, StepRef, TraceNode, TraceTurn, Track, 
 use crate::turn::detail;
 use crate::{present, RequestEnding};
 
-impl NodeStatus {
-    /// The status as a fact says it: `Done`, `Waiting on you`, `Denied`.
-    #[must_use]
-    pub const fn fact(self) -> &'static str {
-        match self {
-            Self::Running => "Running",
-            Self::Waiting => "Waiting on you",
-            Self::Done => "Done",
-            Self::Failed => "Failed",
-            Self::Denied => "Denied",
-            Self::Held => present::STEP_HELD,
-            Self::Stopped => "Stopped",
-        }
-    }
-
-    const fn tone(self) -> FactTone {
-        match self {
-            Self::Waiting => FactTone::Warn,
-            Self::Failed | Self::Denied | Self::Stopped => FactTone::Err,
-            Self::Held => FactTone::Quiet,
-            Self::Running | Self::Done => FactTone::Plain,
-        }
-    }
-}
-
-impl TurnStatus {
-    /// How the turn ended, as a fact says it.
-    #[must_use]
-    pub const fn fact(self) -> &'static str {
-        match self {
-            Self::Running => "Running",
-            Self::Done => "Done",
-            Self::Cancelled => "Stopped",
-            Self::Incomplete => "Stopped early",
-            Self::Failed => "Failed",
-        }
-    }
-
-    const fn tone(self) -> FactTone {
-        match self {
-            Self::Running | Self::Done => FactTone::Plain,
-            Self::Cancelled | Self::Incomplete | Self::Failed => FactTone::Err,
-        }
-    }
-}
-
 /// How the stream of a request ended, from its status and its own end.
 fn request_status(node: &TraceNode, ending: Option<RequestEnding>) -> &'static str {
     match (node.status, ending) {
