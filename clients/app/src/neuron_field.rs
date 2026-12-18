@@ -15,6 +15,7 @@
 
 mod fibre;
 
+use self::fibre::Branch;
 pub use self::fibre::Fibre;
 
 /// One depth of the field: the far cells are small, faint and slow, the near
@@ -318,21 +319,27 @@ impl NeuronField {
         let mut neurons = Vec::new();
         scatter(
             &mut neurons,
-            0,
-            150. / DENSITY.sqrt(),
-            0.22,
-            (2.6, 2.2),
-            width,
-            height,
+            Scatter {
+                depth: 0,
+                size: 150. / DENSITY.sqrt(),
+                empty: 0.22,
+                smallest: 2.6,
+                spread: 2.2,
+                width,
+                height,
+            },
         );
         scatter(
             &mut neurons,
-            1,
-            300. / DENSITY.sqrt(),
-            0.15,
-            (7., 4.5),
-            width,
-            height,
+            Scatter {
+                depth: 1,
+                size: 300. / DENSITY.sqrt(),
+                empty: 0.15,
+                smallest: 7.,
+                spread: 4.5,
+                width,
+                height,
+            },
         );
         for (at, (x, y, radius)) in NEAR.iter().enumerate() {
             let mut rng = Rng::cell(2, at as i64, 0);
@@ -382,7 +389,17 @@ impl NeuronField {
                     } else {
                         6. + rng.unit() * 6.
                     };
-                let root = self.grow(at, centre, angle, radius * 1.15, length, 0, &mut rng);
+                let root = self.grow(
+                    Branch {
+                        owner: at,
+                        from: centre,
+                        angle,
+                        width: radius * 1.15,
+                        length,
+                        generation: 0,
+                    },
+                    &mut rng,
+                );
                 self.neurons[at].roots.push(root);
             }
         }
@@ -579,19 +596,32 @@ impl NeuronField {
     }
 }
 
-/// The cells of one depth, one to a cell of a grid `size` px square, some
-/// cells left empty: each from its own cell's numbers, so a larger field has
-/// the same cells where it had them.
-#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
-fn scatter(
-    neurons: &mut Vec<Neuron>,
+/// How the cells of one depth are scattered: the depth, the grid's cell
+/// (`size` px square), the share of cells left empty, the smallest radius
+/// and how much more one may be, and the area's width and height.
+struct Scatter {
     depth: usize,
     size: f32,
     empty: f32,
-    (smallest, spread): (f32, f32),
+    smallest: f32,
+    spread: f32,
     width: f32,
     height: f32,
-) {
+}
+
+/// The cells of one depth, one to a cell of a grid `size` px square, some
+/// cells left empty: each from its own cell's numbers, so a larger field has
+/// the same cells where it had them.
+fn scatter(neurons: &mut Vec<Neuron>, grid: Scatter) {
+    let Scatter {
+        depth,
+        size,
+        empty,
+        smallest,
+        spread,
+        width,
+        height,
+    } = grid;
     let columns = (width / size).ceil() as i64 + 1;
     let rows = (height / size).ceil() as i64 + 1;
     for row in 0..rows {
