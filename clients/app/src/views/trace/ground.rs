@@ -192,19 +192,30 @@ fn edges(ground: &Ground, bounds: Bounds<Pixels>, window: &mut Window) {
     }
 }
 
+/// What the ports are drawn over: the plane as laid out, what of it is
+/// shown, the turns read, and the node chosen.
+pub(super) struct PortsOf {
+    pub(super) plane: Rc<Plane>,
+    pub(super) shown: Rc<VisibleNodes>,
+    pub(super) turns: Vec<Rc<TraceTurn>>,
+    pub(super) chosen: Option<NodeId>,
+}
+
 /// The ports over the cards: a 6 px ring on the top edge where an edge comes
 /// in and on the bottom edge where one leaves, in the edges' colour on the
 /// window's ground; filled with its kind's colour on the node chosen.
-#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
 pub(super) fn ports(
-    plane: Rc<Plane>,
-    shown: Rc<VisibleNodes>,
-    turns: Vec<Rc<TraceTurn>>,
+    of: PortsOf,
     tokens: &Tokens,
     metrics: TraceMetrics,
     pan: Pan,
-    chosen: Option<NodeId>,
 ) -> impl IntoElement {
+    let PortsOf {
+        plane,
+        shown,
+        turns,
+        chosen,
+    } = of;
     let tokens = *tokens;
     canvas(
         |_, _, _| {},
