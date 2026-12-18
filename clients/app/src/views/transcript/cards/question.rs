@@ -63,16 +63,16 @@ impl QuestionCard {
 }
 
 /// The letter a choice is answered with.
-pub(super) const fn letter(choice: ApprovalChoice) -> &'static str {
+pub(super) const fn letter(choice: ApprovalChoice) -> char {
     match choice {
-        ApprovalChoice::AllowOnce => "y",
-        ApprovalChoice::AllowForSession => "a",
-        ApprovalChoice::Deny => "n",
+        ApprovalChoice::AllowOnce => 'y',
+        ApprovalChoice::AllowForSession => 'a',
+        ApprovalChoice::Deny => 'n',
     }
 }
 
 /// The choice a letter answers with, if it is one the question offers.
-pub(super) fn choice_for(prompt: &Prompt, key: &str) -> Option<ApprovalChoice> {
+pub(super) fn choice_for(prompt: &Prompt, key: char) -> Option<ApprovalChoice> {
     prompt
         .choices()
         .into_iter()
@@ -359,7 +359,7 @@ fn choices(
                             div()
                                 .text_color(tokens.hint)
                                 .regular()
-                                .child(letter(choice)),
+                                .child(letter(choice).to_string()),
                         )
                 }),
         )
@@ -399,7 +399,8 @@ impl SessionView {
                 None
             }
             QuestionKey::Enter => Some(prompt.focused()),
-            QuestionKey::Named(key) => choice_for(prompt, key),
+            QuestionKey::Letter(key) => choice_for(prompt, key),
+            QuestionKey::Other => None,
         };
         cx.stop_propagation();
         if let Some(choice) = chosen {
@@ -425,19 +426,19 @@ mod tests {
     #[test]
     fn each_choice_is_answered_with_its_letter() {
         let prompt = ask(Some("ls"));
-        assert_eq!(choice_for(&prompt, "y"), Some(ApprovalChoice::AllowOnce));
+        assert_eq!(choice_for(&prompt, 'y'), Some(ApprovalChoice::AllowOnce));
         assert_eq!(
-            choice_for(&prompt, "a"),
+            choice_for(&prompt, 'a'),
             Some(ApprovalChoice::AllowForSession)
         );
-        assert_eq!(choice_for(&prompt, "n"), Some(ApprovalChoice::Deny));
-        assert_eq!(choice_for(&prompt, "x"), None);
+        assert_eq!(choice_for(&prompt, 'n'), Some(ApprovalChoice::Deny));
+        assert_eq!(choice_for(&prompt, 'x'), None);
     }
 
     #[test]
     fn a_choice_the_question_does_not_offer_is_not_answered() {
         let prompt = ask(None);
-        assert_eq!(choice_for(&prompt, "a"), None, "no rule to keep");
+        assert_eq!(choice_for(&prompt, 'a'), None, "no rule to keep");
     }
 
     #[test]
