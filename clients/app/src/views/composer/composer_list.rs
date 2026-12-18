@@ -41,6 +41,14 @@ pub(in crate::views) struct Scroll {
     scrolled_to: Cell<Option<usize>>,
 }
 
+#[cfg(test)]
+impl Scroll {
+    /// The row the list was last scrolled to, for a pin.
+    pub(in crate::views) fn scrolled_to(&self) -> Option<usize> {
+        self.scrolled_to.get()
+    }
+}
+
 /// Which list is over the composer: its id, where it is scrolled and the
 /// row that has the focus.
 pub(in crate::views) struct ListBox<'a> {
