@@ -118,15 +118,15 @@ impl AgentBundle {
             .await
             .map_err(SessionOpError::Open)?;
         match crate::sessions::restore_if_archived(memory.as_ref(), session_id).await {
-            Some(crate::sessions::SessionChange::Failed(words)) => {
+            Err(error) => {
                 // Not opened: the lock taken for it is let go.
                 if taken {
                     memory.let_go_session(session_id);
                 }
-                Err(SessionOpError::Restore(words))
+                Err(SessionOpError::Restore { error })
             }
-            Some(restored) => Ok(Some(restored.words().to_string())),
-            None => Ok(None),
+            Ok(Some(restored)) => Ok(Some(restored.words().to_string())),
+            Ok(None) => Ok(None),
         }
     }
 

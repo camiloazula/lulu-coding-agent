@@ -133,26 +133,30 @@ fn bundle_over(memory: Arc<dyn SessionMemory>, workspace: &Path) -> AgentBundle 
     .expect("test bundle has one session memory")
 }
 
-/// An archived session the store cannot take out of the archive is not
-/// opened: the open fails in the restore's words, the session stays in the
-/// archive, and the lock the open took for it is let go.
-#[tokio::test]
-async fn an_archived_session_that_cannot_be_restored_is_not_opened_and_not_held() {
-    let workspace = tempfile::tempdir().expect("temp workspace");
-    let records = workspace.path().join("session-records");
-    // Another lulu saves and archives it, then lets it go.
+/// The session `id`, saved and archived by another lulu that then let it go
+/// (that lulu's memory is returned to look with), and a bundle in `workspace`
+/// whose store cannot take it out of the archive.
+async fn archived_elsewhere(workspace: &Path, id: &str) -> (FileMemory, AgentBundle) {
+    let records = workspace.join("session-records");
     let other = FileMemory::at(records.clone());
-    let id = "20260101-cannot-restore";
     other
         .save_transcript(id, &[Message::user("fix the bridge")], "m", ".")
         .await
         .unwrap();
     other.set_archived(id, true).await.unwrap();
     other.let_go_sessions(None);
-    let bundle = bundle_over(
-        Arc::new(ArchiveFails(FileMemory::at(records))),
-        workspace.path(),
-    );
+    let bundle = bundle_over(Arc::new(ArchiveFails(FileMemory::at(records))), workspace);
+    (other, bundle)
+}
+
+/// An archived session the store cannot take out of the archive is not
+/// opened: the open fails in the restore's words, the session stays in the
+/// archive, and the lock the open took for it is let go.
+#[tokio::test]
+async fn an_archived_session_that_cannot_be_restored_is_not_opened_and_not_held() {
+    let workspace = tempfile::tempdir().expect("temp workspace");
+    let id = "20260101-cannot-restore";
+    let (other, bundle) = archived_elsewhere(workspace.path(), id).await;
 
     let Err(error) = bundle.open_session(id).await else {
         panic!("an archived session that cannot be restored is not opened");
@@ -163,5 +167,24 @@ async fn an_archived_session_that_cannot_be_restored_is_not_opened_and_not_held(
         other.hold_session(id).await,
         Ok(true),
         "the lock the open took is let go"
+    );
+}
+
+/// The failed restore keeps the store's error, a value a caller matches.
+#[tokio::test]
+async fn a_failed_restore_keeps_the_stores_error() {
+    let workspace = tempfile::tempdir().expect("temp workspace");
+    let id = "20260101-keeps-the-error";
+    let (_other, bundle) = archived_elsewhere(workspace.path(), id).await;
+
+    let opened = bundle.open_session(id).await;
+    assert!(
+        matches!(
+            &opened,
+            Err(SessionOpError::Restore {
+                error: MemoryError::Backend(words)
+            }) if words == STORE_WORDS
+        ),
+        "{opened:?}"
     );
 }

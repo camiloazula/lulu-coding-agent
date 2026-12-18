@@ -86,13 +86,6 @@ pub(crate) const KEPT: &[(&str, &str, usize)] = &[
     // The compaction capability's sentence, across the `HistoryMaintainer`
     // seam, whose crate cannot name the compactor's errors.
     ("opaque-error", "sdk/agent/src/bundle/errors.rs", 2),
-    // `Restore`: the store's words on a session that could not be restored,
-    // until the store's error is held instead.
-    (
-        "opaque-error",
-        "sdk/agent/src/sessions/session_errors.rs",
-        1,
-    ),
     // Grounding reads `read`'s not-found result as the model does: the
     // envelope's words are the one contract between two capabilities.
     (

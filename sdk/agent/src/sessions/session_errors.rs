@@ -22,11 +22,10 @@ pub enum SessionOpError {
     /// lock: another lulu holds it, or the store's words.
     #[error("{}", present::memory_failure(.0))]
     Open(MemoryError),
-    /// The session was archived and could not be taken back out, in the
-    /// words the restore's [`SessionChange::Failed`](super::SessionChange::Failed)
-    /// carried.
-    #[error("{0}")]
-    Restore(String),
+    /// The session was archived and the memory capability could not take it
+    /// back out, in the words [`restore`](super::restore) says it in.
+    #[error("{}", present::session_archive_failed(false, &.error.to_string()))]
+    Restore { error: MemoryError },
     /// Another lulu process holds the session: it is not cleared here.
     #[error("{}", present::session_open_elsewhere())]
     ClearBusy,

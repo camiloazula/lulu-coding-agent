@@ -78,11 +78,19 @@ async fn deliver_load(app: &mut App, result: Result<Option<String>, String>) {
                 session_id: "3fa2c1".to_string(),
                 prompts: Vec::new(),
                 saved: crate::scrollback::resume::Saved::default(),
-                result: Ok(result.map_err(SessionOpError::Restore)),
+                result: Ok(result.map_err(|words| restore_failed(&words))),
             },
         ),
     )
     .await;
+}
+
+/// Why an open failed when the session was archived and the store, saying
+/// `words`, could not take it back out.
+fn restore_failed(words: &str) -> SessionOpError {
+    SessionOpError::Restore {
+        error: agent::capabilities_core::MemoryError::Backend(words.to_string()),
+    }
 }
 
 mod loaded;
