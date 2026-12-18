@@ -29,7 +29,7 @@ fn popover(session: &Session, cx: &mut TestAppContext) -> Option<(TrayFact, Vec<
 }
 
 /// Press each of `keys` on the session's window, one after the other.
-fn press(session: &Session, cx: &mut TestAppContext, keys: &[&str]) {
+pub(super) fn press(session: &Session, cx: &mut TestAppContext, keys: &[&str]) {
     for keys in keys {
         cx.update_window(session.window.into(), |_, window, cx| {
             gpui_kit::test::TestWindowExt::press(window, keys, cx);

@@ -545,6 +545,20 @@ impl Pane {
     pub(in crate::views) fn file_reveal(&self) -> Option<String> {
         self.files.front_reveal()
     }
+
+    /// What the commit dialog says is wrong, when it is open and says so.
+    pub(in crate::views) fn commit_error(&self) -> Option<String> {
+        self.changes.commit()?.error.clone()
+    }
+
+    /// The Steps search: the line it brings into view and the occurrence
+    /// it is on.
+    pub(in crate::views) fn found(&self) -> (Option<usize>, Option<usize>) {
+        (
+            self.reveal,
+            self.find.as_ref().map(|find| find.search.current),
+        )
+    }
 }
 
 impl SessionView {
