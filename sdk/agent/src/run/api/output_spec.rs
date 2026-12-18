@@ -51,7 +51,9 @@ fn decodes_as<O: TypedOutput>(value: &serde_json::Value) -> Result<(), serde_jso
 /// the decode's text: the one error every decode of the output fails with,
 /// the run's check and the caller's alike.
 pub(in crate::run) fn output_parse(error: &serde_json::Error) -> RunError {
-    RunError::OutputParse(format!("output parse: {error}"))
+    RunError::OutputParse {
+        error: error.to_string(),
+    }
 }
 
 impl FinishTool {

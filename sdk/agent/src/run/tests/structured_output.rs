@@ -273,7 +273,7 @@ async fn invalid_output_with_zero_budget_preserves_output_parse_error() {
 
     let result = agent.run_request((), RunRequest::prompt("go")).await;
     match result {
-        Err(RunError::OutputParse(_)) => {}
+        Err(RunError::OutputParse { .. }) => {}
         Ok(_) => panic!("invalid output with no budget must error, not succeed"),
         Err(other) => panic!("expected OutputParse, got {other:?}"),
     }

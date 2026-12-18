@@ -13,7 +13,7 @@ use super::{
 use crate::run::close::{Ending, FailedAt, JournalLine};
 use crate::run::open::open_run::OpenRun;
 use crate::run::tools::tool_dispatch::{resolve_tool_name, tool_label};
-use crate::run::{Deps, RunError, RunnerCore, PROACTIVE_KEEP_RECENT};
+use crate::run::{ContextFull, Deps, RunError, RunnerCore, PROACTIVE_KEEP_RECENT};
 
 /// Why no request was built.
 pub(in crate::run) enum RequestBuildAbort {
@@ -541,9 +541,9 @@ fn validate_working_copy(messages: &mut Vec<model::Message>) -> Result<(), Reque
         }
         Ok(_) => {}
         Err(reason) => {
-            let err = RunError::Capability(format!(
-                "before_request hooks produced an invalid request: {reason}"
-            ));
+            let err = RunError::InvalidRequest {
+                reason: reason.to_string(),
+            };
             return Err(RequestBuildAbort::Failed(Ending::failed(
                 err,
                 FailedAt::Request,
@@ -567,33 +567,30 @@ fn first_system_text(messages: &[model::Message]) -> std::sync::Arc<str> {
         .unwrap_or_else(|| std::sync::Arc::from(""))
 }
 
-/// Why a request is refused for size, and what makes room: the person can
-/// shrink the conversation or give the model a bigger window. A limit
-/// learned from the server running out of memory is named when it is what
-/// binds: raising the window would not help, setting it drops that limit.
-/// After an in-turn compaction ran, the refusal says what became of it
-/// (`pass`, from `InTurnPass::refusal_words`) and leads with the other ways
-/// out.
+/// Why a request is refused for size: over a limit learned from the server
+/// running out of memory when that is what binds, else short of the window.
+/// After an in-turn compaction ran, the refusal carries what became of it
+/// (`pass`, from `InTurnPass::refusal_words`). [`ContextFull`]'s display is
+/// what the person reads.
 fn context_full(
     needed: usize,
     plan: capabilities_core::budget::WindowPlan,
     limits: &model::ModelLimits,
     pass: Option<&str>,
-) -> String {
-    let (tried, run) = pass_words(pass);
+) -> ContextFull {
+    let pass = pass.map(str::to_string);
     if let Some(learned) = binding_memory_limit(plan, limits) {
-        return format!(
-            "context full: this request needs ~{needed} tokens, over the ~{learned} lulu keeps \
-             requests under since the server ran out of memory.{tried} {run}, or set \
-             context_window from /model settings, which drops that limit."
-        );
+        return ContextFull::LearnedLimit {
+            needed,
+            learned,
+            pass,
+        };
     }
-    format!(
-        "context full: this request needs ~{needed} tokens, which leaves too little of the \
-         {window}-token window for an answer.{tried} {run}, or raise context_window from \
-         /model settings.",
-        window = plan.window
-    )
+    ContextFull::Window {
+        needed,
+        window: plan.window,
+        pass,
+    }
 }
 
 /// The input limit learned from the server running out of memory, where it
@@ -610,29 +607,14 @@ fn binding_memory_limit(
         .map(|input| input.tokens)
 }
 
-/// What a refusal adds once a pass ran, and how its way out starts: after a
-/// pass, a new conversation comes first, since compacting is what was just
-/// tried.
-fn pass_words(pass: Option<&str>) -> (String, &'static str) {
-    match pass {
-        Some(words) => (
-            format!(" {words}"),
-            "Run /clear for a new conversation, run /compact",
-        ),
-        None => (String::new(), "Run /compact"),
-    }
-}
-
 /// The turn's end when the server refuses a request as too large after the
 /// in-turn compaction ran (`pass`, from `InTurnPass::refusal_words`): the
-/// words of [`context_full`], for a request whose size the server did not
+/// refusal of [`context_full`], for a request whose size the server did not
 /// say.
-pub(in crate::run) fn overflow_after_pass(pass: &str) -> String {
-    let (tried, run) = pass_words(Some(pass));
-    format!(
-        "context full: the server refused this request as too large for its context \
-         window.{tried} {run}, or raise context_window from /model settings."
-    )
+pub(in crate::run) fn overflow_after_pass(pass: &str) -> ContextFull {
+    ContextFull::Refused {
+        pass: pass.to_string(),
+    }
 }
 
 #[cfg(test)]
@@ -655,13 +637,13 @@ mod tests {
             ..ModelLimits::default()
         };
         assert_eq!(
-            context_full(20_000, plan(&window), &window, None),
+            context_full(20_000, plan(&window), &window, None).to_string(),
             "context full: this request needs ~20000 tokens, which leaves too little of the \
              16384-token window for an answer. Run /compact, or raise context_window from \
              /model settings."
         );
         assert_eq!(
-            context_full(20_000, plan(&window), &window, Some(tried)),
+            context_full(20_000, plan(&window), &window, Some(tried)).to_string(),
             format!(
                 "context full: this request needs ~20000 tokens, which leaves too little of \
                  the 16384-token window for an answer. {tried} Run /clear for a new \
@@ -675,7 +657,7 @@ mod tests {
             ..window
         };
         assert_eq!(
-            context_full(20_000, plan(&learned), &learned, Some(tried)),
+            context_full(20_000, plan(&learned), &learned, Some(tried)).to_string(),
             format!(
                 "context full: this request needs ~20000 tokens, over the ~1000 lulu keeps \
                  requests under since the server ran out of memory. {tried} Run /clear for a \
@@ -685,7 +667,7 @@ mod tests {
         );
 
         assert_eq!(
-            overflow_after_pass(tried),
+            overflow_after_pass(tried).to_string(),
             format!(
                 "context full: the server refused this request as too large for its context \
                  window. {tried} Run /clear for a new conversation, run /compact, or raise \

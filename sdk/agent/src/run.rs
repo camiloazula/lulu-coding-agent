@@ -153,7 +153,7 @@ pub use api::run_request::RunRequest;
 pub use api::{Runner, RunnerBuilder};
 #[expect(deprecated, reason = "the old name stays exported for one release")]
 pub use error::AgentError;
-pub use error::{RunError, RunnerBuildError};
+pub use error::{ContextFull, RunError, RunnerBuildError};
 pub use event::{RequestEnding, RunEvent};
 pub(crate) use hooks::lifecycle::truncate_job_command;
 pub(crate) use hooks::{tools_generation_of, GateOutcome};
