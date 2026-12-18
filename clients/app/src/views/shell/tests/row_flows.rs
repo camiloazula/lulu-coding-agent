@@ -1,11 +1,12 @@
-//! Pins of what the rows' flows do on a window with no agents: a rename
-//! dropped with its row, what a selection hands a menu, and the delete of a
-//! row or of a selection: what it asks, what an answer leaves, and that a
-//! session in use stays. The rename's keys and field, and the selection's
-//! clicks and keys, are `sidebar.rs`'s.
+//! Pins of what the rows' flows do, on a window with no agents unless a pin
+//! says: a rename dropped with its row (with agents), what a selection hands
+//! a menu, and the delete of a row or of a selection: what it asks, what an
+//! answer leaves, and that a session in use stays. The rename's keys and
+//! field, and the selection's clicks and keys, are `sidebar.rs`'s.
 
 use gpui::TestAppContext;
 
+use super::archive::stored_window;
 use super::{settle, window_of, Opened};
 use crate::views::test_support::question;
 
@@ -58,8 +59,10 @@ fn listed(opened: &Opened, cx: &mut TestAppContext) -> Vec<String> {
     })
 }
 
+/// With no agents a Delete answered changes nothing: the card goes, the
+/// row's edit and the row stay.
 #[gpui::test]
-fn a_rename_is_dropped_when_its_session_is_deleted(cx: &mut TestAppContext) {
+fn a_delete_with_no_agents_changes_nothing(cx: &mut TestAppContext) {
     let opened = busy_window(cx);
     opened.update(cx, |shell, window, cx| {
         shell.rename_session("s3", window, cx);
@@ -78,27 +81,66 @@ fn a_rename_is_dropped_when_its_session_is_deleted(cx: &mut TestAppContext) {
         opened.read(cx, |shell, _| shell.rows().renaming().is_some()),
         "the ask leaves the edit"
     );
-    // Delete: the edit goes, and the session is on its way out of the lists
-    // (with no agents, it stays on its way).
     opened.update(cx, |shell, window, cx| shell.answer_close(true, window, cx));
     assert_eq!(asked(&opened, cx), None);
-    assert!(opened.read(cx, |shell, _| shell.rows().renaming().is_none()));
-    assert!(opened.read(cx, |shell, _| shell.lists().moving().holds("s3")));
+    assert!(
+        opened.read(cx, |shell, _| shell.rows().renaming().is_some()),
+        "no agents: the edit is kept"
+    );
+    assert!(
+        !opened.read(cx, |shell, _| shell.lists().moving().holds("s3")),
+        "no agents: nothing is on its way"
+    );
+    assert_eq!(listed(&opened, cx), ["s1", "s2", "s3", "s4"]);
+}
+
+/// With agents, a Delete answered drops the row's edit at once, and the row
+/// leaves the lists; a delete of another row leaves an edit where it is.
+#[gpui::test]
+fn a_rename_is_dropped_when_its_session_is_deleted(cx: &mut TestAppContext) {
+    let (opened, ids) = stored_window(cx, &["One", "Two", "Three"]);
+    let (kept, gone, other) = (&ids[0], &ids[1], &ids[2]);
+    opened.update(cx, |shell, window, cx| {
+        shell.rename_session(gone, window, cx);
+        shell.delete_session(gone, window, cx);
+    });
+    assert!(asked(&opened, cx).is_some());
+    assert!(
+        opened.read(cx, |shell, _| shell.rows().renaming().is_some()),
+        "the ask leaves the edit"
+    );
+    let at_once = opened.update(cx, |shell, window, cx| {
+        shell.answer_close(true, window, cx);
+        (
+            shell.rows().renaming().is_none(),
+            shell.lists().moving().holds(gone),
+        )
+    });
+    assert_eq!(
+        at_once,
+        (true, true),
+        "the edit goes, the row is on its way"
+    );
+    opened.wait(cx, "the delete", |shell, _| {
+        shell.lists().moving().is_empty() && shell.lists().groups()[0].saved.len() == 2
+    });
+    assert!(!opened.read(cx, |shell, _| shell.lists().is_listed(gone)));
     // Another row's edit is not dropped by a delete.
     opened.update(cx, |shell, window, cx| {
-        shell.rename_session("s1", window, cx);
-    });
-    opened.update(cx, |shell, window, cx| {
-        shell.delete_session("s4", window, cx);
+        shell.rename_session(kept, window, cx);
+        shell.delete_session(other, window, cx);
     });
     opened.update(cx, |shell, window, cx| shell.answer_close(true, window, cx));
+    opened.wait(cx, "the second delete", |shell, _| {
+        shell.lists().moving().is_empty() && shell.lists().groups()[0].saved.len() == 1
+    });
     let renaming = opened.read(cx, |shell, _| {
         shell
             .rows()
             .renaming()
             .map(|renaming| renaming.id().to_string())
     });
-    assert_eq!(renaming.as_deref(), Some("s1"));
+    assert_eq!(renaming.as_ref(), Some(kept));
 }
 
 #[gpui::test]

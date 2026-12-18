@@ -16,7 +16,7 @@ use crate::directory::SidebarList;
 /// A window over one workspace with nothing open in it but a new session,
 /// its lists read from the memory store of its world, and the sessions
 /// `titles` saved in it, oldest first: their ids, in that order.
-fn stored_window(cx: &mut TestAppContext, titles: &[&str]) -> (Opened, Vec<String>) {
+pub(super) fn stored_window(cx: &mut TestAppContext, titles: &[&str]) -> (Opened, Vec<String>) {
     let home = tempfile::tempdir().unwrap();
     let env = env_in(home.path());
     let (memory, bridge) = (Arc::clone(&env.memory), env.bridge.clone());
