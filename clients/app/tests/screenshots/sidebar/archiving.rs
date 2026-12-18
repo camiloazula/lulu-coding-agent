@@ -8,7 +8,6 @@ use super::*;
 /// a session waits, and a row with its menu open (Restore, Reveal folder,
 /// Copy session id, Delete…). It is reached as a person reaches it: the view
 /// menu at the search field.
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(crate) fn archived_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     if !dark {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
@@ -41,12 +40,21 @@ pub(crate) fn archived_board(mut cx: HeadlessAppContext, out: &Path, dark: bool)
             );
         });
     });
+
+    opening_the_view(&mut cx, &rig);
+    the_view_by_time(&mut cx, &rig);
+    a_rows_menu_drawn(&mut cx, &rig, out, dark);
+}
+
+/// A session waits, so that Needs you is there to be left out; the view menu
+/// hangs at the search field and opens Archived.
+fn opening_the_view(cx: &mut HeadlessAppContext, rig: &Rig) {
     let handle = rig.handle;
     // A session waits, so that Needs you is there to be left out.
-    rig.begin(&mut cx, 1, "refactor the bridge");
-    rig.play(&mut cx, 1, bridge_question(3));
-    assert!(has(&mut cx, handle, "needs-you"));
-    assert!(has(&mut cx, handle, ("session", 0_usize)));
+    rig.begin(cx, 1, "refactor the bridge");
+    rig.play(cx, 1, bridge_question(3));
+    assert!(has(cx, handle, "needs-you"));
+    assert!(has(cx, handle, ("session", 0_usize)));
     assert_eq!(
         cx.update(|cx| rig.shell.read(cx).lists().view()),
         lulu_app::directory::SidebarList::Workspaces
@@ -54,49 +62,51 @@ pub(crate) fn archived_board(mut cx: HeadlessAppContext, out: &Path, dark: bool)
 
     // The view menu at the search field: By workspace (checked), a separator,
     // Archived.
-    click(&mut cx, handle, "view-menu");
+    click(cx, handle, "view-menu");
     assert_eq!(
         cx.update(|cx| rig.shell.read(cx).menus().words()),
         ["By project", "By time", "Archived"]
     );
     let (button, sheet) = (
-        bounds_of(&mut cx, handle, "view-menu"),
-        bounds_of(&mut cx, handle, "row-menu"),
+        bounds_of(cx, handle, "view-menu"),
+        bounds_of(cx, handle, "row-menu"),
     );
     assert!(
         (button.right() - sheet.right()).as_f32().abs() < 1.5,
         "the sheet ends where the button does: {button:?} {sheet:?}"
     );
     assert!(sheet.top() >= button.bottom());
-    click(&mut cx, handle, ("menu-item", 2_usize));
+    click(cx, handle, ("menu-item", 2_usize));
     assert!(!cx.update(|cx| rig.shell.read(cx).menus().is_open()));
     assert_eq!(
         cx.update(|cx| rig.shell.read(cx).lists().view()),
         lulu_app::directory::SidebarList::Archived
     );
+}
 
+/// The way back on top, and the archived rows of both workspaces by time,
+/// under the day groups.
+fn the_view_by_time(cx: &mut HeadlessAppContext, rig: &Rig) {
+    let handle = rig.handle;
     // The way back on top; Needs you and the workspaces are not drawn.
-    assert_eq!(
-        label_of(&mut cx, handle, "archived-back"),
-        "Back to sessions"
-    );
-    assert!(!has(&mut cx, handle, "needs-you"), "Needs you is not drawn");
-    assert!(!has(&mut cx, handle, ("session", 0_usize)));
-    assert!(!has(&mut cx, handle, ("group", 0_usize)));
+    assert_eq!(label_of(cx, handle, "archived-back"), "Back to sessions");
+    assert!(!has(cx, handle, "needs-you"), "Needs you is not drawn");
+    assert!(!has(cx, handle, ("session", 0_usize)));
+    assert!(!has(cx, handle, ("group", 0_usize)));
     // By time across both workspaces, under the day groups: the empty
     // group (this week's: three days and five are in it, none is empty here)
     // is left out only when it has nothing.
     let headings: Vec<String> = (0..4_usize)
-        .map(|at| label_of(&mut cx, handle, ("age", at)))
+        .map(|at| label_of(cx, handle, ("age", at)))
         .collect();
     assert_eq!(headings, ["Today", "Yesterday", "Last 7 days", "Older"]);
-    assert!(!has(&mut cx, handle, ("age", 4_usize)));
+    assert!(!has(cx, handle, ("age", 4_usize)));
     let rows: Vec<(String, String, String)> = (0..7_usize)
         .map(|at| {
             (
-                label_of(&mut cx, handle, ("archived-session", at)),
-                value_of(&mut cx, handle, ("archived-session", at)),
-                label_of(&mut cx, handle, ("archived-workspace", at)),
+                label_of(cx, handle, ("archived-session", at)),
+                value_of(cx, handle, ("archived-session", at)),
+                label_of(cx, handle, ("archived-workspace", at)),
             )
         })
         .collect();
@@ -140,21 +150,21 @@ pub(crate) fn archived_board(mut cx: HeadlessAppContext, out: &Path, dark: bool)
             "row {at}"
         );
     }
-    assert!(!has(&mut cx, handle, ("archived-session", 7_usize)));
+    assert!(!has(cx, handle, ("archived-session", 7_usize)));
     // No icon says a row is archived: every row of the view is. Its slot is
     // there, empty, until the `…` takes its place (never both, never neither).
     for at in 0..7_usize {
         assert_ne!(
-            has(&mut cx, handle, ("archived-state", at)),
-            has(&mut cx, handle, ("archived-more", at)),
+            has(cx, handle, ("archived-state", at)),
+            has(cx, handle, ("archived-more", at)),
             "row {at}"
         );
     }
     // The workspace is no wider than 90 px and the title keeps 120 px.
     for at in 0..7_usize {
         let (title, label) = (
-            bounds_of(&mut cx, handle, ("archived-title", at)),
-            bounds_of(&mut cx, handle, ("archived-workspace", at)),
+            bounds_of(cx, handle, ("archived-title", at)),
+            bounds_of(cx, handle, ("archived-workspace", at)),
         );
         assert!(label.size.width.as_f32() <= 90.5, "row {at}: {label:?}");
         assert!(
@@ -162,21 +172,26 @@ pub(crate) fn archived_board(mut cx: HeadlessAppContext, out: &Path, dark: bool)
             "row {at}: the title keeps 120 px and is wider than the label: {title:?} {label:?}"
         );
     }
+}
 
+/// A row's menu, hung from its `…`, which replaces the empty slot under the
+/// pointer: the board.
+fn a_rows_menu_drawn(cx: &mut HeadlessAppContext, rig: &Rig, out: &Path, dark: bool) {
+    let handle = rig.handle;
     // A row's menu, hung from its `…`, which replaces the empty slot under the
     // pointer.
     cx.update_window(handle.into(), |_, window, cx| {
         window.hover(("archived-session", 1_usize), cx);
     })
     .unwrap();
-    render(&mut cx, handle);
-    click(&mut cx, handle, ("archived-more", 1_usize));
+    render(cx, handle);
+    click(cx, handle, ("archived-more", 1_usize));
     assert_eq!(
         cx.update(|cx| rig.shell.read(cx).menus().words()),
         ["Restore", "Reveal folder", "Copy session id", "Delete…"]
     );
     capture(
-        &mut cx,
+        cx,
         handle,
         out,
         &crate::golden::named("app-sidebar-archived", dark),
@@ -187,15 +202,24 @@ pub(crate) fn archived_board(mut cx: HeadlessAppContext, out: &Path, dark: bool)
 /// leaves the column at once and stays on disk marked, an open one is closed
 /// first, the SDK's words are said, and a turn that runs refuses with the
 /// SDK's notice and keeps the session open and unmarked.
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(crate) fn archiving_from_the_menu_and_the_key(mut cx: HeadlessAppContext) {
     let memory = memory();
     let rig = real_rig_at(&mut cx, &memory, 1440.);
-    let handle = rig.handle;
 
+    archiving_from_the_menu(&mut cx, &rig, &memory);
+    the_key_archives_the_front(&mut cx, &rig, &memory);
+    a_session_in_use_refuses(&mut cx, &rig, &memory);
+    the_empty_session_offers_no_archived_record(&memory);
+    nothing_saved_refuses(&mut cx, &memory);
+}
+
+/// Archive from the menu of a saved row that is not open: it asks nothing
+/// and the row leaves the column at once.
+fn archiving_from_the_menu(cx: &mut HeadlessAppContext, rig: &Rig, memory: &Memory) {
+    let handle = rig.handle;
     // The menu of a saved row that is not open: Archive between Copy session
     // id and Delete…, with its key.
-    right_click(&mut cx, handle, ("session", 2_usize));
+    right_click(cx, handle, ("session", 2_usize));
     assert_eq!(
         cx.update(|cx| rig.shell.read(cx).menus().words()),
         [
@@ -207,77 +231,86 @@ pub(crate) fn archiving_from_the_menu_and_the_key(mut cx: HeadlessAppContext) {
             "Delete…"
         ]
     );
-    click(&mut cx, handle, ("menu-item", 4_usize));
-    assert_eq!(asked(&mut cx, &rig), None, "Archive asks nothing");
+    click(cx, handle, ("menu-item", 4_usize));
+    assert_eq!(asked(cx, rig), None, "Archive asks nothing");
     // Gone from the column at once, before the lists are read again.
     assert!(
-        !titles(&mut cx, &rig, 4)
+        !titles(cx, rig, 4)
             .iter()
             .any(|title| title == "Plan the sidebar rail"),
         "the row left the column"
     );
-    wait_for(&mut cx, handle, "the mark", |_| {
-        stored_archived(&memory, "w-1") == Some(true)
+    wait_for(cx, handle, "the mark", |_| {
+        stored_archived(memory, "w-1") == Some(true)
     });
-    wait_for(&mut cx, handle, "the lists", |cx| {
+    wait_for(cx, handle, "the lists", |cx| {
         cx.update(|cx| {
             let group = &rig.shell.read(cx).lists().groups()[0];
             group.saved.len() == 2
         })
     });
-    wait_for(&mut cx, handle, "the SDK's words", |cx| {
-        notices_of(cx, &rig, 0).last().map(String::as_str) == Some("Archived Plan the sidebar rail")
+    wait_for(cx, handle, "the SDK's words", |cx| {
+        notices_of(cx, rig, 0).last().map(String::as_str) == Some("Archived Plan the sidebar rail")
     });
     assert_eq!(cx.update(|cx| rig.shell.read(cx).sessions().count()), 2);
+}
 
+/// The key archives the session in front, closing it first.
+fn the_key_archives_the_front(cx: &mut HeadlessAppContext, rig: &Rig, memory: &Memory) {
+    let handle = rig.handle;
     // The key archives the session in front: it is open, so it is closed
     // first, and the window lands on the other session.
-    assert_eq!(rig.front(&mut cx), 0);
-    click(&mut cx, handle, "composer");
-    press(&mut cx, handle, "cmd-shift-a");
+    assert_eq!(rig.front(cx), 0);
+    click(cx, handle, "composer");
+    press(cx, handle, "cmd-shift-a");
     assert_eq!(
         cx.update(|cx| rig.shell.read(cx).sessions().count()),
         1,
         "the session left the window at once"
     );
-    wait_for(&mut cx, handle, "the mark", |_| {
-        stored_archived(&memory, "w-3") == Some(true)
+    wait_for(cx, handle, "the mark", |_| {
+        stored_archived(memory, "w-3") == Some(true)
     });
-    assert_eq!(rig.front(&mut cx), 0, "the other session is in front");
-    wait_for(&mut cx, handle, "the lists", |cx| {
+    assert_eq!(rig.front(cx), 0, "the other session is in front");
+    wait_for(cx, handle, "the lists", |cx| {
         cx.update(|cx| rig.shell.read(cx).lists().groups()[0].saved.len() == 1)
     });
     assert_eq!(
-        titles(&mut cx, &rig, 3),
+        titles(cx, rig, 3),
         [
             "Count unread turns",
             "Refactor the bridge",
             "Headless screenshot flows"
         ]
     );
+}
 
+/// A turn that runs, or a question waiting, refuses it, with the SDK's
+/// notice.
+fn a_session_in_use_refuses(cx: &mut HeadlessAppContext, rig: &Rig, memory: &Memory) {
+    let handle = rig.handle;
     // A turn that runs refuses it, on the menu and on the key, with the
     // SDK's notice: nothing is closed, nothing is marked.
-    rig.begin(&mut cx, 1, "keep running");
+    rig.begin(cx, 1, "keep running");
     // A turn started puts its session on top of its workspace.
-    let running = titles(&mut cx, &rig, 3)
+    let running = titles(cx, rig, 3)
         .iter()
         .position(|title| title == "Headless screenshot flows")
         .unwrap();
-    right_click(&mut cx, handle, ("session", running));
+    right_click(cx, handle, ("session", running));
     let words = cx.update(|cx| rig.shell.read(cx).menus().words());
     let archive = words.iter().position(|word| *word == "Archive").unwrap();
-    click(&mut cx, handle, ("menu-item", archive));
-    assert_eq!(asked(&mut cx, &rig), None);
+    click(cx, handle, ("menu-item", archive));
+    assert_eq!(asked(cx, rig), None);
     let refusal = "Session p-2 is in use; finish or cancel the turn first.";
-    wait_for(&mut cx, handle, "the refusal", |cx| {
-        notices_of(cx, &rig, 1).last().map(String::as_str) == Some(refusal)
+    wait_for(cx, handle, "the refusal", |cx| {
+        notices_of(cx, rig, 1).last().map(String::as_str) == Some(refusal)
     });
-    press(&mut cx, handle, "cmd-shift-a");
+    press(cx, handle, "cmd-shift-a");
     assert_eq!(cx.update(|cx| rig.shell.read(cx).sessions().count()), 1);
-    assert_eq!(stored_archived(&memory, "p-2"), Some(false));
+    assert_eq!(stored_archived(memory, "p-2"), Some(false));
     assert!(
-        titles(&mut cx, &rig, 3)
+        titles(cx, rig, 3)
             .iter()
             .any(|title| title == "Headless screenshot flows"),
         "its row stays"
@@ -285,15 +318,19 @@ pub(crate) fn archiving_from_the_menu_and_the_key(mut cx: HeadlessAppContext) {
 
     // A question waiting on you refuses it too, with the same notice.
     cx.update(|cx| rig.sessions[1].update(cx, |session_view, _| session_view.notices.clear()));
-    rig.play(&mut cx, 1, bridge_question(3));
-    assert!(has(&mut cx, handle, ("needs-session", 0_usize)));
-    press(&mut cx, handle, "cmd-shift-a");
-    wait_for(&mut cx, handle, "the refusal while it waits", |cx| {
-        notices_of(cx, &rig, 1).last().map(String::as_str) == Some(refusal)
+    rig.play(cx, 1, bridge_question(3));
+    assert!(has(cx, handle, ("needs-session", 0_usize)));
+    press(cx, handle, "cmd-shift-a");
+    wait_for(cx, handle, "the refusal while it waits", |cx| {
+        notices_of(cx, rig, 1).last().map(String::as_str) == Some(refusal)
     });
     assert_eq!(cx.update(|cx| rig.shell.read(cx).sessions().count()), 1);
-    assert_eq!(stored_archived(&memory, "p-2"), Some(false));
+    assert_eq!(stored_archived(memory, "p-2"), Some(false));
+}
 
+/// The empty session reads the record of the newest session that is not
+/// archived.
+fn the_empty_session_offers_no_archived_record(memory: &Memory) {
     // The empty session reads the record of the newest session that is not
     // archived: w-3 and w-1 are away, so the workspace offers w-2's, which
     // changed one file; the archived ones have no record to offer.
@@ -324,16 +361,20 @@ pub(crate) fn archiving_from_the_menu_and_the_key(mut cx: HeadlessAppContext) {
         ["Review the file the last session changed"],
         "an archived session is not offered"
     );
+}
 
+/// An id reserved and never saved, or nothing said yet: nothing to put away,
+/// in the SDK's words.
+fn nothing_saved_refuses(cx: &mut HeadlessAppContext, memory: &Memory) {
     // An id that was reserved and never saved is not closed for it: the SDK's
     // words, and the session stays open.
     let worktree = memory.worktree.clone();
-    let ghost = rig_with_env(&mut cx, &memory, |window, cx| {
+    let ghost = rig_with_env(cx, memory, |window, cx| {
         vec![session(window, cx, &worktree, Some("ghost"), None)]
     });
-    click(&mut cx, ghost.handle, "composer");
-    press(&mut cx, ghost.handle, "cmd-shift-a");
-    wait_for(&mut cx, ghost.handle, "the words", |cx| {
+    click(cx, ghost.handle, "composer");
+    press(cx, ghost.handle, "cmd-shift-a");
+    wait_for(cx, ghost.handle, "the words", |cx| {
         notices_of(cx, &ghost, 0).last().map(String::as_str)
             == Some(agent::present::ARCHIVE_NOTHING_SAVED)
     });
@@ -341,13 +382,13 @@ pub(crate) fn archiving_from_the_menu_and_the_key(mut cx: HeadlessAppContext) {
 
     // Nothing said yet, nothing saved to put away: the SDK's words.
     let lulu = crate::boards::repo();
-    let scripted = crate::sessions::rig(&mut cx, 1440., 0, true, None, |window, cx| {
+    let scripted = rig(cx, 1440., 0, true, None, |window, cx| {
         vec![session(window, cx, &lulu, None, None)]
     });
-    click(&mut cx, scripted.handle, "composer");
-    press(&mut cx, scripted.handle, "cmd-shift-a");
+    click(cx, scripted.handle, "composer");
+    press(cx, scripted.handle, "cmd-shift-a");
     assert_eq!(
-        notices_of(&mut cx, &scripted, 0).last().map(String::as_str),
+        notices_of(cx, &scripted, 0).last().map(String::as_str),
         Some(agent::present::ARCHIVE_NOTHING_SAVED)
     );
 }
