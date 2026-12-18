@@ -34,18 +34,18 @@ fn each_step_follows_the_text_size() {
         );
         assert_eq!(mid.node_h, space::control(size), "{size:?}");
         assert!(mid.node_w < near.node_w && mid.node_h < near.node_h);
-        assert!(mid.row_gap < near.row_gap);
+        assert!(mid.frame.row_gap < near.frame.row_gap);
         assert!(mid.tile + 2. * mid.pad_y <= mid.node_h);
         assert!(mid.wait_w <= mid.chip_h + 0.01, "a wait is its glyph");
-        assert!(far.far_w > near.node_w);
-        assert!(far.frame_top + 4. * far.lane_h + 3. * far.lane_gap < far.far_h);
+        assert!(far.far.width > near.node_w);
+        assert!(far.frame.top + 4. * far.far.lane_h + 3. * far.far.lane_gap < far.far.height);
     }
     let (small, large) = (
         TraceMetrics::at(Zoom::Far, TextSize::MIN),
         TraceMetrics::at(Zoom::Far, TextSize::MAX),
     );
-    assert!(small.far_w < large.far_w && small.far_h < large.far_h);
-    assert!(small.rail_w < large.rail_w);
+    assert!(small.far.width < large.far.width && small.far.height < large.far.height);
+    assert!(small.chrome.rail_w < large.chrome.rail_w);
     let (small, large) = (
         TraceMetrics::at(Zoom::Mid, TextSize::MIN),
         TraceMetrics::at(Zoom::Mid, TextSize::MAX),
@@ -69,12 +69,12 @@ fn a_turn_at_far_is_one_block_and_at_mid_a_short_one() {
     for frame in &far.frames {
         assert_eq!(
             (frame.rect.width, frame.rect.height),
-            (far_m.far_w, far_m.far_h)
+            (far_m.far.width, far_m.far.height)
         );
     }
     assert_eq!(
         far.frames[1].rect.y - far.frames[0].rect.bottom(),
-        far_m.frame_gap
+        far_m.frame.gap
     );
 }
 
@@ -93,7 +93,7 @@ fn only_what_meets_the_view_is_shown() {
     let third = plane.frames[3].rect;
     let pan = Pan {
         x: 0.,
-        y: -(third.y + metrics.frame_top),
+        y: -(third.y + metrics.frame.top),
     };
     let shown = plane.shown(visible(pan, view), 0.);
     assert!(shown.frames.contains(&3), "{shown:?}");
@@ -211,7 +211,7 @@ fn fit_takes_near_when_the_turn_fits_else_mid() {
         height: 800.,
     };
     let room = fit_room(view, &near_m);
-    assert!(room.width <= view.width - 2. * near_m.rail_w && room.height < view.height);
+    assert!(room.width <= view.width - 2. * near_m.chrome.rail_w && room.height < view.height);
     let short = lay_out_turn(0, &column(1, 3), &near_m).frame;
     let long = lay_out_turn(0, &column(1, 30), &near_m).frame;
     assert_eq!(fit_step(short, room), Zoom::Near);
@@ -250,7 +250,7 @@ fn following_now_brings_the_newest_into_view() {
     assert!(!newest_in_view(at_top, &plane, view));
     let now = follow_now(at_top, &plane, &metrics, view);
     assert!(newest_in_view(now, &plane, view));
-    assert_eq!(foot + now.y, view.height - metrics.frame_pad);
+    assert_eq!(foot + now.y, view.height - metrics.frame.pad);
     assert_eq!(now.x, 0.);
     let past = Pan {
         x: 0.,

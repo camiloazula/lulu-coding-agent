@@ -85,13 +85,13 @@ fn lane(track: Track, lanes: &Lanes, look: &PlaneLook) -> AnyElement {
             .bg(tone(bar.tone, tokens))
     });
     h_flex()
-        .h(px(metrics.lane_h))
+        .h(px(metrics.far.lane_h))
         .gap(px(space::SMALL))
         .items_center()
         .child(
             div()
                 .flex_none()
-                .w(px(metrics.lane_label_w))
+                .w(px(metrics.far.lane_label_w))
                 .slot(TextRole::Meta, tokens)
                 .text_color(tokens.hint)
                 .truncate()
@@ -102,7 +102,7 @@ fn lane(track: Track, lanes: &Lanes, look: &PlaneLook) -> AnyElement {
                 .relative()
                 .flex_none()
                 .w(px(track_w))
-                .h(px(metrics.track_h))
+                .h(px(metrics.far.track_h))
                 .rounded(px(BAR_FLOOR))
                 .bg(tokens.raised)
                 .children(bars),
@@ -160,9 +160,9 @@ pub(super) fn frame(
         .child(
             v_flex()
                 .absolute()
-                .top(px(metrics.frame_top))
+                .top(px(metrics.frame.top))
                 .left(px(space::MEDIUM))
-                .gap(px(metrics.lane_gap))
+                .gap(px(metrics.far.lane_gap))
                 .children(Track::ALL.map(|track| lane(track, &lanes, look))),
         )
         .into_any_element()
@@ -232,19 +232,19 @@ mod tests {
     fn the_lanes_fit_their_block() {
         for size in [TextSize::MIN, TextSize::DEFAULT, TextSize::MAX] {
             let metrics = TraceMetrics::at(Zoom::Far, size);
-            let rows = metrics.frame_top + 4. * metrics.lane_h + 3. * metrics.lane_gap;
+            let rows = metrics.frame.top + 4. * metrics.far.lane_h + 3. * metrics.far.lane_gap;
             assert!(
-                rows < metrics.far_h,
+                rows < metrics.far.height,
                 "{size:?}: {rows} in {}",
-                metrics.far_h
+                metrics.far.height
             );
             let across = space::MEDIUM
-                + metrics.lane_label_w
+                + metrics.far.lane_label_w
                 + space::SMALL
                 + metrics.track_w()
                 + space::MEDIUM;
-            assert!((across - metrics.far_w).abs() < 0.5, "{size:?}");
-            assert!(metrics.track_h <= metrics.lane_h);
+            assert!((across - metrics.far.width).abs() < 0.5, "{size:?}");
+            assert!(metrics.far.track_h <= metrics.far.lane_h);
         }
     }
 }

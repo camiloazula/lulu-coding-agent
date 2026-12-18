@@ -702,7 +702,7 @@ pub(super) fn render(
     let turns = drawn.turns.clone();
     let plane = drawn.plane.clone();
     let far = TraceMetrics::at(Zoom::Far, tokens.size);
-    let label_w = far.lane_label_w;
+    let label_w = far.far.lane_label_w;
     // The track's width as last drawn; before that, the plane's less the
     // labels and the strip's sides.
     let track_w = session_view.trace.strip.track.get().map_or_else(

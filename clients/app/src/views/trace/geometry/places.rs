@@ -252,7 +252,7 @@ fn is_card(node: &agent::turn::trace::TraceNode) -> bool {
 fn centre_of(lane: Lane, metrics: &TraceMetrics) -> f32 {
     match lane {
         Lane::Fan { at, of } => {
-            let pitch = metrics.node_w + metrics.col_gap;
+            let pitch = metrics.node_w + metrics.frame.col_gap;
             (at as f32 - (of.saturating_sub(1)) as f32 / 2.) * pitch
         }
         _ => 0.,
@@ -298,7 +298,7 @@ impl Plane {
         let mut y = self
             .frames
             .last()
-            .map_or(0., |frame| frame.rect.bottom() + metrics.frame_gap);
+            .map_or(0., |frame| frame.rect.bottom() + metrics.frame.gap);
         // The bounds hold nothing yet on a plane of nothing.
         let mut fresh = self.frames.is_empty() && self.notices.is_empty();
         let mut grow = |rect: Rect, bounds: &mut Rect| {
@@ -308,16 +308,16 @@ impl Plane {
         let opens_run = saved && !self.last_saved;
         self.last_saved = saved;
         if opens_run {
-            let width = metrics.notice_w;
+            let width = metrics.frame.notice_w;
             let rect = Rect {
                 x: -width / 2.,
                 y,
                 width,
-                height: metrics.notice_h,
+                height: metrics.frame.notice_h,
             };
             self.notices.push(rect);
             grow(rect, &mut self.bounds);
-            y += metrics.notice_h + space::SMALL;
+            y += metrics.frame.notice_h + space::SMALL;
         }
         let frame = layout.frame.down(y);
         grow(frame, &mut self.bounds);
@@ -417,16 +417,16 @@ pub fn lay_out_turn(turn_at: usize, turn: &TraceTurn, metrics: &TraceMetrics) ->
 /// From far away a turn is its block of lanes, every one the same size.
 fn far_frame(metrics: &TraceMetrics) -> Rect {
     Rect {
-        x: -metrics.far_w / 2.,
+        x: -metrics.far.width / 2.,
         y: 0.,
-        width: metrics.far_w,
-        height: metrics.far_h,
+        width: metrics.far.width,
+        height: metrics.far.height,
     }
 }
 
 /// The top of card row `row`.
 fn row_y(row: usize, metrics: &TraceMetrics) -> f32 {
-    metrics.frame_top + row as f32 * (metrics.node_h + metrics.row_gap)
+    metrics.frame.top + row as f32 * (metrics.node_h + metrics.frame.row_gap)
 }
 
 /// Where the card of `id` is among those placed, if it is one.
@@ -552,7 +552,7 @@ fn place_asides(
             continue;
         };
         let row = node.cell.row.min(rows - 1);
-        let x = reach[row] + metrics.col_gap + out as f32 * (metrics.aside_w + space::SMALL);
+        let x = reach[row] + metrics.frame.col_gap + out as f32 * (metrics.aside_w + space::SMALL);
         let y = (row_y(row, metrics) + (metrics.node_h - metrics.chip_h) / 2.).round();
         let rect = Rect {
             x: x.round(),
@@ -580,11 +580,11 @@ fn frame_around(reach: &[f32], sides: f32, rows: usize, metrics: &TraceMetrics) 
         .iter()
         .copied()
         .fold(sides.max(metrics.node_w / 2.), f32::max)
-        + metrics.frame_pad;
-    let height = metrics.frame_top
+        + metrics.frame.pad;
+    let height = metrics.frame.top
         + rows as f32 * metrics.node_h
-        + (rows - 1) as f32 * metrics.row_gap
-        + metrics.frame_pad;
+        + (rows - 1) as f32 * metrics.frame.row_gap
+        + metrics.frame.pad;
     Rect {
         x: -half.round(),
         y: 0.,
@@ -599,7 +599,7 @@ fn wait_centre(edges: &[EdgePlace], into: NodeId, rect: Rect, metrics: &TraceMet
     let mid = edges.iter().find(|edge| edge.to == into).map_or(
         Pt {
             x: rect.centre_x(),
-            y: rect.y - metrics.row_gap / 2.,
+            y: rect.y - metrics.frame.row_gap / 2.,
         },
         |edge| midpoint(edge.start, edge.end),
     );
