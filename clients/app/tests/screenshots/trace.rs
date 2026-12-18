@@ -39,6 +39,8 @@ mod selection;
 mod switching;
 #[path = "trace/turns.rs"]
 mod turns;
+#[path = "trace/walking.rs"]
+mod walking;
 pub(crate) use captions::*;
 pub(crate) use feature_boards::*;
 pub(crate) use long_turns::*;
@@ -47,6 +49,7 @@ pub(crate) use reading::*;
 pub(crate) use selection::*;
 pub(crate) use switching::*;
 pub(crate) use turns::*;
+pub(crate) use walking::*;
 
 const MODEL: &str = "nemotron-3.5-lightning";
 
