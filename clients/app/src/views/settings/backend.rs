@@ -180,6 +180,7 @@ impl SettingsSheet {
         if same == Some(workspace.entity_id()) {
             return;
         }
+        let compacting_before = self.compacting_here();
         self.backend.op_tx = link.map(|link| link.op_tx.clone());
         self.backend.workspace = Some(workspace);
         self.context.expire();
@@ -193,9 +194,14 @@ impl SettingsSheet {
         // A removal asked of the session before's lists is not this one's.
         self.skills.withdraw();
         self.plugins.withdraw();
-        // A compaction the Context page started is kept waiting on: it runs
-        // in the agent of the session it started for, and only its end lets
-        // the button go (a second press is not started over it).
+        // A compaction the Context page started is kept waiting on: it goes
+        // on under the sheet, in the agent of the session it started for,
+        // and only its end lets that session's button go (a second press is
+        // not started over it). The status line said "Compacting…" of the
+        // session before: it goes.
+        if compacting_before {
+            self.status = None;
+        }
         cx.notify();
     }
 

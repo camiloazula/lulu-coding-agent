@@ -165,7 +165,7 @@ impl ContextShown {
         // The row is drawn as soon as a session is in front; it says it is
         // reading until the agent's report is here.
         let (words, control) = match report.map(|report| &report.detail.compaction) {
-            _ if settings.context.compacting => (
+            _ if settings.compacting_here() => (
                 agent::present::COMPACT_ROW_DESCRIPTION.to_string(),
                 kit::note(
                     "context-compacting",

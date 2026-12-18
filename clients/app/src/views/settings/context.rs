@@ -26,12 +26,15 @@
 
 mod context_shown;
 
+use std::collections::HashSet;
+
 use agent::model_ops::settings::{self as model_settings, SamplingField, SavedSampling};
 use agent::{AgentOp, Config, ContextBreakdown, ModelRef};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
-    div, px, AnyElement, App, Context, ElementId, Hsla, InteractiveElement as _, IntoElement as _,
-    ParentElement as _, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _,
+    div, px, AnyElement, App, Context, ElementId, EntityId, Hsla, InteractiveElement as _,
+    IntoElement as _, ParentElement as _, StatefulInteractiveElement as _, Styled as _,
+    TestSupportExt as _,
 };
 
 pub(super) use self::context_shown::ContextShown;
@@ -102,8 +105,9 @@ pub(super) struct ContextPageState {
     scripted: bool,
     /// What was in front at the last draw: what the search lists follows.
     pub(super) front: Known,
-    /// A compaction the page started is running: its button waits.
-    compacting: bool,
+    /// The sessions a compaction started from this page still runs for:
+    /// their button waits.
+    compacting: HashSet<EntityId>,
 }
 
 impl ContextPageState {
@@ -302,20 +306,28 @@ impl SettingsSheet {
 
     /// `Compact now`: the window's `/compact`; the sheet says how it ended,
     /// and is the only place that does. A press while one runs does nothing.
-    fn compact(&mut self, cx: &mut Context<Self>) {
-        if self.context.compacting {
+    pub(super) fn compact(&mut self, cx: &mut Context<Self>) {
+        if self.compacting_here() {
             return;
         }
         let Some(workspace) = self.backend.workspace.clone() else {
             return;
         };
-        self.context.compacting = true;
+        let id = workspace.entity_id();
+        self.context.compacting.insert(id);
         self.say(Tone::Muted, agent::present::COMPACTING_NOW, cx);
         let sheet = cx.entity().downgrade();
         let started = workspace.update(cx, |session_view, cx| {
             session_view.compact_then(cx, move |outcome, app| {
                 let _ = sheet.update(app, |settings, cx| {
-                    settings.context.compacting = false;
+                    settings.context.compacting.remove(&id);
+                    // Said only on the session it ran for: another may have
+                    // come to the front under the sheet meanwhile.
+                    let followed = settings.backend.workspace.as_ref();
+                    if followed.map(|weak| weak.entity_id()) != Some(id) {
+                        cx.notify();
+                        return;
+                    }
                     settings.context.expire();
                     match outcome {
                         Ok((before, after)) => {
@@ -328,9 +340,20 @@ impl SettingsSheet {
         });
         // A window that is gone runs nothing, and says nobody will end it.
         if started.is_err() {
-            self.context.compacting = false;
+            self.context.compacting.remove(&id);
             self.say(Tone::Err, agent::present::COMPACT_UNAVAILABLE, cx);
         }
+    }
+}
+
+impl SettingsSheet {
+    /// Whether a compaction this page started runs for the session the sheet
+    /// follows.
+    pub(super) fn compacting_here(&self) -> bool {
+        self.backend
+            .workspace
+            .as_ref()
+            .is_some_and(|workspace| self.context.compacting.contains(&workspace.entity_id()))
     }
 }
 

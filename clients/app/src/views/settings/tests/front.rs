@@ -201,3 +201,48 @@ fn a_removal_asked_of_the_session_before_is_withdrawn(cx: &mut TestAppContext) {
     sheet.update(cx, SettingsSheet::escape);
     assert!(!cx.update(|cx| sheet.opened.shell.read(cx).sheet_open()));
 }
+
+/// Compact from Context over the second session, then bring the first to
+/// the front, in one update: the compaction's outcome is the second's, and
+/// the first's page says nothing of it.
+#[gpui::test]
+fn a_compaction_says_nothing_on_another_session(cx: &mut TestAppContext) {
+    let sheet = over_the_second(
+        cx,
+        &[&[("s1", "first"), ("s2", "second")]],
+        &[(0, Some("s1")), (0, Some("s2"))],
+        NavSection::Context,
+    );
+    cx.update_window(sheet.opened.window.into(), |_, window, cx| {
+        sheet.sheet.update(cx, SettingsSheet::compact);
+        sheet
+            .opened
+            .shell
+            .update(cx, |shell, cx| shell.switch_to(0, window, cx));
+    })
+    .unwrap();
+    settle(cx);
+    assert_eq!(
+        sheet.read(cx, |settings, _| settings.status().cloned()),
+        None
+    );
+    //PARENTassert!(!sheet.read(cx, |settings, _| settings.compacting_here()));
+}
+
+/// Compact from Context, and stay: the outcome is said where it ran (the
+/// rig's sessions have no agent, so it is the refusal).
+#[gpui::test]
+fn a_compaction_still_says_its_outcome_where_it_ran(cx: &mut TestAppContext) {
+    let sheet = over_the_second(
+        cx,
+        &[&[("s1", "first"), ("s2", "second")]],
+        &[(0, Some("s1")), (0, Some("s2"))],
+        NavSection::Context,
+    );
+    sheet.update(cx, |settings, _, cx| settings.compact(cx));
+    settle(cx);
+    assert_eq!(
+        sheet.read(cx, |settings, _| settings.status().cloned()),
+        Some((Tone::Err, agent::present::COMPACT_UNAVAILABLE.to_string()))
+    );
+}
