@@ -36,11 +36,10 @@ fn problems_of(seen: Seen) -> String {
     problems(&[seen], &[]).join("\n")
 }
 
-/// Each rule fails on a tool that breaks it, with a message that names the
+/// Rule 1 fails on a tool that breaks it, with a message that names the
 /// tool, the rule and the text.
 #[test]
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-fn each_rule_fails_with_a_message_that_names_the_tool_and_the_text() {
+fn a_description_over_the_ceiling_fails() {
     assert_eq!(problems_of(sound("probe")), "");
 
     // 1: a description over the ceiling.
@@ -49,6 +48,13 @@ fn each_rule_fails_with_a_message_that_names_the_tool_and_the_text() {
     assert!(message.contains("tool `probe`"), "{message}");
     assert!(message.contains("rule 1, description size"), "{message}");
     assert!(message.contains(&long), "{message}");
+}
+
+/// Rule 2 fails on a tool that breaks it, with a message that names the
+/// tool, the rule and the text.
+#[test]
+fn what_the_note_shows_is_held_to_its_line() {
+    assert_eq!(problems_of(sound("probe")), "");
 
     // 2: a deferred tool whose first sentence the note cuts.
     let run_on = format!(
@@ -95,6 +101,13 @@ fn each_rule_fails_with_a_message_that_names_the_tool_and_the_text() {
     assert_eq!(label_of("Probe with `probe`"), "", "a tool is a name");
     let message = label_of("Probe `things");
     assert!(message.contains("odd number of backticks"), "{message}");
+}
+
+/// Rule 3 fails on a tool that breaks it, with a message that names the
+/// tool, the rule and the text.
+#[test]
+fn stray_whitespace_fails() {
+    assert_eq!(problems_of(sound("probe")), "");
 
     // 3: whitespace, in a description and in an argument's.
     for text in [
@@ -118,6 +131,13 @@ fn each_rule_fails_with_a_message_that_names_the_tool_and_the_text() {
     ));
     assert!(message.contains("rule 3, stray whitespace"), "{message}");
     assert!(message.contains("argument `mode`"), "{message}");
+}
+
+/// Rule 4 fails on a tool that breaks it, with a message that names the
+/// tool, the rule and the text.
+#[test]
+fn a_backticked_word_names_something_known() {
+    assert_eq!(problems_of(sound("probe")), "");
 
     // 4: a backticked word that is not an argument.
     let message = problems_of(with_description(sound("probe"), "Do a thing with `targt`."));
@@ -185,6 +205,13 @@ fn each_rule_fails_with_a_message_that_names_the_tool_and_the_text() {
     assert_eq!(problems(&[spoiled], &allowed), Vec::<String>::new());
     let unused = problems(&[sound("probe")], &allowed).join("\n");
     assert!(unused.contains("allow-list excuses `quick`"), "{unused}");
+}
+
+/// Rule 5 fails on a tool that breaks it, with a message that names the
+/// tool, the rule and the text.
+#[test]
+fn an_argument_keeps_a_shape_the_model_can_fill() {
+    assert_eq!(problems_of(sound("probe")), "");
 
     // 5: too many arguments, and a shape the model cannot fill.
     let mut crowded = sound("probe");
@@ -245,6 +272,13 @@ fn each_rule_fails_with_a_message_that_names_the_tool_and_the_text() {
         ""
     );
     assert!(problems_of(with_property(sound("probe"), "arguments", free)).contains("is an object"));
+}
+
+/// Rule 6 fails on a tool that breaks it, with a message that names the
+/// tool, the rule and the text.
+#[test]
+fn an_argument_is_described_within_its_ceiling() {
+    assert_eq!(problems_of(sound("probe")), "");
 
     // 6: an argument with no description, and one over the ceiling.
     let message = problems_of(with_property(
