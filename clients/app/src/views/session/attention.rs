@@ -4,6 +4,7 @@
 //! session by them.
 
 use crate::clock::Clock;
+use crate::views::SessionView;
 
 /// Whether the person looks at the session, and what happened while they
 /// did not.
@@ -74,6 +75,15 @@ impl Attention {
     /// now.
     pub(in crate::views) fn stir(&mut self, clock: Clock) {
         self.active = Some(clock.stamp());
+    }
+}
+
+impl SessionView {
+    /// Whether the person looks at the session, and what ended while they
+    /// did not.
+    #[must_use]
+    pub const fn attention(&self) -> &Attention {
+        &self.attention
     }
 }
 
