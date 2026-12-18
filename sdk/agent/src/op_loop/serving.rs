@@ -4,7 +4,6 @@ use super::recorder::{EventOut, EventSink};
 
 use std::ops::ControlFlow;
 
-use capabilities_core::RecoverPoisonedLock;
 use capabilities_core::{ChangedFile, FileSides, WorkingSetError};
 use tokio::sync::{mpsc, oneshot};
 
@@ -23,14 +22,7 @@ impl Agent {
     /// ignored. Answered at once while work is in flight: the work may be
     /// blocked awaiting exactly this answer.
     pub(super) fn route_approval(&self, approval_id: u64, answer: super::ApprovalAnswer) {
-        if let Some(sender) = self
-            .approval_pending
-            .lock()
-            .recover_poisoned()
-            .remove(&approval_id)
-        {
-            let _ = sender.send(answer);
-        }
+        self.approvals.route(approval_id, answer);
     }
 
     /// Apply an `AgentOp::SetSessionSetting`, idle or mid-turn alike: write
@@ -71,7 +63,7 @@ impl Agent {
     /// sees the closed oneshot as a denial, and any late `ApprovalResponse` for
     /// the old id has no route.
     pub(super) fn drain_pending_approvals(&self) {
-        self.approval_pending.lock().recover_poisoned().clear();
+        self.approvals.drain();
     }
 
     /// Emit a fresh `ContextUsage` event. Sized against the same

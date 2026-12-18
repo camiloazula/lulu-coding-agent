@@ -44,6 +44,35 @@ use crate::conversation::denial;
 
 pub(super) type ApprovalSenders = Arc<Mutex<HashMap<u64, oneshot::Sender<ApprovalAnswer>>>>;
 
+/// The agent's approval slots: the answers waiting for a person, by id, and
+/// where the next id comes from.
+pub(super) struct Approvals {
+    /// Pending interactive-approval slots. The agent's approval gateway
+    /// inserts a `oneshot::Sender<ApprovalAnswer>` under a fresh id, then awaits
+    /// the receiver. When the CLI responds with an `ApprovalResponse`
+    /// op, the agent looks up the sender here and fires it.
+    pub(super) pending: ApprovalSenders,
+    /// Agent-lifetime approval id source shared by every per-turn approval
+    /// provider, so stale prompt responses cannot collide with a later turn.
+    pub(super) next_id: Arc<AtomicU64>,
+}
+
+impl Approvals {
+    /// Fire the slot waiting on `approval_id` with `answer`. A slot that is
+    /// gone is a stale answer, and nothing happens.
+    pub(super) fn route(&self, approval_id: u64, answer: ApprovalAnswer) {
+        if let Some(sender) = self.pending.lock().recover_poisoned().remove(&approval_id) {
+            let _ = sender.send(answer);
+        }
+    }
+
+    /// Drop every slot: each waiting provider sees its closed oneshot as a
+    /// denial.
+    pub(super) fn drain(&self) {
+        self.pending.lock().recover_poisoned().clear();
+    }
+}
+
 /// How a question names the call it asks about: the run's own labels, so
 /// the card's title is what the step says (`Runner::tool_label`).
 pub(super) type CallLabels = Arc<dyn Fn(&str, &Value) -> ToolLabel + Send + Sync>;
@@ -218,8 +247,8 @@ fn inline_approval(agent: &Agent, event_tx: &impl EventOut) -> InlineApprovalPro
     let runner = Arc::clone(&agent.bundle.runner);
     InlineApprovalProvider::new(
         event_tx.sink(),
-        agent.approval_pending.clone(),
-        agent.approval_next_id.clone(),
+        agent.approvals.pending.clone(),
+        agent.approvals.next_id.clone(),
         Arc::new(move |name, args| runner.tool_label(name, args)),
     )
 }
