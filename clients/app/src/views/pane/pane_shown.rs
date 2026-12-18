@@ -9,8 +9,9 @@ use gpui_kit::{
     ParentElement as _, Styled as _, TestSupportExt as _, Window,
 };
 
+use super::page::PageShown;
 use super::steps::StepsShown;
-use super::{changes, file, page, picture, tabs, terminal, StepKey, Tab, WIDTH};
+use super::{changes, file, picture, tabs, terminal, StepKey, Tab, WIDTH};
 use crate::theme::{tokens, TextRole, Type as _};
 use crate::views::{transcript, SessionView};
 
@@ -29,27 +30,28 @@ pub(in crate::views) fn render(
     let step_count = session_view.walk().len();
     let change_count = session_view.pane.changes.rows().len();
 
-    let body: AnyElement =
-        if let Some(shown) = session_view.pane.picture.clone().filter(|_| on_steps) {
-            picture::tab(session_view, &shown, &tokens, cx)
-        } else if session_view.pane.tab == Tab::Terminal {
-            terminal::tab(session_view.pane.terminal.as_ref())
-        } else if session_view.pane.tab == Tab::Files {
-            file::tab(session_view, window, &tokens, cx)
-        } else if on_steps {
-            if let Some(key) = session_view.pane.shown.clone().filter(StepKey::is_page) {
-                page::tab(session_view, &key, &tokens, window, cx)
-            } else {
-                StepsShown::of(session_view, running, tick, &tokens, cx).draw(
-                    session_view,
-                    &tokens,
-                    window,
-                    cx,
-                )
-            }
+    let body: AnyElement = if let Some(shown) =
+        session_view.pane.picture.clone().filter(|_| on_steps)
+    {
+        picture::tab(session_view, &shown, &tokens, cx)
+    } else if session_view.pane.tab == Tab::Terminal {
+        terminal::tab(session_view.pane.terminal.as_ref())
+    } else if session_view.pane.tab == Tab::Files {
+        file::tab(session_view, window, &tokens, cx)
+    } else if on_steps {
+        if let Some(key) = session_view.pane.shown.clone().filter(StepKey::is_page) {
+            PageShown::of(session_view, &key, &tokens, cx).draw(session_view, &tokens, window, cx)
         } else {
-            changes::tab(session_view, window, &tokens, cx)
-        };
+            StepsShown::of(session_view, running, tick, &tokens, cx).draw(
+                session_view,
+                &tokens,
+                window,
+                cx,
+            )
+        }
+    } else {
+        changes::tab(session_view, window, &tokens, cx)
+    };
     if on_steps && !session_view.pane.opened() {
         session_view.pane.ensure_find(window, cx);
     } else if session_view.pane.tab == Tab::Changes {
