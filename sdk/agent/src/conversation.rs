@@ -23,7 +23,7 @@ use capabilities_core::{
     HistoryMaintainer, HistoryMaintenanceContext, HistoryMaintenanceOutcome,
     HistoryMaintenanceTrigger, MemoryError, SessionMemory,
 };
-use model::{Message, Part, ToolDef};
+use model::{Message, Part, Role, ToolDef};
 use tokio::sync::mpsc;
 use tracing::warn;
 
@@ -173,6 +173,21 @@ impl AgentBundle {
         self.load_history(session_id)
             .await
             .map_or(0, |history| history.len())
+    }
+
+    /// The question `/retry` runs again in `session_id`, with its images:
+    /// the last turn's question, or the last user message saved when the
+    /// journal has no turn. `None` when there is nothing to retry.
+    pub async fn retry_question(&self, session_id: &str) -> Option<(String, Vec<Part>)> {
+        let history = self.load_history(session_id).await.ok()?;
+        match history::last_turn(&Journal::read(self, session_id).await) {
+            Some(turn) => recovery::question_of(&history, &turn),
+            None => history
+                .iter()
+                .rev()
+                .find(|message| message.role == Role::User)
+                .map(recovery::split_message),
+        }
     }
 
     /// Run one turn of the agent in `request.session_id`: load the saved
