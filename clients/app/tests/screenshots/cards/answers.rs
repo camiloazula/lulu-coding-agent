@@ -204,48 +204,62 @@ pub(super) fn answers_reach_the_agent(mut cx: HeadlessAppContext) {
 /// the TUI sends it (`agent::shell`'s parts, after the message's words);
 /// sending with the card up saves it; skipping leaves it out; a run that
 /// waits out a turn is printed after the turn's rows.
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(super) fn shell_runs_go_with_the_next_message(mut cx: HeadlessAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let agent = linked(&mut cx, dir.path().to_path_buf());
-    let session_view = &agent.session_view;
+    let block = a_run_asks_for_its_card(&mut cx, &agent);
+    sending_saves_it(&mut cx, &agent, block);
+    esc_skips_it(&mut cx, &agent);
+    enter_on_an_empty_composer_saves_it(&mut cx, &agent);
+    a_run_during_a_turn_waits(&mut cx, &agent);
+    a_queued_message_saves_it(&mut cx, &agent);
+}
 
+/// A `!cmd` asks for its card, its row already in the conversation; gives
+/// the run's block.
+fn a_run_asks_for_its_card(cx: &mut HeadlessAppContext, agent: &Linked) -> Block {
+    let session_view = &agent.session_view;
     cx.update_window(agent.handle.into(), |_, window, cx| {
         window.input("!printf 'one\\ntwo\\n'", cx);
         window.render_frame(cx);
     })
     .unwrap();
-    press(&mut cx, agent.handle, "enter");
-    wait_for(&mut cx, agent.handle, "the run's card", |cx| {
+    press(cx, agent.handle, "enter");
+    wait_for(cx, agent.handle, "the run's card", |cx| {
         cx.update(|cx| session_view.read(cx).shell_runs().is_asking())
     });
-    assert!(has(&mut cx, agent.handle, "shell-card"));
+    assert!(has(cx, agent.handle, "shell-card"));
     assert_eq!(
-        value_of(&mut cx, agent.handle, ("shell-run", 0_usize)),
+        value_of(cx, agent.handle, ("shell-run", 0_usize)),
         "2 lines"
     );
-    assert!(has(&mut cx, agent.handle, "save-shell"));
-    assert!(has(&mut cx, agent.handle, "skip-shell"));
+    assert!(has(cx, agent.handle, "save-shell"));
+    assert!(has(cx, agent.handle, "skip-shell"));
     // Between turns the run's row is in the conversation already, and the card
     // still shows the output the choice is made on: a printed step is one row
     // without it.
-    assert!(has(&mut cx, agent.handle, "shell-output"));
+    assert!(has(cx, agent.handle, "shell-output"));
     assert_eq!(
-        label_of(&mut cx, agent.handle, ("shell-output-row", 0_usize)).as_deref(),
+        label_of(cx, agent.handle, ("shell-output-row", 0_usize)).as_deref(),
         Some("one")
     );
     assert_eq!(
-        label_of(&mut cx, agent.handle, ("shell-output-row", 1_usize)).as_deref(),
+        label_of(cx, agent.handle, ("shell-output-row", 1_usize)).as_deref(),
         Some("two")
     );
-    assert!(!has(&mut cx, agent.handle, ("shell-output-row", 2_usize)));
+    assert!(!has(cx, agent.handle, ("shell-output-row", 2_usize)));
     // The run's row is in the conversation.
     let block = cx.update(|cx| session_view.read(cx).shell_runs().asking()[0].block.clone());
-    assert!(agent.blocks(&mut cx).iter().any(|shown| matches!(
+    assert!(agent.blocks(cx).iter().any(|shown| matches!(
         shown,
         Block::ToolCall { name, .. } if name == "run"
     )));
+    block
+}
 
+/// Sending a message with the card up saves the run, sent after the words.
+fn sending_saves_it(cx: &mut HeadlessAppContext, agent: &Linked, block: Block) {
+    let session_view = &agent.session_view;
     // Sending a message with the card up saves it: the run goes after the
     // words, as the TUI sends it.
     cx.update_window(agent.handle.into(), |_, window, cx| {
@@ -253,8 +267,8 @@ pub(super) fn shell_runs_go_with_the_next_message(mut cx: HeadlessAppContext) {
         window.render_frame(cx);
     })
     .unwrap();
-    press(&mut cx, agent.handle, "enter");
-    let sent = agent.wait_for_seen(&mut cx, 1);
+    press(cx, agent.handle, "enter");
+    let sent = agent.wait_for_seen(cx, 1);
     let expected = {
         let mut runs = agent::shell::Runs::default();
         runs.finished(block, false);
@@ -292,21 +306,25 @@ pub(super) fn shell_runs_go_with_the_next_message(mut cx: HeadlessAppContext) {
             "the message shows only the words typed"
         );
     });
-    agent.apply(&mut cx, vec![AgentEvent::TurnIdle]);
+    agent.apply(cx, vec![AgentEvent::TurnIdle]);
+}
 
+/// `esc` skips: a notice says so, and nothing goes with the next message.
+fn esc_skips_it(cx: &mut HeadlessAppContext, agent: &Linked) {
+    let session_view = &agent.session_view;
     // `esc` skips: a notice says so, and nothing goes with the next message.
     cx.update_window(agent.handle.into(), |_, window, cx| {
         window.input("!echo secret", cx);
         window.render_frame(cx);
     })
     .unwrap();
-    press(&mut cx, agent.handle, "enter");
-    wait_for(&mut cx, agent.handle, "the second run", |cx| {
+    press(cx, agent.handle, "enter");
+    wait_for(cx, agent.handle, "the second run", |cx| {
         cx.update(|cx| session_view.read(cx).shell_runs().is_asking())
     });
-    press(&mut cx, agent.handle, "escape");
+    press(cx, agent.handle, "escape");
     cx.update(|cx| assert!(!session_view.read(cx).shell_runs().is_asking()));
-    assert!(agent.blocks(&mut cx).iter().any(|shown| matches!(
+    assert!(agent.blocks(cx).iter().any(|shown| matches!(
         shown,
         Block::System { text } if text == "!echo secret skipped, not saved into the conversation"
     )));
@@ -315,8 +333,8 @@ pub(super) fn shell_runs_go_with_the_next_message(mut cx: HeadlessAppContext) {
         window.render_frame(cx);
     })
     .unwrap();
-    press(&mut cx, agent.handle, "enter");
-    let sent = agent.wait_for_seen(&mut cx, 2);
+    press(cx, agent.handle, "enter");
+    let sent = agent.wait_for_seen(cx, 2);
     assert_eq!(
         sent[1],
         Seen::Chat {
@@ -325,35 +343,43 @@ pub(super) fn shell_runs_go_with_the_next_message(mut cx: HeadlessAppContext) {
         },
         "a skipped run is never sent"
     );
-    agent.apply(&mut cx, vec![AgentEvent::TurnIdle]);
+    agent.apply(cx, vec![AgentEvent::TurnIdle]);
+}
 
+/// `enter` on an empty composer saves the run.
+fn enter_on_an_empty_composer_saves_it(cx: &mut HeadlessAppContext, agent: &Linked) {
+    let session_view = &agent.session_view;
     // `enter` on an empty composer saves.
     cx.update_window(agent.handle.into(), |_, window, cx| {
         window.input("!echo kept", cx);
         window.render_frame(cx);
     })
     .unwrap();
-    press(&mut cx, agent.handle, "enter");
-    wait_for(&mut cx, agent.handle, "the third run", |cx| {
+    press(cx, agent.handle, "enter");
+    wait_for(cx, agent.handle, "the third run", |cx| {
         cx.update(|cx| session_view.read(cx).shell_runs().is_asking())
     });
-    press(&mut cx, agent.handle, "enter");
+    press(cx, agent.handle, "enter");
     cx.update(|cx| {
         let runs = session_view.read(cx).shell_runs();
         assert!(!runs.is_asking());
         assert_eq!(runs.saved().len(), 1, "saved for the next message");
     });
+}
 
+/// A run that ends during a turn is printed once the turn is over.
+fn a_run_during_a_turn_waits(cx: &mut HeadlessAppContext, agent: &Linked) {
+    let session_view = &agent.session_view;
     // A run that ends during a turn waits in the card, never between the
     // agent's own steps, and is printed once the turn is over.
-    agent.begin(&mut cx, "work");
+    agent.begin(cx, "work");
     cx.update_window(agent.handle.into(), |_, window, cx| {
         window.input("!echo late", cx);
         window.render_frame(cx);
     })
     .unwrap();
-    press(&mut cx, agent.handle, "enter");
-    wait_for(&mut cx, agent.handle, "the run during the turn", |cx| {
+    press(cx, agent.handle, "enter");
+    wait_for(cx, agent.handle, "the run during the turn", |cx| {
         cx.update(|cx| session_view.read(cx).shell_runs().asking().len() == 1)
     });
     let runs_in_conversation = |cx: &mut HeadlessAppContext| {
@@ -364,11 +390,11 @@ pub(super) fn shell_runs_go_with_the_next_message(mut cx: HeadlessAppContext) {
             .count()
     };
     // The earlier two (the first and the third run) are there; this one is not.
-    let before = runs_in_conversation(&mut cx);
-    click(&mut cx, agent.handle, "save-shell");
-    assert_eq!(runs_in_conversation(&mut cx), before, "the turn still runs");
+    let before = runs_in_conversation(cx);
+    click(cx, agent.handle, "save-shell");
+    assert_eq!(runs_in_conversation(cx), before, "the turn still runs");
     agent.apply(
-        &mut cx,
+        cx,
         vec![
             text("done."),
             AgentEvent::Done {
@@ -379,12 +405,12 @@ pub(super) fn shell_runs_go_with_the_next_message(mut cx: HeadlessAppContext) {
         ],
     );
     assert_eq!(
-        runs_in_conversation(&mut cx),
+        runs_in_conversation(cx),
         before + 1,
         "printed after the turn's rows"
     );
     let order: Vec<&'static str> = agent
-        .blocks(&mut cx)
+        .blocks(cx)
         .iter()
         .rev()
         .take(3)
@@ -396,16 +422,20 @@ pub(super) fn shell_runs_go_with_the_next_message(mut cx: HeadlessAppContext) {
         })
         .collect();
     assert_eq!(order[0], "run", "the run is last: {order:?}");
+}
 
+/// Queued behind a turn, a message saves the card too.
+fn a_queued_message_saves_it(cx: &mut HeadlessAppContext, agent: &Linked) {
+    let session_view = &agent.session_view;
     // Queued behind a turn, a message saves the card too.
-    agent.begin(&mut cx, "again");
+    agent.begin(cx, "again");
     cx.update_window(agent.handle.into(), |_, window, cx| {
         window.input("!echo q", cx);
         window.render_frame(cx);
     })
     .unwrap();
-    press(&mut cx, agent.handle, "enter");
-    wait_for(&mut cx, agent.handle, "the queued run", |cx| {
+    press(cx, agent.handle, "enter");
+    wait_for(cx, agent.handle, "the queued run", |cx| {
         cx.update(|cx| session_view.read(cx).shell_runs().is_asking())
     });
     cx.update_window(agent.handle.into(), |_, window, cx| {
@@ -413,7 +443,7 @@ pub(super) fn shell_runs_go_with_the_next_message(mut cx: HeadlessAppContext) {
         window.render_frame(cx);
     })
     .unwrap();
-    press(&mut cx, agent.handle, "enter");
+    press(cx, agent.handle, "enter");
     cx.update(|cx| {
         let state = session_view.read(cx);
         assert!(!state.shell_runs().is_asking(), "queueing is sending");
