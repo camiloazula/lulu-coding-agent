@@ -78,12 +78,19 @@ fn a_rename_is_dropped_when_its_session_is_deleted(cx: &mut TestAppContext) {
         opened.read(cx, |shell, _| shell.rows().renaming().is_some()),
         "the ask leaves the edit"
     );
-    // Delete: the edit goes, and the session is on its way out of the lists
-    // (with no agents, it stays on its way).
+    // Delete: with no agents, nothing changes: the card goes, the edit and
+    // the row stay.
     opened.update(cx, |shell, window, cx| shell.answer_close(true, window, cx));
     assert_eq!(asked(&opened, cx), None);
-    assert!(opened.read(cx, |shell, _| shell.rows().renaming().is_none()));
-    assert!(opened.read(cx, |shell, _| shell.lists().moving().holds("s3")));
+    assert!(
+        opened.read(cx, |shell, _| shell.rows().renaming().is_some()),
+        "no agents: the edit is kept"
+    );
+    assert!(
+        !opened.read(cx, |shell, _| shell.lists().moving().holds("s3")),
+        "no agents: nothing is on its way"
+    );
+    assert_eq!(listed(&opened, cx), ["s1", "s2", "s3", "s4"]);
     // Another row's edit is not dropped by a delete.
     opened.update(cx, |shell, window, cx| {
         shell.rename_session("s1", window, cx);
