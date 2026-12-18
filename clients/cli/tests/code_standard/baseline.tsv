@@ -47,7 +47,6 @@ expect-too_many_lines	clients/app/src/theme/share/tests.rs	1
 expect-too_many_lines	clients/app/src/views/composer/tray.rs	1
 expect-too_many_lines	clients/app/src/views/empty/setup.rs	1
 expect-too_many_lines	clients/app/src/views/pane/steps.rs	1
-expect-too_many_lines	clients/app/src/views/strip.rs	1
 expect-too_many_lines	clients/app/src/views/trace/geometry.rs	1
 expect-too_many_lines	clients/app/src/views/trace/timeline.rs	1
 expect-too_many_lines	clients/app/src/views/transcript/step.rs	1
