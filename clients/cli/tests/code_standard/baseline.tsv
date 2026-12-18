@@ -102,7 +102,6 @@ mutable-draw	clients/app/src/views/pane/file.rs	1
 mutable-draw	clients/app/src/views/pane/page.rs	1
 mutable-draw	clients/app/src/views/pane/pane_shown.rs	1
 mutable-draw	clients/app/src/views/pane/picture.rs	1
-mutable-draw	clients/app/src/views/pane/steps.rs	1
 mutable-draw	clients/app/src/views/trace/plane.rs	1
 mutable-draw	clients/app/src/views/trace/timeline.rs	1
 mutable-draw	clients/app/src/views/transcript.rs	1
