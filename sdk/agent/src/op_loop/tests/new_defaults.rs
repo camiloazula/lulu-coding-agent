@@ -50,7 +50,8 @@ async fn a_new_default_reaches_new_sessions_and_a_running_one_keeps_its_own() {
         "a new session: the new default"
     );
     let kept: Vec<_> = agent
-        .after_rebuild
+        .rebuild
+        .changed
         .iter()
         .map(|event| match event {
             AgentEvent::SessionSettingKept {
