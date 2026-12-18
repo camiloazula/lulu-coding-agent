@@ -87,7 +87,7 @@ impl SessionView {
             return;
         };
         cx.write_to_clipboard(ClipboardItem::new_string(text));
-        self.pane.notice = Some(("Copied the content".to_string(), false));
+        self.pane.notice = Some("Copied the content".to_string());
         cx.notify();
     }
 
