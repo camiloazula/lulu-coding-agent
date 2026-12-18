@@ -16,8 +16,7 @@ use super::caption::{
     asked_facts, broke_facts, cache_read, request_tokens, tokens, unplaced, waiting, Caption, Fact,
     FactTone, Share, CAPTION_FACTS,
 };
-use super::{NodeId, NodeKind, NodeStatus, StepRef, TraceNode, TraceTurn, Track, TurnStatus};
-use crate::turn::detail;
+use super::{NodeId, NodeKind, NodeStatus, TraceNode, TraceTurn, Track, TurnStatus};
 use crate::{present, RequestEnding};
 
 /// How the stream of a request ended, from its status and its own end.
@@ -76,33 +75,6 @@ impl TraceTurn {
 
     fn running(&self) -> bool {
         self.outcome == TurnStatus::Running
-    }
-
-    /// The calls a request's reply made (`n`), in their order.
-    pub fn calls_of(&self, n: u32) -> impl Iterator<Item = &TraceNode> {
-        self.nodes
-            .iter()
-            .filter(move |node| node.request == Some(n) && matches!(node.kind, NodeKind::Tool(_)))
-    }
-
-    /// The node of `id`, if this turn holds it.
-    #[must_use]
-    pub fn node(&self, id: NodeId) -> Option<&TraceNode> {
-        self.nodes.iter().find(|node| node.id == id)
-    }
-
-    /// The node a step of the detail view (`step`) is: the call itself (not
-    /// a wait on it), or the first part of a thought or a draft.
-    #[must_use]
-    pub fn node_of_step(&self, step: &StepRef) -> Option<&TraceNode> {
-        let with = || {
-            self.nodes
-                .iter()
-                .filter(move |node| node.step.as_ref() == Some(step))
-        };
-        with()
-            .find(|node| !matches!(node.kind, NodeKind::Waiting { .. }))
-            .or_else(|| with().next())
     }
 
     /// The waits on the call `id`, and what you answered to the last: `3.1s,
@@ -339,20 +311,6 @@ impl TraceTurn {
         facts
     }
 
-    /// The row the turn's end is drawn in, once it has ended.
-    pub(super) fn end_row(&self) -> Option<usize> {
-        self.nodes
-            .iter()
-            .find(|end| matches!(end.kind, NodeKind::End(_)))
-            .map(|end| end.cell.row)
-    }
-
-    /// `node` is drawn after the turn's end: it happened between this turn
-    /// and the next.
-    pub(super) fn after_end(&self, node: &TraceNode) -> bool {
-        is_after(self.end_row(), node)
-    }
-
     /// A request's own facts: its model, how it ended, when it started (by
     /// the wall clock at `offset`), how long it took, its tokens in and out,
     /// how much of its input the cache gave, its first token, its thought
@@ -516,61 +474,6 @@ impl TraceTurn {
             })
             .collect()
     }
-
-    /// The node `node` is drawn as when nothing is opened: itself, or what
-    /// it rides in (a folded call its fold, a request's text its request). A wait
-    /// is drawn on its edge however its call is.
-    #[must_use]
-    pub fn drawn_as(&self, node: &TraceNode) -> NodeId {
-        match (&node.kind, node.inside) {
-            (NodeKind::Waiting { .. }, _) | (_, None) => node.id,
-            (_, Some(container)) => container,
-        }
-    }
-
-    /// The nodes whose type or title holds `query` (ignoring case), in the
-    /// order they are read (row by row, a row from the left), each as the
-    /// node it is drawn as ([`Self::drawn_as`]), once. Nothing for an empty
-    /// query.
-    #[must_use]
-    pub fn find(&self, query: &str) -> Vec<NodeId> {
-        if query.trim().is_empty() {
-            return Vec::new();
-        }
-        let holds = |text: &str| !detail::occurrences([text], query).is_empty();
-        let mut found: Vec<&TraceNode> = self
-            .nodes
-            .iter()
-            .filter(|node| {
-                let words = self.words(node);
-                // A wait is titled by the call it held: it is found by its
-                // word, and the call by its title.
-                let waits = matches!(node.kind, NodeKind::Waiting { .. });
-                holds(&words.word) || (!waits && holds(&words.title))
-            })
-            .collect();
-        found.sort_by_key(|node| (node.cell.row, reading(node.cell.lane)));
-        let mut ids = Vec::new();
-        for node in found {
-            let id = self.drawn_as(node);
-            if !ids.contains(&id) {
-                ids.push(id);
-            }
-        }
-        ids
-    }
-}
-
-/// Where a lane comes in a row as it is read: a wait on the edge into it,
-/// then the cards from the left, then what rides beside, then the asides.
-const fn reading(lane: super::Lane) -> (u8, usize) {
-    match lane {
-        super::Lane::OnEdge => (0, 0),
-        super::Lane::Spine => (1, 0),
-        super::Lane::Fan { at, .. } => (1, at),
-        super::Lane::Beside { at } => (2, at),
-        super::Lane::Aside { at } => (3, at),
-    }
 }
 
 /// A node that is a moment, not a span: a shed or a cut aside its row.
@@ -579,11 +482,6 @@ const fn is_point(kind: &NodeKind) -> bool {
         kind,
         NodeKind::Context(super::ContextAside::Shed(_) | super::ContextAside::Cut)
     )
-}
-
-/// `node` is drawn past `end_row`, the row of its turn's end.
-pub(super) fn is_after(end_row: Option<usize>, node: &TraceNode) -> bool {
-    end_row.is_some_and(|row| node.cell.row > row)
 }
 
 fn status(status: NodeStatus) -> Fact {

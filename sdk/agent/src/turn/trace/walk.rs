@@ -38,7 +38,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::{Lane, NodeId, NodeKind, StepRef, Trace, TraceNode, TraceTurn};
+use super::{Lane, NodeId, NodeKind, StepRef, TraceNode, TraceTurn};
 use crate::present;
 
 /// What the detail view opens for a stop.
@@ -85,14 +85,6 @@ pub fn stop_place(at: usize, count: usize, turn: usize) -> String {
         present::FACT_SEPARATOR,
         present::turn_place(turn)
     )
-}
-
-impl Trace {
-    /// Every stop of the conversation, oldest turn first.
-    #[must_use]
-    pub fn walk(&self) -> Vec<WalkStop> {
-        self.turns.iter().flat_map(TraceTurn::walk).collect()
-    }
 }
 
 /// Where a card stands across its row, from the left.

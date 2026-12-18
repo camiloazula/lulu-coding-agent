@@ -131,7 +131,7 @@ impl TraceTurn {
         let end_row = self.end_row();
         for node in &self.nodes {
             // What happened after the turn ended is not of its time.
-            if super::facts::is_after(end_row, node) {
+            if super::trace_turn::is_after(end_row, node) {
                 continue;
             }
             match &node.kind {
