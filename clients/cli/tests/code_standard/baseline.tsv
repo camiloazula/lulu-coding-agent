@@ -88,7 +88,6 @@ long-file	clients/app/src/theme.rs	1
 long-file	clients/app/src/views/neurons.rs	1
 long-file	clients/app/src/views/pane/actions.rs	1
 long-file	clients/app/src/views/pane/file.rs	1
-long-file	clients/app/src/views/pane/mod.rs	1
 long-file	clients/app/src/views/pane/page.rs	1
 long-file	clients/app/src/views/pane/steps.rs	1
 long-file	clients/app/src/views/pane/terminal/mod.rs	1
@@ -100,8 +99,8 @@ long-file	clients/cli/src/panels/sheet.rs	1
 long-file	clients/cli/src/panels/sheet/sheet_rows.rs	1
 mutable-draw	clients/app/src/views/pane/changes.rs	1
 mutable-draw	clients/app/src/views/pane/file.rs	1
-mutable-draw	clients/app/src/views/pane/mod.rs	1
 mutable-draw	clients/app/src/views/pane/page.rs	1
+mutable-draw	clients/app/src/views/pane/pane_shown.rs	1
 mutable-draw	clients/app/src/views/pane/picture.rs	1
 mutable-draw	clients/app/src/views/pane/steps.rs	1
 mutable-draw	clients/app/src/views/trace/plane.rs	1
