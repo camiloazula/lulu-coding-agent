@@ -71,7 +71,8 @@ never add or raise a row without the reason in the pull request. A rule with
 no row left is a limit (`ratchet::LIMITS`): any count of it fails, and
 `UPDATE_CODE_STANDARD=1` refuses to write it back; so it does for a rule of
 shape in a place that has emptied it (`ratchet::HELD`), which a place
-joins in the change that empties it. It counts
+joins in the change that empties it, but for a row it keeps on purpose
+(`ratchet::KEPT`, by review only), which cannot grow past its count. It counts
 the naming rules too (GUIDELINES.md, "Names"): short forms, a parameter not
 named its type's word, two bare `bool`s in a call, vague names, and ticket,
 audit and rule numbers in comments; and it reads `docs/glossary.md`, failing

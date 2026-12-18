@@ -185,7 +185,9 @@ Eight rules, one line each; the limits a machine holds are spelled out under
   it, and the baseline cannot take one back (`ratchet::LIMITS`). A place (a
   package, a folder or one key) that has emptied a rule of shape is held at
   zero for it the same way while the rule has rows elsewhere
-  (`ratchet::HELD`).
+  (`ratchet::HELD`); a row it keeps on purpose, by a decision its design
+  page states, is listed by its key with its count and cannot grow past its
+  count (`ratchet::KEPT`).
 - **Decompose by responsibility.** The smell is a giant *method*: a
   function that does several jobs, which the 120-line limit below catches.
 - **`dbg!`, `unimplemented!` and `mem::forget` are `deny`**;
@@ -302,7 +304,7 @@ Eight rules, one line each; the limits a machine holds are spelled out under
   `render` of `impl Render` and `impl RenderOnce` is exempt; and a function
   that draws the terminal (`clients/cli`, a parameter whose type ends in
   `Frame`) takes the frame and nothing else by `&mut`, `&mut self` neither
-  *(ratchet: `mutable-draw`, production code)*.
+  *(limit: `mutable-draw`, production code)*.
 - **One helper per decision**: a poisoned lock is taken back through
   `RecoverPoisonedLock` (`sdk/poisoned-lock`), never by hand, and a text is
   cut at a character's edge with std (`str::floor_char_boundary`,
