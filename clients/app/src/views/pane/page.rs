@@ -1152,7 +1152,8 @@ pub(super) fn tab(
         .tab
         .map(|shown| views_bar(page.tabs, shown, tokens, cx));
     let held = if page.text.is_some() || page.read.is_some() {
-        Some(super::steps::content(&mut session_view.pane, tokens, cx))
+        super::steps::reveal(&mut session_view.pane, tokens);
+        Some(super::steps::content(&session_view.pane, tokens, cx))
     } else if !page.calls.is_empty() {
         Some(calls(page.calls_title, page.calls, tokens, cx))
     } else {
