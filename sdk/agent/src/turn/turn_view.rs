@@ -107,6 +107,17 @@ impl TurnView<'_> {
 /// stands for one or two rows hides nothing worth its click.
 pub const WORK_FOLDS_AT: usize = 3;
 
+/// Where a turn stands, for the fold of its work.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Standing {
+    /// It ended.
+    pub done: bool,
+    /// It ended in a problem (a stop, an early end, a failure, the agent gone).
+    pub problem: bool,
+    /// No turn follows it.
+    pub last: bool,
+}
+
 /// Whether a turn's work folds to one row (design spec §15, Folding): the
 /// turn is `done`, and its work is [`WORK_FOLDS_AT`] rows or more as the
 /// frontend draws it (`rows`: each frontend counts its own, since how many
@@ -117,7 +128,12 @@ pub const WORK_FOLDS_AT: usize = 3;
 /// another turn begins, a turn that ended in a problem folds like any
 /// other, and keeps its problem block in view.
 #[must_use]
-pub const fn folds_work(done: bool, problem: bool, last: bool, rows: usize) -> bool {
+pub const fn folds_work(standing: Standing, rows: usize) -> bool {
+    let Standing {
+        done,
+        problem,
+        last,
+    } = standing;
     done && !(problem && last) && rows >= WORK_FOLDS_AT
 }
 

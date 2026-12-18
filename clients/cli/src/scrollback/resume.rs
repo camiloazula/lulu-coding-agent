@@ -21,7 +21,7 @@ use agent::capabilities_core::SessionMemory;
 use agent::model::Message;
 use agent::present::WorkFacts;
 use agent::turn::trace::Recorded;
-use agent::turn::{folds_work, saved, work_end, work_start, Tally};
+use agent::turn::{folds_work, saved, work_end, work_start, Standing, Tally};
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 
@@ -234,7 +234,12 @@ fn fold_turn(app: &mut App, ids: &[u64], last: bool, last_saved: &mut bool) {
         .iter()
         .filter(|block| !prints_nothing(block))
         .count();
-    let fold = folds_work(view.done, view.problem.is_some(), last, rows);
+    let standing = Standing {
+        done: view.done,
+        problem: view.problem.is_some(),
+        last,
+    };
+    let fold = folds_work(standing, rows);
     let facts = view.work_facts();
     let footer = view
         .blocks
