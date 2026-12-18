@@ -9,7 +9,7 @@ use super::{
 };
 
 /// The ways in `one_walk_one_selection` does not take, each leaving the
-///   a double click opens it;
+/// pane's stop and the plane's choice the same:
 /// - a row of a page's calls opens its call;
 /// - with the pane beside on Changes, the plane's arrows choose and leave the
 ///   tab, the stop being what Steps shows when the reader goes back;

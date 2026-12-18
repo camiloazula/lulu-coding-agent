@@ -359,6 +359,10 @@ impl SessionView {
             Some(builtin) if builtin.scope().in_app() => {
                 self.command(builtin, arg, window, cx);
             }
+            // No verb takes this arm today: `/expand` is the one
+            // terminal-only verb and has its own arm above
+            // (`commands/tests.rs` holds the list). It is what the next one
+            // says.
             Some(_) => self.notice(format!("/{verb} is the terminal's"), cx),
             None => self.agent_slash(verb, arg, cx),
         }
