@@ -2,8 +2,6 @@ bool-literals	capabilities/grounding/src/shell_search/tests.rs	9
 bool-literals	capabilities/mcp/src/tests/discovery.rs	2
 bool-literals	capabilities/mcp/src/tests/unreachable.rs	2
 bool-literals	capabilities/plugins/src/sheet/tests.rs	7
-bool-literals	clients/cli/src/keymap/tests/keys.rs	4
-bool-literals	clients/cli/src/keys_forget/tests.rs	2
 bool-literals	sdk/integrations/src/canonical_tool/tests.rs	5
 bool-literals	sdk/integrations/src/secret_env/tests.rs	3
 bool-literals	sdk/providers/src/engine/check/tests.rs	5
