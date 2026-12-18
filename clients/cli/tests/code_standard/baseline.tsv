@@ -13,7 +13,6 @@ bool-literals	sdk/shell-jobs/src/jobs.rs	1
 expect-too_many_lines	clients/cli/src/panels/render_tests.rs	1
 expect-too_many_lines	clients/cli/src/panels/render_tests/screens_tests.rs	2
 expect-too_many_lines	clients/cli/src/registration/tool_metadata_tests.rs	2
-expect-too_many_lines	clients/cli/src/tui/screenshots/mod.rs	1
 inner-allow	clients/app/src/main.rs	1
 inner-allow	clients/app/tests/screenshots.rs	1
 inner-allow	clients/cli/tests/common/mod.rs	1
