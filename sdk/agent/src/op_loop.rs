@@ -47,6 +47,7 @@ pub use rebuild_error::RebuildError;
 pub use task::AgentTask;
 
 use build_thread::{spawn_agent_build, AgentBuildReceiver, AgentBuildThreadResult};
+use change_watch::ChangeWatchers;
 use limits_reading::{model_identity, LimitsReading, FIRST_READING_WAIT, UNSETTLED_REREADS};
 use task::shutdown_requested;
 
@@ -103,9 +104,8 @@ pub struct Agent {
     /// ([`kept`]), for the op that asked for the rebuild to tell the
     /// frontend.
     after_rebuild: Vec<AgentEvent>,
-    /// The tasks forwarding a session's record changes to the frontend
-    /// (`AgentOp::WatchChanges`), by session id.
-    change_watchers: HashMap<String, tokio::task::JoinHandle<()>>,
+    /// The watches of the sessions' records.
+    change_watchers: ChangeWatchers,
 }
 
 impl Agent {
@@ -138,7 +138,9 @@ impl Agent {
             active_turn_completion: None,
             active_turn_cleanup: None,
             after_rebuild: Vec::new(),
-            change_watchers: HashMap::new(),
+            change_watchers: ChangeWatchers {
+                tasks: HashMap::new(),
+            },
         }
     }
 
