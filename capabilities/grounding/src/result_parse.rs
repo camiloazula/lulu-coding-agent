@@ -1,5 +1,5 @@
 use capabilities_core::history::ReadCoverage;
-use capabilities_core::{ToolCode, ToolResponse};
+use capabilities_core::{is_listing, ToolCode, ToolResponse};
 use serde_json::Value;
 
 use super::ledger::SearchHits;
@@ -145,7 +145,7 @@ pub(super) fn parse_search_hits(result: &str) -> Option<SearchHits> {
 /// which returned none.
 pub(super) fn parse_read_coverage(result: &str) -> Option<ReadCoverage> {
     let envelope = parse_tool_response(result)?;
-    if envelope.summary.starts_with("DIR ") {
+    if is_listing(&envelope.summary) {
         return None;
     }
     let data = envelope.data?;

@@ -3,14 +3,16 @@
 //! (`ToolResponse`), the traits `#[tool]` checks its types against (`ToolArgs`,
 //! `ToolResult`, `sealed`), a tool's progress, the golden schema snapshots, and
 //! the text helpers around what the model reads (plain text, code fences, turn
-//! markers, external content). `capabilities-core` re-exports all of it: a
-//! caller names it there, and the macros' `capabilities_core::` paths hold.
+//! markers, external content, a listing's summary). `capabilities-core`
+//! re-exports all of it: a caller names it there, and the macros'
+//! `capabilities_core::` paths hold.
 
 use shell_syntax::{classify_shell_line, ShellScope};
 
 mod code_fence;
 mod external_content;
 mod plain_text;
+mod read_summary;
 mod tool_golden;
 mod tool_identity;
 mod tool_metadata;
@@ -21,6 +23,7 @@ mod turn_markers;
 pub use code_fence::CodeFence;
 pub use external_content::{mark_external_content, EXTERNAL_CONTENT_NOTICE};
 pub use plain_text::{is_hostile, mark_hostile, sanitize_text};
+pub use read_summary::{is_listing, LISTING_WORD};
 pub use tool_golden::{check as check_golden, model_schema, render as render_golden, GoldenError};
 pub use tool_identity::{
     fetches_url, job_label, mcp_addresses, mcp_commands, mcp_paths, mcp_server_name, mcp_texts,

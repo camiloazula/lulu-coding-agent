@@ -25,7 +25,7 @@ use std::time::SystemTime;
 
 use capabilities_core::guard_paths::tool_home;
 use capabilities_core::workspace_fs::tool_path;
-use capabilities_core::{ShellLine, ToolIdentity};
+use capabilities_core::{is_listing, ShellLine, ToolIdentity};
 use serde_json::Value;
 
 use crate::run::{NO_PROGRESS_LIMIT, NO_PROGRESS_NOTICE_AT, NO_PROGRESS_STOP};
@@ -282,7 +282,7 @@ fn served(result: &str) -> Option<(Value, bool)> {
     let is_dir = value
         .get("summary")
         .and_then(Value::as_str)
-        .is_some_and(|summary| summary.starts_with("DIR "));
+        .is_some_and(is_listing);
     if failed {
         return None;
     }

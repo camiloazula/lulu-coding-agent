@@ -13,6 +13,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use tool_types::is_listing;
+
 use crate::workspace_fs;
 use crate::{spill, SessionLayout, ToolCode, ToolIdentity, ToolResponse};
 
@@ -119,10 +121,7 @@ impl HistoryEvent {
     #[must_use]
     pub fn is_listing(&self) -> bool {
         self.tool.as_deref().and_then(ToolIdentity::parse) == Some(ToolIdentity::Read)
-            && self
-                .summary
-                .as_deref()
-                .is_some_and(|summary| summary.starts_with("DIR "))
+            && self.summary.as_deref().is_some_and(is_listing)
     }
 
     /// Whether this is a `read` that returned no line of the file: one too

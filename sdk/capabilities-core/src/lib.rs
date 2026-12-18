@@ -97,16 +97,16 @@ pub use slash::{CommandScope, SlashCmd, SlashCommandSpec, SlashCommands, SlashOu
 pub use status::StatusRow;
 pub use tool_types::{
     check_golden, defang, error_envelope, error_essentials, fetches_url, is_error_result,
-    is_hostile, is_unchanged_result, job_label, lulu_notice, mark_external_content, mark_hostile,
-    mcp_addresses, mcp_commands, mcp_paths, mcp_server_name, mcp_texts, model_body, model_schema,
-    render_golden, result_summary_line, sanitize_text, sealed, server_name_problem, spill_body,
-    split_job_label, tool_label, tool_name_part, unchanged_summary, with_note, CodeFence,
-    GoldenError, ProgressChunk, RawEnvelope, ToolArgs, ToolCode, ToolIdentity, ToolProgress,
-    ToolResponse, ToolResult, CONTENT_ARG, EXTERNAL_CONTENT_NOTICE, MAX_ERROR_BYTES,
-    MAX_NEXT_BYTES, MAX_SERVER_NAME, MAX_SUMMARY_BYTES, MAX_TOOL_NAME_LEN, MAX_TOOL_NAME_PART,
-    MCP_ADDRESS_KEYS, MCP_ADDRESS_SCHEMES, MCP_CALL_TOOL, MCP_COMMAND_KEYS, MCP_GET_PROMPT,
-    MCP_PATH_KEYS, MCP_TOOL_PREFIX, NOTICE_TAG, PATH_ARG, REPLACEMENT_ARG, TURN_MARKER_TAGS,
-    URL_ARG,
+    is_hostile, is_listing, is_unchanged_result, job_label, lulu_notice, mark_external_content,
+    mark_hostile, mcp_addresses, mcp_commands, mcp_paths, mcp_server_name, mcp_texts, model_body,
+    model_schema, render_golden, result_summary_line, sanitize_text, sealed, server_name_problem,
+    spill_body, split_job_label, tool_label, tool_name_part, unchanged_summary, with_note,
+    CodeFence, GoldenError, ProgressChunk, RawEnvelope, ToolArgs, ToolCode, ToolIdentity,
+    ToolProgress, ToolResponse, ToolResult, CONTENT_ARG, EXTERNAL_CONTENT_NOTICE, LISTING_WORD,
+    MAX_ERROR_BYTES, MAX_NEXT_BYTES, MAX_SERVER_NAME, MAX_SUMMARY_BYTES, MAX_TOOL_NAME_LEN,
+    MAX_TOOL_NAME_PART, MCP_ADDRESS_KEYS, MCP_ADDRESS_SCHEMES, MCP_CALL_TOOL, MCP_COMMAND_KEYS,
+    MCP_GET_PROMPT, MCP_PATH_KEYS, MCP_TOOL_PREFIX, NOTICE_TAG, PATH_ARG, REPLACEMENT_ARG,
+    TURN_MARKER_TAGS, URL_ARG,
 };
 pub use turn_frozen::TurnFrozen;
 pub use working_set::{
