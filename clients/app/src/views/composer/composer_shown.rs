@@ -539,7 +539,7 @@ fn send_button(
     waiting: bool,
     cx: &mut Context<SessionView>,
 ) -> impl IntoElement {
-    let (chrome, role, label) = icons::send_look(running, waiting);
+    let (chrome, role, label) = icons::send_look(icons::SendButton { running, waiting });
     let fill = tokens.of(role);
     div()
         .id("send")

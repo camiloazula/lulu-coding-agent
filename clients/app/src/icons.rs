@@ -597,11 +597,22 @@ pub fn meter(tokens: &Tokens, fraction: f32, near_full: bool) -> AnyElement {
         .into_any_element()
 }
 
+/// What the send button shows: whether a turn or a `!cmd` runs, and
+/// whether a question waits on you.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SendButton {
+    /// A turn or a `!cmd` runs: the button stops it.
+    pub running: bool,
+    /// A question waits on you.
+    pub waiting: bool,
+}
+
 /// The send button's icon, its fill's role and its label (§5): a round
 /// `accent` button with an up arrow; a square Stop while a turn or a `!cmd` runs; `hint`
 /// under a question, whether a turn runs or not.
 #[must_use]
-pub fn send_look(running: bool, waiting: bool) -> (Chrome, Role, &'static str) {
+pub fn send_look(button: SendButton) -> (Chrome, Role, &'static str) {
+    let SendButton { running, waiting } = button;
     let role = if waiting { Role::Hint } else { Role::Accent };
     if running {
         (Chrome::Stop, role, "Stop")
