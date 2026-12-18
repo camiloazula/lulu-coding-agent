@@ -499,3 +499,37 @@ fn a_layers_polygons_are_worked_out_once_and_are_its_shapes() {
         );
     }
 }
+
+/// FNV-1a, 64 bits, over `text`'s bytes.
+fn digest(text: &str) -> u64 {
+    text.bytes().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
+/// Every scene, the Calling scene with each of its props, at nine places
+/// in its loop, the quarters and four between them (where the Calling
+/// scene's dig is under way and the Running scene's hammer is on its hit,
+/// which no quarter reaches): every layer's name, shapes, paint, move and
+/// opacity, as their `Debug` writes them (an `f32` as the shortest digits
+/// that read back to its bits), so to the bit. A cut of a scene into its
+/// pose and its layers moves statements, never a sum: the digest holds.
+/// `0` prints the one the code makes.
+const POSES_DIGEST: u64 = 0x3d80_8dc7_0c4c_b6ab;
+
+#[test]
+fn every_scene_is_posed_as_it_was_to_the_bit() {
+    let props = [Prop::Search, Prop::Edit, Prop::Read, Prop::Run, Prop::Fetch];
+    let scenes = SCENES
+        .into_iter()
+        .chain(props.into_iter().map(Scene::Calling));
+    let written: Vec<String> = scenes
+        .flat_map(|scene| {
+            [0., 0.13, 0.25, 0.37, 0.5, 0.61, 0.75, 0.89, 1.]
+                .map(|at: f32| format!("{scene:?} {at:?} {:?}\n", scenes::draw(scene, at)))
+        })
+        .collect();
+    let made = digest(&written.concat());
+    assert_ne!(POSES_DIGEST, 0, "the digest is {made:#x}");
+    assert_eq!(made, POSES_DIGEST, "a layer moved");
+}
