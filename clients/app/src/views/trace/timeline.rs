@@ -24,7 +24,7 @@ use gpui_kit::{Context, Window};
 pub use self::strip_map::{
     blocks, pan_for, point_at, totals, window, x_of, Block, Map, Point, Range, Totals, MARK_SLOP,
 };
-pub(super) use self::timeline_shown::render;
+pub(super) use self::timeline_shown::TimelineShown;
 use crate::views::SessionView;
 
 /// The strip's lanes, top to bottom: your message is where a turn's block
