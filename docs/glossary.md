@@ -271,8 +271,7 @@ session's, `SessionView` (`clients/app/src/views/session/mod.rs`).
 **window**: the model's context window: `WindowPlan::window`
 (`sdk/context-store/src/budget.rs`).
 Also used for: the app's OS window (`docs/design/app/foundations.md` "2. What
-the terminal decided, and the window undoes"); a frontend's screen ("The asides
-of a window", `Asides`, `sdk/agent/src/commands/aside/card.rs`).
+the terminal decided, and the window undoes").
 
 **workspace**: the folder a session works in, `SessionScope::workspace_dirs`
 (`sdk/capabilities-core/src/context.rs`), which the capability that anchors

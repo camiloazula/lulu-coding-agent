@@ -42,8 +42,8 @@ impl Card {
     }
 }
 
-/// The asides of a window: at most one card, and the serial that names the
-/// next.
+/// The asides a frontend shows: at most one card, and the serial that names
+/// the next.
 #[derive(Clone, Debug, Default)]
 pub struct Asides {
     serial: u64,
