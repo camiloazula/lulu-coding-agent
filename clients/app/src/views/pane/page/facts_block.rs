@@ -165,19 +165,30 @@ impl FactsLayout {
     }
 }
 
+/// What the facts over a step or a page are drawn from: the node's word,
+/// its facts, the room they lay out in and the theme's tokens.
+pub(in crate::views::pane) struct FactsOf<'a> {
+    pub word: &'a str,
+    pub facts: &'a [Fact],
+    pub width: f32,
+    pub tokens: &'a Tokens,
+}
+
 /// The sections over a step or a page (`sections`): its Details, the facts
 /// two to a row where they fit whole ([`facts_block`]), then a section for
 /// each fact that is a long list, which the details leave out.
-#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
 pub(in crate::views::pane) fn fact_sections(
     session_view: &SessionView,
-    word: &str,
-    facts: &[Fact],
-    width: f32,
-    tokens: &Tokens,
+    facts: FactsOf<'_>,
     window: &Window,
     cx: &mut Context<SessionView>,
 ) -> Vec<AnyElement> {
+    let FactsOf {
+        word,
+        facts,
+        width,
+        tokens,
+    } = facts;
     let (lists, short): (Vec<&Fact>, Vec<&Fact>) =
         facts.iter().partition(|fact| !fact.items.is_empty());
     let short: Vec<Fact> = short.into_iter().cloned().collect();

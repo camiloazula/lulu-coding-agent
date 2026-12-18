@@ -28,7 +28,7 @@ use gpui_kit::{
 };
 
 use super::drawn_step::refresh;
-use super::page::{call_row, CallRow, StepFacts};
+use super::page::{call_row, CallRow, FactsOf, StepFacts};
 use super::{row as row_height, Pane, StepKey};
 use crate::conversation::target_words;
 use crate::icons::TraceNodeKind;
@@ -155,10 +155,12 @@ impl StepsShown {
         let upper = self.facts.as_ref().map(|facts| {
             super::page::fact_sections(
                 session_view,
-                &facts.word,
-                &facts.facts,
-                width,
-                tokens,
+                FactsOf {
+                    word: &facts.word,
+                    facts: &facts.facts,
+                    width,
+                    tokens,
+                },
                 window,
                 cx,
             )
