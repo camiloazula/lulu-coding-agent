@@ -316,8 +316,7 @@ pub(crate) fn the_timeline_moves_the_plane(mut cx: HeadlessAppContext) {
     // A press on the failed turn's request chooses it.
     let (id, began) = cx.update(|cx| {
         let turn = session_view.read(cx).trace_state().turns()[2].clone();
-        let bar = turn
-            .lanes()
+        let bar = Lanes::of(&turn)
             .bars
             .into_iter()
             .find(|bar| bar.track == agent::turn::trace::Track::Model)
@@ -466,8 +465,7 @@ pub(crate) fn the_timeline_marks_a_span(mut cx: HeadlessAppContext) {
     // A bar chosen has a ring around it.
     let (id, began) = cx.update(|cx| {
         let turn = session_view.read(cx).trace_state().turns()[1].clone();
-        let bar = turn
-            .lanes()
+        let bar = Lanes::of(&turn)
             .bars
             .into_iter()
             .find(|bar| bar.track == agent::turn::trace::Track::Model)
