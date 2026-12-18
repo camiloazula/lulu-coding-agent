@@ -49,25 +49,16 @@ const SHAPE: &[&str] = &[
     "wide-struct",
 ];
 
-/// The rules of shape the turn's module (its folder and `turn.rs`) has
-/// emptied. `foreign-impl` is keyed by type, and held for the trace's model
-/// (`TraceTurn`, `Trace`, `NodeStatus`, `TurnStatus`) by type.
-const TURN_SHAPE: &[&str] = &[
+/// The rules of shape the agent's package has emptied, and its bare `true`
+/// and `false`: the whole package, its folders, files and types.
+const AGENT_SHAPE: &[&str] = &[
     "expect-too_many_arguments",
     "expect-too_many_lines",
+    "foreign-impl",
     "long-file",
+    "wide-module",
     "wide-struct",
-];
-
-/// The rules of shape the agent's folders outside the turn that hold no row
-/// of them (`conversation`, `input`, `op_loop`, `panics`, `present`,
-/// `sessions`) are held to, as the TUI's loop is: `foreign-impl` is keyed by
-/// type.
-const AGENT_FOLDER_SHAPE: &[&str] = &[
-    "expect-too_many_arguments",
-    "expect-too_many_lines",
-    "long-file",
-    "wide-struct",
+    "bool-literals",
 ];
 
 /// The rules of shape the TUI's loop (the cli's `events`, `app`, `modes` and
@@ -123,19 +114,7 @@ pub(crate) const HELD: &[(&str, &[&str])] = &[
     ("sdk/tool-macro", SHAPE),
     ("sdk/tool-types", SHAPE),
     ("sdk/workspace-files", SHAPE),
-    ("sdk/agent/src/conversation", AGENT_FOLDER_SHAPE),
-    ("sdk/agent/src/input", AGENT_FOLDER_SHAPE),
-    ("sdk/agent/src/op_loop", AGENT_FOLDER_SHAPE),
-    ("sdk/agent/src/panics", AGENT_FOLDER_SHAPE),
-    ("sdk/agent/src/present", AGENT_FOLDER_SHAPE),
-    ("sdk/agent/src/sessions", AGENT_FOLDER_SHAPE),
-    ("sdk/agent/src/turn", TURN_SHAPE),
-    ("sdk/agent/src/turn.rs", TURN_SHAPE),
-    ("sdk/agent::NodeStatus", &["foreign-impl"]),
-    ("sdk/agent::Trace", &["foreign-impl"]),
-    ("sdk/agent::TraceTurn", &["foreign-impl"]),
-    ("sdk/agent::Transcript", &["foreign-impl"]),
-    ("sdk/agent::TurnStatus", &["foreign-impl"]),
+    ("sdk/agent", AGENT_SHAPE),
     (
         "clients/acp",
         &[
@@ -145,6 +124,7 @@ pub(crate) const HELD: &[(&str, &[&str])] = &[
             "long-file",
             "wide-module",
             "wide-struct",
+            "bool-literals",
         ],
     ),
     ("clients/cli/src/app", LOOP_SHAPE),
