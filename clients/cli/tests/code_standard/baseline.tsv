@@ -25,7 +25,7 @@ expect-too_many_lines	clients/cli/src/panels/render_tests/screens_tests.rs	2
 expect-too_many_lines	clients/cli/src/registration/tool_metadata_tests.rs	2
 expect-too_many_lines	clients/cli/src/tui/screenshots/mod.rs	1
 expect-too_many_lines	sdk/agent/src/bundle/effort/tests.rs	1
-expect-too_many_lines	sdk/agent/src/run/tests.rs	1
+expect-too_many_lines	sdk/agent/src/run/tests/scripted_model.rs	1
 expect-too_many_lines	sdk/agent/src/run/tests/thinking_cutoff/limits.rs	1
 foreign-impl	clients/cli::ProviderForm	1
 foreign-impl	clients/cli::Sheet	1
@@ -53,7 +53,7 @@ wide-module	clients/cli/src/main.rs	27
 wide-module	clients/cli/src/panels/mod.rs	21
 wide-struct	clients/app/src/theme.rs:Tokens	29
 wide-struct	clients/cli/src/panels/sheet.rs:Row	24
-wide-struct	sdk/agent/src/run/tests.rs:ScriptedModel	26
+wide-struct	sdk/agent/src/run/tests/scripted_model.rs:ScriptedModel	26
 word-collision	agent	3
 word-collision	approval	1
 word-collision	backend	1
