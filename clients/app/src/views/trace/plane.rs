@@ -75,7 +75,8 @@ pub(in crate::views) fn render(
     };
     // The timeline over the plane, in the place the conversation's turn
     // rail has.
-    let strip = timeline::render(session_view, cx);
+    let strip =
+        timeline::TimelineShown::of(session_view, cx).map(|shown| shown.draw(session_view, cx));
     v_flex()
         .id("trace")
         .test_support()
