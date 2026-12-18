@@ -123,23 +123,33 @@ pub(super) fn shown(text: &str, whole: bool) -> (&str, usize) {
     (text[..end].trim_end_matches('\r'), lines - keep)
 }
 
+/// Your message as its row draws it: the row, the turn (from 0) it opens,
+/// its words, how many of their first characters are a `/command`, whether
+/// it is shown whole, and the images it carried.
+pub(super) struct Bubble<'a> {
+    pub(super) row_index: usize,
+    pub(super) at: usize,
+    pub(super) text: &'a str,
+    pub(super) verb_len: Option<usize>,
+    pub(super) whole: bool,
+    pub(super) pictures: &'a [Picture],
+}
+
 /// Your message: a bubble on `surface` at the column's right edge, as wide
 /// as its words and no wider than 78% of the column, round, with no bar; the
 /// `@path`s in it in their colour, and a `/command` in `accent`. Its copy
 /// control shows under the pointer, left of the bubble, at its foot. A long
 /// message shows its first lines and `… N more lines` (a click shows it
 /// whole); the images it carried are thumbnails under the words (`images`).
-#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
-pub(super) fn user_bubble(
-    paint: &RowPaint,
-    row_index: usize,
-    at: usize,
-    text: &str,
-    verb_len: Option<usize>,
-    whole: bool,
-    pictures: &[Picture],
-    cx: &mut App,
-) -> AnyElement {
+pub(super) fn user_bubble(paint: &RowPaint, bubble: Bubble<'_>, cx: &mut App) -> AnyElement {
+    let Bubble {
+        row_index,
+        at,
+        text,
+        verb_len,
+        whole,
+        pictures,
+    } = bubble;
     let tokens = paint.tokens;
     let (cut, more) = shown(text, whole);
     let mut marks: Vec<(std::ops::Range<usize>, HighlightStyle)> = Vec::new();
