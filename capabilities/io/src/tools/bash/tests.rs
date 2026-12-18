@@ -570,6 +570,26 @@ fn a_sandbox_refusal_carries_what_the_sandbox_allows() {
     assert!(value(&outside)["data"].get("sandbox").is_none());
 }
 
+/// A name that does not resolve is the sandbox's when the note says the
+/// network was off, and the command's own failure when it says it was on.
+#[test]
+fn an_unresolved_name_is_the_sandbox_only_with_the_network_off() {
+    let offline = crate::sandbox::allowed_words(&crate::sandbox::Settings {
+        network: false,
+        ..crate::sandbox::Settings::default()
+    });
+    let online = crate::sandbox::allowed_words(&crate::sandbox::Settings {
+        network: true,
+        ..crate::sandbox::Settings::default()
+    });
+    let failed = "\n[stderr]\ncurl: (6) Could not resolve host: example.com\n";
+    let value = |out: &ToolResponse<BashData>| serde_json::to_value(out).unwrap();
+    let off = shape_result("curl example.com", 6, failed, Some(&offline));
+    assert_eq!(value(&off)["data"]["sandbox"], offline.as_str());
+    let on = shape_result("curl example.com", 6, failed, Some(&online));
+    assert!(value(&on)["data"].get("sandbox").is_none());
+}
+
 /// The byte lengths `cut` leaves of `count` `a`s, a character and eight
 /// `b`s, for a two-, a three- and a four-byte character and each `count`
 /// from `from` to `to`: somewhere in the range the character goes across the
