@@ -18,7 +18,6 @@ bool-literals	sdk/providers/src/engine/listed_thinking/tests.rs	6
 bool-literals	sdk/providers/src/engine/thinking/tests/model_lists.rs	5
 bool-literals	sdk/shell-jobs/src/jobs.rs	1
 expect-too_many_arguments	clients/app/src/neuron_field.rs	2
-expect-too_many_arguments	clients/app/src/views/transcript/step.rs	1
 expect-too_many_arguments	clients/app/src/views/transcript/turn.rs	1
 expect-too_many_arguments	clients/app/tests/screenshots/boards/working.rs	1
 expect-too_many_arguments	clients/cli/src/panels/mcp.rs	1
@@ -33,7 +32,6 @@ expect-too_many_arguments	sdk/agent/src/settings/model_ops/sampling.rs	1
 expect-too_many_arguments	sdk/agent/src/settings/provider_ops/key_job/write.rs	1
 expect-too_many_lines	clients/app/src/scene/scenes.rs	3
 expect-too_many_lines	clients/app/src/theme/share/tests.rs	1
-expect-too_many_lines	clients/app/src/views/transcript/step.rs	1
 expect-too_many_lines	clients/app/tests/fleet_plugins.rs	1
 expect-too_many_lines	clients/app/tests/screenshots/boards/panes.rs	2
 expect-too_many_lines	clients/app/tests/screenshots/cards/answers.rs	1
