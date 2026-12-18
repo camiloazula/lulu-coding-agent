@@ -29,7 +29,7 @@ fn each_configured_provider_is_a_link_then_add_provider() {
         }
     );
     assert!(rows[1].quiet, "no key is drawn in hint");
-    assert!(rows[2].apart && rows[2].undeletable);
+    assert!(rows[2].apart && rows[2].keys.undeletable);
     assert_eq!(
         rows[0].detail,
         "Provider  base URL https://api.groq.com/openai/v1 · API key set · native tool calls"

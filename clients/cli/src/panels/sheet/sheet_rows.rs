@@ -623,9 +623,9 @@ impl Sheet {
             // A question of its own names the row too (§9.11's card:
             // `⊘ Delete session 3fa2c1?  Turns end early`).
             // A row that says what stays true after the action says that instead.
-            if !row.consequence.is_empty() {
+            if !row.question.consequence.is_empty() {
                 spans.push(Span::styled(
-                    format!("  {}", row.consequence),
+                    format!("  {}", row.question.consequence),
                     Style::default().fg(theme.muted),
                 ));
             } else if !whole && !row.question().ends_with(&row.label) {
@@ -767,10 +767,10 @@ impl Columns {
 }
 
 /// A row's label padded to `width`: its [lead](Row::lead) in `muted`, the
-/// characters a query [matched](Row::hits) bold, the rest in `style`.
+/// characters a query [matched](Row::marks) bold, the rest in `style`.
 fn label_spans(row: &Row, width: usize, style: Style) -> Vec<Span<'static>> {
     let padded = crate::panels::pad(&row.label, width);
-    if row.hits.is_empty() && row.lead == 0 {
+    if row.marks.hits.is_empty() && row.marks.lead == 0 {
         return vec![Span::styled(padded, style)];
     }
     let muted = style.fg(theme().muted);
@@ -778,8 +778,8 @@ fn label_spans(row: &Row, width: usize, style: Style) -> Vec<Span<'static>> {
     let mut run = String::new();
     let mut run_style = style;
     for (at, ch) in padded.chars().enumerate() {
-        let mut ch_style = if at < row.lead { muted } else { style };
-        if row.hits.contains(&at) {
+        let mut ch_style = if at < row.marks.lead { muted } else { style };
+        if row.marks.hits.contains(&at) {
             ch_style = ch_style.add_modifier(Modifier::BOLD);
         }
         if ch_style != run_style && !run.is_empty() {

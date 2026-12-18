@@ -101,6 +101,41 @@ pub(crate) enum RowKind {
     Locked,
 }
 
+/// What the sheet asks before a row is deleted or run.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Asked {
+    /// What the question asks before the row is deleted or run; its label
+    /// when empty.
+    pub(crate) words: String,
+    /// What is still true after the action the question asks about, said beside
+    /// it in `muted` (instead of the row's label); empty for nothing.
+    pub(crate) consequence: String,
+}
+
+/// How a row's label is drawn beyond its words.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct LabelMarks {
+    /// The label's characters (by index) a query matched: drawn bold, as
+    /// the palette and the file picker show what was typed (§9.13).
+    pub(crate) hits: Vec<usize>,
+    /// How many of the label's first characters are drawn in `muted`: the
+    /// folder a path sits in (§9.14).
+    pub(crate) lead: usize,
+}
+
+/// The keys a row offers or withholds beyond its kind's.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct RowKeys {
+    /// An action row `tab` completes into the input (a command).
+    pub(crate) completes: bool,
+    /// An action row whose `enter` loads (a session) rather than runs.
+    pub(crate) loads: bool,
+    /// `ctrl+e` edits this row's details ([`SheetEvent::Details`]).
+    pub(crate) edits_details: bool,
+    /// A [deleting](Sheet::deleting) sheet does not offer `ctrl+d` on it.
+    pub(crate) undeletable: bool,
+}
+
 /// One row of a sheet.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Row {
@@ -121,34 +156,20 @@ pub(crate) struct Row {
     /// The unit after a value row's value (`seconds`), in `hint`; never
     /// part of the field's text.
     pub(crate) unit: String,
-    /// What the question asks before the row is deleted or run; its label
-    /// when empty.
-    pub(crate) question: String,
-    /// What is still true after the action the question asks about, said beside
-    /// it in `muted` (instead of the row's label); empty for nothing.
-    pub(crate) consequence: String,
-    /// The label's characters (by index) a query matched: drawn bold, as
-    /// the palette and the file picker show what was typed (§9.13).
-    pub(crate) hits: Vec<usize>,
-    /// How many of the label's first characters are drawn in `muted`: the
-    /// folder a path sits in (§9.14).
-    pub(crate) lead: usize,
-    /// An action row `tab` completes into the input (a command).
-    pub(crate) completes: bool,
-    /// An action row whose `enter` loads (a session) rather than runs.
-    pub(crate) loads: bool,
+    /// What the sheet asks before the row is deleted or run.
+    pub(crate) question: Asked,
+    /// How the label is drawn beyond its words.
+    pub(crate) marks: LabelMarks,
+    /// The keys the row offers or withholds beyond its kind's.
+    pub(crate) keys: RowKeys,
     /// What a choice row's value column says about its option (a web
     /// search provider's key state), in `hint`.
     pub(crate) aside: String,
-    /// `ctrl+e` edits this row's details ([`SheetEvent::Details`]).
-    pub(crate) edits_details: bool,
     /// Its value is a fact of lesser weight, drawn in `hint` (`no API key`).
     pub(crate) quiet: bool,
     /// Set apart from the rows before it by a blank row, as a destructive
     /// action is (the Providers list's `Add provider`).
     pub(crate) apart: bool,
-    /// A [deleting](Sheet::deleting) sheet does not offer `ctrl+d` on it.
-    pub(crate) undeletable: bool,
     /// Words the filter also finds the row by (the plugin a hook line is
     /// under), though they are not drawn.
     pub(crate) keywords: String,
@@ -176,17 +197,12 @@ impl Row {
             secret: false,
             failed: false,
             unit: String::new(),
-            question: String::new(),
-            consequence: String::new(),
-            hits: Vec::new(),
-            lead: 0,
-            completes: false,
-            loads: false,
+            question: Asked::default(),
+            marks: LabelMarks::default(),
+            keys: RowKeys::default(),
             aside: String::new(),
-            edits_details: false,
             quiet: false,
             apart: false,
-            undeletable: false,
             keywords: String::new(),
             inert: false,
             fixed: false,
@@ -209,25 +225,25 @@ impl Row {
 
     /// Draw the label's characters at `hits` bold.
     pub(crate) fn matched(mut self, hits: Vec<usize>) -> Self {
-        self.hits = hits;
+        self.marks.hits = hits;
         self
     }
 
     /// Draw the label's first `chars` characters in `muted`.
     pub(crate) fn muted_lead(mut self, chars: usize) -> Self {
-        self.lead = chars;
+        self.marks.lead = chars;
         self
     }
 
     /// `tab` completes this action row into the input.
     pub(crate) fn completing(mut self) -> Self {
-        self.completes = true;
+        self.keys.completes = true;
         self
     }
 
     /// `enter` on this action row says `load`.
     pub(crate) fn loading(mut self) -> Self {
-        self.loads = true;
+        self.keys.loads = true;
         self
     }
 
@@ -239,7 +255,7 @@ impl Row {
 
     /// `ctrl+e` on this row edits its details (a provider's settings).
     pub(crate) fn editing_details(mut self) -> Self {
-        self.edits_details = true;
+        self.keys.edits_details = true;
         self
     }
 
@@ -333,7 +349,7 @@ impl Row {
 
     /// No `ctrl+d` on this row, in a sheet that deletes its others.
     pub(crate) fn undeletable(mut self) -> Self {
-        self.undeletable = true;
+        self.keys.undeletable = true;
         self
     }
 
@@ -357,13 +373,13 @@ impl Row {
 
     /// What the question asks before this row is deleted or run.
     pub(crate) fn asking(mut self, question: &str) -> Self {
-        self.question = question.to_string();
+        self.question.words = question.to_string();
         self
     }
 
     /// What stays true after the action is confirmed: shown beside the question.
     pub(crate) fn noting(mut self, consequence: &str) -> Self {
-        self.consequence = consequence.to_string();
+        self.question.consequence = consequence.to_string();
         self
     }
 
@@ -413,10 +429,10 @@ impl Row {
 
     /// The question asked before the row is deleted or run.
     fn question(&self) -> &str {
-        if self.question.is_empty() {
+        if self.question.words.is_empty() {
             &self.label
         } else {
-            &self.question
+            &self.question.words
         }
     }
 }
@@ -1069,22 +1085,22 @@ impl Sheet {
                         RowKind::Value { .. } => Some(EDIT),
                         RowKind::Link { .. } => Some(OPEN),
                         RowKind::Action { destructive: true } => Some(ASK),
-                        RowKind::Action { destructive: false } if row.loads => Some(LOAD),
+                        RowKind::Action { destructive: false } if row.keys.loads => Some(LOAD),
                         RowKind::Action { destructive: false } => Some(self.runs),
                         // Never focused.
                         RowKind::Locked => None,
                     });
-                    if row.completes {
+                    if row.keys.completes {
                         bindings.push(COMPLETE);
                     }
                     if self.deletes
-                        && !row.undeletable
+                        && !row.keys.undeletable
                         && row.kind != (RowKind::Action { destructive: true })
                     {
                         bindings.push(DELETE);
                     }
                 }
-                if self.details || self.focused().is_some_and(|row| row.edits_details) {
+                if self.details || self.focused().is_some_and(|row| row.keys.edits_details) {
                     bindings.push(DETAILS);
                 }
                 bindings.push(if self.back { BACK } else { CLOSE });
