@@ -1,7 +1,7 @@
 //! A turn from far away (`app.md` §16, Far): its frame one block on
 //! `surface` with the turn's title and four lanes, You, Model, Tools and
 //! Waiting, every node a bar against the turn's own clock. The bars are the
-//! SDK's (`TraceTurn::lanes`); this places them in their tracks and colours
+//! SDK's (`Lanes::of`); this places them in their tracks and colours
 //! them.
 
 use agent::turn::trace::{Bar, BarTone, Lanes, TraceTurn, Track};
@@ -121,7 +121,7 @@ pub(super) fn frame(
 ) -> AnyElement {
     let (tokens, metrics) = (&look.tokens, &look.metrics);
     let title = turn.title();
-    let lanes = turn.lanes();
+    let lanes = Lanes::of(turn);
     let hint = tokens.hint;
     let at = placed.turn;
     let view = look.view.clone();

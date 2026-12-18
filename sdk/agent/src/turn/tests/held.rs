@@ -3,7 +3,7 @@
 //! are lulu's, never the guard's text for the model. The marker is typed, on
 //! the call's end; no text is ever read for it.
 use super::support::{request_end, request_start, start_read, turn, Held as Harness};
-use crate::turn::trace::{BarTone, NodeKind, NodeStatus, ToolFacts};
+use crate::turn::trace::{BarTone, Lanes, NodeKind, NodeStatus, ToolFacts};
 use crate::turn::{detail, steps, Block, ToolStatus};
 use crate::{present, AgentEvent, Held};
 
@@ -148,7 +148,7 @@ fn the_trace_says_held_and_why() {
     );
 
     // Its bar is the held tone, not the failure's.
-    let lanes = turn.lanes();
+    let lanes = Lanes::of(turn);
     let tones: Vec<BarTone> = lanes
         .bars
         .iter()

@@ -38,7 +38,7 @@
 //!   that id before it ([`CallRef`]): an engine may give `call_0` in every
 //!   reply;
 //! - a saved turn is your message and the answer, and says it is saved;
-//! - from far away a turn is four lanes of time ([`TraceTurn::lanes`]);
+//! - from far away a turn is four lanes of time ([`Lanes::of`]);
 //! - a node read closer is a caption and facts ([`TraceTurn::caption`],
 //!   [`TraceTurn::facts`]), and a search finds nodes ([`TraceTurn::find`]);
 //! - every place a reader can land on is one sequence, the walk

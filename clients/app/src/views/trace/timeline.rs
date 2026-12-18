@@ -2,7 +2,7 @@
 //! strip across the top of the Trace view with three lanes, Model, Tools and
 //! Waiting, and every turn a block along them as wide as its share of the
 //! time lulu worked. The time between turns is not drawn: a gap stands for
-//! it. Its bars are the SDK's (`TraceTurn::lanes`), as at Far.
+//! it. Its bars are the SDK's (`Lanes::of`), as at Far.
 //!
 //! It is how the plane is browsed by time. A window on the strip marks the
 //! part of the plane in view: a drag of it pans the plane, a pan of the plane
@@ -130,7 +130,7 @@ impl TimelineStrip {
             .enumerate()
             .map(|(at, turn)| match kept.get(at) {
                 Some((seen, lanes)) if Rc::ptr_eq(seen, turn) => (seen.clone(), lanes.clone()),
-                _ => (turn.clone(), Rc::new(turn.lanes())),
+                _ => (turn.clone(), Rc::new(Lanes::of(turn))),
             })
             .collect();
         self.lanes.iter().map(|(_, lanes)| lanes.clone()).collect()

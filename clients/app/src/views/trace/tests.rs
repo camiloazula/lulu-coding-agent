@@ -3,6 +3,7 @@
 //! kept, the caption, and what each kind of node opens.
 
 use super::*;
+use agent::turn::trace::Lanes;
 
 use crate::conversation::Conversation;
 use crate::theme::TextSize;
@@ -534,10 +535,10 @@ fn the_timeline_window_is_the_part_of_the_plane_in_view() {
     let state = drawn(&conversation, size);
     let plane = state.plane().unwrap();
     let metrics = state.placing.drawn().unwrap().metrics;
-    let lanes: Vec<Rc<agent::turn::trace::Lanes>> = state
+    let lanes: Vec<Rc<Lanes>> = state
         .turns()
         .iter()
-        .map(|turn| Rc::new(turn.lanes()))
+        .map(|turn| Rc::new(Lanes::of(turn)))
         .collect();
     let clocks: Vec<(u64, bool)> = lanes
         .iter()
