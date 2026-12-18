@@ -34,7 +34,7 @@ async fn set_session_setting_is_applied_at_once_while_busy() {
         .await;
 
     assert!(matches!(disposition, ControlFlow::Continue(())));
-    assert!(agent.deferred.is_empty(), "never deferred");
+    assert!(agent.deferred.ops.is_empty(), "never deferred");
     assert_eq!(
         answer.await.unwrap().map_err(|error| error.to_string()),
         Ok("bypass".to_string())
@@ -169,7 +169,7 @@ async fn approval_ids_do_not_repeat_and_stale_responses_do_not_route() {
 #[tokio::test]
 async fn refresh_config_is_deferred_while_busy() {
     let mut agent = test_agent();
-    assert_eq!(agent.deferred.len(), 0);
+    assert_eq!(agent.deferred.ops.len(), 0);
     let disp = agent
         .serve_busy_op(
             AgentOp::RefreshConfig {
@@ -180,9 +180,13 @@ async fn refresh_config_is_deferred_while_busy() {
         )
         .await;
     assert!(matches!(disp, ControlFlow::Continue(())));
-    assert_eq!(agent.deferred.len(), 1, "RefreshConfig must be deferred");
+    assert_eq!(
+        agent.deferred.ops.len(),
+        1,
+        "RefreshConfig must be deferred"
+    );
     assert!(matches!(
-        agent.deferred.front(),
+        agent.deferred.ops.front(),
         Some(AgentOp::RefreshConfig { .. })
     ));
 }
@@ -193,7 +197,7 @@ async fn refresh_config_is_deferred_while_busy() {
 #[tokio::test]
 async fn chat_is_deferred_while_busy() {
     let mut agent = test_agent();
-    assert_eq!(agent.deferred.len(), 0);
+    assert_eq!(agent.deferred.ops.len(), 0);
     let disp = agent
         .serve_busy_op(
             AgentOp::Chat {
@@ -206,11 +210,14 @@ async fn chat_is_deferred_while_busy() {
         .await;
     assert!(matches!(disp, ControlFlow::Continue(())));
     assert_eq!(
-        agent.deferred.len(),
+        agent.deferred.ops.len(),
         1,
         "Chat must be deferred, not dropped"
     );
-    assert!(matches!(agent.deferred.front(), Some(AgentOp::Chat { .. })));
+    assert!(matches!(
+        agent.deferred.ops.front(),
+        Some(AgentOp::Chat { .. })
+    ));
 }
 
 #[tokio::test]
@@ -230,7 +237,7 @@ async fn status_snapshot_is_served_inline_while_busy() {
     let report = response.await.expect("status reply stays live");
 
     assert!(matches!(disposition, ControlFlow::Continue(())));
-    assert!(agent.deferred.is_empty());
+    assert!(agent.deferred.ops.is_empty());
     assert!(report
         .model
         .iter()
@@ -278,13 +285,18 @@ async fn new_session_is_a_reset_barrier_ahead_of_conversation_work() {
         disposition,
         ControlFlow::Break(Interrupted::Cancelled)
     ));
-    assert!(matches!(agent.deferred.front(), Some(AgentOp::NewSession)));
+    assert!(matches!(
+        agent.deferred.ops.front(),
+        Some(AgentOp::NewSession)
+    ));
     assert!(agent
         .deferred
+        .ops
         .iter()
         .all(|pending| !matches!(pending, AgentOp::Chat { .. } | AgentOp::LoadSession { .. })));
     assert!(agent
         .deferred
+        .ops
         .iter()
         .any(|pending| matches!(pending, AgentOp::RefreshConfig { .. })));
     assert!(matches!(
@@ -311,9 +323,9 @@ async fn reload_config_is_deferred_while_busy() {
         )
         .await;
     assert!(matches!(disp, ControlFlow::Continue(())));
-    assert_eq!(agent.deferred.len(), 1, "ReloadConfig must be deferred");
+    assert_eq!(agent.deferred.ops.len(), 1, "ReloadConfig must be deferred");
     assert!(matches!(
-        agent.deferred.front(),
+        agent.deferred.ops.front(),
         Some(AgentOp::ReloadConfig { .. })
     ));
     assert!(
@@ -343,7 +355,7 @@ async fn set_model_is_deferred_while_busy() {
 
     assert!(matches!(disp, ControlFlow::Continue(())));
     assert!(matches!(
-        agent.deferred.front(),
+        agent.deferred.ops.front(),
         Some(AgentOp::SetModel { model, .. }) if model.to_string() == "openai:test"
     ));
     assert!(matches!(
@@ -386,7 +398,7 @@ async fn conversation_mutations_keep_their_replies_until_idle() {
         ));
     }
 
-    assert_eq!(agent.deferred.len(), 4);
+    assert_eq!(agent.deferred.ops.len(), 4);
     assert!(matches!(
         load_rx.try_recv(),
         Err(tokio::sync::oneshot::error::TryRecvError::Empty)

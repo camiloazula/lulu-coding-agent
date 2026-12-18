@@ -80,7 +80,7 @@ async fn a_shell_run_waits_for_the_running_turn() {
 
     assert!(matches!(disposition, ControlFlow::Continue(())));
     assert!(matches!(
-        agent.deferred.front(),
+        agent.deferred.ops.front(),
         Some(AgentOp::RunShell { .. })
     ));
     assert!(answer.try_recv().is_err(), "not answered while busy");

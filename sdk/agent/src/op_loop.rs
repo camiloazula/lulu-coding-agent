@@ -20,6 +20,7 @@ use crate::sessions::SessionOpError;
 use crate::{AgentBundle, BundleOptions, ShutdownBoundary};
 use approval::Approvals;
 use recorder::{EventOut, EventSink};
+use serving::Deferred;
 
 mod approval;
 mod build_thread;
@@ -64,12 +65,8 @@ pub struct Agent {
     /// as that op is handled and taken by the abort it causes; a plain
     /// `Cancel` never sets it.
     denied_stop: bool,
-    /// Ops that arrived mid-turn (or mid-compaction) and can't run while
-    /// the agent is busy, but must NOT be dropped — e.g. a `/clear`
-    /// (`NewSession`) typed during a streaming turn. The outer loop
-    /// drains this before reading the channel, so a deferred op is
-    /// applied through its normal handler at the next safe boundary.
-    deferred: VecDeque<AgentOp>,
+    /// The ops held until the agent is idle.
+    deferred: Deferred,
     /// Generation and tracked task for optional model metadata discovery.
     /// Discovery never blocks construction; completion comes back through the
     /// normal op queue so only the live bundle may refresh context accounting.
@@ -127,7 +124,9 @@ impl Agent {
                 next_id: Arc::new(AtomicU64::new(1)),
             },
             denied_stop: false,
-            deferred: VecDeque::new(),
+            deferred: Deferred {
+                ops: VecDeque::new(),
+            },
             metadata_generation: 0,
             metadata_task: None,
             first_reading_pending: false,
@@ -499,7 +498,7 @@ impl Agent {
         // `/clear` typed during a turn is applied (in order) once the
         // agent is idle rather than dropped. A channel close
         // (`None`) ends the loop only when nothing is deferred.
-        match self.deferred.pop_front() {
+        match self.deferred.next() {
             Some(op) => Some(op),
             None => op_rx.recv().await,
         }
