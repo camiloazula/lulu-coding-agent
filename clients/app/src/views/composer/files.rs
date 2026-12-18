@@ -36,6 +36,16 @@ pub(in crate::views) struct FileMenu {
 }
 
 impl SessionView {
+    /// Before the frame draws the `@` list: it is scrolled to its focused
+    /// row ([`composer_list::Scroll::follow`]).
+    pub(in crate::views) fn files_scroll_to_focus(&mut self) {
+        if !self.files_open() {
+            return;
+        }
+        let focus = self.composer.files.picker.focus();
+        self.composer.files.scroll.follow(self, focus);
+    }
+
     /// Whether the list shows now.
     pub fn files_open(&self) -> bool {
         self.composer.files.picker.is_open()
@@ -232,7 +242,6 @@ pub(in crate::views) fn render(
     let list = ListBox {
         id: "files",
         scroll: &session_view.composer.files.scroll,
-        focus,
     };
     composer_list::over_composer(session_view, list, rows, window, &tokens)
 }

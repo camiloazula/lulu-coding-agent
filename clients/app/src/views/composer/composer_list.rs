@@ -41,6 +41,24 @@ pub(in crate::views) struct Scroll {
     scrolled_to: Cell<Option<usize>>,
 }
 
+impl Scroll {
+    /// Before the list is drawn: scrolled to `focus` when the focus moved
+    /// since it was last scrolled, so a wheel scroll is not pulled back on
+    /// the next frame. Nothing is scrolled before the composer was drawn,
+    /// as the list is not drawn then.
+    pub(in crate::views) fn follow(&self, session_view: &SessionView, focus: usize) {
+        let drawn = session_view
+            .composer
+            .fact_bounds
+            .borrow()
+            .contains_key(add_menu::COMPOSER_BOX);
+        if drawn && self.scrolled_to.get() != Some(focus) {
+            self.scrolled_to.set(Some(focus));
+            self.handle.scroll_to_item(focus);
+        }
+    }
+}
+
 #[cfg(test)]
 impl Scroll {
     /// The row the list was last scrolled to, for a pin.
@@ -49,16 +67,14 @@ impl Scroll {
     }
 }
 
-/// Which list is over the composer: its id, where it is scrolled and the
-/// row that has the focus.
+/// Which list is over the composer: its id and where it is scrolled.
 pub(in crate::views) struct ListBox<'a> {
     pub(in crate::views) id: &'static str,
     pub(in crate::views) scroll: &'a Scroll,
-    pub(in crate::views) focus: usize,
 }
 
-/// The list `list.id` over the composer, holding `rows`, scrolled to
-/// `list.focus` when it moved; none before the composer was drawn.
+/// The list `list.id` over the composer, holding `rows`, where
+/// [`Scroll::follow`] scrolled it; none before the composer was drawn.
 pub(in crate::views) fn over_composer(
     session_view: &SessionView,
     list: ListBox<'_>,
@@ -72,11 +88,7 @@ pub(in crate::views) fn over_composer(
         .borrow()
         .get(add_menu::COMPOSER_BOX)
         .copied()?;
-    let ListBox { id, scroll, focus } = list;
-    if scroll.scrolled_to.get() != Some(focus) {
-        scroll.scrolled_to.set(Some(focus));
-        scroll.handle.scroll_to_item(focus);
-    }
+    let ListBox { id, scroll } = list;
     let width = composer.size.width.as_f32().min(WIDTH);
     // A short window leaves less room above the composer: the list drops
     // under it when that is where the room is, else gives way and scrolls.
