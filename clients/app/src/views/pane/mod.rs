@@ -647,6 +647,28 @@ impl SessionView {
         self.pane.open && self.pane.wide
     }
 
+    /// Whether the pane is drawn beside the centre column: open and not
+    /// expanded, at every window width (the narrowest window holds the
+    /// transcript's least and the pane's). Expanded (the strip's Expand Side
+    /// Panel), an open pane takes the column's place, its composer's too.
+    #[must_use]
+    pub fn pane_beside(&self) -> bool {
+        self.pane_open() && !self.pane_expanded()
+    }
+
+    /// How wide the centre column is in a window `viewport` wide: what is
+    /// right of the sidebar, less the pane when it is beside. Where the pane
+    /// replaces the column, it is the column. The running line spans it.
+    #[must_use]
+    pub fn column_width(&self, viewport: f32) -> f32 {
+        let content = (viewport - self.sidebar_width()).max(0.);
+        if self.pane_beside() {
+            (content - self.pane_shown_width(viewport)).max(0.)
+        } else {
+            content
+        }
+    }
+
     /// Put the pane in the session's place (it opens if it is closed), or
     /// the session back beside it.
     pub fn set_pane_expanded(&mut self, on: bool, window: &mut Window, cx: &mut Context<Self>) {

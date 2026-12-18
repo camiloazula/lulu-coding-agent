@@ -9,6 +9,7 @@
 //! session ([`crate::views::run_line::RunLine`]).
 
 use crate::clock::Clock;
+use crate::views::SessionView;
 
 /// The session's tick, its clock, and what the running line shows.
 ///
@@ -146,6 +147,14 @@ impl Ticker {
     #[must_use]
     pub fn goes_out_at(&self) -> Option<std::time::Instant> {
         self.signaller.goes_out_at()
+    }
+}
+
+impl SessionView {
+    /// The session's tick and clock, and what the running line shows.
+    #[must_use]
+    pub const fn ticker(&self) -> &Ticker {
+        &self.ticker
     }
 }
 

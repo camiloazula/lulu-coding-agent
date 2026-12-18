@@ -11,13 +11,12 @@ mod session_frame;
 pub(super) mod ticker;
 
 use std::path::PathBuf;
-use std::rc::Rc;
 use std::sync::Arc;
 
 use agent::capabilities_core::SessionMemory;
 use agent::{AgentEvent, AgentOp};
 use futures::StreamExt as _;
-use gpui_kit::{Context, Entity, Subscription, Window};
+use gpui_kit::{Context, Subscription, Window};
 
 use self::attention::Attention;
 use self::folders::Folders;
@@ -31,10 +30,8 @@ use crate::directory::SessionActivity;
 use crate::facts::Facts;
 use crate::sessions::SessionRow;
 use crate::settings::Saver;
-use crate::starters::Starters;
 use crate::views::{
-    composer, lightbox, live_mark, rail, settings, Pane, Shell, TraceState, TranscriptState,
-    Welcome,
+    composer, lightbox, rail, settings, Pane, Shell, TraceState, TranscriptState, Welcome,
 };
 
 /// How often the window ticks while a turn runs.
@@ -164,26 +161,6 @@ impl SessionView {
     pub fn hold_clock_still(&mut self) {
         self.ticker.set_clock(Clock::Still);
         self.conversation.set_clock(Clock::Still);
-    }
-
-    /// The session's tick and clock, and what the running line shows.
-    #[must_use]
-    pub const fn ticker(&self) -> &Ticker {
-        &self.ticker
-    }
-
-    /// Where the running line's mark is in the window (its scene's box), set
-    /// as the line is laid out and empty while the line is not drawn. The
-    /// view that paints the mark holds it too and reads it as it paints.
-    #[must_use]
-    pub fn live_slot(&self) -> Rc<live_mark::MarkBox> {
-        self.in_window.live_slot()
-    }
-
-    /// What the empty session offers, and where it could begin.
-    #[must_use]
-    pub const fn welcome(&self) -> &Welcome {
-        &self.welcome
     }
 
     /// Let `by` pass on the held clock, so a scripted turn gives its steps the
@@ -322,35 +299,6 @@ impl SessionView {
             .signal(self.conversation.activity(), self.conversation.now())
     }
 
-    /// Whether the pane is drawn beside the centre column: open and not
-    /// expanded, at every window width (the narrowest window holds the
-    /// transcript's least and the pane's). Expanded (the strip's Expand Side
-    /// Panel), an open pane takes the column's place, its composer's too.
-    #[must_use]
-    pub fn pane_beside(&self) -> bool {
-        self.pane_open() && !self.pane_expanded()
-    }
-
-    /// How wide the centre column is in a window `viewport` wide: what is
-    /// right of the sidebar, less the pane when it is beside. Where the pane
-    /// replaces the column, it is the column. The running line spans it.
-    #[must_use]
-    pub fn column_width(&self, viewport: f32) -> f32 {
-        let content = (viewport - self.sidebar_width()).max(0.);
-        if self.pane_beside() {
-            (content - self.pane_shown_width(viewport)).max(0.)
-        } else {
-            content
-        }
-    }
-
-    /// Whether the person looks at the session, and what ended while they
-    /// did not.
-    #[must_use]
-    pub const fn attention(&self) -> &Attention {
-        &self.attention
-    }
-
     /// Tick every 80 ms while a turn runs, on a clock that moves (a held
     /// clock is a test's and never ticks).
     pub(in crate::views) fn keep_ticking(&mut self, cx: &mut Context<Self>) {
@@ -447,32 +395,9 @@ impl SessionView {
         self.current = current;
     }
 
-    /// The rows [`Self::set_sessions`] was given.
-    pub(crate) fn scripted_rows(&self) -> &[SessionRow] {
-        self.listed.scripted_rows()
-    }
-
-    /// How many times the session was saved: the sidebar lists it again each
-    /// time.
-    pub(crate) const fn saves(&self) -> u32 {
-        self.listed.saves()
-    }
-
-    /// The window this session is one of.
-    #[must_use]
-    pub fn shell(&self) -> Option<Entity<Shell>> {
-        self.in_window.shell()
-    }
-
     /// The window's way to the agent, if this session has one.
     pub(crate) fn link(&self) -> Option<&Link> {
         self.link.as_ref()
-    }
-
-    /// The folder the session works in.
-    #[must_use]
-    pub fn folder(&self) -> &std::path::Path {
-        self.folders.folder()
     }
 
     /// Where the session reads skills: its profile, and its folder.
@@ -512,24 +437,12 @@ impl SessionView {
         self.attention.stir(self.ticker.clock());
     }
 
-    /// The width of what sits left of the centre column.
-    #[must_use]
-    pub fn sidebar_width(&self) -> f32 {
-        self.in_window.sidebar_width()
-    }
-
     /// Take the width of the sidebar (or the rail, or nothing); the session
     /// is drawn again when it changes.
     pub fn set_sidebar_width(&mut self, width: f32, cx: &mut Context<Self>) {
         if self.in_window.set_sidebar_width(width) {
             cx.notify();
         }
-    }
-
-    /// How many times the session has been drawn.
-    #[must_use]
-    pub fn renders(&self) -> u64 {
-        self.in_window.renders()
     }
 
     /// The session's name until it is saved under one: the first line of its
@@ -617,12 +530,6 @@ impl SessionView {
             })
             .detach();
         }
-        cx.notify();
-    }
-
-    /// Give the empty session its starters.
-    pub fn set_starters(&mut self, starters: Starters, cx: &mut Context<Self>) {
-        self.welcome.set_starters(starters);
         cx.notify();
     }
 }
