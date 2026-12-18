@@ -139,9 +139,9 @@ fn a_discovery_a_newer_config_replaced_says_nothing_about_its_servers() {
     let state = std::sync::RwLock::new(McpState::default());
     let stale = parse_server_configs(&http_config("stale-gateway", "http://127.0.0.1:1"));
     let current = parse_server_configs(&http_config("current-gateway", "http://127.0.0.1:2"));
-    let stale_job = manager.begin_configure(&state, stale, true, true).unwrap();
+    let stale_job = manager.begin_configure(&state, Some(stale), true).unwrap();
     let current_job = manager
-        .begin_configure(&state, current, true, true)
+        .begin_configure(&state, Some(current), true)
         .unwrap();
     let failed = |server: &str| {
         let mut inventory = crate::inventory::Inventory::default();

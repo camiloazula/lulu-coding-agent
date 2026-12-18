@@ -84,18 +84,20 @@ impl Drop for OperationCompletion {
 }
 
 impl McpServers {
+    /// Applies the servers to run, or `None` with the capability off: then no
+    /// work is taken and the servers published are none.
     pub(crate) fn begin_configure(
         &self,
         state_store: &RwLock<McpState>,
-        servers: BTreeMap<String, ServerConfig>,
-        enabled: bool,
+        servers: Option<BTreeMap<String, ServerConfig>>,
         force: bool,
     ) -> Option<RefreshJob> {
         // Publication and generation advancement share this lock. That makes
         // concurrent configure/reload calls linearizable: an older caller can
         // never publish its config after a newer generation has started.
         let mut refresh = self.tracked_work.control.lock().recover_poisoned();
-        refresh.accepting_work = enabled;
+        refresh.accepting_work = servers.is_some();
+        let servers = servers.unwrap_or_default();
         let unchanged = state_store.read().recover_poisoned().servers == servers;
         if !force && unchanged {
             return None;

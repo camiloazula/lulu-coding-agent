@@ -34,17 +34,16 @@ pub(super) fn configure_mcp_state_applying(
 ) {
     if cfg.capability_enabled(crate::ID) {
         let servers = manager.server_configs(cfg, applied_cfg);
-        schedule_refresh(manager, state_store, servers, true, force);
+        schedule_refresh(manager, state_store, Some(servers), force);
     } else {
-        schedule_refresh(manager, state_store, BTreeMap::new(), false, force);
+        schedule_refresh(manager, state_store, None, force);
     }
 }
 
 fn schedule_refresh(
     manager: Arc<McpServers>,
     state_store: Arc<RwLock<McpState>>,
-    servers: BTreeMap<String, ServerConfig>,
-    enabled: bool,
+    servers: Option<BTreeMap<String, ServerConfig>>,
     force: bool,
 ) {
     // Skip re-discovery on config-unchanged rebuilds. `Capability::configure`
@@ -52,7 +51,7 @@ fn schedule_refresh(
     // this guard each one would restart background discovery. Explicit test and
     // maintenance paths may pass `force`; `/mcp` reload uses the awaited path
     // below so its subsequent bundle rebuild receives the completed inventory.
-    let Some(job) = manager.begin_configure(&state_store, servers, enabled, force) else {
+    let Some(job) = manager.begin_configure(&state_store, servers, force) else {
         return;
     };
     if let Ok(completed) = spawn_refresh_job(manager, state_store, job) {
