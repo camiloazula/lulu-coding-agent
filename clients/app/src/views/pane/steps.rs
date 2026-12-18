@@ -8,16 +8,15 @@
 //! follows them while the tab is at its end; the result takes over when the
 //! command ends.
 
+mod step_head;
+mod step_marks;
+
 use std::collections::HashSet;
 use std::ops::Range;
 use std::rc::Rc;
 
-use agent::capabilities_core::ToolIdentity;
-use agent::model::LabelTarget;
-use agent::present;
 use agent::turn::detail::{self, PieceTone};
 use agent::turn::job::JobLink;
-use agent::turn::{Block, ToolStatus};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{h_flex, v_flex, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -27,20 +26,15 @@ use gpui_kit::{
     StyledText, TestSupportExt as _, Window,
 };
 
+use self::step_head::{head, job_links};
+use self::step_marks::{diff_marks, marks_in};
 use super::drawn_step::refresh;
-use super::page::{call_row, CallRow, FactsOf, StepFacts};
+use super::page::{FactsOf, StepFacts};
 use super::{row as row_height, Pane, StepKey};
-use crate::conversation::target_words;
-use crate::icons::TraceNodeKind;
 use crate::icons::{self, Glyph};
-use crate::theme::{mono, space, TextRole, TextSize, Tokens, Type, STRONG};
-use crate::views::transcript::{render_diff, DiffBlock, DiffRow, Marks};
+use crate::theme::{mono, space, TextRole, TextSize, Tokens, Type};
+use crate::views::transcript::render_diff;
 use crate::views::SessionView;
-
-/// Chars before the code in a diff's row of content: the sign and a space.
-const PREFIX: usize = 2;
-/// Chars a tab is drawn as in a diff.
-const TAB: usize = 4;
 
 /// What a frame of the Steps tab wrote, and what its draw reads: the facts
 /// of the step shown, its place in the walk, which step of the list it is
@@ -563,338 +557,8 @@ pub(super) fn notice(pane: &Pane, tokens: &Tokens) -> Option<AnyElement> {
     })
 }
 
-/// Most of a job's `wait` and `stop` steps its `bash` step lists; the rest are
-/// counted.
-const WAITS_LISTED: usize = 3;
-
-/// What links a step to the others of its background job (`agent::turn::job`),
-/// under its title: a `wait` or a `stop` the `bash` step that started the job
-/// (`Started by`), a `bash` step the `wait` and `stop` steps about its job
-/// (`Waited on by`). Each is a row that opens its step. Nothing when the other
-/// steps are not in the conversation.
-fn job_links(
-    link: &JobLink,
-    steps: &[(StepKey, &Block)],
-    tokens: &Tokens,
-    cx: &mut Context<SessionView>,
-) -> Option<AnyElement> {
-    let row = |call: &agent::turn::trace::CallRef| -> Option<CallRow> {
-        let key = StepKey::Call(call.clone());
-        let (_, Block::ToolCall { name, label, .. }) =
-            steps.iter().find(|(step, _)| *step == key)?
-        else {
-            return None;
-        };
-        let run = ToolIdentity::parse(name) == Some(ToolIdentity::Bash);
-        Some(CallRow {
-            key,
-            kind: if run {
-                TraceNodeKind::Run
-            } else {
-                TraceNodeKind::Tool
-            },
-            word: label.verb.clone(),
-            title: target_words(&label.target),
-            meta: None,
-        })
-    };
-    let (title, rows, more) = match link {
-        JobLink::About { started_by, .. } => {
-            let rows: Vec<CallRow> = started_by.iter().filter_map(row).collect();
-            (present::STARTED_BY, rows, 0)
-        }
-        JobLink::Started { waited_by, .. } => {
-            let rows: Vec<CallRow> = waited_by
-                .iter()
-                .take(WAITS_LISTED)
-                .filter_map(row)
-                .collect();
-            (
-                present::WAITED_BY,
-                rows,
-                waited_by.len().saturating_sub(WAITS_LISTED),
-            )
-        }
-    };
-    if rows.is_empty() {
-        return None;
-    }
-    Some(
-        v_flex()
-            .id("pane-job")
-            .test_support()
-            .flex_none()
-            .px(px(space::LARGE - space::SMALL))
-            .pt(px(space::XS))
-            .child(
-                div()
-                    .px(px(space::SMALL))
-                    .slot(TextRole::Meta, tokens)
-                    .strong()
-                    .text_color(tokens.muted)
-                    .child(title),
-            )
-            .children(
-                rows.into_iter()
-                    .enumerate()
-                    .map(|(at, row)| call_row(at, row, tokens, cx)),
-            )
-            .when(more > 0, |section| {
-                section.child(
-                    div()
-                        .px(px(space::SMALL))
-                        .slot(TextRole::Meta, tokens)
-                        .text_color(tokens.hint)
-                        .child(format!("+{more} more")),
-                )
-            })
-            .into_any_element(),
-    )
-}
-
 /// Whether the content is scrolled to its end, or too short to scroll.
 fn at_end(scroll: &ScrollHandle, size: TextSize) -> bool {
     let (offset, max) = (scroll.offset().y, scroll.max_offset().y);
     max <= px(1.) || offset <= -max + px(row_height(size))
-}
-
-/// The title rule: the step's row, where it is in the walk at its end.
-fn head(
-    block: &Block,
-    place: &str,
-    running: &[(String, u64)],
-    tick: u32,
-    tokens: &Tokens,
-) -> AnyElement {
-    let (icon, verb, target, meta): (AnyElement, String, String, String) = match block {
-        Block::ToolCall {
-            call_id,
-            name,
-            label,
-            status,
-            result,
-            ..
-        } => {
-            let icon = match status {
-                ToolStatus::Running => icons::ring(tokens, tick),
-                ToolStatus::Done => Glyph::Done.element(tokens),
-                ToolStatus::Error => Glyph::Failed.element(tokens),
-                ToolStatus::Held(_) => Glyph::Notice.element(tokens),
-            };
-            let meta = running
-                .iter()
-                .find(|(id, _)| id == call_id)
-                .filter(|_| *status == ToolStatus::Running)
-                .map(|(_, ms)| format!("running {}", present::whole_seconds(ms / 1_000)))
-                .or_else(|| {
-                    matches!(status, ToolStatus::Held(_)).then(|| present::HELD_META.to_string())
-                })
-                .unwrap_or_default();
-            let target = match &label.target {
-                LabelTarget::None => String::new(),
-                _ => target_words(&label.target),
-            };
-            let verb = present::settled_verb(name, &label.verb, result.as_deref());
-            (icon, verb, target, meta)
-        }
-        Block::Thinking { elapsed_ms, .. } => (
-            Glyph::Reasoning.element(tokens),
-            elapsed_ms.map_or_else(
-                || "Thinking…".to_string(),
-                |ms| format!("Thought for {}", present::duration(ms)),
-            ),
-            String::new(),
-            String::new(),
-        ),
-        Block::RejectedDraft {
-            capability, reason, ..
-        } => (
-            Glyph::Retried.element(tokens),
-            format!("{capability} rejected this draft"),
-            agent::first_line(reason).to_string(),
-            String::new(),
-        ),
-        _ => (
-            div().into_any_element(),
-            String::new(),
-            String::new(),
-            String::new(),
-        ),
-    };
-    h_flex()
-        .id("pane-head")
-        .test_support()
-        .aria_value(SharedString::from(place.to_string()))
-        .flex_none()
-        .items_center()
-        .gap(px(10.))
-        .px(px(16.))
-        .py(px(12.))
-        .border_b_1()
-        .border_color(tokens.line)
-        .slot(TextRole::Ui, tokens)
-        .child(div().w(px(14.)).flex_none().child(icon))
-        .child(
-            div()
-                .flex_none()
-                .strong()
-                .text_color(tokens.text)
-                .child(verb),
-        )
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .truncate()
-                .text_color(tokens.muted)
-                .child(target),
-        )
-        .child(div().flex_none().text_color(tokens.hint).child(meta))
-        .child(
-            div()
-                .id("pane-counter")
-                .test_support()
-                .flex_none()
-                .slot(TextRole::Meta, tokens)
-                .text_color(tokens.hint)
-                .child(SharedString::from(place.to_string())),
-        )
-        .into_any_element()
-}
-
-/// The matches of a search in a diff, by row of the block. A row of the
-/// content is `<sign> <code>` (`agent::turn::detail`), so a match in the code
-/// starts two chars in; a tab in it is the four spaces the block draws.
-fn diff_marks(
-    lines: &[detail::DetailRow],
-    block: &DiffBlock,
-    found: &[(usize, usize)],
-    current: Option<usize>,
-    query_len: usize,
-    tokens: &Tokens,
-) -> Marks {
-    let mut marks = Marks::new();
-    for (nth, (row, from)) in found.iter().enumerate() {
-        let (Some(content), Some(DiffRow::Line(drawn))) = (lines.get(*row), block.rows.get(*row))
-        else {
-            continue;
-        };
-        let Some(start) = from.checked_sub(PREFIX) else {
-            continue;
-        };
-        let code: Vec<char> = content.text.chars().skip(PREFIX).collect();
-        // Chars of the drawn text up to the original char `at`.
-        let drawn_chars = |at: usize| -> usize {
-            code.iter()
-                .take(at)
-                .map(|ch| if *ch == '\t' { TAB } else { 1 })
-                .sum()
-        };
-        let end = (start + query_len).min(code.len());
-        let byte = |chars: usize| {
-            drawn
-                .text
-                .char_indices()
-                .nth(chars)
-                .map_or(drawn.text.len(), |(at, _)| at)
-        };
-        let range = byte(drawn_chars(start))..byte(drawn_chars(end));
-        let style = HighlightStyle {
-            background_color: Some(tokens.accent_soft),
-            font_weight: (current == Some(nth)).then_some(STRONG),
-            ..HighlightStyle::default()
-        };
-        marks.entry(*row).or_default().push((range, style));
-    }
-    marks
-}
-
-/// The matches in line `row` as highlight ranges (bytes): on `accent_soft`,
-/// the current one bold.
-fn marks_in(
-    text: &str,
-    row: usize,
-    found: &[(usize, usize)],
-    current: Option<usize>,
-    query_len: usize,
-    tokens: &Tokens,
-) -> Vec<(Range<usize>, HighlightStyle)> {
-    found
-        .iter()
-        .enumerate()
-        .filter(|(_, (at, _))| *at == row)
-        .map(|(nth, (_, from))| {
-            let start = text
-                .char_indices()
-                .nth(*from)
-                .map_or(text.len(), |(byte, _)| byte);
-            let end = text
-                .char_indices()
-                .nth(from + query_len)
-                .map_or(text.len(), |(byte, _)| byte);
-            let style = HighlightStyle {
-                background_color: Some(tokens.accent_soft),
-                font_weight: (current == Some(nth)).then_some(STRONG),
-                ..HighlightStyle::default()
-            };
-            (start..end, style)
-        })
-        .collect()
-}
-
-#[cfg(test)]
-mod tests {
-    use agent::turn::detail::Content;
-    use agent::turn::diff::Extent;
-
-    use super::*;
-
-    /// A match in a diff is marked on its row of the block, after the sign
-    /// and through the four spaces a tab is drawn as.
-    #[test]
-    fn a_match_in_a_diff_is_marked_where_the_code_is_drawn() {
-        let tokens = Tokens::dark();
-        let change = present::FileChange {
-            path: "a.txt".to_string(),
-            before: Some("keep\n\told thing\n".to_string()),
-            after: "keep\n\tnew thing\n".to_string(),
-        };
-        let block = DiffBlock::build(
-            &change,
-            Extent::Whole,
-            &gpui_kit::component::highlighter::HighlightTheme::default_dark(),
-            &tokens,
-        );
-        let lines = Content::Diff(change).lines();
-        let found = detail::occurrences(lines.iter().map(|row| row.text.as_str()), "thing");
-        assert_eq!(found.len(), 2, "one in the removed line, one in the added");
-        let marks = diff_marks(&lines, &block, &found, Some(1), 5, &tokens);
-        for (row, ranges) in &marks {
-            let Some(DiffRow::Line(line)) = block.rows.get(*row) else {
-                panic!("a code row");
-            };
-            let (range, style) = &ranges[0];
-            assert_eq!(&line.text[range.clone()], "thing", "{}", line.text);
-            assert_eq!(
-                style.font_weight.is_some(),
-                found[1].0 == *row,
-                "only the current match is bold"
-            );
-        }
-        assert_eq!(marks.len(), 2);
-        // A match in the sign cell is not in the code.
-        assert!(diff_marks(&lines, &block, &[(found[0].0, 0)], None, 1, &tokens).is_empty());
-    }
-
-    #[test]
-    fn a_match_is_marked_by_bytes_not_chars() {
-        let tokens = Tokens::dark();
-        let marks = marks_in("é timeout", 0, &[(0, 2)], Some(0), 7, &tokens);
-        assert_eq!(marks.len(), 1);
-        assert_eq!(marks[0].0, 3..10, "after the two-byte é and the space");
-        assert_eq!(marks[0].1.font_weight, Some(STRONG));
-        let others = marks_in("é timeout", 0, &[(0, 2)], Some(1), 7, &tokens);
-        assert_eq!(others[0].1.font_weight, None, "only the current is bold");
-        assert!(marks_in("x", 1, &[(0, 0)], None, 1, &tokens).is_empty());
-    }
 }
