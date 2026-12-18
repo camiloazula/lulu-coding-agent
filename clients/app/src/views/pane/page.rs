@@ -215,6 +215,18 @@ impl Default for PageReads {
     }
 }
 
+#[cfg(test)]
+impl PageReads {
+    /// The turns kept, each with the address of its read: a frame that
+    /// reads a turn again changes it.
+    pub(super) fn traced(&self) -> Vec<(usize, usize)> {
+        self.traced
+            .iter()
+            .map(|kept| (kept.turn, Rc::as_ptr(&kept.read).addr()))
+            .collect()
+    }
+}
+
 impl PageReads {
     /// Forget the turns and the page read of the conversation that was
     /// cleared.

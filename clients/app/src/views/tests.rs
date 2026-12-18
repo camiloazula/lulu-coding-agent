@@ -10,6 +10,7 @@ mod frames;
 mod key_reads;
 mod outbox;
 mod pane;
+mod pane_frames;
 mod ticker;
 mod trace;
 

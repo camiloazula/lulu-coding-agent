@@ -514,6 +514,39 @@ impl Pane {
     }
 }
 
+#[cfg(test)]
+impl Pane {
+    /// The step or page drawn, by its key, its block and its page's view:
+    /// what a frame writes, for a pin.
+    pub(in crate::views) fn drawn_at(
+        &self,
+    ) -> Option<(StepKey, usize, Option<agent::turn::trace::PageTab>)> {
+        self.drawn
+            .as_ref()
+            .map(|drawn| (drawn.key.clone(), drawn.block, drawn.tab))
+    }
+
+    /// Which of the toolbars' fields were made: the Steps search, the
+    /// Changes filter and the Files search.
+    pub(in crate::views) fn fields_made(&self) -> [bool; 3] {
+        [
+            self.find.is_some(),
+            self.filter.is_some(),
+            self.files.find().is_some(),
+        ]
+    }
+
+    /// The turns the page reads keep, each with the address of its read.
+    pub(in crate::views) fn traced(&self) -> Vec<(usize, usize)> {
+        self.pages.traced()
+    }
+
+    /// How far the front file is in bringing its line into view.
+    pub(in crate::views) fn file_reveal(&self) -> Option<String> {
+        self.files.front_reveal()
+    }
+}
+
 impl SessionView {
     /// A revert or a commit of the pane's waits on a question: `esc` and Stop
     /// cancel it (`AgentOp::Cancel` answers it `Denied`, nothing runs).

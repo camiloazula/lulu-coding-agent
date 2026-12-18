@@ -229,6 +229,17 @@ pub(super) struct OpenFiles {
     find: Option<FileFind>,
 }
 
+#[cfg(test)]
+impl OpenFiles {
+    /// How far the front file is in bringing its line into view, as words.
+    pub(super) fn front_reveal(&self) -> Option<String> {
+        match &self.front_file()?.shown {
+            FileContent::Code { reveal, .. } => reveal.map(|step| format!("{step:?}")),
+            FileContent::Problem { .. } => None,
+        }
+    }
+}
+
 impl OpenFiles {
     /// Whether no file is open.
     pub(super) fn is_empty(&self) -> bool {
