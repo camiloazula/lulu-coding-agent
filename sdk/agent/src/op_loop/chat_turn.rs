@@ -449,28 +449,6 @@ impl Agent {
             .await
     }
 
-    /// Rebuild the bundle when a capability found tools after it was built
-    /// (an MCP server's, discovered in the background), so this turn's request
-    /// carries them. It runs between turns, before the turn starts, never
-    /// during one. The rebuild takes the config and model the bundle already
-    /// has; if it fails, the turn goes on with the tools it has.
-    async fn refresh_stale_tools(&mut self, session_id: &str, event_tx: &impl EventOut) {
-        if !self.bundle.tools_are_stale() {
-            return;
-        }
-        let cfg = (*self.bundle.config).clone();
-        match self.reload_from_config(cfg, &[], session_id).await {
-            Ok(_) => {
-                self.emit_after_rebuild(event_tx).await;
-                self.emit_context_usage(session_id, event_tx).await;
-                self.emit_slash_commands(session_id, event_tx).await;
-            }
-            Err(error) => {
-                tracing::warn!(%error, "could not pick up tools found after the bundle was built");
-            }
-        }
-    }
-
     /// The shared body of a chat turn and a retry: `input` is what the run
     /// sends.
     async fn run_turn_of(
