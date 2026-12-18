@@ -136,7 +136,7 @@ a rule it wants changed is changed there (below).
   where it stands (`TurnStanding`: quiet, running, waiting on you, failed, with
   its `words`), its frame's title and the first line of your message. Every
   place a reader can land on is one sequence, the walk (`Trace::walk`,
-  `TraceTurn::walk`): your message, a Prompt node before its request, each
+  `WalkStop::all`): your message, a Prompt node before its request, each
   request and the thoughts and drafts inside it, a reply's calls left to right with a wait just before the call
   it held, a fold and then each call it holds, a nudge where it is drawn,
   the asides of a row, the end, then what happened after it;

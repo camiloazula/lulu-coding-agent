@@ -42,7 +42,7 @@
 //! - a node read closer is a caption and facts ([`TraceTurn::caption`],
 //!   [`TraceTurn::facts`]), and a search finds nodes ([`TraceTurn::find`]);
 //! - every place a reader can land on is one sequence, the walk
-//!   ([`Trace::walk`], [`TraceTurn::walk`]), which says of each stop the node
+//!   ([`Trace::walk`], [`WalkStop::all`]), which says of each stop the node
 //!   drawn for it and what the detail view opens;
 //! - a turn in one line, where it stands, its title and your message, is
 //!   read without its nodes ([`Transcript::turn_summary`]).
@@ -140,7 +140,7 @@ impl Trace {
     /// Every stop of the conversation, oldest turn first.
     #[must_use]
     pub fn walk(&self) -> Vec<WalkStop> {
-        self.turns.iter().flat_map(TraceTurn::walk).collect()
+        self.turns.iter().flat_map(WalkStop::all).collect()
     }
 }
 

@@ -167,12 +167,10 @@ fn a_thought_with_words_only_past_a_cut_marks_the_request_they_came_in() {
     let (first, second) = (request(turn, 1), request(turn, 2));
     assert_eq!(turn.words(first).thought, None, "it had no words yet");
     assert_eq!(turn.words(second).thought.as_deref(), Some("290ms"));
-    let walk = turn.walk();
+    let walk = WalkStop::all(turn);
     assert!(
-        walk.iter().all(|stop| !matches!(
-            stop.opens,
-            crate::turn::trace::Opens::Step(StepRef::Block { .. })
-        )),
+        walk.iter()
+            .all(|stop| !matches!(stop.opens, Opens::Step(StepRef::Block { .. }))),
         "no thought is a stop: {walk:#?}"
     );
     assert_eq!(
