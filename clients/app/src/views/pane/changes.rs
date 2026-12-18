@@ -17,8 +17,9 @@ use gpui_kit::{
 };
 
 use super::actions::Queued;
+use super::revert::Asking;
 use super::widgets::{button, tool, ButtonLook};
-use super::{Asking, Compared};
+use super::Compared;
 use crate::icons::{Chrome, Glyph};
 use crate::review::ChangeRow;
 use crate::theme::{highlight_theme, mono, space, TextRole, Tokens, Type as _};
