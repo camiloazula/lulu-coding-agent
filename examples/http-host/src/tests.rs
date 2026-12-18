@@ -434,6 +434,22 @@ async fn requests_the_host_refuses_get_a_plain_status() {
     }
 }
 
+/// A body the host refuses is answered with why, as the parse wrote it.
+#[tokio::test]
+async fn a_refused_body_says_why() {
+    let workspace = tempfile::tempdir().expect("temp workspace");
+    let host = start_host(workspace.path(), Vec::new()).await;
+
+    let (status, body) = exchange(host, &request("POST", TURN_PATH, "not json")).await;
+    assert_eq!(status, 400);
+    assert_eq!(body, "expected ident at line 1 column 2\n");
+
+    let both = r#"{"message": "a", "decisions": []}"#;
+    let (status, body) = exchange(host, &request("POST", TURN_PATH, both)).await;
+    assert_eq!(status, 400);
+    assert_eq!(body, "send either `message` or `decisions`, not both\n");
+}
+
 #[tokio::test]
 async fn a_malformed_head_is_a_bad_request() {
     let workspace = tempfile::tempdir().expect("temp workspace");
