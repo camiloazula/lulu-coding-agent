@@ -11,12 +11,13 @@
 use std::collections::{HashMap, HashSet};
 
 use agent::capabilities_core::{ChangeEvent, ChangeKind, ChangedFile, FileSides};
-use agent::{AgentOp, RevertError, ShellError};
+use agent::AgentOp;
 use gpui_kit::component::input::TextareaState;
-use gpui_kit::{AppContext as _, Context, Entity, Pixels, Point, Window};
+use gpui_kit::{Context, Entity, Pixels, Point};
 
 use super::commit::Commit;
-use super::{Asking, Compared, Tab};
+use super::revert::Asking;
+use super::{Compared, Tab};
 use crate::review::{self, ChangeRow};
 use crate::views::transcript::open_in_editor;
 use crate::views::SessionView;
@@ -41,7 +42,7 @@ impl Queued {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum HeldAction {
+pub(super) enum HeldAction {
     /// Put each file back, one after the other, as the question the person
     /// confirmed said (its `kind`): one file, or every file of the list.
     Revert { files: Vec<(String, ChangeKind)> },
@@ -56,15 +57,15 @@ enum HeldAction {
 /// A file of a held commit, as the Changes tab showed it when the commit was
 /// asked: the record's counts, which any later write of the session moves.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Reviewed {
-    path: String,
+pub(super) struct Reviewed {
+    pub(super) path: String,
     added: usize,
     removed: usize,
     writes: u32,
 }
 
 impl Reviewed {
-    fn of(row: &ChangeRow) -> Self {
+    pub(super) fn of(row: &ChangeRow) -> Self {
         Self {
             path: row.path.clone(),
             added: row.added,
@@ -74,7 +75,7 @@ impl Reviewed {
     }
 
     /// Whether the record still says what the person reviewed of this file.
-    fn holds(&self, files: &[ChangedFile]) -> bool {
+    pub(super) fn holds(&self, files: &[ChangedFile]) -> bool {
         files.iter().any(|file| {
             file.path == self.path
                 && file.added == self.added
@@ -382,17 +383,17 @@ impl Changes {
     }
 
     /// Ask the person about the revert `asking`.
-    fn ask(&mut self, asking: Asking) {
+    pub(super) fn ask(&mut self, asking: Asking) {
         self.asking = Some(asking);
     }
 
     /// The revert asked, taken down to be done.
-    const fn take_asking(&mut self) -> Option<Asking> {
+    pub(super) const fn take_asking(&mut self) -> Option<Asking> {
         self.asking.take()
     }
 
     /// The files the revert `asked` puts back, each with what it was.
-    fn files_to_revert(&self, asked: Asking) -> Vec<(String, ChangeKind)> {
+    pub(super) fn files_to_revert(&self, asked: Asking) -> Vec<(String, ChangeKind)> {
         let kind_of = |path: &str| {
             self.rows
                 .iter()
@@ -413,7 +414,7 @@ impl Changes {
     }
 
     /// The commit dialog opens on `message`, with every changed file checked.
-    fn open_commit(&mut self, message: Entity<TextareaState>) {
+    pub(super) fn open_commit(&mut self, message: Entity<TextareaState>) {
         self.commit = Some(Commit {
             message,
             files: self
@@ -426,7 +427,7 @@ impl Changes {
     }
 
     /// Check or uncheck the `n`th file of the dialog.
-    fn toggle_commit_file(&mut self, n: usize) {
+    pub(super) fn toggle_commit_file(&mut self, n: usize) {
         if let Some((_, checked)) = self
             .commit
             .as_mut()
@@ -443,7 +444,7 @@ impl Changes {
     }
 
     /// Why a revert or a commit cannot be asked, in words.
-    const fn run_notice(&self) -> &'static str {
+    pub(super) const fn run_notice(&self) -> &'static str {
         if self.queued.is_some() {
             "A revert or a commit is already queued for the end of the turn"
         } else {
@@ -654,7 +655,7 @@ impl SessionView {
     }
 
     /// Ask for the base of `path` and what it is now.
-    fn read_sides(&mut self, path: String, cx: &mut Context<Self>) {
+    pub(super) fn read_sides(&mut self, path: String, cx: &mut Context<Self>) {
         let (Some(link), Some(session_id)) = (&self.link, self.current.clone()) else {
             return;
         };
@@ -761,13 +762,13 @@ impl SessionView {
 
     /// A model turn is running, or a question of it waits: a revert or a
     /// commit asked now is held.
-    fn turn_in_the_way(&self) -> bool {
+    pub(super) fn turn_in_the_way(&self) -> bool {
         self.conversation.running() || self.conversation.waiting.is_some()
     }
 
     /// Hold `what` for the end of the turn: it goes ahead of the messages
     /// queued after this moment.
-    fn hold(&mut self, what: HeldAction, cx: &mut Context<Self>) {
+    pub(super) fn hold(&mut self, what: HeldAction, cx: &mut Context<Self>) {
         let words = match &what {
             HeldAction::Revert { .. } => "Revert queued: it runs when the turn ends",
             HeldAction::Commit { .. } => "Commit queued: it runs when the turn ends",
@@ -820,327 +821,6 @@ impl SessionView {
             Some(HeldAction::Commit { message, files }) => self.verify_commit(message, files, cx),
             None => {}
         }
-    }
-
-    /// A held commit commits what the person reviewed: the record is read
-    /// again first, and a file the session wrote since drops the commit, which
-    /// says so, rather than committing what nobody saw.
-    fn verify_commit(&mut self, message: String, files: Vec<Reviewed>, cx: &mut Context<Self>) {
-        let (Some(link), Some(session_id)) = (self.link.clone(), self.current.clone()) else {
-            self.notice(
-                "Commit dropped: there is no agent to run it".to_string(),
-                cx,
-            );
-            return;
-        };
-        self.pane.changes.set_busy(true);
-        let op_tx = link.op_tx.clone();
-        let asked = link.bridge.run(async move {
-            let (reply, answer) = tokio::sync::oneshot::channel();
-            op_tx
-                .send(AgentOp::WorkingSet { session_id, reply })
-                .await
-                .ok()?;
-            answer.await.ok()
-        });
-        cx.spawn(async move |this, cx| {
-            let record = asked.await.ok().flatten();
-            let _ = this.update(cx, |session_view, cx| {
-                session_view.pane.changes.set_busy(false);
-                let Some(record) = record else {
-                    session_view.notice(
-                        "Commit dropped: the changes could not be read to check them".to_string(),
-                        cx,
-                    );
-                    session_view.send_next(cx);
-                    return;
-                };
-                let moved = files.iter().find(|file| !file.holds(&record));
-                if let Some(file) = moved {
-                    let words = format!(
-                        "Commit dropped: {} changed after you asked. Review it and commit again",
-                        file.path
-                    );
-                    session_view.set_changes(record, cx);
-                    session_view.notice(words, cx);
-                    session_view.send_next(cx);
-                } else {
-                    let paths: Vec<String> = files.iter().map(|file| file.path.clone()).collect();
-                    session_view.set_changes(record, cx);
-                    session_view.start_commit(&message, &paths, cx);
-                }
-            });
-        })
-        .detach();
-        cx.notify();
-    }
-
-    /// Revert file, from the file's `…` menu: ask first. The question shows
-    /// at the top of the tab; `enter` or its button does it.
-    pub(super) fn ask_revert(&mut self, cx: &mut Context<Self>) {
-        self.pane.changes.close_menu();
-        if self.pane_run_blocked() {
-            self.notice(self.pane.changes.run_notice().to_string(), cx);
-            return;
-        }
-        let Some(path) = self.pane.changes.chosen().map(str::to_string) else {
-            return;
-        };
-        self.pane.changes.ask(Asking::File(path.clone()));
-        // What the revert would discard is read as of now.
-        self.read_sides(path, cx);
-        cx.notify();
-    }
-
-    /// Revert all, from the toolbar: ask first, as for one file.
-    pub(super) fn ask_revert_all(&mut self, cx: &mut Context<Self>) {
-        self.pane.changes.close_menu();
-        if self.pane_run_blocked() {
-            self.notice(self.pane.changes.run_notice().to_string(), cx);
-            return;
-        }
-        if self.pane.changes.rows().is_empty() {
-            return;
-        }
-        self.pane.changes.ask(Asking::All);
-        // What each revert would discard is read as of now.
-        let paths: Vec<String> = self
-            .pane
-            .changes
-            .rows()
-            .iter()
-            .map(|row| row.path.clone())
-            .collect();
-        for path in paths {
-            self.read_sides(path, cx);
-        }
-        cx.notify();
-    }
-
-    /// The revert was asked and confirmed: put the file, or every file, back
-    /// to what the session first saw. The agent asks the permission gate like
-    /// for a write, once for each file; the transcript shows a step for each.
-    /// During a model turn it is held until the turn ends.
-    pub(super) fn revert_asked(&mut self, cx: &mut Context<Self>) {
-        let Some(asked) = self.pane.changes.take_asking() else {
-            return;
-        };
-        if self.pane_run_blocked() {
-            self.notice(self.pane.changes.run_notice().to_string(), cx);
-            return;
-        }
-        let files: Vec<(String, ChangeKind)> = self.pane.changes.files_to_revert(asked);
-        if files.is_empty() {
-            return;
-        }
-        if self.turn_in_the_way() {
-            self.hold(HeldAction::Revert { files }, cx);
-            return;
-        }
-        self.start_revert(files, cx);
-    }
-
-    /// Send the revert of the first of `files` to the agent and show its
-    /// step; when it ends, the next goes, one at a time.
-    fn start_revert(&mut self, mut files: Vec<(String, ChangeKind)>, cx: &mut Context<Self>) {
-        if files.is_empty() {
-            return;
-        }
-        let (path, kind) = files.remove(0);
-        let Some(link) = self.link.clone() else {
-            cx.notify();
-            return;
-        };
-        let session_id = self.current.clone().unwrap_or_default();
-        let call_id = format!("revert-{}", self.pane.changes.next_run());
-        let ask_id = call_id.clone();
-        self.pane.changes.set_busy(true);
-        self.conversation.window_run(&call_id);
-        self.apply_events(vec![review::revert_started(&call_id, &path)], cx);
-        let op_tx = link.op_tx.clone();
-        let asked = link.bridge.run(async move {
-            let (reply, answer) = tokio::sync::oneshot::channel();
-            op_tx
-                .send(AgentOp::RevertChange {
-                    session_id,
-                    path,
-                    call_id: ask_id,
-                    reply,
-                })
-                .await
-                .map_err(|_| RevertError::Denied("the agent stopped".to_string()))?;
-            answer
-                .await
-                .map_err(|_| RevertError::Denied("the agent dropped the reply".to_string()))?
-        });
-        cx.spawn(async move |this, cx| {
-            let outcome = asked
-                .await
-                .unwrap_or_else(|failed| Err(RevertError::Denied(failed.to_string())));
-            let _ = this.update(cx, |session_view, cx| {
-                session_view.pane.changes.set_busy(false);
-                // A revert denied stops the ones after it: the person said no.
-                let go_on = outcome.is_ok();
-                session_view.apply_events(vec![review::revert_ended(&call_id, kind, &outcome)], cx);
-                if go_on {
-                    session_view.start_revert(files, cx);
-                }
-            });
-        })
-        .detach();
-        cx.notify();
-    }
-
-    /// `⌘⏎` and Commit N files…: the dialog, with every changed file checked.
-    pub(super) fn open_commit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.pane.changes.rows().is_empty() {
-            self.notice("No files changed to commit".to_string(), cx);
-            return;
-        }
-        if self.pane.changes.commit().is_some() {
-            return;
-        }
-        if self.pane_run_blocked() {
-            self.notice(self.pane.changes.run_notice().to_string(), cx);
-            return;
-        }
-        // `⌘⏎` is bound in the workspace, so it reaches here with an overlay
-        // open: the overlay closes before the dialog takes the keyboard. It
-        // stays put when the dialog does not open (the guards above).
-        self.close_popover_keeping_focus(cx);
-        let message = cx.new(|cx| {
-            TextareaState::new(window, cx)
-                .rows(4)
-                .placeholder("Commit message")
-        });
-        message.update(cx, |state, cx| state.focus(window, cx));
-        self.pane.changes.open_commit(message);
-        cx.notify();
-    }
-
-    /// `⌘⏎`: in the dialog it commits; elsewhere it opens the dialog.
-    pub(in crate::views) fn commit_key(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.pane.changes.commit().is_some() {
-            self.submit_commit(cx);
-            return;
-        }
-        self.pane.open = true;
-        self.pane.tab = Tab::Changes;
-        self.open_commit(window, cx);
-    }
-
-    /// Check or uncheck the `n`th file of the dialog.
-    pub(super) fn toggle_commit_file(&mut self, n: usize, cx: &mut Context<Self>) {
-        self.pane.changes.toggle_commit_file(n);
-        cx.notify();
-    }
-
-    /// Commit the files checked with the message typed, through the shell
-    /// backend: the dialog closes, the transcript shows a `Run` step. During a
-    /// model turn the commit is held until the turn ends.
-    pub(super) fn submit_commit(&mut self, cx: &mut Context<Self>) {
-        let (blocked, why) = (self.pane_run_blocked(), self.pane.changes.run_notice());
-        let has_agent = self.link.is_some();
-        let Some(commit) = self.pane.changes.commit_mut() else {
-            return;
-        };
-        let message = commit.message.read(cx).value().to_string();
-        let paths: Vec<String> = commit
-            .files
-            .iter()
-            .filter(|(_, checked)| *checked)
-            .map(|(path, _)| path.clone())
-            .collect();
-        if message.trim().is_empty() {
-            commit.error = Some("Write a commit message".to_string());
-            cx.notify();
-            return;
-        }
-        if paths.is_empty() {
-            commit.error = Some("Check at least one file".to_string());
-            cx.notify();
-            return;
-        }
-        if blocked {
-            commit.error = Some(why.to_string());
-            cx.notify();
-            return;
-        }
-        if !has_agent {
-            commit.error = Some("There is no agent to run it".to_string());
-            cx.notify();
-            return;
-        }
-        self.pane.changes.close_commit();
-        if self.turn_in_the_way() {
-            let files = paths
-                .iter()
-                .filter_map(|path| {
-                    self.pane
-                        .changes
-                        .rows()
-                        .iter()
-                        .find(|row| &row.path == path)
-                })
-                .map(Reviewed::of)
-                .collect();
-            self.hold(HeldAction::Commit { message, files }, cx);
-            return;
-        }
-        self.start_commit(&message, &paths, cx);
-    }
-
-    /// Send the commit of `paths` to the shell backend and show its step.
-    fn start_commit(&mut self, message: &str, paths: &[String], cx: &mut Context<Self>) {
-        let Some(link) = self.link.clone() else {
-            cx.notify();
-            return;
-        };
-        let command = review::commit_command(self.folder(), message, paths);
-        let shown = review::commit_target(message, paths.len());
-        let session_id = self.current.clone().unwrap_or_default();
-        let call_id = format!("shell-{}", self.pane.changes.next_run());
-        let ask_id = call_id.clone();
-        self.pane.changes.set_busy(true);
-        self.conversation.window_run(&call_id);
-        self.apply_events(vec![review::shell_started(&call_id, &command, &shown)], cx);
-        let op_tx = link.op_tx.clone();
-        let asked = link.bridge.run(async move {
-            let (reply, answer) = tokio::sync::oneshot::channel();
-            op_tx
-                .send(AgentOp::RunShell {
-                    session_id,
-                    command,
-                    timeout_secs: review::COMMIT_SECONDS,
-                    call_id: ask_id,
-                    reply,
-                })
-                .await
-                .map_err(|_| ShellError::Denied("the agent stopped".to_string()))?;
-            answer
-                .await
-                .map_err(|_| ShellError::Denied("the agent dropped the reply".to_string()))?
-        });
-        cx.spawn(async move |this, cx| {
-            let outcome = asked
-                .await
-                .unwrap_or_else(|failed| Err(ShellError::Denied(failed.to_string())));
-            let _ = this.update(cx, |session_view, cx| {
-                session_view.pane.changes.set_busy(false);
-                session_view.apply_events(vec![review::shell_ended(&call_id, outcome)], cx);
-            });
-            // The commit moved the folder's state (files committed, a commit
-            // not pushed): the sidebar reads it again. Told once the session is
-            // no longer being updated, which the shell reads; it finds the
-            // folder by which session this is.
-            let told = this.read_with(cx, |session_view, _| session_view.shell());
-            if let Ok(Some(shell)) = told {
-                let session = this.entity_id();
-                shell.update(cx, |shell, cx| shell.refresh_git_of_session(session, cx));
-            }
-        })
-        .detach();
-        cx.notify();
     }
 }
 

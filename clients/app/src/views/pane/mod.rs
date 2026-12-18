@@ -40,6 +40,7 @@ mod find;
 mod page;
 mod pane_shown;
 mod picture;
+mod revert;
 mod sections;
 mod step_key;
 mod steps;
@@ -106,15 +107,6 @@ pub(super) struct Compared {
     pub outside: agent::capabilities_core::Outside,
     /// The diff, drawn for the theme in force.
     drawn: RefCell<Option<(bool, Rc<DiffBlock>)>>,
-}
-
-/// The revert the Changes tab asks about before it does it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum Asking {
-    /// Put this file back.
-    File(String),
-    /// Put every file of the list back.
-    All,
 }
 
 /// The pane's state.
