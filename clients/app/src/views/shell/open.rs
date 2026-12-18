@@ -441,7 +441,9 @@ impl Shell {
             let front = &self.sessions.open[at].session_view;
             let link = front.read(cx).link().cloned();
             let weak = front.downgrade();
-            sheet.update(cx, |settings, cx| settings.follow(link.as_ref(), weak, cx));
+            sheet.update(cx, |settings, cx| {
+                settings.follow(link.as_ref(), Some(weak), cx);
+            });
         }
         let _ = window;
         cx.notify();

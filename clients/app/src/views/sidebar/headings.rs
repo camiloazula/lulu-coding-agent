@@ -79,10 +79,8 @@ fn pinned_heading(
         .when(focused, |heading| heading.bg(raised))
         .hover(move |heading| heading.bg(raised))
         .when_some(handle, |heading, handle| {
-            heading
-                .track_focus(&handle)
-                .tab_stop(true)
-                .on_key_down(cx.listener(move |shell, event: &KeyDownEvent, window, cx| {
+            heading.track_focus(&handle).on_key_down(cx.listener(
+                move |shell, event: &KeyDownEvent, window, cx| {
                     let stroke = &event.keystroke;
                     match row_key(stroke) {
                         Some(RowKey::Up) => shell.move_row_focus(PINNED_HEADER, -1, window, cx),
@@ -98,7 +96,8 @@ fn pinned_heading(
                     }
                     window.prevent_default();
                     cx.stop_propagation();
-                }))
+                },
+            ))
         })
         .gap(px(8.))
         .items_center()
@@ -266,7 +265,6 @@ pub(super) fn header(
         .when_some(handle, |header, handle| {
             header
                 .track_focus(&handle)
-                .tab_stop(true)
                 .on_key_down(cx.listener(header_keys(at, key.clone())))
         })
         .gap(px(8.))

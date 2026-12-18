@@ -5,6 +5,8 @@
 use gpui::{AppContext as _, TestAppContext};
 
 use super::{settle, window_of, Opened};
+use crate::directory::SidebarList;
+use crate::views::shell::rows::{BACK, NEW_BUTTON, VIEW_MENU};
 
 /// The saved sessions of the window's one workspace.
 const SAVED: [(&str, &str); 3] = [("s1", "One"), ("s2", "Two"), ("s3", "Three")];
@@ -90,13 +92,10 @@ fn answers(cx: &mut TestAppContext, row: &str, keys: &str, then: impl FnOnce(&mu
     assert_eq!(pressed(cx, row, keys), expected, "{row}: {keys}");
 }
 
-/// The keys every row answers alike: `⇥` and `⇧⇥` leave the rows, `esc`
-/// plain leaves them, the menu keys whatever is held and `⌘.` open the row's
-/// menu.
+/// The keys every row answers alike: `esc` plain leaves the rows, the menu
+/// keys whatever is held and `⌘.` open the row's menu.
 fn shared(cx: &mut TestAppContext, row: &str) {
-    for keys in ["tab", "shift-tab", "escape"] {
-        answers(cx, row, keys, |seen| seen.focused = None);
-    }
+    answers(cx, row, "escape", |seen| seen.focused = None);
     for keys in [
         "menu",
         "cmd-menu",
@@ -115,6 +114,8 @@ fn a_session_row_answers_its_keys(cx: &mut TestAppContext) {
     shared(cx, "s2");
     answers(cx, "s2", "up", |seen| seen.focused = Some("s1".into()));
     answers(cx, "s2", "down", |seen| seen.focused = Some("s3".into()));
+    // `⇥` with ⌘, ⌃ or ⌥ held is `⇥` (a row's key whatever is held).
+    answers(cx, "s2", "cmd-tab", |seen| seen.focused = Some("s3".into()));
     answers(cx, "s2", "f2", |seen| {
         seen.focused = None;
         seen.renaming = Some("s2".into());
@@ -161,9 +162,7 @@ fn the_open_sessions_row_asks_too_and_its_header_folds(cx: &mut TestAppContext) 
         seen.focused = Some("view-menu".into());
     });
     answers(cx, "group-0", "left", |seen| seen.rows = 0);
-    // `⇥` with ⌘, ⌃ or ⌥ held goes on to the first session (today's
-    // behaviour; 12b decides: `docs/design/app/layout.md` says ⇥ moves along
-    // the rows).
+    // `⇥` with ⌘, ⌃ or ⌥ held is `⇥` (a row's key whatever is held).
     for keys in ["cmd-tab", "ctrl-tab", "alt-tab"] {
         answers(cx, "group-0", keys, |seen| seen.focused = Some("s1".into()));
     }
@@ -187,4 +186,97 @@ fn the_view_buttons_row_answers_its_keys(cx: &mut TestAppContext) {
         seen.focused = Some("group-0".into());
     });
     idle(cx, "view-menu", &["up", "down"], &["up", "down"]);
+}
+
+/// `⇥` and `⇧⇥` on a row, with the app's keymap bound over the library's
+/// (the rigs bind only the library's): along the rows, as `↓` and `↑`; past
+/// the last row the keyboard leaves them, before the first it goes to the
+/// search field.
+#[gpui::test]
+fn tab_moves_along_the_rows_with_the_keymap_bound(cx: &mut TestAppContext) {
+    cx.update(crate::keymap::bind);
+    answers(cx, "s2", "tab", |seen| seen.focused = Some("s3".into()));
+    answers(cx, "s2", "shift-tab", |seen| {
+        seen.focused = Some("s1".into());
+    });
+    answers(cx, "s3", "tab", |seen| seen.focused = None);
+    answers(cx, "group-0", "tab", |seen| {
+        seen.focused = Some("s1".into());
+    });
+    answers(cx, "view-menu", "shift-tab", |seen| seen.focused = None);
+    // A text box under the sidebar keeps the keyboard: `⇥` and `⇧⇥` in a
+    // rename, and `⇧⇥` in the search field (its `⇥` goes on to the rows).
+    for keys in ["tab", "shift-tab"] {
+        let opened = on_row(cx, "s2");
+        for keys in ["f2", keys] {
+            cx.update_window(opened.window.into(), |_, window, cx| {
+                gpui_kit::test::TestWindowExt::press(window, keys, cx);
+            })
+            .unwrap();
+            settle(cx);
+        }
+        let field = opened.update(cx, |shell, window, cx| {
+            shell.rows().renaming().map(|renaming| {
+                gpui_kit::Focusable::focus_handle(renaming.input.read(cx), cx).is_focused(window)
+            })
+        });
+        assert_eq!(field, Some(true), "a rename: {keys}");
+    }
+    let opened = on_row(cx, "s2");
+    opened.update(cx, |shell, window, cx| shell.search.focus(window, cx));
+    cx.update_window(opened.window.into(), |_, window, cx| {
+        gpui_kit::test::TestWindowExt::press(window, "shift-tab", cx);
+    })
+    .unwrap();
+    settle(cx);
+    let field = opened.update(cx, |shell, window, cx| {
+        gpui_kit::Focusable::focus_handle(shell.search.input().read(cx), cx).is_focused(window)
+    });
+    assert!(field, "the search field: shift-tab");
+}
+
+/// A window over [`SAVED`], `s1` open, in the sidebar's view `view`, with
+/// the app's keymap bound, the keyboard on the row `key`, and `keys` pressed
+/// there.
+fn pressed_in(cx: &mut TestAppContext, view: SidebarList, key: &str, keys: &str) -> Opened {
+    cx.update(crate::keymap::bind);
+    let opened = window_of(cx, &[&SAVED], &[(0, Some("s1"))]);
+    let key = key.to_string();
+    opened.update(cx, |shell, window, cx| shell.show_view(view, window, cx));
+    opened.update(cx, |shell, window, cx| {
+        shell.sync_row_focus(window, cx);
+        let handle = shell.rows.row_handle(&key).cloned().unwrap();
+        window.focus(&handle, cx);
+    });
+    assert_eq!(seen(&opened, cx).focused.as_deref(), Some(key.as_str()));
+    cx.update_window(opened.window.into(), |_, window, cx| {
+        gpui_kit::test::TestWindowExt::press(window, keys, cx);
+    })
+    .unwrap();
+    settle(cx);
+    opened
+}
+
+/// `⇥` and `⇧⇥` on the rows of the other views' heads: By time's `+` is the
+/// first row, so `⇥` goes on to the view menu and `⇧⇥` to the search field;
+/// the Archived view's Back, its only row here, hands `⇥` on out of the rows,
+/// to the composer.
+#[gpui::test]
+fn tab_moves_along_the_rows_of_the_other_views(cx: &mut TestAppContext) {
+    let opened = pressed_in(cx, SidebarList::Time, NEW_BUTTON, "tab");
+    assert_eq!(seen(&opened, cx).focused.as_deref(), Some(VIEW_MENU));
+    let opened = pressed_in(cx, SidebarList::Time, NEW_BUTTON, "shift-tab");
+    assert_eq!(seen(&opened, cx).focused, None);
+    let field = opened.update(cx, |shell, window, cx| {
+        gpui_kit::Focusable::focus_handle(shell.search.input().read(cx), cx).is_focused(window)
+    });
+    assert!(field, "the search field: shift-tab");
+    let opened = pressed_in(cx, SidebarList::Archived, BACK, "tab");
+    assert_eq!(seen(&opened, cx).focused, None);
+    let front = opened.sessions[0].clone();
+    let composer = opened.update(cx, |_, window, cx| {
+        let editor = front.read(cx).composer.editor.clone();
+        gpui_kit::Focusable::focus_handle(editor.read(cx), cx).is_focused(window)
+    });
+    assert!(composer, "the composer: tab past the last row");
 }

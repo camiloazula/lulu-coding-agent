@@ -73,6 +73,59 @@ fn the_sheet_follows_the_session_brought_to_the_front(cx: &mut TestAppContext) {
     );
 }
 
+/// `⌘,` opens Settings for the session in front: the Hub is the front
+/// session's, whichever session was made last or was in front before.
+#[gpui::test]
+fn settings_opens_for_the_session_in_front(cx: &mut TestAppContext) {
+    let home = tempfile::tempdir().unwrap();
+    let opened = window_of(
+        cx,
+        &[&[("s1", "first"), ("s2", "second")]],
+        &[(0, Some("s1")), (0, Some("s2"))],
+    );
+    // The rig's sessions have no agent: each is given a link to one that
+    // never hears, as a started session has one.
+    let backend = backend_of(&rich_config(), home.path());
+    let (op_tx, _ops) = tokio::sync::mpsc::channel(1);
+    let storage = agent::StorageDirs::at(home.path());
+    let link = Link {
+        bridge: backend.bridge,
+        op_tx,
+        memory: capability_memory::MemoryCapability::in_storage(&storage).session_memory(),
+        saver: backend.saver,
+    };
+    cx.update(|cx| {
+        for session in &opened.sessions {
+            session.update(cx, |session, _| session.link = Some(link.clone()));
+        }
+    });
+    for at in [1, 0] {
+        cx.update_window(opened.window.into(), |_, window, cx| {
+            opened
+                .shell
+                .update(cx, |shell, cx| shell.switch_to(at, window, cx));
+        })
+        .unwrap();
+        settle(cx);
+    }
+    cx.update(|cx| open(Show::default(), cx));
+    settle(cx);
+    let front = cx.update(|cx| {
+        current(cx).and_then(|sheet| {
+            sheet
+                .read(cx)
+                .backend
+                .workspace
+                .as_ref()
+                .and_then(gpui_kit::WeakEntity::upgrade)
+        })
+    });
+    assert_eq!(
+        front.map(|session| session.entity_id()),
+        Some(opened.sessions[0].entity_id())
+    );
+}
+
 /// A limit half typed on Context was for the model of the session that was
 /// in front: once another comes to the front, its box shows the config's
 /// value again, and leaving it saves nothing.
@@ -147,4 +200,180 @@ fn a_removal_asked_of_the_session_before_is_withdrawn(cx: &mut TestAppContext) {
     bring(&sheet, cx, 0);
     sheet.update(cx, SettingsSheet::escape);
     assert!(!cx.update(|cx| sheet.opened.shell.read(cx).sheet_open()));
+}
+
+/// Compact from Context over the second session, then bring the first to
+/// the front, in one update: the compaction is the second's, and the first's
+/// page says nothing of it and its button does not wait. Back on the second,
+/// whose agent has not answered yet, the button waits for it.
+#[gpui::test]
+fn a_compaction_says_nothing_on_another_session(cx: &mut TestAppContext) {
+    let sheet = over_the_second(
+        cx,
+        &[&[("s1", "first"), ("s2", "second")]],
+        &[(0, Some("s1")), (0, Some("s2"))],
+        NavSection::Context,
+    );
+    // The rig's sessions have no agent: the second is given a link to one
+    // that never answers, so its compaction runs on.
+    let home = tempfile::tempdir().unwrap();
+    let backend = backend_of(&rich_config(), home.path());
+    let (op_tx, _ops) = tokio::sync::mpsc::channel(1);
+    let storage = agent::StorageDirs::at(home.path());
+    let link = Link {
+        bridge: backend.bridge,
+        op_tx,
+        memory: capability_memory::MemoryCapability::in_storage(&storage).session_memory(),
+        saver: backend.saver,
+    };
+    cx.update(|cx| {
+        sheet.opened.sessions[1].update(cx, |session, _| session.link = Some(link));
+    });
+    cx.update_window(sheet.opened.window.into(), |_, window, cx| {
+        sheet.sheet.update(cx, SettingsSheet::compact);
+        sheet
+            .opened
+            .shell
+            .update(cx, |shell, cx| shell.switch_to(0, window, cx));
+    })
+    .unwrap();
+    settle(cx);
+    assert_eq!(
+        sheet.read(cx, |settings, _| settings.status().cloned()),
+        None
+    );
+    assert!(!sheet.read(cx, |settings, _| settings.compacting_here()));
+    bring(&sheet, cx, 1);
+    assert!(sheet.read(cx, |settings, _| settings.compacting_here()));
+}
+
+/// Compact from Context, and stay: the outcome is said where it ran (the
+/// rig's sessions have no agent, so it is the refusal).
+#[gpui::test]
+fn a_compaction_still_says_its_outcome_where_it_ran(cx: &mut TestAppContext) {
+    let sheet = over_the_second(
+        cx,
+        &[&[("s1", "first"), ("s2", "second")]],
+        &[(0, Some("s1")), (0, Some("s2"))],
+        NavSection::Context,
+    );
+    sheet.update(cx, |settings, _, cx| settings.compact(cx));
+    settle(cx);
+    assert_eq!(
+        sheet.read(cx, |settings, _| settings.status().cloned()),
+        Some((Tone::Err, agent::present::COMPACT_UNAVAILABLE.to_string()))
+    );
+}
+
+/// Every project closed, Settings opened as `⌘,` opens it, and a change
+/// saved: no session is left, so no agent is asked to reload, and the page
+/// says the change's words, not that an agent could not use it.
+#[gpui::test]
+fn a_save_with_no_project_open_asks_no_agent(cx: &mut TestAppContext) {
+    let home = tempfile::tempdir().unwrap();
+    let opened = window_of(cx, &[&[("s1", "first")]], &[(0, Some("s1"))]);
+    // The rig's session has no agent: it is given a link to one that has
+    // stopped, as a closed session's has.
+    let backend = backend_of(&rich_config(), home.path());
+    let (op_tx, _) = tokio::sync::mpsc::channel(1);
+    let storage = agent::StorageDirs::at(home.path());
+    let link = Link {
+        bridge: backend.bridge,
+        op_tx,
+        memory: capability_memory::MemoryCapability::in_storage(&storage).session_memory(),
+        saver: backend.saver,
+    };
+    cx.update(|cx| {
+        opened.sessions[0].update(cx, |session, _| session.link = Some(link));
+    });
+    cx.update_window(opened.window.into(), |_, window, cx| {
+        opened.shell.update(cx, |shell, cx| {
+            shell.switch_to(0, window, cx);
+            shell.close_workspace(0, window, cx);
+        });
+    })
+    .unwrap();
+    settle(cx);
+    assert_eq!(cx.update(|cx| opened.shell.read(cx).sessions().count()), 0);
+    cx.update(|cx| open(Show::default(), cx));
+    settle(cx);
+    let sheet = cx
+        .update(|cx| current(cx))
+        .expect("Settings opens with no project");
+    sheet.update(cx, |settings, cx| {
+        settings.effect(
+            agent::provider_ops::Effect::ReloadWith("Saved.".to_string()),
+            cx,
+        );
+    });
+    let mut said = None;
+    for _ in 0..200 {
+        settle(cx);
+        said = cx.update(|cx| sheet.read(cx).status().cloned());
+        if said.is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert_eq!(said, Some((Tone::Muted, "Saved.".to_string())));
+}
+
+/// Settings up over the window's one project, and the project closed under
+/// it: no session is left, so a change saved asks no agent to reload, and
+/// the page says the change's words, not that an agent could not use it.
+#[gpui::test]
+fn a_save_after_the_last_project_closes_under_the_sheet_asks_no_agent(cx: &mut TestAppContext) {
+    let home = tempfile::tempdir().unwrap();
+    let opened = window_of(cx, &[&[("s1", "first")]], &[(0, Some("s1"))]);
+    // The rig's session has no agent: it is given a link to one that has
+    // stopped, as a closed session's has.
+    let backend = backend_of(&rich_config(), home.path());
+    let (op_tx, _) = tokio::sync::mpsc::channel(1);
+    let storage = agent::StorageDirs::at(home.path());
+    let link = Link {
+        bridge: backend.bridge,
+        op_tx,
+        memory: capability_memory::MemoryCapability::in_storage(&storage).session_memory(),
+        saver: backend.saver,
+    };
+    cx.update(|cx| {
+        opened.sessions[0].update(cx, |session, _| session.link = Some(link));
+    });
+    cx.update_window(opened.window.into(), |_, window, cx| {
+        opened
+            .shell
+            .update(cx, |shell, cx| shell.switch_to(0, window, cx));
+    })
+    .unwrap();
+    settle(cx);
+    cx.update(|cx| open(Show::default(), cx));
+    settle(cx);
+    let sheet = cx
+        .update(|cx| current(cx))
+        .expect("Settings opens over the project");
+    cx.update_window(opened.window.into(), |_, window, cx| {
+        opened
+            .shell
+            .update(cx, |shell, cx| shell.close_workspace(0, window, cx));
+    })
+    .unwrap();
+    settle(cx);
+    assert_eq!(cx.update(|cx| opened.shell.read(cx).sessions().count()), 0);
+    assert!(cx.update(|cx| opened.shell.read(cx).sheet_open()));
+    sheet.update(cx, |settings, cx| {
+        settings.effect(
+            agent::provider_ops::Effect::ReloadWith("Saved.".to_string()),
+            cx,
+        );
+    });
+    let mut said = None;
+    for _ in 0..200 {
+        settle(cx);
+        said = cx.update(|cx| sheet.read(cx).status().cloned());
+        if said.is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert_eq!(said, Some((Tone::Muted, "Saved.".to_string())));
 }

@@ -67,7 +67,9 @@ impl RowMenus {
             .unwrap_or_default()
     }
 
-    /// Whether the open menu is the one of the row drawn under `key`.
+    /// Whether the open menu is the one of the row drawn under `key`. Asked
+    /// of a row's key only: the view menu's and the project chip's keys are
+    /// not rows, and nobody asks.
     pub(in crate::views) fn is_for(&self, key: &str) -> bool {
         self.menu
             .as_ref()

@@ -532,14 +532,14 @@ impl Shell {
             self.say(&agent::present::session_in_use(id), cx);
             return;
         }
+        let Some(env) = self.env.clone() else {
+            return;
+        };
         self.rows.drop_rename_of(&[id.to_string()]);
         self.lists.begin_change(&[id.to_string()]);
         let stops = match self.sessions.of_id(id, cx) {
             Some(at) => self.leave_session(at, window, cx),
             None => Vec::new(),
-        };
-        let Some(env) = self.env.clone() else {
-            return;
         };
         let (fleet, memory, wanted) = (env.fleet.clone(), Arc::clone(&env.memory), id.to_string());
         // The agent is stopped (its last save done) before the session goes,

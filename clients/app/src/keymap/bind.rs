@@ -49,14 +49,19 @@ pub fn bind(cx: &mut App) {
         gpui_kit::Unbind("root::Tab".into()),
         Some("Starters"),
     )]);
-    // `⇧⇥` in the sidebar goes back along its rows (a key handler of theirs, or
-    // the window's tab stops): the window's Cycle mode, bound beneath it, is
-    // taken away here. `Unbind` only drops it, and leaves the tab stops.
-    cx.bind_keys([KeyBinding::new(
-        "shift-tab",
-        gpui_kit::Unbind(DO.into()),
-        Some(SIDEBAR),
-    )]);
+    // `⇥` and `⇧⇥` in the sidebar go along its rows (a key handler of
+    // theirs): the window's tab stops and its Cycle mode, bound beneath it,
+    // are taken away here. A text box under it (the search field, a rename)
+    // is deeper, and keeps its own first.
+    cx.bind_keys([
+        KeyBinding::new("tab", gpui_kit::Unbind("root::Tab".into()), Some(SIDEBAR)),
+        KeyBinding::new(
+            "shift-tab",
+            gpui_kit::Unbind("root::TabPrev".into()),
+            Some(SIDEBAR),
+        ),
+        KeyBinding::new("shift-tab", gpui_kit::Unbind(DO.into()), Some(SIDEBAR)),
+    ]);
     // The terminal's grid is the shell's: `⇥` and `⇧⇥` are its completion and
     // its back-tab, not the window's tab stops, and `⇧⇥` is no Cycle mode
     // there; `⌃C` is the interrupt, not the library's Copy (which off a Mac

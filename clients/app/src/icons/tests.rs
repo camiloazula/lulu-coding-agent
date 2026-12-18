@@ -338,9 +338,9 @@ fn the_icon_scan_exempts_the_icons_module_and_test_files_only() {
     for exempt in [
         "/app/src/icons.rs",
         "/app/src/icons/tests.rs",
-        "/app/src/icons/glyph.rs",
         "/app/src/assets.rs",
         "/app/src/views/tests.rs",
+        "/app/src/views/rail/tests.rs",
         "/app/src/views/rail_tests/rows.rs",
     ] {
         assert!(may_name_an_icon(src, Path::new(exempt)), "{exempt}");
