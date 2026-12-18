@@ -22,6 +22,65 @@ use crate::review::{self, ChangeRow};
 use crate::views::transcript::open_in_editor;
 use crate::views::SessionView;
 
+/// The record of a session's changes the Changes tab follows: which
+/// session's, and the cold reads of it in flight.
+#[derive(Default)]
+pub(super) struct Following {
+    /// The session whose record this pane follows: it asked to hear of each
+    /// change to it (`AgentOp::WatchChanges`) and read its list once.
+    followed: Option<String>,
+    /// Cold reads of the record in flight, and the changes heard while they
+    /// are: a read answers as of when it was taken, so they are told again
+    /// over it.
+    reads: u32,
+    heard: Vec<ChangeEvent>,
+}
+
+impl Following {
+    /// Forget the session followed and what was heard over the reads.
+    fn forget(&mut self) {
+        self.followed = None;
+        self.heard.clear();
+    }
+
+    /// Follow the record again, as a session boundary ended the watch.
+    pub(super) fn unfollow(&mut self) {
+        self.followed = None;
+    }
+
+    /// Follow the record of `session_id`; whether it was not followed yet.
+    fn follow(&mut self, session_id: String) -> bool {
+        if self.followed.as_ref() == Some(&session_id) {
+            return false;
+        }
+        self.followed = Some(session_id);
+        true
+    }
+
+    /// A cold read of the record was asked.
+    const fn read_asked(&mut self) {
+        self.reads += 1;
+    }
+
+    /// A cold read answered: the changes heard while it was taken, which it
+    /// may predate (kept while other reads are out).
+    fn read_answered(&mut self) -> Vec<ChangeEvent> {
+        self.reads = self.reads.saturating_sub(1);
+        if self.reads == 0 {
+            std::mem::take(&mut self.heard)
+        } else {
+            self.heard.clone()
+        }
+    }
+
+    /// One change the agent told: kept to tell again over the reads out.
+    fn hear(&mut self, change: &ChangeEvent) {
+        if self.reads > 0 {
+            self.heard.push(change.clone());
+        }
+    }
+}
+
 /// A revert or a commit asked during a model turn, held until it ends: the
 /// step the window adds when one starts would join the turn it is added in
 /// and be settled as failed by that turn's end.
@@ -99,14 +158,8 @@ pub(super) struct Changes {
     diffs: HashMap<String, Compared>,
     /// The file whose `…` menu is open, and where (window coordinates).
     menu: Option<(String, Point<Pixels>)>,
-    /// The session whose record this pane follows: it asked to hear of each
-    /// change to it (`AgentOp::WatchChanges`) and read its list once.
-    followed: Option<String>,
-    /// Cold reads of the record in flight, and the changes heard while they
-    /// are: a read answers as of when it was taken, so they are told again
-    /// over it.
-    reads: u32,
-    heard: Vec<ChangeEvent>,
+    /// The record of the session's changes this pane follows.
+    pub(super) following: Following,
     /// The revert being asked: of one file, or of every file.
     asking: Option<Asking>,
     /// The commit dialog, while it is open.
@@ -211,52 +264,14 @@ impl Changes {
         self.expanded.clear();
         self.diffs.clear();
         self.menu = None;
-        self.followed = None;
-        self.heard.clear();
+        self.following.forget();
         self.asking = None;
         self.commit = None;
-    }
-
-    /// Follow the record again, as a session boundary ended the watch.
-    pub(super) fn unfollow(&mut self) {
-        self.followed = None;
-    }
-
-    /// Follow the record of `session_id`; whether it was not followed yet.
-    fn follow(&mut self, session_id: String) -> bool {
-        if self.followed.as_ref() == Some(&session_id) {
-            return false;
-        }
-        self.followed = Some(session_id);
-        true
-    }
-
-    /// A cold read of the record was asked.
-    const fn read_asked(&mut self) {
-        self.reads += 1;
-    }
-
-    /// A cold read answered: the changes heard while it was taken, which it
-    /// may predate (kept while other reads are out).
-    fn read_answered(&mut self) -> Vec<ChangeEvent> {
-        self.reads = self.reads.saturating_sub(1);
-        if self.reads == 0 {
-            std::mem::take(&mut self.heard)
-        } else {
-            self.heard.clone()
-        }
     }
 
     /// The rows are `files`.
     fn set_rows(&mut self, files: &[ChangedFile]) {
         self.rows = files.iter().map(ChangeRow::of).collect();
-    }
-
-    /// One change the agent told: kept to tell again over the reads out.
-    fn hear(&mut self, change: &ChangeEvent) {
-        if self.reads > 0 {
-            self.heard.push(change.clone());
-        }
     }
 
     /// Make, replace or drop the row `change` is about, in the record's order
@@ -521,7 +536,7 @@ impl SessionView {
         let (true, Some(session_id)) = (self.link.is_some(), self.current.clone()) else {
             return;
         };
-        if !self.pane.changes.follow(session_id) {
+        if !self.pane.changes.following.follow(session_id) {
             return;
         }
         self.ask_changes(true, cx);
@@ -544,7 +559,7 @@ impl SessionView {
             return;
         };
         let op_tx = link.op_tx.clone();
-        self.pane.changes.read_asked();
+        self.pane.changes.following.read_asked();
         let asked = link.bridge.run(async move {
             if watch {
                 let watching = session_id.clone();
@@ -572,7 +587,7 @@ impl SessionView {
     /// A cold read answered (`None`: it could not): show it, then the changes
     /// heard while it was taken, which it may predate.
     fn read_ended(&mut self, files: Option<Vec<ChangedFile>>, cx: &mut Context<Self>) {
-        let heard = self.pane.changes.read_answered();
+        let heard = self.pane.changes.following.read_answered();
         let Some(files) = files else {
             return;
         };
@@ -596,7 +611,7 @@ impl SessionView {
     /// of the file is made, replaced or dropped, and its diff is read again
     /// if it is open and on show. Also for a scripted window.
     pub fn apply_change(&mut self, change: &ChangeEvent, cx: &mut Context<Self>) {
-        self.pane.changes.hear(change);
+        self.pane.changes.following.hear(change);
         self.pane.changes.update_rows(change);
         self.rows_moved(Some(&change.path), cx);
     }
