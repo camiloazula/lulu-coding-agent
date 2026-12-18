@@ -1,4 +1,3 @@
-bool-literals	sdk/shell-jobs/src/jobs.rs	1
 inner-allow	clients/app/src/main.rs	1
 inner-allow	clients/app/tests/screenshots.rs	1
 inner-allow	clients/cli/tests/common/mod.rs	1
