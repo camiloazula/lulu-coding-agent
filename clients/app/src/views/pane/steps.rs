@@ -15,25 +15,25 @@ use std::rc::Rc;
 use agent::capabilities_core::ToolIdentity;
 use agent::model::LabelTarget;
 use agent::present;
-use agent::turn::detail::{self, Content, PieceTone};
-use agent::turn::diff::Extent;
+use agent::turn::detail::{self, PieceTone};
 use agent::turn::job::JobLink;
 use agent::turn::{Block, ToolStatus};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{h_flex, v_flex, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, point, px, AnyElement, App, Context, HighlightStyle, InteractiveElement as _,
-    IntoElement as _, ParentElement as _, ScrollHandle, SharedString,
-    StatefulInteractiveElement as _, Styled as _, StyledText, TestSupportExt as _, Window,
+    div, point, px, AnyElement, Context, HighlightStyle, InteractiveElement as _, IntoElement as _,
+    ParentElement as _, ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _,
+    StyledText, TestSupportExt as _, Window,
 };
 
+use super::drawn_step::refresh;
 use super::page::{call_row, CallRow};
-use super::{row as row_height, DrawnStep, Pane, StepKey};
+use super::{row as row_height, Pane, StepKey};
 use crate::conversation::target_words;
 use crate::icons::TraceNodeKind;
 use crate::icons::{self, Glyph};
-use crate::theme::{highlight_theme, mono, space, TextRole, TextSize, Tokens, Type, STRONG};
+use crate::theme::{mono, space, TextRole, TextSize, Tokens, Type, STRONG};
 use crate::views::transcript::{render_diff, DiffBlock, DiffRow, Marks};
 use crate::views::SessionView;
 
@@ -607,70 +607,6 @@ fn at_end(scroll: &ScrollHandle, size: TextSize) -> bool {
     max <= px(1.) || offset <= -max + px(row_height(size))
 }
 
-/// How far a call had got: whether it still runs, the bytes it printed and
-/// whether its budget was spent; `None` for any other block.
-fn printed(block: &Block) -> Option<(bool, usize, bool)> {
-    match block {
-        Block::ToolCall {
-            status, progress, ..
-        } => Some((
-            *status == ToolStatus::Running,
-            progress.text.len(),
-            progress.spent,
-        )),
-        _ => None,
-    }
-}
-
-/// Draw `block` again if it is not what the pane drew last: another step, a
-/// step that settled or printed more, a theme that changed. Says whether it
-/// did.
-#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
-fn refresh(
-    pane: &mut Pane,
-    key: &StepKey,
-    block: &Block,
-    link: Option<&JobLink>,
-    not_kept: Option<&agent::turn::trace::NotKept>,
-    tokens: &Tokens,
-    cx: &App,
-) -> bool {
-    let id = std::ptr::from_ref(block).addr();
-    let progress = printed(block);
-    let same = pane.drawn.as_ref().is_some_and(|drawn| {
-        drawn.key == *key
-            && drawn.block == id
-            && drawn.progress == progress
-            && drawn.link.as_ref() == link
-            && drawn.dark == tokens.dark
-    });
-    if same {
-        return false;
-    }
-    let content = detail::content_in(block, link);
-    let diff = match &content {
-        Content::Diff(change) => Some(Rc::new(DiffBlock::build(
-            change,
-            Extent::Whole,
-            &highlight_theme(cx),
-            tokens,
-        ))),
-        _ => None,
-    };
-    pane.drawn = Some(DrawnStep {
-        key: key.clone(),
-        block: id,
-        progress,
-        link: link.cloned(),
-        dark: tokens.dark,
-        lines: Rc::new(kept_lines(content.lines(), not_kept)),
-        diff,
-        tab: None,
-        folds: None,
-    });
-    true
-}
-
 /// The title rule: the step's row, where it is in the walk at its end.
 fn head(
     block: &Block,
@@ -855,28 +791,11 @@ fn marks_in(
         .collect()
 }
 
-/// `lines`, then what the record of a turn read back did not keep of the
-/// step, each in a hint under a blank row.
-fn kept_lines(
-    mut lines: Vec<detail::DetailRow>,
-    not_kept: Option<&agent::turn::trace::NotKept>,
-) -> Vec<detail::DetailRow> {
-    let said = not_kept.map(detail::not_kept).unwrap_or_default();
-    if !said.is_empty() {
-        lines.push(detail::DetailRow {
-            text: String::new(),
-            tone: PieceTone::Hint,
-        });
-        lines.extend(said.into_iter().map(|piece| detail::DetailRow {
-            text: piece.text,
-            tone: piece.tone,
-        }));
-    }
-    lines
-}
-
 #[cfg(test)]
 mod tests {
+    use agent::turn::detail::Content;
+    use agent::turn::diff::Extent;
+
     use super::*;
 
     /// A match in a diff is marked on its row of the block, after the sign
