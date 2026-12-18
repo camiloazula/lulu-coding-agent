@@ -2,7 +2,6 @@ inner-allow	clients/app/src/main.rs	1
 inner-allow	clients/app/tests/screenshots.rs	1
 inner-allow	clients/cli/tests/common/mod.rs	1
 opaque-error	capabilities/plugins/src/install/error.rs	1
-opaque-error	capabilities/plugins/src/mcp.rs	1
 opaque-error	capabilities/skills/src/error.rs	1
 opaque-error	sdk/agent/src/bundle/errors.rs	2
 opaque-error	sdk/agent/src/sessions/session_errors.rs	1

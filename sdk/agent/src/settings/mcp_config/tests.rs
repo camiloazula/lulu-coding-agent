@@ -90,7 +90,7 @@ fn sanitize_server_id_gives_a_name_the_rule_accepts() {
         assert_eq!(
             capabilities_core::server_name_problem(&name),
             if name.is_empty() {
-                Some("the name is empty or longer than 64 characters")
+                Some(capabilities_core::ServerNameProblem::Length)
             } else {
                 None
             },

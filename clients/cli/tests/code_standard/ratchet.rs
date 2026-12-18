@@ -83,9 +83,6 @@ pub(crate) const KEPT: &[(&str, &str, usize)] = &[
         "capabilities/plugins/src/install/error.rs",
         1,
     ),
-    // `ServerName`: the sentence that says why a server's name is refused,
-    // until that reason is a type of its own.
-    ("opaque-error", "capabilities/plugins/src/mcp.rs", 1),
     // The compaction capability's sentence, across the `HistoryMaintainer`
     // seam, whose crate cannot name the compactor's errors.
     ("opaque-error", "sdk/agent/src/bundle/errors.rs", 2),

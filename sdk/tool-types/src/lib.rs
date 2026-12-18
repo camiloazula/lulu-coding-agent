@@ -27,10 +27,10 @@ pub use read_summary::{is_listing, LISTING_WORD};
 pub use tool_golden::{check as check_golden, model_schema, render as render_golden, GoldenError};
 pub use tool_identity::{
     fetches_url, job_label, mcp_addresses, mcp_commands, mcp_paths, mcp_server_name, mcp_texts,
-    server_name_problem, split_job_label, tool_label, tool_name_part, ToolIdentity, CONTENT_ARG,
-    MAX_SERVER_NAME, MAX_TOOL_NAME_LEN, MAX_TOOL_NAME_PART, MCP_ADDRESS_KEYS, MCP_ADDRESS_SCHEMES,
-    MCP_CALL_TOOL, MCP_COMMAND_KEYS, MCP_GET_PROMPT, MCP_PATH_KEYS, MCP_TOOL_PREFIX, PATH_ARG,
-    REPLACEMENT_ARG, URL_ARG,
+    server_name_problem, split_job_label, tool_label, tool_name_part, ServerNameProblem,
+    ToolIdentity, CONTENT_ARG, MAX_SERVER_NAME, MAX_TOOL_NAME_LEN, MAX_TOOL_NAME_PART,
+    MCP_ADDRESS_KEYS, MCP_ADDRESS_SCHEMES, MCP_CALL_TOOL, MCP_COMMAND_KEYS, MCP_GET_PROMPT,
+    MCP_PATH_KEYS, MCP_TOOL_PREFIX, PATH_ARG, REPLACEMENT_ARG, URL_ARG,
 };
 pub use tool_metadata::{sealed, RawEnvelope, ToolArgs, ToolResult};
 pub use tool_progress::{ProgressChunk, ToolProgress};

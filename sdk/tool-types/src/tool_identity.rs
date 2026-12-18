@@ -267,24 +267,42 @@ pub const MAX_SERVER_NAME: usize = 64;
 /// the tool name's sanitizer turns other characters into `_`: a name that
 /// passes here keeps its parts apart, and the sanitizer leaves it as it is.
 #[must_use]
-pub fn server_name_problem(name: &str) -> Option<&'static str> {
+pub fn server_name_problem(name: &str) -> Option<ServerNameProblem> {
     if name.is_empty() || name.len() > MAX_SERVER_NAME {
-        return Some("the name is empty or longer than 64 characters");
+        return Some(ServerNameProblem::Length);
     }
     if !name
         .bytes()
         .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
     {
-        return Some("the name has a character other than letters, digits, `-` and `_`");
+        return Some(ServerNameProblem::Character);
     }
     let edge = |byte: Option<&u8>| byte.is_some_and(u8::is_ascii_alphanumeric);
     if !edge(name.as_bytes().first()) || !edge(name.as_bytes().last()) {
-        return Some("the name must start and end with a letter or digit");
+        return Some(ServerNameProblem::Edge);
     }
     if name.contains("__") {
-        return Some("the name holds `__`, which separates the parts of a tool's name");
+        return Some(ServerNameProblem::DoubleUnderscore);
     }
     None
+}
+
+/// The rule of [`server_name_problem`] a name breaks. Its `Display` is the
+/// sentence a plugin's row and a configured server's row show.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum ServerNameProblem {
+    /// Empty, or longer than [`MAX_SERVER_NAME`].
+    #[error("the name is empty or longer than 64 characters")]
+    Length,
+    /// A character other than an ASCII letter, a digit, `-` or `_`.
+    #[error("the name has a character other than letters, digits, `-` and `_`")]
+    Character,
+    /// It starts or ends with `-` or `_`.
+    #[error("the name must start and end with a letter or digit")]
+    Edge,
+    /// It holds `__`, which splits a tool's name into its parts.
+    #[error("the name holds `__`, which separates the parts of a tool's name")]
+    DoubleUnderscore,
 }
 
 /// The most characters a model-facing tool name has. The Anthropic/OpenAI

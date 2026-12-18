@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
 
 use capabilities_core::{
-    server_name_problem, PluginMcpServer, PluginMcpTransport, MAX_SERVER_NAME,
+    server_name_problem, PluginMcpServer, PluginMcpTransport, ServerNameProblem, MAX_SERVER_NAME,
 };
 use serde_json::Value;
 
@@ -128,8 +128,8 @@ fn entry_of(
         return Err(McpEntryError::ControlInName);
     }
     // The name becomes part of its tools' names, which are split at `__`.
-    if let Some(why) = server_name_problem(name) {
-        return Err(McpEntryError::ServerName { why });
+    if let Some(problem) = server_name_problem(name) {
+        return Err(McpEntryError::ServerName(problem));
     }
     let Value::Object(map) = entry else {
         return Err(McpEntryError::NotObject);
@@ -448,10 +448,10 @@ pub(crate) enum McpEntryError {
     EmptyName,
     #[error("the name holds a control character")]
     ControlInName,
-    /// The name cannot be split from its tools' names: `why` is
-    /// [`server_name_problem`]'s words, whole.
-    #[error("{why}")]
-    ServerName { why: &'static str },
+    /// The name cannot be split from its tools' names, by the rule it
+    /// breaks; the row shows that rule's sentence, whole.
+    #[error("{0}")]
+    ServerName(ServerNameProblem),
     #[error("the entry is not an object")]
     NotObject,
     #[error("it has no type (stdio, streamable-http or sse)")]
@@ -529,3 +529,6 @@ pub(crate) enum InsideError {
     #[error("resolves outside the plugin")]
     Outside,
 }
+
+#[cfg(test)]
+mod tests;
