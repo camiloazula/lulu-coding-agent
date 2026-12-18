@@ -161,23 +161,6 @@ impl TurnPlan {
     }
 }
 
-impl AgentBundle {
-    /// The question `/retry` runs again in `session_id`, with its images:
-    /// the last turn's question, or the last user message saved when the
-    /// journal has no turn. `None` when there is nothing to retry.
-    pub async fn retry_question(&self, session_id: &str) -> Option<(String, Vec<Part>)> {
-        let history = self.load_history(session_id).await.ok()?;
-        match history::last_turn(&Journal::read(self, session_id).await) {
-            Some(turn) => question_of(&history, &turn),
-            None => history
-                .iter()
-                .rev()
-                .find(|message| message.role == Role::User)
-                .map(split_message),
-        }
-    }
-}
-
 /// The words that only ask to go on with the unfinished turn, compared after
 /// trimming, lowercasing and dropping trailing punctuation. The first is what
 /// the frontends' resume affordances send ([`crate::input::ladder::RESUME_MESSAGE`]).
@@ -211,7 +194,7 @@ fn continues(text: &str, images: &[Part]) -> bool {
 
 /// The last turn's question in full, with its images: the user message its
 /// first run saved, or the journal's summary when the transcript has none.
-fn question_of(history: &[Message], turn: &LastTurn) -> Option<(String, Vec<Part>)> {
+pub(super) fn question_of(history: &[Message], turn: &LastTurn) -> Option<(String, Vec<Part>)> {
     let first = turn.runs.first()?;
     history
         .iter()
@@ -226,7 +209,7 @@ fn run_of(message: &Message) -> Option<&str> {
 }
 
 /// A user message's text and its images.
-fn split_message(message: &Message) -> (String, Vec<Part>) {
+pub(super) fn split_message(message: &Message) -> (String, Vec<Part>) {
     let images = message
         .parts
         .iter()
