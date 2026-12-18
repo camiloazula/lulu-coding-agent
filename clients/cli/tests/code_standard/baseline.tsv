@@ -44,7 +44,6 @@ foreign-impl	sdk/agent::FinishVeto	1
 foreign-impl	sdk/agent::Runner	2
 foreign-impl	sdk/agent::RunnerBuilder	1
 foreign-impl	sdk/agent::StreamFilter	1
-foreign-impl	sdk/agent::TraceTurn	1
 inner-allow	clients/app/src/main.rs	1
 inner-allow	clients/app/tests/screenshots.rs	1
 inner-allow	clients/cli/tests/common/mod.rs	1

@@ -41,7 +41,7 @@ fn each_silent_drop_becomes_a_counted_gap() {
     );
     assert_eq!(gap[0].label, "3 events could not be placed");
     assert!(matches!(gap[0].cell.lane, Lane::Aside { .. }));
-    let page = turn.facts(gap[0], chrono::FixedOffset::east_opt(0).expect("utc"));
+    let page = FactReader::at(turn, chrono::FixedOffset::east_opt(0).expect("utc")).node(gap[0]);
     assert!(page
         .iter()
         .any(|fact| fact.value == "a call's end with no start × 1"));
@@ -255,7 +255,7 @@ fn a_rewritten_calls_arguments_are_redacted() {
     let trace = held.trace(40);
     let turn = &trace.turns[0];
     let call = all(turn, |node| matches!(node.kind, NodeKind::Tool(_)))[0];
-    let page = turn.facts(call, chrono::FixedOffset::east_opt(0).expect("utc"));
+    let page = FactReader::at(turn, chrono::FixedOffset::east_opt(0).expect("utc")).node(call);
     let shown: Vec<&str> = page
         .iter()
         .filter(|fact| fact.name == "Model sent" || fact.name == "Ran with")
