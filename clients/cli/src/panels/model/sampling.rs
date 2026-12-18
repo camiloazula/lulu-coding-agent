@@ -7,8 +7,8 @@
 
 use std::sync::Arc;
 
-use agent::config::{Config, ModelRef, ModelSettings, AGENT_DEFAULT_TEMPERATURE};
-use agent::model_ops::settings::SamplingField;
+use agent::config::{Config, ModelRef, AGENT_DEFAULT_TEMPERATURE};
+use agent::model_ops::settings::{Entered, SamplingField};
 
 use super::super::sheet::Row;
 use super::super::PanelAction;
@@ -54,24 +54,31 @@ pub(super) fn save(
 ) -> PanelAction {
     let cwd = std::env::current_dir().unwrap_or_default();
     let project = agent::model_ops::settings::project_settings(&cwd, model);
-    save_over(model, row, text, &project, cfg, global_cfg, writer)
+    let entered = Entered {
+        model,
+        label: row,
+        text,
+        project: &project,
+    };
+    save_over(&entered, cfg, global_cfg, writer)
 }
 
-/// [`save`], with `project` what the project config of the folder sets for
-/// the model.
-#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
+/// [`save`], with `entered.project` what the project config of the folder
+/// sets for the model.
 pub(super) fn save_over(
-    model: &ModelRef,
-    row: &str,
-    text: &str,
-    project: &ModelSettings,
+    entered: &Entered<'_>,
     cfg: &mut Arc<Config>,
     global_cfg: &mut Arc<Config>,
     writer: &ConfigWriter,
 ) -> PanelAction {
     use agent::model_ops::settings::SavedSampling;
-    let saved =
-        agent::model_ops::settings::save(model, row, text, project, cfg, global_cfg, writer);
+    let saved = agent::model_ops::settings::save(entered, cfg, global_cfg, writer);
+    let Entered {
+        model,
+        label: row,
+        text,
+        ..
+    } = *entered;
     let Some(field) = SamplingField::of(row) else {
         return PanelAction::None;
     };
