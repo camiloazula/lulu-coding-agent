@@ -1,7 +1,7 @@
 //! The caption a node of the plane shows (`app.md` §16, "Reading a node"):
 //! a small card beside it when the pointer rests on it for 350 ms or the
 //! keyboard arrives on it, with the type's tile and word, the title whole
-//! and up to four facts, the SDK's (`TraceTurn::caption`). It holds no
+//! and up to four facts, the SDK's (`Caption::of`). It holds no
 //! payload, takes no click and no hover of its own (nothing under it loses
 //! the pointer), and is held inside the plane: to the node's right, to its
 //! left when there is no room, under it on a narrow plane
@@ -88,7 +88,7 @@ pub(super) fn caption(
             let node = turn.node(id)?;
             (
                 rect,
-                turn.caption(node, offset),
+                Caption::of(turn, node, offset),
                 TraceNodeKind::of(&node.kind),
             )
         }
@@ -97,7 +97,7 @@ pub(super) fn caption(
             let turn = drawn.turns.get(at)?;
             (
                 frame.rect,
-                turn.turn_caption(),
+                Caption::of_turn(turn),
                 TraceNodeKind::of(&NodeKind::End(turn.outcome)),
             )
         }

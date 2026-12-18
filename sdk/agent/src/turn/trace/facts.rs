@@ -1,22 +1,18 @@
 //! What a frontend says of one node of the trace beyond its card
-//! (`docs/design/app.md` §16, "Reading a node" and "The caption"): the caption
-//! a node shows when the pointer rests on it (its type, its title whole and a
-//! few facts, never a payload), the facts over a step in the detail view, a
-//! request's and a turn's own facts, where a turn's time went, and which
-//! nodes a search finds. Every word of them is here or, for what a caption
-//! and a fact are made of, in `caption.rs`, so any frontend that draws the
-//! trace says the same.
-
-use std::time::Duration;
+//! (`docs/design/app.md` §16, "Reading a node"): the facts over a step in
+//! the detail view, a request's and a turn's own facts and where a turn's
+//! time went. Every word of them is here or, for the caption a node shows
+//! when the pointer rests on it and what a fact is made of, in
+//! `caption.rs`, so any frontend that draws the trace says the same.
 
 use chrono::FixedOffset;
 use model::StopReason;
 
 use super::caption::{
-    asked_facts, broke_facts, cache_read, request_tokens, tokens, unplaced, waiting, Caption, Fact,
-    FactTone, Share, CAPTION_FACTS,
+    asked_facts, broke_facts, cache_read, count, is_point, status, took, turn_took, unplaced,
+    waited_on, when, Fact, FactTone, Share,
 };
-use super::{Lanes, NodeId, NodeKind, NodeStatus, TraceNode, TraceTurn, Track, TurnStatus};
+use super::{Lanes, NodeId, NodeKind, NodeStatus, TraceNode, TraceTurn, Track};
 use crate::{present, RequestEnding};
 
 /// How the stream of a request ended, from its status and its own end.
@@ -44,184 +40,16 @@ fn request_name(n: u32) -> String {
     format!("Request {n}")
 }
 
-/// How long something took, `so far` while it runs.
-fn took(ms: u64, running: bool) -> String {
-    let took = present::duration(ms);
-    if running {
-        format!("{took} so far")
-    } else {
-        took
-    }
-}
-
-/// `count` of something, in a fact: `3`.
-fn count(count: usize) -> String {
-    count.to_string()
+/// What the last question on the call `id` said beyond the call, when
+/// it was asked about.
+fn asked_on(turn: &TraceTurn, id: NodeId) -> Option<&super::Asked> {
+    turn.nodes.iter().rev().find_map(|node| match &node.kind {
+        NodeKind::Waiting { held, asked } if *held == id => Some(asked),
+        _ => None,
+    })
 }
 
 impl TraceTurn {
-    /// Fact `name`: when `ms` into the turn was by the wall clock, at
-    /// `offset`. A saved turn kept no time (its `began` is when it was
-    /// replayed), and says so.
-    fn when(&self, name: &'static str, ms: u64, offset: FixedOffset) -> Fact {
-        if self.saved {
-            return Fact::new(name, present::NOT_KEPT).toned(FactTone::Quiet);
-        }
-        Fact::new(
-            name,
-            present::time_of_day(self.began + Duration::from_millis(ms), offset),
-        )
-    }
-
-    fn running(&self) -> bool {
-        self.outcome == TurnStatus::Running
-    }
-
-    /// The waits on the call `id`, and what you answered to the last: `3.1s,
-    /// allowed`. `None` when it never waited on you.
-    fn waited_on(&self, id: NodeId) -> Option<Fact> {
-        let waits: Vec<&TraceNode> = self
-            .nodes
-            .iter()
-            .filter(|node| matches!(node.kind, NodeKind::Waiting { held, .. } if held == id))
-            .collect();
-        let last = waits.last()?;
-        let total = waits.iter().map(|wait| wait.elapsed_ms).sum();
-        let for_session = matches!(
-            &last.kind,
-            NodeKind::Waiting { asked, .. } if asked.for_session
-        );
-        let answer = match last.status {
-            NodeStatus::Waiting => return Some(waiting(total)),
-            NodeStatus::Done if for_session => "allowed for this session",
-            NodeStatus::Done => "allowed",
-            NodeStatus::Denied => "denied",
-            _ => "no answer",
-        };
-        Some(Fact::new(
-            "Waited on you",
-            format!("{}, {answer}", present::duration(total)),
-        ))
-    }
-
-    /// What the last question on the call `id` said beyond the call, when
-    /// it was asked about.
-    fn asked_on(&self, id: NodeId) -> Option<&super::Asked> {
-        self.nodes.iter().rev().find_map(|node| match &node.kind {
-            NodeKind::Waiting { held, asked } if *held == id => Some(asked),
-            _ => None,
-        })
-    }
-
-    /// The caption of `node`, one of this turn's: its type, its title and
-    /// the facts that tell whether to open it. Your message's time is read
-    /// by the wall clock at `offset`.
-    #[must_use]
-    pub fn caption(&self, node: &TraceNode, offset: FixedOffset) -> Caption {
-        let words = self.words(node);
-        let running = node.status == NodeStatus::Running;
-        let mut facts = Vec::new();
-        match &node.kind {
-            NodeKind::You => facts.push(self.when("Sent", 0, offset)),
-            NodeKind::Prompt(prompt) => facts.extend(prompt.caption()),
-            NodeKind::Request(request) => {
-                facts.push(Fact::new("Took", took(node.elapsed_ms, running)));
-                // Its tokens and its cache read come with its end.
-                if !running {
-                    facts.push(request_tokens(request));
-                    facts.push(cache_read(request.cache_read_percent));
-                }
-                if request.thought_ms > 0 {
-                    facts.push(Fact::new("Thought", present::duration(request.thought_ms)));
-                }
-            }
-            NodeKind::Tool(call) => {
-                facts.push(status(node.status));
-                // What lulu did and why, for a call it refused to run.
-                facts.extend(call.held.map(|held| Fact::new("Why", held.notice())));
-                facts.push(Fact::new("Took", took(node.elapsed_ms, running)));
-                if !call.size.is_empty() {
-                    facts.push(Fact::new("Result", call.size.clone()));
-                }
-                facts.extend(
-                    self.waited_on(node.id)
-                        .map(|fact| fact.toned(FactTone::Warn)),
-                );
-            }
-            NodeKind::Fold { calls } => {
-                facts.push(status(node.status));
-                facts.push(Fact::new("Took", took(node.elapsed_ms, running)));
-                facts.push(Fact::new("Calls", count(calls.len())));
-                let waited: u64 = self
-                    .nodes
-                    .iter()
-                    .filter(|wait| {
-                        matches!(wait.kind, NodeKind::Waiting { held, .. } if calls.contains(&held))
-                    })
-                    .map(|wait| wait.elapsed_ms)
-                    .sum();
-                if waited > 0 {
-                    facts.push(waiting(waited));
-                }
-            }
-            NodeKind::Waiting { asked, .. } => {
-                facts.push(status(node.status));
-                facts.push(waiting(node.elapsed_ms));
-                facts.extend(asked_facts(asked));
-            }
-            NodeKind::End(_) => {
-                facts.push(Fact::new("Took", present::duration(self.elapsed_ms)));
-                facts.push(tokens(self.tokens_in, self.tokens_out));
-            }
-            NodeKind::Thinking | NodeKind::Draft { .. } | NodeKind::Hook => {
-                facts.push(Fact::new("Took", took(node.elapsed_ms, running)));
-            }
-            NodeKind::Context(context) => {
-                if !is_point(&node.kind) {
-                    facts.push(Fact::new("Took", took(node.elapsed_ms, running)));
-                }
-                facts.extend(context.facts());
-            }
-            NodeKind::Nudge(nudge) => facts.extend(nudge.facts(node.request)),
-            NodeKind::Setting(change) => facts.extend(change.facts(self.after_end(node))),
-            NodeKind::Unplaced(counts) => facts.extend(unplaced(counts)),
-            NodeKind::Text { .. } => {}
-        }
-        facts.truncate(CAPTION_FACTS);
-        Caption {
-            word: words.word,
-            title: words.title,
-            facts,
-        }
-    }
-
-    /// The caption of the whole turn, as its block at Far shows it: its
-    /// status, its time and its tokens.
-    #[must_use]
-    pub fn turn_caption(&self) -> Caption {
-        Caption {
-            word: format!("Turn {}", self.n),
-            title: self
-                .nodes
-                .iter()
-                .find(|node| matches!(node.kind, NodeKind::You))
-                .map_or_else(String::new, |you| you.label.clone()),
-            facts: vec![
-                Fact::new("Status", self.outcome.fact()).toned(self.outcome.tone()),
-                Fact::new("Took", self.turn_took()),
-                tokens(self.tokens_in, self.tokens_out),
-            ],
-        }
-    }
-
-    fn turn_took(&self) -> String {
-        if self.saved {
-            present::NOT_KEPT.to_string()
-        } else {
-            took(self.elapsed_ms, self.running())
-        }
-    }
-
     /// The facts over a step, or any node, in the detail view: its status,
     /// when it started (by the wall clock at `offset`), how long it took, the
     /// time it waited on you and your answer, the request it belongs to and
@@ -246,7 +74,7 @@ impl TraceTurn {
         };
         if let Some(mut facts) = beside {
             if !matches!(node.kind, NodeKind::Unplaced(_)) {
-                facts.push(self.when("When", node.began_ms, offset));
+                facts.push(when(self, "When", node.began_ms, offset));
             }
             return facts;
         }
@@ -254,7 +82,7 @@ impl TraceTurn {
         let mut facts = Vec::new();
         match &node.kind {
             NodeKind::You => {
-                facts.push(self.when("Sent", 0, offset));
+                facts.push(when(self, "Sent", 0, offset));
                 return facts;
             }
             NodeKind::Text { .. } if self.saved => {
@@ -268,7 +96,8 @@ impl TraceTurn {
         if !point {
             facts.push(status(node.status));
         }
-        facts.push(self.when(
+        facts.push(when(
+            self,
             if point { "When" } else { "Started" },
             node.began_ms,
             offset,
@@ -278,16 +107,13 @@ impl TraceTurn {
         }
         match &node.kind {
             NodeKind::Tool(_) => {
-                facts.extend(
-                    self.waited_on(node.id)
-                        .map(|fact| fact.toned(FactTone::Warn)),
-                );
-                if let Some(asked) = self.asked_on(node.id) {
+                facts.extend(waited_on(self, node.id).map(|fact| fact.toned(FactTone::Warn)));
+                if let Some(asked) = asked_on(self, node.id) {
                     facts.extend(asked_facts(asked));
                 }
             }
             NodeKind::Waiting { held, asked } => {
-                facts.extend(self.waited_on(*held).map(|fact| fact.toned(FactTone::Warn)));
+                facts.extend(waited_on(self, *held).map(|fact| fact.toned(FactTone::Warn)));
                 facts.extend(asked_facts(asked));
             }
             NodeKind::Fold { calls } => facts.push(Fact::new("Calls", count(calls.len()))),
@@ -326,7 +152,7 @@ impl TraceTurn {
         let mut facts = vec![
             Fact::new("Model", request.model.clone()),
             Fact::new("Status", request_status(node, request.ending)).toned(node.status.tone()),
-            self.when("Started", node.began_ms, offset),
+            when(self, "Started", node.began_ms, offset),
             Fact::new("Took", took(node.elapsed_ms, running)),
         ];
         // What the server reports comes with the request's end: while it
@@ -401,8 +227,8 @@ impl TraceTurn {
             .count();
         let mut facts = vec![
             Fact::new("Status", self.outcome.fact()).toned(self.outcome.tone()),
-            self.when("Started", 0, offset),
-            Fact::new("Took", self.turn_took()),
+            when(self, "Started", 0, offset),
+            Fact::new("Took", turn_took(self)),
         ];
         if self.tokens_in > 0 || self.tokens_out > 0 {
             facts.push(Fact::new(
@@ -474,16 +300,4 @@ impl TraceTurn {
             })
             .collect()
     }
-}
-
-/// A node that is a moment, not a span: a shed or a cut aside its row.
-const fn is_point(kind: &NodeKind) -> bool {
-    matches!(
-        kind,
-        NodeKind::Context(super::ContextAside::Shed(_) | super::ContextAside::Cut)
-    )
-}
-
-fn status(status: NodeStatus) -> Fact {
-    Fact::new("Status", status.fact()).toned(status.tone())
 }
