@@ -10,7 +10,6 @@ opaque-error	sdk/model/src/error.rs	2
 prose-match	capabilities/grounding/src/result_parse.rs	1
 prose-match	capabilities/grounding/src/rules/missing_file.rs	5
 prose-match	capabilities/io/src/sandbox/platform.rs	1
-prose-match	capabilities/io/src/tools/bash.rs	1
 prose-match	sdk/agent/src/run/guards/gathering.rs	1
 prose-match	sdk/context-store/src/history.rs	1
 stringified-error	examples/http-host/src/lib.rs	2

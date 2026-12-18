@@ -149,7 +149,7 @@ fn finished(inner: &Arc<Inner>, ctx: &CapabilityContext, job: &Finished) -> Tool
         .session
         .state
         .get::<JobSandbox>(STATE_OWNER, JOB_SANDBOX_SLOT)
-        .and_then(|words| words.of(job.id));
+        .and_then(|kept| kept.of(job.id));
     let bash_output = BashOutput {
         exit_code,
         stdout: trailer.stdout,
@@ -167,12 +167,8 @@ fn finished(inner: &Arc<Inner>, ctx: &CapabilityContext, job: &Finished) -> Tool
             bash_output.stderr
         )
     };
-    let mut response = bash::shape_result(
-        &job.command,
-        exit_code,
-        &raw,
-        bash_output.sandbox.as_deref(),
-    );
+    let mut response =
+        bash::shape_result(&job.command, exit_code, &raw, bash_output.sandbox.as_ref());
     bash::add_notes(
         &mut response,
         &job.command,

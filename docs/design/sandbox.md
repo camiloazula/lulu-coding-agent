@@ -456,7 +456,7 @@ with a permission refusal in its last 20 lines (`Operation not permitted`,
 `Permission denied (publickey)`, which is the server's), or, with the network
 off, a name that did not resolve, its result
 carries one more field, `sandbox`: what the sandbox lets a command do, in the
-same words every time (`sandbox::allowed_words`), and that a write elsewhere
+same words every time (`sandbox::allowed`), and that a write elsewhere
 needs the user's approval, naming the path. A command that ran outside the
 sandbox, or that failed for another reason, has no such field. It is a
 structural guard ([weak-model-guards.md](weak-model-guards.md)), not a

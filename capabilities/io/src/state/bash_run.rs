@@ -13,6 +13,7 @@ use capabilities_core::RecoverPoisonedLock;
 use capabilities_core::ShellFlavor;
 
 use super::{CWD_MARKER, PIPE_MARKER};
+use crate::sandbox::Allowed;
 
 #[derive(Debug)]
 pub(crate) struct BashOutput {
@@ -23,9 +24,10 @@ pub(crate) struct BashOutput {
     /// shell reported it; empty when it could not (the shell is neither bash
     /// nor zsh).
     pub(crate) pipe_status: Vec<i32>,
-    /// What the sandbox the command ran in allows, in the words a refusal
-    /// shows the model; `None` when it ran outside one.
-    pub(crate) sandbox: Option<String>,
+    /// What the sandbox the command ran in allowed: the words a refusal
+    /// shows the model, and whether the network was on; `None` when it ran
+    /// outside one.
+    pub(crate) sandbox: Option<Allowed>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -63,7 +65,7 @@ pub(super) struct Spawned {
     pub(super) nonce: Option<String>,
     pub(super) grant_notes: Vec<String>,
     /// What the sandbox the command runs in allows; `None` outside one.
-    pub(super) sandbox: Option<String>,
+    pub(super) sandbox: Option<Allowed>,
     pub(super) bash_cwd: Arc<Mutex<PathBuf>>,
 }
 
@@ -147,22 +149,22 @@ pub(crate) struct Partial {
 /// What the sandbox of each job allowed, by job id: the result of a job that
 /// ends after its call says it when the job failed on a permission.
 #[derive(Default)]
-pub(crate) struct JobSandbox(Mutex<Option<(u32, Option<String>)>>);
+pub(crate) struct JobSandbox(Mutex<Option<(u32, Option<Allowed>)>>);
 
 pub(crate) const JOB_SANDBOX_SLOT: &str = "bash-job-sandbox";
 
 impl JobSandbox {
-    pub(super) fn set(&self, id: u32, words: Option<String>) {
-        *self.0.lock().recover_poisoned() = Some((id, words));
+    pub(super) fn set(&self, id: u32, allowed: Option<Allowed>) {
+        *self.0.lock().recover_poisoned() = Some((id, allowed));
     }
 
-    pub(crate) fn of(&self, id: u32) -> Option<String> {
+    pub(crate) fn of(&self, id: u32) -> Option<Allowed> {
         self.0
             .lock()
             .recover_poisoned()
             .as_ref()
             .filter(|(kept, _)| *kept == id)
-            .and_then(|(_, words)| words.clone())
+            .and_then(|(_, allowed)| allowed.clone())
     }
 }
 

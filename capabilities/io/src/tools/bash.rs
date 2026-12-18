@@ -13,6 +13,7 @@ use capabilities_core::{CapabilityContext, ShellLine};
 
 use crate::format::{clamp_chars_with_hint, MAX_EXCERPT_CHARS};
 use crate::response::{BashData, ToolResponse};
+use crate::sandbox::Allowed;
 use crate::state::{BashEnd, Inner, Left, Limits, Partial, SandboxError, STATE_OWNER};
 use crate::test_output::fold_passing_tests;
 use crate::tools::bash_guard;
@@ -109,7 +110,7 @@ pub(crate) async fn run_bash(
     } else {
         format!("{}\n{STDERR_MARKER}\n{}", output.stdout, output.stderr)
     };
-    let mut response = shape_result(&command, output.exit_code, &raw, output.sandbox.as_deref());
+    let mut response = shape_result(&command, output.exit_code, &raw, output.sandbox.as_ref());
     let failed_search = add_notes(
         &mut response,
         &command,
@@ -547,7 +548,7 @@ pub(crate) fn shape_result(
     command: &str,
     exit_code: i32,
     raw: &str,
-    sandbox: Option<&str>,
+    sandbox: Option<&Allowed>,
 ) -> ToolResponse<BashData> {
     let combined = fold_tests(command, exit_code, raw).unwrap_or_else(|| raw.to_string());
     let (clamped, truncated) = clamp_output(&combined);
@@ -576,12 +577,10 @@ pub(crate) fn shape_result(
         pipe_status: Vec::new(),
         notes: Vec::new(),
         sandbox: sandbox
-            .filter(|words| {
-                // The words say whether the network was on.
-                let network = !words.contains("may not use the network");
-                exit_code != 0 && crate::sandbox::refused_by_sandbox(raw, network)
+            .filter(|allowed| {
+                exit_code != 0 && crate::sandbox::refused_by_sandbox(raw, allowed.network)
             })
-            .map(str::to_string),
+            .map(|allowed| allowed.words.clone()),
     };
     if exit_code != 0 {
         ToolResponse::error_with_data(

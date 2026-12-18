@@ -556,15 +556,19 @@ test result: FAILED. 2 passed; 1 failed
 #[test]
 fn a_sandbox_refusal_carries_what_the_sandbox_allows() {
     let words = "this command ran in the OS sandbox: …";
+    let allowed = Allowed {
+        words: words.to_string(),
+        network: true,
+    };
     let refused = "\n[stderr]\ntouch: /Users/me/x: Operation not permitted\n";
     let value = |out: &ToolResponse<BashData>| serde_json::to_value(out).unwrap();
-    let out = shape_result("touch ~/x", 1, refused, Some(words));
+    let out = shape_result("touch ~/x", 1, refused, Some(&allowed));
     assert_eq!(value(&out)["data"]["sandbox"], words);
-    let again = shape_result("touch ~/x", 1, refused, Some(words));
+    let again = shape_result("touch ~/x", 1, refused, Some(&allowed));
     assert_eq!(value(&again)["data"]["sandbox"], words, "the same words");
-    let fine = shape_result("true", 0, "", Some(words));
+    let fine = shape_result("true", 0, "", Some(&allowed));
     assert!(value(&fine)["data"].get("sandbox").is_none());
-    let other = shape_result("false", 1, "no such file\n", Some(words));
+    let other = shape_result("false", 1, "no such file\n", Some(&allowed));
     assert!(value(&other)["data"].get("sandbox").is_none());
     let outside = shape_result("touch /x", 1, refused, None);
     assert!(value(&outside)["data"].get("sandbox").is_none());
@@ -574,18 +578,18 @@ fn a_sandbox_refusal_carries_what_the_sandbox_allows() {
 /// network was off, and the command's own failure when it says it was on.
 #[test]
 fn an_unresolved_name_is_the_sandbox_only_with_the_network_off() {
-    let offline = crate::sandbox::allowed_words(&crate::sandbox::Settings {
+    let offline = crate::sandbox::allowed(&crate::sandbox::Settings {
         network: false,
         ..crate::sandbox::Settings::default()
     });
-    let online = crate::sandbox::allowed_words(&crate::sandbox::Settings {
+    let online = crate::sandbox::allowed(&crate::sandbox::Settings {
         network: true,
         ..crate::sandbox::Settings::default()
     });
     let failed = "\n[stderr]\ncurl: (6) Could not resolve host: example.com\n";
     let value = |out: &ToolResponse<BashData>| serde_json::to_value(out).unwrap();
     let off = shape_result("curl example.com", 6, failed, Some(&offline));
-    assert_eq!(value(&off)["data"]["sandbox"], offline.as_str());
+    assert_eq!(value(&off)["data"]["sandbox"], offline.words.as_str());
     let on = shape_result("curl example.com", 6, failed, Some(&online));
     assert!(value(&on)["data"].get("sandbox").is_none());
 }
