@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use agent::present;
 use agent::turn::trace::{
-    Fact, NodeKind, PageRead, PageTab, SentWith, Share, TraceTurn, TurnStatus,
+    Caption, Fact, NodeKind, PageRead, PageTab, SentWith, Share, TraceTurn, TurnStatus,
 };
 
 use crate::conversation::Conversation;
@@ -292,7 +292,7 @@ impl PageReads {
         match key {
             StepKey::Turn(turn) => {
                 let read = self.trace_turn(*turn, source)?;
-                let caption = read.turn_caption();
+                let caption = Caption::of_turn(&read);
                 Some(PageView {
                     kind: TraceNodeKind::of(&NodeKind::End(read.outcome)),
                     word: caption.word,

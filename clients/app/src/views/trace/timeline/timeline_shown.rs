@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 use std::rc::Rc;
 
-use agent::turn::trace::{BarTone, NodeId, TraceTurn, Track, TurnStatus};
+use agent::turn::trace::{BarTone, Caption, NodeId, TraceTurn, Track, TurnStatus};
 use chrono::FixedOffset;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{h_flex, v_flex};
@@ -390,7 +390,7 @@ impl TimelineShown {
                             let words = caption_turn
                                 .node(id)
                                 .map(|node| {
-                                    let caption = caption_turn.caption(node, offset);
+                                    let caption = Caption::of(&caption_turn, node, offset);
                                     let facts = caption
                                         .facts
                                         .iter()

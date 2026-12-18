@@ -99,7 +99,7 @@ fn a_caption_says_the_facts_that_tell_whether_to_open_it() {
     let trace = held.trace(7_000);
     let turn = &trace.turns[0];
 
-    let first = turn.caption(request(turn, 1), utc());
+    let first = Caption::of(turn, request(turn, 1), utc());
     assert_eq!(first.word, "Model");
     assert_eq!(first.title, "Called 3 tools");
     assert_eq!(
@@ -111,11 +111,11 @@ fn a_caption_says_the_facts_that_tell_whether_to_open_it() {
             ("Thought", "1.2s".to_string()),
         ]
     );
-    let second = turn.caption(request(turn, 2), utc());
+    let second = Caption::of(turn, request(turn, 2), utc());
     assert_eq!(second.title, "It is in a.rs.");
     assert_eq!(second.facts[2].value, "0%");
 
-    let run: Caption = turn.caption(call(turn, "c"), utc());
+    let run: Caption = Caption::of(turn, call(turn, "c"), utc());
     assert_eq!(run.word, "Run");
     assert_eq!(
         said(&run.facts),
@@ -127,15 +127,20 @@ fn a_caption_says_the_facts_that_tell_whether_to_open_it() {
     );
     assert_eq!(run.facts[2].tone, FactTone::Warn);
     // A read says its size; it never waited.
-    let read = turn.caption(call(turn, "a"), utc());
+    let read = Caption::of(turn, call(turn, "a"), utc());
     let names: Vec<&str> = read.facts.iter().map(|fact| fact.name).collect();
     assert_eq!(names, ["Status", "Took", "Result"], "{:?}", read.facts);
     assert_eq!(read.facts[2].value, "212 lines");
 
-    let you = turn.caption(find(turn, |node| matches!(node.kind, NodeKind::You)), utc());
+    let you = Caption::of(
+        turn,
+        find(turn, |node| matches!(node.kind, NodeKind::You)),
+        utc(),
+    );
     assert_eq!(you.title, "find the card");
     assert_eq!(said(&you.facts), [("Sent", "15:44:49".to_string())]);
-    let end = turn.caption(
+    let end = Caption::of(
+        turn,
         find(turn, |node| matches!(node.kind, NodeKind::End(_))),
         utc(),
     );
@@ -147,9 +152,9 @@ fn a_caption_says_the_facts_that_tell_whether_to_open_it() {
         ]
     );
     for node in &turn.nodes {
-        assert!(turn.caption(node, utc()).facts.len() <= CAPTION_FACTS);
+        assert!(Caption::of(turn, node, utc()).facts.len() <= CAPTION_FACTS);
     }
-    let block = turn.turn_caption();
+    let block = Caption::of_turn(turn);
     assert_eq!(block.word, "Turn 1");
     assert_eq!(block.title, "find the card");
     assert_eq!(
@@ -391,7 +396,7 @@ fn a_running_request_says_nothing_its_end_brings() {
         .map(|fact| fact.name)
         .collect();
     assert_eq!(names, ["Model", "Status", "Started", "Took", "Thought"]);
-    let caption = turn.caption(running, utc());
+    let caption = Caption::of(turn, running, utc());
     assert_eq!(
         said(&caption.facts),
         [
@@ -412,7 +417,7 @@ fn a_saved_turn_says_its_times_are_not_kept() {
     let turn = &trace.turns[0];
     assert!(turn.saved);
     let you = find(turn, |node| matches!(node.kind, NodeKind::You));
-    let sent = &turn.caption(you, utc()).facts[0];
+    let sent = &Caption::of(turn, you, utc()).facts[0];
     assert_eq!((sent.name, sent.value.as_str()), ("Sent", "not kept"));
     assert_eq!(sent.tone, FactTone::Quiet);
     assert_eq!(turn.facts(you, utc())[0].value, "not kept");
@@ -551,7 +556,7 @@ fn a_wait_says_what_made_the_gate_ask() {
     ];
     assert_eq!(risks(turn.facts(wait, utc())), expected);
     assert_eq!(risks(turn.facts(call(turn, "c1"), utc())), expected);
-    let caption = turn.caption(wait, utc());
+    let caption = Caption::of(turn, wait, utc());
     assert_eq!(
         risks(caption.facts).first(),
         expected.first(),

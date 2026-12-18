@@ -9,7 +9,7 @@ use super::support::{done, request_end, Held};
 use crate::conversation::sent::{RequestSent, Source};
 use crate::present;
 use crate::turn::detail::PieceTone;
-use crate::turn::trace::{NodeKind, PageTab, PromptFacts, TraceTurn};
+use crate::turn::trace::{Caption, NodeKind, PageTab, PromptFacts, TraceTurn};
 use crate::AgentEvent;
 
 const SYSTEM: &str = "You are lulu, a local coding agent.\nYou work in the user's folder.\nModel: deepseek-flash (cloud)\nPaths prefixed with @ are files.";
@@ -163,7 +163,7 @@ fn a_prompt_node_comes_only_where_something_changed() {
     assert_eq!(words.title, "System prompt, tools and context updated");
     assert_eq!(words.took, None);
     // The caption says what changed in a line: no payload.
-    let caption = turn.caption(node, chrono::FixedOffset::east_opt(0).expect("utc"));
+    let caption = Caption::of(turn, node, chrono::FixedOffset::east_opt(0).expect("utc"));
     let said: Vec<(&str, &str)> = caption
         .facts
         .iter()

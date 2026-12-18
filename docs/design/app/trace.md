@@ -388,7 +388,7 @@ places and draws them (`views/trace/`).
   type's tile and word, the title wrapped to two lines at most and cut with
   `…` past them, and up to four facts, each value on one line cut with `…`
   (a list counted, `Added: 32 tools`, never listed)
-  (`TraceTurn::caption`): a request's time, tokens in and out, cache read and
+  (`Caption::of`): a request's time, tokens in and out, cache read and
   thought (while it runs, its time so far and its thought: the rest comes
   with its end); a call's status, time, result and the time it waited on
   you; your message's time of day (`not kept` for a turn saved without a
