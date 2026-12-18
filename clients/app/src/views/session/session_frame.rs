@@ -49,7 +49,7 @@ impl Render for SessionView {
         } else {
             centre
                 .child(if replaces {
-                    pane::render(self, window, cx, false).into_any_element()
+                    pane::PaneShown::of(self, window, cx).draw(self, window, cx, false)
                 } else if self.trace.view() == CentreColumn::Trace {
                     trace::render(self, window, cx).into_any_element()
                 } else {
@@ -87,7 +87,9 @@ impl Render for SessionView {
                 }),
             )
             .child(centre)
-            .children(beside.then(|| pane::render(self, window, cx, true)))
+            .children(
+                beside.then(|| pane::PaneShown::of(self, window, cx).draw(self, window, cx, true)),
+            )
             .children(pane::commit::render(self, window, cx))
             // The overlays (§9.12), over the conversation and the pane beside
             // it: a popover, the meter's card, the picker and the lightbox are
