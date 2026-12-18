@@ -7,8 +7,8 @@ use super::support::{
     ask_bash, end_ok, request_end, request_start, start_bash, start_read, text_delta, Held,
 };
 use crate::turn::trace::{
-    steps_of, CallRef, Change, ContextAside, Lane, NodeKind, Opens, SettingName, StepRef,
-    ToolChange, TraceNode, TraceTurn, Unplaced, WalkStop,
+    steps_of, CallRef, Change, ContextAside, FactReader, Lane, NodeKind, Opens, SettingName,
+    StepRef, ToolChange, TraceNode, TraceTurn, Unplaced, WalkStop,
 };
 use crate::turn::{Block, Progress, ToolStatus};
 use crate::{AgentEvent, ModelRef, NudgeKind};

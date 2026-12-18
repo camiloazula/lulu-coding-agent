@@ -10,8 +10,8 @@ use super::support::{
     Held,
 };
 use crate::turn::trace::{
-    CallRef, Caption, Fact, FactTone, NodeKind, NodeStatus, StepRef, TraceNode, TraceTurn, Track,
-    CAPTION_FACTS,
+    CallRef, Caption, Fact, FactReader, FactTone, NodeKind, NodeStatus, Share, StepRef, TraceNode,
+    TraceTurn, Track, CAPTION_FACTS,
 };
 use crate::AgentEvent;
 
@@ -175,7 +175,8 @@ fn started_is_the_wall_clock_at_the_offset() {
     let turn = &trace.turns[0];
     let run = call(turn, "c");
     let started = |offset: FixedOffset| {
-        turn.facts(run, offset)
+        FactReader::at(turn, offset)
+            .node(run)
             .into_iter()
             .find(|fact| fact.name == "Started")
             .unwrap()
@@ -200,7 +201,7 @@ fn a_steps_facts_say_where_it_stands_in_its_turn() {
         .node_of_step(&StepRef::Call(CallRef::new(0, "c")))
         .expect("the run, not its wait");
     assert!(matches!(run.kind, NodeKind::Tool(_)));
-    let facts = turn.facts(run, utc());
+    let facts = FactReader::at(turn, utc()).node(run);
     assert_eq!(
         said(&facts),
         [
@@ -211,7 +212,7 @@ fn a_steps_facts_say_where_it_stands_in_its_turn() {
             ("Request", "Request 1".to_string()),
         ]
     );
-    let read = turn.facts(call(turn, "a"), utc());
+    let read = FactReader::at(turn, utc()).node(call(turn, "a"));
     assert_eq!(read.last().map(|fact| fact.name), Some("Result"));
     let thought = find(turn, |node| matches!(node.kind, NodeKind::Thinking));
     let step = thought.step.clone().expect("a thought is a step");
@@ -220,7 +221,7 @@ fn a_steps_facts_say_where_it_stands_in_its_turn() {
         Some(thought.id)
     );
     assert_eq!(
-        said(&turn.facts(thought, utc()))[..2],
+        said(&FactReader::at(turn, utc()).node(thought))[..2],
         [
             ("Status", "Done".to_string()),
             ("Started", "15:44:49".to_string()),
@@ -228,7 +229,8 @@ fn a_steps_facts_say_where_it_stands_in_its_turn() {
     );
     // A wait's facts say what it held.
     let wait = find(turn, |node| matches!(node.kind, NodeKind::Waiting { .. }));
-    assert!(said(&turn.facts(wait, utc())).contains(&("Waited on you", "3s, allowed".to_string())));
+    assert!(said(&FactReader::at(turn, utc()).node(wait))
+        .contains(&("Waited on you", "3s, allowed".to_string())));
 }
 
 /// A request's own facts: its model, how it ended, when, how long, its
@@ -240,7 +242,7 @@ fn a_requests_facts_say_how_its_stream_went() {
     let trace = held.trace(7_000);
     let turn = &trace.turns[0];
     assert_eq!(
-        said(&turn.request_facts(request(turn, 1), utc())),
+        said(&FactReader::at(turn, utc()).request(request(turn, 1))),
         [
             ("Model", "nemotron".to_string()),
             ("Status", "Answered".to_string()),
@@ -259,7 +261,7 @@ fn a_requests_facts_say_how_its_stream_went() {
     held.on(8_010, &request_start(1));
     let trace = held.trace(9_010);
     let turn = &trace.turns[1];
-    let facts = turn.request_facts(request(turn, 1), utc());
+    let facts = FactReader::at(turn, utc()).request(request(turn, 1));
     assert_eq!(facts[1].value, "Running");
     assert_eq!(facts[3].value, "1s so far");
     assert!(facts.iter().all(|fact| fact.name != "Stopped on"));
@@ -278,7 +280,7 @@ fn a_requests_facts_say_how_its_stream_went() {
     );
     let trace = held.trace(9_200);
     let turn = &trace.turns[1];
-    let facts = turn.request_facts(request(turn, 1), utc());
+    let facts = FactReader::at(turn, utc()).request(request(turn, 1));
     assert_eq!(facts[1].value, "Failed");
     assert_eq!(facts[1].tone, FactTone::Err);
     for name in ["Tokens", "Cache read", "First token", "Stopped on"] {
@@ -299,7 +301,7 @@ fn a_turns_facts_say_where_the_time_went() {
     let trace = held.trace(7_000);
     let turn = &trace.turns[0];
     assert_eq!(
-        said(&turn.turn_facts(utc())),
+        said(&FactReader::at(turn, utc()).turn()),
         [
             ("Status", "Done".to_string()),
             ("Started", "15:44:49".to_string()),
@@ -311,8 +313,11 @@ fn a_turns_facts_say_where_the_time_went() {
         ]
     );
     let end = find(turn, |node| matches!(node.kind, NodeKind::End(_)));
-    assert_eq!(turn.facts(end, utc()), turn.turn_facts(utc()));
-    let shares = turn.shares();
+    assert_eq!(
+        FactReader::at(turn, utc()).node(end),
+        FactReader::at(turn, utc()).turn()
+    );
+    let shares = Share::all(turn);
     let of = |track: Track| *shares.iter().find(|share| share.track == track).unwrap();
     // The model: 10 to 1,220 and 4,900 to 5,900.
     assert_eq!(of(Track::Model).ms, 2_210);
@@ -390,8 +395,8 @@ fn a_running_request_says_nothing_its_end_brings() {
     let trace = held.trace(1_010);
     let turn = &trace.turns[0];
     let running = request(turn, 1);
-    let names: Vec<&str> = turn
-        .request_facts(running, utc())
+    let names: Vec<&str> = FactReader::at(turn, utc())
+        .request(running)
         .iter()
         .map(|fact| fact.name)
         .collect();
@@ -420,8 +425,8 @@ fn a_saved_turn_says_its_times_are_not_kept() {
     let sent = &Caption::of(turn, you, utc()).facts[0];
     assert_eq!((sent.name, sent.value.as_str()), ("Sent", "not kept"));
     assert_eq!(sent.tone, FactTone::Quiet);
-    assert_eq!(turn.facts(you, utc())[0].value, "not kept");
-    let facts = turn.turn_facts(utc());
+    assert_eq!(FactReader::at(turn, utc()).node(you)[0].value, "not kept");
+    let facts = FactReader::at(turn, utc()).turn();
     assert!(facts.contains(&Fact {
         name: "Started",
         value: "not kept".to_string(),
@@ -434,7 +439,7 @@ fn a_saved_turn_says_its_times_are_not_kept() {
         tone: FactTone::Plain,
         items: Vec::new(),
     }));
-    assert!(turn.shares().is_empty(), "no times, no shares");
+    assert!(Share::all(turn).is_empty(), "no times, no shares");
 }
 
 /// A question on `c1` that names a rule an allow for this session would
@@ -511,7 +516,7 @@ fn a_wait_says_how_far_its_allow_reached() {
         let turn = &trace.turns[0];
         let wait = find(turn, |node| matches!(node.kind, NodeKind::Waiting { .. }));
         for node in [wait, call(turn, "c1")] {
-            let facts = said(&turn.facts(node, utc()));
+            let facts = said(&FactReader::at(turn, utc()).node(node));
             assert!(
                 facts.contains(&("Waited on you", waited.to_string())),
                 "{answer:?}: {facts:?}"
@@ -554,8 +559,11 @@ fn a_wait_says_what_made_the_gate_ask() {
         ),
         ("runs as root".to_string(), FactTone::Warn),
     ];
-    assert_eq!(risks(turn.facts(wait, utc())), expected);
-    assert_eq!(risks(turn.facts(call(turn, "c1"), utc())), expected);
+    assert_eq!(risks(FactReader::at(turn, utc()).node(wait)), expected);
+    assert_eq!(
+        risks(FactReader::at(turn, utc()).node(call(turn, "c1"))),
+        expected
+    );
     let caption = Caption::of(turn, wait, utc());
     assert_eq!(
         risks(caption.facts).first(),

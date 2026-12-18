@@ -587,6 +587,10 @@ async fn a_salvaged_answer_leaves_the_server_error_in_the_trace_and_reads_as_ans
         fact_of(&facts, "Calls delivered"),
         r#"NAME {"KEY": "VALUE"} · 16 bytes"#
     );
-    let turn_facts = trace.turns[0].turn_facts(chrono::FixedOffset::east_opt(0).expect("UTC"));
+    let turn_facts = FactReader::at(
+        &trace.turns[0],
+        chrono::FixedOffset::east_opt(0).expect("UTC"),
+    )
+    .turn();
     assert_eq!(fact_of(&turn_facts, "Status"), "Done");
 }

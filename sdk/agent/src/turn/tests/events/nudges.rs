@@ -63,13 +63,15 @@ fn each_nudge_lands_between_its_two_requests_with_its_text() {
             assert_eq!(facts.text.as_deref(), Some("Make the tool call now."));
         }
         // Its page: why, and how it was sent.
-        let page = turn.facts(nudge, chrono::FixedOffset::east_opt(0).expect("utc"));
+        let page = FactReader::at(turn, chrono::FixedOffset::east_opt(0).expect("utc")).node(nudge);
         assert_eq!(page[0].value, kind.reason());
         // The turn counts it.
-        assert!(turn
-            .turn_facts(chrono::FixedOffset::east_opt(0).expect("utc"))
-            .iter()
-            .any(|fact| fact.name == "Nudges" && fact.value == "1"));
+        assert!(
+            FactReader::at(turn, chrono::FixedOffset::east_opt(0).expect("utc"))
+                .turn()
+                .iter()
+                .any(|fact| fact.name == "Nudges" && fact.value == "1")
+        );
         // It is a stop of the walk, where it is drawn, with a page.
         let walk = WalkStop::all(turn);
         let at = walk
@@ -150,7 +152,7 @@ fn a_switch_between_turns_follows_the_turn_and_one_inside_is_at_its_time() {
         "deepseek-flash → nemotron",
         "the model's id, was → is"
     );
-    let page = first.facts(after[0], chrono::FixedOffset::east_opt(0).expect("utc"));
+    let page = FactReader::at(first, chrono::FixedOffset::east_opt(0).expect("utc")).node(after[0]);
     assert!(page
         .iter()
         .any(|fact| fact.name == "Was" && fact.value == "deepseek-flash (omlx)"));
@@ -183,10 +185,12 @@ fn a_switch_between_turns_follows_the_turn_and_one_inside_is_at_its_time() {
     assert_eq!(inside[0].cell.row, row_of_request(second, 1), "at its time");
     assert_eq!(second.words(inside[0]).word, "Mode changed");
     assert_eq!(second.words(inside[0]).title, "auto → bypass");
-    assert!(second
-        .turn_facts(chrono::FixedOffset::east_opt(0).expect("utc"))
-        .iter()
-        .any(|fact| fact.name == "Settings changed" && fact.value == "1"));
+    assert!(
+        FactReader::at(second, chrono::FixedOffset::east_opt(0).expect("utc"))
+            .turn()
+            .iter()
+            .any(|fact| fact.name == "Settings changed" && fact.value == "1")
+    );
 }
 
 /// A model switch fed inside a turn is drawn at its time, as any change.
@@ -298,7 +302,7 @@ fn shedding_is_said_on_the_request_it_was_for() {
     };
     assert_eq!(facts.calls, ["Read src/a.rs", "Read src/old.rs"]);
     // A shed is a moment: no status and no time of its own.
-    let page = turn.facts(shed[0], chrono::FixedOffset::east_opt(0).expect("utc"));
+    let page = FactReader::at(turn, chrono::FixedOffset::east_opt(0).expect("utc")).node(shed[0]);
     assert!(
         !page
             .iter()
@@ -334,7 +338,7 @@ fn a_compaction_says_its_summary_call() {
     let turn = &trace.turns[0];
     let aside = all(turn, |node| matches!(node.kind, NodeKind::Context(_)));
     assert_eq!(aside.len(), 1);
-    let facts = turn.facts(aside[0], chrono::FixedOffset::east_opt(0).expect("utc"));
+    let facts = FactReader::at(turn, chrono::FixedOffset::east_opt(0).expect("utc")).node(aside[0]);
     let value = |name: &str| {
         facts
             .iter()
@@ -447,10 +451,12 @@ fn your_own_command_is_a_node_mid_turn_and_between_turns() {
     assert!(matches!(opens(between), Some(Opens::Step(_))));
     assert_eq!(opens(skipped), Some(Opens::Page), "a page of its own");
     // The model's calls are counted apart from yours.
-    assert!(turn
-        .turn_facts(chrono::FixedOffset::east_opt(0).expect("utc"))
-        .iter()
-        .any(|fact| fact.name == "Calls" && fact.value == "0"));
+    assert!(
+        FactReader::at(turn, chrono::FixedOffset::east_opt(0).expect("utc"))
+            .turn()
+            .iter()
+            .any(|fact| fact.name == "Calls" && fact.value == "0")
+    );
 }
 
 /// A call a hook rewrote keeps what the model sent, and says both.
@@ -480,7 +486,7 @@ fn a_rewritten_call_keeps_the_models_arguments() {
     let rewrite = facts.rewrite.as_ref().expect("the rewrite is kept");
     assert_eq!(rewrite.args, r#"{"command":"echo hi"}"#);
     assert_eq!(rewrite.ran, r#"{"command":"rtk echo hi"}"#);
-    let page = turn.facts(call, chrono::FixedOffset::east_opt(0).expect("utc"));
+    let page = FactReader::at(turn, chrono::FixedOffset::east_opt(0).expect("utc")).node(call);
     let value = |name: &str| {
         page.iter()
             .find(|fact| fact.name == name)
