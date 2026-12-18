@@ -39,7 +39,7 @@ pub(super) fn cut_search_names(command: &str, stdout: &str) -> Vec<Vec<String>> 
                 .pattern
                 .as_deref()
                 .filter(|given| !given.is_empty())?;
-            let names = literals(pattern, search.fixed, search.ere)
+            let names = literals(pattern, search.syntax())
                 .unwrap_or_else(|| regex_names(pattern, search.ere));
             let names: Vec<String> = names
                 .into_iter()
