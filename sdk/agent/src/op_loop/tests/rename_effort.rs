@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use super::limits_reread::FakeOllama;
 use super::*;
+use crate::BundleOptions;
 
 /// The model every test's provider serves (the fake lists it).
 const MODEL: &str = "qwen3-coder:30b";
