@@ -18,7 +18,7 @@ use gpui_kit::{
 
 use super::actions::Queued;
 use super::revert::Asking;
-use super::widgets::{button, tool, ButtonLook};
+use super::widgets::{button, tool, ButtonLook, ToolState};
 use super::Compared;
 use crate::icons::{Chrome, Glyph};
 use crate::review::ChangeRow;
@@ -202,8 +202,10 @@ pub(super) fn toolbar_buttons(
             "revert-all",
             Chrome::Revert,
             revert_label,
-            !busy,
-            revert_held,
+            ToolState {
+                enabled: !busy,
+                on: revert_held,
+            },
             tokens,
             cx.listener(|session_view, _, _, cx| session_view.ask_revert_all(cx)),
         ),
@@ -211,8 +213,10 @@ pub(super) fn toolbar_buttons(
             "commit",
             Chrome::Commit,
             commit_label,
-            !busy,
-            commit_held,
+            ToolState {
+                enabled: !busy,
+                on: commit_held,
+            },
             tokens,
             cx.listener(|session_view, _, window, cx| session_view.open_commit(window, cx)),
         ),
