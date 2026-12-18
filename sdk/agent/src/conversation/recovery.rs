@@ -16,7 +16,10 @@
 //! transcript holds the question's full text (every unfinished turn saves its
 //! request with a marker).
 
+use std::path::PathBuf;
+
 use capabilities_core::history::{self, LastTurn, TurnEnding};
+use capabilities_core::SessionLayout;
 use model::{Message, Part, Role};
 
 use crate::run::{IncompleteReason, Recovery};
@@ -31,18 +34,28 @@ pub(super) struct TurnPlan {
     pub(super) recovery: Option<Recovery>,
 }
 
-impl AgentBundle {
-    /// Every event the session's journal holds; empty without a session, a
-    /// memory capability, a workspace, or a readable journal.
-    pub(super) async fn journal(&self, session_id: &str) -> Vec<history::HistoryEvent> {
-        let Some(layout) = self
+/// A session's journal, where it is on disk.
+pub(crate) struct Journal {
+    workspace: PathBuf,
+    layout: SessionLayout,
+}
+
+impl Journal {
+    /// Where `session_id`'s journal is: `None` without a session, a memory
+    /// capability or a workspace.
+    fn at(bundle: &AgentBundle, session_id: &str) -> Option<Self> {
+        let layout = bundle
             .session_memory()
             .filter(|_| !session_id.is_empty())
-            .and_then(|memory| memory.layout(session_id))
-        else {
-            return Vec::new();
-        };
-        let Some(workspace) = self.workspace_dirs().first().cloned() else {
+            .and_then(|memory| memory.layout(session_id))?;
+        let workspace = bundle.workspace_dirs().first().cloned()?;
+        Some(Self { workspace, layout })
+    }
+
+    /// Every event the session's journal holds; empty without a session, a
+    /// memory capability, a workspace, or a readable journal.
+    pub(super) async fn read(bundle: &AgentBundle, session_id: &str) -> Vec<history::HistoryEvent> {
+        let Some(Self { workspace, layout }) = Self::at(bundle, session_id) else {
             return Vec::new();
         };
         tokio::task::spawn_blocking(move || history::read_events_nofollow(&workspace, &layout))
@@ -57,15 +70,13 @@ impl AgentBundle {
     /// `TurnCancelled` line naming the job, which the marker and the note of
     /// the next turn read ([`history::stopped_job`]). A journal that cannot be
     /// written leaves the line out.
-    pub(crate) async fn journal_stopped_job(&self, session_id: &str, run_id: &str, command: &str) {
-        let Some(layout) = self
-            .session_memory()
-            .filter(|_| !session_id.is_empty())
-            .and_then(|memory| memory.layout(session_id))
-        else {
-            return;
-        };
-        let Some(workspace) = self.workspace_dirs().first().cloned() else {
+    pub(crate) async fn note_stopped_job(
+        bundle: &AgentBundle,
+        session_id: &str,
+        run_id: &str,
+        command: &str,
+    ) {
+        let Some(Self { workspace, layout }) = Self::at(bundle, session_id) else {
             return;
         };
         let mut event =
@@ -80,12 +91,14 @@ impl AgentBundle {
         })
         .await;
     }
+}
 
+impl TurnPlan {
     /// How a turn in `session_id` starts over `history`. A retry leaves the
     /// last question's attempts out and resumes nothing; a message after an
     /// unfinished turn resumes it, unless recovery is spent.
-    pub(super) async fn turn_plan(
-        &self,
+    pub(super) async fn of(
+        bundle: &AgentBundle,
         session_id: &str,
         history: &[Message],
         retry: bool,
@@ -95,7 +108,7 @@ impl AgentBundle {
             view: None,
             recovery: None,
         };
-        let journal = self.journal(session_id).await;
+        let journal = Journal::read(bundle, session_id).await;
         let Some(turn) = history::last_turn(&journal) else {
             return none;
         };
@@ -146,13 +159,15 @@ impl AgentBundle {
             }),
         }
     }
+}
 
+impl AgentBundle {
     /// The question `/retry` runs again in `session_id`, with its images:
     /// the last turn's question, or the last user message saved when the
     /// journal has no turn. `None` when there is nothing to retry.
     pub async fn retry_question(&self, session_id: &str) -> Option<(String, Vec<Part>)> {
         let history = self.load_history(session_id).await.ok()?;
-        match history::last_turn(&self.journal(session_id).await) {
+        match history::last_turn(&Journal::read(self, session_id).await) {
             Some(turn) => question_of(&history, &turn),
             None => history
                 .iter()

@@ -4,6 +4,7 @@
 use super::recorder::EventOut;
 use std::ops::ControlFlow;
 
+use crate::conversation::Journal;
 use crate::{SettledTurn, TurnError, TurnRecord, TurnRequest};
 use capabilities_core::HistoryMaintenanceTrigger;
 use model::Part;
@@ -592,9 +593,7 @@ impl Agent {
         if let Some(command) = &stopped_job {
             // The run's own teardown journals the job it ended; this
             // one is the stop's own, so it is journaled here.
-            self.bundle
-                .journal_stopped_job(session_id, &turn.run_id, command)
-                .await;
+            Journal::note_stopped_job(&self.bundle, session_id, &turn.run_id, command).await;
         }
         let ending = UnfinishedTurn::Cancelled {
             stopped_job: stopped_job.as_deref(),
