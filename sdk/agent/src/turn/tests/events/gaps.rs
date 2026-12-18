@@ -46,7 +46,7 @@ fn each_silent_drop_becomes_a_counted_gap() {
         .iter()
         .any(|fact| fact.value == "a call's end with no start × 1"));
     assert_eq!(
-        turn.walk().last().map(|stop| stop.node),
+        WalkStop::all(turn).last().map(|stop| stop.node),
         Some(gap[0].id),
         "read last"
     );
@@ -80,7 +80,7 @@ fn the_walk_lands_on_every_new_stop_once() {
     held.on(80, &text_delta("late"));
     let trace = held.trace(100);
     let turn = &trace.turns[0];
-    let walk = turn.walk();
+    let walk = WalkStop::all(turn);
     for pick in [
         |node: &TraceNode| matches!(node.kind, NodeKind::Setting(_)),
         |node: &TraceNode| matches!(node.kind, NodeKind::Context(ContextAside::Shed(_))),

@@ -71,7 +71,7 @@ fn each_nudge_lands_between_its_two_requests_with_its_text() {
             .iter()
             .any(|fact| fact.name == "Nudges" && fact.value == "1"));
         // It is a stop of the walk, where it is drawn, with a page.
-        let walk = turn.walk();
+        let walk = WalkStop::all(turn);
         let at = walk
             .iter()
             .position(|stop| stop.node == nudge.id)
@@ -162,7 +162,7 @@ fn a_switch_between_turns_follows_the_turn_and_one_inside_is_at_its_time() {
         NodeKind::Setting(Change::Tools { how: ToolChange::Added, names }) if names.len() == 2
     ));
     // The walk reads them after the end of the turn they followed.
-    let walk = first.walk();
+    let walk = WalkStop::all(first);
     let end_at = walk
         .iter()
         .position(|stop| stop.opens == Opens::Turn)
@@ -224,7 +224,7 @@ fn a_change_before_the_first_turn_sits_above_its_message() {
     let you = all(turn, |node| matches!(node.kind, NodeKind::You));
     assert_eq!(change.len(), 1);
     assert!(change[0].cell.row < you[0].cell.row);
-    assert_eq!(turn.walk()[0].node, change[0].id, "read first");
+    assert_eq!(WalkStop::all(turn)[0].node, change[0].id, "read first");
 }
 
 /// A setting of another session of the same agent is not this
@@ -305,8 +305,7 @@ fn shedding_is_said_on_the_request_it_was_for() {
             .any(|fact| fact.name == "Took" || fact.name == "Status"),
         "{page:?}"
     );
-    assert!(turn
-        .walk()
+    assert!(WalkStop::all(turn)
         .iter()
         .any(|stop| stop.node == shed[0].id && stop.opens == Opens::Page));
 }
@@ -439,7 +438,7 @@ fn your_own_command_is_a_node_mid_turn_and_between_turns() {
         "its block is its step"
     );
     assert_eq!(skipped.step, None, "a skipped run has no block");
-    let walk = turn.walk();
+    let walk = WalkStop::all(turn);
     let opens = |node: &TraceNode| {
         walk.iter()
             .find(|stop| stop.node == node.id)

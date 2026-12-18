@@ -1,6 +1,6 @@
 //! The walk and the one selection (`app.md` §14, §16): the pane's previous
 //! and next, the place it says (`7 of 27 · turn 2`) and the Steps tab's
-//! count go through the trace's one reading order (`TraceTurn::walk`, the
+//! count go through the trace's one reading order (`WalkStop::all`, the
 //! SDK's), and whatever chooses a stop (a press on the plane, its arrows, a
 //! search hit, a row of the conversation or of a page, the pane's previous
 //! and next) chooses it in the pane and on the plane together, here.
@@ -154,7 +154,7 @@ impl SessionView {
             let Some(read) = pages.trace_turn(at, &source) else {
                 break;
             };
-            let stops = Rc::new(read.walk());
+            let stops = Rc::new(WalkStop::all(&read));
             if read.outcome != TurnStatus::Running && self.pane.walked.kept.len() == at {
                 self.pane.walked.kept.push(stops.clone());
             }

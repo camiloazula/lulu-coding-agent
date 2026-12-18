@@ -155,8 +155,10 @@ fn one_call_sits_on_the_spine_between_its_request_and_the_next() {
     assert_eq!(thought.request, Some(1));
     assert_eq!(thought.label, "I should read the file.");
     assert_eq!((thought.began_ms, thought.elapsed_ms), (100, 500));
-    assert_eq!(turn.opens(thought), None, "read on its request's page");
-    assert!(turn.walk().iter().all(|stop| stop.node != thought.id));
+    assert_eq!(Opens::of(thought), None, "read on its request's page");
+    assert!(WalkStop::all(turn)
+        .iter()
+        .all(|stop| stop.node != thought.id));
     assert_eq!(turn.words(first).thought.as_deref(), Some("500ms"));
     assert_eq!(turn.words(second).thought, None, "it did not think");
     assert_eq!(

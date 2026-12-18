@@ -300,12 +300,12 @@ impl TraceState {
     }
 
     /// The stop of node `id` as last read: what a choice of it opens in the
-    /// pane (`TraceTurn::opens`) and the card drawn for it.
+    /// pane (`Opens::of`) and the card drawn for it.
     #[must_use]
     pub fn stop_of(&self, id: NodeId) -> Option<WalkStop> {
         let turn = self.turn_of(id)?;
         let read = self.placing.drawn()?.turns.get(turn)?;
-        read.stop(read.node(id)?)
+        WalkStop::of(read, read.node(id)?)
     }
 
     /// The plane as last laid out, for a test to find a node on it.

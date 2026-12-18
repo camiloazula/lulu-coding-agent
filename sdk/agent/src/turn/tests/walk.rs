@@ -14,7 +14,10 @@ fn idle() -> AgentEvent {
 
 /// Each stop of `turn`'s walk in a word or two: what it is, by its node.
 fn read(turn: &TraceTurn) -> Vec<String> {
-    turn.walk().iter().map(|stop| said(turn, stop)).collect()
+    WalkStop::all(turn)
+        .iter()
+        .map(|stop| said(turn, stop))
+        .collect()
 }
 
 fn said(turn: &TraceTurn, stop: &WalkStop) -> String {
@@ -64,7 +67,7 @@ fn a_plain_answer_is_three_stops_and_its_prompt() {
     let trace = held.trace(1_000);
     let turn = &trace.turns[0];
     assert_eq!(read(turn), ["you", "prompt", "request 1", "end"]);
-    let walk = turn.walk();
+    let walk = WalkStop::all(turn);
     assert!(walk.iter().all(|stop| stop.turn == 0 && !stop.rides()));
     assert_eq!(walk[0].opens, Opens::Page);
     assert_eq!(walk[1].opens, Opens::Page, "the Prompt node opens its page");
@@ -113,7 +116,7 @@ fn a_fan_is_read_left_to_right_a_wait_before_its_call() {
             "end"
         ]
     );
-    let walk = turn.walk();
+    let walk = WalkStop::all(turn);
     let (wait, run) = (stop(turn, &walk, "wait c"), stop(turn, &walk, "call c"));
     assert_eq!(wait.drawn_as, wait.node, "a wait is drawn on its edge");
     assert_eq!(wait.opens, Opens::Page, "a wait has a page of its own");
@@ -161,7 +164,7 @@ fn a_fold_is_a_stop_then_each_call_it_holds() {
             "request 2"
         ]
     );
-    let walk = turn.walk();
+    let walk = WalkStop::all(turn);
     let fold = stop(turn, &walk, "fold");
     assert_eq!(fold.opens, Opens::Page);
     assert!(!fold.rides());
@@ -203,7 +206,7 @@ fn a_rejected_draft_is_a_stop_after_its_request() {
         read(turn),
         ["you", "prompt", "request 1", "draft", "request 2", "end"]
     );
-    let walk = turn.walk();
+    let walk = WalkStop::all(turn);
     let draft = stop(turn, &walk, "draft");
     assert_eq!(draft.drawn_as, draft.node, "a draft is a card of its own");
     assert!(matches!(draft.opens, Opens::Step(StepRef::Block { .. })));
@@ -264,7 +267,7 @@ fn asides_are_read_after_their_rows_cards() {
             "end"
         ]
     );
-    let walk = turn.walk();
+    let walk = WalkStop::all(turn);
     assert!(walk
         .iter()
         .filter(|stop| matches!(said(turn, stop).as_str(), "cut" | "hook"))
@@ -280,7 +283,9 @@ fn a_saved_turn_is_its_two_nodes() {
     let trace = held.trace(0);
     let turn = &trace.turns[0];
     assert_eq!(read(turn), ["you", "answer"]);
-    assert!(turn.walk().iter().all(|stop| stop.opens == Opens::Page));
+    assert!(WalkStop::all(turn)
+        .iter()
+        .all(|stop| stop.opens == Opens::Page));
 }
 
 /// The walk of the conversation is each turn's, in turn order, each stop
@@ -306,7 +311,11 @@ fn turns_follow_each_other() {
     // The second turn's first request is the conversation's first: its
     // Prompt node is a stop; the third's was sent the same, and has none.
     assert_eq!(turns, [0, 0, 1, 1, 1, 1, 1, 1, 2, 2]);
-    let counted: usize = trace.turns.iter().map(|turn| turn.walk().len()).sum();
+    let counted: usize = trace
+        .turns
+        .iter()
+        .map(|turn| WalkStop::all(turn).len())
+        .sum();
     assert_eq!(walk.len(), counted);
     assert_eq!(said(&trace.turns[1], &walk[3]), "prompt");
     assert_eq!(said(&trace.turns[1], &walk[5]), "call a");
@@ -339,7 +348,7 @@ fn the_order_holds_as_a_running_turn_grows() {
     ];
     for (at, event) in &beats {
         held.on(*at, event);
-        walks.push(held.trace(*at).turns[0].walk());
+        walks.push(WalkStop::all(&held.trace(*at).turns[0]));
     }
     for pair in walks.windows(2) {
         let (before, after) = (&pair[0], &pair[1]);
@@ -388,10 +397,10 @@ fn what_came_keeps_its_order_when_a_stop_comes_before_it() {
     for (at, id) in (1_000..).zip(["1", "2", "3", "4", "5"]) {
         held.on(at, &start_read(id, &format!("{id}.rs")));
     }
-    let five = held.trace(1_100).turns[0].walk();
+    let five = WalkStop::all(&held.trace(1_100).turns[0]);
     held.on(1_200, &start_read("6", "6.rs"));
     let trace = held.trace(1_300);
-    let six = trace.turns[0].walk();
+    let six = WalkStop::all(&trace.turns[0]);
     assert!(!six.starts_with(&five));
     assert!(kept_in_order(&five, &six), "{five:#?} in {six:#?}");
     assert_eq!(
@@ -405,10 +414,10 @@ fn what_came_keeps_its_order_when_a_stop_comes_before_it() {
     held.on(10, &request_start(1));
     held.on(500, &request_end(1, 900, 60, 0, 120));
     held.on(600, &start_bash("c"));
-    let asked = held.trace(650).turns[0].walk();
+    let asked = WalkStop::all(&held.trace(650).turns[0]);
     held.on(700, &ask_bash("c"));
     let trace = held.trace(800);
-    let waiting = trace.turns[0].walk();
+    let waiting = WalkStop::all(&trace.turns[0]);
     assert!(!waiting.starts_with(&asked));
     assert!(kept_in_order(&asked, &waiting));
     assert_eq!(
@@ -423,10 +432,10 @@ fn what_came_keeps_its_order_when_a_stop_comes_before_it() {
     held.on(100, &text_delta("A guess."));
     held.on(200, &request_end(1, 900, 10, 0, 50));
     held.on(300, &start_read("a", "a.rs"));
-    let called = held.trace(350).turns[0].walk();
+    let called = WalkStop::all(&held.trace(350).turns[0]);
     held.on(400, &draft_rejected());
     let trace = held.trace(450);
-    let rejected = trace.turns[0].walk();
+    let rejected = WalkStop::all(&trace.turns[0]);
     assert!(
         kept_in_order(&called, &rejected),
         "{called:#?} in {rejected:#?}"

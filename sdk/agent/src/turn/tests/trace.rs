@@ -11,8 +11,8 @@ use super::support::{
 };
 use crate::input::question::{ApprovalChoice, Prompt};
 use crate::turn::trace::{
-    CallRef, EdgeKind, Lane, NodeCell, NodeId, NodeKind, NodeStatus, StepRef, TraceEdge, TraceNode,
-    TraceTurn, TurnStatus,
+    CallRef, EdgeKind, Lane, NodeCell, NodeId, NodeKind, NodeStatus, Opens, StepRef, TraceEdge,
+    TraceNode, TraceTurn, TurnStatus, WalkStop,
 };
 use crate::turn::Block;
 use crate::AgentEvent;
