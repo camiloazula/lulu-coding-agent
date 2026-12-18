@@ -38,6 +38,7 @@ mod edge;
 mod file;
 mod find;
 mod page;
+mod pane_shown;
 mod picture;
 mod sections;
 mod step_key;
@@ -49,6 +50,7 @@ mod widgets;
 
 pub use file::{read, split_line, Read, ShownFile, MOST_BYTES, MOST_LINES};
 pub(super) use page::{fact_rows, kind_word};
+pub(super) use pane_shown::render;
 pub use step_key::StepKey;
 pub(in crate::views) use walk::{Choosing, Showing};
 pub(super) use widgets::{search_box, Named};
@@ -56,13 +58,10 @@ pub(super) use widgets::{search_box, Named};
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use gpui_kit::base::InteractiveElementExt as _;
-use gpui_kit::component::v_flex;
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     div, px, AnyElement, AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _,
-    IntoElement, KeyDownEvent, MouseButton, ParentElement as _, ScrollHandle, SharedString,
-    Styled as _, TestSupportExt as _, Window,
+    IntoElement, KeyDownEvent, ParentElement as _, ScrollHandle, SharedString, Styled as _,
+    TestSupportExt as _, Window,
 };
 
 use self::drawn_step::DrawnStep;
@@ -72,7 +71,7 @@ use super::transcript::DiffBlock;
 use super::SessionView;
 use crate::keymap::{self, KeyName, PaneKey};
 use crate::pictures::Picture;
-use crate::theme::{tokens, TextRole, TextSize, Tokens, Type as _};
+use crate::theme::{tokens, TextRole, TextSize, Tokens};
 
 /// The pane's width beside the transcript (§7), until the person drags its
 /// edge; the width they leave it at is kept between launches.
@@ -733,120 +732,6 @@ impl SessionView {
             cx.stop_propagation();
         }
     }
-}
-
-/// The pane, drawn: `beside` the transcript at 480 px, or in its place.
-pub(super) fn render(
-    session_view: &mut SessionView,
-    window: &mut Window,
-    cx: &mut Context<SessionView>,
-    beside: bool,
-) -> impl IntoElement {
-    super::transcript::keep_current(session_view, cx);
-    let tokens = *tokens(cx);
-    let running = session_view.conversation.running_calls();
-    let tick = session_view.ticker().tick();
-    let on_steps = session_view.pane.tab == Tab::Steps;
-    let step_count = session_view.walk().len();
-    let change_count = session_view.pane.changes.rows().len();
-
-    let body: AnyElement =
-        if let Some(shown) = session_view.pane.picture.clone().filter(|_| on_steps) {
-            picture::tab(session_view, &shown, &tokens, cx)
-        } else if session_view.pane.tab == Tab::Terminal {
-            terminal::tab(session_view.pane.terminal.as_ref())
-        } else if session_view.pane.tab == Tab::Files {
-            file::tab(session_view, window, &tokens, cx)
-        } else if on_steps {
-            steps::tab(session_view, &running, tick, &tokens, window, cx)
-        } else {
-            changes::tab(session_view, window, &tokens, cx)
-        };
-    if on_steps && !session_view.pane.opened() {
-        session_view.pane.ensure_find(window, cx);
-    } else if session_view.pane.tab == Tab::Changes {
-        session_view.pane.ensure_filter(window, cx);
-    } else if !session_view.pane.files.is_empty() {
-        session_view.ensure_file_find(window, cx);
-    }
-    // The stops before and after the step shown, for the toolbar's previous
-    // and next: the walk is read here, before the toolbar draws.
-    let around = session_view
-        .pane
-        .shown
-        .clone()
-        .filter(|_| session_view.pane.tab == Tab::Steps && session_view.pane.picture.is_none())
-        .map(|shown| {
-            let (before, after) = session_view.neighbours(&shown);
-            (before.is_some(), after.is_some())
-        });
-    let toolbar = tabs::toolbar(session_view, around, &tokens, cx);
-
-    v_flex()
-        .id("pane")
-        .test_support()
-        .key_context("Pane")
-        .track_focus(&session_view.pane.focus)
-        .on_key_down(
-            cx.listener(|session_view, event: &KeyDownEvent, window, cx| {
-                session_view.pane_key(event, window, cx);
-            }),
-        )
-        // A press anywhere in it gives it the keyboard.
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(|session_view, _, window, cx| {
-                if session_view.pane.changes.commit().is_none() {
-                    window.focus(&session_view.pane.focus, cx);
-                }
-            }),
-        )
-        .relative()
-        .when(beside, |pane| {
-            pane.w(px(
-                session_view.pane_shown_width(window.viewport_size().width.as_f32())
-            ))
-            .flex_none()
-        })
-        .when(!beside, |pane| pane.flex_1().min_w_0())
-        .h_full()
-        .bg(tokens.sunk)
-        .when(beside, |pane| pane.border_l_1().border_color(tokens.line))
-        .slot(TextRole::Ui, &tokens)
-        .children(beside.then(|| {
-            // The edge: held and dragged, it sets the pane's width; a double
-            // click puts it back to its own, as the sidebar's edge does.
-            div()
-                .id("pane-edge")
-                .absolute()
-                .top_0()
-                .bottom_0()
-                .left(px(-3.))
-                .w(px(6.))
-                .cursor_col_resize()
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|session_view, _, _, cx| {
-                        session_view.pane.edge.hold();
-                        cx.stop_propagation();
-                    }),
-                )
-                .on_double_click(
-                    cx.listener(|session_view, _, _, cx| session_view.set_pane_width(WIDTH, cx)),
-                )
-                // After `on_double_click`, which is implemented for `Stateful` only.
-                .test_support()
-        }))
-        .child(tabs::tabs(
-            session_view.pane.tab,
-            [step_count, change_count, session_view.pane.files.len()],
-            session_view.pane_room(window) - if beside { 1. } else { 0. },
-            &tokens,
-            window,
-            cx,
-        ))
-        .children(toolbar)
-        .child(body)
 }
 
 /// A line of muted words in the pane's body: an empty tab says why.
