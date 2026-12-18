@@ -160,32 +160,28 @@ fn user_bar_trailing_blank_separates_consecutive_prompts() {
         text: "second prompt".to_string(),
         verb_len: None,
     };
-    let mut combined = Vec::new();
-    let mut last_blank = true;
-    let mut last_kind = None;
+    let mut combined = Combined {
+        lines: Vec::new(),
+        last_blank: true,
+        last_kind: None,
+    };
 
-    append_rendered_block(
-        &mut combined,
-        &mut last_blank,
-        &mut last_kind,
+    combined.append_block(
         first.kind(),
         vec![Line::raw("first prompt")],
         block_needs_trailing_blank(&first),
     );
-    append_rendered_block(
-        &mut combined,
-        &mut last_blank,
-        &mut last_kind,
+    combined.append_block(
         second.kind(),
         vec![Line::raw("second prompt")],
         block_needs_trailing_blank(&second),
     );
 
-    assert_eq!(combined.len(), 4);
-    assert_eq!(line_text(&combined[0]), "first prompt");
-    assert!(line_is_default_blank(&combined[1]));
-    assert_eq!(line_text(&combined[2]), "second prompt");
-    assert!(line_is_default_blank(&combined[3]));
+    assert_eq!(combined.lines.len(), 4);
+    assert_eq!(line_text(&combined.lines[0]), "first prompt");
+    assert!(line_is_default_blank(&combined.lines[1]));
+    assert_eq!(line_text(&combined.lines[2]), "second prompt");
+    assert!(line_is_default_blank(&combined.lines[3]));
 }
 
 #[test]
@@ -194,31 +190,23 @@ fn user_bar_trailing_blank_dedups_before_system_output() {
         text: "tell me the cwd".to_string(),
         verb_len: None,
     };
-    let mut combined = Vec::new();
-    let mut last_blank = true;
-    let mut last_kind = None;
+    let mut combined = Combined {
+        lines: Vec::new(),
+        last_blank: true,
+        last_kind: None,
+    };
 
-    append_rendered_block(
-        &mut combined,
-        &mut last_blank,
-        &mut last_kind,
+    combined.append_block(
         command.kind(),
         vec![Line::raw("tell me the cwd")],
         block_needs_trailing_blank(&command),
     );
-    append_rendered_block(
-        &mut combined,
-        &mut last_blank,
-        &mut last_kind,
-        BlockKind::System,
-        vec![Line::raw("$ pwd")],
-        false,
-    );
+    combined.append_block(BlockKind::System, vec![Line::raw("$ pwd")], false);
 
-    assert_eq!(combined.len(), 3);
-    assert_eq!(line_text(&combined[0]), "tell me the cwd");
-    assert!(line_is_default_blank(&combined[1]));
-    assert_eq!(line_text(&combined[2]), "$ pwd");
+    assert_eq!(combined.lines.len(), 3);
+    assert_eq!(line_text(&combined.lines[0]), "tell me the cwd");
+    assert!(line_is_default_blank(&combined.lines[1]));
+    assert_eq!(line_text(&combined.lines[2]), "$ pwd");
 }
 
 /// A reflow prints a loaded session as its first print did: the earlier
