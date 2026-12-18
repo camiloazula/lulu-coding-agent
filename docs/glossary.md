@@ -267,7 +267,7 @@ Also used for: one `POST /turn` to a stateless host
 
 **view**: what draws part of the app's window (`clients/app/src/views`): the
 window's root, `Shell` (`clients/app/src/views/shell.rs`), and one open
-session's, `SessionView` (`clients/app/src/views/mod.rs`).
+session's, `SessionView` (`clients/app/src/views/session/mod.rs`).
 
 **window**: the model's context window: `WindowPlan::window`
 (`sdk/context-store/src/budget.rs`).
