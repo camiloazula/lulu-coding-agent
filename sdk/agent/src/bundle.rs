@@ -5,6 +5,7 @@
 use crate::{
     bundle::session_states::SessionStates,
     commands::status_report::StatusReport,
+    conversation::Keeping,
     run::{CapabilitySet, Runner},
 };
 use capabilities_core::plugin_wire::SessionSource;
@@ -68,8 +69,7 @@ pub struct AgentBundle {
     stores: Arc<Stores>,
     workspace_dirs: Arc<[std::path::PathBuf]>,
     code_intelligence: Option<Arc<dyn CodeIntelligence>>,
-    history_maintainer: Option<Arc<dyn HistoryMaintainer>>,
-    session_memory: Option<Arc<dyn SessionMemory>>,
+    keeping: Keeping,
     /// Capability state per session id. Inherited from the bundle a rebuild
     /// replaces, cleared at every session boundary.
     session_states: SessionStates,
@@ -445,10 +445,10 @@ impl AgentBundle {
         ctx.model.limits = model.limits();
         ctx.model.engine_profile = model.engine_profile();
         ctx.session.workspace_dirs = self.workspace_dirs.clone();
-        ctx.session.memory.clone_from(&self.session_memory);
+        ctx.session.memory.clone_from(&self.keeping.memory);
         ctx.session
             .history_maintainer
-            .clone_from(&self.history_maintainer);
+            .clone_from(&self.keeping.maintainer);
         ctx.session.transcript_label = Arc::from(self.model_label());
         ctx
     }
@@ -653,14 +653,14 @@ impl AgentBundle {
 
     /// History maintainer resolved and validated during bundle construction.
     pub fn history_maintainer(&self) -> Option<Arc<dyn HistoryMaintainer>> {
-        self.history_maintainer.clone()
+        self.keeping.maintainer.clone()
     }
 
     /// Session memory resolved and validated during bundle construction: the
     /// one place session identity, transcripts, and the session layout live.
     /// `None` only when no memory capability is loaded (some tests).
     pub fn session_memory(&self) -> Option<Arc<dyn SessionMemory>> {
-        self.session_memory.clone()
+        self.keeping.memory.clone()
     }
 
     /// Construct a bundle around an already-built runner. Primarily useful to
@@ -695,8 +695,10 @@ impl AgentBundle {
             stores: Arc::default(),
             workspace_dirs: Arc::from(workspace_dirs),
             code_intelligence: offered.get::<dyn CodeIntelligence>(),
-            history_maintainer: offered.get::<dyn HistoryMaintainer>(),
-            session_memory: offered.get::<dyn SessionMemory>(),
+            keeping: Keeping {
+                maintainer: offered.get::<dyn HistoryMaintainer>(),
+                memory: offered.get::<dyn SessionMemory>(),
+            },
             session_states: SessionStates::default(),
             tools_generation: runner_generation,
         })
