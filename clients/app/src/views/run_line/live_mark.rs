@@ -23,7 +23,7 @@ use gpui_kit::{
     TestSupportExt as _, WeakEntity, Window,
 };
 
-use super::moves;
+use super::{moves, Motion};
 use crate::scene::{self, Pose, Scene, STAGE};
 use crate::theme::brand_colours::Cast;
 use crate::theme::tokens;
@@ -181,9 +181,11 @@ impl Render for LiveMark {
                 session_view.live_slot(),
                 moves(
                     session_view.signal(),
-                    session_view.attention().is_looking(),
-                    session_view.ticker().is_still(),
-                    cx.reduce_motion(),
+                    Motion {
+                        looking: session_view.attention().is_looking(),
+                        clock_still: session_view.ticker().is_still(),
+                        reduce_motion: cx.reduce_motion(),
+                    },
                 ),
             )
         };
