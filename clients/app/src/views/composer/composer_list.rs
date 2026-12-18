@@ -41,14 +41,19 @@ pub(in crate::views) struct Scroll {
     scrolled_to: Cell<Option<usize>>,
 }
 
-/// The list `id` over the composer, holding `rows`, scrolled to `focus`
-/// when it moved; none before the composer was drawn.
-#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
+/// Which list is over the composer: its id, where it is scrolled and the
+/// row that has the focus.
+pub(in crate::views) struct ListBox<'a> {
+    pub(in crate::views) id: &'static str,
+    pub(in crate::views) scroll: &'a Scroll,
+    pub(in crate::views) focus: usize,
+}
+
+/// The list `list.id` over the composer, holding `rows`, scrolled to
+/// `list.focus` when it moved; none before the composer was drawn.
 pub(in crate::views) fn over_composer(
     session_view: &SessionView,
-    id: &'static str,
-    scroll: &Scroll,
-    focus: usize,
+    list: ListBox<'_>,
     rows: Vec<AnyElement>,
     window: &Window,
     tokens: &Tokens,
@@ -59,6 +64,7 @@ pub(in crate::views) fn over_composer(
         .borrow()
         .get(add_menu::COMPOSER_BOX)
         .copied()?;
+    let ListBox { id, scroll, focus } = list;
     if scroll.scrolled_to.get() != Some(focus) {
         scroll.scrolled_to.set(Some(focus));
         scroll.handle.scroll_to_item(focus);

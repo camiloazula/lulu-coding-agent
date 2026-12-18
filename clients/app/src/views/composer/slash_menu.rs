@@ -21,7 +21,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, Window,
 };
 
-use super::composer_list;
+use super::composer_list::{self, ListBox};
 use crate::palette_entries::{matching, PaletteEntry, PaletteGroup, PaletteRow, PaletteScope};
 use crate::theme::{tokens, TextRole, Tokens, Type as _};
 use crate::views::palette::marked;
@@ -256,15 +256,12 @@ pub(in crate::views) fn render(
         .enumerate()
         .map(|(at, row)| row_of(row, at, at == menu.focus, &tokens, cx))
         .collect();
-    composer_list::over_composer(
-        session_view,
-        "slash-menu",
-        &menu.scroll,
-        menu.focus,
-        rows,
-        window,
-        &tokens,
-    )
+    let list = ListBox {
+        id: "slash-menu",
+        scroll: &menu.scroll,
+        focus: menu.focus,
+    };
+    composer_list::over_composer(session_view, list, rows, window, &tokens)
 }
 
 /// One row: the name with the typed letters marked, what it does in `muted`

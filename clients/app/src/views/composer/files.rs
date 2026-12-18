@@ -21,7 +21,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, StyledText, Window,
 };
 
-use super::composer_list;
+use super::composer_list::{self, ListBox};
 use crate::icons::Chrome;
 use crate::theme::{mono, tokens, TextRole, Tokens, Type as _, STRONG};
 use crate::views::SessionView;
@@ -229,15 +229,12 @@ pub(in crate::views) fn render(
         .enumerate()
         .map(|(at, pick)| row(pick, at, at == focus, &tokens, cx))
         .collect();
-    composer_list::over_composer(
-        session_view,
-        "files",
-        &session_view.composer.files.scroll,
+    let list = ListBox {
+        id: "files",
+        scroll: &session_view.composer.files.scroll,
         focus,
-        rows,
-        window,
-        &tokens,
-    )
+    };
+    composer_list::over_composer(session_view, list, rows, window, &tokens)
 }
 
 /// One row: a folder's or a file's icon, then the path in mono, the folder it
