@@ -255,8 +255,8 @@ impl capabilities_core::HistoryMaintainer for Folds {
     async fn maintain(
         &self,
         _ctx: &capabilities_core::HistoryMaintenanceContext,
-    ) -> capabilities_core::HistoryMaintenanceOutcome {
-        capabilities_core::HistoryMaintenanceOutcome::Replaced {
+    ) -> HistoryMaintenanceOutcome {
+        HistoryMaintenanceOutcome::Replaced {
             before: 4,
             after: 2,
             summary: None,

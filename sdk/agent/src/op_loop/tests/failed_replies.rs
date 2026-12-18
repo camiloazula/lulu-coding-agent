@@ -152,8 +152,8 @@ impl capabilities_core::HistoryMaintainer for KeepsHistory {
     async fn maintain(
         &self,
         _ctx: &capabilities_core::HistoryMaintenanceContext,
-    ) -> capabilities_core::HistoryMaintenanceOutcome {
-        capabilities_core::HistoryMaintenanceOutcome::Unchanged
+    ) -> HistoryMaintenanceOutcome {
+        HistoryMaintenanceOutcome::Unchanged
     }
 }
 
