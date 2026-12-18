@@ -11,7 +11,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window,
 };
 
-use super::widgets::{self, search_box, Named};
+use super::widgets::{self, search_box, Named, ToolState};
 use super::{changes, Tab};
 use crate::icons::Chrome;
 use crate::theme::{space, text_width_in, TextRole, Tokens, Type as _};
@@ -89,8 +89,10 @@ pub(super) fn toolbar(
             "pane-copy",
             Chrome::Copy,
             "Copy this step",
-            text,
-            false,
+            ToolState {
+                enabled: text,
+                on: false,
+            },
             tokens,
             cx.listener(|session_view, _, _, cx| session_view.copy_step(cx)),
         ),
@@ -98,8 +100,10 @@ pub(super) fn toolbar(
             "pane-previous",
             Chrome::PreviousStep,
             "Previous step",
-            before,
-            false,
+            ToolState {
+                enabled: before,
+                on: false,
+            },
             tokens,
             cx.listener(|session_view, _, _, cx| session_view.step_by(false, cx)),
         ),
@@ -107,8 +111,10 @@ pub(super) fn toolbar(
             "pane-next",
             Chrome::NextStep,
             "Next step",
-            after,
-            false,
+            ToolState {
+                enabled: after,
+                on: false,
+            },
             tokens,
             cx.listener(|session_view, _, _, cx| session_view.step_by(true, cx)),
         ),
@@ -148,8 +154,10 @@ fn file_toolbar(
             "pane-file-copy",
             Chrome::Copy,
             "Copy this file",
-            session_view.pane_file_editor().is_some(),
-            false,
+            ToolState {
+                enabled: session_view.pane_file_editor().is_some(),
+                on: false,
+            },
             tokens,
             cx.listener(|session_view, _, _, cx| session_view.copy_file(cx)),
         ),
@@ -157,8 +165,10 @@ fn file_toolbar(
             "pane-file-previous",
             Chrome::PreviousStep,
             "Previous file",
-            at > 0,
-            false,
+            ToolState {
+                enabled: at > 0,
+                on: false,
+            },
             tokens,
             cx.listener(|session_view, _, window, cx| session_view.file_by(false, window, cx)),
         ),
@@ -166,8 +176,10 @@ fn file_toolbar(
             "pane-file-next",
             Chrome::NextStep,
             "Next file",
-            at + 1 < count,
-            false,
+            ToolState {
+                enabled: at + 1 < count,
+                on: false,
+            },
             tokens,
             cx.listener(|session_view, _, window, cx| session_view.file_by(true, window, cx)),
         ),
