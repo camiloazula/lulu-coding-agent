@@ -14,6 +14,7 @@ mod pane_flows;
 mod pane_frames;
 mod ticker;
 mod trace;
+mod trace_flows;
 mod trace_frames;
 
 use std::sync::Arc;
