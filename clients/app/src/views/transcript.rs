@@ -23,23 +23,20 @@ mod plan;
 mod prose;
 mod scroller;
 mod step;
+mod transcript_shown;
 mod turn;
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::rc::Rc;
-use std::sync::Arc;
 
 use agent::turn::trace::CallRef;
 use agent::turn::Block;
-use gpui_kit::component::highlighter::HighlightTheme;
-use gpui_kit::component::text::TextViewStyle;
-use gpui_kit::component::v_flex;
 use gpui_kit::{
-    div, px, AnyElement, App, AppContext as _, ClickEvent, Context, Entity,
-    InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, WeakEntity, Window,
+    div, px, AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _,
+    IntoElement, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
+    TestSupportExt as _, Window,
 };
 
 pub(in crate::views) use self::button::{icon_button, open_in_editor, openable};
@@ -51,14 +48,15 @@ pub(in crate::views) use self::diff::{
 use self::frame::TranscriptFrame;
 use self::plan::{Opened, PlanRow, RowId};
 use self::prose::Linked;
-use self::scroller::Scroller;
 pub use self::scroller::ScrollerState;
+pub(super) use self::transcript_shown::render;
+use self::transcript_shown::RowPaint;
 use super::pane::StepKey;
-use super::{rail, rail::RailShown, SessionView};
+use super::{rail, SessionView};
 use crate::conversation::Conversation;
 use crate::icons::Glyph;
-use crate::pictures::{Picture, Pictures};
-use crate::theme::{self, tokens, TextSize, Tokens};
+use crate::pictures::Pictures;
+use crate::theme::{self, tokens, TextSize};
 
 /// What the transcript remembers between frames: its list, the reducer's
 /// turns as the list reads them, the rows, and what the person opened.
@@ -445,130 +443,6 @@ pub(super) fn keep_current(session_view: &mut SessionView, cx: &mut Context<Sess
     );
 }
 
-/// What a row's text is set in, taken from the theme once per frame: the
-/// faces, the code's colours and the prose's style, read together by the
-/// prose and the diff.
-pub(super) struct Faces {
-    mono: SharedString,
-    sans: SharedString,
-    highlight: Arc<HighlightTheme>,
-    text_style: TextViewStyle,
-}
-
-/// What a row needs to be drawn, taken once per frame.
-pub(super) struct RowPaint {
-    tokens: Tokens,
-    faces: Faces,
-    workspace: PathBuf,
-    view: WeakEntity<SessionView>,
-    frame: Rc<TranscriptFrame>,
-    opened: Rc<Opened>,
-    notices: Rc<Vec<String>>,
-    /// The call a question waits on: its row says so.
-    waiting: Option<String>,
-    /// The turn and block of the latest problem, while nothing runs: its
-    /// buttons are drawn.
-    latest_problem: Option<(usize, usize)>,
-    /// How long each running step has run, by call id.
-    running: HashMap<String, u64>,
-    /// The window's 80 ms tick: what turns the ring.
-    tick: u32,
-    /// Each answer's links (`TranscriptState::linked`).
-    linked: Rc<HashMap<(usize, usize), (u64, Linked)>>,
-    edits: Rc<RefCell<Edits>>,
-    /// What the session's tools wrote, from the io capability's record.
-    files_changed: usize,
-    /// The step the review pane shows, whose row is marked.
-    pane_shown: Option<StepKey>,
-    /// How wide the reading column's content is: what a bubble takes its
-    /// share of.
-    measure: f32,
-    /// The images each turn's message carried, and their decoded copies.
-    turn_pictures: Arc<Vec<Vec<Picture>>>,
-    pictures: Entity<Pictures>,
-    /// The part that was just copied (`TranscriptState::copied`).
-    copied: Option<SharedString>,
-}
-
-impl RowPaint {
-    /// A click handler that changes what is open and draws again. The rows
-    /// in view stay where they are, the clicked one with them: a reader at
-    /// the end is held there rather than taken to the new end, and the rows
-    /// a fold opens grow below it.
-    fn act(
-        &self,
-        change: impl Fn(&mut TranscriptState) + 'static,
-    ) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
-        let view = self.view.clone();
-        move |_, _, cx| {
-            let _ = view.update(cx, |session_view, cx| {
-                session_view
-                    .transcript
-                    .list
-                    .update(cx, |list, _| list.hold());
-                change(&mut session_view.transcript);
-                session_view.transcript.stale = true;
-                cx.notify();
-            });
-        }
-    }
-
-    /// What draws the parts' copy controls (`button::Copier`).
-    fn copier(&self) -> button::Copier {
-        button::Copier {
-            tokens: self.tokens,
-            view: self.view.clone(),
-            copied: self.copied.clone(),
-        }
-    }
-
-    /// A click handler that opens the step `key` in the review pane.
-    fn open_step(&self, key: StepKey) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
-        let view = self.view.clone();
-        move |_, window, cx| {
-            let _ = view.update(cx, |session_view, cx| {
-                session_view.open_step(key.clone(), window, cx);
-            });
-        }
-    }
-
-    /// A click handler that opens `picture` whole in the review pane.
-    fn open_picture(
-        &self,
-        picture: Picture,
-    ) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
-        let view = self.view.clone();
-        move |_, window, cx| {
-            let _ = view.update(cx, |session_view, cx| {
-                session_view.open_picture(picture.clone(), window, cx);
-            });
-        }
-    }
-
-    /// A click handler that opens the pane's Changes tab.
-    fn open_changes(&self) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
-        let view = self.view.clone();
-        move |_, window, cx| {
-            let _ = view.update(cx, |session_view, cx| session_view.open_changes(window, cx));
-        }
-    }
-
-    /// The edit the successful step `call_id` made, if it made one; read
-    /// from its result once.
-    fn edit(
-        &self,
-        call: &CallRef,
-        name: &str,
-        result: Option<&str>,
-    ) -> Option<Rc<diff::EditFacts>> {
-        self.edits
-            .borrow_mut()
-            .entry(call.clone())
-            .or_insert_with(|| result.and_then(|result| diff::EditFacts::of(name, result)))
-            .clone()
-    }
-}
-
 /// Before a frame: the question's preview, and who has the keyboard. Drawn
 /// whether the transcript is or the pane has taken its place.
 pub(super) fn sync_cards(
@@ -577,92 +451,6 @@ pub(super) fn sync_cards(
     cx: &mut Context<SessionView>,
 ) {
     cards::sync(session_view, window, cx);
-}
-
-pub(super) fn render(
-    session_view: &mut SessionView,
-    window: &Window,
-    cx: &mut Context<SessionView>,
-) -> impl IntoElement {
-    keep_current(session_view, cx);
-    let tokens = *tokens(cx);
-    // The reading column: the composer's side, held to the measure and
-    // centred; at the right the rows end at the composer's too, or at the
-    // rail's gutter where that is further in.
-    let column = session_view.column_width(window.viewport_size().width.as_f32());
-    let side = super::column::column_side(column);
-    let right = side.max(rail::RailMetrics::at(tokens.size).gutter());
-    let measure = (column - side - right).max(0.);
-    session_view
-        .transcript
-        .measured_at(tokens.size, theme::sans(cx), cx);
-    let mono = theme::mono(cx);
-    let running = session_view
-        .conversation
-        .running_calls()
-        .into_iter()
-        .collect();
-    let paint = RowPaint {
-        tokens,
-        faces: Faces {
-            mono: mono.clone(),
-            sans: theme::sans(cx),
-            highlight: theme::highlight_theme(cx),
-            text_style: theme::text_view_style(cx),
-        },
-        workspace: session_view.folder().to_path_buf(),
-        view: cx.weak_entity(),
-        frame: session_view.transcript.frame.clone(),
-        opened: session_view.transcript.opened.clone(),
-        notices: Rc::new(session_view.notices.clone()),
-        waiting: session_view
-            .conversation
-            .question
-            .as_ref()
-            .and_then(|asked| asked.call_id.clone()),
-        latest_problem: (!session_view.conversation.running())
-            .then(|| cards::problem::latest(&session_view.transcript.frame))
-            .flatten(),
-        running,
-        tick: session_view.ticker().tick(),
-        linked: session_view.transcript.linked.clone(),
-        edits: session_view.transcript.edits.clone(),
-        files_changed: session_view.files_changed,
-        pane_shown: session_view.pane.shown_key(),
-        measure,
-        turn_pictures: session_view.conversation.pictures(),
-        pictures: session_view.transcript.pictures.clone(),
-        copied: session_view.transcript.copied.clone(),
-    };
-    let rows = session_view.transcript.rows.clone();
-    let list = session_view.transcript.list.clone();
-    let scroller = Scroller::new("transcript-list", list, &tokens, move |row_index, _, cx| {
-        row_view(&paint, row_index, &rows[row_index], cx)
-    })
-    // The rows carry their own spacing (`plan::PlanRow::gap`); at the right they
-    // keep the turn rail's gutter, in every session, so a second turn
-    // re-flows nothing.
-    .sides(side, right)
-    .ends(24., 16.);
-    // The turn rail at the list's right edge, where the plane has it.
-    let (seen, spot) = session_view.transcript.rail_seen(cx);
-    let recheck = Some(session_view.transcript.rail_recheck());
-    let rail = RailShown::of(session_view, seen, spot, recheck, cx).map(|shown| shown.draw(cx));
-    let live = live::area(session_view, &tokens, &mono, cx);
-    v_flex()
-        .id("transcript")
-        .test_support()
-        .flex_1()
-        .min_h_0()
-        .child(
-            div()
-                .relative()
-                .flex_1()
-                .min_h_0()
-                .child(scroller)
-                .children(rail),
-        )
-        .children(live)
 }
 
 /// The live area alone (the question card, the line, the queued
