@@ -320,8 +320,9 @@ pub(super) fn session(
             move |shell, on: &bool, _, cx| shell.hover_row(&key, *on, cx)
         }))
         .when_some(handle, |row, handle| {
+            // No tab stop: `⇥` here is the row's own key (`RowKey::Tab`), and
+            // the root's is unbound in the sidebar.
             row.track_focus(&handle)
-                .tab_stop(true)
                 .on_key_down(cx.listener(session_keys(place, entry.clone(), key.clone())))
         })
         .on_mouse_down(

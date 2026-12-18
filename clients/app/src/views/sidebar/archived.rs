@@ -89,9 +89,8 @@ fn back_row(
         )
         .hover(move |row| row.bg(raised).text_color(text))
         .when_some(handle, |row, handle| {
-            row.track_focus(&handle)
-                .tab_stop(true)
-                .on_key_down(cx.listener(|shell, event: &KeyDownEvent, window, cx| {
+            row.track_focus(&handle).on_key_down(cx.listener(
+                |shell, event: &KeyDownEvent, window, cx| {
                     let stroke = &event.keystroke;
                     match row_key(stroke) {
                         Some(RowKey::Up) => shell.move_row_focus(BACK, -1, window, cx),
@@ -108,7 +107,8 @@ fn back_row(
                     }
                     window.prevent_default();
                     cx.stop_propagation();
-                }))
+                },
+            ))
         })
         .child(Chrome::Back.icon())
         .child(div().flex_1().child("Back to sessions"))
@@ -174,43 +174,40 @@ fn archived_row(
             move |shell, on: &bool, _, cx| shell.hover_row(&key, *on, cx)
         }))
         .when_some(handle, |element, handle| {
-            element
-                .track_focus(&handle)
-                .tab_stop(true)
-                .on_key_down(cx.listener({
-                    let key = key.clone();
-                    move |shell, event: &KeyDownEvent, window, cx| {
-                        let stroke = &event.keystroke;
-                        if select_key(shell, stroke, &key, window, cx) {
-                            window.prevent_default();
-                            cx.stop_propagation();
-                            return;
-                        }
-                        match row_key(stroke) {
-                            Some(RowKey::Up) => shell.move_row_focus(&key, -1, window, cx),
-                            Some(RowKey::Down) => shell.move_row_focus(&key, 1, window, cx),
-                            Some(RowKey::Tab { back }) => {
-                                shell.move_row_focus(&key, if back { -1 } else { 1 }, window, cx);
-                            }
-                            // `esc` clears a selection first.
-                            Some(RowKey::Escape) => {
-                                if !shell.clear_selection(cx) {
-                                    shell.leave_archived(cx);
-                                }
-                            }
-                            Some(RowKey::Delete) => {
-                                shell.delete_row(&keyed.id, window, cx);
-                            }
-                            // The context-menu key, `⇧F10` and `⌘.`.
-                            Some(RowKey::Menu) => {
-                                shell.open_archived_menu(&keyed, None, window, cx);
-                            }
-                            _ => return,
-                        }
+            element.track_focus(&handle).on_key_down(cx.listener({
+                let key = key.clone();
+                move |shell, event: &KeyDownEvent, window, cx| {
+                    let stroke = &event.keystroke;
+                    if select_key(shell, stroke, &key, window, cx) {
                         window.prevent_default();
                         cx.stop_propagation();
+                        return;
                     }
-                }))
+                    match row_key(stroke) {
+                        Some(RowKey::Up) => shell.move_row_focus(&key, -1, window, cx),
+                        Some(RowKey::Down) => shell.move_row_focus(&key, 1, window, cx),
+                        Some(RowKey::Tab { back }) => {
+                            shell.move_row_focus(&key, if back { -1 } else { 1 }, window, cx);
+                        }
+                        // `esc` clears a selection first.
+                        Some(RowKey::Escape) => {
+                            if !shell.clear_selection(cx) {
+                                shell.leave_archived(cx);
+                            }
+                        }
+                        Some(RowKey::Delete) => {
+                            shell.delete_row(&keyed.id, window, cx);
+                        }
+                        // The context-menu key, `⇧F10` and `⌘.`.
+                        Some(RowKey::Menu) => {
+                            shell.open_archived_menu(&keyed, None, window, cx);
+                        }
+                        _ => return,
+                    }
+                    window.prevent_default();
+                    cx.stop_propagation();
+                }
+            }))
         })
         .on_mouse_down(
             MouseButton::Right,
