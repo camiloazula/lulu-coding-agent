@@ -322,3 +322,45 @@ fn left_alone_cells_fire_on_their_own() {
     }
     assert!(net.neurons.iter().any(|n| n.lit > 0.));
 }
+
+/// FNV-1a, 64 bits, over `text`'s bytes.
+fn digest(text: &str) -> u64 {
+    text.bytes().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
+/// A field grown for one size and stepped ten times: every cell, fibre,
+/// signal and flash and the clock, as their `Debug` writes them (an `f32`
+/// as the shortest digits that read back to its bits), so to the bit. A
+/// cut of the growth into parts moves statements, never a sum: the digest
+/// holds. `0` prints the one the code makes.
+const FIELD_DIGEST: u64 = 0x7039_36bd_d636_d4b0;
+
+#[test]
+fn a_field_grown_and_stepped_is_as_it_was_to_the_bit() {
+    let mut grown = field();
+    let mut written = vec![format!("{:?}\n{:?}\n", grown.neurons, grown.fibres)];
+    for _ in 0..10 {
+        grown.step(0.1);
+        written.push(format!(
+            "{:?} {:?} {:?} {:?} {:?}\n",
+            grown.clock,
+            grown.pulses,
+            grown.sparks,
+            grown
+                .neurons
+                .iter()
+                .map(|neuron| (neuron.lit, neuron.rest))
+                .collect::<Vec<_>>(),
+            grown
+                .fibres
+                .iter()
+                .map(|fibre| fibre.heat)
+                .collect::<Vec<_>>(),
+        ));
+    }
+    let made = digest(&written.concat());
+    assert_ne!(FIELD_DIGEST, 0, "the digest is {made:#x}");
+    assert_eq!(made, FIELD_DIGEST, "a cell or a fibre moved");
+}
