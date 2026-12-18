@@ -128,7 +128,7 @@ fn a_stdio_servers_form_whole() {
         text(
             ServerField::MapFrom,
             "Env from",
-            &format!("TOKEN={REDACTED_VALUE}"),
+            "TOKEN=MY_TOKEN",
             "NAME=VARIABLE, comma-separated: variables passed on from yours.",
         ),
     ]);
@@ -201,5 +201,58 @@ fn an_http_servers_form_whole() {
             transport: HTTP,
             fields,
         })
+    );
+}
+
+/// The text field of a form, by what it edits.
+fn text_value(form: &ServerForm, wanted: ServerField) -> &str {
+    form.fields
+        .iter()
+        .find(|entry| matches!(entry.kind, ServerFormKind::Text { field, .. } if field == wanted))
+        .map(|entry| entry.value.as_str())
+        .expect("the form has the field")
+}
+
+/// A `*_from` map holds a variable's name, no secret: it is drawn whole
+/// under an entry whose name looks secret, while the value maps beside it
+/// are masked as before.
+#[test]
+fn a_variable_is_drawn_whole_under_a_name_that_looks_secret() {
+    let stdio = holding(
+        "fs",
+        json!({
+            "transport": "stdio",
+            "command": "npx",
+            "env": {"API_TOKEN": "hidden"},
+            "env_from": {"API_TOKEN": "MY_TOKEN"},
+        }),
+    );
+    let form = server_form(&stdio, "fs").expect("the stdio server has a form");
+    assert_eq!(
+        text_value(&form, ServerField::MapFrom),
+        "API_TOKEN=MY_TOKEN"
+    );
+    assert_eq!(
+        text_value(&form, ServerField::Map),
+        format!("API_TOKEN={REDACTED_VALUE}")
+    );
+
+    let http = holding(
+        "web",
+        json!({
+            "transport": "http",
+            "url": "https://example.test/mcp",
+            "headers": {"Authorization": "Bearer t"},
+            "headers_from": {"Authorization": "AUTH_VAR", "X-Key": "KEY_VAR"},
+        }),
+    );
+    let form = server_form(&http, "web").expect("the HTTP server has a form");
+    assert_eq!(
+        text_value(&form, ServerField::MapFrom),
+        "Authorization=AUTH_VAR, X-Key=KEY_VAR"
+    );
+    assert_eq!(
+        text_value(&form, ServerField::Map),
+        format!("Authorization={REDACTED_VALUE}")
     );
 }
