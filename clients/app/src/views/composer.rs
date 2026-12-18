@@ -26,7 +26,6 @@ use std::time::{Duration, Instant};
 
 use agent::sessions::SessionOpError;
 use agent::typed::{Look, QUEUE_CAP};
-use agent::AgentOp;
 use gpui_kit::component::input::{
     Editor, EditorState, Enter, Escape, IndentInline, InputEvent, MoveDown, MoveUp, OutdentInline,
     Paste, TextDecoration, TextDecorationCollection,
@@ -41,15 +40,12 @@ use gpui_kit::{
     TestSupportExt as _, Window,
 };
 
-use futures::FutureExt as _;
-
 use super::column::{self, COLUMN_MARGIN};
-use super::{Link, SessionView};
+use super::SessionView;
 use crate::bridge::AskError;
-use crate::composer_draft::{self, Attached, Carried, ComposerHeld, HeldPaste, Submission};
+use crate::composer_draft::{self, Attached, Carried, ComposerHeld, HeldPaste};
 use crate::icons::{self, Chrome};
 use crate::keymap::COMPOSER;
-use crate::pictures::Picture;
 use crate::theme::{sans, tokens, TextRole, TextSize, Tokens, Type as _, STRONG};
 use files::FileMenu;
 use meter::MeterCard;
@@ -251,15 +247,6 @@ impl SessionView {
         crate::theme::laid_out_line(self.composer.editor.read(cx))
     }
 
-    /// The messages written behind the running turn, oldest first.
-    pub fn queued_messages(&self) -> Vec<String> {
-        self.composer
-            .queued()
-            .into_iter()
-            .map(str::to_string)
-            .collect()
-    }
-
     /// Show `words` in the tray for a moment: what the tray's facts cannot
     /// say (a refusal, a saved default, a command the app does not have).
     pub fn say(&mut self, words: impl Into<String>, cx: &mut Context<Self>) {
@@ -382,236 +369,6 @@ impl SessionView {
         self.composer
             .editor
             .update(cx, |state, cx| state.insert(text, window, cx));
-    }
-
-    /// `enter`: send what is written, or queue it while a turn runs.
-    pub(super) fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        // Under a question the composer is not for writing.
-        if self.conversation.waiting.is_some() {
-            return;
-        }
-        let text = self.composer.text(cx);
-        let trimmed = text.trim();
-        if trimmed.is_empty() {
-            // `enter` on an empty composer answers what is on screen: the
-            // shell card, the aside's answer, a problem.
-            self.enter_on_empty(window, cx);
-            return;
-        }
-        // A message with an image is always a turn for the model, as in the TUI.
-        let has_images = !self.composer.held.images_in(trimmed).is_empty();
-        // A line that starts with a slash is a command, never a message:
-        // one dispatcher for the composer, the palette and the menu bar.
-        if let Some(line) = crate::slash::parse(trimmed).filter(|_| !has_images) {
-            self.set_text("", window, cx);
-            self.dispatch_slash(&line.verb, &line.arg, window, cx);
-            return;
-        }
-        // Your own shell command: it runs now, with no approval, whether or
-        // not a turn runs; its card asks what to do with the output.
-        if trimmed.starts_with('!') && !has_images {
-            let Some(sent) = self.composer.held.submit(&text) else {
-                return;
-            };
-            self.set_text("", window, cx);
-            let command = sent.text.trim().strip_prefix('!').unwrap_or_default();
-            if !command.is_empty() {
-                self.run_shell(command.to_string(), cx);
-            }
-            return;
-        }
-        let waits = self.conversation.running() || self.composer.outbox.is_clearing();
-        if waits && self.composer.outbox.is_full() {
-            // Asked before it is taken: the words, images and pastes stay.
-            self.say(
-                format!("The queue is full ({QUEUE_CAP} messages wait); your message stays here."),
-                cx,
-            );
-            return;
-        }
-        let Some(sent) = self.composer.held.submit(&text) else {
-            return;
-        };
-        self.set_text("", window, cx);
-        if waits {
-            // Queueing is sending: a shell card up is saved, and its runs go
-            // with this message when it is sent.
-            self.save_shell(cx);
-            let taken = self.composer.outbox.push(sent);
-            debug_assert!(taken, "the queue had room");
-            cx.notify();
-        } else {
-            self.dispatch(sent, cx);
-        }
-    }
-
-    /// A prompt a command gave (a skill's), as a turn of its own.
-    pub(super) fn start_turn(&mut self, text: String, cx: &mut Context<Self>) {
-        let sent = Submission {
-            shown: text.clone(),
-            text,
-            images: Vec::new(),
-            attached: Vec::new(),
-        };
-        if self.conversation.running() || self.composer.outbox.is_clearing() {
-            self.queue_prompt(sent, cx);
-        } else {
-            self.dispatch(sent, cx);
-        }
-    }
-
-    /// A prompt nobody typed waits behind the turn; at the cap it has no
-    /// composer to stay in, and is not queued.
-    fn queue_prompt(&mut self, sent: Submission, cx: &mut Context<Self>) {
-        if !self.composer.outbox.push(sent) {
-            self.say(
-                format!(
-                    "The queue is full ({QUEUE_CAP} messages wait); the prompt was not queued."
-                ),
-                cx,
-            );
-        }
-        cx.notify();
-    }
-
-    /// Show `sent` as your message and start its turn.
-    fn dispatch(&mut self, sent: Submission, cx: &mut Context<Self>) {
-        // The saved `!cmd` runs go with the message, after its words. Taken
-        // before the message is shown, so a run not in the conversation yet
-        // lands above it.
-        let shell = self.take_shell_parts(cx);
-        self.conversation
-            .begin_with(sent.shown.clone(), Picture::all(&sent.images));
-        self.stir();
-        self.transcript.touch();
-        self.trace.follow_again();
-        self.transcript.follow(cx);
-        self.keep_ticking(cx);
-        cx.notify();
-        let Some(link) = self.link.clone() else {
-            return;
-        };
-        let session = self.session(&link, cx);
-        let op_tx = link.op_tx.clone();
-        let Submission {
-            text, mut images, ..
-        } = sent;
-        images.extend(shell);
-        cx.spawn(async move |this, cx| {
-            let outcome: Result<(), AskError> = async {
-                let session_id = session.await.map_err(AskError::Session)?;
-                link.bridge
-                    .run(async move {
-                        op_tx
-                            .send(AgentOp::Chat {
-                                session_id,
-                                text,
-                                images,
-                            })
-                            .await
-                            .map_err(|_| AskError::Stopped)
-                    })
-                    .await
-                    // A panic says so, with its message (the bridge logged it).
-                    .map_err(AskError::Bridge)?
-            }
-            .await;
-            if let Err(why) = outcome {
-                let _ = this.update(cx, |session_view, cx| {
-                    session_view.not_sent(why.to_string(), cx);
-                });
-            }
-        })
-        .detach();
-    }
-
-    /// This window's session, reserved once: every action that needs it before
-    /// the first reply shares the one reservation, so a setting chosen while a
-    /// message goes out lands on the session the message runs in.
-    fn session(&mut self, link: &Link, cx: &mut Context<Self>) -> Reserved {
-        if let Some(id) = &self.current {
-            return futures::FutureExt::shared(futures::future::ready(Ok(id.clone())).boxed());
-        }
-        if let Some(pending) = self.composer.outbox.reserving() {
-            return pending.clone();
-        }
-        let op_tx = link.op_tx.clone();
-        let cwd = self.folder().to_string_lossy().into_owned();
-        let asked = link
-            .bridge
-            .run(async move { super::reserve_session_id(&op_tx, cwd).await });
-        let reserved = async move {
-            match asked.await {
-                Ok(reserved) => reserved.map_err(Arc::new),
-                Err(failed) => Err(Arc::new(AskError::Bridge(failed))),
-            }
-        }
-        .boxed();
-        let shared: Reserved = futures::FutureExt::shared(reserved);
-        self.composer.outbox.reserve(Some(shared.clone()));
-        let watched = shared.clone();
-        cx.spawn(async move |this, cx| {
-            let reserved = watched.await;
-            let _ = this.update(cx, |session_view, cx| {
-                session_view.composer.outbox.reserve(None);
-                if let Ok(id) = reserved {
-                    session_view.current.get_or_insert(id);
-                    session_view.follow_changes(cx);
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-        shared
-    }
-
-    /// The turn ended: the next message written behind it goes.
-    pub(super) fn send_next_queued(&mut self, cx: &mut Context<Self>) {
-        let (running, waiting) = (
-            self.conversation.running(),
-            self.conversation.waiting.is_some(),
-        );
-        if let Some(next) = self.composer.outbox.next(running, waiting) {
-            self.dispatch(next, cx);
-        }
-    }
-
-    /// Take queued message `at` back into the composer to edit (`✎`).
-    pub(super) fn edit_queued(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
-        if self.composer.text(cx).trim().is_empty() {
-            if let Some(sent) = self.composer.outbox.take(at) {
-                self.composer.held.restore(sent.attached);
-                self.set_text(&sent.shown, window, cx);
-            }
-        } else if let Some(sent) = self.composer.outbox.take(at) {
-            // What is being written stays; the message, images and all, is in
-            // the history, where the arrows bring it back: a prompt nobody
-            // typed is put there now.
-            self.composer.held.keep_sent(&sent);
-            self.say("Your draft is kept; the message is in your history.", cx);
-        }
-    }
-
-    /// Hold `text` to be sent when the running turn ends, as `enter` does.
-    pub fn queue_message(&mut self, text: String, cx: &mut Context<Self>) {
-        let sent = Submission {
-            shown: text.clone(),
-            text,
-            images: Vec::new(),
-            attached: Vec::new(),
-        };
-        self.queue_prompt(sent, cx);
-    }
-
-    /// `/clear` drops what waited behind the turn.
-    pub(super) fn clear_queue(&mut self) {
-        self.composer.outbox.clear();
-    }
-
-    /// Drop queued message `at` (`×`).
-    pub(super) fn remove_queued(&mut self, at: usize, cx: &mut Context<Self>) {
-        self.composer.outbox.take(at);
-        cx.notify();
     }
 
     // -- attachments --------------------------------------------------
