@@ -32,10 +32,9 @@ pub use empty::Welcome;
 pub use pane::{Pane, ShownFile, StepKey, Tab, MOST_BYTES};
 pub use run_line::live_mark;
 pub use session::attention::Attention;
-pub use session::commands::on_app_action;
 pub use session::palette_host::PaletteHost;
 pub use session::ticker::Ticker;
-pub use session::{Link, SessionView};
+pub use session::{on_app_action, Link, SessionView};
 pub use shell::{
     Announcements, Dock, Env, FrontHistory, FrontViews, GitReads, OpenSessions, PendingClose,
     ProjectDialog, RowMenus, Rows, Selection, SessionLists, Shell, TopRow,

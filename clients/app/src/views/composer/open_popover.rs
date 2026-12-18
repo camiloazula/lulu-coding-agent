@@ -9,7 +9,7 @@ use agent::model_ops::ModelList;
 use agent::present::ActionWords;
 use agent::{AgentOp, StatusReport};
 use capability_permission::Mode;
-use gpui_kit::{Context, FocusHandle, ScrollHandle, Window};
+use gpui_kit::{App, Context, FocusHandle, ScrollHandle, Window};
 
 use super::add_menu::{self, Submenu};
 use super::{popover, POLL};
@@ -458,7 +458,7 @@ impl SessionView {
     /// What the tray says instead of its facts now, if anything: what a
     /// command did (`Copied last response to clipboard (11 chars).`).
     #[must_use]
-    pub fn saying(&self, cx: &gpui_kit::App) -> Option<String> {
+    pub fn saying(&self, cx: &App) -> Option<String> {
         self.composer.transient(self, cx)
     }
 
@@ -513,5 +513,45 @@ impl SessionView {
             open.sheet = sheet;
             cx.notify();
         }
+    }
+
+    /// What the composer holds.
+    #[must_use]
+    pub fn composer_text(&self, cx: &App) -> String {
+        self.composer.text(cx)
+    }
+
+    /// Put `text` in the composer, as typing it would, without the keys.
+    pub fn set_composer_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.set_text(text, window, cx);
+    }
+
+    /// The tray popover that is open, for a test.
+    #[must_use]
+    pub fn open_popover_kind(&self) -> Option<TrayFact> {
+        self.composer.open_kind()
+    }
+
+    /// The id of the row the open popover has the focus on, for a test.
+    #[must_use]
+    pub fn open_popover_focus(&self) -> Option<String> {
+        let open = self.composer.open.as_ref()?;
+        open.sheet.focused().map(|row| row.id.clone())
+    }
+
+    /// Close what is open over the conversation, as `esc` would, each in turn:
+    /// the palette, the composer's `/` list, the `@` dialog (what its filter
+    /// holds goes back to the text), a tray popover, the meter's card, the
+    /// lightbox, and the pane's commit dialog or question. The window's sheet
+    /// opens over all of them and takes the keyboard, so one left up would be
+    /// stranded behind it.
+    pub(in crate::views) fn close_overlays(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.palette.is_open() {
+            self.close_palette(window, cx);
+        }
+        self.close_slash(cx);
+        self.close_files(cx);
+        self.close_popover_keeping_focus(cx);
+        self.close_pane_dialog_keeping_focus(cx);
     }
 }
