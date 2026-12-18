@@ -34,7 +34,7 @@ expect-too_many_arguments	sdk/agent/src/settings/model_ops/sampling.rs	1
 expect-too_many_arguments	sdk/agent/src/settings/provider_ops/key_job/write.rs	1
 expect-too_many_lines	clients/app/src/scene/scenes.rs	3
 expect-too_many_lines	clients/app/src/theme/share/tests.rs	1
-expect-too_many_lines	clients/app/src/views/trace/timeline.rs	1
+expect-too_many_lines	clients/app/src/views/trace/timeline/timeline_shown.rs	1
 expect-too_many_lines	clients/app/src/views/transcript/step.rs	1
 expect-too_many_lines	clients/app/tests/fleet_plugins.rs	1
 expect-too_many_lines	clients/app/tests/screenshots/boards/panes.rs	2
@@ -78,12 +78,11 @@ long-file	clients/app/src/neuron_field.rs	1
 long-file	clients/app/src/scene/scenes.rs	1
 long-file	clients/app/src/theme.rs	1
 long-file	clients/app/src/views/neurons.rs	1
-long-file	clients/app/src/views/trace/timeline.rs	1
 long-file	clients/cli/src/panels/render_tests/screens_tests.rs	1
 long-file	clients/cli/src/panels/sheet.rs	1
 long-file	clients/cli/src/panels/sheet/sheet_rows.rs	1
 mutable-draw	clients/app/src/views/trace/plane.rs	1
-mutable-draw	clients/app/src/views/trace/timeline.rs	1
+mutable-draw	clients/app/src/views/trace/timeline/timeline_shown.rs	1
 mutable-draw	clients/app/src/views/transcript.rs	1
 opaque-error	capabilities/plugins/src/install/error.rs	1
 opaque-error	capabilities/plugins/src/mcp.rs	1
