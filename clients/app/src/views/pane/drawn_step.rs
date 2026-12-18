@@ -114,19 +114,26 @@ fn printed(block: &Block) -> Option<(bool, usize, bool)> {
     }
 }
 
+/// What a step is drawn from: its key, the block it is now, the background
+/// job it is part of and what a turn read back from its record did not
+/// keep of it.
+pub(super) struct StepSource<'a> {
+    pub key: &'a StepKey,
+    pub block: &'a Block,
+    pub link: Option<&'a JobLink>,
+    pub not_kept: Option<&'a agent::turn::trace::NotKept>,
+}
+
 /// Draw `block` again if it is not what the pane drew last: another step, a
 /// step that settled or printed more, a theme that changed. Says whether it
 /// did.
-#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
-pub(super) fn refresh(
-    pane: &mut Pane,
-    key: &StepKey,
-    block: &Block,
-    link: Option<&JobLink>,
-    not_kept: Option<&agent::turn::trace::NotKept>,
-    tokens: &Tokens,
-    cx: &App,
-) -> bool {
+pub(super) fn refresh(pane: &mut Pane, source: StepSource<'_>, tokens: &Tokens, cx: &App) -> bool {
+    let StepSource {
+        key,
+        block,
+        link,
+        not_kept,
+    } = source;
     let id = std::ptr::from_ref(block).addr();
     let progress = printed(block);
     let same = pane.drawn.as_ref().is_some_and(|drawn| {

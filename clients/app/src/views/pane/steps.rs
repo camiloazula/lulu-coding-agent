@@ -28,7 +28,7 @@ use gpui_kit::{
 
 use self::step_head::{head, job_links};
 use self::step_marks::{diff_marks, marks_in};
-use super::drawn_step::refresh;
+use super::drawn_step::{refresh, StepSource};
 use super::page::{FactsOf, StepFacts};
 use super::{row as row_height, Pane, StepKey};
 use crate::icons::{self, Glyph};
@@ -121,10 +121,12 @@ impl StepsShown {
             .and_then(|step| conversation.transcript().not_kept(&step).cloned());
         if refresh(
             pane,
-            key,
-            block,
-            link.as_ref(),
-            not_kept.as_ref(),
+            StepSource {
+                key,
+                block,
+                link: link.as_ref(),
+                not_kept: not_kept.as_ref(),
+            },
             tokens,
             cx,
         ) && following
@@ -291,11 +293,13 @@ pub(super) fn content(pane: &Pane, tokens: &Tokens, cx: &mut Context<SessionView
                     folded_row(row_index)
                 }
                 (Some((at, fold)), _) if fold.head == row_index => fold_head(
-                    row_index,
-                    row,
-                    marks,
-                    open.contains(&at),
-                    &fold.summary,
+                    Fold {
+                        row_index,
+                        row,
+                        marks,
+                        open: open.contains(&at),
+                        summary: &fold.summary,
+                    },
                     tokens,
                     cx,
                 ),
@@ -443,20 +447,29 @@ const COPY_BUTTON: f32 = 24.;
 /// the scrollbar.
 const COPY_ROOM: f32 = 20.;
 
+/// The row that heads a fold, as the content found it: its number, its
+/// line, the search's marks in it, whether the fold is open and what it
+/// holds in a line.
+struct Fold<'a> {
+    row_index: usize,
+    row: &'a detail::DetailRow,
+    marks: Vec<(Range<usize>, HighlightStyle)>,
+    open: bool,
+    summary: &'a str,
+}
+
 /// The row that heads a fold (a tool's name, `pane-row-N`): its chevron, its
 /// name in its marks, and while folded what it holds in a line (the first
 /// line of its description); a press opens it or folds it, and the pane
 /// keeps that for the tool on the next Prompt node.
-#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
-fn fold_head(
-    row_index: usize,
-    row: &detail::DetailRow,
-    marks: Vec<(Range<usize>, HighlightStyle)>,
-    open: bool,
-    summary: &str,
-    tokens: &Tokens,
-    cx: &mut Context<SessionView>,
-) -> AnyElement {
+fn fold_head(fold: Fold<'_>, tokens: &Tokens, cx: &mut Context<SessionView>) -> AnyElement {
+    let Fold {
+        row_index,
+        row,
+        marks,
+        open,
+        summary,
+    } = fold;
     let name = row.text.clone();
     let raised = tokens.raised;
     h_flex()
