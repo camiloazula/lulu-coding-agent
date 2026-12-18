@@ -18,7 +18,6 @@ bool-literals	sdk/providers/src/engine/listed_thinking/tests.rs	6
 bool-literals	sdk/providers/src/engine/thinking/tests/model_lists.rs	5
 bool-literals	sdk/shell-jobs/src/jobs.rs	1
 expect-too_many_arguments	clients/app/src/neuron_field.rs	2
-expect-too_many_arguments	clients/app/src/views/transcript/turn.rs	1
 expect-too_many_arguments	clients/app/tests/screenshots/boards/working.rs	1
 expect-too_many_arguments	clients/cli/src/panels/mcp.rs	1
 expect-too_many_arguments	clients/cli/src/panels/model/sampling.rs	1

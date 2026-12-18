@@ -532,7 +532,15 @@ fn block_view(
         Block::UserBar { text, verb_len } => {
             let whole = paint.opened.messages.contains(&turn);
             let pictures = paint.turn_pictures.get(turn).map_or(&[][..], Vec::as_slice);
-            turn::user_bubble(paint, row_index, turn, text, *verb_len, whole, pictures, cx)
+            let bubble = turn::Bubble {
+                row_index,
+                at: turn,
+                text,
+                verb_len: *verb_len,
+                whole,
+                pictures,
+            };
+            turn::user_bubble(paint, bubble, cx)
         }
         Block::Thinking { text, elapsed_ms } => {
             step::thought_row(paint, row_index, turn, at, text, *elapsed_ms)
