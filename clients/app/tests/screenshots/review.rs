@@ -19,8 +19,11 @@ use serde_json::json;
 use super::live::LiveWindow;
 use super::live::DEADLINE;
 
+#[path = "review/queueing.rs"]
+mod queueing;
 #[path = "review/support.rs"]
 mod support;
+pub(crate) use queueing::then_queue_a_revert_during_a_turn;
 use support::{click, git, menu_of, settle, step_named, wait};
 
 /// What the fake model does next in the review test.
@@ -142,12 +145,22 @@ fn describe(cx: &mut HeadlessAppContext, session_view: &Entity<SessionView>) -> 
     })
 }
 
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(crate) fn then_review_the_changes(live: &mut LiveWindow<'_>) {
     let cx = &mut *live.cx;
     let handle = live.handle;
     let session_view = &live.session_view;
     let workspace = live.workspace.as_path();
+    a_repository_with_two_files(workspace);
+    the_files_written(cx, handle, session_view, workspace);
+    the_changes_tab(cx, handle, session_view);
+    a_revert_asked_then_cancelled(cx, handle, session_view, workspace);
+    a_revert_allowed(cx, handle, session_view, workspace);
+    a_commit_of_one_file(cx, handle, session_view, workspace);
+}
+
+/// A repository with its own identity, holding the two files the model
+/// will change.
+fn a_repository_with_two_files(workspace: &Path) {
     // A repository holding two files the model will then change.
     git(workspace, &["init", "-q"]);
     // The commit the pane makes runs in this repository and uses its settings,
@@ -163,7 +176,15 @@ pub(crate) fn then_review_the_changes(live: &mut LiveWindow<'_>) {
     std::fs::write(workspace.join("d.txt"), "x\n").unwrap();
     git(workspace, &["add", "a.txt", "d.txt"]);
     git(workspace, &["commit", "-q", "-m", "start"]);
+}
 
+/// The model writes the files, asked nothing in Bypass.
+fn the_files_written(
+    cx: &mut HeadlessAppContext,
+    handle: AnyWindowHandle,
+    session_view: &Entity<SessionView>,
+    workspace: &Path,
+) {
     // The agent asks nothing: Bypass never asks.
     cx.update(|cx| {
         session_view.update(cx, |session_view, cx| {
@@ -207,7 +228,14 @@ pub(crate) fn then_review_the_changes(live: &mut LiveWindow<'_>) {
         std::fs::read_to_string(workspace.join("a.txt")).unwrap(),
         "two\n"
     );
+}
 
+/// The footer's link opens the Changes tab on the record's files.
+fn the_changes_tab(
+    cx: &mut HeadlessAppContext,
+    handle: AnyWindowHandle,
+    session_view: &Entity<SessionView>,
+) {
     // The footer's link opens the Changes tab: the record's three files.
     cx.update_window(handle, |_, window, cx| window.render_frame(cx))
         .unwrap();
@@ -232,7 +260,15 @@ pub(crate) fn then_review_the_changes(live: &mut LiveWindow<'_>) {
         })
         .unwrap()
     });
+}
 
+/// In Manual the revert asks; `esc` cancels it and nothing is removed.
+fn a_revert_asked_then_cancelled(
+    cx: &mut HeadlessAppContext,
+    handle: AnyWindowHandle,
+    session_view: &Entity<SessionView>,
+    workspace: &Path,
+) {
     // In manual mode the revert asks, and the question names the pane's step.
     // This window has no card to answer it with, so `esc` cancels it: nothing
     // is removed, and the window is not stuck.
@@ -288,7 +324,15 @@ pub(crate) fn then_review_the_changes(live: &mut LiveWindow<'_>) {
         workspace.join("b.txt").exists(),
         "a cancelled revert removes nothing"
     );
+}
 
+/// Allowed, the revert removes the file the session created.
+fn a_revert_allowed(
+    cx: &mut HeadlessAppContext,
+    handle: AnyWindowHandle,
+    session_view: &Entity<SessionView>,
+    workspace: &Path,
+) {
     // Allowed, it asks nothing: the file is gone, the transcript shows the
     // step and the record forgets the file.
     cx.update(|cx| {
@@ -311,7 +355,15 @@ pub(crate) fn then_review_the_changes(live: &mut LiveWindow<'_>) {
         !workspace.join("b.txt").exists(),
         "the created file is removed"
     );
+}
 
+/// The commit takes only the files left checked.
+fn a_commit_of_one_file(
+    cx: &mut HeadlessAppContext,
+    handle: AnyWindowHandle,
+    session_view: &Entity<SessionView>,
+    workspace: &Path,
+) {
     // Commit a.txt alone: d.txt is unchecked in the dialog.
     click(cx, handle, "commit");
     assert!(cx
@@ -374,201 +426,6 @@ fn reverts(
             .collect();
         (steps.len(), steps.last().copied())
     })
-}
-
-/// A revert asked while a model turn runs is held: its button says `Revert
-/// queued`, nothing is touched, and when the turn has ended the revert runs
-/// and lands after the turn's footer as a step of its own, settled `Done`
-/// (a step added during the turn would have been settled as failed by it).
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-pub(crate) fn then_queue_a_revert_during_a_turn(live: &mut LiveWindow<'_>) {
-    let cx = &mut *live.cx;
-    let handle = live.handle;
-    let session_view = &live.session_view;
-    let workspace = live.workspace.as_path();
-    // The commit left `d.txt` changed: the session wrote `y`, it first saw `x`.
-    assert_eq!(
-        std::fs::read_to_string(workspace.join("d.txt")).unwrap(),
-        "y\n"
-    );
-    cx.update(|cx| {
-        session_view.update(cx, |session_view, cx| {
-            session_view.set_mode(Mode::Bypass, cx);
-        });
-    });
-    settle(cx, handle);
-    let (before, _) = reverts(cx, session_view);
-    let turns = cx.update(|cx| session_view.read(cx).conversation.turns().len());
-
-    // A turn that takes its time (the fake model waits before it answers).
-    cx.update_window(handle, |_, window, cx| {
-        session_view.update(cx, |session_view, cx| {
-            session_view.set_composer_text("a slow answer please", window, cx);
-        });
-        window.render_frame(cx);
-        window.click("send", cx);
-        window.render_frame(cx);
-    })
-    .unwrap();
-    wait(cx, handle, "the slow turn to start", session_view, {
-        let session_view = session_view.clone();
-        move |cx| cx.update(|cx| session_view.read(cx).conversation.running())
-    });
-
-    // Asked mid-turn: the question is the same, the answer queues it.
-    menu_of(cx, handle, session_view, "d.txt");
-    click(cx, handle, "revert-file");
-    click(cx, handle, "revert-confirm");
-    assert_eq!(
-        cx.update(|cx| session_view.read(cx).queued_run()),
-        Some("Revert d.txt".to_string()),
-        "held for the end of the turn"
-    );
-    // Closing the session now asks, and says the held revert goes with it
-    // (it is not run: nothing was touched on disk).
-    let shell = cx
-        .update(|cx| session_view.read(cx).shell())
-        .expect("in a window");
-    cx.update_window(handle, |_, window, cx| {
-        shell.update(cx, |shell, cx| shell.close_front_session(window, cx));
-    })
-    .unwrap();
-    cx.update(|cx| {
-        let (_, body) = shell.read(cx).closing().asked().expect("it asks");
-        assert!(
-            body.ends_with("It also drops the queued Revert d.txt."),
-            "{body}"
-        );
-    });
-    cx.update_window(handle, |_, window, cx| {
-        shell.update(cx, |shell, cx| shell.answer_close(false, window, cx));
-    })
-    .unwrap();
-    assert_eq!(
-        cx.update(|cx| session_view.read(cx).queued_run()),
-        Some("Revert d.txt".to_string()),
-        "kept: it is still held"
-    );
-    // `⌘Q` under the window's Help sheet goes through the session's quit
-    // guard: it says the revert would be dropped, and the sheet is gone so
-    // that the notice is seen. One tick each, not `settle`: the slow turn
-    // answers 1.5 s after it was sent, and the revert must still be held
-    // when `⌘Q` asks (Help opens on the next tick, `⌘Q` is handled at once).
-    let tick = |cx: &mut HeadlessAppContext| {
-        cx.settle();
-        cx.update_window(handle, |_, window, cx| window.render_frame(cx))
-            .unwrap();
-    };
-    cx.update(lulu_app::keymap::bind);
-    cx.update(|cx| lulu_app::views::help::open(lulu_app::help_sections::HelpSection::Keys, cx));
-    tick(cx);
-    cx.update(|cx| assert!(lulu_app::views::help::current(cx).is_some(), "Help is up"));
-    cx.update_window(handle, |_, window, cx| window.press("cmd-q", cx))
-        .unwrap();
-    tick(cx);
-    cx.update(|cx| {
-        assert!(
-            lulu_app::views::help::current(cx).is_none(),
-            "the sheet went"
-        );
-        assert!(
-            session_view
-                .read(cx)
-                .notices
-                .iter()
-                .any(|notice| notice.contains("quitting drops it: quit again to quit")),
-            "the guard spoke: {:?}",
-            session_view.read(cx).notices
-        );
-        assert_eq!(
-            session_view.read(cx).queued_run(),
-            Some("Revert d.txt".to_string())
-        );
-    });
-    // A message written after the revert was confirmed goes behind it: its
-    // turn never runs on the file the person asked to have put back.
-    cx.update(|cx| {
-        session_view.update(cx, |session_view, cx| {
-            session_view.queue_message("and then say hello".to_string(), cx);
-        });
-    });
-    cx.update_window(handle, |_, window, cx| window.render_frame(cx))
-        .unwrap();
-    let label = |cx: &mut HeadlessAppContext, id: &'static str| {
-        cx.update_window(handle, |_, window, _| {
-            window
-                .try_find(id)
-                .and_then(|found| found.label().map(ToString::to_string))
-        })
-        .unwrap()
-    };
-    assert_eq!(
-        label(cx, "revert-all").as_deref(),
-        Some("Revert queued"),
-        "the toolbar says so"
-    );
-    assert_eq!(label(cx, "commit").as_deref(), Some("Commit 2 files…"));
-    assert_eq!(
-        std::fs::read_to_string(workspace.join("d.txt")).unwrap(),
-        "y\n",
-        "nothing is touched while the turn runs"
-    );
-    assert_eq!(
-        reverts(cx, session_view).0,
-        before,
-        "no step joins the turn that is running"
-    );
-
-    // The turn ends; then the revert runs.
-    wait(
-        cx,
-        handle,
-        "the queued revert and the message behind it",
-        session_view,
-        {
-            let session_view = session_view.clone();
-            move |cx| {
-                reverts(cx, &session_view).0 == before + 1
-                    && cx.update(|cx| session_view.read(cx).queued_run().is_none())
-                    && cx.update(|cx| session_view.read(cx).conversation.turns().len() == turns + 2)
-                    && !cx.update(|cx| session_view.read(cx).conversation.running())
-            }
-        },
-    );
-    wait(cx, handle, "the revert to settle", session_view, {
-        let session_view = session_view.clone();
-        move |cx| reverts(cx, &session_view).1 == Some(ToolStatus::Done)
-    });
-    assert_eq!(
-        std::fs::read_to_string(workspace.join("d.txt")).unwrap(),
-        "x\n",
-        "the file is back to what the session first saw"
-    );
-    cx.update(|cx| {
-        let state = session_view.read(cx);
-        let turns_now = state.conversation.turns();
-        assert_eq!(
-            turns_now.len(),
-            turns + 2,
-            "the message, then the one written after the revert"
-        );
-        assert_eq!(
-            turns_now.last().and_then(|turn| turn.message),
-            Some("and then say hello"),
-            "it ran after the revert"
-        );
-        let blocks = &turns_now[turns].blocks;
-        let footer = blocks
-            .iter()
-            .position(|block| matches!(block, Block::Stats { .. }))
-            .expect("the turn's footer");
-        let revert = blocks
-            .iter()
-            .position(|block| matches!(block, Block::ToolCall { name, .. } if name == "revert"))
-            .expect("the revert's step");
-        assert!(revert > footer, "the step lands after the turn's own end");
-    });
-    assert_eq!(label(cx, "revert-all").as_deref(), Some("Revert all…"));
 }
 
 /// The pane's Steps rows that read exactly `text` now (the command's own row
