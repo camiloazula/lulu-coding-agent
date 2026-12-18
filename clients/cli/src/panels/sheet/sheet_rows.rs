@@ -159,7 +159,7 @@ impl Sheet {
     /// is its place): §9.12's rhythm, with a blank row between each block
     /// and the next, the rule right under the filter.
     pub(super) fn parts(&self) -> Vec<Part> {
-        let mut parts = if self.untitled {
+        let mut parts = if self.heading.untitled {
             Vec::new()
         } else {
             vec![Part::Title]
@@ -170,7 +170,7 @@ impl Sheet {
             }
             parts.extend_from_slice(block);
         };
-        if !self.tabs.is_empty() {
+        if !self.heading.tabs.is_empty() {
             block(Above::Tabs, &[Part::Tabs]);
         }
         if self.has_filter() {
@@ -251,7 +251,7 @@ impl Sheet {
         // A sub-screen's trail: the first sheet's title in bold, the rest
         // and the arrows in `hint`, then this sheet's title in bold.
         let mut title = Vec::new();
-        for (at, above) in self.trail.iter().enumerate() {
+        for (at, above) in self.heading.trail.iter().enumerate() {
             title.push(if at == 0 {
                 Span::styled(above.clone(), bold)
             } else {
@@ -264,8 +264,8 @@ impl Sheet {
                 Style::default().fg(theme.hint),
             ));
         }
-        title.push(Span::styled(self.title.clone(), bold));
-        let words = self.scope.words(&self.home);
+        title.push(Span::styled(self.heading.title.clone(), bold));
+        let words = self.heading.scope.words(&self.heading.home);
         let scope: Vec<Span<'static>> = if words.is_empty() {
             Vec::new()
         } else {
@@ -275,7 +275,7 @@ impl Sheet {
             )]
         };
         let right: Vec<Span<'static>> = key.map(|key| hint_spans(key).to_vec()).unwrap_or_default();
-        let own = vec![Span::styled(self.title.clone(), bold)];
+        let own = vec![Span::styled(self.heading.title.clone(), bold)];
         let with_scope = [title.clone(), scope].concat();
         for (left, right) in [
             (with_scope.clone(), right),
@@ -304,11 +304,18 @@ impl Sheet {
                 Style::default().fg(theme.hint),
             ));
         }
-        for (at, tab) in self.tabs.iter().enumerate().take(last + 1).skip(first) {
+        for (at, tab) in self
+            .heading
+            .tabs
+            .iter()
+            .enumerate()
+            .take(last + 1)
+            .skip(first)
+        {
             if at > first {
                 spans.push(Span::raw(TAB_GAP));
             }
-            let style = if at == self.tab {
+            let style = if at == self.heading.tab {
                 Style::default()
                     .fg(theme.accent)
                     .add_modifier(Modifier::BOLD | Modifier::UNDERLINED)
@@ -317,7 +324,7 @@ impl Sheet {
             };
             spans.push(Span::styled(tab.clone(), style));
         }
-        if last + 1 < self.tabs.len() {
+        if last + 1 < self.heading.tabs.len() {
             spans.push(Span::styled(
                 format!("{TAB_GAP}…"),
                 Style::default().fg(theme.hint),
@@ -330,11 +337,11 @@ impl Sheet {
     /// when they fit, else the active one and as many of its neighbours as
     /// fit beside the `…` marks, one to the right, then one to the left.
     fn shown_tabs(&self, width: usize) -> (usize, usize) {
-        let count = self.tabs.len();
-        let active = self.tab.min(count.saturating_sub(1));
+        let count = self.heading.tabs.len();
+        let active = self.heading.tab.min(count.saturating_sub(1));
         let gap = display_width(TAB_GAP);
         let cells = |first: usize, last: usize| {
-            let names: usize = self.tabs[first..=last]
+            let names: usize = self.heading.tabs[first..=last]
                 .iter()
                 .map(|tab| display_width(tab))
                 .sum();

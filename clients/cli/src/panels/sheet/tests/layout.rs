@@ -88,9 +88,13 @@ fn every_key_a_sheet_shows_acts_and_no_other_key_does() {
     let events = universe();
     for (name, sheet) in &setups {
         let rebuild = || {
-            let mut copy = Sheet::new(&sheet.title, sheet.scope.clone(), sheet.rows().to_vec());
-            copy.tabs.clone_from(&sheet.tabs);
-            copy.tab = sheet.tab;
+            let mut copy = Sheet::new(
+                &sheet.heading.title,
+                sheet.heading.scope.clone(),
+                sheet.rows().to_vec(),
+            );
+            copy.heading.tabs.clone_from(&sheet.heading.tabs);
+            copy.heading.tab = sheet.heading.tab;
             copy.list = sheet.list.clone();
             copy.read_only = sheet.read_only;
             copy.deletes = sheet.deletes;

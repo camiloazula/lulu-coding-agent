@@ -98,7 +98,7 @@ fn arrows_move_the_caret_in_a_field_and_switch_sections_in_the_list() {
     assert!(matches!(&sheet.step, SheetActivity::Editing { field, .. } if field.caret() == 1));
     assert_eq!(press(&mut sheet, KeyCode::Right), SheetEvent::None);
     assert!(matches!(&sheet.step, SheetActivity::Editing { field, .. } if field.caret() == 2));
-    assert_eq!(sheet.tab, 0, "the section stayed");
+    assert_eq!(sheet.heading.tab, 0, "the section stayed");
 }
 
 /// A destructive action asks first: esc keeps, enter runs. While it asks,
@@ -125,7 +125,7 @@ fn a_destructive_action_asks_before_it_runs() {
     assert_eq!(press(&mut sheet, KeyCode::Down), SheetEvent::None);
     assert_eq!(press(&mut sheet, KeyCode::Right), SheetEvent::None);
     assert_eq!(press(&mut sheet, KeyCode::Left), SheetEvent::None);
-    assert_eq!(sheet.tab, 0, "no tab switched while it asks");
+    assert_eq!(sheet.heading.tab, 0, "no tab switched while it asks");
     assert_eq!(press(&mut sheet, KeyCode::Esc), SheetEvent::None, "kept");
     assert_eq!(sheet.step, SheetActivity::List);
 
