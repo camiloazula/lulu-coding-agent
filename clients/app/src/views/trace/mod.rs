@@ -183,6 +183,31 @@ impl Default for TraceState {
     }
 }
 
+#[cfg(test)]
+impl TraceState {
+    /// Whether the plane's keyboard and its search field were made: what a
+    /// frame of the plane writes, for a pin.
+    pub(in crate::views) fn handles_made(&self) -> [bool; 2] {
+        [self.keys.is_some(), self.find.is_some()]
+    }
+
+    /// The strip's lanes as last read, each by its address.
+    pub(in crate::views) fn strip_lanes(&self) -> Vec<usize> {
+        self.strip.lanes_read()
+    }
+
+    /// Mark the span of the strip from `from` to `to`, with `chosen` the
+    /// node chosen as it was marked, as a drag on the strip does.
+    pub(in crate::views) fn mark_span(
+        &mut self,
+        from: timeline::Point,
+        to: timeline::Point,
+        chosen: Option<NodeId>,
+    ) {
+        self.strip.mark(from, to, chosen);
+    }
+}
+
 impl TraceState {
     /// On the chat, nothing read.
     #[must_use]

@@ -13,6 +13,7 @@ mod pane;
 mod pane_frames;
 mod ticker;
 mod trace;
+mod trace_frames;
 
 use std::sync::Arc;
 use std::time::Duration;

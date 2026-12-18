@@ -140,6 +140,12 @@ impl TranscriptState {
         }
     }
 
+    /// The text size the rows were last measured at, for a pin.
+    #[cfg(test)]
+    pub(in crate::views) fn measured_size(&self) -> Option<TextSize> {
+        self.measured.as_ref().map(|(size, _)| *size)
+    }
+
     /// The images of the conversation, decoded.
     pub(in crate::views) fn pictures(&self) -> &Entity<Pictures> {
         &self.pictures

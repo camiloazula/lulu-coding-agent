@@ -467,6 +467,23 @@ pub struct TimelineStrip {
     hover: Option<f32>,
 }
 
+#[cfg(test)]
+impl TimelineStrip {
+    /// The lanes as last read, each by its address.
+    pub(super) fn lanes_read(&self) -> Vec<usize> {
+        self.lanes
+            .iter()
+            .map(|(_, lanes)| Rc::as_ptr(lanes).addr())
+            .collect()
+    }
+
+    /// The span from `from` to `to` is marked, with `chosen` the node
+    /// chosen as it was.
+    pub(super) const fn mark(&mut self, from: Point, to: Point, chosen: Option<NodeId>) {
+        self.range = Some(Range { from, to, chosen });
+    }
+}
+
 impl TimelineStrip {
     /// The lanes of `turns`, kept for the turns that did not change.
     fn lanes(&mut self, turns: &[Rc<TraceTurn>]) -> Vec<Rc<Lanes>> {
