@@ -646,7 +646,7 @@ mod tests {
     }
 
     /// Both refusals carry what became of a pass that ran, and lead with the
-    /// other ways out; with no pass they read as before.
+    /// other ways out; with no pass they read as before. Each compared whole.
     #[test]
     fn a_refusal_names_the_pass_that_ran() {
         let tried = crate::present::COMPACTION_TRIED;
@@ -654,15 +654,19 @@ mod tests {
             window: Some(Limit::new(16_384, LimitSource::Configured)),
             ..ModelLimits::default()
         };
-        let plain = context_full(20_000, plan(&window), &window, None);
-        assert!(plain.contains("Run /compact, or raise"), "{plain}");
-        assert!(!plain.contains("/clear"), "{plain}");
-
-        let after = context_full(20_000, plan(&window), &window, Some(tried));
-        assert!(after.contains(tried), "{after}");
-        assert!(
-            after.contains("Run /clear for a new conversation, run /compact"),
-            "{after}"
+        assert_eq!(
+            context_full(20_000, plan(&window), &window, None),
+            "context full: this request needs ~20000 tokens, which leaves too little of the \
+             16384-token window for an answer. Run /compact, or raise context_window from \
+             /model settings."
+        );
+        assert_eq!(
+            context_full(20_000, plan(&window), &window, Some(tried)),
+            format!(
+                "context full: this request needs ~20000 tokens, which leaves too little of \
+                 the 16384-token window for an answer. {tried} Run /clear for a new \
+                 conversation, run /compact, or raise context_window from /model settings."
+            )
         );
 
         // A limit learned from the server running out of memory binds.
@@ -670,15 +674,23 @@ mod tests {
             input: Some(Limit::new(1_000, LimitSource::Memory)),
             ..window
         };
-        let after = context_full(20_000, plan(&learned), &learned, Some(tried));
-        assert!(after.contains("ran out of memory"), "{after}");
-        assert!(after.contains(tried), "{after}");
-        assert!(after.contains("drops that limit"), "{after}");
+        assert_eq!(
+            context_full(20_000, plan(&learned), &learned, Some(tried)),
+            format!(
+                "context full: this request needs ~20000 tokens, over the ~1000 lulu keeps \
+                 requests under since the server ran out of memory. {tried} Run /clear for a \
+                 new conversation, run /compact, or set context_window from /model settings, \
+                 which drops that limit."
+            )
+        );
 
-        let overflow = overflow_after_pass(tried);
-        assert!(
-            overflow.contains(tried) && overflow.contains("context full"),
-            "{overflow}"
+        assert_eq!(
+            overflow_after_pass(tried),
+            format!(
+                "context full: the server refused this request as too large for its context \
+                 window. {tried} Run /clear for a new conversation, run /compact, or raise \
+                 context_window from /model settings."
+            )
         );
     }
 }

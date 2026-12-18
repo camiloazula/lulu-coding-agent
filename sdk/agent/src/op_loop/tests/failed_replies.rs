@@ -1,7 +1,8 @@
 //! The words of one failing reply of each op that answers with an error, as
-//! the op sends them: whatever type carries the failure, a frontend shows
-//! these words.
+//! the op sends them, and of a turn whose run defers its calls: whatever type
+//! carries the failure, a frontend shows these words.
 
+use super::live_settings::{text, write_call, ScriptedTurns, SeenEfforts, SeenRequests};
 use super::*;
 
 /// What `op` built around a fresh reply sends back, its error as the words a
@@ -215,4 +216,74 @@ async fn a_reload_or_a_model_whose_build_fails_says_which_it_was() {
     );
     agent_task.request_shutdown();
     agent_task.await.unwrap();
+}
+
+/// A bundle whose writable `save` tool the permission capability asks about
+/// in the manual mode, on a model that calls it once.
+fn asking_bundle() -> AgentBundle {
+    let model = ScriptedTurns {
+        turns: Mutex::new(vec![write_call("c1"), text("never read")].into()),
+        efforts: SeenEfforts::default(),
+        requests: SeenRequests::default(),
+    };
+    let save = model::Tool::from_def(
+        model::ToolDef::new(
+            "save",
+            "saves",
+            serde_json::json!({"type": "object", "properties": {}}),
+        ),
+        |_ctx: crate::CapabilityContext, _args: serde_json::Value| async {
+            Ok::<String, String>(r#"{"code":"ok"}"#.to_string())
+        },
+    );
+    let mut cfg = config::Config::default();
+    capability_permission::PermissionConfigExt::set_permission_mode(&mut cfg, "manual");
+    let permission = capability_permission::PermissionCapability::default();
+    capabilities_core::Capability::configure(&permission, &cfg);
+    let runner = Arc::new(
+        crate::Runner::<crate::CapabilityContext, String>::builder()
+            .model_arc(Arc::new(model))
+            .system_prompt("sys")
+            .tool(save)
+            .capabilities(vec![Arc::new(permission)])
+            .build()
+            .expect("test agent has a model"),
+    );
+    AgentBundle::new(
+        runner,
+        Arc::new(config::Config::default()),
+        Some(ModelRef::new(ProviderName::openai(), "scripted-turns")),
+        None,
+        test_workspace_dirs(),
+    )
+    .expect("a valid bundle")
+}
+
+/// A turn whose run defers its calls for a decision fails on the inline
+/// route, saying how many calls were deferred and why they cannot resume.
+#[tokio::test]
+async fn a_turn_whose_run_defers_says_it_cannot_resume_the_calls() {
+    let task = turn_task::TurnTask {
+        bundle: Arc::new(asking_bundle()),
+        request: crate::TurnRequest {
+            session_id: String::new(),
+            run_id: crate::bundle::tool_offload::new_run_id(),
+            text: "save it".to_string(),
+            images: Vec::new(),
+            approval: Arc::new(capabilities_core::DeferredApproval),
+            cleanup_tracker: capabilities_core::AsyncCleanupTracker::default(),
+            retry: false,
+        },
+        questions: None,
+    };
+    let (event_tx, _event_rx) = mpsc::channel(256);
+    let error = match task.run(event_tx).await {
+        Ok(_) => panic!("the run deferred its call"),
+        Err(error) => error.to_string(),
+    };
+    assert_eq!(
+        error,
+        "the run deferred 1 tool call(s) for a decision; this frontend answers approvals \
+         inline and cannot resume them"
+    );
 }
