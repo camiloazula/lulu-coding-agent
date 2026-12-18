@@ -70,9 +70,7 @@ pub(crate) fn arranging_and_searching(mut cx: HeadlessAppContext, out: &Path, da
 
 /// Dragging a workspace, and what the window keeps. Nothing else is arranged
 /// by hand: a session is not dragged, and the window keeps no order of them.
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 fn arrange(cx: &mut HeadlessAppContext, rig: &Rig, memory: &Memory) {
-    let handle = rig.handle;
     // Each workspace's sessions in one list, newest activity first: the open
     // session of a workspace that has not done anything keeps its place (the
     // repository's `p-2` is the oldest), and is one row, not two.
@@ -87,30 +85,49 @@ fn arrange(cx: &mut HeadlessAppContext, rig: &Rig, memory: &Memory) {
             "Headless screenshot flows",
         ]
     );
-    let drag =
-        |cx: &mut HeadlessAppContext, from: (&'static str, usize), to: (&'static str, usize)| {
-            cx.update_window(handle.into(), |_, window, cx| {
-                window.drag_to(from, to, cx);
-                window.render_frame(cx);
-            })
-            .unwrap();
-            render(cx, handle);
-        };
+    a_session_is_not_dragged(cx, rig, &before);
+    a_workspace_takes_anothers_place(cx, rig);
+    the_order_is_kept(cx, rig, memory);
+}
 
+/// Drag `from` onto `to` in the window, and draw it.
+fn drag(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    from: (&'static str, usize),
+    to: (&'static str, usize),
+) {
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.drag_to(from, to, cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    render(cx, handle);
+}
+
+/// A row dragged onto another, or onto a header, stays where it is, and a
+/// click on it still opens its session.
+fn a_session_is_not_dragged(cx: &mut HeadlessAppContext, rig: &Rig, before: &[String]) {
+    let handle = rig.handle;
     // A row dragged onto another, or onto a header, stays where it is.
-    drag(cx, ("session", 2), ("session", 1));
-    drag(cx, ("session", 2), ("group", 0));
-    drag(cx, ("session", 1), ("session-end", 0));
+    drag(cx, handle, ("session", 2), ("session", 1));
+    drag(cx, handle, ("session", 2), ("group", 0));
+    drag(cx, handle, ("session", 1), ("session-end", 0));
     assert_eq!(titles(cx, rig, 5), before, "a session is not dragged");
     // The click on the open row still opens its session.
     click(cx, handle, ("session", 0_usize));
     assert_eq!(rig.front(cx), 0, "the open one is in front");
     assert_eq!(titles(cx, rig, 5), before, "and a click moves no row");
+}
 
+/// A workspace dragged onto another takes its place, and the sessions open
+/// in them keep their agents and their rows.
+fn a_workspace_takes_anothers_place(cx: &mut HeadlessAppContext, rig: &Rig) {
+    let handle = rig.handle;
     // A workspace dragged onto another takes its place; the sessions open in
     // them keep their agents and their rows.
     let front = cx.update(|cx| rig.shell.read(cx).sessions().front().cloned().unwrap());
-    drag(cx, ("group", 1), ("group", 0));
+    drag(cx, handle, ("group", 1), ("group", 0));
     let names: Vec<_> = cx.update(|cx| {
         rig.shell
             .read(cx)
@@ -152,7 +169,12 @@ fn arrange(cx: &mut HeadlessAppContext, rig: &Rig, memory: &Memory) {
         1,
         "a click opens the open session its row names, after the move"
     );
+}
 
+/// The window keeps the order of the workspaces, and nothing of the
+/// sessions; the next launch lists them in that order.
+fn the_order_is_kept(cx: &mut HeadlessAppContext, rig: &Rig, memory: &Memory) {
+    let handle = rig.handle;
     // Kept: the order of the workspaces, and nothing of the sessions.
     cx.update(|cx| rig.shell.update(cx, Shell::keep_now));
     let state = wait_for_state(cx, handle, &memory.state, |state| {

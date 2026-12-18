@@ -105,7 +105,6 @@ fn time_rows(
 /// a mirror, no workspace header, a `+` at the search row, today's group folded
 /// at six with `2 more`. It is reached as a person reaches it: the view menu at
 /// the search field.
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(crate) fn time_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     if !dark {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
@@ -115,58 +114,76 @@ pub(crate) fn time_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     assert!(has(&mut cx, handle, ("group", 0_usize)), "by workspace");
     assert!(!has(&mut cx, handle, "search-new"), "no + at the search");
 
-    click(&mut cx, handle, "view-menu");
+    choosing_by_time(&mut cx, &rig);
+    needs_you_on_top(&mut cx, &rig);
+    the_rows_by_time(&mut cx, &rig);
+    the_slot_and_the_workspace(&mut cx, &rig);
+    the_pointer_on_a_row_drawn(&mut cx, &rig, out, dark);
+}
+
+/// By time chosen from the view menu.
+fn choosing_by_time(cx: &mut HeadlessAppContext, rig: &Rig) {
+    let handle = rig.handle;
+    click(cx, handle, "view-menu");
     assert_eq!(
         cx.update(|cx| rig.shell.read(cx).menus().words()),
         ["By project", "By time", "Archived"]
     );
-    click(&mut cx, handle, ("menu-item", 1_usize));
+    click(cx, handle, ("menu-item", 1_usize));
     assert!(!cx.update(|cx| rig.shell.read(cx).menus().is_open()));
     assert_eq!(
         cx.update(|cx| rig.shell.read(cx).lists().view()),
         lulu_app::directory::SidebarList::Time
     );
+}
 
+/// No workspace header, the day groups once each, and Needs you on top.
+fn needs_you_on_top(cx: &mut HeadlessAppContext, rig: &Rig) {
+    let handle = rig.handle;
     // No workspace header; the day groups, once each.
-    assert!(!has(&mut cx, handle, ("group", 0_usize)));
-    assert!(!has(&mut cx, handle, ("group", 1_usize)));
+    assert!(!has(cx, handle, ("group", 0_usize)));
+    assert!(!has(cx, handle, ("group", 1_usize)));
     let headings: Vec<String> = (0..4_usize)
-        .map(|at| label_of(&mut cx, handle, ("age", at)))
+        .map(|at| label_of(cx, handle, ("age", at)))
         .collect();
     assert_eq!(headings, ["Today", "Yesterday", "Last 7 days", "Older"]);
-    assert!(!has(&mut cx, handle, ("age", 4_usize)));
+    assert!(!has(cx, handle, ("age", 4_usize)));
 
     // Needs you on top, a mirror: what waits and what ended, each naming its
     // workspace, and both rows are in their day group too.
-    assert_eq!(label_of(&mut cx, handle, "needs-you"), "Needs you");
-    assert_eq!(value_of(&mut cx, handle, "needs-you"), "2");
+    assert_eq!(label_of(cx, handle, "needs-you"), "Needs you");
+    assert_eq!(value_of(cx, handle, "needs-you"), "2");
     assert_eq!(
-        rig.needs_row(&mut cx, 0),
+        rig.needs_row(cx, 0),
         (
             "Shell card says esc skip".to_string(),
             "done · main · 3 files changed".to_string()
         )
     );
     assert_eq!(
-        rig.needs_row(&mut cx, 1),
+        rig.needs_row(cx, 1),
         (
             "Refactor the bridge".to_string(),
             "waiting on you · bridge-rewrite · 2 commits ahead".to_string()
         )
     );
-    assert_eq!(rig.needs_workspace(&mut cx, 0), "lulu-coding-agent");
-    assert_eq!(rig.needs_workspace(&mut cx, 1), "coco-mcp-inspector");
+    assert_eq!(rig.needs_workspace(cx, 0), "lulu-coding-agent");
+    assert_eq!(rig.needs_workspace(cx, 1), "coco-mcp-inspector");
     let (needs, first_heading) = (
-        bounds_of(&mut cx, handle, "needs-you"),
-        bounds_of(&mut cx, handle, ("age", 0_usize)),
+        bounds_of(cx, handle, "needs-you"),
+        bounds_of(cx, handle, ("age", 0_usize)),
     );
     assert!(needs.bottom() <= first_heading.top(), "Needs you is on top");
+}
 
+/// Each day group's rows, newest activity first, across both workspaces.
+fn the_rows_by_time(cx: &mut HeadlessAppContext, rig: &Rig) {
+    let handle = rig.handle;
     // Today's group: the newest six of eight, newest activity first. The
     // running, the done and the waiting session lead (their agents did
     // something), then the saved ones by time; each row's tooltip says the
     // state or the time, and the row names its workspace.
-    let rows = time_rows(&mut cx, handle, 13);
+    let rows = time_rows(cx, handle, 13);
     let dirty = " · main · 3 files changed";
     let ahead = " · bridge-rewrite · 2 commits ahead";
     let said = |at: usize, title: &str, when: &str| {
@@ -190,8 +207,8 @@ pub(crate) fn time_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         "What files did I just link?",
         "2h ago · lulu/link-files · 2 commits ahead",
     );
-    assert_eq!(label_of(&mut cx, handle, ("day-fold", 0_usize)), "2 more");
-    assert!(!has(&mut cx, handle, ("day-fold", 1_usize)), "two are few");
+    assert_eq!(label_of(cx, handle, ("day-fold", 0_usize)), "2 more");
+    assert!(!has(cx, handle, ("day-fold", 1_usize)), "two are few");
     // Then Yesterday, Last 7 days and Older, across both workspaces.
     said(6, "Long paste as a chip", "yesterday · lulu/syn-colours");
     said(7, "Headless screenshot flows", &format!("yesterday{ahead}"));
@@ -207,6 +224,12 @@ pub(crate) fn time_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         "The first try at the bridge",
         &format!("24 days ago{ahead}"),
     );
+}
+
+/// The git slot, the workspace each row names and the marks of the row in
+/// front, and the search row's `+` and view button.
+fn the_slot_and_the_workspace(cx: &mut HeadlessAppContext, rig: &Rig) {
+    let handle = rig.handle;
     // The slot holds the git icon, but for the rows that need you: the clean
     // worktree, the dirty workspace and the folder with commits ahead, in
     // their colours, and the light is on the running title.
@@ -217,10 +240,10 @@ pub(crate) fn time_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         (3, true),
         (5, true),
     ] {
-        assert_eq!(has(&mut cx, handle, ("session-git", at)), git, "row {at}");
+        assert_eq!(has(cx, handle, ("session-git", at)), git, "row {at}");
     }
     crate::theme::drawn_in_roles(
-        &mut cx,
+        cx,
         handle,
         &[
             (("session-git", 0_usize).into(), Part::Whole, Role::Warn),
@@ -230,21 +253,16 @@ pub(crate) fn time_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         ],
     );
     assert!(
-        crate::theme::shows_role(
-            &mut cx,
-            handle,
-            ("session-title", 0_usize).into(),
-            Role::Glint
-        ) > 0,
+        crate::theme::shows_role(cx, handle, ("session-title", 0_usize).into(), Role::Glint) > 0,
         "the light is on the running title"
     );
-    assert!(!has(&mut cx, handle, ("session", 12_usize)), "no more rows");
+    assert!(!has(cx, handle, ("session", 12_usize)), "no more rows");
     // Each row names its workspace, no wider than 90 px and cut to `…` before
     // the title is: the title, which says which session it is, keeps 120 px.
     for at in 0..12_usize {
         let (title, workspace) = (
-            bounds_of(&mut cx, handle, ("session-title", at)),
-            bounds_of(&mut cx, handle, ("session-workspace", at)),
+            bounds_of(cx, handle, ("session-title", at)),
+            bounds_of(cx, handle, ("session-workspace", at)),
         );
         assert!(
             workspace.size.width.as_f32() <= 90.5,
@@ -263,7 +281,7 @@ pub(crate) fn time_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     .into_iter()
     .enumerate()
     {
-        assert_eq!(label_of(&mut cx, handle, ("session-workspace", at)), name);
+        assert_eq!(label_of(cx, handle, ("session-workspace", at)), name);
     }
     // The session in front is marked, as in its workspace.
     assert_eq!(
@@ -275,35 +293,40 @@ pub(crate) fn time_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     );
     // `+` is at the search row, with the view button after it.
     let (search, plus, view) = (
-        bounds_of(&mut cx, handle, "search"),
-        bounds_of(&mut cx, handle, "search-new"),
-        bounds_of(&mut cx, handle, "view-menu"),
+        bounds_of(cx, handle, "search"),
+        bounds_of(cx, handle, "search-new"),
+        bounds_of(cx, handle, "view-menu"),
     );
     assert!(search.right() <= plus.left() && plus.right() <= view.left());
     assert_eq!(
-        label_of(&mut cx, handle, "search-new"),
+        label_of(cx, handle, "search-new"),
         "New session in lulu-coding-agent"
     );
+}
 
+/// The pointer on a row of the second workspace: the `…` in the slot's box.
+/// The board.
+fn the_pointer_on_a_row_drawn(cx: &mut HeadlessAppContext, rig: &Rig, out: &Path, dark: bool) {
+    let handle = rig.handle;
     // The pointer is on a row of the second workspace: the slot gives way to
     // `…`, as in the workspaces' list, and the workspace's name stays. The
     // button is drawn in the slot's own box.
-    let slot = bounds_of(&mut cx, handle, ("session-git", 7_usize));
+    let slot = bounds_of(cx, handle, ("session-git", 7_usize));
     cx.update_window(handle.into(), |_, window, cx| {
         window.hover(("session", 7_usize), cx);
     })
     .unwrap();
-    render(&mut cx, handle);
-    assert!(has(&mut cx, handle, ("session-more", 7_usize)));
-    assert!(!has(&mut cx, handle, ("session-git", 7_usize)));
-    assert!(has(&mut cx, handle, ("session-workspace", 7_usize)));
+    render(cx, handle);
+    assert!(has(cx, handle, ("session-more", 7_usize)));
+    assert!(!has(cx, handle, ("session-git", 7_usize)));
+    assert!(has(cx, handle, ("session-workspace", 7_usize)));
     assert_eq!(
-        bounds_of(&mut cx, handle, ("session-more", 7_usize)),
+        bounds_of(cx, handle, ("session-more", 7_usize)),
         slot,
         "the `…` is where the slot was"
     );
     capture(
-        &mut cx,
+        cx,
         handle,
         out,
         &crate::golden::named("app-sidebar-time", dark),
