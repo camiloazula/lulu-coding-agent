@@ -7,7 +7,7 @@ use std::rc::Rc;
 use gpui_kit::{Entity, WeakEntity};
 
 use crate::sessions::SessionRow;
-use crate::views::{live_mark, sidebar, Shell};
+use crate::views::{live_mark, sidebar, SessionView, Shell};
 
 /// What the sidebar lists of a session: how many times it was saved, and the
 /// rows a scripted window gives it.
@@ -127,5 +127,44 @@ impl InWindow {
     /// once it is laid out.
     pub(in crate::views) fn clear_slot(&self) {
         self.live_slot.clear();
+    }
+}
+
+impl SessionView {
+    /// Where the running line's mark is in the window (its scene's box), set
+    /// as the line is laid out and empty while the line is not drawn. The
+    /// view that paints the mark holds it too and reads it as it paints.
+    #[must_use]
+    pub fn live_slot(&self) -> Rc<live_mark::MarkBox> {
+        self.in_window.live_slot()
+    }
+
+    /// The rows [`Self::set_sessions`] was given.
+    pub(crate) fn scripted_rows(&self) -> &[SessionRow] {
+        self.listed.scripted_rows()
+    }
+
+    /// How many times the session was saved: the sidebar lists it again each
+    /// time.
+    pub(crate) const fn saves(&self) -> u32 {
+        self.listed.saves()
+    }
+
+    /// The window this session is one of.
+    #[must_use]
+    pub fn shell(&self) -> Option<Entity<Shell>> {
+        self.in_window.shell()
+    }
+
+    /// The width of what sits left of the centre column.
+    #[must_use]
+    pub fn sidebar_width(&self) -> f32 {
+        self.in_window.sidebar_width()
+    }
+
+    /// How many times the session has been drawn.
+    #[must_use]
+    pub fn renders(&self) -> u64 {
+        self.in_window.renders()
     }
 }

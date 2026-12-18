@@ -175,6 +175,18 @@ impl Welcome {
 }
 
 impl SessionView {
+    /// What the empty session offers, and where it could begin.
+    #[must_use]
+    pub const fn welcome(&self) -> &Welcome {
+        &self.welcome
+    }
+
+    /// Give the empty session its starters.
+    pub fn set_starters(&mut self, starters: Starters, cx: &mut Context<Self>) {
+        self.welcome.set_starters(starters);
+        cx.notify();
+    }
+
     /// `tab` in the composer of an empty session goes to the starter.
     pub(super) fn enter_starters(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if applies(self) && !self.welcome.starters.chips.is_empty() {
