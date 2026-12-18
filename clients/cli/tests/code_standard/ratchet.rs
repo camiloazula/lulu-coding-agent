@@ -215,7 +215,15 @@ pub(crate) const HELD: &[(&str, &[&str])] = &[
         SETTINGS_FLOWS_SHAPE,
     ),
     (
+        "clients/app/tests/screenshots/sidebar.rs",
+        SETTINGS_FLOWS_SHAPE,
+    ),
+    (
         "clients/app/tests/screenshots/worktrees",
+        SETTINGS_FLOWS_SHAPE,
+    ),
+    (
+        "clients/app/tests/screenshots/worktrees.rs",
         SETTINGS_FLOWS_SHAPE,
     ),
     (
@@ -223,7 +231,15 @@ pub(crate) const HELD: &[(&str, &[&str])] = &[
         SETTINGS_FLOWS_SHAPE,
     ),
     (
+        "clients/app/tests/screenshots/run_line.rs",
+        SETTINGS_FLOWS_SHAPE,
+    ),
+    (
         "clients/app/tests/screenshots/composer",
+        SETTINGS_FLOWS_SHAPE,
+    ),
+    (
+        "clients/app/tests/screenshots/composer.rs",
         SETTINGS_FLOWS_SHAPE,
     ),
     (
@@ -231,7 +247,15 @@ pub(crate) const HELD: &[(&str, &[&str])] = &[
         SETTINGS_FLOWS_SHAPE,
     ),
     (
+        "clients/app/tests/screenshots/sessions.rs",
+        SETTINGS_FLOWS_SHAPE,
+    ),
+    (
         "clients/app/tests/screenshots/pinned.rs",
+        SETTINGS_FLOWS_SHAPE,
+    ),
+    (
+        "clients/app/tests/screenshots/closing",
         SETTINGS_FLOWS_SHAPE,
     ),
     (
