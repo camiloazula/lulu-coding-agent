@@ -1,10 +1,12 @@
 //! The code standard's rules that clippy cannot check (GUIDELINES.md, "Code
-//! standard"), as ratchets: every Rust file under `clients/`, `sdk/`,
-//! `capabilities/` and `examples/` (without build output, fixture data and
-//! `node_modules`) is counted, and the counts must equal `baseline.tsv` beside
-//! this file, one `rule<TAB>key<TAB>count` row per key. A count that grows
-//! fails, so new code keeps the rules; a count that shrinks fails too, until
-//! its row is lowered, so the baseline only goes down and keeps no stale row.
+//! standard"): every Rust file under `clients/`, `sdk/`, `capabilities/` and
+//! `examples/` (without build output, fixture data and `node_modules`) is
+//! counted, one `rule<TAB>key<TAB>count` row per key. Every rule is a limit
+//! held at zero, but for the rows `ratchet::KEPT` names, each held at its
+//! count; `word-collision` is the one ratchet, whose counts must equal
+//! `baseline.tsv` beside this file: a count that grows fails, and one that
+//! shrinks fails too until its row is lowered, so the baseline only goes down
+//! and keeps no stale row.
 //!
 //! | Rule | Key | Count |
 //! |---|---|---|
@@ -55,13 +57,15 @@
 //! its headwords out of order.
 //!
 //! `UPDATE_CODE_STANDARD=1 cargo test -p lulu --test code_standard` rewrites
-//! the baseline from the code. A rule with no row left is a limit
+//! the baseline from the code. Every rule but `word-collision` is a limit
 //! (`ratchet::LIMITS`): the test fails on any count of it, before a bless
-//! writes one, and on a row of it in the baseline. A place (a package, a
-//! folder or one key) that has emptied a rule of shape is held at zero for
-//! it the same way (`ratchet::HELD`) while the rule has rows elsewhere, but
-//! for a row it keeps on purpose (`ratchet::KEPT`), which cannot grow past
-//! its count.
+//! writes one, and on a row of it in the baseline, but for a row kept on
+//! purpose (`ratchet::KEPT`), named with the decision beside it, which is in
+//! the baseline at exactly its count and cannot grow past it.
+//! `word-collision` is the one ratchet: it counts what the glossary records,
+//! and only shrinks. A row of a rule in neither list fails before a bless
+//! too, so a new or misspelt rule is named in `ratchet::LIMITS` and is not
+//! a ratchet by default.
 
 #![expect(
     clippy::expect_used,
@@ -551,14 +555,12 @@ fn the_code_keeps_to_its_ratchet() {
         .rows
         .extend(glossary::rows(&entries, &observed.types));
     let path = root.join(BASELINE);
+    if let Some(message) = ratchet::unnamed_rules(&observed.rows) {
+        panic!("the scan counts a rule the ratchet does not name:\n{message}");
+    }
     if let Some(message) = ratchet::over_limits(&observed.rows) {
         panic!(
             "the code breaks a rule held at zero (GUIDELINES.md, \"Code standard\"):\n{message}"
-        );
-    }
-    if let Some(message) = ratchet::over_held(&observed.rows) {
-        panic!(
-            "the code breaks a rule a place has emptied (GUIDELINES.md, \"Code standard\"):\n{message}"
         );
     }
     if std::env::var(BLESS).is_ok_and(|value| value == "1") {
@@ -569,9 +571,6 @@ fn the_code_keeps_to_its_ratchet() {
     let baseline = ratchet::parse(&text).unwrap_or_else(|why| panic!("{BASELINE}: {why}"));
     if let Some(message) = ratchet::over_limits(&baseline) {
         panic!("{BASELINE} holds a row of a rule held at zero:\n{message}");
-    }
-    if let Some(message) = ratchet::over_held(&baseline) {
-        panic!("{BASELINE} holds a row of a rule a place has emptied:\n{message}");
     }
     assert_eq!(
         ratchet::render(&baseline),
@@ -586,18 +585,42 @@ fn the_code_keeps_to_its_ratchet() {
 }
 
 #[test]
-fn every_held_place_exists() {
+fn every_kept_row_is_in_the_baseline() {
     let root = repository_root();
-    let gone: Vec<&str> = ratchet::HELD
+    let text = fs::read_to_string(root.join(BASELINE)).expect("the baseline");
+    let baseline = ratchet::parse(&text).unwrap_or_else(|why| panic!("{BASELINE}: {why}"));
+    let kept: Rows = ratchet::KEPT
         .iter()
-        .map(|(prefix, _)| *prefix)
-        .filter(|prefix| match prefix.split_once("::") {
-            Some((package, _)) => !root.join(package).join("Cargo.toml").is_file(),
-            None => !root.join(prefix).exists(),
+        .map(|&(rule, key, count)| ((rule.to_string(), key.to_string()), count))
+        .collect();
+    assert_eq!(
+        kept.len(),
+        ratchet::KEPT.len(),
+        "`ratchet::KEPT` names a row twice"
+    );
+    let stale: Vec<String> = kept
+        .iter()
+        .filter(|&(row, count)| baseline.get(row) != Some(count))
+        .map(|(row, count)| {
+            let now = baseline.get(row).copied().unwrap_or(0);
+            format!("{}\t{}\t{count}\t(baseline {now})", row.0, row.1)
         })
         .collect();
     assert!(
-        gone.is_empty(),
-        "`ratchet::HELD` names a place that is gone (rename or remove the entry): {gone:?}"
+        stale.is_empty(),
+        "`ratchet::KEPT` keeps a row the baseline does not hold at its count (lower or \
+         remove the entry):\n{}",
+        stale.join("\n")
+    );
+    let unkept: Vec<String> = baseline
+        .iter()
+        .filter(|((rule, _), _)| ratchet::LIMITS.contains(&rule.as_str()))
+        .filter(|(row, _)| !kept.contains_key(*row))
+        .map(|((rule, key), count)| format!("{rule}\t{key}\t{count}"))
+        .collect();
+    assert!(
+        unkept.is_empty(),
+        "{BASELINE} holds a row of a limit `ratchet::KEPT` does not name:\n{}",
+        unkept.join("\n")
     );
 }
