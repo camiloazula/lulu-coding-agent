@@ -155,10 +155,12 @@ fn a_save_writes_the_users_file_and_a_project_value_still_wins() {
 
     // A field the project does not set: written.
     let saved = save(
-        &model,
-        "Reply room",
-        "2048",
-        &project,
+        &Entered {
+            model: &model,
+            label: "Reply room",
+            text: "2048",
+            project: &project,
+        },
         &mut runtime,
         &mut global,
         &writer,
@@ -170,10 +172,12 @@ fn a_save_writes_the_users_file_and_a_project_value_still_wins() {
     // A field the project sets, to what the user's file holds too: the
     // user's file changes, the session does not.
     let saved = save(
-        &model,
-        "Temperature",
-        "0.2",
-        &project,
+        &Entered {
+            model: &model,
+            label: "Temperature",
+            text: "0.2",
+            project: &project,
+        },
         &mut runtime,
         &mut global,
         &writer,
@@ -182,10 +186,12 @@ fn a_save_writes_the_users_file_and_a_project_value_still_wins() {
     assert_eq!(global.model_settings(&model).temperature, Some(0.2));
     assert_eq!(runtime.model_settings(&model).temperature, Some(0.9));
     let saved = save(
-        &model,
-        "Temperature",
-        "",
-        &project,
+        &Entered {
+            model: &model,
+            label: "Temperature",
+            text: "",
+            project: &project,
+        },
         &mut runtime,
         &mut global,
         &writer,
@@ -195,10 +201,12 @@ fn a_save_writes_the_users_file_and_a_project_value_still_wins() {
     assert_eq!(runtime.model_settings(&model).temperature, Some(0.9));
     // Typing the project's own value is no conflict.
     let saved = save(
-        &model,
-        "Temperature",
-        "0.9",
-        &project,
+        &Entered {
+            model: &model,
+            label: "Temperature",
+            text: "0.9",
+            project: &project,
+        },
         &mut runtime,
         &mut global,
         &writer,
@@ -209,26 +217,30 @@ fn a_save_writes_the_users_file_and_a_project_value_still_wins() {
     let none = ModelSettings::default();
     assert_eq!(
         save(
-            &model,
-            "Reply room",
-            "0",
-            &none,
+            &Entered {
+                model: &model,
+                label: "Reply room",
+                text: "0",
+                project: &none,
+            },
             &mut runtime,
             &mut global,
-            &writer
+            &writer,
         ),
         SavedSampling::Refused(SamplingRefusal::Zero)
     );
     assert_eq!(global.model_settings(&model).max_tokens, Some(2048));
     assert_eq!(
         save(
-            &model,
-            "Nope",
-            "1",
-            &none,
+            &Entered {
+                model: &model,
+                label: "Nope",
+                text: "1",
+                project: &none,
+            },
             &mut runtime,
             &mut global,
-            &writer
+            &writer,
         ),
         SavedSampling::Nothing
     );

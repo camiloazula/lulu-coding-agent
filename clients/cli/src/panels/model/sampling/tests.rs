@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::panels::sheet::RowKind;
+use agent::config::ModelSettings;
 use agent::model_ops::settings::SamplingRefusal;
 
 fn model() -> ModelRef {
@@ -61,7 +62,14 @@ fn saving_a_field_writes_the_models_settings_and_says_what_happened() {
     let writer = ConfigWriter::test_sink();
     let none = ModelSettings::default();
     let mut go = |row: &str, text: &str, project: &ModelSettings| {
-        save_over(&model(), row, text, project, &mut cfg, &mut global, &writer)
+        let model = model();
+        let entered = Entered {
+            model: &model,
+            label: row,
+            text,
+            project,
+        };
+        save_over(&entered, &mut cfg, &mut global, &writer)
     };
     let action = go("Reply room", " 4096 ", &none);
     assert!(
