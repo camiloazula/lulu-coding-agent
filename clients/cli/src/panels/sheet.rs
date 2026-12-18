@@ -291,12 +291,6 @@ impl Sheet {
         }
     }
 
-    /// Without the title row and its gap (the palette, §9.13).
-    pub(crate) fn untitled(mut self) -> Self {
-        self.heading.untitled = true;
-        self
-    }
-
     /// The owner filters the rows by [`Self::filter_text`] and hands the
     /// sheet those it keeps, in its order; the sheet filters none out.
     pub(crate) fn filtered_by_owner(mut self) -> Self {
@@ -331,71 +325,6 @@ impl Sheet {
         self
     }
 
-    /// Tabs across the top, `active` selected; `←` `→` switch them.
-    #[cfg(test)]
-    pub(crate) fn with_tabs(mut self, tabs: &[&str], active: usize) -> Self {
-        self.set_tabs(tabs, active);
-        self
-    }
-
-    /// New tabs across the top, `active` selected.
-    pub(crate) fn set_tabs(&mut self, tabs: &[&str], active: usize) {
-        self.heading.tabs = tabs.iter().map(|tab| (*tab).to_string()).collect();
-        self.heading.tab = active.min(self.heading.tabs.len().saturating_sub(1));
-    }
-
-    /// A new title (a page of a sheet with tabs takes the sheet's).
-    pub(crate) fn set_title(&mut self, title: &str) {
-        self.heading.title = title.to_string();
-    }
-
-    /// Name the sheets this sub-screen sits under after the settings sheet's
-    /// own (`Settings › Providers › Groq › Engine`: `["Groq"]`).
-    pub(crate) fn beneath(mut self, titles: &[&str]) -> Self {
-        self.heading.beneath = titles.iter().map(|title| (*title).to_string()).collect();
-        self
-    }
-
-    /// Name the Lulu home in the scope words (an injected value: a test shows
-    /// the words for a home that is not `~/.lulu` without moving the process's).
-    #[cfg(test)]
-    pub(crate) fn with_home_label(mut self, home: &str) -> Self {
-        self.heading.home = home.to_string();
-        self
-    }
-
-    /// Name `tab` in the trail instead of the tab the sheet is on.
-    pub(crate) fn under_tab(mut self, tab: super::SettingsTab) -> Self {
-        self.heading.trail_tab = Some(tab.name().to_string());
-        self
-    }
-
-    /// The tab the trail names, when it is not the one the sheet is on.
-    pub(crate) fn trail_tab(&self) -> Option<&str> {
-        self.heading.trail_tab.as_deref()
-    }
-
-    /// The sheets this one sits under below the settings sheet's own.
-    pub(crate) fn beneath_titles(&self) -> &[String] {
-        &self.heading.beneath
-    }
-
-    /// The sheets this one sits under, drawn before its title:
-    /// `Settings  ›  Integrations  ›  MCP server github`.
-    pub(crate) fn set_trail(&mut self, trail: &[&str]) {
-        self.heading.trail = trail.iter().map(|title| (*title).to_string()).collect();
-    }
-
-    #[cfg(test)]
-    pub(crate) fn trail(&self) -> &[String] {
-        &self.heading.trail
-    }
-
-    #[cfg(test)]
-    pub(crate) fn tabs(&self) -> (&[String], usize) {
-        (&self.heading.tabs, self.heading.tab)
-    }
-
     /// Offer `ctrl+e edit provider` on the list, whatever row is focused.
     pub(crate) fn editing_provider(mut self) -> Self {
         self.details = true;
@@ -417,11 +346,6 @@ impl Sheet {
     #[cfg(test)]
     pub(crate) fn empty(&self) -> (&str, bool) {
         (&self.empty.0, self.empty.1)
-    }
-
-    #[cfg(test)]
-    pub(crate) fn title(&self) -> &str {
-        &self.heading.title
     }
 
     /// Value rows are facts: `enter` edits none of them.
