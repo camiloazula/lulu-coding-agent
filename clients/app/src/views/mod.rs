@@ -707,7 +707,7 @@ impl Render for SessionView {
         }
         let centre = div().flex().flex_col().flex_1().min_w_0().h_full();
         let centre = if neurons::shows(self) {
-            centre.child(empty::welcome(self, window, cx))
+            centre.child(empty::WelcomeShown::of(self, window, cx).draw(self, window, cx))
         } else {
             centre
                 .child(if replaces {

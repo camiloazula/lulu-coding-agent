@@ -11,7 +11,7 @@
 
 use gpui_kit::component::{h_flex, v_flex, Icon};
 use gpui_kit::{
-    div, px, Context, FocusHandle, InteractiveElement as _, IntoElement, KeyDownEvent,
+    div, px, AnyElement, Context, FocusHandle, InteractiveElement as _, IntoElement, KeyDownEvent,
     ParentElement as _, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window,
 };
 
@@ -23,7 +23,7 @@ use super::{brand, SessionView, Setup};
 use crate::icons::{Chrome, Glyph};
 use crate::keymap::KeyName;
 use crate::neuron_field::At;
-use crate::starters::Starters;
+use crate::starters::{Starter, Starters};
 use crate::theme::brand_colours::BrandColours;
 use crate::theme::{tokens, TextRole, Tokens, Type as _};
 
@@ -228,92 +228,134 @@ impl SessionView {
     }
 }
 
-/// The welcome: the mark, the setup row, the composer and the chips in one block, in
-/// the middle of the centre column and a little above (`views/mod.rs` builds
-/// the column around it).
-pub(super) fn welcome(
-    session_view: &mut SessionView,
-    window: &mut Window,
-    cx: &mut Context<SessionView>,
-) -> impl IntoElement {
-    let tokens = *tokens(cx);
-    let notices: Vec<String> = session_view.notices.clone();
-    let chips = session_view.welcome().starters().chips.clone();
-    // The chip the keyboard is on, while it holds the keyboard.
-    let lit = session_view.welcome().room().focused(window).then_some(0);
-    let setup = setup::render(session_view, &tokens, cx);
-    let composer = ComposerShown::of(session_view, window, cx).draw(session_view, window, cx);
-    v_flex()
-        .id("empty-session")
-        .test_support()
-        .flex_1()
-        .min_h_0()
-        .items_center()
-        .justify_center()
-        .pb(px(room_below()))
-        .child(
-            v_flex()
-                .id("welcome-block")
-                .test_support()
-                .w_full()
-                .max_w(px(WIDTH + 2. * COLUMN_MARGIN))
-                .children((!notices.is_empty()).then(|| {
-                    v_flex()
-                        .px(px(COLUMN_MARGIN + setup::INSET))
-                        .pb(px(10.))
-                        .gap(px(4.))
-                        .children(notices.into_iter().map(|text| {
-                            h_flex()
-                                .gap(px(8.))
-                                .slot(TextRole::Ui, &tokens)
-                                .text_color(tokens.muted)
-                                .child(Glyph::Notice.icon(&tokens))
-                                .child(text)
-                        }))
-                }))
-                .child(
-                    h_flex()
-                        .w_full()
-                        .justify_center()
-                        .pb(px(MARK_GAP))
-                        .child(brand::mark(
-                            "welcome-mark",
-                            MARK_WIDTH,
-                            BrandColours::outlined(tokens.sunk, &tokens),
-                        )),
-                )
-                .children(setup)
-                .child(composer)
-                .children((!chips.is_empty()).then(|| {
-                    h_flex()
-                        .id("starters")
-                        .test_support()
-                        .key_context("Starters")
-                        .track_focus(&session_view.welcome().room().keys)
-                        .on_key_down(cx.listener(
-                            |session_view, event: &KeyDownEvent, window, cx| {
-                                session_view.starters_key(event, window, cx);
-                            },
-                        ))
-                        .flex_wrap()
-                        .justify_center()
-                        .px(px(COLUMN_MARGIN))
-                        .gap(px(8.))
-                        .children(chips.into_iter().enumerate().map(|(at, one)| {
-                            chip(
-                                ("starter", at),
-                                Chrome::Begin.painted(tokens.accent),
-                                one.text,
-                                lit == Some(at),
-                                &tokens,
-                            )
-                            .on_click(cx.listener(move |session_view, _, window, cx| {
-                                session_view.run_starter(at, window, cx);
+/// What one frame of the welcome shows, read after the frame's writes: the
+/// notices, the chips and the one the keyboard is on, the setup row, and
+/// the composer's frame.
+pub(super) struct WelcomeShown {
+    tokens: Tokens,
+    notices: Vec<String>,
+    chips: Vec<Starter>,
+    lit: Option<usize>,
+    setup: Option<AnyElement>,
+    composer: ComposerShown,
+}
+
+impl WelcomeShown {
+    /// What the welcome shows now, read in the order the draw read it; the
+    /// setup row is built where it was, and the composer's frame then
+    /// writes what it writes ([`ComposerShown::of`]).
+    pub(super) fn of(
+        session_view: &mut SessionView,
+        window: &mut Window,
+        cx: &mut Context<SessionView>,
+    ) -> Self {
+        let tokens = *tokens(cx);
+        let notices: Vec<String> = session_view.notices.clone();
+        let chips = session_view.welcome().starters().chips.clone();
+        // The chip the keyboard is on, while it holds the keyboard.
+        let lit = session_view.welcome().room().focused(window).then_some(0);
+        let setup = setup::render(session_view, &tokens, cx);
+        let composer = ComposerShown::of(session_view, window, cx);
+        Self {
+            tokens,
+            notices,
+            chips,
+            lit,
+            setup,
+            composer,
+        }
+    }
+
+    /// The welcome: the mark, the setup row, the composer and the chips in
+    /// one block, in the middle of the centre column and a little above
+    /// (`views/mod.rs` builds the column around it); it only reads.
+    pub(super) fn draw(
+        self,
+        session_view: &SessionView,
+        window: &Window,
+        cx: &mut Context<SessionView>,
+    ) -> impl IntoElement {
+        let Self {
+            tokens,
+            notices,
+            chips,
+            lit,
+            setup,
+            composer,
+        } = self;
+        let composer = composer.draw(session_view, window, cx);
+        v_flex()
+            .id("empty-session")
+            .test_support()
+            .flex_1()
+            .min_h_0()
+            .items_center()
+            .justify_center()
+            .pb(px(room_below()))
+            .child(
+                v_flex()
+                    .id("welcome-block")
+                    .test_support()
+                    .w_full()
+                    .max_w(px(WIDTH + 2. * COLUMN_MARGIN))
+                    .children((!notices.is_empty()).then(|| {
+                        v_flex()
+                            .px(px(COLUMN_MARGIN + setup::INSET))
+                            .pb(px(10.))
+                            .gap(px(4.))
+                            .children(notices.into_iter().map(|text| {
+                                h_flex()
+                                    .gap(px(8.))
+                                    .slot(TextRole::Ui, &tokens)
+                                    .text_color(tokens.muted)
+                                    .child(Glyph::Notice.icon(&tokens))
+                                    .child(text)
                             }))
-                            .into_any_element()
-                        }))
-                })),
-        )
+                    }))
+                    .child(
+                        h_flex()
+                            .w_full()
+                            .justify_center()
+                            .pb(px(MARK_GAP))
+                            .child(brand::mark(
+                                "welcome-mark",
+                                MARK_WIDTH,
+                                BrandColours::outlined(tokens.sunk, &tokens),
+                            )),
+                    )
+                    .children(setup)
+                    .child(composer)
+                    .children((!chips.is_empty()).then(|| {
+                        h_flex()
+                            .id("starters")
+                            .test_support()
+                            .key_context("Starters")
+                            .track_focus(&session_view.welcome().room().keys)
+                            .on_key_down(cx.listener(
+                                |session_view, event: &KeyDownEvent, window, cx| {
+                                    session_view.starters_key(event, window, cx);
+                                },
+                            ))
+                            .flex_wrap()
+                            .justify_center()
+                            .px(px(COLUMN_MARGIN))
+                            .gap(px(8.))
+                            .children(chips.into_iter().enumerate().map(|(at, one)| {
+                                chip(
+                                    ("starter", at),
+                                    Chrome::Begin.painted(tokens.accent),
+                                    one.text,
+                                    lit == Some(at),
+                                    &tokens,
+                                )
+                                .on_click(cx.listener(move |session_view, _, window, cx| {
+                                    session_view.run_starter(at, window, cx);
+                                }))
+                                .into_any_element()
+                            }))
+                    })),
+            )
+    }
 }
 
 /// One starter, a chip: content-wide, on `surface` with a `line` border and

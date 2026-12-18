@@ -124,7 +124,6 @@ long-file	clients/app/src/views/trace/timeline.rs	1
 long-file	clients/cli/src/panels/render_tests/screens_tests.rs	1
 long-file	clients/cli/src/panels/sheet.rs	1
 long-file	clients/cli/src/panels/sheet/sheet_rows.rs	1
-mutable-draw	clients/app/src/views/empty.rs	1
 mutable-draw	clients/app/src/views/pane/changes.rs	1
 mutable-draw	clients/app/src/views/pane/file.rs	1
 mutable-draw	clients/app/src/views/pane/mod.rs	1
