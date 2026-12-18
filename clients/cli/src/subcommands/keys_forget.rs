@@ -41,7 +41,7 @@ use agent::credentials::{
 use agent::model::ProviderNameError;
 use agent::ProviderName;
 
-use crate::home::HomeError;
+use crate::startup::home::HomeError;
 
 /// What `lulu keys forget` was asked, as the command line gave it.
 #[derive(Debug, Default)]
@@ -246,7 +246,7 @@ pub(crate) fn resolve(
             home: None,
         });
     }
-    let home = crate::home::requested(request.home.as_deref(), env_home, cwd)?
+    let home = crate::startup::home::requested(request.home.as_deref(), env_home, cwd)?
         .unwrap_or_else(|| default_home.to_path_buf());
     Ok(Target {
         service: service_for_home(&home),

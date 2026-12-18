@@ -140,7 +140,7 @@ pub(crate) async fn run(command: &PluginCommand) -> ExitCode {
     };
     let config = agent::config::load_config();
     let roots = Roots::lulu(std::slice::from_ref(&cwd));
-    let key_source = crate::key_source::from_env();
+    let key_source = crate::startup::key_source::from_env();
     for warning in key_source.warnings() {
         eprintln!("lulu: {}", shown(warning));
     }

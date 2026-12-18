@@ -29,7 +29,7 @@ pub(crate) async fn run(
     let global = agent::config::load_global_config();
     // The provider's key is in the OS keyring (only providers the global file
     // marks are asked); fetch it off the async workers.
-    let source = crate::key_source::from_env().selecting(model.clone());
+    let source = crate::startup::key_source::from_env().selecting(model.clone());
     for warning in source.warnings() {
         eprintln!("{warning}");
     }

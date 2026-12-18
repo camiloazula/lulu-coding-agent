@@ -3,8 +3,9 @@
 use crate::shutdown::{
     await_application_shutdown, hard_exit, log_cleanup_error, run_headless_until_termination,
 };
+use crate::startup::worktree;
 use crate::startup::Started;
-use crate::{app, runtime, worktree};
+use crate::{app, runtime};
 use agent::AgentOp;
 use anyhow::{anyhow, Result};
 
