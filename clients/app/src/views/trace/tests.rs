@@ -5,6 +5,8 @@
 use super::*;
 use agent::turn::trace::TurnStatus;
 
+use crate::conversation::Conversation;
+use crate::theme::TextSize;
 use crate::views::pane::StepKey;
 
 /// The view starts on the chat; the switch puts the trace on and back,
