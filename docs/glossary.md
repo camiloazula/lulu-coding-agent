@@ -139,8 +139,7 @@ in-process secret store, `MemoryStore`
 **mode**: the permission mode, `manual`, `auto` or `bypass`:
 `capability_permission::Mode` (`capabilities/permission/src/modes.rs`).
 Also used for: how lulu runs, TUI, one-shot or ACP (`docs/configuration.md`
-"Command line"); whether a provider form adds or edits, `FormSubject`
-(`sdk/agent/src/settings/provider_form.rs`); how a hook's command runs, `HookMode`
+"Command line"); how a hook's command runs, `HookMode`
 (`capabilities/plugins/src/hooks.rs`).
 
 **model**: the language model a session talks to: `model::Model`
