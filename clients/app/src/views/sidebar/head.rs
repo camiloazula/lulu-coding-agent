@@ -133,10 +133,8 @@ fn new_button(
         .hover(move |button| button.bg(raised).text_color(text))
         .aria_label(label)
         .when_some(handle, |button, handle| {
-            button
-                .track_focus(&handle)
-                .tab_stop(true)
-                .on_key_down(cx.listener(|shell, event: &KeyDownEvent, window, cx| {
+            button.track_focus(&handle).on_key_down(cx.listener(
+                |shell, event: &KeyDownEvent, window, cx| {
                     let stroke = &event.keystroke;
                     match row_key(stroke) {
                         Some(RowKey::Up) => shell.move_row_focus(NEW_BUTTON, -1, window, cx),
@@ -149,7 +147,8 @@ fn new_button(
                     }
                     window.prevent_default();
                     cx.stop_propagation();
-                }))
+                },
+            ))
         })
         .tooltip(|window, cx| {
             gpui_kit::component::tooltip::Tooltip::new("New session").build(window, cx)
@@ -192,13 +191,11 @@ fn view_button(
         .hover(move |button| button.bg(raised).text_color(text))
         .aria_label("View")
         .aria_value(SharedString::from(shell.lists().view().words()))
-        // A tab stop among the rows: `⇥` or `↓` from the search field reaches
+        // A stop among the rows: `⇥` or `↓` from the search field reaches
         // it, `⏎` or space opens its menu, `↓` goes on to the rows.
         .when_some(handle, |button, handle| {
-            button
-                .track_focus(&handle)
-                .tab_stop(true)
-                .on_key_down(cx.listener(|shell, event: &KeyDownEvent, window, cx| {
+            button.track_focus(&handle).on_key_down(cx.listener(
+                |shell, event: &KeyDownEvent, window, cx| {
                     let stroke = &event.keystroke;
                     match row_key(stroke) {
                         Some(RowKey::Up) => shell.move_row_focus(VIEW_MENU, -1, window, cx),
@@ -214,7 +211,8 @@ fn view_button(
                     }
                     window.prevent_default();
                     cx.stop_propagation();
-                }))
+                },
+            ))
         })
         .tooltip(|window, cx| gpui_kit::component::tooltip::Tooltip::new("View").build(window, cx))
         // Where the button is laid out, for its menu to hang from.
