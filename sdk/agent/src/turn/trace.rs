@@ -82,9 +82,10 @@ mod sent_ledger;
 mod sent_page;
 mod sent_store;
 mod summary;
+mod trace_turn;
 mod walk;
 
-use std::time::{Instant, SystemTime};
+use std::time::Instant;
 
 use model::{StopReason, ToolLabel, Usage};
 
@@ -111,6 +112,7 @@ pub(in crate::turn) use replay::ReplayedTurns;
 pub use saved::RecordWriter;
 pub(super) use summary::{outcome, turn_title};
 pub use summary::{TurnStanding, TurnSummary};
+pub use trace_turn::TraceTurn;
 pub use walk::{stop_place, Opens, WalkStop};
 
 use super::{steps, Block, TurnView};
@@ -134,33 +136,12 @@ pub struct Trace {
     pub turns: Vec<TraceTurn>,
 }
 
-/// One turn of the trace.
-#[derive(Debug, Clone)]
-pub struct TraceTurn {
-    /// Its number, from 1: [`Transcript::turns`]`()[n - 1]` is the same turn.
-    ///
-    /// [`Transcript::turns`]: super::Transcript::turns
-    pub n: usize,
-    /// When it began, by the wall clock ([`Transcript::set_clock_origin`]).
-    ///
-    /// [`Transcript::set_clock_origin`]: super::Transcript::set_clock_origin
-    pub began: SystemTime,
-    /// How long it ran, or has run so far.
-    pub elapsed_ms: u64,
-    /// Its tokens in and out: the turn's totals once it is done, the sum of
-    /// its requests' until then.
-    pub tokens_in: u32,
-    pub tokens_out: u32,
-    /// How many of its requests ended without the server reporting their
-    /// tokens: `tokens_in` and `tokens_out` leave them out.
-    pub unreported: usize,
-    pub outcome: TurnStatus,
-    /// It was replayed from a saved session with no record of it, which
-    /// keeps your message and the answer only (`present::UNRECORDED`): its
-    /// two nodes are all there is.
-    pub saved: bool,
-    pub nodes: Vec<TraceNode>,
-    pub edges: Vec<TraceEdge>,
+impl Trace {
+    /// Every stop of the conversation, oldest turn first.
+    #[must_use]
+    pub fn walk(&self) -> Vec<WalkStop> {
+        self.turns.iter().flat_map(TraceTurn::walk).collect()
+    }
 }
 
 /// What a request did, as its node says it.
@@ -410,206 +391,6 @@ pub struct NodeWords {
     /// the card marks it, and its words are read on the request's Thinking
     /// tab.
     pub thought: Option<String>,
-}
-
-impl TraceTurn {
-    /// The title of the turn's frame: `Turn 2 · 18.4s · 41k → 1.1k`, with
-    /// `running` for its time while it runs; a saved turn has neither time
-    /// nor tokens.
-    #[must_use]
-    pub fn title(&self) -> String {
-        turn_title(
-            self.n,
-            self.outcome,
-            self.saved,
-            self.elapsed_ms,
-            (self.tokens_in, self.tokens_out),
-        )
-    }
-
-    /// What the card of `node`, one of this turn's, says.
-    #[must_use]
-    pub fn words(&self, node: &TraceNode) -> NodeWords {
-        let took = Some(present::duration(node.elapsed_ms));
-        let (word, title, meta, took) = match &node.kind {
-            NodeKind::You => ("You".to_string(), node.label.clone(), None, None),
-            NodeKind::Prompt(facts) => (
-                "Prompt".to_string(),
-                node.label.clone(),
-                Some(facts.meta()),
-                None,
-            ),
-            NodeKind::Request(facts) => self.request_words(node, facts, took),
-            NodeKind::Thinking => ("Thinking".to_string(), node.label.clone(), None, took),
-            NodeKind::Text { answer } => (
-                if *answer { "Answer" } else { "Text" }.to_string(),
-                node.label.clone(),
-                None,
-                None,
-            ),
-            NodeKind::Draft { .. } => ("Draft".to_string(), node.label.clone(), None, took),
-            NodeKind::Tool(facts) => Self::tool_words(node, facts, took),
-            NodeKind::Fold { calls } => self.fold_words(node, calls, took),
-            NodeKind::Waiting { .. } => ("Waiting".to_string(), node.label.clone(), None, took),
-            NodeKind::Hook => ("Hook".to_string(), node.label.clone(), None, took),
-            NodeKind::Context(ContextAside::Shed(shed)) => (
-                "Context".to_string(),
-                node.label.clone(),
-                Some(format!("{} freed", present::tokens(shed.tokens as u64))),
-                None,
-            ),
-            NodeKind::Context(_) => ("Context".to_string(), node.label.clone(), None, took),
-            NodeKind::Nudge(nudge) => (
-                nudge.kind.word().to_string(),
-                nudge.kind.title().to_string(),
-                None,
-                None,
-            ),
-            NodeKind::Setting(change) => (change.word(), change.title(), None, None),
-            NodeKind::Unplaced(_) => ("Not placed".to_string(), node.label.clone(), None, None),
-            NodeKind::End(outcome) => (
-                match outcome {
-                    TurnStatus::Running => "Running",
-                    TurnStatus::Done => "Done",
-                    TurnStatus::Cancelled => "Stopped",
-                    TurnStatus::Incomplete => "Stopped early",
-                    TurnStatus::Failed => "Failed",
-                }
-                .to_string(),
-                node.label.clone(),
-                None,
-                None,
-            ),
-        };
-        let thought = match &node.kind {
-            NodeKind::Request(facts) if self.thought_in(node.id) => {
-                Some(present::duration(facts.thought_ms))
-            }
-            _ => None,
-        };
-        NodeWords {
-            word,
-            title,
-            meta,
-            took,
-            thought,
-        }
-    }
-
-    /// The word, title, meta and time of the card of `node`, a request
-    /// that did what `facts` say.
-    fn request_words(
-        &self,
-        node: &TraceNode,
-        facts: &RequestFacts,
-        took: Option<String>,
-    ) -> (String, String, Option<String>, Option<String>) {
-        let meta = facts.counted().then(|| {
-            if facts.output_counted() {
-                present::tokens_in_out(
-                    u64::from(facts.usage.input_tokens),
-                    u64::from(facts.usage.output_tokens),
-                )
-            } else {
-                present::tokens_in_only(u64::from(facts.usage.input_tokens))
-            }
-        });
-        // What it said, else what it did: the calls its reply made.
-        let calls = self
-            .nodes
-            .iter()
-            .filter(|other| {
-                other.request == Some(facts.n) && matches!(other.kind, NodeKind::Tool(_))
-            })
-            .count();
-        let title = if !facts.text.is_empty() {
-            facts.text.clone()
-        } else if calls > 0 {
-            present::called_tools(calls)
-        } else if node.status == NodeStatus::Running {
-            present::NO_REPLY_YET.to_string()
-        } else {
-            present::NO_REPLY.to_string()
-        };
-        ("Model".to_string(), title, meta, took)
-    }
-
-    /// The word, title, meta and time of the card of `node`, a call that
-    /// is what `facts` say.
-    fn tool_words(
-        node: &TraceNode,
-        facts: &ToolFacts,
-        took: Option<String>,
-    ) -> (String, String, Option<String>, Option<String>) {
-        let target = match &facts.label.target {
-            model::LabelTarget::None => String::new(),
-            model::LabelTarget::Path(text) | model::LabelTarget::Text(text) => text.clone(),
-        };
-        let word = if facts.label.verb.is_empty() {
-            "Call".to_string()
-        } else {
-            facts.label.verb.clone()
-        };
-        let title = if target.is_empty() {
-            node.label.clone()
-        } else {
-            target
-        };
-        let meta = (!facts.size.is_empty()).then(|| facts.size.clone());
-        (word, title, meta, took)
-    }
-
-    /// The word, title, meta and time of the card of `node`, a fold of
-    /// `calls`.
-    fn fold_words(
-        &self,
-        node: &TraceNode,
-        calls: &[NodeId],
-        took: Option<String>,
-    ) -> (String, String, Option<String>, Option<String>) {
-        // The verb its calls share (`Read`), else what they are.
-        let held: Vec<&TraceNode> = calls
-            .iter()
-            .filter_map(|id| self.nodes.iter().find(|node| node.id == *id))
-            .collect();
-        let verbs: Vec<&str> = held
-            .iter()
-            .filter_map(|node| match &node.kind {
-                NodeKind::Tool(facts) => Some(facts.label.verb.as_str()),
-                _ => None,
-            })
-            .collect();
-        let word = match verbs.first() {
-            Some(first) if !first.is_empty() && verbs.iter().all(|verb| verb == first) => {
-                (*first).to_string()
-            }
-            _ => "Calls".to_string(),
-        };
-        // What went wrong among its calls, so a failure or a deny
-        // is not hidden in the fold: `1 failed · 2 denied`.
-        let counted = |status: NodeStatus| held.iter().filter(|n| n.status == status).count();
-        let meta = [
-            (NodeStatus::Failed, "failed"),
-            (NodeStatus::Denied, "denied"),
-            (NodeStatus::Held, "held"),
-        ]
-        .into_iter()
-        .filter_map(|(status, word)| {
-            let n = counted(status);
-            (n > 0).then(|| format!("{n} {word}"))
-        })
-        .collect::<Vec<_>>();
-        let meta = (!meta.is_empty()).then(|| meta.join(" · "));
-        (word, node.label.clone(), meta, took)
-    }
-
-    /// Whether a thought with words rides in the request `id`.
-    #[must_use]
-    pub fn thought_in(&self, id: NodeId) -> bool {
-        self.nodes
-            .iter()
-            .any(|node| node.inside == Some(id) && matches!(node.kind, NodeKind::Thinking))
-    }
 }
 
 /// Whether `part` is a card of its own: a rejected draft, where it began.
