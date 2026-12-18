@@ -30,28 +30,36 @@ pub(crate) fn floating_board(mut cx: HeadlessAppContext, out: &Path, dark: bool)
 /// workspace with its waiting session, a row with the pointer on it and its
 /// menu open on Delete…, both panel toggles in the window's corners and the
 /// review pane's tooltip showing.
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(crate) fn design_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     if !dark {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
     }
     let rig = design_rig(&mut cx);
-    let handle = rig.handle;
 
+    needs_you_mirrors(&mut cx, &rig);
+    the_rows_by_activity(&mut cx, &rig);
+    the_slot_the_light_and_the_rename(&mut cx, &rig);
+    a_rows_menu_and_the_toggle_drawn(&mut cx, &rig, out, dark);
+}
+
+/// Needs you: the session that ended and the one that waits, each naming
+/// its workspace, with its state's icon, and its title kept.
+fn needs_you_mirrors(cx: &mut HeadlessAppContext, rig: &Rig) {
+    let handle = rig.handle;
     // Needs you: the session that ended and the one that waits, each naming its
     // workspace; a mirror, so both stay in their workspaces.
-    assert_eq!(label_of(&mut cx, handle, "needs-you"), "Needs you");
-    assert_eq!(value_of(&mut cx, handle, "needs-you"), "2");
-    assert_eq!(label_of(&mut cx, handle, "needs-count"), "2 need you");
+    assert_eq!(label_of(cx, handle, "needs-you"), "Needs you");
+    assert_eq!(value_of(cx, handle, "needs-you"), "2");
+    assert_eq!(label_of(cx, handle, "needs-count"), "2 need you");
     assert_eq!(
-        rig.needs_row(&mut cx, 0),
+        rig.needs_row(cx, 0),
         (
             "Shell card says esc skip".to_string(),
             "done · main · 3 files changed".to_string()
         )
     );
     assert_eq!(
-        rig.needs_row(&mut cx, 1),
+        rig.needs_row(cx, 1),
         (
             "Refactor the bridge".to_string(),
             "waiting on you · bridge-rewrite · 2 commits ahead".to_string()
@@ -60,19 +68,19 @@ pub(crate) fn design_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     // A session that needs you has its state's icon in the slot, not the git
     // icon its folder would give it.
     for at in 0..2_usize {
-        assert!(has(&mut cx, handle, ("needs-state", at)));
-        assert!(!has(&mut cx, handle, ("needs-git", at)));
+        assert!(has(cx, handle, ("needs-state", at)));
+        assert!(!has(cx, handle, ("needs-git", at)));
     }
-    assert_eq!(rig.needs_workspace(&mut cx, 0), "lulu-coding-agent");
-    assert_eq!(rig.needs_workspace(&mut cx, 1), "coco-mcp-inspector");
-    assert!(!has(&mut cx, handle, ("needs-session", 2_usize)));
+    assert_eq!(rig.needs_workspace(cx, 0), "lulu-coding-agent");
+    assert_eq!(rig.needs_workspace(cx, 1), "coco-mcp-inspector");
+    assert!(!has(cx, handle, ("needs-session", 2_usize)));
     // A mirrored row gives its workspace's name up to the title, never the
     // title to the name: the label is no wider than 90 px, and the title, which
     // says which session wants you, keeps at least 120 px and is wider than it.
     for at in 0..2_usize {
         let (title, label) = (
-            bounds_of(&mut cx, handle, ("needs-title", at)),
-            bounds_of(&mut cx, handle, ("needs-workspace", at)),
+            bounds_of(cx, handle, ("needs-title", at)),
+            bounds_of(cx, handle, ("needs-workspace", at)),
         );
         assert!(label.size.width.as_f32() <= 90.5, "row {at}: {label:?}");
         assert!(
@@ -80,10 +88,14 @@ pub(crate) fn design_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
             "row {at}: the title keeps 120 px and is wider than the label: {title:?} {label:?}"
         );
     }
+}
 
+/// The rows: one list per workspace by last activity, the newest six and a
+/// fold for the rest.
+fn the_rows_by_activity(cx: &mut HeadlessAppContext, rig: &Rig) {
     // The rows: one list per workspace by last activity, open or saved alike,
     // the newest six and a fold for the rest, and no day heading anywhere.
-    let rows: Vec<(String, String)> = (0..8).map(|at| rig.row(&mut cx, at)).collect();
+    let rows: Vec<(String, String)> = (0..8).map(|at| rig.row(cx, at)).collect();
     let words = |at: usize| (rows[at].0.as_str(), rows[at].1.as_str());
     assert_eq!(
         words(0),
@@ -131,6 +143,12 @@ pub(crate) fn design_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
             "24 days ago · bridge-rewrite · 2 commits ahead"
         )
     );
+}
+
+/// The slot at the right end, the light on the running title, and the
+/// newest saved session's title as a field.
+fn the_slot_the_light_and_the_rename(cx: &mut HeadlessAppContext, rig: &Rig) {
+    let handle = rig.handle;
     // The slot at the right end: a state that needs you takes it over (done,
     // waiting); every other row has the git icon of its folder, which is
     // `warn`, `ahead` and `hint` as the folder is changed, ahead or clean, and
@@ -145,19 +163,15 @@ pub(crate) fn design_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         (7, true),
     ] {
         assert_eq!(
-            has(&mut cx, handle, ("session-git", at)),
+            has(cx, handle, ("session-git", at)),
             git,
             "row {at} holds the git icon: {git}"
         );
-        assert_eq!(
-            has(&mut cx, handle, ("session-state", at)),
-            !git,
-            "row {at}"
-        );
+        assert_eq!(has(cx, handle, ("session-state", at)), !git, "row {at}");
     }
-    assert!(!has(&mut cx, handle, ("session-workspace", 5_usize)));
+    assert!(!has(cx, handle, ("session-workspace", 5_usize)));
     crate::theme::drawn_in_roles(
-        &mut cx,
+        cx,
         handle,
         &[
             (("session-git", 0_usize).into(), Part::Whole, Role::Warn),
@@ -174,18 +188,18 @@ pub(crate) fn design_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     let lit = |cx: &mut HeadlessAppContext, at: usize| {
         crate::theme::shows_role(cx, handle, ("session-title", at).into(), Role::Glint)
     };
-    assert!(lit(&mut cx, 0) > 0, "the light is on the running title");
+    assert!(lit(cx, 0) > 0, "the light is on the running title");
     for at in 1..6_usize {
-        assert_eq!(lit(&mut cx, at), 0, "row {at} has no light");
+        assert_eq!(lit(cx, at), 0, "row {at} has no light");
     }
     for at in 0..8_usize {
-        assert!(!has(&mut cx, handle, ("span", at)), "no day heading");
+        assert!(!has(cx, handle, ("span", at)), "no day heading");
     }
-    assert_eq!(label_of(&mut cx, handle, ("fold", 0_usize)), "38 more");
-    assert!(!has(&mut cx, handle, ("fold", 1_usize)), "two are few");
-    assert!(!has(&mut cx, handle, ("session", 8_usize)), "no more rows");
-    assert!(has(&mut cx, handle, "sidebar-toggle"));
-    assert!(has(&mut cx, handle, "pane-toggle"));
+    assert_eq!(label_of(cx, handle, ("fold", 0_usize)), "38 more");
+    assert!(!has(cx, handle, ("fold", 1_usize)), "two are few");
+    assert!(!has(cx, handle, ("session", 8_usize)), "no more rows");
+    assert!(has(cx, handle, "sidebar-toggle"));
+    assert!(has(cx, handle, "pane-toggle"));
 
     // The newest saved session is being renamed: its title is a field.
     cx.update_window(handle.into(), |_, window, cx| {
@@ -194,10 +208,20 @@ pub(crate) fn design_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         });
     })
     .unwrap();
-    render(&mut cx, handle);
-    assert!(has(&mut cx, handle, ("session-rename", 3_usize)));
-    assert!(!has(&mut cx, handle, ("session-title", 3_usize)));
+    render(cx, handle);
+    assert!(has(cx, handle, ("session-rename", 3_usize)));
+    assert!(!has(cx, handle, ("session-title", 3_usize)));
+}
 
+/// A saved row's menu open on Delete…, and the review pane's toggle with its
+/// key. The board.
+fn a_rows_menu_and_the_toggle_drawn(
+    cx: &mut HeadlessAppContext,
+    rig: &Rig,
+    out: &Path,
+    dark: bool,
+) {
+    let handle = rig.handle;
     // The pointer is on a saved row of the second workspace; its menu is open
     // on Delete…, below the fold of the first, which stays in sight.
     cx.update_window(handle.into(), |_, window, cx| {
@@ -205,8 +229,8 @@ pub(crate) fn design_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
             .update(cx, |shell, cx| shell.open_menu_of("s-c1", window, cx));
     })
     .unwrap();
-    render(&mut cx, handle);
-    press(&mut cx, handle, "up");
+    render(cx, handle);
+    press(cx, handle, "up");
     assert!(cx.update(|cx| rig.shell.read(cx).menus().is_open()));
     assert_eq!(
         cx.update(|cx| rig.shell.read(cx).menus().words()),
@@ -227,14 +251,9 @@ pub(crate) fn design_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     for _ in 0..4 {
         cx.advance_clock(Duration::from_millis(250));
         cx.settle();
-        render(&mut cx, handle);
+        render(cx, handle);
     }
-    capture(
-        &mut cx,
-        handle,
-        out,
-        &crate::golden::named("app-sidebar", dark),
-    );
+    capture(cx, handle, out, &crate::golden::named("app-sidebar", dark));
 }
 
 /// The board of the workspace header: the first workspace folded to its
