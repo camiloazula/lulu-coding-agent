@@ -10,7 +10,6 @@ bool-literals	sdk/providers/src/engine/check/tests.rs	5
 bool-literals	sdk/providers/src/engine/listed_thinking/tests.rs	6
 bool-literals	sdk/providers/src/engine/thinking/tests/model_lists.rs	5
 bool-literals	sdk/shell-jobs/src/jobs.rs	1
-expect-too_many_arguments	clients/cli/src/panels/mcp.rs	1
 expect-too_many_arguments	clients/cli/src/panels/server_keys.rs	1
 expect-too_many_arguments	clients/cli/src/plugin_command.rs	1
 expect-too_many_arguments	clients/cli/src/scrollback/mod.rs	1
