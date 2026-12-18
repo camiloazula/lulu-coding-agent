@@ -63,7 +63,7 @@ use self::gestures::Gestures;
 use self::hover::Hover;
 pub(super) use self::node::tile;
 use self::placing::{PendingPan, Placed, Placing};
-pub(super) use self::plane::render;
+pub(super) use self::plane::TraceShown;
 use self::plane_cache::PlaneCache;
 use self::plane_find::PlaneFind;
 use self::zoom::Toward;
