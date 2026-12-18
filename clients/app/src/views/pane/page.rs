@@ -17,8 +17,8 @@
 mod facts_block;
 mod reads;
 
-pub(super) use self::facts_block::fact_sections;
 pub(in crate::views) use self::facts_block::{fact_rows, kind_word};
+pub(super) use self::facts_block::{fact_sections, FactsOf};
 use self::facts_block::{names_width, shares};
 use self::reads::PageView;
 pub(super) use self::reads::{CallRow, PageReads, PageSource, StepFacts};
@@ -428,10 +428,12 @@ impl PageShown {
         let width = session_view.pane_room(window);
         let mut parts = fact_sections(
             session_view,
-            &page.word,
-            &page.facts,
-            width,
-            tokens,
+            FactsOf {
+                word: &page.word,
+                facts: &page.facts,
+                width,
+                tokens,
+            },
             window,
             cx,
         );
