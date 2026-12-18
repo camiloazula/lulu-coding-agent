@@ -108,14 +108,11 @@ pub(crate) fn is_action(row_id: &str) -> bool {
     row_id.starts_with(USE_ROW) || row_id.starts_with(STOP_ROW)
 }
 
-/// Run the action `row_id` names on the key of `declared` it is for: write
+/// Run the action `row_id` names on the key of `keys` it is for: write
 /// the mapping to (or take it from) the user's own config. What was done, in
 /// words; `None` when the action names no key the servers hold.
-#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
 pub(crate) fn run_action(
-    declared: &[ServerSecrets],
-    book: &KeyBook,
-    env: &SecretEnv,
+    keys: &[KeyRow],
     row_id: &str,
     cfg: &mut Arc<Config>,
     global_cfg: &mut Arc<Config>,
@@ -126,7 +123,6 @@ pub(crate) fn run_action(
         (_, Some(account)) => (false, account),
         _ => return None,
     };
-    let keys = key_rows(declared, book, env);
     let key = keys.iter().find(|key| key.account == account)?;
     if allow && key.awaiting().is_none() || !allow && !key.can_stop_using() {
         return None;

@@ -195,7 +195,8 @@ impl McpSheet {
         };
         let env = SecretEnv::of_config(global_cfg);
         let declared = self.declared(global_cfg);
-        match super::server_keys::run_action(&declared, keys, &env, row, cfg, global_cfg, writer) {
+        let keys = super::server_keys::rows(&declared, keys, &env);
+        match super::server_keys::run_action(&keys, row, cfg, global_cfg, writer) {
             Some(said) => PanelAction::McpReloadWithMessage(said),
             None => PanelAction::None,
         }
