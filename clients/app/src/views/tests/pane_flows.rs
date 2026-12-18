@@ -417,6 +417,26 @@ fn a_commit_asked_during_a_turn_is_held_and_checked_when_it_ends(cx: &mut TestAp
     assert_eq!(queued(&session, cx), None);
     assert_eq!(
         last_notice(&session, cx).as_deref(),
+        Some("Commit dropped: the changes could not be read to check them")
+    );
+}
+
+#[gpui::test]
+fn a_held_commit_with_no_agent_says_so(cx: &mut TestAppContext) {
+    // A commit is held only with an agent: the dialog refuses one without.
+    // The agent goes while it is held.
+    let session = session_of(cx, Time::Held, true);
+    changes_of(&session, cx, &["src/a.rs"]);
+    session.update(cx, |session_view, _, cx| session_view.begin_turn("go", cx));
+    click(&session, cx, "commit");
+    type_in(&session, cx, "fix");
+    click(&session, cx, "commit-go");
+    assert_eq!(queued(&session, cx).as_deref(), Some("Commit 1 file"));
+    session.update(cx, |session_view, _, _| session_view.link = None);
+    end_turn(&session, cx);
+    assert_eq!(queued(&session, cx), None);
+    assert_eq!(
+        last_notice(&session, cx).as_deref(),
         Some("Commit dropped: there is no agent to run it")
     );
 }
