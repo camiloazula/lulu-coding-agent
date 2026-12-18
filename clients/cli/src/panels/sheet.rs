@@ -22,10 +22,13 @@ use agent::config_writer::ConfigWriter;
 use agent::field::{FieldEdit, TextField};
 use agent::sheet::{Filtering, List};
 
+mod heading;
 mod list_page;
 mod row;
 mod row_cells;
 mod sheet_rows;
+use heading::Heading;
+pub(crate) use heading::Scope;
 pub(crate) use row::{Row, RowKind};
 pub(crate) use row_cells::MAX_LABEL;
 #[cfg(test)]
@@ -47,41 +50,6 @@ const SHORT_LIST_ROWS: usize = 5;
 /// A sheet's share of a screen of `screen` rows: [`SCREEN_SHARE_PERCENT`].
 fn share_of(screen: u16) -> u16 {
     u16::try_from(u32::from(screen) * SCREEN_SHARE_PERCENT / 100).unwrap_or(u16::MAX)
-}
-
-/// Where a sheet's changes go, stated on its title row (§8).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Scope {
-    /// The user-global config file.
-    Saved,
-    /// The user-global config file, with the secrets it points at kept in the
-    /// OS keyring (the sheets that list or edit providers).
-    SavedWithKeys,
-    /// The saved sessions (`StorageDirs::sessions` under `lulu_home`).
-    Sessions,
-    /// Nothing: the sheet shows what is, or runs a command (§10's
-    /// read-only sheets).
-    ReadOnly,
-    /// What a picker lists from: the file picker's workspace (§9.14).
-    Folder(String),
-    /// No words beside the title: the `/` palette (§9.13), titled after
-    /// the group it lists first.
-    Unnamed,
-}
-
-impl Scope {
-    /// The words on a title row. `home` is the Lulu home as the UI names it
-    /// (`~/.lulu` by default, else wherever it was put).
-    pub(crate) fn words(&self, home: &str) -> String {
-        match self {
-            Scope::Saved => agent::present::saved_scope(home, false),
-            Scope::SavedWithKeys => agent::present::saved_scope(home, true),
-            Scope::Sessions => format!("saved in {home}/sessions"),
-            Scope::ReadOnly => "read-only".to_string(),
-            Scope::Folder(folder) => format!("in {folder}"),
-            Scope::Unnamed => String::new(),
-        }
-    }
 }
 
 /// What a key did that the sheet's owner must answer.
@@ -153,21 +121,8 @@ enum Item<'a> {
 }
 
 pub(crate) struct Sheet {
-    title: String,
-    scope: Scope,
-    /// The Lulu home as scope words name it (`~/.lulu` by default).
-    home: String,
-    /// The tab named in the trail instead of the one the sheet sits on (a
-    /// provider's form opened from the Model tab is still `Providers`).
-    trail_tab: Option<String>,
-    /// Further sheets this one sits under, below the settings sheet's own
-    /// `Settings › <tab>` (a provider's name above its engine picker).
-    beneath: Vec<String>,
-    /// The titles of the sheets this one sits under (`Settings`, a tab),
-    /// drawn before its own title as a trail.
-    trail: Vec<String>,
-    tabs: Vec<String>,
-    tab: usize,
+    /// The title row and the tab row: what the sheet is and where it sits.
+    heading: Heading,
     /// The rows, the filter (off for a sheet without one, the owner's for
     /// one it filters) and the focused row's id; the first focusable row
     /// shown when it is gone.
@@ -192,8 +147,6 @@ pub(crate) struct Sheet {
     runs: Binding,
     /// A sub-screen: `esc` goes back to its list instead of closing.
     back: bool,
-    /// No title row (nor the gap under it): the palette (§9.13).
-    untitled: bool,
     step: SheetActivity,
 }
 
@@ -214,14 +167,14 @@ impl std::fmt::Debug for Sheet {
         };
         formatter
             .debug_struct("Sheet")
-            .field("title", &self.title)
-            .field("scope", &self.scope)
-            .field("home", &self.home)
-            .field("trail_tab", &self.trail_tab)
-            .field("beneath", &self.beneath)
-            .field("trail", &self.trail)
-            .field("tabs", &self.tabs)
-            .field("tab", &self.tab)
+            .field("title", &self.heading.title)
+            .field("scope", &self.heading.scope)
+            .field("home", &self.heading.home)
+            .field("trail_tab", &self.heading.trail_tab)
+            .field("beneath", &self.heading.beneath)
+            .field("trail", &self.heading.trail)
+            .field("tabs", &self.heading.tabs)
+            .field("tab", &self.heading.tab)
             .field("filter", &self.filter_field())
             .field("rows", &self.list.rows())
             .field("focus", &self.list.focus_name())
@@ -233,7 +186,7 @@ impl std::fmt::Debug for Sheet {
             .field("deletes", &self.deletes)
             .field("runs", &self.runs.action)
             .field("back", &self.back)
-            .field("untitled", &self.untitled)
+            .field("untitled", &self.heading.untitled)
             .field(
                 "owner_filters",
                 &(self.list.filtering() == Filtering::Owner),
@@ -314,14 +267,17 @@ impl Sheet {
             .map(|row| row.id.clone());
         list.name_focus(focus.as_deref());
         Self {
-            title: title.to_string(),
-            scope,
-            home: crate::format::lulu_home_label(),
-            trail_tab: None,
-            beneath: Vec::new(),
-            trail: Vec::new(),
-            tabs: Vec::new(),
-            tab: 0,
+            heading: Heading {
+                title: title.to_string(),
+                scope,
+                home: crate::format::lulu_home_label(),
+                trail_tab: None,
+                beneath: Vec::new(),
+                trail: Vec::new(),
+                tabs: Vec::new(),
+                tab: 0,
+                untitled: false,
+            },
             list,
             note: String::new(),
             empty: ("nothing to show".to_string(), false),
@@ -331,14 +287,13 @@ impl Sheet {
             deletes: false,
             runs: RUN,
             back: false,
-            untitled: false,
             step: SheetActivity::List,
         }
     }
 
     /// Without the title row and its gap (the palette, §9.13).
     pub(crate) fn untitled(mut self) -> Self {
-        self.untitled = true;
+        self.heading.untitled = true;
         self
     }
 
@@ -385,19 +340,19 @@ impl Sheet {
 
     /// New tabs across the top, `active` selected.
     pub(crate) fn set_tabs(&mut self, tabs: &[&str], active: usize) {
-        self.tabs = tabs.iter().map(|tab| (*tab).to_string()).collect();
-        self.tab = active.min(self.tabs.len().saturating_sub(1));
+        self.heading.tabs = tabs.iter().map(|tab| (*tab).to_string()).collect();
+        self.heading.tab = active.min(self.heading.tabs.len().saturating_sub(1));
     }
 
     /// A new title (a page of a sheet with tabs takes the sheet's).
     pub(crate) fn set_title(&mut self, title: &str) {
-        self.title = title.to_string();
+        self.heading.title = title.to_string();
     }
 
     /// Name the sheets this sub-screen sits under after the settings sheet's
     /// own (`Settings › Providers › Groq › Engine`: `["Groq"]`).
     pub(crate) fn beneath(mut self, titles: &[&str]) -> Self {
-        self.beneath = titles.iter().map(|title| (*title).to_string()).collect();
+        self.heading.beneath = titles.iter().map(|title| (*title).to_string()).collect();
         self
     }
 
@@ -405,40 +360,40 @@ impl Sheet {
     /// the words for a home that is not `~/.lulu` without moving the process's).
     #[cfg(test)]
     pub(crate) fn with_home_label(mut self, home: &str) -> Self {
-        self.home = home.to_string();
+        self.heading.home = home.to_string();
         self
     }
 
     /// Name `tab` in the trail instead of the tab the sheet is on.
     pub(crate) fn under_tab(mut self, tab: super::SettingsTab) -> Self {
-        self.trail_tab = Some(tab.name().to_string());
+        self.heading.trail_tab = Some(tab.name().to_string());
         self
     }
 
     /// The tab the trail names, when it is not the one the sheet is on.
     pub(crate) fn trail_tab(&self) -> Option<&str> {
-        self.trail_tab.as_deref()
+        self.heading.trail_tab.as_deref()
     }
 
     /// The sheets this one sits under below the settings sheet's own.
     pub(crate) fn beneath_titles(&self) -> &[String] {
-        &self.beneath
+        &self.heading.beneath
     }
 
     /// The sheets this one sits under, drawn before its title:
     /// `Settings  ›  Integrations  ›  MCP server github`.
     pub(crate) fn set_trail(&mut self, trail: &[&str]) {
-        self.trail = trail.iter().map(|title| (*title).to_string()).collect();
+        self.heading.trail = trail.iter().map(|title| (*title).to_string()).collect();
     }
 
     #[cfg(test)]
     pub(crate) fn trail(&self) -> &[String] {
-        &self.trail
+        &self.heading.trail
     }
 
     #[cfg(test)]
     pub(crate) fn tabs(&self) -> (&[String], usize) {
-        (&self.tabs, self.tab)
+        (&self.heading.tabs, self.heading.tab)
     }
 
     /// Offer `ctrl+e edit provider` on the list, whatever row is focused.
@@ -466,7 +421,7 @@ impl Sheet {
 
     #[cfg(test)]
     pub(crate) fn title(&self) -> &str {
-        &self.title
+        &self.heading.title
     }
 
     /// Value rows are facts: `enter` edits none of them.
@@ -639,8 +594,8 @@ impl Sheet {
         let list = Self::items(self.list.rows(), false)
             .len()
             .clamp(1, SHORT_LIST_ROWS);
-        let title = if self.untitled { 0 } else { 2 };
-        let optional = usize::from(!self.tabs.is_empty())
+        let title = if self.heading.untitled { 0 } else { 2 };
+        let optional = usize::from(!self.heading.tabs.is_empty())
             + usize::from(self.has_filter())
             + usize::from(self.has_detail());
         u16::try_from(2 + title + optional + list + 1).unwrap_or(u16::MAX)
@@ -696,7 +651,7 @@ impl Sheet {
                 if self.list.cursor_rows().len() > 1 {
                     bindings.push(MOVE);
                 }
-                if self.tabs.len() > 1 {
+                if self.heading.tabs.len() > 1 {
                     bindings.push(SECTION);
                 }
                 if let Some(row) = self.focused().filter(|_| !self.busy) {
@@ -883,13 +838,13 @@ impl Sheet {
 
     fn switch_tab(&mut self, right: bool) -> SheetEvent {
         let next = if right {
-            Some(self.tab + 1).filter(|next| *next < self.tabs.len())
+            Some(self.heading.tab + 1).filter(|next| *next < self.heading.tabs.len())
         } else {
-            self.tab.checked_sub(1)
+            self.heading.tab.checked_sub(1)
         };
         match next {
             Some(next) => {
-                self.tab = next;
+                self.heading.tab = next;
                 SheetEvent::Tab(next)
             }
             None => SheetEvent::None,

@@ -362,7 +362,7 @@ fn the_filter_edits_around_its_caret_and_switches_sections_from_its_ends() {
         SheetEvent::Tab(1),
         "at the start"
     );
-    assert_eq!(sheet.tab, 1);
+    assert_eq!(sheet.heading.tab, 1);
     type_text(&mut sheet, "op");
     assert_eq!(sheet.filter(), Some("open"));
     assert_eq!(
