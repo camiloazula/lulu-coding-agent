@@ -167,7 +167,7 @@ fn target(paint: &RowPaint, row_index: usize, block: &Block) -> AnyElement {
             .child(
                 div()
                     .truncate()
-                    .code(TextRole::Ui, &paint.tokens, paint.mono.clone())
+                    .code(TextRole::Ui, &paint.tokens, paint.faces.mono.clone())
                     .child(job.to_string()),
             )
             .into_any_element();
@@ -179,7 +179,7 @@ fn target(paint: &RowPaint, row_index: usize, block: &Block) -> AnyElement {
                 .id(("link", row_index))
                 .test_support()
                 .cursor_pointer()
-                .code(TextRole::Ui, &paint.tokens, paint.mono.clone())
+                .code(TextRole::Ui, &paint.tokens, paint.faces.mono.clone())
                 .truncate()
                 .underline()
                 .text_decoration_color(tokens.hint)
@@ -197,7 +197,7 @@ fn target(paint: &RowPaint, row_index: usize, block: &Block) -> AnyElement {
             .truncate()
             .when(
                 command || matches!(target, LabelTarget::Path(_)),
-                |target| target.code(TextRole::Ui, &paint.tokens, paint.mono.clone()),
+                |target| target.code(TextRole::Ui, &paint.tokens, paint.faces.mono.clone()),
             )
             .child(words)
             .into_any_element(),
@@ -456,13 +456,13 @@ pub(super) fn step_row(
     if diff_open {
         if let Some(edit) = &edit {
             let whole = paint.opened.whole_diffs.contains(call);
-            let shown = edit.block(whole, &paint.highlight, &tokens);
+            let shown = edit.block(whole, &paint.faces.highlight, &tokens);
             let id = call.clone();
             column = column.child(diff::render(
                 ("diff", row_index),
                 &shown,
                 &tokens,
-                &paint.mono,
+                &paint.faces.mono,
                 paint.act(move |state| state.open_whole_diff(&id)),
             ));
         }

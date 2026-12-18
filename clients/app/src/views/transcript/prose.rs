@@ -55,7 +55,7 @@ pub(super) fn answer(
         _ => String::new(),
     };
     let copier = paint.copier();
-    let corner = (copier.clone(), group.clone(), paint.sans.clone());
+    let corner = (copier.clone(), group.clone(), paint.faces.sans.clone());
     h_flex()
         .id(("answer", row_index))
         .test_support()
@@ -70,7 +70,7 @@ pub(super) fn answer(
                     SharedString::from(format!("answer-{turn}-{at}")),
                     linked.text.clone(),
                 )
-                .style(paint.text_style.clone())
+                .style(paint.faces.text_style.clone())
                 .selectable(true)
                 .code_block_actions(move |code, _, _| {
                     code_corner(&corner.0, &corner.1, &corner.2, turn, at, code)
@@ -257,7 +257,7 @@ pub(super) fn footer(
     h_flex()
         .id(("footer", row_index))
         .test_support()
-        .code(TextRole::Meta, &tokens, paint.mono.clone())
+        .code(TextRole::Meta, &tokens, paint.faces.mono.clone())
         .text_color(tokens.hint)
         .child(present::footer(
             elapsed_ms,

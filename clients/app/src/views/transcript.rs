@@ -445,11 +445,20 @@ pub(super) fn keep_current(session_view: &mut SessionView, cx: &mut Context<Sess
     );
 }
 
+/// What a row's text is set in, taken from the theme once per frame: the
+/// faces, the code's colours and the prose's style, read together by the
+/// prose and the diff.
+pub(super) struct Faces {
+    mono: SharedString,
+    sans: SharedString,
+    highlight: Arc<HighlightTheme>,
+    text_style: TextViewStyle,
+}
+
 /// What a row needs to be drawn, taken once per frame.
 pub(super) struct RowPaint {
     tokens: Tokens,
-    mono: SharedString,
-    sans: SharedString,
+    faces: Faces,
     workspace: PathBuf,
     view: WeakEntity<SessionView>,
     frame: Rc<TranscriptFrame>,
@@ -467,8 +476,6 @@ pub(super) struct RowPaint {
     /// Each answer's links (`TranscriptState::linked`).
     linked: Rc<HashMap<(usize, usize), (u64, Linked)>>,
     edits: Rc<RefCell<Edits>>,
-    highlight: Arc<HighlightTheme>,
-    text_style: TextViewStyle,
     /// What the session's tools wrote, from the io capability's record.
     files_changed: usize,
     /// The step the review pane shows, whose row is marked.
@@ -597,8 +604,12 @@ pub(super) fn render(
         .collect();
     let paint = RowPaint {
         tokens,
-        mono: mono.clone(),
-        sans: theme::sans(cx),
+        faces: Faces {
+            mono: mono.clone(),
+            sans: theme::sans(cx),
+            highlight: theme::highlight_theme(cx),
+            text_style: theme::text_view_style(cx),
+        },
         workspace: session_view.folder().to_path_buf(),
         view: cx.weak_entity(),
         frame: session_view.transcript.frame.clone(),
@@ -616,8 +627,6 @@ pub(super) fn render(
         tick: session_view.ticker().tick(),
         linked: session_view.transcript.linked.clone(),
         edits: session_view.transcript.edits.clone(),
-        highlight: theme::highlight_theme(cx),
-        text_style: theme::text_view_style(cx),
         files_changed: session_view.files_changed,
         pane_shown: session_view.pane.shown_key(),
         measure,
