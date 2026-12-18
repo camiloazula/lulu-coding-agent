@@ -1,44 +1,34 @@
-//! `Test connection` (§9.12) on the form: the row that shows the test and the
-//! key that starts it. The test itself — what it asks, with which key and for
-//! which address, and the words of its answer — is
-//! [`agent::provider_ops::connection_test`], the same for every frontend.
+//! `Test connection` (§9.12) on the form: the row that shows the test. The
+//! test itself — what it asks, with which key and for which address, and the
+//! words of its answer — is [`agent::provider_ops::connection_test`], the
+//! same for every frontend.
 
-use agent::config::Config;
 use agent::provider_ops::connection_test::{TestStanding, ASKING, TESTING};
 
-use super::{ProviderForm, TEST_CONNECTION};
+use super::TEST_CONNECTION;
 use crate::panels::sheet::Row;
-use crate::panels::PanelAction;
 
-impl ProviderForm {
-    /// Show the test on its row: `testing…` while it runs, the answer on the
-    /// detail line after.
-    pub(super) fn show_test(&self, rows: &mut [Row]) {
-        let Some(row) = rows.iter_mut().find(|row| row.id == TEST_CONNECTION) else {
-            return;
-        };
-        match self.model.test.standing() {
-            TestStanding::Idle => {}
-            TestStanding::Asking => {
-                row.aside = TESTING.to_string();
-                row.detail = ASKING.to_string();
-            }
-            TestStanding::Answered(outcome) => {
-                row.failed = !outcome.reachable;
-                row.detail = outcome.words;
-            }
+/// Show the test on its row: `testing…` while it runs, the answer on the
+/// detail line after.
+pub(super) fn show_test(standing: TestStanding, rows: &mut [Row]) {
+    let Some(row) = rows.iter_mut().find(|row| row.id == TEST_CONNECTION) else {
+        return;
+    };
+    match standing {
+        TestStanding::Idle => {}
+        TestStanding::Asking => {
+            row.aside = TESTING.to_string();
+            row.detail = ASKING.to_string();
         }
-    }
-
-    /// `enter` on `Test connection`: start a test, unless one runs. A form
-    /// that cannot say yet where to ask says what is missing.
-    pub(super) fn run_test(&mut self, cfg: &Config) -> PanelAction {
-        self.model.run_test(cfg).into()
+        TestStanding::Answered(outcome) => {
+            row.failed = !outcome.reachable;
+            row.detail = outcome.words;
+        }
     }
 }
 
 #[cfg(test)]
-impl ProviderForm {
+impl super::ProviderForm {
     /// The form with its test standing as a golden screen draws it: waiting
     /// (`None`), or answered with `words`, `reachable` or not.
     pub(crate) fn with_test_standing_at(mut self, answer: Option<(&str, bool)>) -> Self {
