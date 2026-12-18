@@ -7,6 +7,29 @@ use tokio::sync::mpsc;
 
 use super::ops::AgentOp;
 
+/// The limits' readings the agent keeps between ops: the one in flight,
+/// the first turn's wait for the load's, and the re-reads of a window that
+/// is not settled.
+pub(super) struct Readings {
+    /// Generation and tracked task for optional model metadata discovery.
+    /// Discovery never blocks construction; completion comes back through the
+    /// normal op queue so only the live bundle may refresh context accounting.
+    pub(super) generation: u64,
+    pub(super) task: Option<tokio::task::JoinHandle<()>>,
+    /// A load's reading was scheduled and no turn has started since: the next
+    /// turn waits for it, a little (`await_first_reading`). Set only by
+    /// [`Agent::schedule_model_metadata_preload`](super::Agent::schedule_model_metadata_preload),
+    /// never by the re-read after a turn.
+    pub(super) first_pending: bool,
+    /// How long that wait may last ([`FIRST_READING_WAIT`]; tests shorten it).
+    pub(super) first_wait: std::time::Duration,
+    /// Re-reads in a row made only because the window is still unknown or
+    /// a training maximum: after
+    /// [`UNSETTLED_REREADS`] of them the window is left alone until the
+    /// model or its settings change.
+    pub(super) unsettled: u32,
+}
+
 /// How many turns in a row the limits are read again while the window stays
 /// unknown or a training maximum, before they are left alone until the model
 /// or its settings change: an engine that loads a model on its first request
