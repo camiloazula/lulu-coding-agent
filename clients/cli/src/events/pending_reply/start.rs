@@ -310,10 +310,11 @@ pub(crate) async fn start_context_report(app: &mut App, senders: &LoopSenders) {
 }
 
 /// Ask a side question (§9.17). The card opens at once; a side agent
-/// (`crate::aside`) answers on its own task, and the answer comes back as a
-/// [`PendingReplyPayload::Aside`] carrying the card's id. It takes no pending
-/// slot and sends the session's agent nothing: it changes nothing, so it
-/// waits for no other operation and none waits for it.
+/// (`crate::slash::aside_command::side_agent`) answers on its own task, and
+/// the answer comes back as a [`PendingReplyPayload::Aside`] carrying the
+/// card's id. It takes no pending slot and sends the session's agent
+/// nothing: it changes nothing, so it waits for no other operation and none
+/// waits for it.
 /// Open the card for `shown` and ask the side agent `asked`: the same words,
 /// unless a chip in `shown` stands for a pasted text (§9.17).
 pub(crate) fn start_aside(
@@ -330,7 +331,9 @@ pub(crate) fn start_aside(
     let question = asked;
     let pending_tx = pending_tx.clone();
     tokio::spawn(async move {
-        let result = crate::aside::ask(cfg, model, memory, session_id, question).await;
+        let result =
+            crate::slash::aside_command::side_agent::ask(cfg, model, memory, session_id, question)
+                .await;
         let _ = pending_tx.send(PendingReplyEvent::new(
             id,
             PendingReplyPayload::Aside { result },

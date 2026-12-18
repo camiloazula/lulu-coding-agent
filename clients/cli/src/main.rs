@@ -2,7 +2,6 @@
 //! dispatches to the TUI, ACP, a subcommand or a one-shot run.
 
 mod app;
-mod aside;
 mod events;
 mod format;
 mod glyph;
