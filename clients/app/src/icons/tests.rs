@@ -1,6 +1,8 @@
 //! The icons' tests: each glyph and kind, the buttons and meters, the assets, the scan.
 use std::path::Path;
 
+use agent::turn::trace::{NodeKind, TurnStatus};
+
 use super::*;
 use crate::source_scan::{is_test_file, rust_files};
 
