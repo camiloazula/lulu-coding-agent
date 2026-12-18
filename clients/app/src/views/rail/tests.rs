@@ -1,5 +1,12 @@
 //! The rail's tests: its sizes, the dots and their window, the pointer and the caption.
+use agent::turn::trace::TurnStanding;
+use gpui_kit::component::scroll::Scrollbar;
+use gpui_kit::Styled as _;
+
+use super::rail_shown::{facts_of, message_words};
 use super::*;
+use crate::theme::{TextRole, TextSize, Tokens};
+use crate::views::trace::geometry::{Viewport, CAPTION_GAP};
 
 /// A table of the pointer's steps on a rail not drawn, and what changed.
 #[test]
