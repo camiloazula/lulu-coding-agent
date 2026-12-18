@@ -20,8 +20,8 @@ use gpui_kit::component::{h_flex, TITLE_BAR_HEIGHT};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     div, px, AnyElement, ClickEvent, Context, InteractiveElement as _, IntoElement, MouseButton,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
-    TestSupportExt as _, Window,
+    ParentElement, SharedString, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _,
+    Window,
 };
 
 use super::shell::{Shell, TopRow, STRIP_PROJECT, STRIP_TITLE};
@@ -58,9 +58,41 @@ fn changes_words(files: usize, added: usize, removed: usize) -> String {
 }
 
 /// The strip.
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(super) fn render(shell: &Shell, window: &Window, cx: &mut Context<Shell>) -> impl IntoElement {
     let tokens = *tokens(cx);
+    let front = beside_sidebar(shell, window, &tokens, cx);
+    let side = project_side(shell, &front, &tokens, cx);
+    // The window's two doors, then the pane's toggle at the very edge, since
+    // it toggles what is to its right.
+    let doors = corner(&tokens).into_any_element();
+    let strip = window_handle(front.session.as_ref(), &tokens, cx);
+    let gutter = gutter(shell, front.hidden, side.place, &tokens, cx);
+    let ends = Ends {
+        switch: front.switch,
+        changes: side.changes,
+        doors,
+        expand: side.expand,
+        panel_toggle: side.panel_toggle,
+    };
+    session_header(strip, gutter, front.hidden, front.beside, ends, &tokens)
+}
+
+/// The session in front, and what the strip reads of it first.
+struct Front {
+    /// No sidebar beside the session.
+    hidden: bool,
+    session: Option<gpui_kit::Entity<super::SessionView>>,
+    viewport: f32,
+    /// The side panel's width while it is beside the session.
+    beside: Option<f32>,
+    switch: Option<AnyElement>,
+    title: String,
+}
+
+/// Whether the sidebar and the side panel are beside the session, and so
+/// whether the strip is one header or two; with the view switch and the
+/// session's title.
+fn beside_sidebar(shell: &Shell, window: &Window, tokens: &Tokens, cx: &Context<Shell>) -> Front {
     // No sidebar beside the session: hidden, or floating in a narrow window.
     // The window controls, the toggle, Back and Forward start the strip.
     let hidden = !shell.dock().docked();
@@ -77,7 +109,7 @@ pub(super) fn render(shell: &Shell, window: &Window, cx: &mut Context<Shell>) ->
     });
     let switch = front
         .as_ref()
-        .map(|session_view| view_switch(session_view, session_view.read(cx).view(), &tokens));
+        .map(|session_view| view_switch(session_view, session_view.read(cx).view(), tokens));
     let title = front
         .as_ref()
         .map(|_| {
@@ -86,6 +118,42 @@ pub(super) fn render(shell: &Shell, window: &Window, cx: &mut Context<Shell>) ->
                 .title_of(shell.sessions().front_index(), shell.lists(), cx)
         })
         .unwrap_or_default();
+    Front {
+        hidden,
+        session: front,
+        viewport,
+        beside,
+        switch,
+        title,
+    }
+}
+
+/// Where you are: the session's title, the project and the branch, at the
+/// strip's left.
+struct Place {
+    title: AnyElement,
+    /// Left out in a narrow column, as the branch.
+    project: Option<(String, Option<String>)>,
+    branch: Option<String>,
+}
+
+/// What the strip reads past the session's title.
+struct StripFacts {
+    place: Place,
+    expand: Option<AnyElement>,
+    changes: Option<AnyElement>,
+    panel_toggle: Option<AnyElement>,
+}
+
+/// The project's name, its folders and the branch, the title's field or its
+/// button, and the side panel's buttons and the changes.
+fn project_side(
+    shell: &Shell,
+    front: &Front,
+    tokens: &Tokens,
+    cx: &mut Context<Shell>,
+) -> StripFacts {
+    let front_session = front.session.as_ref();
     // The project's name, with how many other folders it has, and the branch
     // of the session in front: its own when it works in a worktree, else the
     // workspace's.
@@ -93,32 +161,23 @@ pub(super) fn render(shell: &Shell, window: &Window, cx: &mut Context<Shell>) ->
         .front_group()
         .map(|group| (group.name.clone(), group.extra_words()));
     let branch = shell.front_branch();
-    let roomy = front
-        .as_ref()
-        .is_none_or(|session_view| session_view.read(cx).column_width(viewport) >= ROOMY);
-    let front_id = front
-        .as_ref()
-        .and_then(|session_view| session_view.read(cx).current.clone());
+    let roomy = front_session
+        .is_none_or(|session_view| session_view.read(cx).column_width(front.viewport) >= ROOMY);
+    let front_id = front_session.and_then(|session_view| session_view.read(cx).current.clone());
     let editing = shell
         .rows()
         .renaming()
         .filter(|renaming| renaming.in_strip() && front_id.as_deref() == Some(renaming.id()));
-    let pane_open = front
-        .as_ref()
-        .is_some_and(|session_view| session_view.read(cx).pane_open());
+    let pane_open = front_session.is_some_and(|session_view| session_view.read(cx).pane_open());
     let pane_label = if pane_open {
         "Hide Side Panel"
     } else {
         "Show Side Panel"
     };
-    let expand = front.clone().filter(|_| pane_open).map(|session_view| {
-        expand_button(
-            &session_view,
-            session_view.read(cx).pane_expanded(),
-            &tokens,
-        )
+    let expand = front_session.filter(|_| pane_open).map(|session_view| {
+        expand_button(session_view, session_view.read(cx).pane_expanded(), tokens)
     });
-    let changes = front.as_ref().map(|session_view| {
+    let changes = front_session.map(|session_view| {
         let rows = session_view.read(cx).change_rows();
         (
             rows.len(),
@@ -126,34 +185,48 @@ pub(super) fn render(shell: &Shell, window: &Window, cx: &mut Context<Shell>) ->
             rows.iter().map(|row| row.removed).sum::<usize>(),
         )
     });
-    let title_el: AnyElement = match editing {
-        Some(renaming) => rename_field(renaming, &tokens, cx).into_any_element(),
-        None => title_button(&title, front.is_some(), shell, &tokens, cx).into_any_element(),
+    let title: AnyElement = match editing {
+        Some(renaming) => rename_field(renaming, tokens, cx).into_any_element(),
+        None => title_button(&front.title, front_session.is_some(), shell, tokens, cx)
+            .into_any_element(),
     };
-    let panel_toggle = front.as_ref().map(|_| {
+    let panel_toggle = front_session.map(|_| {
         panel_toggle(
             "pane-toggle",
             Chrome::PaneToggle,
             pane_label,
             Act::ReviewPane,
-            &tokens,
+            tokens,
         )
         .into_any_element()
     });
     let changes = changes
         .filter(|(files, _, _)| *files > 0)
         .map(|(files, added, removed)| {
-            changes_pill(files, added, removed, &tokens, cx).into_any_element()
+            changes_pill(files, added, removed, tokens, cx).into_any_element()
         });
-    // The window's two doors, then the pane's toggle at the very edge, since
-    // it toggles what is to its right.
-    let doors = corner(&tokens).into_any_element();
+    StripFacts {
+        place: Place {
+            title,
+            project: project.filter(|_| roomy && front_session.is_some()),
+            branch: branch.filter(|_| roomy),
+        },
+        expand,
+        changes,
+        panel_toggle,
+    }
+}
+
+/// The strip's row, the window's handle: a press and a move drag the window.
+fn window_handle(
+    front: Option<&gpui_kit::Entity<super::SessionView>>,
+    tokens: &Tokens,
+    cx: &mut Context<Shell>,
+) -> impl ParentElement + IntoElement {
     // Over the welcome the strip is on `sunk`, the sidebar's colour and the
     // welcome's ground, so the window reads as one surface; over a session
     // with turns it has no ground of its own (`bg` is the shell's).
-    let welcome = front
-        .as_ref()
-        .is_some_and(|session_view| super::neurons::shows(session_view.read(cx)));
+    let welcome = front.is_some_and(|session_view| super::neurons::shows(session_view.read(cx)));
     let row = h_flex()
         .id("strip")
         .flex_none()
@@ -163,10 +236,21 @@ pub(super) fn render(shell: &Shell, window: &Window, cx: &mut Context<Shell>) ->
         .border_b_1()
         .border_color(tokens.line)
         .when(welcome, |row| row.bg(tokens.sunk));
-    let strip = TopRow::moves_window(row, cx)
+    TopRow::moves_window(row, cx)
         // After `on_double_click`, which is implemented for `Stateful` only.
-        .test_support();
-    let gutter = h_flex()
+        .test_support()
+}
+
+/// Where you are, at the strip's left: Back and Forward, the title, the
+/// project and the branch.
+fn gutter(
+    shell: &Shell,
+    hidden: bool,
+    place: Place,
+    tokens: &Tokens,
+    cx: &mut Context<Shell>,
+) -> impl IntoElement {
+    h_flex()
         .id("gutter")
         .gap(px(8.))
         .items_center()
@@ -177,23 +261,49 @@ pub(super) fn render(shell: &Shell, window: &Window, cx: &mut Context<Shell>) ->
             left.child(title_buttons(
                 shell,
                 hidden.then_some(("show-sidebar", true)),
-                &tokens,
+                tokens,
             ))
         })
-        .child(title_el)
+        .child(place.title)
         .children(
-            project
-                .filter(|_| roomy && front.is_some())
-                .map(|(name, extra)| {
-                    project_chip(&name, extra, shell, &tokens, cx).into_any_element()
-                }),
+            place.project.map(|(name, extra)| {
+                project_chip(&name, extra, shell, tokens, cx).into_any_element()
+            }),
         )
         .children(
-            branch
-                .filter(|_| roomy)
-                .map(|branch| branch_label(&branch, &tokens, cx).into_any_element()),
+            place
+                .branch
+                .map(|branch| branch_label(&branch, tokens, cx).into_any_element()),
         )
-        .test_support();
+        .test_support()
+}
+
+/// What the strip shows at its right, in the session's header or the pane's.
+struct Ends {
+    switch: Option<AnyElement>,
+    changes: Option<AnyElement>,
+    doors: AnyElement,
+    expand: Option<AnyElement>,
+    panel_toggle: Option<AnyElement>,
+}
+
+/// The session's header in the strip, and the pane's beside it while the
+/// pane is beside the session.
+fn session_header<S: ParentElement + IntoElement>(
+    strip: S,
+    gutter: impl IntoElement,
+    hidden: bool,
+    beside: Option<f32>,
+    ends: Ends,
+    tokens: &Tokens,
+) -> S {
+    let Ends {
+        switch,
+        changes,
+        doors,
+        expand,
+        panel_toggle,
+    } = ends;
     // The session's header: where you are at its left, and at its right, at
     // the edge the panel starts from, what the column shows (`Chat | Trace`)
     // and what the tools changed.
