@@ -44,7 +44,8 @@ pub enum AgentOp {
     },
     /// Session boundary: reset every session's capability state. If work is
     /// in flight, this acts as a reset barrier: cancel the work, discard
-    /// already-deferred conversation work, then apply the reset before other
+    /// already-deferred conversation work (a held `Compact` or `Slash` is
+    /// answered that it did not run), then apply the reset before other
     /// deferred operations. Emits `SessionCleared`. Saved transcripts are not
     /// touched; the frontend picks the id its next turn names.
     NewSession,
