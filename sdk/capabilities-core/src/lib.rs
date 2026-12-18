@@ -101,12 +101,12 @@ pub use tool_types::{
     mark_hostile, mcp_addresses, mcp_commands, mcp_paths, mcp_server_name, mcp_texts, model_body,
     model_schema, render_golden, result_summary_line, sanitize_text, sealed, server_name_problem,
     spill_body, split_job_label, tool_label, tool_name_part, unchanged_summary, with_note,
-    CodeFence, GoldenError, ProgressChunk, RawEnvelope, ToolArgs, ToolCode, ToolIdentity,
-    ToolProgress, ToolResponse, ToolResult, CONTENT_ARG, EXTERNAL_CONTENT_NOTICE, LISTING_WORD,
-    MAX_ERROR_BYTES, MAX_NEXT_BYTES, MAX_SERVER_NAME, MAX_SUMMARY_BYTES, MAX_TOOL_NAME_LEN,
-    MAX_TOOL_NAME_PART, MCP_ADDRESS_KEYS, MCP_ADDRESS_SCHEMES, MCP_CALL_TOOL, MCP_COMMAND_KEYS,
-    MCP_GET_PROMPT, MCP_PATH_KEYS, MCP_TOOL_PREFIX, NOTICE_TAG, PATH_ARG, REPLACEMENT_ARG,
-    TURN_MARKER_TAGS, URL_ARG,
+    CodeFence, GoldenError, ProgressChunk, RawEnvelope, ServerNameProblem, ToolArgs, ToolCode,
+    ToolIdentity, ToolProgress, ToolResponse, ToolResult, CONTENT_ARG, EXTERNAL_CONTENT_NOTICE,
+    LISTING_WORD, MAX_ERROR_BYTES, MAX_NEXT_BYTES, MAX_SERVER_NAME, MAX_SUMMARY_BYTES,
+    MAX_TOOL_NAME_LEN, MAX_TOOL_NAME_PART, MCP_ADDRESS_KEYS, MCP_ADDRESS_SCHEMES, MCP_CALL_TOOL,
+    MCP_COMMAND_KEYS, MCP_GET_PROMPT, MCP_PATH_KEYS, MCP_TOOL_PREFIX, NOTICE_TAG, PATH_ARG,
+    REPLACEMENT_ARG, TURN_MARKER_TAGS, URL_ARG,
 };
 pub use turn_frozen::TurnFrozen;
 pub use working_set::{

@@ -113,6 +113,25 @@ async fn change_archived(
     let Some(meta) = memory.session_meta(id).await else {
         return SessionChange::Said(present::session_not_found(id));
     };
+    mark_archived(memory, id, &meta, archived)
+        .await
+        .unwrap_or_else(|error| {
+            SessionChange::Failed(present::session_archive_failed(
+                archived,
+                &error.to_string(),
+            ))
+        })
+}
+
+/// Set the archive mark of the saved session `id`, whose meta is `meta`, to
+/// `archived`: what it says, or the store's error when the mark could not be
+/// set (a session gone meanwhile is not found, as one never saved).
+async fn mark_archived(
+    memory: &dyn SessionMemory,
+    id: &str,
+    meta: &SessionMeta,
+    archived: bool,
+) -> Result<SessionChange, MemoryError> {
     match memory.set_archived(id, archived).await {
         Ok(()) => {
             let title = meta
@@ -121,17 +140,14 @@ async fn change_archived(
                 .map(str::trim)
                 .filter(|title| !title.is_empty())
                 .unwrap_or(id);
-            if archived {
+            Ok(if archived {
                 SessionChange::Archived(present::session_archived(title))
             } else {
                 SessionChange::Restored(present::session_restored(title))
-            }
+            })
         }
-        Err(MemoryError::NotFound(_)) => SessionChange::Said(present::session_not_found(id)),
-        Err(error) => SessionChange::Failed(present::session_archive_failed(
-            archived,
-            &error.to_string(),
-        )),
+        Err(MemoryError::NotFound(_)) => Ok(SessionChange::Said(present::session_not_found(id))),
+        Err(error) => Err(error),
     }
 }
 
@@ -200,13 +216,16 @@ pub async fn pin_current(
     }
 }
 
-/// Take the session `id` back when it is archived, as opening one does; `None`
-/// when it is not (or is not saved), so nothing is said.
-pub async fn restore_if_archived(memory: &dyn SessionMemory, id: &str) -> Option<SessionChange> {
-    if memory.session_meta(id).await?.archived {
-        Some(restore(memory, id, false).await)
-    } else {
-        None
+/// Take the session `id` back when it is archived, as opening one does:
+/// `Ok(None)` when it is not (or is not saved), so nothing is said, and the
+/// store's error when it is archived and could not be taken back.
+pub async fn restore_if_archived(
+    memory: &dyn SessionMemory,
+    id: &str,
+) -> Result<Option<SessionChange>, MemoryError> {
+    match memory.session_meta(id).await {
+        Some(meta) if meta.archived => mark_archived(memory, id, &meta, false).await.map(Some),
+        _ => Ok(None),
     }
 }
 

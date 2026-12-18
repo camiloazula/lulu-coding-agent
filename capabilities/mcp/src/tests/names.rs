@@ -291,6 +291,44 @@ fn a_configured_server_with_a_bad_name_is_refused_with_its_reason() {
     assert_eq!(names.resolve("notes__local"), None);
 }
 
+/// A configured server's refused name says why in the name rule's four
+/// sentences, whole, and a long name is shown cut to 64 characters.
+#[test]
+fn a_refused_server_name_is_refused_in_these_words() {
+    let long = "a".repeat(65);
+    let entry = json!({"transport": "http", "url": "https://x.example.test/mcp"});
+    let cases = [
+        (
+            long.as_str(),
+            "the name is empty or longer than 64 characters",
+        ),
+        (
+            "a.b",
+            "the name has a character other than letters, digits, `-` and `_`",
+        ),
+        ("_a", "the name must start and end with a letter or digit"),
+        (
+            "notes__local",
+            "the name holds `__`, which separates the parts of a tool's name",
+        ),
+    ];
+    let servers: serde_json::Map<String, serde_json::Value> = cases
+        .iter()
+        .map(|(name, _)| ((*name).to_owned(), entry.clone()))
+        .collect();
+    let parsed = parse_server_configs(&cfg_with(&serde_json::Value::Object(servers)));
+    for (name, why) in cases {
+        let shown: String = name.chars().take(64).collect();
+        assert_eq!(
+            parsed[name].refusal().map(ToString::to_string),
+            Some(format!(
+                "MCP server {shown:?} is not used: {why}; rename it in Settings › MCP servers"
+            )),
+            "{name:?}"
+        );
+    }
+}
+
 /// A refused entry of the user's keeps its key: the plugin's server of that
 /// key is not started, so the key stored for the user's server (`mcp:<key>:<VAR>`)
 /// is never handed to it, and the row says to rename the user's.

@@ -4,7 +4,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use capabilities_core::{
-    McpUserServer, DEFAULT_MCP_STARTUP_TIMEOUT_SECS as DEFAULT_STARTUP_TIMEOUT_SECS,
+    McpUserServer, ServerNameProblem,
+    DEFAULT_MCP_STARTUP_TIMEOUT_SECS as DEFAULT_STARTUP_TIMEOUT_SECS,
     DEFAULT_MCP_TOOL_TIMEOUT_SECS as DEFAULT_TOOL_TIMEOUT_SECS,
 };
 use serde_json::Value;
@@ -43,14 +44,14 @@ pub(super) fn parse_server_configs(cfg: &config::Config) -> BTreeMap<String, Ser
                 .filter_map(|(id, value)| {
                     // A name that cannot be a part of a tool's name is kept as
                     // a server that is not used, so its row says why.
-                    if let Some(why) = capabilities_core::server_name_problem(id) {
+                    if let Some(problem) = capabilities_core::server_name_problem(id) {
                         let shown: String = id
                             .chars()
                             .take(capabilities_core::MAX_SERVER_NAME)
                             .collect();
                         tracing::warn!(
                             mcp.server = shown.as_str(),
-                            why,
+                            why = %problem,
                             "refusing an MCP server name"
                         );
                         return Some((
@@ -58,7 +59,7 @@ pub(super) fn parse_server_configs(cfg: &config::Config) -> BTreeMap<String, Ser
                             ServerConfig::refused(
                                 NameRefusal {
                                     shown,
-                                    why,
+                                    why: problem,
                                     keeps: Vec::new(),
                                 },
                                 value,
@@ -100,7 +101,7 @@ pub(super) fn parse_server_configs(cfg: &config::Config) -> BTreeMap<String, Ser
 )]
 pub struct NameRefusal {
     shown: String,
-    why: &'static str,
+    why: ServerNameProblem,
     keeps: Vec<(String, String)>,
 }
 

@@ -2,8 +2,8 @@
 
 use super::{
     fetches_url, job_label, mcp_addresses, mcp_commands, mcp_paths, mcp_server_name, mcp_texts,
-    server_name_problem, tool_label, tool_name_part, ToolIdentity, MAX_SERVER_NAME,
-    MAX_TOOL_NAME_PART,
+    server_name_problem, tool_label, tool_name_part, ServerNameProblem, ToolIdentity,
+    MAX_SERVER_NAME, MAX_TOOL_NAME_PART,
 };
 use crate::ShellScope;
 
@@ -352,9 +352,45 @@ fn a_server_name_is_letters_digits_hyphen_and_underscore_with_no_double_undersco
     ] {
         assert!(server_name_problem(bad).is_some(), "{bad:?}");
     }
-    assert!(server_name_problem("a__b").unwrap().contains("`__`"));
-    assert!(server_name_problem("a.b").unwrap().contains("character"));
-    assert!(server_name_problem("_a").unwrap().contains("start and end"));
+    assert_eq!(
+        server_name_problem("a__b"),
+        Some(ServerNameProblem::DoubleUnderscore)
+    );
+    assert_eq!(
+        server_name_problem("a.b"),
+        Some(ServerNameProblem::Character)
+    );
+    assert_eq!(server_name_problem("_a"), Some(ServerNameProblem::Edge));
+    assert_eq!(server_name_problem(""), Some(ServerNameProblem::Length));
+}
+
+/// A refused name says why in one of four sentences, whole: the words a
+/// plugin's row and a configured server's row show.
+#[test]
+fn a_refused_server_name_says_why_in_these_words() {
+    let too_long = "a".repeat(MAX_SERVER_NAME + 1);
+    for (name, why) in [
+        ("", "the name is empty or longer than 64 characters"),
+        (
+            too_long.as_str(),
+            "the name is empty or longer than 64 characters",
+        ),
+        (
+            "a.b",
+            "the name has a character other than letters, digits, `-` and `_`",
+        ),
+        ("_a", "the name must start and end with a letter or digit"),
+        (
+            "a__b",
+            "the name holds `__`, which separates the parts of a tool's name",
+        ),
+    ] {
+        assert_eq!(
+            server_name_problem(name).as_ref().map(ToString::to_string),
+            Some(why.to_string()),
+            "{name:?}"
+        );
+    }
 }
 
 #[test]

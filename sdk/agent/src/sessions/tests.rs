@@ -142,13 +142,15 @@ async fn opening_an_archived_session_restores_it_and_any_other_says_nothing() {
     let home = tempfile::tempdir().unwrap();
     let memory = FileMemory::at(home.path().to_path_buf());
     let id = saved(&memory, "fix the bridge").await;
-    assert_eq!(restore_if_archived(&memory, &id).await, None);
-    assert_eq!(restore_if_archived(&memory, "never-saved").await, None);
+    assert_eq!(restore_if_archived(&memory, &id).await, Ok(None));
+    assert_eq!(restore_if_archived(&memory, "never-saved").await, Ok(None));
 
     archive(&memory, &id, false).await;
     assert_eq!(
         restore_if_archived(&memory, &id).await,
-        Some(SessionChange::Restored("Restored fix the bridge".into()))
+        Ok(Some(SessionChange::Restored(
+            "Restored fix the bridge".into()
+        )))
     );
     assert!(!memory.session_meta(&id).await.unwrap().archived);
 }
