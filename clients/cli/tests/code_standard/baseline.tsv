@@ -39,8 +39,6 @@ expect-too_many_lines	sdk/agent/src/settings/mcp_config/form.rs	1
 foreign-impl	clients/cli::ProviderForm	1
 foreign-impl	clients/cli::Sheet	1
 foreign-impl	sdk/agent::FinishVeto	1
-foreign-impl	sdk/agent::Runner	2
-foreign-impl	sdk/agent::RunnerBuilder	1
 foreign-impl	sdk/agent::StreamFilter	1
 inner-allow	clients/app/src/main.rs	1
 inner-allow	clients/app/tests/screenshots.rs	1

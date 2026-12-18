@@ -198,7 +198,7 @@ Also used for: the crate `sdk/providers`, the protocol backends;
 `ApprovalProvider` (`sdk/model/src/approval.rs`).
 
 **run**: one pass of the run loop, to an output, a deferral or an incomplete
-end: `Runner` and `RunEnd` (`sdk/agent/src/run.rs`).
+end: `Runner` (`sdk/agent/src/run/api.rs`) and `RunEnd` (`sdk/agent/src/run.rs`).
 Also used for: a finished `!cmd`, `commands::shell::ShellRun`
 (`sdk/agent/src/commands/shell.rs`); a run of settled reads, `steps::fold_runs`.
 

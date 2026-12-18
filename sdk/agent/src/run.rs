@@ -20,10 +20,10 @@
 //! direction): when a caller wants `Runner<_, MyType>`, the path is already in
 //! place. Do not remove it as "unused" without that context.
 
-use std::{marker::PhantomData, sync::Arc};
+use std::sync::Arc;
 use tokio::sync::mpsc;
 
-use capabilities_core::{Capability, CapabilityContext, LiveSetting, ToolIdentity, ToolProgress};
+use capabilities_core::{CapabilityContext, LiveSetting, ToolIdentity, ToolProgress};
 use model::{DeferredCall, Message, Model, ResumeDecision, Tool, Usage};
 
 mod api;
@@ -44,7 +44,7 @@ mod stream;
 mod tools;
 
 #[cfg(test)]
-use capabilities_core::{history, OutputVerdict, RequestEdit, ToolGate};
+use capabilities_core::{history, Capability, OutputVerdict, RequestEdit, ToolGate};
 #[cfg(test)]
 use model::{CompletionRequest, Part, Role, StreamEvent, ToolDef};
 #[cfg(test)]
@@ -58,20 +58,6 @@ use tools::tool_recovery::{
 };
 #[cfg(test)]
 use tools::work_ledger::{normalize_arg_digest, WorkLedger};
-
-pub struct RunnerBuilder<D, O> {
-    model: Option<Arc<dyn Model>>,
-    system_prompt: String,
-    tools: Vec<Tool<D>>,
-    capabilities: Vec<Arc<dyn Capability>>,
-    capability_adapter: Option<CapabilityAdapter<D>>,
-    effort: Option<LiveSetting>,
-    thinking: Option<LiveSetting>,
-    max_iterations: u32,
-    max_repair_attempts: u32,
-    finish_tool_name: &'static str,
-    _phantom: PhantomData<(D, O)>,
-}
 
 /// Whether the call `name(args)` gathers context, for the no-progress streak:
 /// a read/search-type tool, or a `bash` line that starts with an inspection
@@ -164,6 +150,7 @@ pub type RunStream<O> = (
 
 pub use api::bounds::{Deps, TypedOutput};
 pub use api::run_request::RunRequest;
+pub use api::{Runner, RunnerBuilder};
 #[expect(deprecated, reason = "the old name stays exported for one release")]
 pub use error::AgentError;
 pub use error::{RunError, RunnerBuildError};
@@ -223,11 +210,6 @@ impl CapabilityAdapter<CapabilityContext> {
             },
         }
     }
-}
-
-pub struct Runner<D, O> {
-    core: RunnerCore<D>,
-    _phantom: PhantomData<(D, O)>,
 }
 
 /// Everything a run reads of its runner. No output type: the loop works on
