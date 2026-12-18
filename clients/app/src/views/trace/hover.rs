@@ -1,13 +1,15 @@
 //! The caption on the plane: which one shows, what the pointer rests on and
 //! the wait before its caption shows, whether the pointer put it up, and how
-//! tall it was drawn.
+//! tall it was drawn; and the flow the pointer starts as it enters or leaves
+//! a node.
 
 use std::cell::Cell;
 use std::rc::Rc;
 
-use gpui_kit::Task;
+use gpui_kit::{Context, Task};
 
-use super::CaptionTarget;
+use super::{CaptionTarget, CAPTION_DELAY};
+use crate::views::SessionView;
 
 /// The caption shown and the pointer's rest that brings one.
 pub(super) struct Hover {
@@ -103,5 +105,39 @@ impl Hover {
     /// Where a caption drawn writes how tall it is.
     pub(super) fn measure(&self) -> Rc<Cell<Option<(CaptionTarget, f32)>>> {
         self.caption_h.clone()
+    }
+}
+
+impl SessionView {
+    /// The pointer came onto `target` (`on`), or left it: resting there for
+    /// [`CAPTION_DELAY`] shows its caption, and leaving puts it away. A press
+    /// held (a pan) shows none.
+    pub(in crate::views) fn trace_hover(
+        &mut self,
+        target: CaptionTarget,
+        on: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if on {
+            if !self.trace.hover.point_at(target) {
+                return;
+            }
+            if self.trace.gestures.is_held() || self.trace.hover.caption() == Some(target) {
+                return;
+            }
+            self.trace.hover.wait(cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(CAPTION_DELAY).await;
+                let _ = this.update(cx, |session_view, cx| {
+                    if session_view.trace.hover.is_on(target)
+                        && !session_view.trace.gestures.is_held()
+                    {
+                        session_view.trace.hover.put(target, true);
+                        cx.notify();
+                    }
+                });
+            }));
+        } else if self.trace.hover.leave(target) {
+            cx.notify();
+        }
     }
 }

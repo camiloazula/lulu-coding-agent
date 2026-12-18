@@ -5,6 +5,8 @@
 use super::*;
 use agent::turn::trace::TurnStatus;
 
+use crate::views::pane::StepKey;
+
 /// The view starts on the chat; the switch puts the trace on and back,
 /// and the trace opens following its turn until the reader moves it.
 #[test]
