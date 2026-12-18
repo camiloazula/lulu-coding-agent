@@ -22,10 +22,12 @@ use agent::config_writer::ConfigWriter;
 use agent::field::{FieldEdit, TextField};
 use agent::sheet::{Filtering, List};
 
+mod list_page;
 mod row;
+mod row_cells;
 mod sheet_rows;
 pub(crate) use row::{Row, RowKind};
-pub(crate) use sheet_rows::MAX_LABEL;
+pub(crate) use row_cells::MAX_LABEL;
 #[cfg(test)]
 mod tests;
 

@@ -12,10 +12,8 @@
 mod action;
 pub(crate) mod capabilities;
 pub(crate) mod context;
-mod edit;
 pub(crate) mod integrations;
 pub(crate) mod keys;
-mod layout;
 pub(crate) mod mcp;
 pub(crate) mod model;
 pub(crate) mod palette;
@@ -50,8 +48,6 @@ pub(crate) use status::StatusSheet;
 #[cfg(test)]
 pub(crate) use action::NextAction;
 pub(crate) use action::PanelAction;
-pub(crate) use edit::pad;
-pub(crate) use layout::scroll_offset;
 
 mod active;
 pub(crate) use active::ActivePanel;

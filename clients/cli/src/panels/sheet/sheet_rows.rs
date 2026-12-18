@@ -14,6 +14,8 @@ use ratatui::{
     widgets::{Block, BorderType, Paragraph},
 };
 
+use super::list_page::ListPage;
+use super::row_cells::{label_spans, spread, spread_fit, value_spans, Columns, LABEL_GAP};
 use super::{Item, Row, RowKind, Sheet, SheetActivity};
 use crate::glyph::Glyph;
 use crate::keymap::{hint_line, hint_spans, Action, Binding, Keymap};
@@ -28,8 +30,6 @@ const SIDE: u16 = 2;
 const LEAD: usize = 3;
 /// Between tabs.
 const TAB_GAP: &str = "   ";
-/// Between the label column and a row's description.
-const LABEL_GAP: usize = 2;
 /// What the filter row starts with: the label and one space, as the
 /// input starts with `❯ `. The caret's cell follows it.
 const FILTER: &str = "filter ";
@@ -37,13 +37,6 @@ const FILTER: &str = "filter ";
 const RULE: &str = "─";
 /// One typed character of a secret, in its field.
 const MASK: &str = "•";
-/// The widest the label column grows; a longer label overflows it (design
-/// spec §9.12). The one 32: the sessions sheet cuts its titles to it.
-pub(crate) const MAX_LABEL: usize = 32;
-/// The fewest rows of its list a scrolled page shows beside its cues
-/// (design spec §9.12); short of them the cues go before the rows do.
-const LEAST_CUED_ROWS: usize = 3;
-
 /// The parts of a sheet, top to bottom (§9.12's rhythm): the title row, the
 /// tabs, the filter with its rule right under it, the list, the detail line
 /// and the hint row, one blank row between each and the next.
@@ -655,206 +648,4 @@ impl Sheet {
             Style::default().fg(colour),
         ))
     }
-}
-
-/// What a page of the list shows (design spec §9.12): the items from
-/// `first`, `count` of them, with the rows hidden `above` and `below` them,
-/// each a cue row (`… N above`, `… N more`) when there are any. The cues
-/// count rows, not headings or blank rows, and are never focused.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct ListPage {
-    pub(super) first: usize,
-    pub(super) count: usize,
-    pub(super) above: usize,
-    pub(super) below: usize,
-}
-
-impl ListPage {
-    /// The page of `rows` rows that keeps `items[at]` on screen. A list
-    /// that fits has no cues; a scrolled one gives a row of its page to
-    /// each cue it needs, unless that would leave it fewer than
-    /// [`LEAST_CUED_ROWS`] rows: then the cues go before the rows (§7's
-    /// rule for a short sheet). A scrolled page never starts on a blank
-    /// row, which would stand under the rhythm's own: it starts on the
-    /// heading after it.
-    pub(super) fn of(items: &[Item<'_>], rows: usize, at: usize) -> Self {
-        let total = items.len();
-        let rows_in = |first: usize, end: usize| {
-            items[first.min(total)..end.min(total)]
-                .iter()
-                .filter(|item| matches!(item, Item::Row(_)))
-                .count()
-        };
-        if rows == 0 {
-            return Self {
-                first: 0,
-                count: 0,
-                above: 0,
-                below: 0,
-            };
-        }
-        let window = |count: usize| {
-            let count = count.max(1);
-            let mut first = crate::panels::scroll_offset(total, count, at);
-            if first > 0 && items.get(first) == Some(&Item::Gap) {
-                first += 1;
-            }
-            // Scrolled past nothing but a heading, the page starts at the
-            // top instead, while that keeps the focused row on it.
-            if rows_in(0, first) == 0 && at < count {
-                first = 0;
-            }
-            let end = (first + count).min(total);
-            Self {
-                first,
-                count: end - first,
-                above: rows_in(0, first),
-                below: rows_in(end, total),
-            }
-        };
-        if total <= rows {
-            return window(rows);
-        }
-        // Each cue takes a row of the page, so the page is refitted with
-        // the cues it turns out to need; the fit settles within three
-        // passes (a cue a narrower window needs, a wider one needs too).
-        let mut cues = (false, false);
-        let mut page = window(rows);
-        for _ in 0..3 {
-            let needed = (page.above > 0, page.below > 0);
-            if needed == cues {
-                break;
-            }
-            cues = needed;
-            page = window(rows.saturating_sub(usize::from(cues.0) + usize::from(cues.1)));
-        }
-        if rows_in(page.first, page.first + page.count) < LEAST_CUED_ROWS {
-            return Self {
-                above: 0,
-                below: 0,
-                ..window(rows)
-            };
-        }
-        page
-    }
-}
-
-/// The widths every row lines up on.
-#[derive(Clone, Copy, Debug)]
-struct Columns {
-    /// The widest label, at most [`MAX_LABEL`].
-    label: usize,
-    /// Some row is a choice, so every row keeps the mark's two cells.
-    marks: bool,
-}
-
-impl Columns {
-    /// Taken over every row, not only those the filter keeps, so the
-    /// columns hold still while the filter narrows the list.
-    fn of(rows: &[Row]) -> Self {
-        Self {
-            label: rows
-                .iter()
-                .map(|row| display_width(&row.label))
-                .max()
-                .unwrap_or(0)
-                .min(MAX_LABEL),
-            marks: rows
-                .iter()
-                .any(|row| matches!(row.kind, RowKind::Choice { .. })),
-        }
-    }
-}
-
-/// A row's label padded to `width`: its [lead](Row::lead) in `muted`, the
-/// characters a query [matched](Row::marks) bold, the rest in `style`.
-fn label_spans(row: &Row, width: usize, style: Style) -> Vec<Span<'static>> {
-    let padded = crate::panels::pad(&row.label, width);
-    if row.marks.hits.is_empty() && row.marks.lead == 0 {
-        return vec![Span::styled(padded, style)];
-    }
-    let muted = style.fg(theme().muted);
-    let mut spans: Vec<Span<'static>> = Vec::new();
-    let mut run = String::new();
-    let mut run_style = style;
-    for (at, ch) in padded.chars().enumerate() {
-        let mut ch_style = if at < row.marks.lead { muted } else { style };
-        if row.marks.hits.contains(&at) {
-            ch_style = ch_style.add_modifier(Modifier::BOLD);
-        }
-        if ch_style != run_style && !run.is_empty() {
-            spans.push(Span::styled(std::mem::take(&mut run), run_style));
-        }
-        run_style = ch_style;
-        run.push(ch);
-    }
-    if !run.is_empty() {
-        spans.push(Span::styled(run, run_style));
-    }
-    spans
-}
-
-/// A row's value column (§9.12).
-fn value_spans(row: &Row) -> Vec<Span<'static>> {
-    let theme = theme();
-    let text = Style::default().fg(theme.text);
-    let hint = Style::default().fg(theme.hint);
-    match &row.kind {
-        RowKind::Choice { .. } if row.aside.is_empty() => Vec::new(),
-        RowKind::Choice { .. } => vec![Span::styled(row.aside.clone(), hint)],
-        // An action that is running says so in the value column (`testing…`).
-        RowKind::Action { .. } if row.aside.is_empty() => Vec::new(),
-        RowKind::Action { .. } => vec![Span::styled(row.aside.clone(), hint)],
-        RowKind::Toggle { on: true } => vec![Span::styled("on", Style::default().fg(theme.ok))],
-        RowKind::Toggle { on: false } => vec![Span::styled("off", hint)],
-        RowKind::Value {
-            value: Some(value), ..
-        } => vec![Span::styled(value.clone(), text)],
-        RowKind::Value { value: None, unset } => vec![Span::styled(unset.clone(), hint)],
-        RowKind::Link { value } => vec![
-            Span::styled(value.clone(), if row.quiet { hint } else { text }),
-            Span::raw(" "),
-            Span::styled(Glyph::Folded.as_str(), hint),
-        ],
-        RowKind::Locked => vec![Span::styled("locked", hint.add_modifier(Modifier::ITALIC))],
-    }
-}
-
-/// `left`, then `right` flush with the right edge, when both fit in
-/// `width` with a cell between them.
-fn spread(
-    left: Vec<Span<'static>>,
-    right: Vec<Span<'static>>,
-    width: usize,
-) -> Option<Line<'static>> {
-    let left_width = crate::ui_text::line_width(&Line::from(left.clone()));
-    let right_width = crate::ui_text::line_width(&Line::from(right.clone()));
-    let gap = usize::from(!right.is_empty());
-    if left_width + gap + right_width > width {
-        return None;
-    }
-    let mut spans = left;
-    spans.push(Span::raw(" ".repeat(width - left_width - right_width)));
-    spans.extend(right);
-    Some(Line::from(spans))
-}
-
-/// Like [`spread`], but the value on the right gives up its end so the first
-/// `keep` cells of the left stay whole, then the rest of the left gives up
-/// its end so the value shows. `right` ends with its padding space.
-fn spread_fit(
-    left: Vec<Span<'static>>,
-    mut right: Vec<Span<'static>>,
-    keep: usize,
-    width: usize,
-) -> Line<'static> {
-    let pad = right.pop();
-    let room = width.saturating_sub(keep + 1 + usize::from(pad.is_some()));
-    let mut right = crate::ui_text::fit_line_to_width(Line::from(right), room).spans;
-    right.extend(pad);
-    let right_width = crate::ui_text::line_width(&Line::from(right.clone()));
-    let left_room = width.saturating_sub(right_width + usize::from(!right.is_empty()));
-    let left = crate::ui_text::fit_line_to_width(Line::from(left), left_room).spans;
-    spread(left, right.clone(), width)
-        .unwrap_or_else(|| crate::ui_text::fit_line_to_width(Line::from(right), width))
 }
