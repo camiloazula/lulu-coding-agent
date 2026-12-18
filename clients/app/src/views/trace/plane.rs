@@ -200,13 +200,15 @@ fn plane(
         ))
         .child(anchor)
         .child(ground::ports(
-            drawn.plane.clone(),
-            shown,
-            drawn.turns.clone(),
+            ground::PortsOf {
+                plane: drawn.plane.clone(),
+                shown,
+                turns: drawn.turns.clone(),
+                chosen: session_view.trace.chosen(),
+            },
             &theme,
             metrics,
             pan,
-            session_view.trace.chosen(),
         ))
         .child(zoom::control(
             session_view.trace.zoom,
