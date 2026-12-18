@@ -10,17 +10,20 @@
 //!
 //! This file holds the zoom, the sizes and the points and rectangles; its
 //! parts, each re-exported here by name: [`places`], the plane and its
-//! layout; [`viewport`], the pan and the view; [`stops`], the arrows' stops
-//! and the caption's place.
+//! layout; [`curves`], the points an edge is drawn through; [`sizes`], the
+//! parts the sizes hold; [`viewport`], the pan and the view; [`stops`], the
+//! arrows' stops and the caption's place.
 
+mod curves;
 mod places;
 mod sizes;
 mod stops;
 mod viewport;
 
+pub use self::curves::{along, controls, dashes, midpoint};
 pub use self::places::{
-    along, assemble, controls, dashes, lay_out, lay_out_turn, midpoint, ChipPlace, EdgePlace,
-    FramePlace, NodePlace, NodeSpot, Plane, TurnLayout, VisibleNodes,
+    assemble, lay_out, lay_out_turn, ChipPlace, EdgePlace, FramePlace, NodePlace, NodeSpot, Plane,
+    TurnLayout, VisibleNodes,
 };
 pub use self::sizes::{ChromeSizes, FarSizes, FrameSizes};
 pub use self::stops::{caption_at, nearest_card, step_to, Dir, CAPTION_GAP};
