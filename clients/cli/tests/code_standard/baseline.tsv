@@ -41,13 +41,11 @@ foreign-impl	clients/cli::Sheet	1
 foreign-impl	sdk/agent::Agent	8
 foreign-impl	sdk/agent::AgentBundle	2
 foreign-impl	sdk/agent::FinishVeto	1
-foreign-impl	sdk/agent::NodeStatus	1
 foreign-impl	sdk/agent::Runner	2
 foreign-impl	sdk/agent::RunnerBuilder	1
 foreign-impl	sdk/agent::StreamFilter	1
 foreign-impl	sdk/agent::Trace	1
 foreign-impl	sdk/agent::TraceTurn	3
-foreign-impl	sdk/agent::TurnStatus	1
 inner-allow	clients/app/src/main.rs	1
 inner-allow	clients/app/tests/screenshots.rs	1
 inner-allow	clients/cli/tests/common/mod.rs	1

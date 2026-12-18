@@ -71,6 +71,7 @@ mod facts;
 mod lanes;
 mod layout;
 mod nodes;
+mod outcome;
 mod record;
 mod record_body;
 mod record_events;
@@ -97,6 +98,7 @@ pub use changes::{
 };
 pub use lanes::{Bar, BarTone, Lanes, Track};
 pub use nodes::steps_of;
+pub use outcome::{NodeStatus, TurnStatus};
 use record::PartKind;
 pub(super) use record::TraceLog;
 pub(super) use sent_ledger::SentLedger;
@@ -132,19 +134,6 @@ pub struct Trace {
     pub turns: Vec<TraceTurn>,
 }
 
-/// How a turn ended, or that it has not.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TurnStatus {
-    Running,
-    Done,
-    /// You stopped it (a cancel, a deny).
-    Cancelled,
-    /// The model stopped before it finished.
-    Incomplete,
-    /// It failed, or the agent went away.
-    Failed,
-}
-
 /// One turn of the trace.
 #[derive(Debug, Clone)]
 pub struct TraceTurn {
@@ -172,52 +161,6 @@ pub struct TraceTurn {
     pub saved: bool,
     pub nodes: Vec<TraceNode>,
     pub edges: Vec<TraceEdge>,
-}
-
-/// Where a node stands.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum NodeStatus {
-    Running,
-    /// The turn waits on you: a question, or the call it holds.
-    Waiting,
-    Done,
-    /// It failed, or ended without a result.
-    Failed,
-    /// You denied it.
-    Denied,
-    /// The run itself refused to run it (a guard, [`crate::Held`]): neither a
-    /// failure nor your denial.
-    Held,
-    /// The turn stopped before it ended.
-    Stopped,
-}
-
-impl NodeStatus {
-    /// The status in words, for a reader of a drawing that shows it as a
-    /// glyph or a colour.
-    #[must_use]
-    pub const fn words(self) -> &'static str {
-        match self {
-            Self::Running => "running",
-            Self::Waiting => present::WAITING_ON_YOU,
-            Self::Done => "done",
-            Self::Failed => "failed",
-            Self::Denied => super::UnfinishedStep::Denied.words(),
-            Self::Held => present::STEP_HELD,
-            Self::Stopped => super::UnfinishedStep::Stopped.words(),
-        }
-    }
-}
-
-impl From<super::UnfinishedStep> for NodeStatus {
-    fn from(why: super::UnfinishedStep) -> Self {
-        match why {
-            super::UnfinishedStep::Denied => Self::Denied,
-            super::UnfinishedStep::Stopped => Self::Stopped,
-            super::UnfinishedStep::NoResult => Self::Failed,
-        }
-    }
 }
 
 /// What a request did, as its node says it.
