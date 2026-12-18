@@ -51,7 +51,7 @@ pub fn clamp(pan: Pan, bounds: Rect, view: Viewport) -> Pan {
 /// and the zoom control at the right) and a gap under it, so the frame's
 /// border and title are never under any of them.
 fn top_room(metrics: &TraceMetrics) -> f32 {
-    space::MEDIUM + metrics.control_h + space::SMALL
+    space::MEDIUM + metrics.chrome.control_h + space::SMALL
 }
 
 /// The part of a view that content is placed in, clear of what is drawn over
@@ -71,7 +71,7 @@ impl Safe {
     pub fn of(metrics: &TraceMetrics, rail: bool) -> Self {
         Self {
             top: top_room(metrics),
-            right: if rail { metrics.rail_w } else { 0. },
+            right: if rail { metrics.chrome.rail_w } else { 0. },
         }
     }
 }
@@ -90,7 +90,7 @@ fn last_top(plane: &Plane, metrics: &TraceMetrics) -> Pan {
 /// fits.
 #[must_use]
 pub fn opening(plane: &Plane, metrics: &TraceMetrics, view: Viewport) -> Pan {
-    if plane.bounds.height + top_room(metrics) + metrics.frame_pad <= view.height {
+    if plane.bounds.height + top_room(metrics) + metrics.frame.pad <= view.height {
         return Pan {
             x: 0.,
             y: (top_room(metrics) - plane.bounds.y).round(),
@@ -103,7 +103,7 @@ pub fn opening(plane: &Plane, metrics: &TraceMetrics, view: Viewport) -> Pan {
 /// is placed from its top.
 #[must_use]
 pub fn fits_tall(plane: &Plane, metrics: &TraceMetrics, view: Viewport) -> bool {
-    plane.bounds.height + top_room(metrics) + metrics.frame_pad <= view.height
+    plane.bounds.height + top_room(metrics) + metrics.frame.pad <= view.height
 }
 
 /// Whether the whole session is in a view of `view` when it is placed from
@@ -158,7 +158,7 @@ pub fn follow(pan: Pan, plane: &Plane, metrics: &TraceMetrics, view: Viewport) -
         return pan;
     };
     let foot = frame.bottom();
-    let room = view.height - metrics.frame_pad;
+    let room = view.height - metrics.frame.pad;
     if foot + pan.y <= room {
         return pan;
     }
@@ -166,7 +166,7 @@ pub fn follow(pan: Pan, plane: &Plane, metrics: &TraceMetrics, view: Viewport) -
     // The turn's top under the controls, its newest card (above the frame's
     // room at its foot) still whole in view.
     let to_top = top_room(metrics) - frame.y;
-    let newest = foot - metrics.frame_pad;
+    let newest = foot - metrics.frame.pad;
     let y = if to_top > to_foot && to_top <= pan.y && newest + to_top <= view.height {
         to_top
     } else {
@@ -199,7 +199,7 @@ pub fn follow_now(pan: Pan, plane: &Plane, metrics: &TraceMetrics, view: Viewpor
     let Some(foot) = plane.foot() else {
         return pan;
     };
-    let room = view.height - metrics.frame_pad;
+    let room = view.height - metrics.frame.pad;
     Pan {
         x: 0.,
         y: (room - foot).round().min(top_room(metrics)),
@@ -281,7 +281,7 @@ pub fn keep_rect_in_view(pan: Pan, rect: Rect, view: Viewport, safe: Safe) -> Pa
 #[must_use]
 pub fn fit_room(view: Viewport, metrics: &TraceMetrics) -> Viewport {
     Viewport {
-        width: (view.width - 2. * metrics.rail_w).max(0.),
+        width: (view.width - 2. * metrics.chrome.rail_w).max(0.),
         height: (view.height - 2. * top_room(metrics)).max(0.),
     }
 }
