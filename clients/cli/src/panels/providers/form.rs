@@ -166,7 +166,7 @@ impl ProviderForm {
         // until the keyring answers.
         self.form.set_busy(self.model.saving);
         let mut form_rows = rows(&self.model, cfg);
-        self.show_test(&mut form_rows);
+        connection_test::show_test(self.model.test.standing(), &mut form_rows);
         self.form.set_rows(form_rows);
         match &mut self.sub {
             Some(FormPicker::Protocol(sheet)) => {
@@ -285,8 +285,10 @@ impl ProviderForm {
             (None, SheetEvent::Save { row, value }) => {
                 FormAnswer::stay(self.save_field(&row, &value, cfg, global_cfg, writer))
             }
+            // `enter` on `Test connection`: start a test, unless one runs. A
+            // form that cannot say yet where to ask says what is missing.
             (None, SheetEvent::Run(row)) if row == TEST_CONNECTION => {
-                FormAnswer::stay(self.run_test(cfg))
+                FormAnswer::stay(self.model.run_test(cfg).into())
             }
             (None, SheetEvent::Run(row)) if row == CREATE => {
                 let (effect, outcome) = self.model.create(cfg, global_cfg, writer);
