@@ -343,34 +343,9 @@ impl Model for ScriptedModel {
             false,
         ))
     }
-    #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
     fn stream(&self, request: CompletionRequest) -> model::BoxStream {
         let call = self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        let reported =
-            self.reporting_calls
-                .iter()
-                .find(|(at, _)| *at == call)
-                .map(|(_, factor)| {
-                    let estimate = if self.reports_the_wire {
-                        let wire: Vec<Message> = request
-                            .messages
-                            .iter()
-                            .map(|message| {
-                                let parts = message
-                                    .parts
-                                    .iter()
-                                    .filter(|part| !matches!(part, Part::Thinking { .. }))
-                                    .cloned()
-                                    .collect();
-                                Message::new(message.role.clone(), parts)
-                            })
-                            .collect();
-                        request::post_hook_request_tokens(&wire, &request.tools)
-                    } else {
-                        request::post_hook_request_tokens(&request.messages, &request.tools)
-                    };
-                    (estimate as f64 * factor).ceil() as u32
-                });
+        let reported = self.reported_input(call, &request);
         let out_of_memory = self.faults.out_of_memory_above.is_some_and(|limit| {
             request::post_hook_request_tokens(&request.messages, &request.tools) > limit
         });
@@ -397,8 +372,49 @@ impl Model for ScriptedModel {
                     stop: Some(StopReason::EndTurn),
                 }]
             });
+        if let Some(refusal) = self.refused(call) {
+            return refusal;
+        }
+        let events = self.events(call, frames, reported);
+        self.paced(call, events)
+    }
+}
+
+/// What [`Model::stream`] does with a call, a step at a time.
+impl ScriptedModel {
+    /// The prompt size call `call` reports in its `Done`, when a test has it
+    /// report one.
+    fn reported_input(&self, call: u32, request: &CompletionRequest) -> Option<u32> {
+        self.reporting_calls
+            .iter()
+            .find(|(at, _)| *at == call)
+            .map(|(_, factor)| {
+                let estimate = if self.reports_the_wire {
+                    let wire: Vec<Message> = request
+                        .messages
+                        .iter()
+                        .map(|message| {
+                            let parts = message
+                                .parts
+                                .iter()
+                                .filter(|part| !matches!(part, Part::Thinking { .. }))
+                                .cloned()
+                                .collect();
+                            Message::new(message.role.clone(), parts)
+                        })
+                        .collect();
+                    request::post_hook_request_tokens(&wire, &request.tools)
+                } else {
+                    request::post_hook_request_tokens(&request.messages, &request.tools)
+                };
+                (estimate as f64 * factor).ceil() as u32
+            })
+    }
+
+    /// The stream of a call that hangs, or fails at once, in place of its frames.
+    fn refused(&self, call: u32) -> Option<model::BoxStream> {
         if self.faults.hanging_calls.contains(&call) {
-            return Box::pin(futures::stream::pending());
+            return Some(Box::pin(futures::stream::pending()));
         }
         if let Some((_, error)) = self
             .faults
@@ -406,15 +422,28 @@ impl Model for ScriptedModel {
             .iter()
             .find(|(at, _)| *at == call)
         {
-            return Box::pin(futures::stream::iter(vec![Err(error())]));
+            return Some(Box::pin(futures::stream::iter(vec![Err(error())])));
         }
         if self.faults.failing_calls.contains(&call) {
-            return Box::pin(futures::stream::iter(vec![Err(model::ModelError::stream(
-                model::StreamErrorKind::Provider,
-                "the model server went away",
-                false,
-            ))]));
+            return Some(Box::pin(futures::stream::iter(vec![Err(
+                model::ModelError::stream(
+                    model::StreamErrorKind::Provider,
+                    "the model server went away",
+                    false,
+                ),
+            )])));
         }
+        None
+    }
+
+    /// The call's frames as it sends them: its reported size in its `Done`,
+    /// and the error it ends in.
+    fn events(
+        &self,
+        call: u32,
+        frames: Vec<StreamEvent>,
+        reported: Option<u32>,
+    ) -> Vec<Result<StreamEvent, model::ModelError>> {
         let truncated = self.faults.truncated_calls.contains(&call);
         let mut events: Vec<Result<StreamEvent, model::ModelError>> = frames
             .into_iter()
@@ -448,6 +477,16 @@ impl Model for ScriptedModel {
                 ),
             }));
         }
+        events
+    }
+
+    /// The call's events at the pace the test set, each counted as pulled,
+    /// and then silence if the call goes silent.
+    fn paced(
+        &self,
+        call: u32,
+        events: Vec<Result<StreamEvent, model::ModelError>>,
+    ) -> model::BoxStream {
         let delays = self
             .faults
             .frame_delays
