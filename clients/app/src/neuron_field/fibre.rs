@@ -121,20 +121,30 @@ impl Fibre {
     }
 }
 
+/// What a dendrite or a branch grows from: the cell that owns it, where it
+/// leaves and at what angle, how wide it starts, how long it runs, and how
+/// many forks it is from the cell (0 for a dendrite).
+pub(super) struct Branch {
+    pub(super) owner: usize,
+    pub(super) from: At,
+    pub(super) angle: f32,
+    pub(super) width: f32,
+    pub(super) length: f32,
+    pub(super) generation: usize,
+}
+
 impl NeuronField {
     /// One dendrite of cell `owner`, and its branches: their indexes go on
     /// the cell's list, and the dendrite's is returned.
-    #[expect(clippy::too_many_arguments, reason = "the parts of one branch")]
-    pub(super) fn grow(
-        &mut self,
-        owner: usize,
-        from: At,
-        angle: f32,
-        width: f32,
-        length: f32,
-        generation: usize,
-        rng: &mut Rng,
-    ) -> usize {
+    pub(super) fn grow(&mut self, branch: Branch, rng: &mut Rng) -> usize {
+        let Branch {
+            owner,
+            from,
+            angle,
+            width,
+            length,
+            generation,
+        } = branch;
         let (depth, radius) = (self.neurons[owner].depth, self.neurons[owner].radius);
         let thinnest = DEPTHS[depth].thinnest;
         let step = (radius * 0.45).max(DEPTHS[depth].step);
@@ -169,12 +179,14 @@ impl NeuronField {
             if generation < depth + 1 && share > 0.2 && share < 0.8 && rng.unit() < 0.13 {
                 let side = if rng.unit() < 0.5 { -1. } else { 1. };
                 let branch = self.grow(
-                    owner,
-                    point,
-                    angle + side * (0.45 + rng.unit() * 0.6),
-                    here * 0.8,
-                    (length - run) * (0.55 + rng.unit() * 0.4),
-                    generation + 1,
+                    Branch {
+                        owner,
+                        from: point,
+                        angle: angle + side * (0.45 + rng.unit() * 0.6),
+                        width: here * 0.8,
+                        length: (length - run) * (0.55 + rng.unit() * 0.4),
+                        generation: generation + 1,
+                    },
                     rng,
                 );
                 self.fibres[index].branches.push((run, branch));
