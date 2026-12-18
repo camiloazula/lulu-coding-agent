@@ -98,7 +98,6 @@ vague-name	sdk/agent/src/run/api.rs	2
 wide-module	clients/cli/src/main.rs	27
 wide-module	clients/cli/src/panels/mod.rs	21
 wide-struct	clients/app/src/theme.rs:Tokens	29
-wide-struct	clients/app/src/views/transcript.rs:RowPaint	22
 wide-struct	clients/cli/src/panels/sheet.rs:Row	24
 wide-struct	sdk/agent/src/run/tests.rs:ScriptedModel	26
 word-collision	agent	3
