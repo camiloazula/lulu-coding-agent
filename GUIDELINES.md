@@ -116,7 +116,7 @@ and submit a change is in [CONTRIBUTING.md](CONTRIBUTING.md).
   past 800 lines `x/tests.rs` is the map and its tests are
   `x/tests/<topic>.rs`; a scenario across modules is `tests/<topic>.rs`. An
   inline test module over 80 lines is `x/tests.rs` too. The `long-file`
-  ratchet counts a test file over 800 lines, and the `inline-tests` limit
+  limit holds a test file to 800 lines, and the `inline-tests` limit
   holds an inline module to 80 (both below).
   [Contributing](CONTRIBUTING.md#where-a-test-goes)
 - **A test's setup sits beside it or in a named fixture, and no shared fake
@@ -126,7 +126,7 @@ and submit a change is in [CONTRIBUTING.md](CONTRIBUTING.md).
 - **A long scenario is a fixture with a method for each part** (the app's
   `TwoWorkspaces` and `ProjectWorkspace`), not one function past the line
   limit: clippy's `too_many_lines` holds the limit, and the
-  `expect-too_many_lines` ratchet counts each exception (below).
+  `expect-too_many_lines` limit takes no exception (below).
   [Frontends](docs/design/frontends.md#harnesses-to-extend-before-mocking-a-neighbour)
 - **A test holds no claim inside a real-time limit**: what can be waited for
   by its own signal (a request seen, a file written, a process gone) is waited
@@ -162,13 +162,14 @@ Eight rules, one line each; the limits a machine holds are spelled out under
   id, which config files name. A test enforces it
   (`clients/cli/tests/architecture/capability_names.rs`).
 - **A name says what the thing is or does**, with no vague verb or suffix
-  *(ratchet: `vague-name`)*; a name outside its lists is review's.
+  *(limit: `vague-name`; kept: the entry points deprecated since 0.1.0)*; a
+  name outside its lists is review's.
 - **A name is written in full words** *(clippy: `min_ident_chars`,
   `many_single_char_names`, `disallowed_names`; limit: `short-name`)*;
   that a full word is the right one is review's.
 - **A `bool` parameter is a named type**: at most three per function, and a
   call passes at most one bare `true` or `false` *(clippy:
-  `fn_params_excessive_bools`; ratchet: `bool-literals`)*; one `bool`
+  `fn_params_excessive_bools`; limit: `bool-literals`)*; one `bool`
   parameter is review's.
 - **The same thing has the same name everywhere**: a parameter of a type of
   `PARAM_WORDS` is named the type's word *(limit: `param-name`)*; other
@@ -176,18 +177,15 @@ Eight rules, one line each; the limits a machine holds are spelled out under
 
 ## Code standard
 
-- **What clippy cannot check is a ratchet**: the `code_standard` test
-  (`clients/cli/tests/code_standard/`) counts each rule marked *(ratchet)*
-  below, per file, type or package, and fails
-  when a count differs from `clients/cli/tests/code_standard/baseline.tsv`.
-  New code keeps the rule; old code is fixed over time, and its row lowered.
-  A rule marked *(limit)* has no row left: the test fails on any count of
-  it, and the baseline cannot take one back (`ratchet::LIMITS`). A place (a
-  package, a folder or one key) that has emptied a rule of shape is held at
-  zero for it the same way while the rule has rows elsewhere
-  (`ratchet::HELD`); a row it keeps on purpose, by a decision its design
-  page states, is listed by its key with its count and cannot grow past its
-  count (`ratchet::KEPT`).
+- **What clippy cannot check is a limit**: the `code_standard` test
+  (`clients/cli/tests/code_standard/`) counts each rule marked *(limit)*
+  below, per file, type or package, and fails on any count of it; the
+  baseline (`clients/cli/tests/code_standard/baseline.tsv`) cannot take one
+  back (`ratchet::LIMITS`). A row kept on purpose is named in
+  `ratchet::KEPT` by its key and count, with the decision beside it, and
+  cannot grow past its count. The one rule marked *(ratchet)*,
+  `word-collision`, counts what the glossary records: the test fails when
+  its count differs from the baseline, and its rows only go down.
 - **Decompose by responsibility.** The smell is a giant *method*: a
   function that does several jobs, which the 120-line limit below catches.
 - **`dbg!`, `unimplemented!` and `mem::forget` are `deny`**;
@@ -199,22 +197,21 @@ Eight rules, one line each; the limits a machine holds are spelled out under
   expectation fails once the code no longer needs it. An inner `#![allow]`
   stays only for a lint that fires on some builds and not under clippy
   (`linker_messages`), or in some of the crates that share a module and not
-  others (`dead_code` in `clients/cli/tests/common`) *(ratchet:
-  `inner-allow`)*. An `expect` or `allow` (also inside `cfg_attr`) of one of
-  the limits below (lines, parameters, `bool`s, one-letter names, glob
-  imports) is counted per file and lint, so no new one silences a limit
-  *(ratchet: `expect-<lint>`; a limit for the lints with no row left)*.
+  others (`dead_code` in `clients/cli/tests/common`) *(limit:
+  `inner-allow`; kept: the three it names)*. An `expect` or `allow` (also
+  inside `cfg_attr`) of one of the limits below (lines, parameters, `bool`s,
+  one-letter names, glob imports) is counted per file and lint, so no new
+  one silences a limit *(limit: `expect-<lint>`)*.
 - **A function is at most 120 lines** (`clippy::too_many_lines`, limit in
-  `clippy.toml`). A longer one carries
-  `#[expect(clippy::too_many_lines, reason = "...")]`, which fails once the
-  function fits.
+  `clippy.toml`), with no exception (`expect-too_many_lines`).
 - **A function takes at most 6 parameters** (`clippy::too_many_arguments`,
-  `too-many-arguments-threshold` in `clippy.toml`): values that travel together
-  become a named struct.
+  `too-many-arguments-threshold` in `clippy.toml`), with no exception
+  (`expect-too_many_arguments`): values that travel together become a named
+  struct.
 - **A function takes at most 3 `bool` parameters**
   (`clippy::fn_params_excessive_bools`, clippy's default limit): a choice is an
   enum. A call passes at most one bare `true` or `false` (also after a
-  turbofish): two say nothing at the call site, so the callee takes a named value *(ratchet:
+  turbofish): two say nothing at the call site, so the callee takes a named value *(limit:
   `bool-literals`, tests included)*. One `bool` parameter is review's: named
   for what `true` means, or an enum when the call does not say.
 - **No one-letter names but `i`, `j`, `n`, `x` and `y`**
@@ -238,8 +235,7 @@ Eight rules, one line each; the limits a machine holds are spelled out under
   table when review finds it under a second name *(limit: `param-name`)*.
 - **Imports are named, not globbed** (`clippy::wildcard_imports`);
   `use super::*` in a test module is fine.
-- **A file is at most 800 lines, tests included** *(ratchet: `long-file`,
-  the set of files over it)*.
+- **A file is at most 800 lines, tests included** *(limit: `long-file`)*.
 - **An inline test module is at most 80 lines**, from `mod` to its closing
   brace; a longer one is a file of its own, `x/tests.rs` beside `x.rs`
   *(limit: `inline-tests`, production files)*. `cfg(all(test, …))` and
@@ -251,9 +247,10 @@ Eight rules, one line each; the limits a machine holds are spelled out under
   `enum`, `union` or `impl` (an inline module's neither): it holds `mod`,
   `use`, constants and the entry functions, and each type lives in a file
   named for it *(limit: `root-type`, production code)*.
-- **A struct has at most 20 named fields** *(ratchet: `wide-struct`)*.
+- **A struct has at most 20 named fields** *(limit: `wide-struct`; kept:
+  the app's `Tokens`)*.
 - **A module has at most 20 child modules**: past that, its children are
-  grouped by subject, each group a folder with a map file *(ratchet:
+  grouped by subject, each group a folder with a map file *(limit:
   `wide-module`, production code, a `#[cfg(test)]` module not counted)*.
 - **Two sibling modules do not share a meaning**: not a word and its plural
   (`popover`, `popovers`), nor two words of one group of synonyms
@@ -268,14 +265,15 @@ Eight rules, one line each; the limits a machine holds are spelled out under
   `_helper` or `_2` (the lists are in
   `clients/cli/tests/code_standard/names.rs`). `*Data` is fine: a tool's
   result type says which. A test's name is a sentence and is not read
-  *(ratchet: `vague-name`, production code)*.
+  *(limit: `vague-name`, production code; kept: the entry points deprecated
+  since 0.1.0)*.
 - **A type's inherent `impl` lives in the file that declares it, or in the
   file that declares one of its parts**: a file that wants behaviour on
   another type declares a smaller type of its own (a struct with named
   fields, or an enum). When the type holds that smaller type by value in a
   field, or holds a part that holds it, to any depth, the file that
   declares the part may hold the `impl` that ties the part to the whole;
-  what changes only the part is the part's method *(ratchet:
+  what changes only the part is the part's method *(limit:
   `foreign-impl`, production code)*. A part is declared in the file that
   holds its methods: `Transcript` keeps the calls of its turn's steps in
   `StepCalls`, declared in `sdk/agent/src/turn/step_calls.rs` beside the
@@ -284,7 +282,7 @@ Eight rules, one line each; the limits a machine holds are spelled out under
   a part of its `Composer`, and sending is a method of the view beside it
   in `views/composer/outbox.rs`.
 - **File names and type names are unique within a package**, apart from
-  `mod.rs`, `lib.rs`, `main.rs`, `tests.rs` and `build.rs` *(ratchet:
+  `mod.rs`, `lib.rs`, `main.rs`, `tests.rs` and `build.rs` *(limit:
   `duplicate-file-name`, `duplicate-type-name`, production code)*.
 - **No audit, rule or ticket numbers in the code**: no audit tag (a severity
   letter and a number in brackets, or `(Fix A)`), no rule number in a name
@@ -327,16 +325,17 @@ is fine and where `anyhow` is are in
   an alias or a body: callers match an error's variants, not its prose
   *(limit: `string-error`, production code)*.
 - **A variant says what failed**: one that only carries words (one field of
-  text, shown as itself) is counted, and its commit says whose words they
-  are *(ratchet: `opaque-error`, production code)*.
+  text, shown as itself) is counted *(limit: `opaque-error`, production
+  code)*: each that stays is kept by name, with whose words they are.
 - **Code does not branch on words written for a reader**: an error's,
   a refusal's or a result's words tested against a literal (`contains`,
   `starts_with`, `==` and their like) are counted; match a variant instead.
-  The net has wide holes, and review holds the rest *(ratchet:
-  `prose-match`, production code)*.
+  The net has wide holes, and review holds the rest *(limit:
+  `prose-match`, production code)*. The three kept read a result as the
+  model does, the OS's words, and a listing's word.
 - **An error is not made text on its way up**: a `map_err` that only turns
   an error into words (`error.to_string()`, a `format!`) is counted; the
-  error keeps its type until the code that shows it *(ratchet:
+  error keeps its type until the code that shows it *(limit:
   `stringified-error`, production code)*.
 - **`anyhow` is for a program's edge**: only `clients/` and `examples/`
   depend on it, and a library returns an error a caller can match; a test

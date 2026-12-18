@@ -62,8 +62,8 @@ given their values, on Coco's ground so the two apps sit together. Every
 colour is a token; nothing else names a colour (a test enforces it, as in
 the TUI). `theme::Tokens` holds a field for each token of this table, by its
 name, so it is wider than the code standard's 20 fields on purpose: the
-ratchet keeps its row at its count, 29, and it cannot grow past its count
-(`ratchet::KEPT`).
+`wide-struct` limit keeps its row at its count, 29, and it cannot grow past
+its count (`ratchet::KEPT`).
 
 | Token | Dark | Light | Role |
 |---|---|---|---|

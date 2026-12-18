@@ -64,15 +64,15 @@ clippy or coverage leaves a package out, when a recipe picks another
 compiler, or when a library (a package outside `clients/` and `examples/`)
 depends on `anyhow` (`architecture/program_edge.rs`): a library returns a
 typed error ([Architecture](docs/design/architecture.md#errors)).
-The `code_standard` test (`clients/cli/tests/code_standard/`) fails when a
-count of the code standard's ratchet (GUIDELINES.md, "Code standard") differs
-from its `baseline.tsv`: when you fixed something, lower or remove its row;
-never add or raise a row without the reason in the pull request. A rule with
-no row left is a limit (`ratchet::LIMITS`): any count of it fails, and
-`UPDATE_CODE_STANDARD=1` refuses to write it back; so it does for a rule of
-shape in a place that has emptied it (`ratchet::HELD`), which a place
-joins in the change that empties it, but for a row it keeps on purpose
-(`ratchet::KEPT`, by review only), which cannot grow past its count. It counts
+The `code_standard` test (`clients/cli/tests/code_standard/`) holds the code
+standard (GUIDELINES.md, "Code standard"). Every rule it counts but
+`word-collision` is a limit (`ratchet::LIMITS`): any count of it fails, and
+`UPDATE_CODE_STANDARD=1` refuses to write it to `baseline.tsv`, but for a row
+kept on purpose (`ratchet::KEPT`, added or raised by review only, with the
+decision beside it), which is in the baseline at exactly its count and cannot
+grow past it. `word-collision`, the glossary's record, is the one ratchet: the
+test fails when its count differs from the baseline, so when you remove a
+collision, lower or remove its row. It counts
 the naming rules too (GUIDELINES.md, "Names"): short forms, a parameter not
 named its type's word, two bare `bool`s in a call, vague names, and ticket,
 audit and rule numbers in comments; and it reads `docs/glossary.md`, failing
@@ -102,8 +102,8 @@ in `x/tests/<topic>.rs`; a helper one child uses lives in that child, private.
 A test of several modules together is a file in the crate's `tests/` folder.
 A file named `tests.rs` or `*_tests.rs`, or under a folder named `tests` or
 `*_tests`, is test code to the scans of the source
-(`clients/cli/src/source_scan.rs`, which the ratchet and the clients' own
-scans read).
+(`clients/cli/src/source_scan.rs`, which the code standard's test and the
+clients' own scans read).
 
 A test waits for what it waits on by its own signal: a request seen, a file
 written, a process gone. A limit a test must run past is followed only by what
