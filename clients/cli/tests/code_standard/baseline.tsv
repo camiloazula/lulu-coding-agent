@@ -24,7 +24,6 @@ bool-literals	sdk/providers/src/engine/listed_thinking/tests.rs	6
 bool-literals	sdk/providers/src/engine/thinking/tests/model_lists.rs	5
 bool-literals	sdk/shell-jobs/src/jobs.rs	1
 expect-too_many_arguments	clients/app/src/neuron_field.rs	2
-expect-too_many_arguments	clients/app/src/views/composer/popover/menu.rs	2
 expect-too_many_arguments	clients/app/src/views/pane/page.rs	1
 expect-too_many_arguments	clients/app/src/views/pane/steps.rs	2
 expect-too_many_arguments	clients/app/src/views/pane/widgets.rs	1

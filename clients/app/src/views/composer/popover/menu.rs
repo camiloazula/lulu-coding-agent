@@ -51,6 +51,16 @@ impl List {
     }
 }
 
+/// What a menu's rows are drawn from, beside each row: the list they are
+/// in, the Add menu's submenu that is open, and where the tray's facts and
+/// the rows were drawn.
+#[derive(Clone, Copy)]
+struct MenuShown<'a> {
+    list: List,
+    sub_open: Option<Submenu>,
+    bounds: &'a FactBounds,
+}
+
 /// A popover from the tray as a menu over its fact (`app.md` §9.12): a
 /// `surface` sheet with a `line` border; the model's has a search field over
 /// its list. A row is the choice's icon where it has one, its name and a
@@ -71,15 +81,12 @@ pub(super) fn menu(
     let tokens = *tokens;
     let sheet = &open.sheet;
     let which = open.which;
-    let children = rows(
-        List::Menu(which),
-        sheet,
-        &open.scroll,
-        open.sub.as_ref().map(|sub| sub.kind),
-        &session_view.composer.fact_bounds,
-        &tokens,
-        cx,
-    );
+    let shown = MenuShown {
+        list: List::Menu(which),
+        sub_open: open.sub.as_ref().map(|sub| sub.kind),
+        bounds: &session_view.composer.fact_bounds,
+    };
+    let children = rows(&shown, sheet, &open.scroll, &tokens, cx);
     let hang = hang(session_view, open, fact, window, &tokens);
     let (at, side, room) = (hang.at, hang.side, hang.room);
     let sheet_el = panel("popover", menu_width(which), &tokens)
@@ -163,13 +170,10 @@ pub(super) fn menu(
 
 /// The rows of a menu's list: a rule between groups, a group's name over
 /// its rows where every row has one, the focused row kept in view.
-#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
 fn rows(
-    list: List,
+    shown: &MenuShown<'_>,
     sheet: &PopoverSheet,
     scroll: &gpui_kit::ScrollHandle,
-    sub_open: Option<Submenu>,
-    bounds: &FactBounds,
     tokens: &Tokens,
     cx: &mut Context<SessionView>,
 ) -> Vec<AnyElement> {
@@ -221,7 +225,7 @@ fn rows(
         if is_focus {
             scroll.scroll_to_item(children.len());
         }
-        children.push(menu_item(list, row, is_focus, sub_open, bounds, tokens, cx));
+        children.push(menu_item(shown, row, is_focus, tokens, cx));
     }
     if children.is_empty() {
         children.push(
@@ -270,15 +274,12 @@ fn submenu(
         }
     };
     let room = room.max(space::row(tokens.size));
-    let children = rows(
-        List::Sub(sub.kind),
-        &sub.sheet,
-        &sub.scroll,
-        None,
-        &session_view.composer.fact_bounds,
-        tokens,
-        cx,
-    );
+    let shown = MenuShown {
+        list: List::Sub(sub.kind),
+        sub_open: None,
+        bounds: &session_view.composer.fact_bounds,
+    };
+    let children = rows(&shown, &sub.sheet, &sub.scroll, tokens, cx);
     let bounds = session_view.composer.fact_bounds.clone();
     let element = panel(sub.kind.element(), SUBMENU_WIDTH, tokens)
         .test_support()
@@ -400,16 +401,18 @@ fn switch_look(on: bool, tokens: &Tokens) -> impl IntoElement {
 /// is its focus, which the pointer moves (`add_pointer`); the submenu's rows
 /// a switch, its link the gear.
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
 fn menu_item(
-    list: List,
+    shown: &MenuShown<'_>,
     row: &PopoverRow,
     focused: bool,
-    sub_open: Option<Submenu>,
-    bounds: &FactBounds,
     tokens: &Tokens,
     cx: &mut Context<SessionView>,
 ) -> AnyElement {
+    let MenuShown {
+        list,
+        sub_open,
+        bounds,
+    } = *shown;
     let tokens = *tokens;
     let id = row.id.clone();
     let which = match list {
