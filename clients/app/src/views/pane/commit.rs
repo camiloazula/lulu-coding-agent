@@ -48,9 +48,16 @@ impl SessionView {
         files: Vec<Reviewed>,
         cx: &mut Context<Self>,
     ) {
-        let (Some(link), Some(session_id)) = (self.link.clone(), self.current.clone()) else {
+        let Some(link) = self.link.clone() else {
             self.notice(
                 "Commit dropped: there is no agent to run it".to_string(),
+                cx,
+            );
+            return;
+        };
+        let Some(session_id) = self.current.clone() else {
+            self.notice(
+                "Commit dropped: the changes could not be read to check them".to_string(),
                 cx,
             );
             return;

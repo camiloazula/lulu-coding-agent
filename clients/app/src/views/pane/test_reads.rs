@@ -1,5 +1,7 @@
 //! What a pin reads of the pane's state: the step drawn, the fields made,
-//! the reads kept and the searches' places.
+//! the reads kept, the searches' places and words, and where the keyboard is.
+
+use gpui_kit::{App, Window};
 
 use super::{Pane, StepKey};
 
@@ -46,5 +48,17 @@ impl Pane {
             self.reveal,
             self.find.as_ref().map(|find| find.search.current),
         )
+    }
+
+    /// The words the Steps search holds, when its field is made.
+    pub(in crate::views) fn search_words(&self, cx: &App) -> Option<String> {
+        self.find
+            .as_ref()
+            .map(|find| find.input.read(cx).value().to_string())
+    }
+
+    /// Whether the keyboard is in the pane itself, not in a field of it.
+    pub(in crate::views) fn focused(&self, window: &Window) -> bool {
+        self.focus.is_focused(window)
     }
 }

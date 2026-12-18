@@ -1,8 +1,9 @@
 //! Pins of the review pane's flows: its edge dragged and the pane put in
 //! the session's place; the Steps search's occurrences, the last to the
-//! first; the Changes filter; a commit asked, refused and held; a revert
-//! asked, withdrawn and held. Each through the window as a person would:
-//! a press, a key, typed words.
+//! first; the Changes filter; a `/` that opens a field and is not typed
+//! into it; a commit asked, refused and held; a revert asked, withdrawn
+//! and held. Each through the window as a person would: a press, a key,
+//! typed words.
 
 use agent::capabilities_core::{ChangeKind, ChangedFile};
 use agent::AgentEvent;
@@ -258,6 +259,65 @@ fn the_filter_hides_rows_and_keeps_each_rows_place(cx: &mut TestAppContext) {
     assert!(session.read(cx, |session_view, _| session_view.pane_open()));
 }
 
+/// Whether the keyboard is in the pane itself, where its listener hears
+/// the keys: without it a `/` pressed on the window never reaches the pane.
+fn pane_has_keyboard(session: &Session, cx: &mut TestAppContext) -> bool {
+    session
+        .window
+        .update(cx, |session_view, window, _| {
+            session_view.pane.focused(window)
+        })
+        .unwrap()
+}
+
+#[gpui::test]
+fn a_slash_pressed_in_the_pane_opens_the_filter_and_is_not_typed_into_it(cx: &mut TestAppContext) {
+    let session = session_of(cx, Time::Held, false);
+    // No `/` in either name: a filter of `/` would hide both rows.
+    changes_of(&session, cx, &["a.rs", "b.rs"]);
+    settle(cx);
+    assert!(pane_has_keyboard(&session, cx));
+    let rows = |session: &Session, cx: &mut TestAppContext| {
+        [0_usize, 1].map(|row_index| words_of(session, cx, ("change", row_index)))
+    };
+    press(&session, cx, &["/"]);
+    assert!(
+        session.read(cx, |session_view, _| session_view.pane.fields_made()[1]),
+        "the filter is made"
+    );
+    assert_eq!(
+        rows(&session, cx),
+        [Some("a.rs".to_string()), Some("b.rs".to_string())],
+        "the filter holds nothing"
+    );
+    type_in(&session, cx, "b.rs");
+    assert_eq!(
+        rows(&session, cx),
+        [None, Some("b.rs".to_string())],
+        "the keyboard is in the filter, which held nothing before"
+    );
+}
+
+#[gpui::test]
+fn a_slash_pressed_in_the_pane_opens_the_search_and_is_not_typed_into_it(cx: &mut TestAppContext) {
+    let session = session_of(cx, Time::Held, false);
+    printed_twice(&session, cx);
+    session.update(cx, |session_view, window, cx| {
+        session_view.open_pane(Tab::Steps, window, cx);
+    });
+    settle(cx);
+    assert!(pane_has_keyboard(&session, cx));
+    press(&session, cx, &["/"]);
+    assert_eq!(
+        session.read(cx, |session_view, cx| session_view.pane.search_words(cx)),
+        Some(String::new()),
+        "the search is made and holds no words"
+    );
+    // With a `/` in it the words would be `/ok`, which no line holds.
+    type_in(&session, cx, "ok");
+    assert_eq!(found(&session, cx), (None, Some(0)));
+}
+
 #[gpui::test]
 fn a_commit_says_what_it_lacks_and_with_no_agent_runs_nothing(cx: &mut TestAppContext) {
     let session = session_of(cx, Time::Held, false);
@@ -353,6 +413,26 @@ fn a_commit_asked_during_a_turn_is_held_and_checked_when_it_ends(cx: &mut TestAp
     assert_eq!(words_of(&session, cx, "commit-dialog"), None);
     // The turn ends: the commit is checked against the record first, and a
     // session not yet saved has none to read.
+    end_turn(&session, cx);
+    assert_eq!(queued(&session, cx), None);
+    assert_eq!(
+        last_notice(&session, cx).as_deref(),
+        Some("Commit dropped: the changes could not be read to check them")
+    );
+}
+
+#[gpui::test]
+fn a_held_commit_with_no_agent_says_so(cx: &mut TestAppContext) {
+    // A commit is held only with an agent: the dialog refuses one without.
+    // The agent goes while it is held.
+    let session = session_of(cx, Time::Held, true);
+    changes_of(&session, cx, &["src/a.rs"]);
+    session.update(cx, |session_view, _, cx| session_view.begin_turn("go", cx));
+    click(&session, cx, "commit");
+    type_in(&session, cx, "fix");
+    click(&session, cx, "commit-go");
+    assert_eq!(queued(&session, cx).as_deref(), Some("Commit 1 file"));
+    session.update(cx, |session_view, _, _| session_view.link = None);
     end_turn(&session, cx);
     assert_eq!(queued(&session, cx), None);
     assert_eq!(

@@ -286,7 +286,8 @@ fn a_fact_the_tray_does_not_draw_has_no_place_to_hang_from(cx: &mut TestAppConte
     frame(&session, cx);
     assert_eq!(hung(&session, cx), (false, false));
     // Words in the facts' place: the facts' row is not drawn, and nothing
-    // is taken out (today's behaviour).
+    // is taken out. The facts are back where they were when the words go,
+    // so a menu opened meanwhile hangs where its fact was and will be.
     plant(&session, cx, &["fact-reasoning", "fact-profile"]);
     session.update(cx, |session_view, _, _| {
         session_view.composer.esc_armed = Some(std::time::Instant::now());
