@@ -230,8 +230,9 @@ ends, so a crash leaves nothing stale.
   thread is let go once the next id is taken.
 - **Taken** when the agent reserves an id (the lock is the claim: a creator
   that cannot take it mints another id), opens a session (`LoadSession`, after
-  checking the session reads and taking it out of the archive, so an open that
-  fails leaves the lock the agent held as it was), or
+  checking the session reads and before taking it out of the archive, so a
+  session open elsewhere is refused with the agent's lock and the session's
+  archive mark as they were), or
   runs or saves a turn (taken as the turn starts, so a turn of a session open
   elsewhere fails before it runs).
 - **Let go** when the agent takes another, on `NewSession` (every lock), when
