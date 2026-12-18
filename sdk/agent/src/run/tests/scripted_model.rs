@@ -10,9 +10,34 @@ pub(super) struct ScriptedModel {
     turns: Mutex<std::collections::VecDeque<Vec<StreamEvent>>>,
     pub(super) calls: Arc<std::sync::atomic::AtomicU32>,
     pub(super) requests: Arc<Mutex<Vec<CompletionRequest>>>,
-    context_window: usize,
-    /// The most one reply may generate, as an engine reports it.
-    output_cap: Option<usize>,
+    /// The calls (0-based) whose `Done` reports a prompt size: the paired
+    /// factor times lulu's own estimate of the request, as a server whose
+    /// tokens run larger (or smaller) than the estimate would.
+    reporting_calls: Vec<(u32, f64)>,
+    /// The reported sizes count only what an `OpenAI` server receives: every
+    /// thinking part is left out, as its encoder leaves it out.
+    reports_the_wire: bool,
+    /// With a factor, the model counts a request as an engine would: that
+    /// factor times lulu's estimate, each count noted in `counts`.
+    count_factor: Option<f64>,
+    pub(super) counts: Arc<std::sync::atomic::AtomicU32>,
+    /// The input limit the run taught the model ([`Model::memory_limit`]).
+    pub(super) memory_limit: Arc<Mutex<Option<usize>>>,
+    /// What a capability's own `complete` call is answered (a vision
+    /// call, the classifier's), and each such request; with none, `complete`
+    /// fails as before.
+    completion: Option<String>,
+    pub(super) completions: Arc<Mutex<Vec<CompletionRequest>>>,
+    /// How many frames the run has pulled from any stream of this model.
+    pub(super) pulled: Arc<std::sync::atomic::AtomicUsize>,
+    /// What goes wrong at a call.
+    faults: Faults,
+    /// The facts the model reports of itself.
+    reported: Reported,
+}
+
+/// What goes wrong at the calls of a [`ScriptedModel`], as a test scripts it.
+struct Faults {
     /// The calls (0-based) whose stream breaks in the middle of a tool call:
     /// their scripted frames arrive without the closing `Done`, then a
     /// `Truncated` stream error (a `BrokenCall` one when `truncation` names
@@ -27,45 +52,33 @@ pub(super) struct ScriptedModel {
     /// The calls (0-based) that fail at once with the error the paired
     /// function builds.
     erroring_calls: Vec<(u32, fn() -> model::ModelError)>,
-    /// The calls (0-based) whose `Done` reports a prompt size: the paired
-    /// factor times lulu's own estimate of the request, as a server whose
-    /// tokens run larger (or smaller) than the estimate would.
-    reporting_calls: Vec<(u32, f64)>,
-    /// The reported sizes count only what an `OpenAI` server receives: every
-    /// thinking part is left out, as its encoder leaves it out.
-    reports_the_wire: bool,
     /// The calls (0-based) whose stream never yields: the run waits until
     /// it is cancelled.
     hanging_calls: Vec<u32>,
-    /// With a factor, the model counts a request as an engine would: that
-    /// factor times lulu's estimate, each count noted in `counts`.
-    count_factor: Option<f64>,
-    pub(super) counts: Arc<std::sync::atomic::AtomicU32>,
-    /// A request estimated above this many tokens fails as a server out of
-    /// memory does.
-    out_of_memory_above: Option<usize>,
-    /// The input limit the run taught the model ([`Model::memory_limit`]).
-    pub(super) memory_limit: Arc<Mutex<Option<usize>>>,
-    /// The profile it reports; `scripted_profile` unless a test gives one.
-    profile: Option<model::EngineProfile>,
-    /// What a capability's own `complete` call is answered (a vision
-    /// call, the classifier's), and each such request; with none, `complete`
-    /// fails as before.
-    completion: Option<String>,
-    pub(super) completions: Arc<Mutex<Vec<CompletionRequest>>>,
-    /// The pause before each frame of a call (0-based), in order; a frame past
-    /// the list arrives at once. Needs the test's clock paused, or real time.
-    frame_delays: Vec<(u32, Vec<std::time::Duration>)>,
     /// The calls (0-based) whose stream says nothing more after its frames
     /// (and never ends): a server that withholds what it is writing.
     silent_after: Vec<u32>,
-    /// The settings it reports ([`Model::settings`]).
-    settings: model::ModelSettings,
     /// The calls (0-based) whose stream ends, after its frames, in the
     /// transport's own idle timeout.
     timing_out_calls: Vec<u32>,
-    /// How many frames the run has pulled from any stream of this model.
-    pub(super) pulled: Arc<std::sync::atomic::AtomicUsize>,
+    /// The pause before each frame of a call (0-based), in order; a frame past
+    /// the list arrives at once. Needs the test's clock paused, or real time.
+    frame_delays: Vec<(u32, Vec<std::time::Duration>)>,
+    /// A request estimated above this many tokens fails as a server out of
+    /// memory does.
+    out_of_memory_above: Option<usize>,
+}
+
+/// What a [`ScriptedModel`] reports of itself: its limits, its profile, its
+/// settings and the effort levels it takes.
+struct Reported {
+    context_window: usize,
+    /// The most one reply may generate, as an engine reports it.
+    output_cap: Option<usize>,
+    /// The profile it reports; `scripted_profile` unless a test gives one.
+    profile: Option<model::EngineProfile>,
+    /// The settings it reports ([`Model::settings`]).
+    settings: model::ModelSettings,
     /// The effort levels the engine takes (weakest first), as the model's own
     /// fact ([`Model::effort_step`]); none for a model no level reaches.
     effort_levels: Vec<&'static str>,
@@ -79,68 +92,72 @@ impl ScriptedModel {
             turns: Mutex::new(turns.into_iter().collect()),
             calls: Arc::new(std::sync::atomic::AtomicU32::new(0)),
             requests: Arc::new(Mutex::new(Vec::new())),
-            context_window: 128_000,
-            output_cap: None,
-            truncated_calls: Vec::new(),
-            truncation: None,
-            failing_calls: Vec::new(),
-            erroring_calls: Vec::new(),
             reporting_calls: Vec::new(),
             reports_the_wire: false,
-            hanging_calls: Vec::new(),
             count_factor: None,
             counts: Arc::new(std::sync::atomic::AtomicU32::new(0)),
-            out_of_memory_above: None,
             memory_limit: Arc::new(Mutex::new(None)),
-            profile: None,
             completion: None,
             completions: Arc::new(Mutex::new(Vec::new())),
-            frame_delays: Vec::new(),
-            silent_after: Vec::new(),
-            settings: model::ModelSettings::default(),
-            timing_out_calls: Vec::new(),
             pulled: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
-            effort_levels: Vec::new(),
-            reasoning_budget: None,
+            faults: Faults {
+                truncated_calls: Vec::new(),
+                truncation: None,
+                failing_calls: Vec::new(),
+                erroring_calls: Vec::new(),
+                hanging_calls: Vec::new(),
+                silent_after: Vec::new(),
+                timing_out_calls: Vec::new(),
+                frame_delays: Vec::new(),
+                out_of_memory_above: None,
+            },
+            reported: Reported {
+                context_window: 128_000,
+                output_cap: None,
+                profile: None,
+                settings: model::ModelSettings::default(),
+                effort_levels: Vec::new(),
+                reasoning_budget: None,
+            },
         }
     }
 
     /// The engine takes these effort levels (weakest first): a request for
     /// one is sent as it is, and the step below it is the level before it.
     pub(super) fn with_effort_levels(mut self, levels: Vec<&'static str>) -> Self {
-        self.effort_levels = levels;
+        self.reported.effort_levels = levels;
         self
     }
 
     /// The person configured a `reasoning_budget` of `tokens`.
     pub(super) fn with_reasoning_budget(mut self, tokens: usize) -> Self {
-        self.reasoning_budget = Some(tokens);
+        self.reported.reasoning_budget = Some(tokens);
         self
     }
 
     /// Call `call` (0-based) ends, after its frames, in the transport's idle
     /// timeout (the stream gave no bytes for too long).
     pub(super) fn timing_out(mut self, call: u32) -> Self {
-        self.timing_out_calls.push(call);
+        self.faults.timing_out_calls.push(call);
         self
     }
 
     /// Pause `delays` before the frames of call `call` (0-based), one each.
     pub(super) fn with_frame_delays(mut self, call: u32, delays: Vec<std::time::Duration>) -> Self {
-        self.frame_delays.push((call, delays));
+        self.faults.frame_delays.push((call, delays));
         self
     }
 
     /// After the frames of call `call` (0-based) the stream says nothing and
     /// never ends.
     pub(super) fn silent_after(mut self, call: u32) -> Self {
-        self.silent_after.push(call);
+        self.faults.silent_after.push(call);
         self
     }
 
     /// Report the stream watchdog `watchdog` among its settings.
     pub(super) fn with_stream_watchdog(mut self, watchdog: model::StreamWatchdog) -> Self {
-        self.settings.stream_watchdog = Some(watchdog);
+        self.reported.settings.stream_watchdog = Some(watchdog);
         self
     }
 
@@ -152,13 +169,13 @@ impl ScriptedModel {
 
     /// Report `profile` as the engine's.
     pub(super) fn with_engine_profile(mut self, profile: model::EngineProfile) -> Self {
-        self.profile = Some(profile);
+        self.reported.profile = Some(profile);
         self
     }
 
     /// Fail each request estimated above `tokens` as a server out of memory.
     pub(super) fn out_of_memory_above(mut self, tokens: usize) -> Self {
-        self.out_of_memory_above = Some(tokens);
+        self.faults.out_of_memory_above = Some(tokens);
         self
     }
 
@@ -169,40 +186,40 @@ impl ScriptedModel {
     }
 
     pub(super) fn with_context_window(mut self, context_window: usize) -> Self {
-        self.context_window = context_window;
+        self.reported.context_window = context_window;
         self
     }
 
     /// Report an output cap of `tokens`, which sets the reasoning reply apart
     /// from the plain one.
     pub(super) fn with_output_cap(mut self, tokens: usize) -> Self {
-        self.output_cap = Some(tokens);
+        self.reported.output_cap = Some(tokens);
         self
     }
 
     /// Break the stream of each call in `calls` (0-based) as a provider does
     /// when it ends before a tool call's arguments are whole.
     pub(super) fn truncating(mut self, calls: &[u32]) -> Self {
-        self.truncated_calls = calls.to_vec();
+        self.faults.truncated_calls = calls.to_vec();
         self
     }
 
     /// The error a broken stream ends in is the server's own: this `code` and
     /// `message`, as oMLX sends them in its error event.
     pub(super) fn truncating_with(mut self, code: &'static str, message: &'static str) -> Self {
-        self.truncation = Some((code, message));
+        self.faults.truncation = Some((code, message));
         self
     }
 
     /// Fail each call in `calls` (0-based) with a provider error.
     pub(super) fn failing(mut self, calls: &[u32]) -> Self {
-        self.failing_calls = calls.to_vec();
+        self.faults.failing_calls = calls.to_vec();
         self
     }
 
     /// Fail call `call` (0-based) with the error `error` builds.
     pub(super) fn erroring(mut self, call: u32, error: fn() -> model::ModelError) -> Self {
-        self.erroring_calls.push((call, error));
+        self.faults.erroring_calls.push((call, error));
         self
     }
 
@@ -222,7 +239,7 @@ impl ScriptedModel {
 
     /// Hang each call in `calls` (0-based) until the run is dropped.
     pub(super) fn hanging(mut self, calls: &[u32]) -> Self {
-        self.hanging_calls = calls.to_vec();
+        self.faults.hanging_calls = calls.to_vec();
         self
     }
 }
@@ -258,15 +275,19 @@ impl Model for ScriptedModel {
         "scripted-mock"
     }
     fn engine_profile(&self) -> model::EngineProfile {
-        self.profile.unwrap_or_else(scripted_profile)
+        self.reported.profile.unwrap_or_else(scripted_profile)
     }
     fn limits(&self) -> model::ModelLimits {
-        let mut limits =
-            model::ModelLimits::with_window(self.context_window, model::LimitSource::Engine);
+        let mut limits = model::ModelLimits::with_window(
+            self.reported.context_window,
+            model::LimitSource::Engine,
+        );
         limits.output_cap = self
+            .reported
             .output_cap
             .map(|tokens| model::Limit::new(tokens, model::LimitSource::Engine));
         limits.reasoning_budget = self
+            .reported
             .reasoning_budget
             .map(|tokens| model::Limit::new(tokens, model::LimitSource::Configured));
         if let Some(tokens) = *self.memory_limit.lock().expect("memory lock") {
@@ -275,16 +296,19 @@ impl Model for ScriptedModel {
         limits
     }
     fn settings(&self) -> model::ModelSettings {
-        self.settings.clone()
+        self.reported.settings.clone()
     }
     fn effort_step(&self, level: &str) -> Option<model::EffortStep> {
         let at = self
+            .reported
             .effort_levels
             .iter()
             .position(|known| *known == level)?;
         Some(model::EffortStep {
-            sent: self.effort_levels[at],
-            below: at.checked_sub(1).map(|below| self.effort_levels[below]),
+            sent: self.reported.effort_levels[at],
+            below: at
+                .checked_sub(1)
+                .map(|below| self.reported.effort_levels[below]),
         })
     }
     fn memory_limit(&self, tokens: Option<usize>) {
@@ -347,7 +371,7 @@ impl Model for ScriptedModel {
                     };
                     (estimate as f64 * factor).ceil() as u32
                 });
-        let out_of_memory = self.out_of_memory_above.is_some_and(|limit| {
+        let out_of_memory = self.faults.out_of_memory_above.is_some_and(|limit| {
             request::post_hook_request_tokens(&request.messages, &request.tools) > limit
         });
         self.requests.lock().expect("requests lock").push(request);
@@ -373,20 +397,25 @@ impl Model for ScriptedModel {
                     stop: Some(StopReason::EndTurn),
                 }]
             });
-        if self.hanging_calls.contains(&call) {
+        if self.faults.hanging_calls.contains(&call) {
             return Box::pin(futures::stream::pending());
         }
-        if let Some((_, error)) = self.erroring_calls.iter().find(|(at, _)| *at == call) {
+        if let Some((_, error)) = self
+            .faults
+            .erroring_calls
+            .iter()
+            .find(|(at, _)| *at == call)
+        {
             return Box::pin(futures::stream::iter(vec![Err(error())]));
         }
-        if self.failing_calls.contains(&call) {
+        if self.faults.failing_calls.contains(&call) {
             return Box::pin(futures::stream::iter(vec![Err(model::ModelError::stream(
                 model::StreamErrorKind::Provider,
                 "the model server went away",
                 false,
             ))]));
         }
-        let truncated = self.truncated_calls.contains(&call);
+        let truncated = self.faults.truncated_calls.contains(&call);
         let mut events: Vec<Result<StreamEvent, model::ModelError>> = frames
             .into_iter()
             .filter(|frame| !(truncated && matches!(frame, StreamEvent::Done { .. })))
@@ -399,7 +428,7 @@ impl Model for ScriptedModel {
             })
             .map(Ok)
             .collect();
-        if self.timing_out_calls.contains(&call) {
+        if self.faults.timing_out_calls.contains(&call) {
             events.push(Err(model::ModelError::stream(
                 model::StreamErrorKind::Timeout,
                 "stream idle timeout",
@@ -407,7 +436,7 @@ impl Model for ScriptedModel {
             )));
         }
         if truncated {
-            events.push(Err(match self.truncation {
+            events.push(Err(match self.faults.truncation {
                 Some((code, message)) => {
                     model::ModelError::stream(model::StreamErrorKind::BrokenCall, message, true)
                         .with_code(Some(code))
@@ -420,12 +449,13 @@ impl Model for ScriptedModel {
             }));
         }
         let delays = self
+            .faults
             .frame_delays
             .iter()
             .find(|(at, _)| *at == call)
             .map(|(_, delays)| delays.clone())
             .unwrap_or_default();
-        let silent = self.silent_after.contains(&call);
+        let silent = self.faults.silent_after.contains(&call);
         let pulled = self.pulled.clone();
         let paced = futures::StreamExt::then(
             futures::stream::iter(events.into_iter().enumerate()),

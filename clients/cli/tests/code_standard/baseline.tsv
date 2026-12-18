@@ -53,7 +53,6 @@ wide-module	clients/cli/src/main.rs	27
 wide-module	clients/cli/src/panels/mod.rs	21
 wide-struct	clients/app/src/theme.rs:Tokens	29
 wide-struct	clients/cli/src/panels/sheet.rs:Row	24
-wide-struct	sdk/agent/src/run/tests/scripted_model.rs:ScriptedModel	26
 word-collision	agent	3
 word-collision	approval	1
 word-collision	backend	1
