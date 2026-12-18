@@ -47,7 +47,7 @@ expect-too_many_arguments	sdk/agent/src/settings/model_ops/sampling.rs	1
 expect-too_many_arguments	sdk/agent/src/settings/provider_ops/key_job/write.rs	1
 expect-too_many_lines	clients/app/src/scene/scenes.rs	3
 expect-too_many_lines	clients/app/src/theme/share/tests.rs	1
-expect-too_many_lines	clients/app/src/views/composer.rs	1
+expect-too_many_lines	clients/app/src/views/composer/composer_shown.rs	1
 expect-too_many_lines	clients/app/src/views/composer/popover.rs	1
 expect-too_many_lines	clients/app/src/views/composer/tray.rs	1
 expect-too_many_lines	clients/app/src/views/empty/setup.rs	1
@@ -116,7 +116,6 @@ long-file	clients/app/src/icons.rs	1
 long-file	clients/app/src/neuron_field.rs	1
 long-file	clients/app/src/scene/scenes.rs	1
 long-file	clients/app/src/theme.rs	1
-long-file	clients/app/src/views/composer.rs	1
 long-file	clients/app/src/views/composer/popover.rs	1
 long-file	clients/app/src/views/neurons.rs	1
 long-file	clients/app/src/views/pane/actions.rs	1
@@ -132,7 +131,7 @@ long-file	clients/app/src/views/trace/timeline.rs	1
 long-file	clients/cli/src/panels/render_tests/screens_tests.rs	1
 long-file	clients/cli/src/panels/sheet.rs	1
 long-file	clients/cli/src/panels/sheet/sheet_rows.rs	1
-mutable-draw	clients/app/src/views/composer.rs	1
+mutable-draw	clients/app/src/views/composer/composer_shown.rs	1
 mutable-draw	clients/app/src/views/empty.rs	1
 mutable-draw	clients/app/src/views/pane/changes.rs	1
 mutable-draw	clients/app/src/views/pane/file.rs	1
