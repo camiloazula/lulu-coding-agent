@@ -48,6 +48,7 @@ pub use task::AgentTask;
 
 use build_thread::{spawn_agent_build, AgentBuildReceiver, AgentBuildThreadResult};
 use change_watch::ChangeWatchers;
+use chat_turn::ActiveTurn;
 use limits_reading::{model_identity, LimitsReading, FIRST_READING_WAIT, UNSETTLED_REREADS};
 use task::shutdown_requested;
 
@@ -60,12 +61,6 @@ pub struct Agent {
     bundle: Arc<AgentBundle>,
     /// The approval slots, and where their ids come from.
     approvals: Approvals,
-    /// The op that is aborting the active turn is the stop that follows a
-    /// person's deny ([`AgentOp::CancelDenied`]), not a stop of the person's
-    /// own, so the turn's background job is kept for the next message. Set
-    /// as that op is handled and taken by the abort it causes; a plain
-    /// `Cancel` never sets it.
-    denied_stop: bool,
     /// The ops held until the agent is idle.
     deferred: Deferred,
     /// Generation and tracked task for optional model metadata discovery.
@@ -94,11 +89,8 @@ pub struct Agent {
     /// Completed, configured candidate held across every awaited retirement
     /// step until it is either adopted or explicitly shut down.
     pending_candidate: Option<AgentBundle>,
-    /// Completion and cancellation cleanup for the active turn task. These
-    /// live on Agent rather than the op loop's stack so out-of-band supervisor
-    /// cancellation can still join the entire turn boundary.
-    active_turn_completion: Option<tokio::sync::oneshot::Receiver<()>>,
-    active_turn_cleanup: Option<capabilities_core::AsyncCleanupTracker>,
+    /// The turn in flight.
+    turn: ActiveTurn,
     /// What the last rebuild changed (its model, its tools) and kept in the
     /// sessions that had not chosen a setting whose default it changed
     /// ([`kept`]), for the op that asked for the rebuild to tell the
@@ -123,7 +115,6 @@ impl Agent {
                 pending: Arc::new(Mutex::new(HashMap::new())),
                 next_id: Arc::new(AtomicU64::new(1)),
             },
-            denied_stop: false,
             deferred: Deferred {
                 ops: VecDeque::new(),
             },
@@ -135,8 +126,11 @@ impl Agent {
             internal_op_tx: None,
             pending_build: None,
             pending_candidate: None,
-            active_turn_completion: None,
-            active_turn_cleanup: None,
+            turn: ActiveTurn {
+                completion: None,
+                cleanup: None,
+                denied_stop: false,
+            },
             after_rebuild: Vec::new(),
             change_watchers: ChangeWatchers {
                 tasks: HashMap::new(),
@@ -369,14 +363,14 @@ impl Agent {
     }
 
     async fn settle_cancelled_turn(&mut self) {
-        if let Some(completion) = self.active_turn_completion.as_mut() {
+        if let Some(completion) = self.turn.completion.as_mut() {
             let _ = completion.await;
         }
-        self.active_turn_completion = None;
-        if let Some(cleanup) = self.active_turn_cleanup.clone() {
+        self.turn.completion = None;
+        if let Some(cleanup) = self.turn.cleanup.clone() {
             cleanup.wait().await;
         }
-        self.active_turn_cleanup = None;
+        self.turn.cleanup = None;
     }
 
     /// Rebuild the agent bundle from a freshly-edited `cfg`, preserving the

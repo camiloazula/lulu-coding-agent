@@ -307,7 +307,7 @@ impl Agent {
                 // The stop that follows a person's deny: the turn ends, its
                 // jobs stay. Said here and taken by the very abort this op
                 // returns, so no later stop can read it.
-                self.denied_stop = true;
+                self.turn.denied_stop = true;
                 return ControlFlow::Break(Interrupted::Cancelled);
             }
             AgentOp::Shutdown => return ControlFlow::Break(Interrupted::Shutdown),
