@@ -1,11 +1,13 @@
 //! A tray fact's popover while it is open: which fact it is
 //! for, its sheet and the Model popover's live lists; opening one, the keys
-//! and presses it answers, and what an answer does.
+//! and presses it answers, and what an answer does. `/status` is a popover
+//! too: the agent's report (`agent::status_report`) fills it.
 
 use agent::capabilities_core::RecoverPoisonedLock;
 use agent::config::Profile;
 use agent::model_ops::ModelList;
 use agent::present::ActionWords;
+use agent::{AgentOp, StatusReport};
 use capability_permission::Mode;
 use gpui_kit::{Context, FocusHandle, ScrollHandle, Window};
 
@@ -450,6 +452,66 @@ impl SessionView {
                     }
                 }
             }
+        }
+    }
+
+    /// What the tray says instead of its facts now, if anything: what a
+    /// command did (`Copied last response to clipboard (11 chars).`).
+    #[must_use]
+    pub fn saying(&self, cx: &gpui_kit::App) -> Option<String> {
+        self.composer.transient(self, cx)
+    }
+
+    // -- /status ----------------------------------------------------------
+
+    /// `/status`: the popover opens on a line saying it is reading, and the
+    /// agent's report fills it. The report is the SDK's, the one the
+    /// terminal's sheet shows: `changed files` among the capabilities'
+    /// rows, and the `Limits` group.
+    pub(in crate::views) fn open_status(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_popover(TrayFact::Status, window, cx);
+        let Some(link) = self.link.clone() else {
+            return;
+        };
+        let session_id = self.current.clone().unwrap_or_default();
+        let op_tx = link.op_tx.clone();
+        let asked = link.bridge.run(async move {
+            let (reply, answer) = tokio::sync::oneshot::channel();
+            op_tx
+                .send(AgentOp::StatusSnapshot { session_id, reply })
+                .await
+                .map_err(|_| agent::status_report::AGENT_STOPPED)?;
+            answer
+                .await
+                .map_err(|_| agent::status_report::AGENT_NOT_ANSWERING)
+        });
+        cx.spawn(async move |this, cx| {
+            let outcome = asked
+                .await
+                .unwrap_or(Err(agent::status_report::AGENT_STOPPED));
+            let _ = this.update(cx, |session_view, cx| match outcome {
+                Ok(report) => session_view.show_status_report(&report, cx),
+                Err(why) => session_view.fill_status(tray_popovers::status_unavailable(why), cx),
+            });
+        })
+        .detach();
+    }
+
+    /// The agent's report arrived: the popover, if it is open, shows it; for
+    /// a scripted window too, which has no agent to ask.
+    pub fn show_status_report(&mut self, report: &StatusReport, cx: &mut Context<Self>) {
+        self.fill_status(tray_popovers::status(report), cx);
+    }
+
+    fn fill_status(&mut self, sheet: PopoverSheet, cx: &mut Context<Self>) {
+        if let Some(open) = self
+            .composer
+            .open
+            .as_mut()
+            .filter(|open| open.which == TrayFact::Status)
+        {
+            open.sheet = sheet;
+            cx.notify();
         }
     }
 }
