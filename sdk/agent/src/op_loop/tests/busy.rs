@@ -111,11 +111,11 @@ async fn approval_ids_do_not_repeat_and_stale_responses_do_not_route() {
         AgentEvent::ApprovalRequest { approval_id, .. } => approval_id,
         other => panic!("unexpected event: {other:?}"),
     };
-    assert_eq!(agent.approval_pending.lock().recover_poisoned().len(), 1);
+    assert_eq!(agent.approvals.pending.lock().recover_poisoned().len(), 1);
 
     agent.drain_pending_approvals();
     assert!(
-        agent.approval_pending.lock().recover_poisoned().is_empty(),
+        agent.approvals.pending.lock().recover_poisoned().is_empty(),
         "turn boundary must drop unanswered approvals"
     );
     agent.route_approval(first_id, ApprovalAnswer::AllowOnce);
@@ -146,7 +146,8 @@ async fn approval_ids_do_not_repeat_and_stale_responses_do_not_route() {
     agent.route_approval(first_id, ApprovalAnswer::AllowOnce);
     assert!(
         agent
-            .approval_pending
+            .approvals
+            .pending
             .lock()
             .recover_poisoned()
             .contains_key(&second_id),

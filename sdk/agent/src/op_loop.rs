@@ -18,7 +18,7 @@ use tracing::{debug, warn};
 
 use crate::sessions::SessionOpError;
 use crate::{AgentBundle, BundleOptions, ShutdownBoundary};
-use approval::ApprovalSenders;
+use approval::Approvals;
 use recorder::{EventOut, EventSink};
 
 mod approval;
@@ -58,14 +58,8 @@ use task::shutdown_requested;
 /// transcript saved under the op's id and saves the settled pair back to it).
 pub struct Agent {
     bundle: Arc<AgentBundle>,
-    /// Pending interactive-approval slots. The agent's approval gateway
-    /// inserts a `oneshot::Sender<ApprovalAnswer>` under a fresh id, then awaits
-    /// the receiver. When the CLI responds with an `ApprovalResponse`
-    /// op, the agent looks up the sender here and fires it.
-    approval_pending: ApprovalSenders,
-    /// Agent-lifetime approval id source shared by every per-turn approval
-    /// provider, so stale prompt responses cannot collide with a later turn.
-    approval_next_id: Arc<AtomicU64>,
+    /// The approval slots, and where their ids come from.
+    approvals: Approvals,
     /// The op that is aborting the active turn is the stop that follows a
     /// person's deny ([`AgentOp::CancelDenied`]), not a stop of the person's
     /// own, so the turn's background job is kept for the next message. Set
@@ -130,8 +124,10 @@ impl Agent {
     pub fn new(bundle: AgentBundle) -> Self {
         Self {
             bundle: Arc::new(bundle),
-            approval_pending: Arc::new(Mutex::new(HashMap::new())),
-            approval_next_id: Arc::new(AtomicU64::new(1)),
+            approvals: Approvals {
+                pending: Arc::new(Mutex::new(HashMap::new())),
+                next_id: Arc::new(AtomicU64::new(1)),
+            },
             denied_stop: false,
             deferred: VecDeque::new(),
             metadata_generation: 0,
