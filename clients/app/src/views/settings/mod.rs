@@ -42,7 +42,7 @@ use gpui_kit::{
 use self::app_prefs::{EditorShown, LogsShown};
 use self::appearance::AppearanceShown;
 pub(in crate::views) use self::appearance::{put_in_force, stepped};
-pub(super) use self::backend::register;
+pub(super) use self::backend::{register, unregister};
 pub use self::backend::{Hub, Integrations, SettingsBackend};
 use self::capabilities::{CapabilitiesShown, WebSearchShown};
 use self::context::ContextShown;

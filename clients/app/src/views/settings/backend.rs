@@ -45,6 +45,14 @@ pub(in crate::views) fn register(link: &Link, workspace: WeakEntity<SessionView>
     });
 }
 
+/// No session is left: Settings has no agent to reach and no session to
+/// follow until another comes to the front.
+pub(in crate::views) fn unregister(cx: &mut App) {
+    if cx.has_global::<Hub>() {
+        cx.global_mut::<Hub>().workspace = None;
+    }
+}
+
 /// Everything the sheet saves and reloads through.
 #[derive(Clone)]
 pub struct SettingsBackend {
@@ -65,7 +73,8 @@ impl SettingsBackend {
         Self {
             saver: hub.link.saver.clone(),
             bridge: hub.link.bridge.clone(),
-            op_tx: Some(hub.link.op_tx.clone()),
+            // With no session left, no agent is behind the link.
+            op_tx: hub.workspace.as_ref().map(|_| hub.link.op_tx.clone()),
             integrations,
             workspace: hub.workspace.clone(),
             home: crate::settings::home_label(),
@@ -167,22 +176,23 @@ fn land_key(
 impl SettingsSheet {
     /// Another session came to the front under the sheet: the sheet is for
     /// that one now, and what it read of the one before is read again (the
-    /// same one again changes nothing). What was half done for the one before
-    /// goes: a limit being typed, a removal being asked. A save in flight
-    /// finishes for the session it started for.
+    /// same one again changes nothing). With `None`, no session is left (the
+    /// last project closed): the sheet reaches no agent. What was half done
+    /// for the one before goes: a limit being typed, a removal being asked. A
+    /// save in flight finishes for the session it started for.
     pub(in crate::views) fn follow(
         &mut self,
         link: Option<&Link>,
-        workspace: WeakEntity<SessionView>,
+        workspace: Option<WeakEntity<SessionView>>,
         cx: &mut Context<Self>,
     ) {
         let same = self.backend.workspace.as_ref().map(|weak| weak.entity_id());
-        if same == Some(workspace.entity_id()) {
+        if same == workspace.as_ref().map(|weak| weak.entity_id()) {
             return;
         }
         let compacting_before = self.compacting_here();
-        self.backend.op_tx = link.map(|link| link.op_tx.clone());
-        self.backend.workspace = Some(workspace);
+        self.backend.op_tx = workspace.as_ref().and(link).map(|link| link.op_tx.clone());
+        self.backend.workspace = workspace;
         self.context.expire();
         self.security.forget();
         self.skills.forget();
