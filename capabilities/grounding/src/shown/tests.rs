@@ -366,6 +366,9 @@ fn a_search_of_one_file_with_numbers_prints_its_lines() {
         ("grep -n 'fn connect' src/egress.rs", "src/egress.rs"),
         ("rg -n connect a.rs | head -5", "a.rs"),
         ("LANG=C grep -n -F x a.rs | grep -v test | tail -3", "a.rs"),
+        ("grep -rn plugins src/a.rs", "src/a.rs"),
+        // A folder too: the caller keeps only a file.
+        ("grep -rn x src", "src"),
     ] {
         assert_eq!(
             numbered_search_file(command).as_deref(),
@@ -375,7 +378,6 @@ fn a_search_of_one_file_with_numbers_prints_its_lines() {
     }
     for command in [
         "grep -n x a.rs b.rs",
-        "grep -rn x src",
         "grep -c x a.rs",
         "grep x a.rs",
         "grep -n x a.rs | sort | uniq -c",
@@ -397,5 +399,47 @@ fn a_search_of_one_file_with_numbers_prints_its_lines() {
             ("src/a.rs".to_string(), 40),
             ("b.rs".to_string(), 1)
         ]
+    );
+}
+
+#[test]
+fn a_numbered_print_of_one_file_shows_its_lines() {
+    for (command, file) in [
+        ("cat -n src/a.rs | sed -n '17,28p'", "src/a.rs"),
+        ("nl -ba a.rs | head -40", "a.rs"),
+        ("cat -n a.rs", "a.rs"),
+        ("cat -n a.rs | grep -v test | tail -3", "a.rs"),
+    ] {
+        assert_eq!(
+            numbered_print_file(command).as_deref(),
+            Some(file),
+            "{command}"
+        );
+        assert_eq!(
+            numbered_file_lines(command, "     3\tx").map(|(found, _)| found),
+            Some(file.to_string()),
+            "{command}"
+        );
+    }
+    for command in [
+        "cat a.rs",
+        "cat -n a.rs b.rs",
+        "nl a.rs",
+        "cat -n a.rs | sort",
+        "cat -n a.rs | grep -n x",
+        "cat -n a.rs | sed 's/a/b/'",
+        "cat -n a.rs > b.txt",
+        "cat a.rs | cat -n",
+        "cat -n a.rs && cat -n b.rs",
+    ] {
+        assert_eq!(numbered_print_file(command), None, "{command}");
+    }
+    assert_eq!(
+        tab_numbered_lines("     3\tlet a = 1;\n    14\t\n12:no tab\n0\tzero\n\tno number\nx\t1"),
+        vec![3, 14]
+    );
+    assert_eq!(
+        numbered_file_lines("grep -n x a.rs", "12:    x"),
+        Some(("a.rs".to_string(), vec![12]))
     );
 }

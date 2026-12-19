@@ -1429,8 +1429,10 @@ so it was never checked. The check runs whether or not the turn worked.
 lines a tool showed this session: a `read`'s `excerpt_ranges`, a search's
 hits, the line of each name a `repo_map` lists, a `path:N` a `bash` line
 printed (`grep -rn`, a compiler's `-->`), the `12:text` lines of a `grep -n`
-or `rg -n` of one file (the line is that one search, then only `head`,
-`tail` or a search with no `-n`, `-c` or `-o`), a `cat`, `sed -n 'a,bp'` or
+or `rg -n` of one file, `-r` or not, since it prints no file name (the line is
+that one search, then only `head`, `tail`, `sed -n 'a,bp'` or a search with no
+`-n`, `-c` or `-o`), the numbered lines of a `cat -n f` or `nl -ba f` kept by
+those same filters (`cat -n f | sed -n '17,28p'`), a `cat`, `sed -n 'a,bp'` or
 `head -n N` of the file (one that is there: a `sed -n` of a missing file
 showed nothing), a file the model wrote or edited (all of it). A `bash`
 line's output counts whatever its exit: a search that printed its hits and
