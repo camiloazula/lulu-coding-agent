@@ -214,7 +214,7 @@ impl Fx {
             home: self.home.clone(),
             profile: Profile::Off,
             workspace_dirs: &self.dirs,
-            skill_names: Some(capability_skills::skill_names),
+            skill_names: Some(&capability_skills::skill_names),
         }
     }
 

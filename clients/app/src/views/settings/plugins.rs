@@ -331,7 +331,7 @@ impl SettingsSheet {
                 home: agent::StorageDirs::lulu_home(),
                 profile: at.profile,
                 workspace_dirs: &at.folders,
-                skill_names: Some(capability_skills::skill_names),
+                skill_names: Some(&capability_skills::skill_names),
             },
         );
         self.plugins_follow(step, cx);
@@ -352,7 +352,7 @@ impl SettingsSheet {
                 home: agent::StorageDirs::lulu_home(),
                 profile: at.profile,
                 workspace_dirs: &at.folders,
-                skill_names: Some(capability_skills::skill_names),
+                skill_names: Some(&capability_skills::skill_names),
             },
         );
         match step {
@@ -378,7 +378,7 @@ impl SettingsSheet {
             home: agent::StorageDirs::lulu_home(),
             profile: at.profile,
             workspace_dirs: &at.folders,
-            skill_names: Some(capability_skills::skill_names),
+            skill_names: Some(&capability_skills::skill_names),
         });
         self.plugins_follow(step, cx);
     }

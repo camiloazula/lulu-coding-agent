@@ -23,7 +23,7 @@ fn place(app: &App) -> Place<'_> {
         home: agent::StorageDirs::lulu_home(),
         profile: app.profile(),
         workspace_dirs: &app.settings.workspace_dirs,
-        skill_names: Some(capability_skills::skill_names),
+        skill_names: Some(&capability_skills::skill_names),
     }
 }
 

@@ -250,6 +250,94 @@ async fn the_plugins_list_reads_the_lulu_home_the_server_was_given() {
     assert!(text.contains("acp-home-plugin"), "{text}");
 }
 
+/// The skills `/skills <form>` finds are those of the homes the server was
+/// given: lulu's skills, a plugin's, and the user's `~/.agents` and
+/// `~/.claude` ones sit in the scenario's own folders; a skill that is only
+/// in the machine's home is not found, so the forms never read (or remove)
+/// what a developer keeps there.
+#[tokio::test]
+async fn the_skills_list_reads_the_homes_the_server_was_given() {
+    use capability_skills::SkillsConfigExt as _;
+    let mut cfg = alpha_config();
+    cfg.set_skill_folder("~/.claude/skills", true);
+    cfg.set_skill_folder("~/.codex/skills", true);
+    let ((), harness) = run_with(
+        Script::new(),
+        cfg,
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            let (lulu, user) = (lulu_home(&harness.dir.0), user_home(&harness.dir.0));
+            write_skill(&lulu.skills_dir(), "acp-lulu-skill");
+            write_skill(&user.join(".agents/skills"), "acp-agents-skill");
+            write_skill(&user.join(".claude/skills"), "acp-claude-skill");
+            write_global_plugin(&harness.dir.0, "acp-skills-plugin");
+            write_skill(
+                &lulu.plugins_dir().join("acp-skills-plugin/skills"),
+                "acp-plugin-skill",
+            );
+            let session_id = initialize_and_open(&cx, &harness.dir.0).await?;
+            for name in INJECTED_SKILLS
+                .map(String::from)
+                .into_iter()
+                .chain(machine_skills())
+            {
+                prompt(&cx, &session_id, &format!("/skills off {name}")).await?;
+            }
+            Ok(())
+        },
+    )
+    .await;
+    let client = harness.client.lock().unwrap();
+    let text = all_agent_text(&client);
+    for name in INJECTED_SKILLS {
+        assert!(
+            text.contains(&format!("Skill {name} is off")),
+            "{name} is listed: {text}"
+        );
+    }
+    for name in machine_skills() {
+        assert!(
+            text.contains(&format!("No skill named {name};")),
+            "{name} is only in the machine's home, and not listed: {text}"
+        );
+    }
+}
+
+/// The skills the scenario of [`the_skills_list_reads_the_homes_the_server_was_given`]
+/// writes in its homes.
+const INJECTED_SKILLS: [&str; 4] = [
+    "acp-lulu-skill",
+    "acp-agents-skill",
+    "acp-claude-skill",
+    "acp-plugin-skill",
+];
+
+/// The names of the skills the machine's own home holds in the folders lulu
+/// reads (only their names are read), whatever the scenario writes.
+fn machine_skills() -> Vec<String> {
+    let machine = capability_skills::SkillHomes::machine();
+    let mut folders = vec![machine.lulu.skills_dir()];
+    if let Some(user) = &machine.user {
+        folders.extend([".agents", ".claude", ".codex"].map(|name| user.join(name).join("skills")));
+    }
+    if let Ok(plugins) = std::fs::read_dir(machine.lulu.plugins_dir()) {
+        folders.extend(plugins.flatten().map(|plugin| plugin.path().join("skills")));
+    }
+    let mut names: Vec<String> = folders
+        .iter()
+        .filter_map(|folder| std::fs::read_dir(folder).ok())
+        .flatten()
+        .flatten()
+        .filter(|skill| skill.path().join("SKILL.md").is_file())
+        .filter_map(|skill| skill.file_name().into_string().ok())
+        .filter(|name| !INJECTED_SKILLS.contains(&name.as_str()))
+        .collect();
+    names.sort();
+    names.dedup();
+    names
+}
+
 /// `/plugins remove` asks the editor, and Remove deletes the folder and
 /// rebuilds the agent.
 #[tokio::test]

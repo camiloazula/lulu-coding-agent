@@ -1,7 +1,10 @@
 //! The commands about the capabilities: `/websearch`, `/security`,
 //! `/sandbox`, `/skills` and `/plugins`.
 
+use std::path::PathBuf;
 use std::sync::Arc;
+
+use agent::config::{Config, Profile};
 
 use super::super::{format_web_search, AcpState, Result, SessionId};
 use super::builtins::command_failure;
@@ -128,7 +131,7 @@ pub(super) async fn skills_command(
         capability_plugins::session_skill_roots_in(&config, &state.plugin_roots(&workspace_dirs));
     let place = Place {
         config: &config,
-        homes: capability_skills::SkillHomes::machine(),
+        homes: state.config_files.homes.clone(),
         profile,
         workspace_dirs: &workspace_dirs,
         plugin_roots: &plugin_roots,
@@ -150,7 +153,7 @@ pub(super) async fn skills_command(
             );
             removal.confirm(&Place {
                 config: &config,
-                homes: capability_skills::SkillHomes::machine(),
+                homes: state.config_files.homes.clone(),
                 profile,
                 workspace_dirs: &workspace_dirs,
                 plugin_roots: &plugin_roots,
@@ -192,6 +195,15 @@ pub(super) async fn plugins_command(
     let workspace_dirs = state.skills_folders(session_id);
     let profile = state.session_profile(conversation);
     let config = state.current_config();
+    // The forms count skills in the homes the server was given.
+    let homes = state.config_files.homes.clone();
+    let count_skills =
+        |cfg: &Config,
+         profile: Profile,
+         workspace_dirs: &[PathBuf],
+         plugin_roots: &[capability_skills::PluginSkillRoot]| {
+            capability_skills::skill_names_in(&homes, cfg, profile, workspace_dirs, plugin_roots)
+        };
     let step = match ops::parse(arg) {
         // The list is the rows every sheet draws, as text.
         // Each plugin also lists the keys its servers are owed, in the
@@ -208,10 +220,10 @@ pub(super) async fn plugins_command(
             command,
             &Place {
                 config: &config,
-                home: state.config_files.home.clone(),
+                home: homes.lulu.clone(),
                 profile,
                 workspace_dirs: &workspace_dirs,
-                skill_names: Some(capability_skills::skill_names),
+                skill_names: Some(&count_skills),
             },
         ),
     };
@@ -223,10 +235,10 @@ pub(super) async fn plugins_command(
             let config = state.current_config();
             removal.confirm(&Place {
                 config: &config,
-                home: state.config_files.home.clone(),
+                home: homes.lulu.clone(),
                 profile,
                 workspace_dirs: &workspace_dirs,
-                skill_names: Some(capability_skills::skill_names),
+                skill_names: Some(&count_skills),
             })
         }
         step => step,

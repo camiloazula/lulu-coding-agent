@@ -102,7 +102,7 @@ impl PluginsSheet {
             home: agent::StorageDirs::lulu_home(),
             profile: self.profile,
             workspace_dirs: &self.workspace_dirs,
-            skill_names: Some(capability_skills::skill_names),
+            skill_names: Some(&capability_skills::skill_names),
         }
     }
 
