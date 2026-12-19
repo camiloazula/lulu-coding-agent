@@ -306,13 +306,16 @@ impl GroundingCapability {
     fn pass_input(&self, ctx: &CapabilityContext, answer: &str) -> PassInput {
         let ledger = self.lock();
         let mut counted = Vec::new();
+        let mut counted_in_capitals = Vec::new();
         let mut complete = Vec::new();
         for search in ledger.searches() {
-            let pattern = search.pattern.to_lowercase();
             if search.hits.complete && !search.hits.cut_output {
-                complete.push(pattern.clone());
+                complete.push(search.pattern.clone());
             }
-            counted.push(pattern);
+            if search.in_capitals {
+                counted_in_capitals.push(search.pattern.clone());
+            }
+            counted.push(search.pattern);
         }
         PassInput {
             answer: answer.to_string(),
@@ -321,6 +324,7 @@ impl GroundingCapability {
             shown: shown_in(&ctx.session.state),
             cut: ledger.runs.cut_searches.clone(),
             counted,
+            counted_in_capitals,
             complete,
             roots: if ledger.roots.is_empty() {
                 ctx.session.workspace_dirs.to_vec()

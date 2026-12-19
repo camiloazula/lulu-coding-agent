@@ -424,17 +424,23 @@ fn a_zero_claim_needs_a_bare_zero() {
 
 #[test]
 fn claimed_counts_reads_counts_not_positions() {
-    assert_eq!(claimed_counts("found 12 matches of needle", "needle"), [12]);
-    assert_eq!(claimed_counts("needle appears 4 times", "needle"), [4]);
     assert_eq!(
-        claimed_counts("there are 5 `unwrap(` calls", "unwrap("),
+        claimed_counts("found 12 matches of needle", "needle", false),
+        [12]
+    );
+    assert_eq!(
+        claimed_counts("needle appears 4 times", "needle", false),
+        [4]
+    );
+    assert_eq!(
+        claimed_counts("there are 5 `unwrap(` calls", "unwrap(", false),
         [5]
     );
-    assert!(claimed_counts("line 12 matches needle", "needle").is_empty());
-    assert!(claimed_counts("the first 3 hits for needle", "needle").is_empty());
-    assert!(claimed_counts("needle is in 2 files", "needle").is_empty());
-    assert!(claimed_counts("needle2 matches", "needle").is_empty());
-    assert!(claimed_counts("v1.5 matches needle", "needle").is_empty());
+    assert!(claimed_counts("line 12 matches needle", "needle", false).is_empty());
+    assert!(claimed_counts("the first 3 hits for needle", "needle", false).is_empty());
+    assert!(claimed_counts("needle is in 2 files", "needle", false).is_empty());
+    assert!(claimed_counts("needle2 matches", "needle", false).is_empty());
+    assert!(claimed_counts("v1.5 matches needle", "needle", false).is_empty());
 }
 
 /// A number is a count of matches when a count noun follows it, or the
@@ -452,12 +458,21 @@ fn claimed_counts_reads_a_count_of_things_as_no_claim() {
         } else {
             "plugins"
         };
-        assert!(claimed_counts(sentence, pattern).is_empty(), "{sentence}");
+        assert!(
+            claimed_counts(sentence, pattern, false).is_empty(),
+            "{sentence}"
+        );
     }
-    assert_eq!(claimed_counts("5 `plugins` in the file", "plugins"), [5]);
-    assert_eq!(claimed_counts("7 todo comments", "todo"), [7]);
-    assert_eq!(claimed_counts("5 unwrap matches", "unwrap"), [5]);
-    assert_eq!(claimed_counts("344 unwrap( in all", "unwrap("), [344]);
+    assert_eq!(
+        claimed_counts("5 `plugins` in the file", "plugins", false),
+        [5]
+    );
+    assert_eq!(claimed_counts("7 todo comments", "todo", false), [7]);
+    assert_eq!(claimed_counts("5 unwrap matches", "unwrap", false), [5]);
+    assert_eq!(
+        claimed_counts("344 unwrap( in all", "unwrap(", false),
+        [344]
+    );
 }
 
 /// A sentence speaks of a search when it quotes the pattern as code, the
@@ -480,7 +495,7 @@ fn a_sentence_speaks_of_a_search_only_in_its_words() {
         ("no todo markers (3 macros)", "todo"),
         ("the todo ) calls", "todo"),
     ] {
-        assert!(speaks_of_search(sentence, pattern), "{sentence}");
+        assert!(speaks_of_search(sentence, pattern, false), "{sentence}");
     }
     for (sentence, pattern) in [
         ("this machine has 5 plugins installed", "plugins"),
@@ -489,8 +504,35 @@ fn a_sentence_speaks_of_a_search_only_in_its_words() {
         ("5 unwraps in total", "unwrap"),
         ("the todo list is empty", "todo"),
     ] {
-        assert!(!speaks_of_search(sentence, pattern), "{sentence}");
+        assert!(!speaks_of_search(sentence, pattern, false), "{sentence}");
     }
+}
+
+/// A pattern written in capitals (`TODO`) is a marker searched for, so what a
+/// sentence counts of it is a count of its matches, plural or not; written in
+/// lowercase it is a word of prose.
+#[test]
+fn a_pattern_written_in_capitals_is_code() {
+    assert!(is_in_capitals("TODO"));
+    assert!(is_in_capitals("FIXME:"));
+    assert!(is_in_capitals("XXX"));
+    assert!(!is_in_capitals("todo"));
+    assert!(!is_in_capitals("Todo"));
+    assert!(!is_in_capitals("A"));
+    assert!(!is_in_capitals("42"));
+    for sentence in [
+        "there are zero todos left in the code",
+        "the todo list is empty",
+    ] {
+        assert!(speaks_of_search(sentence, "todo", true), "{sentence}");
+        assert!(!speaks_of_search(sentence, "todo", false), "{sentence}");
+    }
+    assert_eq!(claimed_counts("3 todos", "todo", true), [3]);
+    assert_eq!(claimed_counts("12 todo lines", "todo", true), [12]);
+    assert_eq!(claimed_counts("3 todo in the code", "todo", true), [3]);
+    assert!(claimed_counts("3 todoist tasks", "todo", true).is_empty());
+    assert!(claimed_counts("3 todos", "todo", false).is_empty());
+    assert_eq!(claimed_counts("12 todo lines", "todo", false), [12]);
 }
 
 /// A command holds the runner it runs, word for word at the start of what is

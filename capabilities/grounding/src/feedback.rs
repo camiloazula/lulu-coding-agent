@@ -133,6 +133,9 @@ fn count_problem(lower: &str, pattern: &str, found: &[&CountedSearch]) -> Option
     let shell_only = found
         .iter()
         .all(|search| matches!(search.by, SearchedBy::Shell(_)));
+    let in_capitals = found.iter().any(|search| search.in_capitals);
+    // A pattern in capitals (`TODO`) is named by its plural too ("TODOs").
+    let plural = format!("{pattern}s");
     let supports = |n: usize| {
         found.iter().any(|search| {
             n == search.hits.count || (!search.hits.complete && n > search.hits.count)
@@ -142,12 +145,15 @@ fn count_problem(lower: &str, pattern: &str, found: &[&CountedSearch]) -> Option
         if !sentence.contains(pattern) {
             continue;
         }
-        if shell_only && !names_pattern(sentence, pattern) {
+        if shell_only
+            && !names_pattern(sentence, pattern)
+            && !(in_capitals && names_pattern(sentence, &plural))
+        {
             continue;
         }
         // "5 plugins installed" after a `grep plugins` is a count of
         // plugins, not of what the search printed.
-        if !speaks_of_search(sentence, pattern) {
+        if !speaks_of_search(sentence, pattern, in_capitals) {
             continue;
         }
         let zero_contradicted =
@@ -157,7 +163,7 @@ fn count_problem(lower: &str, pattern: &str, found: &[&CountedSearch]) -> Option
         let zero_unproven = claims_zero(sentence)
             && found.iter().all(|search| search.hits.cut_output)
             && !discloses_cut(sentence);
-        let wrong_count = claimed_counts(sentence, pattern)
+        let wrong_count = claimed_counts(sentence, pattern, in_capitals)
             .into_iter()
             .find(|n| !supports(*n));
         if zero_unproven && !zero_contradicted && wrong_count.is_none() {

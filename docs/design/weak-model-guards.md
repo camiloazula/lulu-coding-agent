@@ -1332,12 +1332,15 @@ R10 holds a sentence to a search only when the sentence speaks of it, not of
 the things the pattern names. "5 plugins installed" after `grep -rn plugins f`
 that printed 11 lines is a true count of plugins, not a claim about the grep.
 A sentence speaks of a search when it quotes the pattern as code (backticks or
-double quotes), when the pattern is not plain words (`unwrap(`, `foo_bar`),
+double quotes), when the pattern is not plain words (`unwrap(`, `foo_bar`) or
+was written in capitals (`TODO`, `FIXME`: two letters or more, none lowercase),
 when it has a word of search (`matches`, `hits`, `occurrences`, `usages`,
-`references`, `appears`, `occurs`), or when a noun of code follows the pattern
-(`todo comments`, `unwrap calls`). A number is a count of matches when a count
-noun follows it ("12 matches"), or the pattern and then such a noun ("5 unwrap
-matches"), or the pattern as code ("5 `plugins`", "344 unwrap( in all"). A zero
+`references`, `results`, `instances`, `times`, `appears`, `occurs`), or when a
+noun of code follows the pattern (`todo comments`, `unwrap calls`, `todo
+lines`). A number is a count of matches when a count noun follows it ("12
+matches"), or the pattern and then such a noun ("5 unwrap matches"), or the
+pattern as code ("5 `plugins`", "344 unwrap( in all", "3 TODOs"). A pattern in
+capitals is named by its plural too ("TODOs"). A zero
 the count rule leaves alone for this reason is still held to the cut: "`fixme`
 was not found" after a `| head` cut bounces.
 

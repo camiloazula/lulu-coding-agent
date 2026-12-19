@@ -51,8 +51,9 @@
 //!   TURN contradicts — e.g. "0 `.unwrap()` calls" right after a search for
 //!   `unwrap(` returned hits, or "12 matches" when it found 3. A sentence is
 //!   held to a search only when it speaks of it (`claims::speaks_of_search`):
-//!   it quotes the pattern as code, the pattern is no plain words, it has a
-//!   word of search (`matches`, `hits`) or a noun of code follows the pattern.
+//!   it quotes the pattern as code, the pattern is no plain words or was
+//!   written in capitals (`TODO`), it has a word of search (`matches`,
+//!   `results`, `times`) or a noun of code follows the pattern.
 //!   "5 plugins installed" after a search for `plugins` is a count of plugins,
 //!   not of what the search found. A search that
 //!   stopped at its limit (its result says `truncated`, or does not say) gives
@@ -197,7 +198,7 @@ use capabilities_core::{spill, OutputVerdict};
 #[cfg(test)]
 use claims::{
     claimed_counts, claims_code_change, claims_success, claims_zero, discloses_unverified,
-    is_verify_command, speaks_of_search, verify_hints,
+    is_in_capitals, is_verify_command, speaks_of_search, verify_hints,
 };
 #[cfg(test)]
 use ledger::{Observation, ShellEffect};

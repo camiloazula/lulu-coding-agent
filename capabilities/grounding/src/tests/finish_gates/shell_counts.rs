@@ -53,6 +53,32 @@ async fn contradicted_count_holds_a_count_to_what_a_shell_search_printed() {
     ));
 }
 
+/// A marker written in capitals in the search (`TODO`) is code: a sentence
+/// that counts "TODOs", or "todo lines", is held to what the search found, and
+/// "5 plugins installed" after a lowercase `grep plugins` is not.
+#[tokio::test]
+async fn contradicted_count_holds_a_marker_in_capitals_to_a_shell_search() {
+    for answer in [
+        "There are zero TODOs left in the code.",
+        "There are 3 TODOs in the code.",
+        "I counted 12 todo lines.",
+    ] {
+        let capability = GroundingCapability::new();
+        printed(&capability, "grep -c TODO src/a.rs", "7", false).await;
+        assert!(is_retry(&verdict(&capability, answer).await), "{answer}");
+    }
+    let capability = GroundingCapability::new();
+    printed(&capability, "grep -c TODO src/a.rs", "7", false).await;
+    assert!(!is_retry(
+        &verdict(&capability, "There are 7 TODOs in the code.").await
+    ));
+    let capability = GroundingCapability::new();
+    printed(&capability, "grep -rn 'plugins' src/a.rs", "plugins", false).await;
+    assert!(!is_retry(
+        &verdict(&capability, "There are 5 plugins installed.").await
+    ));
+}
+
 /// `grep -rn TODO src nothere 2>/dev/null | wc -l` printed `0` and its search
 /// failed (exit 2): the count is of a search that did not run through, so it
 /// proves nothing.

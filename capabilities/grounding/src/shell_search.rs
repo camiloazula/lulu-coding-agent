@@ -66,7 +66,7 @@ pub(super) enum PatternSyntax {
 }
 
 /// The counts a search line made, one per pattern it can be told apart by:
-/// the pattern (lowercase), and what the output says of its hits. Empty for a
+/// the pattern as written, and what the output says of its hits. Empty for a
 /// line this does not read (see the module).
 ///
 /// `output` is the call's `data.output`; `clamped` is its `truncated` flag
@@ -235,7 +235,7 @@ pub(super) fn names_pattern(sentence: &str, pattern: &str) -> bool {
 
 fn counted(pattern: &str, count: usize, complete: bool) -> (String, SearchHits) {
     (
-        pattern.to_ascii_lowercase(),
+        pattern.to_string(),
         SearchHits {
             count,
             complete,

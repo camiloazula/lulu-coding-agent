@@ -8,6 +8,7 @@ use capabilities_core::history::ReadCoverage;
 use capabilities_core::ToolIdentity;
 use serde_json::Value;
 
+use crate::claims::is_in_capitals;
 use crate::limits::{truncate, MAX_TARGET_LEN};
 use crate::rules::unread_spill::norm_at;
 
@@ -52,7 +53,8 @@ pub(super) struct Observation {
     /// contradicted-count rule checks a count claim against.
     pub(super) hits: Option<SearchHits>,
     /// What a `bash` search line (`grep -rn x . | head -30`) counted, one entry
-    /// for each pattern it can be told apart by (see [`super::shell_search`]):
+    /// for each pattern, as written, it can be told apart by (see
+    /// [`super::shell_search`]):
     /// the contradicted-count rule holds a claim to these as it does to a
     /// `text_search`. Empty for any other call.
     pub(super) shell_hits: Vec<(String, SearchHits)>,
@@ -283,8 +285,10 @@ impl Ledger {
     pub(super) fn searches(&self) -> impl Iterator<Item = CountedSearch> + '_ {
         let structured = self.observations.iter().filter_map(|observation| {
             let tool = ToolIdentity::parse(&observation.tool).filter(|tool| tool.is_search())?;
+            let written = observation.target.as_deref()?;
             Some(CountedSearch {
-                pattern: observation.target.as_deref()?.to_ascii_lowercase(),
+                pattern: written.to_ascii_lowercase(),
+                in_capitals: is_in_capitals(written),
                 hits: observation.hits?,
                 by: SearchedBy::Tool(tool),
             })
@@ -293,8 +297,9 @@ impl Ledger {
             observation
                 .shell_hits
                 .iter()
-                .map(|(pattern, hits)| CountedSearch {
-                    pattern: pattern.to_ascii_lowercase(),
+                .map(|(written, hits)| CountedSearch {
+                    pattern: written.to_ascii_lowercase(),
+                    in_capitals: is_in_capitals(written),
                     hits: *hits,
                     by: SearchedBy::Shell(observation.target.clone().unwrap_or_default()),
                 })
@@ -310,6 +315,9 @@ impl Ledger {
 pub(super) struct CountedSearch {
     /// What it searched for, in ASCII lowercase.
     pub(super) pattern: String,
+    /// Whether it was written in capitals ([`is_in_capitals`]): `TODO` is
+    /// searched for as code, where `todo` may be a word of prose.
+    pub(super) in_capitals: bool,
     pub(super) hits: SearchHits,
     pub(super) by: SearchedBy,
 }
