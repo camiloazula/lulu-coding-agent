@@ -120,10 +120,22 @@ pub(super) fn lines_of(
     out
 }
 
-/// Whether `key` names Ruby: `ruby`, or a version of it (`ruby3.3`).
+/// Whether `key` names a Ruby the shell guard reads as one: `ruby` and
+/// `ruby3.3` or `ruby-3.3`, `rubyw`, `rvm-auto-ruby`, and `jruby` and
+/// `truffleruby`, each bare or with a version (`jruby9.4`, `jruby-9.4`).
 fn is_ruby(key: &str) -> bool {
-    key.strip_prefix("ruby").is_some_and(|rest| {
-        rest.is_empty() || rest.starts_with(|first: char| first.is_ascii_digit())
+    matches!(key, "rubyw" | "rvm-auto-ruby")
+        || ["ruby", "jruby", "truffleruby"]
+            .iter()
+            .any(|name| versioned(key, name) || versioned(key, &format!("{name}-")))
+}
+
+/// Whether `key` is `name`, or `name` and a version (`ruby3.3`, `ruby-3.3`).
+fn versioned(key: &str, name: &str) -> bool {
+    key.strip_prefix(name).is_some_and(|version| {
+        version.is_empty()
+            || (version.starts_with(|ch: char| ch.is_ascii_digit())
+                && version.chars().all(|ch| ch.is_ascii_digit() || ch == '.'))
     })
 }
 

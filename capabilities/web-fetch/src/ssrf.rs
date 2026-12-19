@@ -11,7 +11,7 @@ use super::fetch::FetchError;
 const DNS_TIMEOUT_SECS: u64 = 10;
 
 /// Resolve a URL's host to concrete socket addresses and reject the fetch
-/// if any resolved address points at a private/loopback target. Returns the
+/// if any resolved address is one that is refused. Returns the
 /// validated addresses so the caller can pin the connection to them (so a
 /// second, racing DNS answer can't redirect the socket). Works uniformly
 /// for domain and IP-literal hosts.
@@ -38,8 +38,10 @@ pub(super) async fn resolve_and_validate(
         return Err(FetchError::Blocked("dns returned no addresses"));
     }
     for addr in &addrs {
-        if is_private_or_loopback(&addr.ip()) {
-            return Err(FetchError::Blocked("resolves to private/loopback ip"));
+        if is_refused_address(&addr.ip()) {
+            return Err(FetchError::Blocked(
+                "resolves to an address not on the public internet",
+            ));
         }
     }
     Ok(addrs)
@@ -74,15 +76,15 @@ pub(super) fn validate_url(url: &url::Url) -> Result<(), FetchError> {
             }
         }
         Some(url::Host::Ipv4(v4)) => {
-            if is_private_or_loopback(&IpAddr::V4(v4)) {
-                Err(FetchError::Blocked("private/loopback ip"))
+            if is_refused_address(&IpAddr::V4(v4)) {
+                Err(FetchError::Blocked("address not on the public internet"))
             } else {
                 Ok(())
             }
         }
         Some(url::Host::Ipv6(v6)) => {
-            if is_private_or_loopback(&IpAddr::V6(v6)) {
-                Err(FetchError::Blocked("private/loopback ip"))
+            if is_refused_address(&IpAddr::V6(v6)) {
+                Err(FetchError::Blocked("address not on the public internet"))
             } else {
                 Ok(())
             }
@@ -106,7 +108,7 @@ thread_local! {
 /// ranges, the cloud metadata services, and an IPv4 address carried inside an
 /// IPv6 one), and one more range the guard answers by the address inside:
 /// the well-known NAT64 prefix, which lulu refuses whatever it carries.
-fn is_private_or_loopback(ip: &IpAddr) -> bool {
+fn is_refused_address(ip: &IpAddr) -> bool {
     #[cfg(test)]
     if ip.to_canonical().is_loopback() && ALLOW_LOOPBACK_FOR_TESTS.with(std::cell::Cell::get) {
         return false;

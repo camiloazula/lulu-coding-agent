@@ -122,16 +122,16 @@ fn rejects_ipv4_mapped_rfc1918() {
     assert!(matches!(validate_url(&parsed), Err(FetchError::Blocked(_))));
 }
 
-/// Azure's and Oracle's metadata services sit at addresses that are public to
-/// a table of private ranges; the URL guard's verdict on the address knows
-/// them, however an IPv6 literal carries them.
+/// Azure's and Oracle's metadata services sit at addresses that look like any
+/// public one. The URL guard's verdict on the address knows them, however an
+/// IPv6 literal carries them: mapped, or inside a 6to4 address.
 #[test]
 fn rejects_the_metadata_services_that_are_public_addresses() {
     for address in [
         "http://168.63.129.16/",
         "http://192.0.0.192/",
         "http://[::ffff:168.63.129.16]/",
-        "http://[64:ff9b::a9fe:a9fe]/",
+        "http://[2002:a83f:8110::]/",
     ] {
         let parsed = url::Url::parse(address).unwrap();
         assert!(
@@ -396,7 +396,7 @@ async fn the_gate_refuses_before_any_request_goes_out() {
     ));
     assert!(matches!(
         fetch::fetch("http://10.0.0.1/x", &[]).await,
-        Err(FetchError::Blocked("private/loopback ip"))
+        Err(FetchError::Blocked("address not on the public internet"))
     ));
     assert!(matches!(
         fetch::fetch("http://169.254.169.254/latest/meta-data", &[]).await,
@@ -461,10 +461,11 @@ async fn fetch_redirected_to(target: &str) -> Result<fetch::FetchOk, FetchError>
 
 /// A redirect to an address the URL guard finds something in is refused at the
 /// hop, before any lookup or connection, and the error names the address
-/// (without its password) and the guard's reason. These are the addresses the
-/// fetch's own SSRF rules do not all know: Oracle's `192.0.0.192`, Azure's
-/// `168.63.129.16`, a local engine's `localhost:9090`, an address that carries
-/// a password, and the schemes that are not the web.
+/// (without its password) and the guard's reason. The guard refuses Oracle's
+/// `192.0.0.192` and Azure's `168.63.129.16` here before any lookup, as the
+/// address rules would; a local engine's `localhost:9090`, an address that
+/// carries a password and a scheme that is not the web are ones the address
+/// rules never see.
 #[tokio::test]
 async fn a_redirect_to_an_address_the_guard_finds_something_in_is_refused_at_the_hop() {
     for (target, shown, reason) in [

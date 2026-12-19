@@ -428,6 +428,30 @@ fn a_versioned_ruby_recipe_is_read_as_inline_code() {
 }
 
 #[test]
+fn a_recipe_for_any_ruby_the_guard_reads_is_read_as_inline_code() {
+    for program in [
+        "jruby",
+        "ruby-3.3",
+        "truffleruby-24.0",
+        "rubyw",
+        "rvm-auto-ruby",
+    ] {
+        let workspace = workspace(&[(
+            "justfile",
+            &format!("rb:\n    #!/usr/bin/env {program}\n    FileUtils.rm_rf(Dir.home)\n"),
+        )]);
+        let found = found(workspace.path(), "just rb");
+        assert!(
+            found
+                .iter()
+                .any(|(rule, reason)| *rule == Rule::Delete
+                    && reason.starts_with("the recipe \"rb\"")),
+            "{program}: {found:?}"
+        );
+    }
+}
+
+#[test]
 fn a_python_recipe_is_read_as_inline_code() {
     let workspace = workspace(&[(
         "justfile",
