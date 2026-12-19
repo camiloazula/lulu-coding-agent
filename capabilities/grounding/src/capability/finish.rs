@@ -70,7 +70,9 @@ impl FinishHooks for GroundingCapability {
     /// and says under it, in lulu's words, how many files were read in full and
     /// in part, how many searches `| head` cut, which files were read in part
     /// and what is not backed. It does not depend on a bounce, so it covers
-    /// every way a claim got through.
+    /// the claims the reads, the cut searches and the claims pass hold, though
+    /// not a contradicted count: that goes back once a turn, and a model that
+    /// stands by it is let through without a line under it.
     async fn finish_note(&self, ctx: &CapabilityContext, answer: &str) -> Option<String> {
         let input = self.pass_input(ctx, answer);
         let spans = input.spans.clone();
