@@ -61,9 +61,10 @@ impl AcpState {
             .lock()
             .map(|held| held.clone())
             .unwrap_or_default();
+        let roots = self.plugin_roots(&dirs);
         let scanned = tokio::task::spawn_blocking(move || {
             let mut servers: Vec<agent::capabilities_core::ServerSecrets> = Vec::new();
-            for secrets in capability_plugins::sheet::entries(&cfg, &dirs)
+            for secrets in capability_plugins::sheet::entries_in(&cfg, &roots)
                 .into_iter()
                 .flat_map(|entry| entry.secrets)
             {

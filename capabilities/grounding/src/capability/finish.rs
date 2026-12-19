@@ -12,7 +12,7 @@ use crate::claims::{claims_success, discloses_unverified};
 use crate::claims_pass::{self, PassInput};
 use crate::feedback::{self, one_bounce};
 use crate::ledger::reads::ShellView;
-use crate::ledger::{Ledger, Observation, SearchHits};
+use crate::ledger::{CountedSearch, Ledger, Observation};
 use crate::rules::partial_read::{partial_read_feedback, partial_read_stands};
 use crate::rules::unread_spill::{unread_spill_feedback, TurnEvidence};
 use crate::rules::{self, missing_file::missing_file_feedback};
@@ -26,8 +26,10 @@ impl FinishHooks for GroundingCapability {
     /// cut-answer rule sends the answer back alone (a cut answer is not one to
     /// judge); every other rule that finds a problem adds it to one bounce
     /// (`one_bounce`), so that a model is not sent back once per problem.
-    /// Bounded by the run loop's `FINISH_RETRY_LIMIT`. A rule is a function,
-    /// called in the order the rules run.
+    /// Bounded by the run loop's `FINISH_RETRY_LIMIT`. A count problem goes
+    /// back once a turn (an identical one is not sent again, as the claims
+    /// pass's problems); the unverified-change rules go back each time. A rule
+    /// is a function, called in the order the rules run.
     async fn before_finish(&self, ctx: &CapabilityContext, output: &str) -> OutputVerdict {
         if let Some(problem) = rules::cut_answer(ctx) {
             return OutputVerdict::Retry(problem);
@@ -68,7 +70,9 @@ impl FinishHooks for GroundingCapability {
     /// and says under it, in lulu's words, how many files were read in full and
     /// in part, how many searches `| head` cut, which files were read in part
     /// and what is not backed. It does not depend on a bounce, so it covers
-    /// every way a claim got through.
+    /// the claims the reads, the cut searches and the claims pass hold, though
+    /// not a contradicted count: that goes back once a turn, and a model that
+    /// stands by it is let through without a line under it.
     async fn finish_note(&self, ctx: &CapabilityContext, answer: &str) -> Option<String> {
         let input = self.pass_input(ctx, answer);
         let spans = input.spans.clone();
@@ -164,21 +168,21 @@ impl ReadsSeen {
 /// `text_search`/`ast_search` THIS TURN contradicts: zero/none when it found
 /// hits (e.g. "0 `.unwrap()` calls" right after a search for `unwrap(`
 /// returned hits), or a number it did not find ("12 matches" when it
-/// found 3). Checked sentence-by-sentence, not over the whole answer, so
-/// an unrelated count elsewhere in the same report can't be blamed on a
-/// different pattern's search. A claim stands if any search for the
+/// found 3). A sentence is held to a search only when it speaks of it, not of
+/// the things the pattern names ("5 plugins installed" is no count of what a
+/// search for `plugins` found). Checked sentence-by-sentence, not over the
+/// whole answer, so an unrelated count elsewhere in the same report can't be
+/// blamed on a different pattern's search. A claim stands if any search for the
 /// pattern supports it; a capped search supports any claim at or above
-/// its floor. One problem per pattern, the first sentence that has it.
+/// its floor. One problem per pattern, the first sentence that has it; the
+/// same problem goes back once a turn, so a model that stands by a count it
+/// counted another way is not sent back for it again.
 fn contradicted_count(grounding: &GroundingCapability, lower: &str) -> Vec<String> {
-    let searches: Vec<(String, SearchHits, bool)> = {
-        let ledger = grounding.lock();
-        ledger
-            .searches()
-            .filter(|(pattern, _, _)| !pattern.is_empty())
-            .map(|(pattern, hits, shell)| (pattern.to_ascii_lowercase(), hits, shell))
-            .collect()
-    };
-    feedback::contradicted_count_feedback(lower, &searches)
+    let mut ledger = grounding.lock();
+    let searches: Vec<CountedSearch> = ledger.searches().collect();
+    let mut problems = feedback::contradicted_count_feedback(lower, &searches);
+    problems.retain(|problem| ledger.claims.counts_bounced.insert(problem.clone()));
+    problems
 }
 
 /// The unread-spill rule — the answer leans on spilled output it never read: it

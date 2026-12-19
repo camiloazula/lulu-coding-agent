@@ -20,6 +20,7 @@ use super::feedback::error_msg;
 fn place(app: &App) -> Place<'_> {
     Place {
         config: &app.settings.config,
+        home: agent::StorageDirs::lulu_home(),
         profile: app.profile(),
         workspace_dirs: &app.settings.workspace_dirs,
         skill_names: Some(capability_skills::skill_names),

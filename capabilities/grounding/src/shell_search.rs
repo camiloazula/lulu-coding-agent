@@ -66,7 +66,7 @@ pub(super) enum PatternSyntax {
 }
 
 /// The counts a search line made, one per pattern it can be told apart by:
-/// the pattern (lowercase), and what the output says of its hits. Empty for a
+/// the pattern as written, and what the output says of its hits. Empty for a
 /// line this does not read (see the module).
 ///
 /// `output` is the call's `data.output`; `clamped` is its `truncated` flag
@@ -197,13 +197,9 @@ pub(super) const COMMON_WORDS: [&str; 24] = [
     "line", "main", "call",
 ];
 
-/// Whether `sentence` (lowercase) is about `pattern`, a pattern a `bash` search
-/// line used. A sentence that quotes it as code (backticks or double quotes)
-/// is about it. Otherwise it must hold it as a whole word, not a plural, and
-/// it must be at least four characters and no common word: "All 14 tests
-/// passed" after `grep -rn test src | head -20` is a claim about a test run,
-/// not about that search.
-pub(super) fn names_pattern(sentence: &str, pattern: &str) -> bool {
+/// Whether `sentence` quotes `pattern` as code: inside backticks or double
+/// quotes.
+pub(super) fn quotes_as_code(sentence: &str, pattern: &str) -> bool {
     let quoted = |quote: char| {
         sentence
             .split(quote)
@@ -211,7 +207,17 @@ pub(super) fn names_pattern(sentence: &str, pattern: &str) -> bool {
             .step_by(2)
             .any(|inside| inside.contains(pattern))
     };
-    if quoted('`') || quoted('"') {
+    quoted('`') || quoted('"')
+}
+
+/// Whether `sentence` (lowercase) is about `pattern`, a pattern a `bash` search
+/// line used. A sentence that quotes it as code (backticks or double quotes)
+/// is about it. Otherwise it must hold it as a whole word, not a plural, and
+/// it must be at least four characters and no common word: "All 14 tests
+/// passed" after `grep -rn test src | head -20` is a claim about a test run,
+/// not about that search.
+pub(super) fn names_pattern(sentence: &str, pattern: &str) -> bool {
+    if quotes_as_code(sentence, pattern) {
         return true;
     }
     if pattern.chars().count() < 4 || COMMON_WORDS.contains(&pattern) {
@@ -229,7 +235,7 @@ pub(super) fn names_pattern(sentence: &str, pattern: &str) -> bool {
 
 fn counted(pattern: &str, count: usize, complete: bool) -> (String, SearchHits) {
     (
-        pattern.to_ascii_lowercase(),
+        pattern.to_string(),
         SearchHits {
             count,
             complete,
@@ -444,10 +450,13 @@ impl Search {
         }
     }
 
-    /// The one file a search with line numbers and no file names reads: its
-    /// output lines are `12:text`.
+    /// The one operand a search with line numbers and no file names reads: its
+    /// output lines are `12:text` when it is a file, which the caller checks.
+    /// `grep -rn x a.rs` of BSD and macOS grep prints no file name for one
+    /// operand, `-r` or not; GNU grep names it (`a.rs:12:text`), which the
+    /// `path:N` scan reads.
     pub(super) fn numbered_file(&self) -> Option<&str> {
-        let alone = self.numbers && !self.count && !self.recursive && !self.names;
+        let alone = self.numbers && !self.count && !self.names;
         self.file.as_deref().filter(|file| alone && *file != "-")
     }
 }

@@ -462,6 +462,30 @@ async fn none_or_only_in_tests_from_a_cut_search_is_bounced() {
     }
 }
 
+/// A zero said in plain words, which the count rule does not hold to a
+/// search, is still held to the cut of the search that looked for the name.
+#[tokio::test]
+async fn a_zero_in_plain_words_from_a_cut_search_is_bounced() {
+    let dir = workspace();
+    let ctx = context(dir.path());
+    let capability = GroundingCapability::new();
+    capability.before_turn(&ctx).await.unwrap();
+    let lines = "src/a.rs:1:// todo a\nsrc/a.rs:2:// todo b\nsrc/a.rs:3:// todo c";
+    shell(
+        &capability,
+        &ctx,
+        "grep -rn 'todo\\|fixme' src | head -3",
+        lines,
+    )
+    .await;
+    let message = retry(
+        capability
+            .before_finish(&ctx, "fixme was not found anywhere.")
+            .await,
+    );
+    assert!(message.contains("`fixme` is found nowhere"), "{message}");
+}
+
 /// A quote is held to the lines of the one file its sentence cites: a call
 /// cited in two files, or in none, is not looked for.
 #[tokio::test]

@@ -18,12 +18,12 @@ use std::collections::HashSet;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use config::{Config, Profile};
+use config::{Config, Profile, StorageDirs};
 
 use crate::config_access::PluginsConfigExt as _;
 use crate::discovery::{discover, Roots, DATA_FOLDER};
 use crate::plugin::{Discovered, Found, Scope};
-use crate::skill_roots::session_skill_roots;
+use crate::skill_roots::session_skill_roots_in;
 use crate::status::{state_of, PluginState};
 use crate::trust::{content_hash, hash_pinned};
 use capabilities_core::PluginSkillRoot;
@@ -110,12 +110,16 @@ impl Change {
 /// does and this crate does not depend on the skills one.
 pub type SkillNames = fn(&Config, Profile, &[PathBuf], &[PluginSkillRoot]) -> Vec<String>;
 
-/// Where a `/plugins` form acts: the config in use, the session's profile (the
-/// skills it reads) and the agent's workspace folders (the ones its plugins
-/// capability reads), so what a form writes is what the agent reads.
-#[derive(Debug, Clone, Copy)]
+/// Where a `/plugins` form acts: the config in use, the home the frontend's
+/// plugins live in, the session's profile (the skills it reads) and the
+/// agent's workspace folders (the ones its plugins capability reads), so what
+/// a form writes, and removes, is what the agent reads.
+#[derive(Debug, Clone)]
 pub struct Place<'a> {
     pub config: &'a Config,
+    /// The home whose `plugins` folder holds the global plugins: Lulu's own
+    /// (`StorageDirs::lulu_home()`) for a frontend that serves the user.
+    pub home: StorageDirs,
     pub profile: Profile,
     pub workspace_dirs: &'a [PathBuf],
     /// How the skills are counted for the words a form ends with
@@ -126,7 +130,7 @@ pub struct Place<'a> {
 
 impl Place<'_> {
     fn roots(&self) -> Roots {
-        Roots::lulu(self.workspace_dirs)
+        Roots::in_storage(&self.home, self.workspace_dirs)
     }
 
     /// The plugins found here, in the order the dispatcher runs them, each
@@ -142,7 +146,7 @@ impl Place<'_> {
     /// when the client counts no skills.
     fn skill_names(&self, cfg: &Config) -> Option<HashSet<String>> {
         let count = self.skill_names?;
-        let roots = session_skill_roots(cfg, self.workspace_dirs);
+        let roots = session_skill_roots_in(cfg, &self.roots());
         Some(
             count(cfg, self.profile, self.workspace_dirs, &roots)
                 .into_iter()

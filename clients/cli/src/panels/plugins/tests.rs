@@ -119,6 +119,7 @@ pub(crate) mod fixtures {
         ] {
             let place = Place {
                 config: &cfg,
+                home: agent::StorageDirs::lulu_home(),
                 profile: agent::config::Profile::Off,
                 workspace_dirs: &dirs,
                 skill_names: None,

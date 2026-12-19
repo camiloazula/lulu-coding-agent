@@ -60,8 +60,8 @@ mod wire_pins;
 use editor::{ClientSide, LATE_ANSWER_WAIT};
 use fake_agent::{FakeAgent, Seen, NEXT_RESERVED_ID, RESERVED_ID};
 use harness::{
-    initialize_and_open, openai_levels, prompt, run, run_with, saved_session, write_project_plugin,
-    Harness, TempDir,
+    initialize_and_open, openai_levels, prompt, run, run_with, saved_session, write_global_plugin,
+    write_project_plugin, Harness, TempDir,
 };
 use script::{approval_turn, approval_turn_with, bash_question, echo_hi, Ask, Call, Script, Turn};
 use updates::{

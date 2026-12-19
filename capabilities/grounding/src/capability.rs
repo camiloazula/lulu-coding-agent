@@ -29,8 +29,7 @@ use crate::result_parse::{
 use crate::rules::unread_spill::norm_at;
 use crate::shell_line::{note_places, note_written_by_shell, stdout_of};
 use crate::shown::{
-    key_at, note_shown, numbered_lines, numbered_search_file, printed_file, repo_map_places,
-    shown_in,
+    key_at, note_shown, numbered_file_lines, printed_file, repo_map_places, shown_in,
 };
 use capabilities_core::Held;
 use capabilities_core::RecoverPoisonedLock;
@@ -307,16 +306,16 @@ impl GroundingCapability {
     fn pass_input(&self, ctx: &CapabilityContext, answer: &str) -> PassInput {
         let ledger = self.lock();
         let mut counted = Vec::new();
+        let mut counted_in_capitals = Vec::new();
         let mut complete = Vec::new();
-        for (pattern, hits, _) in ledger.searches() {
-            let pattern = pattern.to_lowercase();
-            if pattern.is_empty() {
-                continue;
+        for search in ledger.searches() {
+            if search.hits.complete && !search.hits.cut_output {
+                complete.push(search.pattern.clone());
             }
-            if hits.complete && !hits.cut_output {
-                complete.push(pattern.clone());
+            if search.in_capitals {
+                counted_in_capitals.push(search.pattern.clone());
             }
-            counted.push(pattern);
+            counted.push(search.pattern);
         }
         PassInput {
             answer: answer.to_string(),
@@ -325,6 +324,7 @@ impl GroundingCapability {
             shown: shown_in(&ctx.session.state),
             cut: ledger.runs.cut_searches.clone(),
             counted,
+            counted_in_capitals,
             complete,
             roots: if ledger.roots.is_empty() {
                 ctx.session.workspace_dirs.to_vec()
@@ -465,9 +465,10 @@ impl GroundingCapability {
                 let cwd = shell_cwd_now(ctx).unwrap_or_else(|| workspace.clone());
                 note_written_by_shell(ctx, command, &cwd);
                 note_places(ctx, &output, &cwd);
-                if let Some(file) = numbered_search_file(command).filter(|_| !clamped) {
+                if let Some((file, lines)) =
+                    numbered_file_lines(command, stdout).filter(|_| !clamped)
+                {
                     let key = key_at(&file, &cwd);
-                    let lines = numbered_lines(stdout);
                     if !lines.is_empty() && Path::new(&key).is_file() {
                         note_shown(&ctx.session.state, |shown| {
                             for line in lines {

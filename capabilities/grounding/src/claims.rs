@@ -1,5 +1,7 @@
 use capabilities_core::ShellLine;
 
+use crate::shell_search::quotes_as_code;
+
 /// Whether a shell command looks like a build/test verifier (best-effort, used
 /// only to decide whether a "tests pass" claim has any grounding): it holds a
 /// recognized runner phrase ([`verify_hints`]) — deliberately NOT a bare
@@ -580,30 +582,113 @@ pub(super) fn claims_zero(sentence: &str) -> bool {
     bare_zero || ZERO_PHRASES.iter().any(|phrase| sentence.contains(phrase))
 }
 
+/// The nouns a number is a count of ("12 matches", "appears 4 times").
+const COUNT_NOUNS: &[&str] = &[
+    "match",
+    "matches",
+    "hit",
+    "hits",
+    "occurrence",
+    "occurrences",
+    "instance",
+    "instances",
+    "result",
+    "results",
+    "usage",
+    "usages",
+    "reference",
+    "references",
+    "time",
+    "times",
+];
+
+/// The verbs that say a sentence speaks of what a search found; the nouns of
+/// [`COUNT_NOUNS`] say it too.
+const SEARCH_VERBS: &[&str] = &["appear", "appears", "occur", "occurs"];
+
+/// The nouns that name what a pattern finds in code, when one follows it
+/// ("7 todo comments", "the unwrap calls").
+const CODE_NOUNS: &[&str] = &[
+    "call",
+    "calls",
+    "comment",
+    "comments",
+    "marker",
+    "markers",
+    "macro",
+    "macros",
+    "statement",
+    "statements",
+    "import",
+    "imports",
+    "line",
+    "lines",
+];
+
+/// Whether `pattern` is only words: letters, spaces, `-` and `'`. Such a
+/// pattern is also a plain word of prose (`plugins`); anything else (`unwrap(`,
+/// `foo_bar`) is written only to be searched for.
+fn is_plain_words(pattern: &str) -> bool {
+    pattern
+        .chars()
+        .all(|ch| ch.is_alphabetic() || matches!(ch, ' ' | '-' | '\''))
+}
+
+/// Whether `written`, a pattern as it was typed into a search, is in capitals:
+/// two letters or more and no lowercase one (`TODO`, `FIXME`, `XXX`). A marker
+/// like that is written only to be searched for, and is code as `unwrap(` is,
+/// though it is plain words once lowercased.
+pub(super) fn is_in_capitals(written: &str) -> bool {
+    written.chars().filter(|ch| ch.is_alphabetic()).count() >= 2
+        && !written.chars().any(char::is_lowercase)
+}
+
+/// Whether `pattern` is written only to be searched for, and no word of prose:
+/// it is no plain words, or it was written in capitals.
+fn is_code_pattern(pattern: &str, in_capitals: bool) -> bool {
+    in_capitals || !is_plain_words(pattern)
+}
+
+/// The word at the start of `text`, after any spaces, quotes and `)`.
+fn noun_after(text: &str) -> &str {
+    let text = text
+        .trim_start_matches(|ch: char| ch.is_whitespace() || matches!(ch, '`' | '"' | '\'' | ')'));
+    let end = text
+        .find(|ch: char| !ch.is_ascii_alphabetic())
+        .unwrap_or(text.len());
+    &text[..end]
+}
+
+/// Whether `sentence` (lowercase) speaks of a search for `pattern`, and not
+/// only of the things the pattern names: the pattern as a plain word of prose
+/// ("5 plugins installed") is no claim about what `grep plugins` printed. It
+/// does when it quotes the pattern as code, when the pattern is code (no plain
+/// words, or written in capitals: `in_capitals`, see [`is_in_capitals`]), when
+/// it has a word of a search (`matches`, `results`, `times`, `appears`), or
+/// when a noun of code follows the pattern (`todo comments`).
+pub(super) fn speaks_of_search(sentence: &str, pattern: &str, in_capitals: bool) -> bool {
+    if quotes_as_code(sentence, pattern) || is_code_pattern(pattern, in_capitals) {
+        return true;
+    }
+    let has_search_word = sentence
+        .split(|ch: char| !ch.is_ascii_alphabetic())
+        .any(|word| COUNT_NOUNS.contains(&word) || SEARCH_VERBS.contains(&word));
+    has_search_word
+        || sentence
+            .match_indices(pattern)
+            .any(|(at, found)| CODE_NOUNS.contains(&noun_after(&sentence[at + found.len()..])))
+}
+
 /// The counts `sentence` claims for `pattern`: every whole number followed
-/// by a count noun ("12 matches", "appears 4 times") or by the pattern itself
-/// ("5 `unwrap(` calls"). Both arguments are lowercase. A number that names a
-/// position rather than a count ("line 12 matches", "the first 3 hits") is
-/// not a claim.
-pub(super) fn claimed_counts(sentence: &str, pattern: &str) -> Vec<usize> {
-    const COUNT_NOUNS: &[&str] = &[
-        "match",
-        "matches",
-        "hit",
-        "hits",
-        "occurrence",
-        "occurrences",
-        "instance",
-        "instances",
-        "result",
-        "results",
-        "usage",
-        "usages",
-        "reference",
-        "references",
-        "time",
-        "times",
-    ];
+/// by a count noun ("12 matches", "appears 4 times"), by the pattern and then
+/// a count or code noun ("5 unwrap matches", "7 todo comments"), or by the
+/// pattern as code, quoted, no plain words or in capitals ("5 `plugins`", "344
+/// unwrap( in all", "3 TODOs"). "5 plugins" and "5 unwraps" count things, not
+/// matches. The patterns and the sentence are lowercase; `in_capitals` says
+/// the pattern was written in capitals ([`is_in_capitals`]). A number that
+/// names a position rather than a count ("line 12 matches", "the first 3
+/// hits") is not a claim.
+pub(super) fn claimed_counts(sentence: &str, pattern: &str, in_capitals: bool) -> Vec<usize> {
     const POSITION_WORDS: &[&str] = &["line", "lines", "first", "top", "last", "page"];
     let bytes = sentence.as_bytes();
     let mut counts = Vec::new();
@@ -633,15 +718,32 @@ pub(super) fn claimed_counts(sentence: &str, pattern: &str) -> Vec<usize> {
         let Ok(number) = sentence[start..at].parse::<usize>() else {
             continue;
         };
-        let rest = sentence[at..]
-            .trim_start()
-            .trim_start_matches(['`', '"', '\'']);
-        let noun: String = rest.chars().take_while(char::is_ascii_alphabetic).collect();
-        if (!pattern.is_empty() && rest.starts_with(pattern))
-            || COUNT_NOUNS.contains(&noun.as_str())
-        {
+        if counts_matches(sentence[at..].trim_start(), pattern, in_capitals) {
             counts.push(number);
         }
     }
     counts
+}
+
+/// Whether `after`, what follows a number, says the number counts matches of
+/// `pattern` ([`claimed_counts`]).
+fn counts_matches(after: &str, pattern: &str, in_capitals: bool) -> bool {
+    if COUNT_NOUNS.contains(&noun_after(after)) {
+        return true;
+    }
+    let rest = after.trim_start_matches(['`', '"', '\'']);
+    if pattern.is_empty() || !rest.starts_with(pattern) {
+        return false;
+    }
+    if after.starts_with(['`', '"']) || !is_plain_words(pattern) {
+        return true;
+    }
+    let after_pattern = &rest[pattern.len()..];
+    if in_capitals {
+        // "3 TODOs", "12 todo lines": the marker itself, plural or not.
+        let after_plural = after_pattern.strip_prefix('s').unwrap_or(after_pattern);
+        return !after_plural.starts_with(|ch: char| ch.is_alphanumeric());
+    }
+    let noun = noun_after(after_pattern);
+    COUNT_NOUNS.contains(&noun) || CODE_NOUNS.contains(&noun)
 }

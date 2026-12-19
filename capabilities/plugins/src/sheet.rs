@@ -480,7 +480,7 @@ fn duration_words(timeout: Duration) -> String {
 }
 
 mod entries;
-pub use entries::{available, entries, find, listing, server_row, AvailableRow};
+pub use entries::{available, entries, entries_in, find, listing, server_row, AvailableRow};
 
 #[cfg(test)]
 mod tests;

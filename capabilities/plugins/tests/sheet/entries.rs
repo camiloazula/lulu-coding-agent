@@ -13,6 +13,22 @@ fn shown(fixture: &Fx, entry: &Entry) -> String {
         .replace(&lulu_home().display().to_string(), "<home>")
 }
 
+/// `entries_in` reads the plugins of the home it is given, and none of the
+/// Lulu home the process has.
+#[test]
+fn entries_in_reads_the_home_it_is_given() {
+    let fixture = Fx::new();
+    full(&fixture, false, "alpha");
+    let elsewhere = TempDir::new().unwrap();
+    let home = StorageDirs::at(elsewhere.path());
+    manifest(&home.plugins_dir().join("beta"), "beta", "Lives elsewhere");
+    let roots = capability_plugins::Roots::in_storage(&home, &fixture.dirs);
+    let entries = sheet::entries_in(&Fx::config(), &roots);
+    let names: Vec<&str> = entries.iter().map(|entry| entry.name.as_str()).collect();
+    assert_eq!(names, ["beta"]);
+    assert_eq!(entries[0].scope, Scope::Global);
+}
+
 /// The three plugins of `three_plugins_in_three_states_read_in_the_skills_sheets_words`,
 /// each entry whole.
 #[test]

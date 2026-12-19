@@ -154,6 +154,57 @@ async fn a_repo_map_row_or_a_grep_of_one_file_shows_its_lines() {
     ));
 }
 
+/// One file searched with `grep -rn` prints no file name on BSD and macOS
+/// grep and its path on GNU grep, and `cat -n f | sed -n 'A,Bp'` prints
+/// numbered lines: each showed the lines it printed.
+/// A folder operand prints names and shows nothing by its bare numbers.
+#[tokio::test]
+async fn a_recursive_grep_of_one_file_or_a_numbered_print_shows_its_lines() {
+    let dir = workspace();
+    let answer = "The proxy connects upstream (`egress.rs:500-502`).";
+    let file = "capabilities/plugins/src/egress.rs";
+    let printed = "500:    fn connect(&self) {\n501:        let x = 1;\n502:    }";
+    let numbered = "   500\t    fn connect(&self) {\n   501\t        let x = 1;\n   502\t    }";
+    let named = printed
+        .lines()
+        .map(|line| format!("{file}:{line}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    for (command, output) in [
+        // macOS grep: one operand, so no file name even with `-r`.
+        (format!("grep -rn 'connect' {file}"), printed),
+        // GNU grep names it.
+        (format!("grep -rn 'connect' {file}"), named.as_str()),
+        (format!("cat -n {file} | sed -n '500,502p'"), numbered),
+        (format!("nl -ba -p {file} | sed -n '500,502p'"), numbered),
+    ] {
+        let (capability, ctx) = (GroundingCapability::new(), context(dir.path()));
+        the_sessions_reads(&capability, &ctx).await;
+        shell(&capability, &ctx, &command, output).await;
+        assert!(
+            matches!(
+                capability.before_finish(&ctx, answer).await,
+                OutputVerdict::Accept
+            ),
+            "{command}"
+        );
+    }
+
+    let (capability, ctx) = (GroundingCapability::new(), context(dir.path()));
+    the_sessions_reads(&capability, &ctx).await;
+    shell(
+        &capability,
+        &ctx,
+        "grep -rn 'connect' capabilities/plugins/src",
+        printed,
+    )
+    .await;
+    assert!(matches!(
+        capability.before_finish(&ctx, answer).await,
+        OutputVerdict::Retry(_)
+    ));
+}
+
 /// `grep -rn foo src tests 2>/dev/null | head` with `tests` missing exits 2
 /// after printing its hits: they were shown.
 #[tokio::test]

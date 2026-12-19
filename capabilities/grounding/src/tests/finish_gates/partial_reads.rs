@@ -334,12 +334,18 @@ async fn every_problem_goes_back_in_one_bounce() {
         message.contains("\n\n2. Your answer says you read files in full"),
         "{message}"
     );
-    // The partial-read rule counted it as its bounce: the same answer now has
-    // the contradicted-count rule's alone.
-    let OutputVerdict::Retry(message) = verdict(&capability, answer).await else {
-        panic!("the count is still contradicted");
+    // The partial-read rule counted it as its bounce, and the count went back
+    // with it: the same answer is accepted. Another wrong count is a new
+    // problem and goes back.
+    assert!(matches!(
+        verdict(&capability, answer).await,
+        OutputVerdict::Accept
+    ));
+    let OutputVerdict::Retry(message) = verdict(&capability, "There are 7 `unwrap(` calls.").await
+    else {
+        panic!("another wrong count is a new problem");
     };
-    assert!(message.starts_with("Your answer claims 0 for"), "{message}");
+    assert!(message.starts_with("Your answer claims 7 for"), "{message}");
     // One problem is sent as it is, and none is accepted.
     assert!(matches!(
         verdict(&capability, "There are 3 `unwrap(` calls.").await,

@@ -3,8 +3,8 @@
 
 use capabilities_core::{history::shown_command, OutputVerdict};
 
-use crate::claims::{claimed_counts, claims_zero};
-use crate::ledger::{Observation, SearchHits};
+use crate::claims::{claimed_counts, claims_zero, speaks_of_search};
+use crate::ledger::{CountedSearch, Observation, SearchedBy};
 use crate::shell_search::names_pattern;
 
 /// The verdict on an answer with `problems`: accepted with none, sent back
@@ -102,84 +102,117 @@ pub(super) fn unverified_change_feedback(
 }
 
 /// The contradicted-count rule over the lowercase answer `lower`: for each
-/// pattern of `searches` (`(pattern, hits, from_shell)`), the first sentence
-/// whose count the searches for it contradict, or whose zero rests on a cut
-/// output.
-pub(super) fn contradicted_count_feedback(
-    lower: &str,
-    searches: &[(String, SearchHits, bool)],
-) -> Vec<String> {
-    let mut problems = Vec::new();
-    let mut patterns: Vec<&String> = searches.iter().map(|(searched, _, _)| searched).collect();
-    patterns.sort();
+/// pattern of `searches`, the first sentence whose count the searches for it
+/// contradict, or whose zero rests on a cut output. Each problem names what
+/// searched.
+pub(super) fn contradicted_count_feedback(lower: &str, searches: &[CountedSearch]) -> Vec<String> {
+    let mut patterns: Vec<&str> = searches
+        .iter()
+        .map(|search| search.pattern.as_str())
+        .collect();
+    patterns.sort_unstable();
     patterns.dedup();
-    for pattern in patterns {
-        let found: Vec<SearchHits> = searches
-            .iter()
-            .filter(|(searched, _, _)| searched == pattern)
-            .map(|(_, hits, _)| *hits)
-            .collect();
-        // A pattern only a shell line searched for is a string typed into
-        // a command (`grep -rn test src`), often a common word: a
-        // sentence is held to it only when it names the pattern.
-        let shell_only = searches
-            .iter()
-            .filter(|(searched, _, _)| searched == pattern)
-            .all(|(_, _, shell)| *shell);
-        let supports = |n: usize| {
-            found
+    patterns
+        .into_iter()
+        .filter_map(|pattern| {
+            let found: Vec<&CountedSearch> = searches
                 .iter()
-                .any(|hits| n == hits.count || (!hits.complete && n > hits.count))
-        };
-        let real = found
-            .iter()
-            .map(|hits| {
-                if hits.complete {
-                    hits.count.to_string()
-                } else {
-                    format!("at least {}", hits.count)
-                }
-            })
-            .collect::<Vec<_>>()
-            .join(" / ");
-        for sentence in lower.split(['.', '\n', ';']) {
-            if !sentence.contains(pattern.as_str()) {
-                continue;
-            }
-            if shell_only && !names_pattern(sentence, pattern) {
-                continue;
-            }
-            let zero_contradicted =
-                claims_zero(sentence) && found.iter().any(|hits| hits.count > 0);
-            // A zero from a line that cut its output says nothing of the
-            // matches it cut, unless the sentence says it was cut.
-            let zero_unproven = claims_zero(sentence)
-                && found.iter().all(|hits| hits.cut_output)
-                && !discloses_cut(sentence);
-            let wrong_count = claimed_counts(sentence, pattern)
-                .into_iter()
-                .find(|n| !supports(*n));
-            if zero_unproven && !zero_contradicted && wrong_count.is_none() {
-                problems.push(format!(
-                    "Your answer claims zero/none for `{pattern}`, but the command that \
-                     searched for it this turn printed only part of its matches (`| head`, \
-                     or a cut output), so what it shows says nothing of the rest. Search \
-                     again without the cut, or say the result was only the first matches."
-                ));
-                break;
-            }
-            if zero_contradicted || wrong_count.is_some() {
-                let claim = wrong_count.map_or_else(|| "zero/none".to_string(), |n| n.to_string());
-                problems.push(format!(
-                    "Your answer claims {claim} for `{pattern}`, but a search for that \
-                     pattern this turn found {real} hit(s). Don't report a count that \
-                     contradicts your own tool result from this turn — report the real count."
-                ));
-                break;
-            }
+                .filter(|search| search.pattern == pattern)
+                .collect();
+            count_problem(lower, pattern, &found)
+        })
+        .collect()
+}
+
+/// The problem with the first sentence of `lower` whose count for `pattern`
+/// the `found` searches for it contradict, or whose zero rests on a cut output.
+fn count_problem(lower: &str, pattern: &str, found: &[&CountedSearch]) -> Option<String> {
+    // A pattern only a shell line searched for is a string typed into
+    // a command (`grep -rn test src`), often a common word: a
+    // sentence is held to it only when it names the pattern.
+    let shell_only = found
+        .iter()
+        .all(|search| matches!(search.by, SearchedBy::Shell(_)));
+    let in_capitals = found.iter().any(|search| search.in_capitals);
+    // A pattern in capitals (`TODO`) is named by its plural too ("TODOs").
+    let plural = format!("{pattern}s");
+    let supports = |n: usize| {
+        found.iter().any(|search| {
+            n == search.hits.count || (!search.hits.complete && n > search.hits.count)
+        })
+    };
+    for sentence in lower.split(['.', '\n', ';']) {
+        if !sentence.contains(pattern) {
+            continue;
+        }
+        if shell_only
+            && !names_pattern(sentence, pattern)
+            && !(in_capitals && names_pattern(sentence, &plural))
+        {
+            continue;
+        }
+        // "5 plugins installed" after a `grep plugins` is a count of
+        // plugins, not of what the search printed.
+        if !speaks_of_search(sentence, pattern, in_capitals) {
+            continue;
+        }
+        let zero_contradicted =
+            claims_zero(sentence) && found.iter().any(|search| search.hits.count > 0);
+        // A zero from a line that cut its output says nothing of the
+        // matches it cut, unless the sentence says it was cut.
+        let zero_unproven = claims_zero(sentence)
+            && found.iter().all(|search| search.hits.cut_output)
+            && !discloses_cut(sentence);
+        let wrong_count = claimed_counts(sentence, pattern, in_capitals)
+            .into_iter()
+            .find(|n| !supports(*n));
+        if zero_unproven && !zero_contradicted && wrong_count.is_none() {
+            return Some(format!(
+                "Your answer claims zero/none for `{pattern}`, but {} printed only part of \
+                 its matches (`| head`, or a cut output), so what it shows says nothing of \
+                 the rest. Search again without the cut, or say the result was only the \
+                 first matches.",
+                joined(found.iter().map(|search| searcher(search)))
+            ));
+        }
+        if zero_contradicted || wrong_count.is_some() {
+            let claim = wrong_count.map_or_else(|| "zero/none".to_string(), |n| n.to_string());
+            return Some(format!(
+                "Your answer claims {claim} for `{pattern}`, but {} this turn. Report the \
+                 count the search found, or say what your number counts if it is not that \
+                 search's matches.",
+                joined(found.iter().map(|search| found_by(search)))
+            ));
         }
     }
-    problems
+    None
+}
+
+/// `parts` joined with " and ", the same part once.
+fn joined(parts: impl Iterator<Item = String>) -> String {
+    let mut seen: Vec<String> = Vec::new();
+    for part in parts {
+        if !seen.contains(&part) {
+            seen.push(part);
+        }
+    }
+    seen.join(" and ")
+}
+
+/// What ran `search`, as the bounce names it: its command, or the tool.
+fn searcher(search: &CountedSearch) -> String {
+    match &search.by {
+        SearchedBy::Tool(tool) => format!("a `{}` for it", tool.as_str()),
+        SearchedBy::Shell(command) => format!("`{}`", shown_command(command)),
+    }
+}
+
+/// What `search` found: "`grep -c TODO src` found 3 hit(s)", or "at least"
+/// for a count that is only a floor.
+fn found_by(search: &CountedSearch) -> String {
+    let hits = search.hits;
+    let floor = if hits.complete { "" } else { "at least " };
+    format!("{} found {floor}{} hit(s)", searcher(search), hits.count)
 }
 
 /// Whether `sentence` (lowercase) says what it counted was only part of the
