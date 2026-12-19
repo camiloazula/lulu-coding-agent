@@ -190,7 +190,7 @@ fn serve(
     let cfg = Arc::new(cfg);
     let state = AcpState::new(
         StateSeed { op_tx, event_rx, model: model.map(|model| model.parse().unwrap()), cfg: cfg.clone(), global_config: // A saved default lands in the scenario's own folder.
-        GlobalConfig::new(cfg, dir.0.join("config.yaml")), memory: store.clone(), registry },
+        GlobalConfig { home: lulu_home(&dir.0), ..GlobalConfig::new(cfg, dir.0.join("config.yaml")) }, memory: store.clone(), registry },
     );
     let (agent_side, client_side) = Channel::duplex();
     let server = tokio::spawn(serve_on(agent_side, state.clone()));
@@ -256,7 +256,23 @@ pub(super) async fn saved_session(harness: &Harness) -> Result<String> {
 
 /// Write a project plugin `name` (a manifest and nothing else) in `workspace`.
 pub(super) fn write_project_plugin(workspace: &Path, name: &str) -> PathBuf {
-    let dir = workspace.join(".lulu/plugins").join(name);
+    write_plugin(&workspace.join(".lulu/plugins"), name)
+}
+
+/// The home the scenario's server keeps its plugins in: a folder of the
+/// scenario's own, so the machine's `~/.lulu` is never read.
+pub(super) fn lulu_home(dir: &Path) -> agent::StorageDirs {
+    agent::StorageDirs::at(dir.join("lulu-home"))
+}
+
+/// Write a global plugin `name` (a manifest and nothing else) in the
+/// scenario's home.
+pub(super) fn write_global_plugin(dir: &Path, name: &str) -> PathBuf {
+    write_plugin(&lulu_home(dir).plugins_dir(), name)
+}
+
+fn write_plugin(plugins: &Path, name: &str) -> PathBuf {
+    let dir = plugins.join(name);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(
         dir.join("plugin.json"),

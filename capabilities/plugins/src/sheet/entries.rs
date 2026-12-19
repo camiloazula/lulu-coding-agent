@@ -16,7 +16,7 @@ use crate::discovery::{discover, Roots};
 use crate::hooks::{is_gate, HookSpec};
 use crate::ops;
 use crate::plugin::{Discovered, Found, Plugin, Scope};
-use crate::skill_roots::{session_mcp_servers, session_skill_roots};
+use crate::skill_roots::{session_mcp_servers_in, session_skill_roots_in};
 use crate::status::{state_of, PluginState};
 use crate::trust::hash_pinned;
 
@@ -26,18 +26,24 @@ use super::{one_line, Entry, EntryActions, HookRow, Parts, RefusedRow, ServerRow
 /// ones, then project ones, each by name. A frontend draws them in this order.
 #[must_use]
 pub fn entries(cfg: &Config, workspace_dirs: &[PathBuf]) -> Vec<Entry> {
-    let roots = Roots::lulu(workspace_dirs);
+    entries_in(cfg, &Roots::lulu(workspace_dirs))
+}
+
+/// [`entries`] over `roots`, for a frontend that serves a home other than
+/// Lulu's own.
+#[must_use]
+pub fn entries_in(cfg: &Config, roots: &Roots) -> Vec<Entry> {
     let off = cfg.plugins_off();
     let pins = cfg.plugins_trusted_pins();
-    let mut found = discover(&roots);
+    let mut found = discover(roots);
     hash_pinned(&mut found, &pins);
     let capability_on = cfg.capability_enabled(crate::config_access::CAPABILITY_ID);
-    let skill_roots: HashSet<PathBuf> = session_skill_roots(cfg, workspace_dirs)
+    let skill_roots: HashSet<PathBuf> = session_skill_roots_in(cfg, roots)
         .into_iter()
         .map(|root| root.plugin_dir)
         .collect();
     let mut servers: HashMap<String, usize> = HashMap::new();
-    for server in session_mcp_servers(cfg, workspace_dirs) {
+    for server in session_mcp_servers_in(cfg, roots) {
         *servers.entry(server.plugin).or_default() += 1;
     }
     let session = SessionSwitches {
@@ -56,7 +62,7 @@ pub fn entries(cfg: &Config, workspace_dirs: &[PathBuf]) -> Vec<Entry> {
         .iter()
         .map(|entry| {
             let state = state_of(entry, &session.off, &session.pins);
-            let mut row = row(entry, state, &roots, &session);
+            let mut row = row(entry, state, roots, &session);
             row.capability_on = capability_on;
             // A claim another plugin owns: the name it would serve, and who
             // serves it instead.

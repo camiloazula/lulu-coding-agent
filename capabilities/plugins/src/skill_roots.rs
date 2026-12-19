@@ -57,10 +57,17 @@ pub fn session_skill_roots(
     cfg: &config::Config,
     workspace_dirs: &[PathBuf],
 ) -> Vec<PluginSkillRoot> {
+    session_skill_roots_in(cfg, &Roots::lulu(workspace_dirs))
+}
+
+/// [`session_skill_roots`] over `roots`, for a frontend that serves a home
+/// other than Lulu's own.
+#[must_use]
+pub fn session_skill_roots_in(cfg: &config::Config, roots: &Roots) -> Vec<PluginSkillRoot> {
     if !cfg.capability_enabled(CAPABILITY_ID) {
         return Vec::new();
     }
-    skill_roots(cfg, &Roots::lulu(workspace_dirs))
+    skill_roots(cfg, roots)
 }
 
 /// The servers of the plugins under `roots` that are on and trusted under
@@ -122,8 +129,15 @@ pub fn session_mcp_servers(
     cfg: &config::Config,
     workspace_dirs: &[PathBuf],
 ) -> Vec<PluginMcpServer> {
+    session_mcp_servers_in(cfg, &Roots::lulu(workspace_dirs))
+}
+
+/// [`session_mcp_servers`] over `roots`, for a frontend that serves a home
+/// other than Lulu's own.
+#[must_use]
+pub fn session_mcp_servers_in(cfg: &config::Config, roots: &Roots) -> Vec<PluginMcpServer> {
     if !cfg.capability_enabled(CAPABILITY_ID) {
         return Vec::new();
     }
-    mcp_servers(cfg, &Roots::lulu(workspace_dirs))
+    mcp_servers(cfg, roots)
 }

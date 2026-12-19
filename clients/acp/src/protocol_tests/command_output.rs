@@ -229,6 +229,27 @@ async fn plugins_forms_save_the_change_and_keep_a_plugin_the_editor_keeps() {
     );
 }
 
+/// `/plugins` lists the plugins of the home the server was given, not the
+/// machine's `~/.lulu`.
+#[tokio::test]
+async fn the_plugins_list_reads_the_lulu_home_the_server_was_given() {
+    let ((), harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            write_global_plugin(&harness.dir.0, "acp-home-plugin");
+            let session_id = initialize_and_open(&cx, &harness.dir.0).await?;
+            prompt(&cx, &session_id, "/plugins").await?;
+            Ok(())
+        },
+    )
+    .await;
+    let client = harness.client.lock().unwrap();
+    let text = all_agent_text(&client);
+    assert!(text.contains("acp-home-plugin"), "{text}");
+}
+
 /// `/plugins remove` asks the editor, and Remove deletes the folder and
 /// rebuilds the agent.
 #[tokio::test]
