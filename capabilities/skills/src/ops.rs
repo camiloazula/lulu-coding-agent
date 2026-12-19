@@ -19,18 +19,19 @@
 
 use std::path::{Path, PathBuf};
 
-use capabilities_core::PluginSkillRoot;
-use config::{Config, Profile, StorageDirs};
-
 use crate::discovery::{
-    folders_for_profile, LULU_GLOBAL_RELATIVE, LULU_PROJECT_RELATIVE, MAX_SKILLS,
+    folders_for_profile_in, LULU_GLOBAL_RELATIVE, LULU_PROJECT_RELATIVE, MAX_SKILLS,
 };
 use crate::error::SkillOpError;
 use crate::folders::FolderPath;
-use crate::sheet::{entries, find, folder_label, folder_rows, Change, Entry, FolderRow};
+use crate::sheet::{find, folder_label, Change, Entry, FolderRow};
 use crate::skill::{sha256_hex, Folder, SkillRoot};
 use crate::trust::{switch_key, switch_key_for_dir, trust_key};
 use capabilities_core::skill_md::validate_name;
+
+mod place;
+
+pub use place::Place;
 
 /// What `/skills` was asked.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -121,46 +122,6 @@ fn split_word(text: &str) -> (&str, &str) {
     match text.find(char::is_whitespace) {
         Some(at) => (&text[..at], text[at..].trim()),
         None => (text, ""),
-    }
-}
-
-/// Where a `/skills` form acts: the config in use, the session's profile, and
-/// the agent's own workspace folders (the ones its skills capability reads),
-/// so what a form writes is what the agent reads. `plugin_roots` are the
-/// plugins whose skills it reads too (the plugins capability's answer under
-/// `config`).
-#[derive(Debug, Clone, Copy)]
-pub struct Place<'a> {
-    pub config: &'a Config,
-    pub profile: Profile,
-    pub workspace_dirs: &'a [PathBuf],
-    pub plugin_roots: &'a [PluginSkillRoot],
-}
-
-impl Place<'_> {
-    /// The skills the session's profile finds here, with their trust and
-    /// switches.
-    #[must_use]
-    pub fn entries(&self) -> Vec<Entry> {
-        entries(
-            self.config,
-            self.profile,
-            self.workspace_dirs,
-            self.plugin_roots,
-        )
-    }
-
-    /// The folders the session lists, with the skills each holds and its
-    /// switch.
-    #[must_use]
-    pub fn folder_rows(&self) -> Vec<FolderRow> {
-        folder_rows(
-            self.config,
-            self.profile,
-            self.workspace_dirs,
-            self.plugin_roots,
-            &self.entries(),
-        )
     }
 }
 
@@ -286,8 +247,8 @@ pub fn run(command: Command, place: &Place<'_>) -> SkillFormNext {
         Command::Trust { name, trust: on } => saved(trust(&name, on, &found())),
         Command::Switch { name, on } => saved(switch(&name, on, &found())),
         Command::FolderAdd(path) => saved(folder_add(&path, place)),
-        Command::FolderRemove(path) => saved(folder_remove(&path, &place.folder_rows())),
-        Command::FolderSwitch { path, on } => saved(folder_switch(&path, on, &place.folder_rows())),
+        Command::FolderRemove(path) => saved(folder_remove(&path, place)),
+        Command::FolderSwitch { path, on } => saved(folder_switch(&path, on, place)),
     }
 }
 
@@ -310,7 +271,7 @@ pub fn pick(path: &Path, place: &Place<'_>) -> SkillFormNext {
         Err(error) => return SkillFormNext::Refuse(error.to_string()),
     };
     let rows = place.folder_rows();
-    let listed = listed_folder(&spelled, &rows)
+    let listed = listed_folder(&spelled, place, &rows)
         .map(|(folder, listed)| listed.or_else(|| located_row(&folder, place, &rows)));
     match listed {
         Err(error) => SkillFormNext::Refuse(error.to_string()),
@@ -387,13 +348,11 @@ fn picked_spelling(path: &Path, place: &Place<'_>) -> Result<String, SkillOpErro
             path.to_path_buf(),
         ),
     };
-    let folder = FolderPath::parse(&spelled)?;
+    let home = place.homes.user_dir();
+    let folder = FolderPath::parse_in(home, &spelled)?;
     let names_it = folder.kind() == kind
         && folder
-            .locate(
-                std::env::home_dir().as_deref(),
-                workspace.map(PathBuf::as_path),
-            )
+            .locate(home, workspace.map(PathBuf::as_path))
             .is_some_and(|(base, relative)| base.join(relative) == at);
     if !names_it {
         return Err(SkillOpError::NameNotKept {
@@ -420,9 +379,10 @@ fn within(path: &Path, dir: &Path) -> Option<PathBuf> {
 /// spelling, with that spelling.
 fn listed_folder<'a>(
     path: &str,
+    place: &Place<'_>,
     rows: &'a [FolderRow],
 ) -> Result<(FolderPath, Option<&'a FolderRow>), SkillOpError> {
-    let spelled = FolderPath::parse(path)?;
+    let spelled = FolderPath::parse_in(place.homes.user_dir(), path)?;
     let row = rows.iter().find(|row| row.label == spelled.spelled());
     Ok((spelled, row))
 }
@@ -436,11 +396,12 @@ fn located_row<'a>(
     rows: &'a [FolderRow],
 ) -> Option<&'a FolderRow> {
     let (base, relative) = folder.locate(
-        std::env::home_dir().as_deref(),
+        place.homes.user_dir(),
         place.workspace_dirs.first().map(PathBuf::as_path),
     )?;
     let at = base.join(relative);
-    let label = folders_for_profile(
+    let label = folders_for_profile_in(
+        &place.homes,
         place.config,
         place.profile,
         place.workspace_dirs,
@@ -460,7 +421,7 @@ fn located_row<'a>(
 /// by this spelling or another; in words to show.
 pub(crate) fn folder_add(path: &str, place: &Place<'_>) -> Result<(Change, String), SkillOpError> {
     let rows = place.folder_rows();
-    let (folder, listed) = listed_folder(path, &rows)?;
+    let (folder, listed) = listed_folder(path, place, &rows)?;
     let spelled = folder.spelled();
     if let Some(row) = listed.or_else(|| located_row(&folder, place, &rows)) {
         let label = row.label.clone();
@@ -501,9 +462,10 @@ pub(crate) fn folder_add(path: &str, place: &Place<'_>) -> Result<(Change, Strin
 /// theirs to remove); in words to show.
 pub(crate) fn folder_remove(
     path: &str,
-    rows: &[FolderRow],
+    place: &Place<'_>,
 ) -> Result<(Change, String), SkillOpError> {
-    let (folder, listed) = listed_folder(path, rows)?;
+    let rows = place.folder_rows();
+    let (folder, listed) = listed_folder(path, place, &rows)?;
     let spelled = folder.spelled();
     let Some(row) = listed else {
         return Err(SkillOpError::not_listed(spelled));
@@ -532,9 +494,10 @@ pub(crate) fn folder_remove(
 pub(crate) fn folder_switch(
     path: &str,
     on: bool,
-    rows: &[FolderRow],
+    place: &Place<'_>,
 ) -> Result<(Change, String), SkillOpError> {
-    let (folder, listed) = listed_folder(path, rows)?;
+    let rows = place.folder_rows();
+    let (folder, listed) = listed_folder(path, place, &rows)?;
     let spelled = folder.spelled();
     let Some(row) = listed else {
         return Err(SkillOpError::not_listed(spelled));
@@ -614,7 +577,13 @@ pub(crate) fn create(
     };
     // Every folder is listed under every profile, on or off: lulu's skill
     // would hide one in any of them once it is on.
-    for folder in folders_for_profile(place.config, place.profile, place.workspace_dirs, &[]) {
+    for folder in folders_for_profile_in(
+        &place.homes,
+        place.config,
+        place.profile,
+        place.workspace_dirs,
+        &[],
+    ) {
         if folder.kind == kind && std::fs::symlink_metadata(folder.path.join(name)).is_ok() {
             return Err(SkillOpError::taken(name, &folder.label));
         }
@@ -626,16 +595,18 @@ pub(crate) fn create(
             .ok_or(SkillOpError::NoProject)?;
         (workspace.clone(), LULU_PROJECT_RELATIVE)
     } else {
-        (
-            StorageDirs::lulu_home().root().to_path_buf(),
-            LULU_GLOBAL_RELATIVE,
-        )
+        (place.homes.lulu.root().to_path_buf(), LULU_GLOBAL_RELATIVE)
     };
     let root = real_folder(&base, relative)?;
     let held = std::fs::read_dir(&root).map_or(0, |entries| entries.flatten().count());
     if held >= MAX_SKILLS {
         return Err(SkillOpError::Full {
-            folder: folder_label(&root, project.then_some(base.as_path()), &Folder::Lulu),
+            folder: folder_label(
+                &place.homes,
+                &root,
+                project.then_some(base.as_path()),
+                &Folder::Lulu,
+            ),
         });
     }
     let dir = root.join(name);

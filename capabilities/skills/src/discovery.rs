@@ -3,9 +3,10 @@ use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
 use capabilities_core::{workspace_fs, PluginSkillRoot};
-use config::{Config, Profile, StorageDirs};
+use config::{Config, Profile};
 
 use crate::folders::{FolderPath, FolderSettings};
+use crate::homes::SkillHomes;
 use crate::skill::{Folder, Skill, SkillRoot, MAX_SKILL_BODY_BYTES};
 
 pub const MAX_SKILLS: usize = capabilities_core::skill_md::MAX_SKILLS_PER_ROOT;
@@ -20,12 +21,26 @@ pub fn discover_for_profile(
     workspace_dirs: &[PathBuf],
     plugin_roots: &[PluginSkillRoot],
 ) -> Vec<Skill> {
-    discover(&roots_for_profile_in(
+    discover_for_profile_in(
+        &SkillHomes::machine(),
         cfg,
         profile,
         workspace_dirs,
         plugin_roots,
-    ))
+    )
+}
+
+/// [`discover_for_profile`] under `homes`, the ones a client keeps its skills
+/// in.
+#[must_use]
+pub fn discover_for_profile_in(
+    homes: &SkillHomes,
+    cfg: &Config,
+    profile: Profile,
+    workspace_dirs: &[PathBuf],
+    plugin_roots: &[PluginSkillRoot],
+) -> Vec<Skill> {
+    discover(&roots_in(homes, cfg, profile, workspace_dirs, plugin_roots))
 }
 
 /// The names of `profile`'s skills in `workspace_dirs`, the plugins'
@@ -40,7 +55,25 @@ pub fn skill_names(
     workspace_dirs: &[PathBuf],
     plugin_roots: &[PluginSkillRoot],
 ) -> Vec<String> {
-    discover_for_profile(cfg, profile, workspace_dirs, plugin_roots)
+    skill_names_in(
+        &SkillHomes::machine(),
+        cfg,
+        profile,
+        workspace_dirs,
+        plugin_roots,
+    )
+}
+
+/// [`skill_names`] under `homes`.
+#[must_use]
+pub fn skill_names_in(
+    homes: &SkillHomes,
+    cfg: &Config,
+    profile: Profile,
+    workspace_dirs: &[PathBuf],
+    plugin_roots: &[PluginSkillRoot],
+) -> Vec<String> {
+    discover_for_profile_in(homes, cfg, profile, workspace_dirs, plugin_roots)
         .into_iter()
         .map(|skill| skill.name)
         .collect()
@@ -130,17 +163,34 @@ pub fn folders_for_profile(
     workspace_dirs: &[PathBuf],
     plugin_roots: &[PluginSkillRoot],
 ) -> Vec<SkillFolder> {
-    roots_for_profile_in(cfg, profile, workspace_dirs, plugin_roots)
+    folders_for_profile_in(
+        &SkillHomes::machine(),
+        cfg,
+        profile,
+        workspace_dirs,
+        plugin_roots,
+    )
+}
+
+/// [`folders_for_profile`] under `homes`.
+#[must_use]
+pub fn folders_for_profile_in(
+    homes: &SkillHomes,
+    cfg: &Config,
+    profile: Profile,
+    workspace_dirs: &[PathBuf],
+    plugin_roots: &[PluginSkillRoot],
+) -> Vec<SkillFolder> {
+    roots_in(homes, cfg, profile, workspace_dirs, plugin_roots)
         .roots
         .into_iter()
         .map(|root| {
             let path = root.base.join(&root.relative);
             let workspace = (root.kind == SkillRoot::Project).then_some(root.base.as_path());
             SkillFolder {
-                label: root
-                    .key
-                    .clone()
-                    .unwrap_or_else(|| crate::sheet::folder_label(&path, workspace, &root.folder)),
+                label: root.key.clone().unwrap_or_else(|| {
+                    crate::sheet::folder_label(homes, &path, workspace, &root.folder)
+                }),
                 path,
                 kind: root.kind,
                 folder: root.folder,
@@ -184,31 +234,16 @@ fn convention_relatives(profile: Profile) -> Vec<&'static str> {
 /// server the user configured; and before every project folder, so a plugin's
 /// skill wins over a project's. Each is read from the plugin's folder, so a
 /// link at `skills` or above it is not followed.
-pub(crate) fn roots_for_profile_in(
-    cfg: &Config,
-    profile: Profile,
-    workspace_dirs: &[PathBuf],
-    plugin_roots: &[PluginSkillRoot],
-) -> SkillRoots {
-    roots_in(
-        std::env::home_dir().as_deref(),
-        cfg,
-        profile,
-        workspace_dirs,
-        plugin_roots,
-    )
-}
-
-/// [`roots_for_profile_in`] with `home` as the user's home directory.
 pub(crate) fn roots_in(
-    home: Option<&Path>,
+    homes: &SkillHomes,
     cfg: &Config,
     profile: Profile,
     workspace_dirs: &[PathBuf],
     plugin_roots: &[PluginSkillRoot],
 ) -> SkillRoots {
+    let home = homes.user_dir();
     let workspace = workspace_dirs.first().map(PathBuf::as_path);
-    let lulu_global = StorageDirs::lulu_home().root().to_path_buf();
+    let lulu_global = homes.lulu.root().to_path_buf();
     // Lulu's own folders and the plugins', wherever they come in the order: a
     // folder the user names is never one of them, so it cannot take a
     // plugin's skills out from under the plugin's switch, nor lulu's own.

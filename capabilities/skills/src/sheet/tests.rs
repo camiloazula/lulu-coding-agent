@@ -63,6 +63,7 @@ fn every_skill_switches_on_and_off_a_global_one_too() {
         },
         trust: SkillTrustState::Trusted,
         on: true,
+        homes: SkillHomes::machine(),
     };
     assert_eq!(global.group(), "Global");
     assert_eq!(global.id(), "global:global");
@@ -208,7 +209,10 @@ fn a_plugins_skills_are_listed_with_the_plugin_as_their_source() {
     );
     // Written from the home, as lulu's own global folder is, never as a
     // project plugin's.
-    assert_eq!(one.folder_label(), tilde(&plugin.join("skills")));
+    assert_eq!(
+        one.folder_label(),
+        tilde(&SkillHomes::machine(), &plugin.join("skills"))
+    );
 
     // The Folders rows list the plugin's folder with its count.
     let rows = folder_rows(&Config::default(), Profile::Off, &dirs, &[root], &found);
@@ -227,7 +231,12 @@ fn a_project_plugins_folder_reads_from_its_workspace() {
     let workspace = Path::new("/work/space");
     let folder = workspace.join(".lulu/plugins/notes/skills");
     assert_eq!(
-        folder_label(&folder, None, &Folder::Plugin("notes".to_string())),
+        folder_label(
+            &SkillHomes::machine(),
+            &folder,
+            None,
+            &Folder::Plugin("notes".to_string())
+        ),
         ".lulu/plugins/notes/skills"
     );
 }

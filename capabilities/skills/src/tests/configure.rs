@@ -314,6 +314,7 @@ async fn a_switch_written_to_the_config_reaches_the_agent() {
     let apply = |command: Command, cfg: &mut config::Config| {
         let place = Place {
             config: &cfg.clone(),
+            homes: crate::SkillHomes::machine(),
             profile: config::Profile::Off,
             workspace_dirs: &dirs,
             plugin_roots: &[],
@@ -455,6 +456,7 @@ async fn a_folder_form_written_to_the_config_reaches_the_agent() {
     let apply = |command: Command, cfg: &mut config::Config| {
         let place = Place {
             config: &cfg.clone(),
+            homes: crate::SkillHomes::machine(),
             profile: config::DEFAULT_PROFILE,
             workspace_dirs: &dirs,
             plugin_roots: &[],

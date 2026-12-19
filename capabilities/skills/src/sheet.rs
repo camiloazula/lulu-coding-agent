@@ -15,12 +15,13 @@
 use std::path::{Path, PathBuf};
 
 use capabilities_core::PluginSkillRoot;
-use config::{Config, Profile, StorageDirs};
+use config::{Config, Profile};
 
-use crate::discovery::folders_for_profile;
+use crate::discovery::{discover_for_profile_in, folders_for_profile_in};
+use crate::homes::SkillHomes;
 use crate::skill::Folder;
 use crate::trust::{skill_trust_key, switch_key, trust_state_from_config, SkillTrustState};
-use crate::{discover_for_profile, Skill, SkillRoot, SkillsConfigExt as _};
+use crate::{Skill, SkillRoot, SkillsConfigExt as _};
 
 /// The reload row's id; a skill's is [`Entry::id`], a folder's [`FolderRow::id`].
 pub const RELOAD_ID: &str = "reload";
@@ -45,6 +46,8 @@ pub struct Entry {
     pub trust: SkillTrustState,
     /// Whether it is on: not in the config's off list.
     pub on: bool,
+    /// The homes it was found under, which its folder is written from.
+    pub homes: SkillHomes,
 }
 
 impl Entry {
@@ -124,7 +127,12 @@ impl Entry {
     #[must_use]
     pub fn folder_label(&self) -> String {
         let folder = self.skill.dir.parent().unwrap_or(&self.skill.dir);
-        folder_label(folder, self.skill.workspace.as_deref(), &self.skill.folder)
+        folder_label(
+            &self.homes,
+            folder,
+            self.skill.workspace.as_deref(),
+            &self.skill.folder,
+        )
     }
 
     /// Whose a folder is, when it is not lulu's: a convention's, one the user
@@ -217,15 +225,39 @@ pub fn entries(
     workspace_dirs: &[PathBuf],
     plugin_roots: &[PluginSkillRoot],
 ) -> Vec<Entry> {
+    entries_in(
+        &SkillHomes::machine(),
+        cfg,
+        profile,
+        workspace_dirs,
+        plugin_roots,
+    )
+}
+
+/// [`entries`] under `homes`.
+#[must_use]
+pub fn entries_in(
+    homes: &SkillHomes,
+    cfg: &Config,
+    profile: Profile,
+    workspace_dirs: &[PathBuf],
+    plugin_roots: &[PluginSkillRoot],
+) -> Vec<Entry> {
     let off = cfg.skills_off();
-    let mut found: Vec<Entry> = discover_for_profile(cfg, profile, workspace_dirs, plugin_roots)
-        .into_iter()
-        .map(|skill| {
-            let trust = trust_state_from_config(&skill, cfg);
-            let on = !off.contains(&switch_key(&skill));
-            Entry { skill, trust, on }
-        })
-        .collect();
+    let mut found: Vec<Entry> =
+        discover_for_profile_in(homes, cfg, profile, workspace_dirs, plugin_roots)
+            .into_iter()
+            .map(|skill| {
+                let trust = trust_state_from_config(&skill, cfg);
+                let on = !off.contains(&switch_key(&skill));
+                Entry {
+                    skill,
+                    trust,
+                    on,
+                    homes: homes.clone(),
+                }
+            })
+            .collect();
     // Project skills first (`SkillRoot` orders Global before Project).
     found.sort_by_key(|entry| std::cmp::Reverse(entry.skill.root));
     found
@@ -318,7 +350,27 @@ pub fn folder_rows(
     plugin_roots: &[PluginSkillRoot],
     found: &[Entry],
 ) -> Vec<FolderRow> {
-    folders_for_profile(cfg, profile, workspace_dirs, plugin_roots)
+    folder_rows_in(
+        &SkillHomes::machine(),
+        cfg,
+        profile,
+        workspace_dirs,
+        plugin_roots,
+        found,
+    )
+}
+
+/// [`folder_rows`] under `homes`.
+#[must_use]
+pub fn folder_rows_in(
+    homes: &SkillHomes,
+    cfg: &Config,
+    profile: Profile,
+    workspace_dirs: &[PathBuf],
+    plugin_roots: &[PluginSkillRoot],
+    found: &[Entry],
+) -> Vec<FolderRow> {
+    folders_for_profile_in(homes, cfg, profile, workspace_dirs, plugin_roots)
         .into_iter()
         .map(|folder| FolderRow {
             label: folder.label,
@@ -341,8 +393,13 @@ pub fn folder_rows(
 /// A plugin's folder (`<home>/plugins/<name>/skills`, or a project plugin's
 /// `<workspace>/.lulu/plugins/<name>/skills`) is written from the home when it
 /// is lulu's, and from its workspace, four levels up, when it is a project's.
-pub(crate) fn folder_label(folder: &Path, workspace: Option<&Path>, whose: &Folder) -> String {
-    if matches!(whose, Folder::Plugin(_)) && !folder.starts_with(StorageDirs::lulu_home().root()) {
+pub(crate) fn folder_label(
+    homes: &SkillHomes,
+    folder: &Path,
+    workspace: Option<&Path>,
+    whose: &Folder,
+) -> String {
+    if matches!(whose, Folder::Plugin(_)) && !folder.starts_with(homes.lulu.root()) {
         if let Some(workspace) = folder.ancestors().nth(4) {
             if let Ok(relative) = folder.strip_prefix(workspace) {
                 return relative.display().to_string();
@@ -352,12 +409,14 @@ pub(crate) fn folder_label(folder: &Path, workspace: Option<&Path>, whose: &Fold
     if let Some(relative) = workspace.and_then(|workspace| folder.strip_prefix(workspace).ok()) {
         return relative.display().to_string();
     }
-    tilde(folder)
+    tilde(homes, folder)
 }
 
-/// `path` with the home directory written `~`.
-fn tilde(path: &Path) -> String {
-    match std::env::home_dir().and_then(|home| path.strip_prefix(home).ok().map(Path::to_path_buf))
+/// `path` with the user's home directory written `~`.
+fn tilde(homes: &SkillHomes, path: &Path) -> String {
+    match homes
+        .user_dir()
+        .and_then(|home| path.strip_prefix(home).ok())
     {
         Some(rest) => Path::new("~").join(rest).display().to_string(),
         None => path.display().to_string(),

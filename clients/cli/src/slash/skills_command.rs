@@ -22,6 +22,7 @@ use super::feedback::error_msg;
 fn place<'a>(app: &'a App, plugin_roots: &'a [PluginSkillRoot]) -> Place<'a> {
     Place {
         config: &app.settings.config,
+        homes: capability_skills::SkillHomes::machine(),
         profile: app.profile(),
         workspace_dirs: &app.settings.workspace_dirs,
         plugin_roots,

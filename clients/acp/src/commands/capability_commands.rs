@@ -128,6 +128,7 @@ pub(super) async fn skills_command(
         capability_plugins::session_skill_roots_in(&config, &state.plugin_roots(&workspace_dirs));
     let place = Place {
         config: &config,
+        homes: capability_skills::SkillHomes::machine(),
         profile,
         workspace_dirs: &workspace_dirs,
         plugin_roots: &plugin_roots,
@@ -149,6 +150,7 @@ pub(super) async fn skills_command(
             );
             removal.confirm(&Place {
                 config: &config,
+                homes: capability_skills::SkillHomes::machine(),
                 profile,
                 workspace_dirs: &workspace_dirs,
                 plugin_roots: &plugin_roots,

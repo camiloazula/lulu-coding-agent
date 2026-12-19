@@ -118,6 +118,7 @@ impl SkillsSheet {
         let plugin_roots = session_skill_roots(cfg, &self.workspace_dirs);
         let place = Place {
             config: cfg,
+            homes: capability_skills::SkillHomes::machine(),
             profile: self.profile,
             workspace_dirs: &self.workspace_dirs,
             plugin_roots: &plugin_roots,

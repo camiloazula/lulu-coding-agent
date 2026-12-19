@@ -1,7 +1,9 @@
 //! The skill operations' tests: the forms, new and removed skills, and the folder forms.
 
 use super::*;
-use crate::SkillsConfigExt as _;
+use crate::{SkillHomes, SkillsConfigExt as _};
+use capabilities_core::PluginSkillRoot;
+use config::{Config, Profile};
 use tempfile::TempDir;
 
 mod picked;
@@ -51,6 +53,7 @@ fn place<'a>(cfg: &'a Config, profile: Profile, dirs: &'a [PathBuf]) -> Place<'a
     crate::tests::scratch_home();
     Place {
         config: cfg,
+        homes: SkillHomes::machine(),
         profile,
         workspace_dirs: dirs,
         plugin_roots: &[],
