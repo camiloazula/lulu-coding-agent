@@ -5,9 +5,10 @@ use std::path::{Path, PathBuf};
 use config::StorageDirs;
 
 /// The homes the skill folders sit under: a client serving the user passes
-/// [`SkillHomes::machine`], and one that keeps its own (a protocol test, a
-/// sandboxed run) passes folders of its own, so no skill folder of the
-/// machine is read or written.
+/// [`SkillHomes::machine`], and one that keeps its own (a protocol test)
+/// passes folders of its own. The given homes cover skill discovery, the
+/// skills sheet and the `/skills` forms; the agent's `SkillsCapability` still
+/// reads the machine's homes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SkillHomes {
     /// Lulu's own home: its `skills` folder is lulu's global one, and the

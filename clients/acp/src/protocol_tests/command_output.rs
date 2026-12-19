@@ -256,7 +256,7 @@ async fn the_plugins_list_reads_the_lulu_home_the_server_was_given() {
 /// in the machine's home is not found, so the forms never read (or remove)
 /// what a developer keeps there.
 #[tokio::test]
-async fn the_skills_list_reads_the_homes_the_server_was_given() {
+async fn the_skills_forms_read_the_homes_the_server_was_given() {
     use capability_skills::SkillsConfigExt as _;
     let mut cfg = alpha_config();
     cfg.set_skill_folder("~/.claude/skills", true);
@@ -304,7 +304,7 @@ async fn the_skills_list_reads_the_homes_the_server_was_given() {
     }
 }
 
-/// The skills the scenario of [`the_skills_list_reads_the_homes_the_server_was_given`]
+/// The skills the scenario of [`the_skills_forms_read_the_homes_the_server_was_given`]
 /// writes in its homes.
 const INJECTED_SKILLS: [&str; 4] = [
     "acp-lulu-skill",
@@ -332,6 +332,7 @@ fn machine_skills() -> Vec<String> {
         .filter(|skill| skill.path().join("SKILL.md").is_file())
         .filter_map(|skill| skill.file_name().into_string().ok())
         .filter(|name| !INJECTED_SKILLS.contains(&name.as_str()))
+        .filter(|name| !name.contains(char::is_whitespace))
         .collect();
     names.sort();
     names.dedup();
