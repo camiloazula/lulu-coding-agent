@@ -69,7 +69,9 @@
 //!   answer or in the prose the turn wrote (the claims pass, below). Only fires
 //!   on a direct contradiction against this turn's own tool result, never on an
 //!   unverified claim with no matching search to check it against (that would
-//!   be a much fuzzier, higher-false-positive check).
+//!   be a much fuzzier, higher-false-positive check. The bounce names the
+//!   command or tool that searched and what it found, and the same problem
+//!   goes back once a turn.
 //! - **Unread spill: cited spilled content that was never read.** Oversized
 //!   tool results are spilled to disk with only a head+tail excerpt in context
 //!   (see `capabilities_core::spill`). [`FinishHooks::before_finish`] bounces

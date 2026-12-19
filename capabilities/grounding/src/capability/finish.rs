@@ -26,8 +26,10 @@ impl FinishHooks for GroundingCapability {
     /// cut-answer rule sends the answer back alone (a cut answer is not one to
     /// judge); every other rule that finds a problem adds it to one bounce
     /// (`one_bounce`), so that a model is not sent back once per problem.
-    /// Bounded by the run loop's `FINISH_RETRY_LIMIT`. A rule is a function,
-    /// called in the order the rules run.
+    /// Bounded by the run loop's `FINISH_RETRY_LIMIT`. A count problem goes
+    /// back once a turn (an identical one is not sent again, as the claims
+    /// pass's problems); the unverified-change rules go back each time. A rule
+    /// is a function, called in the order the rules run.
     async fn before_finish(&self, ctx: &CapabilityContext, output: &str) -> OutputVerdict {
         if let Some(problem) = rules::cut_answer(ctx) {
             return OutputVerdict::Retry(problem);
@@ -170,10 +172,15 @@ impl ReadsSeen {
 /// whole answer, so an unrelated count elsewhere in the same report can't be
 /// blamed on a different pattern's search. A claim stands if any search for the
 /// pattern supports it; a capped search supports any claim at or above
-/// its floor. One problem per pattern, the first sentence that has it.
+/// its floor. One problem per pattern, the first sentence that has it; the
+/// same problem goes back once a turn, so a model that stands by a count it
+/// counted another way is not sent back for it again.
 fn contradicted_count(grounding: &GroundingCapability, lower: &str) -> Vec<String> {
-    let searches: Vec<CountedSearch> = grounding.lock().searches().collect();
-    feedback::contradicted_count_feedback(lower, &searches)
+    let mut ledger = grounding.lock();
+    let searches: Vec<CountedSearch> = ledger.searches().collect();
+    let mut problems = feedback::contradicted_count_feedback(lower, &searches);
+    problems.retain(|problem| ledger.claims.counts_bounced.insert(problem.clone()));
+    problems
 }
 
 /// The unread-spill rule — the answer leans on spilled output it never read: it

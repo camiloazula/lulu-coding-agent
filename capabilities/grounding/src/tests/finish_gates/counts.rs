@@ -146,6 +146,24 @@ async fn before_finish_takes_a_capped_count_as_a_floor() {
     ));
 }
 
+/// A count problem goes back once a turn: a model that stands by a count it
+/// counted another way is not sent back for it again, and another wrong count
+/// is a new problem.
+#[tokio::test]
+async fn before_finish_sends_a_contradicted_count_back_once() {
+    let capability = searched("text_search", "needle", 3, false).await;
+    let answer = "I found 12 matches of `needle` in the workspace.";
+    assert!(is_retry(&verdict(&capability, answer).await));
+    assert!(!is_retry(&verdict(&capability, answer).await));
+    assert!(is_retry(
+        &verdict(
+            &capability,
+            "I found 9 matches of `needle` in the workspace."
+        )
+        .await
+    ));
+}
+
 /// `ast_search` counts are checked like `text_search` ones: a complete
 /// structural search that found 3 contradicts a claim of 12.
 #[tokio::test]

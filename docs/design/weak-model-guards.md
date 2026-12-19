@@ -1347,6 +1347,11 @@ The bounce names what searched: the command, in backticks, for a `bash` line
 searches joined with "and". It asks the model to report the count the search
 found, or to say what its number counts when that is not the search's matches.
 
+The same problem goes back once a turn (`Claims::counts_bounced`): a model that
+stands by a count it counted another way, and says so, is not sent back for it
+again, and another wrong count is a new problem. The unverified-change rules
+(R6) are not held to this: they bounce each time.
+
 A line R10 cannot count can still be one whose search `| head` certainly cut:
 `capabilities_core::head_cuts` splits a line's output at the banners it
 echoed, and a pipeline whose stretch of output is exactly its `head`'s N
@@ -1856,7 +1861,8 @@ R6b, R6c and the test-file refusal read the outstanding failure:
 - R5 (a change claimed with no `write` or `edit`), R8 (an answer cut at the
   token limit), R10 (a count a search this turn contradicts, from a
   `text_search`, an `ast_search` or a `bash` search line, or none / only in
-  tests from a search `| head` cut), R13 (a whole claimed of a file read in
+  tests from a search `| head` cut; the same count problem goes back once a
+  turn), R13 (a whole claimed of a file read in
   part, once a turn) and R14 (a citation of lines no tool showed of a file
   one did show, of no file, or of lines that do not hold the call it
   quotes) are bounces of the

@@ -164,3 +164,25 @@ async fn a_count_of_things_is_not_held_to_a_search_for_their_word() {
     );
     assert_eq!(requests.lock().unwrap().len(), 2);
 }
+
+#[tokio::test]
+async fn a_count_the_model_stands_by_is_sent_back_once() {
+    let (dir, ctx) = workspace(&[("a.rs", "let needle = 1;\nlet other = 2;\n")]);
+    let model = ScriptedModel::new(vec![
+        call_turn("s1", "text_search", r#"{"pattern":"needle"}"#),
+        text_turn("I found 12 matches of `needle` in the workspace."),
+        text_turn("I found 12 matches of `needle` in the workspace."),
+    ]);
+    let requests = model.requests.clone();
+
+    let result = runner(model, &dir)
+        .run_request(ctx, RunRequest::prompt("how often does needle appear?"))
+        .await
+        .expect("the run ends");
+
+    assert_eq!(
+        result.end,
+        RunEnd::Output("I found 12 matches of `needle` in the workspace.".into())
+    );
+    assert_eq!(requests.lock().unwrap().len(), 3);
+}
